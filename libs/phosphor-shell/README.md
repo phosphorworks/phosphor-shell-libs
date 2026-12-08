@@ -93,8 +93,8 @@ QML needs only one import:
 ## Dependencies
 
 - `Qt6::Core`, `Qt6::Gui`, `Qt6::Quick`, `Qt6::Qml`
-- [`phosphor-paths`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-paths/README.md): the location of the app's shell tree and wallpaper store
-- [`phosphor-layer`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-layer/README.md), [`phosphor-rendering`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-rendering/README.md), [`phosphor-shaders`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-shaders/README.md), [`phosphor-wayland`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-wayland/README.md)
+- [`phosphor-paths`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-paths/README.md): the location of the app's shell tree and wallpaper store
+- [`phosphor-layer`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-layer/README.md), [`phosphor-rendering`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-rendering/README.md), [`phosphor-shaders`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-shaders/README.md), [`phosphor-wayland`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-wayland/README.md)
 
 An app names its folder with `PhosphorPaths::setAppDirectoryName()` at the top of `main()`. `ShellLoader` and the
 wallpaper store read that name. The app names its surfaces with `ShellEngine::Deps::shellName`. Nothing here
@@ -106,5 +106,5 @@ assumes a particular shell.
 - [`phosphor-service-mpris`](../phosphor-service-mpris/README.md): MPRIS2 media-player discovery and control.
 - [`phosphor-service-upower`](../phosphor-service-upower/README.md): battery and power-supply readouts.
 - [`phosphor-service-icontheme`](../phosphor-service-icontheme/README.md): XDG icon-theme resolver and Qt image provider that the tray uses.
-- [`phosphor-layer`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-layer/README.md): the Role vocabulary that the window types use.
-- [`phosphor-shell-patterns`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-shell-patterns/README.md): named Role recipes that the panels use.
+- [`phosphor-layer`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-layer/README.md): the Role vocabulary that the window types use.
+- [`phosphor-shell-patterns`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-shell-patterns/README.md): named Role recipes that the panels use.

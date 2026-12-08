@@ -14,7 +14,7 @@ can link it without the UI. The `Phosphor.Launcher` QML module draws the surface
 [`phosphor-shell-widgets`](../phosphor-shell-widgets/README.md) atoms.
 
 `PhosphorRegistry::ILauncherProvider` (in
-[`phosphor-registry`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-registry/README.md))
+[`phosphor-registry`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-registry/README.md))
 is the seam. A provider is a pure data source and owns no UI:
 
 | Member | What it does |

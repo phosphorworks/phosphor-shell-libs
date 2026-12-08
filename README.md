@@ -6,7 +6,7 @@
 phosphor-shell-libs is a set of LGPL Qt 6 libraries for building a Wayland desktop shell. It holds the theme and
 popout foundation, the `Phosphor.*` QML surfaces (bar, control center, launcher, OSD, notifications, lock, picker,
 dashboard) and the system service libraries behind them. The libraries build on
-[phosphor-libs](https://github.com/phosphor-works/phosphor-libs).
+[phosphor-libs](https://github.com/phosphorworks/phosphor-libs).
 
 ## Libraries
 
@@ -71,7 +71,7 @@ and this tree fetches nothing of its own.
 
 ```cmake
 CPMAddPackage(NAME phosphor-shell-libs
-              URL "https://github.com/phosphor-works/phosphor-shell-libs/archive/<commit>.tar.gz"
+              URL "https://github.com/phosphorworks/phosphor-shell-libs/archive/<commit>.tar.gz"
               URL_HASH SHA256=<sha256>)
 ```
 
@@ -80,7 +80,7 @@ To build the app against a local checkout, configure it with
 
 The app embeds this tree's libraries as it embeds phosphor-libs': with `PHOSPHOR_EMBED_APP` set, the install holds only
 what the app runs, in the app's own directories. See "Use from an app" in the [phosphor-libs
-README](https://github.com/phosphor-works/phosphor-libs#use-from-an-app). Every install rule here goes through the
+README](https://github.com/phosphorworks/phosphor-libs#use-from-an-app). Every install rule here goes through the
 functions of phosphor-libs' `cmake/PhosphorSuite.cmake`.
 
 ## Contributing
