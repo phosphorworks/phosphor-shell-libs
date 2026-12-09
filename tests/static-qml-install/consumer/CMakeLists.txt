@@ -14,7 +14,7 @@ set(CMAKE_AUTOMOC ON)
 # PhosphorShell), which warns about it.
 set(QT_NO_PRIVATE_MODULE_WARNING ON)
 
-find_package(Qt6 6.10 REQUIRED COMPONENTS Core Gui Qml Quick)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick)
 
 # Each package that has a STATIC QML module, and the module's target name.
 set(_packages
