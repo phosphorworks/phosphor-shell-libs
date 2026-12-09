@@ -48,7 +48,7 @@ Each library is in `libs/<name>/`. The table has one row for each library, in th
 
 ## Build
 
-The build needs what phosphor-libs needs: CMake 3.23 (3.25 for the presets below), Qt 6.10 with its private headers,
+The build needs what phosphor-libs needs: CMake 3.23 (3.25 for the presets below), Qt 6.11 with its private headers,
 extra-cmake-modules and Wayland. It also needs KF6 Kirigami, libxkbcommon, libpipewire, polkit-qt6 and PAM.
 
 The first configure downloads the phosphor-libs commit that `cmake/PhosphorShellLibsDependencies.cmake` pins. It also

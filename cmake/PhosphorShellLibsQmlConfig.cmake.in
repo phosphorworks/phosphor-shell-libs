@@ -9,7 +9,7 @@
 include(CMakeFindDependencyMacro)
 
 # What the STATIC QML module links.
-find_dependency(Qt6 6.10 COMPONENTS @PSL_QT_COMPONENTS@)
+find_dependency(Qt6 6.11 COMPONENTS @PSL_QT_COMPONENTS@)
 foreach(_psl_dependency IN ITEMS @PSL_PACKAGES@)
     find_dependency(${_psl_dependency})
 endforeach()
