@@ -55,7 +55,7 @@ let
   phosphorLibsArchive = {
     name = "phosphor-libs-f07072a3f69096e65a25b95b7b69d52ccc88e1fe.tar.gz";
     path = fetchurl {
-      url = "https://github.com/phosphor-works/phosphor-libs/archive/f07072a3f69096e65a25b95b7b69d52ccc88e1fe.tar.gz";
+      url = "https://github.com/phosphorworks/phosphor-libs/archive/f07072a3f69096e65a25b95b7b69d52ccc88e1fe.tar.gz";
       # sha256 77c9c6ab07f4dc2e2af5e115ce4b8c0808bb3900a2a39e798fabc9b08550bae9
       hash = "sha256-d8nGqwf03C4q9eEVzkuMCAi7OQCio555j6vJsIVQuuk=";
     };
@@ -88,7 +88,7 @@ let
       {
         name = "phosphor-shader-packs-45011e148981bfdb9ba6990786bbad9009c4bcc1.tar.gz";
         path = fetchurl {
-          url = "https://github.com/phosphor-works/phosphor-shader-packs/archive/45011e148981bfdb9ba6990786bbad9009c4bcc1.tar.gz";
+          url = "https://github.com/phosphorworks/phosphor-shader-packs/archive/45011e148981bfdb9ba6990786bbad9009c4bcc1.tar.gz";
           # sha256 2f26ca8acb25fb64600909f95edccbbcf3c149c172a1ce35d37a850bf8c528a2
           hash = "sha256-LybKissl+2RgCQn5XtzLvPPBScFyoc4103qFC/jFKKI=";
         };
@@ -224,7 +224,7 @@ stdenv.mkDerivation {
 
   meta = {
     description = "LGPL Qt 6 libraries for building a Wayland desktop shell";
-    homepage = "https://github.com/phosphor-works/phosphor-shell-libs";
+    homepage = "https://github.com/phosphorworks/phosphor-shell-libs";
     license = with lib.licenses; [
       lgpl21Plus
       mit
