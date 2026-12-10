@@ -10,7 +10,7 @@
 # Tray interactions use real SNI/dbusmenu exports from a Python fixture.
 # Other cases do not launch it.
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core DBus Gui Qml Quick QuickShapes QuickTest)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core DBus Gui Qml Quick QuickShapes QuickTest)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 # Same private-bus isolation as phosphor-shell-libs/libs/phosphor-shell/tests. The

@@ -6,11 +6,9 @@
 # program of PhosphorIpcCli. Demonstrates the full call / list / schema / subscribe
 # wire surface.
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2)
 
-if(COMMAND qt_policy)
-    qt_policy(SET QTP0001 NEW)
-endif()
+qt_policy(SET QTP0001 NEW)
 
 # Bundle the demo QML into its own static module so qmlcachegen
 # compiles it and the resources land under

@@ -38,13 +38,9 @@ include(GenerateExportHeader)
 
 find_package(Qt6 ${PHOSPHORTHEME_QT_MIN} REQUIRED COMPONENTS Core Gui Qml Quick)
 
-# Qt 6.5+ resource-prefix policy. NEW = use `:/qt/qml/` as the QML
-# module resource prefix. The `qt_policy` command is what we actually
-# need; it's available on every Qt CMake build new enough to publish
-# the QTP0001 policy.
-if(COMMAND qt_policy)
-    qt_policy(SET QTP0001 NEW)
-endif()
+# Resource-prefix policy. NEW = use `:/qt/qml/` as the QML module resource
+# prefix.
+qt_policy(SET QTP0001 NEW)
 
 # Position-independent code is required for Qt's QML type-registration
 # sub-targets.

@@ -6,11 +6,9 @@
 # window per monitor; hot-plug add/remove correctly mirrors in the
 # instantiated delegates.
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Qml Quick)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick)
 
-if(COMMAND qt_policy)
-    qt_policy(SET QTP0001 NEW)
-endif()
+qt_policy(SET QTP0001 NEW)
 
 # Bundle the demo QML into its own static module so qmlcachegen
 # compiles it and the resources land under

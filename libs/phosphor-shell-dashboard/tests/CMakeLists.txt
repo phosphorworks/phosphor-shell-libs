@@ -7,7 +7,7 @@
 # and their plugin registrars so the QML engine can resolve every import.
 # No daemon and no PlacementMap singleton: the cases bind fakes.
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Qml Quick QuickTest)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickTest)
 
 # Shared test isolation: a private D-Bus session (ShortcutCatalog opens a
 # service watcher on construction, and nothing here may activate the

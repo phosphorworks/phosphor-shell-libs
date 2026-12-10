@@ -8,9 +8,9 @@
 # Acceptance harness for the read paths (status, list-adapters,
 # list-devices) and the write paths (power, scan, pair, connect, trust,
 # remove) against a live org.bluez. Doubles as the worked C++ example for
-# callers learning the lib. Pinned to Qt6 6.6 so it builds stand-alone from
+# callers learning the lib. Pinned to Qt6 6.11 so it builds stand-alone from
 # this directory too.
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core)
 
 add_executable(phosphor-service-bluetooth-cli
     main.cpp

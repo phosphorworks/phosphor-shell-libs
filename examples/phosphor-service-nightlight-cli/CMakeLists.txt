@@ -5,9 +5,9 @@
 # phosphor-service-nightlight library. Holds a colour temperature on every
 # output of the running compositor for a few seconds through
 # wlr-gamma-control, logging what the library reports, then fades back. See
-# main.cpp for the arguments. Pinned to Qt6 6.6 so it builds stand-alone from
+# main.cpp for the arguments. Pinned to Qt6 6.11 so it builds stand-alone from
 # this directory too.
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui)
 
 add_executable(phosphor-service-nightlight-cli
     main.cpp

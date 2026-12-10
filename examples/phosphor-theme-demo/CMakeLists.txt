@@ -8,11 +8,9 @@
 # acceptance test for libs/phosphor-theme, if the demo doesn't update
 # live, the library isn't wired right.
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2)
 
-if(COMMAND qt_policy)
-    qt_policy(SET QTP0001 NEW)
-endif()
+qt_policy(SET QTP0001 NEW)
 
 # CMAKE_AUTOMOC is NOT set here: the top level enables it globally and
 # qt_add_qml_module enables it on its own targets — the sibling popout demo

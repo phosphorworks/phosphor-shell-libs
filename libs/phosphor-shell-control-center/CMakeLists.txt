@@ -32,7 +32,7 @@ endif()
 # PhosphorRipple (Phosphor.Widgets) paints its press ripple with a
 # QtQuick.Shapes Shape, so the static qml plugin's dependency walk
 # resolves Qt6::QuickShapes here and warns at configure time without it.
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes)
 
 # Tile / DetailPanel draw their glyphs with Kirigami.Icon, which resolves
 # freedesktop icon names through QIcon::fromTheme and falls back to its own
@@ -53,9 +53,7 @@ if(NOT TARGET PhosphorShellWidgets::PhosphorShellWidgetsQml)
     find_package(PhosphorShellWidgets CONFIG QUIET)
 endif()
 
-if(COMMAND qt_policy)
-    qt_policy(SET QTP0001 NEW)
-endif()
+qt_policy(SET QTP0001 NEW)
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 

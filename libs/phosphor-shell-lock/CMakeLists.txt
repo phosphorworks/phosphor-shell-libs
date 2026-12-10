@@ -24,7 +24,7 @@ endif()
 # so the static plugin's dependency walk resolves the Qt6::QuickShapes
 # target that Phosphor.Widgets links (its PhosphorRipple Shape) without a
 # configure warning. Same reason the launcher module finds it.
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes WaylandClient)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes WaylandClient)
 
 # Kirigami.Icon draws the app glyph in each outline and the field's lock
 # glyph. Same requirement as the bar, power, control-center and launcher
@@ -51,9 +51,7 @@ if(NOT TARGET PhosphorShellWidgets::PhosphorShellWidgetsQml)
     find_package(PhosphorShellWidgets CONFIG QUIET)
 endif()
 
-if(COMMAND qt_policy)
-    qt_policy(SET QTP0001 NEW)
-endif()
+qt_policy(SET QTP0001 NEW)
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 

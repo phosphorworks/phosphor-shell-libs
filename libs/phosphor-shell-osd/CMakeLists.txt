@@ -24,7 +24,7 @@ endif()
 # Dependencies
 # ═══════════════════════════════════════════════════════════════════════════════
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes)
 
 # The OSDs import Phosphor.Theme (tokens) and Phosphor.Widgets
 # (the atoms). The QML import scanner needs those modules visible at
@@ -44,9 +44,7 @@ if(NOT TARGET PhosphorShell::PhosphorShellQml)
     find_package(PhosphorShell CONFIG QUIET)
 endif()
 
-if(COMMAND qt_policy)
-    qt_policy(SET QTP0001 NEW)
-endif()
+qt_policy(SET QTP0001 NEW)
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 

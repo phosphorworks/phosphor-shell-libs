@@ -35,7 +35,7 @@ endif()
 # Qt6::QuickShapes target that Phosphor.Widgets links (its PhosphorRipple
 # Shape) without a configure warning. Same reason the lock, power, launcher
 # and control-center modules find it.
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes QuickControls2 DBus)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes QuickControls2 DBus)
 
 # The surfaces import Phosphor.Theme (tokens) and Phosphor.Widgets (the
 # miniature and the text atoms). In-tree builds always have the sibling
@@ -52,9 +52,7 @@ if(NOT TARGET PhosphorProtocol::PhosphorProtocol)
     find_package(PhosphorProtocol CONFIG REQUIRED)
 endif()
 
-if(COMMAND qt_policy)
-    qt_policy(SET QTP0001 NEW)
-endif()
+qt_policy(SET QTP0001 NEW)
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 

@@ -6,11 +6,9 @@
 # real NotificationServer (so notify-send raises a toast) and by in-window
 # buttons; a Do-Not-Disturb pill exercises the per-app-rules seam.
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 QuickShapes)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 QuickShapes)
 
-if(COMMAND qt_policy)
-    qt_policy(SET QTP0001 NEW)
-endif()
+qt_policy(SET QTP0001 NEW)
 
 # Directory-scope suppression of -Wmissing-include-dirs. AUTOMOC does not create
 # <target>_autogen/include for a module with no Q_OBJECT source, and cc1plus

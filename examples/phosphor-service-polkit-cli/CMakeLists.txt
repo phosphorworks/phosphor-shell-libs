@@ -5,9 +5,9 @@
 # library. See main.cpp's usage() for the flags. Runs as the session's PolicyKit
 # authentication agent and answers PAM prompts; trigger a request with e.g.
 # `pkexec true` from another terminal. Doubles as the worked C++ example for
-# callers learning the lib. Pinned to Qt6 6.6 so it builds stand-alone from this
+# callers learning the lib. Pinned to Qt6 6.11 so it builds stand-alone from this
 # directory too.
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core)
 
 add_executable(phosphor-service-polkit-cli
     main.cpp

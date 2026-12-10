@@ -24,7 +24,7 @@ endif()
 # Dependencies
 # ═══════════════════════════════════════════════════════════════════════════════
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes)
 
 # The atoms import Phosphor.Theme for Theme / Motion / StateLayer. The
 # QML import scanner (qmllint, qmlcachegen) needs the registered theme
@@ -52,9 +52,7 @@ endif()
 
 # Qt 6.5+ resource-prefix policy. NEW = use `:/qt/qml/` as the QML module
 # resource prefix.
-if(COMMAND qt_policy)
-    qt_policy(SET QTP0001 NEW)
-endif()
+qt_policy(SET QTP0001 NEW)
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 

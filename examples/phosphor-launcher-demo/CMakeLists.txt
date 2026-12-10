@@ -6,11 +6,9 @@
 # driven by the real providers over this machine's applications,
 # clipboard and PATH, supplied through a Registry<ILauncherProviderFactory>.
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 QuickShapes)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 QuickShapes)
 
-if(COMMAND qt_policy)
-    qt_policy(SET QTP0001 NEW)
-endif()
+qt_policy(SET QTP0001 NEW)
 
 # Directory-scope suppression of -Wmissing-include-dirs. AUTOMOC does not create
 # <target>_autogen/include for a module with no Q_OBJECT source, and cc1plus

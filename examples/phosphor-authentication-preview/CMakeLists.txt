@@ -4,14 +4,12 @@
 # QuickShapes is found in THIS directory scope for the same reason the other
 # demos find it: Phosphor.Widgets' shapes come in through the polkit surface,
 # and the static plugin's dependency walk resolves Qt6::QuickShapes here.
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 QuickShapes)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 QuickShapes)
 
-if(COMMAND qt_policy)
-    qt_policy(SET QTP0001 NEW)
-    # DEPENDENCIES below names its modules by TARGET, which QTP0005 NEW reads
-    # as a target rather than a URI.
-    qt_policy(SET QTP0005 NEW)
-endif()
+qt_policy(SET QTP0001 NEW)
+# DEPENDENCIES below names its modules by TARGET, which QTP0005 NEW reads
+# as a target rather than a URI.
+qt_policy(SET QTP0005 NEW)
 
 # Plain add_executable, like the sibling demos. qt_add_executable's deferred
 # finalization would try to import every QML plugin the static modules name,

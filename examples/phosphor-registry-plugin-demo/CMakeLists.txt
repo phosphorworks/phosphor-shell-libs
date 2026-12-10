@@ -7,11 +7,9 @@
 # (IBarWidgetPlugin) and the live reload of plugins added or removed
 # while it runs.
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2)
 
-if(COMMAND qt_policy)
-    qt_policy(SET QTP0001 NEW)
-endif()
+qt_policy(SET QTP0001 NEW)
 
 # The per-build plugin root. The CPU-meter plugin builds into its
 # bar-widget directory, and the demo searches that directory first.

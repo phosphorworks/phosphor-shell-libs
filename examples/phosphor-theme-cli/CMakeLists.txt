@@ -14,7 +14,7 @@
 #
 # This is the acceptance test for matugen round-trip + template engine.
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui)
 
 set(CMAKE_AUTOMOC ON)
 
