@@ -227,7 +227,7 @@ void BluetoothAgent::Cancel()
     const auto requests = d->pending;
     d->pending.clear();
     for (const auto& request : requests)
-        Private::replyError(request, QLatin1String(kCanceledError), QStringLiteral("Pairing cancelled"));
+        Private::replyError(request, QLatin1String(kCanceledError), QStringLiteral("Pairing canceled"));
     Q_EMIT requestCancelled();
 }
 

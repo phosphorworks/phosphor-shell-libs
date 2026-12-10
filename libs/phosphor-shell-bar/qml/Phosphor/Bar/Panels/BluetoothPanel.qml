@@ -283,7 +283,7 @@ QuickDetailFrame {
             } else if (root.requestId) {
                 root.requestId = 0;
                 root.cancel();
-                root.notice = qsTr("Pairing was cancelled by the device.");
+                root.notice = qsTr("Pairing was canceled by the device.");
             }
         }
         function onReleased(): void {

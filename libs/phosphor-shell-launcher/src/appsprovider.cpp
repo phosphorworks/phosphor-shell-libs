@@ -294,7 +294,7 @@ bool AppsProvider::activate(const QString& resultId, Activation activation)
             return launch(entry);
         }
     }
-    qCWarning(lcApps) << "activate: offered result" << resultId << "no longer in the catalogue";
+    qCWarning(lcApps) << "activate: offered result" << resultId << "no longer in the catalog";
     return false;
 }
 
