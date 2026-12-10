@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
-# Pull request and main CI. The jobs (Arch, Lint, Nix) are the shared C++ CI
+# Pull request and main CI. The jobs (Arch, Fedora, Lint, Nix) are the shared C++ CI
 # of the workspace repository (.github/workflows/cpp-ci.yml), which says what
 # each one does. This file passes only what differs here.
 #
@@ -37,6 +37,8 @@ jobs:
       pin-file: cmake/PhosphorShellLibsDependencies.cmake
       # Run in the suite CI images of the packaging repository.
       ci-images: true
+      # An app that ships on Fedora builds these libraries.
+      fedora: true
       nix-verify: |
         libs=$(find result/lib -maxdepth 1 -name 'libPhosphor*.so*' | wc -l)
         echo "Shared libraries: $libs"

@@ -62,8 +62,8 @@ ctest --test-dir build -R <name>         # one test
 
 `phosphor-works:build` has the rest: the memory cap, the non-unity and no-PCH gate, the warning check and the offline
 archives. The first configure downloads the pinned phosphor-libs into `.cache/cpm`. CI is the shared C++ CI of
-the workspace repository (`cpp-ci.yml`): the `dev` preset on Arch with `QT_QPA_PLATFORM=offscreen`, and the Nix
-flake.
+the workspace repository (`cpp-ci.yml`): the `dev` preset on Arch and on Fedora 44 (Qt 6.11), with
+`QT_QPA_PLATFORM=offscreen`, and the Nix flake.
 
 ## Rules
 
