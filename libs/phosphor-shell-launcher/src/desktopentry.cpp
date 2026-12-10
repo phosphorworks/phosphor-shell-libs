@@ -146,7 +146,7 @@ bool parseBool(QStringView raw)
 
 // The locale fallback order the spec prescribes for `Key[LOCALE]`:
 // lang_COUNTRY.ENCODING@MODIFIER → lang_COUNTRY@MODIFIER → lang_COUNTRY →
-// lang@MODIFIER → lang → unlocalised. Encoding is always ignored.
+// lang@MODIFIER → lang → unlocalized. Encoding is always ignored.
 QStringList localeCandidates(const QString& locale)
 {
     if (locale.isEmpty()) {
@@ -207,7 +207,7 @@ QStringList localeCandidates(const QString& locale)
     return out;
 }
 
-// Pick the most specific localised value present for `key`, without
+// Pick the most specific localized value present for `key`, without
 // unescaping. List-valued keys need the raw text, because splitList does its
 // own unescape per element and a second pass over an already-unescaped value
 // consumes the backslash that was protecting a separator.
@@ -222,7 +222,7 @@ QString localisedRaw(const QHash<QString, QString>& group, const QString& key, c
     return group.value(key);
 }
 
-// Pick the most specific localised value present for `key`.
+// Pick the most specific localized value present for `key`.
 QString localised(const QHash<QString, QString>& group, const QString& key, const QStringList& locales)
 {
     for (const QString& loc : locales) {
@@ -294,7 +294,7 @@ std::optional<DesktopEntry> DesktopEntry::parse(const QString& filePath, const Q
         // Validated at the boundary. The spec's key is alphanumerics and
         // hyphens, optionally followed by a bracketed locale. Anything else
         // is a malformed line, and accepting it let a stray "Name[" shadow a
-        // real localised value in the lookup below.
+        // real localized value in the lookup below.
         if (!isValidKey(key)) {
             qCDebug(lcDesktopEntry) << "ignoring malformed key in" << filePath << ":" << line;
             continue;

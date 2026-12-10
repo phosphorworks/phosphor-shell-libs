@@ -39,7 +39,7 @@ namespace PhosphorServicePipeWire {
 //
 // A constexpr table mapping `cppName` to QML metadata would mechanise
 // this, but for 7 types it's over-engineering — this comment plus
-// localised review is the chosen contract.
+// localized review is the chosen contract.
 void registerQmlTypes()
 {
     // qmlRegisterType is process-global, not per-engine. Repeat calls

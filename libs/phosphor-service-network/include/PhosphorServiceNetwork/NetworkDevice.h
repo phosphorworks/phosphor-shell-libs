@@ -51,7 +51,7 @@ public:
     // see NetworkManager's NMDeviceType). Values are wire constants; the
     // enum is sparse (3 and 4 are unused upstream, and NM's OVS/WPAN/6LoWPAN
     // types at 24-28 are intentionally not modeled, so the table ends at
-    // Wireguard=29). Unrecognised raw values map to Unknown rather than
+    // Wireguard=29). Unrecognized raw values map to Unknown rather than
     // casting to an enumerator we don't declare.
     enum DeviceType {
         Unknown = 0,
@@ -81,7 +81,7 @@ public:
     Q_ENUM(DeviceType)
 
     // Mirrors org.freedesktop.NetworkManager.Device `State` (NMDeviceState).
-    // Values are sparse (multiples of ten); unrecognised raw values map to
+    // Values are sparse (multiples of ten); unrecognized raw values map to
     // UnknownState.
     enum DeviceState {
         UnknownState = 0,

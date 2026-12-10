@@ -149,7 +149,7 @@ bool ClipboardStore::save(const QList<ClipboardEntry>& entries) const
     QSet<QString> liveHashes;
     for (const ClipboardEntry& entry : entries) {
         if (entry.sensitive)
-            continue; // defence in depth: secrets never hit the disk.
+            continue; // defense in depth: secrets never hit the disk.
         const QString hash = blobHash(entry.content);
         liveHashes.insert(hash);
 

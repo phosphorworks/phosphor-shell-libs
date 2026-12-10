@@ -44,7 +44,7 @@ class PHOSPHORSERVICENETWORK_EXPORT NetworkHost : public QObject
 
 public:
     // Mirrors org.freedesktop.NetworkManager `Connectivity` (NMConnectivityState).
-    // Contiguous 0..4; unrecognised raw values map to UnknownConnectivity.
+    // Contiguous 0..4; unrecognized raw values map to UnknownConnectivity.
     enum Connectivity {
         UnknownConnectivity = 0,
         NoConnectivity = 1,

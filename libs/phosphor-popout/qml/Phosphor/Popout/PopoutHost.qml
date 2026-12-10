@@ -603,7 +603,7 @@ FocusScope {
                     // Center on the widget, then keep the whole frame on screen.
                     // The clamp is what makes this usable for the rightmost bar
                     // widgets, whose center is close enough to the edge that a
-                    // raw centring would hang half the panel off the output.
+                    // raw centering would hang half the panel off the output.
                     // Math.min is applied BEFORE Math.max so that a frame wider
                     // than the usable width lands at barInset rather than at a
                     // negative x: the min would otherwise win and push it left.

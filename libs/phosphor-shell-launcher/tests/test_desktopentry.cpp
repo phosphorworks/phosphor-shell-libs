@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // DesktopEntry parser + scanner over the fixture tree in fixtures/.
-// Pins the spec behaviors a launcher actually depends on: localisation
+// Pins the spec behaviors a launcher actually depends on: localization
 // fallback, list splitting with escaped semicolons, Exec quoting and
 // field-code stripping, TryExec rejection, NoDisplay/Hidden filtering,
 // OnlyShowIn/NotShowIn against the current desktop, and first-directory-
@@ -70,7 +70,7 @@ void TestDesktopEntry::localisesWithTheSpecFallbackOrder()
     auto de = DesktopEntry::parse(path, QStringLiteral("de_DE.UTF-8"));
     QVERIFY(de.has_value());
     QCOMPARE(de->name, QStringLiteral("Katze"));
-    // Keywords localise the same way, and the list keeps an escaped
+    // Keywords localize the same way, and the list keeps an escaped
     // semicolon inside an item.
     QCOMPARE(de->keywords, (QStringList{QStringLiteral("terminal"), QStringLiteral("a;b")}));
     // An ESCAPED BACKSLASH before the separator is a different case, and the
@@ -81,7 +81,7 @@ void TestDesktopEntry::localisesWithTheSpecFallbackOrder()
     auto fr_kw = DesktopEntry::parse(path, QStringLiteral("fr_FR"));
     QVERIFY(fr_kw.has_value());
     QCOMPARE(fr_kw->keywords, (QStringList{QStringLiteral("a\\"), QStringLiteral("b")}));
-    // An unrelated locale falls through to the unlocalised value.
+    // An unrelated locale falls through to the unlocalized value.
     auto fr = DesktopEntry::parse(path, QStringLiteral("fr_FR"));
     QVERIFY(fr.has_value());
     QCOMPARE(fr->name, QStringLiteral("kitty"));
@@ -100,7 +100,7 @@ void TestDesktopEntry::localisesALocaleNameCarryingAScriptSubtag()
     QCOMPARE(sr->name, QStringLiteral("Maca"));
 
     // The plain shape still works, and an unrelated locale still falls all
-    // the way back to the unlocalised name.
+    // the way back to the unlocalized name.
     auto de = DesktopEntry::parse(path, QStringLiteral("de_AT"));
     QVERIFY(de.has_value());
     QCOMPARE(de->name, QStringLiteral("Katze"));
@@ -150,7 +150,7 @@ void TestDesktopEntry::execArgsResolveQuotingAndDropFieldCodes()
 //
 // The malformed key here is along for the ride. The parser validates key
 // names as boundary hygiene, but a stray bracket cannot actually shadow a
-// real value through the localised lookup, so that half of this case is a
+// real value through the localized lookup, so that half of this case is a
 // smoke test rather than a regression guard.
 void TestDesktopEntry::malformedInputDoesNotCorruptTheEntry()
 {

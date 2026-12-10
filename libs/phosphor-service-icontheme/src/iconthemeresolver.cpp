@@ -210,7 +210,7 @@ public:
     mutable QMutex mutex;
     QString configuredTheme; ///< empty => autodetect
     QStringList searchPath; ///< from xdgIconSearchPath()
-    // `themeCache` and `resolvedCache` are both memoisation state.
+    // `themeCache` and `resolvedCache` are both memoization state.
     // The public API surface in IconThemeResolver.h declares
     // `iconForName(...) const` (theme resolution does not mutate
     // user-visible state). To honor that contract without lying
@@ -297,7 +297,7 @@ QMap<QString, QMap<QString, QString>> parseIniFile(const QString& path)
         }
         auto key = line.left(eq).trimmed();
         const auto value = line.mid(eq + 1).trimmed();
-        // Drop `key[lang]` localisation suffixes, we only care about
+        // Drop `key[lang]` localization suffixes, we only care about
         // the C locale for spec-defined keys (Size, Type, etc.).
         if (key.contains(QLatin1Char('['))) {
             continue;
@@ -650,7 +650,7 @@ QImage IconThemeResolver::iconForName(const QString& name, int size, int scale, 
         QImageReader reader(path);
         if (path.endsWith(QLatin1String(".svg"), Qt::CaseInsensitive)) {
             // SVGs render at any size: request the exact preferred
-            // size so we don't get a tiny default rasterisation.
+            // size so we don't get a tiny default rasterization.
             reader.setScaledSize(QSize(targetScale, targetScale));
         }
         img = reader.read();

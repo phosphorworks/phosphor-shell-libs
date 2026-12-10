@@ -254,7 +254,7 @@ PanelWindow {
     shadowSize: panel.paneReserve
 
     // Input region covers the pane only while it is open or in flight.
-    // Quantised, so a NumberAnimation does not issue a Wayland input-region
+    // Quantized, so a NumberAnimation does not issue a Wayland input-region
     // update per frame. `thickness` is deliberately not widened: that is
     // the exclusive zone, and growing it would shove tiled windows.
     // An external pane takes its own input on its own surface; the strip

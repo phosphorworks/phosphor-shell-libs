@@ -62,7 +62,7 @@ bool isAudioMediaClass(const QString& mc);
 
 /// Map a `list` subcommand kind ("sinks" | "sources" | "streams") to
 /// the matching set of media-class strings. Returns an empty set for
-/// any unrecognised kind — callers should treat that as "unknown kind"
+/// any unrecognized kind — callers should treat that as "unknown kind"
 /// and either reject pre-connect (main) or emit a diagnostic
 /// (cmdList). Centralizes the kind→media-class mapping so adding a
 /// new kind is a single-site edit instead of a lock-step pair across

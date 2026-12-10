@@ -165,7 +165,7 @@ QColor PaletteStore::token(const QString& name) const
     }
     // applyPalette normalizes every stored value to QColor before
     // insert, so a non-QColor variant here is a contract violation
-    // (direct map mutation, deserialisation skipping the normaliser,
+    // (direct map mutation, deserialization skipping the normalizer,
     // or memory corruption). Assert the invariant loudly in debug; the
     // qCWarning + default-return below are the belt-and-braces release
     // path where the assert compiles out.
@@ -363,7 +363,7 @@ PaletteStore::ApplyResult PaletteStore::applyParsedJson(const QJsonDocument& doc
 
 bool PaletteStore::loadFromFile(const QString& path)
 {
-    // Canonicalise once at the boundary. The watcher resolves relative
+    // Canonicalize once at the boundary. The watcher resolves relative
     // paths against CWD at watch-time, but reloadFromCurrentPath would
     // resolve m_sourcePath against CWD at reload-time. Any CWD change
     // between the load and a later reload (Qt FileDialogs, plugins,
@@ -437,13 +437,13 @@ bool PaletteStore::loadFromFile(const QString& path)
     // (new path → new palette). Otherwise paletteChanged would fire
     // with sourcePath still pointing at the prior source, then
     // sourcePathChanged would catch up on the next event-loop tick.
-    // Canonicalise the prior path before comparing so case-only
+    // Canonicalize the prior path before comparing so case-only
     // differences on case-insensitive mounts (and any post-load
     // symlink chain rewrite) don't read as a path move. The
     // incoming side is `absolutePath`, which we already resolved
     // through canonicalFilePath() (with an absoluteFilePath fallback)
     // at the top of this function, so no second round-trip needed.
-    // When the prior path fails to canonicalise (it was unlinked)
+    // When the prior path fails to canonicalize (it was unlinked)
     // the raw string is used as a deterministic fallback so the
     // comparison still terminates.
     //

@@ -58,7 +58,7 @@ Item {
     // Where base stop k (at k/3 on the full axis) lands inside the slice.
     // Stops outside the slice pin to the nearest end at the end's color,
     // which leaves the gradient with coincident equal-color stops there,
-    // a no-op for the rasteriser.
+    // a no-op for the rasterizer.
     function _pos(k) {
         return Math.max(0, Math.min(1, (k / 3 - _s0) / (_s1 - _s0)));
     }

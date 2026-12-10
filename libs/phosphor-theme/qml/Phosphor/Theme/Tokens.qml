@@ -87,7 +87,7 @@ QtObject {
     // ─── Typography ──────────────────────────────────────────────────────
     // Font-family is the system default. The shell respects the user's
     // system font choice rather than a hardcoded face. Size and weight
-    // are tokenised so widgets bind these instead of opening every Text
+    // are tokenized so widgets bind these instead of opening every Text
     // delegate to tune sizes.
     readonly property string font_family: Qt.application.font.family
     // Shell chrome faces. Manrope for display and UI, JetBrains

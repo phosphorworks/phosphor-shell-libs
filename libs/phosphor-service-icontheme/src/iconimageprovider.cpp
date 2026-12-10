@@ -83,7 +83,7 @@ QImage IconImageProvider::requestImage(const QString& id, QSize* size, const QSi
     // requestedSize is honored only when the caller asked for it
     // (i.e., sourceSize is set on the Image). The resolver already
     // produced the right size from `preferredIconSize`; rescaling
-    // here on top of that would compound interpolation artefacts.
+    // here on top of that would compound interpolation artifacts.
     if (requestedSize.isValid() && requestedSize != img.size()) {
         return img.scaled(requestedSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     }

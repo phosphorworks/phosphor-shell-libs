@@ -22,10 +22,10 @@ constexpr int kDefaultPostReadSettleMs = 80; // no env override: settle hint onl
 constexpr int kDefaultPostWriteSettleMs = 200;
 constexpr int kDefaultPostMetadataSettleMs = 500;
 constexpr int kDefaultConnectTimeoutMs = 2000;
-// Volume echo tolerance: the daemon may quantise the linear amplitude
+// Volume echo tolerance: the daemon may quantize the linear amplitude
 // on its way through SPA_PARAM_Props, so set-volume's predicate uses a
 // non-zero epsilon. Overridable via PHOSPHOR_PW_VOLUME_ECHO_EPSILON for
-// hosts whose daemon quantises more aggressively.
+// hosts whose daemon quantizes more aggressively.
 constexpr qreal kDefaultVolumeEchoEpsilon = 0.01;
 // Shutdown settle: small fixed budget for the loop thread to flush any
 // in-flight write before ~PipeWireConnection runs. Not env-overridable
@@ -51,10 +51,10 @@ qreal envOverrideDouble(const char* name, qreal fallback);
 /// scenarios can override without recompiling.
 int connectTimeoutMs();
 
-/// Volume-echo tolerance: daemons may quantise linear amplitude on
+/// Volume-echo tolerance: daemons may quantize linear amplitude on
 /// SPA_PARAM_Props, so the set-volume predicate uses a non-zero epsilon.
 /// Overridable via PHOSPHOR_PW_VOLUME_ECHO_EPSILON for hosts whose
-/// daemon quantises more aggressively.
+/// daemon quantizes more aggressively.
 qreal volumeEchoEpsilon();
 
 /// Post-write (volume/mute) settle deadline. Loaded CI hosts can extend

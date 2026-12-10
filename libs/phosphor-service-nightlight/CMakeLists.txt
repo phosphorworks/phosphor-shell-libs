@@ -55,7 +55,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # wlr-protocols (https://gitlab.freedesktop.org/wlroots/wlr-protocols),
 # unstable/wlr-gamma-control-unstable-v1.xml at commit
 # 1106a4a1c57562ddd438c547da4c0d6dc150d624. It keeps its own copyright and
-# licence text (HPND-sell-variant), which the generated code carries too.
+# license text (HPND-sell-variant), which the generated code carries too.
 
 set(_nl_proto_dir ${CMAKE_CURRENT_SOURCE_DIR}/protocols)
 set(_nl_gen_dir ${CMAKE_CURRENT_BINARY_DIR}/generated-protocols)

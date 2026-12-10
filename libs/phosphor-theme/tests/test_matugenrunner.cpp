@@ -185,7 +185,7 @@ void TestMatugenRunner::run_normalisesRelativePathToAbsolute()
 {
     // Flag-injection hardening: a wallpaper named "-foo.jpg" passed as
     // a relative path would otherwise be parsed by matugen's clap as a
-    // flag. run() canonicalises to an absolute "/..." path before the
+    // flag. run() canonicalizes to an absolute "/..." path before the
     // subprocess sees it. We can observe this only through the failed
     // signal's payload, since the sync-success path requires a real
     // binary, so we point matugenBinary at /nonexistent to force a

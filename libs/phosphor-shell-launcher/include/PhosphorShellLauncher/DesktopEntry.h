@@ -18,7 +18,7 @@ namespace PhosphorShellLauncher {
 //
 // Hand-parsed rather than through QSettings' IniFormat, which mangles
 // exactly the parts of the spec a launcher relies on: it splits
-// `;`-separated list values, drops localised `Name[de]` keys, and
+// `;`-separated list values, drops localized `Name[de]` keys, and
 // unescapes nothing. KService is not a dependency of this tree.
 struct PHOSPHORSHELLLAUNCHER_EXPORT DesktopEntry
 {
@@ -28,7 +28,7 @@ struct PHOSPHORSHELLLAUNCHER_EXPORT DesktopEntry
     QString id;
     // Absolute path of the file this came from.
     QString filePath;
-    // Name and the optional secondary lines, already localised for the
+    // Name and the optional secondary lines, already localized for the
     // locale the parser was given.
     QString name;
     QString genericName;
@@ -64,9 +64,9 @@ struct PHOSPHORSHELLLAUNCHER_EXPORT DesktopEntry
     // shows everything that has no OnlyShowIn.
     [[nodiscard]] bool showsOn(const QStringList& currentDesktop) const;
 
-    // Parse one file. `locale` picks the localised Name/GenericName/Comment
-    // per the spec's fallback order ("de_DE" → "de" → unlocalised); pass
-    // an empty locale for the unlocalised strings. Returns nullopt for a
+    // Parse one file. `locale` picks the localized Name/GenericName/Comment
+    // per the spec's fallback order ("de_DE" → "de" → unlocalized); pass
+    // an empty locale for the unlocalized strings. Returns nullopt for a
     // file that is unreadable, has no [Desktop Entry] group, is not
     // Type=Application, has no Name, or names a TryExec that cannot be
     // found on PATH (the spec's "treat as if it did not exist").
