@@ -52,7 +52,7 @@ QByteArray serialisePalette(const QVariantMap& tokens)
         const QColor c = it.value().value<QColor>();
         if (!c.isValid()) {
             std::cerr << "phosphor-theme-cli: dropping non-color token '" << it.key().toStdString()
-                      << "' from serialised palette\n";
+                      << "' from serialized palette\n";
             continue;
         }
         const QString hex = c.alpha() == 255 ? c.name(QColor::HexRgb).toUpper() : c.name(QColor::HexArgb).toUpper();

@@ -170,7 +170,7 @@ int main(int argc, char** argv)
         out().flush();
     });
     QObject::connect(agent, &PolkitAgent::authenticationCancelled, &app, []() {
-        out() << "- request cancelled\n";
+        out() << "- request canceled\n";
         out().flush();
     });
 
