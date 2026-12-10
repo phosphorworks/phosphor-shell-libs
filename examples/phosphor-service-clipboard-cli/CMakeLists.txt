@@ -6,9 +6,9 @@
 # `list` prints the persisted history, and `copy <n>` re-applies an entry to the
 # selection. It runs under the phosphorwayland QPA shell integration
 # (registerLayerShellPlugin, before QGuiApplication) so the data-control
-# protocol is live. Pinned to Qt6 6.6 so it builds stand-alone from this
+# protocol is live. Pinned to Qt6 6.11 so it builds stand-alone from this
 # directory too.
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui)
 
 add_executable(phosphor-service-clipboard-cli
     main.cpp

@@ -7,9 +7,9 @@
 #
 # Acceptance harness for the read path (list, get) and the write path (set)
 # against real sysfs backlights + logind. Doubles as the worked C++ example
-# for callers learning the lib. Pinned to Qt6 6.6 so it builds stand-alone
+# for callers learning the lib. Pinned to Qt6 6.11 so it builds stand-alone
 # from this directory too.
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core)
 
 add_executable(phosphor-service-brightness-cli
     main.cpp

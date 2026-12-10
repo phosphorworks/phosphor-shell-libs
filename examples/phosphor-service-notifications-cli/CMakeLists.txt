@@ -7,10 +7,10 @@
 #
 # Both a server (watch: own the name, log incoming Notify + close events) and a
 # client (send / close / info: call the running daemon over D-Bus). Doubles as
-# the worked C++ example for callers learning the lib. Pinned to Qt6 6.6 so it
+# the worked C++ example for callers learning the lib. Pinned to Qt6 6.11 so it
 # builds stand-alone from this directory too. DBus is linked directly for the
 # client-side QDBusInterface calls.
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core DBus)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core DBus)
 
 add_executable(phosphor-service-notifications-cli
     main.cpp

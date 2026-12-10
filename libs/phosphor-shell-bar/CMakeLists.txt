@@ -35,7 +35,7 @@ endif()
 # type, so the static qml
 # plugin's dependency walk resolves Qt6::QuickShapes here and warns at
 # configure time without it.
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes)
 
 # Kirigami.Icon resolves freedesktop icon NAMES through QIcon::fromTheme and
 # tints them via isMask; the shell's own image provider only serves the
@@ -67,9 +67,7 @@ if(NOT TARGET PhosphorShellWidgets::PhosphorShellWidgetsQml)
     find_package(PhosphorShellWidgets CONFIG QUIET)
 endif()
 
-if(COMMAND qt_policy)
-    qt_policy(SET QTP0001 NEW)
-endif()
+qt_policy(SET QTP0001 NEW)
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 

@@ -8,11 +8,9 @@
 # widget for each id. Proves the registry pattern without involving
 # the plugin loader (that's the sibling plugin-demo).
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2)
 
-if(COMMAND qt_policy)
-    qt_policy(SET QTP0001 NEW)
-endif()
+qt_policy(SET QTP0001 NEW)
 
 # Bundle the demo QML + C++ glue into a static QML module so
 # qmlcachegen runs on the .qml files and resources are reachable via

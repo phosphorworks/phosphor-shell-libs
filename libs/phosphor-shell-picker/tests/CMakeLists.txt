@@ -6,7 +6,7 @@
 # directory), the retint controller against a fake runner and the real
 # PaletteStore, and the preset list over a fixture palette directory.
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Test)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Test)
 
 # Shared test isolation: a private D-Bus session plus a per-target XDG
 # sandbox. Guarded so a standalone configure of this library still works

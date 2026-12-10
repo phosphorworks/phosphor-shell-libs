@@ -5,7 +5,7 @@
 # .desktop parser; the scanner tests read the fixture tree under
 # fixtures/, whose path is compiled in so ctest needs no working directory.
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Test)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Test)
 
 # Shared test isolation: a private D-Bus session plus a per-target XDG
 # sandbox. Guarded so a standalone `git subtree split` configure of this
@@ -60,7 +60,7 @@ phosphorshelllauncher_add_test(test_windowsprovider)
 # so it cannot join the guiless helper above: that helper's binaries are
 # deliberately QCoreApplication-only, which is what pins the headless
 # refusal in test_calculatorprovider.
-find_package(Qt6 6.6 REQUIRED COMPONENTS Gui)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Gui)
 add_executable(test_calculatorprovider_clipboard test_calculatorprovider_clipboard.cpp)
 target_compile_features(test_calculatorprovider_clipboard PRIVATE cxx_std_20)
 target_link_libraries(test_calculatorprovider_clipboard
@@ -81,7 +81,7 @@ endif()
 # The surface's keyboard contract, as a QtQuickTest over a fake model.
 # Links the Phosphor.Launcher module + its registrar, plus the modules it
 # imports and their registrars, so the QML engine resolves every import.
-find_package(Qt6 6.6 REQUIRED COMPONENTS Gui Qml Quick QuickShapes QuickTest)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Gui Qml Quick QuickShapes QuickTest)
 add_executable(test_phosphor_shell_launcher_qml tst_launcher_qml.cpp)
 target_compile_features(test_phosphor_shell_launcher_qml PRIVATE cxx_std_20)
 target_link_libraries(test_phosphor_shell_launcher_qml

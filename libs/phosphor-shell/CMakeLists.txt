@@ -41,9 +41,7 @@ find_package(Qt6 ${PHOSPHORSHELL_QT_MIN} REQUIRED COMPONENTS Core Gui Quick Qml 
 # module resource prefix. Mirrors the same opt-in phosphor-theme's
 # CMakeLists.txt does; required so qt_add_qml_module below produces
 # resource URLs that match the module URI cleanly.
-if(COMMAND qt_policy)
-    qt_policy(SET QTP0001 NEW)
-endif()
+qt_policy(SET QTP0001 NEW)
 if(NOT TARGET Qt6::WaylandClientPrivate)
     find_package(Qt6WaylandClientPrivate REQUIRED)
 endif()

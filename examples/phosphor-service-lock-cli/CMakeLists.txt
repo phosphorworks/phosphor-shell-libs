@@ -6,8 +6,8 @@
 # and prints success/failure (no compositor needed); `supported` reports whether
 # the compositor advertises ext-session-lock-v1, queried under the phosphorwayland
 # QPA shell integration (registerLayerShellPlugin, before QGuiApplication). Pinned
-# to Qt6 6.6 so it builds stand-alone from this directory too.
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui)
+# to Qt6 6.11 so it builds stand-alone from this directory too.
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui)
 
 add_executable(phosphor-service-lock-cli
     main.cpp

@@ -6,11 +6,9 @@
 # an IPC client (`<app>ctl call osd.show <kind> <value>`). The four built-in OSDs are
 # supplied by OSDController's Registry<IOSDFactory>.
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 QuickShapes)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 QuickShapes)
 
-if(COMMAND qt_policy)
-    qt_policy(SET QTP0001 NEW)
-endif()
+qt_policy(SET QTP0001 NEW)
 
 # Directory-scope suppression of -Wmissing-include-dirs. AUTOMOC does not create
 # <target>_autogen/include for a module with no Q_OBJECT source, and cc1plus

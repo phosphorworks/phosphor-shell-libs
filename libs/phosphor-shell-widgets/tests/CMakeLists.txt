@@ -7,7 +7,7 @@
 # the module libraries and their plugin registrars) so the QML engine the
 # runner spins up can resolve `import Phosphor.Widgets` / `Phosphor.Theme`.
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Qml Quick QuickTest)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickTest)
 
 # Shared test isolation: a private D-Bus session (so a test that touches D-Bus
 # cannot activate the INSTALLED daemon, which then holds the test's stdout pipe

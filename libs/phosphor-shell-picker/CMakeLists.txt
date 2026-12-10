@@ -43,9 +43,7 @@ if(NOT TARGET PhosphorPaths::PhosphorPaths)
     find_package(PhosphorPaths CONFIG REQUIRED)
 endif()
 
-if(COMMAND qt_policy)
-    qt_policy(SET QTP0001 NEW)
-endif()
+qt_policy(SET QTP0001 NEW)
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 

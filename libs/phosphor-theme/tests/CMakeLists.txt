@@ -64,7 +64,7 @@ phosphortheme_add_test(test_fontfaces)
 # engine with the Phosphor.Theme module registered: a static QML module ships
 # both a library and a plugin registrar, and without the registrar the
 # `import Phosphor.Theme` in the .qml cases cannot resolve.
-find_package(Qt6 6.6 QUIET COMPONENTS Qml Quick QuickTest)
+find_package(Qt6 6.11 QUIET COMPONENTS Qml Quick QuickTest)
 if(TARGET Qt6::QuickTest AND TARGET PhosphorThemeQml)
     add_executable(test_phosphor_theme_qml tst_theme_qml.cpp)
     target_compile_features(test_phosphor_theme_qml PRIVATE cxx_std_20)

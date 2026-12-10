@@ -10,16 +10,16 @@
 # documentation: the source is the worked example for callers
 # wondering how to use the lib from C++.
 
-# The CLI inherits QT_MIN_VERSION (currently 6.6.0) from the parent
-# CMakeLists. We pin Qt6 6.6 explicitly here so the example builds
+# The CLI inherits QT_MIN_VERSION (currently 6.11.0) from the parent
+# CMakeLists. We pin Qt6 6.11 explicitly here so the example builds
 # stand-alone from this directory too — no implicit cross-file coupling.
 # QT_DISABLE_DEPRECATED_BEFORE is not set per-target either here or in
 # the parent project; the rest of the tree relies on Qt's default
 # deprecation scoping. Documented so a future maintainer adding a project-
-# wide QT_DISABLE_DEPRECATED_BEFORE knob (e.g. to harden against Qt6.7+
+# wide QT_DISABLE_DEPRECATED_BEFORE knob (e.g. to harden against newer Qt
 # deprecations) knows this target inherits the parent's choice without an
 # explicit override.
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core)
 
 add_executable(phosphor-service-pipewire-cli
     main.cpp

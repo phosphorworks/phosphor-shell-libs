@@ -47,13 +47,9 @@ if(NOT TARGET PhosphorTheme::PhosphorThemeQml)
     find_package(PhosphorTheme CONFIG QUIET)
 endif()
 
-# Qt 6.5+ resource-prefix policy. NEW = use `:/qt/qml/` as the QML
-# module resource prefix. The `qt_policy` command is what we actually
-# need; it's available on every Qt CMake build new enough to publish
-# the QTP0001 policy.
-if(COMMAND qt_policy)
-    qt_policy(SET QTP0001 NEW)
-endif()
+# Resource-prefix policy. NEW = use `:/qt/qml/` as the QML module resource
+# prefix.
+qt_policy(SET QTP0001 NEW)
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 

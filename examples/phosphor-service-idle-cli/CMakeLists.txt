@@ -7,8 +7,8 @@
 # while to show the ladder disarm. It runs under the phosphorwayland QPA shell
 # integration (registerLayerShellPlugin, before QGuiApplication) so the
 # ext-idle-notify-v1 protocol is live; trigger stages by leaving input idle.
-# Pinned to Qt6 6.6 so it builds stand-alone from this directory too.
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui)
+# Pinned to Qt6 6.11 so it builds stand-alone from this directory too.
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui)
 
 add_executable(phosphor-service-idle-cli
     main.cpp
