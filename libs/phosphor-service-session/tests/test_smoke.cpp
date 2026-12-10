@@ -75,7 +75,7 @@ private Q_SLOTS:
         // Unasserted, a regression that opened the gate would turn this slot
         // into a real PowerOff() call the moment it ran against a bus where
         // the name resolved. The bogus service name is the second line of
-        // defence, not the first, and only the first one is the contract.
+        // defense, not the first, and only the first one is the contract.
         QCOMPARE(host.canSuspend(), SessionHost::Availability::Unknown);
         QCOMPARE(host.canHibernate(), SessionHost::Availability::Unknown);
         QCOMPARE(host.canHybridSleep(), SessionHost::Availability::Unknown);

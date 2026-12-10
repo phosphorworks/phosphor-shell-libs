@@ -27,7 +27,7 @@ struct PHOSPHORSHELLLAUNCHER_EXPORT FuzzyMatch
 // user who lives in fzf expects. Every pattern character must appear in
 // the candidate in order; the score rewards matches at word boundaries
 // (after whitespace, a delimiter, a non-word character, or at a camelCase
-// / letter-to-digit transition), rewards consecutive runs, and penalises
+// / letter-to-digit transition), rewards consecutive runs, and penalizes
 // gaps. The first pattern character's boundary bonus is doubled, so
 // "fire" prefers "Firefox" over "sunfire".
 //

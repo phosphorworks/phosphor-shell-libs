@@ -36,14 +36,14 @@ namespace PhosphorTheme {
 // `paletteChanged` fires once per reload that actually changed at least
 // one token. Use `resetToDefaults()` for a true replace-with-defaults.
 //
-// Path handling: `loadFromFile(path)` canonicalises through
+// Path handling: `loadFromFile(path)` canonicalizes through
 // QFileInfo::canonicalFilePath() before storing as the watched source,
 // so symlinks are resolved to their target. A passed-in symlink to a
 // palette file will have the underlying target file watched, not the
 // symlink itself. This is by design: hot-reload should track the file
 // whose contents change, not an indirection that may swap targets
 // without notifying the watcher. When canonicalFilePath() returns
-// empty (the path doesn't exist yet, or canonicalisation can't
+// empty (the path doesn't exist yet, or canonicalization can't
 // resolve the target), loadFromFile falls back to
 // QFileInfo::absoluteFilePath() so the subsequent open() still
 // surfaces the user-visible path in any error message. No base-dir

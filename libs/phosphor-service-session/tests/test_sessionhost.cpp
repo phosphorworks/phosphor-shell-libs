@@ -295,7 +295,7 @@ private Q_SLOTS:
         m_bus.unregisterService(QLatin1String(kService));
     }
 
-    // Each Can* string maps to the matching Availability; an unrecognised string
+    // Each Can* string maps to the matching Availability; an unrecognized string
     // maps to Unknown (never a spurious Yes).
     void capabilitiesReflectLogind()
     {
@@ -305,7 +305,7 @@ private Q_SLOTS:
         manager.halt = QStringLiteral("challenge");
         manager.suspend = QStringLiteral("na");
         manager.hibernate = QStringLiteral("yes");
-        manager.hybridSleep = QStringLiteral("gibberish"); // unrecognised -> Unknown
+        manager.hybridSleep = QStringLiteral("gibberish"); // unrecognized -> Unknown
         manager.suspendThenHibernate = QStringLiteral("challenge");
         registerManager(manager);
 

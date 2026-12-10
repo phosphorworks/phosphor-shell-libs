@@ -68,7 +68,7 @@ BarWidget {
             return "network-offline";
         if (root.cellular)
             // "network-modem" is the generic freedesktop name a theme
-            // actually ships; breeze has only the parameterised
+            // actually ships; breeze has only the parameterized
             // network-mobile-<level> family, so that name resolves to
             // nothing and falls back to the unknown-icon glyph.
             return "network-modem";

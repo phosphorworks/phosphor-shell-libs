@@ -15,7 +15,7 @@ namespace {
 
 // Whitelist QMetaTypes that survive a round-trip through QVariantMap →
 // JSON (the persistence backend). Anything else is silently dropped at
-// save time so we never persist unserialisable handles, QObject*, etc.
+// save time so we never persist unserializable handles, QObject*, etc.
 bool isJsonSerializable(int typeId)
 {
     switch (typeId) {

@@ -442,7 +442,7 @@ void PlacementMapScreen::rebuildFromSource()
     }
     // Labels: app id and title per window, fetched once per window and
     // shared across screens. Cells whose window has not answered yet are
-    // published unlabelled and re-resolved when the answer lands.
+    // published unlabeled and re-resolved when the answer lands.
     applyMetadata(m_resolved, m_map->windowMetadata());
     m_resolvedWindows = m_sourceWindows.isEmpty() ? m_resolved : m_sourceWindows;
     if (m_mode == Snapping) {
@@ -889,7 +889,7 @@ void PlacementMap::requestMetadata(const QString& windowId)
         // (appId, title), plus whatever a later daemon appends after them.
         QDBusPendingReply<QString, QString> reply = *w;
         if (reply.isError()) {
-            // Older daemon: cells stay unlabelled, and nothing is asked again.
+            // Older daemon: cells stay unlabeled, and nothing is asked again.
             latchUnknownMethod(m_caps.windowMetadata, reply.error());
             return;
         }

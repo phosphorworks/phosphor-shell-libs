@@ -13,7 +13,7 @@ https://www.freedesktop.org/wiki/Specifications/StatusNotifierItem/
     <interface name="org.kde.StatusNotifierWatcher">
         <!-- Items: a tray icon registers itself with either its bus name
              (":1.42") or a full object path on its own connection. The
-             Watcher canonicalises the entry to "service/path" and
+             Watcher canonicalizes the entry to "service/path" and
              rebroadcasts via the RegisteredStatusNotifierItems property. -->
         <method name="RegisterStatusNotifierItem">
             <arg name="service" type="s" direction="in"/>

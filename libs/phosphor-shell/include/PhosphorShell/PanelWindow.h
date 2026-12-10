@@ -83,7 +83,7 @@ class PHOSPHORSHELL_EXPORT PanelWindow : public QQuickItem
     /// alpha cutout — the panel's wl_surface remains rectangular and
     /// the compositor blends whatever's behind the carved region
     /// (wallpaper / other windows) into the cutout pixels, giving
-    /// the "desktop flows around the panel" look popularised by
+    /// the "desktop flows around the panel" look popularized by
     /// Quickshell/Noctalia shells. Which corners are carved depends
     /// on the panel's edge: Top → bottom-left + bottom-right; the
     /// shader is responsible for matching the panel's orientation.

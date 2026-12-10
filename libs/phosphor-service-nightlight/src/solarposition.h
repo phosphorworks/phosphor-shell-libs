@@ -16,7 +16,7 @@ namespace PhosphorServiceNightLight {
 ///
 /// The low-precision solar coordinates of the Astronomical Almanac (as given
 /// in its section C, "Low precision formulas for the Sun") and the Greenwich
-/// mean sidereal time of the IAU 1982 expression, linearised.
+/// mean sidereal time of the IAU 1982 expression, linearized.
 [[nodiscard]] double solarElevation(double latitude, double longitude, const QDateTime& when);
 
 } // namespace PhosphorServiceNightLight

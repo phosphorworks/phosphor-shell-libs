@@ -142,12 +142,12 @@ int cmdSetVolume(PhosphorServicePipeWire::PipeWireConnection& conn, const QStrin
     // is unambiguous.
     const qreal linear = pct / 100.0;
     // Verify the daemon echoed our new pod. Use a tolerant epsilon
-    // because the daemon may quantise the linear amplitude on its way
+    // because the daemon may quantize the linear amplitude on its way
     // through SPA_PARAM_Props. waitForPropsEchoAndVerify re-arms on
     // unrelated emissions so a parallel app tweaking another channel
     // can't cause an early-quit. Epsilon is env-overridable via
     // PHOSPHOR_PW_VOLUME_ECHO_EPSILON for hosts with aggressive
-    // quantisation.
+    // quantization.
     const qreal volumeEpsilon = PhosphorPipeWireCli::volumeEchoEpsilon();
     // Capture the matched snapshot inside the predicate so a later
     // unrelated propsChanged can't clobber the values we print. Without

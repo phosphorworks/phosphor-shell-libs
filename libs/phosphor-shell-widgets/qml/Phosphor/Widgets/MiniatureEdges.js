@@ -64,7 +64,7 @@ function _cellEdges(c) {
 // earlier `yy * 4 + xx` let x win whenever two rows sat closer than 0.25
 // apart, which is any map of four or more rows and every staggered one.
 // Compared field by field instead, so there is no multiplier to get wrong.
-// Positions are quantised to Quantum, so anything closer than that is the
+// Positions are quantized to Quantum, so anything closer than that is the
 // same row and falls through to x.
 function _readingY(e) {
     return e.o === "h" ? e.pos : e.start;
@@ -83,7 +83,7 @@ function _byReading(a, b) {
 }
 
 // Reduce a cell list ({x, y, w, h, occupied} each) to merged edges in
-// reading order, each with a key of orientation + quantised position +
+// reading order, each with a key of orientation + quantized position +
 // its index among the spans at that position.
 function edgesFor(cells) {
     var raw = [];
@@ -92,7 +92,7 @@ function edgesFor(cells) {
         for (var j = 0; j < four.length; ++j)
             raw.push(four[j]);
     }
-    // Group by orientation + quantised position, then merge overlapping or
+    // Group by orientation + quantized position, then merge overlapping or
     // touching spans within a group into one edge.
     var groups = {};
     var order = [];

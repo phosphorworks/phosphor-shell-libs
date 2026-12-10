@@ -64,7 +64,7 @@ public:
     // Always the C locale, even where the user's locale groups digits or
     // uses a decimal comma. This string is both what the row shows and what
     // activation copies, and a grouped "1 234,5" is not something that can be
-    // pasted into a shell or another calculator. Localising the display would
+    // pasted into a shell or another calculator. Localizing the display would
     // mean carrying two strings; the pasteable one wins.
     //
     // The INPUT side is not symmetric: the parser accepts the reader's own

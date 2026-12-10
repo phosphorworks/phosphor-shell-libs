@@ -77,7 +77,7 @@ void PipeWireConnection::Private::LoopThread::run()
     // release-store-after-destroy below would also be a TOCTOU UAF
     // window even if we ordered store-before-destroy — the destructor
     // could still grab the pointer post-store-pre-destroy. The lock
-    // is the only correct serialiser.
+    // is the only correct serializer.
     {
         QMutexLocker locker(&owner->loopMutex);
         pw_main_loop_destroy(createdLoop);

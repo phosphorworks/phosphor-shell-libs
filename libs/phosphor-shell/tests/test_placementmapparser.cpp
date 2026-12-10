@@ -386,7 +386,7 @@ private Q_SLOTS:
         applyMetadata(cells, meta);
         QCOMPARE(cells[0].appId, QStringLiteral("org.kde.konsole"));
         QCOMPARE(cells[0].title, QStringLiteral("Shell"));
-        // A window the table does not know is unlabelled, not stale.
+        // A window the table does not know is unlabeled, not stale.
         QVERIFY(cells[1].appId.isEmpty());
         QVERIFY(cells[1].title.isEmpty());
         const QVariantMap m = toVariantList(cells)[0].toMap();

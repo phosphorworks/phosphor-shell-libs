@@ -33,7 +33,7 @@ struct Tristimulus
 
 // The CIE 1931 color matching functions, Wyman, Sloan and Shirley's
 // multi-lobe fit (JCGT 2(2), 2013, equation 2). @p nm is the wavelength in
-// nanometres.
+// nanometers.
 Tristimulus matching(double nm)
 {
     return {
