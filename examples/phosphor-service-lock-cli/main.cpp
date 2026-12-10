@@ -160,7 +160,7 @@ int main(int argc, char** argv)
             } else if (!arg.startsWith(QLatin1Char('-')) && user.isEmpty()) {
                 user = arg;
             } else {
-                QTextStream(stderr) << "unrecognised argument: " << arg << '\n';
+                QTextStream(stderr) << "unrecognized argument: " << arg << '\n';
                 return kUsage;
             }
         }
