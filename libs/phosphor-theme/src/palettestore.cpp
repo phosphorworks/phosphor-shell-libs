@@ -9,7 +9,7 @@
 // drift between any pair of callers that inspect a parsed payload.
 //
 // extractValidTokens wraps extractTokensOrEmpty (shape probe) and
-// adds the QColor-parse pass, returning the normalised QVariantMap
+// adds the QColor-parse pass, returning the normalized QVariantMap
 // both callers consume. The two file-backed entry points share the
 // parse + applyParsedDocWithLoadError step (identical diagnostic
 // wording): loadFromFile does its own preflight read to avoid
@@ -163,7 +163,7 @@ QColor PaletteStore::token(const QString& name) const
     if (it == m_palette.constEnd()) {
         return QColor();
     }
-    // applyPalette normalises every stored value to QColor before
+    // applyPalette normalizes every stored value to QColor before
     // insert, so a non-QColor variant here is a contract violation
     // (direct map mutation, deserialisation skipping the normaliser,
     // or memory corruption). Assert the invariant loudly in debug; the
@@ -269,7 +269,7 @@ QJsonObject PaletteStore::extractTokensOrEmpty(const QJsonDocument& doc, ApplyRe
 std::optional<QVariantMap> PaletteStore::extractValidTokens(const QJsonDocument& doc, ApplyResult& outError)
 {
     // Single QColor-parse pass over the wrapped/flat token map. Both
-    // the validator and the merger consume this normalised map so the
+    // the validator and the merger consume this normalized map so the
     // accept set is identical by construction (no per-call-site
     // QColor probes that could drift on a future regex tweak). The
     // returned map can be empty: callers must distinguish "shape
@@ -342,7 +342,7 @@ PaletteStore::ApplyResult PaletteStore::applyParsedJson(const QJsonDocument& doc
     // loadFromJson performs its own inline extractValidTokens + commit;
     // this function is the file-load / hot-reload entry that routes
     // through the same helper, so every path observes identical
-    // accept-set behaviour.
+    // accept-set behavior.
     //
     // Contract dependency: when extractValidTokens returns Ok, the
     // optional is guaranteed engaged (see its declaration). The
@@ -405,7 +405,7 @@ bool PaletteStore::loadFromFile(const QString& path)
     // both sides so case-insensitive mounts (HFS+ bind-mount,
     // exFAT, NTFS surfaced through ntfs-3g, FAT32 USB sticks,
     // SMB/CIFS shares) treat the same logical file under different
-    // capitalisations as equal. Phosphor is Linux/Wayland-only,
+    // capitalizations as equal. Phosphor is Linux/Wayland-only,
     // but case-insensitive filesystems do appear on Linux hosts
     // (removable media, network shares, Windows interop mounts)
     // and the watcher must not churn when a path arrives differing
@@ -453,7 +453,7 @@ bool PaletteStore::loadFromFile(const QString& path)
     // new target's canonical path and read as a path move. There is
     // no way to detect "symlink stayed at same target" from path
     // strings alone post-rewrite; treating it as a move drops and
-    // re-arms the watcher, which is the safer behaviour anyway
+    // re-arms the watcher, which is the safer behavior anyway
     // (the new target is what the user is actually editing).
     const QString currentCanonical = m_sourcePath.isEmpty() ? QString() : QFileInfo(m_sourcePath).canonicalFilePath();
     const QString currentForCompare = currentCanonical.isEmpty() ? m_sourcePath : currentCanonical;
@@ -689,12 +689,12 @@ QString PaletteStore::sourcePath() const
 bool PaletteStore::applyPalette(const QVariantMap& tokens)
 {
     // Merge over the current palette: tokens absent from the new payload
-    // keep their previous value. This is the documented behaviour from
+    // keep their previous value. This is the documented behavior from
     // IThemeService::loadFromJson: missing tokens don't fall back to the
     // built-in default, because mid-session theme edits should preserve
     // any manual overrides the user had layered on top.
     //
-    // Normalise every incoming value to a QColor before storing. QML and
+    // Normalize every incoming value to a QColor before storing. QML and
     // matugen callers may hand us QString hex codes or QVariant(QColor);
     // collapsing both into a single QColor representation means token()
     // and palette[name] reads can rely on a uniform type. Values that

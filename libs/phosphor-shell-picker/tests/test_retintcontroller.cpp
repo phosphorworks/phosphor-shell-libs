@@ -91,7 +91,7 @@ private Q_SLOTS:
         QVERIFY(retint.isPreviewing());
         QTRY_COMPARE(runner.runs.size(), 1);
         QCOMPARE(runner.runs.first(), QStringLiteral("/c.png"));
-        // The previous run is cancelled before each new run.
+        // The previous run is canceled before each new run.
         QCOMPARE(runner.cancels, 1);
         QVERIFY(retint.isBusy());
     }
@@ -212,7 +212,7 @@ private Q_SLOTS:
         retint.clearPreview();
         QCOMPARE(runner.cancels, 2);
         QVERIFY(!retint.isBusy());
-        // The run it cancelled cannot land afterwards.
+        // The run it canceled cannot land afterwards.
         runner.finish(QStringLiteral("/w.png"),
                       {{QString::fromLatin1(TokenNames::Primary), QColor(QStringLiteral("#abcdef"))}});
         QCOMPARE(store.palette(), original);

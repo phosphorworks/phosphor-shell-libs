@@ -11,7 +11,7 @@
 // The underline is also what marks hover, by going to full opacity. The
 // first cut used a rounded translucent rectangle behind the row, which is
 // a filled state layer and exactly what R1 forbids: on a Phosphor surface
-// colour lives in strokes, bands and underlines, and depth is a stroke,
+// color lives in strokes, bands and underlines, and depth is a stroke,
 // never a fill.
 //
 // `current` marks the row that is already the case (the connected

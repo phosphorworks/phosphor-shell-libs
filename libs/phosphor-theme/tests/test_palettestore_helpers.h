@@ -6,7 +6,7 @@
 // translation units consume this header:
 //
 //   - test_palettestore.cpp           (defaults / applyTokens /
-//                                      resetToDefaults core behaviour
+//                                      resetToDefaults core behavior
 //                                      + loadFromJson slots)
 //   - test_palettestore_files.cpp     (loadFromFile slots)
 //   - test_palettestore_hotreload.cpp (hot-reload slots +

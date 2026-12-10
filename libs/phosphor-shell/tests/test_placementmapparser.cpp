@@ -3,7 +3,7 @@
 //
 // PlacementMapParser: the bus-free half of the bar's placement map. Every
 // case feeds the parser the JSON / struct shapes the daemon actually
-// serialises and checks the cells the map would draw.
+// serializes and checks the cells the map would draw.
 
 #include <PhosphorShell/PlacementMap.h>
 #include <PhosphorShell/PlacementMapParser.h>
@@ -36,7 +36,7 @@ private Q_SLOTS:
         QCOMPARE(cells[0].zoneNumber, 1);
         QCOMPARE(cells[0].label, QStringLiteral("Left"));
         QCOMPARE(cells[0].rect, QRectF(0, 0, 0.5, 1));
-        // Hue is the rail axis: the cell's horizontal centre.
+        // Hue is the rail axis: the cell's horizontal center.
         QCOMPARE(cells[0].t, 0.25);
         QCOMPARE(cells[1].t, 0.75);
         QVERIFY(!cells[0].occupied);
@@ -56,7 +56,7 @@ private Q_SLOTS:
     }
 
     // A layout counting its fixed zones in device pixels (#1160) is divided by
-    // the output's scale before the logical work area normalises it: 1200 x
+    // the output's scale before the logical work area normalizes it: 1200 x
     // 1315 device pixels at 1.25 are 960 x 1052 logical, half the width and
     // the full height. Without the scale such a zone cannot be placed, and a
     // logical layout ignores the scale altogether.
@@ -537,7 +537,7 @@ private Q_SLOTS:
     }
 
     // A desktop that cannot be replayed draws its window count as equal
-    // columns: occupied, keyed by window id, hued at their centres.
+    // columns: occupied, keyed by window id, hued at their centers.
     void stackedColumnsSplitTheWorkAreaEvenly()
     {
         QVERIFY(stackedColumns({}).isEmpty());

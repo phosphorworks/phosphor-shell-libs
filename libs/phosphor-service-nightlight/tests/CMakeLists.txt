@@ -25,7 +25,7 @@ function(_phosphorservicenightlight_register target)
     set_tests_properties(${target} PROPERTIES LABELS "phosphorservicenightlight")
 endfunction()
 
-# Colour temperature to white point and gamma table (the exported math).
+# Color temperature to white point and gamma table (the exported math).
 add_executable(test_phosphorservicenightlight_colortemperature test_colortemperature.cpp)
 target_link_libraries(test_phosphorservicenightlight_colortemperature
     PRIVATE Qt6::Test PhosphorServiceNightLight::PhosphorServiceNightLight

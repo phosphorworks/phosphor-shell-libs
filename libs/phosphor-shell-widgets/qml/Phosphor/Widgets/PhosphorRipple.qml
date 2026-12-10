@@ -18,7 +18,7 @@
 //       }
 //   }
 //
-// Both the resting state layer and the expanding press ripple honour
+// Both the resting state layer and the expanding press ripple honor
 // `radius`: the state layer is a rounded Rectangle, and the ripple is a
 // radial gradient painted inside a rounded-rect Shape. Neither relies on
 // Item.clip, which is a rectangular scissor and used to let the ripple
@@ -31,8 +31,8 @@ import Phosphor.Theme
 Item {
     id: root
 
-    // Foreground colour for both the state-layer overlay and the ripple.
-    // The host passes its resolved content colour so the overlay reads
+    // Foreground color for both the state-layer overlay and the ripple.
+    // The host passes its resolved content color so the overlay reads
     // correctly on any container.
     property color rippleColor: Theme.on_surface
     // Gate for the whole interaction. A disabled host sets this false:
@@ -96,7 +96,7 @@ Item {
         }
     }
 
-    // Expanding press ripple. Centred on the press point, grows to cover
+    // Expanding press ripple. Centered on the press point, grows to cover
     // the host, fades as it goes.
     //
     // The sweep is painted as a radial gradient inside a rounded-rect
@@ -115,7 +115,7 @@ Item {
     Shape {
         id: sweep
 
-        // Press-point centre, set by start() before each animation.
+        // Press-point center, set by start() before each animation.
         property real cx: 0
         property real cy: 0
         // Animated ripple radius, 0 up to `maxRadius`.
@@ -150,8 +150,8 @@ Item {
                 }
                 // The near-1.0 stop gives the disc a one-pixel-ish soft
                 // edge instead of a hard aliased rim. Beyond the last
-                // stop a radial gradient pads its final colour outward,
-                // so that colour must be a fully transparent version of
+                // stop a radial gradient pads its final color outward,
+                // so that color must be a fully transparent version of
                 // `rippleColor` (not "transparent", which pads black at
                 // zero alpha and fringes the edge dark).
                 GradientStop {

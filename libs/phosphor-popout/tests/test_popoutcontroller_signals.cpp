@@ -177,7 +177,7 @@ void TestPopoutControllerSignals::defaultScope_isCanonicalLiteral()
     // constructed requests, but that asserted QString implementation
     // detail (literal-pool interning) that can change across Qt
     // patch releases and across local-vs-static QStringLiteral sites.
-    // Behavioural equality is the contract; pin that.
+    // Behavioral equality is the contract; pin that.
     PopoutRequest a;
     PopoutRequest b;
     QCOMPARE(a.scope, QStringLiteral("default"));

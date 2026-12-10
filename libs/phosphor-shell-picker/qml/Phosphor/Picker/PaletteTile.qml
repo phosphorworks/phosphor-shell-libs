@@ -16,7 +16,7 @@ Item {
     id: tile
 
     property string name: ""
-    // Five colours, from ThemePresets.swatchesFor.
+    // Five colors, from ThemePresets.swatchesFor.
     property var swatches: []
     property bool selected: false
 

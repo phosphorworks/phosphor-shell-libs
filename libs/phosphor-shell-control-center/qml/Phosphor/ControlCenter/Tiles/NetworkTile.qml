@@ -10,7 +10,7 @@
 // set of property mirrors, not two connections' worth of traffic.
 //
 // The toggle governs the WIRELESS RADIO specifically, not NetworkManager's
-// global networking switch. Flipping the global switch from a tile labelled
+// global networking switch. Flipping the global switch from a tile labeled
 // Wi-Fi would take an ethernet link down with it.
 
 import QtQuick

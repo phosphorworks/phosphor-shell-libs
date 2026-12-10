@@ -13,7 +13,7 @@
 namespace PhosphorServiceSni {
 
 /// dbusmenu spec timestamps are unix-epoch milliseconds, truncated to
-/// 32 bits. Centralised so the four Event() call sites can't drift
+/// 32 bits. Centralized so the four Event() call sites can't drift
 /// (an earlier rev divided by 1000 and produced "stale" rejections
 /// on apps with focus-stealing prevention because the timestamps
 /// didn't match the platform's input-event clock).

@@ -4,7 +4,7 @@
 // Tests for PaletteStore. Covers the in-process API surface:
 //   - canonical defaults / static defaultPalette() accessor
 //   - loadFromJson (wrapped + flat shapes, merge contract, validation)
-//   - applyTokens (normalisation + no-op contracts)
+//   - applyTokens (normalization + no-op contracts)
 //   - resetToDefaults (clears source path, drops extra tokens, signal
 //     ordering)
 //
@@ -162,7 +162,7 @@ void TestPaletteStore::loadFromJson_failedAfterFileLoadPreservesSourcePath()
 
     // White-box assertion against the watcher's tracked paths —
     // matches the convention used by resetToDefaults_releasesDirectoryWatch.
-    // A purely behavioural test that routed through fileChanged /
+    // A purely behavioral test that routed through fileChanged /
     // directoryChanged would silently pass on a regression that
     // restored m_sourcePath on rollback but left the watcher
     // dropped: the handler short-circuits on m_sourcePath !=
@@ -264,7 +264,7 @@ void TestPaletteStore::applyTokens_emptyIsNoOp()
 void TestPaletteStore::applyTokens_normalisesStringHexToColor()
 {
     // QML and matugen callers may hand us hex strings rather than QColor
-    // values. applyPalette must normalise so token() returns a usable
+    // values. applyPalette must normalize so token() returns a usable
     // QColor regardless of the original variant type.
     PaletteStore s;
     QVariantMap tokens;

@@ -266,7 +266,7 @@ void PwNodeModel::Private::rebuildFromConnection()
         // must have a corresponding entry in `nodeWires` (the inserts
         // are paired inside wireNode + the snapshot/append paths).
         // If this fires we've leaked the wire pair somewhere.
-        // Release-build behaviour of this assert is benign by construction:
+        // Release-build behavior of this assert is benign by construction:
         // nodeWires.value() on a missing key yields a default-constructed empty
         // QList and the loop below is a no-op, so there is no separate runtime
         // guard to pair it with.
@@ -524,7 +524,7 @@ QVariant PwNodeModel::data(const QModelIndex& index, int role) const
 {
     // List models only have column 0. Guard explicitly so a caller
     // passing a wider QModelIndex (e.g. forwarded from a proxy that
-    // doesn't normalise) gets a sensible empty QVariant instead of an
+    // doesn't normalize) gets a sensible empty QVariant instead of an
     // index into the wrong column.
     if (!index.isValid() || index.column() != 0 || index.row() < 0 || index.row() >= d->nodes.size())
         return {};
@@ -596,7 +596,7 @@ QHash<int, QByteArray> PwNodeModel::roleNames() const
 // `setMediaClasses` would be a no-op anyway — and emitting
 // `mediaClassesChanged` from a constructor would notify observers
 // before the subclass is fully constructed. The friend declarations
-// in PwNodeModel.h authorise this direct reach into `d`.
+// in PwNodeModel.h authorize this direct reach into `d`.
 
 PwSinkModel::PwSinkModel(QObject* parent)
     : PwNodeModel(parent)

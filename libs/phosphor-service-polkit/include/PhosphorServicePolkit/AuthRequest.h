@@ -19,7 +19,7 @@ class PolkitAgent;
  * @brief One active PolicyKit authentication request, decoded from polkit's
  * `initiateAuthentication` callback.
  *
- * Owned by `PolkitAgent` (its parent). polkit serialises authentication, so at
+ * Owned by `PolkitAgent` (its parent). polkit serializes authentication, so at
  * most one of these is active at a time. The descriptive fields are fixed for
  * the life of the request (`CONSTANT`); only `selectedIdentity` is writable, so
  * a dialog can offer a chooser when the user may authenticate as more than one

@@ -426,7 +426,7 @@ PipeWireConnection::~PipeWireConnection()
 // pw_main_loop_destroy in between our load and our pw_loop_invoke, so
 // we'd hand a destroyed loop pointer to pw_loop_invoke. Hold loopMutex
 // across the load AND the invoke so the worker's destroy+null-store
-// stays serialised with us. No deadlock: the worker only acquires
+// stays serialized with us. No deadlock: the worker only acquires
 // loopMutex during post-pw_main_loop_run teardown, well outside this
 // path.
 void PipeWireConnection::connectToDaemon()

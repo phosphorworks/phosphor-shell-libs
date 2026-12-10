@@ -5,13 +5,13 @@
 // A column of words over your dimmed desktop. No dialog box and
 // no tiles: the surface is a full-screen layer with a void ground at
 // 60 % (a stand-in for a compositor dim, which no compositor gives yet), and
-// the six session actions are 24 px words down the left edge, coloured
+// the six session actions are 24 px words down the left edge, colored
 // on the state axis by how destructive they are (Lock cyan through Shut
 // down rose), each with its one-letter shortcut underlined. A 3 px
 // selection line on the screen's edge slides between words.
 //
 // The column sits on the edge the menu was summoned from, vertically
-// centred either way: the left edge for a keybind or an IPC call; the
+// centered either way: the left edge for a keybind or an IPC call; the
 // button's edge when the bar's power button opened it, so the pointer
 // that pressed the button does not cross the screen (`alignRight`).
 //
@@ -21,7 +21,7 @@
 // is the only entry that cannot lose the user anything.
 //
 // Availability comes from logind through SessionHost, and an action logind
-// will not perform is HIDDEN rather than greyed.
+// will not perform is HIDDEN rather than grayed.
 
 pragma ComponentBehavior: Bound
 
@@ -40,7 +40,7 @@ FocusScope {
     Accessible.role: Accessible.Dialog
     Accessible.name: qsTr("Session")
 
-    // Fills the screen: the popout host centres this, so claim the output.
+    // Fills the screen: the popout host centers this, so claim the output.
     implicitWidth: Screen.width
     implicitHeight: Screen.height
 

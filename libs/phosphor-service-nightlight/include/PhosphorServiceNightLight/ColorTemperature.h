@@ -10,7 +10,7 @@
 
 namespace PhosphorServiceNightLight {
 
-/// The colour temperatures the library works in, in kelvin.
+/// The color temperatures the library works in, in kelvin.
 namespace ColorTemperature {
 
 /// The warmest temperature the library sets.
@@ -29,7 +29,7 @@ inline constexpr int Neutral = 6500;
 } // namespace ColorTemperature
 
 /**
- * @brief The colour of white at a temperature, as per-channel factors.
+ * @brief The color of white at a temperature, as per-channel factors.
  *
  * Each factor is in [0, 1] and the largest is 1, so the ramp only ever dims a
  * channel. The factors are gamma-encoded (sRGB-like, exponent 2.2), ready to
@@ -54,7 +54,7 @@ struct WhitePoint
  * the CIE XYZ Color Matching Functions", JCGT 2(2), 2013). XYZ goes to linear
  * sRGB through the IEC 61966-2-1 matrix. The result is divided by the same
  * computation at 6500 K, so 6500 K is exactly white and the scale is continuous
- * on both sides of it, then normalised so the largest channel is 1.
+ * on both sides of it, then normalized so the largest channel is 1.
  *
  * @p kelvin is clamped to [ColorTemperature::Minimum, ColorTemperature::Maximum].
  */

@@ -12,7 +12,7 @@ namespace {
 /// The label for a workspace the compositor names empty. Through
 /// QCoreApplication::translate with this library's own context, the shape
 /// the shell libraries use for their strings: it ships in English until a
-/// catalogue for the context is extracted.
+/// catalog for the context is extracted.
 QString fallbackWorkspaceName(int position)
 {
     return QCoreApplication::translate("PhosphorShell", "Workspace %1").arg(position);

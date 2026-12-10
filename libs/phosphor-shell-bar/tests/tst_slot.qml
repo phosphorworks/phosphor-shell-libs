@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// Behaviour tests for Slot: it mounts every widget id across its groups
+// Behavior tests for Slot: it mounts every widget id across its groups
 // through the injected registry, skips an unresolvable id (the registry
 // returned null), and mounts nothing when no registry is provided or the
 // group list is empty. The chip cases cover the grouping contract: each
@@ -168,10 +168,10 @@ TestCase {
         // qt_add_qml_module IMPORTS (rather than DEPENDENCIES) injects its
         // unqualified type names into every file here, and Kirigami exports
         // a `Theme` of its own. That shadowed the Phosphor.Theme singleton
-        // across the whole bar and made every colour read undefined, which
-        // no test noticed because none of them asserted a colour.
+        // across the whole bar and made every color read undefined, which
+        // no test noticed because none of them asserted a color.
         // Groups paint no background any more; the hairline between groups
-        // is the one themed colour, and it must read the Phosphor token.
+        // is the one themed color, and it must read the Phosphor token.
         compare(chipAt(s, 1).children[0].color, Appearance.text, "the hairline paints the theme token, so Theme is not shadowed");
     }
 
@@ -191,7 +191,7 @@ TestCase {
         compare(collapsed.hasContent, false, "the all-hidden chip reports no content");
         compare(collapsed.implicitWidth, 0, "the collapsed chip reserves no width");
         // And the slot must not keep a spacing slot for it. QQuickLayout
-        // honours EXPLICIT visible (unlike Item.visible's effective value),
+        // honors EXPLICIT visible (unlike Item.visible's effective value),
         // so a broken `visible:` binding leaves a phantom gap that shows up
         // here as extra width even though the chip itself is zero-wide.
         // tryCompare, not compare: the parent RowLayout's own implicitWidth

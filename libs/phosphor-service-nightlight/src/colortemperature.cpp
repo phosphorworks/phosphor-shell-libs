@@ -11,7 +11,7 @@ namespace PhosphorServiceNightLight {
 
 namespace {
 
-// Second radiation constant h·c/k, in metre-kelvin (CODATA 2018 exact values).
+// Second radiation constant h·c/k, in meter-kelvin (CODATA 2018 exact values).
 constexpr double kSecondRadiationConstant = 6.62607015e-34 * 2.99792458e8 / 1.380649e-23;
 
 // The display encoding the ramp factors are expressed in.
@@ -31,7 +31,7 @@ struct Tristimulus
     double z = 0.0;
 };
 
-// The CIE 1931 colour matching functions, Wyman, Sloan and Shirley's
+// The CIE 1931 color matching functions, Wyman, Sloan and Shirley's
 // multi-lobe fit (JCGT 2(2), 2013, equation 2). @p nm is the wavelength in
 // nanometres.
 Tristimulus matching(double nm)

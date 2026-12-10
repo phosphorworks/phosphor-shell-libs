@@ -107,7 +107,7 @@ public:
     // results arrive shortly after startup rather than delaying it.
     void rescan();
 
-    // Start `entry` the way the launcher would (detached, honouring
+    // Start `entry` the way the launcher would (detached, honoring
     // Path and Terminal). Public and static so the surface, or a test,
     // can launch without going through a query. Returns false when the
     // entry has no runnable Exec, or Terminal=true and no terminal could

@@ -281,7 +281,7 @@ void RetintController::commit()
 void RetintController::onPaletteReady(const QVariantMap& tokens, const QString& wallpaperPath)
 {
     if (wallpaperPath != m_pendingPath) {
-        // A run the controller no longer waits for (cancelled, or the
+        // A run the controller no longer waits for (canceled, or the
         // pointer moved on): never let it land.
         return;
     }

@@ -82,7 +82,7 @@ void TestCalculatorProvider::deeplyNestedInputIsRejectedRatherThanCrashing()
 
 void TestCalculatorProvider::functionNamesAreCaseInsensitive()
 {
-    // Every other match in the launcher is case-insensitive, so a capitalised
+    // Every other match in the launcher is case-insensitive, so a capitalized
     // function name must not be a parse error.
     QCOMPARE(CalculatorProvider::evaluate(QStringLiteral("SQRT(9)")).value(), 3.0);
     QCOMPARE(CalculatorProvider::evaluate(QStringLiteral("Abs(-4)")).value(), 4.0);

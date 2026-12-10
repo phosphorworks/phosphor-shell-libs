@@ -38,7 +38,7 @@ QString labelFor(PhosphorServicePipeWire::PwNode* node);
 
 void printNode(PhosphorServicePipeWire::PwNode* node);
 
-// Canonical audio media-class set the CLI recognises. Centralised here
+// Canonical audio media-class set the CLI recognizes. Centralized here
 // so isKnownListKind() / printNode() / cmdList()'s wanted-set / any
 // future media-class check all iterate the same source-of-truth array
 // instead of drift-prone duplicated literals.
@@ -56,7 +56,7 @@ inline constexpr const char* kAudioMediaClasses[] = {
 };
 
 /// True if `mc` is one of the four audio media-class strings the CLI
-/// recognises. Iterates kAudioMediaClasses so isKnownListKind /
+/// recognizes. Iterates kAudioMediaClasses so isKnownListKind /
 /// printNode / any future call stays in lock-step with the table.
 bool isAudioMediaClass(const QString& mc);
 
@@ -64,7 +64,7 @@ bool isAudioMediaClass(const QString& mc);
 /// the matching set of media-class strings. Returns an empty set for
 /// any unrecognised kind — callers should treat that as "unknown kind"
 /// and either reject pre-connect (main) or emit a diagnostic
-/// (cmdList). Centralises the kind→media-class mapping so adding a
+/// (cmdList). Centralizes the kind→media-class mapping so adding a
 /// new kind is a single-site edit instead of a lock-step pair across
 /// isKnownListKind + cmdList's switch.
 QSet<QString> kindToMediaClasses(const QString& kind);

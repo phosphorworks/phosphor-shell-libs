@@ -44,7 +44,7 @@ TestCase {
     }
 
     // (1,1) lies outside a 200x60 capsule of radius 30: its distance from
-    // the corner arc's centre (30,30) is ~41 > 30. It is inside the
+    // the corner arc's center (30,30) is ~41 > 30. It is inside the
     // bounding box, which is exactly why the old rectangular clip let the
     // circle cover it.
     function test_capsule_corner_takes_no_ripple_ink() {

@@ -63,7 +63,7 @@ public:
     /// True once the compositor has sized the surface.
     [[nodiscard]] bool isConfigured() const;
 
-    /// Whether a show right now would be honoured: a session lock is held
+    /// Whether a show right now would be honored: a session lock is held
     /// or in flight.
     Q_INVOKABLE [[nodiscard]] bool canExist() const;
 

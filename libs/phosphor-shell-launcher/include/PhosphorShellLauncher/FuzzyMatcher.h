@@ -42,7 +42,7 @@ public:
     // Empty pattern matches everything with score 0 and no positions.
     // Note that no provider relies on this: each one decides for itself
     // whether an empty query lists anything (listsOnEmptyQuery) and skips
-    // the matcher entirely in that case. The behaviour is kept because it
+    // the matcher entirely in that case. The behavior is kept because it
     // is the sane answer for a general-purpose matcher, not because a
     // caller depends on it. Empty candidate never matches a non-empty
     // pattern.

@@ -4,7 +4,7 @@
 //
 // A token-driven button built from a rounded container + PhosphorRipple
 // + label, rather than a restyled QtQuick.Controls Button, so every
-// colour binds through the Theme singleton and retints live. Variants
+// color binds through the Theme singleton and retints live. Variants
 // map to M3: Filled (primary action), Tonal (secondary emphasis),
 // Outlined (medium emphasis), Text (low emphasis).
 //
@@ -45,7 +45,7 @@ Item {
         root.clicked()
 
     // Keyboard: Tab-focusable when enabled; Space / Enter / Return activate
-    // it (with a ripple from the centre), matching the pointer path.
+    // it (with a ripple from the center), matching the pointer path.
     activeFocusOnTab: enabled
     Keys.onSpacePressed: event => root._activateFromKey(event)
     Keys.onReturnPressed: event => root._activateFromKey(event)
@@ -78,7 +78,7 @@ Item {
         }
     }
 
-    // Resolved content (label + ripple) colour. Disabled drops to the M3
+    // Resolved content (label + ripple) color. Disabled drops to the M3
     // disabled-content opacity regardless of variant.
     readonly property color _content: {
         if (!enabled)

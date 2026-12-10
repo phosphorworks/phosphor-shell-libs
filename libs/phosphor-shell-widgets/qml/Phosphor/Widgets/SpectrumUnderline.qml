@@ -3,7 +3,7 @@
 // Phosphor.Widgets.SpectrumUnderline, the 2 px line that IS the control.
 //
 // A chip underline, a slider track, an on/off light, the flash under a
-// changed digit: one 2 px rectangle in the ramp colour at `t` (or an
+// changed digit: one 2 px rectangle in the ramp color at `t` (or an
 // explicit `color`). As a slider, `value` scales its width to a fraction
 // of `length`. `tick()` runs the tick primitive: the line pops to full
 // opacity in 60 ms with overshoot and then releases back to

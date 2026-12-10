@@ -49,7 +49,7 @@ BarWidget {
 
         Kirigami.Icon {
             // UPower hands back a freedesktop battery icon name that already
-            // encodes level + charging state. Tinted to a single colour so
+            // encodes level + charging state. Tinted to a single color so
             // it reads on the dark capsule.
             width: 18
             height: 18

@@ -201,7 +201,7 @@ PopoutController::PopoutController(IPopoutTransport* transport, QObject* parent)
     // qFatal in BOTH debug and release. Q_ASSERT_X is a no-op in
     // release builds, which would let the next line dereference null
     // and crash with no useful diagnostic. The constructor's
-    // documented precondition is non-null transport; honouring it
+    // documented precondition is non-null transport; honoring it
     // with a clear abort is friendlier than a SIGSEGV.
     if (transport == nullptr) {
         qFatal("PopoutController: transport must not be null");

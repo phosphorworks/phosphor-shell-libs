@@ -45,7 +45,7 @@ public:
     // through anyway, QQmlEngine isn't a registered QML type).
     Q_INVOKABLE void wire(QQuickItem* hostItem, QQmlComponent* hostComponent);
 
-    // Demo actions. Each toggles one popout of the named flavour. The
+    // Demo actions. Each toggles one popout of the named flavor. The
     // QML side maps these to button onClicked handlers.
     Q_INVOKABLE void toggleCooperativeA();
     Q_INVOKABLE void toggleCooperativeB();

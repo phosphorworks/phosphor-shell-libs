@@ -57,7 +57,7 @@ Item {
     ///
     /// BarController stashes each widget's registry id on the widget as
     /// `_barWidgetId` so the activation relay can recover it from sender();
-    /// the same stash is what lets a chip recognise itself here without
+    /// the same stash is what lets a chip recognize itself here without
     /// being told its own id twice. `parent` is the widget root, since a
     /// ChipTrigger is declared as its child.
     readonly property bool panelOpen: parent !== null && BarRegistry.openPanelId !== "" && parent._barWidgetId === BarRegistry.openPanelId

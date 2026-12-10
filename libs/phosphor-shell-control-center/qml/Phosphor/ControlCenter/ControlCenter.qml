@@ -14,7 +14,7 @@ FocusScope {
 
     // Tile source: an object with createTile(id, parent) -> Item.
     property var provider: null
-    // Tile ids to materialise, in display order. The shell feeds this from
+    // Tile ids to materialize, in display order. The shell feeds this from
     // the registry (and, later, from the user's tile arrangement); a test
     // passes a literal list.
     property list<string> tileIds: []
@@ -38,7 +38,7 @@ FocusScope {
     LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
     LayoutMirroring.childrenInherit: true
 
-    // Emitted when a tile is materialised or refused, so the shell can log
+    // Emitted when a tile is materialized or refused, so the shell can log
     // an unavailable service without this component knowing what logging
     // is. `created` false means the provider returned null.
     signal tileResolved(string tileId, bool created)
@@ -161,7 +161,7 @@ FocusScope {
         // line that changed it, which both the host and these tests rely
         // on. Rebuilds are user-scale events, not per-frame ones.
         property bool completed: false
-        // Materialised tiles by id, so a rebuild can destroy exactly what
+        // Materialized tiles by id, so a rebuild can destroy exactly what
         // it created. The provider owns construction; we own teardown,
         // matching the IControlCenterTileFactory lifetime contract
         // (parent owns, factory does not retain).
@@ -169,7 +169,7 @@ FocusScope {
     }
 
     // Open the detail view for `tileId`. Returns false when the tile has
-    // no materialised instance (an unavailable tile cannot be drilled
+    // no materialized instance (an unavailable tile cannot be drilled
     // into).
     // The tile currently drilled into, or null. The detail panel reads its
     // title and content from here, so a tile owns what its detail view
@@ -276,7 +276,7 @@ FocusScope {
                 item.Layout.columnSpan = 1;
                 // Step each card along the shared field by its position, so
                 // the grid reads as one gradient rather than a set of
-                // independently coloured cards (05 R1).
+                // independently colored cards (05 R1).
                 if (item.railT !== undefined)
                     item.railT = root.tileIds.length > 1 ? i / (root.tileIds.length - 1) : 0.5;
                 // The tile chrome carries no id of its own; bind the

@@ -8,7 +8,7 @@
 // so the next search can start at once.
 //
 // The backdrop is a darkened brand gradient rather than flat navy, for
-// the reason the bar-canvas demo documents: a flat surface-coloured
+// the reason the bar-canvas demo documents: a flat surface-colored
 // backdrop is near-identical to surface_container and makes the
 // launcher card read as a hole. A real shell sits on a wallpaper.
 
@@ -24,7 +24,7 @@ Window {
     height: 640
     visible: true
     title: qsTr("Phosphor Launcher")
-    // The clear colour behind the gradient below. Token-derived rather than
+    // The clear color behind the gradient below. Token-derived rather than
     // a hex literal, so a palette change moves it with everything else; it
     // is only visible for the first frame and at the edges of a fractional
     // scale, but a hardcoded navy would survive a light theme.

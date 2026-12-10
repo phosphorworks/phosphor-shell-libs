@@ -262,7 +262,7 @@ PanelWindow {
     interactiveThickness: panel._paneProgress > 0.01 && !panel._paneExternalEff ? Tokens.bar_thickness + panel._usablePaneDepth : 0
 
     // Bar layout: each slot is a list of groups; each group is an array of
-    // widget ids separated from its neighbours by a hairline.
+    // widget ids separated from its neighbors by a hairline.
     // Compare the layout value before replacing delegate models. Theme or
     // tray preference changes must not destroy the widgets anchoring popups.
     readonly property string _leftGroupsJson: JSON.stringify(Appearance.settings.barLayout.left.map(group => group.filter(id => panel.width >= 1100 || (id !== "focusedapp" && id !== "media"))).filter(group => group.length))
@@ -483,7 +483,7 @@ PanelWindow {
     // mapToItem registers no binding dependency, so anything that follows a
     // chip reads the chip's own geometry chain first: its x and width, its
     // row's, and the slots' (a clock that grows re-lays out every chip in
-    // its slot, and the centre slot moves with its width).
+    // its slot, and the center slot moves with its width).
     function _trackCell(c: Item): void {
         void panel.width;
         void leftSlot.scrollOffset;

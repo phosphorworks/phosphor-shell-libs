@@ -28,8 +28,8 @@ Item {
 
     /// Where this panel sits along the screen, as 0..1. Drives the stroke
     /// and the top band's slice, which is what binds the surface to the
-    /// shared diagonal field instead of giving it a private colour.
-    /// The shell sets it from the summoning chip; the default centres.
+    /// shared diagonal field instead of giving it a private color.
+    /// The shell sets it from the summoning chip; the default centers.
     property real railT: 0.5
 
     /// Optional control in the header's trailing corner: the master switch

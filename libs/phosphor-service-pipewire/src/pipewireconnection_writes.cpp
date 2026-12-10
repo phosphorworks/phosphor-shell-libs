@@ -128,7 +128,7 @@ bool PipeWireConnection::Private::submitLoopRequest(std::unique_ptr<Req> req,
                                                                       size_t, void*),
                                                     const char* label)
 {
-    // Centralised guard: thread not started, loop not yet created,
+    // Centralized guard: thread not started, loop not yet created,
     // or loop already destroyed → silently drop. The public API
     // contract is fire-and-forget; surfacing these as errors would
     // produce noise during shutdown ordering.

@@ -30,7 +30,7 @@ Item {
 
     /// Whether this button's panel is the open one. Same stash and same
     /// rule as ChipTrigger: BarController puts the registry id on the
-    /// widget, so a button recognises itself without being told its id.
+    /// widget, so a button recognizes itself without being told its id.
     readonly property bool panelOpen: BarRegistry.openPanelId !== "" && root._barWidgetId === BarRegistry.openPanelId
 
     implicitWidth: 24

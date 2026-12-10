@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// The colour-temperature math: the black-body white point and the gamma table
+// The color-temperature math: the black-body white point and the gamma table
 // built from it.
 
 #include <PhosphorServiceNightLight/ColorTemperature.h>

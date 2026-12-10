@@ -27,7 +27,7 @@ Item {
     default property alias content: contentArea.data
 
     // M3 elevation tier (0..5). Drives the surface tint overlay (the
-    // colour shift below) and whether the stroke is lit.
+    // color shift below) and whether the stroke is lit.
     property int elevation: 1
     property real radius: Tokens.radius_container
     // Rail-axis hue of the card's stroke.
@@ -61,11 +61,11 @@ Item {
     readonly property int _level: Math.max(0, Math.min(5, elevation))
 
     // M3 surface tint overlay: an elevated surface is tinted with the
-    // surface-tint colour at an elevation-dependent opacity, layered over
-    // the base container colour. The per-tier tint opacity is the `tint`
+    // surface-tint color at an elevation-dependent opacity, layered over
+    // the base container color. The per-tier tint opacity is the `tint`
     // field of the Tokens.elevation_* tiers, so the whole elevation ramp
     // lives in Tokens.qml. Theme.surface_tint defaults to the primary
-    // accent (M3 default) but honours an explicit surface_tint palette
+    // accent (M3 default) but honors an explicit surface_tint palette
     // token when present.
     //
     // The binding reads Theme.surface_container and Theme.surface_tint as

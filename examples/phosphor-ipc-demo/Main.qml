@@ -120,7 +120,7 @@ ApplicationWindow {
         // Cheat sheet, promoted above the status / event panels
         // because it's what the user is most likely reaching for
         // when they open the demo. Subscribe is listed first to
-        // emphasise the live-events flow.
+        // emphasize the live-events flow.
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: Tokens.spacing_xxxl * 4

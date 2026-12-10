@@ -213,9 +213,9 @@ public:
     // `themeCache` and `resolvedCache` are both memoisation state.
     // The public API surface in IconThemeResolver.h declares
     // `iconForName(...) const` (theme resolution does not mutate
-    // user-visible state). To honour that contract without lying
+    // user-visible state). To honor that contract without lying
     // about the cache being internal-only, both maps are `mutable`.
-    // Access is always serialised through `mutex` above.
+    // Access is always serialized through `mutex` above.
     mutable QHash<QString, ThemeIndex> themeCache; ///< parsed index.theme per theme name
     mutable QHash<QString, QImage> resolvedCache;
     // FIFO eviction order for `resolvedCache`. We push on insert,
@@ -595,7 +595,7 @@ QImage IconThemeResolver::iconForName(const QString& name, int size, int scale, 
 
     // Phase 1: lookup the cache and resolve the on-disk path under
     // the lock. Path resolution mutates `themeCache` (via
-    // `parseThemeIndex`) so it has to be serialised. We deliberately
+    // `parseThemeIndex`) so it has to be serialized. We deliberately
     // drop the lock for phase 2 (`QImageReader::read`) below: image
     // decode can take milliseconds for a complex SVG and we don't
     // want `themeName()` / `setThemeName()` / concurrent

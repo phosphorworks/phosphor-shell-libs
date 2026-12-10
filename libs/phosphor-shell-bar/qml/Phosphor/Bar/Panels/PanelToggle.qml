@@ -8,7 +8,7 @@
 // borrowed from somewhere else.
 //
 // This replaced a `PhosphorButton { variant: Filled }`, which drew a
-// filled accent PILL. R1 puts colour in strokes, bands and underlines and
+// filled accent PILL. R1 puts color in strokes, bands and underlines and
 // never in a button background; R3 allows 6 / 8 / 10 px radii and says
 // "no pills". It was two rule violations in the most prominent control on
 // the surface, and it made the panel look like a different toolkit's.

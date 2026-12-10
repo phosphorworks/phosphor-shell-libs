@@ -19,7 +19,7 @@ ApplicationWindow {
     // Single source of truth for which popoutIds are open. Each
     // cooperative/detached button's accent binding reads one field
     // off this object, keeping the per-button bindings short and the
-    // openPopoutIds-shape detail centralised. The Modal button binds
+    // openPopoutIds-shape detail centralized. The Modal button binds
     // demoController.modalActive directly, so it isn't represented
     // here.
     readonly property var openSet: {

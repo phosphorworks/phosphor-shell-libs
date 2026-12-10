@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # phosphor-service-nightlight-cli: acceptance harness + worked example for the
-# phosphor-service-nightlight library. Holds a colour temperature on every
+# phosphor-service-nightlight library. Holds a color temperature on every
 # output of the running compositor for a few seconds through
 # wlr-gamma-control, logging what the library reports, then fades back. See
 # main.cpp for the arguments. Pinned to Qt6 6.11 so it builds stand-alone from

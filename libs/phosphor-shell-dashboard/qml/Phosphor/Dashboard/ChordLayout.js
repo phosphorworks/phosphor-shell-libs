@@ -17,7 +17,7 @@
 // the screen's mode, and gets back the labels to draw:
 //
 //   spatial: [{ id, label, chord, assigned, x, y, description }]
-//            anchored at (x, y) = the label's CENTRE, on the rect or gap
+//            anchored at (x, y) = the label's CENTER, on the rect or gap
 //            the chord acts on
 //   column:  [{ id, label, chord, assigned, description }]
 //            the non-spatial chords, in catalog order
@@ -27,11 +27,11 @@
 //         in that direction (move on the edge, swap and span stacked
 //         under it)
 //   focus_zone_*, scroll_focus_column_left/right  the gap between the
-//         focused cell and its neighbour in that direction; the edge
-//         itself, nudged outward, when there is no neighbour
-//   snap_to_zone_N   centred on the cell numbered N (its `zoneNumber`),
+//         focused cell and its neighbor in that direction; the edge
+//         itself, nudged outward, when there is no neighbor
+//   snap_to_zone_N   centered on the cell numbered N (its `zoneNumber`),
 //         or the N-th cell in reading order when the mode numbers none
-//   toggle_window_float and the focused-column verbs   centred on the
+//   toggle_window_float and the focused-column verbs   centered on the
 //         focused cell, stacked
 //   everything else   the column
 // Labels sharing an anchor stack downward by `StackStep`. A chord whose
@@ -40,7 +40,7 @@
 
 var StackStep = 24;
 // How far outside an edge a gap label sits when the cell has no
-// neighbour that way.
+// neighbor that way.
 var EdgeNudge = 28;
 
 var Mode = { none: -1, snapping: 0, tiling: 1, scrolling: 2 };

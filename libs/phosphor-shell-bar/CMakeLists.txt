@@ -196,7 +196,7 @@ qt_add_qml_module(PhosphorShellBarQml
     # file of this module, last entry winning. Kirigami exports a type
     # called `Theme`, so listing it under IMPORTS shadowed the
     # Phosphor.Theme `Theme` singleton across the whole bar and made every
-    # M3 colour token read undefined. DEPENDENCIES satisfies the import
+    # M3 color token read undefined. DEPENDENCIES satisfies the import
     # scanner without injecting anything, and every file already imports
     # what it uses by name. QtQuick / QtQml resolve implicitly and are
     # deliberately not listed.

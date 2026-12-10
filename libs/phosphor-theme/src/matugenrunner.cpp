@@ -195,7 +195,7 @@ void MatugenRunner::run(const QString& wallpaperPath)
         return;
     }
 
-    // Normalise to an absolute path before handing to matugen. A relative
+    // Normalize to an absolute path before handing to matugen. A relative
     // path like "-weird.jpg" would otherwise be parsed by clap as a flag.
     // QFileInfo::absoluteFilePath always returns a `/`-prefixed string for
     // any existing local file, so flag injection at the subprocess
@@ -307,7 +307,7 @@ QVariantMap MatugenRunner::parseMatugenJson(const QByteArray& json, const QStrin
     }
     const auto root = doc.object();
 
-    // Matugen schema flavours seen in the wild:
+    // Matugen schema flavors seen in the wild:
     //   1. v4+:           `{ "colors": { "<token>": { "dark": {"color":"#..."},
     //                                                  "light": {...},
     //                                                  "default": {...} },

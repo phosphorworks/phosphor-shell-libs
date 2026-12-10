@@ -3,7 +3,7 @@
 // Phosphor.Widgets.PhosphorTextField, M3 outlined text field.
 //
 // A single-line text input in a rounded outlined container. The outline
-// thickens and tints to the primary colour on focus; a placeholder shows
+// thickens and tints to the primary color on focus; a placeholder shows
 // while the field is empty and unfocused.
 //
 //   PhosphorTextField {

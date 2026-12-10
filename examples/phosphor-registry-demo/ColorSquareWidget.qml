@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Built-in bar widget: a coloured square. Demonstrates that the
+// Built-in bar widget: a colored square. Demonstrates that the
 // registry seam doesn't care what the widget actually does — pure
-// chrome that cycles through accent colours to prove the slot is
+// chrome that cycles through accent colors to prove the slot is
 // alive.
 
 import Phosphor.Theme

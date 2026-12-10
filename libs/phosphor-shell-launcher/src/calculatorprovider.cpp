@@ -286,7 +286,7 @@ private:
             }
         }
         bool ok = false;
-        // Normalised to the C form before conversion, so one code path
+        // Normalized to the C form before conversion, so one code path
         // handles both separators.
         QString literal = m_text.mid(start, m_pos - start).toString();
         literal.replace(localPoint, u'.');

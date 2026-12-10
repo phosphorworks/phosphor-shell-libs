@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// SessionHost behaviour against an in-process fake logind Manager + Session on
+// SessionHost behavior against an in-process fake logind Manager + Session on
 // the session bus, so the capability parsing, action routing, inhibitor calls,
 // and the PrepareForSleep / session-signal surfacing are exercised
 // deterministically with no real org.freedesktop.login1 and no destructive

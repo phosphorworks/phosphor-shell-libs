@@ -46,7 +46,7 @@ endfunction()
 
 # Smoke test: QML registration idempotency and inert construction without a
 # live logind. The capability / action / inhibitor coverage lives in the
-# fake-logind behaviour test below.
+# fake-logind behavior test below.
 _phosphorservicesession_test(test_phosphorservicesession_smoke test_smoke.cpp)
 
 # QML facade: a real QQmlEngine imports Phosphor.Service.Session 1.0,
@@ -54,7 +54,7 @@ _phosphorservicesession_test(test_phosphorservicesession_smoke test_smoke.cpp)
 # Availability enum, the interactive property, the safe logout() invokable).
 _phosphorservicesession_test(test_phosphorservicesession_qmlfacade test_qmlfacade.cpp)
 
-# SessionHost behaviour against an in-process fake logind Manager + Session on
+# SessionHost behavior against an in-process fake logind Manager + Session on
 # the session bus: capability parsing, action routing + interactive flag,
 # capability-gated refusal, inhibitor what/mode, the PrepareForSleep handshake,
 # and lock / terminate / session-signal surfacing. QSKIPs without a session bus.

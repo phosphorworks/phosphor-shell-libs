@@ -39,7 +39,7 @@ RowLayout {
     property string screenName: ""
     property real maximumWidth: 10000
 
-    // Budget adaptive widgets from their neighbours, without feeding their
+    // Budget adaptive widgets from their neighbors, without feeding their
     // own width back into the size binding.
     function roomFor(id: string): real {
         void mountedCount;
@@ -153,7 +153,7 @@ RowLayout {
                         property Item widget: null
 
                         readonly property bool shown: cell.widget !== null && cell.widget.implicitWidth > 0
-                        // Rail-axis hue of this chip, sampled at its centre.
+                        // Rail-axis hue of this chip, sampled at its center.
                         readonly property real railT: {
                             void root.width;
                             void root.x;
@@ -210,7 +210,7 @@ RowLayout {
                                 // area.
                                 cell.widget.width = Qt.binding(() => cell.width);
                                 cell.widget.height = Qt.binding(() => cell.height);
-                                // Widgets that draw a rail-axis colour read
+                                // Widgets that draw a rail-axis color read
                                 // the chip's hue from their parent cell.
                                 if (cell.widget.railT !== undefined)
                                     cell.widget.railT = Qt.binding(() => cell.railT);

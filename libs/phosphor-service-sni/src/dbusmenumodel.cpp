@@ -285,7 +285,7 @@ void DBusMenuModel::Private::refresh()
         nextRows.reserve(root.children.size());
         for (const auto& childVariant : root.children) {
             const auto child = unpackLayoutVariant(childVariant);
-            // hasChildren is signalled by the "children-display"
+            // hasChildren is signaled by the "children-display"
             // property being "submenu", the actual children aren't
             // included at depth=1.
             const bool hasChildren =

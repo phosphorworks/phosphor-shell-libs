@@ -63,7 +63,7 @@ public Q_SLOTS:
 
 public:
     /// The wire document as rows: a JSON array of objects, each kept as a
-    /// map with `triggers` normalised to a string list. Anything else
+    /// map with `triggers` normalized to a string list. Anything else
     /// (a malformed document, a non-object entry) parses to nothing.
     [[nodiscard]] static QVariantList parseRows(const QString& json);
 

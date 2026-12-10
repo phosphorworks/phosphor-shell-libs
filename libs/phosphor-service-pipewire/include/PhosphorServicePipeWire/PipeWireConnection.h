@@ -34,7 +34,7 @@ namespace PhosphorServicePipeWire {
 /// - Construction starts the loop thread but does NOT connect to the
 ///   daemon. Call `connectToDaemon()` to begin the handshake. `connected`
 ///   flips to true when `pw_core` reports the `done` event for the
-///   initial sync, signalling that PipeWire acknowledged us.
+///   initial sync, signaling that PipeWire acknowledged us.
 /// - `disconnectFromDaemon()` tears down `pw_core` + `pw_context` and
 ///   pauses the loop. The thread itself stays alive; a subsequent
 ///   `connectToDaemon()` re-creates the context cheaply.
@@ -106,7 +106,7 @@ public:
     /// hash, not a sequence; do not rely on registry-insertion order.
     /// Call only from the GUI thread (the thread that owns this
     /// PipeWireConnection). The internal `guiNodes` hash is not
-    /// synchronised; a cross-thread reader would race against the
+    /// synchronized; a cross-thread reader would race against the
     /// queued `nodeAdded` / `nodeRemoved` mutations that run here.
     ///
     /// QML consumers must NOT use this accessor: a by-value

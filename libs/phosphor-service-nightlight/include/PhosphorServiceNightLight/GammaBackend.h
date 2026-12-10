@@ -40,7 +40,7 @@ public:
     /// including outputs that appear later.
     virtual void setActive(bool active) = 0;
 
-    /// The colour to tint every controlled output with. Remembered while
+    /// The color to tint every controlled output with. Remembered while
     /// inactive and applied on activation.
     virtual void setWhitePoint(const WhitePoint& white) = 0;
 

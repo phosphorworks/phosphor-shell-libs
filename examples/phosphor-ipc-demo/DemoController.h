@@ -49,7 +49,7 @@ public:
 
     // Append "<target>.<signal>([args])" to the eventLog. Called
     // from QML alongside IpcTarget.emitEvent so the demo window
-    // visualises the same event stream wire subscribers receive,
+    // visualizes the same event stream wire subscribers receive,
     // removing the need to open a separate `<app>ctl subscribe`
     // terminal to see what subscribe delivers.
     Q_INVOKABLE void recordEvent(const QString& targetName, const QString& signalName, const QVariantList& args);

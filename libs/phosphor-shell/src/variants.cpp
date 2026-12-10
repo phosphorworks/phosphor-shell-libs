@@ -178,7 +178,7 @@ void Variants::onRowsMoved(const QModelIndex& sourceParent, int sourceStart, int
     Q_ASSERT_X(insertAt >= 0 && insertAt <= m_instances.size(), "Variants::onRowsMoved",
                "destRow out of range — source model emitted rowsMoved with invalid destination");
     // Release-build pair. The assert compiles out under NDEBUG, and
-    // QList::insert with an out-of-range index is undefined behaviour, so
+    // QList::insert with an out-of-range index is undefined behavior, so
     // without this the "surface it loudly" intent above produced a silent
     // out-of-bounds write instead. Still not clamped — a coherent-looking
     // wrong index is exactly what the comment above rejects.

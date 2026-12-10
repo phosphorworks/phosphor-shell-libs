@@ -94,7 +94,7 @@ public:
     Q_INVOKABLE bool registerAgent();
 
     /// The authentication request polkit is currently waiting on, or null. A
-    /// dialog binds this; at most one is active (polkit serialises).
+    /// dialog binds this; at most one is active (polkit serializes).
     [[nodiscard]] AuthRequest* activeRequest() const;
     [[nodiscard]] Phase phase() const;
     [[nodiscard]] bool inputReady() const;
@@ -111,7 +111,7 @@ public:
     /// is never stored, logged, or echoed by this library. Q_INVOKABLE for a UI.
     Q_INVOKABLE void respond(const QString& response);
     /// Restart the same request as another offered identity. The previous
-    /// conversation is cancelled without resolving the polkit result.
+    /// conversation is canceled without resolving the polkit result.
     Q_INVOKABLE void selectIdentity(int index);
     /// Retry an unavailable conversation, within the request's attempt limit.
     Q_INVOKABLE void retry();

@@ -177,7 +177,7 @@ void NotificationsSmokeTest::notifyHonoursReplacesId()
     QCOMPARE(replaced, id);
 
     // replaces_id pointing at an unknown id allocates a fresh one rather than
-    // honouring the stale value.
+    // honoring the stale value.
     const uint stale = 999999;
     const uint fresh =
         server->Notify(QStringLiteral("app"), stale, QString(), QStringLiteral("new"), QString(), {}, {}, -1);
@@ -493,7 +493,7 @@ void NotificationsSmokeTest::replaceUpdatesExpiry()
     const uint id = server->Notify(QStringLiteral("app"), 0, QString(), QStringLiteral("first"), QString(), {}, {}, 40);
     server->Notify(QStringLiteral("app"), id, QString(), QStringLiteral("second"), QString(), {}, {}, 0);
 
-    QVERIFY(!spy.wait(300)); // the replace cancelled the original countdown
+    QVERIFY(!spy.wait(300)); // the replace canceled the original countdown
     QCOMPARE(server->notifications().size(), 1);
 }
 

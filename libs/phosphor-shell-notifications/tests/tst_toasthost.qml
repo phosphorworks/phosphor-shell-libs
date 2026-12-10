@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// Behaviour tests for ToastHost: show, queue beyond maxVisible,
+// Behavior tests for ToastHost: show, queue beyond maxVisible,
 // dismiss + promote, the toastDismissed signal, clear, and the
 // per-app-rules seam (suppress + pass-through). The stacking/transition
 // visuals are exercised by the toast demo; this pins the queue logic.

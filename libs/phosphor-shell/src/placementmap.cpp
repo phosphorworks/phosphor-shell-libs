@@ -229,7 +229,7 @@ void PlacementMapScreen::refreshGeometry()
             return;
         }
         m_workArea = rect;
-        // A tiling batch is in screen pixels; re-normalise it against the new
+        // A tiling batch is in screen pixels; re-normalize it against the new
         // work area. Snapping is relative already; scrolling is re-read, and
         // so is a pinned desktop (its cells are not from a batch).
         if (m_mode == Tiling && !isPinned()) {

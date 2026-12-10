@@ -14,7 +14,7 @@
  *
  * Shells consume:
  *   - `NightLight`: the state model and controller.
- *   - `whitePoint()` / `gammaTable()`: the colour-temperature math, for previews.
+ *   - `whitePoint()` / `gammaTable()`: the color-temperature math, for previews.
  *   - `GammaBackend`: the seam to drive something other than the default
  *     wlr-gamma-control client.
  */

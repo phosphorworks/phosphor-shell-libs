@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 // phosphor-theme-demo, swatch sheet.
-// Renders every M3 token in the active palette as a labelled card.
+// Renders every M3 token in the active palette as a labeled card.
 // The window background, text, and outline all bind through the Theme
 // singleton, so when PaletteStore reloads from disk, this whole
 // view retints live without any manual refresh path.

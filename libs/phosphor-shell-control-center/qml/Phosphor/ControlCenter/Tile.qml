@@ -38,7 +38,7 @@ Item {
     property string controlGroup: "connections"
     /// Where this card sits on the shared field, 0..1. The host sets it from
     /// the card's position in the grid, so a row of cards steps along the
-    /// spectrum instead of each one picking a colour.
+    /// spectrum instead of each one picking a color.
     property real railT: 0.5
 
     signal toggled

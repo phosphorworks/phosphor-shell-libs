@@ -61,7 +61,7 @@ target_link_libraries(test_phosphor_shell_power
 add_test(NAME test_phosphor_shell_power COMMAND test_phosphor_shell_power)
 phosphorshellpower_isolate_test(test_phosphor_shell_power)
 
-# Behavioural cover for the menu itself, against a fake SessionHost registered
+# Behavioral cover for the menu itself, against a fake SessionHost registered
 # into Phosphor.Service.Session. Separate binary from tst_power because it
 # registers a type under a URI the shell owns, which must not leak into the
 # module-resolution test above.

@@ -93,7 +93,7 @@ Item {
     // the host assigned an out-of-range `value`.
     Accessible.name: qsTr("Slider, %1").arg(Math.round(root.from + root._ratio * (root.to - root.from)))
 
-    // Normalised 0..1 position of the current value. Guards a non-positive
+    // Normalized 0..1 position of the current value. Guards a non-positive
     // range (from == to, or an inverted from > to) so it collapses to 0
     // instead of producing NaN or a negative ratio.
     //
@@ -105,7 +105,7 @@ Item {
     // Pointer position during a drag, in value units. Meaningless while
     // `drag.active` is false.
     property real _visual: 0
-    // Travel available to the handle centre: the full width minus the
+    // Travel available to the handle center: the full width minus the
     // handle so it never overhangs either end.
     readonly property real _trackWidth: width - handle.width
 

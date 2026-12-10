@@ -6,7 +6,7 @@
 // the slider. Length is the value, hue is the state axis, and dragging
 // anywhere along the row sets it. That is the same device as the rail,
 // the chip underline and the tether, which is what makes the shell read
-// as one system rather than a themed widget set (05 R1: colour lives in
+// as one system rather than a themed widget set (05 R1: color lives in
 // strokes, bands and underlines, never in fills).
 //
 // This replaced a PhosphorSlider with a track and a handle. The handle is
@@ -96,7 +96,7 @@ Item {
                 source: root.iconName
                 isMask: true
                 // Brightness is the state, exactly as it is on the bar's
-                // own chips: no colour change, no filled background.
+                // own chips: no color change, no filled background.
                 color: Appearance.text
                 opacity: root.toggled ? 0.35 : (glyphHover.hovered ? 1 : 0.9)
 

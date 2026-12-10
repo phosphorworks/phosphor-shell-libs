@@ -11,7 +11,7 @@
 #include <utility>
 
 namespace {
-// Categorised, so these diagnostics can be filtered through
+// Categorized, so these diagnostics can be filtered through
 // QT_LOGGING_RULES like every other message the process emits. Bare
 // qWarning output cannot be turned off or turned up.
 Q_LOGGING_CATEGORY(lcControlCenterDemo, "phosphorcontrolcenterdemo")
@@ -94,7 +94,7 @@ QQuickItem* QmlComponentTileFactory::createTile(QQmlEngine* engine, QObject* par
     if (!parentItem) {
         // Refused, not merely reported. This demo drives the SAME
         // Phosphor.ControlCenter surface the shell does, and its rebuild()
-        // counts what it materialised, so returning a QObject-parented item
+        // counts what it materialized, so returning a QObject-parented item
         // here leaves a hole in the grid the surface believes it filled. The
         // old setParent() fallback did exactly that.
         //

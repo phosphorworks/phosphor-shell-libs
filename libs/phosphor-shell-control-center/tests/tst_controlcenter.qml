@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Contract tests for the Phosphor.ControlCenter surface.
 //
-// These pin the host's registry-agnostic behaviour: how it materialises
+// These pin the host's registry-agnostic behavior: how it materializes
 // tiles through a provider, what it does with a tile the provider refuses,
 // and the detail-view routing. The provider here is a plain QML object
 // with createTile(id, parent), which is exactly the seam the shell fills
 // with a Registry<IControlCenterTileFactory>-backed controller.
 //
-// Visual behaviour (tile chrome, ripple, panel slide) is not asserted
+// Visual behavior (tile chrome, ripple, panel slide) is not asserted
 // here; it belongs to the demo and to phosphor-shell-widgets' own tests.
 
 import QtQuick

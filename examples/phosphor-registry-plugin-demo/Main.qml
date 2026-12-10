@@ -97,7 +97,7 @@ ApplicationWindow {
             spacing: Tokens.spacing_m
 
             // Inline themed button. The default QtQuick.Controls Basic
-            // Button renders as a flat grey rectangle that doesn't
+            // Button renders as a flat gray rectangle that doesn't
             // match the rest of the demo's Phosphor.Theme chrome.
             // A real shell would use a shared PhosphorButton.qml;
             // for the demo, inlining keeps the file count down.

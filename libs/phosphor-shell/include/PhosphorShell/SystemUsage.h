@@ -14,7 +14,7 @@ QT_END_NAMESPACE
 
 namespace PhosphorShell {
 
-/// CPU and memory utilisation for status bar widgets.
+/// CPU and memory utilization for status bar widgets.
 ///
 /// Samples `/proc/stat` and `/proc/meminfo` in-process on a timer, so a
 /// bar readout costs no subprocess per tick. CPU is the busy fraction

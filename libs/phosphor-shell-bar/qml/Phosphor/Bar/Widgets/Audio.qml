@@ -98,7 +98,7 @@ BarWidget {
         height: root.iconSize
         source: root.muted || root.volumePercent === 0 ? "audio-volume-muted" : root.volumePercent < 34 ? "audio-volume-low" : root.volumePercent < 67 ? "audio-volume-medium" : "audio-volume-high"
         isMask: true
-        // State is brightness, not colour: muted sits back at 35%, live
+        // State is brightness, not color: muted sits back at 35%, live
         // sits at 90%, and the chip never paints a background.
         color: Appearance.text
         opacity: root.muted ? 0.35 : 0.9

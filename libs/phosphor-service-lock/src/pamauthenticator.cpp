@@ -164,7 +164,7 @@ PamAuthenticator::PamAuthenticator(QString service, QObject* parent)
         // Before the signals: a slot may start the next transaction.
         d->busy = false;
         if (d->watcher.future().resultCount() == 0)
-            return; // cancelled / no result
+            return; // canceled / no result
         const PamResult result = d->watcher.result();
         if (result.success)
             Q_EMIT succeeded();

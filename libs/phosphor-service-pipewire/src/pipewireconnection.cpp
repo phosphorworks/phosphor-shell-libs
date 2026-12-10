@@ -448,7 +448,7 @@ void PipeWireConnection::Private::onNodeParam(void* data, int seq, uint32_t para
         return;
     }
 
-    // Materialise to QList only at the queued-emit boundary: the
+    // Materialize to QList only at the queued-emit boundary: the
     // queued lambda must own copyable, copy-constructible captures so
     // the cross-thread post can outlive this stack frame.
     QList<qreal> volumes;
@@ -624,7 +624,7 @@ bool PipeWireConnection::isConnected() const
     // thread (onCoreInfo, onCoreDone, onCoreError, doConnect failure
     // paths, doDisconnect). The default seq_cst would also be
     // correct, but using acquire matches the rest of the loop-thread
-    // synchronisation pattern (see the `loop` atomic) and stays
+    // synchronization pattern (see the `loop` atomic) and stays
     // consistent at compile-time review time.
     return d->connected.load(std::memory_order_acquire);
 }
