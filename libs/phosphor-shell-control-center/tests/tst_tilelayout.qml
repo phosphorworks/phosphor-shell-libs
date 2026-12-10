@@ -136,7 +136,7 @@ TestCase {
             }
         }
         collect(cc);
-        compare(tiles.length, 2, "both tiles were materialised into the grid");
+        compare(tiles.length, 2, "both tiles were materialized into the grid");
         for (let k = 0; k < tiles.length; ++k) {
             compare(tiles[k].Layout.fillWidth, true, "tile " + k + " fills its column");
             // The one that matters: a card keeps its own height. With

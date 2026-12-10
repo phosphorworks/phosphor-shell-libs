@@ -327,7 +327,7 @@ TestCase {
         map.focusedId = "w2";
         map.focusedRect = Qt.rect(10, 20, 300, 120);
         map.changed();
-        tryCompare(band, "x", 10, 3000, "band travelled to the new window's x");
+        tryCompare(band, "x", 10, 3000, "band traveled to the new window's x");
         tryCompare(band, "width", 300, 3000, "band spans the new window's width");
         tryCompare(band, "y", 140 - band.height, 3000, "band sits on the new window's bottom edge");
     }

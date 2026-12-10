@@ -58,7 +58,7 @@ QString renderToken(const QString& name, const QString& field, const QVariantMap
         // silent.
         qCWarning(lcPhosphorTheme).noquote()
             << "phosphor-theme: template token" << name
-            << "has a non-color value; render() expects a QColor-normalised token map. Leaving placeholder in place";
+            << "has a non-color value; render() expects a QColor-normalized token map. Leaving placeholder in place";
         return {};
     }
     ok = true;
