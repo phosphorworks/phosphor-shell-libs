@@ -5,7 +5,7 @@
 //
 // Draws one screen's placement state from a PlacementMapScreen model:
 // the work-area outline, one cell per zone / tile / column in the ramp
-// colour of its `t`, the white lens over the visible part of a scrolling
+// color of its `t`, the white lens over the visible part of a scrolling
 // strip, and 1 px gutter columns at the ends for the columns scrolled
 // off either side. This is the bar's live map, the launcher's viewfinder
 // and the dashboard's grid cell, so it is pure QML over the model and

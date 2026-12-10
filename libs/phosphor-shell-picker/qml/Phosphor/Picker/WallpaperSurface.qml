@@ -92,7 +92,7 @@ PanelWindow {
         }
 
         // The same URL as Qt will report it back through `Image.source`.
-        // These have to be compared through one normalisation, not against the
+        // These have to be compared through one normalization, not against the
         // raw string: QUrl's toString decodes `%20` back to a space while
         // KEEPING `%23` / `%3F`, so a hand-built encoded string never equals
         // the round-tripped source for any path containing a space — and
@@ -125,7 +125,7 @@ PanelWindow {
                 return;
             }
             // The RAW encoded form is what loads; only the comparison above
-            // goes through the normalised one.
+            // goes through the normalized one.
             back.source = urlFor(path);
         }
 

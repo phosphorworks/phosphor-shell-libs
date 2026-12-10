@@ -109,7 +109,7 @@ public:
         const int index = indexOfAdapter(path);
         if (index == -1)
             return;
-        // Detach from the list before signalling so observers see post-remove
+        // Detach from the list before signaling so observers see post-remove
         // state, then defer destruction past any in-flight slot invocations.
         BluetoothAdapter* adapter = adapters.takeAt(index);
         Q_EMIT owner->adapterRemoved(adapter);

@@ -29,7 +29,7 @@ namespace detail {
 
 /// `pw_init` is process-global and not idempotent. Guard with
 /// `call_once` so multiple `PipeWireConnection` instances (rare but
-/// possible in test fixtures) don't double-initialise.
+/// possible in test fixtures) don't double-initialize.
 void ensurePipeWireInit();
 
 /// True when the node's `media.class` property is one of the audio
@@ -102,7 +102,7 @@ public:
     /// Why the std::atomic above is not sufficient on its own: the
     /// atomic ensures the GUI thread reads either null or a fully
     /// published pointer — never a half-written one. It does NOT
-    /// serialise the GUI thread's load+use sequence against the
+    /// serialize the GUI thread's load+use sequence against the
     /// worker's destroy+store sequence. If `pw_main_loop_run` exits on
     /// its own (libpipewire-internal error, daemon kill mid-run), the
     /// worker can race ahead through `doDisconnect` +
@@ -154,7 +154,7 @@ public:
     spa_hook defaultMetadataListener{};
     /// Sequence number returned by `pw_core_sync`, matched against the
     /// `seq` field of the corresponding `done` event to decide whether
-    /// the handshake completed. Initialised to `kNoPendingSync` (a
+    /// the handshake completed. Initialized to `kNoPendingSync` (a
     /// sentinel PipeWire never emits, since pw_core seq numbers are
     /// non-negative) so an unrelated seq=0 done event arriving before
     /// our sync request landed cannot be misread as our handshake.
@@ -168,7 +168,7 @@ public:
     /// callbacks (onCoreDone, onCoreError) and read from onCoreDone's
     /// equality check, all of which execute on the PipeWire loop
     /// thread. Same lifetime model as the wedged flag below; no
-    /// cross-thread synchronisation needed.
+    /// cross-thread synchronization needed.
     ///
     /// kNoPendingSync sentinel value: the previous code put it behind a
     /// private:/public: scoping pair to "limit external reach", but
@@ -347,7 +347,7 @@ public:
     void reportOperationFailure(const QString& message);
 
     /// Submit a heap-allocated loop request via pw_loop_invoke.
-    /// Centralises the running/loop guard, the rc < 0 check, the
+    /// Centralizes the running/loop guard, the rc < 0 check, the
     /// ownership-release dance, and the warning log line so each
     /// public write entry point becomes a 2-line request builder.
     /// Returns true if the request was queued (ownership transferred

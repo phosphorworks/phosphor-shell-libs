@@ -44,7 +44,7 @@ class PipeWireConnection;
 /// `PipeWireConnection` to the loop thread. There, the registry
 /// lookup for the (now-gone) node id misses and the write is
 /// silently dropped — no error, no signal, no crash. Treat these
-/// slots as best-effort once the model has signalled removal.
+/// slots as best-effort once the model has signaled removal.
 class PHOSPHORSERVICEPIPEWIRE_EXPORT PwNode : public QObject
 {
     Q_OBJECT
@@ -134,7 +134,7 @@ public Q_SLOTS:
     /// hardware sinks clip). Negative values are not part of the
     /// linear-amplitude contract: PipeWire may interpret them as
     /// phase-inverted (driver-dependent) or clamp them to zero,
-    /// neither of which is a useful UI behaviour. Callers should
+    /// neither of which is a useful UI behavior. Callers should
     /// clamp to `[0.0, expected upper bound]` at the UI layer before
     /// invoking; the slot forwards `value` to the daemon verbatim.
     void setVolume(qreal value);

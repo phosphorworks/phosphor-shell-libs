@@ -461,7 +461,7 @@ private Q_SLOTS:
                 //
                 // Default: PHOSPHOR_PW_TESTS_ALLOW_WRITE unset OR set
                 // to any value other than "0" — the live-write half
-                // runs (preserving the historical behaviour for
+                // runs (preserving the historical behavior for
                 // anyone whose CI / dev workflow does NOT set the
                 // variable). Set to "0" to skip the live write; the
                 // negative half (unknown-id writes are safe) still

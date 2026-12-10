@@ -496,7 +496,7 @@ void TestPopoutControllerArbitration::closeAll_onEmptyControllerIsNoOp()
 void TestPopoutControllerArbitration::close_detachedFiresClosedAndUpdatesIsOpen()
 {
     // Detached has no special close path, but pinning the close-of-
-    // Detached behaviour catches regressions that accidentally route
+    // Detached behavior catches regressions that accidentally route
     // Detached through a different teardown helper.
     FakeTransport t;
     PopoutController c(&t);

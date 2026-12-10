@@ -23,7 +23,7 @@ namespace PhosphorShellPicker {
  * accepted too.
  *
  * Each preset is `{ name, tokens, swatches }`: `swatches` is the
- * five-colour strip a tile draws (surface, container, primary,
+ * five-color strip a tile draws (surface, container, primary,
  * secondary, tertiary), `tokens` is what the retint applies.
  */
 class ThemePresets : public QObject

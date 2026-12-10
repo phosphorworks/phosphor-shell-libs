@@ -3,7 +3,7 @@
 // Phosphor.Widgets.SpectrumStroke, the 1 px inset edge of every surface.
 //
 // Depth on chrome is a stroke, not a shadow (05 R2). Lay this over any
-// surface and it draws a 1 px border in the ramp colour at `t`, resting
+// surface and it draws a 1 px border in the ramp color at `t`, resting
 // at Tokens.stroke_resting and rising to stroke_active while `active`:
 // the rise is the enter primitive, the fall the release, so hover and
 // press read as the stroke lighting up rather than a filled overlay.

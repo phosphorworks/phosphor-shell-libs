@@ -14,7 +14,7 @@
 // usable gamma control (KWin, or another program holding the outputs).
 //
 // Run it inside the compositor to test, never against a session whose screen
-// you depend on: it does change the screen's colour for those seconds.
+// you depend on: it does change the screen's color for those seconds.
 
 #include <PhosphorServiceNightLight/ColorTemperature.h>
 #include <PhosphorServiceNightLight/NightLight.h>

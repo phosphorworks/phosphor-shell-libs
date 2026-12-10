@@ -45,7 +45,7 @@ private Q_SLOTS:
 void TestPaletteStoreHotReload::resetToDefaults_releasesDirectoryWatch()
 {
     // Direct white-box assertion against the watcher's tracked paths.
-    // A behavioural test would route through directoryChanged, but the
+    // A behavioral test would route through directoryChanged, but the
     // handler short-circuits when m_sourcePath.isEmpty() (which reset
     // makes true), so a leaked watch would still emit no paletteChanged
     // and the test would falsely pass.

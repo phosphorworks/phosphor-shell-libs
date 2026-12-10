@@ -143,7 +143,7 @@ void PanelWindow::setInputRegion(const QVariant& region)
 {
     // A QML `[]` arrives as a QVariantList (or a QJSValue holding one), and
     // `undefined` / `null` as an invalid variant, which is the unset state.
-    // Normalise to a QVariantList here so the change check compares values
+    // Normalize to a QVariantList here so the change check compares values
     // rather than two QJSValue wrappers that never compare equal.
     QVariant normalised;
     if (region.isValid() && !region.isNull()) {

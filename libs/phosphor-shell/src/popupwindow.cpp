@@ -296,7 +296,7 @@ QRect PopupWindow::resolvedAnchorRect() const
     if (!m_anchor || !m_anchor->window()) {
         return {};
     }
-    // Bake the gap into the anchor rect — Qt's xdg-shell client honours
+    // Bake the gap into the anchor rect — Qt's xdg-shell client honors
     // no offset property, so we extend the rect past the anchor item's
     // edge by m_gap pixels in the direction the popup attaches to.
     QRect anchorRect = computeAnchorRect();
@@ -362,7 +362,7 @@ void PopupWindow::showPopup()
     // → popup ends up centered ON the anchor rect (overlapping it). The
     // bug was hidden for menus anchored to a small top-left button — the
     // default placement happened to land roughly below+right — but became
-    // obvious when the anchor lived at the centre of a wider panel.
+    // obvious when the anchor lived at the center of a wider panel.
     //
     // The set of properties Qt's xdg-shell client plugin actually reads
     // (verified by `strings libxdg-shell.so`):
@@ -370,7 +370,7 @@ void PopupWindow::showPopup()
     //   _q_waylandPopupAnchor              (Qt::Edges → xdg anchor)
     //   _q_waylandPopupGravity             (Qt::Edges → xdg gravity)
     //   _q_waylandPopupConstraintAdjustment (uint, bitmask)
-    // There is NO _q_waylandPopupAnchorOffset — Qt does not honour an
+    // There is NO _q_waylandPopupAnchorOffset — Qt does not honor an
     // offset property. We bake the gap into the anchor rect itself by
     // extending the rect past the anchor item's edge by m_gap pixels in
     // the direction we want the popup to attach to.

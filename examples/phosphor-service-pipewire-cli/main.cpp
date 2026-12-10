@@ -540,7 +540,7 @@ int main(int argc, char** argv)
         // means a future maintainer added a command to knownCommands
         // without wiring up its dispatch. Q_UNREACHABLE() is only a
         // hint in release builds (UB), so emit a real diagnostic and
-        // return a distinct exit code so the misbehaviour surfaces
+        // return a distinct exit code so the misbehavior surfaces
         // observably instead of silently exiting 0.
         err() << "internal logic error: unhandled command " << cmd << " (rc=70, EX_SOFTWARE)\n";
         // No command body ran to completion; no in-flight write to

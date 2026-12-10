@@ -140,7 +140,7 @@ private:
     /// timer, emits `NotificationClosed(id, reason)`, and deletes the object.
     void closeInternal(uint id, uint reason);
     /// (Re)arm or cancel @p notification's expiry timer from its current
-    /// `expireTimeout` + urgency, honouring `defaultExpireTimeout`.
+    /// `expireTimeout` + urgency, honoring `defaultExpireTimeout`.
     void armExpiry(Notification* notification);
 
     class Private;

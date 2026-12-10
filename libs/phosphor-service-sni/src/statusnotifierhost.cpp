@@ -31,7 +31,7 @@ namespace PhosphorServiceSni {
 namespace {
 // Inline helpers: each call returns a QStringLiteral-backed QString.
 // CLAUDE.md forbids raw "..." with QString APIs; inline-function form
-// keeps the call sites clean while honouring the rule.
+// keeps the call sites clean while honoring the rule.
 inline QString watcherService()
 {
     return QStringLiteral("org.kde.StatusNotifierWatcher");

@@ -39,7 +39,7 @@ namespace PhosphorShellLauncher {
 using PhosphorRegistry::LauncherResult;
 
 namespace {
-// The locale name to scan with, honouring $LANGUAGE.
+// The locale name to scan with, honoring $LANGUAGE.
 //
 // $LANGUAGE is gettext's ordered preference list ("de:fr" means German, then
 // French), and a user who reads more than one language sets it to say which
@@ -69,7 +69,7 @@ AppsProvider::AppsProvider(QStringList directories, QString locale, QStringList 
 // NOTE ON TRANSLATION. Every user-facing string in this library goes through
 // QCoreApplication::translate with the "PhosphorShellLauncher" context, which
 // reads as translatable, but the build's extraction step does not cover
-// libs/phosphor-shell-launcher: there is no catalogue for this context, so
+// libs/phosphor-shell-launcher: there is no catalog for this context, so
 // these strings ship in English whatever the locale. Adding the path to
 // extraction is what makes them translatable; the calls are already in the
 // right shape for that day.
@@ -279,7 +279,7 @@ bool AppsProvider::activate(const QString& resultId, Activation activation)
     }
     // Resolved against the OFFERED rows, not against every scanned entry.
     // The contract says an id the provider did not hand out is unknown, and
-    // searching the whole catalogue meant a stale id for an application that
+    // searching the whole catalog meant a stale id for an application that
     // was filtered out, or never listed under this query at all, still
     // launched it.
     const bool offered = std::any_of(m_results.cbegin(), m_results.cend(), [&resultId](const LauncherResult& r) {

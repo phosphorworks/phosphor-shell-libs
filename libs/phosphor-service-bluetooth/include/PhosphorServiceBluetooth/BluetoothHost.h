@@ -24,7 +24,7 @@ class BluetoothDevice;
  *
  * Built on `PhosphorDBus::ObjectManager` pointed at the BlueZ root (`/`).
  * Adapters (`org.bluez.Adapter1`) and devices (`org.bluez.Device1`) are
- * materialised as typed children, parented to the host and vended through
+ * materialized as typed children, parented to the host and vended through
  * the `*Added` / `*Removed` signals. When an adapter goes away its devices
  * are dropped too (cascade), independent of BlueZ's own per-device removals.
  *

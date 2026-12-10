@@ -3,7 +3,7 @@
 // Phosphor.Widgets.TabularText, the shell's number.
 //
 // Every value in the shell is set in the mono face with tabular figures
-// (05 R7), so a clock or a percentage never shifts its neighbours when a
+// (05 R7), so a clock or a percentage never shifts its neighbors when a
 // digit changes. With `tickOnChange` a 2 px spectrum underline flashes
 // under the text each time `text` changes and releases again: the
 // signature under a changed digit. `t` picks the underline's hue on

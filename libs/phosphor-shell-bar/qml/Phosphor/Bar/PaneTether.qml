@@ -10,7 +10,7 @@
 // rail's hue as it travels) and drops from there. The rail is the wire.
 //
 // Coordinates are the bar surface's, whose origin is the screen's
-// top-left: `anchorX` is the chip's centre, `paneRect` the pane's frame
+// top-left: `anchorX` is the chip's center, `paneRect` the pane's frame
 // on the screen (an empty rect means "not located", which draws the
 // straight drop to the band's bottom edge, the phase-1 form), and
 // `screenWidth` scales the hue axis.

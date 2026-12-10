@@ -4,7 +4,7 @@
 // atom's default property surface and the small amount of pure logic the
 // atoms carry (slider ratio clamping, elevation level clamping), so a
 // renamed property or a broken default fails the build rather than
-// surfacing as a silent UI bug. Visual behaviour (hover tint, ripple
+// surfacing as a silent UI bug. Visual behavior (hover tint, ripple
 // sweep, retinting) is exercised by the kitchen-sink demo, not here.
 
 import QtQuick

@@ -68,7 +68,7 @@ BarWidget {
 
     function _toggle() {
         // Guarded here rather than only at the pointer path so every
-        // caller honours the capability: the assistive-tech press action
+        // caller honors the capability: the assistive-tech press action
         // is not suppressed by MouseArea.enabled.
         if (root.player && root._controllable)
             root.player.togglePlaying();

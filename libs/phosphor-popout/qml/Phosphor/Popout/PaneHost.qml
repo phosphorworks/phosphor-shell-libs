@@ -47,7 +47,7 @@ FocusScope {
     // set by the transport from the composition root. With a chain
     // engaged the pane's own stroke steps aside for the pack's.
     property Component decoration: null
-    // Hue axis for the stroke: the pane's centre on the screen.
+    // Hue axis for the stroke: the pane's center on the screen.
     readonly property real hueT: railWidth > 0 ? Spectrum.tForX(railOffset + width / 2, railWidth) : 0.5
 
     // Whether the engine has placed this pane yet.
@@ -57,9 +57,9 @@ FocusScope {
     // window rule through the Placement API, the placement engine moves it
     // to the rule's zone afterwards, on windowOpened. Measured from inside
     // a nested compositor on a 1024x768 output: mapped at 322,168 380x460,
-    // dead centre, and moved to 516,36 500x284 fifty-six milliseconds
+    // dead center, and moved to 516,36 500x284 fifty-six milliseconds
     // later. Painting in that window paints in the wrong place, and the
-    // control center visibly appeared centred and popped. Writing the rule
+    // control center visibly appeared centered and popped. Writing the rule
     // before the map does not help: the engine applies it after the window
     // exists, which is the whole gap.
     //
@@ -130,7 +130,7 @@ FocusScope {
         anchors.fill: parent
         radius: Tokens.radius_tile
         // Theme.depth, not opacity: a pack drops the anchor's own opacity, so
-        // the material alpha lives in the colour and only the transition fade
+        // the material alpha lives in the color and only the transition fade
         // below rides the opacity (forwarded to the pack as surfaceOpacity).
         color: Theme.depth(Theme.surface_container, 0.96)
         // Fades with the rest of the pane, and NOT painted flat from the
@@ -139,11 +139,11 @@ FocusScope {
         // A pane is a real window, so the compositor maps it at ITS chosen
         // position and the engine's rule moves it afterwards. Measured in
         // the nested harness on a 1024x768 output: mapped at 322,168
-        // 380x460 — dead centre — and moved to 516,36 500x284 fifty-six
+        // 380x460 — dead center — and moved to 516,36 500x284 fifty-six
         // milliseconds later. At a flat 0.96 that is three or four frames
         // of a solid, fully opaque card sitting in the middle of the
         // screen before it jumps into its zone, which is exactly the
-        // "starts in the centre and pops into place" the panes were doing.
+        // "starts in the center and pops into place" the panes were doing.
         //
         // Riding _progress costs nothing — the enter animation already
         // runs — and leaves the pane at a fraction of its opacity while it
@@ -194,7 +194,7 @@ FocusScope {
     // The top-edge band, the rail's gradient over this pane's x-range.
     // Gated like everything else on this surface: it is the brightest
     // thing the pane draws, so a band painted at the map position is the
-    // most visible part of the centred flash.
+    // most visible part of the centered flash.
     Item {
         anchors.left: parent.left
         anchors.right: parent.right

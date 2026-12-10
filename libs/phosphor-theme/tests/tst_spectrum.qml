@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // Spectrum is the one place the whole shell turns a coordinate into a
-// colour, so its interpolation and its clamps are load-bearing for every
+// color, so its interpolation and its clamps are load-bearing for every
 // rail, strip and state tint that reads them.
 
 import QtQuick
@@ -43,7 +43,7 @@ TestCase {
         const last = Spectrum.at(1);
         // Out of range in both directions, and the non-numeric path, all
         // clamp rather than reading s[i + 1] off the end (which would be
-        // undefined and produce a transparent colour).
+        // undefined and produce a transparent color).
         compare(Spectrum.at(-4), first);
         compare(Spectrum.at("banana"), first, "a non-numeric t falls back to 0");
         compare(Spectrum.at(9), last);

@@ -156,7 +156,7 @@ bool ShellEngine::buildAndMaterialize()
     // by the time QQmlComponent walks the QML tree.
     // Index, not a range-for. addEngineHook appends, and the header does not
     // forbid a hook from registering another, so iterating by reference over
-    // a vector that can reallocate mid-loop is undefined behaviour. Snapshot
+    // a vector that can reallocate mid-loop is undefined behavior. Snapshot
     // the size too, so a hook added during this pass is not also driven here:
     // addEngineHook already invokes a late arrival itself once the engine
     // exists, and running it twice on the same engine is worse than not
@@ -1042,9 +1042,9 @@ void ShellEngine::installDynamicAutoFit(PanelWindow* panel, PhosphorLayer::Surfa
         // (see LayerShellWindow::handleConfigure), which is the path Qt expects
         // and does NOT clamp.
         //
-        // For Center alignment also update margins so the panel stays centred
+        // For Center alignment also update margins so the panel stays centered
         // as it grows (margins are how the wlr-layer-shell protocol expresses
-        // centred positioning when both Left+Right anchors are set).
+        // centered positioning when both Left+Right anchors are set).
         if (alignment == PanelWindow::Center) {
             QMargins newMargins = userMargins;
             if (horizontal) {

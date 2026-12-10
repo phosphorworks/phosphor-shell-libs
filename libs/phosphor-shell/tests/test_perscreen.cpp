@@ -301,7 +301,7 @@ void TestPerScreen::primarySwap_doesNotRecreateDelegates()
     QCOMPARE(d1Before->property("isPrimary").toBool(), true);
     QCOMPARE(d2Before->property("isPrimary").toBool(), false);
 
-    // Primary swap is signalled via dataChanged with IsPrimaryRole.
+    // Primary swap is signaled via dataChanged with IsPrimaryRole.
     // PerScreen's onDataChanged updates the existing delegates in
     // place; identity must be preserved.
     model.setPrimary(s2);

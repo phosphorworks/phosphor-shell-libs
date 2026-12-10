@@ -42,7 +42,7 @@ QQuickItem* QmlComponentBarWidgetFactory::createWidget(QQmlEngine* engine, QObje
     }
     // Build the component fresh on each call. Cheap for QML loaded
     // from a qrc-baked resource; a real shell would cache. Keeping
-    // it simple here keeps the demo's behaviour obvious.
+    // it simple here keeps the demo's behavior obvious.
     QQmlComponent component(engine, m_qmlUrl);
     if (component.isError()) {
         qWarning() << "QmlComponentBarWidgetFactory: component error for" << m_id << "—" << component.errorString();

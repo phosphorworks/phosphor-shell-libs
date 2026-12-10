@@ -48,10 +48,10 @@ QString renderToken(const QString& name, const QString& field, const QVariantMap
     const QColor c = it.value().value<QColor>();
     if (!c.isValid()) {
         // Token is in the map but its value isn't a QColor. render()
-        // consumes a pre-normalised token map: PaletteStore (via
+        // consumes a pre-normalized token map: PaletteStore (via
         // applyPalette / extractValidTokens) converts hex strings and
         // named colors to QColor before storing, so a non-QColor here
-        // means the caller passed a map that skipped that normalisation.
+        // means the caller passed a map that skipped that normalization.
         // Leave the placeholder in place via ok=false (graceful
         // degradation) AND warn — symmetric with the unknown-field path
         // below, which also warns + degrades, so the miss is never

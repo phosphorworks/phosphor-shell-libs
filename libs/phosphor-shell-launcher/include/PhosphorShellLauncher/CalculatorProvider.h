@@ -70,7 +70,7 @@ public:
     // The INPUT side is not symmetric: the parser accepts the reader's own
     // decimal separator as well as '.', so typing what a French or German
     // keyboard and locale produce is understood. Only the answer is
-    // normalised.
+    // normalized.
     [[nodiscard]] static QString format(double value);
 
 private:

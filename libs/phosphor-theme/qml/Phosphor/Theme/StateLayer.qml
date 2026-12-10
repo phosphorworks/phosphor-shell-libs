@@ -3,7 +3,7 @@
 // Phosphor.Theme.StateLayer, interactive-state opacity tokens.
 // M3 "state layer" model. Every interactive surface paints the
 // foreground color over itself at a state-specific opacity to
-// communicate hover, focus, press, and drag. Centralising these here
+// communicate hover, focus, press, and drag. Centralizing these here
 // keeps every Phosphor* widget consistent. Future high-contrast and
 // reduced-motion accessibility profiles can override the singleton in
 // one place.
@@ -23,9 +23,9 @@ QtObject {
     readonly property real disabled_content: 0.38
     readonly property real disabled_container: 0.12
 
-    // Disabled-state tints: the given foreground colour at the M3 disabled
-    // opacity. Pass the colour in (rather than reading a Theme role here) so
-    // the caller's binding still tracks the source colour and retints live
+    // Disabled-state tints: the given foreground color at the M3 disabled
+    // opacity. Pass the color in (rather than reading a Theme role here) so
+    // the caller's binding still tracks the source color and retints live
     // on a palette change. Use disabledContent for text/icons/handles and
     // disabledContainer for fills/outlines.
     function disabledContent(color) {

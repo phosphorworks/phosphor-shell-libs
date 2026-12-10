@@ -3,7 +3,7 @@
 // Phosphor.Picker.PickerAction, a text action with a 2 px underline.
 //
 // The picker's Apply and Apply on all screens: no filled button,
-// the word itself in the ramp colour with the underline that IS the
+// the word itself in the ramp color with the underline that IS the
 // control (05 R2). `primary` lights the word blue and rests the underline
 // visible; a secondary action shows its underline on hover only. The
 // underline ticks on activation.

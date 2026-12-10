@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// Behaviour tests for OSDHost: delegate creation, debounce/dedupe (a
+// Behavior tests for OSDHost: delegate creation, debounce/dedupe (a
 // repeated trigger of the same kind reuses the delegate and restarts the
 // hold rather than recreating it), kind-swap, per-screen routing, the
 // shown/hidden signals, and the auto-hide lifecycle. A fake provider

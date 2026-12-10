@@ -46,7 +46,7 @@ QtObject {
     // on shell chrome. Both halves of the M3 elevation system live here so
     // a retune touches one place: y/blur/opacity describe the drop shadow a
     // settings-page host may render, and tint is the surface-tint overlay
-    // opacity (applied by PhosphorCard over the base container colour). M3
+    // opacity (applied by PhosphorCard over the base container color). M3
     // levels 0 through 5.
     readonly property var elevation_0: ({
             "y": 0,
@@ -118,7 +118,7 @@ QtObject {
     // opacity at rest and when active. The bar is a 26 px band
     // under a 2 px spectrum rail on the screen edge, 28 px in all.
     readonly property real stroke_resting: 0.35
-    // A coloured hairline on a bright field needs more ink.
+    // A colored hairline on a bright field needs more ink.
     readonly property real stroke_resting_light: 0.55
     readonly property real stroke_active: 1.0
     readonly property int bar_thickness: Appearance.barHeight + 2 * Appearance.barOffset
@@ -127,7 +127,7 @@ QtObject {
     // ─── Shell surface dimensions ────────────────────────────────────────
     // The fixed extents of the shell's own surfaces, so shell.qml composes
     // them from tokens the way it already does for the bar.
-    // Control-centre pane opened from the bar: its width along the bar and
+    // Control-center pane opened from the bar: its width along the bar and
     // its depth away from it.
     readonly property int pane_width: 380
     readonly property int pane_depth: 460

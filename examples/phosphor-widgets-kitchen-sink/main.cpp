@@ -21,7 +21,7 @@ int main(int argc, char* argv[])
     // Same Basic-style choice the other Phosphor demos use: it keeps the
     // QtQuick.Controls chrome (ToolBar, ScrollView, Label) out of any
     // platform style's retint path so only our token-driven atoms drive
-    // the colours.
+    // the colors.
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     QQmlApplicationEngine engine;

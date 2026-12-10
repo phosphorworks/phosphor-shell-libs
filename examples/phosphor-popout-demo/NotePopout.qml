@@ -30,7 +30,7 @@ Rectangle {
     Accessible.name: root.pinned ? qsTr("Pinned note popout") : qsTr("Quick note popout")
     // Distinct semantic role information for AT users beyond what the
     // body Text already conveys to sighted users — describing the
-    // exclusivity behaviour (detached vs cooperative) rather than
+    // exclusivity behavior (detached vs cooperative) rather than
     // repeating the visible copy verbatim.
     Accessible.description: root.pinned ? qsTr("Detached popout; persists across modal cycles") : qsTr("Cooperative popout; dismissed when another cooperative or a modal opens")
 

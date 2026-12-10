@@ -72,20 +72,20 @@ FocusScope {
     // Rectangle below treats this (alpha == 0) as "do not draw" and
     // skips its child MouseArea hit-tests unless dismissOnClickOutside
     // is also set. Keep the string literal: Qt's color converter
-    // normalises "transparent" to a zero-alpha QColor, matching the
+    // normalizes "transparent" to a zero-alpha QColor, matching the
     // backdropShown check.
     property color backdropColor: "transparent"
 
     // Where the content frame sits on the (full-bleed) surface. The
     // transport sets these from PopoutRequest.anchor:
-    //   "center"     centred on the surface (ScreenCenter, and AtPointer
+    //   "center"     centered on the surface (ScreenCenter, and AtPointer
     //                until a transport can supply a pointer position)
     //   "barLeft" / "barCenter" / "barRight"
     //                hung just below the top reserved band — the bar's
     //                exclusive zone on this screen, in reservedTop — and
     //                aligned to the bar capsule's inset edges
-    //   "barItem"    hung below the same reserved band, but centred on
-    //                customX (the summoning widget's centre) and clamped
+    //   "barItem"    hung below the same reserved band, but centered on
+    //                customX (the summoning widget's center) and clamped
     //                so a widget near an edge still yields a fully visible
     //                frame
     //   "custom"     top-left at (customX, customY) in surface coordinates
@@ -600,9 +600,9 @@ FocusScope {
             case "barItem":
             case "barItemRight":
                 {
-                    // Centre on the widget, then keep the whole frame on screen.
+                    // Center on the widget, then keep the whole frame on screen.
                     // The clamp is what makes this usable for the rightmost bar
-                    // widgets, whose centre is close enough to the edge that a
+                    // widgets, whose center is close enough to the edge that a
                     // raw centring would hang half the panel off the output.
                     // Math.min is applied BEFORE Math.max so that a frame wider
                     // than the usable width lands at barInset rather than at a
@@ -650,7 +650,7 @@ FocusScope {
         //
         // Clamped to the surface. The host fills the output, and a delegate
         // that reports an implicit size larger than the screen would be
-        // centred with a negative offset and cut off on BOTH sides at once,
+        // centered with a negative offset and cut off on BOTH sides at once,
         // with no clip, scroll or shrink anywhere on the path. A short or
         // portrait output, or a fractional scale that shrinks the logical
         // size, reaches this with content that is fine on a typical display.

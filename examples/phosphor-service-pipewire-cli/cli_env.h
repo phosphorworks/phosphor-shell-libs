@@ -34,8 +34,8 @@ constexpr qreal kDefaultVolumeEchoEpsilon = 0.01;
 constexpr int kDefaultShutdownSettleMs = 50;
 
 /// Read a positive-int env var override, or fall back to `fallbackMs`
-/// on empty / malformed / non-positive values. Centralises the parse so
-/// every settle-timeout knob has the same defensive behaviour: a typo'd
+/// on empty / malformed / non-positive values. Centralizes the parse so
+/// every settle-timeout knob has the same defensive behavior: a typo'd
 /// env value never silently routes through to 0 (which would defeat the
 /// echo waits entirely).
 int envOverrideMs(const char* name, int fallbackMs);

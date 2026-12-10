@@ -94,7 +94,7 @@ void TestPaletteStoreFiles::loadFromFile_malformedJsonLeavesSourcePathUntouched(
     // White-box: pin the watcher's tracked paths BEFORE the bad
     // load so we can compare them post-failure. See
     // resetToDefaults_releasesDirectoryWatch for the rationale
-    // — a behavioural test would miss a watcher drop because
+    // — a behavioral test would miss a watcher drop because
     // sourcePath alone could be restored on rollback while the
     // underlying watch stayed dropped.
     const auto watchers = s.findChildren<QFileSystemWatcher*>();

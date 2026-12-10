@@ -21,7 +21,7 @@ namespace PhosphorShell::PlacementMapParser {
  * @brief One cell of the placement map, in work-area fractions.
  *
  * `rect` is 0..1 of the work area on both axes. `t` is the hue axis:
- * the cell's horizontal centre in work-area space for snapping
+ * the cell's horizontal center in work-area space for snapping
  * and tiling, and the visible-cut fallback for scrolling until the daemon
  * exposes the strip extent.
  */
@@ -124,7 +124,7 @@ struct PHOSPHORSHELL_EXPORT StripParse
     int stripExtentPx = 0;
 };
 
-/// Hue for a cell rect: its horizontal centre, clamped to 0..1.
+/// Hue for a cell rect: its horizontal center, clamped to 0..1.
 PHOSPHORSHELL_EXPORT qreal hueFor(const QRectF& rect);
 
 /**
@@ -140,7 +140,7 @@ PHOSPHORSHELL_EXPORT qreal hueFor(const QRectF& rect);
  * the output's device pixels, and `deviceScale` is that output's logical
  * scale (the daemon's `Screen.getScreenInfo` `devicePixelRatio`, not the
  * QScreen ratio, which is the integer buffer scale on Wayland). Its fixed
- * zones are divided by the scale before the work area normalises them, and
+ * zones are divided by the scale before the work area normalizes them, and
  * dropped while the scale is unknown (0, the default). The scale is ignored
  * for every other layout.
  */
@@ -148,7 +148,7 @@ PHOSPHORSHELL_EXPORT QList<Cell> parseSnappingLayout(const QString& layoutJson, 
                                                      qreal deviceScale = 0.0);
 
 /**
- * @brief Normalise a tile batch for one screen against the work area.
+ * @brief Normalize a tile batch for one screen against the work area.
  *
  * Entries naming another screen and `floating` entries are dropped.
  * `monocle` entries collapse into one cell (the first window's id) whose
@@ -202,7 +202,7 @@ PHOSPHORSHELL_EXPORT QList<TileRect> tileRectsFromJson(const QString& tilesJson)
  * A tiling or scrolling desktop that is not current has no engine batch
  * or strip to read, so its map shows what IS known: the desktop's window
  * count, as `windowIds.size()` equal columns across the work area, each
- * occupied, keyed by its window id and hued at its centre. Empty ids are
+ * occupied, keyed by its window id and hued at its center. Empty ids are
  * dropped. An empty list is an empty map.
  */
 PHOSPHORSHELL_EXPORT QList<Cell> stackedColumns(const QStringList& windowIds);

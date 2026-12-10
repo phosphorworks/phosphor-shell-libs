@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Behavioural cover for PowerMenu's grid and its default focus.
+// Behavioral cover for PowerMenu's grid and its default focus.
 //
 // tst_power.cpp can only assert that the module publishes the type names,
 // because PowerMenu imports Phosphor.Service.Session and a unit test has no
@@ -191,7 +191,7 @@ private Q_SLOTS:
 
     void columnSitsOnTheSummoningEdge()
     {
-        // Default: the spec's left edge, the block vertically centred.
+        // Default: the spec's left edge, the block vertically centered.
         buildMenu();
         m_menu->setWidth(1920);
         m_menu->setHeight(1080);
@@ -201,7 +201,7 @@ private Q_SLOTS:
         QVERIFY(column->y() > 200 && column->y() < 700);
 
         // Summoned from the bar's right-hand power button: the words hug the
-        // right edge, still vertically centred.
+        // right edge, still vertically centered.
         const qreal centredY = column->y();
         m_menu->setProperty("alignRight", true);
         QTRY_VERIFY(column->x() > 1920.0 / 2);

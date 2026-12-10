@@ -4,7 +4,7 @@
 // Unit test for the on-disk clipboard store. It round-trips entries through a
 // temporary directory (no real user data), pinning the persistence contract:
 // save/load fidelity for text and binary content, sensitive-entry exclusion,
-// orphan-blob pruning, and graceful empty/first-run behaviour.
+// orphan-blob pruning, and graceful empty/first-run behavior.
 
 #include "clipboardstore.h"
 

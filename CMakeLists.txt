@@ -302,7 +302,7 @@ add_subdirectory(examples/phosphor-service-lock-cli)
 add_subdirectory(examples/phosphor-service-session-cli)
 
 # phosphor-service-nightlight-cli. Acceptance harness for the
-# phosphor-service-nightlight library. Holds a colour temperature on every output
+# phosphor-service-nightlight library. Holds a color temperature on every output
 # of the running compositor through wlr-gamma-control for a few seconds, then
 # fades back.
 add_subdirectory(examples/phosphor-service-nightlight-cli)

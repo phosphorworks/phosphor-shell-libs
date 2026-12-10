@@ -107,7 +107,7 @@ private:
  */
 // Registered as a QML singleton imperatively in ShellEngine::load() via
 // `qmlRegisterSingletonType<Toplevels>(..., &Toplevels::create)`. The
-// QML_NAMED_ELEMENT / QML_SINGLETON macros would only be honoured by
+// QML_NAMED_ELEMENT / QML_SINGLETON macros would only be honored by
 // `qt_add_qml_module`, which the build doesn't use.
 class PHOSPHORSHELL_EXPORT Toplevels : public QObject
 {

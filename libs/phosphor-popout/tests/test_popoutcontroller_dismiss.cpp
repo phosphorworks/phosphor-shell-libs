@@ -247,7 +247,7 @@ void TestPopoutControllerDismiss::destructor_detachesDismissedCallback()
 
 void TestPopoutControllerDismiss::destructor_withOpenPopoutsDoesNotDrainTransport()
 {
-    // Pin the documented destruction behaviour: the controller does
+    // Pin the documented destruction behavior: the controller does
     // NOT auto-close outstanding popouts on destruction. Callers that
     // want a clean teardown invoke closeAll() before letting the
     // controller die. The transport's destructor handles surface

@@ -29,7 +29,7 @@
 // its pack's border at 0.92, so the slot does not derive this on its own. A
 // surface whose frame item itself carries the fade (PaneHost's ground)
 // binds surfaceOpacity to that opacity, since the pack's capture drops it;
-// a static material alpha goes in the frame's colour (Theme.depth).
+// a static material alpha goes in the frame's color (Theme.depth).
 
 import QtQuick
 

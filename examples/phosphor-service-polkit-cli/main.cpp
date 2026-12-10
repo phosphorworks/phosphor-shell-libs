@@ -67,7 +67,7 @@ int usage()
 }
 
 // Read one line from stdin. When @p echo is false (a secret), terminal echo is
-// suppressed so the password is not printed to the screen, honouring the
+// suppressed so the password is not printed to the screen, honoring the
 // AuthRequest::echo flag. NOTE: this blocks the event loop until the user
 // answers, so a cancellation arriving mid-input is not processed until Enter;
 // the agent's respond() safely no-ops if the request was settled meanwhile.

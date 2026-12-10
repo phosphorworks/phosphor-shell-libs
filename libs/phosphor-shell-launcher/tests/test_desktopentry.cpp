@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // DesktopEntry parser + scanner over the fixture tree in fixtures/.
-// Pins the spec behaviours a launcher actually depends on: localisation
+// Pins the spec behaviors a launcher actually depends on: localisation
 // fallback, list splitting with escaped semicolons, Exec quoting and
 // field-code stripping, TryExec rejection, NoDisplay/Hidden filtering,
 // OnlyShowIn/NotShowIn against the current desktop, and first-directory-

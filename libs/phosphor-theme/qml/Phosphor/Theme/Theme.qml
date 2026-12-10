@@ -68,11 +68,11 @@ QtObject {
     readonly property color surface_variant: _t("surface_variant")
     readonly property color on_surface: _t("on_surface")
     readonly property color on_surface_variant: _t("on_surface_variant")
-    // M3 surface tint: the colour blended over elevated surfaces, rising
+    // M3 surface tint: the color blended over elevated surfaces, rising
     // in opacity with elevation. M3 defaults this to the primary accent,
     // and matugen emits it as a distinct token. Prefer an explicit
     // surface_tint from the palette when present (so generated palettes
-    // are honoured), otherwise fall back to primary so a palette without
+    // are honored), otherwise fall back to primary so a palette without
     // the token still tints elevation correctly. Indexes `palette`
     // directly (not _t) to keep the primary fallback instead of the
     // missing-token magenta sentinel; both reads stay binding-tracked.
@@ -143,11 +143,11 @@ QtObject {
     // dark or light brand ramp.
     readonly property bool isDark: (0.2126 * background.r + 0.7152 * background.g + 0.0722 * background.b) < 0.5
 
-    // A colour at a fraction of its own alpha, for a translucent ground that
-    // a surface pack decorates. The depth goes in the colour rather than the
+    // A color at a fraction of its own alpha, for a translucent ground that
+    // a surface pack decorates. The depth goes in the color rather than the
     // item's opacity: a pack captures its anchor from below the anchor's
     // opacity node, so an opacity there is lost from the decorated output,
-    // while a colour alpha is part of what the pack samples.
+    // while a color alpha is part of what the pack samples.
     function depth(c: color, k: real): color {
         return Qt.rgba(c.r, c.g, c.b, c.a * k);
     }

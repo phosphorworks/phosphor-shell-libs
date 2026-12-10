@@ -39,7 +39,7 @@ constexpr QLatin1String KindAlgorithm("algorithm");
 constexpr QLatin1String KindTemplate("template");
 constexpr QLatin1String KindVerb("verb");
 
-// Verb ids, labelled by the QML that shows them.
+// Verb ids, labeled by the QML that shows them.
 constexpr QLatin1String VerbEditLayout("editLayout");
 constexpr QLatin1String VerbSnapAll("snapAll");
 constexpr QLatin1String VerbRetile("retile");

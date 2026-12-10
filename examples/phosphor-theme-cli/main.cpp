@@ -39,7 +39,7 @@ QString defaultPalettePath()
     return QDir(defaultPaletteDir()).filePath(QStringLiteral("current.json"));
 }
 
-// Serialise a token map back to the on-disk JSON shape PaletteStore reads.
+// Serialize a token map back to the on-disk JSON shape PaletteStore reads.
 // Uses the wrapped `{ "tokens": { ... } }` form so future metadata
 // (source wallpaper path, generation timestamp) has a place to live
 // without breaking the parser. Tokens with non-opaque alpha serialize

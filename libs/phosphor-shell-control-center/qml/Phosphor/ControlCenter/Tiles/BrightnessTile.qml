@@ -4,7 +4,7 @@
 //
 // Drives the first Display-kind device: the internal panel backlight, or
 // an external display when there is no internal panel. Keyboard backlights
-// are deliberately not what a tile labelled "Brightness" writes, so they are
+// are deliberately not what a tile labeled "Brightness" writes, so they are
 // filtered out here and belong to the detail view, which can list every
 // device.
 //

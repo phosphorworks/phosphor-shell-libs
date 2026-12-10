@@ -235,7 +235,7 @@ void Process::onProcessFinished(int exitCode, QProcess::ExitStatus exitStatus)
     }
 
     // Drain any final stdout/stderr that arrived between the last
-    // readyRead and finished. Honour the fresh-run latch so the first
+    // readyRead and finished. Honor the fresh-run latch so the first
     // drained chunk REPLACES the buffer (in case readyRead never fired
     // because the child wrote everything in one shot during exit).
     // The stateful decoders consume any partial sequence the previous

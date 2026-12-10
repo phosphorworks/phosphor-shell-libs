@@ -3,7 +3,7 @@
 // Phosphor.Widgets.SettleAnimation, the shell's positional spring.
 //
 // Every positional or dimensional change in the chrome (a slider knob, a
-// band's fill end, a toast travelling with its window, a pane's height)
+// band's fill end, a toast traveling with its window, a pane's height)
 // settles on the one `shell.settle` profile: a spring at omega 22, zeta
 // 0.85, one 3 % overshoot, at rest in about 250 ms. A spring retargets
 // from its current value and velocity, so a drag that keeps moving the

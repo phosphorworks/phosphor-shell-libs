@@ -38,7 +38,7 @@ public:
     /// carrying the SAME @p mimeType (with empty data on any failure). The model
     /// serializes reads and waits for that matching reply, so a source that drops
     /// a reply or echoes a different type would stall further captures. The
-    /// production `WaylandClipboardSource` honours this on every path
+    /// production `WaylandClipboardSource` honors this on every path
     /// (no-offer / pipe-failure / EOF / read-error all emit the requested type).
     virtual void receive(const QString& mimeType) = 0;
 

@@ -85,7 +85,7 @@ private:
     // instead of appending, so a clock-style interval=N consumer never
     // sees a transient empty stdoutText (the visible "blink" the old
     // emit-on-clear path produced). Drain in onProcessFinished still
-    // honours the latch: a run that exited with no output at all
+    // honors the latch: a run that exited with no output at all
     // explicitly clears the buffer there so old data doesn't linger.
     bool m_stdoutFresh = true;
     bool m_stderrFresh = true;

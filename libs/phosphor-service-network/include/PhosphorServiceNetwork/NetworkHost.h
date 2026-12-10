@@ -22,7 +22,7 @@ class AccessPoint;
 class NetworkConnection;
 
 /// Root of the NetworkManager surface. Binds the system bus, exposes the
-/// manager-level connectivity / radio-toggle state, and materialises one
+/// manager-level connectivity / radio-toggle state, and materializes one
 /// NetworkDevice per `org.freedesktop.NetworkManager.Device`. Construct
 /// one, hand its pointer to a NetworkDeviceModel for list views, or bind
 /// the scalar properties directly for a status indicator.

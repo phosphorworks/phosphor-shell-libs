@@ -3,7 +3,7 @@
 #
 # phosphor-theme-demo, swatch sheet for the PhosphorTheme tokens.
 #
-# Renders every M3 token as a labelled card. Hot-reloads when
+# Renders every M3 token as a labeled card. Hot-reloads when
 # ~/.local/share/phosphor-works/phosphor-theme/palettes/current.json changes. Acts as the
 # acceptance test for libs/phosphor-theme, if the demo doesn't update
 # live, the library isn't wired right.

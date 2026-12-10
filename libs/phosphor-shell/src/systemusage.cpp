@@ -19,7 +19,7 @@ Q_LOGGING_CATEGORY(lcUsage, "phosphorshell.systemusage")
 // Round an already-computed percentage into 0..100. The callers reject
 // non-finite parsed FIELDS and guard the divisors, but never test the
 // computed percentage itself, so this isfinite check is the finiteness
-// guard of record: static_cast<int> of a NaN is undefined behaviour.
+// guard of record: static_cast<int> of a NaN is undefined behavior.
 int roundedPercent(double value)
 {
     if (!std::isfinite(value)) {

@@ -8,7 +8,7 @@
 // a window of the ramp, so a scrolling screen's rail can carry the same
 // slice of the strip its lens shows (structure axis). `gleam`
 // sends a short bright segment along the rail once every 9 s while idle,
-// the packs' travelling highlight on chrome; it stays off under reduced
+// the packs' traveling highlight on chrome; it stays off under reduced
 // motion.
 //
 //   SpectrumRail { anchors { left: parent.left; right: parent.right; top: parent.top } gleam: true }
@@ -29,7 +29,7 @@ Item {
 
     opacity: 0.75
 
-    // LOAD-BEARING. The gleam below is deliberately sized and travelled to
+    // LOAD-BEARING. The gleam below is deliberately sized and traveled to
     // start fully off one end of the rail and finish fully off the other,
     // so for part of every pass it sits OUTSIDE this item's bounds. On the
     // bar that is invisible, because the rail spans the whole output and
@@ -49,15 +49,15 @@ Item {
     implicitWidth: vertical ? thickness : 200
     implicitHeight: vertical ? 200 : thickness
 
-    // Sanitised slice: clamped to 0..1 and never zero-length, so the
+    // Sanitized slice: clamped to 0..1 and never zero-length, so the
     // position math below cannot divide by zero on a degenerate binding.
     readonly property real _s0: Math.max(0, Math.min(1, Math.min(sliceStart, sliceEnd)))
     readonly property real _s1: Math.max(_s0 + 0.0001, Math.min(1, Math.max(sliceStart, sliceEnd)))
     readonly property real _length: vertical ? height : width
 
     // Where base stop k (at k/3 on the full axis) lands inside the slice.
-    // Stops outside the slice pin to the nearest end at the end's colour,
-    // which leaves the gradient with coincident equal-colour stops there,
+    // Stops outside the slice pin to the nearest end at the end's color,
+    // which leaves the gradient with coincident equal-color stops there,
     // a no-op for the rasteriser.
     function _pos(k) {
         return Math.max(0, Math.min(1, (k / 3 - _s0) / (_s1 - _s0)));
@@ -99,7 +99,7 @@ Item {
         }
     }
 
-    // The travelling highlight: about 12 % of the rail, soft-edged, at an
+    // The traveling highlight: about 12 % of the rail, soft-edged, at an
     // alpha peak of 0.6. On a light field a highlight on white is
     // invisible, so the gleam becomes a darker segment of the same rail
     // instead.

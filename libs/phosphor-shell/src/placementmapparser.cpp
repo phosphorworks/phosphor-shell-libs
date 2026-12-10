@@ -39,7 +39,7 @@ namespace DropProxyKey = PhosphorProtocol::Service::DropProxyKey;
 // Zone::fromJson's ZoneGeometryMode: 0 relative, 1 fixed.
 constexpr int GeometryModeFixed = 1;
 
-// Scrolling.stripModelJson keys: a straight serialisation of the scroll
+// Scrolling.stripModelJson keys: a straight serialization of the scroll
 // engine's strip. The protocol's own definition, which the daemon's
 // serializer writes through as well.
 namespace StripModelKey = PhosphorProtocol::Service::StripModelKey;
@@ -113,7 +113,7 @@ QList<Cell> parseSnappingLayout(const QString& layoutJson, const QSize& workArea
         QRectF rect;
         if (zone[GeometryMode].toInt(0) == GeometryModeFixed && zone.contains(FixedGeometry)) {
             // Fixed zones are in pixels from the work area's origin. Without
-            // a work-area size there is nothing to normalise against, and a
+            // a work-area size there is nothing to normalize against, and a
             // device-pixel zone without the output's scale has no logical
             // size yet, so neither can be placed on the map until it is known.
             if (workAreaSize.isEmpty() || (devicePixels && !(deviceScale > 0.0))) {

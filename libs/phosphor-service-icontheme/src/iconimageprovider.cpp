@@ -47,7 +47,7 @@ QImage IconImageProvider::requestImage(const QString& id, QSize* size, const QSi
     // request. QImage is implicitly shared (copy-on-write), so the
     // copy is O(1) and doesn't actually duplicate pixel data. Logging
     // ran under the lock too; a slow custom Qt log handler (network
-    // forwarder, file logger) would have serialised every publisher
+    // forwarder, file logger) would have serialized every publisher
     // behind the consumer's log sink. Capture both the lookup result
     // and the registry size, release the lock, then log.
     QImage img;
@@ -80,7 +80,7 @@ QImage IconImageProvider::requestImage(const QString& id, QSize* size, const QSi
     if (size) {
         *size = img.size();
     }
-    // requestedSize is honoured only when the caller asked for it
+    // requestedSize is honored only when the caller asked for it
     // (i.e., sourceSize is set on the Image). The resolver already
     // produced the right size from `preferredIconSize`; rescaling
     // here on top of that would compound interpolation artefacts.

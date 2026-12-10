@@ -129,7 +129,7 @@ FocusScope {
         radius: Tokens.radius_tile
         color: Appearance.surface
         // An outlined edge, matching the tiles the panel slides over. Without
-        // it the panel is the same colour as the surface behind it and has no
+        // it the panel is the same color as the surface behind it and has no
         // edge at all, so a drill-in reads as the tiles vanishing rather than
         // as a new view arriving.
         border.width: 0

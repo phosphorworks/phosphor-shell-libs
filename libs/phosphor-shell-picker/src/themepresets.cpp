@@ -221,7 +221,7 @@ bool ThemePresets::isCompletePalette(const QVariantMap& tokens) const
 
 QVariantMap ThemePresets::readPaletteFile(const QString& path)
 {
-    // A palette is a small flat map of token names to colours; a megabyte is
+    // A palette is a small flat map of token names to colors; a megabyte is
     // already orders of magnitude past any real one. The scan directory is
     // user-writable, so an oversized or non-regular file reached through a
     // symlink with a .json name would otherwise be pulled into memory whole

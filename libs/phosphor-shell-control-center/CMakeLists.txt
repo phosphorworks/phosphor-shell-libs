@@ -98,7 +98,7 @@ qt_add_qml_module(PhosphorShellControlCenterQml
     # which injects the named module's UNQUALIFIED type names into every
     # file of this module, last entry winning. Kirigami exports a type
     # called `Theme`, which would shadow the Phosphor.Theme `Theme`
-    # singleton and make every M3 colour token read undefined — the exact
+    # singleton and make every M3 color token read undefined — the exact
     # bug that cost the bar five audit passes to find. DEPENDENCIES
     # satisfies the import scanner without injecting anything.
     DEPENDENCIES

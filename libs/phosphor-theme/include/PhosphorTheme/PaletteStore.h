@@ -132,7 +132,7 @@ public:
     // path arrive together with a loadError on the same edit.
     Q_INVOKABLE bool loadFromFile(const QString& path) override;
     // Fire-and-forget by IThemeService design: a token map that
-    // normalises to zero usable colors is a no-op rather than an
+    // normalizes to zero usable colors is a no-op rather than an
     // error. The underlying applyPalette() returns a bool reporting
     // whether any token changed, but that signal is not propagated
     // through the IThemeService boundary because every QML/script
@@ -153,7 +153,7 @@ public:
     /// CONTRACT: the `ForTest` suffix is convention only — there is no
     /// build-time guard preventing production code from calling this.
     /// Production consumers MUST NOT touch this method; doing so
-    /// breaks the documented 80 ms coalescing behaviour relied on by
+    /// breaks the documented 80 ms coalescing behavior relied on by
     /// downstream shells. The method stays public (rather than
     /// `friend class Test...`) because the test TU is built as a
     /// separate executable and friend-class extension across CMake
@@ -200,7 +200,7 @@ private:
     /// outShapeError stays Ok — the NoUsableTokens verdict only
     /// surfaces after the entry walk.
     static QJsonObject extractTokensOrEmpty(const QJsonDocument& doc, ApplyResult& outShapeError);
-    /// Shared extraction + normalisation step. Walks the wrapped/flat
+    /// Shared extraction + normalization step. Walks the wrapped/flat
     /// shape via extractTokensOrEmpty, then QColor-parses every
     /// string entry exactly once and caches the validated map.
     ///
@@ -209,7 +209,7 @@ private:
     /// also routes through it so the file-load + hot-reload paths
     /// share the same accept set as the JSON-blob path. On shape
     /// error returns the matching ApplyResult variant (and nullopt);
-    /// on an otherwise valid payload returns the normalised
+    /// on an otherwise valid payload returns the normalized
     /// QVariantMap (empty if no usable colors were found — callers
     /// map that to NoUsableTokens).
     static std::optional<QVariantMap> extractValidTokens(const QJsonDocument& doc, ApplyResult& outError);
@@ -248,7 +248,7 @@ private:
     void dropWatcherAndClearSourcePath();
     /// Merges incoming tokens over the current palette. Existing
     /// keys absent from `tokens` are preserved; values are
-    /// normalised to QColor. Emits paletteChanged when at least
+    /// normalized to QColor. Emits paletteChanged when at least
     /// one stored value differs from the incoming one. Pure
     /// in-memory merge: does NOT touch the watcher, the source
     /// path, or trigger any file I/O. Returns true iff at least

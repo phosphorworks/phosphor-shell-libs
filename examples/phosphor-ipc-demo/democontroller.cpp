@@ -33,7 +33,7 @@ DemoController::~DemoController() = default;
 
 bool DemoController::start(const QString& socketPath)
 {
-    // m_router is initialised by make_unique in the ctor and no
+    // m_router is initialized by make_unique in the ctor and no
     // member function reassigns it; it never becomes null over the
     // DemoController's lifetime. No null-check needed. (The
     // Q_DISABLE_COPY_MOVE on the class is orthogonal — it prevents

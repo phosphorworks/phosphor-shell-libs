@@ -30,9 +30,9 @@ QML_ELEMENT
 // Custom forwards customAnchor verbatim.
 //
 // BarItem is the one anchor that depends on a value only the caller has:
-// it hangs below the bar like the other bar anchors, but centres on a
+// it hangs below the bar like the other bar anchors, but centers on a
 // specific widget rather than on a fixed edge, reading customAnchor.x() as
-// that widget's horizontal centre in screen-local pixels. It is what a
+// that widget's horizontal center in screen-local pixels. It is what a
 // popout summoned by one bar widget uses, so the panel opens under the
 // thing that was clicked. customAnchor.y() is ignored; the reserved band
 // decides the vertical, exactly as it does for BarLeft/Center/Right.
@@ -146,7 +146,7 @@ public:
     QScreen* targetScreen = nullptr;
 
     // Where the popout sits. The default is BarCenter, which used to be a
-    // harmless synonym for "centred" because every anchor centred; it now
+    // harmless synonym for "centred" because every anchor centered; it now
     // routes to the bar-hang branch, so a caller that expresses no opinion
     // gets a popout hanging below the bar rather than in the middle of the
     // screen. That IS the right default for this shell, where every popout
@@ -155,7 +155,7 @@ public:
     Anchor anchor = Anchor::BarCenter;
 
     // Used when anchor == Custom (both coordinates, screen-local) and when
-    // anchor == BarItem (x only, the anchoring widget's horizontal centre).
+    // anchor == BarItem (x only, the anchoring widget's horizontal center).
     // Interpreted by the transport
     // in screen-local coordinates. A default-constructed QPointF
     // (0, 0) is a valid screen-origin anchor and the transport will

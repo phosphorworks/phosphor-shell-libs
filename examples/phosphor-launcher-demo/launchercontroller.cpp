@@ -17,7 +17,7 @@
 #include <utility>
 
 namespace {
-// Categorised like the shell's own launcher log, so the demo's output can be
+// Categorized like the shell's own launcher log, so the demo's output can be
 // filtered through QT_LOGGING_RULES rather than always printing.
 Q_LOGGING_CATEGORY(lcLauncherDemo, "phosphorlauncherdemo")
 } // namespace
@@ -93,7 +93,7 @@ LauncherController::LauncherController(QObject* parent)
             return new PhosphorShellLauncher::CommandProvider(p);
         });
 
-    // Materialise each registered provider into the model. Registration
+    // Materialize each registered provider into the model. Registration
     // order is the pill order; a factory returning null is "unavailable
     // here" per the contract, so it simply contributes nothing.
     for (const QString& id : m_registry.ids()) {
