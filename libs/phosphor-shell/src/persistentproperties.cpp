@@ -84,7 +84,7 @@ QVariantMap PersistentProperties::saveState() const
         const QMetaProperty prop = meta->property(i);
         const QVariant value = prop.read(this);
         if (!isJsonSerializable(value.metaType().id())) {
-            qCDebug(lcPersist) << "Skipping non-JSON-serialisable property" << prop.name() << "of type"
+            qCDebug(lcPersist) << "Skipping non-JSON-serializable property" << prop.name() << "of type"
                                << value.typeName();
             continue;
         }
