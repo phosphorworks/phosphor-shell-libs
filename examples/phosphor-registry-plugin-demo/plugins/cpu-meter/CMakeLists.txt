@@ -25,6 +25,12 @@ set_target_properties(phosphor_registry_demo_cpu_meter_plugin PROPERTIES
     OUTPUT_NAME "cpu-meter"
     LIBRARY_OUTPUT_DIRECTORY ${PHOSPHOR_REGISTRY_PLUGIN_DEMO_ROOT}/bar-widget
 )
+# The plugin catalog refuses a plugin that has no ABI stamp.
+# phosphor_install_seam_plugin() stamps an installed plugin. The demo loads
+# this plugin from the build tree and does not install it, so it calls
+# phosphor_stamp_seam_plugin() (cmake/PhosphorSuite.cmake of phosphor-libs)
+# directly.
+phosphor_stamp_seam_plugin(phosphor_registry_demo_cpu_meter_plugin)
 
 # The plugin catalog refuses a plugin that is group-writable, or that sits
 # in a group-writable directory, and a umask of 002 leaves both that way.
