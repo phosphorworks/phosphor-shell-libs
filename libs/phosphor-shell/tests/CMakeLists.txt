@@ -253,6 +253,29 @@ set_tests_properties(test_phosphorshell_persistentproperties_scan PROPERTIES
     TIMEOUT 60
 )
 
+# ShellEngine::addEngineEnvironment: each engine of a load and of a reload sees
+# the variable, and the shell QML does not. Builds a real shell against the
+# mock layer-shell transport, as the PersistentProperties scan does.
+add_executable(test_phosphorshell_engineenvironment test_engineenvironment.cpp)
+target_link_libraries(test_phosphorshell_engineenvironment
+    PRIVATE
+        # The test names the app's folder (ShellLoader and the wallpaper store).
+        PhosphorPaths::PhosphorPaths
+        Qt6::Test
+        Qt6::Qml
+        Qt6::Quick
+        PhosphorShell::PhosphorShell
+        PhosphorShell::PhosphorShellQml
+        PhosphorShellQmlplugin
+        PhosphorLayer::PhosphorLayer
+)
+add_test(NAME test_phosphorshell_engineenvironment COMMAND test_phosphorshell_engineenvironment)
+phosphorshell_isolate_test(test_phosphorshell_engineenvironment "QT_QPA_PLATFORM=offscreen")
+set_tests_properties(test_phosphorshell_engineenvironment PROPERTIES
+    LABELS "phosphorshell"
+    TIMEOUT 60
+)
+
 # The input-region re-arm on interactiveThickness. Needs a materialized
 # panel, so it builds a real shell against the mock layer-shell transport.
 add_executable(test_phosphorshell_inputregion_rearm test_inputregion_rearm.cpp)
@@ -306,6 +329,7 @@ set_tests_properties(test_phosphorshell_systemstats PROPERTIES LABELS "phosphors
 # accident, through an -I that the PhosphorLayer link happens to contribute,
 # and would have broken silently the moment that link changed.
 foreach(_mock_consumer test_phosphorshell_persistentproperties_scan
+                       test_phosphorshell_engineenvironment
                        test_phosphorshell_inputregion_rearm)
     if(TARGET ${_mock_consumer})
         target_include_directories(${_mock_consumer}

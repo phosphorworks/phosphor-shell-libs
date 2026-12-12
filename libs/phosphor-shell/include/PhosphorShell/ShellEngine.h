@@ -5,6 +5,7 @@
 
 #include <PhosphorShell/phosphorshell_export.h>
 
+#include <QByteArray>
 #include <QHash>
 #include <QMargins>
 #include <QObject>
@@ -17,6 +18,7 @@
 
 #include <functional>
 #include <memory>
+#include <utility>
 #include <vector>
 
 QT_BEGIN_NAMESPACE
@@ -108,6 +110,16 @@ public:
     /// does not pick it up, so it runs exactly once for that engine.
     using EngineHook = std::function<void(QQmlEngine*)>;
     void addEngineHook(EngineHook hook);
+
+    /// Sets the environment variable @p name to @p value while each engine is
+    /// made and its hooks run, and removes it before the shell QML loads. The
+    /// QML runtime reads some of its settings from the environment when an
+    /// engine is made, and every program that the shell starts inherits the
+    /// environment of the process. Use it for a variable that the process set
+    /// for its own engines, which those programs must not get. It removes the
+    /// variable from the environment at once, and the next engine that a load
+    /// or a reload makes gets it again.
+    void addEngineEnvironment(const QByteArray& name, const QByteArray& value);
 
     /// The space this shell's own panels reserve on `screen`, per edge: the
     /// largest exclusive zone advertised to the compositor on each edge by a
@@ -241,6 +253,7 @@ private:
     ShellGlobal* m_shellGlobal = nullptr;
     QHash<QString, QVariantMap> m_persistentState;
     std::vector<EngineHook> m_engineHooks;
+    std::vector<std::pair<QByteArray, QByteArray>> m_engineEnvironment;
 };
 
 } // namespace PhosphorShell
