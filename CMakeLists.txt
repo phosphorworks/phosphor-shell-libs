@@ -334,6 +334,13 @@ if(PHOSPHOR_SHELL_LIBS_TOP_LEVEL)
         phosphor_share_test_pch()
     endif()
 
+    # The QML runtime fix of an app's main(), in the environment of each test
+    # of this tree.
+    if(PHOSPHOR_SHELL_LIBS_TESTS)
+        include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/PhosphorShellLibsTestQmlRuntime.cmake")
+        phosphor_shell_libs_apply_test_qml_runtime_fixes()
+    endif()
+
     feature_summary(WHAT REQUIRED_PACKAGES_FOUND REQUIRED_PACKAGES_NOT_FOUND
                          OPTIONAL_PACKAGES_FOUND OPTIONAL_PACKAGES_NOT_FOUND
                     FATAL_ON_MISSING_REQUIRED_PACKAGES)
