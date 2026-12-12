@@ -143,6 +143,9 @@ bool ShellEngine::buildAndMaterialize()
     // Parenting to `this` as well would double-own — safe only while
     // ~ShellEngine happens to run teardown() before ~QObject sweeps
     // children, an ordering nothing enforces.
+    for (const auto& [name, value] : m_engineEnvironment) {
+        qputenv(name.constData(), value);
+    }
     m_engine = std::make_unique<QQmlEngine>();
     m_engine->rootContext()->setContextProperty(QStringLiteral("PhosphorShell"), m_shellGlobal);
     // Bind the Environment singleton on the (possibly fresh) engine. On
@@ -167,6 +170,11 @@ bool ShellEngine::buildAndMaterialize()
         if (hook) {
             hook(m_engine.get());
         }
+    }
+    // The engine read its environment as it was made. The shell QML below can
+    // start programs, which must not inherit these variables.
+    for (const auto& entry : m_engineEnvironment) {
+        qunsetenv(entry.first.constData());
     }
 
     // Every failure exit below takes the SAME shape: tear down, then emit
@@ -217,6 +225,15 @@ void ShellEngine::addEngineHook(EngineHook hook)
     if (m_engine) {
         m_engineHooks.back()(m_engine.get());
     }
+}
+
+void ShellEngine::addEngineEnvironment(const QByteArray& name, const QByteArray& value)
+{
+    if (name.isEmpty()) {
+        return;
+    }
+    m_engineEnvironment.emplace_back(name, value);
+    qunsetenv(name.constData());
 }
 
 QQmlEngine* ShellEngine::engine() const
