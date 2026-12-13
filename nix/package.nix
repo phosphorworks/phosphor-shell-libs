@@ -53,11 +53,11 @@ let
   # gives it. CMake checks each against the pin's hash again before unpacking
   # it. fetchurl, not fetchFromGitHub: the pin hashes the archive file itself.
   phosphorLibsArchive = {
-    name = "phosphor-libs-127b59ab8226e4710bd49133f51825a878d653c5.tar.gz";
+    name = "phosphor-libs-0682b99cf13e8c56e20c8c3e8269c1587311a60e.tar.gz";
     path = fetchurl {
-      url = "https://github.com/phosphorworks/phosphor-libs/archive/127b59ab8226e4710bd49133f51825a878d653c5.tar.gz";
-      # sha256 04e8720743fbae5ba28a788c4ec6811fae84853cab75b4f4d5506bd9a7954e54
-      hash = "sha256-BOhyB0P7rluiiniMTsaBH66EhTyrdbT01VBr2aeVTlQ=";
+      url = "https://github.com/phosphorworks/phosphor-libs/archive/0682b99cf13e8c56e20c8c3e8269c1587311a60e.tar.gz";
+      # sha256 202b7aaef98ea3cc2657a606001ae08a8a6d279544420ef7779d6023b96a9e3d
+      hash = "sha256-ICt6rvmOo8wmV6YGABrgioptJ5VEQg73d51gI7lqnj0=";
     };
   };
   # The Luau and jsoncons archives of the pinned phosphor-libs commit, which
