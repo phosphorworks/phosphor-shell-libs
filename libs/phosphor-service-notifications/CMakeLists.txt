@@ -76,6 +76,7 @@ set(phosphorservicenotifications_public_HDRS
     include/PhosphorServiceNotifications/NotificationServer.h
     include/PhosphorServiceNotifications/Notification.h
     include/PhosphorServiceNotifications/NotificationModel.h
+    include/PhosphorServiceNotifications/NotificationStore.h
 )
 
 set(phosphorservicenotifications_SRCS
@@ -84,6 +85,7 @@ set(phosphorservicenotifications_SRCS
     src/NotificationsAdaptor.h
     src/notification.cpp
     src/notificationmodel.cpp
+    src/notificationstore.cpp
 )
 
 if(NOT COMMAND phosphor_install_targets)

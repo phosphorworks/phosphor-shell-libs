@@ -30,6 +30,7 @@
 #include <QDBusServer>
 #include <QDeadlineTimer>
 #include <QImage>
+#include <QPointer>
 #include <QSet>
 #include <QSignalSpy>
 #include <QStringList>
@@ -79,6 +80,12 @@ private Q_SLOTS:
     void modelDataChangedOnReplace();
     void modelRoleNamesPinned();
     void modelClearsWhenServerDestroyed();
+    void lazyFacadeIdentityAndSafeCloseReadability();
+    void destroyServerDuringCloseAndModelDispatch();
+    void facadeIdentityDuringRowsAboutToBeRemoved();
+    void multiModelReentrantMutationsStaySynchronized();
+    void setServerDetachesBeforeModelAboutToBeReset();
+    void invokeActionReReadsResidencyAfterSignal();
 
 private:
     std::unique_ptr<NotificationServer> makeServer();
@@ -637,6 +644,199 @@ void NotificationsSmokeTest::modelClearsWhenServerDestroyed()
     server.reset();
     QCOMPARE(model.rowCount(), 0);
     QVERIFY(model.server() == nullptr);
+}
+
+void NotificationsSmokeTest::lazyFacadeIdentityAndSafeCloseReadability()
+{
+    auto server = makeServer();
+    NotificationModel model;
+    model.setServer(server.get());
+
+    // Ingest with no notificationAdded listener attached (lazy facade path).
+    const uint id =
+        server->Notify(QStringLiteral("app"), 0, {}, QStringLiteral("lazy"), QStringLiteral("body"), {}, {}, 0);
+    QCOMPARE(model.rowCount(), 1);
+    QCOMPARE(model.data(model.index(0), NotificationModel::SummaryRole).toString(), QStringLiteral("lazy"));
+
+    // Requesting NotificationRole materializes the facade and matches notifications().
+    auto* fromRole =
+        qobject_cast<Notification*>(model.data(model.index(0), NotificationModel::NotificationRole).value<QObject*>());
+    QVERIFY(fromRole != nullptr);
+    QCOMPARE(server->notifications().size(), 1);
+    QCOMPARE(server->notifications().constFirst(), fromRole);
+
+    // During NotificationClosed, the server's live list already excludes the
+    // closed id, while the facade remains readable until after the signal returns.
+    QString summaryDuringClose;
+    int liveCountDuringClose = -1;
+    connect(server.get(), &NotificationServer::NotificationClosed, this, [&](uint closedId, uint) {
+        if (closedId == id) {
+            summaryDuringClose = fromRole->summary();
+            liveCountDuringClose = static_cast<int>(server->notifications().size());
+        }
+    });
+
+    server->CloseNotification(id);
+    QCOMPARE(summaryDuringClose, QStringLiteral("lazy"));
+    QCOMPARE(liveCountDuringClose, 0);
+    // After NotificationClosed returns, the facade is detached and returns safe defaults.
+    QCOMPARE(fromRole->id(), id);
+    QVERIFY(fromRole->summary().isEmpty());
+}
+
+void NotificationsSmokeTest::destroyServerDuringCloseAndModelDispatch()
+{
+    // Case 1: destroy server inside NotificationClosed while a facade exists.
+    {
+        auto server = makeServer();
+        const uint id = server->Notify(QStringLiteral("app"), 0, {}, QStringLiteral("c1"), {}, {}, {}, 0);
+        QPointer<Notification> facade(server->notifications().constFirst());
+        QVERIFY(facade != nullptr);
+        connect(server.get(), &NotificationServer::NotificationClosed, this, [&server](uint, uint) {
+            server.reset();
+        });
+        server->CloseNotification(id);
+        QVERIFY(server == nullptr);
+        QVERIFY(facade == nullptr);
+    }
+
+    // Case 2: destroy server inside model1::rowsRemoved with two attached models and a facade.
+    {
+        auto server = makeServer();
+        NotificationModel model1;
+        NotificationModel model2;
+        model1.setServer(server.get());
+        model2.setServer(server.get());
+        const uint id = server->Notify(QStringLiteral("app"), 0, {}, QStringLiteral("c2"), {}, {}, {}, 0);
+        QPointer<Notification> facade(server->notifications().constFirst());
+        QVERIFY(facade != nullptr);
+        connect(&model1, &QAbstractListModel::rowsRemoved, this, [&server]() {
+            server.reset();
+        });
+        server->CloseNotification(id);
+        QVERIFY(server == nullptr);
+        QVERIFY(facade == nullptr);
+        QCOMPARE(model1.rowCount(), 0);
+        QCOMPARE(model2.rowCount(), 0);
+    }
+
+    // Case 3: destroy server inside model1::rowsInserted with two attached models.
+    {
+        auto server = makeServer();
+        NotificationModel model1;
+        NotificationModel model2;
+        model1.setServer(server.get());
+        model2.setServer(server.get());
+        connect(&model1, &QAbstractListModel::rowsInserted, this, [&server]() {
+            server.reset();
+        });
+        server->Notify(QStringLiteral("app"), 0, {}, QStringLiteral("c3"), {}, {}, {}, 0);
+        QVERIFY(server == nullptr);
+        QCOMPARE(model1.rowCount(), 0);
+        QCOMPARE(model2.rowCount(), 0);
+    }
+}
+
+void NotificationsSmokeTest::facadeIdentityDuringRowsAboutToBeRemoved()
+{
+    auto server = makeServer();
+    NotificationModel model;
+    model.setServer(server.get());
+
+    const uint id = server->Notify(QStringLiteral("app"), 0, {}, QStringLiteral("same"), {}, {}, {}, 0);
+    Notification* original = server->notifications().constFirst();
+    QPointer<Notification> tracked(original);
+    QVERIFY(original != nullptr);
+
+    Notification* seenDuringRemove = nullptr;
+    connect(&model, &QAbstractListModel::rowsAboutToBeRemoved, this, [&](const QModelIndex&, int first, int) {
+        seenDuringRemove = qobject_cast<Notification*>(
+            model.data(model.index(first), NotificationModel::NotificationRole).value<QObject*>());
+    });
+
+    server->CloseNotification(id);
+    QCOMPARE(seenDuringRemove, original);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QVERIFY(tracked == nullptr);
+}
+
+void NotificationsSmokeTest::multiModelReentrantMutationsStaySynchronized()
+{
+    auto server = makeServer();
+    NotificationModel model1;
+    NotificationModel model2;
+    QAbstractItemModelTester tester1(&model1);
+    QAbstractItemModelTester tester2(&model2);
+    model1.setServer(server.get());
+    model2.setServer(server.get());
+
+    const uint idA = server->Notify(QStringLiteral("app"), 0, {}, QStringLiteral("A"), {}, {}, {}, 0);
+    const uint idB = server->Notify(QStringLiteral("app"), 0, {}, QStringLiteral("B"), {}, {}, {}, 0);
+    QCOMPARE(model1.rowCount(), 2);
+    QCOMPARE(model2.rowCount(), 2);
+
+    // Removing idB triggers model1::rowsRemoved which re-entrantly closes idA.
+    bool closedSibling = false;
+    connect(&model1, &QAbstractListModel::rowsRemoved, this, [&]() {
+        if (!closedSibling) {
+            closedSibling = true;
+            server->CloseNotification(idA);
+        }
+    });
+    server->CloseNotification(idB);
+    QCOMPARE(server->store().liveCount(), 0u);
+    QCOMPARE(model1.rowCount(), 0);
+    QCOMPARE(model2.rowCount(), 0);
+
+    // Inserting a new notification triggers model1::rowsInserted which immediately dismisses it.
+    bool dismissedNew = false;
+    connect(&model1, &QAbstractListModel::rowsInserted, this, [&](const QModelIndex&, int first, int) {
+        if (!dismissedNew) {
+            dismissedNew = true;
+            const uint addedId = model1.data(model1.index(first), NotificationModel::IdRole).toUInt();
+            server->dismissNotification(addedId);
+        }
+    });
+    server->Notify(QStringLiteral("app"), 0, {}, QStringLiteral("C"), {}, {}, {}, 0);
+    QCOMPARE(server->store().liveCount(), 0u);
+    QCOMPARE(model1.rowCount(), 0);
+    QCOMPARE(model2.rowCount(), 0);
+}
+
+void NotificationsSmokeTest::setServerDetachesBeforeModelAboutToBeReset()
+{
+    auto server = makeServer();
+    NotificationModel model;
+    QAbstractItemModelTester tester(&model);
+    model.setServer(server.get());
+    server->Notify(QStringLiteral("app"), 0, {}, QStringLiteral("before"), {}, {}, {}, 0);
+
+    QSignalSpy insertSpy(&model, &QAbstractListModel::rowsInserted);
+    connect(&model, &QAbstractListModel::modelAboutToBeReset, this, [&]() {
+        server->Notify(QStringLiteral("app"), 0, {}, QStringLiteral("duringReset"), {}, {}, {}, 0);
+    });
+
+    model.setServer(nullptr);
+    QCOMPARE(insertSpy.count(), 0);
+    QCOMPARE(model.rowCount(), 0);
+}
+
+void NotificationsSmokeTest::invokeActionReReadsResidencyAfterSignal()
+{
+    auto server = makeServer();
+    const uint id = server->Notify(QStringLiteral("app"), 0, {}, QStringLiteral("a"), {},
+                                   {QStringLiteral("default"), QStringLiteral("Open")}, {}, 0);
+
+    connect(server.get(), &NotificationServer::ActionInvoked, this, [&](uint invokedId, const QString&) {
+        QVariantMap hints;
+        hints.insert(QStringLiteral("resident"), true);
+        server->Notify(QStringLiteral("app"), invokedId, {}, QStringLiteral("now-resident"), {},
+                       {QStringLiteral("default"), QStringLiteral("Open")}, hints, 0);
+    });
+
+    server->invokeAction(id, QStringLiteral("default"));
+    QCOMPARE(server->store().liveCount(), 1u);
+    QVERIFY(server->store().isResident(server->store().findById(id)));
 }
 
 void NotificationsSmokeTest::pausePreservesLifetimeAndReplacement()

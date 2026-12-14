@@ -12,12 +12,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-service-notifications: `NotificationStore` and `NotificationHandle`. Live notification state now sits in a
+  QObject-free generational slot map with dense hot/cold tables, a flat ascending-id index, and deterministic batch
+  expiry queries. `NotificationServer::store()` exposes read-only access to the store.
 - phosphor-shell: `ShellEngine::addEngineEnvironment()`. It removes an environment variable from the process at once.
   It sets the variable again only while the shell makes each engine and runs the engine hooks. The engines of the
   shell get a setting that the QML runtime reads from the environment, and the programs that the shell starts do not.
 
 ### Changed
 
+- phosphor-service-notifications: `NotificationServer` now uses one coalesced expiry timer and creates `Notification`
+  QObject facades lazily. `Notification` and `NotificationModel` delegate to `NotificationStore` through generational
+  handles, so their member layouts changed and the ABI breaks. Rebuild code that uses them.
 - phosphor-shell: `ShellEngine` has a new member, so its size changed and the ABI breaks. Rebuild code that uses it.
 - The libraries need Qt 6.11 or newer. The configure stops with an error on Qt 6.10. `QT_MIN_VERSION` is 6.11.0, and
   each installed CMake package config asks for Qt 6.11.
