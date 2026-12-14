@@ -5,6 +5,8 @@
 
 #include <PhosphorServiceNotifications/phosphorservicenotifications_export.h>
 
+#include <PhosphorServiceNotifications/NotificationStore.h>
+
 #include <QDBusConnection>
 #include <QList>
 #include <QObject>
@@ -12,11 +14,13 @@
 #include <QStringList>
 #include <QVariantMap>
 
+#include <cstdint>
 #include <memory>
 
 namespace PhosphorServiceNotifications {
 
 class Notification;
+class NotificationModel;
 
 /**
  * @brief The session-bus server for `org.freedesktop.Notifications` (Desktop
@@ -28,15 +32,11 @@ class Notification;
  * (dunst / mako / Plasma) is a hard conflict, surfaced as `nameAcquired() ==
  * false` rather than a degraded backend. The server then stays inert.
  *
- * The four spec methods are exported through NotificationsAdaptor, which
- * forwards synchronous calls and records their transport sender. Standard
- * action/close signals are relayed; inline reply text is sent only to its origin.
- *
- * `Notify` decodes the hint set (including the `image-data` → `QImage` path)
- * into a typed `Notification`, allocates ids, and updates in place on
- * `replaces_id`. Notifications expire per their `expire_timeout` (Critical never
- * auto-expires), can be dismissed or have an action invoked, and are exposed as
- * a list through `NotificationModel`.
+ * Core notification state lives in the QObject-free `NotificationStore` (dense
+ * slot map with hot/cold SoA tables). A single coalesced `QTimer` drives all
+ * expiries. `Notification` QObject facades are created lazily only when a
+ * consumer connects to `notificationAdded`, calls `notifications()`, or reads
+ * `NotificationModel::NotificationRole`.
  */
 class PHOSPHORSERVICENOTIFICATIONS_EXPORT NotificationServer : public QObject
 {
@@ -68,10 +68,12 @@ public:
     [[nodiscard]] static QString serviceName();
     [[nodiscard]] static QString objectPath();
 
+    /// Read-only access to the underlying data-oriented state store.
+    [[nodiscard]] const NotificationStore& store() const noexcept;
+
     /// The live notifications, in ascending id order. Each is owned by this
     /// server; the list is a snapshot (pointers stay valid until the matching
-    /// `NotificationClosed` fires). The `NotificationModel` (milestone 5) seeds
-    /// itself from this and tracks `notificationAdded` / `NotificationClosed`.
+    /// `NotificationClosed` fires).
     [[nodiscard]] QList<Notification*> notifications() const;
 
     /// Timeout (ms) applied to a `Notify` whose `expire_timeout` is -1 (the
@@ -90,8 +92,7 @@ public:
     /// announced via `ActivationToken(id, token)` first (XDG activation, so the
     /// target app can raise its window), then `ActionInvoked(id, key)`. A
     /// non-resident notification is closed afterwards (reason 2); a resident one
-    /// stays open. Q_INVOKABLE, not a slot: callable from QML/CLI, never exported
-    /// (the bluetooth Agent1 keeps its respond* methods off the bus the same way).
+    /// stays open. Q_INVOKABLE, not a slot: callable from QML/CLI, never exported.
     Q_INVOKABLE void invokeAction(uint id, const QString& actionKey, const QString& activationToken = QString());
     /// KDE inline-reply extension; only advertised actions accept replies.
     Q_INVOKABLE bool reply(uint id, const QString& text);
@@ -100,9 +101,8 @@ public:
 
 public Q_SLOTS:
     // org.freedesktop.Notifications, forwarded here by the transport adaptor.
-    // Signatures mirror the spec exactly; the PascalCase names are spec-dictated
-    // (as with the bluetooth Agent1 slots) and intentionally break the project's
-    // action-verb slot-naming rule. All reply synchronously.
+    // Signatures mirror the spec exactly. The PascalCase names are spec-dictated.
+    // All reply synchronously.
     uint Notify(const QString& appName, uint replacesId, const QString& appIcon, const QString& summary,
                 const QString& body, const QStringList& actions, const QVariantMap& hints, int expireTimeout,
                 const QString& sender = QString());
@@ -112,7 +112,7 @@ public Q_SLOTS:
 
 Q_SIGNALS:
     /// A fresh notification (new id) was ingested and decoded. A `replaces_id`
-    /// update does NOT re-emit this; it mutates the existing object in place and
+    /// update does NOT re-emit this. It mutates the existing entry in place and
     /// fires that object's `Notification::changed()` instead.
     void notificationAdded(Notification* notification);
 
@@ -135,13 +135,15 @@ Q_SIGNALS:
 
 private:
     Q_DISABLE_COPY_MOVE(NotificationServer)
+    friend class NotificationModel;
 
-    /// Single close path. Removes @p id from the live set, cancels its expiry
-    /// timer, emits `NotificationClosed(id, reason)`, and deletes the object.
-    void closeInternal(uint id, uint reason);
-    /// (Re)arm or cancel @p notification's expiry timer from its current
-    /// `expireTimeout` + urgency, honoring `defaultExpireTimeout`.
-    void armExpiry(Notification* notification);
+    void attachModel(NotificationModel* model);
+    void detachModel(NotificationModel* model);
+    [[nodiscard]] Notification* facadeForHandle(NotificationHandle handle) const;
+
+    void closeInternal(NotificationHandle handle, CloseReason reason);
+    void syncExpiryTimer(int64_t nowMonotonicMs, int64_t candidateDeadlineMs = NotificationStore::kNoDeadline);
+    void onExpiryTick();
 
     class Private;
     std::unique_ptr<Private> d;

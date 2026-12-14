@@ -27,9 +27,10 @@ supplies them. `phosphor-shell-notifications` has the toast and notification cen
 
 | Type | Role |
 | --- | --- |
-| `NotificationServer` | Owns the bus name and the notification lifecycle. It is the forwarding target of the generated `org.freedesktop.Notifications` adaptor. `dismissNotification` / `invokeAction` are `Q_INVOKABLE` for a UI. They are never exported on the bus. |
-| `Notification` | One decoded live notification (summary / body / actions / urgency / image / hints). A `replaces_id` changes it in place. |
-| `NotificationModel` | `QAbstractListModel` over the live notifications of a server (bind its `server` property). The rows follow add, replace and close. |
+| `NotificationStore` | QObject-free state store with a generational slot map (`NotificationHandle`), dense hot/cold arrays, and deterministic expiry queries. |
+| `NotificationServer` | Owns the bus name, `NotificationStore`, and one coalesced expiry timer. It is the forwarding target of the `org.freedesktop.Notifications` adaptor. `dismissNotification` and `invokeAction` are `Q_INVOKABLE` for a UI and are never exported on the bus. |
+| `Notification` | Thin QObject adapter over one slot in `NotificationStore` (summary, body, actions, urgency, image, hints). Materialized lazily when a QObject consumer binds to it. A `replaces_id` updates the slot in place. |
+| `NotificationModel` | `QAbstractListModel` over the live notifications of a server (bind its `server` property). Stores generational handles and reads directly from `NotificationStore`. |
 
 ## Use
 
@@ -85,19 +86,27 @@ and info. It runs as the daemon and logs the notifications that it receives.
 
 ## Tests
 
-Three test binaries test the contract over a private peer bus. They need no session daemon.
+Five test binaries cover the store and the D-Bus contract over a private peer bus. They need no session daemon.
 
 | Test | What it covers |
 | --- | --- |
-| Smoke harness (direct calls) | Id allocation and `replaces_id`, hint decode, the expiry, dismiss and action lifecycle, the model roles and add / replace / close under `QAbstractItemModelTester`. |
-| QML-engine facade load test | The QML module loads and the types work. |
-| Peer-to-peer wire test | Real marshalling, which includes the decode of the `image-data` struct and the rejection of input that is too large. |
+| Store harness (`test_store`) | Generational handles, dense swap-and-pop, deterministic batch expiry, pause and replace invariants, two-phase close, and zero steady-state heap allocations. |
+| Smoke harness (`test_smoke`) | Id allocation and `replaces_id`, hint decode, the expiry, dismiss and action lifecycle, lazy facade identity, and model add, replace and close under `QAbstractItemModelTester`. |
+| QML-engine facade load test (`test_qmlfacade`) | The QML module loads and the types work. |
+| Peer-to-peer wire test (`test_wire`) | Real marshalling, including the decode of the `image-data` struct and the rejection of oversized input. |
+| Benchmark (`test_benchmark`) | CPU time and heap allocation counts for notify/close churn, in-place replace, pause/resume batches, and model role reads. |
 
 ## Design notes
 
-- **Generated adaptor, not direct export.** `qt6_add_dbus_adaptor` generates the interface from
-  `src/dbus/org.freedesktop.Notifications.xml`. All four methods reply synchronously. Thus a hand-written dispatch
-  with a delayed reply is not necessary, as it is for the `Agent1` of `phosphor-service-bluetooth`.
+- **Data-oriented core store.** `NotificationStore` holds all live state in a generational slot map (`NotificationHandle`)
+  with dense Structure-of-Arrays (SoA) hot/cold tables and a flat ascending-id order index. Hot lifecycle and deadline
+  fields stay separate from cold strings, images, and hints.
+- **Single coalesced expiry timer.** `NotificationServer` owns one single-shot `QTimer` driven by the earliest active
+  deadline in `NotificationStore`, instead of one `QTimer` for each notification.
+- **Lazy QObject facades.** `Notification` holds only a generational handle into `NotificationStore` and is created
+  only when a consumer connects to `notificationAdded`, calls `notifications()`, or reads `NotificationModel::NotificationRole`.
+- **Explicit adaptor, not direct export.** `NotificationsAdaptor` exports the four `org.freedesktop.Notifications`
+  methods and records the D-Bus sender for targeted inline replies. All four methods reply synchronously.
 - **Name conflict is inert, with opt-in takeover.** Only one process can own the name. When another daemon (dunst /
   mako / Plasma) holds it, the server reports `nameAcquired() == false` and stays inert. `acquireName(true)` (the
   `--replace` of the CLI) takes over an owner that allows replacement. It is never a forced default.

@@ -7,18 +7,20 @@
 
 #include <PhosphorServiceNotifications/Notification.h>
 #include <PhosphorServiceNotifications/NotificationServer.h>
+#include <PhosphorServiceNotifications/NotificationStore.h>
 
 #include <QAbstractListModel>
-#include <QList>
+
+#include <cstdint>
+#include <vector>
 
 namespace PhosphorServiceNotifications {
 
 /// List model over a `NotificationServer`'s live notifications. Bind `server`,
-/// then drive a `ListView` / `Repeater` off the rows. Rows are kept in
-/// ascending-id order (the same order the server vends): a new notification is
-/// inserted at its id-sorted position, a `replaces_id` update mutates the row in
-/// place and forwards as `dataChanged`, and a close removes the row. The model
-/// does NOT own the notifications; the server does.
+/// then drive a `ListView` / `Repeater` off the rows. Rows mirror the server's
+/// ascending-id order using generational `NotificationHandle` entries and read
+/// scalar and metadata fields directly from `NotificationStore` without per-row
+/// signal connections.
 class PHOSPHORSERVICENOTIFICATIONS_EXPORT NotificationModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -65,16 +67,16 @@ Q_SIGNALS:
     void countChanged();
 
 private:
-    void connectNotification(Notification* notification);
-    void onNotificationAdded(Notification* notification);
-    void onNotificationClosed(uint id);
-    void onNotificationChanged(Notification* notification);
+    friend class NotificationServer;
+
+    void handleInserted(uint32_t id, NotificationHandle handle, uint32_t hintIndex);
+    void handleUpdated(NotificationHandle handle, uint32_t hintIndex);
+    void handleRemoved(NotificationHandle handle, uint32_t hintIndex);
+    void handleServerDestroyed();
 
     NotificationServer* m_server = nullptr;
-    // Row mirror of server-owned Notification pointers; the model does NOT own
-    // them. The server keeps each alive until its NotificationClosed fires, at
-    // which point the row is removed before the object is deleted.
-    QList<Notification*> m_rows;
+    const NotificationStore* m_store = nullptr;
+    std::vector<NotificationHandle> m_rows;
 };
 
 } // namespace PhosphorServiceNotifications

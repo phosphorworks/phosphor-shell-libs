@@ -3,6 +3,11 @@
 
 #include <PhosphorServiceNotifications/NotificationModel.h>
 
+#include <QDateTime>
+#include <QPointer>
+
+#include <algorithm>
+
 namespace PhosphorServiceNotifications {
 
 NotificationModel::NotificationModel(QObject* parent)
@@ -10,7 +15,11 @@ NotificationModel::NotificationModel(QObject* parent)
 {
 }
 
-NotificationModel::~NotificationModel() = default;
+NotificationModel::~NotificationModel()
+{
+    if (m_server)
+        m_server->detachModel(this);
+}
 
 NotificationServer* NotificationModel::server() const
 {
@@ -23,38 +32,21 @@ void NotificationModel::setServer(NotificationServer* server)
         return;
 
     const int previousCount = static_cast<int>(m_rows.size());
+    QPointer<NotificationServer> nextServer(server);
+    // Detach before beginResetModel() so re-entrant mutations on the old server
+    // inside modelAboutToBeReset() cannot emit nested row signals during reset.
+    if (m_server)
+        m_server->detachModel(this);
     beginResetModel();
-    if (m_server) {
-        disconnect(m_server, nullptr, this, nullptr);
-        // The surviving notifications belong to the old server, so their
-        // connections to this model would otherwise leak.
-        for (auto* notification : std::as_const(m_rows))
-            disconnect(notification, nullptr, this, nullptr);
-    }
-    m_server = server;
+    m_server = nextServer.data();
+    m_store = m_server ? &m_server->store() : nullptr;
     m_rows.clear();
     if (m_server) {
-        m_rows = m_server->notifications();
-        for (auto* notification : std::as_const(m_rows))
-            connectNotification(notification);
-        connect(m_server, &NotificationServer::notificationAdded, this, [this](Notification* notification) {
-            onNotificationAdded(notification);
-        });
-        connect(m_server, &NotificationServer::NotificationClosed, this, [this](uint id, uint) {
-            onNotificationClosed(id);
-        });
-        // The server owns the notifications; if it is destroyed while still set,
-        // m_server and every m_rows entry would dangle. Drop them all.
-        connect(m_server, &QObject::destroyed, this, [this]() {
-            const int prev = static_cast<int>(m_rows.size());
-            beginResetModel();
-            m_rows.clear();
-            m_server = nullptr;
-            endResetModel();
-            Q_EMIT serverChanged();
-            if (prev != 0)
-                Q_EMIT countChanged();
-        });
+        const auto& ordered = m_store->ordered();
+        m_rows.reserve(ordered.size());
+        for (const NotificationOrderEntry& entry : ordered)
+            m_rows.push_back(entry.handle);
+        m_server->attachModel(this);
     }
     endResetModel();
     Q_EMIT serverChanged();
@@ -71,48 +63,57 @@ int NotificationModel::rowCount(const QModelIndex& parent) const
 
 QVariant NotificationModel::data(const QModelIndex& index, int role) const
 {
-    if (!index.isValid() || index.row() < 0 || index.row() >= m_rows.size())
+    if (!m_store || !index.isValid() || index.row() < 0 || static_cast<size_t>(index.row()) >= m_rows.size())
         return {};
-    auto* notification = m_rows.at(index.row());
-    if (!notification)
+
+    const NotificationHandle handle = m_rows[static_cast<size_t>(index.row())];
+    const uint32_t dense = m_store->resolveReadableDense(handle);
+    if (dense == NotificationHandle::kInvalidIndex)
         return {};
+
     switch (role) {
     case NotificationRole:
-        return QVariant::fromValue<QObject*>(notification);
+        return QVariant::fromValue<QObject*>(m_server->facadeForHandle(handle));
     case IdRole:
-        return notification->id();
-    case AppNameRole:
-        return notification->appName();
-    case AppIconRole:
-        return notification->appIcon();
-    case SummaryRole:
-        return notification->summary();
-    case BodyRole:
-        return notification->body();
-    case ActionsRole:
-        return notification->actions();
+        return m_store->idAtDense(dense);
     case UrgencyRole:
-        return static_cast<int>(notification->urgency());
-    case CategoryRole:
-        return notification->category();
-    case DesktopEntryRole:
-        return notification->desktopEntry();
-    case ImageRole:
-        return notification->image();
+        return static_cast<int>(m_store->urgencyAtDense(dense));
     case HasImageRole:
-        return notification->hasImage();
+        return (m_store->flagsAtDense(dense) & FlagHasImage) != 0;
     case ResidentRole:
-        return notification->resident();
+        return (m_store->flagsAtDense(dense) & FlagResident) != 0;
     case TransientRole:
-        return notification->transient();
+        return (m_store->flagsAtDense(dense) & FlagTransient) != 0;
     case SuppressSoundRole:
-        return notification->suppressSound();
+        return (m_store->flagsAtDense(dense) & FlagSuppressSound) != 0;
     case ValueRole:
-        return notification->value();
+        return m_store->valueAtDense(dense);
     case ExpireTimeoutRole:
-        return notification->expireTimeout();
+        return m_store->expireTimeoutAtDense(dense);
     case TimestampRole:
-        return notification->timestamp();
+        return QDateTime::fromMSecsSinceEpoch(m_store->timestampMsAtDense(dense));
+    default:
+        break;
+    }
+
+    const NotificationCold& c = m_store->coldAtDense(dense);
+    switch (role) {
+    case AppNameRole:
+        return c.appName;
+    case AppIconRole:
+        return c.appIcon;
+    case SummaryRole:
+        return c.summary;
+    case BodyRole:
+        return c.body;
+    case ActionsRole:
+        return c.actions;
+    case CategoryRole:
+        return c.category;
+    case DesktopEntryRole:
+        return c.desktopEntry;
+    case ImageRole:
+        return c.image;
     default:
         return {};
     }
@@ -120,7 +121,7 @@ QVariant NotificationModel::data(const QModelIndex& index, int role) const
 
 QHash<int, QByteArray> NotificationModel::roleNames() const
 {
-    return {
+    static const QHash<int, QByteArray> kRoles = {
         {NotificationRole, "notification"},
         {IdRole, "id"},
         {AppNameRole, "appName"},
@@ -140,63 +141,83 @@ QHash<int, QByteArray> NotificationModel::roleNames() const
         {ExpireTimeoutRole, "expireTimeout"},
         {TimestampRole, "timestamp"},
     };
+    return kRoles;
 }
 
-void NotificationModel::onNotificationAdded(Notification* notification)
+void NotificationModel::handleInserted(uint32_t id, NotificationHandle handle, uint32_t hintIndex)
 {
-    if (!notification || m_rows.contains(notification))
+    if (!m_store || !m_store->isAlive(handle))
         return;
-    // Insert at the ascending-id position the server vends from (its QMap),
-    // rather than assuming the new id is always the largest. Ids are monotonic in
-    // the common case (so this lands at the end), but allocateId() reuses a freed
-    // low id after a uint wrap; finding the slot keeps the model's order matching
-    // notifications() unconditionally. m_rows is small, so a linear scan matches
-    // the close path's lookup.
-    int row = 0;
-    while (row < m_rows.size() && m_rows.at(row)->id() < notification->id())
-        ++row;
+
+    size_t insertPos = 0;
+    const bool hintValid = hintIndex <= m_rows.size() && (hintIndex == 0 || m_store->id(m_rows[hintIndex - 1]) < id)
+        && (hintIndex == m_rows.size() || id < m_store->id(m_rows[hintIndex]));
+
+    if (hintValid) {
+        insertPos = hintIndex;
+    } else {
+        if (std::find(m_rows.cbegin(), m_rows.cend(), handle) != m_rows.cend())
+            return;
+        const auto it = std::lower_bound(m_rows.cbegin(), m_rows.cend(), id,
+                                         [this](NotificationHandle existing, uint32_t targetId) {
+                                             return m_store->id(existing) < targetId;
+                                         });
+        insertPos = static_cast<size_t>(it - m_rows.cbegin());
+    }
+
+    const int row = static_cast<int>(insertPos);
     beginInsertRows({}, row, row);
-    m_rows.insert(row, notification);
-    connectNotification(notification);
+    m_rows.insert(m_rows.begin() + row, handle);
     endInsertRows();
     Q_EMIT countChanged();
 }
 
-void NotificationModel::onNotificationClosed(uint id)
+void NotificationModel::handleUpdated(NotificationHandle handle, uint32_t hintIndex)
 {
-    int row = -1;
-    for (int i = 0; i < m_rows.size(); ++i) {
-        if (m_rows.at(i)->id() == id) {
-            row = i;
-            break;
-        }
+    size_t pos = m_rows.size();
+    if (hintIndex < m_rows.size() && m_rows[hintIndex] == handle) {
+        pos = hintIndex;
+    } else {
+        const auto it = std::find(m_rows.cbegin(), m_rows.cend(), handle);
+        if (it == m_rows.cend())
+            return;
+        pos = static_cast<size_t>(it - m_rows.cbegin());
     }
-    if (row < 0)
-        return;
-    // The server emits NotificationClosed before deleting the object, so the
-    // pointer is still valid here; disconnect it before dropping the row.
-    disconnect(m_rows.at(row), nullptr, this, nullptr);
+
+    const QModelIndex idx = index(static_cast<int>(pos));
+    Q_EMIT dataChanged(idx, idx);
+}
+
+void NotificationModel::handleRemoved(NotificationHandle handle, uint32_t hintIndex)
+{
+    size_t pos = m_rows.size();
+    if (hintIndex < m_rows.size() && m_rows[hintIndex] == handle) {
+        pos = hintIndex;
+    } else {
+        const auto it = std::find(m_rows.cbegin(), m_rows.cend(), handle);
+        if (it == m_rows.cend())
+            return;
+        pos = static_cast<size_t>(it - m_rows.cbegin());
+    }
+
+    const int row = static_cast<int>(pos);
     beginRemoveRows({}, row, row);
-    m_rows.removeAt(row);
+    m_rows.erase(m_rows.begin() + row);
     endRemoveRows();
     Q_EMIT countChanged();
 }
 
-void NotificationModel::onNotificationChanged(Notification* notification)
+void NotificationModel::handleServerDestroyed()
 {
-    const int row = static_cast<int>(m_rows.indexOf(notification));
-    if (row < 0)
-        return;
-    // A replaces_id update can touch any field, so report all roles changed.
-    const auto idx = index(row);
-    Q_EMIT dataChanged(idx, idx);
-}
-
-void NotificationModel::connectNotification(Notification* notification)
-{
-    connect(notification, &Notification::changed, this, [this, notification]() {
-        onNotificationChanged(notification);
-    });
+    const int prev = static_cast<int>(m_rows.size());
+    beginResetModel();
+    m_rows.clear();
+    m_server = nullptr;
+    m_store = nullptr;
+    endResetModel();
+    Q_EMIT serverChanged();
+    if (prev != 0)
+        Q_EMIT countChanged();
 }
 
 } // namespace PhosphorServiceNotifications

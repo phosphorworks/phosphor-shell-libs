@@ -61,3 +61,11 @@ _phosphorservicenotifications_test(test_phosphorservicenotifications_qmlfacade t
 # is the only place the image-data (iiibiiay) hint decode can be exercised (an
 # in-process QDBusArgument is in marshalling mode and cannot be read back).
 _phosphorservicenotifications_test(test_phosphorservicenotifications_wire test_wire.cpp)
+
+# Benchmark: measures CPU time and heap allocations on notify/close churn,
+# replaces_id updates, pause/resume batches, and model role reads.
+_phosphorservicenotifications_test(test_phosphorservicenotifications_benchmark test_benchmark.cpp)
+
+# Store test: exercises NotificationStore directly without QObject or D-Bus
+# (generational handles, swap-and-pop, deterministic expiry, zero steady-state allocations).
+_phosphorservicenotifications_test(test_phosphorservicenotifications_store test_store.cpp)
