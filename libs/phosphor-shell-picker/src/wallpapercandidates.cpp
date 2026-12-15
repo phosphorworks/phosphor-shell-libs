@@ -3,14 +3,15 @@
 
 #include <PhosphorShellPicker/WallpaperCandidates.h>
 
+#include "pickercore.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QRegularExpression>
-#include <QSet>
 #include <QLoggingCategory>
+#include <QSet>
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QVariantMap>
@@ -22,16 +23,6 @@ Q_LOGGING_CATEGORY(lcCandidates, "phosphorshellpicker.candidates")
 namespace PhosphorShellPicker {
 
 namespace {
-
-// Formats handled by Qt image readers; SVG artwork is decoded at the requested thumbnail size.
-const QStringList& imageSuffixes()
-{
-    static const QStringList suffixes{
-        QStringLiteral("png"),  QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("webp"),
-        QStringLiteral("avif"), QStringLiteral("jxl"), QStringLiteral("bmp"),  QStringLiteral("svg"),
-    };
-    return suffixes;
-}
 
 QString canonicalOrAbsolute(const QString& path)
 {
@@ -119,8 +110,7 @@ QStringList WallpaperCandidates::defaultDirectories()
 
 bool WallpaperCandidates::isImageFile(const QString& fileName)
 {
-    const QString suffix = QFileInfo(fileName).suffix().toLower();
-    return !suffix.isEmpty() && imageSuffixes().contains(suffix);
+    return PickerCore::isImageFileName(fileName);
 }
 
 bool WallpaperCandidates::isUsableImage(const QFileInfo& entry)
@@ -129,7 +119,7 @@ bool WallpaperCandidates::isUsableImage(const QFileInfo& entry)
     // device nodes. A fifo named `x.png` would reach the QML Image and block
     // its decode on open, hanging the strip. isFile() resolves symlinks and
     // is true only for a regular file.
-    return entry.isFile() && isImageFile(entry.fileName());
+    return entry.isFile() && PickerCore::isImageFileName(entry.fileName());
 }
 
 QString WallpaperCandidates::packageImage(const QString& packageDir)
@@ -139,21 +129,16 @@ QString WallpaperCandidates::packageImage(const QString& packageDir)
         return {};
     }
     const QFileInfoList entries = images.entryInfoList(QDir::Files | QDir::Readable, QDir::Name | QDir::IgnoreCase);
-    static const QRegularExpression sizePattern(QStringLiteral("(\\d+)x(\\d+)"));
     QString best;
     qint64 bestArea = -1;
     for (const QFileInfo& entry : entries) {
-        if (!isImageFile(entry.fileName())) {
+        if (!PickerCore::isImageFileName(entry.fileName())) {
             continue;
         }
         // Plasma packages name each rendition by its resolution
         // ("3840x2160.png"); a file without one still counts, at area 0,
         // so a package with a single unnamed image is not skipped.
-        qint64 area = 0;
-        const QRegularExpressionMatch match = sizePattern.match(entry.completeBaseName());
-        if (match.hasMatch()) {
-            area = match.captured(1).toLongLong() * match.captured(2).toLongLong();
-        }
+        const qint64 area = PickerCore::parseResolutionArea(entry.completeBaseName());
         if (area > bestArea) {
             bestArea = area;
             best = entry.absoluteFilePath();
@@ -238,9 +223,11 @@ void WallpaperCandidates::rescan()
         add({m_currentPath, QFileInfo(m_currentPath).completeBaseName(), QStringLiteral("current")});
     }
     for (const QString& directory : std::as_const(m_directories)) {
-        const QList<Candidate> found = scanDirectory(directory);
-        for (const Candidate& candidate : found) {
-            add(candidate);
+        QList<Candidate> found = scanDirectory(directory);
+        scanned.reserve(scanned.size() + found.size());
+        seen.reserve(seen.size() + found.size());
+        for (Candidate& candidate : found) {
+            add(std::move(candidate));
         }
     }
 

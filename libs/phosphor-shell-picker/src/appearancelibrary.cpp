@@ -3,20 +3,26 @@
 #include <PhosphorShellPicker/AppearanceLibrary.h>
 #include <PhosphorShellPicker/WallpaperCandidates.h>
 #include <PhosphorTheme/AppearanceStore.h>
+
+#include "pickercore.h"
+
+#include <QColor>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
-#include <QSet>
-#include <QFileInfo>
 #include <QFile>
+#include <QFileInfo>
 #include <QFontDatabase>
+#include <QHash>
 #include <QImageReader>
 #include <QPointer>
 #include <QQmlEngine>
-#include <QRegularExpression>
 #include <QSaveFile>
+#include <QSet>
 #include <QThreadPool>
-#include <algorithm>
+
+#include <array>
+#include <utility>
 
 namespace PhosphorShellPicker {
 namespace {
@@ -98,49 +104,54 @@ void AppearanceLibrary::rescan()
         const char* colors;
         bool nature;
     };
-    const QList<Artwork> art{{"spectrum", QT_TR_NOOP("Soft orbit"), QT_TR_NOOP("A quiet horizon, a little light."),
-                              "#41d4e8,#6e9cfd,#b68aee,#f390b3", false},
-                             {"alpine", QT_TR_NOOP("Violet horizon"), QT_TR_NOOP("The last light of the evening."),
-                              "#919dcc,#aca0d7,#c0a5bd,#d4b8b5", false},
-                             {"iris", QT_TR_NOOP("After hours"), QT_TR_NOOP("Iris and peach, after the sun."),
-                              "#9cafdc,#ada0df,#d998bb,#ebbc9c", false},
-                             {"dunes", QT_TR_NOOP("Sundown"), QT_TR_NOOP("Warm curves and long shadows."),
-                              "#e8c988,#d4b08a,#d3906c,#d27b83", false},
-                             {"tide", QT_TR_NOOP("Low tide"), QT_TR_NOOP("The space between sea and sky."),
-                              "#79c7c4,#78a6c4,#9eadd1,#d4c0b1", true},
-                             {"moss", QT_TR_NOOP("Understory"), QT_TR_NOOP("A softer kind of green."),
-                              "#9bb897,#bcc394,#93b5af,#d2bc9b", true},
-                             {"graphite", QT_TR_NOOP("Fold"), QT_TR_NOOP("Light on a folded surface."),
-                              "#a6b8c4,#a9abc0,#bba9bf,#ccb8b1", false},
-                             {"linen", QT_TR_NOOP("First light"), QT_TR_NOOP("A pale canvas for your day."),
-                              "#96afa9,#9eaec4,#c2a6b0,#d4bb98", false}};
+    static constexpr std::array<Artwork, 8> kArt{{
+        {"spectrum", QT_TR_NOOP("Soft orbit"), QT_TR_NOOP("A quiet horizon, a little light."),
+         "#41d4e8,#6e9cfd,#b68aee,#f390b3", false},
+        {"alpine", QT_TR_NOOP("Violet horizon"), QT_TR_NOOP("The last light of the evening."),
+         "#919dcc,#aca0d7,#c0a5bd,#d4b8b5", false},
+        {"iris", QT_TR_NOOP("After hours"), QT_TR_NOOP("Iris and peach, after the sun."),
+         "#9cafdc,#ada0df,#d998bb,#ebbc9c", false},
+        {"dunes", QT_TR_NOOP("Sundown"), QT_TR_NOOP("Warm curves and long shadows."), "#e8c988,#d4b08a,#d3906c,#d27b83",
+         false},
+        {"tide", QT_TR_NOOP("Low tide"), QT_TR_NOOP("The space between sea and sky."),
+         "#79c7c4,#78a6c4,#9eadd1,#d4c0b1", true},
+        {"moss", QT_TR_NOOP("Understory"), QT_TR_NOOP("A softer kind of green."), "#9bb897,#bcc394,#93b5af,#d2bc9b",
+         true},
+        {"graphite", QT_TR_NOOP("Fold"), QT_TR_NOOP("Light on a folded surface."), "#a6b8c4,#a9abc0,#bba9bf,#ccb8b1",
+         false},
+        {"linen", QT_TR_NOOP("First light"), QT_TR_NOOP("A pale canvas for your day."),
+         "#96afa9,#9eaec4,#c2a6b0,#d4bb98", false},
+    }};
     QSet<QString> seen;
     // The bundled artwork is copied into the library folder, so the store
     // holds real files. Without a folder only the system's images are listed.
-    for (const auto& entry : m_directory.isEmpty() ? QList<Artwork>() : art) {
-        const QString filename = QString::fromLatin1(entry.id)
-            + (qstrcmp(entry.id, "alpine") == 0 ? QStringLiteral(".png") : QStringLiteral(".svg"));
-        const QString path = bundled + u'/' + filename;
-        if (!QFileInfo::exists(path)) {
-            QFile source(QStringLiteral(":/phosphor/appearance/wallpapers/") + filename);
-            QSaveFile target(path);
-            if (!source.open(QIODevice::ReadOnly) || !target.open(QIODevice::WriteOnly))
-                continue;
-            const auto bytes = source.readAll();
-            if (target.write(bytes) != bytes.size() || !target.commit())
-                continue;
+    if (!m_directory.isEmpty()) {
+        for (const auto& entry : kArt) {
+            const QString filename = QString::fromLatin1(entry.id)
+                + (qstrcmp(entry.id, "alpine") == 0 ? QStringLiteral(".png") : QStringLiteral(".svg"));
+            const QString path = bundled + u'/' + filename;
+            if (!QFileInfo::exists(path)) {
+                QFile source(QStringLiteral(":/phosphor/appearance/wallpapers/") + filename);
+                QSaveFile target(path);
+                if (!source.open(QIODevice::ReadOnly) || !target.open(QIODevice::WriteOnly))
+                    continue;
+                const auto bytes = source.readAll();
+                if (target.write(bytes) != bytes.size() || !target.commit())
+                    continue;
+            }
+            QVariantList colors;
+            colors.reserve(4);
+            for (const auto& color : QString::fromLatin1(entry.colors).split(u','))
+                colors.append(color);
+            next.append(QVariantMap{
+                {Path, path},
+                {Name, tr(entry.name)},
+                {QStringLiteral("description"), tr(entry.description)},
+                {QStringLiteral("collection"), entry.nature ? QStringLiteral("Nature") : QStringLiteral("Abstract")},
+                {QStringLiteral("size"), qstrcmp(entry.id, "alpine") == 0 ? tr("2880 × 1800") : tr("Scalable artwork")},
+                {Colors, std::move(colors)}});
+            seen.insert(QFileInfo(path).canonicalFilePath());
         }
-        QVariantList colors;
-        for (const auto& color : QString::fromLatin1(entry.colors).split(u','))
-            colors.append(color);
-        next.append(QVariantMap{
-            {Path, path},
-            {Name, tr(entry.name)},
-            {QStringLiteral("description"), tr(entry.description)},
-            {QStringLiteral("collection"), entry.nature ? QStringLiteral("Nature") : QStringLiteral("Abstract")},
-            {QStringLiteral("size"), qstrcmp(entry.id, "alpine") == 0 ? tr("2880 × 1800") : tr("Scalable artwork")},
-            {Colors, colors}});
-        seen.insert(QFileInfo(path).canonicalFilePath());
     }
     WallpaperCandidates candidates;
     auto directories = WallpaperCandidates::defaultDirectories();
@@ -154,28 +165,54 @@ void AppearanceLibrary::rescan()
         const auto path = value.toMap().value(Path).toString();
         discovered.prepend(QVariantMap{{Path, path}, {Name, QFileInfo(path).completeBaseName()}});
     }
+
+    // Index existing wallpaper metadata once so rescan avoids O(N^2) lookups.
+    QHash<QString, qsizetype> previousByPath;
+    previousByPath.reserve(m_wallpapers.size());
+    for (qsizetype i = 0; i < m_wallpapers.size(); ++i) {
+        const QString existingPath = m_wallpapers.at(i).toMap().value(Path).toString();
+        if (!existingPath.isEmpty()) {
+            previousByPath.insert(existingPath, i);
+        }
+    }
+    const QString managedImagesDir =
+        m_directory.isEmpty() ? QString() : QDir(m_directory).absoluteFilePath(QStringLiteral("images"));
+    const QString addedCollection = QStringLiteral("Added");
+    const QString addedDescription = tr("Your own view.");
+    const QString localSize = tr("Local image");
+    next.reserve(next.size() + discovered.size());
+    seen.reserve(seen.size() + discovered.size());
+
     for (const auto& value : discovered) {
         auto candidate = value.toMap();
         const QFileInfo file(candidate.value(Path).toString());
-        if (!file.isFile() || seen.contains(file.canonicalFilePath()))
+        if (!file.isFile()) {
             continue;
-        seen.insert(file.canonicalFilePath());
+        }
+        const QString canonical = file.canonicalFilePath();
+        if (seen.contains(canonical)) {
+            continue;
+        }
+        seen.insert(canonical);
         // Managed filenames carry a content hash for collision-free imports;
         // keep the original filename as the visible library label.
-        if (!m_directory.isEmpty()
-            && file.absolutePath() == QDir(m_directory).absoluteFilePath(QStringLiteral("images"))) {
-            static const QRegularExpression prefix(QStringLiteral("^[0-9a-f]{12}-"));
-            candidate[Name] = file.completeBaseName().remove(prefix);
+        if (!managedImagesDir.isEmpty() && file.absolutePath() == managedImagesDir) {
+            const QString baseName = file.completeBaseName();
+            candidate[Name] = PickerCore::stripContentHashPrefix(baseName).toString();
         }
-        candidate[QStringLiteral("collection")] = QStringLiteral("Added");
-        candidate[QStringLiteral("description")] = tr("Your own view.");
-        candidate[QStringLiteral("size")] = tr("Local image");
-        const auto previous = wallpaper(file.absoluteFilePath());
-        if (!previous.value(Colors).toList().isEmpty()) {
-            candidate[Colors] = previous.value(Colors);
-            candidate[QStringLiteral("size")] = previous.value(QStringLiteral("size"));
+        candidate[QStringLiteral("collection")] = addedCollection;
+        candidate[QStringLiteral("description")] = addedDescription;
+        candidate[QStringLiteral("size")] = localSize;
+        const auto prevIt = previousByPath.constFind(file.absoluteFilePath());
+        if (prevIt != previousByPath.constEnd()) {
+            const QVariantMap previous = m_wallpapers.at(*prevIt).toMap();
+            const QVariant prevColors = previous.value(Colors);
+            if (!prevColors.toList().isEmpty()) {
+                candidate[Colors] = prevColors;
+                candidate[QStringLiteral("size")] = previous.value(QStringLiteral("size"));
+            }
         }
-        next.append(candidate);
+        next.append(std::move(candidate));
     }
     // A fresh shell draws its bundled fallback without a configured path.
     // Give the Appearance workspace the same durable starting point before
@@ -219,67 +256,15 @@ QVariantMap AppearanceLibrary::inspectImage(const QString& path)
     const auto image = reader.read().convertToFormat(QImage::Format_ARGB32);
     if (image.isNull())
         return {};
-    struct Bucket
-    {
-        int count = 0;
-        qint64 r = 0, g = 0, b = 0;
-    };
-    QMap<int, Bucket> buckets;
-    for (int y = 0; y < image.height(); ++y) {
-        for (int x = 0; x < image.width(); ++x) {
-            const auto pixel = image.pixel(x, y);
-            if (qAlpha(pixel) < 128)
-                continue;
-            auto& bucket = buckets[(qRed(pixel) / 32 << 6) | (qGreen(pixel) / 32 << 3) | qBlue(pixel) / 32];
-            ++bucket.count;
-            bucket.r += qRed(pixel);
-            bucket.g += qGreen(pixel);
-            bucket.b += qBlue(pixel);
-        }
-    }
-    auto ranked = buckets.values();
-    // Large shadows and black clothing should not displace the wallpaper's
-    // characteristic colors. Keep neutrals as a fallback for monochrome art.
-    const auto bucketColor = [](const Bucket& bucket) {
-        return QColor(bucket.r / bucket.count, bucket.g / bucket.count, bucket.b / bucket.count);
-    };
-    const auto chromatic = [bucketColor](const Bucket& bucket) {
-        const auto color = bucketColor(bucket);
-        return color.hslSaturationF() >= .18 && color.lightnessF() >= .18 && color.lightnessF() <= .85;
-    };
-    if (std::any_of(ranked.cbegin(), ranked.cend(), chromatic)) {
-        ranked.removeIf([chromatic](const Bucket& bucket) {
-            return !chromatic(bucket);
-        });
-    }
-    std::sort(ranked.begin(), ranked.end(), [bucketColor](const Bucket& a, const Bucket& b) {
-        const auto score = [bucketColor](const Bucket& bucket) {
-            const auto color = bucketColor(bucket);
-            return bucket.count * (.05 + color.hslSaturationF()) * std::max(.05f, color.lightnessF());
-        };
-        return score(a) > score(b);
-    });
-    QList<QColor> chosen;
-    for (const auto& bucket : ranked) {
-        const QColor color = bucketColor(bucket);
-        const bool distinct = std::none_of(chosen.cbegin(), chosen.cend(), [color](const QColor& other) {
-            return std::abs(color.red() - other.red()) + std::abs(color.green() - other.green())
-                + std::abs(color.blue() - other.blue())
-                < 64;
-        });
-        if (distinct)
-            chosen.append(color);
-        if (chosen.size() == 4)
-            break;
-    }
-    if (chosen.isEmpty())
-        chosen.append(QColor(QStringLiteral("#888888")));
-    while (chosen.size() < 4)
-        chosen.append(chosen.first());
+    const auto chosen = PickerCore::quantizeArgb32(image.constBits(), image.width(), image.height(),
+                                                   static_cast<int>(image.bytesPerLine()));
     QVariantList colors;
-    for (const auto& color : chosen)
-        colors.append(color.name());
-    return {{Colors, colors}, {QStringLiteral("size"), QStringLiteral("%1 × %2").arg(size.width()).arg(size.height())}};
+    colors.reserve(4);
+    for (const uint32_t argb : chosen) {
+        colors.append(QColor::fromRgba(argb).name());
+    }
+    return {{Colors, std::move(colors)},
+            {QStringLiteral("size"), QStringLiteral("%1 × %2").arg(size.width()).arg(size.height())}};
 }
 void AppearanceLibrary::chooseWallpaper(const QString& path, const QString& screen, const QString& fit)
 {

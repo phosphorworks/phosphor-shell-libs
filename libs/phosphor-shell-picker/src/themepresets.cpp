@@ -3,6 +3,8 @@
 
 #include <PhosphorShellPicker/ThemePresets.h>
 
+#include "pickercore.h"
+
 #include <PhosphorPaths/SuiteDirectories.h>
 
 #include <PhosphorTheme/IThemeService.h>
@@ -15,9 +17,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
-#include <QRegularExpression>
 
 #include <algorithm>
+#include <array>
 
 Q_LOGGING_CATEGORY(lcPresets, "phosphorshellpicker.presets")
 
@@ -95,7 +97,7 @@ QVariantMap ThemePresets::lightPalette()
     // (Spectrum.qml's own) on a pale blue ground, navy text. It sets each
     // Material 3 role, so no role of the palette that was active before
     // stays after the preset is applied.
-    return buildPalette({
+    static const QVariantMap kLightPalette = buildPalette({
         {TokenNames::Background, "#F6F9FF"},
         {TokenNames::OnBackground, "#0B1730"},
         {TokenNames::Surface, "#EEF3FF"},
@@ -156,18 +158,22 @@ QVariantMap ThemePresets::lightPalette()
         {TokenNames::Info, "#0284C7"},
         {TokenNames::InfoBright, "#0EA5E9"},
     });
+    return kLightPalette;
 }
 
 QVariantList ThemePresets::swatchesFor(const QVariantMap& tokens)
 {
     using PhosphorTheme::TokenNames;
-    static const char* const keys[] = {
-        TokenNames::Surface,  TokenNames::SurfaceContainerHigh, TokenNames::Primary, TokenNames::Secondary,
-        TokenNames::Tertiary,
+    static const std::array<QString, 5> kSwatchKeys{
+        QString::fromLatin1(TokenNames::Surface),  QString::fromLatin1(TokenNames::SurfaceContainerHigh),
+        QString::fromLatin1(TokenNames::Primary),  QString::fromLatin1(TokenNames::Secondary),
+        QString::fromLatin1(TokenNames::Tertiary),
     };
     QVariantList swatches;
-    for (const char* key : keys) {
-        swatches.append(tokens.value(QString::fromLatin1(key), QColor(Qt::transparent)));
+    swatches.reserve(static_cast<qsizetype>(kSwatchKeys.size()));
+    const QColor transparent(Qt::transparent);
+    for (const QString& key : kSwatchKeys) {
+        swatches.append(tokens.value(key, transparent));
     }
     return swatches;
 }
@@ -180,39 +186,40 @@ bool ThemePresets::isCompletePalette(const QVariantMap& tokens) const
     // file, and so are the brand stops, which the shell can derive from the
     // accent colors.
     using PhosphorTheme::TokenNames;
-    static constexpr const char* required[] = {
-        TokenNames::Background,
-        TokenNames::Surface,
-        TokenNames::SurfaceContainer,
-        TokenNames::SurfaceContainerHigh,
-        TokenNames::SurfaceVariant,
-        TokenNames::OnSurface,
-        TokenNames::OnSurfaceVariant,
-        TokenNames::Primary,
-        TokenNames::OnPrimary,
-        TokenNames::PrimaryContainer,
-        TokenNames::OnPrimaryContainer,
-        TokenNames::Secondary,
-        TokenNames::OnSecondary,
-        TokenNames::SecondaryContainer,
-        TokenNames::Tertiary,
-        TokenNames::OnTertiary,
-        TokenNames::TertiaryContainer,
-        TokenNames::Error,
-        TokenNames::OnError,
-        TokenNames::ErrorContainer,
-        TokenNames::Outline,
-        TokenNames::OutlineVariant,
-        TokenNames::Success,
-        TokenNames::SuccessBright,
-        TokenNames::Warning,
-        TokenNames::WarningBright,
-        TokenNames::ErrorBright,
-        TokenNames::Info,
-        TokenNames::InfoBright,
+    static const std::array<QString, 29> kRequiredKeys{
+        QString::fromLatin1(TokenNames::Background),
+        QString::fromLatin1(TokenNames::Surface),
+        QString::fromLatin1(TokenNames::SurfaceContainer),
+        QString::fromLatin1(TokenNames::SurfaceContainerHigh),
+        QString::fromLatin1(TokenNames::SurfaceVariant),
+        QString::fromLatin1(TokenNames::OnSurface),
+        QString::fromLatin1(TokenNames::OnSurfaceVariant),
+        QString::fromLatin1(TokenNames::Primary),
+        QString::fromLatin1(TokenNames::OnPrimary),
+        QString::fromLatin1(TokenNames::PrimaryContainer),
+        QString::fromLatin1(TokenNames::OnPrimaryContainer),
+        QString::fromLatin1(TokenNames::Secondary),
+        QString::fromLatin1(TokenNames::OnSecondary),
+        QString::fromLatin1(TokenNames::SecondaryContainer),
+        QString::fromLatin1(TokenNames::Tertiary),
+        QString::fromLatin1(TokenNames::OnTertiary),
+        QString::fromLatin1(TokenNames::TertiaryContainer),
+        QString::fromLatin1(TokenNames::Error),
+        QString::fromLatin1(TokenNames::OnError),
+        QString::fromLatin1(TokenNames::ErrorContainer),
+        QString::fromLatin1(TokenNames::Outline),
+        QString::fromLatin1(TokenNames::OutlineVariant),
+        QString::fromLatin1(TokenNames::Success),
+        QString::fromLatin1(TokenNames::SuccessBright),
+        QString::fromLatin1(TokenNames::Warning),
+        QString::fromLatin1(TokenNames::WarningBright),
+        QString::fromLatin1(TokenNames::ErrorBright),
+        QString::fromLatin1(TokenNames::Info),
+        QString::fromLatin1(TokenNames::InfoBright),
     };
-    for (const char* name : required) {
-        if (!tokens.value(QString::fromLatin1(name)).value<QColor>().isValid()) {
+    for (const QString& key : kRequiredKeys) {
+        const auto it = tokens.constFind(key);
+        if (it == tokens.constEnd() || !it.value().value<QColor>().isValid()) {
             return false;
         }
     }
@@ -251,9 +258,8 @@ QVariantMap ThemePresets::readPaletteFile(const QString& path)
         object = object.value(QLatin1String("tokens")).toObject();
     }
     QVariantMap tokens;
-    static const QRegularExpression tokenName(QStringLiteral("^[a-z][a-z0-9_]{0,63}$"));
     for (auto it = object.constBegin(); it != object.constEnd(); ++it) {
-        if (!tokenName.match(it.key()).hasMatch() || !it.value().isString()) {
+        if (!PickerCore::isValidPaletteTokenName(it.key()) || !it.value().isString()) {
             continue;
         }
         const QColor color(it.value().toString());
@@ -261,9 +267,10 @@ QVariantMap ThemePresets::readPaletteFile(const QString& path)
             tokens.insert(it.key(), color);
         }
     }
-    if (tokens.size() > PhosphorTheme::MaxPaletteTokens
-        || !tokens.contains(QString::fromLatin1(PhosphorTheme::TokenNames::Surface))
-        || !tokens.contains(QString::fromLatin1(PhosphorTheme::TokenNames::Primary))) {
+    static const QString kSurfaceKey = QString::fromLatin1(PhosphorTheme::TokenNames::Surface);
+    static const QString kPrimaryKey = QString::fromLatin1(PhosphorTheme::TokenNames::Primary);
+    if (tokens.size() > PhosphorTheme::MaxPaletteTokens || !tokens.contains(kSurfaceKey)
+        || !tokens.contains(kPrimaryKey)) {
         return {};
     }
     return tokens;

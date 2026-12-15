@@ -360,9 +360,8 @@ bool RetintController::applyToStore(const QVariantMap& tokens)
     // spectrum stays where the brand put it.
     const QVariantMap known = m_hasSnapshot ? m_snapshot : storePalette();
     QVariantMap filtered;
-    const QVariantMap incoming = withoutBrandStops(tokens);
-    for (auto it = incoming.constBegin(); it != incoming.constEnd(); ++it) {
-        if (known.contains(it.key())) {
+    for (auto it = tokens.constBegin(); it != tokens.constEnd(); ++it) {
+        if (!isBrandStop(it.key()) && known.contains(it.key())) {
             filtered.insert(it.key(), it.value());
         }
     }

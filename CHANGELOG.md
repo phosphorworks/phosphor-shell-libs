@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell-picker: Internal `PickerCore` QObject-free routines for stack-allocated ARGB32 color quantization,
+  zero-allocation image suffix checks, resolution parsing, token validation, and hash prefix stripping.
 - phosphor-shell-dashboard: Internal `ShortcutReferenceStore` with pre-sorted structure-of-arrays tables, bitmask
   scope filters, and pre-normalized search haystacks.
 - phosphor-shell-launcher: `AppCatalog`, `AppHandle`, `ScoredApp`, and `FuzzyMatcher::matchScore()`. Scanned desktop
@@ -42,6 +44,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-shell-picker: `AppearanceLibrary` and `ThemePresets` cache immutable preset and palette tables, index
+  rescans in linear time, and delegate hot-path work to `PickerCore`. `WallpaperCandidates` uses `PickerCore`
+  suffix and resolution helpers, and `RetintController::applyToStore()` filters brand stops in one pass.
 - phosphor-shell-dashboard: `ShortcutReferenceModel` now delegates indexing, filtering, and family collapsing to
   `ShortcutReferenceStore`. `ShortcutCatalog` validates and parses catalog JSON in a single pass.
 - phosphor-shell-launcher: `FuzzyMatcher` narrows its dynamic programming window before allocating and runs a two-row
