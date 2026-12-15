@@ -3,12 +3,14 @@
 
 find_package(Qt6 REQUIRED COMPONENTS Test)
 
-# The popout library's test coverage is split across four binaries by concern,
+# The popout library's test coverage is split across six binaries by concern,
 # so a future contributor can add tests in one slice without re-reading the
 # others.
 #   _arbitration : open/close/toggle/closeAll arbitration paths
 #   _dismiss     : dismissed-callback routing, re-entrancy guard, destructor
 #   _signals     : signal-ordering invariants, slot-state consistency, DefaultScope
+#   _arbiter     : QObject-free PopoutArbiter slot map, policy, zero-alloc steady state
+#   _benchmark   : CPU time and allocation benchmark for PopoutController workloads
 #   _qml_enums   : the QML-facing enum path (PhosphorPopout.Anchor.* and
 #                  ExclusiveMode.*) and object-literal to PopoutRequest
 
@@ -59,6 +61,8 @@ endfunction()
 phosphorpopout_add_test(test_popoutcontroller_arbitration)
 phosphorpopout_add_test(test_popoutcontroller_dismiss)
 phosphorpopout_add_test(test_popoutcontroller_signals)
+phosphorpopout_add_test(test_popoutarbiter)
+phosphorpopout_add_test(test_popout_benchmark)
 
 # The QML-facing enum path needs the QML module itself, not just the C++
 # library: the type registration that decides whether QML sees the values at

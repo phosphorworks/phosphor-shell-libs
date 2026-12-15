@@ -3,6 +3,7 @@
 #pragma once
 
 #include <PhosphorPopout/IPopoutService.h>
+#include <PhosphorPopout/PopoutArbiter.h>
 #include <PhosphorPopout/PopoutRequest.h>
 #include <PhosphorPopout/phosphorpopout_export.h>
 
@@ -98,6 +99,9 @@ public:
     // True if any Modal popout is currently open. Cooperative requests
     // issued while this is true are rejected.
     [[nodiscard]] Q_INVOKABLE bool isModalActive() const;
+
+    // Read-only access to the underlying data-oriented arbitration table.
+    [[nodiscard]] const PopoutArbiter& arbiter() const noexcept;
 
 Q_SIGNALS:
     // Fired after a popout is opened. popoutId is the request's

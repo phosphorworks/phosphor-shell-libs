@@ -14,11 +14,11 @@ screen affinity, exclusive-zone handling, dismissal on focus loss, and open and 
 has its own copy of this machinery, two popups can fight over a Wayland grab. All popout requests go through
 `phosphor-popout`, so the policy is the same for each surface.
 
-- **One arbiter, many transports.** The arbitration state machine is in `PopoutController`. `IPopoutTransport` hides
-  the creation of the layer-shell surface. The shell's `LayerPopoutTransport` connects it to
-  `phosphor-layer::SurfaceFactory` and gives each popout its own layer-shell overlay surface. The in-app demo
-  transport is the acceptance harness. Tests inject a fake transport and drive the controller as pure logic, with
-  no Wayland.
+- **One arbiter, many transports.** `PopoutArbiter` holds the arbitration state machine, and `PopoutController`
+  adapts it to QObject and `IPopoutTransport`. `IPopoutTransport` hides the creation of the layer-shell surface. The
+  shell's `LayerPopoutTransport` connects it to `phosphor-layer::SurfaceFactory` and gives each popout its own
+  layer-shell overlay surface. The in-app demo transport is the acceptance harness. Tests inject a fake transport and
+  drive the controller as pure logic, with no Wayland.
 - **Exclusivity modes.** Cooperative is the default: one popout for each scope, and a new one replaces the previous
   one. Modal suppresses all Cooperative popouts in all scopes while it is open. Detached is independent of both. The
   state machine handles all modes through one `open` entry point.
@@ -35,7 +35,8 @@ has its own copy of this machinery, two popups can fight over a Wayland grab. Al
 | `PhosphorPopout::Anchor`            | The position on the screen where the popout anchors. Values are `BarLeft`, `BarCenter`, `BarRight`, `ScreenCenter`, `AtPointer`, `Custom`. Q_ENUM_NS |
 | `PhosphorPopout::IPopoutService`    | Abstract service. Methods are `open`, `close`, `toggle`, `isOpen`, `closeAll` |
 | `PhosphorPopout::IPopoutTransport`  | Transport seam. Implementations create, remove and track layer-shell surfaces. They tell the controller when a surface dismisses itself |
-| `PhosphorPopout::PopoutController`  | Concrete `IPopoutService`. Owns the arbitration state machine and gives surface creation to an injected transport. Registered as a QML element, but uncreatable. Make it in C++ and publish it with `qmlRegisterSingletonInstance` |
+| `PhosphorPopout::PopoutArbiter`     | QObject-free arbitration table backed by a generational slot map (`PopoutHandle`) and dense hot/cold arrays. Evaluates exclusivity policy and tracks open popouts with zero steady-state heap allocations |
+| `PhosphorPopout::PopoutController`  | Concrete `IPopoutService`. Thin QObject adapter over `PopoutArbiter` that routes surface creation to an injected transport. Registered as a QML element, but uncreatable. Make it in C++ and publish it with `qmlRegisterSingletonInstance` |
 | `Phosphor.Popout.PopoutHost` (QML)  | Transport-agnostic wrapper for popout content. Owns the open and close animation (opacity and scale), the backdrop dim and the click-outside dismissal. Both transports make this host around the content delegate |
 
 ### `PopoutHost.qml` properties and signals
