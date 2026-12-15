@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-service-sni: `SniItemStore`, `SniItemHandle`, `DBusMenuStore`, `DBusMenuRowHandle`, and `TrayPolicyTable`.
+  Live tray item metadata, parsed `com.canonical.dbusmenu` rows, and tray bar and overflow policy now live in
+  QObject-free dense hot and cold tables. `StatusNotifierHost::store()` exposes read-only access.
 - phosphor-service-network: `NetworkStore`, `NetworkDeviceHandle`, `AccessPointHandle`, and `NetworkConnectionHandle`.
   NetworkManager manager, device, access point, and saved connection state now live in a QObject-free store. It uses
   generational slot maps, dense hot/cold arrays, and single-pass property updates. `NetworkHost::store()` exposes
@@ -48,14 +51,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+<<<<<<< HEAD
 - phosphor-service-network: `NetworkHost` and `AccessPointModel` now use one service-scoped `PropertiesChanged`
   subscription, `NetworkConnectionModel` uses one service-scoped `Updated` subscription, and QObject facades
   materialize lazily. `NetworkDeviceModel`, `AccessPointModel`, and `NetworkConnectionModel` read directly from
   `NetworkStore` through generational handles, so their member layouts changed and the ABI breaks. Rebuild code that
   uses them.
+||||||| parent of 0103276 (refactor(sni): move SNI, dbusmenu, and tray policy state to data-oriented stores)
+=======
+<<<<<<< HEAD
+>>>>>>> 0103276 (refactor(sni): move SNI, dbusmenu, and tray policy state to data-oriented stores)
 - phosphor-shell-picker: `AppearanceLibrary` and `ThemePresets` cache immutable preset and palette tables, index
   rescans in linear time, and delegate hot-path work to `PickerCore`. `WallpaperCandidates` uses `PickerCore`
   suffix and resolution helpers, and `RetintController::applyToStore()` filters brand stops in one pass.
+||||||| parent of 2b92d7c (refactor(sni): move SNI, dbusmenu, and tray policy state to data-oriented stores)
+=======
+- phosphor-service-sni: `StatusNotifierItemModel`, `DBusMenuModel`, and `TrayItems` now delegate state to
+  `SniItemStore`, `DBusMenuStore`, and `TrayPolicyTable`. `StatusNotifierItemModel` and `DBusMenuModel` cache
+  `roleNames()` and emit narrow role masks, and `TrayItems` updates changed rows incrementally and partitions over
+  integer indices.
+>>>>>>> 2b92d7c (refactor(sni): move SNI, dbusmenu, and tray policy state to data-oriented stores)
 - phosphor-shell-dashboard: `ShortcutReferenceModel` now delegates indexing, filtering, and family collapsing to
   `ShortcutReferenceStore`. `ShortcutCatalog` validates and parses catalog JSON in a single pass.
 - phosphor-shell-launcher: `FuzzyMatcher` narrows its dynamic programming window before allocating and runs a two-row

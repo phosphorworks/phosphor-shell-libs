@@ -66,7 +66,6 @@ private:
     std::unique_ptr<Private> d;
 
     void rebuild();
-    void publish(const QVariantList& items);
     void disconnectItems();
     void forgetItem(QObject* item);
 };

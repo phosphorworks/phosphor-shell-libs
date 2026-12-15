@@ -18,7 +18,11 @@
 
 namespace PhosphorServiceSni {
 
-/// QAbstractListModel adapter over StatusNotifierHost::items(). Hand
+namespace Detail {
+class ItemModelObserverAccess;
+}
+
+/// QAbstractListModel adapter over StatusNotifierHost::store(). Hand
 /// this to a QML Repeater / ListView. The roles cover everything a
 /// typical tray delegate needs without exposing the raw item QObject
 /// (kept available via `ItemObjectRole` for invoking action methods).
@@ -91,15 +95,9 @@ Q_SIGNALS:
     void countChanged();
 
 private:
+    friend class Detail::ItemModelObserverAccess;
     class Private;
     std::unique_ptr<Private> d;
-
-    void connectItem(StatusNotifierItem* item);
-    void onItemAdded(StatusNotifierItem* item);
-    void onItemRemoved(StatusNotifierItem* item);
-    void onItemDataChanged(StatusNotifierItem* item);
-    void onItemIconChanged(StatusNotifierItem* item);
-    [[nodiscard]] int rowFor(StatusNotifierItem* item) const;
 };
 
 } // namespace PhosphorServiceSni

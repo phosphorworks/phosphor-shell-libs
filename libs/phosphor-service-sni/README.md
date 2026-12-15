@@ -18,11 +18,15 @@ It has no UI. The shell decides how to show the tray slot (capsule, dock, panel 
 
 | Type | Role |
 | --- | --- |
-| `StatusNotifierHost` | The host of one shell. It registers the watcher service if it is absent, declares itself as a host and owns the live items. |
+| `SniItemStore` | QObject-free store of live tray items with generational handles, dense hot and cold arrays, and `std::pmr` service and zombie queries. |
+| `DBusMenuStore` | QObject-free store for one flat `com.canonical.dbusmenu` level with pre-parsed labels, shortcuts, tagged enums, and O(1) id updates. |
+| `TrayPolicyTable` | QObject-free policy table that sorts and partitions tray entries into bar and overflow lists over integer indices. |
+| `StatusNotifierHost` | The host of one shell. It owns `SniItemStore`, exposes `store()`, registers the watcher service if absent, and manages live items. |
 | `StatusNotifierWatcher` | Implements `org.kde.StatusNotifierWatcher`, so apps and other hosts can find the host. |
-| `StatusNotifierItem` | Live proxy for one tray item. It gives the icon (`QImage`), tooltip, status and menu path. The URL forms are role data on `StatusNotifierItemModel`. |
-| `StatusNotifierItemModel` | `QAbstractListModel` over the items of the host. The roles include id/title/status/iconUrl/menuPath. |
-| `DBusMenuModel` | `QAbstractListModel` for one level of a `com.canonical.dbusmenu` tree. Cascaded popups bind a new model for each level. The QML side prefers this to a hierarchical model. |
+| `StatusNotifierItem` | Live proxy for one tray item. It syncs updates into `SniItemStore` and renders icons (`QImage`). |
+| `StatusNotifierItemModel` | `QAbstractListModel` backed by `SniItemHandle` entries and a dense per-row icon URL cache. |
+| `DBusMenuModel` | `QAbstractListModel` backed by `DBusMenuStore` for one level of a `com.canonical.dbusmenu` tree. |
+| `TrayItems` | Presentation policy controller backed by `TrayPolicyTable` with incremental `dataChanged` updates and O(1) instance lookup. |
 
 ## Use
 
@@ -76,6 +80,8 @@ Repeater {
 
 ## Design notes
 
+- **Data-oriented stores.** `SniItemStore`, `DBusMenuStore`, and `TrayPolicyTable` hold item metadata, menu levels,
+  and tray layout policy in QObject-free dense tables. Models read pre-parsed fields directly and cache `roleNames()`.
 - **Watcher election.** The watcher service has a well-known bus name (`org.kde.StatusNotifierWatcher`). It is
   normal that several shells race for it during a compositor restart. The shell that gets the name owns the watcher.
   The other shells observe `NameOwnerChanged` and use the winner. `StatusNotifierHost` does this automatically. Thus

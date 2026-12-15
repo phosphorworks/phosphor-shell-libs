@@ -3,9 +3,11 @@
 
 #include <PhosphorServiceSni/StatusNotifierHost.h>
 
+#include <PhosphorServiceSni/SniStore.h>
 #include <PhosphorServiceSni/StatusNotifierItem.h>
 
 #include "dbustypes.h"
+#include "sniinternal_p.h"
 #include "statusnotifierwatcher.h"
 
 #include <QCoreApplication>
@@ -16,11 +18,17 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusServiceWatcher>
-#include <QDebug>
 #include <QHash>
 #include <QLoggingCategory>
+#include <QPointer>
 #include <QSet>
 #include <QStringList>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <memory_resource>
+#include <vector>
 
 namespace {
 Q_LOGGING_CATEGORY(lcSniHost, "phosphor.service.sni.host")
@@ -29,9 +37,6 @@ Q_LOGGING_CATEGORY(lcSniHost, "phosphor.service.sni.host")
 namespace PhosphorServiceSni {
 
 namespace {
-// Inline helpers: each call returns a QStringLiteral-backed QString.
-// CLAUDE.md forbids raw "..." with QString APIs; inline-function form
-// keeps the call sites clean while honoring the rule.
 inline QString watcherService()
 {
     return QStringLiteral("org.kde.StatusNotifierWatcher");
@@ -49,6 +54,12 @@ inline QString watcherInterface()
 class StatusNotifierHost::Private
 {
 public:
+    struct ObjectSlot
+    {
+        uint32_t generation = 0;
+        QPointer<StatusNotifierItem> item;
+    };
+
     explicit Private(StatusNotifierHost* q)
         : q(q)
     {
@@ -56,37 +67,84 @@ public:
 
     StatusNotifierHost* q;
     StatusNotifierWatcher* watcher = nullptr;
-    QString hostServiceName; ///< "org.kde.StatusNotifierHost-1234"
+    QString hostServiceName;
     QDBusServiceWatcher* nameWatcher = nullptr;
     QDBusServiceWatcher* itemOwnerWatcher = nullptr;
 
-    // Items in registration order. The model maps row → item by
-    // index, so the storage MUST be ordered: earlier rev used a
-    // QHash here and `itemAt(N)` returned hash-bucket order, which
-    // meant new items at "row count-1" weren't the items actually at
-    // the end of the visible list, and the QML Repeater bound
-    // delegates to the wrong items. Two containers: the list is the
-    // ordered truth, the hash is an O(1) canonical-id lookup
-    // (canonical is "service/path"). itemAdded/itemRemoved keep them
-    // in lockstep.
-    QList<StatusNotifierItem*> itemsList;
-    QHash<QString, StatusNotifierItem*> itemsByCanonical;
+    SniItemStore store;
+    std::vector<ObjectSlot> itemObjects;
+    std::vector<QPointer<StatusNotifierItemModel>> itemModels;
+    RemovingSniItemEntry* removingHead = nullptr;
+    std::vector<SniItemHandle> unregisteringHandles;
+
     QHash<QString, quint64> pendingItems;
     QHash<QString, quint64> itemGenerations;
     QHash<QString, QSet<QString>> itemsByService;
     quint64 nextRegistration = 0;
     quint64 nextSeed = 0;
 
+    template<typename Fn>
+    void dispatchItemModels(Fn&& fn)
+    {
+        if (itemModels.empty()) {
+            return;
+        }
+        const QPointer<StatusNotifierHost> hostGuard(q);
+        std::array<std::byte, 512> stackBuf;
+        std::pmr::monotonic_buffer_resource arena(stackBuf.data(), stackBuf.size());
+        std::pmr::vector<QPointer<StatusNotifierItemModel>> snapshot(&arena);
+        snapshot.reserve(itemModels.size());
+        for (const QPointer<StatusNotifierItemModel>& m : itemModels) {
+            if (m) {
+                snapshot.push_back(m);
+            }
+        }
+        for (const QPointer<StatusNotifierItemModel>& ptr : snapshot) {
+            if (!hostGuard) {
+                return;
+            }
+            if (!ptr.isNull() && ptr->host() == q) {
+                fn(ptr.data());
+            }
+        }
+    }
+
+    [[nodiscard]] StatusNotifierItem* findItemObject(SniItemHandle handle) const noexcept
+    {
+        if (!handle.isValid() || handle.index >= itemObjects.size()) {
+            return nullptr;
+        }
+        const ObjectSlot& slot = itemObjects[handle.index];
+        return (slot.generation == handle.generation) ? slot.item.data() : nullptr;
+    }
+
+    void setItemObject(SniItemHandle handle, StatusNotifierItem* item)
+    {
+        if (handle.index >= itemObjects.size()) {
+            itemObjects.resize(static_cast<std::size_t>(handle.index) + 1);
+        }
+        itemObjects[handle.index] = ObjectSlot{handle.generation, item};
+    }
+
+    void clearItemObject(SniItemHandle handle) noexcept
+    {
+        if (handle.index < itemObjects.size() && itemObjects[handle.index].generation == handle.generation) {
+            itemObjects[handle.index] = ObjectSlot{};
+        }
+    }
+
+    void notifyModelsItemChanged(SniItemHandle handle, SniItemChangeMask mask)
+    {
+        if (!mask.any() || !store.isValid(handle)) {
+            return;
+        }
+        dispatchItemModels([this, handle, mask](StatusNotifierItemModel* model) {
+            Detail::ItemModelObserverAccess::onItemChanged(model, q, handle, mask);
+        });
+    }
+
     void connectToWatcher();
     void registerHost();
-    /// @p skipZombieReap is true only for the seed issued by a passive→active
-    /// promotion: that seed's authoritative list is empty (items registered
-    /// with the prior owner, not with us) and tray apps do not re-register on
-    /// ownership change, so reaping would empty the tray. Passing it per call
-    /// instead of latching a member flag ties the skip to exactly the one seed
-    /// it belongs to: a latch either survived into a later legitimate recovery
-    /// cycle (when no seed followed the promotion) or was consumed early by a
-    /// pre-promotion seed still in flight.
     void seedExistingItems(bool skipZombieReap);
     void onItemRegistered(const QString& canonical);
     void onItemUnregistered(const QString& canonical);
@@ -100,26 +158,23 @@ void StatusNotifierHost::Private::connectToWatcher()
     itemOwnerWatcher->setWatchMode(QDBusServiceWatcher::WatchForOwnerChange);
     QObject::connect(itemOwnerWatcher, &QDBusServiceWatcher::serviceOwnerChanged, q,
                      [this](const QString& service, const QString& oldOwner, const QString& newOwner) {
-                         if (oldOwner.isEmpty() || oldOwner == newOwner)
+                         if (oldOwner.isEmpty() || oldOwner == newOwner) {
                              return;
+                         }
+                         const QPointer<StatusNotifierHost> hostGuard(q);
                          const auto canonicals = itemsByService.value(service);
-                         for (const auto& canonical : canonicals)
+                         for (const auto& canonical : canonicals) {
                              onItemUnregistered(canonical);
+                             if (!hostGuard) {
+                                 return;
+                             }
+                         }
                      });
-    // Spec dance: every shell tries to own the Watcher name. The
-    // first one wins; the rest stay passive and route their items
-    // through the winner. The winner ALSO runs the host so a
-    // single-shell setup (the common case) needs only one process.
+
     watcher = new StatusNotifierWatcher(q);
     qCInfo(lcSniHost) << "watcher owner?" << watcher->isServiceOwner()
                       << "(if false, another shell (likely plasma) is the canonical watcher)";
 
-    // Wire item-registered / item-unregistered. If we own the watcher
-    // service, prefer the in-process Qt signal (one direct call, no
-    // bus round-trip); the bus loopback would fire too and
-    // onItemRegistered's contains() guard would suppress it but at
-    // the cost of a wasted dispatch per item. When another process
-    // owns the watcher we have to rely on the bus subscription.
     if (watcher->isServiceOwner()) {
         QObject::connect(watcher, &StatusNotifierWatcher::StatusNotifierItemRegistered, q, [this](const QString& c) {
             onItemRegistered(c);
@@ -128,10 +183,6 @@ void StatusNotifierHost::Private::connectToWatcher()
             onItemUnregistered(c);
         });
     } else {
-        // A failed subscription here means the host never learns about a
-        // single tray item, and the only symptom would be an empty tray with
-        // a clean log. Both returns are checked so that failure mode is
-        // visible at default log levels.
         if (!bus.connect(watcherService(), watcherPath(), watcherInterface(),
                          QStringLiteral("StatusNotifierItemRegistered"), q, SLOT(_q_remoteItemRegistered(QString)))) {
             qCWarning(lcSniHost) << "failed to subscribe to StatusNotifierItemRegistered; tray will not populate";
@@ -141,31 +192,14 @@ void StatusNotifierHost::Private::connectToWatcher()
                          SLOT(_q_remoteItemUnregistered(QString)))) {
             qCWarning(lcSniHost) << "failed to subscribe to StatusNotifierItemUnregistered; stale items will linger";
         }
-        // If our passive watcher is later promoted to canonical owner
-        // (the prior owner exited and `tryClaimOwnership` succeeded),
-        // tear down the bus subscriptions and switch to local-signal
-        // wiring. Without this, every registration would dispatch via
-        // both the bus loopback AND the local signal; the contains()
-        // guard makes the duplicate idempotent but each item still
-        // pays an extra DBus round-trip and a duplicate log line.
         QObject::connect(watcher, &StatusNotifierWatcher::promotedToOwner, q, [this]() {
-            auto bus = QDBusConnection::sessionBus();
-            bus.disconnect(watcherService(), watcherPath(), watcherInterface(),
-                           QStringLiteral("StatusNotifierItemRegistered"), q, SLOT(_q_remoteItemRegistered(QString)));
-            bus.disconnect(watcherService(), watcherPath(), watcherInterface(),
-                           QStringLiteral("StatusNotifierItemUnregistered"), q,
-                           SLOT(_q_remoteItemUnregistered(QString)));
-            // NO Qt::UniqueConnection here, unlike the watcher-side
-            // rewire it used to mirror. That flag is only supported when
-            // the slot is a pointer to a member function; passing it with
-            // a functor trips an assert inside QObject::connect and aborts
-            // the process. The watcher-side wire can carry it precisely
-            // because it connects to &StatusNotifierWatcher::onServiceUnregistered.
-            //
-            // Nothing is lost: promotion is one-shot. onOwnershipReleased
-            // returns early once m_serviceOwner is set, and tryClaimOwnership
-            // sets it before promotedToOwner is emitted, so this lambda runs
-            // at most once per watcher and there is no duplicate to suppress.
+            auto sessionBus = QDBusConnection::sessionBus();
+            sessionBus.disconnect(watcherService(), watcherPath(), watcherInterface(),
+                                  QStringLiteral("StatusNotifierItemRegistered"), q,
+                                  SLOT(_q_remoteItemRegistered(QString)));
+            sessionBus.disconnect(watcherService(), watcherPath(), watcherInterface(),
+                                  QStringLiteral("StatusNotifierItemUnregistered"), q,
+                                  SLOT(_q_remoteItemUnregistered(QString)));
             QObject::connect(watcher, &StatusNotifierWatcher::StatusNotifierItemRegistered, q,
                              [this](const QString& c) {
                                  onItemRegistered(c);
@@ -174,12 +208,6 @@ void StatusNotifierHost::Private::connectToWatcher()
                              [this](const QString& c) {
                                  onItemUnregistered(c);
                              });
-            // Issue the promotion's own seed HERE, tagged to skip the zombie
-            // reaper: its authoritative list is empty (items registered with
-            // the prior owner, not with us) and tray apps do not re-register
-            // on ownership change. Issuing seed and skip as one step ties the
-            // skip to exactly this seed instead of arming a latch for
-            // whichever seed happens to run next.
             seedExistingItems(true);
         });
     }
@@ -188,18 +216,11 @@ void StatusNotifierHost::Private::connectToWatcher()
 void StatusNotifierHost::Private::registerHost()
 {
     auto bus = QDBusConnection::sessionBus();
-    // interface() is null on an unconnected bus (no DBUS_SESSION_BUS_ADDRESS:
-    // headless CI, stripped container). Every deref below goes through this
-    // local, so a bus-less start degrades with a warning instead of a crash.
     QDBusConnectionInterface* iface = bus.interface();
     if (!iface) {
         qCWarning(lcSniHost) << "no session bus connection; SNI host disabled";
         return;
     }
-    // applicationPid() is process-stable, so the host name is too;
-    // recompute once and reuse. Subsequent calls (after the watcher
-    // respawned) only need to re-issue the RegisterStatusNotifierHost
-    // notification + the item seed, not the local name claim.
     bool isFirstRegistration = false;
     if (hostServiceName.isEmpty()) {
         hostServiceName = QStringLiteral("org.kde.StatusNotifierHost-%1").arg(QCoreApplication::applicationPid());
@@ -213,19 +234,6 @@ void StatusNotifierHost::Private::registerHost()
         isFirstRegistration = true;
     }
 
-    // Tell whichever process owns the Watcher service that we're a
-    // host. Async; if the Watcher isn't up yet, the NameOwnerChanged
-    // wire (below) will retry once it appears.
-    //
-    // Presence is checked against the BUS DAEMON, not by constructing a
-    // QDBusInterface. `QDBusInterface`'s constructor performs a BLOCKING
-    // introspection call to the target service, so when the watcher is absent it
-    // stalls this thread for the full D-Bus reply timeout (25 s) before
-    // `isValid()` can report false — on the GUI thread of whatever hosts the
-    // tray. That is reachable on a real desktop every time the watcher is
-    // briefly gone (a Plasma restart), not just under test. `isServiceRegistered`
-    // asks the bus daemon, which is always present and answers immediately, and
-    // the call below is built as a plain message so nothing introspects at all.
     const bool watcherPresent = iface->isServiceRegistered(watcherService()).value();
     if (isFirstRegistration) {
         qCInfo(lcSniHost) << "host name registered:" << hostServiceName << "watcher present?" << watcherPresent;
@@ -234,8 +242,6 @@ void StatusNotifierHost::Private::registerHost()
         QDBusMessage registerCall = QDBusMessage::createMethodCall(watcherService(), watcherPath(), watcherInterface(),
                                                                    QStringLiteral("RegisterStatusNotifierHost"));
         registerCall << hostServiceName;
-        // Surface a rejected host registration: silently dropping the reply
-        // would leave IsStatusNotifierHostRegistered false with a clean log.
         auto* registerWatcher = new QDBusPendingCallWatcher(bus.asyncCall(registerCall), q);
         QObject::connect(registerWatcher, &QDBusPendingCallWatcher::finished, q, [](QDBusPendingCallWatcher* w) {
             w->deleteLater();
@@ -246,18 +252,12 @@ void StatusNotifierHost::Private::registerHost()
         });
         seedExistingItems(false);
     } else if (!isFirstRegistration) {
-        // Deferred-retry path: the watcher disappeared between our
-        // initial registration and this re-registration call. The
-        // NameOwnerChanged wire will fire registerHost() again when
-        // the watcher reappears; log so the gap is observable.
         qCInfo(lcSniHost) << "watcher iface not available, deferring registration for" << hostServiceName;
     }
 }
 
 void StatusNotifierHost::Private::seedExistingItems(bool skipZombieReap)
 {
-    // Read the property: items that registered before we started
-    // need to be backfilled. Async to keep the constructor cheap.
     auto bus = QDBusConnection::sessionBus();
     const quint64 seedGeneration = ++nextSeed;
     const quint64 registrationCutoff = nextRegistration;
@@ -265,91 +265,74 @@ void StatusNotifierHost::Private::seedExistingItems(bool skipZombieReap)
         watcherService(), watcherPath(), QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
     msg << watcherInterface() << QStringLiteral("RegisteredStatusNotifierItems");
     auto pending = bus.asyncCall(msg);
-    // Parenting the watcher to `q` is what makes the raw `this` (Private*)
-    // capture below safe: Private is owned by q (it is q's pimpl), so if q is
-    // destroyed the watcher is destroyed in the same teardown, which severs
-    // this connection before the captured `this` can dangle. The connection is
-    // also bound to `q` as the context object, so a queued `finished` delivery
-    // is dropped once q is gone. Do not reparent the watcher off q without
-    // switching the capture to a QPointer.
-    auto* watcher = new QDBusPendingCallWatcher(pending, q);
-    QObject::connect(watcher, &QDBusPendingCallWatcher::finished, q,
-                     [this, watcher, skipZombieReap, seedGeneration, registrationCutoff] {
-                         watcher->deleteLater();
-                         if (seedGeneration != nextSeed)
+    auto* callWatcher = new QDBusPendingCallWatcher(pending, q);
+    QObject::connect(callWatcher, &QDBusPendingCallWatcher::finished, q,
+                     [this, callWatcher, skipZombieReap, seedGeneration, registrationCutoff] {
+                         callWatcher->deleteLater();
+                         if (seedGeneration != nextSeed) {
                              return;
-                         QDBusPendingReply<QVariant> reply = *watcher;
+                         }
+                         QDBusPendingReply<QVariant> reply = *callWatcher;
                          if (reply.isError()) {
                              return;
                          }
+                         const QPointer<StatusNotifierHost> hostGuard(q);
                          const auto list = reply.value().toStringList();
                          qCInfo(lcSniHost)
                              << "seedExistingItems found" << list.size() << "pre-existing tray item(s):" << list;
-                         // Reconcile: reap zombies whose owners died while the prior
-                         // watcher was down. The new watcher's authoritative set is the
-                         // canonicals it just published; anything we still hold that's
-                         // not in that set has lost its NameOwnerChanged signal source.
-                         //
-                         // EXCEPT after a passive→active promotion: the items we
-                         // accumulated via bus-subscription belonged to the prior owner
-                         // (Plasma), the freshly-queried list dispatches to our own
-                         // watcher whose m_items is empty, and tray apps do not
-                         // re-register on ownership change. Reaping under that
-                         // condition would empty the tray. The promotion handler issues
-                         // its seed with skipZombieReap set; only that seed skips.
                          if (!skipZombieReap) {
                              const QSet<QString> incoming(list.cbegin(), list.cend());
-                             QStringList zombies;
+                             std::array<std::byte, 1024> stackBuf;
+                             std::pmr::monotonic_buffer_resource arena(stackBuf.data(), stackBuf.size());
+                             std::pmr::vector<QString> zombies(&arena);
                              for (auto it = itemGenerations.cbegin(); it != itemGenerations.cend(); ++it) {
-                                 // The snapshot predates arrivals received while Get was in
-                                 // flight. Only reconcile registrations it could have seen.
-                                 if (it.value() <= registrationCutoff && !incoming.contains(it.key()))
-                                     zombies.append(it.key());
+                                 if (it.value() <= registrationCutoff && !incoming.contains(it.key())) {
+                                     zombies.push_back(it.key());
+                                 }
                              }
-                             for (const auto& canonical : zombies) {
+                             for (const QString& canonical : zombies) {
                                  qCInfo(lcSniHost) << "reaping zombie item after watcher respawn:" << canonical;
                                  onItemUnregistered(canonical);
+                                 if (!hostGuard) {
+                                     return;
+                                 }
                              }
                          } else {
                              qCInfo(lcSniHost)
                                  << "skipping zombie reconciliation: this is a passive→active promotion seed";
                          }
-                         for (const auto& canonical : list) {
+                         store.reserve(store.count() + static_cast<std::size_t>(list.size()));
+                         for (const QString& canonical : list) {
                              onItemRegistered(canonical);
+                             if (!hostGuard) {
+                                 return;
+                             }
                          }
                      });
 }
 
 void StatusNotifierHost::Private::onItemRegistered(const QString& canonical)
 {
-    if (itemsByCanonical.contains(canonical) || pendingItems.contains(canonical))
+    if (store.findByCanonical(canonical).isValid() || pendingItems.contains(canonical)) {
         return;
-    // Split canonical "service/path" back into (service, path).
-    // Service starts with ':' (unique name) or 'o.' (well-known);
-    // path starts with '/'.
-    const int slash = canonical.indexOf(QLatin1Char('/'));
-    if (slash < 0)
-        return;
-    const QString service = canonical.left(slash);
-    const QString path = canonical.mid(slash);
-    // System boundary: the canonical arrives from an untrusted D-Bus peer
-    // (any session process can call RegisterStatusNotifierItem). An empty
-    // service (canonical beginning with '/') or invalid object path would
-    // construct an item that cannot issue valid calls. Reject both before
-    // installing owner watches or allocating the property proxy.
-    if (service.isEmpty() || QDBusObjectPath(path).path().isEmpty()) {
-        qCWarning(lcSniHost) << "refusing malformed item canonical from bus:" << canonical;
+    }
+    QString service;
+    QString path;
+    if (!SniItemStore::splitCanonical(canonical, service, path)) {
+        if (canonical.contains(QLatin1Char('/'))) {
+            qCWarning(lcSniHost) << "refusing malformed item canonical from bus:" << canonical;
+        }
         return;
     }
 
-    // A remote watcher's seed or queued signal may name an already-dead
-    // process. Watch before querying so both sides of that race are covered.
-    if (!itemsByService.contains(service))
+    if (!itemsByService.contains(service)) {
         itemOwnerWatcher->addWatchedService(service);
+    }
     itemsByService[service].insert(canonical);
     const quint64 generation = ++nextRegistration;
     pendingItems.insert(canonical, generation);
     itemGenerations.insert(canonical, generation);
+
     auto call =
         QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
                                        QStringLiteral("org.freedesktop.DBus"), QStringLiteral("NameHasOwner"));
@@ -357,27 +340,53 @@ void StatusNotifierHost::Private::onItemRegistered(const QString& canonical)
     auto* check = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), q);
     QObject::connect(check, &QDBusPendingCallWatcher::finished, q, [this, check, canonical, service, path, generation] {
         check->deleteLater();
-        if (pendingItems.value(canonical) != generation)
+        if (pendingItems.value(canonical) != generation) {
             return;
+        }
         const QDBusPendingReply<bool> reply = *check;
         if (reply.isError() || !reply.value()) {
             onItemUnregistered(canonical);
             return;
         }
+        const QPointer<StatusNotifierHost> hostGuard(q);
         auto* item = new StatusNotifierItem(service, path, q);
-        // Initial property reads can dispatch owner loss before this
-        // constructor returns. Keep the registration cancellable until the
-        // fully initialized item is ready to publish.
+        if (!hostGuard) {
+            return;
+        }
+        const QPointer<StatusNotifierItem> itemGuard(item);
         if (pendingItems.value(canonical) != generation) {
-            item->deleteLater();
+            if (itemGuard) {
+                itemGuard->deleteLater();
+            }
             return;
         }
         pendingItems.remove(canonical);
-        itemsList.append(item);
-        itemsByCanonical.insert(canonical, item);
+
+        bool created = false;
+        const SniItemHandle handle = store.insertItem(canonical, service, path, generation, &created);
+        if (!created || !handle.isValid()) {
+            if (itemGuard) {
+                itemGuard->deleteLater();
+            }
+            return;
+        }
+
+        setItemObject(handle, item);
+        Detail::ItemAccess::bindHost(item, q, handle);
+
         qCInfo(lcSniHost) << "item registered:" << canonical << "→ service" << service << "path" << path
-                          << "(total items now:" << itemsList.size() << ")";
+                          << "(total items now:" << store.count() << ")";
+
+        dispatchItemModels([this, handle](StatusNotifierItemModel* model) {
+            Detail::ItemModelObserverAccess::onItemAdded(model, q, handle);
+        });
+        if (!hostGuard || !store.isValid(handle)) {
+            return;
+        }
         Q_EMIT q->itemAdded(item);
+        if (!hostGuard) {
+            return;
+        }
         Q_EMIT q->itemCountChanged();
     });
 }
@@ -395,22 +404,59 @@ void StatusNotifierHost::Private::onItemUnregistered(const QString& canonical)
             itemOwnerWatcher->removeWatchedService(service);
         }
     }
-    auto* item = itemsByCanonical.take(canonical);
-    if (!item)
+
+    const SniItemHandle handle = store.findByCanonical(canonical);
+    if (!handle.isValid()) {
         return;
-    // EMIT BEFORE removing from itemsList. The current
-    // StatusNotifierItemModel maintains its own mirror and looks up
-    // the row from its private state, so it does not depend on this
-    // ordering, but external listeners (custom dashboards, test
-    // harnesses) that walk `host->items()` from within an
-    // `itemRemoved` slot expect the item to still appear in the list
-    // for the duration of the slot. Order: signal first (observers
-    // read the still-listed item), then remove from the storage
-    // containers, then defer the QObject delete.
-    Q_EMIT q->itemRemoved(item);
-    itemsList.removeOne(item);
+    }
+    if (std::find(unregisteringHandles.cbegin(), unregisteringHandles.cend(), handle) != unregisteringHandles.cend()) {
+        return;
+    }
+
+    unregisteringHandles.push_back(handle);
+    const QPointer<StatusNotifierHost> hostGuard(q);
+    QPointer<StatusNotifierItem> object = findItemObject(handle);
+    if (object) {
+        Q_EMIT q->itemRemoved(object);
+        if (!hostGuard) {
+            return;
+        }
+    }
+    std::erase(unregisteringHandles, handle);
+    if (!store.isValid(handle)) {
+        return;
+    }
+
+    RemovingSniItemEntry entry;
+    entry.handle = handle;
+    entry.hot = *store.hot(handle);
+    entry.cold = *store.cold(handle);
+    entry.object = object ? object : QPointer<StatusNotifierItem>(findItemObject(handle));
+
+    if (entry.object) {
+        Detail::ItemAccess::unbindHost(entry.object);
+    }
+    clearItemObject(handle);
+
+    entry.next = removingHead;
+    removingHead = &entry;
+    store.removeItem(handle);
+
+    dispatchItemModels([this, handle](StatusNotifierItemModel* model) {
+        Detail::ItemModelObserverAccess::onItemRemoved(model, q, handle);
+    });
+    if (!hostGuard) {
+        return;
+    }
+    removingHead = entry.next;
+
     Q_EMIT q->itemCountChanged();
-    item->deleteLater();
+    if (!hostGuard) {
+        return;
+    }
+    if (entry.object) {
+        entry.object->deleteLater();
+    }
 }
 
 StatusNotifierHost::StatusNotifierHost(QObject* parent)
@@ -420,23 +466,9 @@ StatusNotifierHost::StatusNotifierHost(QObject* parent)
     registerDBusTypes();
     d->connectToWatcher();
 
-    // Install the re-registration watcher BEFORE the first registerHost(): if
-    // the Watcher service registered in the window between registerHost()'s
-    // isServiceRegistered probe and this connect, the serviceRegistered signal
-    // would be missed and (with no periodic retry) the host would stay
-    // unregistered for the process lifetime. Wiring it first closes that race —
-    // a Watcher that appears during registerHost() now fires the retry.
     d->nameWatcher = new QDBusServiceWatcher(watcherService(), QDBusConnection::sessionBus(),
                                              QDBusServiceWatcher::WatchForRegistration, this);
     connect(d->nameWatcher, &QDBusServiceWatcher::serviceRegistered, this, [this](const QString&) {
-        // Our own promotion claims this name, and because the prior owner
-        // released it first the bus reports the claim with an empty previous
-        // owner, which is exactly the shape this watcher fires on. Re-entering
-        // registerHost() there would issue a second seed with the zombie
-        // reaper armed, against our own freshly promoted watcher whose item
-        // set is still empty, and reap every inherited item. The promotion
-        // handler has already issued the correct seed, and there is no foreign
-        // watcher to re-register with when we are the owner.
         if (d->watcher && d->watcher->isServiceOwner()) {
             qCDebug(lcSniHost) << "watcher name registered by our own promotion; keeping the promotion's seed";
             return;
@@ -449,12 +481,20 @@ StatusNotifierHost::StatusNotifierHost(QObject* parent)
 
 StatusNotifierHost::~StatusNotifierHost()
 {
-    // Release the claimed host bus name so a watcher tracking hosts via
-    // NameOwnerChanged stops reporting IsStatusNotifierHostRegistered for a
-    // host that no longer exists. The sibling watcher does the symmetric
-    // teardown for its own name; without this, in-process construct/destroy
-    // cycles (tests, a shell rebuilding its tray) leave the name owned for
-    // the process lifetime.
+    auto models = std::move(d->itemModels);
+    d->itemModels.clear();
+    for (const QPointer<StatusNotifierItemModel>& ptr : models) {
+        if (!ptr.isNull() && ptr->host() == this) {
+            Detail::ItemModelObserverAccess::onHostDestroyed(ptr.data(), this);
+        }
+    }
+    for (Private::ObjectSlot& slot : d->itemObjects) {
+        if (slot.item) {
+            Detail::ItemAccess::unbindHost(slot.item);
+        }
+    }
+    d->itemObjects.clear();
+
     if (!d->hostServiceName.isEmpty()) {
         auto bus = QDBusConnection::sessionBus();
         if (QDBusConnectionInterface* iface = bus.interface()) {
@@ -463,21 +503,36 @@ StatusNotifierHost::~StatusNotifierHost()
     }
 }
 
+const SniItemStore& StatusNotifierHost::store() const noexcept
+{
+    return d->store;
+}
+
 QList<StatusNotifierItem*> StatusNotifierHost::items() const
 {
-    return d->itemsList;
+    const auto handles = d->store.handles();
+    QList<StatusNotifierItem*> result;
+    result.reserve(static_cast<qsizetype>(handles.size()));
+    for (const SniItemHandle h : handles) {
+        if (StatusNotifierItem* obj = d->findItemObject(h)) {
+            result.append(obj);
+        }
+    }
+    return result;
 }
 
 int StatusNotifierHost::itemCount() const
 {
-    return d->itemsList.size();
+    return static_cast<int>(d->store.count());
 }
 
 StatusNotifierItem* StatusNotifierHost::itemAt(int index) const
 {
-    if (index < 0 || index >= d->itemsList.size())
+    const auto handles = d->store.handles();
+    if (index < 0 || static_cast<std::size_t>(index) >= handles.size()) {
         return nullptr;
-    return d->itemsList.value(index);
+    }
+    return d->findItemObject(handles[static_cast<std::size_t>(index)]);
 }
 
 void StatusNotifierHost::_q_remoteItemRegistered(const QString& canonical)
@@ -489,5 +544,110 @@ void StatusNotifierHost::_q_remoteItemUnregistered(const QString& canonical)
 {
     d->onItemUnregistered(canonical);
 }
+
+namespace Detail {
+
+const SniItemStore& HostAccess::store(const StatusNotifierHost* host)
+{
+    return host->d->store;
+}
+
+void HostAccess::registerItemModel(StatusNotifierHost* host, StatusNotifierItemModel* model)
+{
+    if (!host || !model) {
+        return;
+    }
+    auto& models = host->d->itemModels;
+    std::erase_if(models, [](const QPointer<StatusNotifierItemModel>& ptr) {
+        return ptr.isNull();
+    });
+    const bool already =
+        std::any_of(models.cbegin(), models.cend(), [model](const QPointer<StatusNotifierItemModel>& p) {
+            return p.data() == model;
+        });
+    if (!already) {
+        models.emplace_back(model);
+    }
+}
+
+void HostAccess::unregisterItemModel(StatusNotifierHost* host, StatusNotifierItemModel* model)
+{
+    if (!host || !model) {
+        return;
+    }
+    std::erase_if(host->d->itemModels, [model](const QPointer<StatusNotifierItemModel>& ptr) {
+        return ptr.isNull() || ptr.data() == model;
+    });
+}
+
+StatusNotifierItem* HostAccess::itemObject(const StatusNotifierHost* host, SniItemHandle handle)
+{
+    return host ? host->d->findItemObject(handle) : nullptr;
+}
+
+const RemovingSniItemEntry* HostAccess::findRemovingItem(const StatusNotifierHost* host, SniItemHandle handle)
+{
+    if (!host) {
+        return nullptr;
+    }
+    for (const RemovingSniItemEntry* e = host->d->removingHead; e != nullptr; e = e->next) {
+        if (e->handle == handle) {
+            return e;
+        }
+    }
+    return nullptr;
+}
+
+void HostAccess::syncItemMetadata(StatusNotifierHost* host, SniItemHandle handle, const QString& id,
+                                  const QString& title, const QString& category, StatusNotifierItem::Status status,
+                                  const QString& toolTipTitle, const QString& toolTipBody, const QString& menuPath,
+                                  bool itemIsMenu, bool valid, bool iconChanged)
+{
+    if (!host || !host->d->store.isValid(handle)) {
+        return;
+    }
+    SniItemChangeMask mask = host->d->store.setMetadata(handle, id, title, category, status, toolTipTitle, toolTipBody,
+                                                        menuPath, itemIsMenu, valid);
+    if (iconChanged) {
+        mask.bits |= SniItemChangeMask::Icon;
+    }
+    host->d->notifyModelsItemChanged(handle, mask);
+}
+
+void HostAccess::syncItemTitle(StatusNotifierHost* host, SniItemHandle handle, const QString& title)
+{
+    if (!host) {
+        return;
+    }
+    host->d->notifyModelsItemChanged(handle, host->d->store.setTitle(handle, title));
+}
+
+void HostAccess::syncItemStatus(StatusNotifierHost* host, SniItemHandle handle, StatusNotifierItem::Status status)
+{
+    if (!host) {
+        return;
+    }
+    host->d->notifyModelsItemChanged(handle, host->d->store.setStatus(handle, status));
+}
+
+void HostAccess::syncItemToolTip(StatusNotifierHost* host, SniItemHandle handle, const QString& title,
+                                 const QString& body)
+{
+    if (!host) {
+        return;
+    }
+    host->d->notifyModelsItemChanged(handle, host->d->store.setToolTip(handle, title, body));
+}
+
+void HostAccess::syncItemIcon(StatusNotifierHost* host, SniItemHandle handle, int32_t preferredIconSize)
+{
+    if (!host || !host->d->store.isValid(handle)) {
+        return;
+    }
+    host->d->store.setPreferredIconSize(handle, preferredIconSize);
+    host->d->notifyModelsItemChanged(handle, {SniItemChangeMask::Icon});
+}
+
+} // namespace Detail
 
 } // namespace PhosphorServiceSni
