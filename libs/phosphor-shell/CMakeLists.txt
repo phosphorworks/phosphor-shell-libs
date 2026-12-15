@@ -168,6 +168,7 @@ set(phosphorshell_SRCS
     src/placementmapparser.cpp
     src/wallpaperservice.cpp
     src/systemclock.cpp
+    src/procparser.cpp
     src/systemusage.cpp
     src/systemstats.cpp
     src/systemstatsreader.cpp

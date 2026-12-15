@@ -13,6 +13,7 @@
 #include <QSet>
 
 #include <algorithm>
+#include <utility>
 
 namespace PhosphorShell::PlacementMapParser {
 
@@ -101,8 +102,9 @@ QList<Cell> parseSnappingLayout(const QString& layoutJson, const QSize& workArea
     // the daemon divides by the output's scale before laying them out. The
     // work area is logical, so the same division has to happen here, or the
     // zones are drawn and hit-tested the scale's factor too large.
-    const bool devicePixels = doc.object()[FixedGeometryInDevicePixels].toBool(false);
-    const QJsonArray zones = doc.object()[Zones].toArray();
+    const QJsonObject root = doc.object();
+    const bool devicePixels = root[FixedGeometryInDevicePixels].toBool(false);
+    const QJsonArray zones = root[Zones].toArray();
     cells.reserve(zones.size());
     for (const QJsonValue& value : zones) {
         const QJsonObject zone = value.toObject();
@@ -261,27 +263,35 @@ StripParse parseStripModel(const QString& modelJson)
         // screen, so a column entirely before or after it is off-lens.
         const qreal start = qreal(pos - viewOffset) / viewport;
         const qreal length = qreal(len) / viewport;
+        const int columnIndex = column[Index].toInt(-1);
+        const int activeTile = column[QLatin1String("activeTile")].toInt(0);
+        const qreal stripT = std::clamp(qreal(pos) / extent, 0.0, 1.0);
+        const bool offscreen = start + length <= 0.0 || start >= 1.0;
+        const QRectF rawRect = vertical ? QRectF(0.0, start, 1.0, length) : QRectF(start, 0.0, length, 1.0);
+        int shown = 0;
         // Keep a separate, complete navigation model. The miniature still
         // depicts only the viewport, independent of how long the strip grows.
         for (int tileIndex = 0; tileIndex < tiles.size(); ++tileIndex) {
             const QJsonObject tile = tiles[tileIndex].toObject();
+            const bool minimized = tile[Minimized].toBool(false);
+            if (!minimized) {
+                ++shown;
+            }
             const QString windowId = tile[WindowId].toString();
             if (windowId.isEmpty()) {
                 continue;
             }
-            Cell window =
-                makeCell(windowId, vertical ? QRectF(0.0, start, 1.0, length) : QRectF(start, 0.0, length, 1.0));
+            Cell window = makeCell(windowId, rawRect);
             window.windowId = windowId;
-            window.columnIndex = column[Index].toInt(-1);
-            window.stripT = std::clamp(qreal(pos) / extent, 0.0, 1.0);
-            window.t = window.stripT;
+            window.columnIndex = columnIndex;
+            window.stripT = stripT;
+            window.t = stripT;
             window.stack = tiles.size();
             window.occupied = true;
-            window.focused =
-                window.columnIndex == activeColumn && tileIndex == column[QLatin1String("activeTile")].toInt(0);
-            window.offscreen = start + length <= 0.0 || start >= 1.0;
-            window.minimized = tile[Minimized].toBool(false);
-            parse.windows.append(window);
+            window.focused = columnIndex == activeColumn && tileIndex == activeTile;
+            window.offscreen = offscreen;
+            window.minimized = minimized;
+            parse.windows.append(std::move(window));
         }
         if (start + length <= 0.0) {
             ++parse.overflowLeft;
@@ -291,27 +301,19 @@ StripParse parseStripModel(const QString& modelJson)
             ++parse.overflowRight;
             continue;
         }
-        const QRectF rect = clampUnit(vertical ? QRectF(0.0, start, 1.0, length) : QRectF(start, 0.0, length, 1.0));
+        const QRectF rect = clampUnit(rawRect);
         if (!usable(rect)) {
             continue;
         }
         Cell cell = makeCell(id, rect);
         cell.windowId = id;
-        cell.stripT = std::clamp(qreal(pos) / extent, 0.0, 1.0);
-        cell.t = cell.stripT;
-        cell.columnIndex = column[Index].toInt(-1);
+        cell.stripT = stripT;
+        cell.t = stripT;
+        cell.columnIndex = columnIndex;
         cell.occupied = true;
         cell.focused = activeColumn >= 0 && cell.columnIndex == activeColumn;
-        // The model lists minimized tiles too; the map draws only what is
-        // shown, matching visibleStripJson.
-        int shown = 0;
-        for (const QJsonValue& tile : tiles) {
-            if (!tile.toObject()[Minimized].toBool(false)) {
-                ++shown;
-            }
-        }
         cell.stack = std::max(1, shown);
-        parse.cells.append(cell);
+        parse.cells.append(std::move(cell));
     }
     // The lens is the viewport's window onto the strip's structure axis.
     if (extent <= viewport) {
@@ -380,8 +382,12 @@ QList<Cell> parseCurrentTiles(const QString& tilesJson, const QString& screenId,
 
 void applyOccupancy(QList<Cell>& cells, const QHash<QString, QStringList>& occupancy, const QString& focusedWindowId)
 {
+    if (cells.isEmpty()) {
+        return;
+    }
     QSet<QString> occupied;
     QSet<QString> focused;
+    occupied.reserve(occupancy.size());
     for (auto it = occupancy.cbegin(); it != occupancy.cend(); ++it) {
         for (const QString& zoneId : it.value()) {
             if (zoneId.isEmpty()) {
@@ -401,11 +407,15 @@ void applyOccupancy(QList<Cell>& cells, const QHash<QString, QStringList>& occup
 
 void applyOccupancy(QList<Cell>& cells, const QList<Occupant>& occupants, const QString& focusedWindowId)
 {
+    if (cells.isEmpty()) {
+        return;
+    }
     // Topmost occupant per zone: the last one listed, unless the focused
     // window is among them (focus raises).
     QHash<QString, QString> topmost;
     QSet<QString> focused;
     QSet<QString> urgent;
+    topmost.reserve(occupants.size());
     for (const Occupant& o : occupants) {
         if (o.windowId.isEmpty()) {
             continue;
@@ -464,45 +474,71 @@ void applyFocusByWindowId(QList<Cell>& cells, const QString& windowId)
 
 QVariantList toVariantList(const QList<Cell>& cells)
 {
+    static const QString kId = QStringLiteral("id");
+    static const QString kX = QStringLiteral("x");
+    static const QString kY = QStringLiteral("y");
+    static const QString kW = QStringLiteral("w");
+    static const QString kH = QStringLiteral("h");
+    static const QString kT = QStringLiteral("t");
+    static const QString kOccupied = QStringLiteral("occupied");
+    static const QString kFocused = QStringLiteral("focused");
+    static const QString kLabel = QStringLiteral("label");
+    static const QString kZoneNumber = QStringLiteral("zoneNumber");
+    static const QString kStack = QStringLiteral("stack");
+    static const QString kStripT = QStringLiteral("stripT");
+    static const QString kColumnIndex = QStringLiteral("columnIndex");
+    static const QString kWindowId = QStringLiteral("windowId");
+    static const QString kAppId = QStringLiteral("appId");
+    static const QString kTitle = QStringLiteral("title");
+    static const QString kUrgent = QStringLiteral("urgent");
+    static const QString kOffscreen = QStringLiteral("offscreen");
+    static const QString kMinimized = QStringLiteral("minimized");
+
     QVariantList list;
     list.reserve(cells.size());
     for (const Cell& cell : cells) {
         QVariantMap map;
-        map.insert(QStringLiteral("id"), cell.id);
-        map.insert(QStringLiteral("x"), cell.rect.x());
-        map.insert(QStringLiteral("y"), cell.rect.y());
-        map.insert(QStringLiteral("w"), cell.rect.width());
-        map.insert(QStringLiteral("h"), cell.rect.height());
-        map.insert(QStringLiteral("t"), cell.t);
-        map.insert(QStringLiteral("occupied"), cell.occupied);
-        map.insert(QStringLiteral("focused"), cell.focused);
-        map.insert(QStringLiteral("label"), cell.label);
-        map.insert(QStringLiteral("zoneNumber"), cell.zoneNumber);
-        map.insert(QStringLiteral("stack"), cell.stack);
-        map.insert(QStringLiteral("stripT"), cell.stripT);
-        map.insert(QStringLiteral("columnIndex"), cell.columnIndex);
-        map.insert(QStringLiteral("windowId"), cell.windowId);
-        map.insert(QStringLiteral("appId"), cell.appId);
-        map.insert(QStringLiteral("title"), cell.title);
-        map.insert(QStringLiteral("urgent"), cell.urgent);
-        map.insert(QStringLiteral("offscreen"), cell.offscreen);
-        map.insert(QStringLiteral("minimized"), cell.minimized);
-        list.append(map);
+        map.insert(kId, cell.id);
+        map.insert(kX, cell.rect.x());
+        map.insert(kY, cell.rect.y());
+        map.insert(kW, cell.rect.width());
+        map.insert(kH, cell.rect.height());
+        map.insert(kT, cell.t);
+        map.insert(kOccupied, cell.occupied);
+        map.insert(kFocused, cell.focused);
+        map.insert(kLabel, cell.label);
+        map.insert(kZoneNumber, cell.zoneNumber);
+        map.insert(kStack, cell.stack);
+        map.insert(kStripT, cell.stripT);
+        map.insert(kColumnIndex, cell.columnIndex);
+        map.insert(kWindowId, cell.windowId);
+        map.insert(kAppId, cell.appId);
+        map.insert(kTitle, cell.title);
+        map.insert(kUrgent, cell.urgent);
+        map.insert(kOffscreen, cell.offscreen);
+        map.insert(kMinimized, cell.minimized);
+        list.append(std::move(map));
     }
     return list;
 }
 
 QVariantMap lensToVariant(const QRectF& lens, bool vertical)
 {
+    static const QString kX = QStringLiteral("x");
+    static const QString kW = QStringLiteral("w");
+    static const QString kY = QStringLiteral("y");
+    static const QString kH = QStringLiteral("h");
+    static const QString kVertical = QStringLiteral("vertical");
+
     QVariantMap map;
     if (lens.isNull() || lens.width() <= 0.0) {
         return map;
     }
-    map.insert(QStringLiteral("x"), lens.x());
-    map.insert(QStringLiteral("w"), lens.width());
-    map.insert(QStringLiteral("y"), lens.y());
-    map.insert(QStringLiteral("h"), lens.height());
-    map.insert(QStringLiteral("vertical"), vertical);
+    map.insert(kX, lens.x());
+    map.insert(kW, lens.width());
+    map.insert(kY, lens.y());
+    map.insert(kH, lens.height());
+    map.insert(kVertical, vertical);
     return map;
 }
 

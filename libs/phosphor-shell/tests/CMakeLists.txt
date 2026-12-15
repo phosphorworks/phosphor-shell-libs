@@ -322,6 +322,20 @@ add_test(NAME test_phosphorshell_systemstats COMMAND test_phosphorshell_systemst
 phosphorshell_isolate_test(test_phosphorshell_systemstats "QT_QPA_PLATFORM=offscreen")
 set_tests_properties(test_phosphorshell_systemstats PROPERTIES LABELS "phosphorshell" TIMEOUT 30)
 
+add_executable(test_phosphorshell_benchmark test_shell_benchmark.cpp)
+target_include_directories(test_phosphorshell_benchmark PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+target_link_libraries(test_phosphorshell_benchmark PRIVATE Qt6::Test PhosphorShell::PhosphorShell)
+add_test(NAME test_phosphorshell_benchmark COMMAND test_phosphorshell_benchmark)
+phosphorshell_isolate_test(test_phosphorshell_benchmark "QT_QPA_PLATFORM=offscreen")
+set_tests_properties(test_phosphorshell_benchmark PROPERTIES LABELS "phosphorshell" TIMEOUT 60)
+
+add_executable(test_phosphorshell_procparser test_procparser.cpp ../src/procparser.cpp)
+target_compile_features(test_phosphorshell_procparser PRIVATE cxx_std_20)
+target_link_libraries(test_phosphorshell_procparser PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME test_phosphorshell_procparser COMMAND test_phosphorshell_procparser)
+phosphorshell_isolate_test(test_phosphorshell_procparser "QT_QPA_PLATFORM=offscreen")
+set_tests_properties(test_phosphorshell_procparser PROPERTIES LABELS "phosphorshell" TIMEOUT 30)
+
 # The mock layer-shell transport lives in phosphor-layer's own test tree, which
 # is not an exported interface. Name the directory explicitly so the include
 # reads `mocks/mocktransport.h`, the same spelling phosphor-layer's tests use.

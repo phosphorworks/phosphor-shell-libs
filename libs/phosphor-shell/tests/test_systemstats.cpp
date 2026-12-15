@@ -8,7 +8,12 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QThread>
+#include <fcntl.h>
 #include <limits>
+#include <sys/stat.h>
+#include <thread>
+#include <unistd.h>
 using namespace PhosphorShell;
 class TestSystemStats : public QObject
 {
@@ -20,6 +25,7 @@ private Q_SLOTS:
     void collectorRebaselines();
     void networkDisconnectAndCounterReset();
     void gpuAvailability();
+    void readsChunkedShortReadProcFile();
     void sharedSamplingAndPause();
 };
 namespace {
@@ -132,6 +138,60 @@ void TestSystemStats::gpuAvailability()
     QCOMPARE(gpus.first().toMap().value(QStringLiteral("usage")).toDouble(), -1.0);
     QDir(dir.path() + QStringLiteral("/sys/class/drm/card0")).removeRecursively();
     QVERIFY(reader.sample().value(QStringLiteral("gpus")).toList().isEmpty());
+}
+void TestSystemStats::readsChunkedShortReadProcFile()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString procDir = dir.path() + QStringLiteral("/proc");
+    QVERIFY(QDir().mkpath(procDir));
+    const QString cpuInfoPath = procDir + QStringLiteral("/cpuinfo");
+    const QByteArray cpuInfoPathBytes = QFile::encodeName(cpuInfoPath);
+    QCOMPARE(::mkfifo(cpuInfoPathBytes.constData(), 0600), 0);
+
+    // Deliver /proc/cpuinfo across two short reads, matching Linux seq_file page chunking.
+    QByteArray chunk1;
+    for (int i = 0; i < 4; ++i) {
+        chunk1 += "processor\t: " + QByteArray::number(i)
+            + "\nmodel name\t: Chunked CPU\ncpu MHz\t\t: 4000.0\nphysical id\t: 0\ncore id\t\t: "
+            + QByteArray::number(i) + "\n\n";
+    }
+    QByteArray chunk2;
+    for (int i = 4; i < 8; ++i) {
+        chunk2 += "processor\t: " + QByteArray::number(i)
+            + "\nmodel name\t: Chunked CPU\ncpu MHz\t\t: 4000.0\nphysical id\t: 0\ncore id\t\t: "
+            + QByteArray::number(i) + "\n\n";
+    }
+
+    auto writeAll = [](int fd, const QByteArray& data) {
+        qsizetype offset = 0;
+        while (offset < data.size()) {
+            const ssize_t n = ::write(fd, data.constData() + offset, static_cast<std::size_t>(data.size() - offset));
+            if (n <= 0) {
+                break;
+            }
+            offset += n;
+        }
+    };
+
+    std::thread writer([&]() {
+        const int fd = ::open(cpuInfoPathBytes.constData(), O_WRONLY);
+        if (fd < 0) {
+            return;
+        }
+        writeAll(fd, chunk1);
+        QThread::msleep(5);
+        writeAll(fd, chunk2);
+        ::close(fd);
+    });
+
+    SystemStatsReader reader(procDir, dir.path() + QStringLiteral("/sys"));
+    const QVariantMap cpu = reader.sample().value(QStringLiteral("cpu")).toMap();
+    writer.join();
+
+    QCOMPARE(cpu.value(QStringLiteral("name")).toString(), QStringLiteral("Chunked CPU"));
+    QCOMPARE(cpu.value(QStringLiteral("cores")).toInt(), 8);
+    QCOMPARE(cpu.value(QStringLiteral("clock")).toDouble(), 4000.0);
 }
 void TestSystemStats::sharedSamplingAndPause()
 {
