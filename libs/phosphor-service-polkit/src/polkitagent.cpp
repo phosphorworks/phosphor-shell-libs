@@ -24,11 +24,33 @@
 
 namespace {
 constexpr auto kDefaultObjectPath = "/org/phosphor_works/PhosphorServicePolkit/AuthenticationAgent";
-constexpr int kMaximumAttempts = 3;
 Q_LOGGING_CATEGORY(lcPolkitAgent, "phosphor.service.polkit")
 } // namespace
 
 namespace PhosphorServicePolkit {
+
+static_assert(static_cast<int>(PolkitAgent::Phase::Idle) == static_cast<int>(PolkitPhase::Idle));
+static_assert(static_cast<int>(PolkitAgent::Phase::Starting) == static_cast<int>(PolkitPhase::Starting));
+static_assert(static_cast<int>(PolkitAgent::Phase::Prompt) == static_cast<int>(PolkitPhase::Prompt));
+static_assert(static_cast<int>(PolkitAgent::Phase::Checking) == static_cast<int>(PolkitPhase::Checking));
+static_assert(static_cast<int>(PolkitAgent::Phase::Unavailable) == static_cast<int>(PolkitPhase::Unavailable));
+static_assert(static_cast<int>(PolkitAgent::Phase::Failed) == static_cast<int>(PolkitPhase::Failed));
+static_assert(static_cast<int>(PolkitAgent::Phase::Success) == static_cast<int>(PolkitPhase::Success));
+static_assert(static_cast<int>(PolkitAgent::Phase::Cancelled) == static_cast<int>(PolkitPhase::Cancelled));
+
+namespace {
+
+constexpr PolkitPhase toStorePhase(PolkitAgent::Phase phase) noexcept
+{
+    return static_cast<PolkitPhase>(phase);
+}
+
+constexpr PolkitAgent::Phase toAgentPhase(PolkitPhase phase) noexcept
+{
+    return static_cast<PolkitAgent::Phase>(phase);
+}
+
+} // namespace
 
 class NativeAuthenticationSession : public detail::AuthenticationSession
 {
@@ -93,9 +115,7 @@ private:
 class PolkitAgent::Private
 {
 public:
-    QString sessionId;
-    QString objectPath;
-    bool registered = false;
+    PolkitStore store;
     // Listener construction/registration has GLib side effects. Keep it lazy
     // so a bare agent and the conversation tests never claim a real session.
     std::unique_ptr<ListenerImpl> listener;
@@ -103,16 +123,9 @@ public:
     QPointer<detail::AuthenticationSession> session;
     std::function<detail::AuthenticationSession*(int, QObject*)> sessionFactory;
     std::function<void()> completeResult;
-    Phase phase = Phase::Idle;
-    quint64 requestGeneration = 0;
-    quint64 sessionGeneration = 0;
-    int failedAttempts = 0;
-    bool answered = false;
-    bool sawError = false;
 
     Private(QString sid, QString path)
-        : sessionId(std::move(sid))
-        , objectPath(std::move(path))
+        : store(std::move(sid), std::move(path))
     {
     }
 };
@@ -132,14 +145,19 @@ PolkitAgent::~PolkitAgent()
 {
     stopSession(true);
     d->request = nullptr;
+    d->sessionFactory = {};
+    // Destroy the polkit listener before resolving AsyncResult so a synchronous
+    // replacement callback cannot re-enter a destructing agent.
+    d->listener.reset();
     if (auto complete = std::exchange(d->completeResult, {}))
         complete();
 }
 
 bool PolkitAgent::registered() const
 {
-    return d->registered;
+    return d->store.registered();
 }
+
 QString PolkitAgent::defaultObjectPath()
 {
     return QLatin1String(kDefaultObjectPath);
@@ -147,91 +165,120 @@ QString PolkitAgent::defaultObjectPath()
 
 bool PolkitAgent::registerAgent()
 {
-    if (d->registered)
+    if (d->store.registered())
         return true;
-    const PolkitQt1::UnixSessionSubject subject = d->sessionId.isEmpty()
+    const QString& sessionId = d->store.cold().sessionId;
+    const PolkitQt1::UnixSessionSubject subject = sessionId.isEmpty()
         ? PolkitQt1::UnixSessionSubject(static_cast<qint64>(QCoreApplication::applicationPid()))
-        : PolkitQt1::UnixSessionSubject(d->sessionId);
+        : PolkitQt1::UnixSessionSubject(sessionId);
     if (!d->listener)
         d->listener = std::make_unique<ListenerImpl>(this);
-    const bool ok = d->listener->registerListener(subject, d->objectPath);
+    const bool ok = d->listener->registerListener(subject, d->store.cold().objectPath);
     if (!ok)
         qCInfo(lcPolkitAgent) << "could not register as the authentication agent for the session; staying inert";
-    if (ok != d->registered) {
-        d->registered = ok;
+    const QPointer<PolkitAgent> selfGuard(this);
+    if (d->store.setRegistered(ok))
         Q_EMIT registeredChanged();
-    }
-    return d->registered;
+    return selfGuard ? d->store.registered() : ok;
 }
 
 AuthRequest* PolkitAgent::activeRequest() const
 {
     return d->request;
 }
+
 PolkitAgent::Phase PolkitAgent::phase() const
 {
-    return d->phase;
-}
-bool PolkitAgent::inputReady() const
-{
-    return d->request && d->session && d->phase == Phase::Prompt;
-}
-bool PolkitAgent::busy() const
-{
-    return d->phase == Phase::Starting || d->phase == Phase::Checking;
-}
-bool PolkitAgent::canRetry() const
-{
-    return d->request && d->phase == Phase::Unavailable && d->failedAttempts < kMaximumAttempts;
+    return toAgentPhase(d->store.phase());
 }
 
-void PolkitAgent::setPhase(Phase phase)
+bool PolkitAgent::inputReady() const
 {
-    if (d->phase == phase)
-        return;
-    d->phase = phase;
-    Q_EMIT stateChanged();
+    return d->store.inputReady();
+}
+
+bool PolkitAgent::busy() const
+{
+    return d->store.busy();
+}
+
+bool PolkitAgent::canRetry() const
+{
+    return d->store.canRetry();
+}
+
+const PolkitStore& PolkitAgent::store() const noexcept
+{
+    return d->store;
 }
 
 void PolkitAgent::authenticate()
 {
-    if (!d->request || d->session || (d->phase != Phase::Idle && d->phase != Phase::Starting))
+    if (!d->request)
         return;
-    QPointer<AuthRequest> request = d->request;
-    const int identity = request->selectedIdentity();
-    if (identity < 0 || identity >= request->identities().size() || !d->sessionFactory) {
-        settleActive(Phase::Failed);
+
+    const QPointer<PolkitAgent> selfGuard(this);
+    const QPointer<AuthRequest> request(d->request);
+    const PolkitTransition tx = d->store.beginAuthenticate(static_cast<bool>(d->sessionFactory));
+    if (!tx.accepted)
+        return;
+
+    if (tx.settleFailed) {
+        AuthRequest* oldRequest = std::exchange(d->request, nullptr);
+        auto complete = std::exchange(d->completeResult, {});
+        d->sessionFactory = {};
+        detachSession(tx.cancelSession);
+        finishSettle(tx, oldRequest, std::move(complete));
         return;
     }
-    setPhase(Phase::Starting);
-    if (d->request != request || d->phase != Phase::Starting)
+
+    if (tx.stateChanged) {
+        Q_EMIT stateChanged();
+        if (!selfGuard || d->request != request || d->store.requestGeneration() != tx.requestGeneration
+            || d->store.sessionGeneration() != tx.sessionGeneration || d->store.phase() != PolkitPhase::Starting)
+            return;
+    }
+
+    auto* session = d->sessionFactory(tx.identityIndex, this);
+    if (!selfGuard)
         return;
-    d->answered = false;
-    d->sawError = false;
-    const quint64 generation = ++d->sessionGeneration;
-    auto* session = d->sessionFactory(identity, this);
-    if (d->request != request || d->sessionGeneration != generation) {
-        if (session) {
-            session->cancel();
-            session->deleteLater();
+    if (d->request != request || d->store.requestGeneration() != tx.requestGeneration
+        || d->store.sessionGeneration() != tx.sessionGeneration) {
+        if (const QPointer<detail::AuthenticationSession> sessionGuard(session); sessionGuard) {
+            sessionGuard->cancel();
+            if (sessionGuard)
+                sessionGuard->deleteLater();
         }
         return;
     }
     if (!session) {
-        onSessionCompleted(false);
+        onSessionCompleted(tx.sessionGeneration, false);
         return;
     }
+    if (!d->store.attachSession(tx.sessionGeneration)) {
+        const QPointer<detail::AuthenticationSession> sessionGuard(session);
+        sessionGuard->cancel();
+        if (sessionGuard)
+            sessionGuard->deleteLater();
+        return;
+    }
+
     d->session = session;
-    const auto current = [this, request, session, generation] {
-        return request && d->request == request && d->session == session && d->sessionGeneration == generation;
+    const uint64_t requestGen = tx.requestGeneration;
+    const uint64_t sessionGen = tx.sessionGeneration;
+    const auto current = [this, selfGuard, request, session, requestGen, sessionGen] {
+        return selfGuard && request && d->request == request && d->session == session
+            && d->store.requestGeneration() == requestGen && d->store.isCurrentSession(sessionGen);
     };
+
     connect(session, &detail::AuthenticationSession::requested, this,
-            [this, request, current](const QString& prompt, bool echo) {
+            [this, request, current, sessionGen](const QString& prompt, bool echo) {
                 if (!current())
                     return;
-                const bool promptChanged = request->m_prompt != prompt;
-                const bool echoChanged = request->m_echo != echo;
-                request->m_prompt = prompt;
+                const QString promptCopy = prompt;
+                const bool promptChanged = (request->m_prompt != promptCopy);
+                const bool echoChanged = (request->m_echo != echo);
+                request->m_prompt = promptCopy;
                 request->m_echo = echo;
                 if (promptChanged)
                     Q_EMIT request->promptChanged();
@@ -241,28 +288,34 @@ void PolkitAgent::authenticate()
                     Q_EMIT request->echoChanged();
                 if (!current())
                     return;
-                setPhase(Phase::Prompt);
-                if (current())
-                    Q_EMIT promptRequested(prompt, echo);
+                const PolkitTransition promptTx = d->store.onPromptRequested(sessionGen, promptCopy, echo);
+                if (!promptTx.accepted)
+                    return;
+                if (promptTx.stateChanged)
+                    Q_EMIT stateChanged();
+                if (current() && d->store.phase() == PolkitPhase::Prompt
+                    && d->store.promptSequence() == promptTx.promptSequence && promptTx.emitPromptRequested)
+                    Q_EMIT promptRequested(promptCopy, echo);
             });
-    connect(session, &detail::AuthenticationSession::completed, this, [this, current](bool gained) {
+    connect(session, &detail::AuthenticationSession::completed, this, [this, current, sessionGen](bool gained) {
         if (current())
-            onSessionCompleted(gained);
+            onSessionCompleted(sessionGen, gained);
     });
-    connect(session, &detail::AuthenticationSession::error, this, [this, current](const QString& text) {
+    connect(session, &detail::AuthenticationSession::error, this, [this, current, sessionGen](const QString& text) {
         if (!current())
             return;
-        d->sawError = true;
-        Q_EMIT authenticationError(text);
+        if (d->store.onSessionError(sessionGen))
+            Q_EMIT authenticationError(text);
     });
     connect(session, &detail::AuthenticationSession::info, this, [this, current](const QString& text) {
         if (current())
             Q_EMIT authenticationInfo(text);
     });
-    connect(session, &QObject::destroyed, this, [this, request, generation] {
-        if (request && d->request == request && d->sessionGeneration == generation) {
+    connect(session, &QObject::destroyed, this, [this, selfGuard, request, requestGen, sessionGen] {
+        if (selfGuard && request && d->request == request && d->store.requestGeneration() == requestGen
+            && d->store.sessionGeneration() == sessionGen) {
             d->session = nullptr;
-            onSessionCompleted(false);
+            onSessionCompleted(sessionGen, false);
         }
     });
     session->initiate();
@@ -270,15 +323,17 @@ void PolkitAgent::authenticate()
 
 void PolkitAgent::respond(const QString& response)
 {
-    if (!inputReady())
-        return;
+    const QPointer<PolkitAgent> selfGuard(this);
     const QPointer<detail::AuthenticationSession> session = d->session;
-    const quint64 generation = d->sessionGeneration;
-    d->answered = true;
-    setPhase(Phase::Checking);
+    const PolkitTransition tx = d->store.onRespond();
+    if (!tx.accepted)
+        return;
+
+    if (tx.stateChanged)
+        Q_EMIT stateChanged();
     // A state observer may cancel or switch accounts synchronously. Never
     // send this response to a replacement conversation, or queue it for one.
-    if (session && d->session == session && d->sessionGeneration == generation)
+    if (selfGuard && session && d->session == session && d->store.isCurrentSession(tx.sessionGeneration))
         session->respond(response);
 }
 
@@ -292,19 +347,41 @@ void PolkitAgent::restartIdentity()
 {
     if (!d->request)
         return;
+    const QPointer<PolkitAgent> selfGuard(this);
     const QPointer<AuthRequest> request = d->request;
-    stopSession(true);
-    if (d->request != request)
+    const uint64_t reqGen = d->store.requestGeneration();
+    const int newIndex = request->selectedIdentity();
+    const PolkitTransition tx = d->store.selectIdentity(newIndex);
+    if (!tx.accepted)
         return;
-    setPhase(Phase::Starting);
+
+    detachSession(tx.cancelSession);
+    if (!selfGuard || d->request != request || d->store.requestGeneration() != reqGen
+        || d->store.phase() != PolkitPhase::Starting)
+        return;
+
+    if (tx.stateChanged)
+        Q_EMIT stateChanged();
+    if (!selfGuard || d->request != request || d->store.requestGeneration() != reqGen
+        || d->store.sessionGeneration() != tx.sessionGeneration || d->store.phase() != PolkitPhase::Starting)
+        return;
+
     authenticate();
 }
 
 void PolkitAgent::retry()
 {
-    if (!canRetry())
+    const QPointer<PolkitAgent> selfGuard(this);
+    const PolkitTransition tx = d->store.beginRetry();
+    if (!tx.accepted)
         return;
-    setPhase(Phase::Starting);
+
+    if (tx.stateChanged)
+        Q_EMIT stateChanged();
+    if (!selfGuard || d->store.requestGeneration() != tx.requestGeneration
+        || d->store.sessionGeneration() != tx.sessionGeneration || d->store.phase() != PolkitPhase::Starting)
+        return;
+
     authenticate();
 }
 
@@ -313,9 +390,8 @@ void PolkitAgent::cancel()
     settleActive(Phase::Cancelled);
 }
 
-void PolkitAgent::stopSession(bool cancel)
+void PolkitAgent::detachSession(bool cancel)
 {
-    ++d->sessionGeneration;
     const QPointer<detail::AuthenticationSession> session = d->session;
     d->session = nullptr;
     if (!session)
@@ -327,71 +403,102 @@ void PolkitAgent::stopSession(bool cancel)
         session->deleteLater();
 }
 
-void PolkitAgent::onSessionCompleted(bool gained)
+void PolkitAgent::stopSession(bool cancel)
+{
+    (void)d->store.stopSession();
+    detachSession(cancel);
+}
+
+void PolkitAgent::onSessionCompleted(uint64_t sessionGeneration, bool gained)
 {
     if (!d->request)
         return;
-    if (gained) {
-        settleActive(Phase::Success);
+
+    const QPointer<PolkitAgent> selfGuard(this);
+    const QPointer<AuthRequest> request = d->request;
+    const PolkitTransition tx = d->store.onSessionCompleted(sessionGeneration, gained);
+    if (!tx.accepted)
+        return;
+
+    if (tx.activeRequestChanged) {
+        AuthRequest* oldRequest = std::exchange(d->request, nullptr);
+        auto complete = std::exchange(d->completeResult, {});
+        d->sessionFactory = {};
+        const QPointer<AuthRequest> oldRequestGuard(oldRequest);
+        detachSession(tx.cancelSession);
+        if (!selfGuard) {
+            if (oldRequestGuard)
+                oldRequestGuard->deleteLater();
+            if (complete)
+                complete();
+            return;
+        }
+        finishSettle(tx, oldRequestGuard.data(), std::move(complete));
         return;
     }
-    const bool answered = d->answered;
-    const bool sawError = d->sawError;
-    const auto request = QPointer<AuthRequest>(d->request);
-    stopSession(false);
-    const quint64 generation = d->sessionGeneration;
-    const auto current = [this, request, generation] {
-        return request && d->request == request && d->sessionGeneration == generation;
+
+    detachSession(tx.cancelSession);
+    if (!selfGuard)
+        return;
+
+    const uint64_t reqGen = tx.requestGeneration;
+    const uint64_t nextSessionGen = tx.sessionGeneration;
+    const auto current = [this, selfGuard, request, reqGen, nextSessionGen] {
+        return selfGuard && request && d->request == request && d->store.requestGeneration() == reqGen
+            && d->store.sessionGeneration() == nextSessionGen;
     };
-    ++d->failedAttempts;
-    if (d->failedAttempts >= kMaximumAttempts) {
-        if (!sawError)
+
+    if (tx.settleFailed) {
+        if (tx.emitAuthenticationError)
             Q_EMIT authenticationError(QString());
         if (current())
             settleActive(Phase::Failed);
         return;
     }
-    if (!answered) {
-        setPhase(Phase::Unavailable);
-        if (current() && !sawError)
-            Q_EMIT authenticationError(QString());
-        return;
+
+    if (tx.stateChanged) {
+        Q_EMIT stateChanged();
+        if (!current())
+            return;
     }
-    setPhase(Phase::Starting);
-    if (!current())
-        return;
-    if (!sawError)
+
+    if (tx.emitAuthenticationError) {
         Q_EMIT authenticationError(QString());
-    // Let polkit-qt's completed callback release its native session before
-    // initiating the next PAM conversation. The request and its result stay
-    // active, and account changes/cancellation invalidate this queued retry.
-    QMetaObject::invokeMethod(
-        this,
-        [this, request, generation] {
-            if (request && d->request == request && d->sessionGeneration == generation && d->phase == Phase::Starting)
-                authenticate();
-        },
-        Qt::QueuedConnection);
+        if (!current())
+            return;
+    }
+
+    if (tx.queueRetry) {
+        // Let polkit-qt's completed callback release its native session before
+        // initiating the next PAM conversation. The request and its result stay
+        // active, and account changes/cancellation invalidate this queued retry.
+        QMetaObject::invokeMethod(
+            this,
+            [this, request, reqGen, nextSessionGen] {
+                if (request && d->request == request && d->store.requestGeneration() == reqGen
+                    && d->store.sessionGeneration() == nextSessionGen && d->store.phase() == PolkitPhase::Starting)
+                    authenticate();
+            },
+            Qt::QueuedConnection);
+    }
 }
 
-void PolkitAgent::settleActive(Phase outcome)
+void PolkitAgent::finishSettle(const PolkitTransition& tx, AuthRequest* request, std::function<void()> complete)
 {
-    if (!d->request)
-        return;
-    AuthRequest* request = std::exchange(d->request, nullptr);
-    const quint64 generation = d->requestGeneration;
-    auto complete = std::exchange(d->completeResult, {});
-    d->sessionFactory = {};
-    stopSession(true);
-    setPhase(outcome);
-    if (d->requestGeneration == generation && !d->request)
+    const QPointer<PolkitAgent> selfGuard(this);
+    const QPointer<AuthRequest> requestGuard(request);
+
+    if (tx.stateChanged && selfGuard && d->store.requestGeneration() == tx.requestGeneration && !d->request)
+        Q_EMIT stateChanged();
+    if (selfGuard && d->store.requestGeneration() == tx.requestGeneration && !d->request)
         Q_EMIT activeRequestChanged();
-    request->deleteLater();
-    if (d->requestGeneration == generation && !d->request) {
-        if (outcome == Phase::Cancelled)
+    if (requestGuard)
+        requestGuard->deleteLater();
+    if (selfGuard && d->store.requestGeneration() == tx.requestGeneration && !d->request) {
+        if (tx.emitAuthenticationCancelled)
             Q_EMIT authenticationCancelled();
-        else
-            Q_EMIT authenticationCompleted(outcome == Phase::Success);
+        else if (tx.emitAuthenticationCompleted)
+            Q_EMIT authenticationCompleted(tx.gainedAuthorization);
     }
     // polkit-qt's cancellation callback does not resolve AsyncResult. Every
     // terminal path, including daemon withdrawal, must complete it once.
@@ -399,36 +506,73 @@ void PolkitAgent::settleActive(Phase outcome)
         complete();
 }
 
+void PolkitAgent::settleActive(Phase outcome)
+{
+    if (!d->request)
+        return;
+
+    const QPointer<PolkitAgent> selfGuard(this);
+    const PolkitTransition tx = d->store.settleActive(toStorePhase(outcome));
+    if (!tx.accepted)
+        return;
+
+    AuthRequest* request = std::exchange(d->request, nullptr);
+    const QPointer<AuthRequest> requestGuard(request);
+    auto complete = std::exchange(d->completeResult, {});
+    d->sessionFactory = {};
+    detachSession(tx.cancelSession);
+    if (!selfGuard) {
+        if (requestGuard)
+            requestGuard->deleteLater();
+        if (complete)
+            complete();
+        return;
+    }
+    finishSettle(tx, requestGuard.data(), std::move(complete));
+}
+
 void PolkitAgent::beginRequest(const QString& actionId, const QString& message, const QString& iconName,
                                const QVariantMap& details, const QString& cookie, const QStringList& identities,
                                std::function<detail::AuthenticationSession*(int, QObject*)> factory,
                                std::function<void()> complete)
 {
-    const quint64 generation = ++d->requestGeneration;
+    const QPointer<PolkitAgent> selfGuard(this);
+    const uint64_t generation = d->store.reserveRequestGeneration();
     settleActive(Phase::Cancelled);
     // Completing the previous result can synchronously deliver a newer
     // request. That newer request wins; never orphan either result.
-    if (d->requestGeneration != generation) {
+    if (!selfGuard || d->store.requestGeneration() != generation) {
         if (complete)
             complete();
         return;
     }
-    auto* request = new AuthRequest(actionId, message, iconName, details, cookie, identities, this);
+
+    PolkitRequestData data{actionId, message, iconName, details, cookie, identities};
+    const PolkitTransition tx = d->store.activateReservedRequest(generation, std::move(data));
+    if (!tx.accepted) {
+        if (complete)
+            complete();
+        return;
+    }
+
+    const PolkitCold& cold = d->store.cold();
+    auto* request =
+        new AuthRequest(cold.actionId, cold.message, cold.iconName, cold.details, cold.cookie, cold.identities, this);
     d->request = request;
     d->sessionFactory = std::move(factory);
     d->completeResult = std::move(complete);
-    d->failedAttempts = 0;
-    d->answered = false;
-    d->sawError = false;
     connect(request, &AuthRequest::selectedIdentityChanged, this, [this, request] {
         if (d->request == request)
             restartIdentity();
     });
-    setPhase(Phase::Idle);
-    if (d->request != request)
-        return;
+
+    if (tx.stateChanged) {
+        Q_EMIT stateChanged();
+        if (!selfGuard || d->request != request || d->store.requestGeneration() != generation)
+            return;
+    }
     Q_EMIT activeRequestChanged();
-    if (d->request == request)
+    if (selfGuard && d->request == request && d->store.requestGeneration() == generation)
         Q_EMIT authenticationRequested(request);
 }
 

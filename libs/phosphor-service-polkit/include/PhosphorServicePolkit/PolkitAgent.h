@@ -12,12 +12,14 @@
 // the moment mocs_compilation aggregation order stops shielding this header
 // (same rationale as the phosphor-service-pipewire headers).
 #include <PhosphorServicePolkit/AuthRequest.h>
+#include <PhosphorServicePolkit/PolkitStore.h>
 
 #include <QObject>
 #include <QString>
 
-#include <memory>
+#include <cstdint>
 #include <functional>
+#include <memory>
 
 namespace PhosphorServicePolkit {
 
@@ -101,6 +103,9 @@ public:
     [[nodiscard]] bool busy() const;
     [[nodiscard]] bool canRetry() const;
 
+    /// Direct read-only access to the QObject-free PolicyKit state store.
+    [[nodiscard]] const PolkitStore& store() const noexcept;
+
     /// Begin authenticating the active request as its `selectedIdentity`: starts
     /// the PAM conversation, after which `activeRequest`'s `prompt` updates and
     /// the user's answer goes back via `respond()`. A no-op with no active
@@ -150,14 +155,15 @@ private:
 
     /// A PAM session finished. Credential failures may begin another bounded
     /// attempt; only terminal outcomes resolve the request's result.
-    void onSessionCompleted(bool gainedAuthorization);
+    void onSessionCompleted(uint64_t sessionGeneration, bool gainedAuthorization);
     void beginRequest(const QString& actionId, const QString& message, const QString& iconName,
                       const QVariantMap& details, const QString& cookie, const QStringList& identities,
                       std::function<detail::AuthenticationSession*(int, QObject*)> sessionFactory,
                       std::function<void()> completeResult);
     void settleActive(Phase outcome);
+    void finishSettle(const PolkitTransition& tx, AuthRequest* request, std::function<void()> complete);
+    void detachSession(bool cancel);
     void stopSession(bool cancel);
-    void setPhase(Phase phase);
     void restartIdentity();
 
     class Private;

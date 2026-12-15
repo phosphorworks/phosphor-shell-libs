@@ -364,6 +364,141 @@ private Q_SLOTS:
         rig.agent.cancel();
         QCOMPARE(rig.completions, 3);
     }
+
+    void destroyingAgentDuringStateChangedCompletesResultOnce()
+    {
+        int completions = 0;
+        auto agent = std::make_unique<PolkitAgent>();
+        agent->beginRequest(
+            QStringLiteral("test.action"), QStringLiteral("Allow"), QStringLiteral("dialog-password"), {},
+            QStringLiteral("destroy-cookie"), {QStringLiteral("unix-user:alice")},
+            [](int identity, QObject* parent) {
+                return new FakeSession(identity, parent);
+            },
+            [&completions] {
+                ++completions;
+            });
+        agent->authenticate();
+        connect(agent.get(), &PolkitAgent::stateChanged, agent.get(), [&agent] {
+            if (agent && agent->phase() == PolkitAgent::Phase::Cancelled)
+                agent.reset();
+        });
+        agent->cancel();
+        QVERIFY(!agent);
+        QCOMPARE(completions, 1);
+    }
+
+    void storeReflectsLiveAgentState()
+    {
+        Rig rig;
+        QCOMPARE(rig.agent.store().phase(), PolkitPhase::Idle);
+        QVERIFY(!rig.agent.store().hasActiveRequest());
+        begin(rig);
+        QVERIFY(rig.agent.store().hasActiveRequest());
+        QCOMPARE(rig.agent.store().identityCount(), 2);
+        rig.agent.authenticate();
+        QCOMPARE(rig.agent.store().phase(), PolkitPhase::Starting);
+        QVERIFY(rig.agent.store().hasActiveSession());
+        rig.sessions.last()->ask();
+        QCOMPARE(rig.agent.store().phase(), PolkitPhase::Prompt);
+        QVERIFY(rig.agent.store().inputReady());
+        rig.agent.respond(QStringLiteral("fixture answer"));
+        QCOMPARE(rig.agent.store().phase(), PolkitPhase::Checking);
+        rig.sessions.last()->finish(true);
+        QCOMPARE(rig.agent.store().phase(), PolkitPhase::Success);
+        QVERIFY(!rig.agent.store().hasActiveRequest());
+    }
+
+    void terminalErrorFiresBeforeSettlementAndAllowsCancel()
+    {
+        Rig rig;
+        begin(rig);
+        QSignalSpy cancelled(&rig.agent, &PolkitAgent::authenticationCancelled);
+        QSignalSpy completed(&rig.agent, &PolkitAgent::authenticationCompleted);
+        bool sawActiveRequest = false;
+        bool sawNonFailedPhase = false;
+        int errorCount = 0;
+
+        connect(&rig.agent, &PolkitAgent::authenticationError, &rig.agent, [&](const QString&) {
+            ++errorCount;
+            if (errorCount == 3) {
+                sawActiveRequest = (rig.agent.activeRequest() != nullptr);
+                sawNonFailedPhase = (rig.agent.phase() != PolkitAgent::Phase::Failed);
+                rig.agent.cancel();
+            }
+        });
+
+        rig.agent.authenticate();
+        for (int attempt = 0; attempt < 3; ++attempt) {
+            QTRY_COMPARE(rig.sessions.size(), attempt + 1);
+            auto* session = rig.sessions.last().data();
+            session->ask();
+            rig.agent.respond(QStringLiteral("fixture answer"));
+            session->finish(false);
+        }
+
+        QCOMPARE(errorCount, 3);
+        QVERIFY(sawActiveRequest);
+        QVERIFY(sawNonFailedPhase);
+        QCOMPARE(rig.agent.phase(), PolkitAgent::Phase::Cancelled);
+        QCOMPARE(cancelled.count(), 1);
+        QCOMPARE(completed.count(), 0);
+        QCOMPARE(rig.completions, 1);
+        QVERIFY(!rig.agent.activeRequest());
+    }
+
+    void promptPropertyUpdatesRunBeforePromptPhaseAndSyncRespondSuppressesPromptSignal()
+    {
+        Rig rig;
+        begin(rig);
+        rig.agent.authenticate();
+        auto* request = rig.agent.activeRequest();
+        QSignalSpy promptSignals(&rig.agent, &PolkitAgent::promptRequested);
+        bool inputReadyDuringPromptChanged = true;
+
+        connect(request, &AuthRequest::promptChanged, &rig.agent, [&] {
+            inputReadyDuringPromptChanged = rig.agent.inputReady();
+        });
+        connect(&rig.agent, &PolkitAgent::stateChanged, &rig.agent, [&] {
+            if (rig.agent.phase() == PolkitAgent::Phase::Prompt)
+                rig.agent.respond(QStringLiteral("sync-answer"));
+        });
+
+        auto* session = rig.sessions.last().data();
+        session->ask(QStringLiteral("Password:"), false);
+
+        QVERIFY(!inputReadyDuringPromptChanged);
+        QCOMPARE(session->responses, 1);
+        QCOMPARE(rig.agent.phase(), PolkitAgent::Phase::Checking);
+        QCOMPARE(promptSignals.count(), 0);
+    }
+
+    void revertingIdentityDuringSessionCancelKeepsRevertedIdentity()
+    {
+        Rig rig;
+        begin(rig);
+        rig.agent.authenticate();
+        auto* firstSession = rig.sessions.first().data();
+        firstSession->ask();
+        QVERIFY(rig.agent.inputReady());
+        QSignalSpy stateSpy(&rig.agent, &PolkitAgent::stateChanged);
+        bool reverted = false;
+        connect(firstSession, &detail::AuthenticationSession::completed, this, [&] {
+            if (!reverted && rig.agent.activeRequest()) {
+                reverted = true;
+                rig.agent.activeRequest()->setSelectedIdentity(0);
+            }
+        });
+
+        rig.agent.selectIdentity(1);
+        QVERIFY(reverted);
+        QCOMPARE(rig.agent.phase(), PolkitAgent::Phase::Starting);
+        QVERIFY(!rig.agent.inputReady());
+        QVERIFY(stateSpy.count() >= 1);
+        QCOMPARE(rig.agent.activeRequest()->selectedIdentity(), 0);
+        QCOMPARE(rig.agent.store().selectedIdentity(), 0);
+        QCOMPARE(rig.sessions.last()->identity, 0);
+    }
 };
 
 } // namespace PhosphorServicePolkit

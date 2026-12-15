@@ -30,6 +30,10 @@ QtObject {
     property PolkitAgent agent: PolkitAgent {}
     readonly property bool agentRegistered: root.agent.registered
     readonly property bool hasActiveRequest: root.agent.activeRequest !== null
+    readonly property bool phaseIsIdle: root.agent.phase === PolkitAgent.Idle
+    readonly property bool agentInputReady: root.agent.inputReady
+    readonly property bool agentBusy: root.agent.busy
+    readonly property bool agentCanRetry: root.agent.canRetry
 }
 )";
 } // namespace
@@ -60,6 +64,10 @@ void PolkitQmlFacadeTest::moduleLoadsAndAgentBinds()
     // demo against pkexec.
     QCOMPARE(root->property("agentRegistered").toBool(), false);
     QCOMPARE(root->property("hasActiveRequest").toBool(), false);
+    QCOMPARE(root->property("phaseIsIdle").toBool(), true);
+    QCOMPARE(root->property("agentInputReady").toBool(), false);
+    QCOMPARE(root->property("agentBusy").toBool(), false);
+    QCOMPARE(root->property("agentCanRetry").toBool(), false);
 }
 
 QTEST_GUILESS_MAIN(PolkitQmlFacadeTest)
