@@ -56,6 +56,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(phosphorserviceupower_public_HDRS
     include/PhosphorServiceUPower/PhosphorServiceUPower.h
     include/PhosphorServiceUPower/QmlRegistration.h
+    include/PhosphorServiceUPower/UPowerStore.h
     include/PhosphorServiceUPower/UPowerDevice.h
     include/PhosphorServiceUPower/UPowerHost.h
     include/PhosphorServiceUPower/UPowerDeviceModel.h
@@ -63,6 +64,7 @@ set(phosphorserviceupower_public_HDRS
 
 set(phosphorserviceupower_SRCS
     src/qmlregistration.cpp
+    src/upowerstore.cpp
     src/upowerdevice.cpp
     src/upowerhost.cpp
     src/upowerdevicemodel.cpp

@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-service-upower: `UPowerStore`, `UPowerDeviceHandle`, `UPowerDeviceHot`, `UPowerDeviceCold`,
+  `UPowerDeviceState`, and `UPowerDeviceType`. UPower host and device state now live in a QObject-free generational
+  slot map with dense hot and cold arrays and single-pass property updates. `UPowerHost::store()` exposes read-only
+  access.
 - phosphor-service-brightness: `BrightnessStore`, `BrightnessDeviceHandle`, `BrightnessDeviceHot`,
   `BrightnessDeviceCold`, and `BrightnessKind`. Sysfs and DDC/CI brightness devices now live in a QObject-free
   generational slot map with dense hot and cold arrays. `BrightnessHost::store()` exposes read-only access.
@@ -65,6 +69,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-service-upower: `UPowerHost` tracks root and device property updates through one service-scoped
+  `PropertiesChanged` subscription and materializes `UPowerDevice` facades lazily. `UPowerDeviceModel` reads
+  directly from `UPowerStore` through generational handles, batches role updates, and caches `roleNames()`, so its
+  member layout changed and the ABI breaks. Rebuild code that uses it.
 - phosphor-service-brightness: `BrightnessHost` scans sysfs directly, shares one file watcher across all sysfs
   devices, and materializes `BrightnessDevice` facades lazily. Sysfs attribute reads use stack buffers with zero heap
   allocation. `BrightnessDeviceModel` reads directly from `BrightnessStore` through generational handles and caches
