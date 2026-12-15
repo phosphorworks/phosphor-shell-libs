@@ -9,6 +9,7 @@
 #include <QTest>
 
 #include <cmath>
+#include <cstring>
 
 using namespace PhosphorServiceNightLight;
 
@@ -21,8 +22,13 @@ bool near(double a, double b, double tolerance)
 
 quint16 entry(const QByteArray& table, quint32 size, int channel, quint32 index)
 {
-    const auto* entries = reinterpret_cast<const quint16*>(table.constData());
-    return entries[qsizetype(channel) * size + index];
+    const qsizetype byteOffset = (qsizetype(channel) * size + index) * qsizetype(sizeof(quint16));
+    if (byteOffset < 0 || byteOffset + qsizetype(sizeof(quint16)) > table.size()) {
+        return 0;
+    }
+    quint16 value = 0;
+    std::memcpy(&value, table.constData() + byteOffset, sizeof(quint16));
+    return value;
 }
 
 } // namespace

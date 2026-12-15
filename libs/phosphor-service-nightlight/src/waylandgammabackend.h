@@ -68,6 +68,7 @@ private:
     zwlr_gamma_control_manager_v1* m_manager = nullptr;
     uint32_t m_managerName = 0;
     std::vector<std::unique_ptr<Output>> m_outputs;
+    std::vector<quint16> m_rampBuffer;
     WhitePoint m_white;
     bool m_active = false;
     bool m_available = false;

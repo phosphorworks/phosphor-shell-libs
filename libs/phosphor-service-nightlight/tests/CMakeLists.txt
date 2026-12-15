@@ -52,3 +52,25 @@ target_link_libraries(test_phosphorservicenightlight_nightlight
     PRIVATE Qt6::Test PhosphorServiceNightLight::PhosphorServiceNightLight
 )
 _phosphorservicenightlight_register(test_phosphorservicenightlight_nightlight)
+
+# QObject-free NightLightStore, generational inhibition table, writeGammaTable,
+# zero-allocation steady-state checks, and reentrant signal teardown.
+add_executable(test_phosphorservicenightlight_store test_nightlightstore.cpp)
+target_link_libraries(test_phosphorservicenightlight_store
+    PRIVATE Qt6::Test PhosphorServiceNightLight::PhosphorServiceNightLight
+)
+_phosphorservicenightlight_register(test_phosphorservicenightlight_store)
+
+# CPU and heap-allocation benchmarks for color math, schedules, and NightLight state churn.
+add_executable(test_phosphorservicenightlight_benchmark
+    test_nightlight_benchmark.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/schedule.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/solarposition.cpp
+)
+target_include_directories(test_phosphorservicenightlight_benchmark
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src
+)
+target_link_libraries(test_phosphorservicenightlight_benchmark
+    PRIVATE Qt6::Test PhosphorServiceNightLight::PhosphorServiceNightLight
+)
+_phosphorservicenightlight_register(test_phosphorservicenightlight_benchmark)

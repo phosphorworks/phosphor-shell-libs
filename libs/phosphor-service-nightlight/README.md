@@ -24,9 +24,10 @@ saves what the user changes.
 
 | Type | Role |
 | --- | --- |
+| `NightLightStore` | QObject-free, Wayland-free state machine holding hot and cold schedule settings, fade state, and a generational inhibition slot map. `NightLight::store()` exposes read-only access. |
 | `NightLight` | The state model and controller. Settings: `enabled`, `mode` (`Constant`, `Hours`, `Location`), `dayTemperature`, `nightTemperature`, `eveningStart` / `morningStart` (`setHours()`), `transitionDuration`, the location (`setLocation()`), `fadeDuration`. State: `available`, `inhibited`, `active`, `targetTemperature`, `currentTemperature`, `nextTransition`. Actions: `inhibit(untilNextTransition)`, `uninhibit(cookie)`, `refresh()`. |
 | `GammaBackend` | The interface that `NightLight` drives. The default is the `wlr-gamma-control` client. Tests and the backends of other compositors plug in through the injecting constructor of `NightLight`. |
-| `whitePoint()`, `gammaTable()` | The color-temperature math, exported for previews. |
+| `whitePoint()`, `gammaTable()`, `writeGammaTable()` | The color-temperature math, exported for previews and zero-allocation gamma buffer writes. |
 
 ## Use
 

@@ -92,6 +92,7 @@ set(phosphorservicenightlight_public_HDRS
     include/PhosphorServiceNightLight/ColorTemperature.h
     include/PhosphorServiceNightLight/GammaBackend.h
     include/PhosphorServiceNightLight/NightLight.h
+    include/PhosphorServiceNightLight/NightLightStore.h
 )
 
 set(phosphorservicenightlight_SRCS
@@ -102,6 +103,7 @@ set(phosphorservicenightlight_SRCS
     src/schedule.h
     src/solarposition.cpp
     src/solarposition.h
+    src/nightlightstore.cpp
     src/nightlight.cpp
     src/waylandgammabackend.cpp
     src/waylandgammabackend.h
