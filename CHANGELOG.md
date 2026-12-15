@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-service-nightlight: `NightLightStore`, `NightLightHot`, `NightLightCold`, `ScheduleMode`, and
+  `writeGammaTable()`. Night-light scheduling, fade state, and generational inhibition cookies now live in a
+  QObject-free, Wayland-free store. `NightLight::store()` exposes read-only access.
 - phosphor-theme: Internal `ThemeCore` QObject-free routines for single-pass template placeholder scanning,
   zero-allocation color formatting, WCAG contrast search, and appearance schema validators.
 - phosphor-service-pipewire: `PipeWireStore`, `PwNodeHandle`, `PwNodeHot`, `PwNodeCold`, and `PwMediaClass`.
@@ -59,6 +62,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-service-nightlight: `whitePoint()` precomputes a contiguous spectrum table. Internal hours and location
+  schedule evaluation avoids heap allocation and caches latitude sine and cosine. The Wayland gamma backend reuses
+  one ramp buffer through `writeGammaTable()`, and `NightLight` delegates state to `NightLightStore`.
 - phosphor-shell-bar: `StatsModel` now reads `SystemStats.snapshot` once per tick and uses `switch` lookups without
   per-call object allocations. `StatsMemoryMeter`, `StatsFacts`, `StatsDrives`, and `StatsDetails` keep repeater
   delegates alive across live updates. `StatsHistory` computes network peaks without temporary arrays, and hidden

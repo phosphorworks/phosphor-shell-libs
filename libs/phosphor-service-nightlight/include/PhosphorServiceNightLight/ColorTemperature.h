@@ -8,6 +8,8 @@
 #include <QByteArray>
 #include <QtGlobal>
 
+#include <span>
+
 namespace PhosphorServiceNightLight {
 
 /// The color temperatures the library works in, in kelvin.
@@ -69,5 +71,15 @@ struct WhitePoint
  * point. A @p size below 2 gives an empty array.
  */
 [[nodiscard]] PHOSPHORSERVICENIGHTLIGHT_EXPORT QByteArray gammaTable(const WhitePoint& white, quint32 size);
+
+/**
+ * @brief Write a wlr-gamma-control table into caller-owned storage without allocating.
+ *
+ * Writes `3 * size` native-endian 16-bit entries (red, then green, then blue)
+ * into @p out. Returns false when @p size is below 2 or @p out has fewer than
+ * `3 * size` entries.
+ */
+[[nodiscard]] PHOSPHORSERVICENIGHTLIGHT_EXPORT bool writeGammaTable(const WhitePoint& white, quint32 size,
+                                                                    std::span<quint16> out) noexcept;
 
 } // namespace PhosphorServiceNightLight

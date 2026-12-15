@@ -14,7 +14,10 @@
  *
  * Shells consume:
  *   - `NightLight`: the state model and controller.
- *   - `whitePoint()` / `gammaTable()`: the color-temperature math, for previews.
+ *   - `NightLightStore`: the QObject-free, Wayland-free state machine and
+ *     generational inhibition table.
+ *   - `whitePoint()` / `gammaTable()` / `writeGammaTable()`: the
+ *     color-temperature math for previews and reusable gamma buffers.
  *   - `GammaBackend`: the seam to drive something other than the default
  *     wlr-gamma-control client.
  */
@@ -22,4 +25,5 @@
 #include <PhosphorServiceNightLight/ColorTemperature.h>
 #include <PhosphorServiceNightLight/GammaBackend.h>
 #include <PhosphorServiceNightLight/NightLight.h>
+#include <PhosphorServiceNightLight/NightLightStore.h>
 #include <PhosphorServiceNightLight/QmlRegistration.h>

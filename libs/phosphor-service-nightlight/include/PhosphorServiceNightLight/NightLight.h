@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <PhosphorServiceNightLight/NightLightStore.h>
 #include <PhosphorServiceNightLight/phosphorservicenightlight_export.h>
 
 #include <QDateTime>
@@ -76,15 +77,15 @@ public:
     Q_ENUM(Mode)
 
     /// The transition length used until the app sets one, in seconds.
-    static constexpr int DefaultTransitionDuration = 30 * 60;
+    static constexpr int DefaultTransitionDuration = NightLightLimits::DefaultTransitionDuration;
     /// The longest transition the library accepts, in seconds.
-    static constexpr int MaximumTransitionDuration = 6 * 60 * 60;
+    static constexpr int MaximumTransitionDuration = NightLightLimits::MaximumTransitionDuration;
     /// The fade length used until the app sets one, in milliseconds.
-    static constexpr int DefaultFadeDuration = 1000;
+    static constexpr int DefaultFadeDuration = NightLightLimits::DefaultFadeDuration;
     /// The longest fade the library accepts, in milliseconds.
-    static constexpr int MaximumFadeDuration = 10000;
+    static constexpr int MaximumFadeDuration = NightLightLimits::MaximumFadeDuration;
     /// The night temperature used until the app sets one, in kelvin.
-    static constexpr int DefaultNightTemperature = 4500;
+    static constexpr int DefaultNightTemperature = NightLightLimits::DefaultNightTemperature;
 
     /// The production night light: a wlr-gamma-control client on the session's
     /// Wayland display and the system clock.
@@ -97,6 +98,9 @@ public:
     NightLight(std::unique_ptr<GammaBackend> backend, std::function<QDateTime()> clock, QObject* parent = nullptr);
 
     ~NightLight() override;
+
+    /// Read-only access to the QObject-free night-light store on the GUI thread.
+    [[nodiscard]] const NightLightStore& store() const;
 
     /// Whether the compositor offers gamma control and at least one output
     /// accepts it. Until the night light is first enabled the outputs are not
@@ -183,11 +187,14 @@ public:
     /// location, and in a polar day or night.
     [[nodiscard]] QDateTime nextTransition() const;
 
-    /// Hold the night light off. Returns a cookie for uninhibit(), never 0.
-    /// With @p untilNextTransition the inhibition also ends by itself when the
-    /// next scheduled transition starts (recomputed when the schedule changes),
-    /// the shape of a "pause until tomorrow" action. In Constant mode there is
-    /// no next transition, so it lasts until uninhibit().
+    /// Hold the night light off. Returns a non-zero cookie for uninhibit().
+    /// Supports up to 65,535 simultaneous inhibitions, and returns 0 when all
+    /// slots are full. QML callers that store a cookie should use `property var`
+    /// instead of `property int`. With @p untilNextTransition the inhibition
+    /// also ends by itself when the next scheduled transition starts
+    /// (recomputed when the schedule changes), the shape of a "pause until
+    /// tomorrow" action. In Constant mode there is no next transition, so it
+    /// lasts until uninhibit().
     Q_INVOKABLE uint inhibit(bool untilNextTransition = false);
 
     /// Release the inhibition @p cookie. Unknown cookies are ignored.

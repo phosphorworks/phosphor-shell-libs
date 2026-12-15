@@ -5,11 +5,15 @@
 
 #include "solarposition.h"
 
-#include <QList>
 #include <QTimeZone>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <numbers>
 
 namespace PhosphorServiceNightLight::Schedule {
 
@@ -23,13 +27,13 @@ constexpr int kSecondsPerDay = 24 * 60 * 60;
 constexpr qint64 kSearchStepSeconds = 2 * 60;
 constexpr qint64 kSearchHorizonSeconds = 2 * kSecondsPerDay;
 
-enum class Light {
+enum class Light : uint8_t {
     Day,
     Twilight,
     Night,
 };
 
-Light classify(double night)
+constexpr Light classify(double night) noexcept
 {
     if (night <= 0.0) {
         return Light::Day;
@@ -40,32 +44,41 @@ Light classify(double night)
     return Light::Twilight;
 }
 
-Light lightAt(double latitude, double longitude, const QDateTime& when)
+Light lightAtMsecs(const SolarObserver& observer, qint64 utcMsecs) noexcept
 {
-    return classify(nightForElevation(solarElevation(latitude, longitude, when)));
+    static const double kSinDayElevation = std::sin(DayElevation * std::numbers::pi / 180.0);
+    static const double kSinNightElevation = std::sin(NightElevation * std::numbers::pi / 180.0);
+    const double sine = solarElevationSineAtUtcMsecs(observer, utcMsecs);
+    if (sine >= kSinDayElevation) {
+        return Light::Day;
+    }
+    if (sine <= kSinNightElevation) {
+        return Light::Night;
+    }
+    return Light::Twilight;
 }
 
-// The first moment after @p from whose light is no longer @p light, to the
-// second. Invalid when the light holds for the whole search horizon.
-QDateTime nextChange(double latitude, double longitude, const QDateTime& from, Light light)
+// Offset in seconds after @p fromMsecs where light stops being @p light, or -1
+// when @p light holds across the entire search horizon.
+qint64 nextChangeOffsetSeconds(const SolarObserver& observer, qint64 fromMsecs, Light light) noexcept
 {
     for (qint64 offset = kSearchStepSeconds; offset <= kSearchHorizonSeconds; offset += kSearchStepSeconds) {
-        if (lightAt(latitude, longitude, from.addSecs(offset)) == light) {
+        if (lightAtMsecs(observer, fromMsecs + offset * 1000) == light) {
             continue;
         }
-        qint64 low = offset - kSearchStepSeconds; // still `light`
-        qint64 high = offset; // changed
+        qint64 low = offset - kSearchStepSeconds;
+        qint64 high = offset;
         while (high - low > 1) {
             const qint64 middle = low + (high - low) / 2;
-            if (lightAt(latitude, longitude, from.addSecs(middle)) == light) {
+            if (lightAtMsecs(observer, fromMsecs + middle * 1000) == light) {
                 low = middle;
             } else {
                 high = middle;
             }
         }
-        return from.addSecs(high);
+        return high;
     }
-    return {};
+    return -1;
 }
 
 } // namespace
@@ -82,7 +95,8 @@ int effectiveTransitionSeconds(QTime eveningStart, QTime morningStart, int reque
 
 Phase evaluateHours(const Hours& hours, const QDateTime& now)
 {
-    if (!hours.eveningStart.isValid() || !hours.morningStart.isValid() || hours.eveningStart == hours.morningStart) {
+    if (!now.isValid() || !hours.eveningStart.isValid() || !hours.morningStart.isValid()
+        || hours.eveningStart == hours.morningStart) {
         return {};
     }
     const int duration = effectiveTransitionSeconds(hours.eveningStart, hours.morningStart, hours.transitionSeconds);
@@ -94,12 +108,14 @@ Phase evaluateHours(const Hours& hours, const QDateTime& now)
     };
     // Yesterday through the day after tomorrow: always one event at or before
     // now and one after it, however the times and the transitions fall.
-    QList<Event> events;
+    std::array<Event, 8> events;
     const auto zone = now.timeRepresentation();
+    const QDate baseDate = now.date();
+    std::size_t idx = 0;
     for (int day = -1; day <= 2; ++day) {
-        const QDate date = now.date().addDays(day);
-        events.append({QDateTime(date, hours.eveningStart, zone), true});
-        events.append({QDateTime(date, hours.morningStart, zone), false});
+        const QDate date = baseDate.addDays(day);
+        events[idx++] = Event{QDateTime(date, hours.eveningStart, zone), true};
+        events[idx++] = Event{QDateTime(date, hours.morningStart, zone), false};
     }
     std::sort(events.begin(), events.end(), [](const Event& a, const Event& b) {
         return a.start < b.start;
@@ -131,20 +147,31 @@ double nightForElevation(double elevation)
 
 Phase evaluateLocation(double latitude, double longitude, const QDateTime& now)
 {
+    if (!now.isValid()) {
+        return {};
+    }
     Phase phase;
-    phase.night = nightForElevation(solarElevation(latitude, longitude, now));
+    const SolarObserver observer = makeSolarObserver(latitude, longitude);
+    const qint64 nowMsecs = now.toMSecsSinceEpoch();
+    phase.night = nightForElevation(solarElevationAtUtcMsecs(observer, nowMsecs));
     Light light = classify(phase.night);
+    qint64 fromMsecs = nowMsecs;
     QDateTime from = now;
     if (light == Light::Twilight) {
         phase.transitioning = true;
-        phase.transitionEnd = nextChange(latitude, longitude, now, Light::Twilight);
-        if (!phase.transitionEnd.isValid()) {
+        const qint64 endOffset = nextChangeOffsetSeconds(observer, nowMsecs, Light::Twilight);
+        if (endOffset < 0) {
             return phase;
         }
-        from = phase.transitionEnd;
-        light = lightAt(latitude, longitude, from);
+        fromMsecs = nowMsecs + endOffset * 1000;
+        from = now.addSecs(endOffset);
+        phase.transitionEnd = from;
+        light = lightAtMsecs(observer, fromMsecs);
     }
-    phase.nextTransition = nextChange(latitude, longitude, from, light);
+    const qint64 nextOffset = nextChangeOffsetSeconds(observer, fromMsecs, light);
+    if (nextOffset >= 0) {
+        phase.nextTransition = from.addSecs(nextOffset);
+    }
     return phase;
 }
 

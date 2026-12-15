@@ -5,34 +5,49 @@
 
 #include <PhosphorServiceNightLight/ColorTemperature.h>
 #include <PhosphorServiceNightLight/GammaBackend.h>
+#include <PhosphorServiceNightLight/NightLightStore.h>
 
-#include "schedule.h"
 #include "waylandgammabackend.h"
 
 #include <QElapsedTimer>
-#include <QSet>
+#include <QPointer>
 #include <QTimer>
 
 #include <algorithm>
-#include <cmath>
-#include <cstdlib>
+#include <limits>
+#include <utility>
 
 namespace PhosphorServiceNightLight {
 
 namespace {
 
-// How often a scheduled transition moves the screen on. A 30-minute
-// transition from 6500 K to 4500 K moves about 2 K in that time.
-constexpr qint64 kTransitionStepMs = 2000;
-// The longest the night light waits before reading the clock again, so a
-// clock change or a resume from suspend is noticed within a minute even if
-// nobody calls refresh().
-constexpr qint64 kMaximumWaitMs = 60 * 1000;
-// One fade frame.
 constexpr int kFadeFrameMs = 16;
-// A change of the target by at most this much is applied at once rather than
-// faded: the steps of a scheduled transition.
-constexpr int kSnapKelvin = 50;
+
+constexpr ScheduleMode toScheduleMode(NightLight::Mode mode) noexcept
+{
+    switch (mode) {
+    case NightLight::Mode::Constant:
+        return ScheduleMode::Constant;
+    case NightLight::Mode::Hours:
+        return ScheduleMode::Hours;
+    case NightLight::Mode::Location:
+        return ScheduleMode::Location;
+    }
+    return ScheduleMode::Hours;
+}
+
+constexpr NightLight::Mode fromScheduleMode(ScheduleMode mode) noexcept
+{
+    switch (mode) {
+    case ScheduleMode::Constant:
+        return NightLight::Mode::Constant;
+    case ScheduleMode::Hours:
+        return NightLight::Mode::Hours;
+    case ScheduleMode::Location:
+        return NightLight::Mode::Location;
+    }
+    return NightLight::Mode::Hours;
+}
 
 } // namespace
 
@@ -41,177 +56,178 @@ class NightLight::Private
 public:
     Private(NightLight* owner, std::unique_ptr<GammaBackend> gamma, std::function<QDateTime()> now)
         : q(owner)
-        , backend(std::move(gamma))
         , clock(std::move(now))
+        , backend(std::move(gamma))
     {
     }
 
-    Schedule::Phase phaseAt(const QDateTime& now) const;
-    void update(bool scheduleChanged = false);
-    void setCurrent(int kelvin);
-    void syncBackend();
+    void syncStateAndBackend(const QPointer<NightLight>& selfGuard);
+    void emitDerivedChanges(const QPointer<NightLight>& selfGuard);
+    void update(void (NightLight::*primarySignal)() = nullptr);
     void stepFade();
-    void scheduleNext(const QDateTime& now, const Schedule::Phase& phase);
 
     NightLight* q;
-    std::unique_ptr<GammaBackend> backend;
     std::function<QDateTime()> clock;
 
-    // The app's settings.
-    bool enabled = false;
-    Mode mode = Mode::Hours;
-    int dayTemperature = ColorTemperature::Neutral;
-    int nightTemperature = NightLight::DefaultNightTemperature;
-    QTime eveningStart{18, 0};
-    QTime morningStart{6, 0};
-    int transitionDuration = NightLight::DefaultTransitionDuration;
-    bool hasLocation = false;
-    double latitude = 0.0;
-    double longitude = 0.0;
-    int fadeDuration = NightLight::DefaultFadeDuration;
-
-    // Inhibitions. The temporary ones also end at resumeAt.
-    QSet<uint> cookies;
-    QSet<uint> temporaryCookies;
-    uint nextCookie = 1;
-    QDateTime resumeAt;
-
-    // Derived state, as last reported.
-    bool available = false;
-    bool inhibited = false;
-    bool active = false;
-    int target = ColorTemperature::Neutral;
-    int current = ColorTemperature::Neutral;
-    QDateTime nextTransition;
-
+    NightLightStore store;
     QTimer scheduleTimer;
     QTimer fadeTimer;
     QElapsedTimer fadeClock;
-    int fadeFrom = ColorTemperature::Neutral;
+
+    bool lastInhibited = false;
+    bool lastActive = false;
+    int lastTarget = ColorTemperature::Neutral;
+    int lastCurrent = ColorTemperature::Neutral;
+    QDateTime lastNextTransition;
+    bool emittingDerived = false;
+    bool pendingDerived = false;
+
+    // Destroyed first during teardown while store and timers remain valid.
+    std::unique_ptr<GammaBackend> backend;
 };
 
-Schedule::Phase NightLight::Private::phaseAt(const QDateTime& now) const
+void NightLight::Private::syncStateAndBackend(const QPointer<NightLight>& selfGuard)
 {
-    switch (mode) {
-    case Mode::Constant: {
-        Schedule::Phase always;
-        always.night = 1.0;
-        return always;
+    const NightLightEvalResult result = store.evaluate(clock());
+
+    switch (result.fadeAction) {
+    case FadeTimerAction::Start:
+        fadeClock.start();
+        fadeTimer.start();
+        break;
+    case FadeTimerAction::Stop:
+        fadeTimer.stop();
+        break;
+    case FadeTimerAction::Keep:
+        break;
     }
-    case Mode::Hours:
-        return Schedule::evaluateHours({eveningStart, morningStart, transitionDuration}, now);
-    case Mode::Location:
-        return hasLocation ? Schedule::evaluateLocation(latitude, longitude, now) : Schedule::Phase{};
+
+    const qint64 clampedWait = std::clamp<qint64>(result.nextWakeMs, 1, std::numeric_limits<int>::max());
+    scheduleTimer.start(static_cast<int>(clampedWait));
+
+    if ((result.changes & NightLightChangeCurrent) != 0u) {
+        backend->setWhitePoint(whitePoint(store.hot().currentTemperature));
+        if (!selfGuard) {
+            return;
+        }
     }
-    return {};
+    backend->setActive(store.shouldHoldBackend());
 }
 
-void NightLight::Private::update(bool scheduleChanged)
+void NightLight::Private::emitDerivedChanges(const QPointer<NightLight>& selfGuard)
 {
-    const QDateTime now = clock();
-    const Schedule::Phase phase = phaseAt(now);
-
-    if (!temporaryCookies.isEmpty()) {
-        if (scheduleChanged) {
-            resumeAt = phase.nextTransition;
-        }
-        if (resumeAt.isValid() && now >= resumeAt) {
-            for (const uint cookie : std::as_const(temporaryCookies)) {
-                cookies.remove(cookie);
-            }
-            temporaryCookies.clear();
-            resumeAt = {};
-        }
-    }
-
-    const bool nowInhibited = !cookies.isEmpty();
-    const int nowTarget = (!enabled || nowInhibited)
-        ? int(ColorTemperature::Neutral)
-        : Schedule::mixTemperature(dayTemperature, nightTemperature, phase.night);
-    const bool nowActive = available && enabled && !nowInhibited && phase.night > 0.0;
-    const QDateTime nowNext = phase.nextTransition;
-
-    const bool inhibitedChanged = nowInhibited != inhibited;
-    const bool targetChanged = nowTarget != target;
-    const bool activeChanged = nowActive != active;
-    const bool nextChanged = nowNext != nextTransition;
-    inhibited = nowInhibited;
-    target = nowTarget;
-    active = nowActive;
-    nextTransition = nowNext;
-
-    // A new target starts a fade from what is on screen now (so reversing a
-    // change mid-fade turns back smoothly), unless the step is small enough to
-    // apply at once. An unchanged target leaves a running fade alone.
-    if (targetChanged || !fadeTimer.isActive()) {
-        if (fadeDuration > 0 && std::abs(target - current) > kSnapKelvin) {
-            fadeFrom = current;
-            fadeClock.start();
-            fadeTimer.start();
-        } else {
-            fadeTimer.stop();
-            setCurrent(target);
-        }
-    }
-    syncBackend();
-    scheduleNext(now, phase);
-
-    if (inhibitedChanged) {
-        Q_EMIT q->inhibitedChanged();
-    }
-    if (targetChanged) {
-        Q_EMIT q->targetTemperatureChanged();
-    }
-    if (activeChanged) {
-        Q_EMIT q->activeChanged();
-    }
-    if (nextChanged) {
-        Q_EMIT q->nextTransitionChanged();
-    }
-}
-
-void NightLight::Private::setCurrent(int kelvin)
-{
-    if (kelvin == current) {
+    if (emittingDerived) {
+        pendingDerived = true;
         return;
     }
-    current = kelvin;
-    backend->setWhitePoint(whitePoint(kelvin));
-    Q_EMIT q->currentTemperatureChanged();
+    emittingDerived = true;
+    struct ResetGuard
+    {
+        const QPointer<NightLight>& alive;
+        bool& flag;
+        ~ResetGuard()
+        {
+            if (alive) {
+                flag = false;
+            }
+        }
+    } resetGuard{selfGuard, emittingDerived};
+
+    for (;;) {
+        pendingDerived = false;
+        if (!selfGuard) {
+            return;
+        }
+        if (store.hot().inhibited() != lastInhibited) {
+            lastInhibited = store.hot().inhibited();
+            Q_EMIT q->inhibitedChanged();
+            if (!selfGuard) {
+                return;
+            }
+            if (pendingDerived) {
+                continue;
+            }
+        }
+        if (store.cold().nextTransition != lastNextTransition) {
+            lastNextTransition = store.cold().nextTransition;
+            Q_EMIT q->nextTransitionChanged();
+            if (!selfGuard) {
+                return;
+            }
+            if (pendingDerived) {
+                continue;
+            }
+        }
+        if (store.hot().active() != lastActive) {
+            lastActive = store.hot().active();
+            Q_EMIT q->activeChanged();
+            if (!selfGuard) {
+                return;
+            }
+            if (pendingDerived) {
+                continue;
+            }
+        }
+        if (store.hot().targetTemperature != lastTarget) {
+            lastTarget = store.hot().targetTemperature;
+            Q_EMIT q->targetTemperatureChanged();
+            if (!selfGuard) {
+                return;
+            }
+            if (pendingDerived) {
+                continue;
+            }
+        }
+        if (store.hot().currentTemperature != lastCurrent) {
+            lastCurrent = store.hot().currentTemperature;
+            Q_EMIT q->currentTemperatureChanged();
+            if (!selfGuard) {
+                return;
+            }
+            if (pendingDerived) {
+                continue;
+            }
+        }
+        if (!pendingDerived) {
+            break;
+        }
+    }
 }
 
-void NightLight::Private::syncBackend()
+void NightLight::Private::update(void (NightLight::*primarySignal)())
 {
-    // Held while enabled, and while a fade back to neutral is still on screen.
-    backend->setActive(enabled || current != ColorTemperature::Neutral);
+    QPointer<NightLight> selfGuard(q);
+    syncStateAndBackend(selfGuard);
+    if (!selfGuard) {
+        return;
+    }
+    if (primarySignal != nullptr) {
+        Q_EMIT(q->*primarySignal)();
+        if (!selfGuard) {
+            return;
+        }
+    }
+    emitDerivedChanges(selfGuard);
 }
 
 void NightLight::Private::stepFade()
 {
-    const double progress = fadeDuration > 0 ? double(fadeClock.elapsed()) / double(fadeDuration) : 1.0;
-    if (progress >= 1.0) {
+    QPointer<NightLight> selfGuard(q);
+    const NightLightFadeResult result = store.stepFade(fadeClock.elapsed());
+    if (result.stopFadeTimer) {
         fadeTimer.stop();
-        setCurrent(target);
-    } else {
-        setCurrent(Schedule::fadeTemperature(fadeFrom, target, progress));
     }
-    syncBackend();
-}
-
-void NightLight::Private::scheduleNext(const QDateTime& now, const Schedule::Phase& phase)
-{
-    qint64 wait = phase.transitioning ? kTransitionStepMs : kMaximumWaitMs;
-    const auto until = [&wait, &now](const QDateTime& moment) {
-        if (moment.isValid()) {
-            wait = std::min(wait, std::max<qint64>(1, now.msecsTo(moment)));
+    if ((result.changes & NightLightChangeCurrent) != 0u) {
+        backend->setWhitePoint(whitePoint(store.hot().currentTemperature));
+        if (!selfGuard) {
+            return;
         }
-    };
-    until(phase.transitionEnd);
-    until(phase.nextTransition);
-    if (!temporaryCookies.isEmpty()) {
-        until(resumeAt);
     }
-    scheduleTimer.start(int(wait));
+    backend->setActive(store.shouldHoldBackend());
+    if (!selfGuard) {
+        return;
+    }
+    emitDerivedChanges(selfGuard);
 }
 
 NightLight::NightLight(QObject* parent)
@@ -230,15 +246,12 @@ NightLight::NightLight(std::unique_ptr<GammaBackend> backend, std::function<QDat
 {
     Q_ASSERT(d->backend);
     Q_ASSERT(d->clock);
-    d->available = d->backend->isAvailable();
+    (void)d->store.setAvailable(d->backend->isAvailable());
     connect(d->backend.get(), &GammaBackend::availableChanged, this, [this] {
-        const bool available = d->backend->isAvailable();
-        if (available == d->available) {
+        if (!d->store.setAvailable(d->backend->isAvailable())) {
             return;
         }
-        d->available = available;
-        Q_EMIT availableChanged();
-        d->update();
+        d->update(&NightLight::availableChanged);
     });
 
     d->scheduleTimer.setSingleShot(true);
@@ -253,220 +266,213 @@ NightLight::NightLight(std::unique_ptr<GammaBackend> backend, std::function<QDat
     d->update();
 }
 
-NightLight::~NightLight() = default;
+NightLight::~NightLight()
+{
+    if (d && d->backend) {
+        d->backend->disconnect(this);
+    }
+}
+
+const NightLightStore& NightLight::store() const
+{
+    return d->store;
+}
 
 bool NightLight::isAvailable() const
 {
-    return d->available;
+    return d->store.hot().available();
 }
 
 bool NightLight::isEnabled() const
 {
-    return d->enabled;
+    return d->store.hot().enabled();
 }
 
 void NightLight::setEnabled(bool enabled)
 {
-    if (enabled == d->enabled) {
+    if (!d->store.setEnabled(enabled)) {
         return;
     }
-    d->enabled = enabled;
-    Q_EMIT enabledChanged();
-    d->update();
+    d->update(&NightLight::enabledChanged);
 }
 
 NightLight::Mode NightLight::mode() const
 {
-    return d->mode;
+    return fromScheduleMode(d->store.hot().mode);
 }
 
 void NightLight::setMode(Mode mode)
 {
-    if (mode == d->mode) {
+    if (!d->store.setMode(toScheduleMode(mode))) {
         return;
     }
-    d->mode = mode;
-    Q_EMIT modeChanged();
-    d->update(true);
+    d->update(&NightLight::modeChanged);
 }
 
 int NightLight::dayTemperature() const
 {
-    return d->dayTemperature;
+    return d->store.hot().dayTemperature;
 }
 
 void NightLight::setDayTemperature(int kelvin)
 {
-    kelvin = ColorTemperature::bound(kelvin);
-    if (kelvin == d->dayTemperature) {
+    if (!d->store.setDayTemperature(kelvin)) {
         return;
     }
-    d->dayTemperature = kelvin;
-    Q_EMIT dayTemperatureChanged();
-    d->update();
+    d->update(&NightLight::dayTemperatureChanged);
 }
 
 int NightLight::nightTemperature() const
 {
-    return d->nightTemperature;
+    return d->store.hot().nightTemperature;
 }
 
 void NightLight::setNightTemperature(int kelvin)
 {
-    kelvin = ColorTemperature::bound(kelvin);
-    if (kelvin == d->nightTemperature) {
+    if (!d->store.setNightTemperature(kelvin)) {
         return;
     }
-    d->nightTemperature = kelvin;
-    Q_EMIT nightTemperatureChanged();
-    d->update();
+    d->update(&NightLight::nightTemperatureChanged);
 }
 
 QTime NightLight::eveningStart() const
 {
-    return d->eveningStart;
+    return d->store.cold().eveningStart;
 }
 
 QTime NightLight::morningStart() const
 {
-    return d->morningStart;
+    return d->store.cold().morningStart;
 }
 
 bool NightLight::setHours(QTime eveningStart, QTime morningStart)
 {
-    if (!eveningStart.isValid() || !morningStart.isValid()) {
+    bool changed = false;
+    if (!d->store.setHours(eveningStart, morningStart, &changed)) {
         return false;
     }
-    const QTime evening(eveningStart.hour(), eveningStart.minute());
-    const QTime morning(morningStart.hour(), morningStart.minute());
-    if (evening == morning) {
-        return false;
-    }
-    if (evening == d->eveningStart && morning == d->morningStart) {
+    if (!changed) {
         return true;
     }
-    d->eveningStart = evening;
-    d->morningStart = morning;
-    Q_EMIT hoursChanged();
-    d->update(true);
+    d->update(&NightLight::hoursChanged);
     return true;
 }
 
 int NightLight::transitionDuration() const
 {
-    return d->transitionDuration;
+    return d->store.hot().transitionDuration;
 }
 
 void NightLight::setTransitionDuration(int seconds)
 {
-    seconds = std::clamp(seconds, 0, MaximumTransitionDuration);
-    if (seconds == d->transitionDuration) {
+    if (!d->store.setTransitionDuration(seconds)) {
         return;
     }
-    d->transitionDuration = seconds;
-    Q_EMIT transitionDurationChanged();
-    d->update(true);
+    d->update(&NightLight::transitionDurationChanged);
 }
 
 bool NightLight::hasLocation() const
 {
-    return d->hasLocation;
+    return d->store.hot().hasLocation();
 }
 
 double NightLight::latitude() const
 {
-    return d->latitude;
+    return d->store.cold().latitude;
 }
 
 double NightLight::longitude() const
 {
-    return d->longitude;
+    return d->store.cold().longitude;
 }
 
 bool NightLight::setLocation(double latitude, double longitude)
 {
-    if (!std::isfinite(latitude) || !std::isfinite(longitude) || latitude < -90.0 || latitude > 90.0
-        || longitude < -180.0 || longitude > 180.0) {
+    bool changed = false;
+    if (!d->store.setLocation(latitude, longitude, &changed)) {
         return false;
     }
-    if (d->hasLocation && latitude == d->latitude && longitude == d->longitude) {
+    if (!changed) {
         return true;
     }
-    d->hasLocation = true;
-    d->latitude = latitude;
-    d->longitude = longitude;
-    Q_EMIT locationChanged();
-    d->update(true);
+    d->update(&NightLight::locationChanged);
     return true;
 }
 
 void NightLight::clearLocation()
 {
-    if (!d->hasLocation) {
+    if (!d->store.clearLocation()) {
         return;
     }
-    d->hasLocation = false;
-    d->latitude = 0.0;
-    d->longitude = 0.0;
-    Q_EMIT locationChanged();
-    d->update(true);
+    d->update(&NightLight::locationChanged);
 }
 
 int NightLight::fadeDuration() const
 {
-    return d->fadeDuration;
+    return d->store.hot().fadeDuration;
 }
 
 void NightLight::setFadeDuration(int milliseconds)
 {
-    milliseconds = std::clamp(milliseconds, 0, MaximumFadeDuration);
-    if (milliseconds == d->fadeDuration) {
+    if (!d->store.setFadeDuration(milliseconds)) {
         return;
     }
-    d->fadeDuration = milliseconds;
+    QPointer<NightLight> selfGuard(this);
+    if (d->store.hot().fadeDuration == 0 && d->fadeTimer.isActive()) {
+        const NightLightFadeResult result = d->store.stepFade(d->fadeClock.elapsed());
+        if (result.stopFadeTimer) {
+            d->fadeTimer.stop();
+        }
+        if ((result.changes & NightLightChangeCurrent) != 0u) {
+            d->backend->setWhitePoint(whitePoint(d->store.hot().currentTemperature));
+            if (!selfGuard) {
+                return;
+            }
+        }
+        d->backend->setActive(d->store.shouldHoldBackend());
+        if (!selfGuard) {
+            return;
+        }
+    }
     Q_EMIT fadeDurationChanged();
-    if (milliseconds == 0 && d->fadeTimer.isActive()) {
-        d->stepFade();
+    if (selfGuard) {
+        d->emitDerivedChanges(selfGuard);
     }
 }
 
 bool NightLight::isInhibited() const
 {
-    return d->inhibited;
+    return d->store.hot().inhibited();
 }
 
 bool NightLight::isActive() const
 {
-    return d->active;
+    return d->store.hot().active();
 }
 
 int NightLight::targetTemperature() const
 {
-    return d->target;
+    return d->store.hot().targetTemperature;
 }
 
 int NightLight::currentTemperature() const
 {
-    return d->current;
+    return d->store.hot().currentTemperature;
 }
 
 QDateTime NightLight::nextTransition() const
 {
-    return d->nextTransition;
+    return d->store.cold().nextTransition;
 }
 
 uint NightLight::inhibit(bool untilNextTransition)
 {
-    while (d->nextCookie == 0 || d->cookies.contains(d->nextCookie)) {
-        ++d->nextCookie;
-    }
-    const uint cookie = d->nextCookie++;
-    d->cookies.insert(cookie);
     if (untilNextTransition) {
-        if (d->temporaryCookies.isEmpty()) {
-            d->resumeAt = d->phaseAt(d->clock()).nextTransition;
-        }
-        d->temporaryCookies.insert(cookie);
+        d->store.expireTemporaryInhibitions(d->clock());
+    }
+    const uint32_t cookie = d->store.addInhibition(untilNextTransition);
+    if (cookie == 0u) {
+        return 0u;
     }
     d->update();
     return cookie;
@@ -474,20 +480,19 @@ uint NightLight::inhibit(bool untilNextTransition)
 
 void NightLight::uninhibit(uint cookie)
 {
-    if (!d->cookies.remove(cookie)) {
+    if (!d->store.removeInhibition(cookie)) {
         return;
-    }
-    d->temporaryCookies.remove(cookie);
-    if (d->temporaryCookies.isEmpty()) {
-        d->resumeAt = {};
     }
     d->update();
 }
 
 void NightLight::refresh()
 {
+    QPointer<NightLight> selfGuard(this);
     d->backend->retry();
-    d->update();
+    if (selfGuard) {
+        d->update();
+    }
 }
 
 } // namespace PhosphorServiceNightLight
