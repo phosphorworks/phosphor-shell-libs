@@ -15,9 +15,10 @@ media pop-out.
 
 | Type | Role |
 | --- | --- |
-| `MprisPlayer` | One player. Identity, track metadata, playback state, position, volume, loop / shuffle and capability flags. Invokables for play / pause / stop / togglePlaying / next / previous / seek / setPosition / raise / quit. |
-| `MprisHost` | Watches the session bus for `org.mpris.MediaPlayer2.*` names. Owns the live `MprisPlayer` set. Emits `playerAdded` / `playerRemoved`. |
-| `MprisPlayerModel` | `QAbstractListModel` over `MprisHost`. Roles `player`, `identity`, `playbackState`, `trackTitle`, `trackArtist`, `artUrl`. |
+| `MprisStore` | QObject-free player state store backed by a generational slot map (`MprisPlayerHandle`) and dense hot/cold arrays. Runs property sanitization, metadata updates, coalesced position ticks, and artwork retries using caller-provided `std::pmr` scratch buffers. |
+| `MprisPlayer` | Thin QObject facade for one player. Reads identity, track metadata, playback state, position, volume, loop, shuffle, and capabilities from `MprisStore`. Sends transport controls over D-Bus. |
+| `MprisHost` | Watches the session bus with global `NameOwnerChanged`, `PropertiesChanged`, and `Seeked` subscriptions. Owns `MprisStore`, runs coalesced timers, materializes `MprisPlayer` facades lazily, and exposes `store()`. |
+| `MprisPlayerModel` | `QAbstractListModel` reading directly from `MprisStore` through `MprisPlayerHandle` entries. Roles `player`, `identity`, `playbackState`, `trackTitle`, `trackArtist`, `artUrl`. |
 
 ## Use
 
@@ -57,9 +58,13 @@ Repeater {
 - **PropertiesChanged + NameOwnerChanged.** `NameOwnerChanged` for `org.mpris.MediaPlayer2.*` services finds the
   players. `PropertiesChanged` brings the property updates. Both connect through `QDBusConnection::connect` with a
   SLOT() string, because the Qt D-Bus API has no overload for these signals that takes a lambda.
-- **Row mirror.** `MprisPlayerModel` keeps its own `QList<MprisPlayer*>` and does not index into the list of the
-  host. Thus the `beginInsertRows` / `endRemoveRows` boundaries of the model always enclose the real change. This
-  stays true independent of when the host emits its add and remove signals relative to its own list.
+- **Data-oriented store and lazy facades.** `MprisHost` stores all discovered player state in the QObject-free
+  `MprisStore` and runs one coalesced position timer and one coalesced artwork retry timer for all players.
+  `MprisHost` creates `MprisPlayer` QObject facades on demand when callers read `playerAt()`, `players()`, or
+  `PlayerRole`, or connect to `playerAdded` or `playerRemoved`.
+- **Handle mirror.** `MprisPlayerModel` stores its own vector of `MprisPlayerHandle` values and reads model roles
+  directly from `MprisStore`. Thus the `beginInsertRows` and `endRemoveRows` boundaries of the model always enclose
+  the real change without per-player signal connections.
 
 ## Dependencies
 

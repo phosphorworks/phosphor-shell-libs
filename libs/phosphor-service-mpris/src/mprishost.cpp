@@ -1,127 +1,540 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-#include <PhosphorServiceMpris/MprisHost.h>
-#include <PhosphorServiceMpris/MprisPlayer.h>
+#include "mprishost_p.h"
 
-#include <QDBusConnection>
-#include <QDBusMessage>
-#include <QDBusPendingCall>
-#include <QDBusPendingCallWatcher>
-#include <QDBusPendingReply>
-#include <QLoggingCategory>
+#include <QDBusObjectPath>
+#include <QMetaMethod>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <memory_resource>
 
 Q_LOGGING_CATEGORY(lcMprisHost, "phosphor.service.mpris.host")
 
-static const QLatin1String kMprisPrefix("org.mpris.MediaPlayer2.");
-
 namespace PhosphorServiceMpris {
 
-class MprisHost::Private
+void watchMprisPendingCall(const QDBusPendingCall& call, QObject* receiver, const QString& service, const char* tag)
 {
-public:
-    MprisHost* owner = nullptr;
-    QList<MprisPlayer*> players;
-
-    void addService(const QString& service)
-    {
-        if (!service.startsWith(kMprisPrefix))
-            return;
-        // Reject the bare prefix (literal "org.mpris.MediaPlayer2."
-        // with empty suffix) and any other malformed name. The MPRIS
-        // spec guarantees the suffix is a non-empty bus-name segment;
-        // accepting an empty one would build a MprisPlayer with an
-        // unusable service name.
-        if (service.size() <= kMprisPrefix.size())
-            return;
-        for (auto* p : std::as_const(players)) {
-            if (p->serviceName() == service)
-                return;
+    auto* watcher = new QDBusPendingCallWatcher(call, receiver);
+    QObject::connect(watcher, &QDBusPendingCallWatcher::finished, receiver, [service, tag](QDBusPendingCallWatcher* w) {
+        w->deleteLater();
+        const QDBusPendingReply<> reply = *w;
+        if (reply.isError()) {
+            qCDebug(lcMprisPlayer) << tag << "failed for" << service << ":" << reply.error().message();
         }
-        auto* player = new MprisPlayer(service, owner);
-        players.append(player);
-        // identity() is still empty here; it populates from an async
-        // GetAll, so it is deliberately not logged.
-        qCDebug(lcMprisHost) << "Player added:" << service;
-        Q_EMIT owner->playerAdded(player);
-        Q_EMIT owner->playerCountChanged();
+    });
+}
+
+void dbusMprisSetProperty(QDBusConnection& bus, QObject* receiver, const QString& service, const char* iface,
+                          const char* prop, const QVariant& value)
+{
+    QDBusMessage msg = QDBusMessage::createMethodCall(service, QLatin1String(kMprisPath), QLatin1String(kPropsIface),
+                                                      QStringLiteral("Set"));
+    msg << QLatin1String(iface) << QLatin1String(prop) << QVariant::fromValue(QDBusVariant(value));
+    watchMprisPendingCall(bus.asyncCall(msg), receiver, service, prop);
+}
+
+void dbusMprisCall(QDBusConnection& bus, QObject* receiver, const QString& service, const char* iface,
+                   const char* method)
+{
+    QDBusMessage msg =
+        QDBusMessage::createMethodCall(service, QLatin1String(kMprisPath), QLatin1String(iface), QLatin1String(method));
+    watchMprisPendingCall(bus.asyncCall(msg), receiver, service, method);
+}
+
+void dbusMprisSeek(QDBusConnection& bus, QObject* receiver, const QString& service, qreal offsetSeconds)
+{
+    if (!std::isfinite(offsetSeconds) || std::abs(offsetSeconds) > MprisStore::kMaxSeekSeconds) {
+        qCDebug(lcMprisPlayer) << "seek dropped: invalid offset" << offsetSeconds << "for" << service;
+        return;
+    }
+    QDBusMessage msg = QDBusMessage::createMethodCall(service, QLatin1String(kMprisPath), QLatin1String(kPlayerIface),
+                                                      QStringLiteral("Seek"));
+    msg << static_cast<qint64>(offsetSeconds * 1e6);
+    watchMprisPendingCall(bus.asyncCall(msg), receiver, service, "Seek");
+}
+
+void dbusMprisSetPosition(QDBusConnection& bus, QObject* receiver, const QString& service, const QString& trackId,
+                          qreal absoluteSeconds)
+{
+    if (!std::isfinite(absoluteSeconds) || std::abs(absoluteSeconds) > MprisStore::kMaxSeekSeconds) {
+        qCDebug(lcMprisPlayer) << "setPosition dropped: invalid value" << absoluteSeconds << "for" << service;
+        return;
+    }
+    if (trackId.isEmpty()) {
+        qCDebug(lcMprisPlayer) << "setPosition dropped: no trackId yet for" << service;
+        return;
+    }
+    QDBusMessage msg = QDBusMessage::createMethodCall(service, QLatin1String(kMprisPath), QLatin1String(kPlayerIface),
+                                                      QStringLiteral("SetPosition"));
+    msg << QVariant::fromValue(QDBusObjectPath(trackId)) << static_cast<qint64>(absoluteSeconds * 1e6);
+    watchMprisPendingCall(bus.asyncCall(msg), receiver, service, "SetPosition");
+}
+
+namespace {
+
+template<typename Fn>
+void dispatchModelsImpl(const MprisHost* owner, const std::vector<QPointer<MprisPlayerModel>>& models, Fn&& fn)
+{
+    if (!owner || models.empty())
+        return;
+    const QPointer<const MprisHost> hostGuard(owner);
+    alignas(QPointer<MprisPlayerModel>) std::array<std::byte, 32 * sizeof(QPointer<MprisPlayerModel>)> stackBuf{};
+    std::pmr::monotonic_buffer_resource arena(stackBuf.data(), stackBuf.size());
+    std::pmr::vector<QPointer<MprisPlayerModel>> snapshot(&arena);
+    snapshot.reserve(models.size());
+    for (const auto& ptr : models) {
+        if (!ptr.isNull() && ptr->host() == owner)
+            snapshot.push_back(ptr);
+    }
+    for (const auto& ptr : snapshot) {
+        if (!hostGuard)
+            return;
+        if (!ptr.isNull() && ptr->host() == owner)
+            fn(ptr.data());
+    }
+}
+
+constexpr MprisChangeFlags kModelVisibleChanges = MprisChangeIdentity | MprisChangePlaybackState | MprisChangeMetadata;
+
+} // namespace
+
+MprisPlayer* MprisHost::Private::facadeFor(MprisPlayerHandle handle) const noexcept
+{
+    if (!handle.isValid() || handle.index >= facades.size() || !store.isAlive(handle))
+        return nullptr;
+    return facades[handle.index];
+}
+
+MprisPlayer* MprisHost::Private::ensureFacade(MprisPlayerHandle handle)
+{
+    const MprisPlayerCold* cold = store.cold(handle);
+    if (!cold)
+        return nullptr;
+    if (handle.index >= facades.size())
+        facades.resize(handle.index + 1, nullptr);
+    if (!facades[handle.index])
+        facades[handle.index] = new MprisPlayer(owner, handle, cold->serviceName, owner);
+    return facades[handle.index];
+}
+
+MprisHost::Private::RemovingEntry* MprisHost::Private::findRemoving(MprisPlayerHandle handle) const noexcept
+{
+    for (RemovingEntry* cur = removingHead; cur != nullptr; cur = cur->prev) {
+        if (cur->handle == handle)
+            return cur;
+    }
+    return nullptr;
+}
+
+MprisPlayer* MprisHost::Private::ensureRemovingFacade(RemovingEntry* entry)
+{
+    if (!entry)
+        return nullptr;
+    if (!entry->facade) {
+        auto* detached = new MprisPlayer(nullptr, {}, entry->cold.serviceName, owner);
+        detached->attachDetachedSnapshot(entry->cold, entry->playbackState, entry->loopState, entry->positionUs,
+                                         entry->lengthUs, entry->volume, entry->rate, entry->flags);
+        entry->facade = detached;
+    }
+    return entry->facade.data();
+}
+
+void MprisHost::Private::clearFacadeSlot(MprisPlayerHandle handle, const MprisPlayer* expected) noexcept
+{
+    if (handle.index < facades.size() && facades[handle.index] == expected)
+        facades[handle.index] = nullptr;
+}
+
+void MprisHost::Private::addModel(MprisPlayerModel* model)
+{
+    if (!model)
+        return;
+    for (const auto& ptr : models) {
+        if (ptr.data() == model)
+            return;
+    }
+    models.emplace_back(model);
+}
+
+void MprisHost::Private::removeModel(MprisPlayerModel* model) noexcept
+{
+    std::erase_if(models, [model](const QPointer<MprisPlayerModel>& ptr) {
+        return ptr.isNull() || ptr.data() == model;
+    });
+}
+
+void MprisHost::Private::syncTimers()
+{
+    if (store.playingCount() > 0) {
+        if (!positionTimer.isActive())
+            positionTimer.start(kPositionPollMs);
+    } else if (positionTimer.isActive()) {
+        positionTimer.stop();
     }
 
-    void removeService(const QString& service)
-    {
-        for (int i = 0; i < players.size(); ++i) {
-            if (players.at(i)->serviceName() == service) {
-                auto* player = players.at(i);
-                qCDebug(lcMprisHost) << "Player removed:" << service;
-                // Remove from the list BEFORE emitting playerRemoved so
-                // observers (including the synchronously-running
-                // _q_nameOwnerChanged ownership-transfer path that
-                // follows this call with addService(service)) see the
-                // already-detached state. Earlier order (emit then
-                // remove) lost the new player on every transfer
-                // because addService's dedup check at line 30 would
-                // match the still-listed old entry and return early.
-                players.removeAt(i);
-                Q_EMIT owner->playerRemoved(player);
-                Q_EMIT owner->playerCountChanged();
-                player->deleteLater();
+    if (busConnected && store.artRetryPendingCount() > 0) {
+        if (!artRetryTimer.isActive())
+            artRetryTimer.start(kArtRetryPollMs);
+    } else if (artRetryTimer.isActive()) {
+        artRetryTimer.stop();
+    }
+}
+
+void MprisHost::Private::sendGetAll(MprisPlayerHandle handle, const QString& service, bool isRoot, bool clearRefresh)
+{
+    const char* iface = isRoot ? kRootIface : kPlayerIface;
+    QDBusMessage msg = QDBusMessage::createMethodCall(service, QLatin1String(kMprisPath), QLatin1String(kPropsIface),
+                                                      QStringLiteral("GetAll"));
+    msg << QLatin1String(iface);
+    auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(msg), owner);
+    QObject::connect(watcher, &QDBusPendingCallWatcher::finished, owner,
+                     [this, handle, service, isRoot, clearRefresh](QDBusPendingCallWatcher* call) {
+                         call->deleteLater();
+                         if (!store.isAlive(handle))
+                             return;
+                         if (clearRefresh) {
+                             if (isRoot)
+                                 store.finishRootRefresh(handle);
+                             else
+                                 store.finishPlayerRefresh(handle);
+                         }
+
+                         const QDBusPendingReply<QVariantMap> reply = *call;
+                         if (reply.isError()) {
+                             qCDebug(lcMprisPlayer) << "GetAll failed for" << service << ":" << reply.error().message();
+                             return;
+                         }
+
+                         const MprisChangeFlags changes = isRoot ? store.applyRoot(handle, reply.value())
+                                                                 : store.applyPlayer(handle, reply.value(), true);
+                         syncTimers();
+                         dispatchChanges(handle, changes);
+                     });
+}
+
+void MprisHost::Private::sendGetPosition(MprisPlayerHandle handle, const QString& service)
+{
+    QDBusMessage msg = QDBusMessage::createMethodCall(service, QLatin1String(kMprisPath), QLatin1String(kPropsIface),
+                                                      QStringLiteral("Get"));
+    msg << QLatin1String(kPlayerIface) << QStringLiteral("Position");
+    auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(msg), owner);
+    QObject::connect(watcher, &QDBusPendingCallWatcher::finished, owner, [this, handle](QDBusPendingCallWatcher* call) {
+        call->deleteLater();
+        if (!store.isAlive(handle))
+            return;
+        const QDBusPendingReply<QDBusVariant> reply = *call;
+        if (reply.isError())
+            return;
+        const int64_t newPos = reply.value().variant().toLongLong();
+        if (store.applyPosition(handle, newPos))
+            dispatchChanges(handle, MprisChangePosition);
+    });
+}
+
+void MprisHost::Private::sendGetNameOwner(MprisPlayerHandle handle, const QString& service)
+{
+    QDBusMessage msg =
+        QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
+                                       QStringLiteral("org.freedesktop.DBus"), QStringLiteral("GetNameOwner"));
+    msg << service;
+    auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(msg), owner);
+    QObject::connect(watcher, &QDBusPendingCallWatcher::finished, owner, [this, handle](QDBusPendingCallWatcher* call) {
+        call->deleteLater();
+        if (!store.isAlive(handle))
+            return;
+        const QDBusPendingReply<QString> reply = *call;
+        if (reply.isError())
+            return;
+        store.setBusOwner(handle, reply.value());
+    });
+}
+
+void MprisHost::Private::addService(const QString& service, const QString& busOwner)
+{
+    const MprisPlayerHandle handle = store.addPlayer(service, busOwner);
+    if (!handle.isValid())
+        return;
+
+    if (handle.index >= facades.size())
+        facades.resize(handle.index + 1, nullptr);
+
+    syncTimers();
+
+    qCDebug(lcMprisHost) << "Player added:" << service;
+
+    if (busConnected) {
+        if (busOwner.isEmpty())
+            sendGetNameOwner(handle, service);
+        sendGetAll(handle, service, true, false);
+        sendGetAll(handle, service, false, false);
+    }
+
+    const QPointer<MprisHost> hostGuard(owner);
+    dispatchModelsImpl(owner, models, [handle](MprisPlayerModel* model) {
+        model->onHandleAdded(handle);
+    });
+    if (!hostGuard)
+        return;
+
+    static const QMetaMethod kPlayerAddedSignal = QMetaMethod::fromSignal(&MprisHost::playerAdded);
+    if (owner->isSignalConnected(kPlayerAddedSignal) && store.isAlive(handle)) {
+        if (MprisPlayer* facade = ensureFacade(handle)) {
+            Q_EMIT owner->playerAdded(facade);
+            if (!hostGuard)
                 return;
-            }
         }
     }
-};
+    Q_EMIT owner->playerCountChanged();
+}
+
+void MprisHost::Private::removeService(const QString& service)
+{
+    const MprisPlayerHandle handle = store.findByService(service);
+    if (!handle.isValid())
+        return;
+
+    const uint32_t row = store.rowOf(handle);
+    qCDebug(lcMprisHost) << "Player removed:" << service;
+
+    MprisPlayer* rawFacade = facadeFor(handle);
+    static const QMetaMethod kPlayerRemovedSignal = QMetaMethod::fromSignal(&MprisHost::playerRemoved);
+    if (!rawFacade && owner->isSignalConnected(kPlayerRemovedSignal))
+        rawFacade = ensureFacade(handle);
+
+    if (rawFacade) {
+        facades[handle.index] = nullptr;
+        rawFacade->detachWithSnapshot(store, handle);
+    }
+    QPointer<MprisPlayer> facadeGuard(rawFacade);
+
+    // Keep a transient stack snapshot while models emit rowsAboutToBeRemoved so
+    // MprisPlayerModel::data() can still serve every role for the removing row.
+    RemovingEntry removingEntry;
+    bool hasRemovingEntry = false;
+    if (!models.empty()) {
+        const uint32_t dense = store.resolveAliveDense(handle);
+        if (dense != MprisPlayerHandle::kInvalidIndex) {
+            removingEntry.handle = handle;
+            removingEntry.cold = store.coldAtDense(dense);
+            removingEntry.playbackState = store.playbackStateAtDense(dense);
+            removingEntry.loopState = store.loopStateAtDense(dense);
+            removingEntry.positionUs = store.positionUsAtDense(dense);
+            removingEntry.lengthUs = store.lengthUsAtDense(dense);
+            removingEntry.volume = store.volumeAtDense(dense);
+            removingEntry.rate = store.rateAtDense(dense);
+            removingEntry.flags = store.flagsAtDense(dense);
+            removingEntry.facade = facadeGuard;
+            hasRemovingEntry = true;
+        }
+    }
+
+    // Remove from store before emitting signals so observers and ownership transfers see the detached state.
+    store.removePlayer(handle);
+    syncTimers();
+
+    const QPointer<MprisHost> hostGuard(owner);
+    if (hasRemovingEntry) {
+        removingEntry.prev = removingHead;
+        removingHead = &removingEntry;
+        dispatchModelsImpl(owner, models, [handle, row](MprisPlayerModel* model) {
+            model->onHandleRemoved(handle, row);
+        });
+        if (!hostGuard)
+            return;
+        removingHead = removingEntry.prev;
+        if (!facadeGuard && removingEntry.facade)
+            facadeGuard = removingEntry.facade;
+    }
+
+    if (facadeGuard) {
+        Q_EMIT owner->playerRemoved(facadeGuard.data());
+        if (!hostGuard)
+            return;
+    }
+    Q_EMIT owner->playerCountChanged();
+    if (facadeGuard)
+        facadeGuard->deleteLater();
+}
+
+void MprisHost::Private::dispatchChanges(MprisPlayerHandle handle, MprisChangeFlags changes)
+{
+    if (changes == MprisChangeNone)
+        return;
+
+    const QPointer<MprisHost> hostGuard(owner);
+    if (MprisPlayer* facade = facadeFor(handle)) {
+        facade->emitChanges(changes);
+        if (!hostGuard)
+            return;
+    }
+
+    if ((changes & kModelVisibleChanges) != 0 && store.isAlive(handle)) {
+        const uint32_t rowHint = store.rowOf(handle);
+        dispatchModelsImpl(owner, models, [handle, rowHint, changes](MprisPlayerModel* model) {
+            model->onHandleChanged(handle, rowHint, changes);
+        });
+    }
+}
+
+void MprisHost::Private::applyPropertiesChanged(MprisPlayerHandle handle, const QString& iface,
+                                                const QVariantMap& changed, const QStringList& invalidated)
+{
+    const MprisPlayerCold* cold = store.cold(handle);
+    if (!cold)
+        return;
+    const QString service = cold->serviceName;
+
+    if (iface == QLatin1String(kRootIface)) {
+        const MprisChangeFlags changes = store.applyRoot(handle, changed);
+        if (!invalidated.isEmpty() && busConnected && store.tryBeginRootRefresh(handle))
+            sendGetAll(handle, service, true, true);
+        dispatchChanges(handle, changes);
+    } else if (iface == QLatin1String(kPlayerIface)) {
+        const MprisChangeFlags changes = store.applyPlayer(handle, changed, false);
+        syncTimers();
+        if (!invalidated.isEmpty() && busConnected && store.tryBeginPlayerRefresh(handle))
+            sendGetAll(handle, service, false, true);
+        dispatchChanges(handle, changes);
+    }
+}
+
+void MprisHost::Private::applySeeked(MprisPlayerHandle handle, int64_t posUs)
+{
+    if (store.applySeeked(handle, posUs))
+        dispatchChanges(handle, MprisChangePosition);
+}
+
+void MprisHost::Private::setOptimisticVolume(MprisPlayerHandle handle, qreal volume)
+{
+    const MprisPlayerCold* cold = store.cold(handle);
+    if (!cold)
+        return;
+    const QString service = cold->serviceName;
+    const MprisVolumeUpdate update = store.setOptimisticVolume(handle, volume);
+    if (!update.valid)
+        return;
+    // Issue D-Bus write before emitting volumeChanged so re-entrant writes preserve bus order.
+    dbusMprisSetProperty(bus, owner, service, kPlayerIface, "Volume", update.clamped);
+    if (update.changed)
+        dispatchChanges(handle, MprisChangeVolume);
+}
+
+void MprisHost::Private::onPositionTimerTick()
+{
+    alignas(MprisPlayerHandle) std::array<std::byte, 64 * sizeof(MprisPlayerHandle)> changedBuf{};
+    alignas(MprisPlayerHandle) std::array<std::byte, 64 * sizeof(MprisPlayerHandle)> resyncBuf{};
+    std::pmr::monotonic_buffer_resource changedArena(changedBuf.data(), changedBuf.size());
+    std::pmr::monotonic_buffer_resource resyncArena(resyncBuf.data(), resyncBuf.size());
+    std::pmr::vector<MprisPlayerHandle> changed(&changedArena);
+    std::pmr::vector<MprisPlayerHandle> resync(&resyncArena);
+
+    store.tickPositions(changed, resync);
+    syncTimers();
+
+    const QPointer<MprisHost> hostGuard(owner);
+    for (const MprisPlayerHandle handle : changed) {
+        if (!hostGuard)
+            return;
+        if (store.isAlive(handle))
+            dispatchChanges(handle, MprisChangePosition);
+    }
+    if (!hostGuard)
+        return;
+    if (busConnected) {
+        for (const MprisPlayerHandle handle : resync) {
+            if (const MprisPlayerCold* cold = store.cold(handle))
+                sendGetPosition(handle, cold->serviceName);
+        }
+    }
+}
+
+void MprisHost::Private::onArtRetryTimerTick()
+{
+    if (!busConnected) {
+        syncTimers();
+        return;
+    }
+
+    alignas(MprisPlayerHandle) std::array<std::byte, 64 * sizeof(MprisPlayerHandle)> retryBuf{};
+    std::pmr::monotonic_buffer_resource retryArena(retryBuf.data(), retryBuf.size());
+    std::pmr::vector<MprisPlayerHandle> refreshNeeded(&retryArena);
+
+    store.tickArtRetries(kArtRetryPollMs, refreshNeeded);
+    syncTimers();
+
+    for (const MprisPlayerHandle handle : refreshNeeded) {
+        if (const MprisPlayerCold* cold = store.cold(handle))
+            sendGetAll(handle, cold->serviceName, false, true);
+    }
+}
+
+void MprisHost::Private::detachAllFacades()
+{
+    for (MprisPlayer*& facade : facades) {
+        if (facade) {
+            facade->detachFromHost();
+            facade = nullptr;
+        }
+    }
+}
+
+void MprisHost::Private::notifyHostDestroyed()
+{
+    dispatchModelsImpl(owner, models, [](MprisPlayerModel* model) {
+        model->onHostDestroyed();
+    });
+    models.clear();
+}
 
 MprisHost::MprisHost(QObject* parent)
     : QObject(parent)
     , d(std::make_unique<Private>())
 {
     d->owner = this;
+    d->positionTimer.setSingleShot(false);
+    connect(&d->positionTimer, &QTimer::timeout, this, [this]() {
+        d->onPositionTimerTick();
+    });
+    d->artRetryTimer.setSingleShot(false);
+    connect(&d->artRetryTimer, &QTimer::timeout, this, [this]() {
+        d->onArtRetryTimerTick();
+    });
 
-    auto bus = QDBusConnection::sessionBus();
-    if (!bus.isConnected()) {
-        // CI / headless / sandboxed environments may run without a
-        // session bus. We never block on bus presence, but logging it
-        // here makes "the media widget is empty" diagnosable without
-        // a strace.
-        qCInfo(lcMprisHost) << "session bus unavailable; MprisHost is inert";
+    if (!d->bus.isConnected()) {
+        qCInfo(lcMprisHost) << "Session bus is unavailable. MprisHost stays inert.";
         return;
     }
+    d->busConnected = true;
 
-    // Subscribe to NameOwnerChanged directly. QDBusServiceWatcher does
-    // NOT support wildcards, addWatchedService("org.mpris.MediaPlayer2.*")
-    // builds a match rule with arg0 set to that literal string, which
-    // never fires for real MPRIS service names like
-    // "org.mpris.MediaPlayer2.spotify". The startup scan below would
-    // catch already-running players, but a player launched AFTER the
-    // host's construction would never produce a serviceRegistered
-    // signal, symptom: the panel widget stays hidden until the shell
-    // is restarted with the player already up.
-    //
-    // The bus-wide NameOwnerChanged subscription has no arg0 filter so
-    // it sees every name change on the session bus. We filter by
-    // prefix in the handler. The volume of NameOwnerChanged on a
-    // typical session is low (handfuls per second at peak), so the
-    // global subscription cost is negligible and is the canonical fix
-    // used by playerctld, plasma-mpris, and friends.
-    const bool subscribed = bus.connect(QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
-                                        QStringLiteral("org.freedesktop.DBus"), QStringLiteral("NameOwnerChanged"),
-                                        this, SLOT(_q_nameOwnerChanged(QString, QString, QString)));
+    const bool subscribed =
+        d->bus.connect(QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
+                       QStringLiteral("org.freedesktop.DBus"), QStringLiteral("NameOwnerChanged"), this,
+                       SLOT(_q_nameOwnerChanged(QString, QString, QString)));
     if (!subscribed) {
-        // Symptom of a silently-failed subscription: the host catches
-        // already-running players via the ListNames scan below, but
-        // anything launched afterwards is invisible to us. Loud so the
-        // bug shows up in journals when it happens.
-        qCWarning(lcMprisHost) << "NameOwnerChanged subscription failed; new players will not be detected";
+        qCWarning(lcMprisHost) << "NameOwnerChanged subscription failed. MprisHost detects no new players.";
     }
 
-    // Startup scan for already-running players via an async ListNames.
-    // A blocking call here would freeze the GUI thread on a slow session
-    // bus. The watcher is parented to `this` so it cancels cleanly if the
-    // host is destroyed before the reply lands.
+    const bool propsOk = d->bus.connect(QString(), QLatin1String(kMprisPath), QLatin1String(kPropsIface),
+                                        QStringLiteral("PropertiesChanged"), this,
+                                        SLOT(_q_onPropertiesChanged(QString, QVariantMap, QStringList, QDBusMessage)));
+    if (!propsOk) {
+        qCWarning(lcMprisHost) << "PropertiesChanged subscription failed. MprisHost receives no player updates.";
+    }
+
+    const bool seekedOk = d->bus.connect(QString(), QLatin1String(kMprisPath), QLatin1String(kPlayerIface),
+                                         QStringLiteral("Seeked"), this, SLOT(_q_onSeeked(qlonglong, QDBusMessage)));
+    if (!seekedOk) {
+        qCWarning(lcMprisHost) << "Seeked subscription failed. MprisHost receives no seek signals.";
+    }
+
     QDBusMessage listMsg =
         QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
                                        QStringLiteral("org.freedesktop.DBus"), QStringLiteral("ListNames"));
-    auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(listMsg), this);
+    auto* watcher = new QDBusPendingCallWatcher(d->bus.asyncCall(listMsg), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher* call) {
         call->deleteLater();
         const QDBusPendingReply<QStringList> reply = *call;
@@ -129,49 +542,110 @@ MprisHost::MprisHost(QObject* parent)
             qCWarning(lcMprisHost) << "ListNames failed:" << reply.error().message();
             return;
         }
+        const QPointer<MprisHost> hostGuard(this);
         const QStringList services = reply.value();
         for (const QString& service : services) {
+            if (!hostGuard)
+                return;
             d->addService(service);
         }
     });
 }
 
-MprisHost::~MprisHost() = default;
+MprisHost::~MprisHost()
+{
+    d->positionTimer.stop();
+    d->artRetryTimer.stop();
+    d->notifyHostDestroyed();
+    d->detachAllFacades();
+}
 
 void MprisHost::_q_nameOwnerChanged(const QString& service, const QString& oldOwner, const QString& newOwner)
 {
-    if (!service.startsWith(kMprisPrefix))
+    if (!MprisStore::isValidServiceName(service))
         return;
-    // NameOwnerChanged semantics: oldOwner empty + newOwner non-empty
-    // = service registered. oldOwner non-empty + newOwner empty =
-    // service unregistered. Both non-empty = ownership transferred
-    // (rare for MPRIS), handled by destroying the old MprisPlayer and
-    // constructing a fresh one against the new owner.
+    const QPointer<MprisHost> hostGuard(this);
     if (newOwner.isEmpty()) {
         d->removeService(service);
     } else if (oldOwner.isEmpty()) {
-        d->addService(service);
+        d->addService(service, newOwner);
     } else {
         d->removeService(service);
-        d->addService(service);
+        if (!hostGuard)
+            return;
+        d->addService(service, newOwner);
+    }
+}
+
+void MprisHost::_q_onPropertiesChanged(const QString& iface, const QVariantMap& changed, const QStringList& invalidated,
+                                       const QDBusMessage& msg)
+{
+    const QString sender = msg.service();
+    if (sender.isEmpty())
+        return;
+
+    alignas(MprisPlayerHandle) std::array<std::byte, 16 * sizeof(MprisPlayerHandle)> buf{};
+    std::pmr::monotonic_buffer_resource arena(buf.data(), buf.size());
+    std::pmr::vector<MprisPlayerHandle> matches(&arena);
+    d->store.collectByBusOwner(sender, matches);
+
+    const QPointer<MprisHost> hostGuard(this);
+    for (const MprisPlayerHandle handle : matches) {
+        if (!hostGuard)
+            return;
+        if (d->store.isAlive(handle))
+            d->applyPropertiesChanged(handle, iface, changed, invalidated);
+    }
+}
+
+void MprisHost::_q_onSeeked(qlonglong position, const QDBusMessage& msg)
+{
+    const QString sender = msg.service();
+    if (sender.isEmpty())
+        return;
+
+    alignas(MprisPlayerHandle) std::array<std::byte, 16 * sizeof(MprisPlayerHandle)> buf{};
+    std::pmr::monotonic_buffer_resource arena(buf.data(), buf.size());
+    std::pmr::vector<MprisPlayerHandle> matches(&arena);
+    d->store.collectByBusOwner(sender, matches);
+
+    const QPointer<MprisHost> hostGuard(this);
+    for (const MprisPlayerHandle handle : matches) {
+        if (!hostGuard)
+            return;
+        if (d->store.isAlive(handle))
+            d->applySeeked(handle, static_cast<int64_t>(position));
     }
 }
 
 int MprisHost::playerCount() const
 {
-    return d->players.size();
+    return static_cast<int>(d->store.count());
 }
 
 QList<MprisPlayer*> MprisHost::players() const
 {
-    return d->players;
+    const auto& order = d->store.ordered();
+    QList<MprisPlayer*> result;
+    result.reserve(static_cast<qsizetype>(order.size()));
+    for (const MprisPlayerHandle handle : order) {
+        if (MprisPlayer* facade = d->ensureFacade(handle))
+            result.append(facade);
+    }
+    return result;
 }
 
 MprisPlayer* MprisHost::playerAt(int index) const
 {
-    if (index < 0 || index >= d->players.size())
+    if (index < 0 || static_cast<uint32_t>(index) >= d->store.count())
         return nullptr;
-    return d->players.at(index);
+    const MprisPlayerHandle handle = d->store.handleAtRow(static_cast<uint32_t>(index));
+    return d->ensureFacade(handle);
+}
+
+const MprisStore& MprisHost::store() const noexcept
+{
+    return d->store;
 }
 
 } // namespace PhosphorServiceMpris

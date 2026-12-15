@@ -5,12 +5,16 @@
 
 #include <PhosphorServiceMpris/phosphorservicempris_export.h>
 
+#include <PhosphorServiceMpris/MprisStore.h>
+
 #include <QObject>
 #include <QString>
 
 #include <memory>
 
 namespace PhosphorServiceMpris {
+
+class MprisHost;
 
 class PHOSPHORSERVICEMPRIS_EXPORT MprisPlayer : public QObject
 {
@@ -115,6 +119,15 @@ private Q_SLOTS:
     void _q_onSeeked(qlonglong position);
 
 private:
+    friend class MprisHost;
+
+    MprisPlayer(MprisHost* host, MprisPlayerHandle handle, const QString& serviceName, QObject* parent);
+    void emitChanges(MprisChangeFlags changes);
+    void detachWithSnapshot(const MprisStore& store, MprisPlayerHandle handle);
+    void attachDetachedSnapshot(const MprisPlayerCold& cold, MprisPlaybackState playbackState, MprisLoopState loopState,
+                                int64_t positionUs, int64_t lengthUs, double volume, double rate, uint16_t flags);
+    void detachFromHost() noexcept;
+
     class Private;
     std::unique_ptr<Private> d;
 };

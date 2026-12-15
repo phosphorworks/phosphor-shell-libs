@@ -49,7 +49,9 @@ function(_phosphorservicempris_test target source)
 endfunction()
 
 _phosphorservicempris_test(test_phosphorservicempris_smoke test_smoke.cpp)
+_phosphorservicempris_test(test_phosphorservicempris_store test_mprisstore.cpp)
 # A real MPRIS service on the private bus, read by a real MprisHost: the
 # suite had only a smoke test, so nothing checked that a player's metadata
 # actually reaches MprisPlayer.
 _phosphorservicempris_test(test_phosphorservicempris_wire test_wire.cpp)
+_phosphorservicempris_test(test_phosphorservicempris_benchmark test_mpris_benchmark.cpp)

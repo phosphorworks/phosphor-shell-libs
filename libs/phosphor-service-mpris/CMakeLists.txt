@@ -40,6 +40,7 @@ set(phosphorservicempris_public_HDRS
     include/PhosphorServiceMpris/MprisHost.h
     include/PhosphorServiceMpris/MprisPlayer.h
     include/PhosphorServiceMpris/MprisPlayerModel.h
+    include/PhosphorServiceMpris/MprisStore.h
 )
 
 set(phosphorservicempris_SRCS
@@ -47,6 +48,7 @@ set(phosphorservicempris_SRCS
     src/mprishost.cpp
     src/mprisplayer.cpp
     src/mprisplayermodel.cpp
+    src/mprisstore.cpp
 )
 
 if(NOT COMMAND phosphor_install_targets)
