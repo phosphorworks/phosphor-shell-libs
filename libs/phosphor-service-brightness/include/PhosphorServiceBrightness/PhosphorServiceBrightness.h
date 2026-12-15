@@ -20,7 +20,10 @@
  * devices.
  *
  * Shells consume:
- *   - `BrightnessHost`: enumerates the brightness-controllable devices.
+ *   - `BrightnessHost`: enumerates the brightness-controllable devices and
+ *     exposes read-only access to `BrightnessStore`.
+ *   - `BrightnessStore`: QObject-free generational slot map and hot/cold device
+ *     tables.
  *   - `BrightnessDevice` + `BrightnessDeviceModel`: per-device state
  *     (brightness / maxBrightness / percentage / kind) and the set surface.
  * and render however they like.
@@ -32,4 +35,5 @@
 #include <PhosphorServiceBrightness/BrightnessDevice.h>
 #include <PhosphorServiceBrightness/BrightnessDeviceModel.h>
 #include <PhosphorServiceBrightness/BrightnessHost.h>
+#include <PhosphorServiceBrightness/BrightnessStore.h>
 #include <PhosphorServiceBrightness/QmlRegistration.h>

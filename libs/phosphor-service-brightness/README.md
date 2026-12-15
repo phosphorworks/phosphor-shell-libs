@@ -24,9 +24,10 @@ source in the same host, next to the sysfs devices. This source is optional at c
 
 | Type | Role |
 | --- | --- |
-| `BrightnessDevice` | One backlight or external monitor. `id` is a stable unique key: the sysfs name for a backlight, the I2C bus (for example `i2c-7`) for an external display. `name` is for people and is not unique: identical monitors share it. Also `kind` (Display / Keyboard / ExternalDisplay), `brightness`, `maxBrightness`, `percentage`. `setBrightness()` and `setPercentage()` write fire-and-forget through logind for a sysfs device, and go to the DDC worker for an external display. |
-| `BrightnessHost` | Finds the brightness devices under a sysfs root and resolves the logind session for sysfs writes. When built with libddcutil, it also finds external monitors over DDC/CI. `deviceCount`, `deviceAt()`, `devices()`, and the signals `deviceAdded` / `deviceRemoved`. |
-| `BrightnessDeviceModel` | `QAbstractListModel` over the devices of the host. It tracks the async `deviceAdded` / `deviceRemoved`, because external displays arrive after enumeration. Roles `device`, `id`, `name`, `kind`, `brightness`, `maxBrightness`, `percentage`. |
+| `BrightnessStore` | QObject-free, D-Bus-free generational slot map with dense hot and cold arrays for brightness devices and zero-allocation sysfs integer reads. `BrightnessHost::store()` exposes read-only access. |
+| `BrightnessDevice` | One backlight or external monitor facade. `id` is a stable unique key: the sysfs name for a backlight, the I2C bus (for example `i2c-7`) for an external display. `name` is for people and is not unique: identical monitors share it. Also `handle()`, `kind` (Display / Keyboard / ExternalDisplay), `brightness`, `maxBrightness`, `percentage`. `setBrightness()` and `setPercentage()` write fire-and-forget through logind for a sysfs device, and go to the DDC worker for an external display. |
+| `BrightnessHost` | Finds the brightness devices under a sysfs root, tracks them with one shared file watcher, and resolves the logind session for sysfs writes. When built with libddcutil, it also finds external monitors over DDC/CI. Materializes `BrightnessDevice` facades lazily on demand. |
+| `BrightnessDeviceModel` | `QAbstractListModel` over the devices of the host. Reads store-backed rows directly from `BrightnessStore` through generational handles and caches `roleNames()`. Roles `device`, `id`, `name`, `kind`, `brightness`, `maxBrightness`, `percentage`. |
 
 ## Use
 
@@ -64,7 +65,9 @@ Repeater {
 
 | Item | What it covers |
 | --- | --- |
-| Smoke harness | Enumeration, the `kbd_backlight` filter, the percentage math, divide-by-zero safety, live watcher updates, the model role names, the async add and remove of the model and its reset when the host is destroyed. Also the logind write path for the `backlight` and `leds` subsystems, and the route, clamp and read-back path of `ExternalDisplay`. It runs against a fake sysfs tree, a fake logind over a session-bus loopback and a recording setter (no I2C). It needs no root and no daemon. |
+| `test_phosphorservicebrightness_smoke` | Enumeration, the `kbd_backlight` filter, percentage math, divide-by-zero safety, live watcher updates, model roles, async add and remove, and host destruction. Also exercises the logind write path and `ExternalDisplay` routing against a fake sysfs tree and a fake logind over the session bus. |
+| `test_phosphorservicebrightness_store` | Generational handles, dense order preservation, symlink-aware sysfs enumeration, stack integer parsing, zero-allocation steady-state refreshes and model scans, and reentrant teardown safety. |
+| `test_phosphorservicebrightness_benchmark` | CPU and allocation benchmarks for sysfs enumeration, sysfs refresh bursts, model scans, and external display read-back bursts. |
 | `examples/phosphor-service-brightness-cli` | A command-line demo with the commands list, get and set. The live DDC/CI worker needs hardware, so this CLI checks it against real monitors. |
 
 ## Design notes
@@ -100,6 +103,6 @@ Repeater {
 - A running `org.freedesktop.login1` (logind) on the system bus, for the sysfs write path. Without it the library
   loads read-only and inert.
 - `PhosphorDBus` (private link: the logind `SetBrightness` call).
-- Qt6 ≥ 6.6 (Core, Qml, DBus). No QtGui.
+- Qt6 ≥ 6.11 (Core, Qml, DBus). No QtGui.
 - `libddcutil` (ddcutil 2.x), optional. If present, it enables the brightness of external monitors (DDC/CI). If
   absent, the build does not change.

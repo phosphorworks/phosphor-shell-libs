@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <PhosphorServiceBrightness/BrightnessStore.h>
 #include <PhosphorServiceBrightness/phosphorservicebrightness_export.h>
 
 #include <QList>
@@ -21,17 +22,18 @@ class BrightnessDevice;
  * @brief Enumerates the brightness-controllable backlights under a sysfs root.
  *
  * Scans `<root>/class/backlight` (display panels) and the `kbd_backlight`
- * entries under `<root>/class/leds` (keyboard backlights); every other
+ * entries under `<root>/class/leds` (keyboard backlights). Every other
  * `/sys/class/leds` entry is an indicator, not a brightness control, and is
- * skipped. The device set is enumerated once at construction
- * (backlights do not hotplug); per-device values update live via each
- * device's file watcher.
+ * skipped. Discovered devices live in `BrightnessStore` and are enumerated once
+ * at construction (backlights do not hotplug). One shared file watcher tracks
+ * live sysfs updates, and `BrightnessDevice` facades materialize lazily on
+ * demand.
  *
- * Writes route through logind, so the host resolves the session object path
- * (asynchronously: `GetSession` for `XDG_SESSION_ID`, falling back to
- * `GetSessionByPID` when that is unset; or injected) and hands it to the
- * devices. Inert when the sysfs root is absent (empty list, no crash);
- * read-only when no logind session is bound.
+ * Writes route through logind. The host resolves the session object path
+ * asynchronously (`GetSession` for `XDG_SESSION_ID`, falling back to
+ * `GetSessionByPID` when that is unset, or an injected path) and retains it
+ * centrally for all sysfs device writes. Inert when the sysfs root is absent
+ * (empty list, no crash), and read-only when no logind session is bound.
  *
  * The sysfs root and the `(connection, service, sessionPath)` are injectable
  * so the whole read + write surface is testable against a fake sysfs tree and
@@ -56,6 +58,7 @@ public:
 
     ~BrightnessHost() override;
 
+    [[nodiscard]] const BrightnessStore& store() const;
     [[nodiscard]] QList<BrightnessDevice*> devices() const;
     [[nodiscard]] int deviceCount() const;
     [[nodiscard]] Q_INVOKABLE PhosphorServiceBrightness::BrightnessDevice* deviceAt(int index) const;
@@ -73,6 +76,7 @@ Q_SIGNALS:
     void deviceCountChanged();
 
 private:
+    friend struct BrightnessHostInternal;
     Q_DISABLE_COPY_MOVE(BrightnessHost)
     class Private;
     std::unique_ptr<Private> d;

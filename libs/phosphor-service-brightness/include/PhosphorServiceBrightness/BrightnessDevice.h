@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <PhosphorServiceBrightness/BrightnessStore.h>
 #include <PhosphorServiceBrightness/phosphorservicebrightness_export.h>
 
 #include <QObject>
@@ -14,6 +15,9 @@
 class QDBusConnection;
 
 namespace PhosphorServiceBrightness {
+
+class BrightnessHost;
+struct BrightnessHostInternal;
 
 /**
  * @brief One brightness-controllable backlight: a display panel (under
@@ -65,6 +69,10 @@ public:
 
     ~BrightnessDevice() override;
 
+    /// Generational handle inside the owning `BrightnessHost`'s store, or an
+    /// invalid handle for standalone devices.
+    [[nodiscard]] BrightnessDeviceHandle handle() const;
+
     /// Stable unique identifier for addressing this device (sysfs name for
     /// backlights, I2C bus for external displays). Unlike `name`, never collides.
     [[nodiscard]] QString id() const;
@@ -99,6 +107,9 @@ Q_SIGNALS:
     void brightnessChanged();
 
 private:
+    friend struct BrightnessHostInternal;
+    BrightnessDevice(BrightnessHost* host, BrightnessDeviceHandle handle, QObject* parent);
+
     Q_DISABLE_COPY_MOVE(BrightnessDevice)
     class Private;
     std::unique_ptr<Private> d;
