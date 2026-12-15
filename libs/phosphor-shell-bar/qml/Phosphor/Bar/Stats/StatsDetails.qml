@@ -107,10 +107,16 @@ Column {
                 columns: 8
                 spacing: 5
                 Repeater {
-                    model: StatsModel.cpu.threads || []
+                    model: (StatsModel.cpu.threads || []).length
                     Rectangle {
                         id: thread
-                        required property var modelData
+                        required property int index
+                        readonly property var threadData: {
+                            const list = StatsModel.cpu.threads;
+                            return list && index < list.length ? list[index] : null;
+                        }
+                        readonly property int threadId: threadData ? threadData.id : index
+                        readonly property real threadUsage: threadData ? threadData.usage : -1
                         width: (parent.width - 35) / 8
                         height: 43
                         radius: 4
@@ -118,13 +124,13 @@ Column {
                         border.width: 1
                         border.color: Qt.tint(Appearance.outline, Qt.alpha(Appearance.stops[0], 0.2))
                         Accessible.role: Accessible.StaticText
-                        Accessible.name: qsTr("Thread %1, %2").arg(modelData.id + 1).arg(StatsModel.percent(modelData.usage))
+                        Accessible.name: qsTr("Thread %1, %2").arg(threadId + 1).arg(StatsModel.percent(threadUsage))
                         Rectangle {
                             x: 1
                             anchors.bottom: parent.bottom
                             anchors.bottomMargin: 1
                             width: parent.width - 2
-                            height: Math.max(0, parent.height - 2) * Math.max(0, Math.min(1, thread.modelData.usage / 100))
+                            height: Math.max(0, parent.height - 2) * Math.max(0, Math.min(1, thread.threadUsage / 100))
                             radius: 3
                             color: Qt.alpha(Appearance.stops[0], 0.16)
                         }
@@ -133,12 +139,12 @@ Column {
                             y: 6
                             spacing: 4
                             DetailText {
-                                text: String(thread.modelData.id + 1).padStart(2, "0")
+                                text: String(thread.threadId + 1).padStart(2, "0")
                                 size: 7
                                 muted: true
                             }
                             DetailText {
-                                text: StatsModel.percent(thread.modelData.usage)
+                                text: StatsModel.percent(thread.threadUsage)
                                 size: 10
                             }
                         }
@@ -209,13 +215,16 @@ Column {
                     text: qsTr("Dedicated memory used by applications and the desktop.")
                 }
                 Repeater {
-                    model: [[qsTr("Graphics / compute"), StatsModel.gpu.usage], [qsTr("Video encode"), StatsModel.gpu.encode], [qsTr("Video decode"), StatsModel.gpu.decode]]
+                    model: 3
                     RowLayout {
-                        required property var modelData
+                        id: gpuRow
+                        required property int index
+                        readonly property string rowLabel: index === 0 ? qsTr("Graphics / compute") : index === 1 ? qsTr("Video encode") : qsTr("Video decode")
+                        readonly property real rowValue: StatsModel.number(index === 0 ? StatsModel.gpu.usage : index === 1 ? StatsModel.gpu.encode : StatsModel.gpu.decode)
                         width: parent.width
                         spacing: 12
                         DetailText {
-                            text: modelData[0]
+                            text: gpuRow.rowLabel
                             size: 10
                             Layout.preferredWidth: 115
                         }
@@ -225,14 +234,14 @@ Column {
                             radius: 2
                             color: Qt.alpha(Appearance.muted, 0.15)
                             Rectangle {
-                                width: parent.width * Math.max(0, Math.min(1, StatsModel.number(parent.parent.modelData[1]) / 100))
+                                width: parent.width * Math.max(0, Math.min(1, gpuRow.rowValue / 100))
                                 height: parent.height
                                 radius: 2
                                 color: Appearance.stops[2]
                             }
                         }
                         DetailText {
-                            text: StatsModel.percent(modelData[1])
+                            text: StatsModel.percent(gpuRow.rowValue)
                             size: 10
                             muted: true
                             Layout.preferredWidth: 32
@@ -304,10 +313,11 @@ Column {
                 width: parent.width
                 spacing: 17
                 Hero {
+                    readonly property var downRate: StatsModel.rateParts(StatsModel.network.down)
                     metric: "network"
                     description: (StatsModel.network.wireless ? qsTr("Wi-Fi · %1") : qsTr("Ethernet · %1")).arg(StatsModel.network.interface || "")
-                    reading: StatsModel.rateParts(StatsModel.network.down).value
-                    suffix: qsTr("%1 down").arg(StatsModel.rateParts(StatsModel.network.down).unit)
+                    reading: downRate.value
+                    suffix: qsTr("%1 down").arg(downRate.unit)
                 }
                 DetailText {
                     text: qsTr("↑ %1 upload").arg(StatsModel.rate(StatsModel.network.up))
@@ -332,9 +342,12 @@ Column {
                     width: parent.width
                     spacing: 12
                     Repeater {
-                        model: [[qsTr("↓ Downloaded"), StatsModel.network.received], [qsTr("↑ Uploaded"), StatsModel.network.sent]]
+                        model: 2
                         Rectangle {
-                            required property var modelData
+                            id: trafficCard
+                            required property int index
+                            readonly property string cardLabel: index === 0 ? qsTr("↓ Downloaded") : qsTr("↑ Uploaded")
+                            readonly property real cardValue: StatsModel.number(index === 0 ? StatsModel.network.received : StatsModel.network.sent)
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
                             implicitHeight: traffic.implicitHeight + 32
@@ -349,12 +362,12 @@ Column {
                                 width: parent.width - 32
                                 spacing: 9
                                 DetailText {
-                                    text: parent.parent.modelData[0]
+                                    text: trafficCard.cardLabel
                                     muted: true
                                     size: 10
                                 }
                                 DetailText {
-                                    text: StatsModel.bytes(parent.parent.modelData[1])
+                                    text: StatsModel.bytes(trafficCard.cardValue)
                                     size: 24
                                 }
                             }
@@ -377,6 +390,8 @@ Column {
     Component {
         id: storage
         Column {
+            id: storageColumn
+            readonly property bool hasLowDrive: StatsModel.drives.some(d => d.usage >= 90)
             spacing: 17
             RowLayout {
                 width: parent.width
@@ -395,13 +410,13 @@ Column {
                 font.letterSpacing: -0.5
             }
             Explanation {
-                text: StatsModel.drives.some(d => d.usage >= 90) ? qsTr("A drive is getting full.") : qsTr("Space and activity, at a glance.")
+                text: storageColumn.hasLowDrive ? qsTr("A drive is getting full.") : qsTr("Space and activity, at a glance.")
             }
             StatsDrives {
                 detailed: true
             }
             DetailNotice {
-                visible: StatsModel.drives.some(d => d.usage >= 90)
+                visible: storageColumn.hasLowDrive
                 text: qsTr("A drive has less than 10% free space. Move or remove unneeded files to make more room.")
             }
             DetailText {

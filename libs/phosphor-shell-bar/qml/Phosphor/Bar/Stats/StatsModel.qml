@@ -6,11 +6,12 @@ import Phosphor.Shell
 import Phosphor.Theme
 
 QtObject {
-    readonly property var cpu: SystemStats.snapshot.cpu || ({})
-    readonly property var memory: SystemStats.snapshot.memory || ({})
-    readonly property var network: SystemStats.snapshot.network || ({})
-    readonly property var storage: SystemStats.snapshot.storage || ({})
-    readonly property var gpus: SystemStats.snapshot.gpus || []
+    readonly property var _snapshot: SystemStats.snapshot
+    readonly property var cpu: _snapshot.cpu || ({})
+    readonly property var memory: _snapshot.memory || ({})
+    readonly property var network: _snapshot.network || ({})
+    readonly property var storage: _snapshot.storage || ({})
+    readonly property var gpus: _snapshot.gpus || []
     readonly property var gpu: gpus.find(g => g.id === Appearance.settings.statsGpuId) || gpus[0] || ({})
     readonly property string gpuMetric: "gpu:" + (gpu.id || "")
     readonly property var drives: storage.drives || []
@@ -72,46 +73,70 @@ QtObject {
         return down >= 1000000000 ? fixed(down / 1000000000, 1) + "G" : down >= 1000000 ? fixed(down / 1000000, down >= 10000000 ? 0 : 1) + "M" : down >= 1000 ? fixed(down / 1000, 0) + "k" : fixed(down, 0);
     }
     function label(metric: string): string {
-        return ({
-                cpu: qsTr("Processor"),
-                gpu: qsTr("Graphics"),
-                memory: qsTr("Memory"),
-                network: qsTr("Network"),
-                storage: qsTr("Storage")
-            })[metric] || "";
+        switch (metric) {
+        case "cpu":
+            return qsTr("Processor");
+        case "gpu":
+            return qsTr("Graphics");
+        case "memory":
+            return qsTr("Memory");
+        case "network":
+            return qsTr("Network");
+        case "storage":
+            return qsTr("Storage");
+        default:
+            return "";
+        }
     }
     function shortLabel(metric: string): string {
-        return ({
-                cpu: "CPU",
-                gpu: "GPU",
-                memory: "RAM",
-                network: "NET",
-                storage: qsTr("DISK")
-            })[metric] || "";
+        switch (metric) {
+        case "cpu":
+            return "CPU";
+        case "gpu":
+            return "GPU";
+        case "memory":
+            return "RAM";
+        case "network":
+            return "NET";
+        case "storage":
+            return qsTr("DISK");
+        default:
+            return "";
+        }
     }
     function icon(metric: string): string {
-        return ({
-                cpu: "cpu",
-                gpu: "video-card",
-                memory: "memory",
-                network: "network-transfer",
-                storage: "drive-harddisk"
-            })[metric] || "utilities-system-monitor";
+        switch (metric) {
+        case "cpu":
+            return "cpu";
+        case "gpu":
+            return "video-card";
+        case "memory":
+            return "memory";
+        case "network":
+            return "network-transfer";
+        case "storage":
+            return "drive-harddisk";
+        default:
+            return "utilities-system-monitor";
+        }
     }
     function tone(metric: string): int {
-        return ({
-                cpu: 0,
-                gpu: 2,
-                memory: 1,
-                network: 0,
-                storage: 3
-            })[metric] || 0;
+        switch (metric) {
+        case "gpu":
+            return 2;
+        case "memory":
+            return 1;
+        case "storage":
+            return 3;
+        default:
+            return 0;
+        }
     }
     function sensor(value, suffix: string, decimals: int): string {
         return number(value) < 0 ? qsTr("Not reported") : fixed(value, decimals) + suffix;
     }
     readonly property string uptime: {
-        const seconds = number(SystemStats.snapshot.uptime);
+        const seconds = number(_snapshot.uptime);
         if (seconds < 0)
             return "—";
         const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds % 3600 / 60);

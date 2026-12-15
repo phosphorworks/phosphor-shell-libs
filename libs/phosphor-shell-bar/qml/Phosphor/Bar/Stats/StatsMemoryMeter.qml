@@ -13,11 +13,11 @@ Row {
     spacing: 3
     Accessible.ignored: true
     Repeater {
-        model: [root.used, root.cached, root.free]
+        model: 3
         Rectangle {
             required property int index
-            required property real modelData
-            width: Math.max(0, root.width - root.spacing * 2) * Math.max(0, Math.min(1, modelData / root.total))
+            readonly property real segmentValue: index === 0 ? root.used : index === 1 ? root.cached : root.free
+            width: Math.max(0, root.width - root.spacing * 2) * Math.max(0, Math.min(1, segmentValue / root.total))
             height: root.height
             radius: 1
             color: index === 0 ? Appearance.stops[1] : index === 1 ? Qt.tint(Appearance.card, Qt.alpha(Appearance.stops[1], 0.35)) : Qt.tint(Appearance.recess, Qt.alpha(Appearance.muted, 0.15))

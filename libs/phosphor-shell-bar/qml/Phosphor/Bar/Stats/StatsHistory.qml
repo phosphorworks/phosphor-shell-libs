@@ -11,7 +11,20 @@ Rectangle {
     property string label: qsTr("Usage history")
     property int minutes: 1
     property int tone: 0
-    readonly property real maximum: metric === "memory" ? Math.max(1, StatsModel.number(StatsModel.memory.total)) : metric === "network" ? Math.max(1000, ...plot.samples.map(p => Math.max(0, p.value) * 1.15)) : 100
+    readonly property real maximum: {
+        if (metric === "memory")
+            return Math.max(1, StatsModel.number(StatsModel.memory.total));
+        if (metric !== "network")
+            return 100;
+        let peak = 1000;
+        const list = plot.samples;
+        for (let i = 0; i < list.length; ++i) {
+            const scaled = Math.max(0, list[i].value) * 1.15;
+            if (scaled > peak)
+                peak = scaled;
+        }
+        return peak;
+    }
     signal rangeSelected(int value)
     width: parent ? parent.width : 0
     implicitHeight: content.implicitHeight + 24

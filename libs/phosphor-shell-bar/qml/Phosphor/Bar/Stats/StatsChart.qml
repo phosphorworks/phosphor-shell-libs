@@ -14,32 +14,47 @@ Item {
     property bool grid: true
     readonly property int revision: SystemStats.revision
     readonly property var samples: {
+        if (!root.visible)
+            return [];
         void revision;
         return SystemStats.history(metric, minutes);
     }
     readonly property var paths: {
+        if (!samples || samples.length === 0) {
+            return {
+                line: "",
+                area: ""
+            };
+        }
         const ceiling = Math.max(1, maximum), h = Math.max(1, height - 4), w = Math.max(1, width);
-        let line = "", area = "", segment = "", start = 0, last = 0;
-        for (const sample of samples) {
+        const lineParts = [];
+        const areaParts = [];
+        let segmentParts = [];
+        let start = "";
+        let last = "";
+        for (let i = 0; i < samples.length; ++i) {
+            const sample = samples[i];
             if (sample.value < 0) {
-                if (segment)
-                    area += segment + " L " + last + " " + height + " L " + start + " " + height + " Z ";
-                segment = "";
+                if (segmentParts.length > 0) {
+                    areaParts.push(segmentParts.join(""), " L ", last, " ", height, " L ", start, " ", height, " Z ");
+                    segmentParts = [];
+                }
                 continue;
             }
-            const x = (sample.x * w).toFixed(2), y = (2 + h * (1 - Math.max(0, Math.min(1, sample.value / ceiling)))).toFixed(2);
-            const command = (segment ? " L " : " M ") + x + " " + y;
-            if (!segment)
+            const x = (sample.x * w).toFixed(2);
+            const y = (2 + h * (1 - Math.max(0, Math.min(1, sample.value / ceiling)))).toFixed(2);
+            const command = (segmentParts.length > 0 ? " L " : " M ") + x + " " + y;
+            if (segmentParts.length === 0)
                 start = x;
             last = x;
-            segment += command;
-            line += command;
+            segmentParts.push(command);
+            lineParts.push(command);
         }
-        if (segment)
-            area += segment + " L " + last + " " + height + " L " + start + " " + height + " Z ";
+        if (segmentParts.length > 0)
+            areaParts.push(segmentParts.join(""), " L ", last, " ", height, " L ", start, " ", height, " Z ");
         return {
-            line: line,
-            area: area
+            line: lineParts.join(""),
+            area: areaParts.join("")
         };
     }
     Accessible.ignored: true

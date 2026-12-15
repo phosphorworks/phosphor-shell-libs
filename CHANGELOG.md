@@ -59,6 +59,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-shell-bar: `StatsModel` now reads `SystemStats.snapshot` once per tick and uses `switch` lookups without
+  per-call object allocations. `StatsMemoryMeter`, `StatsFacts`, `StatsDrives`, and `StatsDetails` keep repeater
+  delegates alive across live updates. `StatsHistory` computes network peaks without temporary arrays, and hidden
+  `StatsChart` instances skip history queries and path generation.
+- phosphor-shell-notifications: `ToastHost.updateNotification()` now copies the pending queue only when updating a
+  queued entry.
 - phosphor-theme: `TemplateEngine::render()` scans placeholders in one pass over a stack-allocated sorted token table
   without regular expressions. `ShellPalette`, `PaletteStore`, and `AppearanceStore` use packed color tables, cached
   defaults and presets, and `ThemeCore` validators.

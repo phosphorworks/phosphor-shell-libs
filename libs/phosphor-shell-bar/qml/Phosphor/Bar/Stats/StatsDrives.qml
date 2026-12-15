@@ -10,11 +10,12 @@ Column {
     width: parent ? parent.width : 0
     spacing: detailed ? 12 : 13
     Repeater {
-        model: root.detailed ? StatsModel.drives : StatsModel.drives.slice(0, 2)
+        model: root.detailed ? StatsModel.drives.length : Math.min(2, StatsModel.drives.length)
         Rectangle {
             id: drive
-            required property var modelData
-            readonly property bool low: modelData.usage >= 90
+            required property int index
+            readonly property var driveData: index < StatsModel.drives.length ? StatsModel.drives[index] : ({})
+            readonly property bool low: (driveData.usage ?? 0) >= 90
             readonly property real paddingSize: root.detailed ? 16 : 0
             width: root.width
             height: content.implicitHeight + paddingSize * 2
@@ -33,13 +34,13 @@ Column {
                     spacing: 8
                     DetailText {
                         Layout.fillWidth: true
-                        text: drive.modelData.mount === "/" ? qsTr("System") : drive.modelData.mount === "/home" ? qsTr("Home") : drive.modelData.name || drive.modelData.mount
+                        text: drive.driveData.mount === "/" ? qsTr("System") : drive.driveData.mount === "/home" ? qsTr("Home") : drive.driveData.name || drive.driveData.mount || ""
                         size: root.detailed ? 12 : 10
                         elide: Text.ElideMiddle
                         wrapMode: Text.NoWrap
                     }
                     DetailText {
-                        text: drive.low ? qsTr("%1 free · Low space").arg(StatsModel.bytes(drive.modelData.free)) : qsTr("%1 free").arg(StatsModel.bytes(drive.modelData.free))
+                        text: drive.low ? qsTr("%1 free · Low space").arg(StatsModel.bytes(drive.driveData.free)) : qsTr("%1 free").arg(StatsModel.bytes(drive.driveData.free))
                         color: drive.low ? Appearance.stops[3] : Appearance.muted
                         size: 9
                     }
@@ -47,7 +48,7 @@ Column {
                 DetailText {
                     visible: root.detailed
                     width: parent.width
-                    text: drive.modelData.mount + " · " + drive.modelData.device
+                    text: (drive.driveData.mount || "") + " · " + (drive.driveData.device || "")
                     muted: true
                     size: 9
                     elide: Text.ElideMiddle
@@ -59,7 +60,7 @@ Column {
                     radius: 2
                     color: Qt.tint(Appearance.recess, Qt.alpha(Appearance.muted, 0.15))
                     Rectangle {
-                        width: parent.width * Math.max(0, Math.min(1, drive.modelData.usage / 100))
+                        width: parent.width * Math.max(0, Math.min(1, (drive.driveData.usage ?? 0) / 100))
                         height: parent.height
                         radius: 2
                         color: Appearance.stops[3]
@@ -70,12 +71,12 @@ Column {
                     width: parent.width
                     DetailText {
                         Layout.fillWidth: true
-                        text: qsTr("%1 / %2").arg(StatsModel.bytes(drive.modelData.used)).arg(StatsModel.bytes(drive.modelData.total))
+                        text: qsTr("%1 / %2").arg(StatsModel.bytes(drive.driveData.used)).arg(StatsModel.bytes(drive.driveData.total))
                         muted: true
                         size: 9
                     }
                     DetailText {
-                        text: qsTr("%1 used").arg(StatsModel.percent(drive.modelData.usage))
+                        text: qsTr("%1 used").arg(StatsModel.percent(drive.driveData.usage))
                         muted: true
                         size: 9
                     }

@@ -54,15 +54,16 @@ Item {
         return id;
     }
     function updateNotification(toast) {
+        const targetId = Number(toast.id);
         for (let i = 0; i < activeModel.count; ++i) {
-            if (activeModel.get(i).toastId === Number(toast.id)) {
+            if (activeModel.get(i).toastId === targetId) {
                 activeModel.setProperty(i, "payload", toast);
                 return true;
             }
         }
-        const pending = queue.slice();
-        for (let i = 0; i < pending.length; ++i) {
-            if (pending[i].id === Number(toast.id)) {
+        for (let i = 0; i < queue.length; ++i) {
+            if (queue[i].id === targetId) {
+                const pending = queue.slice();
                 pending[i] = toast;
                 queue = pending;
                 return true;
