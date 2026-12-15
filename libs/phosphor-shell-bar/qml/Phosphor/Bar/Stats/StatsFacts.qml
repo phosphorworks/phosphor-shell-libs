@@ -18,21 +18,23 @@ Column {
         width: parent.width
         spacing: 12
         Repeater {
-            model: root.entries
+            model: root.entries ? root.entries.length : 0
             ColumnLayout {
-                required property var modelData
+                id: fact
+                required property int index
+                readonly property var entry: root.entries && index < root.entries.length ? root.entries[index] : null
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 spacing: 6
                 DetailText {
                     Layout.fillWidth: true
-                    text: modelData[0]
+                    text: fact.entry ? fact.entry[0] : ""
                     muted: true
                     size: 9
                 }
                 DetailText {
                     Layout.fillWidth: true
-                    text: modelData[1]
+                    text: fact.entry ? fact.entry[1] : ""
                     size: 13
                 }
             }
