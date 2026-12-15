@@ -21,11 +21,12 @@ pairing agent.
 
 | Type | Role |
 | --- | --- |
-| `BluetoothAdapter` | One `org.bluez.Adapter1`. Properties `address`, `name`, `alias`, `powered`, `discoverable`, `pairable`, `discovering`. Calls `setPowered()`, `setDiscoverable()`, `startDiscovery()`, `stopDiscovery()`, `removeDevice()`. |
-| `BluetoothDevice` | One `org.bluez.Device1`. Properties `address`, `name`, `alias`, `icon`, `paired`, `trusted`, `blocked`, `connected`, `rssi`, `adapter`, `uuids`. Calls `connectDevice()`, `disconnectDevice()`, `setTrusted()`, `setBlocked()`, `pair()`, `cancelPairing()`. |
-| `BluetoothHost` | Owns the adapter and device sets through an ObjectManager observer, and registers the pairing agent. Properties `adapterCount`, `deviceCount`, `agent`. Calls `adapterAt()`, `deviceAt()`. Emits signals when an adapter or a device is added or removed. |
-| `BluetoothAdapterModel` | `QAbstractListModel` over the adapters of the host. Roles `adapter`, `address`, `name`, `alias`, `powered`, `discoverable`, `pairable`, `discovering`. |
-| `BluetoothDeviceModel` | `QAbstractListModel` over the devices of the host. It can show only the devices of one `adapter`. Roles `device`, `address`, `name`, `alias`, `icon`, `paired`, `trusted`, `blocked`, `connected`, `rssi`, `adapter`, `uuids`. |
+| `BluetoothStore` | QObject-free adapter and device store backed by dual generational slot maps (`BluetoothAdapterHandle`, `BluetoothDeviceHandle`) and dense hot/cold arrays. Runs single-pass property updates and `std::pmr` cascade and filter queries. |
+| `BluetoothAdapter` | Thin QObject facade for one `org.bluez.Adapter1`. Reads properties from `BluetoothStore` and sends `setPowered()`, `setDiscoverable()`, `startDiscovery()`, `stopDiscovery()`, and `removeDevice()` over D-Bus. |
+| `BluetoothDevice` | Thin QObject facade for one `org.bluez.Device1`. Reads properties from `BluetoothStore` and sends `connectDevice()`, `disconnectDevice()`, `setTrusted()`, `setBlocked()`, `pair()`, and `cancelPairing()` over D-Bus. |
+| `BluetoothHost` | Watches BlueZ through an ObjectManager observer and a single `PropertiesChanged` subscription. Owns `BluetoothStore`, exposes `store()`, materializes adapter and device facades lazily, and registers the pairing agent. |
+| `BluetoothAdapterModel` | `QAbstractListModel` reading directly from `BluetoothStore` through `BluetoothAdapterHandle` entries. Roles `adapter`, `address`, `name`, `alias`, `powered`, `discoverable`, `pairable`, `discovering`. |
+| `BluetoothDeviceModel` | `QAbstractListModel` reading directly from `BluetoothStore` through `BluetoothDeviceHandle` entries, optionally filtered to one `adapter`. Roles `device`, `address`, `name`, `alias`, `icon`, `paired`, `trusted`, `blocked`, `connected`, `rssi`, `adapter`, `uuids`. |
 | `BluetoothAgent` | `org.bluez.Agent1` (KeyboardDisplay). Emits `pinCodeRequested`, `passkeyRequested`, `confirmationRequested`, `authorizationRequested`, `serviceAuthorizationRequested` and the display signals. The consumer answers with `respondPinCode()`, `respondPasskey()`, `respondConfirmation()` or `rejectRequest()`. |
 
 ## Use
@@ -84,12 +85,20 @@ Connections {
 
 | Item | What it covers |
 | --- | --- |
-| Smoke harness | The public contract: model role names, the lifecycle, the request and response state machine of the agent, and one delayed-reply round trip. It runs over a session-bus loopback, with no daemon. |
+| Smoke harness | Model role names, lifecycle, `QAbstractItemModelTester`, `rowsAboutToBeRemoved` snapshots, re-entrant teardown, agent state machine, and delayed-reply round trip over session-bus loopback. |
+| Store unit test | Generational handles, dense swap-and-pop, single-pass property and battery updates, prefix cascade and adapter filter queries, and zero steady-state heap allocations. |
+| Benchmark | CPU time and allocation counts for device enumeration and cascade removal, RSSI scan storms, model role reads, and adapter filter switches. |
 | `phosphor-dbus` | The ObjectManager observer has its own loopback test. Other services (notifications, session) use the same observer. |
 | `examples/phosphor-service-bluetooth-cli` | A command-line demo with the commands status, list-adapters, list-devices, power, scan, pair, connect, disconnect, trust, untrust and remove. |
 
 ## Design notes
 
+- **Data-oriented store and lazy facades.** `BluetoothHost` stores all discovered adapter and device state in the
+  QObject-free `BluetoothStore` and tracks property updates through one service-scoped `PropertiesChanged`
+  subscription. `BluetoothHost` creates `BluetoothAdapter` and `BluetoothDevice` QObject facades on demand when
+  callers query accessors or model object roles. It also creates them when callers connect to the added or removed
+  signals. `BluetoothAdapterModel` and `BluetoothDeviceModel` read directly from `BluetoothStore` through
+  generational handles with no per-object signal connections.
 - **ObjectManager-rooted enumeration.** `PhosphorDBus::ObjectManager` at the BlueZ root finds the adapters and
   devices (`GetManagedObjects` and `InterfacesAdded` / `InterfacesRemoved`). The library does not use signals for
   each interface. When an adapter goes, its child devices go too, by path prefix.

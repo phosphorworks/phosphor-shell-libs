@@ -1,93 +1,120 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-#include <PhosphorServiceBluetooth/BluetoothDevice.h>
+#include "bluetoothhost_p.h"
 
 #include <PhosphorDBus/Client.h>
 
-#include <QDBusArgument>
 #include <QDBusConnection>
-#include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusVariant>
-#include <QLoggingCategory>
+#include <QPointer>
 
 Q_LOGGING_CATEGORY(lcBluetoothDevice, "phosphor.service.bluetooth.device")
 
-namespace {
-constexpr auto kService = "org.bluez";
-constexpr auto kDeviceIface = "org.bluez.Device1";
-constexpr auto kPropsIface = "org.freedesktop.DBus.Properties";
-} // namespace
-
 namespace PhosphorServiceBluetooth {
+
+namespace {
+
+struct DetachedDeviceSnapshot
+{
+    BluetoothDeviceCold cold;
+    uint8_t flags = DeviceFlagNone;
+    int rssi = 0;
+    int batteryPercentage = -1;
+};
+
+struct StandaloneDeviceState
+{
+    BluetoothStore store;
+    BluetoothDeviceHandle handle;
+    QDBusConnection bus;
+    bool busConnected = false;
+
+    explicit StandaloneDeviceState(QDBusConnection connection)
+        : bus(std::move(connection))
+        , busConnected(bus.isConnected())
+    {
+    }
+};
+
+} // namespace
 
 class BluetoothDevice::Private
 {
 public:
     BluetoothDevice* owner = nullptr;
+    BluetoothHost::Private* host = nullptr;
+    BluetoothDeviceHandle handle;
     QString path;
-    QDBusConnection bus;
+    std::unique_ptr<StandaloneDeviceState> standalone;
+    std::unique_ptr<DetachedDeviceSnapshot> detached;
 
-    QString address;
-    QString name;
-    QString alias;
-    QString icon;
-    bool paired = false;
-    bool trusted = false;
-    bool blocked = false;
-    bool connected = false;
-    int rssi = 0;
-    int batteryPercentage = -1;
-    QString adapter;
-    QStringList uuids;
-
-    explicit Private(QDBusConnection connection)
-        : bus(std::move(connection))
+    [[nodiscard]] const BluetoothStore* activeStore(BluetoothDeviceHandle& outHandle) const noexcept
     {
+        if (host && handle.isValid()) {
+            outHandle = handle;
+            return &host->store;
+        }
+        if (standalone && standalone->handle.isValid()) {
+            outHandle = standalone->handle;
+            return &standalone->store;
+        }
+        outHandle = {};
+        return nullptr;
     }
 
-    template<typename T, typename Signal>
-    void setField(T& field, T val, Signal signal)
+    [[nodiscard]] bool activeBusAndService(QDBusConnection*& outBus, QString& outService) noexcept
     {
-        if (field == val)
-            return;
-        field = val;
-        Q_EMIT(owner->*signal)();
+        if (host && handle.isValid()) {
+            if (!host->busConnected)
+                return false;
+            outBus = &host->bus;
+            outService = host->service;
+            return true;
+        }
+        if (standalone && standalone->handle.isValid() && standalone->busConnected) {
+            outBus = &standalone->bus;
+            outService = QStringLiteral("org.bluez");
+            return true;
+        }
+        return false;
     }
 
-    // Re-fetch the whole Device1 interface; used when PropertiesChanged
-    // reports invalidated properties (which carry no value inline).
-    void requestAll()
+    void requestStandaloneAll()
     {
-        if (!bus.isConnected())
+        if (!standalone || !standalone->busConnected || !standalone->handle.isValid())
             return;
-        PhosphorDBus::Client client(bus, QLatin1String(kService), path, &lcBluetoothDevice());
+        PhosphorDBus::Client client(standalone->bus, QLatin1String(kDefaultBluezService), path, &lcBluetoothDevice());
         auto* watcher = new QDBusPendingCallWatcher(
             client.asyncCall(QLatin1String(kPropsIface), QStringLiteral("GetAll"), {QLatin1String(kDeviceIface)}),
             owner);
         QObject::connect(watcher, &QDBusPendingCallWatcher::finished, owner, [this](QDBusPendingCallWatcher* call) {
             call->deleteLater();
+            if (!standalone)
+                return;
             const QDBusPendingReply<QVariantMap> reply = *call;
             if (reply.isError()) {
                 qCDebug(lcBluetoothDevice) << "GetAll failed for" << path << ":" << reply.error().message();
                 return;
             }
-            applyProps(reply.value());
+            const BluetoothDeviceChangeFlags changes =
+                standalone->store.applyDeviceProperties(standalone->handle, reply.value());
+            owner->emitChanges(changes);
         });
     }
 
     void operation(const QString& iface, const QString& method, const QVariantList& arguments, const QString& name)
     {
-        if (!bus.isConnected()) {
+        QDBusConnection* bus = nullptr;
+        QString service;
+        if (!activeBusAndService(bus, service)) {
             Q_EMIT owner->operationFinished(name, QStringLiteral("org.freedesktop.DBus.Error.Disconnected"));
             return;
         }
-        auto* watcher =
-            new QDBusPendingCallWatcher(PhosphorDBus::Client(bus, QLatin1String(kService), path, &lcBluetoothDevice())
-                                            .asyncCall(iface, method, arguments),
-                                        owner);
+        auto* watcher = new QDBusPendingCallWatcher(
+            PhosphorDBus::Client(*bus, service, path, &lcBluetoothDevice()).asyncCall(iface, method, arguments), owner);
         QObject::connect(watcher, &QDBusPendingCallWatcher::finished, owner,
                          [this, name](QDBusPendingCallWatcher* call) {
                              call->deleteLater();
@@ -96,150 +123,294 @@ public:
                          });
     }
 
-    // Fire-and-forget Properties.Set on the Device1 interface. The cached
-    // value is not touched here; it moves only on the PropertiesChanged echo.
     void setDeviceProperty(const QString& property, const QVariant& value)
     {
         operation(QLatin1String(kPropsIface), QStringLiteral("Set"),
                   {QString::fromLatin1(kDeviceIface), property, QVariant::fromValue(QDBusVariant(value))}, property);
     }
 
-    // Fire-and-forget no-argument method call on the Device1 interface.
     void callDeviceMethod(const QString& method)
     {
         operation(QLatin1String(kDeviceIface), method, {}, method);
     }
-
-    // Applies a Device1 property map. Works for both the initial map from the
-    // ObjectManager enumeration and a partial PropertiesChanged `changed` map;
-    // every field is gated on isValid().
-    void applyProps(const QVariantMap& props)
-    {
-        auto val = [&props](const char* key) -> QVariant {
-            return props.value(QLatin1String(key));
-        };
-        QVariant v;
-        if ((v = val("Address")).isValid())
-            setField(address, v.toString(), &BluetoothDevice::addressChanged);
-        if ((v = val("Name")).isValid())
-            setField(name, v.toString(), &BluetoothDevice::nameChanged);
-        if ((v = val("Alias")).isValid())
-            setField(alias, v.toString(), &BluetoothDevice::aliasChanged);
-        if ((v = val("Icon")).isValid())
-            setField(icon, v.toString(), &BluetoothDevice::iconChanged);
-        if ((v = val("Paired")).isValid())
-            setField(paired, v.toBool(), &BluetoothDevice::pairedChanged);
-        if ((v = val("Trusted")).isValid())
-            setField(trusted, v.toBool(), &BluetoothDevice::trustedChanged);
-        if ((v = val("Blocked")).isValid())
-            setField(blocked, v.toBool(), &BluetoothDevice::blockedChanged);
-        if ((v = val("Connected")).isValid())
-            setField(connected, v.toBool(), &BluetoothDevice::connectedChanged);
-        if ((v = val("RSSI")).isValid())
-            setField(rssi, v.toInt(), &BluetoothDevice::rssiChanged);
-        if ((v = val("Adapter")).isValid())
-            setField(adapter, v.value<QDBusObjectPath>().path(), &BluetoothDevice::adapterChanged);
-        if ((v = val("UUIDs")).isValid())
-            setField(uuids, extractStringList(v), &BluetoothDevice::uuidsChanged);
-    }
-
-    // BlueZ exposes a device's UUIDs as `as`. Over the wire that nests inside
-    // the `a{sv}` property dict as a QDBusArgument-wrapped variant, NOT a
-    // QStringList, so QVariant::toStringList() would silently yield an empty
-    // list; demarshal it by hand in that case. (The in-process initial map can
-    // carry a real QStringList, which the fast path handles.)
-    static QStringList extractStringList(const QVariant& value)
-    {
-        if (value.canConvert<QStringList>())
-            return value.toStringList();
-        if (value.canConvert<QDBusArgument>()) {
-            QStringList list;
-            value.value<QDBusArgument>() >> list;
-            return list;
-        }
-        return {};
-    }
-
-    // Reset fields BlueZ reports as invalidated (no inline value). RSSI is the
-    // one tracked property BlueZ drops when a device goes out of range during
-    // discovery; clear it to 0 so `rssi` matches the documented out-of-range
-    // value rather than going stale at the last-seen reading.
-    void clearInvalidated(const QStringList& invalidated)
-    {
-        if (invalidated.contains(QLatin1String("RSSI")))
-            setField(rssi, 0, &BluetoothDevice::rssiChanged);
-    }
 };
+
+BluetoothDevice::BluetoothDevice(BluetoothHost* host, BluetoothDeviceHandle handle, const QString& dbusPath,
+                                 QObject* parent)
+    : QObject(parent)
+    , d(std::make_unique<Private>())
+{
+    d->owner = this;
+    d->host = host ? host->d.get() : nullptr;
+    d->handle = handle;
+    d->path = dbusPath;
+}
 
 BluetoothDevice::BluetoothDevice(QDBusConnection connection, const QString& dbusPath,
                                  const QVariantMap& initialProperties, QObject* parent)
     : QObject(parent)
-    , d(std::make_unique<Private>(std::move(connection)))
+    , d(std::make_unique<Private>())
 {
     d->owner = this;
     d->path = dbusPath;
-    d->applyProps(initialProperties);
+    d->standalone = std::make_unique<StandaloneDeviceState>(std::move(connection));
+    d->standalone->store.reserveDevices(1);
+    d->standalone->handle = d->standalone->store.addDevice(dbusPath, initialProperties);
 
-    if (!d->bus.isConnected()) {
-        qCWarning(lcBluetoothDevice) << "bus unavailable; device inert:" << dbusPath;
+    if (!d->standalone->busConnected) {
+        qCWarning(lcBluetoothDevice) << "Bus is unavailable. Device stays inert:" << dbusPath;
         return;
     }
-    const bool ok = d->bus.connect(QLatin1String(kService), dbusPath, QLatin1String(kPropsIface),
-                                   QStringLiteral("PropertiesChanged"), this,
-                                   SLOT(_q_onPropertiesChanged(QString, QVariantMap, QStringList)));
+    if (!d->standalone->handle.isValid())
+        return;
+
+    const bool ok = d->standalone->bus.connect(QLatin1String(kDefaultBluezService), dbusPath,
+                                               QLatin1String(kPropsIface), QStringLiteral("PropertiesChanged"), this,
+                                               SLOT(_q_onPropertiesChanged(QString, QVariantMap, QStringList)));
     if (!ok)
         qCWarning(lcBluetoothDevice) << "PropertiesChanged subscription failed for" << dbusPath;
 }
 
-BluetoothDevice::~BluetoothDevice() = default;
+BluetoothDevice::~BluetoothDevice()
+{
+    if (d->host && d->handle.isValid())
+        d->host->clearDeviceFacadeSlot(d->handle, this);
+}
+
+void BluetoothDevice::detachWithSnapshot(const BluetoothStore& store, BluetoothDeviceHandle handle)
+{
+    const uint32_t dense = store.resolveDeviceDense(handle);
+    if (dense != BluetoothDeviceHandle::kInvalidIndex) {
+        attachDetachedSnapshot(store.deviceColdAtDense(dense), store.deviceFlagsAtDense(dense),
+                               store.deviceRssiAtDense(dense), store.deviceBatteryAtDense(dense));
+    }
+    d->host = nullptr;
+    d->handle = {};
+}
+
+void BluetoothDevice::attachDetachedSnapshot(const BluetoothDeviceCold& cold, uint8_t flags, int rssi,
+                                             int batteryPercentage)
+{
+    auto snap = std::make_unique<DetachedDeviceSnapshot>();
+    snap->cold = cold;
+    snap->flags = flags;
+    snap->rssi = rssi;
+    snap->batteryPercentage = batteryPercentage;
+    d->detached = std::move(snap);
+}
+
+void BluetoothDevice::detachFromHost() noexcept
+{
+    d->host = nullptr;
+    d->handle = {};
+}
+
+void BluetoothDevice::emitChanges(BluetoothDeviceChangeFlags changes)
+{
+    if (changes == DeviceChangeNone)
+        return;
+    // Fast path for the most frequent discovery update (RSSI-only).
+    if (changes == DeviceChangeRssi) {
+        Q_EMIT rssiChanged();
+        return;
+    }
+
+    const QPointer<BluetoothDevice> guard(this);
+    if ((changes & DeviceChangeAddress) != 0) {
+        Q_EMIT addressChanged();
+        if (!guard)
+            return;
+    }
+    if ((changes & DeviceChangeName) != 0) {
+        Q_EMIT nameChanged();
+        if (!guard)
+            return;
+    }
+    if ((changes & DeviceChangeAlias) != 0) {
+        Q_EMIT aliasChanged();
+        if (!guard)
+            return;
+    }
+    if ((changes & DeviceChangeIcon) != 0) {
+        Q_EMIT iconChanged();
+        if (!guard)
+            return;
+    }
+    if ((changes & DeviceChangePaired) != 0) {
+        Q_EMIT pairedChanged();
+        if (!guard)
+            return;
+    }
+    if ((changes & DeviceChangeTrusted) != 0) {
+        Q_EMIT trustedChanged();
+        if (!guard)
+            return;
+    }
+    if ((changes & DeviceChangeBlocked) != 0) {
+        Q_EMIT blockedChanged();
+        if (!guard)
+            return;
+    }
+    if ((changes & DeviceChangeConnected) != 0) {
+        Q_EMIT connectedChanged();
+        if (!guard)
+            return;
+    }
+    if ((changes & DeviceChangeRssi) != 0) {
+        Q_EMIT rssiChanged();
+        if (!guard)
+            return;
+    }
+    if ((changes & DeviceChangeBatteryPercentage) != 0) {
+        Q_EMIT batteryPercentageChanged();
+        if (!guard)
+            return;
+    }
+    if ((changes & DeviceChangeAdapter) != 0) {
+        Q_EMIT adapterChanged();
+        if (!guard)
+            return;
+    }
+    if ((changes & DeviceChangeUuids) != 0) {
+        Q_EMIT uuidsChanged();
+    }
+}
 
 QString BluetoothDevice::dbusPath() const
 {
     return d->path;
 }
+
 QString BluetoothDevice::address() const
 {
-    return d->address;
+    BluetoothDeviceHandle h;
+    if (const BluetoothStore* store = d->activeStore(h)) {
+        if (const BluetoothDeviceCold* c = store->deviceCold(h))
+            return c->address;
+    }
+    return d->detached ? d->detached->cold.address : QString();
 }
+
 QString BluetoothDevice::name() const
 {
-    return d->name;
+    BluetoothDeviceHandle h;
+    if (const BluetoothStore* store = d->activeStore(h)) {
+        if (const BluetoothDeviceCold* c = store->deviceCold(h))
+            return c->name;
+    }
+    return d->detached ? d->detached->cold.name : QString();
 }
+
 QString BluetoothDevice::alias() const
 {
-    return d->alias;
+    BluetoothDeviceHandle h;
+    if (const BluetoothStore* store = d->activeStore(h)) {
+        if (const BluetoothDeviceCold* c = store->deviceCold(h))
+            return c->alias;
+    }
+    return d->detached ? d->detached->cold.alias : QString();
 }
+
 QString BluetoothDevice::icon() const
 {
-    return d->icon;
+    BluetoothDeviceHandle h;
+    if (const BluetoothStore* store = d->activeStore(h)) {
+        if (const BluetoothDeviceCold* c = store->deviceCold(h))
+            return c->icon;
+    }
+    return d->detached ? d->detached->cold.icon : QString();
 }
+
 bool BluetoothDevice::paired() const
 {
-    return d->paired;
+    BluetoothDeviceHandle h;
+    if (const BluetoothStore* store = d->activeStore(h)) {
+        if (const auto f = store->deviceFlags(h))
+            return (*f & DeviceFlagPaired) != 0;
+    }
+    return d->detached ? (d->detached->flags & DeviceFlagPaired) != 0 : false;
 }
+
 bool BluetoothDevice::trusted() const
 {
-    return d->trusted;
+    BluetoothDeviceHandle h;
+    if (const BluetoothStore* store = d->activeStore(h)) {
+        if (const auto f = store->deviceFlags(h))
+            return (*f & DeviceFlagTrusted) != 0;
+    }
+    return d->detached ? (d->detached->flags & DeviceFlagTrusted) != 0 : false;
 }
+
 bool BluetoothDevice::blocked() const
 {
-    return d->blocked;
+    BluetoothDeviceHandle h;
+    if (const BluetoothStore* store = d->activeStore(h)) {
+        if (const auto f = store->deviceFlags(h))
+            return (*f & DeviceFlagBlocked) != 0;
+    }
+    return d->detached ? (d->detached->flags & DeviceFlagBlocked) != 0 : false;
 }
+
 bool BluetoothDevice::connected() const
 {
-    return d->connected;
+    BluetoothDeviceHandle h;
+    if (const BluetoothStore* store = d->activeStore(h)) {
+        if (const auto f = store->deviceFlags(h))
+            return (*f & DeviceFlagConnected) != 0;
+    }
+    return d->detached ? (d->detached->flags & DeviceFlagConnected) != 0 : false;
 }
+
 int BluetoothDevice::rssi() const
 {
-    return d->rssi;
+    BluetoothDeviceHandle h;
+    if (const BluetoothStore* store = d->activeStore(h)) {
+        if (const auto r = store->deviceRssi(h))
+            return *r;
+    }
+    return d->detached ? d->detached->rssi : 0;
 }
+
+int BluetoothDevice::batteryPercentage() const
+{
+    BluetoothDeviceHandle h;
+    if (const BluetoothStore* store = d->activeStore(h)) {
+        if (const auto b = store->deviceBatteryPercentage(h))
+            return *b;
+    }
+    return d->detached ? d->detached->batteryPercentage : -1;
+}
+
+void BluetoothDevice::applyBattery(const QVariantMap& properties)
+{
+    if (d->host && d->handle.isValid()) {
+        d->host->applyDeviceBattery(d->handle, properties);
+        return;
+    }
+    if (d->standalone && d->standalone->handle.isValid()) {
+        if (d->standalone->store.applyDeviceBattery(d->standalone->handle, properties))
+            emitChanges(DeviceChangeBatteryPercentage);
+    }
+}
+
 QString BluetoothDevice::adapter() const
 {
-    return d->adapter;
+    BluetoothDeviceHandle h;
+    if (const BluetoothStore* store = d->activeStore(h)) {
+        if (const BluetoothDeviceCold* c = store->deviceCold(h))
+            return c->adapterPath;
+    }
+    return d->detached ? d->detached->cold.adapterPath : QString();
 }
+
 QStringList BluetoothDevice::uuids() const
 {
-    return d->uuids;
+    BluetoothDeviceHandle h;
+    if (const BluetoothStore* store = d->activeStore(h)) {
+        if (const BluetoothDeviceCold* c = store->deviceCold(h))
+            return c->uuids;
+    }
+    return d->detached ? d->detached->cold.uuids : QStringList();
 }
 
 void BluetoothDevice::connectDevice()
@@ -275,35 +446,29 @@ void BluetoothDevice::cancelPairing()
 void BluetoothDevice::_q_onPropertiesChanged(const QString& interfaceName, const QVariantMap& changed,
                                              const QStringList& invalidated)
 {
-    if (interfaceName == QLatin1String("org.bluez.Battery1")) {
+    if (d->host && d->handle.isValid()) {
+        d->host->applyDevicePropertiesChanged(d->handle, interfaceName, changed, invalidated);
+        return;
+    }
+    if (!d->standalone || !d->standalone->handle.isValid())
+        return;
+
+    if (interfaceName == QLatin1String(kBatteryIface)) {
         if (changed.contains(QStringLiteral("Percentage")) || invalidated.contains(QStringLiteral("Percentage")))
             applyBattery(changed);
         return;
     }
     if (interfaceName != QLatin1String(kDeviceIface))
         return;
-    d->applyProps(changed);
+
+    BluetoothDeviceChangeFlags changes = d->standalone->store.applyDeviceProperties(d->standalone->handle, changed);
     if (!invalidated.isEmpty()) {
-        d->clearInvalidated(invalidated);
-        // A bare RSSI drop is the common discovery case and is already handled
-        // by clearInvalidated; re-fetching only to find RSSI still absent is
-        // pure overhead, so re-fetch only when something else was invalidated.
+        changes |= d->standalone->store.clearInvalidatedDeviceProperties(d->standalone->handle, invalidated);
         const bool onlyRssi = invalidated.size() == 1 && invalidated.contains(QLatin1String("RSSI"));
         if (!onlyRssi)
-            d->requestAll();
+            d->requestStandaloneAll();
     }
-}
-
-int BluetoothDevice::batteryPercentage() const
-{
-    return d->batteryPercentage;
-}
-void BluetoothDevice::applyBattery(const QVariantMap& properties)
-{
-    bool valid = false;
-    const int value = properties.value(QStringLiteral("Percentage")).toInt(&valid);
-    d->setField(d->batteryPercentage, valid && value >= 0 && value <= 100 ? value : -1,
-                &BluetoothDevice::batteryPercentageChanged);
+    emitChanges(changes);
 }
 
 } // namespace PhosphorServiceBluetooth

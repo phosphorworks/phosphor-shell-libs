@@ -5,6 +5,8 @@
 
 #include <PhosphorServiceBluetooth/phosphorservicebluetooth_export.h>
 
+#include <PhosphorServiceBluetooth/BluetoothStore.h>
+
 #include <QObject>
 #include <QString>
 #include <QVariantMap>
@@ -14,6 +16,8 @@
 class QDBusConnection;
 
 namespace PhosphorServiceBluetooth {
+
+class BluetoothHost;
 
 /**
  * @brief One BlueZ adapter (`org.bluez.Adapter1`), e.g. `/org/bluez/hci0`.
@@ -89,6 +93,14 @@ private Q_SLOTS:
                                 const QStringList& invalidated);
 
 private:
+    friend class BluetoothHost;
+
+    BluetoothAdapter(BluetoothHost* host, BluetoothAdapterHandle handle, const QString& dbusPath, QObject* parent);
+    void emitChanges(BluetoothAdapterChangeFlags changes);
+    void detachWithSnapshot(const BluetoothStore& store, BluetoothAdapterHandle handle);
+    void attachDetachedSnapshot(const BluetoothAdapterCold& cold, uint8_t flags);
+    void detachFromHost() noexcept;
+
     Q_DISABLE_COPY_MOVE(BluetoothAdapter)
     class Private;
     std::unique_ptr<Private> d;

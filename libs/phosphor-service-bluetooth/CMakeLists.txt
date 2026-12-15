@@ -73,6 +73,7 @@ set(phosphorservicebluetooth_public_HDRS
     include/PhosphorServiceBluetooth/BluetoothDevice.h
     include/PhosphorServiceBluetooth/BluetoothDeviceModel.h
     include/PhosphorServiceBluetooth/BluetoothHost.h
+    include/PhosphorServiceBluetooth/BluetoothStore.h
 )
 
 set(phosphorservicebluetooth_SRCS
@@ -83,6 +84,7 @@ set(phosphorservicebluetooth_SRCS
     src/bluetoothdevice.cpp
     src/bluetoothdevicemodel.cpp
     src/bluetoothhost.cpp
+    src/bluetoothstore.cpp
 )
 
 if(NOT COMMAND phosphor_install_targets)

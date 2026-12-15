@@ -10,6 +10,7 @@
 #include <PhosphorServiceBluetooth/QmlRegistration.h>
 
 #include <QAbstractItemModel>
+#include <QAbstractItemModelTester>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusMetaType>
@@ -17,6 +18,7 @@
 #include <QDBusPendingCall>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -549,6 +551,143 @@ private Q_SLOTS:
 
         bus.unregisterObject(BluetoothAgent::agentPath());
         bus.unregisterService(service);
+    }
+
+    void testModelsUnderTesterAndRowsAboutToBeRemovedSnapshot()
+    {
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        if (!bus.isConnected())
+            QSKIP("no session bus available");
+        const QString service = QStringLiteral("org.phosphor_works.Test.RemovalSnapshot");
+        QVERIFY(bus.registerService(service));
+        const auto unregService = qScopeGuard([&bus, &service]() {
+            bus.unregisterService(service);
+        });
+
+        FakeBluez fake;
+        fake.objects.insert(QDBusObjectPath(QLatin1String(kAdapterPath)),
+                            InterfaceMap{{QLatin1String(kAdapterIface), adapterProps()}});
+        fake.objects.insert(
+            QDBusObjectPath(QLatin1String(kDevicePath)),
+            InterfaceMap{{QLatin1String(kDeviceIface), deviceProps()},
+                         {QStringLiteral("org.bluez.Battery1"), {{QStringLiteral("Percentage"), uchar(40)}}}});
+        QVERIFY(bus.registerObject(QStringLiteral("/"), &fake,
+                                   QDBusConnection::ExportAdaptors | QDBusConnection::ExportAllContents));
+        const auto unregObject = qScopeGuard([&bus]() {
+            bus.unregisterObject(QStringLiteral("/"));
+        });
+
+        BluetoothHost host(bus, service);
+        BluetoothAdapterModel adapterModel;
+        BluetoothDeviceModel deviceModel;
+        QAbstractItemModelTester adapterTester(&adapterModel);
+        QAbstractItemModelTester deviceTester(&deviceModel);
+        adapterModel.setHost(&host);
+        deviceModel.setHost(&host);
+
+        QTRY_COMPARE(adapterModel.rowCount(), 1);
+        QTRY_COMPARE(deviceModel.rowCount(), 1);
+
+        // Verify refresh() updates Battery1 percentage on an already-known device.
+        fake.objects[QDBusObjectPath(QLatin1String(kDevicePath))][QStringLiteral("org.bluez.Battery1")] = {
+            {QStringLiteral("Percentage"), uchar(91)}};
+        host.refresh();
+        QTRY_COMPARE(host.store().deviceBatteryPercentage(host.store().deviceAtRow(0)), std::optional<int>{91});
+
+        // Verify pre-reset data() resolves old host handles during modelAboutToBeReset() on setHost().
+        BluetoothHost otherHost(bus, QStringLiteral("org.phosphor_works.Test.AbsentOtherReset"));
+        QString preResetName;
+        QObject resetCtx;
+        connect(&deviceModel, &QAbstractItemModel::modelAboutToBeReset, &resetCtx, [&]() {
+            if (deviceModel.rowCount() > 0)
+                preResetName = deviceModel.data(deviceModel.index(0), BluetoothDeviceModel::NameRole).toString();
+        });
+        deviceModel.setHost(&otherHost);
+        QCOMPARE(preResetName, QStringLiteral("Test Headset"));
+        QCOMPARE(deviceModel.rowCount(), 0);
+        deviceModel.setHost(&host);
+        QCOMPARE(deviceModel.rowCount(), 1);
+
+        // Verify rowsAboutToBeRemoved serves custom roles and lazy DeviceRole even before deviceAt() is called.
+        QString removingName;
+        QString removingDevicePath;
+        QObject ctx;
+        connect(&deviceModel, &QAbstractListModel::rowsAboutToBeRemoved, &ctx, [&](const QModelIndex&, int first, int) {
+            const QModelIndex idx = deviceModel.index(first);
+            removingName = deviceModel.data(idx, BluetoothDeviceModel::NameRole).toString();
+            auto* obj = deviceModel.data(idx, BluetoothDeviceModel::DeviceRole).value<QObject*>();
+            if (auto* dev = qobject_cast<BluetoothDevice*>(obj))
+                removingDevicePath = dev->dbusPath();
+        });
+
+        // Verify live PropertiesChanged reaches the model on a non-default service name.
+        fake.emitPropertiesChanged(QLatin1String(kDevicePath), QLatin1String(kDeviceIface),
+                                   {{QStringLiteral("RSSI"), -48}});
+        QTRY_COMPARE(deviceModel.data(deviceModel.index(0), BluetoothDeviceModel::RssiRole).toInt(), -48);
+
+        fake.emitInterfacesRemoved(QLatin1String(kAdapterPath), {QLatin1String(kAdapterIface)});
+        QTRY_COMPARE(deviceModel.rowCount(), 0);
+        QCOMPARE(adapterModel.rowCount(), 0);
+        QCOMPARE(removingName, QStringLiteral("Test Headset"));
+        QCOMPARE(removingDevicePath, QLatin1String(kDevicePath));
+    }
+
+    void testReentrantHostDeleteAndSiblingModelSwitchAreSafe()
+    {
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        if (!bus.isConnected())
+            QSKIP("no session bus available");
+        const QString service = QStringLiteral("org.phosphor_works.Test.ReentrantDelete");
+        QVERIFY(bus.registerService(service));
+        const auto unregService = qScopeGuard([&bus, &service]() {
+            bus.unregisterService(service);
+        });
+
+        FakeBluez fake;
+        fake.objects.insert(QDBusObjectPath(QLatin1String(kAdapterPath)),
+                            InterfaceMap{{QLatin1String(kAdapterIface), adapterProps()}});
+        fake.objects.insert(QDBusObjectPath(QLatin1String(kDevicePath)),
+                            InterfaceMap{{QLatin1String(kDeviceIface), deviceProps()}});
+        QVERIFY(bus.registerObject(QStringLiteral("/"), &fake,
+                                   QDBusConnection::ExportAdaptors | QDBusConnection::ExportAllContents));
+        const auto unregObject = qScopeGuard([&bus]() {
+            bus.unregisterObject(QStringLiteral("/"));
+        });
+
+        auto doomedHost = std::make_unique<BluetoothHost>(bus, service);
+        auto otherHost = std::make_unique<BluetoothHost>(bus, QStringLiteral("org.phosphor_works.Test.AbsentOther"));
+        auto doomedModel = std::make_unique<BluetoothDeviceModel>();
+        BluetoothDeviceModel siblingModel;
+        doomedModel->setHost(doomedHost.get());
+        siblingModel.setHost(doomedHost.get());
+
+        QTRY_COMPARE(doomedModel->rowCount(), 1);
+        QCOMPARE(siblingModel.rowCount(), 1);
+
+        QObject ctx;
+        connect(doomedModel.get(), &QAbstractListModel::rowsRemoved, &ctx, [&]() {
+            siblingModel.setHost(otherHost.get());
+            doomedModel.reset();
+            doomedHost.reset();
+        });
+
+        fake.emitInterfacesRemoved(QLatin1String(kDevicePath), {QLatin1String(kDeviceIface)});
+        QTRY_COMPARE(doomedHost.get(), nullptr);
+        QCOMPARE(doomedModel.get(), nullptr);
+        QCOMPARE(siblingModel.host(), otherHost.get());
+        QCOMPARE(siblingModel.rowCount(), 0);
+
+        // Verify destroying target BluetoothHost during BluetoothAdapterModel::setHost modelAboutToBeReset is safe.
+        auto transientTarget =
+            std::make_unique<BluetoothHost>(bus, QStringLiteral("org.phosphor_works.Test.TransientTarget"));
+        BluetoothAdapterModel adapterModel;
+        QObject targetCtx;
+        connect(&adapterModel, &QAbstractItemModel::modelAboutToBeReset, &targetCtx, [&]() {
+            transientTarget.reset();
+        });
+        adapterModel.setHost(transientTarget.get());
+        QCOMPARE(adapterModel.host(), nullptr);
+        QCOMPARE(adapterModel.rowCount(), 0);
     }
 };
 

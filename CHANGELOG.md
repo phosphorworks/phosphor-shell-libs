@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-service-bluetooth: `BluetoothStore`, `BluetoothAdapterHandle`, and `BluetoothDeviceHandle`. BlueZ adapter
+  and device state now live in a QObject-free store with dual generational slot maps and dense hot/cold arrays.
+  It runs single-pass property updates and `std::pmr` cascade and filter queries, and `BluetoothHost::store()` exposes
+  read-only access.
 - phosphor-shell-widgets: `AudioSpectrum::sampleAt()` QML read helper and internal `AudioSpectrumStore` with
   `SpectrumConsumerHandle`. Sanitized spectrum samples now sit in a fixed inline array and consumer lifetimes live in
   a QObject-free generational slot map.
@@ -33,6 +37,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-service-bluetooth: `BluetoothHost` now tracks property changes with one service-scoped `PropertiesChanged`
+  subscription and creates `BluetoothAdapter` and `BluetoothDevice` facades lazily. `BluetoothAdapterModel` and
+  `BluetoothDeviceModel` read directly from `BluetoothStore` through generational handles, so their member layouts
+  changed and the ABI breaks. Rebuild code that uses them.
 - phosphor-shell-lock: `KeyboardState` compiles keymaps directly from a `std::string_view` buffer and caches layout
   names and the Caps Lock modifier index on load. Modifier updates no longer decode UTF-8 or look up modifier names.
 - phosphor-shell-widgets: `AudioSpectrum` now delegates sample storage and consumer tracking to `AudioSpectrumStore`

@@ -7,15 +7,15 @@
 
 #include <PhosphorServiceBluetooth/BluetoothAdapter.h>
 #include <PhosphorServiceBluetooth/BluetoothHost.h>
+#include <PhosphorServiceBluetooth/BluetoothStore.h>
 
 #include <QAbstractListModel>
 
+#include <vector>
+
 namespace PhosphorServiceBluetooth {
 
-/// List model over a BluetoothHost's adapters. Bind `host`, then drive a
-/// Repeater/ListView off the rows. The model keeps a local row mirror so its
-/// begin/end-insert/remove transactions always straddle the actual mutation
-/// regardless of when the host emits adapterAdded/adapterRemoved.
+/// List model over a BluetoothHost's adapters backed directly by BluetoothStore.
 class PHOSPHORSERVICEBLUETOOTH_EXPORT BluetoothAdapterModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -50,22 +50,16 @@ Q_SIGNALS:
     void hostChanged();
     void countChanged();
 
-private Q_SLOTS:
-    void onAdapterAdded(PhosphorServiceBluetooth::BluetoothAdapter* adapter);
-    void onAdapterRemoved(PhosphorServiceBluetooth::BluetoothAdapter* adapter);
-    void onAdapterDataChanged(PhosphorServiceBluetooth::BluetoothAdapter* adapter, const QList<int>& roles);
-
 private:
-    void connectAdapter(BluetoothAdapter* adapter);
+    friend class BluetoothHost;
+
+    void onHandleAdded(BluetoothAdapterHandle handle);
+    void onHandleRemoved(BluetoothAdapterHandle handle, uint32_t rowHint);
+    void onHandleChanged(BluetoothAdapterHandle handle, uint32_t rowHint, BluetoothAdapterChangeFlags changes);
+    void onHostDestroyed();
 
     BluetoothHost* m_host = nullptr;
-    // Row mirror of host-owned BluetoothAdapter pointers; rowCount/data index
-    // into this list. The model does NOT own these objects and never deletes
-    // them. Safe against dangling because BluetoothHost emits adapterRemoved
-    // before destroying an adapter, and QObject::destroyed fires before the
-    // host's children are deleted (the host-destroyed lambda clears m_rows
-    // while every pointer is still valid).
-    QList<BluetoothAdapter*> m_rows;
+    std::vector<BluetoothAdapterHandle> m_handles;
 };
 
 } // namespace PhosphorServiceBluetooth

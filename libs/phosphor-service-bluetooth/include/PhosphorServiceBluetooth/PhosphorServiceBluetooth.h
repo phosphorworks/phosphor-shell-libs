@@ -7,23 +7,18 @@
  * @file PhosphorServiceBluetooth.h
  * @brief Umbrella header for the PhosphorServiceBluetooth library.
  *
- * PhosphorServiceBluetooth exposes `org.bluez` (system bus) as Qt/QML-
- * friendly types for Phosphor-based desktop shells. The library has no UI
- * of its own. BlueZ is ObjectManager-rooted, so the library is built on
- * `PhosphorDBus::ObjectManager` for adapter / device enumeration and acts
- * as a D-Bus server for the pairing agent (`org.bluez.Agent1`).
+ * Exposes BlueZ (`org.bluez`) adapters, devices, and the pairing agent
+ * (`org.bluez.Agent1`) as Qt/QML types backed by the QObject-free
+ * `BluetoothStore`. This library has no UI.
  *
  * Shells consume:
- *   - `BluetoothHost`: the facade for adapter / device enumeration plus the
- *     pairing-agent request signals.
- *   - `BluetoothAdapter` + `BluetoothAdapterModel`: per-adapter state and
- *     the discovery / power write surface.
- *   - `BluetoothDevice` + `BluetoothDeviceModel`: per-device state and the
- *     pair / connect / trust write surface.
- * and render however they like.
- *
- * Built on the generic `PhosphorDBus::Client` async helper and
- * `PhosphorDBus::ObjectManager`.
+ *   - `BluetoothHost`: enumerates adapters and devices, exposes `store()`,
+ *     and registers the pairing agent.
+ *   - `BluetoothStore`: read-only data-oriented adapter and device tables.
+ *   - `BluetoothAdapter` and `BluetoothAdapterModel`: per-adapter state and
+ *     write surface.
+ *   - `BluetoothDevice` and `BluetoothDeviceModel`: per-device state and
+ *     write surface.
  */
 
 #include <PhosphorServiceBluetooth/BluetoothAdapter.h>
@@ -32,4 +27,5 @@
 #include <PhosphorServiceBluetooth/BluetoothDevice.h>
 #include <PhosphorServiceBluetooth/BluetoothDeviceModel.h>
 #include <PhosphorServiceBluetooth/BluetoothHost.h>
+#include <PhosphorServiceBluetooth/BluetoothStore.h>
 #include <PhosphorServiceBluetooth/QmlRegistration.h>
