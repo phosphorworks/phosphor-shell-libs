@@ -9,13 +9,14 @@
  *
  * PhosphorServiceUPower exposes `org.freedesktop.UPower` (system bus)
  * as Qt/QML-friendly types (`UPowerHost`, `UPowerDevice`,
- * `UPowerDeviceModel`) for Phosphor-based desktop shells. The library
- * has no UI of its own; shells consume the host's `onBattery` /
- * `displayDevice` properties and the model's per-device rows and
- * render however they like.
+ * `UPowerDeviceModel`) backed by the QObject-free `UPowerStore` for
+ * Phosphor-based desktop shells. The library has no UI of its own. Shells
+ * consume the host's `onBattery` / `displayDevice` properties and the model's
+ * per-device rows and render however they like.
  */
 
 #include <PhosphorServiceUPower/UPowerDevice.h>
-#include <PhosphorServiceUPower/UPowerHost.h>
 #include <PhosphorServiceUPower/UPowerDeviceModel.h>
+#include <PhosphorServiceUPower/UPowerHost.h>
+#include <PhosphorServiceUPower/UPowerStore.h>
 #include <PhosphorServiceUPower/QmlRegistration.h>

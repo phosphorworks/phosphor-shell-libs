@@ -3,14 +3,17 @@
 
 #include <PhosphorServiceUPower/UPowerDevice.h>
 
+#include "upowerhost_p.h"
+
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QLoggingCategory>
+#include <QPointer>
 
-#include <type_traits>
+#include <utility>
 
 Q_LOGGING_CATEGORY(lcUPowerDevice, "phosphor.service.upower.device")
 
@@ -22,268 +25,387 @@ constexpr auto kPropsIface = "org.freedesktop.DBus.Properties";
 
 namespace PhosphorServiceUPower {
 
+static_assert(static_cast<int>(UPowerDeviceState::Unknown) == static_cast<int>(UPowerDevice::UnknownState));
+static_assert(static_cast<int>(UPowerDeviceState::Charging) == static_cast<int>(UPowerDevice::Charging));
+static_assert(static_cast<int>(UPowerDeviceState::Discharging) == static_cast<int>(UPowerDevice::Discharging));
+static_assert(static_cast<int>(UPowerDeviceState::Empty) == static_cast<int>(UPowerDevice::Empty));
+static_assert(static_cast<int>(UPowerDeviceState::FullyCharged) == static_cast<int>(UPowerDevice::FullyCharged));
+static_assert(static_cast<int>(UPowerDeviceState::PendingCharge) == static_cast<int>(UPowerDevice::PendingCharge));
+static_assert(static_cast<int>(UPowerDeviceState::PendingDischarge)
+              == static_cast<int>(UPowerDevice::PendingDischarge));
+
+static_assert(static_cast<int>(UPowerDeviceType::Unknown) == static_cast<int>(UPowerDevice::UnknownType));
+static_assert(static_cast<int>(UPowerDeviceType::LinePower) == static_cast<int>(UPowerDevice::LinePower));
+static_assert(static_cast<int>(UPowerDeviceType::Battery) == static_cast<int>(UPowerDevice::Battery));
+static_assert(static_cast<int>(UPowerDeviceType::BluetoothGeneric) == static_cast<int>(UPowerDevice::BluetoothGeneric));
+
 class UPowerDevice::Private
 {
 public:
     UPowerDevice* owner = nullptr;
-    QString path;
-    QDBusConnection bus = QDBusConnection::systemBus();
+
+    // Host-backed facade state (null/invalid for standalone instances).
+    QPointer<UPowerHost> host;
+    UPowerDeviceHandle handle;
+
+    // Standalone state (also holds last snapshot if detached from host).
+    QDBusConnection bus = QDBusConnection(QString());
     QString service = QLatin1String(kService);
+    UPowerDeviceHot hot;
+    UPowerDeviceCold cold;
 
-    qreal percentage = 0.0;
-    DeviceState state = UnknownState;
-    DeviceType type = UnknownType;
-    qint64 timeToEmpty = 0;
-    qint64 timeToFull = 0;
-    qreal energy = 0.0;
-    // Mirrors UPower's `EnergyFull` D-Bus property. Publicly exposed as
-    // `energyCapacity()` / `energyCapacityChanged` (the QML-facing name
-    // matches the UPower KCM and battery-meter conventions).
-    qreal energyFull = 0.0;
-    qreal energyFullDesign = 0.0;
-    qreal energyRate = 0.0;
-    QString nativePath;
-    QString model;
-    QString iconName;
-    bool powerSupply = false;
-    bool isPresent = false;
-
-    // Assigns `val` to `field` and emits `signal` on the owner if and
-    // only if the value actually moved. The qreal path uses
-    // qFuzzyCompare with a +1.0 offset (the canonical Qt idiom for
-    // fuzzy-compare-near-zero).
-    template<typename T, typename Signal>
-    static void setField(T& field, T val, Signal signal, UPowerDevice* o)
+    [[nodiscard]] bool isHostBacked() const noexcept
     {
-        if constexpr (std::is_same_v<T, qreal>) {
-            if (qFuzzyCompare(field + 1.0, val + 1.0))
-                return;
-        } else {
-            if (field == val)
-                return;
-        }
-        field = val;
-        Q_EMIT(o->*signal)();
+        return host != nullptr && handle.isValid();
     }
 
-    // Async GetAll on the Properties interface: one round trip for the
-    // whole device, never blocking the calling thread. The watcher is
-    // parented to `owner` so an in-flight reply cancels cleanly if the
-    // device is removed.
-    void requestAll()
+    void detachFromHost(const UPowerDeviceHot* hotSnapshot = nullptr, const UPowerDeviceCold* coldSnapshot = nullptr)
     {
-        QDBusMessage msg =
-            QDBusMessage::createMethodCall(service, path, QLatin1String(kPropsIface), QStringLiteral("GetAll"));
+        if (hotSnapshot) {
+            hot = *hotSnapshot;
+        } else if (host && handle.isValid()) {
+            if (const UPowerDeviceHot* h = host->store().hot(handle)) {
+                hot = *h;
+            }
+        }
+        if (coldSnapshot) {
+            cold = *coldSnapshot;
+        } else if (host && handle.isValid()) {
+            if (const UPowerDeviceCold* c = host->store().cold(handle)) {
+                cold = *c;
+            }
+        }
+        host.clear();
+        handle = {};
+    }
+
+    void emitChangeMask(UPowerDeviceChangeMask mask) const
+    {
+        if (mask == UPowerDeviceChangeNone) {
+            return;
+        }
+        QPointer<UPowerDevice> selfGuard(owner);
+        auto emitIf = [&](UPowerDeviceChangeFlag flag, void (UPowerDevice::*signal)()) -> bool {
+            if ((mask & flag) == 0u) {
+                return true;
+            }
+            Q_EMIT(owner->*signal)();
+            return !selfGuard.isNull();
+        };
+
+        if (!emitIf(UPowerDeviceChangePercentage, &UPowerDevice::percentageChanged)) {
+            return;
+        }
+        if (!emitIf(UPowerDeviceChangeEnergy, &UPowerDevice::energyChanged)) {
+            return;
+        }
+        if (!emitIf(UPowerDeviceChangeEnergyCapacity, &UPowerDevice::energyCapacityChanged)) {
+            return;
+        }
+        if (!emitIf(UPowerDeviceChangeEnergyFullDesign, &UPowerDevice::energyFullDesignChanged)) {
+            return;
+        }
+        if (!emitIf(UPowerDeviceChangeEnergyRate, &UPowerDevice::energyRateChanged)) {
+            return;
+        }
+        if (!emitIf(UPowerDeviceChangeNativePath, &UPowerDevice::nativePathChanged)) {
+            return;
+        }
+        if (!emitIf(UPowerDeviceChangeModel, &UPowerDevice::modelChanged)) {
+            return;
+        }
+        if (!emitIf(UPowerDeviceChangeIconName, &UPowerDevice::iconNameChanged)) {
+            return;
+        }
+        if (!emitIf(UPowerDeviceChangeIsPresent, &UPowerDevice::isPresentChanged)) {
+            return;
+        }
+        if (!emitIf(UPowerDeviceChangeType, &UPowerDevice::typeChanged)) {
+            return;
+        }
+        if (!emitIf(UPowerDeviceChangePowerSupply, &UPowerDevice::powerSupplyChanged)) {
+            return;
+        }
+        if (!emitIf(UPowerDeviceChangeState, &UPowerDevice::stateChanged)) {
+            return;
+        }
+        if (!emitIf(UPowerDeviceChangeTimeToEmpty, &UPowerDevice::timeToEmptyChanged)) {
+            return;
+        }
+        if (!emitIf(UPowerDeviceChangeTimeToFull, &UPowerDevice::timeToFullChanged)) {
+            return;
+        }
+        if (!emitIf(UPowerDeviceChangeIsLaptopBattery, &UPowerDevice::isLaptopBatteryChanged)) {
+            return;
+        }
+        (void)emitIf(UPowerDeviceChangeHealthPercentage, &UPowerDevice::healthPercentageChanged);
+    }
+
+    void requestAllStandalone()
+    {
+        QDBusMessage msg = QDBusMessage::createMethodCall(service, cold.dbusPath, QLatin1String(kPropsIface),
+                                                          QStringLiteral("GetAll"));
         msg << QLatin1String(kDeviceIface);
         auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(msg), owner);
         QObject::connect(watcher, &QDBusPendingCallWatcher::finished, owner, [this](QDBusPendingCallWatcher* call) {
             call->deleteLater();
             const QDBusPendingReply<QVariantMap> reply = *call;
             if (reply.isError()) {
-                qCDebug(lcUPowerDevice) << "GetAll failed for" << path << ":" << reply.error().message();
+                qCDebug(lcUPowerDevice) << "GetAll failed for" << cold.dbusPath << ":" << reply.error().message();
                 return;
             }
-            applyProps(reply.value());
+            const UPowerDeviceChangeMask mask = UPowerStore::applyPropertiesToValues(hot, cold, reply.value());
+            emitChangeMask(mask);
         });
     }
-
-    // Applies a device-interface property map. Works for both a full
-    // GetAll reply and a partial PropertiesChanged `changed` map; every
-    // field is gated on isValid().
-    void applyProps(const QVariantMap& props)
-    {
-        // Snapshot derived state up front so we can detect transitions
-        // caused by ANY of their inputs (isLaptopBattery depends on both
-        // `type` and `powerSupply`; healthPercentage on the energy pair).
-        const bool oldIsLaptop = (type == Battery && powerSupply);
-        const qreal oldHealth = owner->healthPercentage();
-
-        auto val = [&props](const char* name) -> QVariant {
-            return props.value(QLatin1String(name));
-        };
-        QVariant v;
-
-        if ((v = val("Percentage")).isValid())
-            setField(percentage, v.toDouble(), &UPowerDevice::percentageChanged, owner);
-        if ((v = val("Energy")).isValid())
-            setField(energy, v.toDouble(), &UPowerDevice::energyChanged, owner);
-        if ((v = val("EnergyFull")).isValid())
-            setField(energyFull, v.toDouble(), &UPowerDevice::energyCapacityChanged, owner);
-        if ((v = val("EnergyFullDesign")).isValid())
-            setField(energyFullDesign, v.toDouble(), &UPowerDevice::energyFullDesignChanged, owner);
-        if ((v = val("EnergyRate")).isValid())
-            setField(energyRate, v.toDouble(), &UPowerDevice::energyRateChanged, owner);
-        if ((v = val("NativePath")).isValid())
-            setField(nativePath, v.toString(), &UPowerDevice::nativePathChanged, owner);
-        if ((v = val("Model")).isValid())
-            setField(model, v.toString(), &UPowerDevice::modelChanged, owner);
-        if ((v = val("IconName")).isValid())
-            setField(iconName, v.toString(), &UPowerDevice::iconNameChanged, owner);
-        if ((v = val("IsPresent")).isValid())
-            setField(isPresent, v.toBool(), &UPowerDevice::isPresentChanged, owner);
-
-        // Type goes BEFORE PowerSupply as a defensive ordering choice.
-        // The actual no-transient guarantee comes from
-        // `UPowerDeviceModel::connectDevice` hooking IsLaptopBatteryRole
-        // onto the device's own `isLaptopBatteryChanged` signal (which
-        // fires from the end-of-batch snapshot/post-compare below)
-        // rather than from the raw typeChanged / powerSupplyChanged
-        // pair. With that wiring the role re-dispatches exactly once
-        // per real derived transition, regardless of assignment order
-        // within the batch.
-        if ((v = val("Type")).isValid()) {
-            const uint raw = v.toUInt();
-            // UPower DeviceType range is 0..28 today. Anything outside
-            // that range is either a future-protocol value or a
-            // misbehaving daemon; fall back to UnknownType rather than
-            // casting to an enumerator we don't declare.
-            const DeviceType nt =
-                (raw <= static_cast<uint>(BluetoothGeneric)) ? static_cast<DeviceType>(raw) : UnknownType;
-            setField(type, nt, &UPowerDevice::typeChanged, owner);
-        }
-        if ((v = val("PowerSupply")).isValid())
-            setField(powerSupply, v.toBool(), &UPowerDevice::powerSupplyChanged, owner);
-
-        if ((v = val("State")).isValid()) {
-            const uint raw = v.toUInt();
-            // Mirror the Type clamp.
-            const DeviceState ns =
-                (raw <= static_cast<uint>(PendingDischarge)) ? static_cast<DeviceState>(raw) : UnknownState;
-            setField(state, ns, &UPowerDevice::stateChanged, owner);
-        }
-        if ((v = val("TimeToEmpty")).isValid())
-            setField(timeToEmpty, v.toLongLong(), &UPowerDevice::timeToEmptyChanged, owner);
-        if ((v = val("TimeToFull")).isValid())
-            setField(timeToFull, v.toLongLong(), &UPowerDevice::timeToFullChanged, owner);
-
-        // Derived-state transitions are emitted only on an actual
-        // change. The end-of-batch snapshot/post-compare catches
-        // cross-field transitions that no single per-field assignment
-        // can detect on its own: isLaptopBattery depends on both type
-        // AND powerSupply, healthPercentage on energyFull AND
-        // energyFullDesign.
-        if (oldIsLaptop != (type == Battery && powerSupply))
-            Q_EMIT owner->isLaptopBatteryChanged();
-        const qreal newHealth = owner->healthPercentage();
-        if (!qFuzzyCompare(oldHealth + 1.0, newHealth + 1.0))
-            Q_EMIT owner->healthPercentageChanged();
-    }
 };
+
+UPowerDevice::UPowerDevice(UPowerHost* host, UPowerDeviceHandle handle, QObject* parent)
+    : QObject(parent)
+    , d(std::make_unique<Private>())
+{
+    d->owner = this;
+    d->host = host;
+    d->handle = handle;
+}
 
 UPowerDevice::UPowerDevice(const QString& dbusPath, QObject* parent)
     : UPowerDevice(dbusPath, QDBusConnection::systemBus(), QLatin1String(kService), parent)
 {
 }
+
 UPowerDevice::UPowerDevice(const QString& dbusPath, const QDBusConnection& bus, const QString& service, QObject* parent)
     : QObject(parent)
     , d(std::make_unique<Private>())
 {
     d->owner = this;
-    d->path = dbusPath;
+    d->cold.dbusPath = dbusPath;
     d->bus = bus;
     d->service = service;
 
     if (!d->bus.isConnected()) {
-        // Parallels the UPowerHost guard. A device constructed against
-        // a disconnected bus stays a permanent-zero stub; log so the
-        // symptom (battery widget always at 0%) is debuggable from a
-        // single journal line.
         qCWarning(lcUPowerDevice) << "system bus unavailable; device inert:" << dbusPath;
         return;
     }
     const bool ok =
         d->bus.connect(d->service, dbusPath, QLatin1String(kPropsIface), QStringLiteral("PropertiesChanged"), this,
                        SLOT(_q_onPropertiesChanged(QString, QVariantMap, QStringList)));
-    if (!ok)
+    if (!ok) {
         qCWarning(lcUPowerDevice) << "PropertiesChanged subscription failed for" << dbusPath;
+    }
 
-    d->requestAll();
+    d->requestAllStandalone();
 }
 
 UPowerDevice::~UPowerDevice() = default;
 
+UPowerDeviceHandle UPowerDevice::handle() const
+{
+    return d->handle;
+}
+
 QString UPowerDevice::dbusPath() const
 {
-    return d->path;
+    if (d->isHostBacked()) {
+        if (const UPowerDeviceCold* c = d->host->store().cold(d->handle)) {
+            return c->dbusPath;
+        }
+    }
+    return d->cold.dbusPath;
 }
+
 qreal UPowerDevice::percentage() const
 {
-    return d->percentage;
+    if (d->isHostBacked()) {
+        if (const UPowerDeviceHot* h = d->host->store().hot(d->handle)) {
+            return h->percentage;
+        }
+    }
+    return d->hot.percentage;
 }
+
 UPowerDevice::DeviceState UPowerDevice::state() const
 {
-    return d->state;
+    if (d->isHostBacked()) {
+        if (const UPowerDeviceHot* h = d->host->store().hot(d->handle)) {
+            return static_cast<DeviceState>(h->state);
+        }
+    }
+    return static_cast<DeviceState>(d->hot.state);
 }
+
 UPowerDevice::DeviceType UPowerDevice::type() const
 {
-    return d->type;
+    if (d->isHostBacked()) {
+        if (const UPowerDeviceHot* h = d->host->store().hot(d->handle)) {
+            return static_cast<DeviceType>(h->type);
+        }
+    }
+    return static_cast<DeviceType>(d->hot.type);
 }
+
 qreal UPowerDevice::timeToEmpty() const
 {
-    return static_cast<qreal>(d->timeToEmpty);
+    if (d->isHostBacked()) {
+        if (const UPowerDeviceHot* h = d->host->store().hot(d->handle)) {
+            return static_cast<qreal>(h->timeToEmpty);
+        }
+    }
+    return static_cast<qreal>(d->hot.timeToEmpty);
 }
+
 qreal UPowerDevice::timeToFull() const
 {
-    return static_cast<qreal>(d->timeToFull);
+    if (d->isHostBacked()) {
+        if (const UPowerDeviceHot* h = d->host->store().hot(d->handle)) {
+            return static_cast<qreal>(h->timeToFull);
+        }
+    }
+    return static_cast<qreal>(d->hot.timeToFull);
 }
+
 qreal UPowerDevice::energy() const
 {
-    return d->energy;
+    if (d->isHostBacked()) {
+        if (const UPowerDeviceHot* h = d->host->store().hot(d->handle)) {
+            return h->energy;
+        }
+    }
+    return d->hot.energy;
 }
+
 qreal UPowerDevice::energyCapacity() const
 {
-    return d->energyFull;
+    if (d->isHostBacked()) {
+        if (const UPowerDeviceHot* h = d->host->store().hot(d->handle)) {
+            return h->energyFull;
+        }
+    }
+    return d->hot.energyFull;
 }
+
 qreal UPowerDevice::energyFullDesign() const
 {
-    return d->energyFullDesign;
+    if (d->isHostBacked()) {
+        if (const UPowerDeviceHot* h = d->host->store().hot(d->handle)) {
+            return h->energyFullDesign;
+        }
+    }
+    return d->hot.energyFullDesign;
 }
+
 qreal UPowerDevice::energyRate() const
 {
-    return d->energyRate;
+    if (d->isHostBacked()) {
+        if (const UPowerDeviceHot* h = d->host->store().hot(d->handle)) {
+            return h->energyRate;
+        }
+    }
+    return d->hot.energyRate;
 }
+
 QString UPowerDevice::nativePath() const
 {
-    return d->nativePath;
+    if (d->isHostBacked()) {
+        if (const UPowerDeviceCold* c = d->host->store().cold(d->handle)) {
+            return c->nativePath;
+        }
+    }
+    return d->cold.nativePath;
 }
+
 QString UPowerDevice::model() const
 {
-    return d->model;
+    if (d->isHostBacked()) {
+        if (const UPowerDeviceCold* c = d->host->store().cold(d->handle)) {
+            return c->model;
+        }
+    }
+    return d->cold.model;
 }
+
 QString UPowerDevice::iconName() const
 {
-    return d->iconName;
+    if (d->isHostBacked()) {
+        if (const UPowerDeviceCold* c = d->host->store().cold(d->handle)) {
+            return c->iconName;
+        }
+    }
+    return d->cold.iconName;
 }
+
 bool UPowerDevice::powerSupply() const
 {
-    return d->powerSupply;
+    if (d->isHostBacked()) {
+        if (const UPowerDeviceHot* h = d->host->store().hot(d->handle)) {
+            return h->powerSupply();
+        }
+    }
+    return d->hot.powerSupply();
 }
+
 bool UPowerDevice::isPresent() const
 {
-    return d->isPresent;
+    if (d->isHostBacked()) {
+        if (const UPowerDeviceHot* h = d->host->store().hot(d->handle)) {
+            return h->isPresent();
+        }
+    }
+    return d->hot.isPresent();
 }
+
 bool UPowerDevice::isLaptopBattery() const
 {
-    return d->type == Battery && d->powerSupply;
+    if (d->isHostBacked()) {
+        if (const UPowerDeviceHot* h = d->host->store().hot(d->handle)) {
+            return h->isLaptopBattery();
+        }
+    }
+    return d->hot.isLaptopBattery();
 }
 
 qreal UPowerDevice::healthPercentage() const
 {
-    if (d->energyFullDesign <= 0.0)
-        return 0.0;
-    return (d->energyFull / d->energyFullDesign) * 100.0;
+    if (d->isHostBacked()) {
+        if (const UPowerDeviceHot* h = d->host->store().hot(d->handle)) {
+            return h->healthPercentage();
+        }
+    }
+    return d->hot.healthPercentage();
 }
 
 void UPowerDevice::_q_onPropertiesChanged(const QString& iface, const QVariantMap& changed,
                                           const QStringList& invalidated)
 {
-    if (iface != QLatin1String(kDeviceIface))
+    if (d->isHostBacked() || iface != QLatin1String(kDeviceIface)) {
         return;
-    d->applyProps(changed);
-    // Invalidated properties carry no value; re-fetch the whole
-    // interface asynchronously to pick them up.
-    if (!invalidated.isEmpty())
-        d->requestAll();
+    }
+    QPointer<UPowerDevice> selfGuard(this);
+    const UPowerDeviceChangeMask mask = UPowerStore::applyPropertiesToValues(d->hot, d->cold, changed);
+    d->emitChangeMask(mask);
+    if (selfGuard && !invalidated.isEmpty()) {
+        d->requestAllStandalone();
+    }
+}
+
+UPowerDevice* UPowerHostInternal::createHostFacade(UPowerHost* host, UPowerDeviceHandle handle)
+{
+    return new UPowerDevice(host, handle, host);
+}
+
+void UPowerHostInternal::detachFacade(UPowerDevice* device, const UPowerDeviceHot* hotSnapshot,
+                                      const UPowerDeviceCold* coldSnapshot)
+{
+    if (device && device->d) {
+        device->d->detachFromHost(hotSnapshot, coldSnapshot);
+    }
+}
+
+void UPowerHostInternal::emitFacadeChanges(UPowerDevice* device, UPowerDeviceChangeMask changes)
+{
+    if (device && device->d) {
+        device->d->emitChangeMask(changes);
+    }
 }
 
 } // namespace PhosphorServiceUPower

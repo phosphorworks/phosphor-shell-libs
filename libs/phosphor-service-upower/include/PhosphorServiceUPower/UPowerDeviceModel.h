@@ -10,6 +10,8 @@
 
 #include <QAbstractListModel>
 
+#include <memory>
+
 namespace PhosphorServiceUPower {
 
 class PHOSPHORSERVICEUPOWER_EXPORT UPowerDeviceModel : public QAbstractListModel
@@ -44,21 +46,9 @@ Q_SIGNALS:
     void hostChanged();
     void countChanged();
 
-private Q_SLOTS:
-    void onDeviceAdded(PhosphorServiceUPower::UPowerDevice* device);
-    void onDeviceRemoved(PhosphorServiceUPower::UPowerDevice* device);
-    void onDeviceDataChanged(PhosphorServiceUPower::UPowerDevice* device, const QList<int>& roles);
-
 private:
-    void connectDevice(UPowerDevice* device);
-
-    UPowerHost* m_host = nullptr;
-    // Row mirror owned by the model. rowCount and data index into this
-    // list, never the host's. Keeping a local mirror means the
-    // begin/end-insert/remove transaction boundaries always straddle
-    // the actual mutation regardless of when the host emits
-    // deviceAdded/deviceRemoved relative to its own list.
-    QList<UPowerDevice*> m_rows;
+    class Private;
+    std::unique_ptr<Private> d;
 };
 
 } // namespace PhosphorServiceUPower

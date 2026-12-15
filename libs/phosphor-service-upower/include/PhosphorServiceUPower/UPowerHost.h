@@ -6,6 +6,7 @@
 #include <PhosphorServiceUPower/phosphorserviceupower_export.h>
 
 #include <PhosphorServiceUPower/UPowerDevice.h>
+#include <PhosphorServiceUPower/UPowerStore.h>
 
 #include <QDBusObjectPath>
 #include <QList>
@@ -35,6 +36,7 @@ public:
     [[nodiscard]] QString error() const;
     Q_INVOKABLE void refresh();
 
+    [[nodiscard]] const UPowerStore& store() const;
     [[nodiscard]] bool onBattery() const;
     [[nodiscard]] UPowerDevice* displayDevice() const;
     [[nodiscard]] int deviceCount() const;
@@ -55,6 +57,7 @@ private Q_SLOTS:
     void _q_onDeviceRemoved(const QDBusObjectPath& path);
 
 private:
+    friend struct UPowerHostInternal;
     class Private;
     std::unique_ptr<Private> d;
 };

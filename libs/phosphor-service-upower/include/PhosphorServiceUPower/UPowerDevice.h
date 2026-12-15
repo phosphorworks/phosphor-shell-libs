@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <PhosphorServiceUPower/UPowerStore.h>
 #include <PhosphorServiceUPower/phosphorserviceupower_export.h>
 
 #include <QObject>
@@ -13,6 +14,9 @@
 class QDBusConnection;
 
 namespace PhosphorServiceUPower {
+
+class UPowerHost;
+struct UPowerHostInternal;
 
 class PHOSPHORSERVICEUPOWER_EXPORT UPowerDevice : public QObject
 {
@@ -93,6 +97,7 @@ public:
                  QObject* parent = nullptr);
     ~UPowerDevice() override;
 
+    [[nodiscard]] UPowerDeviceHandle handle() const;
     [[nodiscard]] QString dbusPath() const;
     [[nodiscard]] qreal percentage() const;
     [[nodiscard]] DeviceState state() const;
@@ -133,6 +138,9 @@ private Q_SLOTS:
     void _q_onPropertiesChanged(const QString& iface, const QVariantMap& changed, const QStringList& invalidated);
 
 private:
+    friend struct UPowerHostInternal;
+    UPowerDevice(UPowerHost* host, UPowerDeviceHandle handle, QObject* parent);
+
     class Private;
     std::unique_ptr<Private> d;
 };

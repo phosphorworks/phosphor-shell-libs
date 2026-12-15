@@ -46,3 +46,5 @@ endfunction()
 
 _phosphorserviceupower_test(test_phosphorserviceupower_smoke test_smoke.cpp)
 _phosphorserviceupower_test(test_phosphorserviceupower_host test_upower_host.cpp)
+_phosphorserviceupower_test(test_phosphorserviceupower_store test_upowerstore.cpp)
+_phosphorserviceupower_test(test_phosphorserviceupower_benchmark test_upower_benchmark.cpp)
