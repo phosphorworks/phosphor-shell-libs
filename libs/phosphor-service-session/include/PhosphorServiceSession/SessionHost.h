@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <PhosphorServiceSession/SessionStore.h>
 #include <PhosphorServiceSession/phosphorservicesession_export.h>
 
 #include <QObject>
@@ -78,6 +79,9 @@ public:
     [[nodiscard]] Availability canHibernate() const;
     [[nodiscard]] Availability canHybridSleep() const;
     [[nodiscard]] Availability canSuspendThenHibernate() const;
+
+    /// Read-only access to the QObject-free session state store.
+    [[nodiscard]] const SessionStore& store() const noexcept;
 
     /// Re-read every capability from logind. Called once at construction and
     /// exposed so the shell can refresh before opening a power menu, since the

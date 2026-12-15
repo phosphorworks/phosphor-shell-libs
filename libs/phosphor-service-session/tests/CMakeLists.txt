@@ -59,3 +59,9 @@ _phosphorservicesession_test(test_phosphorservicesession_qmlfacade test_qmlfacad
 # capability-gated refusal, inhibitor what/mode, the PrepareForSleep handshake,
 # and lock / terminate / session-signal surfacing. QSKIPs without a session bus.
 _phosphorservicesession_test(test_phosphorservicesession_sessionhost test_sessionhost.cpp)
+
+# QObject-free SessionStore unit tests: capability table, epochs, and sleep handshake.
+_phosphorservicesession_test(test_phosphorservicesession_store test_sessionstore.cpp)
+
+# CPU and heap-allocation benchmarks for capability queries, PrepareForSleep transitions, and SessionStore.
+_phosphorservicesession_test(test_phosphorservicesession_benchmark test_session_benchmark.cpp)

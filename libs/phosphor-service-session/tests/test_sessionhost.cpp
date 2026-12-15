@@ -487,6 +487,51 @@ private Q_SLOTS:
         QTRY_VERIFY(fdAtEof(manager.sleepInhibitorReadEnd)); // released: write end closed
     }
 
+    // Calling allowSleep() synchronously from an aboutToSleep() slot must release
+    // the inhibitor immediately and leave the handshake cleared (not re-arming the
+    // safety timer afterwards).
+    void synchronousAllowSleepInAboutToSleepCompletesHandshake()
+    {
+        FakeManager manager;
+        registerManager(manager);
+
+        SessionHost host(m_bus, QLatin1String(kService));
+        QSignalSpy about(&host, &SessionHost::aboutToSleep);
+        QObject::connect(&host, &SessionHost::aboutToSleep, &host, [&host]() {
+            host.allowSleep();
+        });
+
+        QTRY_VERIFY([&] {
+            manager.emitPrepareForSleep(true);
+            return about.count() >= 1;
+        }());
+        QVERIFY(!host.store().isSleepHandshakePending());
+        QVERIFY(!host.store().isSleepInhibitorHeld());
+        QTRY_VERIFY(fdAtEof(manager.sleepInhibitorReadEnd));
+    }
+
+    // Calling allowSleep() synchronously inside a prepareForSleep(false) resume slot
+    // while an inhibitor was still held must re-take a fresh sleep delay inhibitor.
+    void allowSleepInResumeSlotRetakesSleepInhibitor()
+    {
+        FakeManager manager;
+        registerManager(manager);
+
+        SessionHost host(m_bus, QLatin1String(kService));
+        QTRY_VERIFY(host.store().isSleepInhibitorHeld());
+
+        const int sleepDelayBefore = countInhibits(manager, QStringLiteral("sleep"), QStringLiteral("delay"));
+        QObject::connect(&host, &SessionHost::prepareForSleep, &host, [&host](bool beforeSleep) {
+            if (!beforeSleep) {
+                host.allowSleep();
+            }
+        });
+
+        manager.emitPrepareForSleep(false);
+        QTRY_VERIFY(countInhibits(manager, QStringLiteral("sleep"), QStringLiteral("delay")) > sleepDelayBefore);
+        QTRY_VERIFY(host.store().isSleepInhibitorHeld());
+    }
+
     // lock() resolves this session and calls Session.Lock; terminateSession()
     // calls Session.Terminate.
     void lockAndTerminateRouteToSession()

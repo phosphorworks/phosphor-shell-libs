@@ -32,7 +32,13 @@ the lock surface. Because the shell owns the session, it closes that race.
 
 | Type | Role |
 | --- | --- |
-| `SessionHost` | The logind session host. Each capability is an `Availability` `Q_PROPERTY` (`canSuspend`, `canPowerOff`, ...). The actions are invokables (`lock()`, `logout()`, `suspend()`, `reboot()`, `powerOff()`, ...), each gated by its capability. `allowSleep()` is for the lock-before-sleep handshake. Signals: `aboutToSleep` / `lockRequested` / `unlockRequested` / `prepareForSleep`. `interactive` selects whether actions send authentication through a polkit agent. It is a plain instantiable QML type, not a singleton. |
+| `SessionStore` | QObject-free, D-Bus-free state store for logind capabilities, generational refresh and inhibitor epochs, and `PrepareForSleep` transitions. |
+| `SessionHot` | 16-byte hot state block packing all seven capability bytes, state flags, and generational epochs. |
+| `SessionCold` | Cold string metadata holding the resolved logind session object path. |
+| `SessionAction` | Tagged enum indexing the seven `org.freedesktop.login1.Manager` power actions and their static `SessionActionSpec` metadata. |
+| `SessionAvailability` | Compact `uint8_t` capability enum (`Unknown`, `Yes`, `No`, `NotApplicable`, `Challenge`) parsed from logind `Can*` replies. |
+| `SleepTransition` | Value-type transition plan returned by `SessionStore` for `PrepareForSleep`, `allowSleep()`, and timeout edges. |
+| `SessionHost` | The logind session host. Each capability is an `Availability` `Q_PROPERTY` (`canSuspend`, `canPowerOff`, ...). The actions are invokables (`lock()`, `logout()`, `suspend()`, `reboot()`, `powerOff()`, ...), each gated by its capability. `allowSleep()` is for the lock-before-sleep handshake. Signals: `aboutToSleep` / `lockRequested` / `unlockRequested` / `prepareForSleep`. `interactive` selects whether actions send authentication through a polkit agent. `store()` exposes read-only access to `SessionStore`. It is a plain instantiable QML type, not a singleton. |
 | `SessionHost::Availability` | `Yes` / `No` / `NotApplicable` / `Challenge` / `Unknown`, parsed from the logind capability strings `yes` / `no` / `na` / `challenge`. The value is `Unknown` when logind is unreachable or the answer is not recognized. |
 
 ## Use
@@ -101,6 +107,8 @@ phosphor-service-session-cli suspend
 | Smoke harness | Registration idempotency, inert construction, and the slot logic of the handshake and the session signals. |
 | QML-engine facade load test | The QML module loads and the types work. |
 | Behavior test against an in-process fake logind Manager and Session | Capability parsing, action routing with the interactive flag, refusal when a capability is missing, the inhibitor what and mode, the `PrepareForSleep` handshake over the bus, and lock, terminate and signal handling. |
+| `SessionStore` unit test suite | Capability string parsing, action metadata table, generational refresh and inhibitor epochs, `PrepareForSleep` transitions, and safe reentrant destruction. |
+| CPU and allocation benchmark suite | Capability getter scans, `PrepareForSleep` dispatch, `SessionStore` parse and handshake cycles, and cross-DSO zero-allocation verification. |
 
 ## Design notes
 
@@ -132,7 +140,7 @@ phosphor-service-session-cli suspend
 ## Dependencies
 
 - `phosphor-dbus` (private link) for the system-bus `Client`, the signal subscriptions and the `Inhibit` fd call.
-- Qt6 >= 6.6 (Core, Qml, DBus). The CLI uses Qt6 Core only.
+- Qt6 >= 6.11 (Core, Qml, DBus). The CLI uses Qt6 Core only.
 - A running logind (`org.freedesktop.login1`) on the system bus for the live path. Without it, the library loads
   inert: the capabilities are `Unknown`, the actions do nothing and log a warning, and the library takes no
   inhibitors.

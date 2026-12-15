@@ -69,11 +69,13 @@ set(phosphorservicesession_public_HDRS
     include/PhosphorServiceSession/PhosphorServiceSession.h
     include/PhosphorServiceSession/QmlRegistration.h
     include/PhosphorServiceSession/SessionHost.h
+    include/PhosphorServiceSession/SessionStore.h
 )
 
 set(phosphorservicesession_SRCS
     src/qmlregistration.cpp
     src/sessionhost.cpp
+    src/sessionstore.cpp
 )
 
 if(NOT COMMAND phosphor_install_targets)
