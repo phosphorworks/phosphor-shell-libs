@@ -21,8 +21,9 @@ namespace {
 // process. Resolved from the real uid, falling back to $USER.
 QString currentUser()
 {
-    if (const struct passwd* pw = getpwuid(getuid()); pw && pw->pw_name)
+    if (const struct passwd* pw = getpwuid(getuid()); pw && pw->pw_name) {
         return QString::fromLocal8Bit(pw->pw_name);
+    }
     return qEnvironmentVariable("USER");
 }
 } // namespace
@@ -31,14 +32,12 @@ class LockService::Private
 {
 public:
     explicit Private(QString username)
-        : userName(std::move(username))
-        , machine(&sessionLock, &authenticator, userName)
+        : machine(&sessionLock, &authenticator, std::move(username))
     {
     }
 
     // Declaration order matters: the state machine borrows the two backends, so
     // they must be constructed before (and destroyed after) it.
-    const QString userName;
     WaylandSessionLock sessionLock;
     PamAuthenticator authenticator;
     LockStateMachine machine;
@@ -58,7 +57,7 @@ LockService::~LockService() = default;
 
 QString LockService::userName() const
 {
-    return d->userName;
+    return d->machine.store().cold().userName;
 }
 
 bool LockService::isSupported() const
@@ -75,7 +74,12 @@ LockService::State LockService::state() const
 
 bool LockService::isLocked() const
 {
-    return state() == State::Locked || state() == State::Authenticating || state() == State::Releasing;
+    return d->machine.store().isLocked();
+}
+
+const LockStore& LockService::store() const noexcept
+{
+    return d->machine.store();
 }
 
 void LockService::lock()

@@ -68,6 +68,7 @@ _phosphorservicelock_test(test_phosphorservicelock_pam test_pamauthenticator.cpp
 add_executable(test_phosphorservicelock_statemachine
     test_statemachine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/lockstatemachine.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/lockstore.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/isessionlock.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/iauthenticator.cpp
     # Listed so AUTOMOC generates the IAuthenticator metaobject: its source file
@@ -88,5 +89,32 @@ phosphor_apply_test_isolation(test_phosphorservicelock_statemachine)
 # sandbox `phosphor_apply_test_isolation` just installed.
 phosphor_append_test_environment(test_phosphorservicelock_statemachine "QT_QPA_PLATFORM=offscreen")
 set_tests_properties(test_phosphorservicelock_statemachine PROPERTIES
+    LABELS "phosphorservicelock"
+)
+
+# QObject-free LockStore unit tests: transitions, generational epochs, and LockService::store().
+_phosphorservicelock_test(test_phosphorservicelock_store test_lockstore.cpp)
+
+# CPU and heap-allocation benchmarks for lock state transitions and LockService getters.
+add_executable(test_phosphorservicelock_benchmark
+    test_lock_benchmark.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/lockstatemachine.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/isessionlock.cpp
+)
+target_include_directories(test_phosphorservicelock_benchmark
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../src
+        ${CMAKE_CURRENT_SOURCE_DIR}/../include
+        ${CMAKE_CURRENT_BINARY_DIR}/..
+)
+target_link_libraries(test_phosphorservicelock_benchmark
+    PRIVATE
+        Qt6::Test
+        PhosphorServiceLock::PhosphorServiceLock
+)
+add_test(NAME test_phosphorservicelock_benchmark COMMAND test_phosphorservicelock_benchmark)
+phosphor_apply_test_isolation(test_phosphorservicelock_benchmark)
+phosphor_append_test_environment(test_phosphorservicelock_benchmark "QT_QPA_PLATFORM=offscreen")
+set_tests_properties(test_phosphorservicelock_benchmark PROPERTIES
     LABELS "phosphorservicelock"
 )

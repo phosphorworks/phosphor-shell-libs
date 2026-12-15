@@ -27,5 +27,6 @@
 
 #include <PhosphorServiceLock/IAuthenticator.h>
 #include <PhosphorServiceLock/LockService.h>
+#include <PhosphorServiceLock/LockStore.h>
 #include <PhosphorServiceLock/PamAuthenticator.h>
 #include <PhosphorServiceLock/QmlRegistration.h>

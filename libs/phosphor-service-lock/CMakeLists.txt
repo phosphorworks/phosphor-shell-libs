@@ -71,6 +71,7 @@ set(phosphorservicelock_public_HDRS
     include/PhosphorServiceLock/PhosphorServiceLock.h
     include/PhosphorServiceLock/QmlRegistration.h
     include/PhosphorServiceLock/LockService.h
+    include/PhosphorServiceLock/LockStore.h
     include/PhosphorServiceLock/IAuthenticator.h
     include/PhosphorServiceLock/PamAuthenticator.h
 )
@@ -79,6 +80,7 @@ set(phosphorservicelock_SRCS
     src/qmlregistration.cpp
     src/lockservice.cpp
     src/lockstatemachine.cpp
+    src/lockstore.cpp
     src/iauthenticator.cpp
     src/pamauthenticator.cpp
     src/isessionlock.cpp

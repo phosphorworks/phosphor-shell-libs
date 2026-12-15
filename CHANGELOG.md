@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-service-lock: `LockStore`, `LockHot`, `LockCold`, `LockState`, and `LockTransition`. Session-lock lifecycle
+  state, generational lock and authentication epochs, and transition rules now live in a QObject-free, Wayland-free,
+  PAM-free store. `LockService::store()` exposes read-only access.
 - phosphor-service-session: `SessionStore`, `SessionHot`, `SessionCold`, `SessionAction`, `SessionAvailability`,
   `SessionActionSpec`, and `SleepTransition`. Logind capability state, refresh epochs, and sleep handshake transitions
   now live in a QObject-free, D-Bus-free store. `SessionHost::store()` exposes read-only access.
@@ -76,6 +79,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-service-lock: `LockStateMachine` and `LockService` now delegate lifecycle state and generational
+  authentication tracking to `LockStore`. `LockStateMachine` arms the release failsafe before emitting
+  `aboutToUnlock()`, prevents duplicate `unlocked()` emissions on synchronous compositor teardown, and guards
+  reentrant signal delivery with `QPointer`. `PamAuthenticator` moves its internal `PamResult` out of the anonymous
+  namespace and checks allocation failure in the echo-on PAM prompt path.
 - phosphor-service-session: `SessionHost` now delegates capability storage, refresh epoch validation, inhibitor
   generations, and `PrepareForSleep` handshake transitions to `SessionStore`. It arms the safety timeout before
   emitting `aboutToSleep()` and guards reentrant signal delivery with `QPointer`.
