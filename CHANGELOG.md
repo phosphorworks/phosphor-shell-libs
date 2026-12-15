@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-service-clipboard: `ClipboardHistoryStore` and `ClipboardHandle`. Clipboard history storage,
+  hash-prefiltered deduplication, cap eviction, MIME selection, and preview generation now live in a QObject-free
+  generational slot map with dense hot/cold arrays. `ClipboardService::historyStore()` exposes read-only access.
 - phosphor-popout: `PopoutArbiter` and `PopoutHandle`. Open popout state and exclusivity planning now live in a
   QObject-free generational slot map with dense hot/cold tables and `std::pmr` batch victim collection.
   `PopoutController::arbiter()` exposes read-only access to the table.
@@ -24,6 +27,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-service-clipboard: `ClipboardHistoryModel` now delegates state to `ClipboardHistoryStore`, moves duplicates
+  with `beginMoveRows` without recomputing previews, and evicts excess entries in one batch `beginRemoveRows`.
+  Preview generation stops after 120 simplified ASCII characters instead of decoding the full payload.
 - phosphor-popout: `PopoutController` delegates arbitration state to `PopoutArbiter` and sweeps victims through stack
   `std::pmr` scratch buffers instead of heap-allocated `QStringList` snapshots.
 - phosphor-service-notifications: `NotificationServer` now uses one coalesced expiry timer and creates `Notification`

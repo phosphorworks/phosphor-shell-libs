@@ -5,20 +5,10 @@
 
 #include <QDateTime>
 
+#include <algorithm>
+#include <limits>
+
 namespace PhosphorServiceClipboard {
-
-namespace {
-// The KDE de-facto password-manager hint: when a selection offers this MIME
-// type the content is a secret and must not enter the history.
-constexpr QLatin1String kPasswordHint{"x-kde-passwordManagerHint"};
-constexpr int kPreviewMaxChars = 120;
-
-bool isTextType(const QString& mimeType)
-{
-    return mimeType.startsWith(QLatin1String("text/")) || mimeType == QLatin1String("UTF8_STRING")
-        || mimeType == QLatin1String("STRING") || mimeType == QLatin1String("TEXT");
-}
-} // namespace
 
 ClipboardHistoryModel::ClipboardHistoryModel(QObject* parent)
     : QAbstractListModel(parent)
@@ -35,9 +25,8 @@ void ClipboardHistoryModel::setSource(IClipboardSource* source)
         m_source->disconnect(this);
     m_source = source;
 
-    // A read outstanding against the old source can never complete against the
-    // new one; reset the read state machine so the new source starts clean and
-    // cannot be wedged by the abandoned read.
+    // Reset the read state machine so an abandoned read from the old source
+    // cannot wedge the new source.
     m_reading = false;
     m_selectionChangedWhileReading = false;
     m_latestTypes.clear();
@@ -52,37 +41,49 @@ void ClipboardHistoryModel::setSource(IClipboardSource* source)
 
 void ClipboardHistoryModel::setMaxEntries(int max)
 {
-    m_maxEntries = max < 0 ? 0 : max;
-    const qsizetype before = m_entries.size();
+    const uint32_t clamped = max < 0 ? 0u : static_cast<uint32_t>(max);
+    m_store.setMaxEntries(clamped);
+    const uint32_t before = m_store.count();
     enforceCap();
-    if (m_entries.size() != before) {
+    if (m_store.count() != before) {
         Q_EMIT countChanged();
         Q_EMIT historyChanged();
     }
+}
+
+const ClipboardHistoryStore& ClipboardHistoryModel::store() const noexcept
+{
+    return m_store;
 }
 
 int ClipboardHistoryModel::rowCount(const QModelIndex& parent) const
 {
     if (parent.isValid())
         return 0;
-    return m_entries.size();
+    return static_cast<int>(m_store.count());
 }
 
 QVariant ClipboardHistoryModel::data(const QModelIndex& index, int role) const
 {
-    if (!index.isValid() || index.row() < 0 || index.row() >= m_entries.size())
+    if (!index.isValid() || index.row() < 0 || static_cast<uint32_t>(index.row()) >= m_store.count())
         return {};
-    const ClipboardEntry& entry = m_entries.at(index.row());
+
+    const ClipboardHandle handle = m_store.handleAtRow(static_cast<uint32_t>(index.row()));
+    const uint32_t dense = m_store.resolveAliveDense(handle);
+    if (dense == ClipboardHandle::kInvalidIndex)
+        return {};
+
+    const ClipboardCold& c = m_store.coldAtDense(dense);
     switch (role) {
     case Qt::DisplayRole:
     case PreviewRole:
-        return entry.preview;
+        return c.preview;
     case MimeTypeRole:
-        return entry.mimeType;
+        return c.mimeType;
     case OfferedTypesRole:
-        return entry.offeredTypes;
+        return c.offeredTypes;
     case TimestampRole:
-        return entry.timestamp;
+        return m_store.timestampAtDense(dense);
     default:
         return {};
     }
@@ -90,45 +91,81 @@ QVariant ClipboardHistoryModel::data(const QModelIndex& index, int role) const
 
 QHash<int, QByteArray> ClipboardHistoryModel::roleNames() const
 {
-    return {
+    static const QHash<int, QByteArray> kRoles = {
         {PreviewRole, QByteArrayLiteral("preview")},
         {MimeTypeRole, QByteArrayLiteral("mimeType")},
         {OfferedTypesRole, QByteArrayLiteral("offeredTypes")},
         {TimestampRole, QByteArrayLiteral("timestamp")},
     };
+    return kRoles;
 }
 
 ClipboardEntry ClipboardHistoryModel::entryAt(int row) const
 {
-    if (row < 0 || row >= m_entries.size())
+    if (row < 0 || static_cast<uint32_t>(row) >= m_store.count())
         return {};
-    return m_entries.at(row);
+    const ClipboardHandle handle = m_store.handleAtRow(static_cast<uint32_t>(row));
+    const uint32_t dense = m_store.resolveAliveDense(handle);
+    if (dense == ClipboardHandle::kInvalidIndex)
+        return {};
+    const ClipboardCold& c = m_store.coldAtDense(dense);
+
+    ClipboardEntry entry;
+    entry.content = c.content;
+    entry.mimeType = c.mimeType;
+    entry.offeredTypes = c.offeredTypes;
+    entry.preview = c.preview;
+    entry.timestamp = m_store.timestampAtDense(dense);
+    entry.sensitive = m_store.isSensitiveAtDense(dense);
+    return entry;
 }
 
 QList<ClipboardEntry> ClipboardHistoryModel::entries() const
 {
-    return m_entries;
+    const auto& order = m_store.ordered();
+    QList<ClipboardEntry> list;
+    list.reserve(static_cast<qsizetype>(order.size()));
+    for (const ClipboardHandle handle : order) {
+        const uint32_t dense = m_store.resolveAliveDense(handle);
+        if (dense == ClipboardHandle::kInvalidIndex)
+            continue;
+        const ClipboardCold& c = m_store.coldAtDense(dense);
+        ClipboardEntry entry;
+        entry.content = c.content;
+        entry.mimeType = c.mimeType;
+        entry.offeredTypes = c.offeredTypes;
+        entry.preview = c.preview;
+        entry.timestamp = m_store.timestampAtDense(dense);
+        entry.sensitive = m_store.isSensitiveAtDense(dense);
+        list.append(std::move(entry));
+    }
+    return list;
 }
 
 void ClipboardHistoryModel::setEntries(const QList<ClipboardEntry>& entries)
 {
-    const qsizetype before = m_entries.size();
+    const uint32_t before = m_store.count();
     beginResetModel();
-    m_entries = entries;
-    // m_maxEntries is clamped to >= 0 in setMaxEntries, so the cap always applies.
-    if (m_entries.size() > static_cast<qsizetype>(m_maxEntries))
-        m_entries.erase(m_entries.begin() + m_maxEntries, m_entries.end());
+    m_store.clear();
+    const uint32_t limit = static_cast<uint32_t>(std::min<qsizetype>(m_store.maxEntries(), entries.size()));
+    const uint32_t reserveCap = limit > 0 && limit < std::numeric_limits<uint32_t>::max() ? limit + 1 : limit;
+    m_store.reserve(reserveCap);
+    for (uint32_t i = 0; i < limit; ++i) {
+        const ClipboardEntry& e = entries.at(static_cast<qsizetype>(i));
+        Q_UNUSED(m_store.appendExisting(e.content, e.mimeType, e.offeredTypes, e.preview,
+                                        e.timestamp.toMSecsSinceEpoch(), e.sensitive));
+    }
     endResetModel();
-    if (m_entries.size() != before)
+    if (m_store.count() != before)
         Q_EMIT countChanged();
 }
 
 void ClipboardHistoryModel::removeAt(int row)
 {
-    if (row < 0 || row >= m_entries.size())
+    if (row < 0 || static_cast<uint32_t>(row) >= m_store.count())
         return;
     beginRemoveRows(QModelIndex(), row, row);
-    m_entries.removeAt(row);
+    m_store.removeAtRow(static_cast<uint32_t>(row));
     endRemoveRows();
     Q_EMIT countChanged();
     Q_EMIT historyChanged();
@@ -136,10 +173,10 @@ void ClipboardHistoryModel::removeAt(int row)
 
 void ClipboardHistoryModel::clear()
 {
-    if (m_entries.isEmpty())
+    if (m_store.isEmpty())
         return;
     beginResetModel();
-    m_entries.clear();
+    m_store.clear();
     endResetModel();
     Q_EMIT countChanged();
     Q_EMIT historyChanged();
@@ -147,14 +184,9 @@ void ClipboardHistoryModel::clear()
 
 void ClipboardHistoryModel::onSelectionChanged(const QStringList& mimeTypes)
 {
-    // A cleared selection keeps the history but has nothing to read; a sensitive
-    // selection (password manager) is never read or kept. Either way the "latest
-    // to capture" becomes empty.
-    m_latestTypes = (mimeTypes.isEmpty() || isSensitive(mimeTypes)) ? QStringList() : mimeTypes;
+    m_latestTypes =
+        (mimeTypes.isEmpty() || ClipboardHistoryStore::isSensitiveSelection(mimeTypes)) ? QStringList() : mimeTypes;
 
-    // Reads are serialized. If one is already outstanding, just remember that the
-    // selection moved on; the in-flight read records its own bytes (with its own
-    // types) and then picks up the latest. Otherwise start reading now.
     if (m_reading)
         m_selectionChangedWhileReading = true;
     else
@@ -167,12 +199,10 @@ void ClipboardHistoryModel::startNextRead()
     m_selectionChangedWhileReading = false;
     if (m_readTypes.isEmpty()) {
         m_reading = false;
-        return; // nothing to capture (cleared or sensitive selection).
+        return;
     }
-    m_readMime = preferredMimeType(m_readTypes);
+    m_readMime = ClipboardHistoryStore::preferredMimeType(m_readTypes);
     if (m_readMime.isEmpty() || !m_source) {
-        // Nothing readable, or no source to read from: stay idle rather than
-        // marking a read outstanding that no dataReceived will ever complete.
         m_reading = false;
         return;
     }
@@ -182,19 +212,13 @@ void ClipboardHistoryModel::startNextRead()
 
 void ClipboardHistoryModel::onDataReceived(const QString& mimeType, const QByteArray& data)
 {
-    // Accept only the bytes for the read currently outstanding; a stray delivery
-    // is ignored.
     if (!m_reading || mimeType != m_readMime)
         return;
     m_reading = false;
 
-    // Record with the types captured when THIS read was issued, so a selection
-    // change mid-read cannot mis-attribute these bytes to a newer selection. An
-    // empty/failed read records nothing.
     if (!data.isEmpty())
         recordEntry(data, mimeType, m_readTypes);
 
-    // If the selection moved on while we were reading, capture the latest now.
     if (m_selectionChangedWhileReading)
         startNextRead();
 }
@@ -202,102 +226,64 @@ void ClipboardHistoryModel::onDataReceived(const QString& mimeType, const QByteA
 void ClipboardHistoryModel::recordEntry(const QByteArray& content, const QString& mimeType,
                                         const QStringList& offeredTypes)
 {
-    ClipboardEntry entry;
-    entry.content = content;
-    entry.mimeType = mimeType;
-    entry.offeredTypes = offeredTypes;
-    entry.preview = makePreview(content, mimeType);
-    entry.timestamp = QDateTime::currentDateTime();
-    entry.sensitive = false; // sensitive selections never reach here.
+    const int64_t nowMs = QDateTime::currentMSecsSinceEpoch();
+    const uint32_t beforeCount = m_store.count();
+    const ClipboardHistoryStore::ContentKey key = ClipboardHistoryStore::makeContentKey(content, mimeType);
 
-    const qsizetype beforeCount = m_entries.size();
-
-    // De-duplicate: an identical capture moves to the front (most-recent) rather
-    // than adding a second copy.
-    const int existing = indexOfContent(entry.content, entry.mimeType);
-    if (existing >= 0) {
-        beginRemoveRows(QModelIndex(), existing, existing);
-        m_entries.removeAt(existing);
-        endRemoveRows();
+    const uint32_t existingRow = m_store.findDuplicateRow(content, mimeType, key);
+    if (existingRow != ClipboardHandle::kInvalidIndex) {
+        if (existingRow == 0) {
+            m_store.promoteRowToFront(0, offeredTypes, nowMs);
+            const QModelIndex top = index(0);
+            Q_EMIT dataChanged(top, top, {OfferedTypesRole, TimestampRole});
+        } else {
+            const ClipboardHandle promotedHandle = m_store.handleAtRow(existingRow);
+            const int srcRow = static_cast<int>(existingRow);
+            if (beginMoveRows(QModelIndex(), srcRow, srcRow, QModelIndex(), 0)) {
+                m_store.promoteRowToFront(existingRow, offeredTypes, nowMs);
+                endMoveRows();
+            }
+            if (m_store.count() > 0 && m_store.handleAtRow(0) == promotedHandle) {
+                const QModelIndex top = index(0);
+                Q_EMIT dataChanged(top, top, {OfferedTypesRole, TimestampRole});
+            }
+        }
+        enforceCap();
+        if (m_store.count() != beforeCount)
+            Q_EMIT countChanged();
+        Q_EMIT historyChanged();
+        return;
     }
 
+    if (m_store.maxEntries() == 0) {
+        // With a zero cap, history remains empty and unchanged.
+        return;
+    }
+
+    const QString preview = ClipboardHistoryStore::makePreview(content, mimeType);
     beginInsertRows(QModelIndex(), 0, 0);
-    m_entries.prepend(entry);
+    Q_UNUSED(m_store.prependNew(content, mimeType, offeredTypes, preview, nowMs, key, false));
     endInsertRows();
 
     enforceCap();
 
-    if (m_entries.size() != beforeCount)
+    if (m_store.count() != beforeCount)
         Q_EMIT countChanged();
-    // A capture (new or a dedup re-order) always changes the persisted history.
     Q_EMIT historyChanged();
-}
-
-int ClipboardHistoryModel::indexOfContent(const QByteArray& content, const QString& mimeType) const
-{
-    for (int i = 0; i < m_entries.size(); ++i) {
-        if (m_entries.at(i).mimeType == mimeType && m_entries.at(i).content == content)
-            return i;
-    }
-    return -1;
 }
 
 void ClipboardHistoryModel::enforceCap()
 {
-    // Evicts the oldest rows past the cap with the proper row signals, but does
-    // NOT emit countChanged/historyChanged itself: callers detect the size delta
-    // and emit (so a net-zero dedup+evict still reports the right count).
-    while (m_entries.size() > m_maxEntries) {
-        const int last = m_entries.size() - 1;
-        beginRemoveRows(QModelIndex(), last, last);
-        m_entries.removeLast();
-        endRemoveRows();
-    }
-}
+    const uint32_t count = m_store.count();
+    const uint32_t cap = m_store.maxEntries();
+    if (count <= cap)
+        return;
 
-QString ClipboardHistoryModel::preferredMimeType(const QStringList& mimeTypes)
-{
-    // Prefer UTF-8 text, then any plain/other text, then a common image type,
-    // then any image, then whatever is offered first.
-    static const QStringList textPreference = {
-        QStringLiteral("text/plain;charset=utf-8"),
-        QStringLiteral("text/plain"),
-        QStringLiteral("UTF8_STRING"),
-        QStringLiteral("STRING"),
-    };
-    for (const QString& candidate : textPreference) {
-        if (mimeTypes.contains(candidate))
-            return candidate;
-    }
-    for (const QString& mime : mimeTypes) {
-        if (isTextType(mime))
-            return mime;
-    }
-    if (mimeTypes.contains(QLatin1String("image/png")))
-        return QStringLiteral("image/png");
-    for (const QString& mime : mimeTypes) {
-        if (mime.startsWith(QLatin1String("image/")))
-            return mime;
-    }
-    return mimeTypes.isEmpty() ? QString() : mimeTypes.first();
-}
-
-bool ClipboardHistoryModel::isSensitive(const QStringList& mimeTypes)
-{
-    return mimeTypes.contains(kPasswordHint);
-}
-
-QString ClipboardHistoryModel::makePreview(const QByteArray& content, const QString& mimeType)
-{
-    if (!isTextType(mimeType)) {
-        return QStringLiteral("[%1, %2 bytes]").arg(mimeType).arg(content.size());
-    }
-    // Collapse all runs of whitespace (newlines, tabs, spaces) to single spaces
-    // and trim, so the preview is a single line.
-    QString text = QString::fromUtf8(content).simplified();
-    if (text.size() > kPreviewMaxChars)
-        text = text.left(kPreviewMaxChars) + QStringLiteral("...");
-    return text;
+    const int first = static_cast<int>(cap);
+    const int last = static_cast<int>(count - 1);
+    beginRemoveRows(QModelIndex(), first, last);
+    m_store.evictTailToCap();
+    endRemoveRows();
 }
 
 } // namespace PhosphorServiceClipboard

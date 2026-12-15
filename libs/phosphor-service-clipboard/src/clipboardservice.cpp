@@ -47,6 +47,11 @@ QAbstractItemModel* ClipboardService::history() const
     return &d->model;
 }
 
+const ClipboardHistoryStore& ClipboardService::historyStore() const noexcept
+{
+    return d->model.store();
+}
+
 int ClipboardService::count() const
 {
     return d->model.rowCount();

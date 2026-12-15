@@ -18,7 +18,10 @@
  * Shells consume:
  *   - `ClipboardService`: the clipboard-history host (the live history model and
  *     a copy / remove / clear path).
+ *   - `ClipboardHistoryStore`: read-only data-oriented access to the in-memory
+ *     history table exposed through `ClipboardService::historyStore()`.
  */
 
+#include <PhosphorServiceClipboard/ClipboardHistoryStore.h>
 #include <PhosphorServiceClipboard/ClipboardService.h>
 #include <PhosphorServiceClipboard/QmlRegistration.h>

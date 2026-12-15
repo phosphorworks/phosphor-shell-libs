@@ -63,6 +63,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(phosphorserviceclipboard_public_HDRS
     include/PhosphorServiceClipboard/PhosphorServiceClipboard.h
     include/PhosphorServiceClipboard/QmlRegistration.h
+    include/PhosphorServiceClipboard/ClipboardHistoryStore.h
     include/PhosphorServiceClipboard/ClipboardService.h
 )
 
@@ -70,6 +71,7 @@ set(phosphorserviceclipboard_SRCS
     src/qmlregistration.cpp
     src/clipboardservice.cpp
     src/iclipboardsource.cpp
+    src/clipboardhistorystore.cpp
     src/clipboardhistorymodel.cpp
     src/clipboardstore.cpp
     src/waylandclipboardsource.cpp

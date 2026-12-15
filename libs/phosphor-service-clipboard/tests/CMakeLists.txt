@@ -65,17 +65,29 @@ _phosphorserviceclipboard_test(test_phosphorserviceclipboard_smoke test_smoke.cp
 # never touches real user clipboard history.
 _phosphorserviceclipboard_test(test_phosphorserviceclipboard_qmlfacade test_qmlfacade.cpp)
 
+# History-store unit test: exercises the QObject-free ClipboardHistoryStore
+# directly through the exported library (generational handles, swap-and-pop,
+# hash-prefiltered dedup, preview equivalence, zero steady-state allocations).
+_phosphorserviceclipboard_test(test_phosphorserviceclipboard_historystore test_historystore.cpp)
+
 # History-model unit test: exercises the dedup / cap / preview / sensitive-drop
 # logic on a fake source. It compiles the model + seam directly (and includes the
 # internal src/ headers) rather than linking the lib, so it needs no compositor
 # and no phosphor-wayland; the internal classes stay unexported.
 add_executable(test_phosphorserviceclipboard_historymodel
     test_historymodel.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/clipboardhistorystore.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/clipboardhistorymodel.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/iclipboardsource.cpp
 )
+target_compile_definitions(test_phosphorserviceclipboard_historymodel
+    PRIVATE PHOSPHORSERVICECLIPBOARD_STATIC_DEFINE
+)
 target_include_directories(test_phosphorserviceclipboard_historymodel
-    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../src
+        ${CMAKE_CURRENT_SOURCE_DIR}/../include
+        ${CMAKE_CURRENT_BINARY_DIR}/..
 )
 target_link_libraries(test_phosphorserviceclipboard_historymodel PRIVATE Qt6::Test)
 add_test(NAME test_phosphorserviceclipboard_historymodel COMMAND test_phosphorserviceclipboard_historymodel)
@@ -106,5 +118,30 @@ phosphor_apply_test_isolation(test_phosphorserviceclipboard_store)
 # sandbox `phosphor_apply_test_isolation` just installed.
 phosphor_append_test_environment(test_phosphorserviceclipboard_store "QT_QPA_PLATFORM=offscreen")
 set_tests_properties(test_phosphorserviceclipboard_store PROPERTIES
+    LABELS "phosphorserviceclipboard"
+)
+
+# Benchmark: measures CPU time and allocation counts for clipboard capture,
+# dedup move-to-front, batch cap eviction, and model role reads.
+add_executable(test_phosphorserviceclipboard_benchmark
+    test_clipboard_benchmark.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/clipboardhistorystore.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/clipboardhistorymodel.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/iclipboardsource.cpp
+)
+target_compile_definitions(test_phosphorserviceclipboard_benchmark
+    PRIVATE PHOSPHORSERVICECLIPBOARD_STATIC_DEFINE
+)
+target_include_directories(test_phosphorserviceclipboard_benchmark
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../src
+        ${CMAKE_CURRENT_SOURCE_DIR}/../include
+        ${CMAKE_CURRENT_BINARY_DIR}/..
+)
+target_link_libraries(test_phosphorserviceclipboard_benchmark PRIVATE Qt6::Test)
+add_test(NAME test_phosphorserviceclipboard_benchmark COMMAND test_phosphorserviceclipboard_benchmark)
+phosphor_apply_test_isolation(test_phosphorserviceclipboard_benchmark)
+phosphor_append_test_environment(test_phosphorserviceclipboard_benchmark "QT_QPA_PLATFORM=offscreen")
+set_tests_properties(test_phosphorserviceclipboard_benchmark PROPERTIES
     LABELS "phosphorserviceclipboard"
 )
