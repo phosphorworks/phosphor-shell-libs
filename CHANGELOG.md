@@ -33,6 +33,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-shell-lock: `KeyboardState` compiles keymaps directly from a `std::string_view` buffer and caches layout
+  names and the Caps Lock modifier index on load. Modifier updates no longer decode UTF-8 or look up modifier names.
 - phosphor-shell-widgets: `AudioSpectrum` now delegates sample storage and consumer tracking to `AudioSpectrumStore`
   and materializes its `QVariantList` cache lazily on read.
 - phosphor-service-mpris: `MprisHost` now uses global `PropertiesChanged` and `Seeked` bus subscriptions, runs
