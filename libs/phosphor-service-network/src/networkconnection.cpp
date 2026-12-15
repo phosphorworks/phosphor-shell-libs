@@ -3,6 +3,8 @@
 
 #include <PhosphorServiceNetwork/NetworkConnection.h>
 
+#include "networkinternal_p.h"
+
 #include <PhosphorDBus/Client.h>
 
 #include <QDBusArgument>
@@ -10,6 +12,7 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QLoggingCategory>
+#include <QPointer>
 
 Q_LOGGING_CATEGORY(lcNetworkConnection, "phosphor.service.network.connection")
 
@@ -24,33 +27,85 @@ class NetworkConnection::Private
 {
 public:
     NetworkConnection* owner = nullptr;
-    QString path;
     QDBusConnection bus = QDBusConnection::systemBus();
 
-    QString id;
-    QString uuid;
-    QString connectionType;
-    QString ssid;
-    QString security;
-    bool autoConnect = true;
+    // Model-backed mode: reads live state from model's NetworkStore.
+    const NetworkStore* store = nullptr;
+    QPointer<NetworkConnectionModel> model;
+    NetworkConnectionHandle handle;
 
-    template<typename T, typename Signal>
-    void setField(T& field, T val, Signal signal)
+    // Standalone mode: owns a single-entry NetworkStore and D-Bus subscription.
+    std::unique_ptr<NetworkStore> standaloneStore;
+
+    // Detached snapshot fallback.
+    ConnectionHot snapshotHot;
+    ConnectionCold snapshotCold;
+
+    [[nodiscard]] const ConnectionHot& currentHot() const noexcept
     {
-        if (field == val)
-            return;
-        field = val;
-        Q_EMIT(owner->*signal)();
+        if (store && handle.isValid()) {
+            if (const ConnectionHot* h = store->connectionHot(handle)) {
+                return *h;
+            }
+        }
+        if (standaloneStore && handle.isValid()) {
+            if (const ConnectionHot* h = standaloneStore->connectionHot(handle)) {
+                return *h;
+            }
+        }
+        return snapshotHot;
     }
 
-    // GetSettings returns a{sa{sv}}: a map of setting-group name to a
-    // property dict. We only need the "connection" group's id / uuid /
-    // type, so iterate the outer map by hand rather than registering a
-    // nested-container metatype.
-    void requestSettings()
+    [[nodiscard]] const ConnectionCold& currentCold() const noexcept
     {
-        if (!bus.isConnected())
+        if (store && handle.isValid()) {
+            if (const ConnectionCold* c = store->connectionCold(handle)) {
+                return *c;
+            }
+        }
+        if (standaloneStore && handle.isValid()) {
+            if (const ConnectionCold* c = standaloneStore->connectionCold(handle)) {
+                return *c;
+            }
+        }
+        return snapshotCold;
+    }
+
+    void emitChanges(ConnectionChangeMask mask)
+    {
+        if (!owner || !mask.any()) {
             return;
+        }
+        const QPointer<NetworkConnection> guard(owner);
+        if (mask.has(ConnectionChangeMask::Id)) {
+            Q_EMIT owner->idChanged();
+            if (!guard) {
+                return;
+            }
+        }
+        if (mask.has(ConnectionChangeMask::Uuid)) {
+            Q_EMIT owner->uuidChanged();
+            if (!guard) {
+                return;
+            }
+        }
+        if (mask.has(ConnectionChangeMask::ConnectionType)) {
+            Q_EMIT owner->connectionTypeChanged();
+            if (!guard) {
+                return;
+            }
+        }
+        if (mask.has(ConnectionChangeMask::Settings)) {
+            Q_EMIT owner->settingsChanged();
+        }
+    }
+
+    void requestSettingsStandalone()
+    {
+        if (!standaloneStore || !bus.isConnected()) {
+            return;
+        }
+        const QString path = currentCold().dbusPath;
         PhosphorDBus::Client client(bus, QLatin1String(kService), path, &lcNetworkConnection());
         auto* watcher = new QDBusPendingCallWatcher(
             client.asyncCall(QLatin1String(kConnIface), QStringLiteral("GetSettings")), owner);
@@ -58,51 +113,22 @@ public:
             call->deleteLater();
             QDBusPendingReply<> reply = *call;
             if (reply.isError()) {
-                qCDebug(lcNetworkConnection) << "GetSettings failed for" << path << ":" << reply.error().message();
+                qCDebug(lcNetworkConnection)
+                    << "GetSettings failed for" << currentCold().dbusPath << ":" << reply.error().message();
                 return;
             }
-            // Guard the wire shape before demarshalling: a malformed peer
-            // (or a non-NM service squatting the path) could return a reply
-            // with no arguments or a non-container first arg, and calling
-            // beginMap() on a default-constructed QDBusArgument is not safe.
             const QVariantList replyArgs = reply.reply().arguments();
             if (replyArgs.isEmpty() || !replyArgs.at(0).canConvert<QDBusArgument>()) {
-                qCDebug(lcNetworkConnection) << "GetSettings returned an unexpected reply shape for" << path;
+                qCDebug(lcNetworkConnection)
+                    << "GetSettings returned an unexpected reply shape for" << currentCold().dbusPath;
                 return;
             }
-            applySettings(replyArgs.at(0).value<QDBusArgument>());
+            const ParsedConnectionSettings parsed = parseConnectionSettingsArg(replyArgs.at(0).value<QDBusArgument>());
+            const ConnectionChangeMask mask =
+                standaloneStore->applyConnectionSettings(handle, parsed.id, parsed.uuid, parsed.connectionType,
+                                                         parsed.ssid, parsed.security, parsed.autoConnect);
+            emitChanges(mask);
         });
-    }
-
-    void applySettings(const QDBusArgument& arg)
-    {
-        // a{sa{sv}}. Read the wireless identity; profile names need not match SSIDs.
-        QString ssidValue;
-        QString securityValue;
-        bool autoValue = true;
-        arg.beginMap();
-        while (!arg.atEnd()) {
-            arg.beginMapEntry();
-            QString group;
-            QVariantMap dict;
-            arg >> group >> dict;
-            arg.endMapEntry();
-            if (group == QLatin1String("connection")) {
-                setField(id, dict.value(QStringLiteral("id")).toString(), &NetworkConnection::idChanged);
-                setField(uuid, dict.value(QStringLiteral("uuid")).toString(), &NetworkConnection::uuidChanged);
-                setField(connectionType, dict.value(QStringLiteral("type")).toString(),
-                         &NetworkConnection::connectionTypeChanged);
-                autoValue = dict.value(QStringLiteral("autoconnect"), true).toBool();
-            } else if (group == QLatin1String("802-11-wireless")) {
-                ssidValue = QString::fromUtf8(dict.value(QStringLiteral("ssid")).toByteArray());
-            } else if (group == QLatin1String("802-11-wireless-security")) {
-                securityValue = dict.value(QStringLiteral("key-mgmt")).toString();
-            }
-        }
-        arg.endMap();
-        setField(ssid, ssidValue, &NetworkConnection::settingsChanged);
-        setField(security, securityValue, &NetworkConnection::settingsChanged);
-        setField(autoConnect, autoValue, &NetworkConnection::settingsChanged);
     }
 };
 
@@ -111,7 +137,9 @@ NetworkConnection::NetworkConnection(const QString& dbusPath, QObject* parent)
     , d(std::make_unique<Private>())
 {
     d->owner = this;
-    d->path = dbusPath;
+    d->standaloneStore = std::make_unique<NetworkStore>();
+    d->handle = d->standaloneStore->ensureConnection(dbusPath);
+    d->snapshotCold.dbusPath = dbusPath;
 
     if (!d->bus.isConnected()) {
         qCWarning(lcNetworkConnection) << "system bus unavailable; connection inert:" << dbusPath;
@@ -119,47 +147,111 @@ NetworkConnection::NetworkConnection(const QString& dbusPath, QObject* parent)
     }
     const bool ok = d->bus.connect(QLatin1String(kService), dbusPath, QLatin1String(kConnIface),
                                    QStringLiteral("Updated"), this, SLOT(_q_onUpdated()));
-    if (!ok)
+    if (!ok) {
         qCWarning(lcNetworkConnection) << "Updated subscription failed for" << dbusPath;
-
-    d->requestSettings();
+    }
+    d->requestSettingsStandalone();
 }
 
-NetworkConnection::~NetworkConnection() = default;
+NetworkConnection::NetworkConnection(std::unique_ptr<Private> priv, QObject* parent)
+    : QObject(parent)
+    , d(std::move(priv))
+{
+    d->owner = this;
+}
+
+NetworkConnection::~NetworkConnection()
+{
+    if (d && d->model && d->handle.isValid()) {
+        Detail::ConnectionModelAccess::onFacadeDestroyed(d->model, d->handle, this);
+    }
+}
 
 QString NetworkConnection::dbusPath() const
 {
-    return d->path;
+    return d->currentCold().dbusPath;
 }
 QString NetworkConnection::id() const
 {
-    return d->id;
+    return d->currentCold().id;
 }
 QString NetworkConnection::uuid() const
 {
-    return d->uuid;
+    return d->currentCold().uuid;
 }
 QString NetworkConnection::connectionType() const
 {
-    return d->connectionType;
+    return d->currentCold().connectionType;
 }
-
 QString NetworkConnection::ssid() const
 {
-    return d->ssid;
+    return d->currentCold().ssid;
 }
 QString NetworkConnection::security() const
 {
-    return d->security;
+    return d->currentCold().security;
 }
 bool NetworkConnection::autoConnect() const
 {
-    return d->autoConnect;
+    return d->currentHot().autoConnect;
 }
 
 void NetworkConnection::_q_onUpdated()
 {
-    d->requestSettings();
+    if (d->standaloneStore) {
+        d->requestSettingsStandalone();
+    }
 }
+
+namespace Detail {
+
+NetworkConnection* ConnectionFacadeAccess::createStoreBacked(const NetworkStore* store, NetworkConnectionHandle handle,
+                                                             NetworkConnectionModel* model, QObject* parent)
+{
+    auto priv = std::make_unique<NetworkConnection::Private>();
+    priv->store = store;
+    priv->model = model;
+    priv->handle = handle;
+    if (store) {
+        if (const ConnectionHot* hot = store->connectionHot(handle)) {
+            priv->snapshotHot = *hot;
+        }
+        if (const ConnectionCold* cold = store->connectionCold(handle)) {
+            priv->snapshotCold = *cold;
+        }
+    }
+    return new NetworkConnection(std::move(priv), parent);
+}
+
+NetworkConnection* ConnectionFacadeAccess::createDetached(const ConnectionHot& hot, const ConnectionCold& cold,
+                                                          QObject* parent)
+{
+    auto priv = std::make_unique<NetworkConnection::Private>();
+    priv->snapshotHot = hot;
+    priv->snapshotCold = cold;
+    return new NetworkConnection(std::move(priv), parent);
+}
+
+void ConnectionFacadeAccess::notifyChanges(NetworkConnection* conn, ConnectionChangeMask mask)
+{
+    if (conn && conn->d) {
+        conn->d->emitChanges(mask);
+    }
+}
+
+void ConnectionFacadeAccess::detachWithSnapshot(NetworkConnection* conn, const ConnectionHot& hot,
+                                                const ConnectionCold& cold)
+{
+    if (!conn || !conn->d) {
+        return;
+    }
+    conn->d->snapshotHot = hot;
+    conn->d->snapshotCold = cold;
+    conn->d->store = nullptr;
+    conn->d->model = nullptr;
+    conn->d->handle = {};
+}
+
+} // namespace Detail
 
 } // namespace PhosphorServiceNetwork

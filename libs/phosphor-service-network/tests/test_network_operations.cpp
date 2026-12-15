@@ -1,16 +1,22 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#include <PhosphorServiceNetwork/NetworkHost.h>
-#include <PhosphorServiceNetwork/NetworkDevice.h>
-#include <PhosphorServiceNetwork/NetworkConnection.h>
 #include <PhosphorServiceNetwork/AccessPoint.h>
-#include <QDBusVirtualObject>
+#include <PhosphorServiceNetwork/AccessPointModel.h>
+#include <PhosphorServiceNetwork/NetworkConnection.h>
+#include <PhosphorServiceNetwork/NetworkConnectionModel.h>
+#include <PhosphorServiceNetwork/NetworkDevice.h>
+#include <PhosphorServiceNetwork/NetworkDeviceModel.h>
+#include <PhosphorServiceNetwork/NetworkHost.h>
+#include <QAbstractItemModelTester>
+#include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusMetaType>
-#include <QDBusArgument>
-#include <QtTest>
+#include <QDBusVirtualObject>
 #include <QTimer>
+#include <QtTest>
+#include <memory>
+
 using namespace PhosphorServiceNetwork;
 using Settings = QMap<QString, QVariantMap>;
 Q_DECLARE_METATYPE(Settings)
@@ -24,6 +30,7 @@ class ManagerFixture : public QDBusVirtualObject
 public:
     Settings settings;
     QStringList calls;
+    QString connectionProfileId = QStringLiteral("Custom profile name");
     bool denyScan = false;
     bool delayActivation = false;
     QString introspect(const QString&) const override
@@ -60,10 +67,14 @@ public:
             result << props;
         } else if (message.member() == QLatin1String("GetDevices")) {
             result << QVariant::fromValue(QList<QDBusObjectPath>{QDBusObjectPath(devicePath)});
+        } else if (message.member() == QLatin1String("GetAllAccessPoints")) {
+            result << QVariant::fromValue(QList<QDBusObjectPath>{QDBusObjectPath(apPath)});
+        } else if (message.member() == QLatin1String("ListConnections")) {
+            result << QVariant::fromValue(QList<QDBusObjectPath>{QDBusObjectPath(profilePath)});
         } else if (message.member() == QLatin1String("GetSettings")) {
             result << QVariant::fromValue(
                 Settings{{QStringLiteral("connection"),
-                          {{QStringLiteral("id"), QStringLiteral("Custom profile name")},
+                          {{QStringLiteral("id"), connectionProfileId},
                            {QStringLiteral("type"), QStringLiteral("802-11-wireless")},
                            {QStringLiteral("autoconnect"), false}}},
                          {QStringLiteral("802-11-wireless"), {{QStringLiteral("ssid"), QByteArray("Fixture Wi-Fi")}}},
@@ -183,6 +194,206 @@ private Q_SLOTS:
         host.disconnectDevice(host.deviceAt(0));
         QTRY_VERIFY(fixture.calls.contains(QStringLiteral("DeactivateConnection")));
         fixture.delayActivation = false;
+    }
+
+    void modelsReadStoreAndPreserveRemovalSnapshots()
+    {
+        auto bus = QDBusConnection(QStringLiteral("network-fixture"));
+        QVERIFY(bus.isConnected());
+
+        NetworkHost host;
+        NetworkDeviceModel deviceModel;
+        QAbstractItemModelTester deviceTester(&deviceModel, QAbstractItemModelTester::FailureReportingMode::QtTest);
+        deviceModel.setHost(&host);
+        QTRY_COMPARE(deviceModel.rowCount(), 1);
+        QTRY_COMPARE(deviceModel.data(deviceModel.index(0), NetworkDeviceModel::InterfaceNameRole).toString(),
+                     QStringLiteral("wlan-test"));
+
+        AccessPointModel apModel;
+        QAbstractItemModelTester apTester(&apModel, QAbstractItemModelTester::FailureReportingMode::QtTest);
+        apModel.setDevice(host.deviceAt(0));
+        QTRY_COMPARE(apModel.rowCount(), 1);
+        QTRY_COMPARE(apModel.data(apModel.index(0), AccessPointModel::SsidRole).toString(),
+                     QStringLiteral("Fixture Wi-Fi"));
+        QCOMPARE(apModel.data(apModel.index(0), AccessPointModel::SecurityRole).toString(), QStringLiteral("WPA2"));
+
+        // Live strength update via service-scoped PropertiesChanged.
+        QDBusMessage apPropSig = QDBusMessage::createSignal(apPath, QStringLiteral("org.freedesktop.DBus.Properties"),
+                                                            QStringLiteral("PropertiesChanged"));
+        apPropSig << QStringLiteral("org.freedesktop.NetworkManager.AccessPoint")
+                  << QVariantMap{{QStringLiteral("Strength"), QVariant::fromValue<uchar>(42)}} << QStringList{};
+        bus.send(apPropSig);
+        QTRY_COMPARE(apModel.data(apModel.index(0), AccessPointModel::StrengthRole).toInt(), 42);
+
+        // Verify rowsAboutToBeRemoved sees the removed access point's snapshot via data() and accessPointAt().
+        QString removedApSsid;
+        int removedApStrength = -1;
+        QString removedApAtSsid;
+        QObject::connect(
+            &apModel, &QAbstractItemModel::rowsAboutToBeRemoved, &apModel, [&](const QModelIndex&, int first, int) {
+                removedApSsid = apModel.data(apModel.index(first), AccessPointModel::SsidRole).toString();
+                removedApStrength = apModel.data(apModel.index(first), AccessPointModel::StrengthRole).toInt();
+                if (AccessPoint* apAt = apModel.accessPointAt(first)) {
+                    removedApAtSsid = apAt->ssid();
+                }
+            });
+        QDBusMessage apRemovedSig =
+            QDBusMessage::createSignal(devicePath, QStringLiteral("org.freedesktop.NetworkManager.Device.Wireless"),
+                                       QStringLiteral("AccessPointRemoved"));
+        apRemovedSig << QVariant::fromValue(QDBusObjectPath(apPath));
+        bus.send(apRemovedSig);
+        QTRY_COMPARE(apModel.rowCount(), 0);
+        QCOMPARE(removedApSsid, QStringLiteral("Fixture Wi-Fi"));
+        QCOMPARE(removedApStrength, 42);
+        QCOMPARE(removedApAtSsid, QStringLiteral("Fixture Wi-Fi"));
+
+        // Verify NetworkConnectionModel loads profiles, reacts to service-scoped Updated, and preserves removal
+        // snapshots.
+        NetworkConnectionModel connModel;
+        QAbstractItemModelTester connTester(&connModel, QAbstractItemModelTester::FailureReportingMode::QtTest);
+        QTRY_COMPARE(connModel.rowCount(), 1);
+        QTRY_COMPARE(connModel.data(connModel.index(0), NetworkConnectionModel::IdRole).toString(),
+                     QStringLiteral("Custom profile name"));
+        QCOMPARE(connModel.data(connModel.index(0), NetworkConnectionModel::ConnectionTypeRole).toString(),
+                 QStringLiteral("802-11-wireless"));
+        auto* lazyConn =
+            connModel.data(connModel.index(0), NetworkConnectionModel::ConnectionRole).value<NetworkConnection*>();
+        QVERIFY(lazyConn != nullptr);
+        QCOMPARE(lazyConn->ssid(), QStringLiteral("Fixture Wi-Fi"));
+
+        fixture.connectionProfileId = QStringLiteral("Renamed profile");
+        QDBusMessage connUpdatedSig = QDBusMessage::createSignal(
+            profilePath, QStringLiteral("org.freedesktop.NetworkManager.Settings.Connection"),
+            QStringLiteral("Updated"));
+        bus.send(connUpdatedSig);
+        QTRY_COMPARE(connModel.data(connModel.index(0), NetworkConnectionModel::IdRole).toString(),
+                     QStringLiteral("Renamed profile"));
+        QCOMPARE(lazyConn->id(), QStringLiteral("Renamed profile"));
+        fixture.connectionProfileId = QStringLiteral("Custom profile name");
+
+        QString removedConnId;
+        QString removedConnAtId;
+        QObject::connect(
+            &connModel, &QAbstractItemModel::rowsAboutToBeRemoved, &connModel, [&](const QModelIndex&, int first, int) {
+                removedConnId = connModel.data(connModel.index(first), NetworkConnectionModel::IdRole).toString();
+                if (NetworkConnection* connAt = connModel.connectionAt(first)) {
+                    removedConnAtId = connAt->id();
+                }
+            });
+        QDBusMessage connRemovedSig = QDBusMessage::createSignal(
+            manager + QStringLiteral("/Settings"), QStringLiteral("org.freedesktop.NetworkManager.Settings"),
+            QStringLiteral("ConnectionRemoved"));
+        connRemovedSig << QVariant::fromValue(QDBusObjectPath(profilePath));
+        bus.send(connRemovedSig);
+        QTRY_COMPARE(connModel.rowCount(), 0);
+        QCOMPARE(removedConnId, QStringLiteral("Renamed profile"));
+        QCOMPARE(removedConnAtId, QStringLiteral("Renamed profile"));
+
+        // Verify live Wireless PropertiesChanged updates through NetworkHost.
+        QDBusMessage wirelessPropSig = QDBusMessage::createSignal(
+            devicePath, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("PropertiesChanged"));
+        wirelessPropSig << QStringLiteral("org.freedesktop.NetworkManager.Device.Wireless")
+                        << QVariantMap{{QStringLiteral("Bitrate"), 540000u}} << QStringList{};
+        bus.send(wirelessPropSig);
+        QTRY_COMPARE(host.deviceAt(0)->bitrate(), 540000u);
+
+        // Verify NetworkDeviceModel preserves device snapshot during rowsAboutToBeRemoved.
+        QString removedDeviceIface;
+        QObject::connect(
+            &deviceModel, &QAbstractItemModel::rowsAboutToBeRemoved, &deviceModel,
+            [&](const QModelIndex&, int first, int) {
+                removedDeviceIface =
+                    deviceModel.data(deviceModel.index(first), NetworkDeviceModel::InterfaceNameRole).toString();
+            });
+        QDBusMessage devRemovedSig = QDBusMessage::createSignal(
+            manager, QStringLiteral("org.freedesktop.NetworkManager"), QStringLiteral("DeviceRemoved"));
+        devRemovedSig << QVariant::fromValue(QDBusObjectPath(devicePath));
+        bus.send(devRemovedSig);
+        QTRY_COMPARE(deviceModel.rowCount(), 0);
+        QCOMPARE(removedDeviceIface, QStringLiteral("wlan-test"));
+    }
+
+    void reentrantDestructionDuringRemovalAndDeviceTeardown()
+    {
+        auto bus = QDBusConnection(QStringLiteral("network-fixture"));
+        QVERIFY(bus.isConnected());
+
+        // 1. Destroy AccessPointModel from rowsRemoved after materializing a facade.
+        {
+            NetworkDevice wifiDev(devicePath);
+            QTRY_COMPARE(wifiDev.deviceType(), NetworkDevice::Wifi);
+            auto apModel = std::make_unique<AccessPointModel>();
+            apModel->setDevice(&wifiDev);
+            QTRY_COMPARE(apModel->rowCount(), 1);
+            QVERIFY(apModel->accessPointAt(0) != nullptr);
+            bool destroyed = false;
+            QObject::connect(apModel.get(), &QAbstractItemModel::rowsRemoved, apModel.get(), [&]() {
+                apModel.reset();
+                destroyed = true;
+            });
+            QDBusMessage sig =
+                QDBusMessage::createSignal(devicePath, QStringLiteral("org.freedesktop.NetworkManager.Device.Wireless"),
+                                           QStringLiteral("AccessPointRemoved"));
+            sig << QVariant::fromValue(QDBusObjectPath(apPath));
+            bus.send(sig);
+            QTRY_VERIFY(destroyed);
+        }
+
+        // 2. Destroy bound NetworkDevice while AccessPointModel has rows. device() must be null in modelAboutToBeReset.
+        {
+            auto wifiDev = std::make_unique<NetworkDevice>(devicePath);
+            QTRY_COMPARE(wifiDev->deviceType(), NetworkDevice::Wifi);
+            AccessPointModel apModel;
+            apModel.setDevice(wifiDev.get());
+            QTRY_COMPARE(apModel.rowCount(), 1);
+            bool sawReset = false;
+            NetworkDevice* observedDevice = wifiDev.get();
+            QObject::connect(&apModel, &QAbstractItemModel::modelAboutToBeReset, &apModel, [&]() {
+                sawReset = true;
+                observedDevice = apModel.device();
+            });
+            wifiDev.reset();
+            QVERIFY(sawReset);
+            QCOMPARE(observedDevice, nullptr);
+            QCOMPARE(apModel.rowCount(), 0);
+        }
+
+        // 3. Destroy NetworkConnectionModel from rowsRemoved after materializing a facade.
+        {
+            auto connModel = std::make_unique<NetworkConnectionModel>();
+            QTRY_COMPARE(connModel->rowCount(), 1);
+            QVERIFY(connModel->connectionAt(0) != nullptr);
+            bool destroyed = false;
+            QObject::connect(connModel.get(), &QAbstractItemModel::rowsRemoved, connModel.get(), [&]() {
+                connModel.reset();
+                destroyed = true;
+            });
+            QDBusMessage sig = QDBusMessage::createSignal(manager + QStringLiteral("/Settings"),
+                                                          QStringLiteral("org.freedesktop.NetworkManager.Settings"),
+                                                          QStringLiteral("ConnectionRemoved"));
+            sig << QVariant::fromValue(QDBusObjectPath(profilePath));
+            bus.send(sig);
+            QTRY_VERIFY(destroyed);
+        }
+
+        // 4. Destroy NetworkHost from deviceCountChanged during DeviceRemoved after materializing a facade.
+        {
+            auto host = std::make_unique<NetworkHost>();
+            QTRY_COMPARE(host->deviceCount(), 1);
+            QVERIFY(host->deviceAt(0) != nullptr);
+            bool destroyed = false;
+            QObject::connect(host.get(), &NetworkHost::deviceCountChanged, host.get(), [&]() {
+                if (host->deviceCount() == 0) {
+                    host.reset();
+                    destroyed = true;
+                }
+            });
+            QDBusMessage sig = QDBusMessage::createSignal(manager, QStringLiteral("org.freedesktop.NetworkManager"),
+                                                          QStringLiteral("DeviceRemoved"));
+            sig << QVariant::fromValue(QDBusObjectPath(devicePath));
+            bus.send(sig);
+            QTRY_VERIFY(destroyed);
+        }
     }
 };
 QTEST_GUILESS_MAIN(NetworkOperations)

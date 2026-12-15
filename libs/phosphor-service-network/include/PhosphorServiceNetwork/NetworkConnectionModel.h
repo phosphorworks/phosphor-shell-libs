@@ -8,17 +8,22 @@
 #include <PhosphorServiceNetwork/NetworkConnection.h>
 
 #include <QAbstractListModel>
-#include <QDBusConnection>
+#include <QDBusMessage>
 #include <QDBusObjectPath>
+
+#include <memory>
 
 namespace PhosphorServiceNetwork {
 
-/// List model over the saved connection profiles NetworkManager knows
-/// about (`org.freedesktop.NetworkManager.Settings`). Self-contained:
-/// it binds the Settings object on construction, lists existing
-/// connections, and tracks NewConnection / ConnectionRemoved. Owns the
-/// NetworkConnection row objects (parented to it). No host binding
-/// needed; just instantiate it.
+namespace Detail {
+class ConnectionModelAccess;
+}
+
+/// List model over the saved connection profiles NetworkManager knows about
+/// (`org.freedesktop.NetworkManager.Settings`). Stores profile state in a
+/// QObject-free NetworkStore, tracks updates via one service-scoped
+/// subscription, and materializes NetworkConnection facades lazily on
+/// ConnectionRole or connectionAt().
 class PHOSPHORSERVICENETWORK_EXPORT NetworkConnectionModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -48,17 +53,12 @@ Q_SIGNALS:
 private Q_SLOTS:
     void _q_onNewConnection(const QDBusObjectPath& path);
     void _q_onConnectionRemoved(const QDBusObjectPath& path);
+    void _q_onConnectionUpdated(const QDBusMessage& message);
 
 private:
-    void refresh();
-    quint64 m_generation = 0;
-    void addConnection(const QString& path);
-    void removeConnection(const QString& path);
-    void connectConnection(NetworkConnection* connection);
-
-    QDBusConnection m_bus = QDBusConnection::systemBus();
-    // Row objects owned by the model (parented to it).
-    QList<NetworkConnection*> m_rows;
+    friend class Detail::ConnectionModelAccess;
+    class Private;
+    std::unique_ptr<Private> d;
 };
 
 } // namespace PhosphorServiceNetwork

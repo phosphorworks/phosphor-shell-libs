@@ -3,12 +3,15 @@
 
 #include <PhosphorServiceNetwork/AccessPoint.h>
 
+#include "networkinternal_p.h"
+
 #include <PhosphorDBus/Client.h>
 
 #include <QDBusConnection>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QLoggingCategory>
+#include <QPointer>
 
 Q_LOGGING_CATEGORY(lcAccessPoint, "phosphor.service.network.accesspoint")
 
@@ -16,33 +19,6 @@ namespace {
 constexpr auto kService = "org.freedesktop.NetworkManager";
 constexpr auto kApIface = "org.freedesktop.NetworkManager.AccessPoint";
 constexpr auto kPropsIface = "org.freedesktop.DBus.Properties";
-
-// NM80211ApFlags / NM80211ApSecurityFlags bits we key on.
-constexpr uint kApFlagPrivacy = 0x1; // WEP
-constexpr uint kSecKeyMgmt8021x = 0x200; // enterprise
-constexpr uint kSecKeyMgmtSae = 0x400; // WPA3-Personal
-
-// Derive a human-readable security label from the AP's flag triple. Order
-// matters: SAE (WPA3) and 802.1X (enterprise) are checked before the
-// generic RSN/WPA buckets so the most specific label wins. SAE is an RSN
-// key-management flag that NetworkManager only ever reports in RsnFlags
-// (the legacy WPA word never carries it), so it is tested there alone.
-// 802.1X, by contrast, can be advertised under either word, so it keeps
-// the dual-word test.
-QString securityLabel(uint flags, uint wpaFlags, uint rsnFlags)
-{
-    if (rsnFlags & kSecKeyMgmtSae)
-        return QStringLiteral("WPA3");
-    if ((rsnFlags & kSecKeyMgmt8021x) || (wpaFlags & kSecKeyMgmt8021x))
-        return QStringLiteral("802.1X");
-    if (rsnFlags != 0)
-        return QStringLiteral("WPA2");
-    if (wpaFlags != 0)
-        return QStringLiteral("WPA");
-    if (flags & kApFlagPrivacy)
-        return QStringLiteral("WEP");
-    return {};
-}
 } // namespace
 
 namespace PhosphorServiceNetwork {
@@ -51,30 +27,91 @@ class AccessPoint::Private
 {
 public:
     AccessPoint* owner = nullptr;
-    QString path;
     QDBusConnection bus = QDBusConnection::systemBus();
 
-    QString ssid;
-    int strength = 0;
-    int frequency = 0;
-    QString bssid;
-    uint flags = 0;
-    uint wpaFlags = 0;
-    uint rsnFlags = 0;
+    // Model-backed mode: reads live state from model's NetworkStore.
+    const NetworkStore* store = nullptr;
+    QPointer<AccessPointModel> model;
+    AccessPointHandle handle;
 
-    template<typename T, typename Signal>
-    void setField(T& field, T val, Signal signal)
+    // Standalone mode: owns a single-entry NetworkStore and D-Bus subscription.
+    std::unique_ptr<NetworkStore> standaloneStore;
+
+    // Detached snapshot fallback.
+    AccessPointHot snapshotHot;
+    AccessPointCold snapshotCold;
+
+    [[nodiscard]] const AccessPointHot& currentHot() const noexcept
     {
-        if (field == val)
-            return;
-        field = val;
-        Q_EMIT(owner->*signal)();
+        if (store && handle.isValid()) {
+            if (const AccessPointHot* h = store->accessPointHot(handle)) {
+                return *h;
+            }
+        }
+        if (standaloneStore && handle.isValid()) {
+            if (const AccessPointHot* h = standaloneStore->accessPointHot(handle)) {
+                return *h;
+            }
+        }
+        return snapshotHot;
     }
 
-    void requestAll()
+    [[nodiscard]] const AccessPointCold& currentCold() const noexcept
     {
-        if (!bus.isConnected())
+        if (store && handle.isValid()) {
+            if (const AccessPointCold* c = store->accessPointCold(handle)) {
+                return *c;
+            }
+        }
+        if (standaloneStore && handle.isValid()) {
+            if (const AccessPointCold* c = standaloneStore->accessPointCold(handle)) {
+                return *c;
+            }
+        }
+        return snapshotCold;
+    }
+
+    void emitChanges(AccessPointChangeMask mask)
+    {
+        if (!owner || !mask.any()) {
             return;
+        }
+        const QPointer<AccessPoint> guard(owner);
+        if (mask.has(AccessPointChangeMask::Ssid)) {
+            Q_EMIT owner->ssidChanged();
+            if (!guard) {
+                return;
+            }
+        }
+        if (mask.has(AccessPointChangeMask::Strength)) {
+            Q_EMIT owner->strengthChanged();
+            if (!guard) {
+                return;
+            }
+        }
+        if (mask.has(AccessPointChangeMask::Frequency)) {
+            Q_EMIT owner->frequencyChanged();
+            if (!guard) {
+                return;
+            }
+        }
+        if (mask.has(AccessPointChangeMask::Bssid)) {
+            Q_EMIT owner->bssidChanged();
+            if (!guard) {
+                return;
+            }
+        }
+        if (mask.has(AccessPointChangeMask::Security)) {
+            Q_EMIT owner->securityChanged();
+        }
+    }
+
+    void requestAllStandalone()
+    {
+        if (!standaloneStore || !bus.isConnected()) {
+            return;
+        }
+        const QString path = currentCold().dbusPath;
         PhosphorDBus::Client client(bus, QLatin1String(kService), path, &lcAccessPoint());
         auto* watcher = new QDBusPendingCallWatcher(
             client.asyncCall(QLatin1String(kPropsIface), QStringLiteral("GetAll"), {QLatin1String(kApIface)}), owner);
@@ -82,44 +119,13 @@ public:
             call->deleteLater();
             const QDBusPendingReply<QVariantMap> reply = *call;
             if (reply.isError()) {
-                qCDebug(lcAccessPoint) << "GetAll failed for" << path << ":" << reply.error().message();
+                qCDebug(lcAccessPoint) << "GetAll failed for" << currentCold().dbusPath << ":"
+                                       << reply.error().message();
                 return;
             }
-            applyProps(reply.value());
+            const AccessPointChangeMask mask = standaloneStore->applyAccessPointProperties(handle, reply.value());
+            emitChanges(mask);
         });
-    }
-
-    void applyProps(const QVariantMap& props)
-    {
-        // Snapshot the derived security label up front so a change in ANY
-        // of the three flag inputs surfaces exactly one securityChanged.
-        const QString oldSecurity = securityLabel(flags, wpaFlags, rsnFlags);
-
-        auto val = [&props](const char* name) -> QVariant {
-            return props.value(QLatin1String(name));
-        };
-        QVariant v;
-        if ((v = val("Ssid")).isValid())
-            setField(ssid, QString::fromUtf8(v.toByteArray()), &AccessPoint::ssidChanged);
-        if ((v = val("Strength")).isValid())
-            setField(strength, static_cast<int>(v.toUInt()), &AccessPoint::strengthChanged);
-        if ((v = val("Frequency")).isValid())
-            setField(frequency, static_cast<int>(v.toUInt()), &AccessPoint::frequencyChanged);
-        if ((v = val("HwAddress")).isValid())
-            setField(bssid, v.toString(), &AccessPoint::bssidChanged);
-
-        // Flag fields drive only the derived security label, so assign them
-        // directly (no per-field NOTIFY) and emit securityChanged once below
-        // if the label actually moved.
-        if ((v = val("Flags")).isValid())
-            flags = v.toUInt();
-        if ((v = val("WpaFlags")).isValid())
-            wpaFlags = v.toUInt();
-        if ((v = val("RsnFlags")).isValid())
-            rsnFlags = v.toUInt();
-
-        if (oldSecurity != securityLabel(flags, wpaFlags, rsnFlags))
-            Q_EMIT owner->securityChanged();
     }
 };
 
@@ -128,7 +134,9 @@ AccessPoint::AccessPoint(const QString& dbusPath, QObject* parent)
     , d(std::make_unique<Private>())
 {
     d->owner = this;
-    d->path = dbusPath;
+    d->standaloneStore = std::make_unique<NetworkStore>();
+    d->handle = d->standaloneStore->ensureAccessPoint(dbusPath);
+    d->snapshotCold.dbusPath = dbusPath;
 
     if (!d->bus.isConnected()) {
         qCWarning(lcAccessPoint) << "system bus unavailable; access point inert:" << dbusPath;
@@ -137,51 +145,121 @@ AccessPoint::AccessPoint(const QString& dbusPath, QObject* parent)
     const bool ok = d->bus.connect(QLatin1String(kService), dbusPath, QLatin1String(kPropsIface),
                                    QStringLiteral("PropertiesChanged"), this,
                                    SLOT(_q_onPropertiesChanged(QString, QVariantMap, QStringList)));
-    if (!ok)
+    if (!ok) {
         qCWarning(lcAccessPoint) << "PropertiesChanged subscription failed for" << dbusPath;
-
-    d->requestAll();
+    }
+    d->requestAllStandalone();
 }
 
-AccessPoint::~AccessPoint() = default;
+AccessPoint::AccessPoint(std::unique_ptr<Private> priv, QObject* parent)
+    : QObject(parent)
+    , d(std::move(priv))
+{
+    d->owner = this;
+}
+
+AccessPoint::~AccessPoint()
+{
+    if (d && d->model && d->handle.isValid()) {
+        Detail::AccessPointModelAccess::onFacadeDestroyed(d->model, d->handle, this);
+    }
+}
 
 QString AccessPoint::dbusPath() const
 {
-    return d->path;
+    return d->currentCold().dbusPath;
 }
 QString AccessPoint::ssid() const
 {
-    return d->ssid;
+    return d->currentCold().ssid;
 }
 int AccessPoint::strength() const
 {
-    return d->strength;
+    return d->currentHot().strength;
 }
 int AccessPoint::frequency() const
 {
-    return d->frequency;
+    return d->currentHot().frequency;
 }
 QString AccessPoint::bssid() const
 {
-    return d->bssid;
+    return d->currentCold().bssid;
 }
 QString AccessPoint::security() const
 {
-    return securityLabel(d->flags, d->wpaFlags, d->rsnFlags);
+    return NetworkStore::securityLabel(d->currentHot().securityKind);
 }
 bool AccessPoint::secured() const
 {
-    return !security().isEmpty();
+    return d->currentHot().securityKind != SecurityKind::Open;
 }
 
 void AccessPoint::_q_onPropertiesChanged(const QString& iface, const QVariantMap& changed,
                                          const QStringList& invalidated)
 {
-    if (iface != QLatin1String(kApIface))
+    if (!d->standaloneStore || iface != QLatin1String(kApIface)) {
         return;
-    d->applyProps(changed);
-    if (!invalidated.isEmpty())
-        d->requestAll();
+    }
+    const QPointer<AccessPoint> guard(this);
+    const AccessPointChangeMask mask = d->standaloneStore->applyAccessPointProperties(d->handle, changed);
+    d->emitChanges(mask);
+    if (!guard) {
+        return;
+    }
+    if (!invalidated.isEmpty()) {
+        d->requestAllStandalone();
+    }
 }
+
+namespace Detail {
+
+AccessPoint* AccessPointFacadeAccess::createStoreBacked(const NetworkStore* store, AccessPointHandle handle,
+                                                        AccessPointModel* model, QObject* parent)
+{
+    auto priv = std::make_unique<AccessPoint::Private>();
+    priv->store = store;
+    priv->model = model;
+    priv->handle = handle;
+    if (store) {
+        if (const AccessPointHot* hot = store->accessPointHot(handle)) {
+            priv->snapshotHot = *hot;
+        }
+        if (const AccessPointCold* cold = store->accessPointCold(handle)) {
+            priv->snapshotCold = *cold;
+        }
+    }
+    return new AccessPoint(std::move(priv), parent);
+}
+
+AccessPoint* AccessPointFacadeAccess::createDetached(const AccessPointHot& hot, const AccessPointCold& cold,
+                                                     QObject* parent)
+{
+    auto priv = std::make_unique<AccessPoint::Private>();
+    priv->snapshotHot = hot;
+    priv->snapshotCold = cold;
+    return new AccessPoint(std::move(priv), parent);
+}
+
+void AccessPointFacadeAccess::notifyChanges(AccessPoint* ap, AccessPointChangeMask mask)
+{
+    if (ap && ap->d) {
+        ap->d->emitChanges(mask);
+    }
+}
+
+void AccessPointFacadeAccess::detachWithSnapshot(AccessPoint* ap, const AccessPointHot& hot,
+                                                 const AccessPointCold& cold)
+{
+    if (!ap || !ap->d) {
+        return;
+    }
+    ap->d->snapshotHot = hot;
+    ap->d->snapshotCold = cold;
+    ap->d->store = nullptr;
+    ap->d->model = nullptr;
+    ap->d->handle = {};
+}
+
+} // namespace Detail
 
 } // namespace PhosphorServiceNetwork

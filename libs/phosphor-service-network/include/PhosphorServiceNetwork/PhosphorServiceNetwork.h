@@ -8,16 +8,15 @@
  * @brief Umbrella header for the PhosphorServiceNetwork library.
  *
  * PhosphorServiceNetwork exposes `org.freedesktop.NetworkManager` (system
- * bus) as Qt/QML-friendly types for Phosphor-based desktop shells. The
- * library has no UI of its own; shells consume:
- *   - `NetworkHost` — manager state (`connectivity`, `networkingEnabled`,
- *     `wirelessEnabled`) plus the write surface (`scanWifi()`,
+ * bus) as Qt and QML types for desktop shells. The library has no UI:
+ *   - `NetworkStore`: QObject-free store of manager, device, access point,
+ *     and saved connection state with generational handles.
+ *   - `NetworkHost`: manager state (`connectivity`, `networkingEnabled`,
+ *     `wirelessEnabled`) and write operations (`scanWifi()`,
  *     `activateConnection()`, `connectToAccessPoint()`).
- *   - `NetworkDevice` + `NetworkDeviceModel` — per-device rows.
- *   - `AccessPoint` + `AccessPointModel` — a Wi-Fi device's scanned
- *     networks (SSID / strength / security).
- *   - `NetworkConnection` + `NetworkConnectionModel` — saved profiles.
- * and render however they like.
+ *   - `NetworkDevice` and `NetworkDeviceModel`: per-device rows and facades.
+ *   - `AccessPoint` and `AccessPointModel`: scanned Wi-Fi networks.
+ *   - `NetworkConnection` and `NetworkConnectionModel`: saved profiles.
  *
  * Built on the generic `PhosphorDBus::Client` async helper.
  */
@@ -29,4 +28,5 @@
 #include <PhosphorServiceNetwork/NetworkDevice.h>
 #include <PhosphorServiceNetwork/NetworkDeviceModel.h>
 #include <PhosphorServiceNetwork/NetworkHost.h>
+#include <PhosphorServiceNetwork/NetworkStore.h>
 #include <PhosphorServiceNetwork/QmlRegistration.h>

@@ -2,91 +2,134 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorServiceNetwork/NetworkDeviceModel.h>
-#include <PhosphorServiceNetwork/NetworkDevice.h>
-#include <PhosphorServiceNetwork/NetworkHost.h>
+
+#include "networkinternal_p.h"
+
+#include <QPointer>
+
+#include <vector>
 
 namespace PhosphorServiceNetwork {
 
+class NetworkDeviceModel::Private
+{
+public:
+    NetworkDeviceModel* owner = nullptr;
+    QPointer<NetworkHost> host;
+    quint64 generation = 0;
+    std::vector<NetworkDeviceHandle> handles;
+
+    [[nodiscard]] int indexOfHandle(NetworkDeviceHandle handle) const noexcept
+    {
+        for (std::size_t i = 0; i < handles.size(); ++i) {
+            if (handles[i] == handle) {
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    }
+};
+
 NetworkDeviceModel::NetworkDeviceModel(QObject* parent)
     : QAbstractListModel(parent)
+    , d(std::make_unique<Private>())
 {
+    d->owner = this;
 }
 
-NetworkDeviceModel::~NetworkDeviceModel() = default;
+NetworkDeviceModel::~NetworkDeviceModel()
+{
+    if (d && d->host) {
+        Detail::HostAccess::unregisterDeviceModel(d->host, this);
+    }
+}
 
 NetworkHost* NetworkDeviceModel::host() const
 {
-    return m_host;
+    return d->host;
 }
 
 void NetworkDeviceModel::setHost(NetworkHost* host)
 {
-    if (m_host == host)
+    if (d->host == host) {
         return;
-    const int previousCount = m_rows.size();
+    }
+    const QPointer<NetworkDeviceModel> selfGuard(this);
+    const QPointer<NetworkHost> nextHost(host);
+    const quint64 opGen = ++d->generation;
+    const int previousCount = static_cast<int>(d->handles.size());
+
     beginResetModel();
-    if (m_host) {
-        disconnect(m_host, nullptr, this, nullptr);
-        // The old devices belong to the old host (which lives on), so
-        // their connections to this model would otherwise leak.
-        for (auto* device : std::as_const(m_rows))
-            disconnect(device, nullptr, this, nullptr);
+    if (!selfGuard || d->generation != opGen) {
+        return;
     }
-    m_host = host;
-    m_rows.clear();
-    if (m_host) {
-        m_rows = m_host->devices();
-        for (auto* device : std::as_const(m_rows))
-            connectDevice(device);
-        connect(m_host, &NetworkHost::deviceAdded, this, &NetworkDeviceModel::onDeviceAdded);
-        connect(m_host, &NetworkHost::deviceRemoved, this, &NetworkDeviceModel::onDeviceRemoved);
-        // The host owns the devices; if it is destroyed while still set,
-        // m_host and every m_rows entry would dangle. Drop them all.
-        connect(m_host, &QObject::destroyed, this, [this]() {
-            const int prev = m_rows.size();
-            beginResetModel();
-            m_rows.clear();
-            m_host = nullptr;
-            endResetModel();
-            Q_EMIT hostChanged();
-            if (prev != 0)
-                Q_EMIT countChanged();
-        });
+    if (d->host) {
+        Detail::HostAccess::unregisterDeviceModel(d->host, this);
     }
+    d->host = nextHost;
+    d->handles.clear();
+    if (d->host) {
+        const auto hostHandles = Detail::HostAccess::store(d->host).deviceHandles();
+        d->handles.assign(hostHandles.begin(), hostHandles.end());
+        Detail::HostAccess::registerDeviceModel(d->host, this);
+    }
+    const int newCount = static_cast<int>(d->handles.size());
     endResetModel();
+    if (!selfGuard || d->generation != opGen) {
+        return;
+    }
     Q_EMIT hostChanged();
-    // Only emit countChanged when the row count actually moved. A 0 -> 0
-    // attach (CI has no NetworkManager daemon) or detach stays silent per
-    // CLAUDE.md "only emit on change".
-    if (previousCount != m_rows.size())
+    if (!selfGuard || d->generation != opGen) {
+        return;
+    }
+    if (previousCount != newCount) {
         Q_EMIT countChanged();
+    }
 }
 
 int NetworkDeviceModel::rowCount(const QModelIndex& parent) const
 {
-    if (parent.isValid())
+    if (parent.isValid()) {
         return 0;
-    return m_rows.size();
+    }
+    return static_cast<int>(d->handles.size());
 }
 
 QVariant NetworkDeviceModel::data(const QModelIndex& index, int role) const
 {
-    if (!index.isValid() || index.row() < 0 || index.row() >= m_rows.size())
+    if (!index.isValid() || index.row() < 0 || static_cast<std::size_t>(index.row()) >= d->handles.size() || !d->host) {
         return {};
-    auto* device = m_rows.at(index.row());
-    if (!device)
-        return {};
+    }
+    const NetworkDeviceHandle handle = d->handles[static_cast<std::size_t>(index.row())];
+    const NetworkStore& store = Detail::HostAccess::store(d->host);
+
+    const DeviceHot* hot = store.deviceHot(handle);
+    const DeviceCold* cold = store.deviceCold(handle);
+    const RemovingDeviceEntry* removing = nullptr;
+    if (!hot || !cold) {
+        removing = Detail::HostAccess::findRemovingDevice(d->host, handle);
+        if (!removing) {
+            return {};
+        }
+        hot = &removing->hot;
+        cold = &removing->cold;
+    }
+
     switch (role) {
-    case DeviceRole:
-        return QVariant::fromValue<QObject*>(device);
+    case DeviceRole: {
+        NetworkDevice* dev = removing
+            ? Detail::HostAccess::ensureRemovingDeviceFacade(d->host, const_cast<RemovingDeviceEntry*>(removing))
+            : Detail::HostAccess::ensureDeviceFacade(d->host, handle);
+        return dev ? QVariant::fromValue<QObject*>(dev) : QVariant{};
+    }
     case InterfaceNameRole:
-        return device->interfaceName();
+        return cold->interfaceName;
     case DeviceTypeRole:
-        return static_cast<int>(device->deviceType());
+        return static_cast<int>(hot->deviceType);
     case StateRole:
-        return static_cast<int>(device->state());
+        return static_cast<int>(hot->state);
     case ManagedRole:
-        return device->managed();
+        return hot->managed;
     default:
         return {};
     }
@@ -94,64 +137,132 @@ QVariant NetworkDeviceModel::data(const QModelIndex& index, int role) const
 
 QHash<int, QByteArray> NetworkDeviceModel::roleNames() const
 {
-    return {
-        {DeviceRole, "device"},         {InterfaceNameRole, "interfaceName"},
-        {DeviceTypeRole, "deviceType"}, {StateRole, "deviceState"},
-        {ManagedRole, "managed"},
+    static const QHash<int, QByteArray> kRoles{
+        {DeviceRole, QByteArrayLiteral("device")},         {InterfaceNameRole, QByteArrayLiteral("interfaceName")},
+        {DeviceTypeRole, QByteArrayLiteral("deviceType")}, {StateRole, QByteArrayLiteral("deviceState")},
+        {ManagedRole, QByteArrayLiteral("managed")},
     };
+    return kRoles;
 }
 
-void NetworkDeviceModel::onDeviceAdded(NetworkDevice* device)
+namespace Detail {
+
+void DeviceModelObserverAccess::onDeviceAdded(NetworkDeviceModel* model, NetworkHost* expectedHost,
+                                              NetworkDeviceHandle handle)
 {
-    if (!device || m_rows.contains(device))
+    if (!model || model->d->host != expectedHost || !handle.isValid()) {
         return;
-    const int row = m_rows.size();
-    beginInsertRows({}, row, row);
-    m_rows.append(device);
-    connectDevice(device);
-    endInsertRows();
-    Q_EMIT countChanged();
-}
-
-void NetworkDeviceModel::onDeviceRemoved(NetworkDevice* device)
-{
-    const int row = m_rows.indexOf(device);
-    if (row < 0)
+    }
+    if (model->d->indexOfHandle(handle) >= 0) {
         return;
-    disconnect(device, nullptr, this, nullptr);
-    beginRemoveRows({}, row, row);
-    m_rows.removeAt(row);
-    endRemoveRows();
-    Q_EMIT countChanged();
-}
-
-void NetworkDeviceModel::onDeviceDataChanged(NetworkDevice* device, const QList<int>& roles)
-{
-    const int row = m_rows.indexOf(device);
-    if (row >= 0) {
-        const auto idx = index(row);
-        // Pass the role hint so QML delegates skip re-binding unrelated
-        // roles.
-        Q_EMIT dataChanged(idx, idx, roles);
+    }
+    const QPointer<NetworkDeviceModel> selfGuard(model);
+    const int row = static_cast<int>(model->d->handles.size());
+    model->beginInsertRows({}, row, row);
+    if (!selfGuard) {
+        return;
+    }
+    const bool mutated = (model->d->host == expectedHost);
+    if (mutated) {
+        model->d->handles.push_back(handle);
+    }
+    model->endInsertRows();
+    if (!selfGuard) {
+        return;
+    }
+    if (mutated) {
+        Q_EMIT model->countChanged();
     }
 }
 
-void NetworkDeviceModel::connectDevice(NetworkDevice* device)
+void DeviceModelObserverAccess::onDeviceRemoved(NetworkDeviceModel* model, NetworkHost* expectedHost,
+                                                NetworkDeviceHandle handle)
 {
-    // Wire each model role to exactly the device signal that drives it, so
-    // an interface-name update doesn't force a state re-bind and vice versa.
-    connect(device, &NetworkDevice::interfaceNameChanged, this, [this, device]() {
-        onDeviceDataChanged(device, {InterfaceNameRole});
-    });
-    connect(device, &NetworkDevice::deviceTypeChanged, this, [this, device]() {
-        onDeviceDataChanged(device, {DeviceTypeRole});
-    });
-    connect(device, &NetworkDevice::stateChanged, this, [this, device]() {
-        onDeviceDataChanged(device, {StateRole});
-    });
-    connect(device, &NetworkDevice::managedChanged, this, [this, device]() {
-        onDeviceDataChanged(device, {ManagedRole});
-    });
+    if (!model || model->d->host != expectedHost) {
+        return;
+    }
+    const int row = model->d->indexOfHandle(handle);
+    if (row < 0) {
+        return;
+    }
+    const QPointer<NetworkDeviceModel> selfGuard(model);
+    model->beginRemoveRows({}, row, row);
+    if (!selfGuard) {
+        return;
+    }
+    bool mutated = false;
+    if (model->d->host == expectedHost) {
+        const int curRow = model->d->indexOfHandle(handle);
+        if (curRow >= 0) {
+            model->d->handles.erase(model->d->handles.begin() + curRow);
+            mutated = true;
+        }
+    }
+    model->endRemoveRows();
+    if (!selfGuard) {
+        return;
+    }
+    if (mutated) {
+        Q_EMIT model->countChanged();
+    }
 }
+
+void DeviceModelObserverAccess::onDeviceChanged(NetworkDeviceModel* model, NetworkHost* expectedHost,
+                                                NetworkDeviceHandle handle, DeviceChangeMask mask)
+{
+    if (!model || model->d->host != expectedHost) {
+        return;
+    }
+    QList<int> roles;
+    if (mask.has(DeviceChangeMask::InterfaceName)) {
+        roles.append(NetworkDeviceModel::InterfaceNameRole);
+    }
+    if (mask.has(DeviceChangeMask::DeviceType)) {
+        roles.append(NetworkDeviceModel::DeviceTypeRole);
+    }
+    if (mask.has(DeviceChangeMask::State)) {
+        roles.append(NetworkDeviceModel::StateRole);
+    }
+    if (mask.has(DeviceChangeMask::Managed)) {
+        roles.append(NetworkDeviceModel::ManagedRole);
+    }
+    if (roles.isEmpty()) {
+        return;
+    }
+    const int row = model->d->indexOfHandle(handle);
+    if (row >= 0) {
+        const QModelIndex idx = model->index(row);
+        Q_EMIT model->dataChanged(idx, idx, roles);
+    }
+}
+
+void DeviceModelObserverAccess::onHostDestroyed(NetworkDeviceModel* model, NetworkHost* expectedHost)
+{
+    if (!model || model->d->host != expectedHost) {
+        return;
+    }
+    const QPointer<NetworkDeviceModel> selfGuard(model);
+    const quint64 opGen = ++model->d->generation;
+    const int previousCount = static_cast<int>(model->d->handles.size());
+    model->beginResetModel();
+    if (!selfGuard || model->d->generation != opGen || model->d->host != expectedHost) {
+        return;
+    }
+    model->d->handles.clear();
+    model->d->host = nullptr;
+    model->endResetModel();
+    if (!selfGuard || model->d->generation != opGen) {
+        return;
+    }
+    Q_EMIT model->hostChanged();
+    if (!selfGuard || model->d->generation != opGen) {
+        return;
+    }
+    if (previousCount != 0) {
+        Q_EMIT model->countChanged();
+    }
+}
+
+} // namespace Detail
 
 } // namespace PhosphorServiceNetwork
