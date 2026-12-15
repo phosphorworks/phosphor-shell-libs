@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-theme: Internal `ThemeCore` QObject-free routines for single-pass template placeholder scanning,
+  zero-allocation color formatting, WCAG contrast search, and appearance schema validators.
 - phosphor-service-pipewire: `PipeWireStore`, `PwNodeHandle`, `PwNodeHot`, `PwNodeCold`, and `PwMediaClass`.
   Active PipeWire node state, pre-extracted metadata, pending route targets, and default resolution sit in a
   QObject-free generational store with dense hot and cold arrays. `PipeWireConnection::store()` and
@@ -57,6 +59,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-theme: `TemplateEngine::render()` scans placeholders in one pass over a stack-allocated sorted token table
+  without regular expressions. `ShellPalette`, `PaletteStore`, and `AppearanceStore` use packed color tables, cached
+  defaults and presets, and `ThemeCore` validators.
 - phosphor-service-pipewire: `PipeWireConnection`, `PipeWireHost`, `PwNode`, and `PwNodeModel` now delegate node state
   and filtering to `PipeWireStore`. Loop-thread callbacks filter non-audio globals before parsing dictionaries and
   stage up to 8 channels inline. `PwNodeModel` uses internal observer notifications and dense handle arrays instead of

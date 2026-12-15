@@ -529,6 +529,9 @@ private Q_SLOTS:
             oversized[QString::number(i)] = QVariantMap{{QStringLiteral("path"), QString(u'/' + QString(4000, u'a'))},
                                                         {QStringLiteral("fit"), QStringLiteral("fill")}};
         QVERIFY(!store.setValue(QStringLiteral("wallpapers"), oversized));
+        const QString paddedColor = QString(20000, u' ') + QStringLiteral("red");
+        QVERIFY(!store.setValue(QStringLiteral("wallpaperColors"),
+                                QVariantList{paddedColor, paddedColor, paddedColor, paddedColor}));
     }
 
     void notificationPreferencesSurvivePresetAndReload()

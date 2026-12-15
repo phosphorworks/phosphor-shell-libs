@@ -247,15 +247,10 @@ private:
     /// "in-process blob, not a watched file" contract.
     void dropWatcherAndClearSourcePath();
     /// Merges incoming tokens over the current palette. Existing
-    /// keys absent from `tokens` are preserved; values are
-    /// normalized to QColor. Emits paletteChanged when at least
-    /// one stored value differs from the incoming one. Pure
-    /// in-memory merge: does NOT touch the watcher, the source
-    /// path, or trigger any file I/O. Returns true iff at least
-    /// one stored value changed (i.e. paletteChanged was emitted),
-    /// so callers like resetToDefaults can compose the merge result
-    /// with their own "did anything else change?" signal without
-    /// resorting to a connect/disconnect dance to observe the emit.
+    /// keys absent from `tokens` are preserved. Values are
+    /// normalized to QColor, and paletteChanged fires when at least
+    /// one stored value changes. Returns true when paletteChanged
+    /// was emitted. Pure in-memory merge with no watcher or file I/O.
     bool applyPalette(const QVariantMap& tokens);
     void reloadFromCurrentPath();
     /// Arm the file + parent-directory watches for `absolutePath`.
