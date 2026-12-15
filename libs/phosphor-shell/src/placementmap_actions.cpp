@@ -320,7 +320,7 @@ void PlacementMapScreen::moveToDesktop(const QString& id, int index)
         return;
     }
     // 0-based row in, 1-based desktop on the wire. Inert on an older
-    // daemon (windowDesktopMoveRequested is signal-only there).
+    // daemon, which has no moveWindowToDesktop method.
     call<void>(
         Iface::WindowTracking, QStringLiteral("moveWindowToDesktop"), {cell->windowId, index + 1}, [] { },
         [this](const QDBusError& error) {
