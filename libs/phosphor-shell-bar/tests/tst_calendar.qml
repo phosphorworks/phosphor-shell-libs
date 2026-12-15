@@ -62,13 +62,12 @@ TestCase {
         verify(!view.sameDay(new Date(2024, 1, 12), new Date(2024, 2, 12)));
     }
     function test_todayUsesTheLocalCalendarDate() {
+        const before = new Date();
         const view = createTemporaryObject(calendar, tests);
+        const after = new Date();
         verify(view);
-        const now = new Date();
-        compare(view.today.getFullYear(), now.getFullYear());
-        compare(view.today.getMonth(), now.getMonth());
-        compare(view.today.getDate(), now.getDate());
-        compare(view.title, String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0"));
+        const matches = sample => view.today.getFullYear() === sample.getFullYear() && view.today.getMonth() === sample.getMonth() && view.today.getDate() === sample.getDate() && view.title === String(sample.getHours()).padStart(2, "0") + ":" + String(sample.getMinutes()).padStart(2, "0");
+        verify(matches(before) || matches(after), `today=${view.today} title=${view.title} before=${before} after=${after}`);
     }
     function test_keyboardNavigation() {
         const view = createTemporaryObject(calendar, tests);
