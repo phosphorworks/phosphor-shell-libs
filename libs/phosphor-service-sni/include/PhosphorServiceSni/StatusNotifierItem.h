@@ -13,6 +13,10 @@
 
 namespace PhosphorServiceSni {
 
+namespace Detail {
+class ItemAccess;
+}
+
 /// One system-tray item. Owned by StatusNotifierHost. Wraps the DBus
 /// proxy + property cache + icon resolution. The host populates these
 /// from `RegisteredStatusNotifierItems` and refreshes them in response
@@ -93,6 +97,7 @@ Q_SIGNALS:
     void validChanged();
 
 private:
+    friend class Detail::ItemAccess;
     class Private;
     std::unique_ptr<Private> d;
 };

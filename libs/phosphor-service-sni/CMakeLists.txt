@@ -93,6 +93,7 @@ qt6_add_dbus_interface(phosphorservicesni_DBUS_GENERATED
 set(phosphorservicesni_public_HDRS
     include/PhosphorServiceSni/PhosphorServiceSni.h
     include/PhosphorServiceSni/QmlRegistration.h
+    include/PhosphorServiceSni/SniStore.h
     include/PhosphorServiceSni/StatusNotifierItem.h
     include/PhosphorServiceSni/StatusNotifierItemModel.h
     include/PhosphorServiceSni/TrayItems.h
@@ -103,6 +104,8 @@ set(phosphorservicesni_public_HDRS
 set(phosphorservicesni_SRCS
     src/qmlregistration.cpp
     src/dbustypes.cpp
+    src/snistore.cpp
+    src/sniinternal_p.h
     src/statusnotifierwatcher.cpp
     src/statusnotifierhost.cpp
     src/statusnotifieritem.cpp

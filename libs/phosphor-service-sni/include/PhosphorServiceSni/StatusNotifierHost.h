@@ -18,11 +18,16 @@
 
 namespace PhosphorServiceSni {
 
+class SniItemStore;
+
+namespace Detail {
+class HostAccess;
+}
+
 /// The shell-side counterpart to StatusNotifierWatcher. One instance
 /// per process. Claims `org.kde.StatusNotifierHost-<pid>`, registers
-/// with whichever watcher won the session-bus race, watches for
-/// items, and exposes them as a flat collection of StatusNotifierItem
-/// QObjects.
+/// with whichever watcher won the session-bus race, stores item state
+/// in `SniItemStore`, and exposes live `StatusNotifierItem` proxies.
 ///
 /// Lifetime is the shell's: typically constructed by the shell
 /// engine and parented to it. Items emitted via itemAdded() are
@@ -37,6 +42,7 @@ public:
     explicit StatusNotifierHost(QObject* parent = nullptr);
     ~StatusNotifierHost() override;
 
+    [[nodiscard]] const SniItemStore& store() const noexcept;
     [[nodiscard]] QList<StatusNotifierItem*> items() const;
     [[nodiscard]] int itemCount() const;
     [[nodiscard]] StatusNotifierItem* itemAt(int index) const;
@@ -55,6 +61,7 @@ private Q_SLOTS:
     void _q_remoteItemUnregistered(const QString& canonical);
 
 private:
+    friend class Detail::HostAccess;
     class Private;
     // Out-of-line destructor in the .cpp so unique_ptr<Private> can
     // see the complete type at destruction. CLAUDE.md forbids manual

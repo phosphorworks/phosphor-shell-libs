@@ -3,13 +3,15 @@
 
 #include <PhosphorServiceSni/StatusNotifierItemModel.h>
 
+#include <PhosphorServiceSni/SniStore.h>
 #include <PhosphorServiceSni/StatusNotifierHost.h>
 #include <PhosphorServiceSni/StatusNotifierItem.h>
 
 #include <PhosphorServiceIconTheme/IconImageProvider.h>
 #include <PhosphorServiceIconTheme/QmlRegistration.h>
 
-#include <QHash>
+#include "sniinternal_p.h"
+
 #include <QImage>
 #include <QLoggingCategory>
 #include <QPointer>
@@ -17,6 +19,7 @@
 #include <QVariant>
 
 #include <array>
+#include <vector>
 
 Q_LOGGING_CATEGORY(lcSniModel, "phosphor.service.sni.model")
 
@@ -28,13 +31,9 @@ constexpr int kVariantNone = 0;
 constexpr int kVariantOverlay = 1;
 constexpr int kVariantAttention = 2;
 
-/// Provider key for an item's icon variant. Plain path-form
-/// (service|path[#variant]), NO query string. Qt's image-provider
-/// dispatch strips the URL's query component before calling
-/// requestImage(), so the provider only ever sees this path-form key.
-QString iconKeyBase(const StatusNotifierItem* item, int variant)
+QString iconKeyBase(const QString& dbusService, const QString& dbusPath, int variant)
 {
-    QString k = item->dbusService() + QLatin1Char('|') + item->dbusPath();
+    QString k = dbusService + QLatin1Char('|') + dbusPath;
     switch (variant) {
     case kVariantOverlay:
         k += QStringLiteral("#overlay");
@@ -50,6 +49,9 @@ QString iconKeyBase(const StatusNotifierItem* item, int variant)
 
 QImage variantImage(const StatusNotifierItem* item, int variant)
 {
+    if (!item) {
+        return {};
+    }
     switch (variant) {
     case kVariantOverlay:
         return item->overlayIconImage();
@@ -60,24 +62,16 @@ QImage variantImage(const StatusNotifierItem* item, int variant)
     }
 }
 
-/// Build the QML URL for `key` against the current image-provider
-/// host. Routed through `imageProviderUrlHost()` so a future rename
-/// on the icontheme side forces a link failure rather than a silent
-/// "image provider not found" at runtime.
 QString providerUrl(const QString& key, qint64 cacheKey)
 {
     return QStringLiteral("image://") + QString::fromLatin1(PhosphorServiceIconTheme::imageProviderUrlHost())
         + QLatin1Char('/') + key + QStringLiteral("?v=") + QString::number(cacheKey);
 }
 
-/// Cache of published URLs per item variant. Held by the model's
-/// Private so a QML data() query is a hash lookup rather than the
-/// previous re-publish on every read (which was both wasteful and
-/// caused IconImageProvider's static registry to churn).
 struct IconUrlCache
 {
-    std::array<QString, 3> url{}; ///< one slot per variant
-    std::array<QString, 3> publishedKey{}; ///< what was setImage'd; used to clearImage on remove
+    std::array<QString, 3> url{};
+    std::array<QString, 3> publishedKey{};
 };
 
 } // namespace
@@ -86,42 +80,131 @@ class StatusNotifierItemModel::Private
 {
 public:
     QPointer<StatusNotifierHost> host;
-    // Mirrors host->items() in row order so rowFor / itemAt avoid the
-    // host's by-value QList copy and stay O(1) on add/remove.
-    QList<StatusNotifierItem*> items;
-    QHash<StatusNotifierItem*, IconUrlCache> iconUrls;
+    bool inTransaction = false;
+    bool hasPendingHost = false;
+    bool pendingHostDestroyed = false;
+    bool needsResync = false;
+    QPointer<StatusNotifierHost> pendingHost;
+    // Dense row-ordered handle table and parallel icon URL cache.
+    std::vector<SniItemHandle> handles;
+    std::vector<IconUrlCache> iconUrls;
 
-    void publishAll(StatusNotifierItem* item)
+    void drainPending(StatusNotifierItemModel* model)
     {
-        auto& slot = iconUrls[item];
-        for (int v = 0; v < 3; ++v) {
-            republishVariant(item, v, slot);
+        const QPointer<StatusNotifierItemModel> selfGuard(model);
+        while (selfGuard && !inTransaction && (hasPendingHost || pendingHostDestroyed || needsResync)) {
+            if (hasPendingHost) {
+                hasPendingHost = false;
+                needsResync = false;
+                StatusNotifierHost* target = pendingHost.data();
+                pendingHost = nullptr;
+                if (target != host.data()) {
+                    pendingHostDestroyed = false;
+                    model->setHost(target);
+                    continue;
+                }
+                // `target == host` can happen when `host` is destroyed and
+                // auto-nulled while `inTransaction` is true. Let the
+                // `pendingHostDestroyed` and `needsResync` paths below clean up.
+            }
+            if (pendingHostDestroyed) {
+                pendingHostDestroyed = false;
+                needsResync = false;
+                const int previousCount = static_cast<int>(handles.size());
+                if (previousCount > 0) {
+                    inTransaction = true;
+                    model->beginResetModel();
+                    if (!selfGuard) {
+                        return;
+                    }
+                    clearAllPublished();
+                    handles.clear();
+                    host = nullptr;
+                    model->endResetModel();
+                    if (!selfGuard) {
+                        return;
+                    }
+                    inTransaction = false;
+                } else {
+                    clearAllPublished();
+                    handles.clear();
+                    host = nullptr;
+                }
+                Q_EMIT model->hostChanged();
+                if (!selfGuard) {
+                    return;
+                }
+                if (previousCount != 0) {
+                    Q_EMIT model->countChanged();
+                }
+                continue;
+            }
+            if (needsResync) {
+                needsResync = false;
+                const int previousCount = static_cast<int>(handles.size());
+                const std::size_t nextCount = host ? Detail::HostAccess::store(host).count() : 0;
+                if (previousCount > 0 || nextCount > 0) {
+                    inTransaction = true;
+                    model->beginResetModel();
+                    if (!selfGuard) {
+                        return;
+                    }
+                    clearAllPublished();
+                    handles.clear();
+                    if (host) {
+                        const auto hostHandles = Detail::HostAccess::store(host).handles();
+                        handles.assign(hostHandles.begin(), hostHandles.end());
+                        iconUrls.resize(handles.size());
+                        for (std::size_t i = 0; i < handles.size(); ++i) {
+                            publishRow(i);
+                        }
+                    }
+                    model->endResetModel();
+                    if (!selfGuard) {
+                        return;
+                    }
+                    inTransaction = false;
+                    if (previousCount != static_cast<int>(handles.size())) {
+                        Q_EMIT model->countChanged();
+                    }
+                }
+            }
         }
     }
 
-    // Recompute the URL for one variant if the QImage actually
-    // changed. Returns true when the cached URL string moved.
-    bool republishVariant(StatusNotifierItem* item, int variant, IconUrlCache& slot)
+    [[nodiscard]] int indexOfHandle(SniItemHandle handle) const noexcept
+    {
+        for (std::size_t i = 0; i < handles.size(); ++i) {
+            if (handles[i] == handle) {
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    }
+
+    bool republishVariant(const StatusNotifierItem* item, const QString& dbusService, const QString& dbusPath,
+                          int variant, IconUrlCache& slot)
     {
         const QImage img = variantImage(item, variant);
-        const QString key = iconKeyBase(item, variant);
+        const QString key = iconKeyBase(dbusService, dbusPath, variant);
 
         if (img.isNull()) {
-            // No payload; drop both the registry slot and the URL.
             if (!slot.publishedKey[variant].isEmpty()) {
                 PhosphorServiceIconTheme::IconImageProvider::clearImage(slot.publishedKey[variant]);
                 slot.publishedKey[variant].clear();
             }
-            if (slot.url[variant].isEmpty())
+            if (slot.url[variant].isEmpty()) {
                 return false;
+            }
             slot.url[variant].clear();
             qCDebug(lcSniModel) << "no icon image for" << key << "; clearing URL";
             return true;
         }
 
         const QString newUrl = providerUrl(key, img.cacheKey());
-        if (newUrl == slot.url[variant])
+        if (newUrl == slot.url[variant]) {
             return false;
+        }
 
         PhosphorServiceIconTheme::IconImageProvider::setImage(key, img);
         slot.publishedKey[variant] = key;
@@ -130,32 +213,39 @@ public:
         return true;
     }
 
-    void clearItem(StatusNotifierItem* item)
+    void publishRow(std::size_t row)
     {
-        const auto it = iconUrls.constFind(item);
-        if (it == iconUrls.constEnd())
+        if (!host || row >= handles.size() || row >= iconUrls.size()) {
             return;
-        for (int v = 0; v < 3; ++v) {
-            if (!it->publishedKey[v].isEmpty()) {
-                PhosphorServiceIconTheme::IconImageProvider::clearImage(it->publishedKey[v]);
-            }
         }
-        iconUrls.erase(it);
+        const SniItemHandle handle = handles[row];
+        const SniItemCold* cold = Detail::HostAccess::store(host).cold(handle);
+        const StatusNotifierItem* item = Detail::HostAccess::itemObject(host, handle);
+        if (!cold) {
+            return;
+        }
+        for (int v = 0; v < 3; ++v) {
+            republishVariant(item, cold->dbusService, cold->dbusPath, v, iconUrls[row]);
+        }
     }
 
-    // Drop every published key. Used by the host-destroyed lambda and
-    // by ~StatusNotifierItemModel; the model destructor must clear
-    // because IconImageProvider's static registry would otherwise
-    // accumulate zombie entries if the model is destroyed while its
-    // host is still alive (uncommon outside tests, but the cleanup
-    // is cheap and the pre-existing leak was a real one).
+    void clearPublishedAt(std::size_t row)
+    {
+        if (row >= iconUrls.size()) {
+            return;
+        }
+        for (int v = 0; v < 3; ++v) {
+            if (!iconUrls[row].publishedKey[v].isEmpty()) {
+                PhosphorServiceIconTheme::IconImageProvider::clearImage(iconUrls[row].publishedKey[v]);
+                iconUrls[row].publishedKey[v].clear();
+            }
+        }
+    }
+
     void clearAllPublished()
     {
-        for (auto it = iconUrls.constBegin(); it != iconUrls.constEnd(); ++it) {
-            for (int v = 0; v < 3; ++v) {
-                if (!it->publishedKey[v].isEmpty())
-                    PhosphorServiceIconTheme::IconImageProvider::clearImage(it->publishedKey[v]);
-            }
+        for (std::size_t row = 0; row < iconUrls.size(); ++row) {
+            clearPublishedAt(row);
         }
         iconUrls.clear();
     }
@@ -169,12 +259,12 @@ StatusNotifierItemModel::StatusNotifierItemModel(QObject* parent)
 
 StatusNotifierItemModel::~StatusNotifierItemModel()
 {
-    // Release every key still held in IconImageProvider's static
-    // registry. The host-destroyed lambda and setHost(nullptr) paths
-    // also call clearAllPublished, but a model destroyed while its
-    // host is still alive (test fixtures, embedded scenarios) would
-    // otherwise leak entries.
-    d->clearAllPublished();
+    if (d) {
+        if (d->host) {
+            Detail::HostAccess::unregisterItemModel(d->host, this);
+        }
+        d->clearAllPublished();
+    }
 }
 
 StatusNotifierHost* StatusNotifierItemModel::host() const
@@ -184,151 +274,144 @@ StatusNotifierHost* StatusNotifierItemModel::host() const
 
 void StatusNotifierItemModel::setHost(StatusNotifierHost* host)
 {
-    if (d->host == host)
+    if (d->inTransaction) {
+        d->hasPendingHost = true;
+        d->pendingHost = host;
         return;
-
-    const int previousCount = d->items.size();
-
-    if (d->host) {
-        // Only bracket the disconnect/clear with begin/endResetModel
-        // when there's actually a row to remove. Empty-to-empty
-        // transitions otherwise fire a spurious modelReset that every
-        // attached ListView treats as a hard refresh.
-        const bool hadRows = !d->items.isEmpty();
-        if (hadRows)
-            beginResetModel();
-        disconnect(d->host, nullptr, this, nullptr);
-        for (auto* item : std::as_const(d->items)) {
-            disconnect(item, nullptr, this, nullptr);
-            d->clearItem(item);
-        }
-        d->items.clear();
-        if (hadRows)
-            endResetModel();
+    }
+    if (d->host == host) {
+        return;
     }
 
-    d->host = host;
+    const QPointer<StatusNotifierItemModel> selfGuard(this);
+    const QPointer<StatusNotifierHost> nextHost(host);
+    const int previousCount = static_cast<int>(d->handles.size());
 
     if (d->host) {
-        // Snapshot the host items first; only fire begin/endResetModel
-        // when there's a real row insertion to announce. Empty hosts
-        // skip the reset entirely so QML views attached to an empty
-        // model don't see a no-op refresh.
-        auto incoming = d->host->items();
-        if (!incoming.isEmpty()) {
-            beginResetModel();
-            d->items = std::move(incoming);
-            for (auto* item : std::as_const(d->items)) {
-                connectItem(item);
-                d->publishAll(item);
-            }
-            endResetModel();
-        }
+        Detail::HostAccess::unregisterItemModel(d->host, this);
+    }
 
-        connect(d->host, &StatusNotifierHost::itemAdded, this, &StatusNotifierItemModel::onItemAdded);
-        connect(d->host, &StatusNotifierHost::itemRemoved, this, &StatusNotifierItemModel::onItemRemoved);
-        // Host destruction nulls the QPointer automatically, but the
-        // model's mirrored item list (and the icon-URL cache) would
-        // still hold dangling pointers to the host's parent-owned
-        // children. Reset both to leave QML observers with a clean
-        // empty model rather than a crash on next data().
-        connect(d->host, &QObject::destroyed, this, [this]() {
-            const int prev = d->items.size();
-            // Mirror the begin/endResetModel gating used in setHost: an
-            // empty-to-empty transition (host attached but never
-            // populated) does not need a modelReset, which would
-            // otherwise fire a no-op refresh on every attached ListView.
-            if (prev != 0) {
-                beginResetModel();
-                d->items.clear();
-                d->clearAllPublished();
-                endResetModel();
+    const std::size_t nextCount = nextHost ? Detail::HostAccess::store(nextHost).count() : 0;
+    const bool needsReset = (previousCount > 0 || nextCount > 0);
+    if (needsReset) {
+        d->inTransaction = true;
+        beginResetModel();
+        if (!selfGuard) {
+            return;
+        }
+        d->clearAllPublished();
+        d->handles.clear();
+        d->host = nextHost;
+        if (d->host) {
+            const auto hostHandles = Detail::HostAccess::store(d->host).handles();
+            d->handles.assign(hostHandles.begin(), hostHandles.end());
+            d->iconUrls.resize(d->handles.size());
+            for (std::size_t i = 0; i < d->handles.size(); ++i) {
+                d->publishRow(i);
             }
-            Q_EMIT hostChanged();
-            if (prev != 0)
-                Q_EMIT countChanged();
-        });
+            Detail::HostAccess::registerItemModel(d->host, this);
+        }
+        endResetModel();
+        if (!selfGuard) {
+            return;
+        }
+        d->inTransaction = false;
+    } else {
+        d->clearAllPublished();
+        d->handles.clear();
+        d->host = nextHost;
+        if (d->host) {
+            Detail::HostAccess::registerItemModel(d->host, this);
+        }
     }
 
     Q_EMIT hostChanged();
-    // Emit countChanged only when the row count actually moved; the
-    // CLAUDE.md "only emit when value changed" rule applies even to
-    // attach/detach paths because spurious notifications cause QML
-    // bindings that read `count` to re-evaluate dependent expressions.
-    if (previousCount != d->items.size()) {
-        Q_EMIT countChanged();
+    if (!selfGuard) {
+        return;
     }
-}
-
-void StatusNotifierItemModel::connectItem(StatusNotifierItem* item)
-{
-    // Property-change signals trigger a per-row dataChanged so QML
-    // delegates refresh just that row. iconChanged is handled
-    // separately because it also updates the published URL cache.
-    auto refresh = [this, item] {
-        onItemDataChanged(item);
-    };
-    connect(item, &StatusNotifierItem::titleChanged, this, refresh);
-    connect(item, &StatusNotifierItem::categoryChanged, this, refresh);
-    connect(item, &StatusNotifierItem::statusChanged, this, refresh);
-    connect(item, &StatusNotifierItem::toolTipChanged, this, refresh);
-    connect(item, &StatusNotifierItem::menuPathChanged, this, refresh);
-    connect(item, &StatusNotifierItem::idChanged, this, refresh);
-    connect(item, &StatusNotifierItem::iconChanged, this, [this, item] {
-        onItemIconChanged(item);
-    });
+    if (previousCount != static_cast<int>(d->handles.size())) {
+        Q_EMIT countChanged();
+        if (!selfGuard) {
+            return;
+        }
+    }
+    d->drainPending(this);
 }
 
 int StatusNotifierItemModel::rowCount(const QModelIndex& parent) const
 {
-    if (parent.isValid())
+    if (parent.isValid()) {
         return 0;
-    return d->items.size();
+    }
+    return static_cast<int>(d->handles.size());
 }
 
 QVariant StatusNotifierItemModel::data(const QModelIndex& index, int role) const
 {
-    if (!index.isValid() || index.row() < 0 || index.row() >= d->items.size())
+    if (!index.isValid() || index.row() < 0 || static_cast<std::size_t>(index.row()) >= d->handles.size() || !d->host) {
         return {};
-    auto* item = d->items.at(index.row());
-    if (!item)
-        return {};
+    }
+    const std::size_t row = static_cast<std::size_t>(index.row());
+    const SniItemHandle handle = d->handles[row];
+    const SniItemStore& store = Detail::HostAccess::store(d->host);
+
+    const SniItemHot* hot = store.hot(handle);
+    const SniItemCold* cold = store.cold(handle);
+    const RemovingSniItemEntry* removing = nullptr;
+    if (!hot || !cold) {
+        removing = Detail::HostAccess::findRemovingItem(d->host, handle);
+        if (!removing) {
+            return {};
+        }
+        hot = &removing->hot;
+        cold = &removing->cold;
+    }
+
+    const auto resolveItem = [&]() -> StatusNotifierItem* {
+        return removing ? removing->object.data() : Detail::HostAccess::itemObject(d->host, handle);
+    };
 
     switch (role) {
     case IdRole:
-        return item->id();
+        return cold->id;
     case TitleRole:
-        return item->title();
+        return cold->title;
     case CategoryRole:
-        return item->category();
+        return cold->category;
     case StatusRole:
-        return QVariant::fromValue(item->status());
+        return QVariant::fromValue(hot->status);
     case IconUrlRole:
-        return d->iconUrls.value(item).url[kVariantNone];
+        return d->iconUrls[row].url[kVariantNone];
     case OverlayIconUrlRole:
-        return d->iconUrls.value(item).url[kVariantOverlay];
+        return d->iconUrls[row].url[kVariantOverlay];
     case AttentionIconUrlRole:
-        return d->iconUrls.value(item).url[kVariantAttention];
-    case IconImageRole:
-        return item->iconImage();
-    case OverlayIconImageRole:
-        return item->overlayIconImage();
-    case AttentionIconImageRole:
-        return item->attentionIconImage();
+        return d->iconUrls[row].url[kVariantAttention];
+    case IconImageRole: {
+        StatusNotifierItem* item = resolveItem();
+        return item ? item->iconImage() : QImage{};
+    }
+    case OverlayIconImageRole: {
+        StatusNotifierItem* item = resolveItem();
+        return item ? item->overlayIconImage() : QImage{};
+    }
+    case AttentionIconImageRole: {
+        StatusNotifierItem* item = resolveItem();
+        return item ? item->attentionIconImage() : QImage{};
+    }
     case ToolTipTitleRole:
-        return item->toolTipTitle();
+        return cold->toolTipTitle;
     case ToolTipBodyRole:
-        return item->toolTipBody();
+        return cold->toolTipBody;
     case MenuPathRole:
-        return item->menuPath();
+        return cold->menuPath;
     case ItemIsMenuRole:
-        return item->itemIsMenu();
+        return hot->itemIsMenu;
     case DBusServiceRole:
-        return item->dbusService();
+        return cold->dbusService;
     case DBusPathRole:
-        return item->dbusPath();
+        return cold->dbusPath;
     case ItemObjectRole:
-        return QVariant::fromValue<QObject*>(item);
+        return QVariant::fromValue<QObject*>(resolveItem());
     default:
         return {};
     }
@@ -336,116 +419,246 @@ QVariant StatusNotifierItemModel::data(const QModelIndex& index, int role) const
 
 QHash<int, QByteArray> StatusNotifierItemModel::roleNames() const
 {
-    return {
-        {IdRole, "itemId"},
-        {TitleRole, "title"},
-        {CategoryRole, "category"},
-        {StatusRole, "status"},
-        // URL forms: bind these to QML `Image.source`.
-        {IconUrlRole, "iconUrl"},
-        {OverlayIconUrlRole, "overlayIconUrl"},
-        {AttentionIconUrlRole, "attentionIconUrl"},
-        // Raw-QImage forms: keep for C++ / future ImageItem bindings.
-        {IconImageRole, "iconImage"},
-        {OverlayIconImageRole, "overlayIconImage"},
-        {AttentionIconImageRole, "attentionIconImage"},
-        {ToolTipTitleRole, "toolTipTitle"},
-        {ToolTipBodyRole, "toolTipBody"},
-        {MenuPathRole, "menuPath"},
-        {ItemIsMenuRole, "itemIsMenu"},
-        {DBusServiceRole, "dbusService"},
-        {DBusPathRole, "dbusPath"},
-        {ItemObjectRole, "item"},
+    static const QHash<int, QByteArray> kRoles{
+        {IdRole, QByteArrayLiteral("itemId")},
+        {TitleRole, QByteArrayLiteral("title")},
+        {CategoryRole, QByteArrayLiteral("category")},
+        {StatusRole, QByteArrayLiteral("status")},
+        {IconUrlRole, QByteArrayLiteral("iconUrl")},
+        {OverlayIconUrlRole, QByteArrayLiteral("overlayIconUrl")},
+        {AttentionIconUrlRole, QByteArrayLiteral("attentionIconUrl")},
+        {IconImageRole, QByteArrayLiteral("iconImage")},
+        {OverlayIconImageRole, QByteArrayLiteral("overlayIconImage")},
+        {AttentionIconImageRole, QByteArrayLiteral("attentionIconImage")},
+        {ToolTipTitleRole, QByteArrayLiteral("toolTipTitle")},
+        {ToolTipBodyRole, QByteArrayLiteral("toolTipBody")},
+        {MenuPathRole, QByteArrayLiteral("menuPath")},
+        {ItemIsMenuRole, QByteArrayLiteral("itemIsMenu")},
+        {DBusServiceRole, QByteArrayLiteral("dbusService")},
+        {DBusPathRole, QByteArrayLiteral("dbusPath")},
+        {ItemObjectRole, QByteArrayLiteral("item")},
     };
-}
-
-void StatusNotifierItemModel::onItemAdded(StatusNotifierItem* item)
-{
-    if (!item || d->items.contains(item))
-        return;
-    const int row = d->items.size();
-    beginInsertRows({}, row, row);
-    d->items.append(item);
-    connectItem(item);
-    d->publishAll(item);
-    endInsertRows();
-    Q_EMIT countChanged();
-}
-
-void StatusNotifierItemModel::onItemRemoved(StatusNotifierItem* item)
-{
-    const int row = d->items.indexOf(item);
-    if (row < 0)
-        return;
-    beginRemoveRows({}, row, row);
-    disconnect(item, nullptr, this, nullptr);
-    d->clearItem(item);
-    d->items.removeAt(row);
-    endRemoveRows();
-    Q_EMIT countChanged();
-}
-
-void StatusNotifierItemModel::onItemDataChanged(StatusNotifierItem* item)
-{
-    const int row = d->items.indexOf(item);
-    if (row < 0)
-        return;
-    const auto idx = index(row);
-    Q_EMIT dataChanged(idx, idx);
-}
-
-void StatusNotifierItemModel::onItemIconChanged(StatusNotifierItem* item)
-{
-    const int row = d->items.indexOf(item);
-    if (row < 0)
-        return;
-    auto& slot = d->iconUrls[item];
-    bool anyChanged = false;
-    for (int v = 0; v < 3; ++v) {
-        anyChanged = d->republishVariant(item, v, slot) || anyChanged;
-    }
-    if (!anyChanged)
-        return;
-    const auto idx = index(row);
-    Q_EMIT dataChanged(idx, idx,
-                       {IconUrlRole, OverlayIconUrlRole, AttentionIconUrlRole, IconImageRole, OverlayIconImageRole,
-                        AttentionIconImageRole});
-}
-
-int StatusNotifierItemModel::rowFor(StatusNotifierItem* item) const
-{
-    return d->items.indexOf(item);
+    return kRoles;
 }
 
 void StatusNotifierItemModel::activate(int row, int x, int y)
 {
-    if (auto* item = itemAt(row))
+    if (auto* item = itemAt(row)) {
         item->activate(x, y);
+    }
 }
 
 void StatusNotifierItemModel::secondaryActivate(int row, int x, int y)
 {
-    if (auto* item = itemAt(row))
+    if (auto* item = itemAt(row)) {
         item->secondaryActivate(x, y);
+    }
 }
 
 void StatusNotifierItemModel::contextMenu(int row, int x, int y)
 {
-    if (auto* item = itemAt(row))
+    if (auto* item = itemAt(row)) {
         item->contextMenu(x, y);
+    }
 }
 
 void StatusNotifierItemModel::scroll(int row, int delta, const QString& orientation)
 {
-    if (auto* item = itemAt(row))
+    if (auto* item = itemAt(row)) {
         item->scroll(delta, orientation);
+    }
 }
 
 StatusNotifierItem* StatusNotifierItemModel::itemAt(int row) const
 {
-    if (row < 0 || row >= d->items.size())
+    if (row < 0 || static_cast<std::size_t>(row) >= d->handles.size() || !d->host) {
         return nullptr;
-    return d->items.at(row);
+    }
+    const SniItemHandle handle = d->handles[static_cast<std::size_t>(row)];
+    if (StatusNotifierItem* live = Detail::HostAccess::itemObject(d->host, handle)) {
+        return live;
+    }
+    if (const RemovingSniItemEntry* removing = Detail::HostAccess::findRemovingItem(d->host, handle)) {
+        return removing->object;
+    }
+    return nullptr;
 }
+
+namespace Detail {
+
+void ItemModelObserverAccess::onItemAdded(StatusNotifierItemModel* model, StatusNotifierHost* expectedHost,
+                                          SniItemHandle handle)
+{
+    if (!model || model->d->host != expectedHost || !handle.isValid()) {
+        return;
+    }
+    if (model->d->inTransaction) {
+        model->d->needsResync = true;
+        return;
+    }
+    if (model->d->indexOfHandle(handle) >= 0) {
+        return;
+    }
+    const QPointer<StatusNotifierItemModel> selfGuard(model);
+    const int row = static_cast<int>(model->d->handles.size());
+    model->d->inTransaction = true;
+    model->beginInsertRows({}, row, row);
+    if (!selfGuard) {
+        return;
+    }
+    model->d->handles.push_back(handle);
+    model->d->iconUrls.emplace_back();
+    model->d->publishRow(model->d->handles.size() - 1);
+    model->endInsertRows();
+    if (!selfGuard) {
+        return;
+    }
+    model->d->inTransaction = false;
+    Q_EMIT model->countChanged();
+    if (!selfGuard) {
+        return;
+    }
+    model->d->drainPending(model);
+}
+
+void ItemModelObserverAccess::onItemRemoved(StatusNotifierItemModel* model, StatusNotifierHost* expectedHost,
+                                            SniItemHandle handle)
+{
+    if (!model || model->d->host != expectedHost) {
+        return;
+    }
+    if (model->d->inTransaction) {
+        model->d->needsResync = true;
+        return;
+    }
+    const int row = model->d->indexOfHandle(handle);
+    if (row < 0) {
+        return;
+    }
+    const QPointer<StatusNotifierItemModel> selfGuard(model);
+    model->d->inTransaction = true;
+    model->beginRemoveRows({}, row, row);
+    if (!selfGuard) {
+        return;
+    }
+    const std::size_t idx = static_cast<std::size_t>(row);
+    model->d->clearPublishedAt(idx);
+    model->d->iconUrls.erase(model->d->iconUrls.begin() + row);
+    model->d->handles.erase(model->d->handles.begin() + row);
+    model->endRemoveRows();
+    if (!selfGuard) {
+        return;
+    }
+    model->d->inTransaction = false;
+    Q_EMIT model->countChanged();
+    if (!selfGuard) {
+        return;
+    }
+    model->d->drainPending(model);
+}
+
+void ItemModelObserverAccess::onItemChanged(StatusNotifierItemModel* model, StatusNotifierHost* expectedHost,
+                                            SniItemHandle handle, SniItemChangeMask mask)
+{
+    if (!model || model->d->host != expectedHost) {
+        return;
+    }
+    const int row = model->d->indexOfHandle(handle);
+    if (row < 0) {
+        return;
+    }
+
+    QList<int> roles;
+    if (mask.has(SniItemChangeMask::Id)) {
+        roles.append(StatusNotifierItemModel::IdRole);
+    }
+    if (mask.has(SniItemChangeMask::Title)) {
+        roles.append(StatusNotifierItemModel::TitleRole);
+    }
+    if (mask.has(SniItemChangeMask::Category)) {
+        roles.append(StatusNotifierItemModel::CategoryRole);
+    }
+    if (mask.has(SniItemChangeMask::Status)) {
+        roles.append(StatusNotifierItemModel::StatusRole);
+    }
+    if (mask.has(SniItemChangeMask::ToolTip)) {
+        roles.append(StatusNotifierItemModel::ToolTipTitleRole);
+        roles.append(StatusNotifierItemModel::ToolTipBodyRole);
+    }
+    if (mask.has(SniItemChangeMask::MenuPath)) {
+        roles.append(StatusNotifierItemModel::MenuPathRole);
+        roles.append(StatusNotifierItemModel::ItemIsMenuRole);
+    }
+    if (mask.has(SniItemChangeMask::Icon)) {
+        const std::size_t idx = static_cast<std::size_t>(row);
+        const SniItemCold* cold = HostAccess::store(expectedHost).cold(handle);
+        const StatusNotifierItem* item = HostAccess::itemObject(expectedHost, handle);
+        bool anyIconChanged = false;
+        if (cold && idx < model->d->iconUrls.size()) {
+            for (int v = 0; v < 3; ++v) {
+                anyIconChanged =
+                    model->d->republishVariant(item, cold->dbusService, cold->dbusPath, v, model->d->iconUrls[idx])
+                    || anyIconChanged;
+            }
+        }
+        if (anyIconChanged) {
+            roles.append(StatusNotifierItemModel::IconUrlRole);
+            roles.append(StatusNotifierItemModel::OverlayIconUrlRole);
+            roles.append(StatusNotifierItemModel::AttentionIconUrlRole);
+            roles.append(StatusNotifierItemModel::IconImageRole);
+            roles.append(StatusNotifierItemModel::OverlayIconImageRole);
+            roles.append(StatusNotifierItemModel::AttentionIconImageRole);
+        }
+    }
+    if (roles.isEmpty()) {
+        return;
+    }
+    const QModelIndex idx = model->index(row);
+    Q_EMIT model->dataChanged(idx, idx, roles);
+}
+
+void ItemModelObserverAccess::onHostDestroyed(StatusNotifierItemModel* model, StatusNotifierHost* expectedHost)
+{
+    if (!model || model->d->host != expectedHost) {
+        return;
+    }
+    if (model->d->inTransaction) {
+        model->d->pendingHostDestroyed = true;
+        model->d->needsResync = true;
+        return;
+    }
+    const QPointer<StatusNotifierItemModel> selfGuard(model);
+    const int prev = static_cast<int>(model->d->handles.size());
+    if (prev != 0) {
+        model->d->inTransaction = true;
+        model->beginResetModel();
+        if (!selfGuard) {
+            return;
+        }
+        model->d->handles.clear();
+        model->d->clearAllPublished();
+        model->d->host = nullptr;
+        model->endResetModel();
+        if (!selfGuard) {
+            return;
+        }
+        model->d->inTransaction = false;
+    } else {
+        model->d->host = nullptr;
+    }
+    Q_EMIT model->hostChanged();
+    if (!selfGuard) {
+        return;
+    }
+    if (prev != 0) {
+        Q_EMIT model->countChanged();
+        if (!selfGuard) {
+            return;
+        }
+    }
+    model->d->drainPending(model);
+}
+
+} // namespace Detail
 
 } // namespace PhosphorServiceSni

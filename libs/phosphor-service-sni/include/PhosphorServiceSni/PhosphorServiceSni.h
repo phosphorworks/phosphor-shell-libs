@@ -7,19 +7,18 @@
  * @file PhosphorServiceSni.h
  * @brief Umbrella header for the PhosphorServiceSni library.
  *
- * PhosphorServiceSni implements the `org.kde.StatusNotifierItem` /
+ * PhosphorServiceSni implements the `org.kde.StatusNotifierItem` and
  * `org.kde.StatusNotifierWatcher` system-tray protocol plus the
- * `com.canonical.dbusmenu` context-menu model that tray items use to
- * expose their right-click menus. The shell registers a
- * `StatusNotifierHost`, binds its QML tray view to
- * `StatusNotifierItemModel`, and the library handles watcher
- * registration, item discovery, icon URL publishing, and menu
- * activation.
+ * `com.canonical.dbusmenu` context-menu model. `SniItemStore`,
+ * `DBusMenuStore`, and `TrayPolicyTable` keep core state in QObject-free
+ * data-oriented tables behind `StatusNotifierHost`, `StatusNotifierItemModel`,
+ * `DBusMenuModel`, and `TrayItems`.
  *
  * Icon resolution + the `image://phosphor-service-icontheme/` provider
  * are provided by the sibling `phosphor-service-icontheme` library.
  */
 
+#include <PhosphorServiceSni/SniStore.h>
 #include <PhosphorServiceSni/StatusNotifierItem.h>
 #include <PhosphorServiceSni/StatusNotifierItemModel.h>
 #include <PhosphorServiceSni/TrayItems.h>
