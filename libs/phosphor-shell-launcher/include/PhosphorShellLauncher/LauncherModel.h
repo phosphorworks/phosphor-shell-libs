@@ -12,6 +12,9 @@
 #include <QStringList>
 #include <QVariantList>
 
+#include <cstdint>
+#include <vector>
+
 namespace PhosphorShellLauncher {
 
 // The one model the launcher surface binds: every provider's rows for
@@ -117,26 +120,39 @@ Q_SIGNALS:
     void providersChanged();
 
 private:
+    struct ProviderEntry
+    {
+        PhosphorRegistry::ILauncherProvider* provider = nullptr;
+        QString id;
+        QString displayName;
+        QString iconName;
+        int count = 0;
+        bool isActionExcluded = false;
+        bool pendingRemoval = false;
+    };
+
     struct Row
     {
-        PhosphorRegistry::ILauncherProvider* provider;
+        uint32_t providerIndex = 0;
         PhosphorRegistry::LauncherResult result;
     };
-    void rebuild();
+    void rebuild(bool force = false, bool forceProvidersChanged = false);
 
-    QList<PhosphorRegistry::ILauncherProvider*> m_providers;
+    std::vector<ProviderEntry> m_providers;
     QString m_query;
-    // Up only while setQuery is pushing the query to every provider, so
-    // their synchronous answers coalesce into one rebuild instead of one
-    // each. See setQuery.
-    bool m_batchingQuery = false;
+    // Nesting depth while setQuery pushes the query to every provider so
+    // synchronous answers coalesce into one rebuild.
+    int m_batchingQueryDepth = 0;
     bool m_active = true;
     // A rebuild that was skipped because the surface was not on screen.
     bool m_rebuildDeferred = false;
+    bool m_hasDeadProviders = false;
+    bool m_inReset = false;
+    bool m_pendingRebuild = false;
+    bool m_pendingForce = false;
+    bool m_pendingProvidersChanged = false;
     QString m_providerFilter;
     QList<Row> m_rows;
-    // Per-provider row counts for the current query, unfiltered.
-    QHash<QString, int> m_counts;
 };
 
 } // namespace PhosphorShellLauncher

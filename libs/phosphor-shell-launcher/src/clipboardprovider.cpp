@@ -3,6 +3,8 @@
 
 #include <PhosphorShellLauncher/ClipboardProvider.h>
 
+#include "fuzzyinternal_p.h"
+
 #include <PhosphorShellLauncher/FuzzyMatcher.h>
 
 #include <QAbstractItemModel>
@@ -12,6 +14,9 @@
 #include <QVariant>
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <memory_resource>
 
 namespace {
 Q_LOGGING_CATEGORY(lcClipboard, "phosphor.launcher.clipboard")
@@ -118,52 +123,77 @@ void ClipboardProvider::recompute()
     const QList<LauncherResult> previous = std::move(m_results);
     m_results.clear();
     if (m_history) {
-        const int rows = m_history->rowCount();
-        // Every row is scored; the cap is applied after ranking below.
-        // Stopping the scan at the cap would keep the first N matches in
-        // history order and discard a better match further back, which is the
-        // opposite of what a ranked list should do, and differs from how the
-        // sibling providers treat the same constant.
-        for (int row = 0; row < rows; ++row) {
-            const QModelIndex idx = m_history->index(row, 0);
-            const QString preview = m_history->data(idx, m_previewRole).toString();
+        const int rows = std::max(0, m_history->rowCount());
+        struct ScoredRow
+        {
+            int row = 0;
             int score = 0;
-            if (!m_query.isEmpty()) {
-                const auto m = FuzzyMatcher::match(m_query, preview, FuzzyMatcher::patternIsCaseSensitive(m_query));
-                if (!m) {
-                    continue;
-                }
-                score = m->score;
+        };
+
+        std::array<std::byte, 4096> scratchBuf;
+        std::pmr::monotonic_buffer_resource arena(scratchBuf.data(), scratchBuf.size());
+        std::pmr::vector<ScoredRow> scored(&arena);
+
+        const bool emptyQuery = m_query.isEmpty();
+        if (emptyQuery) {
+            // Unranked history order: only the first m_maximumResults entries survive.
+            const int take = std::min(rows, m_maximumResults);
+            scored.reserve(static_cast<std::size_t>(take));
+            for (int row = 0; row < take; ++row) {
+                scored.push_back({row, 0});
             }
-            LauncherResult r;
-            // Timestamp AND row, because two entries captured in the same
-            // instant render the same timestamp: a shared id makes rowFor
-            // resolve both to whichever comes first, so activating the
-            // second copied the first. The row disambiguates within one
-            // rendering of the history, which is exactly the window an
-            // activation lives in, and rowFor re-derives the same pair.
-            r.id = m_history->data(idx, m_timestampRole).toString() + u'#' + QString::number(row);
-            // A single line for the row; the entry itself keeps its
-            // newlines. Simplified here rather than trusted from the model:
-            // the "preview" role is a duck-typed contract with no guarantee
-            // that a future service, or a test's fake, collapses whitespace.
-            r.title = preview.simplified();
-            r.subtitle = m_history->data(idx, m_mimeRole).toString();
-            r.iconName = iconName();
-            r.score = score;
-            r.primaryActionLabel = QCoreApplication::translate("PhosphorShellLauncher", "Copy");
-            r.alternateActionLabel = QCoreApplication::translate("PhosphorShellLauncher", "Remove from history");
-            // Pruning is something a user does several times in a row.
-            r.alternateIsRepeatable = true;
-            m_results.append(std::move(r));
+        } else {
+            // Score every row, then apply the cap after ranking.
+            scored.reserve(static_cast<std::size_t>(rows));
+            const bool smartCase = FuzzyMatcher::patternIsCaseSensitive(m_query);
+            const Detail::PreparedPattern prepared(m_query, smartCase);
+            for (int row = 0; row < rows; ++row) {
+                const QModelIndex idx = m_history->index(row, 0);
+                const QString preview = m_history->data(idx, m_previewRole).toString();
+                const auto score = Detail::matchScorePrepared(prepared, preview);
+                if (score) {
+                    scored.push_back({row, *score});
+                }
+            }
+            const auto cmp = [](const ScoredRow& a, const ScoredRow& b) {
+                if (a.score != b.score) {
+                    return a.score > b.score;
+                }
+                return a.row < b.row;
+            };
+            const std::size_t limit = static_cast<std::size_t>(m_maximumResults);
+            if (scored.size() > limit) {
+                std::partial_sort(scored.begin(), scored.begin() + static_cast<std::ptrdiff_t>(limit), scored.end(),
+                                  cmp);
+                scored.resize(limit);
+            } else {
+                std::sort(scored.begin(), scored.end(), cmp);
+            }
         }
-        if (!m_query.isEmpty()) {
-            std::stable_sort(m_results.begin(), m_results.end(), [](const LauncherResult& a, const LauncherResult& b) {
-                return a.score > b.score;
-            });
-        }
-        if (m_results.size() > m_maximumResults) {
-            m_results.resize(m_maximumResults);
+
+        if (!scored.empty()) {
+            const QString icon = iconName();
+            const QString primaryLabel = QCoreApplication::translate("PhosphorShellLauncher", "Copy");
+            const QString alternateLabel = QCoreApplication::translate("PhosphorShellLauncher", "Remove from history");
+            m_results.reserve(static_cast<qsizetype>(scored.size()));
+            for (const ScoredRow& s : scored) {
+                const QModelIndex idx = m_history->index(s.row, 0);
+                const QString preview = m_history->data(idx, m_previewRole).toString();
+                LauncherResult r;
+                // Timestamp AND row, because two entries captured in the same
+                // instant render the same timestamp.
+                r.id = m_history->data(idx, m_timestampRole).toString() + u'#' + QString::number(s.row);
+                // Show one line per row. The entry itself keeps its newlines.
+                r.title = preview.simplified();
+                r.subtitle = m_history->data(idx, m_mimeRole).toString();
+                r.iconName = icon;
+                r.score = s.score;
+                r.primaryActionLabel = primaryLabel;
+                r.alternateActionLabel = alternateLabel;
+                // Pruning is something a user does several times in a row.
+                r.alternateIsRepeatable = true;
+                m_results.append(std::move(r));
+            }
         }
     }
     if (m_results == previous) {

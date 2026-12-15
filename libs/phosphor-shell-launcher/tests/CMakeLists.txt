@@ -43,6 +43,7 @@ function(phosphorshelllauncher_add_test name)
 endfunction()
 
 phosphorshelllauncher_add_test(test_fuzzymatcher)
+phosphorshelllauncher_add_test(test_appcatalog)
 phosphorshelllauncher_add_test(test_desktopentry)
 phosphorshelllauncher_add_test(test_calculatorprovider)
 phosphorshelllauncher_add_test(test_commandprovider)
@@ -55,6 +56,7 @@ phosphorshelllauncher_add_test(test_clipboardprovider)
 # clipboard test: the source is reached by role and property name, so the
 # fake IS the contract.
 phosphorshelllauncher_add_test(test_windowsprovider)
+phosphorshelllauncher_add_test(test_launcher_benchmark)
 
 # CalculatorProvider's copy path needs a QGuiApplication for the clipboard,
 # so it cannot join the guiless helper above: that helper's binaries are

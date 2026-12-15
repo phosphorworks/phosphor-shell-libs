@@ -3,6 +3,8 @@
 
 #include <PhosphorShellLauncher/WindowsProvider.h>
 
+#include "fuzzyinternal_p.h"
+
 #include <PhosphorShellLauncher/FuzzyMatcher.h>
 
 #include <QAbstractItemModel>
@@ -14,6 +16,9 @@
 #include <QVariant>
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <memory_resource>
 
 namespace {
 Q_LOGGING_CATEGORY(lcWindows, "phosphor.launcher.windows")
@@ -27,7 +32,12 @@ constexpr int kMaxCandidateChars = 512;
 // three different result-count policies. Applied AFTER ranking, so the best
 // matches survive rather than the first ones found.
 constexpr int kMaximumResults = 24;
+
+QString safeIconName(const QString& appId)
+{
+    return (appId.contains(u'/') || QDir::isAbsolutePath(appId)) ? QString() : appId;
 }
+} // namespace
 
 namespace PhosphorShellLauncher {
 
@@ -53,8 +63,9 @@ WindowsProvider::WindowsProvider(QAbstractItemModel* toplevels, QObject* parent)
         m_toplevels = nullptr;
         return;
     }
+    watchToplevels();
     const auto refresh = [this] {
-        recompute();
+        onModelChanged();
     };
     connect(m_toplevels, &QAbstractItemModel::rowsInserted, this, refresh);
     connect(m_toplevels, &QAbstractItemModel::rowsRemoved, this, refresh);
@@ -113,11 +124,26 @@ QObject* WindowsProvider::toplevelFor(const QString& resultId) const
 
 void WindowsProvider::setNativeWindows(const QVariantList& windows)
 {
-    if (m_native && windows == m_nativeWindows) {
+    std::vector<NativeWindowEntry> parsed;
+    parsed.reserve(static_cast<std::size_t>(windows.size()));
+    for (const QVariant& item : windows) {
+        const QVariantMap window = item.toMap();
+        QString id = window.value(QStringLiteral("windowId")).toString();
+        if (id.isEmpty()) {
+            continue;
+        }
+        QString title = window.value(QStringLiteral("title")).toString().left(kMaxCandidateChars);
+        QString appId = window.value(QStringLiteral("appId")).toString().left(kMaxCandidateChars);
+        QString subtitle = window.value(QStringLiteral("subtitle"), appId).toString();
+        QString icon = safeIconName(appId);
+        parsed.push_back(
+            NativeWindowEntry{std::move(id), std::move(title), std::move(appId), std::move(subtitle), std::move(icon)});
+    }
+    if (m_native && parsed == m_nativeEntries) {
         return;
     }
     m_native = true;
-    m_nativeWindows = windows;
+    m_nativeEntries = std::move(parsed);
     recompute();
 }
 
@@ -127,12 +153,19 @@ void WindowsProvider::setQuery(const QString& query)
     recompute();
 }
 
+void WindowsProvider::onModelChanged()
+{
+    watchToplevels();
+    recompute();
+}
+
 void WindowsProvider::watchToplevels()
 {
     if (!m_toplevels) {
         return;
     }
     const int rows = m_toplevels->rowCount();
+    const QMetaMethod recomputeSlot = metaObject()->method(metaObject()->indexOfSlot("recompute()"));
     for (int row = 0; row < rows; ++row) {
         QObject* obj = toplevelAt(row);
         if (!obj || m_watched.contains(obj)) {
@@ -148,7 +181,7 @@ void WindowsProvider::watchToplevels()
             if (index < 0) {
                 continue;
             }
-            connect(obj, meta->method(index), this, metaObject()->method(metaObject()->indexOfSlot("recompute()")));
+            connect(obj, meta->method(index), this, recomputeSlot);
         }
         connect(obj, &QObject::destroyed, this, [this](QObject* dead) {
             m_watched.remove(dead);
@@ -159,79 +192,135 @@ void WindowsProvider::watchToplevels()
 
 void WindowsProvider::recompute()
 {
-    watchToplevels();
     // See AppsProvider::recompute: this runs on every window open and close
     // for the whole session, including while the launcher is closed.
     const QList<LauncherResult> previous = std::move(m_results);
     m_results.clear();
-    QVariantList candidates = m_nativeWindows;
-    if (!m_native && m_toplevels) {
-        for (int row = 0; row < m_toplevels->rowCount(); ++row) {
-            QObject* obj = toplevelAt(row);
-            if (obj) {
-                candidates.append(
-                    QVariantMap{{QStringLiteral("windowId"), QString::number(reinterpret_cast<quintptr>(obj))},
-                                {QStringLiteral("title"), obj->property("title")},
-                                {QStringLiteral("appId"), obj->property("appId")}});
+
+    const bool emptyQuery = m_query.isEmpty();
+    const bool smartCase = !emptyQuery && FuzzyMatcher::patternIsCaseSensitive(m_query);
+    const Detail::PreparedPattern prepared(m_query, smartCase);
+
+    struct ScoredIdx
+    {
+        int index = 0;
+        int score = 0;
+    };
+
+    std::array<std::byte, 4096> scratchBuf;
+    std::pmr::monotonic_buffer_resource arena(scratchBuf.data(), scratchBuf.size());
+    std::pmr::vector<ScoredIdx> scored(&arena);
+
+    const auto rankTopK = [&scored]() {
+        const auto cmp = [](const ScoredIdx& a, const ScoredIdx& b) {
+            if (a.score != b.score) {
+                return a.score > b.score;
+            }
+            return a.index < b.index;
+        };
+        const std::size_t limit = static_cast<std::size_t>(kMaximumResults);
+        if (scored.size() > limit) {
+            std::partial_sort(scored.begin(), scored.begin() + static_cast<std::ptrdiff_t>(limit), scored.end(), cmp);
+            scored.resize(limit);
+        } else {
+            std::sort(scored.begin(), scored.end(), cmp);
+        }
+    };
+
+    if (m_native) {
+        const int count = static_cast<int>(m_nativeEntries.size());
+        if (emptyQuery) {
+            const int take = std::min(count, kMaximumResults);
+            scored.reserve(static_cast<std::size_t>(take));
+            for (int i = 0; i < take; ++i) {
+                scored.push_back({i, 0});
+            }
+        } else {
+            scored.reserve(static_cast<std::size_t>(count));
+            for (int i = 0; i < count; ++i) {
+                const NativeWindowEntry& w = m_nativeEntries[static_cast<std::size_t>(i)];
+                int best = -1;
+                if (const auto s = Detail::matchScorePrepared(prepared, w.title)) {
+                    best = *s;
+                }
+                if (const auto s = Detail::matchScorePrepared(prepared, w.appId)) {
+                    best = std::max(best, *s);
+                }
+                if (best >= 0) {
+                    scored.push_back({i, best});
+                }
+            }
+            rankTopK();
+        }
+
+        if (!scored.empty()) {
+            const QString actionLabel = QCoreApplication::translate("PhosphorShellLauncher", "Switch to");
+            m_results.reserve(static_cast<qsizetype>(scored.size()));
+            for (const ScoredIdx& hit : scored) {
+                const NativeWindowEntry& w = m_nativeEntries[static_cast<std::size_t>(hit.index)];
+                LauncherResult r;
+                r.id = w.id;
+                r.title = w.title.isEmpty() ? w.appId : w.title;
+                r.subtitle = w.subtitle;
+                r.iconName = w.iconName;
+                r.score = hit.score;
+                r.primaryActionLabel = actionLabel;
+                m_results.append(std::move(r));
             }
         }
-    }
-    {
-        for (const QVariant& candidate : std::as_const(candidates)) {
-            const QVariantMap window = candidate.toMap();
-            const QString id = window.value(QStringLiteral("windowId")).toString();
-            if (id.isEmpty()) {
-                continue;
+    } else if (m_toplevels) {
+        const int rows = m_toplevels->rowCount();
+        if (emptyQuery) {
+            for (int row = 0; row < rows && static_cast<int>(scored.size()) < kMaximumResults; ++row) {
+                if (toplevelAt(row) != nullptr) {
+                    scored.push_back({row, 0});
+                }
             }
-            const QString title = window.value(QStringLiteral("title")).toString().left(kMaxCandidateChars);
-            const QString appId = window.value(QStringLiteral("appId")).toString().left(kMaxCandidateChars);
-            int score = 0;
-            // Smart case: a lower-case query matches anything, and a
-            // typed capital means the user wants it.
-            const bool smartCase = FuzzyMatcher::patternIsCaseSensitive(m_query);
-            if (!m_query.isEmpty()) {
-                int best = -1;
-                if (const auto m = FuzzyMatcher::match(m_query, title, smartCase)) {
-                    best = m->score;
-                }
-                if (const auto m = FuzzyMatcher::match(m_query, appId, smartCase)) {
-                    best = std::max(best, m->score);
-                }
-                if (best < 0) {
+        } else {
+            scored.reserve(static_cast<std::size_t>(std::max(0, rows)));
+            for (int row = 0; row < rows; ++row) {
+                QObject* obj = toplevelAt(row);
+                if (!obj) {
                     continue;
                 }
-                score = best;
+                const QString title = obj->property("title").toString().left(kMaxCandidateChars);
+                const QString appId = obj->property("appId").toString().left(kMaxCandidateChars);
+                int best = -1;
+                if (const auto s = Detail::matchScorePrepared(prepared, title)) {
+                    best = *s;
+                }
+                if (const auto s = Detail::matchScorePrepared(prepared, appId)) {
+                    best = std::max(best, *s);
+                }
+                if (best >= 0) {
+                    scored.push_back({row, best});
+                }
             }
-            LauncherResult r;
-            r.id = id;
-            r.title = title.isEmpty() ? appId : title;
-            r.subtitle = window.value(QStringLiteral("subtitle"), appId).toString();
-            // The app id doubles as the icon name for most desktop apps
-            // (org.mozilla.firefox → its icon); the theme resolves what it
-            // can and the surface falls back to the provider glyph. It is
-            // client-controlled, though, and an icon SOURCE that looks like a
-            // path is loaded as a file, so only pass through theme-name
-            // shaped values.
-            r.iconName = (appId.contains(u'/') || QDir::isAbsolutePath(appId)) ? QString() : appId;
-            r.score = score;
-            r.primaryActionLabel = QCoreApplication::translate("PhosphorShellLauncher", "Switch to");
-            m_results.append(std::move(r));
+            rankTopK();
         }
-        if (!m_query.isEmpty()) {
-            std::stable_sort(m_results.begin(), m_results.end(), [](const LauncherResult& a, const LauncherResult& b) {
-                return a.score > b.score;
-            });
-        }
-        // Truncate after ranking, never before: capping the scan would drop
-        // a better match that happened to sit later in the model. The
-        // applications and clipboard providers do the same, and the
-        // calculator has no cap because it answers with exactly one row.
-        // The three caps are separate numbers on purpose: a launcher wants
-        // more windows than clipboard entries in view at once.
-        if (m_results.size() > kMaximumResults) {
-            m_results.resize(kMaximumResults);
+
+        if (!scored.empty()) {
+            const QString actionLabel = QCoreApplication::translate("PhosphorShellLauncher", "Switch to");
+            m_results.reserve(static_cast<qsizetype>(scored.size()));
+            for (const ScoredIdx& hit : scored) {
+                QObject* obj = toplevelAt(hit.index);
+                if (!obj) {
+                    continue;
+                }
+                const QString title = obj->property("title").toString().left(kMaxCandidateChars);
+                const QString appId = obj->property("appId").toString().left(kMaxCandidateChars);
+                LauncherResult r;
+                r.id = QString::number(reinterpret_cast<quintptr>(obj));
+                r.title = title.isEmpty() ? appId : title;
+                r.subtitle = appId;
+                r.iconName = safeIconName(appId);
+                r.score = hit.score;
+                r.primaryActionLabel = actionLabel;
+                m_results.append(std::move(r));
+            }
         }
     }
+
     if (m_results == previous) {
         return;
     }
@@ -249,8 +338,8 @@ bool WindowsProvider::activate(const QString& resultId, Activation activation)
         return false;
     }
     if (m_native) {
-        for (const auto& window : std::as_const(m_nativeWindows)) {
-            if (window.toMap().value(QStringLiteral("windowId")).toString() == resultId) {
+        for (const NativeWindowEntry& w : m_nativeEntries) {
+            if (w.id == resultId) {
                 Q_EMIT nativeWindowActivated(resultId);
                 return true;
             }
@@ -263,10 +352,7 @@ bool WindowsProvider::activate(const QString& resultId, Activation activation)
         return false;
     }
     // invokeMethod reports whether the method was CALLED, not whether it did
-    // anything: activate() returns void. That is as much as this provider can
-    // know, so the true it returns means "the request was delivered to a
-    // toplevel that still exists", which is what the row's id was re-resolved
-    // for immediately above.
+    // anything: activate() returns void.
     if (!QMetaObject::invokeMethod(toplevel, "activate")) {
         qCWarning(lcWindows) << "activate: toplevel object has no activate()";
         return false;

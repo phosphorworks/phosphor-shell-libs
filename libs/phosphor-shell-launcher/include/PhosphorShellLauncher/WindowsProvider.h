@@ -11,6 +11,8 @@
 #include <QString>
 #include <QVariantList>
 
+#include <vector>
+
 QT_BEGIN_NAMESPACE
 class QAbstractItemModel;
 QT_END_NAMESPACE
@@ -71,6 +73,18 @@ private Q_SLOTS:
     void recompute();
 
 private:
+    struct NativeWindowEntry
+    {
+        QString id;
+        QString title;
+        QString appId;
+        QString subtitle;
+        QString iconName;
+
+        bool operator==(const NativeWindowEntry&) const = default;
+    };
+
+    void onModelChanged();
     /// Subscribe to every toplevel's own title / app-id notifications.
     ///
     /// The list model announces rows arriving and leaving, not a window
@@ -84,7 +98,7 @@ private:
     QPointer<QAbstractItemModel> m_toplevels;
     int m_toplevelRole = -1;
     bool m_native = false;
-    QVariantList m_nativeWindows;
+    std::vector<NativeWindowEntry> m_nativeEntries;
     QString m_query;
     QList<PhosphorRegistry::LauncherResult> m_results;
     // Toplevels already subscribed to, so a rescan does not stack a second

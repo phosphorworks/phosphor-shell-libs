@@ -3,6 +3,7 @@
 #pragma once
 
 #include <PhosphorRegistry/ILauncherProvider.h>
+#include <PhosphorShellLauncher/AppCatalog.h>
 #include <PhosphorShellLauncher/DesktopEntry.h>
 #include <PhosphorShellLauncher/FuzzyMatcher.h>
 #include <PhosphorShellLauncher/phosphorshelllauncher_export.h>
@@ -139,7 +140,7 @@ private:
     QStringList m_directories;
     QString m_locale;
     QStringList m_currentDesktop;
-    QList<DesktopEntry> m_entries;
+    AppCatalog m_catalog;
     QFileSystemWatcher* m_watcher = nullptr;
     QTimer* m_rescanTimer = nullptr;
     QString m_query;

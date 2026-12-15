@@ -4,15 +4,24 @@
 #include <PhosphorShellLauncher/LauncherModel.h>
 
 #include <QLoggingCategory>
+#include <QPointer>
+#include <QScopeGuard>
 #include <QVariantMap>
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <memory_resource>
 
 namespace {
-// Every provider logs its own activation refusals; without this the model's
-// own refusals were the one silent branch in the chain, so a user pressing
-// Enter and seeing nothing happen left no trace anywhere.
+// Every provider logs its own activation refusals. Without this category,
+// model-level refusals would leave no trace when activation does nothing.
 Q_LOGGING_CATEGORY(lcLauncherModel, "phosphor.launcher.model")
+
+bool isActionExcludedId(const QString& id)
+{
+    return id == QLatin1String("apps") || id == QLatin1String("windows");
+}
 } // namespace
 
 namespace PhosphorShellLauncher {
@@ -29,24 +38,67 @@ LauncherModel::~LauncherModel() = default;
 
 void LauncherModel::addProvider(ILauncherProvider* provider)
 {
-    if (!provider || m_providers.contains(provider)) {
+    if (!provider) {
         return;
     }
-    m_providers.append(provider);
-    connect(provider, &ILauncherProvider::resultsChanged, this, &LauncherModel::rebuild);
-    // Not owned, but a provider destroyed under us must drop out of the
-    // list rather than dangle into the next rebuild.
-    connect(provider, &QObject::destroyed, this, [this, provider] {
-        m_providers.removeAll(provider);
+    const bool exists = std::any_of(m_providers.cbegin(), m_providers.cend(), [provider](const ProviderEntry& entry) {
+        return entry.provider == provider;
+    });
+    if (exists) {
+        return;
+    }
+
+    QString id = provider->id();
+    const bool excluded = isActionExcludedId(id);
+    m_providers.push_back(
+        ProviderEntry{provider, std::move(id), provider->displayName(), provider->iconName(), 0, excluded, false});
+    connect(provider, &ILauncherProvider::resultsChanged, this, [this] {
         rebuild();
     });
+    // Not owned, so a provider destroyed under this model must drop out rather
+    // than dangle. Mark it dead first and compact m_providers inside
+    // beginResetModel()/endResetModel() so observers still read valid cached
+    // metadata during modelAboutToBeReset.
+    connect(provider, &QObject::destroyed, this, [this, provider] {
+        bool found = false;
+        for (ProviderEntry& entry : m_providers) {
+            if (entry.provider == provider) {
+                entry.provider = nullptr;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            return;
+        }
+        m_hasDeadProviders = true;
+        if (m_batchingQueryDepth == 0) {
+            rebuild(/*force=*/true, /*forceProvidersChanged=*/true);
+        }
+    });
+    const QPointer<LauncherModel> selfGuard(this);
     provider->setQuery(m_query);
+    if (!selfGuard) {
+        return;
+    }
+    if (m_inReset) {
+        m_pendingRebuild = true;
+        m_pendingProvidersChanged = true;
+        return;
+    }
     Q_EMIT providersChanged();
 }
 
 QList<ILauncherProvider*> LauncherModel::providerObjects() const
 {
-    return m_providers;
+    QList<ILauncherProvider*> out;
+    out.reserve(static_cast<qsizetype>(m_providers.size()));
+    for (const ProviderEntry& entry : m_providers) {
+        if (entry.provider) {
+            out.append(entry.provider);
+        }
+    }
+    return out;
 }
 
 QString LauncherModel::query() const
@@ -59,23 +111,48 @@ void LauncherModel::setQuery(const QString& query)
     if (m_query == query) {
         return;
     }
+    const QPointer<LauncherModel> selfGuard(this);
     m_query = query;
     Q_EMIT queryChanged();
-    // Batched. Every provider answers a query synchronously, and each
-    // answer used to rebuild on its own: five providers meant five full
-    // model resets per keystroke, each destroying every delegate and
-    // resetting the current row, so the selection jumped while the user
-    // typed. The flag suppresses the per-provider rebuilds and one runs
-    // after the last provider has answered.
-    //
-    // An asynchronous provider answering later still rebuilds on its own,
-    // because the flag is only up for the duration of this loop.
-    m_batchingQuery = true;
-    for (ILauncherProvider* provider : std::as_const(m_providers)) {
-        provider->setQuery(m_query);
+    if (!selfGuard) {
+        return;
     }
-    m_batchingQuery = false;
-    rebuild();
+    // Coalesce synchronous provider updates into one rebuild across the outer
+    // setQuery call.
+    ++m_batchingQueryDepth;
+    auto depthGuard = qScopeGuard([this, selfGuard] {
+        if (selfGuard) {
+            --m_batchingQueryDepth;
+        }
+    });
+
+    std::array<std::byte, 512> snapshotBuf;
+    std::pmr::monotonic_buffer_resource arena(snapshotBuf.data(), snapshotBuf.size());
+    std::pmr::vector<QPointer<ILauncherProvider>> snapshot(&arena);
+    snapshot.reserve(m_providers.size());
+    for (const ProviderEntry& entry : m_providers) {
+        if (entry.provider) {
+            snapshot.emplace_back(entry.provider);
+        }
+    }
+    for (const QPointer<ILauncherProvider>& provider : snapshot) {
+        if (!selfGuard) {
+            return;
+        }
+        if (provider) {
+            provider->setQuery(m_query);
+        }
+    }
+    if (!selfGuard) {
+        return;
+    }
+    if (m_batchingQueryDepth == 1) {
+        const bool forceDead = m_hasDeadProviders;
+        // Decrement before rebuild() so rebuild() sees depth 0.
+        --m_batchingQueryDepth;
+        depthGuard.dismiss();
+        rebuild(/*force=*/forceDead, /*forceProvidersChanged=*/forceDead);
+    }
 }
 
 bool LauncherModel::active() const
@@ -88,8 +165,12 @@ void LauncherModel::setActive(bool active)
     if (m_active == active) {
         return;
     }
+    const QPointer<LauncherModel> selfGuard(this);
     m_active = active;
     Q_EMIT activeChanged();
+    if (!selfGuard) {
+        return;
+    }
     if (m_active && m_rebuildDeferred) {
         rebuild();
     }
@@ -105,20 +186,24 @@ void LauncherModel::setProviderFilter(const QString& providerId)
     if (m_providerFilter == providerId) {
         return;
     }
+    const QPointer<LauncherModel> selfGuard(this);
     m_providerFilter = providerId;
     Q_EMIT providerFilterChanged();
+    if (!selfGuard) {
+        return;
+    }
     rebuild();
 }
 
 void LauncherModel::cycleProviderFilter(int direction)
 {
-    // The cycle is "all", then each provider that currently has rows, in
-    // registration order. Providers with nothing to show are skipped so
-    // Tab never lands on an empty list.
+    // The cycle is "all", then each live provider that currently has rows, in
+    // registration order.
     QStringList ring{QString()};
-    for (ILauncherProvider* provider : std::as_const(m_providers)) {
-        if (m_counts.value(provider->id()) > 0) {
-            ring.append(provider->id());
+    ring.reserve(static_cast<qsizetype>(m_providers.size()) + 1);
+    for (const ProviderEntry& entry : m_providers) {
+        if (entry.provider && entry.count > 0) {
+            ring.append(entry.id);
         }
     }
     if (ring.size() <= 1) {
@@ -127,13 +212,6 @@ void LauncherModel::cycleProviderFilter(int direction)
     }
     const int at = ring.indexOf(m_providerFilter);
     if (at < 0) {
-        // Defensive. rebuild() clears a filter whose provider has no rows,
-        // and the ring is built from the same counts, so the two agree and
-        // this should be unreachable through the public API. Kept because
-        // the alternative, treating a missing filter as position 0, steps to
-        // the FIRST provider on Tab and the LAST on Shift+Tab, skipping
-        // "all" in both directions, which is a silent wrong answer rather
-        // than an obvious one.
         setProviderFilter(QString());
         return;
     }
@@ -145,108 +223,219 @@ void LauncherModel::cycleProviderFilter(int direction)
 QVariantList LauncherModel::providers() const
 {
     QVariantList out;
-    for (ILauncherProvider* provider : std::as_const(m_providers)) {
-        QVariantMap entry;
-        entry.insert(QStringLiteral("id"), provider->id());
-        entry.insert(QStringLiteral("name"), provider->displayName());
-        entry.insert(QStringLiteral("iconName"), provider->iconName());
-        // What the provider OFFERED, not how many things matched. Every
-        // provider caps its own result list before the model sees it, so a
-        // query matching three hundred applications reports the cap. The
-        // pill is a "there is more here" affordance rather than a tally, and
-        // presenting the true total would promise rows the user cannot
-        // reach by selecting that pill.
-        entry.insert(QStringLiteral("count"), m_counts.value(provider->id()));
-        out.append(entry);
+    out.reserve(static_cast<qsizetype>(m_providers.size()));
+    for (const ProviderEntry& entry : m_providers) {
+        if (!entry.provider) {
+            continue;
+        }
+        QVariantMap map;
+        map.insert(QStringLiteral("id"), entry.id);
+        map.insert(QStringLiteral("name"), entry.displayName);
+        map.insert(QStringLiteral("iconName"), entry.iconName);
+        map.insert(QStringLiteral("count"), entry.count);
+        out.append(std::move(map));
     }
     return out;
 }
 
-void LauncherModel::rebuild()
+void LauncherModel::rebuild(bool force, bool forceProvidersChanged)
 {
-    if (m_batchingQuery) {
+    if (m_inReset) {
+        m_pendingRebuild = true;
+        m_pendingForce = m_pendingForce || force;
+        m_pendingProvidersChanged = m_pendingProvidersChanged || forceProvidersChanged;
         return;
     }
-    if (!m_active) {
-        // Nobody is looking. Remember that the rows are stale and rebuild
-        // once the surface comes back, rather than resetting the model for
-        // every clipboard copy and every window that opens all session.
-        m_rebuildDeferred = true;
-        return;
-    }
-    m_rebuildDeferred = false;
-    // Gather per provider, then order providers by their best row.
-    struct Group
-    {
-        ILauncherProvider* provider;
-        QList<LauncherResult> results;
-        int best;
-        int order;
-    };
-    QList<Group> groups;
-    QHash<QString, int> counts;
-    int order = 0;
-    for (ILauncherProvider* provider : std::as_const(m_providers)) {
-        ++order;
-        if (m_query.isEmpty() && !provider->listsOnEmptyQuery()) {
-            counts.insert(provider->id(), 0);
-            continue;
+
+    const QPointer<LauncherModel> selfGuard(this);
+    for (;;) {
+        if (m_batchingQueryDepth > 0 && !force) {
+            return;
         }
-        QList<LauncherResult> results = provider->results();
-        counts.insert(provider->id(), static_cast<int>(results.size()));
-        if (results.isEmpty()) {
-            continue;
+        if (!m_active && !force) {
+            m_rebuildDeferred = true;
+            return;
         }
-        std::stable_sort(results.begin(), results.end(), [](const LauncherResult& a, const LauncherResult& b) {
+        m_rebuildDeferred = false;
+
+        const std::size_t rawProviderCount = m_providers.size();
+        struct StagedProvider
+        {
+            QString id;
+            QString displayName;
+            QString iconName;
+            int count = 0;
+            bool isActionExcluded = false;
+        };
+        struct Group
+        {
+            uint32_t newProviderIndex = 0;
+            QList<LauncherResult> results;
+            int best = 0;
+        };
+
+        std::array<std::byte, 4096> scratchBuf;
+        std::pmr::monotonic_buffer_resource arena(scratchBuf.data(), scratchBuf.size());
+        std::pmr::vector<StagedProvider> staged(&arena);
+        std::pmr::vector<Group> groups(&arena);
+        staged.reserve(rawProviderCount);
+        groups.reserve(rawProviderCount);
+
+        const auto byScoreDesc = [](const LauncherResult& a, const LauncherResult& b) {
             return a.score > b.score;
+        };
+
+        const bool emptyQuery = m_query.isEmpty();
+        bool hasPendingRemovals = false;
+        bool providersDidChange = forceProvidersChanged;
+        for (std::size_t i = 0; i < rawProviderCount; ++i) {
+            ProviderEntry& entry = m_providers[i];
+            if (!entry.provider) {
+                entry.pendingRemoval = true;
+                hasPendingRemovals = true;
+                providersDidChange = true;
+                continue;
+            }
+            entry.pendingRemoval = false;
+
+            const uint32_t newIdx = static_cast<uint32_t>(staged.size());
+            QString id = entry.provider->id();
+            QString displayName = entry.provider->displayName();
+            QString iconName = entry.provider->iconName();
+            const bool excluded = isActionExcludedId(id);
+            if (id != entry.id || displayName != entry.displayName || iconName != entry.iconName) {
+                providersDidChange = true;
+            }
+
+            int resultCount = 0;
+            if (!emptyQuery || entry.provider->listsOnEmptyQuery()) {
+                QList<LauncherResult> results = entry.provider->results();
+                resultCount = static_cast<int>(results.size());
+                if (!results.isEmpty()) {
+                    if (!std::is_sorted(results.cbegin(), results.cend(), byScoreDesc)) {
+                        std::stable_sort(results.begin(), results.end(), byScoreDesc);
+                    }
+                    const int bestScore = results.first().score;
+                    groups.push_back(Group{newIdx, std::move(results), bestScore});
+                }
+            }
+            if (entry.count != resultCount) {
+                providersDidChange = true;
+            }
+            staged.push_back(
+                StagedProvider{std::move(id), std::move(displayName), std::move(iconName), resultCount, excluded});
+        }
+
+        std::sort(groups.begin(), groups.end(), [](const Group& a, const Group& b) {
+            if (a.best != b.best) {
+                return a.best > b.best;
+            }
+            return a.newProviderIndex < b.newProviderIndex;
         });
-        groups.append({provider, std::move(results), 0, order});
-        groups.last().best = groups.last().results.first().score;
-    }
-    std::stable_sort(groups.begin(), groups.end(), [](const Group& a, const Group& b) {
-        if (a.best != b.best) {
-            return a.best > b.best;
-        }
-        return a.order < b.order;
-    });
 
-    // A filter pinned to a provider that no longer has rows would show an
-    // empty list with no way to tell why, and nothing would clear it. Drop
-    // it here, before assembling rows, so the surface falls back to "all".
-    bool filterCleared = false;
-    if (!m_providerFilter.isEmpty() && m_providerFilter != QStringLiteral("actions")
-        && counts.value(m_providerFilter) == 0) {
-        m_providerFilter.clear();
-        filterCleared = true;
-    }
-
-    QList<Row> rows;
-    for (Group& group : groups) {
-        const bool actions = m_providerFilter == QStringLiteral("actions");
-        const QString id = group.provider->id();
-        if (actions ? (id == QStringLiteral("apps") || id == QStringLiteral("windows"))
-                    : (!m_providerFilter.isEmpty() && id != m_providerFilter)) {
-            continue;
+        // Drop a filter pinned to a provider that no longer has rows so the
+        // surface falls back to "all". Apply the clear inside beginResetModel
+        // so modelAboutToBeReset observers still see pre-reset state.
+        bool filterCleared = false;
+        const bool filterIsActions = (m_providerFilter == QLatin1String("actions"));
+        if (!m_providerFilter.isEmpty() && !filterIsActions) {
+            int matchedCount = 0;
+            for (const StagedProvider& p : staged) {
+                if (p.id == m_providerFilter) {
+                    matchedCount = p.count;
+                    break;
+                }
+            }
+            if (matchedCount == 0) {
+                filterCleared = true;
+            }
         }
-        for (LauncherResult& result : group.results) {
-            rows.append({group.provider, std::move(result)});
-        }
-    }
 
-    const bool countsChanged = counts != m_counts;
-    const int oldCount = static_cast<int>(m_rows.size());
-    beginResetModel();
-    m_rows = std::move(rows);
-    m_counts = std::move(counts);
-    endResetModel();
-    if (oldCount != m_rows.size()) {
-        Q_EMIT countChanged();
-    }
-    if (countsChanged) {
-        Q_EMIT providersChanged();
-    }
-    if (filterCleared) {
-        Q_EMIT providerFilterChanged();
+        const bool effectiveFilterEmpty = filterCleared || m_providerFilter.isEmpty();
+        qsizetype totalRows = 0;
+        for (const Group& group : groups) {
+            const StagedProvider& p = staged[group.newProviderIndex];
+            if (filterIsActions ? p.isActionExcluded : (!effectiveFilterEmpty && p.id != m_providerFilter)) {
+                continue;
+            }
+            totalRows += group.results.size();
+        }
+
+        QList<Row> rows;
+        rows.reserve(totalRows);
+        for (Group& group : groups) {
+            const StagedProvider& p = staged[group.newProviderIndex];
+            if (filterIsActions ? p.isActionExcluded : (!effectiveFilterEmpty && p.id != m_providerFilter)) {
+                continue;
+            }
+            for (LauncherResult& result : group.results) {
+                rows.append(Row{group.newProviderIndex, std::move(result)});
+            }
+        }
+
+        const int oldCount = static_cast<int>(m_rows.size());
+        m_inReset = true;
+        beginResetModel();
+        if (!selfGuard) {
+            return;
+        }
+        // Remove only entries marked before beginResetModel() so indices
+        // [0..staged.size()-1] stay aligned with rows and staged even if a
+        // modelAboutToBeReset slot destroys or adds a provider.
+        if (hasPendingRemovals) {
+            std::erase_if(m_providers, [](const ProviderEntry& entry) {
+                return entry.pendingRemoval;
+            });
+        }
+        const std::size_t commitCount = std::min(m_providers.size(), staged.size());
+        for (std::size_t i = 0; i < commitCount; ++i) {
+            m_providers[i].id = std::move(staged[i].id);
+            m_providers[i].displayName = std::move(staged[i].displayName);
+            m_providers[i].iconName = std::move(staged[i].iconName);
+            m_providers[i].count = staged[i].count;
+            m_providers[i].isActionExcluded = staged[i].isActionExcluded;
+        }
+        m_hasDeadProviders = std::any_of(m_providers.cbegin(), m_providers.cend(), [](const ProviderEntry& entry) {
+            return entry.provider == nullptr;
+        });
+        if (filterCleared) {
+            m_providerFilter.clear();
+        }
+        m_rows = std::move(rows);
+        const bool countDidChange = (oldCount != static_cast<int>(m_rows.size()));
+        endResetModel();
+        if (!selfGuard) {
+            return;
+        }
+        m_inReset = false;
+
+        if (countDidChange) {
+            Q_EMIT countChanged();
+        }
+        if (!selfGuard) {
+            return;
+        }
+        if (providersDidChange) {
+            Q_EMIT providersChanged();
+        }
+        if (!selfGuard) {
+            return;
+        }
+        if (filterCleared) {
+            Q_EMIT providerFilterChanged();
+        }
+        if (!selfGuard) {
+            return;
+        }
+
+        if (!m_pendingRebuild) {
+            break;
+        }
+        force = m_pendingForce;
+        forceProvidersChanged = m_pendingProvidersChanged;
+        m_pendingRebuild = false;
+        m_pendingForce = false;
+        m_pendingProvidersChanged = false;
     }
 }
 
@@ -261,19 +450,23 @@ QVariant LauncherModel::data(const QModelIndex& index, int role) const
         return {};
     }
     const Row& row = m_rows.at(index.row());
+    if (row.providerIndex >= m_providers.size()) {
+        return {};
+    }
+    const ProviderEntry& provider = m_providers[row.providerIndex];
     switch (role) {
     case TitleRole:
         return row.result.title;
     case SubtitleRole:
         return row.result.subtitle;
     case IconNameRole:
-        return row.result.iconName.isEmpty() ? row.provider->iconName() : row.result.iconName;
+        return row.result.iconName.isEmpty() ? provider.iconName : row.result.iconName;
     case ProviderIdRole:
-        return row.provider->id();
+        return provider.id;
     case ProviderNameRole:
-        return row.provider->displayName();
+        return provider.displayName;
     case ProviderIconRole:
-        return row.provider->iconName();
+        return provider.iconName;
     case ResultIdRole:
         return row.result.id;
     case PrimaryActionLabelRole:
@@ -291,7 +484,7 @@ QVariant LauncherModel::data(const QModelIndex& index, int role) const
 
 QHash<int, QByteArray> LauncherModel::roleNames() const
 {
-    return {
+    static const QHash<int, QByteArray> kRoles{
         {TitleRole, QByteArrayLiteral("title")},
         {SubtitleRole, QByteArrayLiteral("subtitle")},
         {IconNameRole, QByteArrayLiteral("iconName")},
@@ -304,21 +497,28 @@ QHash<int, QByteArray> LauncherModel::roleNames() const
         {HasAlternateActionRole, QByteArrayLiteral("hasAlternateAction")},
         {ScoreRole, QByteArrayLiteral("score")},
     };
+    return kRoles;
 }
 
 bool LauncherModel::activate(int row, bool alternate)
 {
     // Copy out before calling. A provider's activate can drive its source
-    // model synchronously (the clipboard's remove does), which re-enters
-    // rebuild() and reassigns m_rows, destroying the row this reference and
-    // its id point into while the call is still on the stack.
+    // model synchronously, which re-enters rebuild() and replaces m_rows while
+    // this call is still on the stack.
     if (row < 0 || row >= m_rows.size()) {
         qCDebug(lcLauncherModel) << "activate: row" << row << "out of range (" << m_rows.size() << "rows )";
         return false;
     }
-    ILauncherProvider* const provider = m_rows.at(row).provider;
-    const QString resultId = m_rows.at(row).result.id;
-    const bool hasAlternate = m_rows.at(row).result.hasAlternateAction();
+    const Row& entry = m_rows.at(row);
+    if (entry.providerIndex >= m_providers.size()) {
+        return false;
+    }
+    const QPointer<ILauncherProvider> provider(m_providers[entry.providerIndex].provider);
+    const QString resultId = entry.result.id;
+    const bool hasAlternate = entry.result.hasAlternateAction();
+    if (!provider) {
+        return false;
+    }
     if (alternate && !hasAlternate) {
         qCDebug(lcLauncherModel) << "activate: row" << row << "offers no alternate action";
         return false;

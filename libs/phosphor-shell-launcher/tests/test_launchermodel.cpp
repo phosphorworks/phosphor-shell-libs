@@ -12,6 +12,8 @@
 #include <QSignalSpy>
 #include <QtTest/QtTest>
 
+#include <functional>
+
 using PhosphorRegistry::ILauncherProvider;
 using PhosphorRegistry::LauncherResult;
 using PhosphorShellLauncher::LauncherModel;
@@ -34,7 +36,7 @@ public:
     }
     QString displayName() const override
     {
-        return m_id.toUpper();
+        return customDisplayName.isEmpty() ? m_id.toUpper() : customDisplayName;
     }
     QString iconName() const override
     {
@@ -47,6 +49,9 @@ public:
     void setQuery(const QString& query) override
     {
         lastQuery = query;
+        if (onSetQuery) {
+            onSetQuery(query);
+        }
         Q_EMIT resultsChanged();
     }
     QList<LauncherResult> results() const override
@@ -73,6 +78,8 @@ public:
         return r;
     }
 
+    QString customDisplayName;
+    std::function<void(const QString&)> onSetQuery;
     QString lastQuery;
     QList<LauncherResult> rows;
     QStringList activated;
@@ -115,6 +122,9 @@ private Q_SLOTS:
     void everyRebuildKeepsTheModelSignalsWellFormed();
     void oneKeystrokeCostsOneRebuildNotOnePerProvider();
     void anInactiveModelDefersItsRebuildUntilItIsLookedAtAgain();
+    void reentrantProviderChangesDuringModelAboutToBeResetStayBalanced();
+    void providerMetadataChangeStagesAcrossResetAndNotifies();
+    void deletingSiblingProviderDuringSetQueryCoalescesToOneReset();
 };
 
 // Providers stay subscribed to their sources all session, so a clipboard
@@ -487,6 +497,104 @@ void TestLauncherModel::actionFilterIncludesActionProvidersOnly()
     QVERIFY(model.activate(0, false));
     model.setProviderFilter(QStringLiteral("apps"));
     QCOMPARE(titles(model), QStringList{QStringLiteral("apps")});
+}
+
+void TestLauncherModel::reentrantProviderChangesDuringModelAboutToBeResetStayBalanced()
+{
+    LauncherModel model;
+    QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+
+    auto* a = new FakeProvider(QStringLiteral("a"), false);
+    auto* b = new FakeProvider(QStringLiteral("b"), false, &model);
+    a->rows = {FakeProvider::row(QStringLiteral("a1"), 20)};
+    b->rows = {FakeProvider::row(QStringLiteral("b1"), 10)};
+    model.addProvider(a);
+    model.addProvider(b);
+    model.setQuery(QStringLiteral("q"));
+    QCOMPARE(model.rowCount(), 2);
+
+    QSignalSpy aboutToReset(&model, &QAbstractItemModel::modelAboutToBeReset);
+    QSignalSpy wasReset(&model, &QAbstractItemModel::modelReset);
+
+    bool triggeredDelete = false;
+    bool triggeredAdd = false;
+    QObject ctx;
+    connect(&model, &QAbstractItemModel::modelAboutToBeReset, &ctx, [&] {
+        if (!triggeredDelete) {
+            triggeredDelete = true;
+            delete a;
+        } else if (!triggeredAdd) {
+            triggeredAdd = true;
+            auto* c = new FakeProvider(QStringLiteral("c"), false, &model);
+            c->rows = {FakeProvider::row(QStringLiteral("c1"), 30)};
+            model.addProvider(c);
+        }
+    });
+
+    model.setQuery(QStringLiteral("q2"));
+    QCOMPARE(aboutToReset.count(), wasReset.count());
+    QVERIFY(wasReset.count() >= 2);
+    QCOMPARE(titles(model), (QStringList{QStringLiteral("c1"), QStringLiteral("b1")}));
+    QCOMPARE(model.data(model.index(0), LauncherModel::ProviderIdRole).toString(), QStringLiteral("c"));
+    QCOMPARE(model.data(model.index(1), LauncherModel::ProviderIdRole).toString(), QStringLiteral("b"));
+    QCOMPARE(model.providers().size(), 2);
+}
+
+void TestLauncherModel::providerMetadataChangeStagesAcrossResetAndNotifies()
+{
+    LauncherModel model;
+    auto* a = new FakeProvider(QStringLiteral("a"), false, &model);
+    a->customDisplayName = QStringLiteral("Old Name");
+    a->rows = {FakeProvider::row(QStringLiteral("a1"), 10)};
+    model.addProvider(a);
+    model.setQuery(QStringLiteral("q"));
+    QCOMPARE(model.data(model.index(0), LauncherModel::ProviderNameRole).toString(), QStringLiteral("Old Name"));
+
+    QString seenBeforeReset;
+    QObject ctx;
+    connect(&model, &QAbstractItemModel::modelAboutToBeReset, &ctx, [&] {
+        seenBeforeReset = model.data(model.index(0), LauncherModel::ProviderNameRole).toString();
+    });
+
+    QSignalSpy providersSpy(&model, &LauncherModel::providersChanged);
+    a->customDisplayName = QStringLiteral("New Name");
+    a->setQuery(QStringLiteral("q"));
+
+    QCOMPARE(seenBeforeReset, QStringLiteral("Old Name"));
+    QCOMPARE(model.data(model.index(0), LauncherModel::ProviderNameRole).toString(), QStringLiteral("New Name"));
+    QCOMPARE(providersSpy.count(), 1);
+}
+
+void TestLauncherModel::deletingSiblingProviderDuringSetQueryCoalescesToOneReset()
+{
+    LauncherModel model;
+    auto* a = new FakeProvider(QStringLiteral("a"), false, &model);
+    auto* b = new FakeProvider(QStringLiteral("b"), false);
+    auto* c = new FakeProvider(QStringLiteral("c"), false, &model);
+    a->rows = {FakeProvider::row(QStringLiteral("a1"), 10)};
+    b->rows = {FakeProvider::row(QStringLiteral("b1"), 10)};
+    c->rows = {FakeProvider::row(QStringLiteral("c1"), 10)};
+    model.addProvider(a);
+    model.addProvider(b);
+    model.addProvider(c);
+    model.setQuery(QStringLiteral("init"));
+    model.setProviderFilter(QStringLiteral("c"));
+    QCOMPARE(titles(model), QStringList{QStringLiteral("c1")});
+
+    a->onSetQuery = [&](const QString&) {
+        if (b) {
+            delete b;
+            b = nullptr;
+        }
+    };
+
+    QSignalSpy wasReset(&model, &QAbstractItemModel::modelReset);
+    model.setQuery(QStringLiteral("next"));
+
+    QCOMPARE(wasReset.count(), 1);
+    QCOMPARE(model.providerFilter(), QStringLiteral("c"));
+    QCOMPARE(titles(model), QStringList{QStringLiteral("c1")});
+    QCOMPARE(model.providers().size(), 2);
 }
 
 QTEST_GUILESS_MAIN(TestLauncherModel)

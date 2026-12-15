@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell-launcher: `AppCatalog`, `AppHandle`, `ScoredApp`, and `FuzzyMatcher::matchScore()`. Scanned desktop
+  entries now live in a QObject-free generational slot map with precomputed folded UTF-16 and boundary-bonus tables.
+  Queries scan contiguous arrays into caller-supplied `std::pmr` buffers.
 - phosphor-service-bluetooth: `BluetoothStore`, `BluetoothAdapterHandle`, and `BluetoothDeviceHandle`. BlueZ adapter
   and device state now live in a QObject-free store with dual generational slot maps and dense hot/cold arrays.
   It runs single-pass property updates and `std::pmr` cascade and filter queries, and `BluetoothHost::store()` exposes
@@ -37,6 +40,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-shell-launcher: `FuzzyMatcher` narrows its dynamic programming window before allocating and runs a two-row
+  score-only pass. `DesktopEntry` parses UTF-8 lines directly without a temporary `QHash`, and `ClipboardProvider`,
+  `WindowsProvider`, and `LauncherModel` use stack `std::pmr` scratch and cached metadata. `AppsProvider`,
+  `WindowsProvider`, and `LauncherModel` changed member layouts, so their ABI breaks. Rebuild code that uses them.
 - phosphor-service-bluetooth: `BluetoothHost` now tracks property changes with one service-scoped `PropertiesChanged`
   subscription and creates `BluetoothAdapter` and `BluetoothDevice` facades lazily. `BluetoothAdapterModel` and
   `BluetoothDeviceModel` read directly from `BluetoothStore` through generational handles, so their member layouts

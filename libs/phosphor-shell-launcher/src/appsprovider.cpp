@@ -17,6 +17,9 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <memory_resource>
 #include <utility>
 
 namespace {
@@ -164,20 +167,18 @@ int AppsProvider::maximumResults() const
 
 QList<DesktopEntry> AppsProvider::entries() const
 {
-    return m_entries;
+    return m_catalog.entries();
 }
 
 void AppsProvider::rescan()
 {
     armWatches();
-    const auto previousEntries = m_entries;
-    m_entries = DesktopEntryScanner::scan(m_directories, m_locale, m_currentDesktop);
-    qCDebug(lcApps) << "scanned" << m_entries.size() << "application(s) from" << m_directories;
+    QList<DesktopEntry> scanned = DesktopEntryScanner::scan(m_directories, m_locale, m_currentDesktop);
+    const bool changed = !m_catalog.matchesSummary(scanned);
+    m_catalog.replaceAll(std::move(scanned));
+    qCDebug(lcApps) << "scanned" << m_catalog.size() << "application(s) from" << m_directories;
     recompute();
-    const auto same = [](const DesktopEntry& a, const DesktopEntry& b) {
-        return a.id == b.id && a.name == b.name && a.icon == b.icon;
-    };
-    if (!std::equal(previousEntries.cbegin(), previousEntries.cend(), m_entries.cbegin(), m_entries.cend(), same)) {
+    if (changed) {
         Q_EMIT entriesChanged();
     }
 }
@@ -206,59 +207,30 @@ void AppsProvider::recompute()
     const QList<LauncherResult> previous = std::move(m_results);
     m_results.clear();
     if (!m_query.isEmpty() || m_listOnEmptyQuery) {
-        struct Scored
-        {
-            const DesktopEntry* entry;
-            int score;
-        };
-        // Smart case: a lower-case query matches anything, and a typed
-        // capital means the user wants it.
-        const bool smartCase = FuzzyMatcher::patternIsCaseSensitive(m_query);
-        QList<Scored> scored;
-        for (const DesktopEntry& entry : std::as_const(m_entries)) {
-            int best = m_query.isEmpty() ? 0 : -1;
-            if (const auto m = FuzzyMatcher::match(m_query, entry.name, smartCase)) {
-                best = m->score;
-            }
-            // Secondary fields: worth matching, but a name hit must win a
-            // tie, so they pay a small fixed penalty.
-            const auto consider = [&](const QString& field) {
-                if (field.isEmpty()) {
-                    return;
+        std::array<std::byte, 16384> scratchBuf;
+        std::pmr::monotonic_buffer_resource arena(scratchBuf.data(), scratchBuf.size());
+        std::pmr::vector<ScoredApp> scored(&arena);
+        scored.reserve(std::min<std::size_t>(m_catalog.size(), scratchBuf.size() / sizeof(ScoredApp)));
+        m_catalog.query(m_query, m_listOnEmptyQuery, m_maximumResults, SecondaryFieldPenalty, scored);
+
+        if (!scored.empty()) {
+            const QString openLabel = QCoreApplication::translate("PhosphorShellLauncher", "Open");
+            const bool emptyQuery = m_query.isEmpty();
+            m_results.reserve(static_cast<qsizetype>(scored.size()));
+            for (const ScoredApp& s : scored) {
+                const DesktopEntry* entry = m_catalog.entryAtDense(s.denseIndex);
+                if (!entry) {
+                    continue;
                 }
-                if (const auto m = FuzzyMatcher::match(m_query, field, smartCase)) {
-                    best = std::max(best, m->score - SecondaryFieldPenalty);
-                }
-            };
-            consider(entry.genericName);
-            for (const QString& keyword : entry.keywords) {
-                consider(keyword);
+                LauncherResult r;
+                r.id = entry->id;
+                r.title = entry->name;
+                r.subtitle = entry->genericName.isEmpty() ? entry->comment : entry->genericName;
+                r.iconName = entry->icon;
+                r.score = emptyQuery ? -100 : s.score;
+                r.primaryActionLabel = openLabel;
+                m_results.append(std::move(r));
             }
-            if (best >= 0) {
-                scored.append({&entry, best});
-            }
-        }
-        // Score descending, then name so equal scores are stable and
-        // alphabetical rather than in filesystem order.
-        std::stable_sort(scored.begin(), scored.end(), [](const Scored& a, const Scored& b) {
-            if (a.score != b.score) {
-                return a.score > b.score;
-            }
-            return a.entry->name.localeAwareCompare(b.entry->name) < 0;
-        });
-        if (scored.size() > m_maximumResults) {
-            scored.resize(m_maximumResults);
-        }
-        m_results.reserve(scored.size());
-        for (const Scored& s : std::as_const(scored)) {
-            LauncherResult r;
-            r.id = s.entry->id;
-            r.title = s.entry->name;
-            r.subtitle = s.entry->genericName.isEmpty() ? s.entry->comment : s.entry->genericName;
-            r.iconName = s.entry->icon;
-            r.score = m_query.isEmpty() ? -100 : s.score;
-            r.primaryActionLabel = QCoreApplication::translate("PhosphorShellLauncher", "Open");
-            m_results.append(std::move(r));
         }
     }
     if (m_results == previous) {
@@ -289,10 +261,9 @@ bool AppsProvider::activate(const QString& resultId, Activation activation)
         qCWarning(lcApps) << "activate: unknown result" << resultId;
         return false;
     }
-    for (const DesktopEntry& entry : std::as_const(m_entries)) {
-        if (entry.id == resultId) {
-            return launch(entry);
-        }
+    const AppHandle handle = m_catalog.findById(resultId);
+    if (const DesktopEntry* entry = m_catalog.entry(handle)) {
+        return launch(*entry);
     }
     qCWarning(lcApps) << "activate: offered result" << resultId << "no longer in the catalog";
     return false;
