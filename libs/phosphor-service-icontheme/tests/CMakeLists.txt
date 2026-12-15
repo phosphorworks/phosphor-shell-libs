@@ -49,3 +49,9 @@ _phosphorserviceicontheme_test(test_phosphorserviceicontheme_resolver test_icont
 
 # IconImageProvider round-trip + URL host rename + decodePixmaps.
 _phosphorserviceicontheme_test(test_phosphorserviceicontheme_imageprovider test_imageprovider.cpp)
+
+# QObject-free IconThemeStore, generational handles, cycles, and FIFO eviction tests.
+_phosphorserviceicontheme_test(test_phosphorserviceicontheme_store test_iconthemestore.cpp)
+
+# DoD benchmark for resolver cache hits, uncached walks, image provider, and decodePixmaps.
+_phosphorserviceicontheme_test(test_phosphorserviceicontheme_benchmark test_icontheme_benchmark.cpp)

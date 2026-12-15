@@ -5,9 +5,7 @@
 
 #include <PhosphorServiceIconTheme/phosphorserviceicontheme_export.h>
 
-#include <QHash>
 #include <QImage>
-#include <QMutex>
 #include <QQuickImageProvider>
 #include <QString>
 
@@ -22,7 +20,7 @@ namespace PhosphorServiceIconTheme {
 /// engine routes the URL back to `requestImage()`, which returns the
 /// latest QImage from a thread-safe registry keyed by id.
 ///
-/// The registry is process-global (a static member) rather than
+/// The registry is process-global (an internal static registry) rather than
 /// per-engine because shells may construct multiple engines during
 /// reload cycles, and the icons are valid across them. Locking is
 /// coarse (one mutex for the whole map), icon updates are at human
@@ -48,10 +46,6 @@ public:
     /// registry from growing across crashes / disconnects of long-
     /// lived sessions.
     static void clearImage(const QString& id);
-
-private:
-    static QMutex s_mutex;
-    static QHash<QString, QImage> s_registry;
 };
 
 } // namespace PhosphorServiceIconTheme

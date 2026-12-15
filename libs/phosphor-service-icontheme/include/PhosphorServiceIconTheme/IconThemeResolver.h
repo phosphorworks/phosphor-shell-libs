@@ -30,6 +30,7 @@ class PHOSPHORSERVICEICONTHEME_EXPORT IconThemeResolver : public QObject
 {
     Q_OBJECT
     Q_DISABLE_COPY_MOVE(IconThemeResolver)
+    Q_PROPERTY(QString themeName READ themeName WRITE setThemeName NOTIFY themeChanged)
 public:
     /// Process-wide singleton. Created lazily on first call.
     static IconThemeResolver* instance();
@@ -52,8 +53,8 @@ public:
     /// 2 for HiDPI). Returns an empty QImage when no match exists,
     /// when `name` is empty, or when either `size` or `scale` is
     /// non-positive.
-    [[nodiscard]] QImage iconForName(const QString& name, int size, int scale = 1,
-                                     const QString& extraThemeDir = {}) const;
+    [[nodiscard]] Q_INVOKABLE QImage iconForName(const QString& name, int size, int scale = 1,
+                                                 const QString& extraThemeDir = {}) const;
 
     /// Bypass theme lookup and decode a raw IconPixmap byte stream
     /// straight off the wire (ARGB32 in network byte order). Picks

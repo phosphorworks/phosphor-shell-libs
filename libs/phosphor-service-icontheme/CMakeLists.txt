@@ -42,12 +42,14 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(phosphorserviceicontheme_public_HDRS
     include/PhosphorServiceIconTheme/PhosphorServiceIconTheme.h
     include/PhosphorServiceIconTheme/QmlRegistration.h
+    include/PhosphorServiceIconTheme/IconThemeStore.h
     include/PhosphorServiceIconTheme/IconThemeResolver.h
     include/PhosphorServiceIconTheme/IconImageProvider.h
 )
 
 set(phosphorserviceicontheme_SRCS
     src/qmlregistration.cpp
+    src/iconthemestore.cpp
     src/iconthemeresolver.cpp
     src/iconimageprovider.cpp
 )
