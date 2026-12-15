@@ -3,8 +3,12 @@
 
 #pragma once
 
-#include <PhosphorServicePipeWire/PipeWireConnection.h>
+#include "pipewireinternal_p.h"
 
+#include <PhosphorServicePipeWire/PipeWireConnection.h>
+#include <PhosphorServicePipeWire/PipeWireStore.h>
+
+#include <QByteArray>
 #include <QHash>
 #include <QLoggingCategory>
 #include <QMutex>
@@ -15,9 +19,11 @@
 #include <pipewire/extensions/metadata.h>
 #include <pipewire/pipewire.h>
 
+#include <array>
 #include <atomic>
 #include <memory>
 #include <unordered_map>
+#include <vector>
 
 Q_DECLARE_LOGGING_CATEGORY(lcPipeWire)
 
@@ -31,11 +37,6 @@ namespace detail {
 /// `call_once` so multiple `PipeWireConnection` instances (rare but
 /// possible in test fixtures) don't double-initialize.
 void ensurePipeWireInit();
-
-/// True when the node's `media.class` property is one of the audio
-/// classes the mixer surface cares about. The authoritative list lives
-/// in the implementation; do not duplicate it here.
-bool isAudioNodeClass(const QString& mediaClass);
 
 /// Convert a SPA dict to a QHash of QString → QString.
 QHash<QString, QString> propsFromDict(const struct spa_dict* dict);
@@ -198,8 +199,8 @@ public:
     {
         Private* owner = nullptr;
         quint32 id = 0;
-        QString mediaClass;
-        QString serial;
+        PwMediaClass mediaClass = PwMediaClass::Unknown;
+        QByteArray serial;
         pw_proxy* proxy = nullptr;
         spa_hook nodeListener{};
         // The spa_hook is intrusively linked through the entry's
@@ -223,12 +224,48 @@ public:
     /// pointer must stay stable for the listener's lifetime.
     std::unordered_map<quint32, std::unique_ptr<LoopNode>> loopNodes;
 
-    /// GUI-thread state. Authoritative map of typed PwNode QObjects;
-    /// keyed by PipeWire global id. The QObject parent is `q` so the
-    /// nodes are torn down automatically when the connection dies.
-    /// Touched only on the GUI thread.
-    QHash<quint32, PwNode*> guiNodes;
-    QHash<quint32, QString> guiTargets;
+    /// GUI-thread authoritative data-oriented store for all nodes,
+    /// pending targets, and default sink/source names.
+    PipeWireStore store;
+
+    /// Dense handle-indexed QObject wrapper table paired with `store`.
+    struct NodeObjectSlot
+    {
+        uint32_t generation = 0;
+        PwNode* node = nullptr;
+    };
+    std::vector<NodeObjectSlot> nodeObjects;
+
+    /// Registered GUI-thread observers (`PwNodeModel`, `PipeWireHost`).
+    std::vector<Detail::IPwNodeObserver*> observers;
+
+    /// Active removal snapshot exposed during `onNodeRemoved` so models
+    /// can read final row data inside `rowsAboutToBeRemoved`.
+    const Detail::RemovingPwNodeEntry* removingNode = nullptr;
+
+    /// Inline payload for `onNodeParam` GUI bounce. It avoids heap
+    /// allocation for the common <= 8 channel case.
+    struct ParamUpdate
+    {
+        static constexpr int kInlineCap = 8;
+        std::array<qreal, kInlineCap> inlineVolumes{};
+        QList<qreal> overflowVolumes;
+        int channelCount = 0;
+        bool muted = false;
+        bool haveVolumes = false;
+        bool haveMute = false;
+    };
+
+    void setNodeObject(PwNodeHandle handle, PwNode* node);
+    void clearNodeObject(PwNodeHandle handle);
+    [[nodiscard]] PwNode* nodeObject(PwNodeHandle handle) const noexcept;
+
+    void notifyNodeAdded(PwNodeHandle handle, PwNode* node);
+    void notifyNodeChanged(PwNodeHandle handle, PwNodeChangeMask changes);
+    void notifyNodeRemoved(const Detail::RemovingPwNodeEntry& entry);
+    void notifyNodesReset();
+    void notifyDefaultNamesChanged();
+    void notifyConnectionDestroyed();
 
     // Snapshot of state for GUI-thread getters. The atomics carry the
     // cross-thread truth: loop-thread callbacks (onCoreInfo,
@@ -246,12 +283,6 @@ public:
     std::atomic<bool> daemonAvailable{false};
     bool lastEmittedConnected = false;
     bool lastEmittedDaemonAvailable = false;
-
-    // String state touched only on the GUI thread (read via the
-    // accessors, written by the GUI-thread setter slots posted from
-    // loop callbacks). No mutex needed.
-    QString defaultSinkName;
-    QString defaultSourceName;
 
     // Core listener callbacks. Each runs on the loop thread; bounce
     // state back to the GUI thread via QMetaObject::invokeMethod with
@@ -271,8 +302,8 @@ public:
     // onRegistryGlobal dispatch helpers. Split out so the C callback
     // stays a thin type-routing switch instead of an 80-line blob that
     // mixes metadata binding with audio-node binding-and-tracking.
-    void bindDefaultMetadata(uint32_t id, const char* type, const QHash<QString, QString>& props);
-    void bindAudioNode(uint32_t id, const char* type, const QString& mediaClass, const QHash<QString, QString>& props);
+    void bindDefaultMetadata(uint32_t id, const char* type);
+    void bindAudioNode(uint32_t id, const char* type, PwMediaClass mediaClass, const struct spa_dict* props);
 
     // Per-node listener callbacks (loop thread).
     static void onNodeInfo(void* data, const struct pw_node_info* info);
@@ -338,9 +369,9 @@ public:
     {
         Private* owner = nullptr;
         quint32 streamId = 0;
-        QString streamSerial;
+        QByteArray streamSerial;
         QString targetName;
-        QString targetSerial;
+        QByteArray targetSerial;
     };
     static int dispatchRouteWrite(struct spa_loop*, bool, uint32_t, const void*, size_t, void*);
     void doRouteWrite(const RouteWriteRequest& request);
@@ -381,8 +412,8 @@ public:
     void resetGuiSnapshot();
 
     // GUI-thread handlers, posted from the loop callbacks via
-    // QueuedConnection. These mutate `guiNodes` and emit nodeAdded /
-    // nodeRemoved on q.
+    // QueuedConnection. These mutate `store` and `nodeObjects`, then
+    // emit nodeAdded and nodeRemoved on q.
     void guiNodeAdded(quint32 id, QString mediaClass, QHash<QString, QString> props);
     void guiNodeInfo(quint32 id, QHash<QString, QString> props);
     void guiNodeRemoved(quint32 id);

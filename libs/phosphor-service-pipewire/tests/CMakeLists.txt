@@ -94,3 +94,11 @@ phosphor_append_test_environment(test_phosphorservicepipewire_smoke "PHOSPHOR_PW
 # Real routing, device writes and audio samples on an isolated virtual server.
 _phosphorservicepipewire_test(test_phosphorservicepipewire_details test_audio_details.cpp)
 set_tests_properties(test_phosphorservicepipewire_details PROPERTIES TIMEOUT 60)
+
+# QObject-free PipeWireStore unit tests, zero-alloc checks, and model reentrancy.
+_phosphorservicepipewire_test(test_phosphorservicepipewire_store test_pipewirestore.cpp)
+set_tests_properties(test_phosphorservicepipewire_store PROPERTIES TIMEOUT 60)
+
+# CPU and heap-allocation benchmarks on an isolated virtual PipeWire server.
+_phosphorservicepipewire_test(test_phosphorservicepipewire_benchmark test_pipewire_benchmark.cpp)
+set_tests_properties(test_phosphorservicepipewire_benchmark PROPERTIES TIMEOUT 60)

@@ -118,39 +118,21 @@ public:
 public Q_SLOTS:
     /// Attach the model to a `PipeWireConnection` (or detach by passing
     /// `nullptr`). Tears down every existing row, swaps the connection
-    /// handle, then re-seeds from the new connection's current node
-    /// snapshot — filtered through `mediaClasses` — and subscribes to
-    /// `nodeAdded` / `nodeRemoved` so subsequent registry events keep
-    /// the model live. Idempotent: passing the current connection
-    /// pointer is a no-op (no signals fire, no rows churn), with one
-    /// exception — when the previously-attached connection was destroyed
-    /// externally (e.g. the caller deleted it without first calling
-    /// `setConnection(nullptr)`), the internal `QPointer` clears and a
-    /// subsequent `setConnection(nullptr)` triggers a one-shot
-    /// `beginResetModel` to flush the now-dangling row caches. The
-    /// `connectionChanged` notification is emitted AFTER the rebuild
-    /// completes so any QML binding awakened by the signal observes a
-    /// consistent state: `connection()` returns the new pointer AND
-    /// the model's rows already describe it. This preserves the
-    /// invariant that the model's rows always describe its current
-    /// `connection` property — emitting before the rebuild would
-    /// briefly expose "new connection but stale rows" to observers.
+    /// handle, then re-seeds from the new connection's `PipeWireStore`
+    /// through `mediaClasses`. Idempotent when passing the current
+    /// connection pointer. If an attached connection is destroyed
+    /// externally, the model resets immediately and emits
+    /// `countChanged`, `firstNodeChanged`, and `connectionChanged`.
+    /// `connectionChanged` fires after the rebuild completes so
+    /// bindings see the new pointer and updated rows together.
     void setConnection(PipeWireConnection* connection);
     /// Replace the media-class filter set. Tears down every existing
-    /// row and re-seeds from the current connection's snapshot through
-    /// the new filter; if no connection is attached, just records the
-    /// filter for the next `setConnection(non-null)` call. Idempotent
-    /// on the current filter list (no signals, no rebuild). If the
-    /// previously-attached connection was destroyed externally (the
-    /// QPointer auto-nulled silently), this slot ALSO emits
-    /// `connectionChanged` as a catch-up NOTIFY for the implicit
-    /// non-null → null transition; bindings on the `connection`
-    /// property therefore re-evaluate even when the user only meant
-    /// to change the filter. The
-    /// `mediaClassesChanged` notification is emitted AFTER the rebuild
-    /// for the same row-invariant reason as `setConnection` — bindings
-    /// awakened by the signal see `mediaClasses()` returning the new
-    /// list AND the rows already filtered to match.
+    /// row and re-seeds from the current connection's `PipeWireStore`
+    /// through the new filter. If no connection is attached, records
+    /// the filter for the next `setConnection()` call. Idempotent on
+    /// the current filter list. `mediaClassesChanged` fires after the
+    /// rebuild completes so bindings see the new filter and updated
+    /// rows together.
     void setMediaClasses(const QStringList& classes);
 
 Q_SIGNALS:

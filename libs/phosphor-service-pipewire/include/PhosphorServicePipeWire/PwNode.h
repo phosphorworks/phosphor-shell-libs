@@ -15,6 +15,9 @@
 namespace PhosphorServicePipeWire {
 
 class PipeWireConnection;
+namespace Detail {
+struct NodeAccess;
+}
 
 /// One PipeWire audio node — a sink, source, output stream, or input
 /// stream. Vended by `PipeWireConnection` via `nodes()` / `nodeAdded()`
@@ -157,6 +160,7 @@ Q_SIGNALS:
 
 private:
     friend class PipeWireConnection;
+    friend struct Detail::NodeAccess;
 
     /// Constructed by `PipeWireConnection` on the GUI thread once the
     /// registry's `global_added` event has bounced back from the loop

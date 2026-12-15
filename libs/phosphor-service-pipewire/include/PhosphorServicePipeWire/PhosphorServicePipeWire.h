@@ -30,7 +30,8 @@
 
 #include <PhosphorServicePipeWire/PipeWireConnection.h>
 #include <PhosphorServicePipeWire/PipeWireHost.h>
-#include <PhosphorServicePipeWire/PwNode.h>
+#include <PhosphorServicePipeWire/PipeWireStore.h>
 #include <PhosphorServicePipeWire/PwAudioProbe.h>
+#include <PhosphorServicePipeWire/PwNode.h>
 #include <PhosphorServicePipeWire/PwNodeModel.h>
 #include <PhosphorServicePipeWire/QmlRegistration.h>

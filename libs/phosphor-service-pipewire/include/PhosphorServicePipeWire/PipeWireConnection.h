@@ -9,6 +9,7 @@
 // parameter metatypes — QMetaType SFINAE-probes completeness, so a fwd decl
 // here makes the probe fail and GCC's -Wsfinae-incomplete fire when
 // moc_PwNode.cpp later defines the class in the same mocs_compilation TU.
+#include <PhosphorServicePipeWire/PipeWireStore.h>
 #include <PhosphorServicePipeWire/PwNode.h>
 
 #include <QList>
@@ -55,6 +56,10 @@ namespace PhosphorServicePipeWire {
 /// (Qt machinery for wiring signals), and that shadow is a public API
 /// trap any subclasser would hit. The verb-object form also mirrors the
 /// sibling `reconnect()` on PipeWireHost.
+namespace Detail {
+struct ConnectionAccess;
+}
+
 class PHOSPHORSERVICEPIPEWIRE_EXPORT PipeWireConnection : public QObject
 {
     Q_OBJECT
@@ -96,18 +101,16 @@ public:
     [[nodiscard]] QString defaultSinkName() const;
     [[nodiscard]] QString defaultSourceName() const;
     /// Snapshot of every node the registry has reported so far, for
-    /// C++ callers only. Live pointers — they're owned by this
-    /// connection (QObject parent chain) and survive until the
-    /// corresponding `nodeRemoved` signal fires. Returned by value
-    /// (a freshly-built QList copy of the values from the internal
-    /// `QHash<quint32, PwNode*>`), so the caller can iterate without
-    /// locking; the underlying hash is mutated only on the GUI thread.
-    /// Iteration order is unspecified — the underlying storage is a
-    /// hash, not a sequence; do not rely on registry-insertion order.
+    /// C++ callers only. Live pointers are owned by this connection
+    /// (QObject parent chain) and survive until `nodeRemoved` fires.
+    /// Returned by value from the internal `PipeWireStore` and dense
+    /// object table, which are mutated only on the GUI thread.
+    /// Iteration order is unspecified because the store compacts dense
+    /// slots on removal. Do not rely on registry-insertion order.
     /// Call only from the GUI thread (the thread that owns this
-    /// PipeWireConnection). The internal `guiNodes` hash is not
-    /// synchronized; a cross-thread reader would race against the
-    /// queued `nodeAdded` / `nodeRemoved` mutations that run here.
+    /// PipeWireConnection). `PipeWireStore` is not synchronized across
+    /// threads, so a cross-thread reader would race against queued
+    /// mutations.
     ///
     /// QML consumers must NOT use this accessor: a by-value
     /// `QList<QObject*>` return is not bindable from QML. The
@@ -126,6 +129,8 @@ public:
     /// copy the entries into `QPointer<PwNode>` first and check
     /// validity on each access.
     [[nodiscard]] QList<PwNode*> nodes() const;
+    /// Read-only access to the QObject-free node store on the GUI thread.
+    [[nodiscard]] const PipeWireStore& store() const;
 
 public Q_SLOTS:
     /// Asynchronously establish a `pw_context` + `pw_core` and complete
@@ -209,6 +214,7 @@ Q_SIGNALS:
     void nodeRemoved(PhosphorServicePipeWire::PwNode* node);
 
 private:
+    friend struct Detail::ConnectionAccess;
     class Private;
     std::unique_ptr<Private> d;
 };

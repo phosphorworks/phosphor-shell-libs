@@ -23,6 +23,7 @@
 #include "pipewireconnection_p.h"
 
 #include <QCoreApplication>
+#include <QPointer>
 
 namespace PhosphorServicePipeWire {
 
@@ -143,8 +144,11 @@ void PipeWireConnection::Private::doConnect()
         QMetaObject::invokeMethod(
             q,
             [this]() {
+                QPointer<PipeWireConnection> selfGuard(q);
                 resetGuiSnapshot();
-                Q_EMIT q->error(QStringLiteral("pw_context_new returned null"));
+                if (selfGuard) {
+                    Q_EMIT q->error(QStringLiteral("pw_context_new returned null"));
+                }
             },
             Qt::QueuedConnection);
         return;
@@ -161,8 +165,11 @@ void PipeWireConnection::Private::doConnect()
         QMetaObject::invokeMethod(
             q,
             [this]() {
+                QPointer<PipeWireConnection> selfGuard(q);
                 resetGuiSnapshot();
-                Q_EMIT q->error(QStringLiteral("pw_context_connect returned null (no running daemon?)"));
+                if (selfGuard) {
+                    Q_EMIT q->error(QStringLiteral("pw_context_connect returned null (no running daemon?)"));
+                }
             },
             Qt::QueuedConnection);
         return;
@@ -213,8 +220,11 @@ void PipeWireConnection::Private::doConnect()
         QMetaObject::invokeMethod(
             q,
             [this, syncRc]() {
+                QPointer<PipeWireConnection> selfGuard(q);
                 resetGuiSnapshot();
-                Q_EMIT q->error(QStringLiteral("pw_core_sync failed: %1").arg(syncRc));
+                if (selfGuard) {
+                    Q_EMIT q->error(QStringLiteral("pw_core_sync failed: %1").arg(syncRc));
+                }
             },
             Qt::QueuedConnection);
         return;
@@ -276,8 +286,11 @@ void PipeWireConnection::Private::doDisconnect()
     QMetaObject::invokeMethod(
         q,
         [this]() {
+            QPointer<PipeWireConnection> selfGuard(q);
             resetGuiSnapshot();
-            guiNodesReset();
+            if (selfGuard) {
+                guiNodesReset();
+            }
         },
         Qt::QueuedConnection);
 }
@@ -408,6 +421,7 @@ PipeWireConnection::~PipeWireConnection()
                                   "skipping queued-event drain to avoid UB. Observers may miss the "
                                   "final nodeAdded/nodeRemoved batch.";
     }
+    d->notifyConnectionDestroyed();
 }
 
 // connectToDaemon / disconnectFromDaemon bypass submitLoopRequest because

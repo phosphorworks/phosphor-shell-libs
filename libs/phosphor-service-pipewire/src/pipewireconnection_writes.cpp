@@ -105,10 +105,14 @@ void PipeWireConnection::Private::doRouteWrite(const RouteWriteRequest& request)
 {
     const auto stream = loopNodes.find(request.streamId);
     bool targetPresent = request.targetName.isEmpty();
-    for (const auto& [id, node] : loopNodes) {
-        Q_UNUSED(id);
-        if (node->mediaClass == QLatin1String("Audio/Sink") && node->serial == request.targetSerial)
-            targetPresent = true;
+    if (!targetPresent) {
+        for (const auto& [id, node] : loopNodes) {
+            Q_UNUSED(id);
+            if (node->mediaClass == PwMediaClass::AudioSink && node->serial == request.targetSerial) {
+                targetPresent = true;
+                break;
+            }
+        }
     }
     if (!defaultMetadata || stream == loopNodes.end() || stream->second->serial != request.streamSerial
         || !targetPresent) {
@@ -337,28 +341,25 @@ void PipeWireConnection::setDefaultSource(const QString& nodeName)
 
 void PipeWireConnection::setStreamTarget(quint32 streamId, const QString& nodeName)
 {
-    auto* stream = d->guiNodes.value(streamId, nullptr);
-    if (!stream || stream->mediaClass() != QLatin1String("Stream/Output/Audio") || !stream->canMove()) {
+    const PwNodeHandle streamHandle = d->store.findByPwId(streamId);
+    const PwNodeHot* streamHot = d->store.hot(streamHandle);
+    const PwNodeCold* streamCold = d->store.cold(streamHandle);
+    if (!streamHot || !streamCold || streamHot->mediaClass != PwMediaClass::StreamOutputAudio
+        || !streamHot->canMove()) {
         Q_EMIT operationFailed(tr("This app’s audio stream cannot be moved."));
         return;
     }
-    QString targetSerial;
-    for (auto* node : std::as_const(d->guiNodes)) {
-        if (node->name() == nodeName && node->mediaClass() == QLatin1String("Audio/Sink")) {
-            targetSerial = node->serial();
-            break;
-        }
-    }
-    if ((!nodeName.isEmpty() && targetSerial.isEmpty()) || stream->serial().isEmpty()) {
+    const QString targetSerial = d->store.findSinkSerialByName(nodeName);
+    if ((!nodeName.isEmpty() && targetSerial.isEmpty()) || streamCold->serial.isEmpty()) {
         Q_EMIT operationFailed(tr("The stream or output device is no longer available."));
         return;
     }
     auto request = std::make_unique<Private::RouteWriteRequest>();
     request->owner = d.get();
     request->streamId = streamId;
-    request->streamSerial = stream->serial();
+    request->streamSerial = streamCold->serial.toUtf8();
     request->targetName = nodeName;
-    request->targetSerial = targetSerial;
+    request->targetSerial = targetSerial.toUtf8();
     if (!d->submitLoopRequest(std::move(request), &Private::dispatchRouteWrite, "setStreamTarget"))
         Q_EMIT operationFailed(tr("The audio service isn’t available."));
 }

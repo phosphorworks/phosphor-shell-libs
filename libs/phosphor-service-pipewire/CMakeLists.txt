@@ -77,6 +77,7 @@ set(phosphorservicepipewire_public_HDRS
     include/PhosphorServicePipeWire/QmlRegistration.h
     include/PhosphorServicePipeWire/PipeWireConnection.h
     include/PhosphorServicePipeWire/PipeWireHost.h
+    include/PhosphorServicePipeWire/PipeWireStore.h
     include/PhosphorServicePipeWire/PwAudioProbe.h
     include/PhosphorServicePipeWire/PwNode.h
     include/PhosphorServicePipeWire/PwNodeModel.h
@@ -89,18 +90,15 @@ set(phosphorservicepipewire_SRCS
     src/pipewireconnection_registry.cpp
     src/pipewireconnection_writes.cpp
     src/pipewirehost.cpp
+    src/pipewirestore.cpp
     src/pwaudioprobe.cpp
     src/pwnode.cpp
     src/pwnodemodel.cpp
 )
 
-# Private header carrying the PipeWireConnection::Private declaration
-# (split out so pipewireconnection.cpp + pipewireconnection_lifecycle.cpp
-# + pipewireconnection_registry.cpp + pipewireconnection_writes.cpp can
-# all implement Private methods without re-declaring it). Not installed;
-# consumers see only the libpipewire-free public headers.
 set(phosphorservicepipewire_PRIVATE_HDRS
     src/pipewireconnection_p.h
+    src/pipewireinternal_p.h
 )
 
 if(NOT COMMAND phosphor_install_targets)

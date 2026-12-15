@@ -20,6 +20,7 @@ thread only, with queued signals from the loop thread behind it.
 
 | Type | Role |
 | --- | --- |
+| `PipeWireStore` | QObject-free, libpipewire-free store holding live nodes in a generational `PwNodeHandle` slot map with dense hot and cold arrays. It provides bitmask media-class queries into `std::pmr` buffers and zero-allocation default-node resolution. `PipeWireConnection::store()` and `PipeWireHost::store()` expose read-only access. |
 | `PipeWireConnection` | The lifecycle owner. It holds the `pw_main_loop` thread, `pw_context` and `pw_core`. Properties: `connected`, `daemonAvailable`, `defaultSinkName`, `defaultSourceName`. Signals: `error(QString)`, `nodeAdded(PwNode*)`, `nodeRemoved(PwNode*)`. It sends the writes for each node (`writeVolumes`, `writeMuted`) and the WirePlumber metadata writes (`setDefaultSink`, `setDefaultSource`) to the loop thread. |
 | `PwNode` | One audio node (sink, source, output stream or input stream). Properties: `id`, `name`, `nick`, `description`, `mediaClass`, `channelCount`, `volumes[]` (linear amplitudes), `muted`. Async setters: `setVolume(qreal)`, `setVolumes(QList<qreal>)`, `setMuted(bool)`. `PipeWireConnection` supplies the nodes. QML cannot create one. |
 | `PwNodeModel` | Abstract `QAbstractListModel` that filters the nodes of a connection by `mediaClasses`. It has 10 fixed role names (9 user roles and `Qt::DisplayRole`): `node`, `id`, `name`, `nick`, `description`, `mediaClass`, `channelCount`, `volumes`, `muted`, and `Qt::DisplayRole` (`display`). `display` falls back through nick → description → name. |
@@ -78,6 +79,8 @@ Its subcommands include `phosphor-service-pipewire-cli list sinks`, `set-volume 
 | --- | --- |
 | `tests/test_smoke.cpp` | The connection lifecycle, the model role names and the rest of the public contract. It needs no PipeWire daemon. |
 | `tests/test_audio_details.cpp` | Real routing, device writes and audio samples on a private, virtual PipeWire server. |
+| `tests/test_pipewirestore.cpp` | `PipeWireStore` generational handles, hot and cold updates, zero-allocation steady-state queries, and model reentrancy under `QAbstractItemModelTester`. |
+| `tests/test_pipewire_benchmark.cpp` | CPU and heap-allocation benchmarks for role reads, property accessors, filter churn, and update bursts on a virtual PipeWire server. |
 
 ## Design notes
 
