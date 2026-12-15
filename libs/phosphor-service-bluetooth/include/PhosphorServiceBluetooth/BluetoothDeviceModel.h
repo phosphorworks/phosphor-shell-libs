@@ -8,16 +8,17 @@
 #include <PhosphorServiceBluetooth/BluetoothAdapter.h>
 #include <PhosphorServiceBluetooth/BluetoothDevice.h>
 #include <PhosphorServiceBluetooth/BluetoothHost.h>
+#include <PhosphorServiceBluetooth/BluetoothStore.h>
 
 #include <QAbstractListModel>
 
+#include <cstddef>
+#include <vector>
+
 namespace PhosphorServiceBluetooth {
 
-/// List model over a BluetoothHost's devices, optionally scoped to a single
-/// adapter. Bind `host`, optionally set `adapter` to show only that adapter's
-/// devices (leave null for all), then drive a Repeater/ListView off the rows.
-/// The model keeps a local row mirror so its begin/end-insert/remove
-/// transactions always straddle the actual mutation.
+/// List model over a BluetoothHost's devices backed directly by BluetoothStore,
+/// optionally filtered to a single adapter.
 class PHOSPHORSERVICEBLUETOOTH_EXPORT BluetoothDeviceModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -49,8 +50,7 @@ public:
     [[nodiscard]] BluetoothHost* host() const;
     void setHost(BluetoothHost* host);
 
-    /// Adapter filter. Null shows every device across all adapters; non-null
-    /// shows only devices whose `adapter` path matches it.
+    /// Adapter filter. Null shows every device across all adapters.
     [[nodiscard]] BluetoothAdapter* adapter() const;
     void setAdapter(BluetoothAdapter* adapter);
 
@@ -63,23 +63,21 @@ Q_SIGNALS:
     void adapterChanged();
     void countChanged();
 
-private Q_SLOTS:
-    void onDeviceAdded(PhosphorServiceBluetooth::BluetoothDevice* device);
-    void onDeviceRemoved(PhosphorServiceBluetooth::BluetoothDevice* device);
-    void onDeviceDataChanged(PhosphorServiceBluetooth::BluetoothDevice* device, const QList<int>& roles);
-
 private:
-    void rebuild();
-    void connectDevice(BluetoothDevice* device);
-    [[nodiscard]] bool accepts(BluetoothDevice* device) const;
+    friend class BluetoothHost;
+
+    void populateHandles();
+    [[nodiscard]] bool acceptsHandle(BluetoothDeviceHandle handle) const noexcept;
+    void onHandleAdded(BluetoothDeviceHandle handle);
+    void onHandleRemoved(BluetoothDeviceHandle handle, uint32_t rowHint);
+    void onHandleChanged(BluetoothDeviceHandle handle, uint32_t rowHint, BluetoothDeviceChangeFlags changes);
+    void onHostDestroyed();
 
     BluetoothHost* m_host = nullptr;
     BluetoothAdapter* m_adapterFilter = nullptr;
-    // Row mirror of host-owned BluetoothDevice pointers (post-filter); the
-    // model never owns or deletes these. Dangling-safe for the same reason as
-    // BluetoothAdapterModel: the host removes a device from its list and emits
-    // deviceRemoved before deleteLater, and clears on host destruction.
-    QList<BluetoothDevice*> m_rows;
+    QString m_adapterFilterPath;
+    std::size_t m_adapterFilterHash = 0;
+    std::vector<BluetoothDeviceHandle> m_handles;
 };
 
 } // namespace PhosphorServiceBluetooth

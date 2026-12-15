@@ -50,3 +50,5 @@ endfunction()
 # an in-process fake org.bluez over a session-bus loopback (QSKIP'd when no
 # session bus), so coverage is deterministic without a real BlueZ daemon.
 _phosphorservicebluetooth_test(test_phosphorservicebluetooth_smoke test_smoke.cpp)
+_phosphorservicebluetooth_test(test_phosphorservicebluetooth_store test_bluetoothstore.cpp)
+_phosphorservicebluetooth_test(test_phosphorservicebluetooth_benchmark test_bluetooth_benchmark.cpp)

@@ -5,9 +5,13 @@
 
 #include <PhosphorServiceBluetooth/phosphorservicebluetooth_export.h>
 
+#include <PhosphorServiceBluetooth/BluetoothStore.h>
+
+#include <QDBusMessage>
 #include <QList>
 #include <QObject>
 #include <QString>
+#include <QVariantMap>
 
 #include <memory>
 
@@ -16,21 +20,20 @@ class QDBusConnection;
 namespace PhosphorServiceBluetooth {
 
 class BluetoothAdapter;
+class BluetoothAdapterModel;
 class BluetoothAgent;
 class BluetoothDevice;
+class BluetoothDeviceModel;
 
 /**
- * @brief Facade over `org.bluez`: enumerates adapters and devices.
+ * @brief Facade over `org.bluez` that enumerates adapters and devices.
  *
  * Built on `PhosphorDBus::ObjectManager` pointed at the BlueZ root (`/`).
- * Adapters (`org.bluez.Adapter1`) and devices (`org.bluez.Device1`) are
- * materialized as typed children, parented to the host and vended through
- * the `*Added` / `*Removed` signals. When an adapter goes away its devices
- * are dropped too (cascade), independent of BlueZ's own per-device removals.
+ * Adapter and device state lives in the QObject-free `BluetoothStore`, while
+ * `BluetoothAdapter` and `BluetoothDevice` QObject facades materialize lazily
+ * on demand. When an adapter goes away, its devices are dropped as well.
  *
- * Inert when the bus is unavailable (no daemon → empty lists, no crash).
- * The discovery / pairing / connect write surface lives on the adapter and
- * device objects; the pairing agent is exposed via agent().
+ * Stays inert when the bus is unavailable.
  */
 class PHOSPHORSERVICEBLUETOOTH_EXPORT BluetoothHost : public QObject
 {
@@ -43,8 +46,7 @@ public:
     /// Observes the system bus's `org.bluez` (the production wiring).
     explicit BluetoothHost(QObject* parent = nullptr);
 
-    /// Observes @p service on @p connection. Lets a consumer (or a test
-    /// harness) point the host at a non-default bus / service name.
+    /// Observes @p service on @p connection.
     BluetoothHost(QDBusConnection connection, QString service, QObject* parent = nullptr);
 
     ~BluetoothHost() override;
@@ -55,15 +57,13 @@ public:
     [[nodiscard]] int adapterCount() const;
     [[nodiscard]] int deviceCount() const;
 
+    /// Read-only access to the underlying data-oriented adapter and device store.
+    [[nodiscard]] const BluetoothStore& store() const noexcept;
+
     /// The pairing agent registered with BlueZ (KeyboardDisplay capability).
-    /// Connect to its request signals and answer via its respond* slots to
-    /// drive an interactive pairing flow. Null when the bus is unavailable or
-    /// the agent object could not be exported (it would be unusable either
-    /// way). Shared by hosts on this bus/service and retained until the last
-    /// host closes. Its availability reflects BlueZ registration.
     [[nodiscard]] BluetoothAgent* agent() const;
 
-    /// Adapter / device at @p index, or nullptr when out of range.
+    /// Adapter or device at @p index, or nullptr when out of range.
     [[nodiscard]] Q_INVOKABLE PhosphorServiceBluetooth::BluetoothAdapter* adapterAt(int index) const;
     [[nodiscard]] Q_INVOKABLE PhosphorServiceBluetooth::BluetoothDevice* deviceAt(int index) const;
 
@@ -75,7 +75,16 @@ Q_SIGNALS:
     void adapterCountChanged();
     void deviceCountChanged();
 
+private Q_SLOTS:
+    void _q_onPropertiesChanged(const QString& interfaceName, const QVariantMap& changed,
+                                const QStringList& invalidated, const QDBusMessage& msg);
+
 private:
+    friend class BluetoothAdapter;
+    friend class BluetoothAdapterModel;
+    friend class BluetoothDevice;
+    friend class BluetoothDeviceModel;
+
     Q_DISABLE_COPY_MOVE(BluetoothHost)
     class Private;
     std::unique_ptr<Private> d;
