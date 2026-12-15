@@ -7,7 +7,7 @@
 # and their plugin registrars so the QML engine can resolve every import.
 # No daemon and no PlacementMap singleton: the cases bind fakes.
 
-find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickTest)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickTest Test)
 
 # Shared test isolation: a private D-Bus session (ShortcutCatalog opens a
 # service watcher on construction, and nothing here may activate the
@@ -58,12 +58,45 @@ phosphor_apply_test_isolation(test_phosphor_shell_dashboard)
 set_property(TEST test_phosphor_shell_dashboard APPEND PROPERTY LABELS "phosphorshelldashboard")
 phosphor_append_test_environment(test_phosphor_shell_dashboard "QT_QPA_PLATFORM=offscreen")
 
-qt_add_executable(test_shortcutreferencemodel test_shortcutreferencemodel.cpp ../src/shortcutreferencemodel.cpp)
+qt_add_executable(test_shortcutreferencemodel
+    test_shortcutreferencemodel.cpp
+    ../src/shortcutreferencestore.cpp
+    ../src/shortcutreferencemodel.cpp
+)
 target_link_libraries(test_shortcutreferencemodel PRIVATE Qt6::Test Qt6::Gui Qt6::Qml)
 add_test(NAME test_shortcutreferencemodel COMMAND test_shortcutreferencemodel)
 phosphor_apply_test_isolation(test_shortcutreferencemodel)
+set_property(TEST test_shortcutreferencemodel APPEND PROPERTY LABELS "phosphorshelldashboard")
+
+qt_add_executable(test_shortcutreferencestore
+    test_shortcutreferencestore.cpp
+    ../src/shortcutreferencestore.cpp
+)
+target_link_libraries(test_shortcutreferencestore PRIVATE Qt6::Test Qt6::Gui)
+add_test(NAME test_shortcutreferencestore COMMAND test_shortcutreferencestore)
+phosphor_apply_test_isolation(test_shortcutreferencestore)
+set_property(TEST test_shortcutreferencestore APPEND PROPERTY LABELS "phosphorshelldashboard")
 
 qt_add_executable(test_shortcutcatalog test_shortcutcatalog.cpp ../src/shortcutcatalog.cpp)
 target_link_libraries(test_shortcutcatalog PRIVATE Qt6::Test Qt6::Qml Qt6::DBus PhosphorProtocol::PhosphorProtocol)
 add_test(NAME test_shortcutcatalog COMMAND test_shortcutcatalog)
 phosphor_apply_test_isolation(test_shortcutcatalog)
+set_property(TEST test_shortcutcatalog APPEND PROPERTY LABELS "phosphorshelldashboard")
+
+qt_add_executable(test_shortcutreferencemodel_benchmark
+    test_shortcutreferencemodel_benchmark.cpp
+    ../src/shortcutreferencestore.cpp
+    ../src/shortcutreferencemodel.cpp
+    ../src/shortcutcatalog.cpp
+)
+target_link_libraries(test_shortcutreferencemodel_benchmark
+    PRIVATE
+        Qt6::Test
+        Qt6::Gui
+        Qt6::Qml
+        Qt6::DBus
+        PhosphorProtocol::PhosphorProtocol
+)
+add_test(NAME test_shortcutreferencemodel_benchmark COMMAND test_shortcutreferencemodel_benchmark)
+phosphor_apply_test_isolation(test_shortcutreferencemodel_benchmark)
+set_property(TEST test_shortcutreferencemodel_benchmark APPEND PROPERTY LABELS "phosphorshelldashboard")

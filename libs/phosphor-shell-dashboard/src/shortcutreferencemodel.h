@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "shortcutreferencestore.h"
+
 #include <QObject>
 #include <QStringList>
 #include <QVariantList>
@@ -10,6 +12,7 @@
 
 namespace PhosphorShellDashboard {
 
+// Thin QObject and QML adapter over ShortcutReferenceStore.
 class ShortcutReferenceModel : public QObject
 {
     Q_OBJECT
@@ -24,33 +27,39 @@ class ShortcutReferenceModel : public QObject
 
 public:
     explicit ShortcutReferenceModel(QObject* parent = nullptr);
-    QVariantList rows() const
+
+    [[nodiscard]] QVariantList rows() const
     {
         return m_rows;
     }
-    QString scope() const
+    [[nodiscard]] QString scope() const
     {
         return m_scope;
     }
-    QString query() const
+    [[nodiscard]] QString query() const
     {
         return m_query;
     }
-    bool assignedOnly() const
+    [[nodiscard]] bool assignedOnly() const
     {
         return m_assignedOnly;
     }
-    bool layoutsAvailable() const
+    [[nodiscard]] bool layoutsAvailable() const
     {
         return m_layoutsAvailable;
     }
-    QVariantList groups() const
+    [[nodiscard]] QVariantList groups() const
     {
         return m_groups;
     }
-    int count() const
+    [[nodiscard]] int count() const
     {
         return m_count;
+    }
+
+    [[nodiscard]] const ShortcutReferenceStore& store() const noexcept
+    {
+        return m_store;
     }
 
     void setRows(const QVariantList& rows);
@@ -74,12 +83,16 @@ protected:
 
 private:
     void rebuild();
+
+    ShortcutReferenceStore m_store;
     QVariantList m_rows;
     QVariantList m_groups;
     QString m_scope = QStringLiteral("tiling");
+    ShortcutScope m_scopeKind = ShortcutScope::Tiling;
     QString m_query;
     bool m_assignedOnly = false;
     bool m_layoutsAvailable = true;
     int m_count = 0;
 };
+
 } // namespace PhosphorShellDashboard

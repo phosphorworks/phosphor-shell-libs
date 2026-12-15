@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell-dashboard: Internal `ShortcutReferenceStore` with pre-sorted structure-of-arrays tables, bitmask
+  scope filters, and pre-normalized search haystacks.
 - phosphor-shell-launcher: `AppCatalog`, `AppHandle`, `ScoredApp`, and `FuzzyMatcher::matchScore()`. Scanned desktop
   entries now live in a QObject-free generational slot map with precomputed folded UTF-16 and boundary-bonus tables.
   Queries scan contiguous arrays into caller-supplied `std::pmr` buffers.
@@ -40,6 +42,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-shell-dashboard: `ShortcutReferenceModel` now delegates indexing, filtering, and family collapsing to
+  `ShortcutReferenceStore`. `ShortcutCatalog` validates and parses catalog JSON in a single pass.
 - phosphor-shell-launcher: `FuzzyMatcher` narrows its dynamic programming window before allocating and runs a two-row
   score-only pass. `DesktopEntry` parses UTF-8 lines directly without a temporary `QHash`, and `ClipboardProvider`,
   `WindowsProvider`, and `LauncherModel` use stack `std::pmr` scratch and cached metadata. `AppsProvider`,
