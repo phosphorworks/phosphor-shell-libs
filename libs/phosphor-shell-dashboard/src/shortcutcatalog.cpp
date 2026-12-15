@@ -15,7 +15,11 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
+#include <QPointer>
 #include <QSet>
+#include <QStringList>
+
+#include <utility>
 
 Q_LOGGING_CATEGORY(lcShortcutCatalog, "phosphordashboard.shortcuts")
 
@@ -25,24 +29,45 @@ using PhosphorProtocol::Service::Name;
 using PhosphorProtocol::Service::ObjectPath;
 constexpr QLatin1String KeyTriggers("triggers");
 
-bool validDocument(const QString& json)
+bool parseValidatedRows(const QString& json, QVariantList& outRows)
 {
+    outRows.clear();
     const auto document = QJsonDocument::fromJson(json.toUtf8());
-    if (!document.isArray())
+    if (!document.isArray()) {
         return false;
+    }
+    const QJsonArray array = document.array();
+    outRows.reserve(array.size());
     QSet<QString> ids;
-    for (const auto& value : document.array()) {
-        if (!value.isObject())
+    ids.reserve(array.size());
+    for (const auto& value : array) {
+        if (!value.isObject()) {
+            outRows.clear();
             return false;
-        const auto row = value.toObject();
-        const auto id = row.value(QLatin1String("id")).toString();
-        if (id.isEmpty() || ids.contains(id) || !row.value(KeyTriggers).isArray())
-            return false;
-        ids.insert(id);
-        for (const auto& trigger : row.value(KeyTriggers).toArray()) {
-            if (!trigger.isString())
-                return false;
         }
+        const QJsonObject obj = value.toObject();
+        const QString id = obj.value(QLatin1String("id")).toString();
+        const QJsonValue triggersVal = obj.value(KeyTriggers);
+        if (id.isEmpty() || ids.contains(id) || !triggersVal.isArray()) {
+            outRows.clear();
+            return false;
+        }
+        ids.insert(id);
+
+        const QJsonArray triggersArr = triggersVal.toArray();
+        QStringList triggers;
+        triggers.reserve(triggersArr.size());
+        for (const auto& trigger : triggersArr) {
+            if (!trigger.isString()) {
+                outRows.clear();
+                return false;
+            }
+            triggers.append(trigger.toString());
+        }
+
+        QVariantMap row = obj.toVariantMap();
+        row.insert(KeyTriggers, std::move(triggers));
+        outRows.append(std::move(row));
     }
     return true;
 }
@@ -107,15 +132,16 @@ void ShortcutCatalog::setOwner(const QString& owner)
     m_available = available;
     m_loading = available;
     m_error = error;
+    const QPointer<ShortcutCatalog> self(this);
     if (availabilityChanged)
         Q_EMIT availableChanged();
-    if (rowsDiffer)
+    if (self && rowsDiffer)
         Q_EMIT rowsChanged();
-    if (loadingDiffers)
+    if (self && loadingDiffers)
         Q_EMIT loadingChanged();
-    if (errorDiffers)
+    if (self && errorDiffers)
         Q_EMIT errorChanged();
-    if (available && generation == m_generation)
+    if (self && available && generation == m_generation)
         refresh();
 }
 
@@ -131,11 +157,12 @@ void ShortcutCatalog::finishRequest(quint64 generation, const QVariantList& rows
     m_error = error;
     // Notify only after committing the complete response. A rowsChanged
     // handler may start another fetch, whose loading state must survive.
+    const QPointer<ShortcutCatalog> self(this);
     if (rowsDiffer)
         Q_EMIT rowsChanged();
-    if (loadingDiffers)
+    if (self && loadingDiffers)
         Q_EMIT loadingChanged();
-    if (errorDiffers)
+    if (self && errorDiffers)
         Q_EMIT errorChanged();
 }
 
@@ -190,12 +217,15 @@ void ShortcutCatalog::refresh()
             finishRequest(generation, {},
                           QCoreApplication::translate("PhosphorShellDashboard",
                                                       "Your shortcuts could not be loaded. Try again."));
-        } else if (!validDocument(reply.value())) {
-            finishRequest(generation, {},
-                          QCoreApplication::translate("PhosphorShellDashboard",
-                                                      "The shortcut service returned an invalid catalog."));
         } else {
-            finishRequest(generation, parseRows(reply.value()), {});
+            QVariantList parsed;
+            if (!parseValidatedRows(reply.value(), parsed)) {
+                finishRequest(generation, {},
+                              QCoreApplication::translate("PhosphorShellDashboard",
+                                                          "The shortcut service returned an invalid catalog."));
+            } else {
+                finishRequest(generation, parsed, {});
+            }
         }
     });
 }
@@ -204,14 +234,19 @@ QVariantList ShortcutCatalog::parseRows(const QString& json)
 {
     QVariantList rows;
     const auto document = QJsonDocument::fromJson(json.toUtf8());
-    if (!document.isArray())
+    if (!document.isArray()) {
         return rows;
-    for (const auto& value : document.array()) {
-        if (!value.isObject())
+    }
+    const QJsonArray array = document.array();
+    rows.reserve(array.size());
+    for (const auto& value : array) {
+        if (!value.isObject()) {
             continue;
-        QVariantMap row = value.toObject().toVariantMap();
+        }
+        const QJsonObject obj = value.toObject();
+        QVariantMap row = obj.toVariantMap();
         row.insert(KeyTriggers, row.value(KeyTriggers).toStringList());
-        rows.append(row);
+        rows.append(std::move(row));
     }
     return rows;
 }

@@ -113,6 +113,8 @@ qt_add_qml_module(PhosphorShellDashboardQml
         src/phosphorshelldashboard_qml_plugin.cpp
         src/shortcutcatalog.h
         src/shortcutcatalog.cpp
+        src/shortcutreferencestore.h
+        src/shortcutreferencestore.cpp
         src/shortcutreferencemodel.h
         src/shortcutreferencemodel.cpp
     QML_FILES ${_phosphor_dashboard_qml_files} ${_phosphor_dashboard_js_files}
