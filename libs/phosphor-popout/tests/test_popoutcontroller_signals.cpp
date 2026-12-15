@@ -29,6 +29,8 @@ private Q_SLOTS:
     void popoutClosed_handlerCanCallCloseAll();
     void isOpen_emptyPopoutIdMatchesAnonymous();
     void defaultScope_isCanonicalLiteral();
+    void overwriteSoleModalWithDetachedEmitsModalActiveChanged();
+    void cooperativeSwapRevalidatesIfCloseSlotOpensModal();
 };
 
 void TestPopoutControllerSignals::modalActiveChanged_firesOnFirstAndLast()
@@ -75,7 +77,7 @@ void TestPopoutControllerSignals::popoutClosed_handlerObservesConsistentState()
 {
     // Symmetric assertion for popoutClosed: isOpen() must return false
     // and isModalActive() must reflect the post-decrement state when
-    // a slot runs. The Q_EMIT ordering in removeEntry/removeEntryQuiet
+    // a slot runs. The Q_EMIT ordering in removeByHandle/removeQuiet
     // pins this.
     FakeTransport t;
     PopoutController c(&t);
@@ -121,7 +123,7 @@ void TestPopoutControllerSignals::popoutOpened_handlerCanCallOpen()
 void TestPopoutControllerSignals::popoutClosed_handlerCanCallCloseAll()
 {
     // A panic-close slot connected to popoutClosed can call closeAll
-    // to drain whatever else is up. closeAll's ScopedTrue guard plus
+    // to drain whatever else is up. closeAll's ScopedTeardownGuard plus
     // the snapshot-then-iterate loop must survive being invoked from
     // inside an outer close-emit. No double-emit, no crash.
     FakeTransport t;
@@ -184,6 +186,62 @@ void TestPopoutControllerSignals::defaultScope_isCanonicalLiteral()
     QCOMPARE(a.scope, PopoutRequest::defaultScope());
     QCOMPARE(b.scope, PopoutRequest::defaultScope());
     QCOMPARE(a.scope, b.scope);
+}
+
+void TestPopoutControllerSignals::overwriteSoleModalWithDetachedEmitsModalActiveChanged()
+{
+    class ReusingHandleTransport final : public IPopoutTransport
+    {
+    public:
+        QString openSurface(const PopoutRequest&) override
+        {
+            return QStringLiteral("same-handle");
+        }
+        void closeSurface(const QString&) override
+        {
+        }
+        void setSurfaceDismissedCallback(std::function<void(const QString&)>) override
+        {
+        }
+    };
+
+    ReusingHandleTransport t;
+    PopoutController c(&t);
+    QSignalSpy modalSpy(&c, &PopoutController::modalActiveChanged);
+
+    QVERIFY(!c.open(makeRequest(QStringLiteral("m1"), ExclusiveMode::Modal)).isEmpty());
+    QVERIFY(c.isModalActive());
+    QCOMPARE(modalSpy.count(), 1);
+
+    // Overwriting the sole Modal handle with Detached flips modalActive true -> false.
+    QVERIFY(!c.open(makeRequest(QStringLiteral("d1"), ExclusiveMode::Detached)).isEmpty());
+    QVERIFY(!c.isModalActive());
+    QCOMPARE(modalSpy.count(), 2);
+}
+
+void TestPopoutControllerSignals::cooperativeSwapRevalidatesIfCloseSlotOpensModal()
+{
+    FakeTransport t;
+    PopoutController c(&t);
+    QVERIFY(
+        !c.open(makeRequest(QStringLiteral("coop-old"), ExclusiveMode::Cooperative, QStringLiteral("s1"))).isEmpty());
+
+    bool openedModal = false;
+    QObject::connect(&c, &PopoutController::popoutClosed, [&](const QString& popoutId, const QString&) {
+        if (!openedModal && popoutId == QLatin1String("coop-old")) {
+            openedModal = true;
+            QVERIFY(!c.open(makeRequest(QStringLiteral("urgent"), ExclusiveMode::Modal)).isEmpty());
+        }
+    });
+
+    // Swapping coop-old triggers popoutClosed which opens a Modal. Re-evaluation
+    // must reject coop-new instead of opening a Cooperative while a Modal is up.
+    const QString result =
+        c.open(makeRequest(QStringLiteral("coop-new"), ExclusiveMode::Cooperative, QStringLiteral("s1")));
+    QVERIFY(result.isEmpty());
+    QVERIFY(c.isModalActive());
+    QVERIFY(c.isOpen(QStringLiteral("urgent")));
+    QVERIFY(!c.isOpen(QStringLiteral("coop-new")));
 }
 
 QTEST_MAIN(TestPopoutControllerSignals)

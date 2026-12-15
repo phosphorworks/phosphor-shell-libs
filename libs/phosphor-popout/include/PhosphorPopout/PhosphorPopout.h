@@ -9,5 +9,6 @@
 
 #include <PhosphorPopout/IPopoutService.h>
 #include <PhosphorPopout/IPopoutTransport.h>
+#include <PhosphorPopout/PopoutArbiter.h>
 #include <PhosphorPopout/PopoutController.h>
 #include <PhosphorPopout/PopoutRequest.h>

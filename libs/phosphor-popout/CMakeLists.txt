@@ -62,10 +62,12 @@ set(phosphorpopout_public_HDRS
     include/PhosphorPopout/PopoutRequest.h
     include/PhosphorPopout/IPopoutTransport.h
     include/PhosphorPopout/IPopoutService.h
+    include/PhosphorPopout/PopoutArbiter.h
     include/PhosphorPopout/PopoutController.h
 )
 
 set(phosphorpopout_SRCS
+    src/popoutarbiter.cpp
     src/popoutcontroller.cpp
 )
 

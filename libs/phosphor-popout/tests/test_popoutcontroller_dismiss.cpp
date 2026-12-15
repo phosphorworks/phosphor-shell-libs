@@ -32,6 +32,7 @@ private Q_SLOTS:
     void close_thenLateDismissDoesNotDoubleFire();
     void destructor_detachesDismissedCallback();
     void destructor_withOpenPopoutsDoesNotDrainTransport();
+    void destroyControllerDuringCloseAllIsSafe();
 };
 
 void TestPopoutControllerDismiss::dismissedCallback_installedDuringConstruction()
@@ -64,9 +65,9 @@ void TestPopoutControllerDismiss::dismissedCallback_removesEntryAndUpdatesModalS
     QVERIFY(!c.isOpen(QStringLiteral("alert")));
     QVERIFY(!c.isModalActive());
     QCOMPARE(modalSpy.count(), 1);
-    // The dismissed callback must route through removeEntryQuiet,
-    // NOT removeEntry. The transport already knows the surface is
-    // gone; calling closeSurface again would loop. A regression that
+    // The dismissed callback must route through removeQuiet,
+    // NOT removeByHandle. The transport already knows the surface is
+    // gone. Calling closeSurface again would loop. A regression that
     // swapped the helpers would bump closeSurfaceCalls here.
     QCOMPARE(t.closeSurfaceCalls, callsBefore);
 }
@@ -89,7 +90,7 @@ void TestPopoutControllerDismiss::dismissedCallback_cooperativeDoesNotEmitModalC
     QCOMPARE(closedSpy.count(), 1);
     QCOMPARE(modalSpy.count(), 0);
     QVERIFY(!c.isOpen(QStringLiteral("calendar")));
-    // Same removeEntryQuiet contract as the modal case. The
+    // Same removeQuiet contract as the modal case. The
     // transport already knows the surface is gone, so the callback
     // path must not call closeSurface again.
     QCOMPARE(t.closeSurfaceCalls, callsBefore);
@@ -106,32 +107,31 @@ void TestPopoutControllerDismiss::dismissedCallback_unknownHandleNoOp()
     const int callsBefore = t.closeSurfaceCalls;
     t.dismissedCb(QStringLiteral("never-existed"));
     QCOMPARE(closedSpy.count(), 0);
-    // Pin the removeEntryQuiet contract on the unknown-handle path
-    // too. A regression that swapped the quiet helper for removeEntry
+    // Pin the removeQuiet contract on the unknown-handle path
+    // too. A regression that swapped the quiet helper for removeByHandle
     // would call closeSurface for the unknown handle.
     QCOMPARE(t.closeSurfaceCalls, callsBefore);
 }
 
 void TestPopoutControllerDismiss::dismissedCallback_reentrantTransportSuppressedDuringSelfTeardown()
 {
-    // Mirrors the closeAll test, but exercises the ScopedTrue guard
-    // on open's Modal-suppression path (popoutcontroller.cpp's
-    // ExclusiveMode::Modal branch wraps closeAllCooperatives in a
-    // guard). Same-handle echo cannot prove the guard because
-    // removeEntry's erase-before-closeSurface ordering makes the
-    // re-entrant callback's lookup find nothing. Cross-handle echo
+    // Mirrors the closeAll test, but exercises ScopedTeardownGuard
+    // on open's Modal-suppression path (popoutcontroller.cpp wraps
+    // closeAllCooperatives in a guard). Same-handle echo cannot prove
+    // the guard because removeByHandle erases before closeSurface, so
+    // the re-entrant callback lookup finds nothing. Cross-handle echo
     // closes a sibling cooperative out from under closeAllCooperatives'
     // iteration if the guard is absent.
     //
     // With the guard, opening the Modal drains [h1, h2]:
-    //   removeEntry(h1) -> erase h1 -> closeSurface(h1)
+    //   removeByHandle(h1) -> erase h1 -> closeSurface(h1)
     //     -> transport fires dismissed(h2) cross-handle
     //     -> callback short-circuits because inSelfTeardown is true
-    //   removeEntry(h2) -> erase h2 -> closeSurface(h2)
+    //   removeByHandle(h2) -> erase h2 -> closeSurface(h2)
     //   Total closeSurfaceCalls: 2
     //
-    // Without the guard, dismissed(h2) would removeEntryQuiet h2 mid-
-    // iteration, removeEntry(h2) would find nothing, and only one
+    // Without the guard, dismissed(h2) would removeQuiet h2 mid-
+    // iteration, removeByHandle(h2) would find nothing, and only one
     // closeSurface call would fire.
     ReentrantFakeTransport t;
     PopoutController c(&t);
@@ -154,27 +154,27 @@ void TestPopoutControllerDismiss::dismissedCallback_reentrantTransportSuppressed
 
 void TestPopoutControllerDismiss::dismissedCallback_reentrantTransportSuppressedDuringCloseAll()
 {
-    // closeAll's ScopedTrue guard is genuinely load-bearing only when
+    // closeAll's ScopedTeardownGuard is genuinely load-bearing only when
     // the contract-violating transport fires dismissed for a sibling
     // handle (cross-handle echo). For the same-handle echo case, the
-    // erase-before-closeSurface ordering in removeEntry already
+    // erase-before-closeSurface ordering in removeByHandle already
     // prevents corruption. This test sets up the cross-handle
     // scenario and pins the guard via the transport's closeSurface
     // call count.
     //
     // With the guard, closeAll's iteration of [h1, h2] reaches both:
-    //   removeEntry(h1) -> erase h1 -> closeSurface(h1)
+    //   removeByHandle(h1) -> erase h1 -> closeSurface(h1)
     //     -> transport fires dismissed(h2) cross-handle
     //     -> callback short-circuits because inSelfTeardown is true
-    //     -> h2 still in entries
-    //   removeEntry(h2) -> erase h2 -> closeSurface(h2)
+    //     -> h2 still in arbiter
+    //   removeByHandle(h2) -> erase h2 -> closeSurface(h2)
     //   Total closeSurfaceCalls: 2
     //
-    // Without the guard, the cross-handle callback would removeEntryQuiet(h2)
+    // Without the guard, the cross-handle callback would removeQuiet(h2)
     // mid-iteration:
-    //   removeEntry(h1) -> erase h1 -> closeSurface(h1)
-    //     -> dismissed(h2) -> removeEntryQuiet(h2) erases h2
-    //   removeEntry(h2) finds nothing, bails (no closeSurface call)
+    //   removeByHandle(h1) -> erase h1 -> closeSurface(h1)
+    //     -> dismissed(h2) -> removeQuiet(h2) erases h2
+    //   removeByHandle(h2) finds nothing, bails (no closeSurface call)
     //   Total closeSurfaceCalls: 1
     //
     // closeSurfaceCalls == 2 pins the guard's effect.
@@ -203,7 +203,7 @@ void TestPopoutControllerDismiss::close_thenLateDismissDoesNotDoubleFire()
     // the controller already removed via close() (the surface was
     // self-dismissing at the same moment we asked it to close). The
     // controller's erase-before-closeSurface ordering plus
-    // removeEntryQuiet's "find returns end" no-op absorbs this. This
+    // removeQuiet's missing-handle no-op absorbs this. This
     // test pins that contract: popoutClosed must fire exactly once
     // (from the caller-initiated close) and closeSurface must run
     // exactly once.
@@ -278,6 +278,25 @@ void TestPopoutControllerDismiss::destructor_withOpenPopoutsDoesNotDrainTranspor
     // Destructor must still drive the callback detach even with open
     // popouts (i.e., the open-popouts path doesn't bypass the dtor's
     // setSurfaceDismissedCallback({}) call).
+    QCOMPARE(t.clearCallbackCalls, 1);
+}
+
+void TestPopoutControllerDismiss::destroyControllerDuringCloseAllIsSafe()
+{
+    FakeTransport t;
+    auto controller = std::make_unique<PopoutController>(&t);
+    QVERIFY(!controller->open(makeRequest(QStringLiteral("a"), ExclusiveMode::Cooperative, QStringLiteral("s1")))
+                 .isEmpty());
+    QVERIFY(!controller->open(makeRequest(QStringLiteral("b"), ExclusiveMode::Cooperative, QStringLiteral("s2")))
+                 .isEmpty());
+
+    QObject::connect(controller.get(), &PopoutController::popoutClosed, this,
+                     [&controller](const QString&, const QString&) {
+                         controller.reset();
+                     });
+
+    controller->closeAll();
+    QVERIFY(controller == nullptr);
     QCOMPARE(t.clearCallbackCalls, 1);
 }
 
