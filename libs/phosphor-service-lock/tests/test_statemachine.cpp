@@ -17,6 +17,8 @@
 #include <QSignalSpy>
 #include <QTest>
 
+#include <memory>
+
 using namespace PhosphorServiceLock;
 using State = LockService::State;
 
@@ -132,6 +134,9 @@ private Q_SLOTS:
     void staleAuthResultAfterResetIsIgnored();
     void concurrentAuthenticateIgnored();
     void lockThatNeverReachesTheCompositorReportsFailure();
+    void synchronousFinishUnlockInAboutToUnlockStopsFailsafe();
+    void synchronousFinishedInUnlockAndDestroyDoesNotDoubleEmitUnlocked();
+    void selfDestructionInStateChangedIsSafe();
 };
 
 void LockStateMachineTest::startsUnlocked()
@@ -243,6 +248,7 @@ void LockStateMachineTest::successfulAuthUnlocks()
     QCOMPARE(n(machine.state()), n(State::Unlocked));
     QCOMPARE(lock.unlockCalls, 1); // the compositor lock was released
     QCOMPARE(unlockedSpy.count(), 1);
+    QVERIFY(!machine.isReleaseFailsafeActive());
     // A second finishUnlock is a no-op.
     machine.finishUnlock();
     QCOMPARE(lock.unlockCalls, 1);
@@ -385,6 +391,72 @@ void LockStateMachineTest::staleAuthResultAfterResetIsIgnored()
     QCOMPARE(n(machine.state()), n(State::Unlocked));
     QCOMPARE(lock.unlockCalls, 0);
     QCOMPARE(unlockedSpy.count(), 0);
+}
+
+void LockStateMachineTest::synchronousFinishUnlockInAboutToUnlockStopsFailsafe()
+{
+    FakeSessionLock lock;
+    FakeAuthenticator auth;
+    LockStateMachine machine(&lock, &auth, QStringLiteral("testuser"));
+    QSignalSpy unlockedSpy(&machine, &LockStateMachine::unlocked);
+
+    QObject::connect(&machine, &LockStateMachine::aboutToUnlock, &machine, [&machine]() {
+        machine.finishUnlock();
+    });
+
+    machine.requestLock();
+    lock.grant();
+    machine.authenticate(QStringLiteral("hunter2"));
+    auth.resolveSuccess();
+
+    QCOMPARE(n(machine.state()), n(State::Unlocked));
+    QCOMPARE(lock.unlockCalls, 1);
+    QCOMPARE(unlockedSpy.count(), 1);
+    QVERIFY(!machine.store().isReleaseTimerArmed());
+    QVERIFY(!machine.isReleaseFailsafeActive());
+}
+
+void LockStateMachineTest::synchronousFinishedInUnlockAndDestroyDoesNotDoubleEmitUnlocked()
+{
+    class SyncFinishLock : public FakeSessionLock
+    {
+    public:
+        void unlockAndDestroy() override
+        {
+            FakeSessionLock::unlockAndDestroy();
+            Q_EMIT finished();
+        }
+    };
+
+    SyncFinishLock lock;
+    FakeAuthenticator auth;
+    LockStateMachine machine(&lock, &auth, QStringLiteral("testuser"));
+    QSignalSpy unlockedSpy(&machine, &LockStateMachine::unlocked);
+
+    machine.requestLock();
+    lock.grant();
+    machine.authenticate(QStringLiteral("hunter2"));
+    auth.resolveSuccess();
+    machine.finishUnlock();
+
+    QCOMPARE(n(machine.state()), n(State::Unlocked));
+    QCOMPARE(lock.unlockCalls, 1);
+    QCOMPARE(unlockedSpy.count(), 1);
+}
+
+void LockStateMachineTest::selfDestructionInStateChangedIsSafe()
+{
+    FakeSessionLock lock;
+    FakeAuthenticator auth;
+    auto machine = std::make_unique<LockStateMachine>(&lock, &auth, QStringLiteral("testuser"));
+
+    QObject::connect(machine.get(), &LockStateMachine::stateChanged, this, [&machine]() {
+        machine.reset();
+    });
+
+    machine->requestLock();
+    QVERIFY(!machine);
+    QCOMPARE(lock.lockCalls, 0);
 }
 
 QTEST_GUILESS_MAIN(LockStateMachineTest)

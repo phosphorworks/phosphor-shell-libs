@@ -14,15 +14,20 @@
 
 namespace PhosphorServiceLock {
 
-namespace {
+namespace detail {
 
 // Result of one PAM transaction, marshalled from the worker thread back to the
-// GUI thread by the QFutureWatcher.
+// GUI thread by the QFutureWatcher. Lives in namespace detail (external linkage)
+// so PamAuthenticator::Private::watcher does not trigger -Wsubobject-linkage.
 struct PamResult
 {
     bool success = false;
     QString reason;
 };
+
+} // namespace detail
+
+namespace {
 
 // Payload handed to the PAM conversation callback: a pointer to the (still
 // owned, null-terminated) password bytes to answer the module's echo-off prompt
@@ -75,12 +80,18 @@ int pamConversation(int numMsg, const struct pam_message** msg, struct pam_respo
             replies[i].resp_retcode = 0;
             break;
         }
-        case PAM_PROMPT_ECHO_ON:
+        case PAM_PROMPT_ECHO_ON: {
             // A visible prompt (e.g. a re-asked username). The user is already
             // fixed via pam_start, so answer empty.
-            replies[i].resp = strdup("");
+            char* answer = strdup("");
+            if (!answer) {
+                unwind(i);
+                return PAM_BUF_ERR;
+            }
+            replies[i].resp = answer;
             replies[i].resp_retcode = 0;
             break;
+        }
         case PAM_ERROR_MSG:
         case PAM_TEXT_INFO:
             // Informational; no response. The module may log these itself.
@@ -104,7 +115,7 @@ QString pamError(pam_handle_t* handle, int code)
 
 // Run one full PAM transaction. Takes sole ownership of @p password and wipes
 // its buffer before returning. Never logs the password.
-PamResult runPamTransaction(const QString& service, const QString& username, QByteArray password)
+detail::PamResult runPamTransaction(const QString& service, const QString& username, QByteArray password)
 {
     ConvData convData{password.constData()}; // constData() does not detach: sole owner is preserved
     const struct pam_conv conv = {pamConversation, &convData};
@@ -145,7 +156,7 @@ class PamAuthenticator::Private
 {
 public:
     QString service;
-    QFutureWatcher<PamResult> watcher;
+    QFutureWatcher<detail::PamResult> watcher;
     /// From authenticate() until its result is emitted. The worker can end
     /// before the next call (PAM with no fail delay), while its result has not
     /// been delivered: the watcher's state alone would let a second
@@ -160,12 +171,12 @@ PamAuthenticator::PamAuthenticator(QString service, QObject* parent)
     d->service = std::move(service);
     // QFutureWatcher::finished is delivered on this (the GUI) thread, so reading
     // the result and emitting here is thread-safe.
-    connect(&d->watcher, &QFutureWatcher<PamResult>::finished, this, [this] {
+    connect(&d->watcher, &QFutureWatcher<detail::PamResult>::finished, this, [this] {
         // Before the signals: a slot may start the next transaction.
         d->busy = false;
         if (d->watcher.future().resultCount() == 0)
             return; // canceled / no result
-        const PamResult result = d->watcher.result();
+        const detail::PamResult result = d->watcher.result();
         if (result.success)
             Q_EMIT succeeded();
         else
@@ -201,9 +212,10 @@ void PamAuthenticator::authenticate(const QString& username, const QString& pass
     // task finishes harmlessly. The password buffer is moved through to
     // runPamTransaction, which is its sole owner and wipes it.
     d->busy = true;
-    d->watcher.setFuture(QtConcurrent::run([service, user = username, pw = std::move(pw)]() mutable -> PamResult {
-        return runPamTransaction(service, user, std::move(pw));
-    }));
+    d->watcher.setFuture(
+        QtConcurrent::run([service, user = username, pw = std::move(pw)]() mutable -> detail::PamResult {
+            return runPamTransaction(service, user, std::move(pw));
+        }));
 }
 
 } // namespace PhosphorServiceLock

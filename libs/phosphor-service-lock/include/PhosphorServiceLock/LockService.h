@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <PhosphorServiceLock/LockStore.h>
 #include <PhosphorServiceLock/phosphorservicelock_export.h>
 
 #include <QObject>
@@ -65,6 +66,9 @@ public:
 
     /// True while the session is locked (whether idle or authenticating).
     [[nodiscard]] bool isLocked() const;
+
+    /// Read-only access to the QObject-free lock state store.
+    [[nodiscard]] const LockStore& store() const noexcept;
 
     /// Request that the compositor lock the session. A no-op unless currently
     /// `Unlocked`.

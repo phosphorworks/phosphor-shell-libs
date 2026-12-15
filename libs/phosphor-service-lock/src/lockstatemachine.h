@@ -4,17 +4,20 @@
 #pragma once
 
 // Internal (not installed) lock state machine. It coordinates a session lock
-// (ISessionLock) and an authenticator (IAuthenticator) behind seams, so the
-// whole lock policy (request -> locked -> authenticate -> unlock, with
-// auth-failure retry and compositor-driven teardown) is unit-tested with fakes
-// and no live compositor or PAM stack. LockService composes the real backends
-// over it.
+// (ISessionLock) and an authenticator (IAuthenticator) behind seams over the
+// QObject-free LockStore, so the whole lock policy (request -> locked ->
+// authenticate -> unlock, with auth-failure retry and compositor-driven
+// teardown) is unit-tested with fakes and no live compositor or PAM stack.
+// LockService composes the real backends over it.
 
 #include <PhosphorServiceLock/LockService.h>
+#include <PhosphorServiceLock/LockStore.h>
 
 #include <QObject>
 #include <QString>
 #include <QTimer>
+
+#include <cstdint>
 
 namespace PhosphorServiceLock {
 
@@ -31,6 +34,11 @@ public:
     LockStateMachine(ISessionLock* lock, IAuthenticator* authenticator, QString username, QObject* parent = nullptr);
 
     [[nodiscard]] LockService::State state() const;
+    [[nodiscard]] const LockStore& store() const noexcept;
+    [[nodiscard]] bool isReleaseFailsafeActive() const noexcept
+    {
+        return m_releaseFailsafe.isActive();
+    }
 
     /// Request a lock. A no-op unless currently Unlocked.
     void requestLock();
@@ -48,16 +56,17 @@ Q_SIGNALS:
     void unlocked();
 
 private:
-    void setState(LockService::State state);
+    void applyUnlockTransition(const LockTransition& tx);
     void onLocked();
     void onFinished();
     void onAuthSucceeded();
     void onAuthFailed(const QString& reason);
+    void onReleaseFailsafeTimeout();
 
-    ISessionLock* m_lock;
-    IAuthenticator* m_authenticator;
-    QString m_username;
-    LockService::State m_state = LockService::State::Unlocked;
+    ISessionLock* m_lock = nullptr;
+    IAuthenticator* m_authenticator = nullptr;
+    LockStore m_store;
+    uint32_t m_activeAuthGeneration = 0;
     QTimer m_releaseFailsafe;
 };
 
