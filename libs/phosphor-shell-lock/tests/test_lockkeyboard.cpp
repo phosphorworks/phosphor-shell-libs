@@ -23,6 +23,8 @@
 #include <unistd.h>
 
 #include <cstring>
+#include <memory>
+#include <string_view>
 
 using PhosphorShellLock::KeyboardState;
 using PhosphorShellLock::LockKeyboard;
@@ -110,6 +112,16 @@ public:
             qFatal("cannot write the keymap");
         }
         wl_keyboard_send_keymap(keyboard, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1, fd, uint32_t(size));
+        close(fd);
+    }
+
+    void sendNoKeymap()
+    {
+        const int fd = memfd_create("empty-keymap", MFD_CLOEXEC);
+        if (fd < 0) {
+            qFatal("cannot create empty keymap fd");
+        }
+        wl_keyboard_send_keymap(keyboard, WL_KEYBOARD_KEYMAP_FORMAT_NO_KEYMAP, fd, 0);
         close(fd);
     }
 
@@ -230,6 +242,32 @@ private Q_SLOTS:
         QVERIFY(!state.capsLock());
     }
 
+    void acceptsStringViewKeymapAndCachesLayoutStrings()
+    {
+        KeyboardState state;
+        // Trailing non-NUL garbage proves xkb_keymap_new_from_buffer honors the view length.
+        const QByteArray padded = m_keymap.text + QByteArrayLiteral("TRAILING_INVALID");
+        const std::string_view view(padded.constData(), static_cast<std::size_t>(m_keymap.text.size()));
+        QVERIFY(state.setKeymap(view));
+        const QString* firstAddr = &state.layoutName();
+        QCOMPARE(*firstAddr, QStringLiteral("English (US)"));
+
+        // Repeated modifier reads return references to the cached layout table.
+        state.updateModifiers(0, 0, m_keymap.capsMask, 0);
+        QCOMPARE(&state.layoutName(), firstAddr);
+        QVERIFY(state.capsLock());
+
+        state.updateModifiers(0, 0, 0, 1);
+        const QString* secondAddr = &state.layoutName();
+        QCOMPARE(*secondAddr, QStringLiteral("German"));
+        QVERIFY(secondAddr != firstAddr);
+
+        // Empty string_view clears state.
+        QVERIFY(!state.setKeymap(std::string_view{}));
+        QVERIFY(state.layoutName().isEmpty());
+        QVERIFY(!state.capsLock());
+    }
+
     void withoutASeatItIsInert()
     {
         LockKeyboard keyboard(static_cast<wl_seat*>(nullptr));
@@ -276,6 +314,70 @@ private Q_SLOTS:
         }
         // The keyboard is released with the object.
         seat.pump();
+        QCOMPARE(seat.keyboardsReleased, 1);
+    }
+
+    void publishesConsistentSnapshotAndClearsOnNoKeymap()
+    {
+        FakeSeat seat;
+        QVERIFY(seat.seat);
+
+        LockKeyboard keyboard(seat.seat);
+        seat.pump();
+        QVERIFY(seat.keyboard);
+
+        seat.sendKeymap(m_keymap.text);
+        seat.pump();
+        QCOMPARE(keyboard.layoutName(), QStringLiteral("English (US)"));
+        QVERIFY(!keyboard.capsLock());
+
+        // When layout and Caps Lock change together, layoutChanged observers
+        // already see the updated capsLock value.
+        bool sawCapsInsideLayoutSlot = false;
+        QObject::connect(&keyboard, &LockKeyboard::layoutChanged, &keyboard, [&]() {
+            if (keyboard.layoutName() == QStringLiteral("German")) {
+                sawCapsInsideLayoutSlot = keyboard.capsLock();
+            }
+        });
+        seat.sendModifiers(m_keymap.capsMask, 1);
+        seat.pump();
+        QVERIFY(sawCapsInsideLayoutSlot);
+
+        // Sending WL_KEYBOARD_KEYMAP_FORMAT_NO_KEYMAP clears both layout and Caps Lock.
+        QSignalSpy layoutSpy(&keyboard, &LockKeyboard::layoutChanged);
+        QSignalSpy capsSpy(&keyboard, &LockKeyboard::capsLockChanged);
+        seat.sendNoKeymap();
+        seat.pump();
+        QVERIFY(keyboard.layoutName().isEmpty());
+        QVERIFY(!keyboard.capsLock());
+        QCOMPARE(layoutSpy.count(), 1);
+        QCOMPARE(capsSpy.count(), 1);
+    }
+
+    void survivesDestructionDuringSimultaneousSignalEmission()
+    {
+        FakeSeat seat;
+        QVERIFY(seat.seat);
+
+        auto keyboard = std::make_unique<LockKeyboard>(seat.seat);
+        seat.pump();
+        QVERIFY(seat.keyboard);
+
+        seat.sendKeymap(m_keymap.text);
+        seat.pump();
+
+        int capsEmissions = 0;
+        QObject::connect(keyboard.get(), &LockKeyboard::capsLockChanged, this, [&capsEmissions]() {
+            ++capsEmissions;
+        });
+        QObject::connect(keyboard.get(), &LockKeyboard::layoutChanged, this, [&keyboard]() {
+            keyboard.reset();
+        });
+
+        seat.sendModifiers(m_keymap.capsMask, 1);
+        seat.pump();
+        QVERIFY(!keyboard);
+        QCOMPARE(capsEmissions, 0);
         QCOMPARE(seat.keyboardsReleased, 1);
     }
 

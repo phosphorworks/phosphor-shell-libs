@@ -102,3 +102,14 @@ target_link_libraries(test_phosphor_lock_keyboard
 )
 add_test(NAME test_phosphor_lock_keyboard COMMAND test_phosphor_lock_keyboard)
 phosphorshelllock_isolate_test(test_phosphor_lock_keyboard)
+
+add_executable(test_phosphor_lock_keyboard_benchmark test_lockkeyboard_benchmark.cpp)
+target_include_directories(test_phosphor_lock_keyboard_benchmark PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+target_link_libraries(test_phosphor_lock_keyboard_benchmark
+    PRIVATE
+        ${_phosphorshelllock_test_libs}
+        Qt6::Test
+        PkgConfig::XKBCOMMON
+)
+add_test(NAME test_phosphor_lock_keyboard_benchmark COMMAND test_phosphor_lock_keyboard_benchmark)
+phosphorshelllock_isolate_test(test_phosphor_lock_keyboard_benchmark)

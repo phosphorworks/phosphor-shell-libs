@@ -5,6 +5,7 @@
 #include "keyboardstate.h"
 
 #include <QGuiApplication>
+#include <QPointer>
 #include <QtGui/qguiapplication_platform.h>
 
 #include <wayland-client.h>
@@ -13,6 +14,7 @@
 #include <unistd.h>
 
 #include <cstring>
+#include <string_view>
 
 namespace PhosphorShellLock {
 namespace {
@@ -30,18 +32,22 @@ struct LockKeyboard::Listener
     static void keymap(void* data, wl_keyboard*, uint32_t format, int32_t fd, uint32_t size)
     {
         auto* self = static_cast<LockKeyboard*>(data);
-        QByteArray text;
+        bool keymapApplied = false;
         if (format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && size > 0) {
             void* mapped = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
             if (mapped != MAP_FAILED) {
-                // The keymap is NUL-terminated within `size`.
+                // The keymap is NUL-terminated within `size`. Compile directly
+                // from the mapped buffer without copying into a QByteArray.
                 const auto* chars = static_cast<const char*>(mapped);
-                text = QByteArray(chars, qsizetype(strnlen(chars, size)));
+                self->m_state->setKeymap(std::string_view(chars, strnlen(chars, size)));
                 munmap(mapped, size);
+                keymapApplied = true;
             }
         }
         close(fd);
-        self->m_state->setKeymap(text);
+        if (!keymapApplied) {
+            self->m_state->setKeymap(std::string_view{});
+        }
         self->publish();
     }
 
@@ -121,14 +127,30 @@ bool LockKeyboard::capsLock() const
 
 void LockKeyboard::publish()
 {
-    const QString layoutName = m_state->layoutName();
+    const QString& layoutName = m_state->layoutName();
     const bool capsLock = m_state->capsLock();
-    if (layoutName != m_layoutName) {
-        m_layoutName = layoutName;
-        Q_EMIT layoutChanged();
+    const bool layoutDiff = layoutName != m_layoutName;
+    const bool capsDiff = capsLock != m_capsLock;
+    if (!layoutDiff && !capsDiff) {
+        return;
     }
-    if (capsLock != m_capsLock) {
+
+    if (layoutDiff) {
+        m_layoutName = layoutName;
+    }
+    if (capsDiff) {
         m_capsLock = capsLock;
+    }
+
+    if (layoutDiff && capsDiff) {
+        const QPointer<LockKeyboard> self(this);
+        Q_EMIT layoutChanged();
+        if (self) {
+            Q_EMIT capsLockChanged();
+        }
+    } else if (layoutDiff) {
+        Q_EMIT layoutChanged();
+    } else {
         Q_EMIT capsLockChanged();
     }
 }
