@@ -7,8 +7,11 @@
 
 #include <PhosphorServiceMpris/MprisHost.h>
 #include <PhosphorServiceMpris/MprisPlayer.h>
+#include <PhosphorServiceMpris/MprisStore.h>
 
 #include <QAbstractListModel>
+
+#include <vector>
 
 namespace PhosphorServiceMpris {
 
@@ -44,20 +47,18 @@ Q_SIGNALS:
     void hostChanged();
     void countChanged();
 
-private Q_SLOTS:
-    void onPlayerAdded(PhosphorServiceMpris::MprisPlayer* player);
-    void onPlayerRemoved(PhosphorServiceMpris::MprisPlayer* player);
-    void onPlayerDataChanged(PhosphorServiceMpris::MprisPlayer* player, const QList<int>& roles);
-
 private:
-    void connectPlayer(MprisPlayer* player);
+    friend class MprisHost;
+
+    void onHandleAdded(MprisPlayerHandle handle);
+    void onHandleRemoved(MprisPlayerHandle handle, uint32_t rowHint);
+    void onHandleChanged(MprisPlayerHandle handle, uint32_t rowHint, MprisChangeFlags changes);
+    void onHostDestroyed();
 
     MprisHost* m_host = nullptr;
-    // Row mirror owned by the model. rowCount()/data() index into this
-    // list, never the host's, so the begin/end-insert/remove transaction
-    // boundaries always straddle the actual mutation regardless of when
-    // the host emits playerAdded/playerRemoved relative to its own list.
-    QList<MprisPlayer*> m_rows;
+    // Handle mirror owned by the model so begin/end insert and remove
+    // boundaries always enclose the model's row mutation.
+    std::vector<MprisPlayerHandle> m_handles;
 };
 
 } // namespace PhosphorServiceMpris

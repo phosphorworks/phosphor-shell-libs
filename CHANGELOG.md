@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-service-mpris: `MprisStore` and `MprisPlayerHandle`. Discovered MPRIS2 player state, property
+  sanitization, coalesced position interpolation, and artwork retry schedules now live in a QObject-free generational
+  slot map with dense hot/cold arrays. `MprisHost::store()` exposes read-only access.
 - phosphor-service-clipboard: `ClipboardHistoryStore` and `ClipboardHandle`. Clipboard history storage,
   hash-prefiltered deduplication, cap eviction, MIME selection, and preview generation now live in a QObject-free
   generational slot map with dense hot/cold arrays. `ClipboardService::historyStore()` exposes read-only access.
@@ -27,6 +30,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-service-mpris: `MprisHost` now uses global `PropertiesChanged` and `Seeked` bus subscriptions, runs
+  coalesced timers, and creates `MprisPlayer` facades lazily. `MprisPlayerModel` reads directly from `MprisStore`
+  through generational handles, so its member layout changed and the ABI breaks. Rebuild code that uses it.
 - phosphor-service-clipboard: `ClipboardHistoryModel` now delegates state to `ClipboardHistoryStore`, moves duplicates
   with `beginMoveRows` without recomputing previews, and evicts excess entries in one batch `beginRemoveRows`.
   Preview generation stops after 120 simplified ASCII characters instead of decoding the full payload.
