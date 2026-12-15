@@ -29,3 +29,4 @@
 
 #include <PhosphorServiceSession/QmlRegistration.h>
 #include <PhosphorServiceSession/SessionHost.h>
+#include <PhosphorServiceSession/SessionStore.h>

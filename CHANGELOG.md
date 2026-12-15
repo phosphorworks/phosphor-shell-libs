@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-service-session: `SessionStore`, `SessionHot`, `SessionCold`, `SessionAction`, `SessionAvailability`,
+  `SessionActionSpec`, and `SleepTransition`. Logind capability state, refresh epochs, and sleep handshake transitions
+  now live in a QObject-free, D-Bus-free store. `SessionHost::store()` exposes read-only access.
 - phosphor-service-icontheme: `IconThemeStore`, `IconThemeHandle`, `IconDirectoryHot`, `IconDirectoryCold`, and
   `IconDirectoryType`. Parsed XDG icon theme indices and flattened inheritance chains now live in a QObject-free
   generational slot map. The store separates hot and cold directory tables and probes paths with reusable UTF-8 scratch
@@ -73,6 +76,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-service-session: `SessionHost` now delegates capability storage, refresh epoch validation, inhibitor
+  generations, and `PrepareForSleep` handshake transitions to `SessionStore`. It arms the safety timeout before
+  emitting `aboutToSleep()` and guards reentrant signal delivery with `QPointer`.
 - phosphor-service-icontheme: `IconThemeResolver` now delegates `index.theme` parsing and path probing to
   `IconThemeStore`. It replaces its concatenated-key `QHash` and `QQueue` cache with a fixed-capacity open-addressed
   FIFO cache that uses zero-allocation `QStringView` lookups. `IconThemeResolver::decodePixmaps()` decodes contiguous

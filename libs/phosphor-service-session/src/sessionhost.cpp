@@ -12,13 +12,17 @@
 #include <QDBusPendingReply>
 #include <QDBusUnixFileDescriptor>
 #include <QLoggingCategory>
+#include <QPointer>
 #include <QTimer>
 
 #include <utility>
 
 Q_LOGGING_CATEGORY(lcSessionHost, "phosphor.service.session.host")
 
+namespace PhosphorServiceSession {
+
 namespace {
+
 constexpr auto kManagerPath = "/org/freedesktop/login1";
 constexpr auto kManagerIface = "org.freedesktop.login1.Manager";
 constexpr auto kSessionIface = "org.freedesktop.login1.Session";
@@ -28,25 +32,21 @@ constexpr auto kSessionIface = "org.freedesktop.login1.Session";
 // inhibitor ourselves. Kept conservatively under logind's default
 // InhibitDelayMaxSec (5s) so we always release before logind force-suspends.
 constexpr int kSleepLockTimeoutMs = 4000;
-} // namespace
 
-namespace PhosphorServiceSession {
+static_assert(static_cast<uint8_t>(SessionHost::Availability::Unknown)
+              == static_cast<uint8_t>(SessionAvailability::Unknown));
+static_assert(static_cast<uint8_t>(SessionHost::Availability::Yes) == static_cast<uint8_t>(SessionAvailability::Yes));
+static_assert(static_cast<uint8_t>(SessionHost::Availability::No) == static_cast<uint8_t>(SessionAvailability::No));
+static_assert(static_cast<uint8_t>(SessionHost::Availability::NotApplicable)
+              == static_cast<uint8_t>(SessionAvailability::NotApplicable));
+static_assert(static_cast<uint8_t>(SessionHost::Availability::Challenge)
+              == static_cast<uint8_t>(SessionAvailability::Challenge));
 
-namespace {
-// logind's Can* methods answer with one of these strings; anything else (an
-// error, an empty reply, an unknown distro extension) maps to Unknown.
-SessionHost::Availability parseAvailability(const QString& value)
+[[nodiscard]] constexpr SessionHost::Availability toHostAvailability(SessionAvailability value) noexcept
 {
-    if (value == QLatin1String("yes"))
-        return SessionHost::Availability::Yes;
-    if (value == QLatin1String("no"))
-        return SessionHost::Availability::No;
-    if (value == QLatin1String("na"))
-        return SessionHost::Availability::NotApplicable;
-    if (value == QLatin1String("challenge"))
-        return SessionHost::Availability::Challenge;
-    return SessionHost::Availability::Unknown;
+    return static_cast<SessionHost::Availability>(static_cast<uint8_t>(value));
 }
+
 } // namespace
 
 class SessionHost::Private
@@ -61,85 +61,52 @@ public:
     SessionHost* owner = nullptr;
     QDBusConnection bus;
     QString service;
-
-    // Whether action calls pass logind interactive=true (route auth to our
-    // in-session polkit agent). Default true on the host; the CLI flips it off.
-    bool interactive = true;
-
-    // This session's logind object path, resolved asynchronously at
-    // construction. Empty until resolved (or when resolution fails), which makes
-    // lock() fall back to LockSessions() and terminateSession() a no-op.
-    QString sessionPath;
-
-    Availability canPowerOff = Availability::Unknown;
-    Availability canReboot = Availability::Unknown;
-    Availability canHalt = Availability::Unknown;
-    Availability canSuspend = Availability::Unknown;
-    Availability canHibernate = Availability::Unknown;
-    Availability canHybridSleep = Availability::Unknown;
-    Availability canSuspendThenHibernate = Availability::Unknown;
+    SessionStore store;
+    QString subscribedSessionPath;
+    bool subscribedLockSignal = false;
+    bool subscribedUnlockSignal = false;
 
     // Inhibitor fds: the delay lock on "sleep" (released across the
     // lock-before-sleep handshake and re-taken on resume) and the block lock on
     // the handle-* keys (held for the host's lifetime). Each QDBusUnixFileDescriptor
-    // owns a dup of the fd and closes it when cleared or destroyed, so teardown
-    // releases both inhibitors automatically.
+    // owns a dup of the fd and closes it when cleared or destroyed.
     QDBusUnixFileDescriptor sleepInhibitor;
     QDBusUnixFileDescriptor keyInhibitor;
-    QTimer sleepTimer; // bounded lock-before-sleep release safety
+    QTimer sleepTimer;
 
-    // Issue one async Manager.Can* call per capability and fold each reply into
-    // the cached value, emitting capabilitiesChanged only on an actual change.
-    // Inert when the bus is not connected (no logind): the values stay Unknown
-    // and no call is issued.
     void refresh()
     {
-        if (!bus.isConnected())
+        if (!bus.isConnected()) {
             return;
+        }
 
+        const uint32_t epoch = store.beginCapabilityRefresh();
         PhosphorDBus::Client manager(bus, service, QLatin1String(kManagerPath), &lcSessionHost());
 
-        struct Cap
-        {
-            const char* method;
-            Availability Private::* slot;
-        };
-        static constexpr Cap caps[] = {
-            {"CanPowerOff", &Private::canPowerOff},
-            {"CanReboot", &Private::canReboot},
-            {"CanHalt", &Private::canHalt},
-            {"CanSuspend", &Private::canSuspend},
-            {"CanHibernate", &Private::canHibernate},
-            {"CanHybridSleep", &Private::canHybridSleep},
-            {"CanSuspendThenHibernate", &Private::canSuspendThenHibernate},
-        };
-
-        for (const auto& cap : caps) {
-            const QDBusPendingCall pending = manager.asyncCall(QLatin1String(kManagerIface), QLatin1String(cap.method));
+        for (const SessionActionSpec& spec : SessionStore::allActions()) {
+            const QDBusPendingCall pending =
+                manager.asyncCall(QLatin1String(kManagerIface), QLatin1String(spec.canMethod));
             auto* watcher = new QDBusPendingCallWatcher(pending, owner);
-            const auto slot = cap.slot;
+            const SessionAction action = spec.action;
             QObject::connect(watcher, &QDBusPendingCallWatcher::finished, owner,
-                             [this, slot](QDBusPendingCallWatcher* call) {
+                             [this, epoch, action](QDBusPendingCallWatcher* call) {
                                  call->deleteLater();
                                  const QDBusPendingReply<QString> reply = *call;
-                                 const Availability value =
-                                     reply.isError() ? Availability::Unknown : parseAvailability(reply.value());
-                                 if (this->*slot != value) {
-                                     this->*slot = value;
+                                 const SessionAvailability value = reply.isError()
+                                     ? SessionAvailability::Unknown
+                                     : SessionStore::parseAvailability(reply.value());
+                                 if (store.applyCapabilityReply(epoch, action, value)) {
                                      Q_EMIT owner->capabilitiesChanged();
                                  }
                              });
         }
     }
 
-    // Resolve this session's logind object path so lock() / terminateSession()
-    // can target it. Prefer the graphical session named by XDG_SESSION_ID;
-    // fall back to the caller's PID. Leaves sessionPath empty (the inert /
-    // fallback path) on error or a disconnected bus.
     void resolveSession()
     {
-        if (!bus.isConnected())
+        if (!bus.isConnected()) {
             return;
+        }
 
         PhosphorDBus::Client manager(bus, service, QLatin1String(kManagerPath), &lcSessionHost());
         const QString xdgSessionId = qEnvironmentVariable("XDG_SESSION_ID");
@@ -156,145 +123,210 @@ public:
                                        << reply.error().message();
                 return;
             }
-            sessionPath = reply.value().path();
-            subscribeSessionSignals();
+            if (store.setSessionPath(reply.value().path())) {
+                subscribeSessionSignals();
+            }
         });
     }
 
-    // Subscribe to the resolved session's Lock / Unlock signals so a lock
-    // request routed through logind (loginctl, a hardware lock key, or our own
-    // Session.Lock) reaches the shell. Only possible once sessionPath is known,
-    // so a lock requested in the brief startup window before resolution lands
-    // (milliseconds) is not caught; that is an accepted async tradeoff, not a
-    // path we guard, since the subscription inherently needs the resolved path.
     void subscribeSessionSignals()
     {
-        if (!bus.isConnected() || sessionPath.isEmpty())
+        if (!bus.isConnected()) {
             return;
-        if (!bus.connect(service, sessionPath, QLatin1String(kSessionIface), QStringLiteral("Lock"), owner,
-                         SLOT(onSessionLock())))
-            qCWarning(lcSessionHost) << "failed to subscribe to the logind session Lock signal at" << sessionPath;
-        if (!bus.connect(service, sessionPath, QLatin1String(kSessionIface), QStringLiteral("Unlock"), owner,
-                         SLOT(onSessionUnlock())))
-            qCWarning(lcSessionHost) << "failed to subscribe to the logind session Unlock signal at" << sessionPath;
+        }
+        const QString& path = store.cold().sessionPath;
+        if (path == subscribedSessionPath && (path.isEmpty() || (subscribedLockSignal && subscribedUnlockSignal))) {
+            return;
+        }
+        if (!subscribedSessionPath.isEmpty()) {
+            if (subscribedLockSignal) {
+                bus.disconnect(service, subscribedSessionPath, QLatin1String(kSessionIface), QStringLiteral("Lock"),
+                               owner, SLOT(onSessionLock()));
+            }
+            if (subscribedUnlockSignal) {
+                bus.disconnect(service, subscribedSessionPath, QLatin1String(kSessionIface), QStringLiteral("Unlock"),
+                               owner, SLOT(onSessionUnlock()));
+            }
+            subscribedSessionPath.clear();
+            subscribedLockSignal = false;
+            subscribedUnlockSignal = false;
+        }
+        if (path.isEmpty()) {
+            return;
+        }
+        subscribedLockSignal = bus.connect(service, path, QLatin1String(kSessionIface), QStringLiteral("Lock"), owner,
+                                           SLOT(onSessionLock()));
+        if (!subscribedLockSignal) {
+            qCWarning(lcSessionHost) << "failed to subscribe to the logind session Lock signal at" << path;
+        }
+        subscribedUnlockSignal = bus.connect(service, path, QLatin1String(kSessionIface), QStringLiteral("Unlock"),
+                                             owner, SLOT(onSessionUnlock()));
+        if (!subscribedUnlockSignal) {
+            qCWarning(lcSessionHost) << "failed to subscribe to the logind session Unlock signal at" << path;
+        }
+        if (subscribedLockSignal || subscribedUnlockSignal) {
+            subscribedSessionPath = path;
+        }
     }
 
-    // Issue a capability-gated logind Manager action. A no-op (with a warning)
-    // when the capability is not Yes or Challenge, so a misbehaving caller
-    // cannot fire an unsupported action.
-    void powerAction(const char* method, Availability capability, const char* label)
+    void powerAction(SessionAction action)
     {
-        if (capability != Availability::Yes && capability != Availability::Challenge) {
-            qCWarning(lcSessionHost) << label << "refused: logind reports the action is not available";
+        const SessionActionSpec& spec = SessionStore::actionSpec(action);
+        if (!store.canInvoke(action)) {
+            qCWarning(lcSessionHost) << spec.label << "refused: logind reports the action is not available";
             return;
         }
         if (!bus.isConnected()) {
-            qCWarning(lcSessionHost) << label << "refused: no logind connection";
+            qCWarning(lcSessionHost) << spec.label << "refused: no logind connection";
             return;
         }
         PhosphorDBus::Client manager(bus, service, QLatin1String(kManagerPath), &lcSessionHost());
-        manager.fireAndForget(owner, QLatin1String(kManagerIface), QLatin1String(method), {interactive},
-                              QLatin1String(label));
+        manager.fireAndForget(owner, QLatin1String(kManagerIface), QLatin1String(spec.actionMethod),
+                              {store.interactive()}, QLatin1String(spec.label));
     }
 
-    // Take one logind inhibitor and keep its fd alive in @p slot. The reply
-    // holds a dup'd fd; copying it into the member keeps the inhibitor active
-    // until the member is cleared (allowSleep / re-take) or destroyed.
-    void inhibit(const QString& what, const QString& mode, QDBusUnixFileDescriptor Private::* slot, const QString& why)
+    void takeSleepInhibitor()
     {
-        if (!bus.isConnected())
+        if (!bus.isConnected()) {
             return;
+        }
+        const uint32_t generation = store.beginSleepInhibitorRequest();
+        if (generation == 0) {
+            return;
+        }
         PhosphorDBus::Client manager(bus, service, QLatin1String(kManagerPath), &lcSessionHost());
-        const QDBusPendingCall pending = manager.asyncCall(QLatin1String(kManagerIface), QStringLiteral("Inhibit"),
-                                                           {what, QStringLiteral("Phosphor Shell"), why, mode});
+        const QString what = QStringLiteral("sleep");
+        const QDBusPendingCall pending =
+            manager.asyncCall(QLatin1String(kManagerIface), QStringLiteral("Inhibit"),
+                              {what, QStringLiteral("Phosphor Shell"),
+                               QStringLiteral("lock the session before the system sleeps"), QStringLiteral("delay")});
+        auto* watcher = new QDBusPendingCallWatcher(pending, owner);
+        QObject::connect(watcher, &QDBusPendingCallWatcher::finished, owner,
+                         [this, generation, what](QDBusPendingCallWatcher* call) {
+                             call->deleteLater();
+                             const QDBusPendingReply<QDBusUnixFileDescriptor> reply = *call;
+                             if (reply.isError()) {
+                                 qCWarning(lcSessionHost)
+                                     << "logind Inhibit failed for" << what << ":" << reply.error().message();
+                                 store.completeSleepInhibitorRequest(generation, false);
+                                 return;
+                             }
+                             const QDBusUnixFileDescriptor fd = reply.value();
+                             if (!fd.isValid()) {
+                                 qCWarning(lcSessionHost) << "logind Inhibit returned an invalid fd for" << what
+                                                          << "; the inhibitor is not held";
+                                 store.completeSleepInhibitorRequest(generation, false);
+                                 return;
+                             }
+                             if (store.completeSleepInhibitorRequest(generation, true)) {
+                                 sleepInhibitor = fd;
+                             }
+                         });
+    }
+
+    void takeKeyInhibitor()
+    {
+        if (!bus.isConnected() || !store.beginKeyInhibitorRequest()) {
+            return;
+        }
+        PhosphorDBus::Client manager(bus, service, QLatin1String(kManagerPath), &lcSessionHost());
+        const QString what =
+            QStringLiteral("handle-power-key:handle-suspend-key:handle-hibernate-key:handle-lid-switch");
+        const QDBusPendingCall pending = manager.asyncCall(
+            QLatin1String(kManagerIface), QStringLiteral("Inhibit"),
+            {what, QStringLiteral("Phosphor Shell"),
+             QStringLiteral("the shell handles the power, suspend, hibernate, and lid keys"), QStringLiteral("block")});
         auto* watcher = new QDBusPendingCallWatcher(pending, owner);
         QObject::connect(
-            watcher, &QDBusPendingCallWatcher::finished, owner, [this, slot, what](QDBusPendingCallWatcher* call) {
+            watcher, &QDBusPendingCallWatcher::finished, owner, [this, what](QDBusPendingCallWatcher* call) {
                 call->deleteLater();
                 const QDBusPendingReply<QDBusUnixFileDescriptor> reply = *call;
                 if (reply.isError()) {
                     qCWarning(lcSessionHost) << "logind Inhibit failed for" << what << ":" << reply.error().message();
+                    store.completeKeyInhibitorRequest(false);
                     return;
                 }
                 const QDBusUnixFileDescriptor fd = reply.value();
                 if (!fd.isValid()) {
-                    // A "successful" reply carrying an invalid fd (a restricted or
-                    // misbehaving logind) would store an inert inhibitor that the
-                    // handshake later treats as held. Refuse it.
                     qCWarning(lcSessionHost)
                         << "logind Inhibit returned an invalid fd for" << what << "; the inhibitor is not held";
+                    store.completeKeyInhibitorRequest(false);
                     return;
                 }
-                this->*slot = fd;
+                keyInhibitor = fd;
+                store.completeKeyInhibitorRequest(true);
             });
-    }
-
-    // A delay lock on "sleep" so we can lock the session before suspend; it is
-    // released across the handshake and re-taken on resume.
-    void takeSleepInhibitor()
-    {
-        inhibit(QStringLiteral("sleep"), QStringLiteral("delay"), &Private::sleepInhibitor,
-                QStringLiteral("lock the session before the system sleeps"));
-    }
-
-    // A block lock on the handle-* keys so the shell, not logind's defaults,
-    // decides what the power / suspend / hibernate / lid keys do. Held for the
-    // host's lifetime.
-    void takeKeyInhibitor()
-    {
-        inhibit(QStringLiteral("handle-power-key:handle-suspend-key:handle-hibernate-key:handle-lid-switch"),
-                QStringLiteral("block"), &Private::keyInhibitor,
-                QStringLiteral("the shell handles the power, suspend, hibernate, and lid keys"));
     }
 
     void subscribePrepareForSleep()
     {
-        if (!bus.isConnected())
+        if (!bus.isConnected()) {
             return;
+        }
         if (!bus.connect(service, QLatin1String(kManagerPath), QLatin1String(kManagerIface),
-                         QStringLiteral("PrepareForSleep"), owner, SLOT(onPrepareForSleep(bool))))
+                         QStringLiteral("PrepareForSleep"), owner, SLOT(onPrepareForSleep(bool)))) {
             qCWarning(lcSessionHost)
                 << "failed to subscribe to logind PrepareForSleep; the lock-before-sleep handshake will not run";
+        }
     }
 
     void handlePrepareForSleep(bool beforeSleep)
     {
-        Q_EMIT owner->prepareForSleep(beforeSleep);
-        if (beforeSleep) {
-            // The lock-before-sleep handshake only holds while we actually hold
-            // the delay inhibitor: only then is logind blocked waiting on us. If
-            // a fast suspend -> resume -> suspend cycle outran the async re-take
-            // (the resume Inhibit reply has not landed yet) we are not holding
-            // it, so logind is NOT waiting; skip the handshake rather than emit
-            // aboutToSleep() and arm a timer for an inhibitor we do not have,
-            // which would promise a lock guarantee we cannot keep.
-            if (!sleepInhibitor.isValid()) {
-                qCWarning(lcSessionHost)
-                    << "PrepareForSleep without a held sleep inhibitor; skipping the lock-before-sleep handshake";
+        QPointer<SessionHost> selfGuard(owner);
+        const SleepTransition tx = store.onPrepareForSleep(beforeSleep);
+
+        // Stop any running timeout before emitting signals so timer state stays in sync
+        // with FlagSleepHandshakePending and cannot cancel a reentrantly started timer.
+        if (tx.stopSleepTimer) {
+            sleepTimer.stop();
+        }
+        if (tx.emitPrepareForSleep) {
+            Q_EMIT owner->prepareForSleep(tx.beforeSleep);
+            if (!selfGuard) {
                 return;
             }
-            // We hold the delay inhibitor, so logind is waiting on us. Ask the
-            // shell to lock and arm the safety timeout: if the shell never calls
-            // allowSleep() we release anyway, so a missing lock cannot wedge the
-            // suspend past logind's InhibitDelayMaxSec.
-            Q_EMIT owner->aboutToSleep();
+        }
+        if (tx.warnMissingInhibitor) {
+            qCWarning(lcSessionHost)
+                << "PrepareForSleep without a held sleep inhibitor; skipping the lock-before-sleep handshake";
+            return;
+        }
+        if (tx.startSleepTimer && store.isSleepHandshakePending()) {
             sleepTimer.start(kSleepLockTimeoutMs);
-        } else {
-            // Resumed: re-arm the delay inhibitor for the next sleep. logind
-            // pairs every PrepareForSleep(true) with a (false) on resume; guard
-            // against a stray/duplicate resume edge re-issuing Inhibit while one
-            // is still held.
+        }
+        if (tx.emitAboutToSleep && store.isSleepHandshakePending()) {
+            Q_EMIT owner->aboutToSleep();
+            if (!selfGuard) {
+                return;
+            }
+        }
+        // Check live store state on resume so an allowSleep() called synchronously inside
+        // prepareForSleep(false) still re-arms the delay inhibitor.
+        if (!tx.beforeSleep && !store.isSleepHandshakePending() && !store.isSleepInhibitorHeld()) {
+            takeSleepInhibitor();
+        }
+    }
+
+    void applyReleaseTransition(const SleepTransition& tx)
+    {
+        if (tx.stopSleepTimer) {
             sleepTimer.stop();
-            if (!sleepInhibitor.isValid())
-                takeSleepInhibitor();
+        }
+        if (tx.releaseSleepInhibitor) {
+            // Closing the fd releases the delay inhibitor, letting suspend proceed.
+            sleepInhibitor = QDBusUnixFileDescriptor();
         }
     }
 
     void allowSleep()
     {
-        sleepTimer.stop();
-        // Closing the fd releases the delay inhibitor, letting suspend proceed.
-        sleepInhibitor = QDBusUnixFileDescriptor();
+        applyReleaseTransition(store.onAllowSleep());
+    }
+
+    void handleSleepTimeout()
+    {
+        qCWarning(lcSessionHost) << "lock-before-sleep confirmation timed out; releasing the sleep inhibitor";
+        applyReleaseTransition(store.onSleepTimeout());
     }
 };
 
@@ -309,12 +341,9 @@ SessionHost::SessionHost(QDBusConnection connection, QString service, QObject* p
 {
     d->owner = this;
 
-    // The safety timeout that completes the lock-before-sleep handshake if the
-    // shell never confirms the lock.
     d->sleepTimer.setSingleShot(true);
     connect(&d->sleepTimer, &QTimer::timeout, this, [this] {
-        qCWarning(lcSessionHost) << "lock-before-sleep confirmation timed out; releasing the sleep inhibitor";
-        d->allowSleep();
+        d->handleSleepTimeout();
     });
 
     d->refresh();
@@ -328,37 +357,42 @@ SessionHost::~SessionHost() = default;
 
 SessionHost::Availability SessionHost::canPowerOff() const
 {
-    return d->canPowerOff;
+    return toHostAvailability(d->store.capability(SessionAction::PowerOff));
 }
 
 SessionHost::Availability SessionHost::canReboot() const
 {
-    return d->canReboot;
+    return toHostAvailability(d->store.capability(SessionAction::Reboot));
 }
 
 SessionHost::Availability SessionHost::canHalt() const
 {
-    return d->canHalt;
+    return toHostAvailability(d->store.capability(SessionAction::Halt));
 }
 
 SessionHost::Availability SessionHost::canSuspend() const
 {
-    return d->canSuspend;
+    return toHostAvailability(d->store.capability(SessionAction::Suspend));
 }
 
 SessionHost::Availability SessionHost::canHibernate() const
 {
-    return d->canHibernate;
+    return toHostAvailability(d->store.capability(SessionAction::Hibernate));
 }
 
 SessionHost::Availability SessionHost::canHybridSleep() const
 {
-    return d->canHybridSleep;
+    return toHostAvailability(d->store.capability(SessionAction::HybridSleep));
 }
 
 SessionHost::Availability SessionHost::canSuspendThenHibernate() const
 {
-    return d->canSuspendThenHibernate;
+    return toHostAvailability(d->store.capability(SessionAction::SuspendThenHibernate));
+}
+
+const SessionStore& SessionHost::store() const noexcept
+{
+    return d->store;
 }
 
 void SessionHost::refreshCapabilities()
@@ -368,14 +402,14 @@ void SessionHost::refreshCapabilities()
 
 bool SessionHost::interactive() const
 {
-    return d->interactive;
+    return d->store.interactive();
 }
 
 void SessionHost::setInteractive(bool interactive)
 {
-    if (d->interactive == interactive)
+    if (!d->store.setInteractive(interactive)) {
         return;
-    d->interactive = interactive;
+    }
     Q_EMIT interactiveChanged();
 }
 
@@ -385,12 +419,11 @@ void SessionHost::lock()
         qCWarning(lcSessionHost) << "lock refused: no logind connection";
         return;
     }
-    if (!d->sessionPath.isEmpty()) {
-        PhosphorDBus::Client session(d->bus, d->service, d->sessionPath, &lcSessionHost());
+    if (d->store.isSessionResolved()) {
+        PhosphorDBus::Client session(d->bus, d->service, d->store.cold().sessionPath, &lcSessionHost());
         session.fireAndForget(this, QLatin1String(kSessionIface), QStringLiteral("Lock"), {}, QStringLiteral("Lock"));
         return;
     }
-    // This session is not resolved; lock every session of the user instead.
     qCDebug(lcSessionHost) << "session path unresolved; locking all sessions";
     PhosphorDBus::Client manager(d->bus, d->service, QLatin1String(kManagerPath), &lcSessionHost());
     manager.fireAndForget(this, QLatin1String(kManagerIface), QStringLiteral("LockSessions"), {},
@@ -399,56 +432,53 @@ void SessionHost::lock()
 
 void SessionHost::logout()
 {
-    // The compositor owns the graceful end-of-session path (close clients, save
-    // state). The shell connects logoutRequested() to its exit; terminateSession()
-    // is the logind fallback for contexts with no graceful owner.
     Q_EMIT logoutRequested();
 }
 
 void SessionHost::terminateSession()
 {
-    if (!d->bus.isConnected() || d->sessionPath.isEmpty()) {
+    if (!d->bus.isConnected() || !d->store.isSessionResolved()) {
         qCWarning(lcSessionHost) << "terminateSession refused: no resolved logind session";
         return;
     }
-    PhosphorDBus::Client session(d->bus, d->service, d->sessionPath, &lcSessionHost());
+    PhosphorDBus::Client session(d->bus, d->service, d->store.cold().sessionPath, &lcSessionHost());
     session.fireAndForget(this, QLatin1String(kSessionIface), QStringLiteral("Terminate"), {},
                           QStringLiteral("Terminate"));
 }
 
 void SessionHost::suspend()
 {
-    d->powerAction("Suspend", d->canSuspend, "Suspend");
+    d->powerAction(SessionAction::Suspend);
 }
 
 void SessionHost::hibernate()
 {
-    d->powerAction("Hibernate", d->canHibernate, "Hibernate");
+    d->powerAction(SessionAction::Hibernate);
 }
 
 void SessionHost::hybridSleep()
 {
-    d->powerAction("HybridSleep", d->canHybridSleep, "HybridSleep");
+    d->powerAction(SessionAction::HybridSleep);
 }
 
 void SessionHost::suspendThenHibernate()
 {
-    d->powerAction("SuspendThenHibernate", d->canSuspendThenHibernate, "SuspendThenHibernate");
+    d->powerAction(SessionAction::SuspendThenHibernate);
 }
 
 void SessionHost::reboot()
 {
-    d->powerAction("Reboot", d->canReboot, "Reboot");
+    d->powerAction(SessionAction::Reboot);
 }
 
 void SessionHost::powerOff()
 {
-    d->powerAction("PowerOff", d->canPowerOff, "PowerOff");
+    d->powerAction(SessionAction::PowerOff);
 }
 
 void SessionHost::halt()
 {
-    d->powerAction("Halt", d->canHalt, "Halt");
+    d->powerAction(SessionAction::Halt);
 }
 
 void SessionHost::allowSleep()
