@@ -136,6 +136,8 @@ qt_add_qml_module(PhosphorShellWidgetsQml
         org.phosphor.animation
     SOURCES
         src/phosphorshellwidgets_qml_plugin.cpp
+        src/AudioSpectrumStore.h
+        src/audiospectrumstore.cpp
         src/AudioSpectrum.h
         src/audiospectrum.cpp
     QML_FILES ${_phosphor_widgets_qml_files}
