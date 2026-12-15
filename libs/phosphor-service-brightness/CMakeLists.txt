@@ -76,6 +76,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(phosphorservicebrightness_public_HDRS
     include/PhosphorServiceBrightness/PhosphorServiceBrightness.h
     include/PhosphorServiceBrightness/QmlRegistration.h
+    include/PhosphorServiceBrightness/BrightnessStore.h
     include/PhosphorServiceBrightness/BrightnessDevice.h
     include/PhosphorServiceBrightness/BrightnessDeviceModel.h
     include/PhosphorServiceBrightness/BrightnessHost.h
@@ -83,6 +84,7 @@ set(phosphorservicebrightness_public_HDRS
 
 set(phosphorservicebrightness_SRCS
     src/qmlregistration.cpp
+    src/brightnessstore.cpp
     src/brightnessdevice.cpp
     src/brightnessdevicemodel.cpp
     src/brightnesshost.cpp

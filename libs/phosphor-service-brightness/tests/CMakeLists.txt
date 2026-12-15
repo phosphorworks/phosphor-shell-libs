@@ -51,3 +51,5 @@ endfunction()
 # external-display (DDC/CI) device surface, live watcher updates, and the
 # model's add/remove/dataChanged transactions.
 _phosphorservicebrightness_test(test_phosphorservicebrightness_smoke test_smoke.cpp)
+_phosphorservicebrightness_test(test_phosphorservicebrightness_store test_brightnessstore.cpp)
+_phosphorservicebrightness_test(test_phosphorservicebrightness_benchmark test_brightness_benchmark.cpp)

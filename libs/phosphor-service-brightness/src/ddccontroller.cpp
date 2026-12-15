@@ -116,7 +116,7 @@ void DdcController::enumerate()
             qCDebug(lcDdcController) << "luminance read failed for display" << id;
             continue;
         }
-        m_refs.insert(id, info.dref);
+        m_refs.push_back(DisplayRef{id, info.dref});
         // model_name is a fixed-size EDID field (13 chars max in a 14-byte
         // buffer); bound the read so a non-NUL-terminated field can never
         // over-read past the array.
@@ -133,16 +133,23 @@ void DdcController::enumerate()
 
 void DdcController::setBrightness(const QString& id, int value)
 {
-    const auto it = m_refs.constFind(id);
-    if (it == m_refs.constEnd())
+    void* dref = nullptr;
+    for (const DisplayRef& entry : m_refs) {
+        if (entry.id == id) {
+            dref = entry.dref;
+            break;
+        }
+    }
+    if (!dref) {
         return;
+    }
     // VCP non-table values are 16-bit; clamp at this I2C boundary so a stray
     // out-of-range request can never wrap into the packed bytes. The upstream
     // BrightnessDevice clamps to the per-display max; this guards the boundary
     // itself, since the slot is reachable by any queued caller.
     value = std::clamp(value, 0, 0xFFFF);
     DDCA_Display_Handle handle = nullptr;
-    if (ddca_open_display2(it.value(), /*wait=*/true, &handle) != 0 || !handle) {
+    if (ddca_open_display2(dref, /*wait=*/true, &handle) != 0 || !handle) {
         qCDebug(lcDdcController) << "open failed for set on display" << id;
         return;
     }

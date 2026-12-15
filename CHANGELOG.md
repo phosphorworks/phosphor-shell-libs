@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-service-brightness: `BrightnessStore`, `BrightnessDeviceHandle`, `BrightnessDeviceHot`,
+  `BrightnessDeviceCold`, and `BrightnessKind`. Sysfs and DDC/CI brightness devices now live in a QObject-free
+  generational slot map with dense hot and cold arrays. `BrightnessHost::store()` exposes read-only access.
 - phosphor-service-nightlight: `NightLightStore`, `NightLightHot`, `NightLightCold`, `ScheduleMode`, and
   `writeGammaTable()`. Night-light scheduling, fade state, and generational inhibition cookies now live in a
   QObject-free, Wayland-free store. `NightLight::store()` exposes read-only access.
@@ -62,6 +65,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-service-brightness: `BrightnessHost` scans sysfs directly, shares one file watcher across all sysfs
+  devices, and materializes `BrightnessDevice` facades lazily. Sysfs attribute reads use stack buffers with zero heap
+  allocation. `BrightnessDeviceModel` reads directly from `BrightnessStore` through generational handles and caches
+  `roleNames()`, so its member layout changed and the ABI breaks. Rebuild code that uses it.
 - phosphor-service-nightlight: `whitePoint()` precomputes a contiguous spectrum table. Internal hours and location
   schedule evaluation avoids heap allocation and caches latitude sine and cosine. The Wayland gamma backend reuses
   one ramp buffer through `writeGammaTable()`, and `NightLight` delegates state to `NightLightStore`.
