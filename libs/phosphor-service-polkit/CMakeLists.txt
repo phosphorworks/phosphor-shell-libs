@@ -59,12 +59,14 @@ set(phosphorservicepolkit_public_HDRS
     include/PhosphorServicePolkit/PhosphorServicePolkit.h
     include/PhosphorServicePolkit/QmlRegistration.h
     include/PhosphorServicePolkit/PolkitAgent.h
+    include/PhosphorServicePolkit/PolkitStore.h
     include/PhosphorServicePolkit/AuthRequest.h
 )
 
 set(phosphorservicepolkit_SRCS
     src/qmlregistration.cpp
     src/polkitagent.cpp
+    src/polkitstore.cpp
     src/authrequest.cpp
     src/authenticationsession_p.h
 )

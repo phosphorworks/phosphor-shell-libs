@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-service-polkit: `PolkitStore`, `PolkitHot`, `PolkitCold`, `PolkitPhase`, `PolkitRequestData`, and
+  `PolkitTransition`. PolicyKit conversation state, bounded retry counters, and monotonic request and session
+  generations now live in a QObject-free, polkit-qt-free store. `PolkitAgent::store()` exposes read-only access.
 - phosphor-service-lock: `LockStore`, `LockHot`, `LockCold`, `LockState`, and `LockTransition`. Session-lock lifecycle
   state, generational lock and authentication epochs, and transition rules now live in a QObject-free, Wayland-free,
   PAM-free store. `LockService::store()` exposes read-only access.
@@ -79,6 +82,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-service-polkit: `PolkitAgent` now delegates conversation state, retry limits, and request and session
+  generation guards to `PolkitStore`. It also guards reentrant destruction and prompt updates with `QPointer` and a
+  prompt sequence counter.
 - phosphor-service-lock: `LockStateMachine` and `LockService` now delegate lifecycle state and generational
   authentication tracking to `LockStore`. `LockStateMachine` arms the release failsafe before emitting
   `aboutToUnlock()`, prevents duplicate `unlocked()` emissions on synchronous compositor teardown, and guards

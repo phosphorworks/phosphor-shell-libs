@@ -18,10 +18,13 @@
  * Shells consume:
  *   - `PolkitAgent`: registers as the session's authentication agent and
  *     surfaces the active request + a respond / cancel path.
+ *   - `PolkitStore`: QObject-free, polkit-qt-free state machine holding hot
+ *     conversation flags, retry counters, and request/session generations.
  *   - `AuthRequest`: one decoded authentication request (action / message /
  *     icon / details / identities) polkit is waiting on.
  */
 
 #include <PhosphorServicePolkit/AuthRequest.h>
 #include <PhosphorServicePolkit/PolkitAgent.h>
+#include <PhosphorServicePolkit/PolkitStore.h>
 #include <PhosphorServicePolkit/QmlRegistration.h>
