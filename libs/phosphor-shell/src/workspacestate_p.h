@@ -12,6 +12,7 @@
 #include <QString>
 
 #include <cstdint>
+#include <vector>
 
 namespace PhosphorShell {
 
@@ -62,19 +63,23 @@ public:
     [[nodiscard]] Key keyFor(const QString& id) const;
 
 private:
-    struct Workspace
-    {
-        QString protocolId;
-        QString name;
-        QList<uint32_t> coordinates;
-        uint32_t state = 0;
-        Key group = 0;
-    };
+    [[nodiscard]] int slotFor(Key workspace) const noexcept;
+    [[nodiscard]] int groupRank(Key group) const noexcept;
 
     Key m_nextKey = 1;
-    // Keys only grow, so a key's order is the order of appearance.
-    QHash<Key, Workspace> m_workspaces;
-    QList<Key> m_groups;
+    bool m_dirty = false;
+
+    // Dense SoA storage for pending workspaces. m_keyToSlot maps Key to dense
+    // index for O(1) lookup and swap-and-pop removal.
+    std::vector<Key> m_keys;
+    std::vector<uint32_t> m_states;
+    std::vector<Key> m_workspaceGroups;
+    std::vector<QString> m_protocolIds;
+    std::vector<QString> m_names;
+    std::vector<QList<uint32_t>> m_coordinates;
+    QHash<Key, int> m_keyToSlot;
+
+    std::vector<Key> m_groups;
     QList<WorkspaceEntry> m_published;
     QHash<QString, Key> m_publishedKeys;
 };

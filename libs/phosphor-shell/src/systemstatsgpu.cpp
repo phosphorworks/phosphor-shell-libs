@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "systemstatsgpu_p.h"
+#include "procparser.h"
 #include <QDir>
 #include <QFile>
 #include <QLibrary>
-#include <QRegularExpression>
 #include <algorithm>
 #include <cmath>
+#include <string_view>
 
 namespace PhosphorShell {
 namespace {
@@ -17,9 +18,12 @@ QByteArray readGpuFile(const QString& path)
 }
 double sensor(const QString& path, double divisor = 1)
 {
-    bool ok = false;
-    const auto result = readGpuFile(path).toDouble(&ok);
-    return ok && std::isfinite(result) && result >= 0 ? result / divisor : -1;
+    const QByteArray raw = readGpuFile(path);
+    double value = -1.0;
+    return ProcParser::parseNonNegativeDouble(std::string_view(raw.constData(), static_cast<std::size_t>(raw.size())),
+                                              divisor, value)
+        ? value
+        : -1.0;
 }
 QVariantMap emptyGpu(const QString& id, const QString& name)
 {
@@ -34,28 +38,42 @@ QVariantMap emptyGpu(const QString& id, const QString& name)
             {QStringLiteral("encode"), -1.0},
             {QStringLiteral("decode"), -1.0}};
 }
-// Stable, unversioned NVML C ABI. Load the driver's library at runtime so the
-// shell has no build-time CUDA SDK or proprietary driver dependency.
-// https://docs.nvidia.com/deploy/nvml-api/api/group__nvmlDeviceQueries.html
-struct nvmlDevice_st;
-using Device = nvmlDevice_st*;
-struct Utilization
-{
-    unsigned int gpu;
-    unsigned int memory;
-};
-struct Memory
-{
-    unsigned long long total;
-    unsigned long long free;
-    unsigned long long used;
-};
-}
+} // namespace
 struct SystemStatsGpu::Private
 {
+    // Stable, unversioned NVML C ABI. Load the driver's library at runtime so the
+    // shell has no build-time CUDA SDK or proprietary driver dependency.
+    // https://docs.nvidia.com/deploy/nvml-api/api/group__nvmlDeviceQueries.html
+    struct nvmlDevice_st;
+    using Device = nvmlDevice_st*;
+    struct Utilization
+    {
+        unsigned int gpu;
+        unsigned int memory;
+    };
+    struct Memory
+    {
+        unsigned long long total;
+        unsigned long long free;
+        unsigned long long used;
+    };
+
     QString sys;
     QLibrary nvml{QStringLiteral("libnvidia-ml.so.1")};
     bool initialized = false;
+    bool initAttempted = false;
+    int (*countFn)(unsigned int*) = nullptr;
+    int (*handleFn)(unsigned int, Device*) = nullptr;
+    int (*nameFn)(Device, char*, unsigned int) = nullptr;
+    int (*uuidFn)(Device, char*, unsigned int) = nullptr;
+    int (*usageFn)(Device, Utilization*) = nullptr;
+    int (*memoryFn)(Device, Memory*) = nullptr;
+    int (*temperatureFn)(Device, unsigned int, unsigned int*) = nullptr;
+    int (*clockFn)(Device, unsigned int, unsigned int*) = nullptr;
+    int (*powerFn)(Device, unsigned int*) = nullptr;
+    int (*encodeFn)(Device, unsigned int*, unsigned int*) = nullptr;
+    int (*decodeFn)(Device, unsigned int*, unsigned int*) = nullptr;
+    int (*shutdownFn)() = nullptr;
     template<typename F>
     F resolve(const char* name)
     {
@@ -64,14 +82,27 @@ struct SystemStatsGpu::Private
     QVariantList nvidia()
     {
         QVariantList result;
-        if (!initialized) {
+        if (!initialized && !initAttempted) {
+            initAttempted = true;
             auto init = resolve<int (*)()>("nvmlInit_v2");
             initialized = init && init() == 0;
+            if (initialized) {
+                countFn = resolve<int (*)(unsigned int*)>("nvmlDeviceGetCount_v2");
+                handleFn = resolve<int (*)(unsigned int, Device*)>("nvmlDeviceGetHandleByIndex_v2");
+                nameFn = resolve<int (*)(Device, char*, unsigned int)>("nvmlDeviceGetName");
+                uuidFn = resolve<int (*)(Device, char*, unsigned int)>("nvmlDeviceGetUUID");
+                usageFn = resolve<int (*)(Device, Utilization*)>("nvmlDeviceGetUtilizationRates");
+                memoryFn = resolve<int (*)(Device, Memory*)>("nvmlDeviceGetMemoryInfo");
+                temperatureFn = resolve<int (*)(Device, unsigned int, unsigned int*)>("nvmlDeviceGetTemperature");
+                clockFn = resolve<int (*)(Device, unsigned int, unsigned int*)>("nvmlDeviceGetClockInfo");
+                powerFn = resolve<int (*)(Device, unsigned int*)>("nvmlDeviceGetPowerUsage");
+                encodeFn = resolve<int (*)(Device, unsigned int*, unsigned int*)>("nvmlDeviceGetEncoderUtilization");
+                decodeFn = resolve<int (*)(Device, unsigned int*, unsigned int*)>("nvmlDeviceGetDecoderUtilization");
+                shutdownFn = resolve<int (*)()>("nvmlShutdown");
+            }
         }
         if (!initialized)
             return result;
-        auto countFn = resolve<int (*)(unsigned int*)>("nvmlDeviceGetCount_v2");
-        auto handleFn = resolve<int (*)(unsigned int, Device*)>("nvmlDeviceGetHandleByIndex_v2");
         unsigned int count = 0;
         if (!countFn || !handleFn || countFn(&count) != 0)
             return result;
@@ -80,39 +111,30 @@ struct SystemStatsGpu::Private
             if (handleFn(i, &device) != 0)
                 continue;
             char name[128]{};
-            auto nameFn = resolve<int (*)(Device, char*, unsigned int)>("nvmlDeviceGetName");
             if (nameFn)
                 nameFn(device, name, sizeof(name));
             char uuid[96]{};
-            auto uuidFn = resolve<int (*)(Device, char*, unsigned int)>("nvmlDeviceGetUUID");
             const auto id = uuidFn && uuidFn(device, uuid, sizeof(uuid)) == 0 ? QString::fromLatin1(uuid)
                                                                               : QStringLiteral("nvidia-%1").arg(i);
             auto gpu = emptyGpu(id, QString::fromUtf8(name[0] ? name : "NVIDIA GPU"));
             Utilization usage{};
-            auto usageFn = resolve<int (*)(Device, Utilization*)>("nvmlDeviceGetUtilizationRates");
             if (usageFn && usageFn(device, &usage) == 0 && usage.gpu <= 100)
                 gpu[QStringLiteral("usage")] = double(usage.gpu);
             Memory memory{};
-            auto memoryFn = resolve<int (*)(Device, Memory*)>("nvmlDeviceGetMemoryInfo");
             if (memoryFn && memoryFn(device, &memory) == 0 && memory.used <= memory.total) {
                 gpu[QStringLiteral("memoryUsed")] = double(memory.used);
                 gpu[QStringLiteral("memoryTotal")] = double(memory.total);
             }
             unsigned int n = 0;
-            auto temperatureFn = resolve<int (*)(Device, unsigned int, unsigned int*)>("nvmlDeviceGetTemperature");
             if (temperatureFn && temperatureFn(device, 0, &n) == 0)
                 gpu[QStringLiteral("temperature")] = double(n);
-            auto clockFn = resolve<int (*)(Device, unsigned int, unsigned int*)>("nvmlDeviceGetClockInfo");
             if (clockFn && clockFn(device, 0, &n) == 0)
                 gpu[QStringLiteral("clock")] = double(n);
-            auto powerFn = resolve<int (*)(Device, unsigned int*)>("nvmlDeviceGetPowerUsage");
             if (powerFn && powerFn(device, &n) == 0)
                 gpu[QStringLiteral("power")] = double(n) / 1000;
             unsigned int period = 0;
-            auto encodeFn = resolve<int (*)(Device, unsigned int*, unsigned int*)>("nvmlDeviceGetEncoderUtilization");
             if (encodeFn && encodeFn(device, &n, &period) == 0 && n <= 100)
                 gpu[QStringLiteral("encode")] = double(n);
-            auto decodeFn = resolve<int (*)(Device, unsigned int*, unsigned int*)>("nvmlDeviceGetDecoderUtilization");
             if (decodeFn && decodeFn(device, &n, &period) == 0 && n <= 100)
                 gpu[QStringLiteral("decode")] = double(n);
             result.append(gpu);
@@ -127,10 +149,8 @@ SystemStatsGpu::SystemStatsGpu(const QString& sysRoot)
 }
 SystemStatsGpu::~SystemStatsGpu()
 {
-    if (d->initialized) {
-        auto shutdown = d->resolve<int (*)()>("nvmlShutdown");
-        if (shutdown)
-            shutdown();
+    if (d->initialized && d->shutdownFn) {
+        d->shutdownFn();
     }
 }
 QVariantList SystemStatsGpu::sample()
@@ -142,7 +162,7 @@ QVariantList SystemStatsGpu::sample()
     bool nvidiaRead = false;
     bool haveNvidia = false;
     for (const QString& card : cards) {
-        if (!QRegularExpression(QStringLiteral("^card[0-9]+$")).match(card).hasMatch())
+        if (!ProcParser::isDrmCardName(card))
             continue;
         const auto path = drm.filePath(card + QStringLiteral("/device"));
         const auto vendor = readGpuFile(path + QStringLiteral("/vendor"));

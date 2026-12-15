@@ -106,26 +106,39 @@ void SystemStats::acceptSample(const QVariantMap& value)
         m_snapshot = value;
         Q_EMIT changed();
     }
-    auto field = [&value](const char* group, const char* key) {
-        return value.value(QString::fromLatin1(group)).toMap().value(QString::fromLatin1(key), -1.0);
-    };
-    QVariantMap metrics{{QStringLiteral("cpu"), field("cpu", "usage")},
-                        {QStringLiteral("memory"), field("memory", "used")},
-                        {QStringLiteral("network"), field("network", "down")},
-                        {QStringLiteral("upload"), field("network", "up")}};
-    for (const auto& v : value.value(QStringLiteral("gpus")).toList()) {
+    static const QString kCpu = QStringLiteral("cpu");
+    static const QString kUsage = QStringLiteral("usage");
+    static const QString kMemory = QStringLiteral("memory");
+    static const QString kUsed = QStringLiteral("used");
+    static const QString kNetwork = QStringLiteral("network");
+    static const QString kDown = QStringLiteral("down");
+    static const QString kUp = QStringLiteral("up");
+    static const QString kUpload = QStringLiteral("upload");
+    static const QString kGpus = QStringLiteral("gpus");
+    static const QString kId = QStringLiteral("id");
+    static const QString kStorage = QStringLiteral("storage");
+    static const QString kDrives = QStringLiteral("drives");
+    static const QString kMount = QStringLiteral("mount");
+
+    const auto cpuMap = value.value(kCpu).toMap();
+    const auto memMap = value.value(kMemory).toMap();
+    const auto netMap = value.value(kNetwork).toMap();
+    QVariantMap metrics{{kCpu, cpuMap.value(kUsage, -1.0)},
+                        {kMemory, memMap.value(kUsed, -1.0)},
+                        {kNetwork, netMap.value(kDown, -1.0)},
+                        {kUpload, netMap.value(kUp, -1.0)}};
+    for (const auto& v : value.value(kGpus).toList()) {
         const auto gpu = v.toMap();
-        metrics[QStringLiteral("gpu:") + gpu.value(QStringLiteral("id")).toString()] =
-            gpu.value(QStringLiteral("usage"), -1.0);
+        metrics[QStringLiteral("gpu:") + gpu.value(kId).toString()] = gpu.value(kUsage, -1.0);
     }
-    const auto drives = value.value(QStringLiteral("storage")).toMap().value(QStringLiteral("drives")).toList();
+    const auto drives = value.value(kStorage).toMap().value(kDrives).toList();
     double storage = -1;
     for (const auto& v : drives) {
         const auto drive = v.toMap();
-        if (drive.value(QStringLiteral("mount")).toString() == QLatin1String("/"))
-            storage = drive.value(QStringLiteral("usage"), -1.0).toDouble();
+        if (drive.value(kMount).toString() == QLatin1String("/"))
+            storage = drive.value(kUsage, -1.0).toDouble();
     }
-    metrics[QStringLiteral("storage")] = storage;
+    metrics[kStorage] = storage;
     const auto now = m_clock.elapsed();
     m_history.append({now, metrics});
     while (!m_history.isEmpty() && (m_history.first().time < now - 900000 || m_history.size() > 1000))
@@ -140,52 +153,72 @@ QVariantList SystemStats::history(const QString& metric, int minutes) const
         return result;
     const qint64 span = std::clamp(minutes, 1, 15) * 60000;
     const auto end = m_history.last().time, start = end - span;
-    // Bound plot complexity even at a one-second refresh. Keep min/max pairs
-    // per time bucket so short spikes survive a fifteen-minute view.
+    // Bound plot complexity even at a one-second refresh. Track min/max pairs
+    // per time bucket in scalar state without per-bucket heap allocations.
     const qint64 bucketWidth = std::max<qint64>(1000, span / 90);
-    qint64 previousTime = -1, bucket = -1;
-    QList<QPair<qint64, double>> pending;
+    qint64 previousTime = -1;
+    qint64 bucket = -1;
+    bool hasPending = false;
+    int sampleIdx = 0;
+    int minIdx = 0;
+    int maxIdx = 0;
+    qint64 minTime = 0;
+    double minVal = 0.0;
+    qint64 maxTime = 0;
+    double maxVal = 0.0;
+    static const QString kX = QStringLiteral("x");
+    static const QString kValue = QStringLiteral("value");
     auto append = [&](qint64 time, double value) {
-        result.append(QVariantMap{{QStringLiteral("x"), std::clamp(double(time - start) / span, 0.0, 1.0)},
-                                  {QStringLiteral("value"), value}});
+        result.append(QVariantMap{{kX, std::clamp(double(time - start) / span, 0.0, 1.0)}, {kValue, value}});
     };
     auto flush = [&] {
-        if (pending.isEmpty())
+        if (!hasPending)
             return;
-        auto low = std::min_element(pending.cbegin(), pending.cend(), [](const auto& a, const auto& b) {
-            return a.second < b.second;
-        });
-        auto high = std::max_element(pending.cbegin(), pending.cend(), [](const auto& a, const auto& b) {
-            return a.second < b.second;
-        });
-        if (low->first <= high->first) {
-            append(low->first, low->second);
-            if (low != high)
-                append(high->first, high->second);
+        if (minIdx == maxIdx) {
+            append(minTime, minVal);
+        } else if (minTime <= maxTime) {
+            append(minTime, minVal);
+            append(maxTime, maxVal);
         } else {
-            append(high->first, high->second);
-            append(low->first, low->second);
+            append(maxTime, maxVal);
+            append(minTime, minVal);
         }
-        pending.clear();
+        hasPending = false;
     };
     for (const auto& frame : m_history) {
         if (frame.time < start)
             continue;
+        ++sampleIdx;
         const auto value = frame.values.value(metric, -1.0).toDouble();
         const auto nextBucket = (frame.time - start) / bucketWidth;
         if (nextBucket != bucket || value < 0 || (previousTime >= 0 && frame.time - previousTime > 10000))
             flush();
         if (previousTime >= 0 && frame.time - previousTime > 10000)
             append(frame.time - 1, -1);
-        if (value < 0)
+        if (value < 0) {
             append(frame.time, -1);
-        else
-            pending.append({frame.time, value});
+        } else if (!hasPending) {
+            hasPending = true;
+            minIdx = maxIdx = sampleIdx;
+            minTime = maxTime = frame.time;
+            minVal = maxVal = value;
+        } else {
+            if (value < minVal) {
+                minVal = value;
+                minTime = frame.time;
+                minIdx = sampleIdx;
+            }
+            if (value > maxVal) {
+                maxVal = value;
+                maxTime = frame.time;
+                maxIdx = sampleIdx;
+            }
+        }
         bucket = nextBucket;
         previousTime = frame.time;
     }
     flush();
-    if (!result.isEmpty() && result.last().toMap().value(QStringLiteral("x")).toDouble() < 1)
+    if (!result.isEmpty() && result.last().toMap().value(kX).toDouble() < 1)
         append(end, m_history.last().values.value(metric, -1.0).toDouble());
     return result;
 }

@@ -3,10 +3,11 @@
 
 #include <PhosphorShell/SystemUsage.h>
 
+#include "procparser.h"
+
 #include <QByteArray>
 #include <QFile>
 #include <QLoggingCategory>
-#include <QList>
 #include <QString>
 #include <QTimer>
 
@@ -55,42 +56,14 @@ bool SystemUsage::parseCpuTotals(const QByteArray& content, CpuTotals* out)
         return false;
     }
 
-    const qsizetype newline = content.indexOf('\n');
-    const QByteArray firstLine = content.left(newline < 0 ? content.size() : newline);
-    if (!firstLine.startsWith("cpu ")) {
-        return false;
-    }
-
-    // "cpu  user nice system idle iowait irq softirq steal guest guest_nice"
-    const QList<QByteArray> fields = firstLine.simplified().split(' ');
-    // fields[0] is the "cpu" label, so the four required counters
-    // (user, nice, system, idle) put the minimum length at 5.
-    if (fields.size() < 5) {
-        return false;
-    }
-
-    // Stop at steal (index 8). The kernel already counts guest inside user
-    // and guest_nice inside nice, so summing them again inflates the total
-    // and understates busy% on any host running VMs.
-    constexpr qsizetype kLastCountedField = 8;
-    const qsizetype last = std::min<qsizetype>(fields.size() - 1, kLastCountedField);
-
+    const std::string_view full(content.constData(), static_cast<std::size_t>(content.size()));
+    const std::size_t newline = full.find('\n');
+    const std::string_view firstLine = newline == std::string_view::npos ? full : full.substr(0, newline);
+    int cpuIndex = -1;
     CpuTotals totals;
-    for (qsizetype i = 1; i <= last; ++i) {
-        bool ok = false;
-        const double value = fields.at(i).toDouble(&ok);
-        // toDouble accepts "nan"/"inf" with ok == true, so the finite check
-        // is a separate condition rather than a redundant one.
-        if (!ok || !std::isfinite(value)) {
-            return false;
-        }
-        totals.total += value;
-        // idle = idle + iowait (fields 4 and 5 counting the label).
-        if (i == 4 || i == 5) {
-            totals.idle += value;
-        }
+    if (!ProcParser::parseCpuLine(firstLine, false, cpuIndex, totals.total, totals.idle)) {
+        return false;
     }
-
     *out = totals;
     return true;
 }
@@ -101,46 +74,17 @@ bool SystemUsage::parseMemoryTotals(const QByteArray& content, MemoryTotals* out
         return false;
     }
 
-    MemoryTotals totals;
-    bool haveTotal = false;
-    bool haveAvailable = false;
-
-    const QList<QByteArray> lines = content.split('\n');
-    for (const QByteArray& raw : lines) {
-        const QByteArray line = raw.trimmed();
-        const bool isTotal = line.startsWith("MemTotal:");
-        const bool isAvailable = line.startsWith("MemAvailable:");
-        if (!isTotal && !isAvailable) {
-            continue;
-        }
-        // "MemTotal:  16311472 kB" — take the field after the label rather
-        // than a fixed column, so extra inner spacing is tolerated.
-        const QList<QByteArray> parts = line.simplified().split(' ');
-        if (parts.size() < 2) {
-            continue;
-        }
-        bool ok = false;
-        const double value = parts.at(1).toDouble(&ok);
-        if (!ok || !std::isfinite(value)) {
-            continue;
-        }
-        if (isTotal) {
-            totals.totalKb = value;
-            haveTotal = true;
-        } else {
-            totals.availableKb = value;
-            haveAvailable = true;
-            break; // MemAvailable follows MemTotal; nothing else is needed.
-        }
-    }
-
+    ProcParser::MemInfoSnapshot snap;
+    ProcParser::parseMemInfo(std::string_view(content.constData(), static_cast<std::size_t>(content.size())), snap,
+                             true, false);
     // MemAvailable is required: without it (kernel < 3.14, exotic build)
     // availableKb would stay 0 and report a bogus 100% used.
-    if (!haveTotal || !haveAvailable || totals.totalKb <= 0) {
+    if (!snap.hasTotal || !snap.hasAvailable || snap.totalKb <= 0) {
         return false;
     }
 
-    *out = totals;
+    out->totalKb = snap.totalKb;
+    out->availableKb = snap.availableKb;
     return true;
 }
 

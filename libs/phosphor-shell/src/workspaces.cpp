@@ -166,19 +166,19 @@ Workspaces* Workspaces::create(QQmlEngine* engine, QJSEngine* scriptEngine)
 
 void Workspaces::sync()
 {
-    // activeChanged covers activeId, activeName and activeIndex, so it is
-    // gated on any of them moving. A workspace added or removed before the
-    // current one renumbers the position while the id stays put.
-    const QString nextId = activeId();
-    const QString nextName = activeName();
-    const int nextIndex = activeIndex();
+    // Read the published workspace snapshot once to derive active metadata and count.
+    const QList<WorkspaceEntry> entries = m_backend ? m_backend->workspaces() : QList<WorkspaceEntry>();
+    const int row = activeRowOf(entries);
+    const QString nextId = row >= 0 ? entries.at(row).id : QString();
+    const QString nextName = row >= 0 ? displayName(entries.at(row), row + 1) : QString();
+    const int nextIndex = m_backend ? row + 1 : 0;
     if (nextId != m_activeId || nextName != m_activeName || nextIndex != m_activeIndex) {
         m_activeId = nextId;
         m_activeName = nextName;
         m_activeIndex = nextIndex;
         Q_EMIT activeChanged();
     }
-    const int nextCount = count();
+    const int nextCount = static_cast<int>(entries.size());
     if (nextCount != m_count) {
         m_count = nextCount;
         Q_EMIT countChanged();
