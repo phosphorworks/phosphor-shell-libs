@@ -8,6 +8,8 @@
  * @brief Umbrella header for the PhosphorServiceIconTheme library.
  *
  * Exposes:
+ * - `IconThemeStore`, QObject-free generational icon theme index store
+ *   and scratch-buffer filesystem path resolver.
  * - `IconThemeResolver`, XDG Icon Theme Specification 0.13 lookup
  *   (`iconForName(name, size, scale, extraThemeDir)`) shared across
  *   shells and any consumer that needs spec-compliant theme walks.
@@ -17,6 +19,7 @@
  *   payload is a raw bitmap rather than a file.
  */
 
-#include <PhosphorServiceIconTheme/IconThemeResolver.h>
 #include <PhosphorServiceIconTheme/IconImageProvider.h>
+#include <PhosphorServiceIconTheme/IconThemeResolver.h>
+#include <PhosphorServiceIconTheme/IconThemeStore.h>
 #include <PhosphorServiceIconTheme/QmlRegistration.h>

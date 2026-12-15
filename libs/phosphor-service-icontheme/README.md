@@ -8,22 +8,30 @@ show the resulting `QImage` payloads through a `QUrl` source.
 
 ## Responsibility
 
-- **`IconThemeResolver`** walks the themes as the specification says. It finds the active theme through
-  `QIcon::themeName()`. The Qt platform plugin gets that name from Plasma, GTK or xsettings, as available. The
-  resolver parses the `index.theme` of each theme and follows the `Inherits=` chains. It falls back to Hicolor, or to
-  a direct file-system search for absolute paths. `iconForName(name, size, scale, extraThemeDir)` returns the
-  best-match `QImage` by the distance algorithm of the specification.
+- **`IconThemeStore`** parses `index.theme` files in a streaming pass over a reusable byte buffer and stores loaded
+  themes in a QObject-free generational slot map. It separates dense `IconDirectoryHot` geometry records from cold path
+  strings. It also flattens `Inherits=` chains into contiguous handle slices and probes icon paths with reusable UTF-8
+  scratch buffers.
+- **`IconThemeResolver`** wraps `IconThemeStore` behind a thread-safe QObject singleton and a fixed-capacity
+  open-addressed `QImage` cache. It finds the active theme through `QIcon::themeName()` when no override is set.
+  `iconForName(name, size, scale, extraThemeDir)` returns the best-match `QImage` by the distance algorithm of the
+  specification, and `decodePixmaps()` converts raw ARGB32 wire payloads to host byte order.
 - **`IconImageProvider`** is a Qt image provider at `image://phosphor-service-icontheme/`. A publisher (for example,
   a tray-item model that holds `QImage` payloads from D-Bus) calls `IconImageProvider::setImage(id, image)`. The
   consumer binds `Image.source` to a URL of the form `image://phosphor-service-icontheme/<id>?v=<cacheKey>`. Qt sends
-  that URL back through `requestImage()`, which reads the QImage from the thread-safe static registry. The `?v=`
-  suffix only makes QML's `Image` element fetch again when the QImage data changes. QML's `Image` reloads only when
-  the URL string is different.
+  that URL back through `requestImage()`, which reads the `QImage` from the thread-safe registry. When the key has no
+  percent escapes, the lookup uses a zero-copy `QStringView` fast path. The `?v=` suffix only makes QML's `Image`
+  element fetch again when the `QImage` data changes. QML's `Image` reloads only when the URL string is different.
 
 ## Key types
 
 | Type | Role |
 | --- | --- |
+| `IconThemeStore` | QObject-free generational theme store, streaming `index.theme` parser, and scratch-buffer path resolver. |
+| `IconThemeHandle` | 64-bit generational handle (`index`, `generation`) referencing a loaded theme in `IconThemeStore`. |
+| `IconDirectoryHot` | 24-byte hot directory geometry record (`size`, `scale`, `minSize`, `maxSize`, `threshold`, `type`) with size matching and distance scoring. |
+| `IconDirectoryCold` | Cold per-directory UTF-8 relative path and XDG context string paired by index with `IconDirectoryHot`. |
+| `IconDirectoryType` | Tagged enum (`Threshold`, `Fixed`, `Scalable`) for XDG directory matching rules. |
 | `IconThemeResolver` | Singleton XDG icon resolver. `iconForName`, and the static `decodePixmaps` for raw IconPixmap byte blobs. |
 | `IconImageProvider` | `QQuickImageProvider` with a process-global registry. Publishers call `setImage` / `clearImage`. |
 
@@ -101,4 +109,4 @@ widgets and third-party shells.
 
 ## Dependencies
 
-- Qt6 ≥ 6.6 (Core, Gui, Qml, Quick)
+- Qt6 ≥ 6.11 (Core, Gui, Qml, Quick)

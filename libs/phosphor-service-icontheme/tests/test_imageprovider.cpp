@@ -220,6 +220,37 @@ private Q_SLOTS:
         QCOMPARE(hit.size(), src.size());
         IconImageProvider::clearImage(goodId);
     }
+
+    // requestImage must handle positive, zero, and single-axis requestedSize cleanly
+    // without returning a null QImage for QSize(0, 0).
+    void requestImageHandlesRequestedSizeEdges()
+    {
+        QImage src(16, 8, QImage::Format_ARGB32);
+        src.fill(Qt::magenta);
+        const QString id = QStringLiteral("scale-edge-id");
+        IconImageProvider::setImage(id, src);
+
+        QSize sz;
+        const QImage zeroReq = provider.requestImage(id, &sz, QSize(0, 0));
+        QVERIFY(!zeroReq.isNull());
+        QCOMPARE(sz, QSize(16, 8));
+        QCOMPARE(zeroReq.size(), QSize(16, 8));
+
+        const QImage bothReq = provider.requestImage(id, &sz, QSize(8, 8));
+        QVERIFY(!bothReq.isNull());
+        QCOMPARE(sz, QSize(16, 8));
+        QCOMPARE(bothReq.size(), QSize(8, 4));
+
+        const QImage widthOnly = provider.requestImage(id, &sz, QSize(8, 0));
+        QVERIFY(!widthOnly.isNull());
+        QCOMPARE(widthOnly.size(), QSize(8, 4));
+
+        const QImage heightOnly = provider.requestImage(id, &sz, QSize(0, 4));
+        QVERIFY(!heightOnly.isNull());
+        QCOMPARE(heightOnly.size(), QSize(8, 4));
+
+        IconImageProvider::clearImage(id);
+    }
 };
 
 QTEST_MAIN(TestImageProvider)
