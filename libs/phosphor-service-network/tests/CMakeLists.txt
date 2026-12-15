@@ -50,5 +50,7 @@ endfunction()
 # deterministically. The operations test below uses an isolated fake daemon
 # for profile writes, asynchronous failures, and cancellation races.
 _phosphorservicenetwork_test(test_phosphorservicenetwork_smoke test_smoke.cpp)
+_phosphorservicenetwork_test(test_phosphorservicenetwork_store test_networkstore.cpp)
 
 _phosphorservicenetwork_test(test_phosphorservicenetwork_operations test_network_operations.cpp)
+_phosphorservicenetwork_test(test_phosphorservicenetwork_benchmark test_network_benchmark.cpp)

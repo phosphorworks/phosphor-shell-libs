@@ -12,10 +12,14 @@
 
 namespace PhosphorServiceNetwork {
 
-/// One saved profile — an `org.freedesktop.NetworkManager.Settings.Connection`.
-/// Owned by a NetworkConnectionModel (parented to it), vended via the
-/// model's rows. Reads its id / uuid / type from the `connection` group of
-/// GetSettings() and refreshes on the connection's `Updated` signal.
+namespace Detail {
+class ConnectionFacadeAccess;
+}
+
+/// QObject facade for one `org.freedesktop.NetworkManager.Settings.Connection`.
+/// When vended by `NetworkConnectionModel`, it reads live state from the
+/// model's `NetworkStore`. Standalone instances own a single-entry store and
+/// subscribe directly to the connection's `Updated` signal.
 class PHOSPHORSERVICENETWORK_EXPORT NetworkConnection : public QObject
 {
     Q_OBJECT
@@ -52,7 +56,9 @@ private Q_SLOTS:
     void _q_onUpdated();
 
 private:
+    friend class Detail::ConnectionFacadeAccess;
     class Private;
+    explicit NetworkConnection(std::unique_ptr<Private> priv, QObject* parent);
     std::unique_ptr<Private> d;
 };
 

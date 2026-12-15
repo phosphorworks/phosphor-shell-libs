@@ -7,6 +7,7 @@
 
 #include <PhosphorServiceNetwork/NetworkDevice.h>
 
+#include <QDBusMessage>
 #include <QDBusObjectPath>
 #include <QList>
 #include <QObject>
@@ -20,12 +21,16 @@ namespace PhosphorServiceNetwork {
 
 class AccessPoint;
 class NetworkConnection;
+class NetworkStore;
 
-/// Root of the NetworkManager surface. Binds the system bus, exposes the
-/// manager-level connectivity / radio-toggle state, and materializes one
-/// NetworkDevice per `org.freedesktop.NetworkManager.Device`. Construct
-/// one, hand its pointer to a NetworkDeviceModel for list views, or bind
-/// the scalar properties directly for a status indicator.
+namespace Detail {
+class HostAccess;
+}
+
+/// Root of the NetworkManager surface. Binds the system bus, stores manager
+/// and device state in `NetworkStore`, and creates `NetworkDevice` facades
+/// lazily when callers read them or connect to device signals. Hand a pointer
+/// to `NetworkDeviceModel` for list views, or bind scalar properties directly.
 class PHOSPHORSERVICENETWORK_EXPORT NetworkHost : public QObject
 {
     Q_OBJECT
@@ -77,6 +82,7 @@ public:
     [[nodiscard]] Connectivity connectivity() const;
     [[nodiscard]] QString primaryConnectionType() const;
     [[nodiscard]] int deviceCount() const;
+    [[nodiscard]] const NetworkStore& store() const;
     [[nodiscard]] QList<NetworkDevice*> devices() const;
     [[nodiscard]] Q_INVOKABLE PhosphorServiceNetwork::NetworkDevice* deviceAt(int index) const;
 
@@ -123,11 +129,13 @@ Q_SIGNALS:
     void operationFinished(const QString& operation, const QString& path, const QString& errorName);
 
 private Q_SLOTS:
-    void _q_onPropertiesChanged(const QString& iface, const QVariantMap& changed, const QStringList& invalidated);
+    void _q_onPropertiesChanged(const QString& iface, const QVariantMap& changed, const QStringList& invalidated,
+                                const QDBusMessage& message);
     void _q_onDeviceAdded(const QDBusObjectPath& path);
     void _q_onDeviceRemoved(const QDBusObjectPath& path);
 
 private:
+    friend class Detail::HostAccess;
     class Private;
     std::unique_ptr<Private> d;
 };

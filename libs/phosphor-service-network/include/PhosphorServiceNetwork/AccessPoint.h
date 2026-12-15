@@ -12,12 +12,14 @@
 
 namespace PhosphorServiceNetwork {
 
-/// One `org.freedesktop.NetworkManager.AccessPoint` — a Wi-Fi network as
-/// seen by a wireless device's last scan. Owned by an AccessPointModel
-/// (parented to it), vended to consumers via the model's rows. Reads its
-/// SSID / signal strength / frequency / BSSID / security flags
-/// asynchronously via Properties.GetAll and keeps the live-varying
-/// strength current through a PropertiesChanged subscription.
+namespace Detail {
+class AccessPointFacadeAccess;
+}
+
+/// QObject facade for one `org.freedesktop.NetworkManager.AccessPoint`. When
+/// vended by `AccessPointModel`, it reads live state from the model's
+/// `NetworkStore`. Standalone instances own a single-entry store and subscribe
+/// directly to D-Bus properties.
 class PHOSPHORSERVICENETWORK_EXPORT AccessPoint : public QObject
 {
     Q_OBJECT
@@ -64,7 +66,9 @@ private Q_SLOTS:
     void _q_onPropertiesChanged(const QString& iface, const QVariantMap& changed, const QStringList& invalidated);
 
 private:
+    friend class Detail::AccessPointFacadeAccess;
     class Private;
+    explicit AccessPoint(std::unique_ptr<Private> priv, QObject* parent);
     std::unique_ptr<Private> d;
 };
 

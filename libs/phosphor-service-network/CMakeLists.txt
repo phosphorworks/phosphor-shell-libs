@@ -68,6 +68,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(phosphorservicenetwork_public_HDRS
     include/PhosphorServiceNetwork/PhosphorServiceNetwork.h
     include/PhosphorServiceNetwork/QmlRegistration.h
+    include/PhosphorServiceNetwork/NetworkStore.h
     include/PhosphorServiceNetwork/NetworkDevice.h
     include/PhosphorServiceNetwork/NetworkHost.h
     include/PhosphorServiceNetwork/NetworkDeviceModel.h
@@ -79,6 +80,8 @@ set(phosphorservicenetwork_public_HDRS
 
 set(phosphorservicenetwork_SRCS
     src/qmlregistration.cpp
+    src/networkstore.cpp
+    src/networkinternal_p.h
     src/networkdevice.cpp
     src/networkhost.cpp
     src/networkdevicemodel.cpp

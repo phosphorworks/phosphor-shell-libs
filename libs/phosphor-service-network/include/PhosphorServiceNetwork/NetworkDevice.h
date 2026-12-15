@@ -14,11 +14,14 @@ class QDBusConnection;
 
 namespace PhosphorServiceNetwork {
 
-/// One `org.freedesktop.NetworkManager.Device` object. Owned by
-/// NetworkHost (parented to it), vended to consumers via the host's
-/// deviceAdded / deviceRemoved signals. Reads its interface name, type,
-/// state, and managed flag asynchronously via Properties.GetAll and
-/// keeps them live through a PropertiesChanged subscription.
+namespace Detail {
+class DeviceFacadeAccess;
+}
+
+/// QObject facade for one `org.freedesktop.NetworkManager.Device`. When vended
+/// by `NetworkHost`, it reads live state from the host's `NetworkStore` without
+/// its own D-Bus subscriptions. Standalone instances own a single-entry store
+/// and subscribe directly to D-Bus properties.
 class PHOSPHORSERVICENETWORK_EXPORT NetworkDevice : public QObject
 {
     Q_OBJECT
@@ -128,7 +131,9 @@ private Q_SLOTS:
     void _q_onPropertiesChanged(const QString& iface, const QVariantMap& changed, const QStringList& invalidated);
 
 private:
+    friend class Detail::DeviceFacadeAccess;
     class Private;
+    explicit NetworkDevice(std::unique_ptr<Private> priv, QObject* parent);
     std::unique_ptr<Private> d;
 };
 

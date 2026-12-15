@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-service-network: `NetworkStore`, `NetworkDeviceHandle`, `AccessPointHandle`, and `NetworkConnectionHandle`.
+  NetworkManager manager, device, access point, and saved connection state now live in a QObject-free store. It uses
+  generational slot maps, dense hot/cold arrays, and single-pass property updates. `NetworkHost::store()` exposes
+  read-only access.
 - phosphor-shell-picker: Internal `PickerCore` QObject-free routines for stack-allocated ARGB32 color quantization,
   zero-allocation image suffix checks, resolution parsing, token validation, and hash prefix stripping.
 - phosphor-shell-dashboard: Internal `ShortcutReferenceStore` with pre-sorted structure-of-arrays tables, bitmask
@@ -44,6 +48,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-service-network: `NetworkHost` and `AccessPointModel` now use one service-scoped `PropertiesChanged`
+  subscription, `NetworkConnectionModel` uses one service-scoped `Updated` subscription, and QObject facades
+  materialize lazily. `NetworkDeviceModel`, `AccessPointModel`, and `NetworkConnectionModel` read directly from
+  `NetworkStore` through generational handles, so their member layouts changed and the ABI breaks. Rebuild code that
+  uses them.
 - phosphor-shell-picker: `AppearanceLibrary` and `ThemePresets` cache immutable preset and palette tables, index
   rescans in linear time, and delegate hot-path work to `PickerCore`. `WallpaperCandidates` uses `PickerCore`
   suffix and resolution helpers, and `RetintController::applyToStore()` filters brand stops in one pass.

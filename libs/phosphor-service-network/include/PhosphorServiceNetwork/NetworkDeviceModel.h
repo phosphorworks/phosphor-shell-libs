@@ -10,12 +10,18 @@
 
 #include <QAbstractListModel>
 
+#include <memory>
+
 namespace PhosphorServiceNetwork {
 
+namespace Detail {
+class DeviceModelObserverAccess;
+}
+
 /// List model over a NetworkHost's devices. Bind `host`, then drive a
-/// Repeater/ListView off the rows. The model owns a local row mirror so
-/// its begin/end-insert/remove transactions always straddle the actual
-/// mutation regardless of when the host emits deviceAdded/deviceRemoved.
+/// Repeater/ListView off the rows. Reads scalar roles directly from
+/// NetworkStore via generational handles and materializes NetworkDevice
+/// facades lazily on DeviceRole reads.
 class PHOSPHORSERVICENETWORK_EXPORT NetworkDeviceModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -47,29 +53,10 @@ Q_SIGNALS:
     void hostChanged();
     void countChanged();
 
-private Q_SLOTS:
-    void onDeviceAdded(PhosphorServiceNetwork::NetworkDevice* device);
-    void onDeviceRemoved(PhosphorServiceNetwork::NetworkDevice* device);
-    void onDeviceDataChanged(PhosphorServiceNetwork::NetworkDevice* device, const QList<int>& roles);
-
 private:
-    void connectDevice(NetworkDevice* device);
-
-    NetworkHost* m_host = nullptr;
-    // Row mirror of host-owned NetworkDevice pointers. rowCount and data
-    // index into this list, never the host's, so the transaction
-    // boundaries always straddle the actual mutation. The model does NOT
-    // own these objects and never deletes them.
-    //
-    // Mirror-safety invariant (relied on instead of a per-device
-    // destroyed watch): NetworkHost only ever destroys a device AFTER
-    // emitting deviceRemoved (see NetworkHost::Private::removeDevice,
-    // which removes the row via onDeviceRemoved before deleteLater), and
-    // on host teardown QObject::destroyed fires before the host's device
-    // children are deleted (so the host-destroyed lambda clears m_rows
-    // while every pointer is still valid). A device pointer can therefore
-    // never dangle in m_rows.
-    QList<NetworkDevice*> m_rows;
+    friend class Detail::DeviceModelObserverAccess;
+    class Private;
+    std::unique_ptr<Private> d;
 };
 
 } // namespace PhosphorServiceNetwork
