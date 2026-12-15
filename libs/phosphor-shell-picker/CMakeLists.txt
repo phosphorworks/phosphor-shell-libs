@@ -52,6 +52,8 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # ═══════════════════════════════════════════════════════════════════════════════
 
 set(_phosphor_picker_sources
+    src/pickercore.h
+    src/pickercore.cpp
     include/PhosphorShellPicker/AppearanceLibrary.h
     src/appearancelibrary.cpp
     src/appearancepresets.cpp

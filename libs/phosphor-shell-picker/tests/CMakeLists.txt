@@ -59,3 +59,6 @@ target_link_libraries(test_themepresets PRIVATE PhosphorPaths::PhosphorPaths)
 # shell library whose PanelWindow the surface is built on.
 phosphorshellpicker_add_test(test_pickerwallpaper)
 target_link_libraries(test_pickerwallpaper PRIVATE Qt6::Qml Qt6::Quick PhosphorShell::PhosphorShell PhosphorPaths::PhosphorPaths)
+phosphorshellpicker_add_test(test_picker_benchmark)
+target_link_libraries(test_picker_benchmark PRIVATE PhosphorPaths::PhosphorPaths)
+phosphorshellpicker_add_test(test_pickercore)
