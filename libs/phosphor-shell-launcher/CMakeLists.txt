@@ -58,6 +58,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # ═══════════════════════════════════════════════════════════════════════════════
 
 set(phosphorshelllauncher_public_HDRS
+    include/PhosphorShellLauncher/AppCatalog.h
     include/PhosphorShellLauncher/FuzzyMatcher.h
     include/PhosphorShellLauncher/DesktopEntry.h
     include/PhosphorShellLauncher/LauncherModel.h
@@ -70,7 +71,9 @@ set(phosphorshelllauncher_public_HDRS
 )
 
 set(phosphorshelllauncher_SRCS
+    src/appcatalog.cpp
     src/fuzzymatcher.cpp
+    src/fuzzyinternal_p.h
     src/desktopentry.cpp
     src/launchermodel.cpp
     src/appsprovider.cpp

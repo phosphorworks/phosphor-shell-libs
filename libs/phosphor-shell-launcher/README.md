@@ -30,10 +30,11 @@ is the seam. A provider is a pure data source and owns no UI:
 
 | Component             | Role                                                                                                   |
 |-----------------------|--------------------------------------------------------------------------------------------------------|
-| `FuzzyMatcher`        | A port of fzf's default `FuzzyMatchV2` scorer, with fzf's constants and bonus table. Thus two candidates rank here as they rank in fzf. `perfectScore()` lets an exact-answer provider put itself above all fuzzy hits. |
+| `FuzzyMatcher`        | A port of fzf's default `FuzzyMatchV2` scorer, with fzf's constants and bonus table. `matchScore()` computes the score without building match positions, and `perfectScore()` lets an exact-answer provider rank above fuzzy hits. |
+| `AppCatalog`          | A QObject-free index of scanned desktop entries with generational `AppHandle` values and precomputed hot tables. Queries scan contiguous arrays into a caller-supplied `std::pmr` buffer. Stack memory covers up to 128 pattern code units and 6400 bytes of DP scratch before falling back to the heap. |
 | `DesktopEntry`        | Hand-written parser for a Desktop Entry group: locale fallback, list values, `\s` escapes, `TryExec`, `Exec` quoting and field-code removal. `DesktopEntryScanner` walks the applications directories. For each id, the first directory wins. |
-| `LauncherModel`       | The one model that the surface binds. It has the rows of each provider for the query, ranked in each provider. Providers are in the order of their best row, and a filter can show one provider. It owns no providers. The host calls `addProvider()` for each. |
-| `AppsProvider`        | Installed applications, scanned again when an applications directory changes. For the same text, name matches rank above keyword and generic-name matches. |
+| `LauncherModel`       | The one model that the surface binds. It caches per-provider metadata, ranks rows within each provider, orders providers by their best row, and filters to one provider. It owns no providers. The host calls `addProvider()` for each. |
+| `AppsProvider`        | Installed applications backed by `AppCatalog`, scanned again when an applications directory changes. For the same text, name matches rank above keyword and generic-name matches. |
 | `CalculatorProvider`  | A recursive-descent evaluator (`+ - * / % ^`, parentheses, `sqrt`, `abs`), not a JS engine. A bare number is not a calculation. Enter copies the answer. |
 | `CommandProvider`     | Runs the typed line through `/bin/sh -c`. It offers a row only when the first word resolves on `PATH`. Its score is the floor, so an app always ranks above it. Alt+Enter runs it in a terminal. |
 | `ClipboardProvider`   | History from `phosphor-service-clipboard`. It reaches the `history` model and `copy`/`remove` by name, so this library does not link the service. Rows are addressed by timestamp, not index. |
@@ -92,13 +93,15 @@ If the provider refuses an activation, the surface stays open.
 
 ## Tests
 
-`tests/` has nine Qt Test suites over the core:
+`tests/` has eleven Qt Test suites over the core:
 
-- The matcher orderings and the exact perfect score.
+- The matcher orderings, score-only parity, and the exact perfect score.
+- The `AppCatalog` generational handle lifecycle, deterministic ranking, and zero-allocation query checks.
 - The parser and the scanner over a fixture tree.
 - The gates and the ranking of the pure-logic providers (apps, calculator, command).
 - The two model-backed providers against fakes of the sources that they duck-type (clipboard, windows).
 - The grouping, ordering, filter and activation of the model.
+- A benchmark suite for fuzzy matching, desktop scanning, providers, and model reads.
 
 A QtQuickTest harness tests the keyboard contract of the surface against a fake model. Each claim with a
 mutation-shaped failure mode has a test that fails under that mutation. The mutations are: no run-bonus inheritance

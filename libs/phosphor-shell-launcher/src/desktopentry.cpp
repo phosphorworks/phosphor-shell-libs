@@ -3,15 +3,17 @@
 
 #include <PhosphorShellLauncher/DesktopEntry.h>
 
+#include <QByteArray>
+#include <QByteArrayView>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
-#include <QHash>
 #include <QLoggingCategory>
 #include <QSet>
 #include <QStandardPaths>
-#include <QTextStream>
+
+#include <vector>
 
 namespace {
 // The scan is deliberately lenient: one packager's malformed file must not
@@ -26,9 +28,35 @@ namespace PhosphorShellLauncher {
 
 namespace {
 
-// Unescape a Desktop Entry string value: \s \n \t \r \\ per the spec.
-QString unescape(QStringView raw)
+bool isAsciiSpace(char c)
 {
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f';
+}
+
+bool isAsciiAlnum(char c)
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+}
+
+QByteArrayView trimAscii(QByteArrayView view)
+{
+    qsizetype start = 0;
+    qsizetype end = view.size();
+    while (start < end && isAsciiSpace(view[start])) {
+        ++start;
+    }
+    while (end > start && isAsciiSpace(view[end - 1])) {
+        --end;
+    }
+    return view.sliced(start, end - start);
+}
+
+// Unescape a Desktop Entry string value: \s \n \t \r \\ per the spec.
+QString unescape(QString raw)
+{
+    if (!raw.contains(u'\\')) {
+        return raw;
+    }
     QString out;
     out.reserve(raw.size());
     for (qsizetype i = 0; i < raw.size(); ++i) {
@@ -74,12 +102,12 @@ QString unescape(QStringView raw)
 // A `;`-separated list value. `\;` is a literal semicolon.
 //
 // Empty elements are dropped WHEREVER they occur, not only the trailing one
-// the spec's convention produces, so `A;;B;` and `A;B;` parse alike. The
-// spec does not describe an empty element, and a launcher has nothing to do
-// with one: an empty keyword matches every query and an empty category
-// names no category.
+// the spec's convention produces, so `A;;B;` and `A;B;` parse alike.
 QStringList splitList(QStringView raw)
 {
+    if (raw.isEmpty()) {
+        return {};
+    }
     QStringList out;
     QString current;
     for (qsizetype i = 0; i < raw.size(); ++i) {
@@ -97,22 +125,20 @@ QStringList splitList(QStringView raw)
         }
         if (c == u';') {
             if (!current.isEmpty()) {
-                out.append(unescape(current));
+                out.append(unescape(std::move(current)));
+                current = QString();
             }
-            current.clear();
             continue;
         }
         current.append(c);
     }
     if (!current.isEmpty()) {
-        out.append(unescape(current));
+        out.append(unescape(std::move(current)));
     }
     return out;
 }
 
-// A `Key` or `Key[locale]` name, as the spec defines it: the bare name is
-// alphanumerics and hyphens, and the optional bracketed suffix is a locale.
-bool isValidKey(QStringView key)
+bool isValidKeyUnicode(QStringView key)
 {
     QStringView bare = key;
     const qsizetype open = key.indexOf(u'[');
@@ -139,23 +165,61 @@ bool isValidKey(QStringView key)
     return true;
 }
 
-bool parseBool(QStringView raw)
+// Fast ASCII validation of `Key` or `Key[locale]` directly on UTF-8 bytes,
+// falling back to QString only if a non-ASCII byte appears.
+bool isValidKeyUtf8(QByteArrayView key, qsizetype& openBracketOut)
 {
-    return raw.trimmed() == u"true";
+    openBracketOut = -1;
+    if (key.isEmpty()) {
+        return false;
+    }
+    for (qsizetype i = 0; i < key.size(); ++i) {
+        const unsigned char ch = static_cast<unsigned char>(key[i]);
+        if (ch >= 128) {
+            const QString u = QString::fromUtf8(key);
+            if (!isValidKeyUnicode(u)) {
+                return false;
+            }
+            openBracketOut = key.indexOf('[');
+            return true;
+        }
+        if (key[i] == '[' && openBracketOut < 0) {
+            openBracketOut = i;
+        }
+    }
+
+    QByteArrayView bare = key;
+    if (openBracketOut >= 0) {
+        if (key.back() != ']' || openBracketOut == 0 || key.size() - openBracketOut < 3) {
+            return false;
+        }
+        bare = key.first(openBracketOut);
+        const QByteArrayView loc = key.sliced(openBracketOut + 1, key.size() - openBracketOut - 2);
+        for (char c : loc) {
+            if (!isAsciiAlnum(c) && c != '_' && c != '.' && c != '@' && c != '-') {
+                return false;
+            }
+        }
+    }
+    if (bare.isEmpty()) {
+        return false;
+    }
+    for (char c : bare) {
+        if (!isAsciiAlnum(c) && c != '-') {
+            return false;
+        }
+    }
+    return true;
 }
 
 // The locale fallback order the spec prescribes for `Key[LOCALE]`:
-// lang_COUNTRY.ENCODING@MODIFIER → lang_COUNTRY@MODIFIER → lang_COUNTRY →
-// lang@MODIFIER → lang → unlocalized. Encoding is always ignored.
-QStringList localeCandidates(const QString& locale)
+// lang_COUNTRY.ENCODING@MODIFIER -> lang_COUNTRY@MODIFIER -> lang_COUNTRY ->
+// lang@MODIFIER -> lang -> unlocalized. Encoding is always ignored.
+std::vector<QByteArray> localeCandidatesUtf8(const QString& locale)
 {
     if (locale.isEmpty()) {
         return {};
     }
-    // Modifier first, then encoding, each index taken from the string it is
-    // applied to. Computing the dot up front and applying it after the
-    // truncation happened to work, because '@' follows '.' in a well-formed
-    // name, but it was out of step by construction.
     QString base = locale;
     QString modifier;
     const qsizetype at = base.indexOf(u'@');
@@ -167,11 +231,6 @@ QStringList localeCandidates(const QString& locale)
     if (dot >= 0) {
         base.truncate(dot);
     }
-    // The spec's shape is lang_COUNTRY, but Qt hands back a SCRIPT subtag
-    // for languages that need one: QLocale::system().name() is "sr_Latn_RS",
-    // not "sr_RS". Splitting on the first underscore alone left "Latn_RS" as
-    // the country, so the only candidates were the full string and the bare
-    // language, and an entry translated as Name[sr_RS] was never found.
     const QStringList parts = base.split(u'_', Qt::SkipEmptyParts);
     const QString lang = parts.isEmpty() ? base : parts.first();
     QString script;
@@ -183,17 +242,15 @@ QStringList localeCandidates(const QString& locale)
         country = parts.at(2);
     }
 
-    // Most specific first. Each form is offered with the modifier before the
-    // form without it, which is the order the spec prescribes.
-    QStringList out;
-    const auto offer = [&out, &modifier](const QString& form) {
+    QStringList forms;
+    const auto offer = [&forms, &modifier](const QString& form) {
         if (form.isEmpty()) {
             return;
         }
         if (!modifier.isEmpty()) {
-            out.append(form + u'@' + modifier);
+            forms.append(form + u'@' + modifier);
         }
-        out.append(form);
+        forms.append(form);
     };
     if (!script.isEmpty() && !country.isEmpty()) {
         offer(lang + u'_' + script + u'_' + country);
@@ -203,38 +260,17 @@ QStringList localeCandidates(const QString& locale)
         offer(lang + u'_' + country);
     }
     offer(lang);
-    out.removeDuplicates();
+    forms.removeDuplicates();
+
+    std::vector<QByteArray> out;
+    out.reserve(static_cast<std::size_t>(forms.size()));
+    for (const QString& f : std::as_const(forms)) {
+        out.push_back(f.toUtf8());
+    }
     return out;
 }
 
-// Pick the most specific localized value present for `key`, without
-// unescaping. List-valued keys need the raw text, because splitList does its
-// own unescape per element and a second pass over an already-unescaped value
-// consumes the backslash that was protecting a separator.
-QString localisedRaw(const QHash<QString, QString>& group, const QString& key, const QStringList& locales)
-{
-    for (const QString& loc : locales) {
-        const auto it = group.constFind(key + u'[' + loc + u']');
-        if (it != group.constEnd()) {
-            return it.value();
-        }
-    }
-    return group.value(key);
-}
-
-// Pick the most specific localized value present for `key`.
-QString localised(const QHash<QString, QString>& group, const QString& key, const QStringList& locales)
-{
-    for (const QString& loc : locales) {
-        const auto it = group.constFind(key + u'[' + loc + u']');
-        if (it != group.constEnd()) {
-            return unescape(it.value());
-        }
-    }
-    return unescape(group.value(key));
-}
-
-// The desktop-file id for a file under `root`: relative path, '/' → '-',
+// The desktop-file id for a file under `root`: relative path, '/' -> '-',
 // suffix stripped.
 QString idFor(const QDir& root, const QString& filePath)
 {
@@ -247,109 +283,281 @@ QString idFor(const QDir& root, const QString& filePath)
     return rel;
 }
 
-} // namespace
+struct LocalizedField
+{
+    QByteArrayView raw;
+    int bestRank = 0;
+};
 
-std::optional<DesktopEntry> DesktopEntry::parse(const QString& filePath, const QString& locale, const QString& id)
+struct RawField
+{
+    QByteArrayView raw;
+    bool seen = false;
+};
+
+QString decodeTrimmed(QByteArrayView view)
+{
+    if (view.isEmpty()) {
+        return {};
+    }
+    return QString::fromUtf8(view).trimmed();
+}
+
+std::optional<DesktopEntry> parseWithLocales(const QString& filePath, const std::vector<QByteArray>& locales,
+                                             const QString& id, QByteArray& readBuf)
 {
     QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+    if (!file.open(QIODevice::ReadOnly)) {
         return std::nullopt;
     }
 
-    // Collect the [Desktop Entry] group only. Other groups (actions,
-    // KDE-specific extensions) are skipped, not rejected.
-    QHash<QString, QString> group;
+    const qint64 fileSize = file.size();
+    if (fileSize > 0) {
+        readBuf.resize(static_cast<qsizetype>(fileSize));
+        const qint64 bytesRead = file.read(readBuf.data(), fileSize);
+        if (bytesRead < 0) {
+            return std::nullopt;
+        }
+        readBuf.resize(static_cast<qsizetype>(bytesRead));
+    } else {
+        readBuf = file.readAll();
+    }
+
+    QByteArrayView content(readBuf);
+    // Strip optional UTF-8 BOM to match QTextStream behavior.
+    if (content.size() >= 3 && static_cast<unsigned char>(content[0]) == 0xEF
+        && static_cast<unsigned char>(content[1]) == 0xBB && static_cast<unsigned char>(content[2]) == 0xBF) {
+        content = content.sliced(3);
+    }
+
+    const int unlocalizedRank = static_cast<int>(locales.size());
+    const int unsetRank = unlocalizedRank + 1;
+
+    LocalizedField nameField{{}, unsetRank};
+    LocalizedField genericNameField{{}, unsetRank};
+    LocalizedField commentField{{}, unsetRank};
+    LocalizedField keywordsField{{}, unsetRank};
+
+    RawField typeField;
+    RawField iconField;
+    RawField execField;
+    RawField dbusActivatableField;
+    RawField pathField;
+    RawField categoriesField;
+    RawField terminalField;
+    RawField noDisplayField;
+    RawField hiddenField;
+    RawField onlyShowInField;
+    RawField notShowInField;
+    RawField tryExecField;
+
+    const auto recordRaw = [](RawField& f, QByteArrayView val) {
+        if (!f.seen) {
+            f.seen = true;
+            f.raw = val;
+        }
+    };
+    const auto recordLocalized = [](LocalizedField& f, int rank, QByteArrayView val) {
+        // Strictly lower rank wins. Equal rank means a duplicate of the same
+        // exact key, so the first occurrence wins per spec.
+        if (rank < f.bestRank) {
+            f.bestRank = rank;
+            f.raw = val;
+        }
+    };
+
     bool inEntryGroup = false;
     bool sawEntryGroup = false;
-    QTextStream in(&file);
-    while (!in.atEnd()) {
-        const QString line = in.readLine();
-        const QStringView view = QStringView(line).trimmed();
-        if (view.isEmpty() || view.startsWith(u'#')) {
+    qsizetype pos = 0;
+    const qsizetype total = content.size();
+    while (pos < total) {
+        qsizetype nl = pos;
+        while (nl < total && content[nl] != '\n') {
+            ++nl;
+        }
+        QByteArrayView lineView = content.sliced(pos, nl - pos);
+        pos = nl < total ? nl + 1 : total;
+
+        const QByteArrayView view = trimAscii(lineView);
+        if (view.isEmpty() || view[0] == '#') {
             continue;
         }
-        // A group header is `[` name `]`. Treating any line that merely
-        // STARTS with '[' as a header would let a malformed line silently
-        // end the [Desktop Entry] group and drop every key after it.
-        if (view.startsWith(u'[')) {
-            if (!view.endsWith(u']')) {
-                qCDebug(lcDesktopEntry) << "ignoring malformed group header in" << filePath << ":" << line;
+        if (view[0] == '[') {
+            if (view.back() != ']') {
+                qCDebug(lcDesktopEntry) << "ignoring malformed group header in" << filePath << ":"
+                                        << QString::fromUtf8(lineView);
                 continue;
             }
-            inEntryGroup = (view == u"[Desktop Entry]");
+            inEntryGroup = (view == "[Desktop Entry]");
             sawEntryGroup = sawEntryGroup || inEntryGroup;
             continue;
         }
         if (!inEntryGroup) {
             continue;
         }
-        const qsizetype eq = view.indexOf(u'=');
+        const qsizetype eq = view.indexOf('=');
         if (eq <= 0) {
             continue;
         }
-        // FIRST occurrence wins, which is what the spec says for a
-        // duplicated key. QHash::insert overwrites, so a malformed file with
-        // two Name= lines used to take the last one.
-        const QString key = view.left(eq).trimmed().toString();
-        // Validated at the boundary. The spec's key is alphanumerics and
-        // hyphens, optionally followed by a bracketed locale. Anything else
-        // is a malformed line, and accepting it let a stray "Name[" shadow a
-        // real localized value in the lookup below.
-        if (!isValidKey(key)) {
-            qCDebug(lcDesktopEntry) << "ignoring malformed key in" << filePath << ":" << line;
+        const QByteArrayView keyView = trimAscii(view.first(eq));
+        qsizetype openBracket = -1;
+        if (!isValidKeyUtf8(keyView, openBracket)) {
+            qCDebug(lcDesktopEntry) << "ignoring malformed key in" << filePath << ":" << QString::fromUtf8(lineView);
             continue;
         }
-        if (!group.contains(key)) {
-            group.insert(key, view.mid(eq + 1).trimmed().toString());
+        const QByteArrayView valView = trimAscii(view.sliced(eq + 1));
+
+        if (openBracket < 0) {
+            // Unlocalized key dispatch.
+            switch (keyView[0]) {
+            case 'T':
+                if (keyView == "Type") {
+                    recordRaw(typeField, valView);
+                } else if (keyView == "Terminal") {
+                    recordRaw(terminalField, valView);
+                } else if (keyView == "TryExec") {
+                    recordRaw(tryExecField, valView);
+                }
+                break;
+            case 'N':
+                if (keyView == "Name") {
+                    recordLocalized(nameField, unlocalizedRank, valView);
+                } else if (keyView == "NoDisplay") {
+                    recordRaw(noDisplayField, valView);
+                } else if (keyView == "NotShowIn") {
+                    recordRaw(notShowInField, valView);
+                }
+                break;
+            case 'G':
+                if (keyView == "GenericName") {
+                    recordLocalized(genericNameField, unlocalizedRank, valView);
+                }
+                break;
+            case 'C':
+                if (keyView == "Comment") {
+                    recordLocalized(commentField, unlocalizedRank, valView);
+                } else if (keyView == "Categories") {
+                    recordRaw(categoriesField, valView);
+                }
+                break;
+            case 'I':
+                if (keyView == "Icon") {
+                    recordRaw(iconField, valView);
+                }
+                break;
+            case 'E':
+                if (keyView == "Exec") {
+                    recordRaw(execField, valView);
+                }
+                break;
+            case 'D':
+                if (keyView == "DBusActivatable") {
+                    recordRaw(dbusActivatableField, valView);
+                }
+                break;
+            case 'P':
+                if (keyView == "Path") {
+                    recordRaw(pathField, valView);
+                }
+                break;
+            case 'K':
+                if (keyView == "Keywords") {
+                    recordLocalized(keywordsField, unlocalizedRank, valView);
+                }
+                break;
+            case 'H':
+                if (keyView == "Hidden") {
+                    recordRaw(hiddenField, valView);
+                }
+                break;
+            case 'O':
+                if (keyView == "OnlyShowIn") {
+                    recordRaw(onlyShowInField, valView);
+                }
+                break;
+            default:
+                break;
+            }
+        } else if (!locales.empty()) {
+            const QByteArrayView bare = keyView.first(openBracket);
+            LocalizedField* target = nullptr;
+            if (bare == "Name") {
+                target = &nameField;
+            } else if (bare == "GenericName") {
+                target = &genericNameField;
+            } else if (bare == "Comment") {
+                target = &commentField;
+            } else if (bare == "Keywords") {
+                target = &keywordsField;
+            }
+            if (!target) {
+                continue;
+            }
+            const QByteArrayView loc = keyView.sliced(openBracket + 1, keyView.size() - openBracket - 2);
+            for (int r = 0; r < unlocalizedRank; ++r) {
+                if (r >= target->bestRank) {
+                    break;
+                }
+                if (loc == locales[static_cast<std::size_t>(r)]) {
+                    recordLocalized(*target, r, valView);
+                    break;
+                }
+            }
         }
     }
-    if (!sawEntryGroup) {
-        return std::nullopt;
-    }
-    if (group.value(QStringLiteral("Type")) != QLatin1String("Application")) {
+
+    if (!sawEntryGroup || !typeField.seen || typeField.raw != "Application") {
         return std::nullopt;
     }
 
-    const QStringList locales = localeCandidates(locale);
+    QString name = unescape(decodeTrimmed(nameField.raw));
+    if (name.isEmpty()) {
+        return std::nullopt;
+    }
+
+    QString exec = unescape(decodeTrimmed(execField.raw));
+    const bool dbusActivatable = dbusActivatableField.seen && dbusActivatableField.raw == "true";
+    if (exec.isEmpty() && !dbusActivatable) {
+        return std::nullopt;
+    }
+
+    if (tryExecField.seen && !tryExecField.raw.isEmpty()) {
+        const QString tryExec = unescape(decodeTrimmed(tryExecField.raw));
+        if (!tryExec.isEmpty()) {
+            const bool found = QDir::isAbsolutePath(tryExec) ? QFileInfo(tryExec).isExecutable()
+                                                             : !QStandardPaths::findExecutable(tryExec).isEmpty();
+            if (!found) {
+                return std::nullopt;
+            }
+        }
+    }
+
     DesktopEntry entry;
     entry.id = id.isEmpty() ? idFor(QFileInfo(filePath).dir(), filePath) : id;
     entry.filePath = filePath;
-    entry.name = localised(group, QStringLiteral("Name"), locales);
-    if (entry.name.isEmpty()) {
-        return std::nullopt;
-    }
-    entry.genericName = localised(group, QStringLiteral("GenericName"), locales);
-    entry.comment = localised(group, QStringLiteral("Comment"), locales);
-    entry.icon = unescape(group.value(QStringLiteral("Icon")));
-    entry.exec = unescape(group.value(QStringLiteral("Exec")));
-    // The spec requires Exec on a Type=Application entry unless it is
-    // DBusActivatable. Without one there is nothing to launch, and keeping
-    // the entry would list a row that silently does nothing when activated.
-    if (entry.exec.isEmpty() && !parseBool(group.value(QStringLiteral("DBusActivatable")))) {
-        return std::nullopt;
-    }
-    entry.path = unescape(group.value(QStringLiteral("Path")));
-    entry.keywords = splitList(localisedRaw(group, QStringLiteral("Keywords"), locales));
-    entry.categories = splitList(group.value(QStringLiteral("Categories")));
-    entry.terminal = parseBool(group.value(QStringLiteral("Terminal")));
-    entry.noDisplay = parseBool(group.value(QStringLiteral("NoDisplay")));
-    entry.hidden = parseBool(group.value(QStringLiteral("Hidden")));
-    entry.onlyShowIn = splitList(group.value(QStringLiteral("OnlyShowIn")));
-    entry.notShowIn = splitList(group.value(QStringLiteral("NotShowIn")));
-
-    // TryExec: the spec says an entry whose TryExec is not installed is to
-    // be treated as absent. Relative names resolve on PATH; absolute
-    // paths are checked directly.
-    const QString tryExec = unescape(group.value(QStringLiteral("TryExec")));
-    if (!tryExec.isEmpty()) {
-        const bool found = QDir::isAbsolutePath(tryExec) ? QFileInfo(tryExec).isExecutable()
-                                                         : !QStandardPaths::findExecutable(tryExec).isEmpty();
-        if (!found) {
-            return std::nullopt;
-        }
-    }
-
+    entry.name = std::move(name);
+    entry.genericName = unescape(decodeTrimmed(genericNameField.raw));
+    entry.comment = unescape(decodeTrimmed(commentField.raw));
+    entry.icon = unescape(decodeTrimmed(iconField.raw));
+    entry.exec = std::move(exec);
+    entry.path = unescape(decodeTrimmed(pathField.raw));
+    entry.keywords = splitList(decodeTrimmed(keywordsField.raw));
+    entry.categories = splitList(decodeTrimmed(categoriesField.raw));
+    entry.terminal = terminalField.seen && terminalField.raw == "true";
+    entry.noDisplay = noDisplayField.seen && noDisplayField.raw == "true";
+    entry.hidden = hiddenField.seen && hiddenField.raw == "true";
+    entry.onlyShowIn = splitList(decodeTrimmed(onlyShowInField.raw));
+    entry.notShowIn = splitList(decodeTrimmed(notShowInField.raw));
     return entry;
+}
+
+} // namespace
+
+std::optional<DesktopEntry> DesktopEntry::parse(const QString& filePath, const QString& locale, const QString& id)
+{
+    const std::vector<QByteArray> locales = localeCandidatesUtf8(locale);
+    QByteArray readBuf;
+    return parseWithLocales(filePath, locales, id, readBuf);
 }
 
 QStringList DesktopEntry::execArgs() const
@@ -401,6 +609,7 @@ QStringList DesktopEntry::execArgs() const
     // Field codes. A whole argument that is one code (the common "%U")
     // disappears; a code embedded in an argument is cut out of it.
     QStringList out;
+    out.reserve(args.size());
     for (const QString& arg : std::as_const(args)) {
         QString cleaned;
         cleaned.reserve(arg.size());
@@ -416,10 +625,9 @@ QStringList DesktopEntry::execArgs() const
             // Every other code (f u F U d D n N i c k v m) is dropped.
         }
         // An argument that was ONLY a field code contributes nothing; an
-        // argument that was empty to begin with ("") is kept. The two
-        // conditions are the same predicate, so one test says it.
+        // argument that was empty to begin with ("") is kept.
         if (!cleaned.isEmpty() || arg.isEmpty()) {
-            out.append(cleaned);
+            out.append(std::move(cleaned));
         }
     }
     return out;
@@ -457,6 +665,10 @@ QList<DesktopEntry> DesktopEntryScanner::scan(const QStringList& directories, co
 {
     QList<DesktopEntry> out;
     QSet<QString> seen;
+    const std::vector<QByteArray> locales = localeCandidatesUtf8(locale);
+    QByteArray readBuf;
+    readBuf.reserve(8192);
+
     for (const QString& dirPath : directories) {
         const QDir root(dirPath);
         if (!root.exists()) {
@@ -470,25 +682,20 @@ QList<DesktopEntry> DesktopEntryScanner::scan(const QStringList& directories, co
             // parsing so a user's deliberately broken override still
             // shadows the system entry rather than letting it through.
             if (seen.contains(id)) {
-                // Across roots this is the spec's precedence rule and is
-                // expected. Within one root it means two files fold to the
-                // same id (a `vendor/tool.desktop` and a
-                // `vendor-tool.desktop`), where which one wins is iteration
-                // order, so make the collision diagnosable.
                 qCDebug(lcDesktopEntry) << "id" << id << "already claimed; ignoring" << filePath;
                 continue;
             }
             seen.insert(id);
-            auto entry = DesktopEntry::parse(filePath, locale, id);
+            auto entry = parseWithLocales(filePath, locales, id, readBuf);
             if (!entry) {
                 qCDebug(lcDesktopEntry) << "skipping" << filePath
-                                        << "— unreadable, not a Type=Application entry, or missing Name or Exec";
+                                        << "(unreadable, not Type=Application, or missing Name or Exec)";
                 continue;
             }
             if (entry->noDisplay || entry->hidden || !entry->showsOn(currentDesktop)) {
-                qCDebug(lcDesktopEntry) << "hiding" << filePath << "— NoDisplay" << entry->noDisplay << "Hidden"
+                qCDebug(lcDesktopEntry) << "hiding" << filePath << "(NoDisplay" << entry->noDisplay << "Hidden"
                                         << entry->hidden << "shows on" << currentDesktop
-                                        << entry->showsOn(currentDesktop);
+                                        << entry->showsOn(currentDesktop) << ")";
                 continue;
             }
             out.append(std::move(*entry));

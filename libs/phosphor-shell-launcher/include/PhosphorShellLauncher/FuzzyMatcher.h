@@ -49,6 +49,11 @@ public:
     [[nodiscard]] static std::optional<FuzzyMatch> match(QStringView pattern, QStringView candidate,
                                                          bool caseSensitive = false);
 
+    // Score only, without building the matched position list.
+    // Returns the exact same score as match() when a match exists, or nullopt otherwise.
+    [[nodiscard]] static std::optional<int> matchScore(QStringView pattern, QStringView candidate,
+                                                       bool caseSensitive = false);
+
     /// fzf's smart case, as a decision a caller can make in one line.
     ///
     /// True when the pattern contains an upper-case character, which is the
