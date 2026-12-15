@@ -3,11 +3,11 @@
 
 #pragma once
 
-// Internal (not installed) clipboard-history model. It watches an IClipboardSource,
-// reads each new selection's preferred MIME type, and records it as a de-duplicated,
-// capped list (most-recent first). Sensitive selections (password-manager hints)
-// are dropped entirely: never read, never kept. Pure logic over the seam, so it is
-// unit-tested with a fake source and no live compositor.
+// Internal (not installed) QAbstractListModel adapter over ClipboardHistoryStore.
+// Watches an IClipboardSource, serializes asynchronous selection reads, and
+// translates store mutations into QAbstractItemModel notifications.
+
+#include <PhosphorServiceClipboard/ClipboardHistoryStore.h>
 
 #include "clipboardentry.h"
 #include "iclipboardsource.h"
@@ -34,27 +34,26 @@ public:
     explicit ClipboardHistoryModel(QObject* parent = nullptr);
     ~ClipboardHistoryModel() override;
 
-    /// Watch @p source for selection changes; reads each new selection and
-    /// records it. Passing nullptr detaches from the current source.
+    /// Watch @p source for selection changes and record each new selection.
+    /// Passing nullptr detaches from the current source.
     void setSource(IClipboardSource* source);
 
-    /// Maximum number of entries kept; the oldest are evicted past this. Default
-    /// 100. Lowering it evicts immediately.
+    /// Maximum number of entries kept. Default 100. Lowering it evicts oldest rows immediately.
     void setMaxEntries(int max);
+
+    /// Read-only access to the underlying data-oriented history store.
+    [[nodiscard]] const ClipboardHistoryStore& store() const noexcept;
 
     [[nodiscard]] int rowCount(const QModelIndex& parent = QModelIndex()) const override;
     [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
     [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 
-    /// The full entry at @p row, or a default-constructed entry when out of range
-    /// (used by the copy path to re-apply content).
+    /// Full entry at @p row, or a default-constructed entry when out of range.
     [[nodiscard]] ClipboardEntry entryAt(int row) const;
-    /// The full entry list (most-recent first), for persistence.
+    /// Snapshot of all entries (most-recent first), for persistence.
     [[nodiscard]] QList<ClipboardEntry> entries() const;
-    /// Replace the entries (most-recent first), e.g. seeding from disk on
-    /// startup. Trims to the cap. A reset, not a user mutation: it updates the
-    /// count but does NOT emit `historyChanged` (so a load does not trigger a
-    /// re-save).
+    /// Replace the entries (most-recent first), e.g. seeding from disk on startup.
+    /// Trims to the cap without emitting historyChanged.
     void setEntries(const QList<ClipboardEntry>& entries);
 
     /// Remove the entry at @p row. Out-of-range rows are ignored.
@@ -64,8 +63,7 @@ public:
 
 Q_SIGNALS:
     void countChanged();
-    /// The persisted history changed (a new capture, dedup re-order, removal,
-    /// clear, or cap eviction). The host saves on this; not emitted by a load.
+    /// Emitted when history changes via capture, dedup move, removal, clear, or cap eviction.
     void historyChanged();
 
 private:
@@ -73,22 +71,12 @@ private:
     void onDataReceived(const QString& mimeType, const QByteArray& data);
     void startNextRead();
     void recordEntry(const QByteArray& content, const QString& mimeType, const QStringList& offeredTypes);
-    [[nodiscard]] int indexOfContent(const QByteArray& content, const QString& mimeType) const;
     void enforceCap();
 
-    [[nodiscard]] static QString preferredMimeType(const QStringList& mimeTypes);
-    [[nodiscard]] static bool isSensitive(const QStringList& mimeTypes);
-    [[nodiscard]] static QString makePreview(const QByteArray& content, const QString& mimeType);
-
     QPointer<IClipboardSource> m_source;
-    QList<ClipboardEntry> m_entries;
-    int m_maxEntries = 100;
+    ClipboardHistoryStore m_store;
 
-    // Reads are serialized so an async delivery is never mis-attributed: at most
-    // one receive() is outstanding at a time. `m_latestTypes` is the most recent
-    // selection to capture; `m_readTypes` / `m_readMime` are the snapshot the
-    // outstanding read belongs to (so its bytes are recorded with ITS own offered
-    // types, even if the selection changed mid-read).
+    // Reads are serialized so an async delivery is never mis-attributed.
     QStringList m_latestTypes;
     QStringList m_readTypes;
     QString m_readMime;

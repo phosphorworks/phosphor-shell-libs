@@ -22,7 +22,8 @@ library has no UI.
 
 | Type | Role |
 | --- | --- |
-| `ClipboardService` | The clipboard-history host. Exposes `history` (a list model, most recent first, with the roles `preview` / `mimeType` / `offeredTypes` / `timestamp`), `count` and `supported`. `copy(index)` applies an entry again. `remove(index)` and `clear()` remove entries. It loads from disk when it is constructed, and saves on every change. It is a plain QML type that you can instantiate, not a singleton. |
+| `ClipboardHistoryStore` | QObject-free history store backed by a generational slot map (`ClipboardHandle`) and dense hot/cold arrays. Runs hash-prefiltered deduplication, cap eviction, and removal with zero steady-state container heap allocations after warm-up, and provides MIME selection and preview generation. |
+| `ClipboardService` | The clipboard-history host. Exposes `history` (a list model, most recent first, with the roles `preview`, `mimeType`, `offeredTypes`, and `timestamp`), `historyStore()`, `count`, and `supported`. `copy(index)` applies an entry again. `remove(index)` and `clear()` remove entries. It loads from disk when constructed and saves on every change. It is a plain QML type, not a singleton. |
 
 ## Use
 
@@ -81,15 +82,17 @@ phosphor-service-clipboard-cli copy 2
 
 ## Tests and demo
 
-The `examples/phosphor-service-clipboard-cli` demo gives `watch` / `list` / `copy` against a live session. Four
-test binaries cover the deterministic behavior with no data-control protocol:
+The `examples/phosphor-service-clipboard-cli` demo gives `watch`, `list`, and `copy` against a live session. Six test
+binaries cover the deterministic behavior with no data-control protocol:
 
 | Test | What it covers |
 | --- | --- |
 | Smoke harness | Registration idempotency and inert construction. |
 | QML-engine load test | The QML type loads in an engine. |
-| History-model unit test | The preferred-MIME selection, the move to the front on a duplicate, cap eviction, the sensitive drop and preview generation. |
-| Store unit test | The text and binary round trip, sensitive exclusion, orphan-blob pruning and recovery from a corrupt index. |
+| History-store unit test | Generational handles, dense swap-and-pop, hash-prefiltered dedup, preview equivalence, and zero steady-state heap allocations. |
+| History-model unit test | Preferred-MIME selection, move to the front on a duplicate, single-batch cap eviction, sensitive drop, preview generation, and `QAbstractItemModelTester`. |
+| Store unit test | Text and binary round trip, sensitive exclusion, orphan-blob pruning, and recovery from a corrupt index. |
+| Benchmark | CPU time and allocation counts for capture and eviction, dedup move-to-front, batch cap reduction, and model role reads. |
 
 ## Design notes
 

@@ -12,6 +12,7 @@
 #include "clipboardhistorymodel.h"
 #include "iclipboardsource.h"
 
+#include <QAbstractItemModelTester>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -121,6 +122,8 @@ private Q_SLOTS:
     void removeAtOutOfRangeIsNoOp();
     void setMaxEntriesBoundaries();
     void dataWithInvalidIndexIsEmpty();
+    void modelContractUnderQAbstractItemModelTester();
+    void rowsMovedReentrantClearDoesNotEmitInvalidDataChanged();
 };
 
 void ClipboardHistoryModelTest::startsEmpty()
@@ -453,6 +456,12 @@ void ClipboardHistoryModelTest::setMaxEntriesBoundaries()
     model.setMaxEntries(-5); // negative is clamped to zero: a no-op on an empty model
     QCOMPARE(model.rowCount(), 0);
     QCOMPARE(historySpy.count(), 1); // nothing evicted, no emit
+
+    // Pushing under cap 0 leaves the model empty and emits neither signal.
+    source.pushText(utf8("dropped"));
+    QCOMPARE(model.rowCount(), 0);
+    QCOMPARE(countSpy.count(), 1);
+    QCOMPARE(historySpy.count(), 1);
 }
 
 void ClipboardHistoryModelTest::dataWithInvalidIndexIsEmpty()
@@ -465,6 +474,50 @@ void ClipboardHistoryModelTest::dataWithInvalidIndexIsEmpty()
     QVERIFY(!model.data(QModelIndex(), ClipboardHistoryModel::PreviewRole).isValid());
     QVERIFY(!model.data(model.index(5), ClipboardHistoryModel::PreviewRole).isValid()); // row out of range
     QVERIFY(!model.data(model.index(0), Qt::UserRole + 999).isValid()); // unknown role
+}
+
+void ClipboardHistoryModelTest::modelContractUnderQAbstractItemModelTester()
+{
+    FakeClipboardSource source;
+    ClipboardHistoryModel model;
+    QAbstractItemModelTester tester(&model);
+    model.setMaxEntries(4);
+    model.setSource(&source);
+
+    source.pushText(utf8("one"));
+    source.pushText(utf8("two"));
+    source.pushText(utf8("three"));
+    source.pushText(utf8("four"));
+    source.pushText(utf8("five")); // cap eviction
+    source.pushText(utf8("two")); // dedup move from tail to row 0
+    source.pushText(utf8("two")); // dedup already at row 0
+
+    QSignalSpy removeSpy(&model, &QAbstractListModel::rowsRemoved);
+    model.setMaxEntries(1); // single batch removal of rows [1..3]
+    QCOMPARE(removeSpy.count(), 1);
+    QCOMPARE(model.rowCount(), 1);
+
+    model.clear();
+    QCOMPARE(model.rowCount(), 0);
+}
+
+void ClipboardHistoryModelTest::rowsMovedReentrantClearDoesNotEmitInvalidDataChanged()
+{
+    FakeClipboardSource source;
+    ClipboardHistoryModel model;
+    model.setSource(&source);
+    source.pushText(utf8("a"));
+    source.pushText(utf8("b"));
+
+    QSignalSpy dataChangedSpy(&model, &QAbstractListModel::dataChanged);
+    connect(&model, &QAbstractListModel::rowsMoved, &model, [&model]() {
+        model.clear();
+    });
+
+    // Re-copying "a" moves row 1 to row 0. The slot clears the model during endMoveRows().
+    source.pushText(utf8("a"));
+    QCOMPARE(model.rowCount(), 0);
+    QCOMPARE(dataChangedSpy.count(), 0);
 }
 
 QTEST_GUILESS_MAIN(ClipboardHistoryModelTest)

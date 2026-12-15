@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <PhosphorServiceClipboard/ClipboardHistoryStore.h>
 #include <PhosphorServiceClipboard/phosphorserviceclipboard_export.h>
 
 #include <QAbstractItemModel>
@@ -44,6 +45,9 @@ public:
 
     /// The history list model (most-recent first). Owned by the service.
     [[nodiscard]] QAbstractItemModel* history() const;
+
+    /// Read-only access to the underlying data-oriented history store.
+    [[nodiscard]] const ClipboardHistoryStore& historyStore() const noexcept;
 
     /// Number of entries in the history.
     [[nodiscard]] int count() const;
