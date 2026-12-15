@@ -3,10 +3,10 @@
 
 # PhosphorShellWidgets
 
-The `Phosphor.Widgets` atom library: the spectrum primitives that draw each shell surface, and some interactive
-atoms. It is pure QML. The `Theme`, `Tokens`, `Motion` and `Spectrum` singletons of
-[`phosphor-theme`](../phosphor-theme/README.md) supply all of its theming. Thus a palette or motion change reaches
-each widget with no change to the widget.
+The `Phosphor.Widgets` atom library supplies the spectrum primitives and interactive atoms for shell surfaces. It also
+includes the shared `AudioSpectrum` singleton backed by `AudioSpectrumStore`. The `Theme`, `Tokens`, `Motion` and
+`Spectrum` singletons of [`phosphor-theme`](../phosphor-theme/README.md) supply all of its theming. Thus a palette or
+motion change reaches each widget with no change to the widget.
 
 ## Responsibility
 
@@ -34,6 +34,8 @@ The library owns presentation only. It holds no business logic and no service bi
 | `PhosphorTextField` | Outlined single-line input with a placeholder. Focus lights the stroke. |
 | `PhosphorCard` | Rounded surface container with a stroke for depth. Its children go in a padded content area. |
 | `PhosphorRipple` | Shared interaction layer: the hover / press tint and the press ripple. |
+| `AudioSpectrum` | Shared QML singleton for audio spectrum capture. Thin adapter over `AudioSpectrumStore`. |
+| `AudioSpectrumStore` | QObject-free store with a fixed inline sample buffer and a generational consumer slot map. |
 
 ## Use
 
@@ -60,8 +62,9 @@ opacities (`StateLayer.disabled_container` / `StateLayer.disabled_content`).
 
 ## Tests
 
-`tests/` has a C++ test (`test_audiospectrum.cpp`) and QtQuickTest suites for the atoms, the decoration slot, the
-navigator, the ripple clip and the spectrum lifetime. `examples/phosphor-widgets-kitchen-sink/` shows the widgets.
+`tests/` has C++ tests (`test_audiospectrum.cpp`, `test_audiospectrumstore.cpp`, `test_audiospectrum_benchmark.cpp`) and
+QtQuickTest suites for the atoms, the decoration slot, the navigator, the ripple clip and the spectrum lifetime.
+`examples/phosphor-widgets-kitchen-sink/` shows the widgets.
 
 ## Design notes
 

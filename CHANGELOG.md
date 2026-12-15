@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell-widgets: `AudioSpectrum::sampleAt()` QML read helper and internal `AudioSpectrumStore` with
+  `SpectrumConsumerHandle`. Sanitized spectrum samples now sit in a fixed inline array and consumer lifetimes live in
+  a QObject-free generational slot map.
 - phosphor-service-mpris: `MprisStore` and `MprisPlayerHandle`. Discovered MPRIS2 player state, property
   sanitization, coalesced position interpolation, and artwork retry schedules now live in a QObject-free generational
   slot map with dense hot/cold arrays. `MprisHost::store()` exposes read-only access.
@@ -30,6 +33,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-shell-widgets: `AudioSpectrum` now delegates sample storage and consumer tracking to `AudioSpectrumStore`
+  and materializes its `QVariantList` cache lazily on read.
 - phosphor-service-mpris: `MprisHost` now uses global `PropertiesChanged` and `Seeked` bus subscriptions, runs
   coalesced timers, and creates `MprisPlayer` facades lazily. `MprisPlayerModel` reads directly from `MprisStore`
   through generational handles, so its member layout changed and the ABI breaks. Rebuild code that uses it.

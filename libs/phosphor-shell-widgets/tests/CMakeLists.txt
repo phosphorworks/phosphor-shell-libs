@@ -7,7 +7,7 @@
 # the module libraries and their plugin registrars) so the QML engine the
 # runner spins up can resolve `import Phosphor.Widgets` / `Phosphor.Theme`.
 
-find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickTest)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickTest Test)
 
 # Shared test isolation: a private D-Bus session (so a test that touches D-Bus
 # cannot activate the INSTALLED daemon, which then holds the test's stdout pipe
@@ -69,3 +69,15 @@ target_link_libraries(test_audiospectrum PRIVATE PhosphorShellWidgetsQml Qt6::Te
 add_test(NAME test_audiospectrum COMMAND test_audiospectrum)
 phosphor_apply_test_isolation(test_audiospectrum)
 set_property(TEST test_audiospectrum APPEND PROPERTY LABELS "phosphorshellwidgets")
+
+add_executable(test_audiospectrumstore test_audiospectrumstore.cpp)
+target_link_libraries(test_audiospectrumstore PRIVATE PhosphorShellWidgetsQml Qt6::Test)
+add_test(NAME test_audiospectrumstore COMMAND test_audiospectrumstore)
+phosphor_apply_test_isolation(test_audiospectrumstore)
+set_property(TEST test_audiospectrumstore APPEND PROPERTY LABELS "phosphorshellwidgets")
+
+add_executable(test_audiospectrum_benchmark test_audiospectrum_benchmark.cpp)
+target_link_libraries(test_audiospectrum_benchmark PRIVATE PhosphorShellWidgetsQml Qt6::Test)
+add_test(NAME test_audiospectrum_benchmark COMMAND test_audiospectrum_benchmark)
+phosphor_apply_test_isolation(test_audiospectrum_benchmark)
+set_property(TEST test_audiospectrum_benchmark APPEND PROPERTY LABELS "phosphorshellwidgets")

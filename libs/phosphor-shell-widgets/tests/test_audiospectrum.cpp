@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "../src/AudioSpectrum.h"
 #include <PhosphorAudio/IAudioSpectrumProvider.h>
+#include <QScopeGuard>
+#include <QSignalSpy>
 #include <QtTest>
 #include <limits>
 class FakeSpectrum : public PhosphorAudio::IAudioSpectrumProvider
@@ -79,6 +81,91 @@ private Q_SLOTS:
         QCOMPARE(spectrum.samples().size(), 64);
         QCOMPARE(provider.config.barCount, 48);
         QCOMPARE(provider.config.framerate, 30);
+        QCOMPARE(spectrum.sampleAt(0.5f), 0.5f);
+    }
+
+    void ignoresNullProviderAndUnknownInactiveConsumer()
+    {
+        AudioSpectrum spectrum(nullptr, nullptr);
+        QVERIFY(!spectrum.available());
+        QObject consumer;
+        spectrum.setActive(&consumer, false);
+        QCOMPARE(spectrum.consumers(), 0);
+        spectrum.setActive(&consumer, true);
+        QCOMPARE(spectrum.consumers(), 1);
+        spectrum.setActive(&consumer, false);
+        QCOMPARE(spectrum.consumers(), 0);
+    }
+
+    void keepsFreshSamplesWhenStopReentrantlyRestarts()
+    {
+        struct ReentrantProvider final : FakeSpectrum
+        {
+            AudioSpectrum* target = nullptr;
+            QObject* replacement = nullptr;
+            void stop() override
+            {
+                FakeSpectrum::stop();
+                if (target && replacement) {
+                    AudioSpectrum* const currentTarget = target;
+                    QObject* const currentReplacement = replacement;
+                    target = nullptr;
+                    replacement = nullptr;
+                    currentTarget->setActive(currentReplacement, true);
+                    Q_EMIT spectrumUpdated({0.75f});
+                }
+            }
+        };
+
+        ReentrantProvider provider;
+        AudioSpectrum spectrum(&provider, nullptr);
+        QObject first;
+        QObject second;
+        provider.target = &spectrum;
+        provider.replacement = &second;
+        const auto resetGuard = qScopeGuard([&provider] {
+            provider.target = nullptr;
+            provider.replacement = nullptr;
+        });
+
+        spectrum.setActive(&first, true);
+        spectrum.setActive(&first, false);
+        QCOMPARE(spectrum.consumers(), 1);
+        QCOMPARE(spectrum.samples(), QVariantList{QVariant::fromValue(0.75f)});
+
+        spectrum.setActive(&second, false);
+        QCOMPARE(spectrum.consumers(), 0);
+        QVERIFY(spectrum.samples().isEmpty());
+    }
+
+    void retainsUnmutatedSnapshotAndSuppressesEmptyStopSignal()
+    {
+        FakeSpectrum provider;
+        AudioSpectrum spectrum(&provider, nullptr);
+        QObject consumer;
+        QSignalSpy samplesSpy(&spectrum, &AudioSpectrum::samplesChanged);
+
+        // Stopping with no prior samples suppresses a no-op samplesChanged signal.
+        spectrum.setActive(&consumer, true);
+        spectrum.setActive(&consumer, false);
+        QCOMPARE(samplesSpy.count(), 0);
+
+        // Retained QVariantList snapshots remain intact across later updates.
+        spectrum.setActive(&consumer, true);
+        Q_EMIT provider.spectrumUpdated({0.2f, 0.8f});
+        const QVariantList firstSnapshot = spectrum.samples();
+        QCOMPARE(firstSnapshot, QVariantList({QVariant::fromValue(0.2f), QVariant::fromValue(0.8f)}));
+
+        Q_EMIT provider.spectrumUpdated({0.9f, 0.1f});
+        const QVariantList secondSnapshot = spectrum.samples();
+        QCOMPARE(firstSnapshot, QVariantList({QVariant::fromValue(0.2f), QVariant::fromValue(0.8f)}));
+        QCOMPARE(secondSnapshot, QVariantList({QVariant::fromValue(0.9f), QVariant::fromValue(0.1f)}));
+
+        // Stopping after samples arrived clears them and emits samplesChanged once.
+        const int beforeStop = samplesSpy.count();
+        spectrum.setActive(&consumer, false);
+        QCOMPARE(samplesSpy.count(), beforeStop + 1);
+        QVERIFY(spectrum.samples().isEmpty());
     }
 };
 QTEST_GUILESS_MAIN(TestAudioSpectrum)
