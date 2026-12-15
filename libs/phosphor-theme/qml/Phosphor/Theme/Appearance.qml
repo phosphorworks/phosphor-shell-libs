@@ -5,6 +5,7 @@ import QtQuick
 
 QtObject {
     readonly property var settings: AppearanceStore.values
+    readonly property var _palette: AppearanceStore.palette
     readonly property bool stage: settings.presentation === "stage"
     readonly property bool light: settings.palette === "library" ? (0.2126 * surface.r + 0.7152 * surface.g + 0.0722 * surface.b) > 0.5 : settings.material === "light"
     readonly property bool compact: settings.density === "compact"
@@ -26,20 +27,21 @@ QtObject {
     readonly property int barHeight: compact ? 42 : 52
     readonly property int rowHeight: compact ? 43 : 52
     readonly property int panelWidth: 364
-    readonly property color text: AppearanceStore.palette.text
-    readonly property color muted: AppearanceStore.palette.muted
+    readonly property color text: _palette.text
+    readonly property color muted: _palette.muted
     readonly property int barInset: settings.barInset
     readonly property real textScale: settings.textScale / 100
     readonly property int barOffset: 12
-    readonly property real surfaceOpacity: AppearanceStore.palette.opacity
-    readonly property color surface: AppearanceStore.palette.surface
-    readonly property color card: AppearanceStore.palette.card
-    readonly property color recess: AppearanceStore.palette.recess
-    readonly property color outline: AppearanceStore.palette.outline
-    readonly property list<color> stops: AppearanceStore.palette.stops
+    readonly property real surfaceOpacity: _palette.opacity
+    readonly property color surface: _palette.surface
+    readonly property color card: _palette.card
+    readonly property color recess: _palette.recess
+    readonly property color outline: _palette.outline
+    readonly property list<color> stops: _palette.stops
     readonly property color accent: stops[settings.accentIndex]
+    readonly property list<int> _windowOrder: [0, 2, 3, 1]
     function windowColor(index: int): color {
-        return stops[[0, 2, 3, 1][Math.max(0, index) % 4]];
+        return stops[_windowOrder[Math.max(0, index) % 4]];
     }
     function at(position: real): color {
         const scaled = Math.max(0, Math.min(1, position)) * 3;

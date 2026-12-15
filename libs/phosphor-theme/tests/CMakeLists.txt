@@ -58,6 +58,22 @@ target_compile_definitions(test_materialroles
     PRIVATE PHOSPHORTHEME_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 phosphortheme_add_test(test_matugenrunner)
 phosphortheme_add_test(test_fontfaces)
+phosphortheme_add_test(test_theme_benchmark)
+
+# Unit tests for internal QObject-free ThemeCore routines (compiled directly
+# because PhosphorTheme hides internal symbols).
+add_executable(test_themecore test_themecore.cpp ../src/themecore.cpp)
+target_compile_features(test_themecore PRIVATE cxx_std_20)
+target_link_libraries(test_themecore
+    PRIVATE
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Test
+)
+add_test(NAME test_themecore COMMAND test_themecore)
+phosphor_apply_test_isolation(test_themecore)
+set_property(TEST test_themecore APPEND PROPERTY LABELS "phosphortheme")
+phosphor_append_test_environment(test_themecore "QT_QPA_PLATFORM=offscreen")
 
 # QtQuickTest harness for the QML-side singletons (Spectrum's ramp sampling
 # and its clamps). Separate from the C++ tests above because it needs a QML

@@ -14,105 +14,118 @@
 #include <PhosphorTheme/IThemeService.h>
 
 #include <QColor>
-#include <QLatin1String>
+#include <QLatin1StringView>
+
+#include <array>
+#include <cstdint>
 
 namespace PhosphorTheme::detail {
 
-QVariantMap defaultDarkPalette()
+namespace {
+
+struct DefaultTokenEntry
 {
-    QVariantMap p;
+    QLatin1StringView name;
+    uint32_t argb;
+};
 
-    // The 50 Material 3 roles. The values are [roles.dark] of
-    // palette/phosphor.toml in the branding repository.
-
+// The 50 Material 3 roles, 7 status colors, and 4 brand stops as packed ARGB32
+// constants so defaultDarkPalette() never hex-parses strings at runtime.
+constexpr std::array<DefaultTokenEntry, 61> kDefaultDarkTokens{{
     // Surfaces, from the back forward: void, abyss, navy, then the lifted steps.
-    // on_surface_variant is the muted text color of chrome that must not
-    // compete with content.
-    p.insert(QLatin1String(TokenNames::Background), QColor(QLatin1String("#050916")));
-    p.insert(QLatin1String(TokenNames::OnBackground), QColor(QLatin1String("#E6EDFF")));
-    p.insert(QLatin1String(TokenNames::Surface), QColor(QLatin1String("#0B1730")));
-    p.insert(QLatin1String(TokenNames::SurfaceDim), QColor(QLatin1String("#050916")));
-    p.insert(QLatin1String(TokenNames::SurfaceBright), QColor(QLatin1String("#1E293B")));
-    p.insert(QLatin1String(TokenNames::SurfaceContainerLowest), QColor(QLatin1String("#03060F")));
-    p.insert(QLatin1String(TokenNames::SurfaceContainerLow), QColor(QLatin1String("#050916")));
-    p.insert(QLatin1String(TokenNames::SurfaceContainer), QColor(QLatin1String("#070F22")));
-    p.insert(QLatin1String(TokenNames::SurfaceContainerHigh), QColor(QLatin1String("#101A36")));
-    p.insert(QLatin1String(TokenNames::SurfaceContainerHighest), QColor(QLatin1String("#18244A")));
-    p.insert(QLatin1String(TokenNames::SurfaceVariant), QColor(QLatin1String("#1E293B")));
-    p.insert(QLatin1String(TokenNames::OnSurface), QColor(QLatin1String("#E6EDFF")));
-    p.insert(QLatin1String(TokenNames::OnSurfaceVariant), QColor(QLatin1String("#94A3B8")));
-    p.insert(QLatin1String(TokenNames::SurfaceTint), QColor(QLatin1String("#3B82F6")));
-    p.insert(QLatin1String(TokenNames::InverseSurface), QColor(QLatin1String("#E6EDFF")));
-    p.insert(QLatin1String(TokenNames::InverseOnSurface), QColor(QLatin1String("#0B1730")));
+    {QLatin1StringView(TokenNames::Background), 0xFF050916u},
+    {QLatin1StringView(TokenNames::OnBackground), 0xFFE6EDFFu},
+    {QLatin1StringView(TokenNames::Surface), 0xFF0B1730u},
+    {QLatin1StringView(TokenNames::SurfaceDim), 0xFF050916u},
+    {QLatin1StringView(TokenNames::SurfaceBright), 0xFF1E293Bu},
+    {QLatin1StringView(TokenNames::SurfaceContainerLowest), 0xFF03060Fu},
+    {QLatin1StringView(TokenNames::SurfaceContainerLow), 0xFF050916u},
+    {QLatin1StringView(TokenNames::SurfaceContainer), 0xFF070F22u},
+    {QLatin1StringView(TokenNames::SurfaceContainerHigh), 0xFF101A36u},
+    {QLatin1StringView(TokenNames::SurfaceContainerHighest), 0xFF18244Au},
+    {QLatin1StringView(TokenNames::SurfaceVariant), 0xFF1E293Bu},
+    {QLatin1StringView(TokenNames::OnSurface), 0xFFE6EDFFu},
+    {QLatin1StringView(TokenNames::OnSurfaceVariant), 0xFF94A3B8u},
+    {QLatin1StringView(TokenNames::SurfaceTint), 0xFF3B82F6u},
+    {QLatin1StringView(TokenNames::InverseSurface), 0xFFE6EDFFu},
+    {QLatin1StringView(TokenNames::InverseOnSurface), 0xFF0B1730u},
 
     // Primary (blue-500).
-    p.insert(QLatin1String(TokenNames::Primary), QColor(QLatin1String("#3B82F6")));
-    p.insert(QLatin1String(TokenNames::OnPrimary), QColor(QLatin1String("#F0F9FF")));
-    p.insert(QLatin1String(TokenNames::PrimaryContainer), QColor(QLatin1String("#1E3A8A")));
-    p.insert(QLatin1String(TokenNames::OnPrimaryContainer), QColor(QLatin1String("#DBEAFE")));
-    p.insert(QLatin1String(TokenNames::InversePrimary), QColor(QLatin1String("#60A5FA")));
+    {QLatin1StringView(TokenNames::Primary), 0xFF3B82F6u},
+    {QLatin1StringView(TokenNames::OnPrimary), 0xFFF0F9FFu},
+    {QLatin1StringView(TokenNames::PrimaryContainer), 0xFF1E3A8Au},
+    {QLatin1StringView(TokenNames::OnPrimaryContainer), 0xFFDBEAFEu},
+    {QLatin1StringView(TokenNames::InversePrimary), 0xFF60A5FAu},
 
     // Secondary (purple-500).
-    p.insert(QLatin1String(TokenNames::Secondary), QColor(QLatin1String("#A855F7")));
-    p.insert(QLatin1String(TokenNames::OnSecondary), QColor(QLatin1String("#FAF5FF")));
-    p.insert(QLatin1String(TokenNames::SecondaryContainer), QColor(QLatin1String("#581C87")));
-    p.insert(QLatin1String(TokenNames::OnSecondaryContainer), QColor(QLatin1String("#F3E8FF")));
+    {QLatin1StringView(TokenNames::Secondary), 0xFFA855F7u},
+    {QLatin1StringView(TokenNames::OnSecondary), 0xFFFAF5FFu},
+    {QLatin1StringView(TokenNames::SecondaryContainer), 0xFF581C87u},
+    {QLatin1StringView(TokenNames::OnSecondaryContainer), 0xFFF3E8FFu},
 
     // Tertiary (cyan-400).
-    p.insert(QLatin1String(TokenNames::Tertiary), QColor(QLatin1String("#22D3EE")));
-    p.insert(QLatin1String(TokenNames::OnTertiary), QColor(QLatin1String("#ECFEFF")));
-    p.insert(QLatin1String(TokenNames::TertiaryContainer), QColor(QLatin1String("#164E63")));
-    p.insert(QLatin1String(TokenNames::OnTertiaryContainer), QColor(QLatin1String("#CFFAFE")));
+    {QLatin1StringView(TokenNames::Tertiary), 0xFF22D3EEu},
+    {QLatin1StringView(TokenNames::OnTertiary), 0xFFECFEFFu},
+    {QLatin1StringView(TokenNames::TertiaryContainer), 0xFF164E63u},
+    {QLatin1StringView(TokenNames::OnTertiaryContainer), 0xFFCFFAFEu},
 
-    // Fixed accents. Each one is the matugen 4.2 scheme-fidelity value for its
-    // brand accent as the seed.
-    p.insert(QLatin1String(TokenNames::PrimaryFixed), QColor(QLatin1String("#D8E2FF")));
-    p.insert(QLatin1String(TokenNames::PrimaryFixedDim), QColor(QLatin1String("#ADC6FF")));
-    p.insert(QLatin1String(TokenNames::OnPrimaryFixed), QColor(QLatin1String("#001A42")));
-    p.insert(QLatin1String(TokenNames::OnPrimaryFixedVariant), QColor(QLatin1String("#004395")));
-    p.insert(QLatin1String(TokenNames::SecondaryFixed), QColor(QLatin1String("#F0DBFF")));
-    p.insert(QLatin1String(TokenNames::SecondaryFixedDim), QColor(QLatin1String("#DDB7FF")));
-    p.insert(QLatin1String(TokenNames::OnSecondaryFixed), QColor(QLatin1String("#2C0051")));
-    p.insert(QLatin1String(TokenNames::OnSecondaryFixedVariant), QColor(QLatin1String("#6900B3")));
-    p.insert(QLatin1String(TokenNames::TertiaryFixed), QColor(QLatin1String("#A2EEFF")));
-    p.insert(QLatin1String(TokenNames::TertiaryFixedDim), QColor(QLatin1String("#2FD9F4")));
-    p.insert(QLatin1String(TokenNames::OnTertiaryFixed), QColor(QLatin1String("#001F25")));
-    p.insert(QLatin1String(TokenNames::OnTertiaryFixedVariant), QColor(QLatin1String("#004E5A")));
+    // Fixed accents (matugen 4.2 scheme-fidelity values).
+    {QLatin1StringView(TokenNames::PrimaryFixed), 0xFFD8E2FFu},
+    {QLatin1StringView(TokenNames::PrimaryFixedDim), 0xFFADC6FFu},
+    {QLatin1StringView(TokenNames::OnPrimaryFixed), 0xFF001A42u},
+    {QLatin1StringView(TokenNames::OnPrimaryFixedVariant), 0xFF004395u},
+    {QLatin1StringView(TokenNames::SecondaryFixed), 0xFFF0DBFFu},
+    {QLatin1StringView(TokenNames::SecondaryFixedDim), 0xFFDDB7FFu},
+    {QLatin1StringView(TokenNames::OnSecondaryFixed), 0xFF2C0051u},
+    {QLatin1StringView(TokenNames::OnSecondaryFixedVariant), 0xFF6900B3u},
+    {QLatin1StringView(TokenNames::TertiaryFixed), 0xFFA2EEFFu},
+    {QLatin1StringView(TokenNames::TertiaryFixedDim), 0xFF2FD9F4u},
+    {QLatin1StringView(TokenNames::OnTertiaryFixed), 0xFF001F25u},
+    {QLatin1StringView(TokenNames::OnTertiaryFixedVariant), 0xFF004E5Au},
 
     // Error (rose-500).
-    p.insert(QLatin1String(TokenNames::Error), QColor(QLatin1String("#F43F5E")));
-    p.insert(QLatin1String(TokenNames::OnError), QColor(QLatin1String("#FFF1F2")));
-    p.insert(QLatin1String(TokenNames::ErrorContainer), QColor(QLatin1String("#881337")));
-    p.insert(QLatin1String(TokenNames::OnErrorContainer), QColor(QLatin1String("#FFE4E6")));
+    {QLatin1StringView(TokenNames::Error), 0xFFF43F5Eu},
+    {QLatin1StringView(TokenNames::OnError), 0xFFFFF1F2u},
+    {QLatin1StringView(TokenNames::ErrorContainer), 0xFF881337u},
+    {QLatin1StringView(TokenNames::OnErrorContainer), 0xFFFFE4E6u},
 
-    // Outline: blue against navy for an active focus ring, the dimmer
-    // primary_container for an inactive separator. Then shadow and scrim.
-    p.insert(QLatin1String(TokenNames::Outline), QColor(QLatin1String("#3B82F6")));
-    p.insert(QLatin1String(TokenNames::OutlineVariant), QColor(QLatin1String("#1E3A8A")));
-    p.insert(QLatin1String(TokenNames::Shadow), QColor(QLatin1String("#000000")));
-    p.insert(QLatin1String(TokenNames::Scrim), QColor(QLatin1String("#000000")));
+    // Outline, shadow, and scrim.
+    {QLatin1StringView(TokenNames::Outline), 0xFF3B82F6u},
+    {QLatin1StringView(TokenNames::OutlineVariant), 0xFF1E3A8Au},
+    {QLatin1StringView(TokenNames::Shadow), 0xFF000000u},
+    {QLatin1StringView(TokenNames::Scrim), 0xFF000000u},
 
     // The seed of the scheme, the brand blue.
-    p.insert(QLatin1String(TokenNames::SourceColor), QColor(QLatin1String("#3B82F6")));
+    {QLatin1StringView(TokenNames::SourceColor), 0xFF3B82F6u},
 
     // Status, ANSI 16 standard + bright variants.
-    p.insert(QLatin1String(TokenNames::Success), QColor(QLatin1String("#10B981")));
-    p.insert(QLatin1String(TokenNames::SuccessBright), QColor(QLatin1String("#34D399")));
-    p.insert(QLatin1String(TokenNames::Warning), QColor(QLatin1String("#FBBF24")));
-    p.insert(QLatin1String(TokenNames::WarningBright), QColor(QLatin1String("#FCD34D")));
-    p.insert(QLatin1String(TokenNames::ErrorBright), QColor(QLatin1String("#FB7185")));
-    p.insert(QLatin1String(TokenNames::Info), QColor(QLatin1String("#22D3EE")));
-    p.insert(QLatin1String(TokenNames::InfoBright), QColor(QLatin1String("#67E8F9")));
+    {QLatin1StringView(TokenNames::Success), 0xFF10B981u},
+    {QLatin1StringView(TokenNames::SuccessBright), 0xFF34D399u},
+    {QLatin1StringView(TokenNames::Warning), 0xFFFBBF24u},
+    {QLatin1StringView(TokenNames::WarningBright), 0xFFFCD34Du},
+    {QLatin1StringView(TokenNames::ErrorBright), 0xFFFB7185u},
+    {QLatin1StringView(TokenNames::Info), 0xFF22D3EEu},
+    {QLatin1StringView(TokenNames::InfoBright), 0xFF67E8F9u},
 
-    // Brand-gradient stops, cyan → blue → purple → rose, the signature
-    // four-color sweep used on connected-corner accents and shader
-    // backgrounds.
-    p.insert(QLatin1String(TokenNames::BrandStop0), QColor(QLatin1String("#22D3EE")));
-    p.insert(QLatin1String(TokenNames::BrandStop1), QColor(QLatin1String("#3B82F6")));
-    p.insert(QLatin1String(TokenNames::BrandStop2), QColor(QLatin1String("#A855F7")));
-    p.insert(QLatin1String(TokenNames::BrandStop3), QColor(QLatin1String("#F43F5E")));
+    // Brand-gradient stops: cyan -> blue -> purple -> rose.
+    {QLatin1StringView(TokenNames::BrandStop0), 0xFF22D3EEu},
+    {QLatin1StringView(TokenNames::BrandStop1), 0xFF3B82F6u},
+    {QLatin1StringView(TokenNames::BrandStop2), 0xFFA855F7u},
+    {QLatin1StringView(TokenNames::BrandStop3), 0xFFF43F5Eu},
+}};
 
-    return p;
+} // namespace
+
+QVariantMap defaultDarkPalette()
+{
+    static const QVariantMap kCached = [] {
+        QVariantMap p;
+        for (const DefaultTokenEntry& entry : kDefaultDarkTokens) {
+            p.insert(QString(entry.name), QColor::fromRgba(entry.argb));
+        }
+        return p;
+    }();
+    return kCached;
 }
 
 } // namespace PhosphorTheme::detail

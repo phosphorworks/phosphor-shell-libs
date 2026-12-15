@@ -46,7 +46,6 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QLatin1String>
-#include <QSet>
 #include <QString>
 #include <QTimer>
 
@@ -326,10 +325,14 @@ void PaletteStore::dropWatcherAndClearSourcePath()
         m_sourcePath.clear();
     }
     m_reloadDebounce->stop();
-    // QFileSystemWatcher::removePaths tolerates an empty list, so no
-    // pre-check needed: hand it whatever it currently tracks.
-    m_watcher->removePaths(m_watcher->files());
-    m_watcher->removePaths(m_watcher->directories());
+    const QStringList trackedFiles = m_watcher->files();
+    if (!trackedFiles.isEmpty()) {
+        m_watcher->removePaths(trackedFiles);
+    }
+    const QStringList trackedDirs = m_watcher->directories();
+    if (!trackedDirs.isEmpty()) {
+        m_watcher->removePaths(trackedDirs);
+    }
     if (sourcePathWasSet) {
         Q_EMIT sourcePathChanged();
     }
@@ -628,46 +631,14 @@ void PaletteStore::resetToDefaults()
     // loadFromJson's path. See dropWatcherAndClearSourcePath.
     dropWatcherAndClearSourcePath();
 
-    // True replace-with-defaults: drop any user-extended tokens
-    // that aren't part of the canonical default set, then apply
-    // the defaults. The previous implementation did
-    // `m_palette.clear(); applyPalette(defaults);` which always
-    // fired paletteChanged because every insert into the empty map
-    // looked like a fresh change — even when resetToDefaults was
-    // called on a store already holding exactly the defaults. The
-    // contract is "no paletteChanged unless the palette actually
-    // changed", so compute the diff honestly.
+    // Replace the palette with defaults when the maps differ. Both maps hold
+    // normalized QColor values, so equality checks every key in one pass.
     const QVariantMap defaults = detail::defaultDarkPalette();
-
-    // Drop any token in the current palette that's absent from the
-    // defaults (matugen-extended brand_*, hand-edited custom keys).
-    // Track whether a key was actually removed so we can decide
-    // whether to emit paletteChanged when applyPalette below
-    // happens to be a no-op (store was already at defaults).
-    bool droppedExtras = false;
-    QSet<QString> defaultsKeys;
-    defaultsKeys.reserve(defaults.size());
-    for (auto it = defaults.constBegin(); it != defaults.constEnd(); ++it) {
-        defaultsKeys.insert(it.key());
+    if (m_palette == defaults) {
+        return;
     }
-    const QList<QString> existingKeys = m_palette.keys();
-    for (const QString& key : existingKeys) {
-        if (!defaultsKeys.contains(key)) {
-            m_palette.remove(key);
-            droppedExtras = true;
-        }
-    }
-
-    // applyPalette returns whether it emitted paletteChanged. If
-    // it didn't (store already at defaults for every default key)
-    // but we dropped at least one extra key above, we still need
-    // to fire paletteChanged because the palette observably
-    // changed. Reading the return value avoids the previous
-    // connect/lambda/disconnect dance to observe the emit.
-    const bool applyEmitted = applyPalette(defaults);
-    if (droppedExtras && !applyEmitted) {
-        Q_EMIT paletteChanged();
-    }
+    m_palette = defaults;
+    Q_EMIT paletteChanged();
 }
 
 QString PaletteStore::sourcePath() const
@@ -675,17 +646,9 @@ QString PaletteStore::sourcePath() const
     return m_sourcePath;
 }
 
-// Merge incoming tokens over the current palette. The watcher-drop
-// side effect that used to live here moved into the dedicated
-// dropWatcherAndClearSourcePath() helper — applyPalette is now
-// purely a token-merge primitive with no watcher coupling.
-//
-// Returns true iff at least one stored value changed (i.e.
-// paletteChanged was emitted). resetToDefaults reads the return
-// value to decide whether it needs to fire paletteChanged itself
-// for an "extras dropped but defaults already in place" case,
-// without resorting to a transient signal-spy connection to detect
-// the emit.
+// Merge incoming tokens over the current palette without touching watcher
+// state. Returns true when at least one stored color changed and
+// paletteChanged fired.
 bool PaletteStore::applyPalette(const QVariantMap& tokens)
 {
     // Merge over the current palette: tokens absent from the new payload
@@ -717,10 +680,10 @@ bool PaletteStore::applyPalette(const QVariantMap& tokens)
         if (!c.isValid()) {
             continue;
         }
-        const QVariant normalised = QVariant::fromValue(c);
         const auto existing = m_palette.constFind(it.key());
-        if (existing == m_palette.constEnd() || existing.value() != normalised) {
-            m_palette.insert(it.key(), normalised);
+        if (existing == m_palette.constEnd() || existing.value().userType() != QMetaType::QColor
+            || existing.value().value<QColor>() != c) {
+            m_palette.insert(it.key(), QVariant::fromValue(c));
             changed = true;
         }
     }

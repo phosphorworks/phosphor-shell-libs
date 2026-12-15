@@ -4,9 +4,11 @@
 #include <PhosphorTheme/IThemeService.h>
 #include <PhosphorTheme/ShellPalette.h>
 #include "phosphortheme_logging.h"
+#include "themecore.h"
 #include <QDir>
 #include <QCoreApplication>
 #include <QColor>
+#include <QHash>
 #include <QPointer>
 #include <QQmlEngine>
 #include <QImageReader>
@@ -17,28 +19,125 @@
 #include <QJSValue>
 #include <QSaveFile>
 #include <QLockFile>
-#include <QRegularExpression>
 #include <QSet>
+#include <array>
 #include <cmath>
+#include <cstdint>
 
 namespace PhosphorTheme {
 namespace {
-bool validTrayPreferenceKey(const QString& key)
-{
-    if (key.isEmpty() || key.size() > 512)
-        return false;
-    for (const auto c : key.toUcs4()) {
-        if (!QChar::isPrint(c))
-            return false;
-    }
-    return true;
-}
 QString& singletonPathStorage()
 {
     static QString path;
     return path;
 }
+
+const QHash<QString, QStringList>& enumSchema()
+{
+    static const QHash<QString, QStringList> kEnums{
+        {QStringLiteral("trayIcons"), {QStringLiteral("symbolic"), QStringLiteral("color")}},
+        {QStringLiteral("statsStyle"), {QStringLiteral("traces"), QStringLiteral("meters"), QStringLiteral("numbers")}},
+        {QStringLiteral("statsMemoryUnit"), {QStringLiteral("percent"), QStringLiteral("used")}},
+        {QStringLiteral("surfaceEffect"), {QStringLiteral("none"), QStringLiteral("glass"), QStringLiteral("motes")}},
+        {QStringLiteral("presentation"), {QStringLiteral("navigator"), QStringLiteral("stage")}},
+        {QStringLiteral("palette"),
+         {QStringLiteral("spectrum"), QStringLiteral("wallpaper"), QStringLiteral("ember"), QStringLiteral("library")}},
+        {QStringLiteral("material"), {QStringLiteral("glass"), QStringLiteral("solid"), QStringLiteral("light")}},
+        {QStringLiteral("darkMaterial"), {QStringLiteral("glass"), QStringLiteral("solid")}},
+        {QStringLiteral("edge"), {QStringLiteral("top"), QStringLiteral("bottom")}},
+        {QStringLiteral("density"), {QStringLiteral("comfortable"), QStringLiteral("compact")}},
+        {QStringLiteral("notificationGrouping"), {QStringLiteral("app"), QStringLiteral("time")}},
+        {QStringLiteral("lockLayout"), {QStringLiteral("split"), QStringLiteral("centered")}},
+        {QStringLiteral("visualizer"),
+         {QStringLiteral("ribbon"), QStringLiteral("bars"), QStringLiteral("halo"), QStringLiteral("off")}},
+    };
+    return kEnums;
 }
+
+int statusIdIndex(QStringView id) noexcept
+{
+    static constexpr std::array<QLatin1StringView, 9> kStatusIds{
+        QLatin1StringView("wifi"),    QLatin1StringView("audio"),      QLatin1StringView("bluetooth"),
+        QLatin1StringView("battery"), QLatin1StringView("microphone"), QLatin1StringView("nightlight"),
+        QLatin1StringView("focus"),   QLatin1StringView("airplane"),   QLatin1StringView("power"),
+    };
+    for (int i = 0; i < static_cast<int>(kStatusIds.size()); ++i) {
+        if (id == kStatusIds[static_cast<std::size_t>(i)]) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int statsMetricIndex(QStringView metric) noexcept
+{
+    static constexpr std::array<QLatin1StringView, 5> kMetrics{
+        QLatin1StringView("cpu"),     QLatin1StringView("gpu"),     QLatin1StringView("memory"),
+        QLatin1StringView("network"), QLatin1StringView("storage"),
+    };
+    for (int i = 0; i < static_cast<int>(kMetrics.size()); ++i) {
+        if (metric == kMetrics[static_cast<std::size_t>(i)]) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+bool isValidStatusPolicy(QStringView value) noexcept
+{
+    return value == QLatin1StringView("always") || value == QLatin1StringView("auto")
+        || value == QLatin1StringView("hidden");
+}
+
+bool isValidTrayPolicy(QStringView value) noexcept
+{
+    return value == QLatin1StringView("pinned") || value == QLatin1StringView("auto")
+        || value == QLatin1StringView("overflow") || value == QLatin1StringView("hidden");
+}
+
+bool isValidWallpaperFit(QStringView value) noexcept
+{
+    return value == QLatin1StringView("fill") || value == QLatin1StringView("fit")
+        || value == QLatin1StringView("stretch") || value == QLatin1StringView("center");
+}
+
+struct PresetSignature
+{
+    QLatin1StringView name;
+    QLatin1StringView palette;
+    QLatin1StringView material;
+    QLatin1StringView density;
+    int radius;
+    int gap;
+    bool glow;
+    bool media;
+    QLatin1StringView edge;
+};
+
+constexpr std::array<PresetSignature, 3> kPresetSignatures{{
+    {QLatin1StringView("phosphor"), QLatin1StringView("spectrum"), QLatin1StringView("glass"),
+     QLatin1StringView("comfortable"), 18, 16, true, true, QLatin1StringView("top")},
+    {QLatin1StringView("paper"), QLatin1StringView("wallpaper"), QLatin1StringView("light"),
+     QLatin1StringView("comfortable"), 24, 22, false, true, QLatin1StringView("top")},
+    {QLatin1StringView("ember"), QLatin1StringView("ember"), QLatin1StringView("solid"), QLatin1StringView("compact"),
+     8, 10, false, false, QLatin1StringView("bottom")},
+}};
+
+QVariantMap buildPresetMap(const PresetSignature& sig, const QVariantMap& base)
+{
+    QVariantMap next = base;
+    next[QStringLiteral("palette")] = QString(sig.palette);
+    next[QStringLiteral("material")] = QString(sig.material);
+    next[QStringLiteral("density")] = QString(sig.density);
+    next[QStringLiteral("radius")] = sig.radius;
+    next[QStringLiteral("gap")] = sig.gap;
+    next[QStringLiteral("glow")] = sig.glow;
+    next[QStringLiteral("media")] = sig.media;
+    next[QStringLiteral("edge")] = QString(sig.edge);
+    return next;
+}
+
+} // namespace
 void AppearanceStore::setSingletonPath(const QString& path)
 {
     singletonPathStorage() = path;
@@ -58,75 +157,77 @@ AppearanceStore* AppearanceStore::create(QQmlEngine*, QJSEngine*)
 
 QVariantMap AppearanceStore::defaults()
 {
-    return {{QStringLiteral("presentation"), QStringLiteral("navigator")},
-            {QStringLiteral("uiFont"), QString()},
-            {QStringLiteral("monoFont"), QString()},
-            {QStringLiteral("barLayout"),
-             QVariantMap{{QStringLiteral("left"),
-                          QVariantList{QVariantList{QStringLiteral("launcher")},
-                                       QVariantList{QStringLiteral("focusedapp"), QStringLiteral("media")}}},
-                         {QStringLiteral("center"),
-                          QVariantList{QVariantList{QStringLiteral("placementmap"), QStringLiteral("workspaces")}}},
-                         {QStringLiteral("right"),
-                          QVariantList{QVariantList{QStringLiteral("tray"), QStringLiteral("systemmetrics"),
-                                                    QStringLiteral("notification"), QStringLiteral("controlcenter"),
-                                                    QStringLiteral("clock"), QStringLiteral("power")}}}}},
-            {QStringLiteral("wallpapers"), QVariantMap{}},
-            {QStringLiteral("wallpaperColors"),
-             QVariantList{QStringLiteral("#919dcc"), QStringLiteral("#aca0d7"), QStringLiteral("#c0a5bd"),
-                          QStringLiteral("#d4b8b5")}},
-            {QStringLiteral("accentIndex"), 1},
-            {QStringLiteral("textScale"), 100},
-            {QStringLiteral("barInset"), 16},
-            {QStringLiteral("surfaceEffect"), QStringLiteral("none")},
-            {QStringLiteral("palette"), QStringLiteral("spectrum")},
-            {QStringLiteral("libraryPaletteName"), QString()},
-            {QStringLiteral("libraryPalette"), QVariantMap{}},
-            {QStringLiteral("material"), QStringLiteral("glass")},
-            {QStringLiteral("followSystemColorScheme"), false},
-            {QStringLiteral("darkMaterial"), QStringLiteral("glass")},
-            {QStringLiteral("edge"), QStringLiteral("top")},
-            {QStringLiteral("density"), QStringLiteral("comfortable")},
-            {QStringLiteral("radius"), 18},
-            {QStringLiteral("gap"), 16},
-            {QStringLiteral("glow"), true},
-            {QStringLiteral("motion"), true},
-            {QStringLiteral("surfacePacks"), false},
-            {QStringLiteral("desktopStyle"), true},
-            {QStringLiteral("media"), true},
-            {QStringLiteral("notificationGrouping"), QStringLiteral("app")},
-            {QStringLiteral("notificationPreviews"), true},
-            {QStringLiteral("lockLayout"), QStringLiteral("split")},
-            {QStringLiteral("lockMedia"), false},
-            {QStringLiteral("lockNotifications"), true},
-            {QStringLiteral("statsStyle"), QStringLiteral("traces")},
-            {QStringLiteral("statsMetrics"),
-             QVariantList{QStringLiteral("cpu"), QStringLiteral("gpu"), QStringLiteral("memory")}},
-            {QStringLiteral("statsMemoryUnit"), QStringLiteral("percent")},
-            {QStringLiteral("statsInterval"), 2},
-            {QStringLiteral("statsGpuId"), QString()},
-            {QStringLiteral("trayIcons"), QStringLiteral("symbolic")},
-            {QStringLiteral("trayLimit"), 2},
-            {QStringLiteral("trayAttention"), true},
-            {QStringLiteral("trayOrder"), QVariantList{}},
-            {QStringLiteral("trayVisibility"), QVariantMap{}},
-            {QStringLiteral("statusOrder"),
-             QVariantList{QStringLiteral("wifi"), QStringLiteral("audio"), QStringLiteral("bluetooth"),
-                          QStringLiteral("battery"), QStringLiteral("microphone"), QStringLiteral("nightlight"),
-                          QStringLiteral("focus"), QStringLiteral("airplane"), QStringLiteral("power")}},
-            {QStringLiteral("statusVisibility"),
-             QVariantMap{{QStringLiteral("wifi"), QStringLiteral("always")},
-                         {QStringLiteral("audio"), QStringLiteral("always")},
-                         {QStringLiteral("bluetooth"), QStringLiteral("hidden")},
-                         {QStringLiteral("battery"), QStringLiteral("auto")},
-                         {QStringLiteral("microphone"), QStringLiteral("auto")},
-                         {QStringLiteral("nightlight"), QStringLiteral("hidden")},
-                         {QStringLiteral("focus"), QStringLiteral("auto")},
-                         {QStringLiteral("airplane"), QStringLiteral("auto")},
-                         {QStringLiteral("power"), QStringLiteral("hidden")}}},
-            {QStringLiteral("statusLimit"), 4},
-            {QStringLiteral("statusBatteryPercent"), true},
-            {QStringLiteral("visualizer"), QStringLiteral("ribbon")}};
+    static const QVariantMap kDefaults{
+        {QStringLiteral("presentation"), QStringLiteral("navigator")},
+        {QStringLiteral("uiFont"), QString()},
+        {QStringLiteral("monoFont"), QString()},
+        {QStringLiteral("barLayout"),
+         QVariantMap{{QStringLiteral("left"),
+                      QVariantList{QVariantList{QStringLiteral("launcher")},
+                                   QVariantList{QStringLiteral("focusedapp"), QStringLiteral("media")}}},
+                     {QStringLiteral("center"),
+                      QVariantList{QVariantList{QStringLiteral("placementmap"), QStringLiteral("workspaces")}}},
+                     {QStringLiteral("right"),
+                      QVariantList{QVariantList{QStringLiteral("tray"), QStringLiteral("systemmetrics"),
+                                                QStringLiteral("notification"), QStringLiteral("controlcenter"),
+                                                QStringLiteral("clock"), QStringLiteral("power")}}}}},
+        {QStringLiteral("wallpapers"), QVariantMap{}},
+        {QStringLiteral("wallpaperColors"),
+         QVariantList{QStringLiteral("#919dcc"), QStringLiteral("#aca0d7"), QStringLiteral("#c0a5bd"),
+                      QStringLiteral("#d4b8b5")}},
+        {QStringLiteral("accentIndex"), 1},
+        {QStringLiteral("textScale"), 100},
+        {QStringLiteral("barInset"), 16},
+        {QStringLiteral("surfaceEffect"), QStringLiteral("none")},
+        {QStringLiteral("palette"), QStringLiteral("spectrum")},
+        {QStringLiteral("libraryPaletteName"), QString()},
+        {QStringLiteral("libraryPalette"), QVariantMap{}},
+        {QStringLiteral("material"), QStringLiteral("glass")},
+        {QStringLiteral("followSystemColorScheme"), false},
+        {QStringLiteral("darkMaterial"), QStringLiteral("glass")},
+        {QStringLiteral("edge"), QStringLiteral("top")},
+        {QStringLiteral("density"), QStringLiteral("comfortable")},
+        {QStringLiteral("radius"), 18},
+        {QStringLiteral("gap"), 16},
+        {QStringLiteral("glow"), true},
+        {QStringLiteral("motion"), true},
+        {QStringLiteral("surfacePacks"), false},
+        {QStringLiteral("desktopStyle"), true},
+        {QStringLiteral("media"), true},
+        {QStringLiteral("notificationGrouping"), QStringLiteral("app")},
+        {QStringLiteral("notificationPreviews"), true},
+        {QStringLiteral("lockLayout"), QStringLiteral("split")},
+        {QStringLiteral("lockMedia"), false},
+        {QStringLiteral("lockNotifications"), true},
+        {QStringLiteral("statsStyle"), QStringLiteral("traces")},
+        {QStringLiteral("statsMetrics"),
+         QVariantList{QStringLiteral("cpu"), QStringLiteral("gpu"), QStringLiteral("memory")}},
+        {QStringLiteral("statsMemoryUnit"), QStringLiteral("percent")},
+        {QStringLiteral("statsInterval"), 2},
+        {QStringLiteral("statsGpuId"), QString()},
+        {QStringLiteral("trayIcons"), QStringLiteral("symbolic")},
+        {QStringLiteral("trayLimit"), 2},
+        {QStringLiteral("trayAttention"), true},
+        {QStringLiteral("trayOrder"), QVariantList{}},
+        {QStringLiteral("trayVisibility"), QVariantMap{}},
+        {QStringLiteral("statusOrder"),
+         QVariantList{QStringLiteral("wifi"), QStringLiteral("audio"), QStringLiteral("bluetooth"),
+                      QStringLiteral("battery"), QStringLiteral("microphone"), QStringLiteral("nightlight"),
+                      QStringLiteral("focus"), QStringLiteral("airplane"), QStringLiteral("power")}},
+        {QStringLiteral("statusVisibility"),
+         QVariantMap{{QStringLiteral("wifi"), QStringLiteral("always")},
+                     {QStringLiteral("audio"), QStringLiteral("always")},
+                     {QStringLiteral("bluetooth"), QStringLiteral("hidden")},
+                     {QStringLiteral("battery"), QStringLiteral("auto")},
+                     {QStringLiteral("microphone"), QStringLiteral("auto")},
+                     {QStringLiteral("nightlight"), QStringLiteral("hidden")},
+                     {QStringLiteral("focus"), QStringLiteral("auto")},
+                     {QStringLiteral("airplane"), QStringLiteral("auto")},
+                     {QStringLiteral("power"), QStringLiteral("hidden")}}},
+        {QStringLiteral("statusLimit"), 4},
+        {QStringLiteral("statusBatteryPercent"), true},
+        {QStringLiteral("visualizer"), QStringLiteral("ribbon")}};
+    return kDefaults;
 }
 AppearanceStore::AppearanceStore(QObject* parent)
     : AppearanceStore(singletonPath(), parent)
@@ -194,67 +295,59 @@ QVariantMap AppearanceStore::paletteFor(const QVariantMap& settings) const
 bool AppearanceStore::validate(const QVariantMap& values, QVariantMap& result)
 {
     result = defaults();
-    const QMap<QString, QStringList> enums{
-        {QStringLiteral("trayIcons"), {QStringLiteral("symbolic"), QStringLiteral("color")}},
-        {QStringLiteral("statsStyle"), {QStringLiteral("traces"), QStringLiteral("meters"), QStringLiteral("numbers")}},
-        {QStringLiteral("statsMemoryUnit"), {QStringLiteral("percent"), QStringLiteral("used")}},
-        {QStringLiteral("surfaceEffect"), {QStringLiteral("none"), QStringLiteral("glass"), QStringLiteral("motes")}},
-        {QStringLiteral("presentation"), {QStringLiteral("navigator"), QStringLiteral("stage")}},
-        {QStringLiteral("palette"),
-         {QStringLiteral("spectrum"), QStringLiteral("wallpaper"), QStringLiteral("ember"), QStringLiteral("library")}},
-        {QStringLiteral("material"), {QStringLiteral("glass"), QStringLiteral("solid"), QStringLiteral("light")}},
-        {QStringLiteral("darkMaterial"), {QStringLiteral("glass"), QStringLiteral("solid")}},
-        {QStringLiteral("edge"), {QStringLiteral("top"), QStringLiteral("bottom")}},
-        {QStringLiteral("density"), {QStringLiteral("comfortable"), QStringLiteral("compact")}},
-        {QStringLiteral("notificationGrouping"), {QStringLiteral("app"), QStringLiteral("time")}},
-        {QStringLiteral("lockLayout"), {QStringLiteral("split"), QStringLiteral("centered")}},
-        {QStringLiteral("visualizer"),
-         {QStringLiteral("ribbon"), QStringLiteral("bars"), QStringLiteral("halo"), QStringLiteral("off")}}};
+    const auto& enums = enumSchema();
     QSet<QString> trayKeys;
-    const auto statusIds = result.value(QStringLiteral("statusVisibility")).toMap().keys();
+    qsizetype variableJsonUpperBound = 0;
     for (auto it = values.cbegin(); it != values.cend(); ++it) {
-        if (!result.contains(it.key()))
+        const auto defaultIt = result.constFind(it.key());
+        if (defaultIt == result.constEnd())
             return false;
-        if (enums.contains(it.key())) {
-            if (it.value().metaType().id() != QMetaType::QString
-                || !enums.value(it.key()).contains(it.value().toString()))
+        const auto enumIt = enums.constFind(it.key());
+        if (enumIt != enums.constEnd()) {
+            if (it.value().metaType().id() != QMetaType::QString || !enumIt.value().contains(it.value().toString()))
                 return false;
         } else if (it.key() == QLatin1String("libraryPaletteName")) {
-            if (it.value().metaType().id() != QMetaType::QString || it.value().toString().size() > 80)
+            if (it.value().metaType().id() != QMetaType::QString
+                || !ThemeCore::isPrintableLimited(it.value().toString(), 80))
                 return false;
-            for (const auto c : it.value().toString()) {
-                if (!c.isPrint())
-                    return false;
-            }
         } else if (it.key() == QLatin1String("libraryPalette")) {
-            if (it.value().metaType().id() != QMetaType::QVariantMap || it.value().toMap().size() > MaxPaletteTokens)
+            if (it.value().metaType().id() != QMetaType::QVariantMap)
                 return false;
             const auto tokens = it.value().toMap();
-            static const QRegularExpression tokenName(QStringLiteral("^[a-z][a-z0-9_]{0,63}$"));
+            if (tokens.size() > MaxPaletteTokens)
+                return false;
             for (auto token = tokens.cbegin(); token != tokens.cend(); ++token) {
-                if (!tokenName.match(token.key()).hasMatch() || token.value().metaType().id() != QMetaType::QString
-                    || !QColor(token.value().toString()).isValid())
+                if (!ThemeCore::isValidPaletteTokenName(token.key())
+                    || token.value().metaType().id() != QMetaType::QString)
                     return false;
+                const QString colorText = token.value().toString();
+                if (!QColor(colorText).isValid())
+                    return false;
+                variableJsonUpperBound += 64 + (token.key().size() + colorText.size()) * 6;
             }
         } else if (it.key() == QLatin1String("statusOrder")) {
-            if (it.value().metaType().id() != QMetaType::QVariantList || it.value().toList().size() != statusIds.size())
+            if (it.value().metaType().id() != QMetaType::QVariantList)
                 return false;
-            QSet<QString> seen;
-            for (const auto& entry : it.value().toList()) {
-                const auto id = entry.toString();
-                if (entry.metaType().id() != QMetaType::QString || !statusIds.contains(id) || seen.contains(id))
+            const auto list = it.value().toList();
+            if (list.size() != 9)
+                return false;
+            uint16_t seenMask = 0;
+            for (const auto& entry : list) {
+                if (entry.metaType().id() != QMetaType::QString)
                     return false;
-                seen.insert(id);
+                const int idx = statusIdIndex(entry.toString());
+                if (idx < 0 || (seenMask & (1u << idx)) != 0u)
+                    return false;
+                seenMask |= static_cast<uint16_t>(1u << idx);
             }
         } else if (it.key() == QLatin1String("statusVisibility")) {
             if (it.value().metaType().id() != QMetaType::QVariantMap)
                 return false;
             const auto policies = it.value().toMap();
-            auto normalized = result.value(it.key()).toMap();
-            const QStringList allowed{QStringLiteral("always"), QStringLiteral("auto"), QStringLiteral("hidden")};
+            auto normalized = defaultIt.value().toMap();
             for (auto policy = policies.cbegin(); policy != policies.cend(); ++policy) {
-                if (!statusIds.contains(policy.key()) || policy.value().metaType().id() != QMetaType::QString
-                    || !allowed.contains(policy.value().toString()))
+                if (statusIdIndex(policy.key()) < 0 || policy.value().metaType().id() != QMetaType::QString
+                    || !isValidStatusPolicy(policy.value().toString()))
                     return false;
                 normalized[policy.key()] = policy.value();
             }
@@ -270,27 +363,38 @@ bool AppearanceStore::validate(const QVariantMap& values, QVariantMap& result)
             result[it.key()] = int(limit);
             continue;
         } else if (it.key() == QLatin1String("trayOrder")) {
-            if (it.value().metaType().id() != QMetaType::QVariantList || it.value().toList().size() > 256)
+            if (it.value().metaType().id() != QMetaType::QVariantList)
+                return false;
+            const auto list = it.value().toList();
+            if (list.size() > 256)
                 return false;
             QSet<QString> seen;
-            for (const auto& entry : it.value().toList()) {
+            seen.reserve(list.size());
+            for (const auto& entry : list) {
+                if (entry.metaType().id() != QMetaType::QString)
+                    return false;
                 const auto key = entry.toString();
-                if (entry.metaType().id() != QMetaType::QString || !validTrayPreferenceKey(key) || seen.contains(key))
+                if (!ThemeCore::isValidTrayPreferenceKey(key) || seen.contains(key))
                     return false;
                 seen.insert(key);
                 trayKeys.insert(key);
+                variableJsonUpperBound += 32 + key.size() * 6;
             }
         } else if (it.key() == QLatin1String("trayVisibility")) {
-            if (it.value().metaType().id() != QMetaType::QVariantMap || it.value().toMap().size() > 256)
+            if (it.value().metaType().id() != QMetaType::QVariantMap)
                 return false;
             const auto policies = it.value().toMap();
-            const QStringList allowed{QStringLiteral("pinned"), QStringLiteral("auto"), QStringLiteral("overflow"),
-                                      QStringLiteral("hidden")};
+            if (policies.size() > 256)
+                return false;
             for (auto policy = policies.cbegin(); policy != policies.cend(); ++policy) {
-                if (!validTrayPreferenceKey(policy.key()) || policy.value().metaType().id() != QMetaType::QString
-                    || !allowed.contains(policy.value().toString()))
+                if (!ThemeCore::isValidTrayPreferenceKey(policy.key())
+                    || policy.value().metaType().id() != QMetaType::QString)
+                    return false;
+                const QString policyValue = policy.value().toString();
+                if (!isValidTrayPolicy(policyValue))
                     return false;
                 trayKeys.insert(policy.key());
+                variableJsonUpperBound += 48 + (policy.key().size() + policyValue.size()) * 6;
             }
         } else if (it.key() == QLatin1String("trayLimit")) {
             const auto type = it.value().metaType().id();
@@ -305,20 +409,17 @@ bool AppearanceStore::validate(const QVariantMap& values, QVariantMap& result)
             const auto metrics = it.value().toList();
             if (metrics.isEmpty() || metrics.size() > 3)
                 return false;
-            const QStringList allowed{QStringLiteral("cpu"), QStringLiteral("gpu"), QStringLiteral("memory"),
-                                      QStringLiteral("network"), QStringLiteral("storage")};
-            QSet<QString> seen;
+            uint8_t seenMask = 0;
             for (const auto& metric : metrics) {
-                if (metric.metaType().id() != QMetaType::QString || !allowed.contains(metric.toString())
-                    || seen.contains(metric.toString()))
+                if (metric.metaType().id() != QMetaType::QString)
                     return false;
-                seen.insert(metric.toString());
+                const int idx = statsMetricIndex(metric.toString());
+                if (idx < 0 || (seenMask & (1u << idx)) != 0u)
+                    return false;
+                seenMask |= static_cast<uint8_t>(1u << idx);
             }
         } else if (it.key() == QLatin1String("statsGpuId")) {
-            if (it.value().metaType().id() != QMetaType::QString
-                || !QRegularExpression(QStringLiteral("^[a-zA-Z0-9_.:-]{0,80}$"))
-                        .match(it.value().toString())
-                        .hasMatch())
+            if (it.value().metaType().id() != QMetaType::QString || !ThemeCore::isValidGpuId(it.value().toString()))
                 return false;
         } else if (it.key() == QLatin1String("statsInterval")) {
             const auto type = it.value().metaType().id();
@@ -328,58 +429,79 @@ bool AppearanceStore::validate(const QVariantMap& values, QVariantMap& result)
             if (interval != 1 && interval != 2 && interval != 5)
                 return false;
         } else if (it.key() == QLatin1String("wallpapers")) {
-            if (it.value().metaType().id() != QMetaType::QVariantMap || it.value().toMap().size() > 32)
+            if (it.value().metaType().id() != QMetaType::QVariantMap)
                 return false;
             const auto wallpapers = it.value().toMap();
+            if (wallpapers.size() > 32)
+                return false;
+            static const QString kFit = QStringLiteral("fit");
+            static const QString kPath = QStringLiteral("path");
             for (auto wall = wallpapers.cbegin(); wall != wallpapers.cend(); ++wall) {
                 const auto entry = wall.value().toMap();
-                if (wall.key().size() > 128
-                    || entry.keys() != QStringList{QStringLiteral("fit"), QStringLiteral("path")}
-                    || entry.value(QStringLiteral("path")).metaType().id() != QMetaType::QString
-                    || entry.value(QStringLiteral("path")).toString().size() > 4096
-                    || !QFileInfo(entry.value(QStringLiteral("path")).toString()).isAbsolute()
-                    || !QStringList{QStringLiteral("fill"), QStringLiteral("fit"), QStringLiteral("stretch"),
-                                    QStringLiteral("center")}
-                            .contains(entry.value(QStringLiteral("fit")).toString()))
+                if (wall.key().size() > 128 || entry.size() != 2)
                     return false;
+                const auto pathIt = entry.constFind(kPath);
+                const auto fitIt = entry.constFind(kFit);
+                if (pathIt == entry.constEnd() || fitIt == entry.constEnd()
+                    || pathIt.value().metaType().id() != QMetaType::QString
+                    || fitIt.value().metaType().id() != QMetaType::QString)
+                    return false;
+                const QString pathText = pathIt.value().toString();
+                if (pathText.size() > 4096 || !QFileInfo(pathText).isAbsolute()
+                    || !isValidWallpaperFit(fitIt.value().toString()))
+                    return false;
+                variableJsonUpperBound += 128 + (wall.key().size() + pathText.size()) * 6;
             }
         } else if (it.key() == QLatin1String("wallpaperColors")) {
-            if (it.value().metaType().id() != QMetaType::QVariantList || it.value().toList().size() != 4)
+            if (it.value().metaType().id() != QMetaType::QVariantList)
                 return false;
-            for (const auto& color : it.value().toList()) {
-                if (color.metaType().id() != QMetaType::QString || !QColor(color.toString()).isValid())
+            const auto colors = it.value().toList();
+            if (colors.size() != 4)
+                return false;
+            for (const auto& color : colors) {
+                if (color.metaType().id() != QMetaType::QString)
                     return false;
+                const QString colorText = color.toString();
+                if (!QColor(colorText).isValid())
+                    return false;
+                variableJsonUpperBound += 32 + colorText.size() * 6;
             }
         } else if (it.key() == QLatin1String("barLayout")) {
             if (it.value().metaType().id() != QMetaType::QVariantMap)
                 return false;
             const auto layout = it.value().toMap();
-            if (layout.keys() != QStringList{QStringLiteral("center"), QStringLiteral("left"), QStringLiteral("right")})
+            if (layout.size() != 3 || !layout.contains(QStringLiteral("center"))
+                || !layout.contains(QStringLiteral("left")) || !layout.contains(QStringLiteral("right")))
                 return false;
             QSet<QString> seen;
-            static const QRegularExpression idPattern(QStringLiteral("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$"));
+            seen.reserve(24);
             for (const auto& region : layout) {
-                if (region.metaType().id() != QMetaType::QVariantList || region.toList().size() > 24)
+                if (region.metaType().id() != QMetaType::QVariantList)
                     return false;
-                for (const auto& group : region.toList()) {
-                    if (group.metaType().id() != QMetaType::QVariantList || group.toList().isEmpty())
+                const auto regionList = region.toList();
+                if (regionList.size() > 24)
+                    return false;
+                for (const auto& group : regionList) {
+                    if (group.metaType().id() != QMetaType::QVariantList)
                         return false;
-                    for (const auto& id : group.toList()) {
-                        if (id.metaType().id() != QMetaType::QString || !idPattern.match(id.toString()).hasMatch()
-                            || seen.contains(id.toString()) || seen.size() >= 24)
+                    const auto groupList = group.toList();
+                    if (groupList.isEmpty())
+                        return false;
+                    for (const auto& id : groupList) {
+                        if (id.metaType().id() != QMetaType::QString)
                             return false;
-                        seen.insert(id.toString());
+                        const QString idText = id.toString();
+                        if (!ThemeCore::isValidBarWidgetId(idText) || seen.contains(idText) || seen.size() >= 24)
+                            return false;
+                        seen.insert(idText);
                     }
                 }
             }
         } else if (it.key() == QLatin1String("uiFont") || it.key() == QLatin1String("monoFont")) {
-            if (it.value().metaType().id() != QMetaType::QString || it.value().toString().size() > 80)
+            if (it.value().metaType().id() != QMetaType::QString
+                || !ThemeCore::isPrintableLimited(it.value().toString(), 80))
                 return false;
-            for (const auto c : it.value().toString()) {
-                if (!c.isPrint())
-                    return false;
-            }
-        } else if (result.value(it.key()).metaType().id() == QMetaType::Bool) {
+        } else if (defaultIt.value().metaType().id() == QMetaType::Bool) {
             if (it.value().metaType().id() != QMetaType::Bool)
                 return false;
         } else {
@@ -407,7 +529,13 @@ bool AppearanceStore::validate(const QVariantMap& values, QVariantMap& result)
             || !tokens.contains(QStringLiteral("surface")) || !tokens.contains(QStringLiteral("primary")))
             return false;
     }
-    // Keep every accepted setting document within the reader's size limit.
+    // Keep every accepted setting document within the reader's 64 KiB limit.
+    // Fixed keys plus barLayout cannot exceed 12 KiB, so skip serializing
+    // JSON when the strict worst-case size bound already fits under 64 KiB.
+    constexpr qsizetype kFixedJsonUpperBound = 12000;
+    if (kFixedJsonUpperBound + variableJsonUpperBound <= 65536) {
+        return true;
+    }
     return QJsonDocument(QJsonObject{{QStringLiteral("version"), 1},
                                      {QStringLiteral("settings"), QJsonObject::fromVariantMap(result)}})
                .toJson()
@@ -448,9 +576,12 @@ void AppearanceStore::publish(const QVariantMap& values)
 {
     if (m_values == values)
         return;
+    static const std::array<QString, 5> kGeometryKeys{
+        QStringLiteral("presentation"), QStringLiteral("edge"),     QStringLiteral("density"),
+        QStringLiteral("gap"),          QStringLiteral("barInset"),
+    };
     bool geometry = false;
-    for (const auto& key : {QStringLiteral("presentation"), QStringLiteral("edge"), QStringLiteral("density"),
-                            QStringLiteral("gap"), QStringLiteral("barInset")})
+    for (const QString& key : kGeometryKeys)
         geometry |= m_values.value(key) != values.value(key);
     m_values = values;
     Q_EMIT changed();
@@ -543,12 +674,11 @@ bool AppearanceStore::setValue(const QString& key, const QVariant& value)
 }
 bool AppearanceStore::setLibraryPalette(const QString& name, const QVariantMap& tokens)
 {
-    static const QRegularExpression tokenName(QStringLiteral("^[a-z][a-z0-9_]{0,63}$"));
     if (tokens.size() > MaxPaletteTokens)
         return fail(tr("This palette has too many colors."));
     QVariantMap colors;
     for (auto token = tokens.cbegin(); token != tokens.cend(); ++token) {
-        if (!tokenName.match(token.key()).hasMatch())
+        if (!ThemeCore::isValidPaletteTokenName(token.key()))
             return fail(tr("This palette contains an invalid color name."));
         const QColor color =
             token.value().value<QColor>().isValid() ? token.value().value<QColor>() : QColor(token.value().toString());
@@ -638,25 +768,17 @@ bool AppearanceStore::resetBarLayout()
 }
 QVariantMap AppearanceStore::presetValues(const QString& preset)
 {
-    auto next = defaults();
-    if (preset == QLatin1String("paper")) {
-        next[QStringLiteral("palette")] = QStringLiteral("wallpaper");
-        next[QStringLiteral("material")] = QStringLiteral("light");
-        next[QStringLiteral("radius")] = 24;
-        next[QStringLiteral("gap")] = 22;
-        next[QStringLiteral("glow")] = false;
-    } else if (preset == QLatin1String("ember")) {
-        next[QStringLiteral("palette")] = QStringLiteral("ember");
-        next[QStringLiteral("material")] = QStringLiteral("solid");
-        next[QStringLiteral("media")] = false;
-        next[QStringLiteral("density")] = QStringLiteral("compact");
-        next[QStringLiteral("radius")] = 8;
-        next[QStringLiteral("gap")] = 10;
-        next[QStringLiteral("edge")] = QStringLiteral("bottom");
-        next[QStringLiteral("glow")] = false;
-    } else if (preset != QLatin1String("phosphor"))
-        return {};
-    return next;
+    static const std::array<QVariantMap, 3> kPresets{
+        buildPresetMap(kPresetSignatures[0], defaults()),
+        buildPresetMap(kPresetSignatures[1], defaults()),
+        buildPresetMap(kPresetSignatures[2], defaults()),
+    };
+    for (std::size_t i = 0; i < kPresetSignatures.size(); ++i) {
+        if (preset == kPresetSignatures[i].name) {
+            return kPresets[i];
+        }
+    }
+    return {};
 }
 bool AppearanceStore::applyPreset(const QString& preset)
 {
@@ -664,37 +786,40 @@ bool AppearanceStore::applyPreset(const QString& preset)
     if (next.isEmpty()) {
         return fail(tr("Unknown appearance preset."));
     }
-    for (const auto& key : {QStringLiteral("wallpapers"),
-                            QStringLiteral("wallpaperColors"),
-                            QStringLiteral("presentation"),
-                            QStringLiteral("barLayout"),
-                            QStringLiteral("uiFont"),
-                            QStringLiteral("monoFont"),
-                            QStringLiteral("motion"),
-                            QStringLiteral("visualizer"),
-                            QStringLiteral("textScale"),
-                            QStringLiteral("surfaceEffect"),
-                            QStringLiteral("surfacePacks"),
-                            QStringLiteral("desktopStyle"),
-                            QStringLiteral("lockLayout"),
-                            QStringLiteral("lockMedia"),
-                            QStringLiteral("lockNotifications"),
-                            QStringLiteral("notificationGrouping"),
-                            QStringLiteral("notificationPreviews"),
-                            QStringLiteral("statsStyle"),
-                            QStringLiteral("statsMetrics"),
-                            QStringLiteral("statsMemoryUnit"),
-                            QStringLiteral("statsInterval"),
-                            QStringLiteral("statsGpuId"),
-                            QStringLiteral("trayIcons"),
-                            QStringLiteral("trayLimit"),
-                            QStringLiteral("trayAttention"),
-                            QStringLiteral("trayOrder"),
-                            QStringLiteral("trayVisibility"),
-                            QStringLiteral("statusOrder"),
-                            QStringLiteral("statusVisibility"),
-                            QStringLiteral("statusLimit"),
-                            QStringLiteral("statusBatteryPercent")})
+    static const std::array<QString, 31> kPreservedKeys{
+        QStringLiteral("wallpapers"),
+        QStringLiteral("wallpaperColors"),
+        QStringLiteral("presentation"),
+        QStringLiteral("barLayout"),
+        QStringLiteral("uiFont"),
+        QStringLiteral("monoFont"),
+        QStringLiteral("motion"),
+        QStringLiteral("visualizer"),
+        QStringLiteral("textScale"),
+        QStringLiteral("surfaceEffect"),
+        QStringLiteral("surfacePacks"),
+        QStringLiteral("desktopStyle"),
+        QStringLiteral("lockLayout"),
+        QStringLiteral("lockMedia"),
+        QStringLiteral("lockNotifications"),
+        QStringLiteral("notificationGrouping"),
+        QStringLiteral("notificationPreviews"),
+        QStringLiteral("statsStyle"),
+        QStringLiteral("statsMetrics"),
+        QStringLiteral("statsMemoryUnit"),
+        QStringLiteral("statsInterval"),
+        QStringLiteral("statsGpuId"),
+        QStringLiteral("trayIcons"),
+        QStringLiteral("trayLimit"),
+        QStringLiteral("trayAttention"),
+        QStringLiteral("trayOrder"),
+        QStringLiteral("trayVisibility"),
+        QStringLiteral("statusOrder"),
+        QStringLiteral("statusVisibility"),
+        QStringLiteral("statusLimit"),
+        QStringLiteral("statusBatteryPercent"),
+    };
+    for (const QString& key : kPreservedKeys)
         next[key] = m_values.value(key);
     return commit(next);
 }
@@ -706,19 +831,29 @@ QVariantMap AppearanceStore::palette() const
 
 QString AppearanceStore::currentPreset() const
 {
-    for (const auto& preset : {QStringLiteral("phosphor"), QStringLiteral("paper"), QStringLiteral("ember")}) {
-        const auto expected = presetValues(preset);
-        bool matches = true;
-        for (const auto& key : {QStringLiteral("palette"), QStringLiteral("material"), QStringLiteral("density"),
-                                QStringLiteral("radius"), QStringLiteral("gap"), QStringLiteral("glow"),
-                                QStringLiteral("media"), QStringLiteral("edge")}) {
-            if (m_values.value(key) != expected.value(key)) {
-                matches = false;
-                break;
-            }
-        }
-        if (matches) {
-            return preset;
+    static const QString kPaletteKey = QStringLiteral("palette");
+    static const QString kMaterialKey = QStringLiteral("material");
+    static const QString kDensityKey = QStringLiteral("density");
+    static const QString kRadiusKey = QStringLiteral("radius");
+    static const QString kGapKey = QStringLiteral("gap");
+    static const QString kGlowKey = QStringLiteral("glow");
+    static const QString kMediaKey = QStringLiteral("media");
+    static const QString kEdgeKey = QStringLiteral("edge");
+
+    const QString paletteVal = m_values.value(kPaletteKey).toString();
+    const QString materialVal = m_values.value(kMaterialKey).toString();
+    const QString densityVal = m_values.value(kDensityKey).toString();
+    const QVariant radiusVal = m_values.value(kRadiusKey);
+    const QVariant gapVal = m_values.value(kGapKey);
+    const QVariant glowVal = m_values.value(kGlowKey);
+    const QVariant mediaVal = m_values.value(kMediaKey);
+    const QString edgeVal = m_values.value(kEdgeKey).toString();
+
+    for (const PresetSignature& sig : kPresetSignatures) {
+        if (paletteVal == sig.palette && materialVal == sig.material && densityVal == sig.density
+            && radiusVal == sig.radius && gapVal == sig.gap && glowVal == sig.glow && mediaVal == sig.media
+            && edgeVal == sig.edge) {
+            return QString(sig.name);
         }
     }
     return QStringLiteral("custom");

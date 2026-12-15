@@ -71,6 +71,7 @@ set(phosphortheme_SRCS
     src/matugenrunner.cpp
     src/palettestore.cpp
     src/templateengine.cpp
+    src/themecore.cpp
 )
 
 if(NOT COMMAND phosphor_install_targets)
