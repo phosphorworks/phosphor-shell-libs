@@ -12,8 +12,14 @@
 #include <PhosphorServicePipeWire/PwNode.h>
 
 #include <QHash>
+#include <QPointer>
 #include <QString>
 
+#include <spa/utils/dict.h>
+
+#include <array>
+#include <cstring>
+#include <memory_resource>
 #include <string_view>
 
 namespace PhosphorServicePipeWire {
@@ -38,25 +44,25 @@ void PipeWireConnection::Private::onRegistryGlobal(void* data, uint32_t id, uint
     // default audio sink + source). Dispatch into a typed helper so
     // the C callback stays a thin router.
     if (typeView == PW_TYPE_INTERFACE_Metadata) {
-        d->bindDefaultMetadata(id, type, detail::propsFromDict(props));
+        const char* metaName = props ? spa_dict_lookup(props, "metadata.name") : nullptr;
+        if (metaName && std::strcmp(metaName, "default") == 0) {
+            d->bindDefaultMetadata(id, type);
+        }
         return;
     }
     if (typeView != PW_TYPE_INTERFACE_Node)
         return;
-    const auto p = detail::propsFromDict(props);
-    const QString mediaClass = p.value(QStringLiteral("media.class"));
-    if (!detail::isAudioNodeClass(mediaClass)) {
-        qCDebug(lcPipeWire) << "skipping non-audio node" << id << "mediaClass" << mediaClass;
+    const char* rawMediaClass = props ? spa_dict_lookup(props, "media.class") : nullptr;
+    const PwMediaClass mediaClass = mediaClassFromUtf8(rawMediaClass);
+    if (!isAudioMediaClass(mediaClass)) {
+        qCDebug(lcPipeWire) << "skipping non-audio node" << id << "mediaClass" << (rawMediaClass ? rawMediaClass : "");
         return;
     }
-    d->bindAudioNode(id, type, mediaClass, p);
+    d->bindAudioNode(id, type, mediaClass, props);
 }
 
-void PipeWireConnection::Private::bindDefaultMetadata(uint32_t id, const char* type,
-                                                      const QHash<QString, QString>& props)
+void PipeWireConnection::Private::bindDefaultMetadata(uint32_t id, const char* type)
 {
-    if (props.value(QStringLiteral("metadata.name")) != QLatin1String("default"))
-        return;
     if (defaultMetadata) {
         qCDebug(lcPipeWire) << "duplicate default-metadata global; ignoring id" << id;
         return;
@@ -87,24 +93,14 @@ void PipeWireConnection::Private::bindDefaultMetadata(uint32_t id, const char* t
     qCDebug(lcPipeWire) << "bound default metadata id" << id;
 }
 
-void PipeWireConnection::Private::bindAudioNode(uint32_t id, const char* type, const QString& mediaClass,
-                                                const QHash<QString, QString>& props)
+void PipeWireConnection::Private::bindAudioNode(uint32_t id, const char* type, PwMediaClass mediaClass,
+                                                const struct spa_dict* props)
 {
-    qCDebug(lcPipeWire) << "audio node added: id" << id << "mediaClass" << mediaClass << "name"
-                        << props.value(QStringLiteral("node.name"));
+    const QString mediaClassStr = mediaClassToString(mediaClass);
+    const char* rawName = props ? spa_dict_lookup(props, "node.name") : nullptr;
+    qCDebug(lcPipeWire) << "audio node added: id" << id << "mediaClass" << mediaClassStr << "name"
+                        << (rawName ? rawName : "");
 
-    // Bind the proxy on the loop thread so we can subscribe to its
-    // info + param events. Track it in loopNodes for cleanup on
-    // global_remove.
-    // Defensive: PipeWire's protocol guarantees one global per id between
-    // global / global_remove pairs, but a buggy daemon (or a future
-    // protocol extension that fires `global` before `global_remove` on
-    // an existing id) would have us emplace into a key that is already
-    // occupied. std::unordered_map::emplace would destroy the moved-from
-    // unique_ptr's allocation and leave entryPtr (captured below)
-    // dangling — and we'd then wire a libpipewire listener pointing at
-    // freed memory. Reject up-front before the bind so we don't leak a
-    // proxy either.
     if (loopNodes.count(id) != 0) {
         qCWarning(lcPipeWire) << "duplicate node global; ignoring id" << id;
         return;
@@ -118,34 +114,19 @@ void PipeWireConnection::Private::bindAudioNode(uint32_t id, const char* type, c
     entry->owner = this;
     entry->id = id;
     entry->mediaClass = mediaClass;
-    entry->serial = props.value(QStringLiteral("object.serial"));
+    if (const char* rawSerial = props ? spa_dict_lookup(props, "object.serial") : nullptr) {
+        entry->serial = QByteArray(rawSerial);
+    }
     entry->proxy = proxy;
-    // Move the entry into the map BEFORE wiring the C-side listener.
-    // If the emplace throws (allocator failure), the unique_ptr cleans
-    // up the entry on scope exit; wiring the spa_hook first would
-    // leave it pointing at a freed entry.
     LoopNode* entryPtr = entry.get();
     loopNodes.emplace(id, std::move(entry));
     pw_node_add_listener(reinterpret_cast<pw_node*>(proxy), &entryPtr->nodeListener, &kNodeEvents, entryPtr);
 
-    // Queue guiNodeAdded BEFORE pw_node_enum_params /
-    // pw_node_subscribe_params. The libpipewire listener can
-    // synchronously fire onNodeInfo / onNodeParam from inside the
-    // enum/subscribe call for cached state on the proxy, and those
-    // callbacks queue their own GUI-thread lambdas onto the same
-    // target (`q`) via Qt::QueuedConnection. Qt's queued post
-    // delivery on a single target is strictly FIFO, so a
-    // guiNodeInfo / applyProps lambda queued before guiNodeAdded
-    // would land first and silently early-return on
-    // `guiNodes.find(id) == end()` — the node would appear in the
-    // model without its initial info or props, and observers
-    // wiring infoChanged via nodeAdded would never see the first
-    // batch. Queue the create-event first to guarantee the GUI
-    // node exists before any info/param drain.
+    QHash<QString, QString> parsedProps = detail::propsFromDict(props);
     QMetaObject::invokeMethod(
         q,
-        [this, id, mediaClass, props]() {
-            guiNodeAdded(id, mediaClass, props);
+        [this, id, mediaClassStr, parsedProps = std::move(parsedProps)]() mutable {
+            guiNodeAdded(id, mediaClassStr, std::move(parsedProps));
         },
         Qt::QueuedConnection);
 
@@ -189,11 +170,29 @@ void PipeWireConnection::Private::onRegistryGlobalRemove(void* data, uint32_t id
         QMetaObject::invokeMethod(
             d->q,
             [d]() {
-                d->guiTargets.clear();
-                for (auto* node : std::as_const(d->guiNodes))
-                    node->applyTarget({}, false);
-                d->setDefaultSinkName(QString());
-                d->setDefaultSourceName(QString());
+                std::array<std::byte, 512> stackBuf;
+                std::pmr::monotonic_buffer_resource pool(stackBuf.data(), stackBuf.size());
+                std::pmr::vector<PwNodeHandle> changed(&pool);
+                d->store.clearAllTargets(changed);
+                QPointer<PipeWireConnection> selfGuard(d->q);
+                for (const PwNodeHandle handle : changed) {
+                    if (!selfGuard) {
+                        return;
+                    }
+                    d->notifyNodeChanged(handle, PwNodeChangeInfo);
+                    if (!selfGuard) {
+                        return;
+                    }
+                    if (PwNode* node = d->nodeObject(handle)) {
+                        Q_EMIT node->infoChanged();
+                    }
+                }
+                if (selfGuard) {
+                    d->setDefaultSinkName(QString());
+                }
+                if (selfGuard) {
+                    d->setDefaultSourceName(QString());
+                }
             },
             Qt::QueuedConnection);
         return;

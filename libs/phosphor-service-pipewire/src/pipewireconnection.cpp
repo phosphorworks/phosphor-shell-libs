@@ -7,13 +7,16 @@
 
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QVarLengthArray>
+#include <QPointer>
 
 #include <spa/param/audio/raw.h>
 #include <spa/param/props.h>
 #include <spa/pod/iter.h>
 #include <spa/pod/parser.h>
 
+#include <algorithm>
+#include <cstring>
+#include <memory_resource>
 #include <mutex>
 
 Q_LOGGING_CATEGORY(lcPipeWire, "phosphor.service.pipewire.connection")
@@ -67,37 +70,6 @@ void ensurePipeWireInit()
         // not require touching this string.
         qRegisterMetaType<PwNode*>();
     });
-}
-
-bool isAudioNodeClass(const QString& mediaClass)
-{
-    // Called on every registry global (Device, Port, Link, Factory,
-    // Client, Node, ...). Compare directly against QLatin1String
-    // literals via QStringView::compare so the hot path allocates
-    // nothing — no toUtf8() temporary, no QByteArray, just a length
-    // check + character-wise compare over the existing QString
-    // backing storage. The class strings are pure ASCII so
-    // QLatin1String comparison is byte-exact.
-    //
-    // Each candidate's length comes from the QLatin1String
-    // constructor's strlen-equivalent at compile time; QStringView's
-    // operator== is length-bounded so an embedded NUL in the
-    // mediaClass (legal in a QString, plausible in a malformed
-    // daemon-supplied value) cannot trick a shorter literal into a
-    // false positive — the lengths differ and the compare short-
-    // circuits.
-    const QStringView view(mediaClass);
-    static constexpr QLatin1String kAudioClasses[] = {
-        QLatin1String("Audio/Sink"),
-        QLatin1String("Audio/Source"),
-        QLatin1String("Stream/Output/Audio"),
-        QLatin1String("Stream/Input/Audio"),
-    };
-    for (const auto& candidate : kAudioClasses) {
-        if (view == candidate)
-            return true;
-    }
-    return false;
 }
 
 QHash<QString, QString> propsFromDict(const struct spa_dict* dict)
@@ -246,9 +218,15 @@ void PipeWireConnection::Private::onCoreError(void* data, uint32_t id, int seq, 
     QMetaObject::invokeMethod(
         d->q,
         [d, msg]() {
+            QPointer<PipeWireConnection> selfGuard(d->q);
             d->setConnected(false);
+            if (!selfGuard) {
+                return;
+            }
             d->setDaemonAvailable(false);
-            Q_EMIT d->q->error(msg);
+            if (selfGuard) {
+                Q_EMIT d->q->error(msg);
+            }
         },
         Qt::QueuedConnection);
 }
@@ -272,79 +250,47 @@ int PipeWireConnection::Private::onDefaultMetadataProperty(void* data, uint32_t 
         QMetaObject::invokeMethod(
             d->q,
             [d, subject, target, present] {
-                if (present)
-                    d->guiTargets.insert(subject, target);
-                else
-                    d->guiTargets.remove(subject);
-                if (auto* node = d->guiNodes.value(subject, nullptr))
-                    node->applyTarget(target, present);
+                QPointer<PipeWireConnection> selfGuard(d->q);
+                PwNodeHandle handle{};
+                const PwNodeChangeMask changes = d->store.setPendingOrLiveTarget(subject, target, present, &handle);
+                if (changes != PwNodeChangeNone && handle.isValid()) {
+                    d->notifyNodeChanged(handle, changes);
+                    if (!selfGuard) {
+                        return;
+                    }
+                    if (PwNode* node = d->nodeObject(handle)) {
+                        Q_EMIT node->infoChanged();
+                    }
+                }
             },
             Qt::QueuedConnection);
         return 0;
     }
     if (!key)
         return 0;
-    const QString keyStr = QString::fromUtf8(key);
-    // We care about the runtime default keys. The "configured"
-    // variants are persistent storage; we read the runtime ones so the
-    // value tracks the currently-effective default (which may differ
-    // from the persistent setting if a higher-priority sink appears).
-    const bool isSink = keyStr == QLatin1String("default.audio.sink");
-    const bool isSource = keyStr == QLatin1String("default.audio.source");
+    const bool isSink = std::strcmp(key, "default.audio.sink") == 0;
+    const bool isSource = !isSink && std::strcmp(key, "default.audio.source") == 0;
     if (!isSink && !isSource)
         return 0;
     QString nodeName;
     if (value) {
-        // WirePlumber stores the value as a Spa:String:JSON object
-        // shaped `{"name": "<node.name>"}`. Parse defensively: a
-        // future schema bump could add fields and we should still pick
-        // up the name. Cap the input at 64 KiB before strlen — the
-        // metadata interface hands us an unbounded char* and a
-        // malformed daemon payload could otherwise walk past memory
-        // we don't own.
         constexpr qsizetype kMaxMetadataPayload = 64 * 1024;
         const qsizetype len = qstrnlen(value, kMaxMetadataPayload);
         if (len >= kMaxMetadataPayload) {
-            // qstrnlen caps at kMaxMetadataPayload, so `len` ==
-            // kMaxMetadataPayload here means "at least that many
-            // bytes" — the actual payload could be larger. Log both
-            // the cap and the measured length so the warning is
-            // self-describing without the reader having to look up
-            // the constant.
             qCWarning(lcPipeWire) << "default-metadata value exceeds" << kMaxMetadataPayload << "bytes (measured len"
-                                  << len << "); rejecting key" << keyStr;
-            // Return BEFORE the invokeMethod block. Falling through
-            // would queue setDefaultSinkName(QString{}) /
-            // setDefaultSourceName(QString{}) and wipe the cached
-            // default — a malicious/buggy daemon sending an oversized
-            // payload could weaponise that to nuke our state.
+                                  << len << "); rejecting key" << QString::fromUtf8(key);
             return 0;
         }
         const QJsonDocument doc = QJsonDocument::fromJson(QByteArray(value, len));
         if (!doc.isObject()) {
-            // Well-sized payload but not a JSON object root: the
-            // daemon sent something we don't understand. Bail BEFORE
-            // the invokeMethod block — symmetric with the
-            // oversize-payload branch above. Falling through would
-            // queue setDefaultSinkName(QString{}) /
-            // setDefaultSourceName(QString{}) and silently nuke the
-            // cached default just because the payload shape drifted.
-            // A malformed daemon push or schema-version mismatch
-            // must not clobber observable state; the cached value
-            // from the previous successful parse stays in force
-            // until a parseable payload arrives.
-            qCWarning(lcPipeWire) << "default-metadata value is not a JSON object for key" << keyStr
+            qCWarning(lcPipeWire) << "default-metadata value is not a JSON object for key" << QString::fromUtf8(key)
                                   << "; preserving cached value";
             return 0;
         }
         const QJsonValue nameVal = doc.object().value(QStringLiteral("name"));
         if (!nameVal.isString()) {
-            // Object root but no `name` field, or `name` is not a
-            // string. Same reasoning as the non-object branch
-            // above: preserve the cached value rather than wipe it
-            // on a malformed/unexpected schema.
-            qCWarning(lcPipeWire) << "default-metadata value missing string 'name' field for key" << keyStr
-                                  << "; preserving cached value";
+            qCWarning(lcPipeWire) << "default-metadata value missing string 'name' field for key"
+                                  << QString::fromUtf8(key) << "; preserving cached value";
             return 0;
         }
         nodeName = nameVal.toString();
@@ -370,18 +316,25 @@ void PipeWireConnection::Private::onNodeInfo(void* data, const struct pw_node_in
         return;
     auto* d = entry->owner;
     const quint32 id = entry->id;
-    const auto props = detail::propsFromDict(info->props);
     const bool running = info->state == PW_NODE_STATE_RUNNING;
     const bool hasProps = (info->change_mask & PW_NODE_CHANGE_MASK_PROPS) && info->props;
     const bool hasState = info->change_mask & PW_NODE_CHANGE_MASK_STATE;
+    if (!hasProps && !hasState)
+        return;
+    QHash<QString, QString> props = hasProps ? detail::propsFromDict(info->props) : QHash<QString, QString>{};
     QMetaObject::invokeMethod(
         d->q,
-        [d, id, props, hasProps, hasState, running]() {
+        [d, id, props = std::move(props), hasProps, hasState, running]() mutable {
+            QPointer<PipeWireConnection> selfGuard(d->q);
             if (hasProps)
-                d->guiNodeInfo(id, props);
-            if (hasState) {
-                if (auto* node = d->guiNodes.value(id, nullptr))
-                    node->applyRunning(running);
+                d->guiNodeInfo(id, std::move(props));
+            if (hasState && selfGuard) {
+                const PwNodeHandle handle = d->store.findByPwId(id);
+                if (handle.isValid()) {
+                    if (PwNode* node = d->nodeObject(handle)) {
+                        node->applyRunning(running);
+                    }
+                }
             }
         },
         Qt::QueuedConnection);
@@ -401,89 +354,86 @@ void PipeWireConnection::Private::onNodeParam(void* data, int seq, uint32_t para
     auto* d = entry->owner;
     const quint32 nodeId = entry->id;
 
-    // Parse the Props pod for SPA_PROP_channelVolumes + SPA_PROP_mute.
-    // PipeWire builds the pod incrementally over the node's lifetime;
-    // a given pod may carry one, both, or neither of the fields we
-    // care about. Track which we observed so we can keep the previous
-    // value for missing fields rather than clobbering with defaults.
-    //
-    // This is the volume-write hot path (every external mixer adjust,
-    // every hotkey nudge). Use a stack-backed QVarLengthArray so the
-    // typical 2-channel stereo case stays in inline storage and only
-    // escalates to the heap when a 5.1+ surround sink shows up.
-    int channelCount = 0;
-    QVarLengthArray<qreal, 8> volumesStaging;
-    bool muted = false;
-    bool haveVolumes = false;
-    bool haveMute = false;
+    ParamUpdate update{};
     struct spa_pod_prop* prop = nullptr;
     SPA_POD_OBJECT_FOREACH(reinterpret_cast<const struct spa_pod_object*>(param), prop)
     {
         if (prop->key == SPA_PROP_channelVolumes) {
             float values[SPA_AUDIO_MAX_CHANNELS] = {};
             const uint32_t n = spa_pod_copy_array(&prop->value, SPA_TYPE_Float, values, SPA_AUDIO_MAX_CHANNELS);
-            // n == 0 means the pod carried channelVolumes with an empty
-            // array (malformed daemon payload). Treat it as "no volume
-            // data" so we don't clobber a stereo node's cached channel
-            // count + values with an empty list.
             if (n > 0) {
-                channelCount = static_cast<int>(n);
-                volumesStaging.resize(channelCount);
-                for (uint32_t i = 0; i < n; ++i) {
-                    volumesStaging[static_cast<int>(i)] = static_cast<qreal>(values[i]);
+                update.channelCount = static_cast<int>(n);
+                update.overflowVolumes.clear();
+                if (update.channelCount <= ParamUpdate::kInlineCap) {
+                    for (uint32_t i = 0; i < n; ++i) {
+                        update.inlineVolumes[i] = static_cast<qreal>(values[i]);
+                    }
+                } else {
+                    update.overflowVolumes.reserve(update.channelCount);
+                    for (uint32_t i = 0; i < n; ++i) {
+                        update.overflowVolumes.append(static_cast<qreal>(values[i]));
+                    }
                 }
-                haveVolumes = true;
+                update.haveVolumes = true;
             }
         } else if (prop->key == SPA_PROP_mute) {
             bool m = false;
             if (spa_pod_get_bool(&prop->value, &m) == 0) {
-                muted = m;
-                haveMute = true;
+                update.muted = m;
+                update.haveMute = true;
             }
         }
     }
 
-    if (!haveVolumes && !haveMute) {
-        // Pod carried neither field; nothing observable changed.
+    if (!update.haveVolumes && !update.haveMute) {
         return;
     }
 
-    // Materialize to QList only at the queued-emit boundary: the
-    // queued lambda must own copyable, copy-constructible captures so
-    // the cross-thread post can outlive this stack frame.
-    QList<qreal> volumes;
-    if (haveVolumes) {
-        volumes.reserve(channelCount);
-        for (int i = 0; i < channelCount; ++i)
-            volumes.append(volumesStaging[i]);
-    }
-
-    // Explicit capture list rather than `[=]` so a future `[&]`
-    // regression can't silently dangle. All captures are by-value: the
-    // copies (`Private*` is a pointer, `quint32`/`bool`/`int` are
-    // scalars, `QList<qreal>` is implicitly-shared) survive the cross-
-    // thread post by design.
-    //
-    // Post-teardown safety: this lambda may sit in the GUI event queue
-    // past a doDisconnect() that cleared guiNodes. The
-    // `it == guiNodes.end()` check below is what makes that safe — a
-    // node id observed on the loop thread is not guaranteed to still
-    // exist on the GUI thread by the time the lambda fires. Same
-    // contract for any other queued lambda that touches guiNodes.
-    // Lifetime of `d`: see top-of-file "Cross-thread invariants" block.
     QMetaObject::invokeMethod(
         d->q,
-        [d, nodeId, haveVolumes, haveMute, channelCount, volumes, muted]() {
-            auto it = d->guiNodes.find(nodeId);
-            if (it == d->guiNodes.end())
+        [d, nodeId, update = std::move(update)]() mutable {
+            const PwNodeHandle handle = d->store.findByPwId(nodeId);
+            if (!handle.isValid())
                 return;
-            // Preserve the previous value for any field the pod didn't
-            // carry. applyProps emits propsChanged only on actual
-            // observable movement.
-            const int finalCount = haveVolumes ? channelCount : it.value()->channelCount();
-            const QList<qreal> finalVolumes = haveVolumes ? volumes : it.value()->volumes();
-            const bool finalMuted = haveMute ? muted : it.value()->muted();
-            it.value()->applyProps(finalCount, finalVolumes, finalMuted);
+            const PwNodeHot* hot = d->store.hot(handle);
+            const PwNodeCold* cold = d->store.cold(handle);
+            if (!hot || !cold)
+                return;
+
+            const bool finalMuted = update.haveMute ? update.muted : hot->muted();
+            bool volumesChanged = false;
+            if (update.haveVolumes) {
+                if (static_cast<int>(cold->volumes.size()) != update.channelCount) {
+                    volumesChanged = true;
+                } else if (update.channelCount <= ParamUpdate::kInlineCap) {
+                    for (int i = 0; i < update.channelCount; ++i) {
+                        if (cold->volumes.at(i) != update.inlineVolumes[static_cast<std::size_t>(i)]) {
+                            volumesChanged = true;
+                            break;
+                        }
+                    }
+                } else {
+                    volumesChanged = (cold->volumes != update.overflowVolumes);
+                }
+            }
+            const int finalCount = update.haveVolumes ? update.channelCount : static_cast<int>(hot->channelCount);
+            if (!volumesChanged && finalMuted == hot->muted() && static_cast<quint32>(finalCount) == hot->channelCount)
+                return;
+
+            QList<qreal> finalVolumes;
+            if (!update.haveVolumes) {
+                finalVolumes = cold->volumes;
+            } else if (update.channelCount <= ParamUpdate::kInlineCap) {
+                finalVolumes.reserve(update.channelCount);
+                for (int i = 0; i < update.channelCount; ++i) {
+                    finalVolumes.append(update.inlineVolumes[static_cast<std::size_t>(i)]);
+                }
+            } else {
+                finalVolumes = std::move(update.overflowVolumes);
+            }
+            if (PwNode* node = d->nodeObject(handle)) {
+                node->applyProps(finalCount, std::move(finalVolumes), finalMuted);
+            }
         },
         Qt::QueuedConnection);
 }
@@ -528,92 +478,386 @@ void PipeWireConnection::Private::setDaemonAvailable(bool value)
     Q_EMIT q->daemonAvailableChanged();
 }
 
+void PipeWireConnection::Private::setNodeObject(PwNodeHandle handle, PwNode* node)
+{
+    if (!handle.isValid()) {
+        return;
+    }
+    if (handle.index >= nodeObjects.size()) {
+        nodeObjects.resize(static_cast<std::size_t>(handle.index) + 1);
+    }
+    nodeObjects[handle.index] = NodeObjectSlot{handle.generation, node};
+}
+
+void PipeWireConnection::Private::clearNodeObject(PwNodeHandle handle)
+{
+    if (!handle.isValid() || handle.index >= nodeObjects.size()) {
+        return;
+    }
+    NodeObjectSlot& slot = nodeObjects[handle.index];
+    if (slot.generation == handle.generation) {
+        slot.generation = 0;
+        slot.node = nullptr;
+    }
+}
+
+PwNode* PipeWireConnection::Private::nodeObject(PwNodeHandle handle) const noexcept
+{
+    if (!handle.isValid() || handle.index >= nodeObjects.size()) {
+        return nullptr;
+    }
+    const NodeObjectSlot& slot = nodeObjects[handle.index];
+    return slot.generation == handle.generation ? slot.node : nullptr;
+}
+
+void PipeWireConnection::Private::notifyNodeAdded(PwNodeHandle handle, PwNode* node)
+{
+    if (observers.empty()) {
+        return;
+    }
+    std::array<std::byte, 512> stackBuf;
+    std::pmr::monotonic_buffer_resource pool(stackBuf.data(), stackBuf.size());
+    std::pmr::vector<Detail::IPwNodeObserver*> snapshot(&pool);
+    snapshot.assign(observers.begin(), observers.end());
+    QPointer<PipeWireConnection> selfGuard(q);
+    for (Detail::IPwNodeObserver* observer : snapshot) {
+        if (!selfGuard) {
+            return;
+        }
+        if (std::find(observers.begin(), observers.end(), observer) != observers.end()) {
+            observer->onNodeAdded(handle, node);
+        }
+    }
+}
+
+void PipeWireConnection::Private::notifyNodeChanged(PwNodeHandle handle, PwNodeChangeMask changes)
+{
+    if (observers.empty() || changes == PwNodeChangeNone) {
+        return;
+    }
+    std::array<std::byte, 512> stackBuf;
+    std::pmr::monotonic_buffer_resource pool(stackBuf.data(), stackBuf.size());
+    std::pmr::vector<Detail::IPwNodeObserver*> snapshot(&pool);
+    snapshot.assign(observers.begin(), observers.end());
+    QPointer<PipeWireConnection> selfGuard(q);
+    for (Detail::IPwNodeObserver* observer : snapshot) {
+        if (!selfGuard) {
+            return;
+        }
+        if (std::find(observers.begin(), observers.end(), observer) != observers.end()) {
+            observer->onNodeChanged(handle, changes);
+        }
+    }
+}
+
+void PipeWireConnection::Private::notifyNodeRemoved(const Detail::RemovingPwNodeEntry& entry)
+{
+    if (observers.empty()) {
+        return;
+    }
+    std::array<std::byte, 512> stackBuf;
+    std::pmr::monotonic_buffer_resource pool(stackBuf.data(), stackBuf.size());
+    std::pmr::vector<Detail::IPwNodeObserver*> snapshot(&pool);
+    snapshot.assign(observers.begin(), observers.end());
+    QPointer<PipeWireConnection> selfGuard(q);
+    for (Detail::IPwNodeObserver* observer : snapshot) {
+        if (!selfGuard) {
+            return;
+        }
+        if (std::find(observers.begin(), observers.end(), observer) != observers.end()) {
+            observer->onNodeRemoved(entry);
+        }
+    }
+}
+
+void PipeWireConnection::Private::notifyNodesReset()
+{
+    if (observers.empty()) {
+        return;
+    }
+    std::array<std::byte, 512> stackBuf;
+    std::pmr::monotonic_buffer_resource pool(stackBuf.data(), stackBuf.size());
+    std::pmr::vector<Detail::IPwNodeObserver*> snapshot(&pool);
+    snapshot.assign(observers.begin(), observers.end());
+    QPointer<PipeWireConnection> selfGuard(q);
+    for (Detail::IPwNodeObserver* observer : snapshot) {
+        if (!selfGuard) {
+            return;
+        }
+        if (std::find(observers.begin(), observers.end(), observer) != observers.end()) {
+            observer->onNodesReset();
+        }
+    }
+}
+
+void PipeWireConnection::Private::notifyDefaultNamesChanged()
+{
+    if (observers.empty()) {
+        return;
+    }
+    std::array<std::byte, 512> stackBuf;
+    std::pmr::monotonic_buffer_resource pool(stackBuf.data(), stackBuf.size());
+    std::pmr::vector<Detail::IPwNodeObserver*> snapshot(&pool);
+    snapshot.assign(observers.begin(), observers.end());
+    QPointer<PipeWireConnection> selfGuard(q);
+    for (Detail::IPwNodeObserver* observer : snapshot) {
+        if (!selfGuard) {
+            return;
+        }
+        if (std::find(observers.begin(), observers.end(), observer) != observers.end()) {
+            observer->onDefaultNamesChanged();
+        }
+    }
+}
+
+void PipeWireConnection::Private::notifyConnectionDestroyed()
+{
+    if (observers.empty()) {
+        return;
+    }
+    std::array<std::byte, 512> stackBuf;
+    std::pmr::monotonic_buffer_resource pool(stackBuf.data(), stackBuf.size());
+    std::pmr::vector<Detail::IPwNodeObserver*> snapshot(&pool);
+    snapshot.assign(observers.begin(), observers.end());
+    for (Detail::IPwNodeObserver* observer : snapshot) {
+        const auto it = std::find(observers.begin(), observers.end(), observer);
+        if (it == observers.end()) {
+            continue;
+        }
+        observers.erase(it);
+        observer->onConnectionDestroyed();
+    }
+    observers.clear();
+}
+
 void PipeWireConnection::Private::setDefaultSinkName(QString name)
 {
-    if (defaultSinkName == name)
+    if (!store.setDefaultSinkName(std::move(name)))
         return;
-    defaultSinkName = std::move(name);
-    Q_EMIT q->defaultSinkNameChanged();
+    QPointer<PipeWireConnection> selfGuard(q);
+    notifyDefaultNamesChanged();
+    if (selfGuard) {
+        Q_EMIT q->defaultSinkNameChanged();
+    }
 }
 
 void PipeWireConnection::Private::setDefaultSourceName(QString name)
 {
-    if (defaultSourceName == name)
+    if (!store.setDefaultSourceName(std::move(name)))
         return;
-    defaultSourceName = std::move(name);
-    Q_EMIT q->defaultSourceNameChanged();
+    QPointer<PipeWireConnection> selfGuard(q);
+    notifyDefaultNamesChanged();
+    if (selfGuard) {
+        Q_EMIT q->defaultSourceNameChanged();
+    }
 }
 
 void PipeWireConnection::Private::resetGuiSnapshot()
 {
-    // Reset every cached snapshot the public API exposes. Each setter
-    // is its own dedupe (shadow-equal-skip for the booleans,
-    // value-equal-skip for the strings) so calling these on
-    // already-clean state is free and produces no spurious NOTIFY.
-    //
-    // Ordering matters: clear the strings FIRST, then flip the
-    // booleans. Observers chaining off connectedChanged /
-    // daemonAvailableChanged that re-read defaultSinkName /
-    // defaultSourceName expect to see them already cleared by the
-    // time the boolean transitions; the previous boolean-first order
-    // gave them a window in which `connected == false` but the
-    // default-name strings still held the previous session's values,
-    // surfacing as ghost UI rows in observers that grab a fresh
-    // snapshot inside the connectedChanged handler.
+    QPointer<PipeWireConnection> selfGuard(q);
     setDefaultSinkName(QString());
+    if (!selfGuard) {
+        return;
+    }
     setDefaultSourceName(QString());
+    if (!selfGuard) {
+        return;
+    }
     setDaemonAvailable(false);
+    if (!selfGuard) {
+        return;
+    }
     setConnected(false);
 }
 
 void PipeWireConnection::Private::guiNodeAdded(quint32 id, QString mediaClass, QHash<QString, QString> props)
 {
-    if (guiNodes.contains(id))
+    const PwNodeHandle handle = store.addNode(id, mediaClass);
+    if (!handle.isValid())
         return;
-    auto* node = new PwNode(id, mediaClass, q);
-    // Insert + announce BEFORE applyInfo. Observers that wire
-    // infoChanged via nodeAdded would otherwise see an infoChanged
-    // signal for a node they have not yet been told about, and either
-    // ignore the first batch of properties or assert-trip.
-    guiNodes.insert(id, node);
+    PwNode* node = Detail::NodeAccess::create(q, handle, id, mediaClass);
+    setNodeObject(handle, node);
+    QPointer<PipeWireConnection> selfGuard(q);
+    QPointer<PwNode> nodeGuard(node);
+    notifyNodeAdded(handle, node);
+    if (!selfGuard || !nodeGuard || !store.contains(handle)) {
+        return;
+    }
     Q_EMIT q->nodeAdded(node);
+    if (!selfGuard || !nodeGuard || !store.contains(handle)) {
+        return;
+    }
     node->applyInfo(std::move(props));
-    if (guiTargets.contains(id))
-        node->applyTarget(guiTargets.value(id), true);
+    if (!selfGuard || !nodeGuard || !store.contains(handle)) {
+        return;
+    }
+    QString pendingTarget;
+    if (store.takePendingTarget(id, pendingTarget)) {
+        node->applyTarget(pendingTarget, true);
+    }
 }
 
 void PipeWireConnection::Private::guiNodeInfo(quint32 id, QHash<QString, QString> props)
 {
-    auto it = guiNodes.find(id);
-    if (it == guiNodes.end())
+    const PwNodeHandle handle = store.findByPwId(id);
+    if (!handle.isValid())
         return;
-    it.value()->applyInfo(std::move(props));
+    if (PwNode* node = nodeObject(handle)) {
+        node->applyInfo(std::move(props));
+    }
 }
 
 void PipeWireConnection::Private::guiNodeRemoved(quint32 id)
 {
-    guiTargets.remove(id);
-    auto it = guiNodes.find(id);
-    if (it == guiNodes.end())
+    const PwNodeHandle handle = store.findByPwId(id);
+    if (!handle.isValid()) {
+        QString unused;
+        (void)store.takePendingTarget(id, unused);
         return;
-    auto* node = it.value();
-    guiNodes.erase(it);
-    Q_EMIT q->nodeRemoved(node);
-    node->deleteLater();
+    }
+    const PwNodeHot* hotPtr = store.hot(handle);
+    const PwNodeCold* coldPtr = store.cold(handle);
+    PwNode* node = nodeObject(handle);
+    Detail::RemovingPwNodeEntry entry{};
+    entry.handle = handle;
+    if (hotPtr) {
+        entry.hot = *hotPtr;
+    }
+    if (coldPtr) {
+        entry.cold = *coldPtr;
+    }
+    entry.node = node;
+
+    clearNodeObject(handle);
+    store.removeNode(handle);
+    if (node) {
+        Detail::NodeAccess::detach(node, entry.hot, entry.cold);
+    }
+
+    QPointer<PipeWireConnection> selfGuard(q);
+    QPointer<PwNode> nodeGuard(node);
+    const Detail::RemovingPwNodeEntry* prevRemoving = removingNode;
+    removingNode = &entry;
+    notifyNodeRemoved(entry);
+    if (selfGuard) {
+        removingNode = prevRemoving;
+        if (nodeGuard) {
+            Q_EMIT q->nodeRemoved(node);
+        }
+    }
+    if (nodeGuard) {
+        nodeGuard->deleteLater();
+    }
 }
 
 void PipeWireConnection::Private::guiNodesReset()
 {
-    guiTargets.clear();
-    if (guiNodes.isEmpty())
+    if (store.isEmpty()) {
+        store.clearNodes();
         return;
-    const auto snapshot = guiNodes;
-    guiNodes.clear();
-    for (auto it = snapshot.cbegin(); it != snapshot.cend(); ++it) {
-        Q_EMIT q->nodeRemoved(it.value());
-        it.value()->deleteLater();
+    }
+    const auto handles = store.denseHandles();
+    const auto hots = store.denseHot();
+    const auto colds = store.denseCold();
+    std::vector<QPointer<PwNode>> detachedNodes;
+    detachedNodes.reserve(handles.size());
+    for (std::size_t i = 0; i < handles.size(); ++i) {
+        PwNode* node = nodeObject(handles[i]);
+        clearNodeObject(handles[i]);
+        if (node) {
+            Detail::NodeAccess::detach(node, hots[i], colds[i]);
+            detachedNodes.emplace_back(node);
+        }
+    }
+    store.clearNodes();
+
+    QPointer<PipeWireConnection> selfGuard(q);
+    notifyNodesReset();
+    for (const QPointer<PwNode>& nodeGuard : detachedNodes) {
+        if (selfGuard && nodeGuard) {
+            Q_EMIT q->nodeRemoved(nodeGuard.data());
+        }
+        if (nodeGuard) {
+            nodeGuard->deleteLater();
+        }
     }
 }
+
+namespace Detail {
+
+void ConnectionAccess::addObserver(PipeWireConnection* connection, IPwNodeObserver* observer)
+{
+    if (!connection || !observer) {
+        return;
+    }
+    auto& list = connection->d->observers;
+    if (std::find(list.begin(), list.end(), observer) == list.end()) {
+        list.push_back(observer);
+    }
+}
+
+void ConnectionAccess::removeObserver(PipeWireConnection* connection, IPwNodeObserver* observer)
+{
+    if (!connection || !observer) {
+        return;
+    }
+    auto& list = connection->d->observers;
+    list.erase(std::remove(list.begin(), list.end(), observer), list.end());
+}
+
+PwNode* ConnectionAccess::nodeObject(const PipeWireConnection* connection, PwNodeHandle handle) noexcept
+{
+    return connection ? connection->d->nodeObject(handle) : nullptr;
+}
+
+const RemovingPwNodeEntry* ConnectionAccess::removingNode(const PipeWireConnection* connection) noexcept
+{
+    return connection ? connection->d->removingNode : nullptr;
+}
+
+PwNodeChangeMask ConnectionAccess::applyNodeInfo(PipeWireConnection* connection, PwNodeHandle handle,
+                                                 QHash<QString, QString> props)
+{
+    if (!connection) {
+        return PwNodeChangeNone;
+    }
+    return connection->d->store.updateInfo(handle, std::move(props));
+}
+
+PwNodeChangeMask ConnectionAccess::applyNodeProps(PipeWireConnection* connection, PwNodeHandle handle, int channelCount,
+                                                  QList<qreal> volumes, bool muted)
+{
+    if (!connection) {
+        return PwNodeChangeNone;
+    }
+    return connection->d->store.updateProps(handle, channelCount, std::move(volumes), muted);
+}
+
+PwNodeChangeMask ConnectionAccess::applyNodeRunning(PipeWireConnection* connection, PwNodeHandle handle, bool running)
+{
+    if (!connection) {
+        return PwNodeChangeNone;
+    }
+    return connection->d->store.updateRunning(handle, running);
+}
+
+PwNodeChangeMask ConnectionAccess::applyNodeTarget(PipeWireConnection* connection, PwNodeHandle handle,
+                                                   const QString& target, bool present)
+{
+    if (!connection) {
+        return PwNodeChangeNone;
+    }
+    return connection->d->store.updateTarget(handle, target, present);
+}
+
+void ConnectionAccess::notifyNodeChanged(PipeWireConnection* connection, PwNodeHandle handle, PwNodeChangeMask changes)
+{
+    if (connection && changes != PwNodeChangeNone) {
+        connection->d->notifyNodeChanged(handle, changes);
+    }
+}
+
+} // namespace Detail
 
 // The PipeWireConnection ctor/dtor live in
 // pipewireconnection_lifecycle.cpp.
@@ -638,17 +882,30 @@ bool PipeWireConnection::isDaemonAvailable() const
 
 QList<PwNode*> PipeWireConnection::nodes() const
 {
-    return d->guiNodes.values();
+    const auto handles = d->store.denseHandles();
+    QList<PwNode*> result;
+    result.reserve(static_cast<qsizetype>(handles.size()));
+    for (const PwNodeHandle handle : handles) {
+        if (PwNode* node = d->nodeObject(handle)) {
+            result.append(node);
+        }
+    }
+    return result;
+}
+
+const PipeWireStore& PipeWireConnection::store() const
+{
+    return d->store;
 }
 
 QString PipeWireConnection::defaultSinkName() const
 {
-    return d->defaultSinkName;
+    return d->store.defaultSinkName();
 }
 
 QString PipeWireConnection::defaultSourceName() const
 {
-    return d->defaultSourceName;
+    return d->store.defaultSourceName();
 }
 
 // connectToDaemon / disconnectFromDaemon live in

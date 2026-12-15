@@ -96,6 +96,8 @@ public:
     /// reconnect / connectToDaemon / disconnectFromDaemon mutate the
     /// underlying connection's state, never its identity.
     [[nodiscard]] PipeWireConnection* connection() const;
+    /// Read-only access to the underlying QObject-free node store on the GUI thread.
+    [[nodiscard]] const PipeWireStore& store() const;
     [[nodiscard]] bool isConnected() const;
     [[nodiscard]] bool isDaemonAvailable() const;
     [[nodiscard]] QString defaultSinkName() const;

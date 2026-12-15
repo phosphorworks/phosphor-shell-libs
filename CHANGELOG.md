@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-service-pipewire: `PipeWireStore`, `PwNodeHandle`, `PwNodeHot`, `PwNodeCold`, and `PwMediaClass`.
+  Active PipeWire node state, pre-extracted metadata, pending route targets, and default resolution sit in a
+  QObject-free generational store with dense hot and cold arrays. `PipeWireConnection::store()` and
+  `PipeWireHost::store()` expose read-only access.
 - phosphor-shell: Internal `ProcParser` QObject-free routines for zero-allocation parsing of `/proc/stat`,
   `/proc/meminfo`, `/proc/cpuinfo`, routing tables, disk statistics, mount info, and DRM card names.
 - phosphor-service-sni: `SniItemStore`, `SniItemHandle`, `DBusMenuStore`, `DBusMenuRowHandle`, and `TrayPolicyTable`.
@@ -53,6 +57,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-service-pipewire: `PipeWireConnection`, `PipeWireHost`, `PwNode`, and `PwNodeModel` now delegate node state
+  and filtering to `PipeWireStore`. Loop-thread callbacks filter non-audio globals before parsing dictionaries and
+  stage up to 8 channels inline. `PwNodeModel` uses internal observer notifications and dense handle arrays instead of
+  per-node `QObject` connections.
 - phosphor-shell: `SystemUsage`, `SystemStatsReader`, `SystemStatsGpu`, and `SystemStats` now use `ProcParser`,
   reused read buffers, cached NVML symbols, and scalar bucket aggregation. `WorkspaceState` stores pending entries
   in dense structure-of-arrays tables, and `PlacementMapParser` parses strip tiles in one pass.
