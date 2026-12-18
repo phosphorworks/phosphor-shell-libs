@@ -22,7 +22,7 @@ point.
 | --- | --- |
 | `NetworkStore` | QObject-free store of manager, device, access point, and connection state. Uses generational handles and dense hot/cold tables. |
 | `NetworkDevice` | Lazy QObject facade for one `org.freedesktop.NetworkManager.Device`. Exposes `interfaceName`, `deviceType`, `state`, and `managed`. |
-| `NetworkHost` | Owns `NetworkStore` and manager state. Exposes `store()`, `networkingEnabled`, `wirelessEnabled`, `connectivity`, `primaryConnectionType`, and `deviceCount`. Calls `scanWifi()`, `activateConnection()`, and `connectToAccessPoint()`. |
+| `NetworkHost` | Owns `NetworkStore` and manager state. Exposes `store()`, `networkingEnabled`, `wirelessEnabled`, `connectivity`, `primaryConnectionType`, and `deviceCount`. Calls `scanWifi()`, `activateConnection()`, `connectToAccessPoint()`, and `connectToHiddenNetwork()`. |
 | `NetworkDeviceModel` | `QAbstractListModel` backed by `NetworkDeviceHandle` entries. Roles `device`, `interfaceName`, `deviceType`, `deviceState`, `managed`. |
 | `AccessPoint` | Lazy QObject facade for one `org.freedesktop.NetworkManager.AccessPoint`. Exposes `ssid`, `strength`, `frequency`, `bssid`, `security`, and `secured`. |
 | `AccessPointModel` | `QAbstractListModel` backed by `AccessPointHandle` entries for one Wi-Fi device. Roles `accessPoint`, `ssid`, `strength`, `frequency`, `bssid`, `security`, `secured`. |
@@ -82,6 +82,7 @@ Repeater {
 | --- | --- |
 | `activateConnection()` | A saved profile. |
 | `connectToAccessPoint()` | An open or WPA-PSK network, through NM AddAndActivateConnection. |
+| `connectToHiddenNetwork()` | A hidden Wi-Fi network by SSID, through NM AddAndActivateConnection or saved-profile update. |
 
 `AccessPointModel` derives a security label for each access point.
 

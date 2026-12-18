@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
+import Phosphor.Design as Design
 import Phosphor.Theme
 
 Row {
@@ -16,7 +17,8 @@ Row {
             required property string modelData
             width: Math.round(root.cellWidth * Appearance.textScale)
             height: root.style === "numbers" ? 16 : 25
-            readonly property color tint: Appearance.stops[StatsModel.tone(modelData)]
+            readonly property bool alert: StatsModel.isAlert(modelData)
+            readonly property color tint: alert ? Design.Theme.danger : Appearance.stops[StatsModel.tone(modelData)]
             readonly property real reading: StatsModel.value(modelData)
             Text {
                 anchors.left: parent.left
@@ -29,7 +31,7 @@ Row {
             Text {
                 anchors.right: parent.right
                 text: StatsModel.reading(cell.modelData)
-                color: root.style === "numbers" ? cell.tint : Appearance.text
+                color: cell.alert ? Design.Theme.danger : root.style === "numbers" ? cell.tint : Appearance.text
                 font.family: Tokens.font_family_mono
                 font.pixelSize: Math.round(10 * Appearance.textScale)
             }

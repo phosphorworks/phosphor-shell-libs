@@ -132,7 +132,8 @@ FocusScope {
             Layout.fillWidth: true
             Layout.minimumHeight: 37
             topPadding: 5
-            text: root.phase === "authenticating" ? qsTr("Unlocking your session…") : root.phase === "dismissing" ? qsTr("You’re back.") : root.phase === "error" ? root.controller.errorText : qsTr("Enter to unlock")
+            text: root.phase === "authenticating" ? qsTr("Unlocking your session…") : root.phase === "error" ? root.controller.errorText : ""
+            textFormat: Text.PlainText
             color: root.phase === "error" ? field.edgeColor : Appearance.muted
             font.family: Tokens.font_family_ui
             font.pixelSize: Math.round((10) * Appearance.textScale)

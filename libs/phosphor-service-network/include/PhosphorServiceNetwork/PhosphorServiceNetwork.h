@@ -13,7 +13,8 @@
  *     and saved connection state with generational handles.
  *   - `NetworkHost`: manager state (`connectivity`, `networkingEnabled`,
  *     `wirelessEnabled`) and write operations (`scanWifi()`,
- *     `activateConnection()`, `connectToAccessPoint()`).
+ *     `activateConnection()`, `connectToAccessPoint()`,
+ *     `connectToHiddenNetwork()`).
  *   - `NetworkDevice` and `NetworkDeviceModel`: per-device rows and facades.
  *   - `AccessPoint` and `AccessPointModel`: scanned Wi-Fi networks.
  *   - `NetworkConnection` and `NetworkConnectionModel`: saved profiles.

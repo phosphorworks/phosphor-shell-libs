@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 
@@ -14,7 +15,8 @@ AbstractButton {
     property bool hero: false
     property real paddingSize: Appearance.compact ? 12 : 14
     default property alias body: content.data
-    readonly property color tint: Appearance.stops[StatsModel.tone(metric)]
+    property bool alert: StatsModel.isAlert(metric)
+    readonly property color tint: alert ? Design.Theme.danger : Appearance.stops[StatsModel.tone(metric)]
     implicitHeight: contentColumn.implicitHeight + paddingSize * 2
     Accessible.name: qsTr("View %1 details").arg(title)
     leftPadding: paddingSize
@@ -24,7 +26,7 @@ AbstractButton {
     background: Rectangle {
         radius: Appearance.radius * 0.68
         border.width: 1
-        border.color: root.visualFocus ? Appearance.text : root.hovered ? Qt.alpha(root.tint, 0.55) : root.hero ? Qt.tint(Appearance.outline, Qt.alpha(root.tint, 0.24)) : Appearance.outline
+        border.color: root.visualFocus ? Appearance.text : root.alert ? Qt.alpha(Design.Theme.danger, 0.72) : root.hovered ? Qt.alpha(root.tint, 0.55) : root.hero ? Qt.tint(Appearance.outline, Qt.alpha(root.tint, 0.24)) : Appearance.outline
         gradient: Gradient {
             GradientStop {
                 position: 0

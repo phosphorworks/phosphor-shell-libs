@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtQuick.Layouts
+import Phosphor.Design as Design
 import Phosphor.Theme
 
 Column {
@@ -15,14 +16,14 @@ Column {
             id: drive
             required property int index
             readonly property var driveData: index < StatsModel.drives.length ? StatsModel.drives[index] : ({})
-            readonly property bool low: (driveData.usage ?? 0) >= 90
+            readonly property bool low: StatsModel.isUsageAlert(StatsModel.number(driveData.usage))
             readonly property real paddingSize: root.detailed ? 16 : 0
             width: root.width
             height: content.implicitHeight + paddingSize * 2
             radius: Appearance.radius * 0.6
             color: root.detailed ? Qt.alpha(Appearance.card, 0.4) : "transparent"
             border.width: root.detailed ? 1 : 0
-            border.color: low ? Qt.alpha(Appearance.stops[3], 0.5) : Appearance.outline
+            border.color: low ? Qt.alpha(Design.Theme.danger, 0.72) : Appearance.outline
             Column {
                 id: content
                 x: drive.paddingSize
@@ -41,7 +42,7 @@ Column {
                     }
                     DetailText {
                         text: drive.low ? qsTr("%1 free · Low space").arg(StatsModel.bytes(drive.driveData.free)) : qsTr("%1 free").arg(StatsModel.bytes(drive.driveData.free))
-                        color: drive.low ? Appearance.stops[3] : Appearance.muted
+                        color: drive.low ? Design.Theme.danger : Appearance.muted
                         size: 9
                     }
                 }
@@ -63,7 +64,7 @@ Column {
                         width: parent.width * Math.max(0, Math.min(1, (drive.driveData.usage ?? 0) / 100))
                         height: parent.height
                         radius: 2
-                        color: Appearance.stops[3]
+                        color: drive.low ? Design.Theme.danger : Appearance.stops[3]
                     }
                 }
                 RowLayout {

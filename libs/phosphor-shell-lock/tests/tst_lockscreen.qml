@@ -79,6 +79,10 @@ TestCase {
                 lastPassword = password;
                 state = 3;
             }
+            function fail(reason) {
+                state = 2;
+                authenticationFailed(reason);
+            }
             function succeed() {
                 // Authenticating -> Releasing, surfaces still up and still locked.
                 state = 4;
@@ -332,6 +336,29 @@ TestCase {
     function test_clockIsTabularTime() {
         const s = makeScene();
         verify(/^\d\d:\d\d$/.test(s.screen.clockText));
+    }
+
+    function test_idle_and_dismissing_omit_state_telling_text() {
+        const s = makeScene(fakeReleasingLockComponent);
+        const msg = findChild(s.screen, "lockMessage");
+        verify(msg !== null);
+        compare(s.controller.phase, "idle");
+        compare(msg.text, "", "idle phase shows no state-telling text");
+
+        s.controller.handleKey(keyEvent(Qt.Key_P, "p"));
+        s.controller.submit();
+        compare(s.controller.phase, "authenticating");
+        verify(msg.text.length > 0, "authenticating phase shows unlocking feedback");
+
+        s.lock.fail("Incorrect password");
+        compare(s.controller.phase, "error");
+        compare(msg.text, "Incorrect password");
+
+        s.controller.handleKey(keyEvent(Qt.Key_P, "p"));
+        s.controller.submit();
+        s.lock.succeed();
+        compare(s.controller.phase, "dismissing");
+        compare(msg.text, "", "dismissing phase shows no state-telling text");
     }
 
     Component {

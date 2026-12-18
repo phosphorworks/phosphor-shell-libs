@@ -9,6 +9,8 @@
 // fixture, on the test runner's isolated session bus.
 
 #include <PhosphorControl/LocalizedContext.h>
+#include <PhosphorServiceBluetooth/QmlRegistration.h>
+#include <PhosphorServiceNetwork/QmlRegistration.h>
 #include <PhosphorServiceUPower/QmlRegistration.h>
 #include <PhosphorServiceIconTheme/QmlRegistration.h>
 #include <PhosphorServiceSni/QmlRegistration.h>
@@ -113,11 +115,20 @@ class Setup : public QObject
     Q_OBJECT
 
 public Q_SLOTS:
+    void applicationAvailable()
+    {
+        const QByteArray sessionBus = qgetenv("DBUS_SESSION_BUS_ADDRESS");
+        qputenv("DBUS_SYSTEM_BUS_ADDRESS",
+                sessionBus.isEmpty() ? QByteArrayLiteral("unix:path=/nonexistent") : sessionBus);
+    }
+
     void qmlEngineAvailable(QQmlEngine* engine)
     {
         auto* localized = new PhosphorControl::LocalizedContext(engine);
         localized->setTranslationContext(QStringLiteral("phosphorshell"));
         engine->rootContext()->setContextObject(localized);
+        PhosphorServiceBluetooth::registerQmlTypes();
+        PhosphorServiceNetwork::registerQmlTypes();
         PhosphorServiceUPower::registerQmlTypes();
         PhosphorShell::registerQmlTypes();
         PhosphorServiceSni::registerQmlTypes();

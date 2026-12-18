@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic as Basic
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 import Phosphor.Service.Bluetooth
@@ -28,6 +29,19 @@ QuickDetailFrame {
     }
     readonly property var pairedDevices: deviceList.filter(device => device.paired).sort((a, b) => Number(b.connected) - Number(a.connected))
     readonly property var nearbyDevices: deviceList.filter(device => !device.paired)
+    readonly property string searchQuery: deviceSearch.text
+    readonly property string _normalizedQuery: searchQuery.trim().toLowerCase()
+    readonly property var filteredPairedDevices: {
+        if (root._normalizedQuery === "")
+            return root.pairedDevices;
+        return root.pairedDevices.filter(device => root.deviceName(device).toLowerCase().includes(root._normalizedQuery) || String(device.address || "").toLowerCase().includes(root._normalizedQuery));
+    }
+    readonly property var filteredNearbyDevices: {
+        if (root._normalizedQuery === "")
+            return root.nearbyDevices;
+        return root.nearbyDevices.filter(device => root.deviceName(device).toLowerCase().includes(root._normalizedQuery) || String(device.address || "").toLowerCase().includes(root._normalizedQuery));
+    }
+    readonly property bool searchEmpty: root.deviceList.length > 0 && root._normalizedQuery !== "" && root.filteredPairedDevices.length === 0 && root.filteredNearbyDevices.length === 0
     readonly property int connectedCount: deviceList.filter(device => device.connected).length
     property var selectedDevice: null
     property string flow: ""
@@ -173,6 +187,7 @@ QuickDetailFrame {
     onAdapterChanged: {
         if (root.ready) {
             root.cancel();
+            deviceSearch.clear();
             root.stopScan();
             root.scan();
         }
@@ -184,6 +199,7 @@ QuickDetailFrame {
             root.scan();
         else {
             root.cancel();
+            deviceSearch.clear();
             root.stopScan();
         }
     }
@@ -434,14 +450,31 @@ QuickDetailFrame {
             onClicked: root.respond(false)
         }
     }
+    Design.SearchField {
+        id: deviceSearch
+        objectName: "bluetoothSearch"
+        visible: root.powered && root.flow === "" && root.deviceList.length > 0
+        width: parent.width
+        placeholderText: qsTr("Search devices")
+        Accessible.name: placeholderText
+    }
+    DetailEmptyState {
+        objectName: "bluetoothNoSearchMatch"
+        visible: root.powered && root.flow === "" && root.searchEmpty
+        iconName: "edit-find"
+        title: qsTr("No matching devices")
+        description: qsTr("Try another name or clear the search.")
+        actionText: qsTr("Clear search")
+        onActivated: deviceSearch.clear()
+    }
     DetailSectionHeading {
-        visible: root.powered
+        visible: root.powered && !root.searchEmpty && (root._normalizedQuery === "" || root.filteredPairedDevices.length > 0)
         title: qsTr("Your devices")
     }
     DetailList {
-        visible: root.powered && root.pairedDevices.length > 0
+        visible: root.powered && root.filteredPairedDevices.length > 0
         Repeater {
-            model: root.pairedDevices
+            model: root.filteredPairedDevices
             delegate: DetailDeviceRow {
                 required property var modelData
                 grouped: true
@@ -456,22 +489,22 @@ QuickDetailFrame {
         }
     }
     DetailText {
-        visible: root.powered && root.pairedDevices.length === 0
+        visible: root.powered && root._normalizedQuery === "" && root.pairedDevices.length === 0
         width: parent.width
         text: qsTr("Paired devices will appear here.")
         muted: true
     }
     DetailSectionHeading {
-        visible: root.powered
+        visible: root.powered && !root.searchEmpty && (root._normalizedQuery === "" || root.filteredNearbyDevices.length > 0)
         title: qsTr("Nearby devices")
         actionText: root.discoveryAdapter ? qsTr("Searching…") : qsTr("Scan")
         actionEnabled: !root.discoveryAdapter && !root.busy
         onActivated: root.scan()
     }
     DetailList {
-        visible: root.powered && root.nearbyDevices.length > 0
+        visible: root.powered && root.filteredNearbyDevices.length > 0
         Repeater {
-            model: root.nearbyDevices
+            model: root.filteredNearbyDevices
             delegate: DetailDeviceRow {
                 required property var modelData
                 grouped: true
@@ -486,7 +519,7 @@ QuickDetailFrame {
         }
     }
     DetailText {
-        visible: root.powered && root.nearbyDevices.length === 0
+        visible: root.powered && root._normalizedQuery === "" && root.nearbyDevices.length === 0
         width: parent.width
         text: qsTr("No devices found. Put your device in pairing mode, then scan again.")
         muted: true

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtQuick.Layouts
+import Phosphor.Design as Design
 import Phosphor.Theme
 
 Column {
@@ -56,7 +57,9 @@ Column {
                         text: resource.metric === "cpu" ? qsTr("%1 threads").arg((StatsModel.cpu.threads || []).length) : StatsModel.number(StatsModel.gpu.memoryTotal) > 0 ? qsTr("%1 / %2 GiB").arg(StatsModel.gib(StatsModel.gpu.memoryUsed)).arg(StatsModel.gib(StatsModel.gpu.memoryTotal)) : qsTr("Not reported")
                     }
                     DetailText {
-                        text: StatsModel.number(resource.metric === "cpu" ? StatsModel.cpu.temperature : StatsModel.gpu.temperature) < 0 ? "— °C" : StatsModel.fixed(resource.metric === "cpu" ? StatsModel.cpu.temperature : StatsModel.gpu.temperature, 0) + "°C"
+                        readonly property real tempVal: StatsModel.number(resource.metric === "cpu" ? StatsModel.cpu.temperature : StatsModel.gpu.temperature)
+                        text: tempVal < 0 ? "— °C" : StatsModel.fixed(tempVal, 0) + "°C"
+                        color: StatsModel.isTempAlert(tempVal) ? Design.Theme.danger : Appearance.text
                         size: 8
                     }
                 }
@@ -64,6 +67,7 @@ Column {
         }
     }
     StatsCard {
+        id: memoryCard
         width: parent.width
         metric: "memory"
         objectName: "statsMemoryCard"
@@ -89,19 +93,20 @@ Column {
             }
             DetailText {
                 text: qsTr("%1 used").arg(StatsModel.percent(StatsModel.memory.usage))
+                color: memoryCard.alert ? Design.Theme.danger : Appearance.muted
                 size: 10
-                muted: true
             }
         }
         StatsMemoryMeter {
             width: parent.width
+            tint: memoryCard.tint
         }
         RowLayout {
             width: parent.width
             spacing: 9
             DetailText {
                 text: qsTr("In use")
-                color: Appearance.stops[1]
+                color: memoryCard.tint
                 size: 9
             }
             DetailText {
