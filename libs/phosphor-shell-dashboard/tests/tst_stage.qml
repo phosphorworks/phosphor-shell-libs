@@ -39,11 +39,29 @@ TestCase {
             property var menuModel: []
             property string activated: ""
             property var movedToDesktopCalls: []
+            property var movedCalls: []
+            property var tabbedCalls: []
             signal changed
             function refreshMenu() {
             }
             function activateNavigationWindow(id) {
                 activated = id;
+            }
+            function moveCell(fromId, toId) {
+                movedCalls = movedCalls.concat([
+                    {
+                        "from": fromId,
+                        "to": toId
+                    }
+                ]);
+            }
+            function tabCell(fromId, toId) {
+                tabbedCalls = tabbedCalls.concat([
+                    {
+                        "from": fromId,
+                        "to": toId
+                    }
+                ]);
             }
             function moveToDesktop(id, index) {
                 movedToDesktopCalls = movedToDesktopCalls.concat([
@@ -690,5 +708,124 @@ TestCase {
         compare(map.movedToDesktopCalls[0].id, "win-0");
         compare(map.movedToDesktopCalls[0].index, 1);
         verify(!stage.draggingWindow);
+    }
+    function test_shiftDropOnScrollingPreviewMiniatureTabsAndPlainDropReorders() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        map.mode = 2;
+        map.cells = [
+            {
+                id: "col-a",
+                windowId: "a",
+                title: "Editor",
+                appId: "org.kde.kate",
+                x: 0,
+                y: 0,
+                w: 0.5,
+                h: 1,
+                t: 0.2,
+                occupied: true,
+                focused: true,
+                urgent: false,
+                label: "1",
+                columnIndex: 0
+            },
+            {
+                id: "col-b",
+                windowId: "b",
+                title: "Browser",
+                appId: "firefox",
+                x: 0.5,
+                y: 0,
+                w: 0.5,
+                h: 1,
+                t: 0.8,
+                occupied: true,
+                focused: false,
+                urgent: false,
+                label: "2",
+                columnIndex: 1
+            }
+        ];
+        const workspaces = createTemporaryObject(workspacesComponent, testCase);
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            workspaces: workspaces,
+            mapFor: () => map,
+            open: true
+        });
+        waitForRendering(stage);
+
+        const mini = findChild(stage, "stage-preview-miniature");
+        const ghost = findChild(stage, "stage-drag-ghost");
+        verify(mini !== null && ghost !== null);
+        const leftCell = findMiniCell(mini, "col-a");
+        const rightCell = findMiniCell(mini, "col-b");
+        verify(leftCell !== null && rightCell !== null);
+        tryVerify(() => leftCell.width >= mini.width * 0.45 && leftCell.scale >= 0.99 && rightCell.scale >= 0.99, 2000);
+
+        const startPos = mini.mapToItem(stage, mini.width * 0.25, mini.height * 0.5);
+        const targetPos = mini.mapToItem(stage, mini.width * 0.75, mini.height * 0.5);
+
+        // Plain drag reorders via moveCell.
+        mousePress(stage, startPos.x, startPos.y, Qt.LeftButton, Qt.NoModifier);
+        mouseMove(stage, startPos.x + 24, startPos.y, -1, Qt.LeftButton, Qt.NoModifier);
+        mouseMove(stage, targetPos.x, targetPos.y, -1, Qt.LeftButton, Qt.NoModifier);
+        verify(stage.draggingWindow);
+        verify(!mini.dropAsTab);
+        mouseRelease(stage, targetPos.x, targetPos.y, Qt.LeftButton, Qt.NoModifier);
+        compare(map.movedCalls.length, 1);
+        compare(map.movedCalls[0].from, "col-a");
+        compare(map.movedCalls[0].to, "col-b");
+        compare(map.tabbedCalls.length, 0);
+
+        // Shift-drag activates dropAsTab affordance and commits via tabCell.
+        mousePress(stage, startPos.x, startPos.y, Qt.LeftButton, Qt.ShiftModifier);
+        mouseMove(stage, startPos.x + 24, startPos.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        mouseMove(stage, targetPos.x, targetPos.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        verify(stage.draggingWindow);
+        verify(mini.dropAsTab);
+        verify(ghost.visible);
+        mouseRelease(stage, targetPos.x, targetPos.y, Qt.LeftButton, Qt.ShiftModifier);
+        compare(map.tabbedCalls.length, 1);
+        compare(map.tabbedCalls[0].from, "col-a");
+        compare(map.tabbedCalls[0].to, "col-b");
+        compare(map.movedCalls.length, 1);
+        verify(!mini.dropAsTab);
+
+        // Mid-drag Shift press with stationary pointer flips dropAsTab on and commits tabCell.
+        stage.forceActiveFocus();
+        mousePress(stage, startPos.x, startPos.y, Qt.LeftButton, Qt.NoModifier);
+        mouseMove(stage, startPos.x + 24, startPos.y, -1, Qt.LeftButton, Qt.NoModifier);
+        mouseMove(stage, targetPos.x, targetPos.y, -1, Qt.LeftButton, Qt.NoModifier);
+        verify(stage.draggingWindow);
+        verify(!mini.dropAsTab);
+        keyPress(Qt.Key_Shift);
+        verify(mini.dropAsTab);
+        mouseRelease(stage, targetPos.x, targetPos.y, Qt.LeftButton, Qt.ShiftModifier);
+        keyRelease(Qt.Key_Shift);
+        compare(map.tabbedCalls.length, 2);
+        compare(map.tabbedCalls[1].from, "col-a");
+        compare(map.tabbedCalls[1].to, "col-b");
+        verify(!mini.dropAsTab);
+
+        // Mid-drag Shift release with stationary pointer clears dropAsTab and commits moveCell.
+        mousePress(stage, startPos.x, startPos.y, Qt.LeftButton, Qt.ShiftModifier);
+        mouseMove(stage, startPos.x + 24, startPos.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        mouseMove(stage, targetPos.x, targetPos.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        verify(mini.dropAsTab);
+        keyRelease(Qt.Key_Shift);
+        verify(!mini.dropAsTab);
+        mouseRelease(stage, targetPos.x, targetPos.y, Qt.LeftButton, Qt.NoModifier);
+        compare(map.movedCalls.length, 2);
+        compare(map.tabbedCalls.length, 2);
+
+        // Mid-drag Shift toggle with pointer motion updates dropAsTab cleanly.
+        mousePress(stage, startPos.x, startPos.y, Qt.LeftButton, Qt.NoModifier);
+        mouseMove(stage, startPos.x + 24, startPos.y, -1, Qt.LeftButton, Qt.NoModifier);
+        mouseMove(stage, targetPos.x - 4, targetPos.y, -1, Qt.LeftButton, Qt.NoModifier);
+        verify(!mini.dropAsTab);
+        mouseMove(stage, targetPos.x, targetPos.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        verify(mini.dropAsTab);
+        mouseRelease(stage, targetPos.x, targetPos.y, Qt.LeftButton, Qt.ShiftModifier);
+        compare(map.tabbedCalls.length, 3);
     }
 }

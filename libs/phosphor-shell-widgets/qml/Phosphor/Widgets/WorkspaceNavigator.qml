@@ -22,6 +22,10 @@ FocusScope {
     }
     readonly property int visibleWindowCount: Math.max(1, windows.filter(w => !w.offscreen && !w.minimized).length)
     readonly property bool wide: width >= 540
+    property Item _dragCard: null
+    property string _tabDragFromId: ""
+    property int _tabDragFromColumn: -1
+    property string _tabDropTargetId: ""
     signal activated(string windowId)
     implicitWidth: 654
     implicitHeight: (wide ? 222 : 456) + (scrolling ? 44 : 0)
@@ -50,6 +54,40 @@ FocusScope {
         if (!selectOnly)
             openSelection();
     }
+    function _columnIndexOf(entry) {
+        if (!entry || entry.columnIndex === undefined || entry.columnIndex === null)
+            return -1;
+        const idx = Number(entry.columnIndex);
+        return isNaN(idx) ? -1 : idx;
+    }
+    function _stripWindowAt(localX, localY, exceptWindowId, exceptColumn) {
+        if (!root.scrolling || localX < 0 || localX > strip.width || localY < 0 || localY > strip.height)
+            return "";
+        const idx = strip.indexAt(localX + strip.contentX, localY + strip.contentY);
+        if (idx < 0 || idx >= root.windows.length)
+            return "";
+        const target = root.windows[idx];
+        const winId = target && target.windowId ? String(target.windowId) : "";
+        if (winId === "" || winId === exceptWindowId)
+            return "";
+        if (target.columnIndex !== undefined && target.columnIndex !== null) {
+            const targetCol = Number(target.columnIndex);
+            if (isNaN(targetCol) || targetCol < 0)
+                return "";
+            if (exceptColumn >= 0 && targetCol === exceptColumn)
+                return "";
+        }
+        return winId;
+    }
+    function cancelTabDrag() {
+        const card = _dragCard;
+        _dragCard = null;
+        _tabDragFromId = "";
+        _tabDragFromColumn = -1;
+        _tabDropTargetId = "";
+        if (card && typeof card.cancelDrag === "function")
+            card.cancelDrag();
+    }
     function reconcile() {
         if (selectedIndex < 0)
             select(Math.max(0, windows.findIndex(w => w.focused)));
@@ -57,9 +95,24 @@ FocusScope {
             select(selectedIndex);
     }
     onWindowsChanged: Qt.callLater(reconcile)
+    onVisibleChanged: {
+        if (!visible)
+            cancelTabDrag();
+    }
+    onMapChanged: cancelTabDrag()
+    onScrollingChanged: {
+        if (!scrolling)
+            cancelTabDrag();
+    }
     Component.onCompleted: reconcile()
     Keys.onPressed: event => {
         switch (event.key) {
+        case Qt.Key_Escape:
+            if (_tabDragFromId !== "") {
+                cancelTabDrag();
+                break;
+            }
+            return;
         case Qt.Key_Left:
         case Qt.Key_Up:
             select(selectedIndex - 1);
@@ -82,6 +135,12 @@ FocusScope {
             return;
         }
         event.accepted = true;
+    }
+    Keys.onReleased: event => {
+        if (event.key === Qt.Key_Shift && _tabDragFromId !== "") {
+            cancelTabDrag();
+            event.accepted = true;
+        }
     }
 
     GridLayout {
@@ -150,6 +209,7 @@ FocusScope {
                     width: 5
                 }
                 delegate: WindowMapCard {
+                    id: stripCard
                     required property var modelData
                     required property int index
                     width: root.verticalScrolling ? Math.max(104, strip.width - 10) : 104
@@ -158,7 +218,45 @@ FocusScope {
                     windowInfo: modelData
                     row: root.verticalScrolling
                     selected: root.selectedId === modelData.windowId
+                    draggable: !!modelData.windowId
+                    dragAcceptedModifiers: Qt.ShiftModifier
+                    tabDropTarget: root._tabDropTargetId !== "" && root._tabDropTargetId === modelData.windowId
                     onClicked: root.choose(index)
+                    onDragStarted: (localX, localY) => {
+                        root._dragCard = stripCard;
+                        root._tabDragFromId = modelData.windowId ? String(modelData.windowId) : "";
+                        root._tabDragFromColumn = root._columnIndexOf(modelData);
+                        const p = stripCard.mapToItem(strip, localX, localY);
+                        root._tabDropTargetId = root._stripWindowAt(p.x, p.y, root._tabDragFromId, root._tabDragFromColumn);
+                    }
+                    onDragMoved: (localX, localY) => {
+                        if (root._dragCard !== stripCard)
+                            return;
+                        const p = stripCard.mapToItem(strip, localX, localY);
+                        root._tabDropTargetId = root._stripWindowAt(p.x, p.y, root._tabDragFromId, root._tabDragFromColumn);
+                    }
+                    onDragFinished: (localX, localY) => {
+                        if (root._dragCard !== stripCard)
+                            return;
+                        const fromId = root._tabDragFromId;
+                        const fromCol = root._tabDragFromColumn;
+                        const p = stripCard.mapToItem(strip, localX, localY);
+                        const toId = root._stripWindowAt(p.x, p.y, fromId, fromCol);
+                        root._dragCard = null;
+                        root._tabDragFromId = "";
+                        root._tabDragFromColumn = -1;
+                        root._tabDropTargetId = "";
+                        if (fromId !== "" && toId !== "" && fromId !== toId && root.map && typeof root.map.tabCell === "function")
+                            root.map.tabCell(fromId, toId);
+                    }
+                    onDragCanceled: {
+                        if (root._dragCard === stripCard) {
+                            root._dragCard = null;
+                            root._tabDragFromId = "";
+                            root._tabDragFromColumn = -1;
+                            root._tabDropTargetId = "";
+                        }
+                    }
                 }
                 Rectangle {
                     parent: strip.contentItem

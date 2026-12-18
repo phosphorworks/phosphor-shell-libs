@@ -301,8 +301,9 @@ void PlacementMapScreen::setMode(int mode)
     }
     m_mode = mode;
     m_sourceWindows.clear();
-    // The drop proxy is a snapping surface; leaving the mode withdraws it.
-    if (mode != Snapping) {
+    // Drop proxies are active across snapping, tiling, and scrolling. Withdraw
+    // when leaving placement modes altogether.
+    if (mode < Snapping || mode > Scrolling) {
         unregisterDropProxy();
     }
     if (mode != Scrolling) {

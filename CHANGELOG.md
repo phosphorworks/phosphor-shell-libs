@@ -30,6 +30,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell: `PlacementMapScreen::registerDropProxy()` registers drop proxies across snapping, tiling, and
+  scrolling modes, and `PlacementMapScreen::tabCell()` moves a dragged scrolling window into another column as a tab.
+- phosphor-shell-widgets, phosphor-shell-bar, phosphor-shell-dashboard: `PlacementMiniature`, `PlacementMap`,
+  `WorkspaceNavigator`, and `StageOverview` support Shift-dropping onto a scrolling column to create a tab.
 - phosphor-shell: `PlacementMapScreen::moveToDesktop()` resolves offscreen navigation window ids and ignores moves to
   the current desktop.
 - phosphor-shell-bar: `PlacementMap` supports keyboard navigation (`Arrows`, `Home`, `End`, and `Enter`), matching
