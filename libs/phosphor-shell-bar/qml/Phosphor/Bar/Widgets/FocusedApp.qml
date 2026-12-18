@@ -3,6 +3,7 @@
 import QtQuick
 import Phosphor.Design as Design
 import Phosphor.Shell
+import org.kde.kirigami as Kirigami
 
 Item {
     id: root
@@ -10,14 +11,36 @@ Item {
     property real railT: 0.15
     property bool narrow: false
     property string screenName: ""
+    property QtObject appsModel: typeof AppRegistry !== "undefined" ? AppRegistry : null
 
     readonly property string _resolvedScreen: screenName !== "" ? screenName : (Screen.name || "")
     readonly property var placementMap: _resolvedScreen !== "" ? PlacementMap.forScreen(_resolvedScreen) : null
-    readonly property var activeWindow: Toplevels.activeToplevel || (placementMap ? placementMap.windows.find(w => w.focused) : null)
-    readonly property string appId: activeWindow && activeWindow.appId ? String(activeWindow.appId).split(".").pop() : ""
-    readonly property string appName: appId ? appId.charAt(0).toUpperCase() + appId.slice(1) : ""
+    property var activeWindow: Toplevels.activeToplevel || (placementMap ? placementMap.windows.find(w => w.focused) : null)
+    readonly property string rawAppId: activeWindow && activeWindow.appId ? String(activeWindow.appId).trim() : ""
+    readonly property string appId: rawAppId !== "" ? rawAppId.split(".").pop() : ""
+    readonly property var _appEntry: {
+        if (!appsModel || rawAppId === "")
+            return null;
+        void appsModel.items;
+        if (typeof appsModel.appById === "function") {
+            const found = appsModel.appById(rawAppId);
+            if (found && (found.id || found.desktopIcon || found.name))
+                return found;
+        }
+        return null;
+    }
+    readonly property string appName: _appEntry && _appEntry.name ? String(_appEntry.name) : (appId ? appId.charAt(0).toUpperCase() + appId.slice(1) : "")
     readonly property bool shown: appName !== ""
+    readonly property string _desktopIcon: {
+        if (_appEntry && _appEntry.desktopIcon)
+            return String(_appEntry.desktopIcon);
+        if (rawAppId !== "" && rawAppId.indexOf("/") < 0 && rawAppId.indexOf("\\") < 0)
+            return rawAppId;
+        return "";
+    }
     readonly property string _iconName: {
+        if (_appEntry && _appEntry.iconName)
+            return String(_appEntry.iconName);
         const lower = appId.toLowerCase();
         if (lower.indexOf("term") >= 0 || lower.indexOf("kitty") >= 0 || lower.indexOf("foot") >= 0 || lower.indexOf("konsole") >= 0)
             return "terminal";
@@ -44,16 +67,39 @@ Item {
         width: Math.min(implicitWidth, Math.max(0, root.width - 2 * Design.Metrics.space10))
         spacing: Design.Metrics.iconGap
 
-        Design.Icon {
+        Item {
             id: glyph
 
-            anchors.verticalCenter: parent.verticalCenter
-            name: root._iconName
-            color: Design.Theme.text
+            anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+            width: Design.Metrics.iconSize
+            height: Design.Metrics.iconSize
+
+            Kirigami.Icon {
+                id: themeIcon
+
+                objectName: "focusedAppThemeIcon"
+                anchors.fill: parent
+                visible: root._desktopIcon !== ""
+                opacity: themeIcon.status === Kirigami.Icon.Ready ? 1 : 0
+                source: root._desktopIcon
+                fallback: ""
+                isMask: false
+                smooth: true
+            }
+
+            Design.Icon {
+                id: fallbackGlyph
+
+                objectName: "focusedAppFallbackIcon"
+                anchors.centerIn: parent
+                visible: root._desktopIcon === "" || themeIcon.status !== Kirigami.Icon.Ready
+                name: root._iconName
+                color: Design.Theme.text
+            }
         }
 
         Text {
-            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenter: parent ? parent.verticalCenter : undefined
             visible: !root.narrow && root.appName !== ""
             width: Math.min(implicitWidth, Math.max(0, 200 - 2 * Design.Metrics.space10 - glyph.width - Design.Metrics.iconGap))
             text: root.appName

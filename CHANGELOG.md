@@ -10,6 +10,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## [Unreleased]
 
+### Fixed
+
+- phosphor-shell-bar: `FocusedApp` resolves full-color desktop app icons through `AppRegistry` and `Kirigami.Icon` with
+  a `Design.Icon` fallback.
+- phosphor-shell-launcher: `Launcher` and `LauncherResultRow` render app, pinned tile, and window icons without
+  monochrome accent masking, and `WindowsProvider::setAppsProvider()` resolves running window icons from scanned desktop
+  entries.
+- phosphor-shell-widgets: `ShellIcon` falls back to its built-in fallback vector when a theme icon is unavailable.
+
 ### Removed
 
 - phosphor-shell-bar: `AppearancePanel` and `BarLayoutEditor` unused QML panels.

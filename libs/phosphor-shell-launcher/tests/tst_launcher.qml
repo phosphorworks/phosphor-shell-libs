@@ -710,6 +710,172 @@ TestCase {
         compare(t.launcher.queryText, "f", "non-catalog Tab cycle strips leading colons");
     }
 
+    function test_app_and_window_rows_use_unmasked_theme_icons_and_command_rows_stay_masked() {
+        const appRow = createTemporaryObject(resultRowComp, testCase, {
+            "index": 0,
+            "title": "Example App",
+            "subtitle": "Terminal",
+            "iconName": "org.example.Terminal",
+            "providerId": "apps",
+            "primaryActionLabel": "Open",
+            "alternateActionLabel": "",
+            "hasAlternateAction": false,
+            "width": 400
+        });
+        verify(appRow !== null, "app row instantiates");
+        waitForRendering(appRow);
+
+        const appThemeIcon = findChild(appRow, "launcherAppThemeIcon");
+        const appFallbackIcon = findChild(appRow, "launcherVectorIcon");
+        const appActionIcon = findChild(appRow, "launcherActionIcon");
+        verify(appThemeIcon !== null && appFallbackIcon !== null && appActionIcon !== null);
+        compare(appThemeIcon.isMask, false, "app row never tints full-color icons as masks");
+        compare(appThemeIcon.source, "org.example.Terminal", "app row keeps its desktop icon name");
+        compare(appThemeIcon.fallback, "", "app row delegates missing-icon fallback to ShellIcon");
+        tryCompare(appThemeIcon, "opacity", 0, 1000, "synthetic app icon does not resolve in theme");
+        verify(appFallbackIcon.visible, "missing theme icon falls back to vector ShellIcon");
+        compare(appFallbackIcon.source, "utilities-terminal", "terminal app falls back cleanly");
+        compare(appActionIcon.visible, false, "app row hides action vector slot");
+
+        const windowRow = createTemporaryObject(resultRowComp, testCase, {
+            "index": 1,
+            "title": "Main Window",
+            "subtitle": "org.example.Custom",
+            "iconName": "org.example.Custom",
+            "providerId": "windows",
+            "primaryActionLabel": "Switch to",
+            "alternateActionLabel": "",
+            "hasAlternateAction": false,
+            "width": 400
+        });
+        verify(windowRow !== null, "window row instantiates");
+        waitForRendering(windowRow);
+
+        const winThemeIcon = findChild(windowRow, "launcherAppThemeIcon");
+        const winFallbackIcon = findChild(windowRow, "launcherVectorIcon");
+        verify(winThemeIcon !== null && winFallbackIcon !== null);
+        compare(winThemeIcon.isMask, false, "window row never tints full-color icons as masks");
+        compare(winThemeIcon.source, "org.example.Custom");
+        compare(winThemeIcon.fallback, "");
+        tryCompare(winThemeIcon, "opacity", 0, 1000, "synthetic window icon does not resolve in theme");
+        verify(winFallbackIcon.visible);
+        compare(winFallbackIcon.source, "preferences-system-windows", "unknown window falls back to window icon");
+
+        const cmdRow = createTemporaryObject(resultRowComp, testCase, {
+            "index": 2,
+            "title": "Run command",
+            "subtitle": "Command",
+            "iconName": "utilities-terminal",
+            "providerId": "command",
+            "primaryActionLabel": "Run",
+            "alternateActionLabel": "",
+            "hasAlternateAction": false,
+            "width": 400
+        });
+        verify(cmdRow !== null, "command row instantiates");
+        waitForRendering(cmdRow);
+
+        const cmdThemeIcon = findChild(cmdRow, "launcherAppThemeIcon");
+        const cmdActionIcon = findChild(cmdRow, "launcherActionIcon");
+        verify(cmdThemeIcon !== null && cmdActionIcon !== null);
+        compare(cmdThemeIcon.visible, false, "non-app provider skips full-color app icon slot");
+        compare(cmdActionIcon.visible, true);
+        compare(cmdActionIcon.isMask, true, "command row keeps accent-masked vector icon");
+        compare(cmdActionIcon.source, "utilities-terminal");
+    }
+
+    function test_stage_home_pinned_tiles_and_workspace_windows_use_unmasked_app_icons() {
+        const results = createTemporaryObject(fakeResults, testCase);
+        const catalog = createTemporaryObject(fakeCatalogComp, testCase);
+        const map = createTemporaryObject(fakeMapComp, testCase);
+        const launcher = createTemporaryObject(launcherComp, testCase, {
+            "results": results,
+            "catalog": catalog,
+            "map": map,
+            "wide": true,
+            "width": 700,
+            "height": 420
+        });
+        verify(launcher !== null, "wide stageHome launcher instantiates without warnings");
+        launcher.reset();
+        waitForRendering(launcher);
+
+        compare(launcher.stageHome, true, "wide launcher with catalog opens in stageHome");
+
+        const tileIcon = findChild(launcher, "pinnedAppTileIcon");
+        verify(tileIcon !== null, "pinned app tile uses LauncherAppIcon");
+        const tileTheme = findChild(tileIcon, "launcherAppThemeIcon");
+        const tileFallback = findChild(tileIcon, "launcherVectorIcon");
+        verify(tileTheme !== null && tileFallback !== null);
+        compare(tileTheme.isMask, false, "pinned app tile icon is unmasked");
+        compare(tileTheme.fallback, "");
+        compare(tileTheme.source, "org.example.PinnedApp");
+        tryCompare(tileTheme, "opacity", 0, 1000);
+        verify(tileFallback.visible, "unresolved pinned tile icon falls back to ShellIcon");
+        compare(tileFallback.source, "application-x-executable");
+
+        const wsList = findChild(launcher, "workspaceResults");
+        verify(wsList !== null && wsList.count === 2);
+        const firstRow = wsList.itemAtIndex(0);
+        const pathRow = wsList.itemAtIndex(1);
+        verify(firstRow !== null && pathRow !== null);
+        compare(firstRow.providerId, "windows", "stageHome workspace window rows identify as windows provider");
+        compare(firstRow.iconName, "org.example.CustomWin");
+        const wsTheme = findChild(firstRow, "launcherAppThemeIcon");
+        verify(wsTheme !== null && wsTheme.isMask === false, "workspace window row renders unmasked theme icon");
+        compare(pathRow.providerId, "windows");
+        compare(pathRow.iconName, "", "path-shaped appId is stripped in stageHome workspace list");
+    }
+
+    Component {
+        id: fakeCatalogComp
+
+        QtObject {
+            property var pinnedApplications: [
+                {
+                    "id": "org.example.PinnedApp",
+                    "name": "Pinned App",
+                    "iconName": "org.example.PinnedApp"
+                }
+            ]
+            function launchPinned(id) {
+                return true;
+            }
+            function isPinned(id) {
+                return true;
+            }
+            function togglePinned(id) {
+            }
+        }
+    }
+
+    Component {
+        id: fakeMapComp
+
+        QtObject {
+            property var windows: [
+                {
+                    "windowId": "w-1",
+                    "title": "Workspace Window",
+                    "appId": "org.example.CustomWin"
+                },
+                {
+                    "windowId": "w-2",
+                    "title": "Path Window",
+                    "appId": "/tmp/evil.png"
+                }
+            ]
+            function activateNavigationWindow(id) {
+            }
+        }
+    }
+
+    Component {
+        id: resultRowComp
+
+        LauncherResultRow {}
+    }
+
     Component {
         id: spyComp
 

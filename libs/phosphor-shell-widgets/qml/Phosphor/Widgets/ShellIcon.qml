@@ -17,8 +17,8 @@ Item {
     readonly property string strokeColor: "#" + [color.r, color.g, color.b].map(channel => ("0" + Math.round(channel * 255).toString(16)).slice(-2)).join("")
     // Normalize freedesktop `-symbolic` variants so callers using either form
     // resolve to the same crisp inline vector without relying on a platform icon theme.
-    readonly property string iconKey: source.endsWith("-symbolic") ? source.slice(0, -9) : source
-    readonly property string drawing: {
+    function vectorPath(rawKey: string): string {
+        const iconKey = rawKey.endsWith("-symbolic") ? rawKey.slice(0, -9) : rawKey;
         if (iconKey === "security-high")
             return '<path d="M12 2 L20 6 V12 Q20 18 12 22 Q4 18 4 12 V6 Z M12 7 V13 M12 17 V17.1"/>';
         if (iconKey === "dialog-warning")
@@ -177,19 +177,25 @@ Item {
             return '<path d="M3 6 H10 L12 9 H21 V20 H3 Z M3 6 V4 H10 L12 6 H20 V9"/>';
         return "";
     }
+    readonly property string drawing: vectorPath(source)
+    readonly property string fallbackDrawing: vectorPath(fallback)
+    readonly property bool useFallbackVector: root.source !== "" && root.drawing === "" && themeIcon.status !== Kirigami.Icon.Ready && root.fallbackDrawing !== ""
+    readonly property string activeDrawing: root.drawing !== "" ? root.drawing : (root.useFallbackVector ? root.fallbackDrawing : "")
     Image {
         anchors.fill: parent
-        visible: root.drawing !== ""
+        visible: root.activeDrawing !== ""
         sourceSize.width: width * Screen.devicePixelRatio
         sourceSize.height: height * Screen.devicePixelRatio
-        source: root.drawing ? "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="' + root.strokeColor + '" stroke-opacity="' + root.color.a + '" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + root.drawing + '</g></svg>') : ""
+        source: root.activeDrawing ? "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="' + root.strokeColor + '" stroke-opacity="' + root.color.a + '" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + root.activeDrawing + '</g></svg>') : ""
     }
     Kirigami.Icon {
+        id: themeIcon
         anchors.fill: parent
-        visible: root.drawing === ""
-        source: visible ? root.source : ""
+        visible: root.drawing === "" && root.source !== ""
+        opacity: root.useFallbackVector ? 0 : 1
+        source: root.drawing === "" ? root.source : ""
         color: root.color
         isMask: root.isMask
-        fallback: root.fallback
+        fallback: root.fallbackDrawing !== "" ? "" : root.fallback
     }
 }

@@ -11,12 +11,18 @@
 // and had no test at all.
 
 #include <PhosphorRegistry/ILauncherProvider.h>
+#include <PhosphorShellLauncher/AppsProvider.h>
 #include <PhosphorShellLauncher/WindowsProvider.h>
 
 #include <QAbstractListModel>
+#include <QFile>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QtTest/QtTest>
 
+#include <memory>
+
+using PhosphorShellLauncher::AppsProvider;
 using PhosphorShellLauncher::WindowsProvider;
 using Activation = PhosphorRegistry::ILauncherProvider::Activation;
 
@@ -135,6 +141,7 @@ private Q_SLOTS:
     void aQueryMatchesTitleAndAppId();
     void aWindowThatRenamesItselfUpdatesItsRow();
     void anAppIdShapedLikeAPathIsNotUsedAsAnIconName();
+    void desktopEntrySuppliesWindowIconWhenAppIdDiffers();
     void activationSwitchesToTheWindowTheIdNames();
 };
 
@@ -222,6 +229,78 @@ void TestWindowsProvider::anAppIdShapedLikeAPathIsNotUsedAsAnIconName()
     // An icon source that looks like a path is loaded as a file, and the app
     // id is client-controlled, so only theme-name shaped values pass through.
     QVERIFY(provider.results().first().iconName.isEmpty());
+}
+
+void TestWindowsProvider::desktopEntrySuppliesWindowIconWhenAppIdDiffers()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    {
+        QFile desktop(dir.filePath(QStringLiteral("org.example.Terminal.desktop")));
+        QVERIFY(desktop.open(QIODevice::WriteOnly | QIODevice::Text));
+        desktop.write(
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=Example Terminal\n"
+            "Exec=example-term\n"
+            "Icon=example-terminal-icon\n"
+            "StartupWMClass=ExampleTermClass\n");
+    }
+
+    AppsProvider apps({dir.path()}, QString(), {});
+    FakeToplevelModel model;
+    model.append(QStringLiteral("Shell"), QStringLiteral("org.example.Terminal"));
+    model.append(QStringLiteral("Scratch"), QStringLiteral("ExampleTermClass"));
+    model.append(QStringLiteral("Unmatched"), QStringLiteral("org.example.Unknown"));
+    model.append(QStringLiteral("Sketchy"), QStringLiteral("/tmp/evil.png"));
+
+    WindowsProvider provider(&model);
+    provider.setAppsProvider(&apps);
+    provider.setQuery(QString());
+
+    QCOMPARE(provider.results().size(), 4);
+    QCOMPARE(provider.results().at(0).iconName, QStringLiteral("example-terminal-icon"));
+    QCOMPARE(provider.results().at(1).iconName, QStringLiteral("example-terminal-icon"));
+    QCOMPARE(provider.results().at(2).iconName, QStringLiteral("org.example.Unknown"));
+    QVERIFY(provider.results().at(3).iconName.isEmpty());
+
+    // Native window mode also resolves icons through the attached AppsProvider.
+    provider.setNativeWindows({QVariantMap{{QStringLiteral("windowId"), QStringLiteral("w-1")},
+                                           {QStringLiteral("title"), QStringLiteral("Shell")},
+                                           {QStringLiteral("appId"), QStringLiteral("org.example.Terminal")}}});
+    QCOMPARE(provider.results().size(), 1);
+    QCOMPARE(provider.results().first().iconName, QStringLiteral("example-terminal-icon"));
+
+    // Dynamic entriesChanged updates window icons when desktop files change.
+    {
+        QFile desktop(dir.filePath(QStringLiteral("org.example.Terminal.desktop")));
+        QVERIFY(desktop.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text));
+        desktop.write(
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=Example Terminal\n"
+            "Exec=example-term\n"
+            "Icon=updated-terminal-icon\n");
+    }
+    QSignalSpy rescanSpy(&provider, &WindowsProvider::resultsChanged);
+    apps.rescan();
+    QCOMPARE(rescanSpy.count(), 1);
+    QCOMPARE(provider.results().first().iconName, QStringLiteral("updated-terminal-icon"));
+
+    // Detaching via setAppsProvider(nullptr) clears cached entries and falls back to appId.
+    provider.setAppsProvider(nullptr);
+    QCOMPARE(provider.results().first().iconName, QStringLiteral("org.example.Terminal"));
+
+    // Destroying the attached AppsProvider clears cached entries without dereferencing a dead object.
+    {
+        auto transientApps = std::make_unique<AppsProvider>(QStringList{dir.path()}, QString(), QStringList{});
+        provider.setAppsProvider(transientApps.get());
+        QCOMPARE(provider.results().first().iconName, QStringLiteral("updated-terminal-icon"));
+        QSignalSpy destroyedSpy(&provider, &WindowsProvider::resultsChanged);
+        transientApps.reset();
+        QCOMPARE(destroyedSpy.count(), 1);
+        QCOMPARE(provider.results().first().iconName, QStringLiteral("org.example.Terminal"));
+    }
 }
 
 void TestWindowsProvider::activationSwitchesToTheWindowTheIdNames()

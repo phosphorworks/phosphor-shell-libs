@@ -21,7 +21,7 @@ Item {
 
         anchors.fill: parent
         visible: root.desktopIcon !== ""
-        opacity: themeIcon.valid ? 1 : 0
+        opacity: themeIcon.status === Kirigami.Icon.Ready ? 1 : 0
         source: root.desktopIcon
         fallback: ""
         isMask: false
@@ -30,7 +30,7 @@ Item {
 
     Design.Icon {
         anchors.centerIn: parent
-        visible: root.desktopIcon === "" || !themeIcon.valid
+        visible: root.desktopIcon === "" || themeIcon.status !== Kirigami.Icon.Ready
         name: root.fallbackIcon
         size: Math.max(14, Math.round(Math.min(root.width, root.height) * 0.82))
         color: root.focused ? Design.Theme.accent : root.running ? Design.Theme.text : Design.Theme.muted
