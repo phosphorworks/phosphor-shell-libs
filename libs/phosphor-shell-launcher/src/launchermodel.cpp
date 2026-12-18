@@ -20,7 +20,7 @@ Q_LOGGING_CATEGORY(lcLauncherModel, "phosphor.launcher.model")
 
 bool isActionExcludedId(const QString& id)
 {
-    return id == QLatin1String("apps") || id == QLatin1String("windows");
+    return id == QLatin1String("apps") || id == QLatin1String("windows") || id == QLatin1String("emoji");
 }
 } // namespace
 
@@ -197,12 +197,13 @@ void LauncherModel::setProviderFilter(const QString& providerId)
 
 void LauncherModel::cycleProviderFilter(int direction)
 {
-    // The cycle is "all", then each live provider that currently has rows, in
+    // The cycle is "all", then each live provider that currently has rows or is
+    // "emoji" (whose browse grid is available on an empty query), in
     // registration order.
     QStringList ring{QString()};
     ring.reserve(static_cast<qsizetype>(m_providers.size()) + 1);
     for (const ProviderEntry& entry : m_providers) {
-        if (entry.provider && entry.count > 0) {
+        if (entry.provider && (entry.count > 0 || entry.id == QLatin1String("emoji"))) {
             ring.append(entry.id);
         }
     }
@@ -236,6 +237,16 @@ QVariantList LauncherModel::providers() const
         out.append(std::move(map));
     }
     return out;
+}
+
+QObject* LauncherModel::emojiProvider() const
+{
+    for (const ProviderEntry& entry : m_providers) {
+        if (entry.provider && entry.id == QLatin1String("emoji")) {
+            return entry.provider;
+        }
+    }
+    return nullptr;
 }
 
 void LauncherModel::rebuild(bool force, bool forceProvidersChanged)
@@ -334,19 +345,24 @@ void LauncherModel::rebuild(bool force, bool forceProvidersChanged)
         });
 
         // Drop a filter pinned to a provider that no longer has rows so the
-        // surface falls back to "all". Apply the clear inside beginResetModel
-        // so modelAboutToBeReset observers still see pre-reset state.
+        // surface falls back to "all". Keep "emoji" pinned while an emoji
+        // provider is live so its browse grid and no-match state stay open.
+        // Apply the clear inside beginResetModel so modelAboutToBeReset
+        // observers still see pre-reset state.
         bool filterCleared = false;
         const bool filterIsActions = (m_providerFilter == QLatin1String("actions"));
+        const bool filterIsEmoji = (m_providerFilter == QLatin1String("emoji"));
         if (!m_providerFilter.isEmpty() && !filterIsActions) {
+            bool providerLive = false;
             int matchedCount = 0;
             for (const StagedProvider& p : staged) {
                 if (p.id == m_providerFilter) {
+                    providerLive = true;
                     matchedCount = p.count;
                     break;
                 }
             }
-            if (matchedCount == 0) {
+            if (!providerLive || (!filterIsEmoji && matchedCount == 0)) {
                 filterCleared = true;
             }
         }

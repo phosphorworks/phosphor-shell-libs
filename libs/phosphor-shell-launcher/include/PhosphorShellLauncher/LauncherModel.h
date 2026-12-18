@@ -43,6 +43,10 @@ class PHOSPHORSHELLLAUNCHER_EXPORT LauncherModel : public QAbstractListModel
     // map {id, name, iconName, count} where count is that provider's rows
     // for the current query (before the filter). For the pill strip.
     Q_PROPERTY(QVariantList providers READ providers NOTIFY providersChanged)
+    // The registered EmojiProvider (id == "emoji"), or null when none was added.
+    // Exposed so the launcher surface switches into its browse/search grid
+    // automatically without requiring an extra context property.
+    Q_PROPERTY(QObject* emojiProvider READ emojiProvider NOTIFY providersChanged)
 
 public:
     enum Role {
@@ -87,11 +91,13 @@ public:
 
     [[nodiscard]] QString providerFilter() const;
     void setProviderFilter(const QString& providerId);
-    // Step the filter through "all" and each provider that has rows, in
-    // order; +1 forward, -1 back. Tab and Shift+Tab.
+    // Step the filter through "all" and each live provider that has rows (plus
+    // "emoji" so its browse grid stays reachable on empty queries), in order.
+    // +1 forward, -1 back. Tab and Shift+Tab.
     Q_INVOKABLE void cycleProviderFilter(int direction);
 
     [[nodiscard]] QVariantList providers() const;
+    [[nodiscard]] QObject* emojiProvider() const;
 
     [[nodiscard]] int rowCount(const QModelIndex& parent = QModelIndex()) const override;
     [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;

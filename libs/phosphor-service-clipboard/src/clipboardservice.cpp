@@ -68,6 +68,18 @@ bool ClipboardService::copy(int index)
     return true;
 }
 
+bool ClipboardService::copyText(const QString& text)
+{
+    if (text.isEmpty() || !isSupported())
+        return false;
+    const QByteArray utf8 = text.toUtf8();
+    d->source.setSelection({
+        {QStringLiteral("text/plain;charset=utf-8"), utf8},
+        {QStringLiteral("text/plain"), utf8},
+    });
+    return true;
+}
+
 bool ClipboardService::remove(int index)
 {
     if (index < 0 || index >= d->model.rowCount())

@@ -104,5 +104,6 @@ Third-party files keep their own licenses:
 | --- | --- | --- |
 | `libs/phosphor-service-nightlight/protocols/wlr-gamma-control-unstable-v1.xml` | [wlr-protocols](https://gitlab.freedesktop.org/wlroots/wlr-protocols) `unstable/`, commit `1106a4a1c57562ddd438c547da4c0d6dc150d624`, unchanged | HPND-sell-variant (in the file) |
 | `libs/phosphor-shell/protocols/ext-workspace-v1.xml` | [wayland-protocols](https://gitlab.freedesktop.org/wayland/wayland-protocols) `staging/ext-workspace/` | HPND-sell-variant (in the file) |
+| `libs/phosphor-shell-launcher/src/emojidata_p.cpp` | Generated from Unicode CLDR RGI emoji data (`libs/phosphor-shell-launcher/tools/generate_emoji_data.py`) | Unicode-3.0 AND LGPL-2.1-or-later |
 
 At build time, wayland-scanner generates code from a protocol file. That code has the license of the protocol file.
