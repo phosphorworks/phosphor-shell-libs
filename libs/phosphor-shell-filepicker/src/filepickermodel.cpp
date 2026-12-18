@@ -3,12 +3,20 @@
 
 #include <PhosphorShellFilePicker/FilePickerModel.h>
 
+#include <QDBusConnection>
+#include <QDBusError>
+#include <QDBusMessage>
+#include <QDBusPendingCall>
+#include <QDBusPendingCallWatcher>
+#include <QDBusReply>
 #include <QDate>
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QLocale>
 #include <QMimeDatabase>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QSet>
 #include <QStandardPaths>
@@ -16,13 +24,89 @@
 #include <QUrl>
 #include <QVariantMap>
 
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include <algorithm>
+#include <cerrno>
 
 namespace PhosphorShellFilePicker {
 
 namespace {
 
 constexpr qint64 kMaxThumbnailBytes = 50LL * 1024LL * 1024LL;
+constexpr qint64 kMaxBookmarksBytes = 64LL * 1024LL;
+constexpr int kMaxBookmarks = 64;
+
+QString bookmarksFilePath()
+{
+    QString configHome = qEnvironmentVariable("XDG_CONFIG_HOME").trimmed();
+    if (configHome.isEmpty() || !QDir::isAbsolutePath(configHome)) {
+        configHome = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    }
+    if (configHome.isEmpty()) {
+        return {};
+    }
+    return QDir(configHome).filePath(QStringLiteral("gtk-3.0/bookmarks"));
+}
+
+QString udisksBlockObjectPath(const QByteArray& deviceNode)
+{
+    if (!deviceNode.startsWith("/dev/")) {
+        return {};
+    }
+    const QFileInfo devInfo(QFile::decodeName(deviceNode));
+    const QString canonical = devInfo.canonicalFilePath();
+    const QString resolved = canonical.isEmpty() ? devInfo.absoluteFilePath() : canonical;
+    if (!resolved.startsWith(QLatin1String("/dev/"))) {
+        return {};
+    }
+    const QString leaf = resolved.mid(5);
+    if (leaf.isEmpty() || leaf.contains(QLatin1Char('/'))) {
+        return {};
+    }
+    for (const QChar ch : leaf) {
+        const ushort uc = ch.unicode();
+        const bool ok = (uc >= 'A' && uc <= 'Z') || (uc >= 'a' && uc <= 'z') || (uc >= '0' && uc <= '9') || uc == '_';
+        if (!ok) {
+            return {};
+        }
+    }
+    return QStringLiteral("/org/freedesktop/UDisks2/block_devices/") + leaf;
+}
+
+bool sysfsBlockIsRemovable(const QByteArray& deviceNode)
+{
+    if (!deviceNode.startsWith("/dev/")) {
+        return false;
+    }
+    const QFileInfo devInfo(QFile::decodeName(deviceNode));
+    const QString canonical = devInfo.canonicalFilePath();
+    const QString resolved = canonical.isEmpty() ? devInfo.absoluteFilePath() : canonical;
+    if (!resolved.startsWith(QLatin1String("/dev/"))) {
+        return false;
+    }
+    const QString leaf = resolved.mid(5);
+    if (leaf.isEmpty() || leaf.contains(QLatin1Char('/'))) {
+        return false;
+    }
+    const QFileInfo sysEntry(QStringLiteral("/sys/class/block/") + leaf);
+    const QString sysDir = sysEntry.canonicalFilePath();
+    if (sysDir.isEmpty()) {
+        return false;
+    }
+    QByteArray content;
+    if (FilePickerModel::readBoundedRegularFile(sysDir + QStringLiteral("/removable"), 64, &content,
+                                                /*checkStatSize=*/false)) {
+        return content.trimmed() == "1";
+    }
+    if (FilePickerModel::readBoundedRegularFile(QDir::cleanPath(sysDir + QStringLiteral("/../removable")), 64, &content,
+                                                /*checkStatSize=*/false)) {
+        return content.trimmed() == "1";
+    }
+    return false;
+}
 
 bool isPseudoFilesystem(const QByteArray& fsType)
 {
@@ -328,7 +412,8 @@ QList<FileFilter> parseVariantFilters(const QVariantList& rawFilters)
 
 QString normalizeMode(const QString& rawMode)
 {
-    if (rawMode == QLatin1String("save") || rawMode == QLatin1String("folder")) {
+    if (rawMode == QLatin1String("save") || rawMode == QLatin1String("saveFiles")
+        || rawMode == QLatin1String("folder")) {
         return rawMode;
     }
     return QStringLiteral("open");
@@ -363,6 +448,7 @@ void FilePickerModel::ensureInitialized()
     const bool crumbsDiff = rebuildBreadcrumbsState();
     const bool entriesDiff = rebuildEntriesState();
     const bool existsDiff = updateFileExistsState();
+    const bool conflictsDiff = updateConflictingSaveFilesState();
 
     if (placesDiff) {
         Q_EMIT placesChanged();
@@ -378,6 +464,9 @@ void FilePickerModel::ensureInitialized()
     }
     if (existsDiff) {
         Q_EMIT fileExistsChanged();
+    }
+    if (conflictsDiff) {
+        Q_EMIT conflictingSaveFilesChanged();
     }
 }
 
@@ -421,6 +510,7 @@ void FilePickerModel::configure(const QString& mode, const QList<FileFilter>& fi
     const bool crumbsDiff = rebuildBreadcrumbsState();
     const bool entriesDiff = rebuildEntriesState();
     const bool existsDiff = updateFileExistsState();
+    const bool conflictsDiff = updateConflictingSaveFilesState();
 
     if (errDiff) {
         Q_EMIT lastErrorChanged();
@@ -451,6 +541,9 @@ void FilePickerModel::configure(const QString& mode, const QList<FileFilter>& fi
     }
     if (existsDiff) {
         Q_EMIT fileExistsChanged();
+    }
+    if (conflictsDiff) {
+        Q_EMIT conflictingSaveFilesChanged();
     }
 }
 
@@ -578,6 +671,36 @@ bool FilePickerModel::fileExists() const
     return m_fileExists;
 }
 
+QStringList FilePickerModel::saveFiles() const
+{
+    return m_saveFiles;
+}
+
+void FilePickerModel::setSaveFiles(const QStringList& fileNames)
+{
+    QStringList sanitized;
+    sanitized.reserve(fileNames.size());
+    for (const QString& raw : fileNames) {
+        if (isValidEntryName(raw) && !sanitized.contains(raw)) {
+            sanitized.append(raw);
+        }
+    }
+    if (m_saveFiles == sanitized) {
+        return;
+    }
+    m_saveFiles = std::move(sanitized);
+    const bool conflictsDiff = updateConflictingSaveFilesState();
+    Q_EMIT saveFilesChanged();
+    if (conflictsDiff) {
+        Q_EMIT conflictingSaveFilesChanged();
+    }
+}
+
+QStringList FilePickerModel::conflictingSaveFiles() const
+{
+    return m_conflictingSaveFiles;
+}
+
 bool FilePickerModel::showHidden() const
 {
     return m_showHidden;
@@ -676,6 +799,7 @@ bool FilePickerModel::navigateTo(const QString& path)
     const bool crumbsDiff = rebuildBreadcrumbsState();
     const bool entriesDiff = rebuildEntriesState();
     const bool existsDiff = updateFileExistsState();
+    const bool conflictsDiff = updateConflictingSaveFilesState();
 
     if (errDiff) {
         Q_EMIT lastErrorChanged();
@@ -694,6 +818,9 @@ bool FilePickerModel::navigateTo(const QString& path)
     }
     if (existsDiff) {
         Q_EMIT fileExistsChanged();
+    }
+    if (conflictsDiff) {
+        Q_EMIT conflictingSaveFilesChanged();
     }
     return true;
 }
@@ -745,6 +872,7 @@ bool FilePickerModel::createFolder(const QString& name)
     const bool errDiff = setLastErrorState({});
     const bool entriesDiff = rebuildEntriesState();
     const bool existsDiff = updateFileExistsState();
+    const bool conflictsDiff = updateConflictingSaveFilesState();
     if (errDiff) {
         Q_EMIT lastErrorChanged();
     }
@@ -753,6 +881,9 @@ bool FilePickerModel::createFolder(const QString& name)
     }
     if (existsDiff) {
         Q_EMIT fileExistsChanged();
+    }
+    if (conflictsDiff) {
+        Q_EMIT conflictingSaveFilesChanged();
     }
     return true;
 }
@@ -767,6 +898,7 @@ void FilePickerModel::refresh()
     const bool crumbsDiff = rebuildBreadcrumbsState();
     const bool entriesDiff = rebuildEntriesState();
     const bool existsDiff = updateFileExistsState();
+    const bool conflictsDiff = updateConflictingSaveFilesState();
 
     if (placesDiff) {
         Q_EMIT placesChanged();
@@ -780,6 +912,9 @@ void FilePickerModel::refresh()
     if (existsDiff) {
         Q_EMIT fileExistsChanged();
     }
+    if (conflictsDiff) {
+        Q_EMIT conflictingSaveFilesChanged();
+    }
 }
 
 QString FilePickerModel::resolveSavePath(const QString& name) const
@@ -792,6 +927,190 @@ QString FilePickerModel::resolveSavePath(const QString& name) const
         return {};
     }
     return QDir(m_currentPath).filePath(trimmed);
+}
+
+QStringList FilePickerModel::conflictingFiles(const QStringList& fileNames) const
+{
+    QStringList conflicts;
+    if (m_currentPath.isEmpty()) {
+        return conflicts;
+    }
+    QDir dir(m_currentPath);
+    QSet<QString> seen;
+    for (const QString& raw : fileNames) {
+        if (!isValidEntryName(raw) || seen.contains(raw)) {
+            continue;
+        }
+        const QString target = dir.filePath(raw);
+        const QFileInfo info(target);
+        const bool exists = info.exists() ? !info.isDir() : info.isSymLink();
+        if (exists) {
+            seen.insert(raw);
+            conflicts.append(raw);
+        }
+    }
+    return conflicts;
+}
+
+bool FilePickerModel::ejectDevice(const QString& id)
+{
+    if (m_ejectingDevices.contains(id)) {
+        return false;
+    }
+    const auto it = m_devices.constFind(id);
+    if (it == m_devices.cend() || !it->ejectable) {
+        const QString err = QStringLiteral("Device cannot be ejected");
+        if (setLastErrorState(err)) {
+            Q_EMIT lastErrorChanged();
+        }
+        Q_EMIT deviceEjectFailed(id, err);
+        return false;
+    }
+    const QString objectPath = udisksBlockObjectPath(it->deviceNode);
+    if (objectPath.isEmpty()) {
+        const QString err = QStringLiteral("Device block path is not supported for eject");
+        if (setLastErrorState(err)) {
+            Q_EMIT lastErrorChanged();
+        }
+        Q_EMIT deviceEjectFailed(id, err);
+        return false;
+    }
+    QDBusConnection bus = QDBusConnection::systemBus();
+    if (!bus.isConnected()) {
+        const QString err = QStringLiteral("System D-Bus is unavailable");
+        if (setLastErrorState(err)) {
+            Q_EMIT lastErrorChanged();
+        }
+        Q_EMIT deviceEjectFailed(id, err);
+        return false;
+    }
+
+    const QString mountPath = it->mountPath;
+    m_ejectingDevices.insert(id);
+    QDBusMessage msg =
+        QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.UDisks2"), objectPath,
+                                       QStringLiteral("org.freedesktop.UDisks2.Filesystem"), QStringLiteral("Unmount"));
+    msg << QVariantMap{};
+
+    QDBusPendingCall call = bus.asyncCall(msg);
+    auto* watcher = new QDBusPendingCallWatcher(call, this);
+    const QPointer<FilePickerModel> guard(this);
+    QObject::connect(
+        watcher, &QDBusPendingCallWatcher::finished, this, [guard, id, mountPath](QDBusPendingCallWatcher* w) {
+            w->deleteLater();
+            if (!guard) {
+                return;
+            }
+            guard->m_ejectingDevices.remove(id);
+            const QDBusReply<void> reply(*w);
+            if (!reply.isValid()) {
+                const QString err = reply.error().message().isEmpty() ? QStringLiteral("Could not eject device")
+                                                                      : reply.error().message();
+                if (guard->setLastErrorState(err)) {
+                    Q_EMIT guard->lastErrorChanged();
+                    if (!guard) {
+                        return;
+                    }
+                }
+                Q_EMIT guard->deviceEjectFailed(id, err);
+                return;
+            }
+            if (guard->setLastErrorState({})) {
+                Q_EMIT guard->lastErrorChanged();
+                if (!guard) {
+                    return;
+                }
+            }
+            if (!mountPath.isEmpty()
+                && (guard->m_currentPath == mountPath
+                    || guard->m_currentPath.startsWith(mountPath + QLatin1Char('/')))) {
+                const QString home = QDir::homePath();
+                if (home.isEmpty() || !guard->navigateTo(home)) {
+                    if (!guard) {
+                        return;
+                    }
+                    (void)guard->navigateTo(QStringLiteral("/"));
+                }
+                if (!guard) {
+                    return;
+                }
+            }
+            guard->refresh();
+            if (!guard) {
+                return;
+            }
+            Q_EMIT guard->deviceEjected(id);
+        });
+    return true;
+}
+
+bool FilePickerModel::readBoundedRegularFile(const QString& path, qint64 maxBytes, QByteArray* out, bool checkStatSize)
+{
+    if (!out || path.isEmpty() || maxBytes <= 0) {
+        return false;
+    }
+    const QByteArray encoded = QFile::encodeName(path);
+    const int fd = ::open(encoded.constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) {
+        return false;
+    }
+    struct stat st{};
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 0) {
+        ::close(fd);
+        return false;
+    }
+    if (checkStatSize && st.st_size > maxBytes) {
+        ::close(fd);
+        return false;
+    }
+
+    QByteArray buffer;
+    buffer.reserve(static_cast<qsizetype>(std::min<qint64>(st.st_size, maxBytes)));
+    char chunk[4096];
+    while (true) {
+        const qint64 remaining = maxBytes - static_cast<qint64>(buffer.size()) + 1;
+        const auto toRead = static_cast<size_t>(std::min<qint64>(static_cast<qint64>(sizeof(chunk)), remaining));
+        const ssize_t n = ::read(fd, chunk, toRead);
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            ::close(fd);
+            return false;
+        }
+        if (n == 0) {
+            break;
+        }
+        if (static_cast<qint64>(buffer.size()) + n > maxBytes) {
+            ::close(fd);
+            return false;
+        }
+        buffer.append(chunk, static_cast<qsizetype>(n));
+    }
+    ::close(fd);
+    *out = std::move(buffer);
+    return true;
+}
+
+bool FilePickerModel::isDisplayableMount(const QString& rootPath, const QByteArray& fsType)
+{
+    const QString cleaned = QDir::cleanPath(rootPath);
+    if (cleaned.isEmpty() || cleaned == QLatin1String("/") || isSystemMountPath(cleaned)) {
+        return false;
+    }
+    if (isPseudoFilesystem(fsType)) {
+        return false;
+    }
+    return true;
+}
+
+bool FilePickerModel::isEjectableMount(const QString& rootPath, const QByteArray& device)
+{
+    const QString cleaned = QDir::cleanPath(rootPath);
+    if (cleaned.startsWith(QLatin1String("/run/media/")) || cleaned.startsWith(QLatin1String("/media/"))) {
+        return true;
+    }
+    return sysfsBlockIsRemovable(device);
 }
 
 bool FilePickerModel::isValidEntryName(const QString& name, QString* error)
@@ -844,7 +1163,11 @@ QString FilePickerModel::formatByteSize(qint64 bytes)
         return locale.toString(mb, 'f', mb < 10.0 ? 1 : 0) + QStringLiteral(" MB");
     }
     const double gb = mb / 1024.0;
-    return locale.toString(gb, 'f', gb < 10.0 ? 1 : 0) + QStringLiteral(" GB");
+    if (gb < 1024.0) {
+        return locale.toString(gb, 'f', gb < 10.0 ? 1 : 0) + QStringLiteral(" GB");
+    }
+    const double tb = gb / 1024.0;
+    return locale.toString(tb, 'f', tb < 10.0 ? 1 : 0) + QStringLiteral(" TB");
 }
 
 bool FilePickerModel::setLastErrorState(const QString& error)
@@ -859,6 +1182,7 @@ bool FilePickerModel::setLastErrorState(const QString& error)
 bool FilePickerModel::rebuildPlacesState()
 {
     QVariantList next;
+    QHash<QString, DeviceEntry> nextDevices;
     QSet<QString> seenPaths;
 
     auto addPlace = [&](const QString& id, const QString& label, const QString& icon, const QString& rawPath) {
@@ -899,7 +1223,7 @@ bool FilePickerModel::rebuildPlacesState()
         {"downloads", "Downloads", "download", QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)},
         {"pictures", "Pictures", "image", QStandardPaths::writableLocation(QStandardPaths::PicturesLocation)},
         {"music", "Music", "music", QStandardPaths::writableLocation(QStandardPaths::MusicLocation)},
-        {"videos", "Videos", "play", QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)},
+        {"videos", "Videos", "camera", QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)},
     };
 
     for (const StandardEntry& entry : candidates) {
@@ -921,14 +1245,84 @@ bool FilePickerModel::rebuildPlacesState()
         }
     }
 
+    // Deduplicate devices against standard places and other devices, not against bookmarks,
+    // so bookmarking a mounted drive never hides its ejectable Devices entry.
+    QSet<QString> seenDevicePaths = seenPaths;
+
+    QVariantList bookmarkPlaces;
+    QByteArray bookmarksData;
+    const QString bmPath = bookmarksFilePath();
+    if (!bmPath.isEmpty() && readBoundedRegularFile(bmPath, kMaxBookmarksBytes, &bookmarksData)) {
+        const QList<QByteArray> lines = bookmarksData.split('\n');
+        for (QByteArray rawLine : lines) {
+            if (bookmarkPlaces.size() >= kMaxBookmarks) {
+                break;
+            }
+            if (rawLine.endsWith('\r')) {
+                rawLine.chop(1);
+            }
+            const QString line = QString::fromUtf8(rawLine).trimmed();
+            if (line.isEmpty() || line.startsWith(QLatin1Char('#'))) {
+                continue;
+            }
+            const qsizetype sep = line.indexOf(QLatin1Char(' '));
+            const QString uriStr = sep >= 0 ? line.left(sep) : line;
+            const QString customLabel = sep >= 0 ? line.mid(sep + 1).trimmed() : QString();
+            if (!uriStr.startsWith(QLatin1String("file://"))) {
+                continue;
+            }
+            const QUrl url(uriStr, QUrl::StrictMode);
+            if (!url.isValid() || !url.isLocalFile()) {
+                continue;
+            }
+            const QString host = url.host();
+            if (!host.isEmpty() && host.compare(QLatin1String("localhost"), Qt::CaseInsensitive) != 0) {
+                continue;
+            }
+            const QString localPath = url.toLocalFile();
+            if (localPath.isEmpty() || localPath.contains(QChar(0))) {
+                continue;
+            }
+            const QFileInfo info(localPath);
+            if (!info.exists() || !info.isDir() || !info.isReadable() || !info.isExecutable()) {
+                continue;
+            }
+            const QString canonical = info.canonicalFilePath();
+            const QString resolved = canonical.isEmpty() ? QDir::cleanPath(info.absoluteFilePath()) : canonical;
+            if (seenPaths.contains(resolved)) {
+                continue;
+            }
+            seenPaths.insert(resolved);
+            QString label = (!customLabel.isEmpty() && !containsControlChars(customLabel))
+                ? customLabel
+                : QFileInfo(resolved).fileName();
+            if (label.isEmpty()) {
+                label = resolved;
+            }
+            bookmarkPlaces.append(QVariantMap{
+                {QStringLiteral("id"), QString(QStringLiteral("bookmark:") + resolved)},
+                {QStringLiteral("text"), label},
+                {QStringLiteral("icon"), QStringLiteral("folder")},
+                {QStringLiteral("path"), resolved},
+            });
+        }
+    }
+
+    if (!bookmarkPlaces.isEmpty()) {
+        next.append(QVariantMap{
+            {QStringLiteral("heading"), true},
+            {QStringLiteral("text"), QStringLiteral("Bookmarks")},
+        });
+        for (const QVariant& item : bookmarkPlaces) {
+            next.append(item);
+        }
+    }
+
     QVariantList devicePlaces;
     const auto volumes = QStorageInfo::mountedVolumes();
     for (const QStorageInfo& volume : volumes) {
         const QString rootPath = QDir::cleanPath(volume.rootPath());
-        if (rootPath.isEmpty() || rootPath == QLatin1String("/") || isSystemMountPath(rootPath)) {
-            continue;
-        }
-        if (isPseudoFilesystem(volume.fileSystemType())) {
+        if (!isDisplayableMount(rootPath, volume.fileSystemType())) {
             continue;
         }
         // Check path and filesystem type before isReady() to avoid blocking on autofs or gvfs mounts.
@@ -941,10 +1335,10 @@ bool FilePickerModel::rebuildPlacesState()
         }
         const QString canonical = info.canonicalFilePath();
         const QString resolved = canonical.isEmpty() ? rootPath : canonical;
-        if (seenPaths.contains(resolved)) {
+        if (seenDevicePaths.contains(resolved)) {
             continue;
         }
-        seenPaths.insert(resolved);
+        seenDevicePaths.insert(resolved);
         QString label = volume.displayName().trimmed();
         if (label.isEmpty() || label == resolved) {
             label = info.fileName();
@@ -952,11 +1346,19 @@ bool FilePickerModel::rebuildPlacesState()
         if (label.isEmpty()) {
             label = resolved;
         }
+        const QString placeId = QStringLiteral("dev:") + resolved;
+        const QByteArray deviceNode = volume.device();
+        const bool ejectable = isEjectableMount(resolved, deviceNode);
+        const qint64 totalBytes = volume.bytesTotal();
+        const QString detail = totalBytes > 0 ? formatByteSize(totalBytes) : QString();
+        nextDevices.insert(placeId, DeviceEntry{deviceNode, resolved, ejectable});
         devicePlaces.append(QVariantMap{
-            {QStringLiteral("id"), QString(QStringLiteral("dev:") + resolved)},
+            {QStringLiteral("id"), placeId},
             {QStringLiteral("text"), label},
             {QStringLiteral("icon"), QStringLiteral("disk")},
             {QStringLiteral("path"), resolved},
+            {QStringLiteral("detail"), detail},
+            {QStringLiteral("ejectable"), ejectable},
         });
     }
 
@@ -970,6 +1372,7 @@ bool FilePickerModel::rebuildPlacesState()
         }
     }
 
+    m_devices = std::move(nextDevices);
     if (m_places == next) {
         return false;
     }
@@ -1070,7 +1473,7 @@ bool FilePickerModel::rebuildEntriesState()
                 : QString();
 
             bool selectable = true;
-            if (m_mode == QLatin1String("folder")) {
+            if (m_mode == QLatin1String("folder") || m_mode == QLatin1String("saveFiles")) {
                 selectable = isDir;
             } else if (!isDir) {
                 selectable = compiledFilter.matches(info.fileName(), mimeName, mimeDb);
@@ -1109,6 +1512,16 @@ bool FilePickerModel::updateFileExistsState()
         return false;
     }
     m_fileExists = exists;
+    return true;
+}
+
+bool FilePickerModel::updateConflictingSaveFilesState()
+{
+    const QStringList next = conflictingFiles(m_saveFiles);
+    if (m_conflictingSaveFiles == next) {
+        return false;
+    }
+    m_conflictingSaveFiles = next;
     return true;
 }
 

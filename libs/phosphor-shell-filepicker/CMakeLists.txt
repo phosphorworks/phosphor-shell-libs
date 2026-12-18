@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
 # PhosphorShellFilePicker: filesystem, places, filter and folder-creation model
-# for shell file picker dialogs. Links Qt Core and Qml only.
+# for shell file picker dialogs. Links Qt Core, DBus and Qml.
 
 cmake_minimum_required(VERSION 3.16)
 
@@ -23,7 +23,7 @@ endif()
 
 include(GenerateExportHeader)
 
-find_package(Qt6 ${PHOSPHORSHELLFILEPICKER_QT_MIN} REQUIRED COMPONENTS Core Qml)
+find_package(Qt6 ${PHOSPHORSHELLFILEPICKER_QT_MIN} REQUIRED COMPONENTS Core DBus Qml)
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
@@ -74,6 +74,8 @@ target_link_libraries(PhosphorShellFilePicker
     PUBLIC
         Qt6::Core
         Qt6::Qml
+    PRIVATE
+        Qt6::DBus
 )
 
 set_target_properties(PhosphorShellFilePicker PROPERTIES

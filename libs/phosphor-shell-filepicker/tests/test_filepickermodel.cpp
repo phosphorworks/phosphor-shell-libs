@@ -12,6 +12,7 @@
 #include <QFile>
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -325,6 +326,7 @@ private Q_SLOTS:
         QCOMPARE(FilePickerModel::formatByteSize(2048), QStringLiteral("2.0 KB"));
         QCOMPARE(FilePickerModel::formatByteSize(15 * 1024), QStringLiteral("15 KB"));
         QCOMPARE(FilePickerModel::formatByteSize(2LL * 1024 * 1024), QStringLiteral("2.0 MB"));
+        QCOMPARE(FilePickerModel::formatByteSize(1280LL * 1024 * 1024 * 1024), QStringLiteral("1.3 TB"));
 
         registerQmlTypes();
         registerQmlTypes();
@@ -337,6 +339,201 @@ private Q_SLOTS:
         std::unique_ptr<QObject> instance(component.create());
         QVERIFY2(instance, qPrintable(component.errorString()));
         QVERIFY(qobject_cast<FilePickerModel*>(instance.get()) != nullptr);
+    }
+
+    void bookmarksParsedFromXdgConfigAndDeduplicated()
+    {
+        QTemporaryDir xdgDir;
+        QTemporaryDir targetDir;
+        QVERIFY(xdgDir.isValid() && targetDir.isValid());
+
+        const QString projPath = targetDir.filePath(QStringLiteral("My Projects"));
+        const QString workPath = targetDir.filePath(QStringLiteral("work"));
+        const QString plainFile = targetDir.filePath(QStringLiteral("plain.txt"));
+        QVERIFY(QDir().mkpath(projPath));
+        QVERIFY(QDir().mkpath(workPath));
+        QVERIFY(writeFile(plainFile, QByteArrayLiteral("hello")));
+
+        const QString gtkDir = xdgDir.filePath(QStringLiteral("gtk-3.0"));
+        QVERIFY(QDir().mkpath(gtkDir));
+
+        const QString homeUrl = QString::fromUtf8(QUrl::fromLocalFile(QDir::homePath()).toEncoded());
+        const QString projUrl = QString::fromUtf8(QUrl::fromLocalFile(projPath).toEncoded());
+        const QString workUrl = QString::fromUtf8(QUrl::fromLocalFile(workPath).toEncoded()) + QStringLiteral("/");
+        const QString fileUrl = QString::fromUtf8(QUrl::fromLocalFile(plainFile).toEncoded());
+        const QString missingUrl =
+            QString::fromUtf8(QUrl::fromLocalFile(targetDir.filePath(QStringLiteral("missing"))).toEncoded());
+
+        const QByteArray bmContent =
+            (QStringLiteral("# comment\n") + homeUrl + QStringLiteral(" HomeDup\n") + projUrl
+             + QStringLiteral(" Custom Projects\n") + projUrl + QStringLiteral(" Duplicate\n") + workUrl
+             + QStringLiteral("\n") + fileUrl + QStringLiteral(" NotADir\n") + missingUrl + QStringLiteral(" Missing\n")
+             + QStringLiteral("smb://server/share Network\n") + QStringLiteral("file://remotehost/tmp Remote\n"))
+                .toUtf8();
+        QVERIFY(writeFile(gtkDir + QStringLiteral("/bookmarks"), bmContent));
+
+        const bool hadXdg = qEnvironmentVariableIsSet("XDG_CONFIG_HOME");
+        const QByteArray prevXdg = qgetenv("XDG_CONFIG_HOME");
+        qputenv("XDG_CONFIG_HOME", xdgDir.path().toUtf8());
+        const auto restoreEnv = qScopeGuard([&] {
+            if (hadXdg) {
+                qputenv("XDG_CONFIG_HOME", prevXdg);
+            } else {
+                qunsetenv("XDG_CONFIG_HOME");
+            }
+        });
+
+        FilePickerModel model;
+        model.ensureInitialized();
+
+        bool sawHeading = false;
+        QList<QVariantMap> bookmarks;
+        for (const QVariant& item : model.places()) {
+            const QVariantMap map = item.toMap();
+            if (map.value(QStringLiteral("heading")).toBool()
+                && map.value(QStringLiteral("text")).toString() == QLatin1String("Bookmarks")) {
+                sawHeading = true;
+            }
+            if (map.value(QStringLiteral("id")).toString().startsWith(QLatin1String("bookmark:"))) {
+                bookmarks.append(map);
+            }
+        }
+        QVERIFY(sawHeading);
+        QCOMPARE(bookmarks.size(), 2);
+        QCOMPARE(bookmarks.at(0).value(QStringLiteral("text")).toString(), QStringLiteral("Custom Projects"));
+        QCOMPARE(bookmarks.at(0).value(QStringLiteral("path")).toString(), QFileInfo(projPath).canonicalFilePath());
+        QCOMPARE(bookmarks.at(1).value(QStringLiteral("text")).toString(), QStringLiteral("work"));
+        QCOMPARE(bookmarks.at(1).value(QStringLiteral("path")).toString(), QFileInfo(workPath).canonicalFilePath());
+    }
+
+    void oversizedBookmarksFileIsRejected()
+    {
+        QTemporaryDir xdgDir;
+        QTemporaryDir targetDir;
+        QVERIFY(xdgDir.isValid() && targetDir.isValid());
+        const QString dirPath = targetDir.filePath(QStringLiteral("valid"));
+        QVERIFY(QDir().mkpath(dirPath));
+
+        const QString gtkDir = xdgDir.filePath(QStringLiteral("gtk-3.0"));
+        QVERIFY(QDir().mkpath(gtkDir));
+        QByteArray oversized = QUrl::fromLocalFile(dirPath).toEncoded() + " Valid\n";
+        oversized.append(QByteArray(70 * 1024, 'x'));
+        QVERIFY(writeFile(gtkDir + QStringLiteral("/bookmarks"), oversized));
+
+        const bool hadXdg = qEnvironmentVariableIsSet("XDG_CONFIG_HOME");
+        const QByteArray prevXdg = qgetenv("XDG_CONFIG_HOME");
+        qputenv("XDG_CONFIG_HOME", xdgDir.path().toUtf8());
+        const auto restoreEnv = qScopeGuard([&] {
+            if (hadXdg) {
+                qputenv("XDG_CONFIG_HOME", prevXdg);
+            } else {
+                qunsetenv("XDG_CONFIG_HOME");
+            }
+        });
+
+        FilePickerModel model;
+        model.ensureInitialized();
+        for (const QVariant& item : model.places()) {
+            const QVariantMap map = item.toMap();
+            QVERIFY(!map.value(QStringLiteral("id")).toString().startsWith(QLatin1String("bookmark:")));
+        }
+    }
+
+    void mountFilteringAndEjectValidation()
+    {
+        QVERIFY(!FilePickerModel::isDisplayableMount(QStringLiteral("/"), QByteArrayLiteral("ext4")));
+        QVERIFY(!FilePickerModel::isDisplayableMount(QStringLiteral("/boot"), QByteArrayLiteral("vfat")));
+        QVERIFY(!FilePickerModel::isDisplayableMount(QStringLiteral("/boot/efi"), QByteArrayLiteral("vfat")));
+        QVERIFY(!FilePickerModel::isDisplayableMount(QStringLiteral("/proc"), QByteArrayLiteral("proc")));
+        QVERIFY(!FilePickerModel::isDisplayableMount(QStringLiteral("/sys"), QByteArrayLiteral("sysfs")));
+        QVERIFY(!FilePickerModel::isDisplayableMount(QStringLiteral("/dev"), QByteArrayLiteral("devtmpfs")));
+        QVERIFY(!FilePickerModel::isDisplayableMount(QStringLiteral("/run"), QByteArrayLiteral("tmpfs")));
+        QVERIFY(!FilePickerModel::isDisplayableMount(QStringLiteral("/run/user/1000"), QByteArrayLiteral("tmpfs")));
+        QVERIFY(!FilePickerModel::isDisplayableMount(QStringLiteral("/mnt/ram"), QByteArrayLiteral("tmpfs")));
+        QVERIFY(!FilePickerModel::isDisplayableMount(QStringLiteral("/mnt/snap"), QByteArrayLiteral("squashfs")));
+        QVERIFY(!FilePickerModel::isDisplayableMount(QStringLiteral("/mnt/layer"), QByteArrayLiteral("overlay")));
+
+        QVERIFY(FilePickerModel::isDisplayableMount(QStringLiteral("/run/media/user/USB"), QByteArrayLiteral("exfat")));
+        QVERIFY(FilePickerModel::isDisplayableMount(QStringLiteral("/media/backup"), QByteArrayLiteral("ext4")));
+        QVERIFY(FilePickerModel::isDisplayableMount(QStringLiteral("/mnt/data"), QByteArrayLiteral("btrfs")));
+
+        QVERIFY(FilePickerModel::isEjectableMount(QStringLiteral("/run/media/user/USB")));
+        QVERIFY(FilePickerModel::isEjectableMount(QStringLiteral("/media/usb")));
+        QVERIFY(!FilePickerModel::isEjectableMount(QStringLiteral("/mnt/data")));
+
+        FilePickerModel model;
+        QSignalSpy failSpy(&model, &FilePickerModel::deviceEjectFailed);
+        QVERIFY(!model.ejectDevice(QStringLiteral("dev:/nonexistent")));
+        QCOMPARE(failSpy.size(), 1);
+        QVERIFY(!model.lastError().isEmpty());
+    }
+
+    void saveFilesConflictDetectionAndMode()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString cleanSub = temp.filePath(QStringLiteral("empty"));
+        QVERIFY(QDir().mkpath(cleanSub));
+        QVERIFY(QDir(temp.path()).mkdir(QStringLiteral("folder")));
+        QVERIFY(writeFile(temp.filePath(QStringLiteral("coding.json")), QByteArrayLiteral("{}")));
+        QVERIFY(writeFile(temp.filePath(QStringLiteral("priority.json")), QByteArrayLiteral("{}")));
+        QVERIFY(QFile::link(temp.filePath(QStringLiteral("missing")), temp.filePath(QStringLiteral("dangling.json"))));
+
+        FilePickerModel model;
+        model.setMode(QStringLiteral("saveFiles"));
+        QCOMPARE(model.mode(), QStringLiteral("saveFiles"));
+        QVERIFY(model.navigateTo(temp.path()));
+
+        // In saveFiles mode, directories are selectable and files are not.
+        QCOMPARE(findEntry(model.entries(), QStringLiteral("folder")).value(QStringLiteral("selectable")).toBool(),
+                 true);
+        QCOMPARE(findEntry(model.entries(), QStringLiteral("coding.json")).value(QStringLiteral("selectable")).toBool(),
+                 false);
+
+        const QStringList candidates{
+            QStringLiteral("coding.json"), QStringLiteral("fresh.json"),    QStringLiteral("priority.json"),
+            QStringLiteral("folder"),      QStringLiteral("dangling.json"), QStringLiteral("../escape.json"),
+            QStringLiteral("coding.json"),
+        };
+        QCOMPARE(model.conflictingFiles(candidates),
+                 (QStringList{QStringLiteral("coding.json"), QStringLiteral("priority.json"),
+                              QStringLiteral("dangling.json")}));
+
+        QSignalSpy conflictSpy(&model, &FilePickerModel::conflictingSaveFilesChanged);
+        model.setSaveFiles(candidates);
+        QCOMPARE(conflictSpy.size(), 1);
+        QCOMPARE(model.conflictingSaveFiles(),
+                 (QStringList{QStringLiteral("coding.json"), QStringLiteral("priority.json"),
+                              QStringLiteral("dangling.json")}));
+
+        // Navigating to a folder with no collisions clears conflictingSaveFiles.
+        QVERIFY(model.navigateTo(cleanSub));
+        QCOMPARE(conflictSpy.size(), 2);
+        QVERIFY(model.conflictingSaveFiles().isEmpty());
+
+        // Leading-space basenames stay untrimmed so they match exact filenames on disk.
+        QVERIFY(writeFile(QDir(cleanSub).filePath(QStringLiteral(" leading.txt")), QByteArrayLiteral("space")));
+        model.setSaveFiles({QStringLiteral(" leading.txt"), QStringLiteral("other.txt")});
+        QCOMPARE(model.saveFiles(), (QStringList{QStringLiteral(" leading.txt"), QStringLiteral("other.txt")}));
+        QCOMPARE(model.conflictingSaveFiles(), QStringList{QStringLiteral(" leading.txt")});
+    }
+
+    void readBoundedRegularFileRespectsMaxBytesAndSysfsMode()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString smallPath = temp.filePath(QStringLiteral("small.txt"));
+        const QString bigPath = temp.filePath(QStringLiteral("big.txt"));
+        QVERIFY(writeFile(smallPath, QByteArrayLiteral("1\n")));
+        QVERIFY(writeFile(bigPath, QByteArray(128, 'a')));
+
+        QByteArray out;
+        QVERIFY(FilePickerModel::readBoundedRegularFile(smallPath, 64, &out, /*checkStatSize=*/false));
+        QCOMPARE(out, QByteArrayLiteral("1\n"));
+
+        // Even with checkStatSize = false, reading more than maxBytes fails cleanly.
+        QVERIFY(!FilePickerModel::readBoundedRegularFile(bigPath, 64, &out, /*checkStatSize=*/false));
+        QVERIFY(!FilePickerModel::readBoundedRegularFile(bigPath, 64, &out, /*checkStatSize=*/true));
     }
 };
 
