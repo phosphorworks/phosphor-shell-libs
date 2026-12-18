@@ -29,8 +29,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   category and search grid to `Launcher`, and `LauncherModel::emojiProvider()` exposes the provider.
 - phosphor-service-clipboard: `ClipboardService::copyText()` offers UTF-8 plain text directly on the Wayland clipboard
   selection.
-- phosphor-shell-filepicker: `FilePickerModel` enumerates places, mounted volumes, breadcrumbs and sorted directory
-  entries with glob and MIME filters, raster image thumbnails, overwrite detection and validated folder creation.
+- phosphor-shell-filepicker: `FilePickerModel` enumerates XDG places, `$XDG_CONFIG_HOME/gtk-3.0/bookmarks` user
+  bookmarks, and mounted volumes with capacity and UDisks2 `ejectDevice()` support. It provides breadcrumbs, sorted
+  entries with glob and MIME filters, raster thumbnails, and validated folder creation. It also detects single-file
+  overwrites and multi-file `saveFiles` conflicts via `conflictingFiles()`.
 - phosphor-shell-libs: depends on `phosphor-components` (`Phosphor.Design`) for `phosphor-shell-*` QML surfaces.
   Service libraries keep linking only `phosphor-libs` and Qt.
 - phosphor-shell-bar: `BarHost` uses `Phosphor.Design` `ShellBody` for one drawer that moves chip-to-chip across the

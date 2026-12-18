@@ -5,8 +5,11 @@
 
 #include <PhosphorShellFilePicker/phosphorshellfilepicker_export.h>
 
+#include <QByteArray>
+#include <QHash>
 #include <QList>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
@@ -53,6 +56,8 @@ class PHOSPHORSHELLFILEPICKER_EXPORT FilePickerModel : public QObject
     Q_PROPERTY(int activeFilterIndex READ activeFilterIndex WRITE setActiveFilterIndex NOTIFY activeFilterIndexChanged)
     Q_PROPERTY(QString fileName READ fileName WRITE setFileName NOTIFY fileNameChanged)
     Q_PROPERTY(bool fileExists READ fileExists NOTIFY fileExistsChanged)
+    Q_PROPERTY(QStringList saveFiles READ saveFiles WRITE setSaveFiles NOTIFY saveFilesChanged)
+    Q_PROPERTY(QStringList conflictingSaveFiles READ conflictingSaveFiles NOTIFY conflictingSaveFilesChanged)
     Q_PROPERTY(bool showHidden READ showHidden WRITE setShowHidden NOTIFY showHiddenChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
 
@@ -84,6 +89,11 @@ public:
 
     [[nodiscard]] bool fileExists() const;
 
+    [[nodiscard]] QStringList saveFiles() const;
+    void setSaveFiles(const QStringList& fileNames);
+
+    [[nodiscard]] QStringList conflictingSaveFiles() const;
+
     [[nodiscard]] bool showHidden() const;
     void setShowHidden(bool showHidden);
 
@@ -114,10 +124,31 @@ public:
     /// `name` is empty, contains path separators, or refers to `.` or `..`.
     [[nodiscard]] Q_INVOKABLE QString resolveSavePath(const QString& name) const;
 
+    /// Return the subset of `fileNames` that already exist as non-directory files
+    /// (or symlinks) inside `currentPath`, preserving input order without duplicates.
+    [[nodiscard]] Q_INVOKABLE QStringList conflictingFiles(const QStringList& fileNames) const;
+
+    /// Request unmount/eject of a mounted removable device place via UDisks2 D-Bus.
+    /// Returns false and sets `lastError` immediately when `id` is unknown, not
+    /// ejectable, or the system bus is unavailable. Completion emits `deviceEjected`
+    /// or `deviceEjectFailed`.
+    Q_INVOKABLE bool ejectDevice(const QString& id);
+
+    /// True when a mount at `rootPath` with `fsType` should be listed under Devices.
+    [[nodiscard]] static bool isDisplayableMount(const QString& rootPath, const QByteArray& fsType);
+
+    /// True when a mount at `rootPath` (optionally backed by `device`) is ejectable.
+    [[nodiscard]] static bool isEjectableMount(const QString& rootPath, const QByteArray& device = {});
+
+    /// Read a regular file with a hard byte cap (`maxBytes`) without blocking on FIFOs.
+    /// Pass `checkStatSize = false` for sysfs pseudo-files whose `st_size` reports PAGE_SIZE.
+    [[nodiscard]] static bool readBoundedRegularFile(const QString& path, qint64 maxBytes, QByteArray* out,
+                                                     bool checkStatSize = true);
+
     /// Validate a single file or folder basename (no separators, NUL, or control chars).
     [[nodiscard]] static bool isValidEntryName(const QString& name, QString* error = nullptr);
 
-    /// Format a byte count into a short human-readable label (e.g. `2.4 MB`).
+    /// Format a byte count into a short human-readable label (e.g. `2.4 MB`, `1.2 TB`).
     [[nodiscard]] static QString formatByteSize(qint64 bytes);
 
 Q_SIGNALS:
@@ -130,21 +161,35 @@ Q_SIGNALS:
     void activeFilterIndexChanged();
     void fileNameChanged();
     void fileExistsChanged();
+    void saveFilesChanged();
+    void conflictingSaveFilesChanged();
     void showHiddenChanged();
     void lastErrorChanged();
+    void deviceEjected(const QString& id);
+    void deviceEjectFailed(const QString& id, const QString& error);
 
 private:
+    struct DeviceEntry
+    {
+        QByteArray deviceNode;
+        QString mountPath;
+        bool ejectable = false;
+    };
+
     bool setLastErrorState(const QString& error);
     bool rebuildPlacesState();
     bool rebuildBreadcrumbsState();
     bool rebuildEntriesState();
     bool updateFileExistsState();
+    bool updateConflictingSaveFilesState();
     bool resolveDirectory(const QString& path, QString* resolvedPath, QString* error) const;
 
     bool m_initialized = false;
     QString m_mode = QStringLiteral("open");
     QString m_currentPath;
     QVariantList m_places;
+    QHash<QString, DeviceEntry> m_devices;
+    QSet<QString> m_ejectingDevices;
     QVariantList m_breadcrumbs;
     QVariantList m_entries;
     QList<FileFilter> m_filters;
@@ -152,6 +197,8 @@ private:
     int m_activeFilterIndex = 0;
     QString m_fileName;
     bool m_fileExists = false;
+    QStringList m_saveFiles;
+    QStringList m_conflictingSaveFiles;
     bool m_showHidden = false;
     QString m_lastError;
 };
