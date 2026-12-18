@@ -6,7 +6,7 @@
 # entry point. The test links the notifications module + the modules it
 # imports (Phosphor.Widgets, Phosphor.Theme) and their plugin registrars.
 
-find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes QuickTest)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes QuickTest Test)
 
 # Shared test isolation: a private D-Bus session (so a test that touches D-Bus
 # cannot activate the INSTALLED daemon, which then holds the test's stdout pipe
@@ -45,6 +45,8 @@ target_link_libraries(test_phosphor_shell_notifications
         Qt6::QuickTest
         PhosphorShellNotificationsQml
         PhosphorShellNotificationsQmlplugin
+        PhosphorDesign::PhosphorDesignQml
+        PhosphorDesignQmlplugin
         PhosphorShellWidgetsQml
         PhosphorShellWidgetsQmlplugin
         PhosphorThemeQml
@@ -59,3 +61,23 @@ add_test(
 phosphor_apply_test_isolation(test_phosphor_shell_notifications)
 set_property(TEST test_phosphor_shell_notifications APPEND PROPERTY LABELS "phosphorshellnotifications")
 phosphor_append_test_environment(test_phosphor_shell_notifications "QT_QPA_PLATFORM=offscreen")
+
+add_executable(test_notificationrules test_notificationrules.cpp)
+
+target_compile_features(test_notificationrules PRIVATE cxx_std_20)
+
+target_link_libraries(test_notificationrules
+    PRIVATE
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Qml
+        Qt6::Quick
+        Qt6::Test
+        PhosphorShellNotificationsQml
+        PhosphorShellNotificationsQmlplugin
+)
+
+add_test(NAME test_notificationrules COMMAND test_notificationrules)
+phosphor_apply_test_isolation(test_notificationrules)
+set_property(TEST test_notificationrules APPEND PROPERTY LABELS "phosphorshellnotifications")
+phosphor_append_test_environment(test_notificationrules "QT_QPA_PLATFORM=offscreen")

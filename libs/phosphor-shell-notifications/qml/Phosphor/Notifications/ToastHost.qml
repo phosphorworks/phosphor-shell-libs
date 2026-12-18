@@ -33,7 +33,7 @@ Item {
             const result = rules.evaluate(row);
             if (result && result.suppress)
                 return -1;
-            if (result && result.timeout !== undefined && !row.managed)
+            if (result && typeof result.timeout === "number" && Number.isFinite(result.timeout) && result.timeout >= 0 && !row.managed)
                 row.timeout = result.timeout;
         }
         const id = row.id === undefined ? nextId++ : Number(row.id);

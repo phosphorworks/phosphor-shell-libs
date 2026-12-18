@@ -3,11 +3,10 @@
 
 # PhosphorShellNotifications
 
-The `Phosphor.Notifications` toast framework: the transient notification popups that a shell shows when an app posts
-a notification. If the placement map knows the window that a toast concerns, the toast anchors under the band of
-that window. If not, it goes in a stack in the center of the top edge of the screen. It is pure QML, themed through
-[`phosphor-theme`](../phosphor-theme/README.md) and built on the
-[`phosphor-shell-widgets`](../phosphor-shell-widgets/README.md) atoms.
+The `Phosphor.Notifications` notification framework: the transient notification popups, inbox center, and per-app
+rules editor that a shell displays when an app posts a notification. It combines QML surfaces with the C++
+`NotificationRulesModel` store, themed through [`phosphor-theme`](../phosphor-theme/README.md) and built on
+`phosphor-components` (`Phosphor.Design`) and [`phosphor-shell-widgets`](../phosphor-shell-widgets/README.md).
 
 ## Responsibility
 
@@ -25,10 +24,13 @@ toast demo connects `phosphor-service-notifications` to that call.
 
 ## Key types
 
-| Component   | Role                                                                                       |
-|-------------|--------------------------------------------------------------------------------------------|
-| `ToastHost` | The toast stack: screen-edge and window-anchored placement, a queue beyond `maxVisible`, dismiss and promote, reveal and reflow transitions, a seam for rules for each app. Takes `screenName`, `placementMap`, `decoration` and reports `inputRects` / `anchoredCount`. |
-| `Toast`     | One toast card: optional image, app name, summary, rich-text body, close, urgency accent, auto-dismiss that pauses on hover. |
+| Component | Role |
+| --- | --- |
+| `ToastHost` | The toast stack: screen-edge placement, a queue beyond `maxVisible`, dismiss and promote, reveal transitions, and a rules seam per app. |
+| `Toast` | One toast card: optional image, app name, summary, body, close button, urgency accent, and auto-dismiss that pauses on hover. |
+| `NotificationCenter` | The inbox drawer: Do Not Disturb toggle, unread filter, grouped history, undo clear, and a sub-view toggle to `NotificationRulesPanel`. |
+| `NotificationRulesModel` | C++ list model and JSON store for per-app popup suppression and popup duration. Implements `ToastHost.rules.evaluate(toast)` and collects recent apps. |
+| `NotificationRulesPanel` | Rules editor for each app: quick silent switch, inline delivery and duration controls, recent-app picker, and custom desktop ID entry. |
 
 ## Use
 
@@ -59,8 +61,7 @@ was visible or still in the queue.
 
 ## Tests
 
-A QtQuickTest suite tests `ToastHost` and `Toast`. The acceptance demo is `../../examples/phosphor-toast-demo/`.
-`phosphor-service-notifications` feeds it, so `notify-send` shows a toast.
+A QtQuickTest suite tests `ToastHost`, `Toast`, `NotificationCard`, `NotificationCenter`, and `NotificationRulesPanel`. A C++ QtTest suite (`test_notificationrules`) tests `NotificationRulesModel` matching, CRUD operations, recent-app collection, and atomic JSON persistence. The acceptance demo is `../../examples/phosphor-toast-demo/`. `phosphor-service-notifications` feeds it, so `notify-send` shows a toast.
 
 ## Design notes
 
@@ -80,7 +81,8 @@ A QtQuickTest suite tests `ToastHost` and `Toast`. The acceptance demo is `../..
 
 ## Dependencies
 
-- Qt6 ≥ 6.6 Core / Gui / Qml / Quick. `QtQuick.Shapes` (`Qt6::QuickShapes`) for the close glyph.
-- `phosphor-theme` (`Phosphor.Theme`) for the tokens, Motion and `StateLayer`. `phosphor-shell-widgets`
-  (`Phosphor.Widgets`) for `SpectrumStroke`, `SettleAnimation` and `DecorationSlot`. In-tree builds link their QML
-  plugins automatically. This module is static and in-tree only.
+- Qt6 ≥ 6.11 Core, Gui, Qml, Quick, `QuickShapes` (`Qt6::QuickShapes`), and `QuickControls2` (`Qt6::QuickControls2`).
+- `phosphor-components` (`Phosphor.Design`) for the rules editor primitives, icons, and tokens.
+- `phosphor-theme` (`Phosphor.Theme`) for the theme tokens, Motion, and `StateLayer`.
+- `phosphor-shell-widgets` (`Phosphor.Widgets`) for `ShellSurface`, `ShellButton`, `ShellIcon`, and `DecorationSlot`.
+- In-tree and installed builds link the static QML plugins through the `PhosphorShellNotifications` CMake package.

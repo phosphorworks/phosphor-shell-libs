@@ -9,6 +9,8 @@ import Phosphor.Widgets
 FocusScope {
     id: root
     property var backend: null
+    property var rulesModel: null
+    property bool showingRules: false
     property bool unreadOnly: false
     property var expandedGroups: []
     property real railT: 0.8
@@ -27,7 +29,24 @@ FocusScope {
         sync();
         forceActiveFocus();
     }
-    Keys.onEscapePressed: closeRequested()
+    Keys.onEscapePressed: event => {
+        if (root.showingRules) {
+            root.showingRules = false;
+            root.forceActiveFocus();
+            event.accepted = true;
+            return;
+        }
+        closeRequested();
+        event.accepted = true;
+    }
+    onVisibleChanged: {
+        if (!visible)
+            showingRules = false;
+    }
+    onRulesModelChanged: {
+        if (!rulesModel)
+            showingRules = false;
+    }
     onUnreadOnlyChanged: sync()
     onByAppChanged: sync()
     onExpandedGroupsChanged: sync()
@@ -74,7 +93,10 @@ FocusScope {
         railT: root.railT
     }
     ColumnLayout {
+        id: inboxView
+        objectName: "notificationInboxView"
         anchors.fill: parent
+        visible: !root.showingRules
         spacing: 0
         RowLayout {
             Layout.fillWidth: true
@@ -110,6 +132,17 @@ FocusScope {
             }
             Item {
                 Layout.fillWidth: true
+            }
+            ShellButton {
+                objectName: "notificationRulesButton"
+                visible: root.rulesModel !== null
+                implicitWidth: 28
+                implicitHeight: 28
+                iconName: "configure"
+                label: qsTr("Notification rules")
+                flat: true
+                foreground: Appearance.muted
+                onClicked: root.showingRules = true
             }
             ShellButton {
                 implicitWidth: 28
@@ -441,5 +474,26 @@ FocusScope {
                 onClicked: root.backend.clear()
             }
         }
+    }
+    Loader {
+        id: rulesLoader
+        objectName: "notificationRulesLoader"
+        anchors.fill: parent
+        active: root.rulesModel !== null && root.showingRules
+        visible: active
+        sourceComponent: NotificationRulesPanel {
+            objectName: "notificationRulesPanel"
+            rulesModel: root.rulesModel
+            backend: root.backend
+            canGoBack: true
+            onBack: {
+                root.showingRules = false;
+                root.forceActiveFocus();
+            }
+        }
+        onLoaded: Qt.callLater(() => {
+            if (rulesLoader && rulesLoader.item)
+                rulesLoader.item.forceActiveFocus();
+        })
     }
 }

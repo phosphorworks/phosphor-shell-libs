@@ -4,4 +4,5 @@ import Phosphor.Notifications
 
 NotificationCenter {
     backend: NotificationRegistry
+    rulesModel: typeof NotificationRulesRegistry !== "undefined" ? NotificationRulesRegistry : null
 }

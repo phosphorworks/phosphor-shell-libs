@@ -21,6 +21,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell-notifications: `NotificationRulesModel` persists per-app popup suppression and duration rules as atomic
+  JSON and evaluates notifications for `ToastHost.rules`. `NotificationRulesPanel` provides the per-app rules editor,
+  and `NotificationCenter` opens it as a header sub-view.
 - phosphor-shell-launcher: `EmojiProvider` searches the bundled Unicode CLDR RGI base emoji catalog with Fitzpatrick
   skin-tone synthesis, persistent recent history and a configurable clipboard writer. `LauncherEmojiGrid` adds the
   category and search grid to `Launcher`, and `LauncherModel::emojiProvider()` exposes the provider.
