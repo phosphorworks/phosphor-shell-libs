@@ -9,6 +9,7 @@ Row {
     property real cached: StatsModel.number(StatsModel.memory.cached)
     property real free: StatsModel.number(StatsModel.memory.free)
     property real total: Math.max(1, StatsModel.number(StatsModel.memory.total))
+    property color tint: Appearance.stops[1]
     height: 7
     spacing: 3
     Accessible.ignored: true
@@ -20,7 +21,7 @@ Row {
             width: Math.max(0, root.width - root.spacing * 2) * Math.max(0, Math.min(1, segmentValue / root.total))
             height: root.height
             radius: 1
-            color: index === 0 ? Appearance.stops[1] : index === 1 ? Qt.tint(Appearance.card, Qt.alpha(Appearance.stops[1], 0.35)) : Qt.tint(Appearance.recess, Qt.alpha(Appearance.muted, 0.15))
+            color: index === 0 ? root.tint : index === 1 ? Qt.tint(Appearance.card, Qt.alpha(root.tint, 0.35)) : Qt.tint(Appearance.recess, Qt.alpha(Appearance.muted, 0.15))
         }
     }
 }

@@ -132,6 +132,30 @@ QtObject {
             return 0;
         }
     }
+    readonly property real highUsageThreshold: 90
+    readonly property real highTempThreshold: 85
+    function isUsageAlert(usage: real): bool {
+        const n = number(usage);
+        return n >= highUsageThreshold;
+    }
+    function isTempAlert(temp: real): bool {
+        const n = number(temp);
+        return n >= highTempThreshold;
+    }
+    function isAlert(metric: string): bool {
+        switch (metric) {
+        case "cpu":
+            return isUsageAlert(number(cpu.usage)) || isTempAlert(number(cpu.temperature));
+        case "gpu":
+            return isUsageAlert(number(gpu.usage)) || isTempAlert(number(gpu.temperature));
+        case "memory":
+            return isUsageAlert(number(memory.usage));
+        case "storage":
+            return drives.some(d => isUsageAlert(number(d.usage)));
+        default:
+            return false;
+        }
+    }
     function sensor(value, suffix: string, decimals: int): string {
         return number(value) < 0 ? qsTr("Not reported") : fixed(value, decimals) + suffix;
     }

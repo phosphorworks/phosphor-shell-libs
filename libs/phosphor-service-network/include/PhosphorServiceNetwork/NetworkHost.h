@@ -112,6 +112,17 @@ public:
                                           const QString& passphrase = {}, bool autoConnect = true,
                                           PhosphorServiceNetwork::NetworkConnection* existing = nullptr);
 
+    /// Create and activate a Wi-Fi connection for a hidden network by SSID
+    /// through NetworkManager AddAndActivateConnection with hidden set to true.
+    /// An empty passphrase builds an open profile, and a non-empty passphrase
+    /// builds a WPA-PSK profile. Passing an existing matching profile updates
+    /// its credentials without creating a duplicate. Validation and D-Bus
+    /// errors emit operationFinished. Does nothing when device is null or the
+    /// bus is disconnected.
+    Q_INVOKABLE void connectToHiddenNetwork(PhosphorServiceNetwork::NetworkDevice* device, const QString& ssid,
+                                            const QString& passphrase = {}, bool autoConnect = true,
+                                            PhosphorServiceNetwork::NetworkConnection* existing = nullptr);
+
 Q_SIGNALS:
     void networkingEnabledChanged();
     void wirelessEnabledChanged();

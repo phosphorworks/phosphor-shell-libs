@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 import Phosphor.Shell
@@ -24,9 +25,11 @@ FocusScope {
         return "UTC " + (offset < 0 ? "−" : "+") + String(Math.floor(Math.abs(offset) / 60)).padStart(2, "0") + ":" + String(Math.abs(offset) % 60).padStart(2, "0");
     }
     signal closeRequested
+    signal addCalendarRequested
     property real railT: 0.5
     property bool inDrawer: false
-    implicitWidth: 410
+    readonly property bool _onToday: displayedMonth.getFullYear() === today.getFullYear() && displayedMonth.getMonth() === today.getMonth() && sameDay(selectedDate, today)
+    implicitWidth: 340
     implicitHeight: layout.implicitHeight + (Appearance.padding + 1) * 2
     SystemClock {
         id: systemClock
@@ -103,71 +106,8 @@ FocusScope {
             id: layout
             width: parent.width
             spacing: 0
-            Item {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 103
-                Text {
-                    y: 5
-                    width: parent.width - 40
-                    text: Qt.formatDate(root.today, "dddd, MMMM d").toUpperCase()
-                    color: Appearance.muted
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: Math.round((9) * Appearance.textScale)
-                    font.letterSpacing: 1.8
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
-                }
-                Text {
-                    y: 27
-                    height: 71
-                    text: root.title.replace(":", '<span style="color:' + Appearance.stops[2] + '">:</span>')
-                    textFormat: Text.RichText
-                    color: Appearance.text
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: Math.round((62) * Appearance.textScale)
-                    font.letterSpacing: -3
-                    font.weight: Font.Medium
-                    verticalAlignment: Text.AlignVCenter
-                }
-                ShellButton {
-                    anchors.right: parent.right
-                    text: "×"
-                    label: qsTr("Close date and time")
-                    labelSize: 17
-                    implicitWidth: 30
-                    flat: true
-                    outlined: true
-                    onClicked: root.closeRequested()
-                }
-            }
             RowLayout {
                 Layout.fillWidth: true
-                Layout.topMargin: 8
-                Layout.preferredHeight: 14
-                Text {
-                    Layout.fillWidth: true
-                    text: root.clock.timeZoneName + " · " + root.clock.timeZoneAbbreviation
-                    color: Appearance.muted
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: Math.round((10) * Appearance.textScale)
-                    elide: Text.ElideRight
-                }
-                Text {
-                    text: root.utcOffset
-                    color: Appearance.muted
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: Math.round((10) * Appearance.textScale)
-                }
-            }
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.topMargin: 21
-                height: 1
-                color: Appearance.outline
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.topMargin: 18
                 Layout.preferredHeight: 29
                 spacing: 5
                 Text {
@@ -179,6 +119,15 @@ FocusScope {
                     font.weight: Font.Medium
                 }
                 ShellButton {
+                    objectName: "calendarTodayButton"
+                    visible: !root._onToday
+                    text: qsTr("Today")
+                    implicitHeight: 29
+                    labelSize: 10
+                    flat: true
+                    onClicked: root.selectDate(root.today)
+                }
+                ShellButton {
                     text: "‹"
                     label: qsTr("Previous month")
                     implicitWidth: 29
@@ -186,13 +135,6 @@ FocusScope {
                     labelSize: 16
                     flat: true
                     onClicked: root.browseMonth(-1)
-                }
-                ShellButton {
-                    text: qsTr("Today")
-                    implicitWidth: 44
-                    implicitHeight: 29
-                    labelSize: 10
-                    onClicked: root.selectDate(root.today)
                 }
                 ShellButton {
                     text: "›"
@@ -346,40 +288,29 @@ FocusScope {
                         }
                     }
                 }
+                Design.ListRow {
+                    objectName: "calendarAddAccount"
+                    visible: !root.agenda
+                    width: parent.width
+                    icon: "plus"
+                    text: qsTr("Add a calendar")
+                    onClicked: root.addCalendarRequested()
+                }
                 Rectangle {
                     width: parent.width
                     height: 46
-                    visible: !root.events.length
+                    visible: !!root.agenda && !root.events.length
                     radius: 8
                     color: Appearance.recess
                     Text {
                         anchors.fill: parent
                         anchors.margins: 14
-                        text: root.agenda ? qsTr("Nothing scheduled for this day.") : qsTr("No calendar connected.")
+                        text: qsTr("Nothing scheduled for this day.")
                         color: Appearance.muted
                         font.family: Tokens.font_family_ui
                         font.pixelSize: Math.round((11) * Appearance.textScale)
                         verticalAlignment: Text.AlignVCenter
                     }
-                }
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.topMargin: 19
-                Layout.preferredHeight: 13
-                Text {
-                    Layout.fillWidth: true
-                    text: qsTr("Arrow keys to browse · Esc to close")
-                    color: Appearance.muted
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: Math.round((9) * Appearance.textScale)
-                    elide: Text.ElideRight
-                }
-                Text {
-                    text: qsTr("Local time")
-                    color: Appearance.muted
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: Math.round((9) * Appearance.textScale)
                 }
             }
         }

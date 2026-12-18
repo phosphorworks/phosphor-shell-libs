@@ -30,7 +30,10 @@ class ManagerFixture : public QDBusVirtualObject
 public:
     Settings settings;
     QStringList calls;
+    QString lastDevicePath;
+    QString lastSpecificObject;
     QString connectionProfileId = QStringLiteral("Custom profile name");
+    QString profileKeyMgmt = QStringLiteral("wpa-psk");
     bool denyScan = false;
     bool delayActivation = false;
     QString introspect(const QString&) const override
@@ -78,10 +81,11 @@ public:
                            {QStringLiteral("type"), QStringLiteral("802-11-wireless")},
                            {QStringLiteral("autoconnect"), false}}},
                          {QStringLiteral("802-11-wireless"), {{QStringLiteral("ssid"), QByteArray("Fixture Wi-Fi")}}},
-                         {QStringLiteral("802-11-wireless-security"),
-                          {{QStringLiteral("key-mgmt"), QStringLiteral("wpa-psk")}}}});
+                         {QStringLiteral("802-11-wireless-security"), {{QStringLiteral("key-mgmt"), profileKeyMgmt}}}});
         } else if (message.member() == QLatin1String("AddAndActivateConnection")) {
             settings = qdbus_cast<Settings>(message.arguments().at(0));
+            lastDevicePath = qvariant_cast<QDBusObjectPath>(message.arguments().at(1)).path();
+            lastSpecificObject = qvariant_cast<QDBusObjectPath>(message.arguments().at(2)).path();
             result << QVariant::fromValue(QDBusObjectPath(profilePath))
                    << QVariant::fromValue(QDBusObjectPath(manager + QStringLiteral("/ActiveConnection/1")));
         } else if (message.member() == QLatin1String("Update")) {
@@ -160,6 +164,117 @@ private Q_SLOTS:
         host.disconnectDevice(host.deviceAt(0));
         QTRY_COMPARE(finished.count(), 4);
         QVERIFY(fixture.calls.contains(QStringLiteral("Disconnect")));
+    }
+    void hiddenNetworkValidationAndSettings()
+    {
+        NetworkHost host;
+        QTRY_COMPARE(host.deviceCount(), 1);
+        QSignalSpy finished(&host, &NetworkHost::operationFinished);
+        fixture.calls.clear();
+
+        // Null device is a no-op.
+        host.connectToHiddenNetwork(nullptr, QStringLiteral("HiddenLab"), QStringLiteral("fixture-passphrase"));
+        QCOMPARE(finished.count(), 0);
+        QVERIFY(!fixture.calls.contains(QStringLiteral("AddAndActivateConnection")));
+
+        // Invalid device path rejected before touching D-Bus.
+        NetworkDevice invalidDevice(QStringLiteral("/invalid/device/path"));
+        host.connectToHiddenNetwork(&invalidDevice, QStringLiteral("HiddenLab"), QStringLiteral("fixture-passphrase"));
+        QCOMPARE(finished.count(), 1);
+        QCOMPARE(finished.at(0).at(2).toString(), QStringLiteral("UnsupportedNetwork"));
+        QVERIFY(!fixture.calls.contains(QStringLiteral("AddAndActivateConnection")));
+
+        // Empty, NUL-containing, and overlong UTF-8 (>32 bytes) SSIDs are rejected.
+        host.connectToHiddenNetwork(host.deviceAt(0), QString(), QStringLiteral("fixture-passphrase"));
+        QCOMPARE(finished.count(), 2);
+        QCOMPARE(finished.at(1).at(0).toString(), QStringLiteral("connectToHiddenNetwork"));
+        QCOMPARE(finished.at(1).at(2).toString(), QStringLiteral("InvalidSsid"));
+
+        const QString nulSsid = QStringLiteral("Lab") + QChar(u'\0') + QStringLiteral("1");
+        host.connectToHiddenNetwork(host.deviceAt(0), nulSsid, QStringLiteral("fixture-passphrase"));
+        QCOMPARE(finished.count(), 3);
+        QCOMPARE(finished.at(2).at(2).toString(), QStringLiteral("InvalidSsid"));
+
+        const QString utf8Overlong(17, QChar(0x00E9)); // 34 UTF-8 bytes
+        host.connectToHiddenNetwork(host.deviceAt(0), utf8Overlong, QStringLiteral("fixture-passphrase"));
+        QCOMPARE(finished.count(), 4);
+        QCOMPARE(finished.at(3).at(2).toString(), QStringLiteral("InvalidSsid"));
+
+        // Invalid passphrase rejected.
+        host.connectToHiddenNetwork(host.deviceAt(0), QStringLiteral("HiddenLab"), QStringLiteral("short"));
+        QCOMPARE(finished.count(), 5);
+        QCOMPARE(finished.at(4).at(2).toString(), QStringLiteral("InvalidPassphrase"));
+        QVERIFY(!fixture.calls.contains(QStringLiteral("AddAndActivateConnection")));
+
+        // Secured hidden network sets hidden=true, mode=infrastructure, and WPA-PSK credentials.
+        fixture.settings.clear();
+        fixture.lastDevicePath.clear();
+        fixture.lastSpecificObject.clear();
+        host.connectToHiddenNetwork(host.deviceAt(0), QStringLiteral("HiddenLab"), QStringLiteral("fixture-passphrase"),
+                                    false);
+        QTRY_COMPARE(finished.count(), 6);
+        QCOMPARE(finished.at(5).at(2).toString(), QString{});
+        QCOMPARE(fixture.lastDevicePath, devicePath);
+        QCOMPARE(fixture.lastSpecificObject, QStringLiteral("/"));
+        QCOMPARE(fixture.settings[QStringLiteral("connection")][QStringLiteral("id")].toString(),
+                 QStringLiteral("HiddenLab"));
+        QCOMPARE(fixture.settings[QStringLiteral("connection")][QStringLiteral("type")].toString(),
+                 QStringLiteral("802-11-wireless"));
+        QCOMPARE(fixture.settings[QStringLiteral("connection")][QStringLiteral("autoconnect")].toBool(), false);
+        QCOMPARE(fixture.settings[QStringLiteral("802-11-wireless")][QStringLiteral("ssid")].toByteArray(),
+                 QByteArray("HiddenLab"));
+        QCOMPARE(fixture.settings[QStringLiteral("802-11-wireless")][QStringLiteral("mode")].toString(),
+                 QStringLiteral("infrastructure"));
+        QCOMPARE(fixture.settings[QStringLiteral("802-11-wireless")][QStringLiteral("hidden")].toBool(), true);
+        QCOMPARE(fixture.settings[QStringLiteral("802-11-wireless-security")][QStringLiteral("key-mgmt")].toString(),
+                 QStringLiteral("wpa-psk"));
+        QCOMPARE(fixture.settings[QStringLiteral("802-11-wireless-security")][QStringLiteral("psk")].toString(),
+                 QStringLiteral("fixture-passphrase"));
+
+        // Open hidden network omits 802-11-wireless-security.
+        fixture.settings.clear();
+        fixture.lastSpecificObject.clear();
+        host.connectToHiddenNetwork(host.deviceAt(0), QStringLiteral("OpenHidden"), QString(), true);
+        QTRY_COMPARE(finished.count(), 7);
+        QCOMPARE(finished.at(6).at(2).toString(), QString{});
+        QCOMPARE(fixture.lastSpecificObject, QStringLiteral("/"));
+        QCOMPARE(fixture.settings[QStringLiteral("802-11-wireless")][QStringLiteral("hidden")].toBool(), true);
+        QVERIFY(!fixture.settings.contains(QStringLiteral("802-11-wireless-security")));
+
+        // Updating an existing saved profile avoids duplicates and preserves hidden=true.
+        NetworkConnection profile(profilePath);
+        QTRY_COMPARE(profile.ssid(), QStringLiteral("Fixture Wi-Fi"));
+        fixture.calls.clear();
+        fixture.settings.clear();
+        host.connectToHiddenNetwork(host.deviceAt(0), QStringLiteral("Fixture Wi-Fi"),
+                                    QStringLiteral("replacement-passphrase"), true, &profile);
+        QTRY_COMPARE(finished.count(), 8);
+        QVERIFY(finished.at(7).at(2).toString().isEmpty());
+        QVERIFY(fixture.calls.contains(QStringLiteral("Update")));
+        QVERIFY(fixture.calls.contains(QStringLiteral("ActivateConnection")));
+        QVERIFY(!fixture.calls.contains(QStringLiteral("AddAndActivateConnection")));
+        QCOMPARE(fixture.settings[QStringLiteral("802-11-wireless")][QStringLiteral("hidden")].toBool(), true);
+        QCOMPARE(fixture.settings[QStringLiteral("802-11-wireless-security")][QStringLiteral("psk")].toString(),
+                 QStringLiteral("replacement-passphrase"));
+
+        // Updating an existing saved profile with an empty passphrase removes wireless security.
+        fixture.calls.clear();
+        fixture.settings.clear();
+        host.connectToHiddenNetwork(host.deviceAt(0), QStringLiteral("Fixture Wi-Fi"), QString(), true, &profile);
+        QTRY_COMPARE(finished.count(), 9);
+        QVERIFY(finished.at(8).at(2).toString().isEmpty());
+        QVERIFY(fixture.calls.contains(QStringLiteral("Update")));
+        QVERIFY(!fixture.settings.contains(QStringLiteral("802-11-wireless-security")));
+
+        // Updating an existing 802.1X (wpa-eap) profile is refused with UnsupportedNetwork without calling Update.
+        fixture.profileKeyMgmt = QStringLiteral("wpa-eap");
+        fixture.calls.clear();
+        host.connectToHiddenNetwork(host.deviceAt(0), QStringLiteral("Fixture Wi-Fi"),
+                                    QStringLiteral("replacement-passphrase"), true, &profile);
+        QTRY_COMPARE(finished.count(), 10);
+        QCOMPARE(finished.at(9).at(2).toString(), QStringLiteral("UnsupportedNetwork"));
+        QVERIFY(!fixture.calls.contains(QStringLiteral("Update")));
+        fixture.profileKeyMgmt = QStringLiteral("wpa-psk");
     }
     void retryUpdatesExistingProfile()
     {

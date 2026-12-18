@@ -3,6 +3,7 @@
 import QtQuick
 import QtTest
 import Phosphor.Bar
+import Phosphor.Design as Design
 import Phosphor.Shell
 
 TestCase {
@@ -42,6 +43,14 @@ TestCase {
     }
 
     Component {
+        id: cardComp
+        StatsCard {
+            width: 180
+            metric: "cpu"
+        }
+    }
+
+    Component {
         id: spyComp
         SignalSpy {}
     }
@@ -74,6 +83,40 @@ TestCase {
         compare(StatsModel.tone("network"), 0);
         compare(StatsModel.tone("storage"), 3);
         compare(StatsModel.tone("unknown"), 0);
+    }
+
+    function test_warning_thresholds_and_danger_tint() {
+        verify(!StatsModel.isUsageAlert(-1));
+        verify(!StatsModel.isUsageAlert(89.9));
+        verify(StatsModel.isUsageAlert(90));
+        verify(StatsModel.isUsageAlert(98));
+
+        verify(!StatsModel.isTempAlert(-1));
+        verify(!StatsModel.isTempAlert(84.9));
+        verify(StatsModel.isTempAlert(85));
+        verify(StatsModel.isTempAlert(92));
+
+        // Direct isAlert() calls remain safe even before live readings arrive.
+        compare(typeof StatsModel.isAlert("cpu"), "boolean");
+        compare(typeof StatsModel.isAlert("gpu"), "boolean");
+        compare(typeof StatsModel.isAlert("memory"), "boolean");
+        compare(typeof StatsModel.isAlert("storage"), "boolean");
+        compare(StatsModel.isAlert("network"), false);
+        compare(StatsModel.isAlert("unknown"), false);
+
+        const card = createTemporaryObject(cardComp, testCase, {
+            alert: false
+        });
+        verify(card !== null);
+        verify(card.tint !== Design.Theme.danger);
+        card.alert = true;
+        compare(card.tint, Design.Theme.danger);
+
+        const meter = createTemporaryObject(meterComp, testCase, {
+            tint: Design.Theme.danger
+        });
+        verify(meter !== null);
+        compare(meter.children[0].color, Design.Theme.danger);
     }
 
     function test_memory_meter_reuses_delegates_on_update() {

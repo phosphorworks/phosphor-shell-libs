@@ -29,6 +29,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   notifications, and optional live compositor indicators.
 - phosphor-shell-bar: `AppStripWidget`, `DockHost`, `AppWindowsPanel`, and `AppOverflowPanel` provide the bar app strip
   and standalone dock surface on `Phosphor.Design`.
+- phosphor-shell-bar: `NetworkPanel` adds hidden-network joining and network search filtering, and `BluetoothPanel` adds
+  device search filtering.
+- phosphor-shell-bar: `StatsModel`, `StatsCard`, `StatsOverview`, `StatsMemoryMeter`, `StatsDrives`, and `StatsReadout`
+  highlight high load and temperature warnings in danger color.
+- phosphor-shell-bar: `CalendarPanel` adds an `Add a calendar` action and `addCalendarRequested` signal when no
+  calendar account is connected.
+- phosphor-service-network: `NetworkHost::connectToHiddenNetwork()` validates SSIDs and creates or updates hidden Wi-Fi
+  profiles.
 - phosphor-shell-launcher: `AppStripModel` groups pinned desktop apps and live toplevels with workspace filtering,
   per-app or per-window grouping, and window actions. `DesktopEntry` parses `StartupWMClass`.
 - phosphor-shell-picker: `AppearanceBar` registers the `appstrip` widget and adds dock and app-scope controls.
@@ -108,6 +116,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-shell-bar: `CalendarPanel` removes duplicate clock, time-zone, and key-hint text from its drawer layout.
+- phosphor-shell-lock: `LockCard` omits idle and dismissing state text while keeping authenticating and error feedback.
 - phosphor-service-polkit: `PolkitAgent` now delegates conversation state, retry limits, and request and session
   generation guards to `PolkitStore`. It also guards reentrant destruction and prompt updates with `QPointer` and a
   prompt sequence counter.

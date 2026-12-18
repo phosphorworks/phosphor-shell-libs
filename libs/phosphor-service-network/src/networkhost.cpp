@@ -368,6 +368,77 @@ public:
                          });
     }
 
+    void updateAndActivateWifiProfile(NetworkDevice* device, NetworkConnection* existing, const QString& passphrase,
+                                      bool autoConnect, bool hidden, const QString& operationName)
+    {
+        const QString profilePath = existing->dbusPath();
+        const QString devicePath = device->dbusPath();
+        const auto activation = activationGenerations.value(devicePath);
+        const QPointer<NetworkDevice> guardedDevice(device);
+        const QPointer<NetworkConnection> guardedProfile(existing);
+        auto* get = new QDBusPendingCallWatcher(
+            PhosphorDBus::Client(bus, QLatin1String(kService), profilePath, &lcNetworkHost())
+                .asyncCall(QStringLiteral("org.freedesktop.NetworkManager.Settings.Connection"),
+                           QStringLiteral("GetSettings")),
+            owner);
+        QObject::connect(
+            get, &QDBusPendingCallWatcher::finished, owner,
+            [this, profilePath, devicePath, activation, guardedDevice, guardedProfile, passphrase, autoConnect, hidden,
+             operationName](QDBusPendingCallWatcher* call) {
+                call->deleteLater();
+                const QDBusPendingReply<NMConnectionSettings> reply = *call;
+                if (!guardedDevice || !guardedProfile || activation != activationGenerations.value(devicePath)
+                    || reply.isError()) {
+                    Q_EMIT owner->operationFinished(operationName, profilePath,
+                                                    reply.isError() ? reply.error().name()
+                                                                    : QStringLiteral("DeviceRemoved"));
+                    return;
+                }
+                auto settings = reply.value();
+                const QString existingKeyMgmt = settings.value(QStringLiteral("802-11-wireless-security"))
+                                                    .value(QStringLiteral("key-mgmt"))
+                                                    .toString();
+                if (!existingKeyMgmt.isEmpty() && existingKeyMgmt != QLatin1String("wpa-psk")
+                    && existingKeyMgmt != QLatin1String("sae")) {
+                    Q_EMIT owner->operationFinished(operationName, profilePath, QStringLiteral("UnsupportedNetwork"));
+                    return;
+                }
+                settings[QStringLiteral("connection")][QStringLiteral("autoconnect")] = autoConnect;
+                if (hidden) {
+                    settings[QStringLiteral("802-11-wireless")][QStringLiteral("hidden")] = true;
+                }
+                if (!passphrase.isEmpty()) {
+                    auto& sec = settings[QStringLiteral("802-11-wireless-security")];
+                    if (!sec.contains(QStringLiteral("key-mgmt"))) {
+                        sec.insert(QStringLiteral("key-mgmt"), QStringLiteral("wpa-psk"));
+                    }
+                    sec.insert(QStringLiteral("psk"), passphrase);
+                } else {
+                    settings.remove(QStringLiteral("802-11-wireless-security"));
+                }
+                auto* update = new QDBusPendingCallWatcher(
+                    PhosphorDBus::Client(bus, QLatin1String(kService), profilePath, &lcNetworkHost())
+                        .asyncCall(QStringLiteral("org.freedesktop.NetworkManager.Settings.Connection"),
+                                   QStringLiteral("Update"), {QVariant::fromValue(settings)}),
+                    owner);
+                QObject::connect(update, &QDBusPendingCallWatcher::finished, owner,
+                                 [this, profilePath, devicePath, activation, guardedDevice, guardedProfile,
+                                  operationName](QDBusPendingCallWatcher* updated) {
+                                     updated->deleteLater();
+                                     const QDBusPendingReply<> result = *updated;
+                                     if (!guardedDevice || !guardedProfile
+                                         || activation != activationGenerations.value(devicePath) || result.isError()) {
+                                         Q_EMIT owner->operationFinished(operationName, profilePath,
+                                                                         result.isError()
+                                                                             ? result.error().name()
+                                                                             : QStringLiteral("DeviceRemoved"));
+                                         return;
+                                     }
+                                     owner->activateConnection(guardedProfile, guardedDevice);
+                                 });
+            });
+    }
+
     void addDevice(const QString& path)
     {
         if (!NetworkStore::isValidDevicePath(path)) {
@@ -750,6 +821,31 @@ void NetworkHost::activateConnection(NetworkConnection* connection, NetworkDevic
                  QStringLiteral("activateConnection"), device->dbusPath());
 }
 
+namespace {
+
+QMap<QString, QVariantMap> buildWifiSettings(const QString& ssid, const QString& passphrase, bool autoConnect,
+                                             const QString& keyMgmt, bool hidden)
+{
+    QMap<QString, QVariantMap> settings;
+    settings.insert(QStringLiteral("connection"),
+                    QVariantMap{{QStringLiteral("id"), ssid},
+                                {QStringLiteral("type"), QStringLiteral("802-11-wireless")},
+                                {QStringLiteral("autoconnect"), autoConnect}});
+    QVariantMap wireless{{QStringLiteral("ssid"), ssid.toUtf8()},
+                         {QStringLiteral("mode"), QStringLiteral("infrastructure")}};
+    if (hidden) {
+        wireless.insert(QStringLiteral("hidden"), true);
+    }
+    settings.insert(QStringLiteral("802-11-wireless"), wireless);
+    if (!passphrase.isEmpty()) {
+        settings.insert(QStringLiteral("802-11-wireless-security"),
+                        QVariantMap{{QStringLiteral("key-mgmt"), keyMgmt}, {QStringLiteral("psk"), passphrase}});
+    }
+    return settings;
+}
+
+} // namespace
+
 void NetworkHost::connectToAccessPoint(NetworkDevice* device, AccessPoint* accessPoint, const QString& passphrase,
                                        bool autoConnect, NetworkConnection* existing)
 {
@@ -781,74 +877,62 @@ void NetworkHost::connectToAccessPoint(NetworkDevice* device, AccessPoint* acces
                                      QStringLiteral("UnsupportedNetwork"));
             return;
         }
-        const QString profilePath = existing->dbusPath();
-        const QString devicePath = device->dbusPath();
-        const auto activation = d->activationGenerations.value(devicePath);
-        const QPointer<NetworkDevice> guardedDevice(device);
-        const QPointer<NetworkConnection> guardedProfile(existing);
-        auto* get = new QDBusPendingCallWatcher(
-            PhosphorDBus::Client(d->bus, QLatin1String(kService), profilePath, &lcNetworkHost())
-                .asyncCall(QStringLiteral("org.freedesktop.NetworkManager.Settings.Connection"),
-                           QStringLiteral("GetSettings")),
-            this);
-        connect(get, &QDBusPendingCallWatcher::finished, this,
-                [this, profilePath, devicePath, activation, guardedDevice, guardedProfile, passphrase,
-                 autoConnect](QDBusPendingCallWatcher* call) {
-                    call->deleteLater();
-                    const QDBusPendingReply<NMConnectionSettings> reply = *call;
-                    if (!guardedDevice || !guardedProfile || activation != d->activationGenerations.value(devicePath)
-                        || reply.isError()) {
-                        Q_EMIT operationFinished(QStringLiteral("connectToAccessPoint"), profilePath,
-                                                 reply.isError() ? reply.error().name()
-                                                                 : QStringLiteral("DeviceRemoved"));
-                        return;
-                    }
-                    auto settings = reply.value();
-                    settings[QStringLiteral("connection")][QStringLiteral("autoconnect")] = autoConnect;
-                    settings[QStringLiteral("802-11-wireless-security")][QStringLiteral("psk")] = passphrase;
-                    auto* update = new QDBusPendingCallWatcher(
-                        PhosphorDBus::Client(d->bus, QLatin1String(kService), profilePath, &lcNetworkHost())
-                            .asyncCall(QStringLiteral("org.freedesktop.NetworkManager.Settings.Connection"),
-                                       QStringLiteral("Update"), {QVariant::fromValue(settings)}),
-                        this);
-                    connect(update, &QDBusPendingCallWatcher::finished, this,
-                            [this, profilePath, devicePath, activation, guardedDevice,
-                             guardedProfile](QDBusPendingCallWatcher* updated) {
-                                updated->deleteLater();
-                                const QDBusPendingReply<> result = *updated;
-                                if (!guardedDevice || !guardedProfile
-                                    || activation != d->activationGenerations.value(devicePath) || result.isError()) {
-                                    Q_EMIT operationFinished(QStringLiteral("connectToAccessPoint"), profilePath,
-                                                             result.isError() ? result.error().name()
-                                                                              : QStringLiteral("DeviceRemoved"));
-                                    return;
-                                }
-                                activateConnection(guardedProfile, guardedDevice);
-                            });
-                });
+        d->updateAndActivateWifiProfile(device, existing, passphrase, autoConnect, false,
+                                        QStringLiteral("connectToAccessPoint"));
         return;
     }
 
-    QMap<QString, QVariantMap> settings;
-    settings.insert(QStringLiteral("connection"),
-                    QVariantMap{{QStringLiteral("id"), accessPoint->ssid()},
-                                {QStringLiteral("type"), QStringLiteral("802-11-wireless")},
-                                {QStringLiteral("autoconnect"), autoConnect}});
-    settings.insert(QStringLiteral("802-11-wireless"),
-                    QVariantMap{{QStringLiteral("ssid"), accessPoint->ssid().toUtf8()},
-                                {QStringLiteral("mode"), QStringLiteral("infrastructure")}});
-    if (!passphrase.isEmpty()) {
-        settings.insert(QStringLiteral("802-11-wireless-security"),
-                        QVariantMap{{QStringLiteral("key-mgmt"),
-                                     accessPoint->security() == QLatin1String("WPA3") ? QStringLiteral("sae")
-                                                                                      : QStringLiteral("wpa-psk")},
-                                    {QStringLiteral("psk"), passphrase}});
-    }
+    const QString keyMgmt =
+        accessPoint->security() == QLatin1String("WPA3") ? QStringLiteral("sae") : QStringLiteral("wpa-psk");
+    const auto settings = buildWifiSettings(accessPoint->ssid(), passphrase, autoConnect, keyMgmt, false);
 
     d->operation(QLatin1String(kPath), QLatin1String(kManagerIface), QStringLiteral("AddAndActivateConnection"),
                  {QVariant::fromValue(settings), QVariant::fromValue(QDBusObjectPath(device->dbusPath())),
                   QVariant::fromValue(QDBusObjectPath(accessPoint->dbusPath()))},
                  QStringLiteral("connectToAccessPoint"), device->dbusPath());
+}
+
+void NetworkHost::connectToHiddenNetwork(NetworkDevice* device, const QString& ssid, const QString& passphrase,
+                                         bool autoConnect, NetworkConnection* existing)
+{
+    if (!device || !d->bus.isConnected()) {
+        return;
+    }
+    if (!NetworkStore::isValidDevicePath(device->dbusPath())) {
+        Q_EMIT operationFinished(QStringLiteral("connectToHiddenNetwork"), device->dbusPath(),
+                                 QStringLiteral("UnsupportedNetwork"));
+        return;
+    }
+    const QByteArray ssidBytes = ssid.toUtf8();
+    if (ssidBytes.isEmpty() || ssidBytes.size() > 32 || ssidBytes.contains('\0')) {
+        Q_EMIT operationFinished(QStringLiteral("connectToHiddenNetwork"), device->dbusPath(),
+                                 QStringLiteral("InvalidSsid"));
+        return;
+    }
+    if (!passphrase.isEmpty() && !NetworkStore::isValidWpaPassphrase(passphrase)) {
+        Q_EMIT operationFinished(QStringLiteral("connectToHiddenNetwork"), device->dbusPath(),
+                                 QStringLiteral("InvalidPassphrase"));
+        return;
+    }
+    ensureConnectionSettingsRegistered();
+
+    if (existing) {
+        if (existing->ssid() != ssid || existing->connectionType() != QLatin1String("802-11-wireless")) {
+            Q_EMIT operationFinished(QStringLiteral("connectToHiddenNetwork"), device->dbusPath(),
+                                     QStringLiteral("UnsupportedNetwork"));
+            return;
+        }
+        d->updateAndActivateWifiProfile(device, existing, passphrase, autoConnect, true,
+                                        QStringLiteral("connectToHiddenNetwork"));
+        return;
+    }
+
+    const auto settings = buildWifiSettings(ssid, passphrase, autoConnect, QStringLiteral("wpa-psk"), true);
+
+    d->operation(QLatin1String(kPath), QLatin1String(kManagerIface), QStringLiteral("AddAndActivateConnection"),
+                 {QVariant::fromValue(settings), QVariant::fromValue(QDBusObjectPath(device->dbusPath())),
+                  QVariant::fromValue(QDBusObjectPath(QStringLiteral("/")))},
+                 QStringLiteral("connectToHiddenNetwork"), device->dbusPath());
 }
 
 void NetworkHost::_q_onPropertiesChanged(const QString& iface, const QVariantMap& changed,

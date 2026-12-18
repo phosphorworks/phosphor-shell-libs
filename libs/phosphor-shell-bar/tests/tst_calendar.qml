@@ -75,4 +75,32 @@ TestCase {
         };
         compare(view.utcOffset, "UTC +05:30");
     }
+    function test_unconnected_shows_add_calendar_action() {
+        const view = createTemporaryObject(calendar, tests.parent);
+        verify(view);
+        waitForRendering(view);
+        const addBtn = findChild(view, "calendarAddAccount");
+        verify(addBtn !== null);
+        verify(addBtn.visible);
+        let requested = 0;
+        view.addCalendarRequested.connect(() => ++requested);
+        mouseClick(addBtn);
+        compare(requested, 1);
+
+        view.agenda = {
+            name: "Calendar",
+            eventsForDate: () => []
+        };
+        verify(!addBtn.visible);
+
+        // Today button appears when browsing away and returns to today when clicked.
+        const todayBtn = findChild(view, "calendarTodayButton");
+        verify(todayBtn !== null);
+        verify(!todayBtn.visible);
+        view.browseMonth(1);
+        verify(todayBtn.visible);
+        mouseClick(todayBtn);
+        verify(view.sameDay(view.selectedDate, view.today));
+        verify(!todayBtn.visible);
+    }
 }
