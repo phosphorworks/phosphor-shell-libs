@@ -61,11 +61,11 @@ let
     };
   };
   phosphorComponentsArchive = {
-    name = "phosphor-components-55e5c8385f3309356b9970d698e2a920a0cfd120.tar.gz";
+    name = "phosphor-components-ddc2011873a29696b715598c4d142db740f2c1a8.tar.gz";
     path = fetchurl {
-      url = "https://github.com/phosphorworks/phosphor-components/archive/55e5c8385f3309356b9970d698e2a920a0cfd120.tar.gz";
-      # sha256 1a26a9a36dabfe7434641383d5e503f87897fcff40fb2c9ba9220bd00e2cd2cf
-      hash = "sha256-Giapo22r/nQ0ZBOD1eUD+HiX/P9A+yybqSIL0A4s0s8=";
+      url = "https://github.com/phosphorworks/phosphor-components/archive/ddc2011873a29696b715598c4d142db740f2c1a8.tar.gz";
+      # sha256 802e032660dcf50c19974491f4f8bb4a979a5367e35e94f43dd773795b52a5ab
+      hash = "sha256-gC4DJmDc9QwZl0SR9Pi7SpeaU2fjXpT0PddzeVtSpas=";
     };
   };
   # The Luau and jsoncons archives of the pinned phosphor-libs commit, which
