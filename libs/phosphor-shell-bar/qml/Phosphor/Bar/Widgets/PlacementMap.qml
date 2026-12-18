@@ -2,15 +2,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Phosphor.Bar.PlacementMap, the live map of the placement engine.
 //
-// Replaces the workspace pager. An 18 px, aspect-true miniature of this
-// screen's placement geometry (zones, tile rects or the scrolling strip)
-// drawn from the engine's own model through Phosphor.Shell.PlacementMap,
-// with one 2 × 1 px tick per virtual desktop under it. Hover
-// grows it to 22 px; click activates a cell; a cell dragged onto another
-// moves or swaps; middle-click floats; wheel pans the strip or steps
-// focus; Ctrl+wheel switches desktop; on a scrolling screen a drag on the
-// map (not on a cell) pans the strip's view 1:1 in strip space (the lens
-// drag). Every gesture routes through the model, never around it.
+// Replaces the workspace pager. Draws an aspect-true miniature of this
+// screen's placement geometry (zones, tile rects, or the scrolling strip)
+// through Phosphor.Shell.PlacementMap.
+//
+// Pointer gestures activate, drag-move, float, pan, or switch desktops.
+// Arrow keys, Home, and End step cell selection. Enter activates the
+// selected cell. Every gesture routes through the model.
 //
 // The miniature is also the compositor's DROP PROXY: whenever
 // its screen rect or the cells change, the bar registers the rect and one
@@ -36,35 +34,119 @@ BarWidget {
 
     // The bar's screen name, bound by the slot that mounts this widget.
     property string screenName: ""
-    readonly property var map: root.screenName.length > 0 ? Shell.PlacementMap.forScreen(root.screenName) : null
+    property var map: root.screenName.length > 0 ? Shell.PlacementMap.forScreen(root.screenName) : null
     // True while the bar shows the expanded map pane for this widget.
     property bool expanded: false
     // Any cell on this screen demands attention: the rail thickens over
     // this chip.
     readonly property bool urgent: root.map ? root.map.urgent : false
+    property int _mapRevision: 0
+    readonly property var cells: {
+        void root._mapRevision;
+        return root.map && root.map.cells ? root.map.cells : [];
+    }
+    property string selectedId: ""
+    readonly property int selectedIndex: selectedId !== "" ? cells.findIndex(c => c && String(c.id) === selectedId) : -1
+    readonly property var selectedCell: selectedIndex >= 0 ? cells[selectedIndex] : null
 
     signal expandRequested(bool menu)
     signal activated
+    signal cellActivated(string id)
 
     readonly property int restHeight: Math.min(29, Appearance.barHeight - 20)
     readonly property int hoverHeight: root.restHeight
     readonly property real _aspect: root.map && root.map.aspect > 0 ? root.map.aspect : 16 / 9
-    readonly property int _mapH: hover.hovered || root.expanded ? root.hoverHeight : root.restHeight
+    readonly property int _mapH: hover.hovered || root.expanded || root.activeFocus ? root.hoverHeight : root.restHeight
     readonly property int _mapW: Math.round(root._mapH * 66 / 29)
 
     available: root.map !== null
     contentWidth: root._mapW + 13 + caption.width + 20
     contentHeight: Appearance.barHeight - 12
+    activeFocusOnTab: root.enabled
+
+    function select(index) {
+        if (!cells.length) {
+            selectedId = "";
+            return;
+        }
+        const i = Math.max(0, Math.min(cells.length - 1, index));
+        selectedId = String(cells[i].id);
+    }
+
+    function openSelection() {
+        if (!selectedCell || !root.map)
+            return;
+        if (typeof root.map.activate === "function")
+            root.map.activate(selectedId);
+        else if (selectedCell.windowId && typeof root.map.activateNavigationWindow === "function")
+            root.map.activateNavigationWindow(selectedCell.windowId);
+        root.cellActivated(selectedId);
+    }
+
+    function reconcile() {
+        // Compute against cells directly rather than reading the selectedIndex
+        // binding, which still holds default 0 during early construction.
+        const current = selectedId !== "" ? cells.findIndex(c => String(c.id) === selectedId) : -1;
+        if (current < 0)
+            select(Math.max(0, cells.findIndex(c => c.focused)));
+        else
+            select(current);
+    }
+
+    onCellsChanged: reconcile()
+    onActiveFocusChanged: {
+        if (activeFocus && selectedIndex < 0)
+            reconcile();
+    }
+
+    Keys.onPressed: event => {
+        switch (event.key) {
+        case Qt.Key_Left:
+        case Qt.Key_Up:
+            select(selectedIndex - 1);
+            break;
+        case Qt.Key_Right:
+        case Qt.Key_Down:
+            select(selectedIndex + 1);
+            break;
+        case Qt.Key_Home:
+            select(0);
+            break;
+        case Qt.Key_End:
+            select(cells.length - 1);
+            break;
+        case Qt.Key_Return:
+        case Qt.Key_Enter:
+            if (!event.isAutoRepeat)
+                openSelection();
+            break;
+        default:
+            return;
+        }
+        event.accepted = true;
+    }
 
     Rectangle {
         anchors.fill: parent
         radius: Appearance.compact ? 6 : 8
         color: Appearance.recess
+        border.width: root.activeFocus ? 1 : 0
+        border.color: Spectrum.focus
         z: -1
     }
 
     Accessible.role: Accessible.PageTabList
-    Accessible.name: qsTr("Placement map")
+    Accessible.name: {
+        if (root.activeFocus && root.selectedCell) {
+            const label = String(root.selectedCell.label || root.selectedCell.id || "");
+            const title = String(root.selectedCell.title || "");
+            const cellName = title !== "" ? qsTr("%1, %2", "placement cell: zone label, window title").arg(label).arg(title) : label;
+            if (cellName !== "")
+                return qsTr("Placement map, %1").arg(cellName);
+        }
+        return qsTr("Placement map");
+    }
+    Accessible.onPressAction: root.openSelection()
 
     HoverHandler {
         id: hover
@@ -90,6 +172,7 @@ BarWidget {
         height: root._mapH
         model: root.map
         interactive: true
+        selectedCellId: root.activeFocus ? root.selectedId : ""
         onCellClicked: id => {
             root.expandRequested(false);
         }
@@ -182,7 +265,9 @@ BarWidget {
         target: root.map
 
         function onChanged() {
+            root._mapRevision += 1;
             proxy.restart();
+            root.reconcile();
         }
     }
     // Registration is per map, so a re-home has to withdraw from the OLD one
@@ -191,17 +276,19 @@ BarWidget {
     // and a real drag over it commits to a stale cell.
     property var _registeredMap: null
     onMapChanged: {
-        if (root._registeredMap && root._registeredMap !== root.map)
+        if (root._registeredMap && root._registeredMap !== root.map && typeof root._registeredMap.unregisterDropProxy === "function")
             root._registeredMap.unregisterDropProxy();
         root._registeredMap = root.map;
         proxy.restart();
+        root.reconcile();
     }
     Component.onCompleted: {
         root._registeredMap = root.map;
         proxy.restart();
+        root.reconcile();
     }
     Component.onDestruction: {
-        if (root._registeredMap)
+        if (root._registeredMap && typeof root._registeredMap.unregisterDropProxy === "function")
             root._registeredMap.unregisterDropProxy();
     }
 
@@ -209,12 +296,14 @@ BarWidget {
         if (!root.map)
             return;
         if (!root.visible || mini.width <= 0 || mini.height <= 0) {
-            root.map.unregisterDropProxy();
+            if (typeof root.map.unregisterDropProxy === "function")
+                root.map.unregisterDropProxy();
             return;
         }
         const p = mini.mapToItem(null, 0, 0);
         const rect = Qt.rect(Math.round(p.x), Math.round(p.y), Math.round(mini.width), Math.round(mini.height));
-        root.map.registerDropProxy(rect, DropProxy.cellRects(rect, root.map.cells));
+        if (typeof root.map.registerDropProxy === "function")
+            root.map.registerDropProxy(rect, DropProxy.cellRects(rect, root.map.cells));
     }
 
     Column {

@@ -68,10 +68,18 @@ Item {
     // Draw the app glyph (or the title's first letter) in each occupied
     // cell. Only at expanded height.
     property bool labels: false
+    // Keyboard-selected cell id, highlighted with the focus stroke when set.
+    property string selectedCellId: ""
+    // Draw the built-in drag ghost inside this miniature. Hosts that render
+    // an unclipped drag ghost across a wider surface set this to false.
+    property bool showDragGhost: true
 
     signal cellClicked(string id)
     signal cellMoved(string fromId, string toId)
     signal cellFloatToggled(string id)
+    signal cellDragStarted(string id, real x, real y)
+    signal cellDragMoved(string id, real x, real y)
+    signal cellDragEnded(string id, real x, real y, bool committed)
     // `x`/`y` in this item's coordinates; `id` is empty off any cell.
     signal contextMenuRequested(string id, real x, real y)
 
@@ -193,7 +201,10 @@ Item {
     // Set at the start of this item's own destruction, which runs before
     // its children (the delegates and their animations) are torn down.
     property bool _dying: false
-    Component.onDestruction: root._dying = true
+    Component.onDestruction: {
+        root.cancelDrag();
+        root._dying = true;
+    }
 
     function _engineAlive() {
         return !root._dying && typeof Motion !== "undefined" && Motion !== null && typeof Theme !== "undefined" && Theme !== null;
@@ -203,6 +214,13 @@ Item {
         if (!_engineAlive())
             return;
         const cells = model && model.cells ? model.cells : [];
+        // Cancel an active drag before mutating cellModel so disabling the
+        // delegate's DragHandler (empty zone or retiring cell) cannot commit.
+        if (_dragId !== "") {
+            const dragged = cells.find(c => c && String(c.id) === _dragId);
+            if (!dragged || !dragged.occupied)
+                _endDrag(false);
+        }
         // Index the rows once. Scanning per cell made each sync O(n^2), and
         // this runs on every geometry change the daemon reports.
         const idAt = {};
@@ -233,8 +251,6 @@ Item {
             }
         }
         _retiring = retiring;
-        if (_dragId !== "" && !seen[_dragId])
-            _endDrag(false);
         _syncEdges(cells);
     }
 
@@ -360,19 +376,33 @@ Item {
     }
 
     function _updateDrag(id, px, py) {
+        const starting = _dragId === "";
         _dragId = id;
         _dragX = px;
         _dragY = py;
         dropTargetId = _cellAt(px, py, id);
+        if (starting)
+            root.cellDragStarted(id, px, py);
+        else
+            root.cellDragMoved(id, px, py);
     }
 
     function _endDrag(commit) {
         const from = _dragId;
         const to = dropTargetId;
+        const px = _dragX;
+        const py = _dragY;
         _dragId = "";
         dropTargetId = "";
+        if (from !== "")
+            root.cellDragEnded(from, px, py, commit);
         if (commit && from !== "" && to !== "" && from !== to)
             root.cellMoved(from, to);
+    }
+
+    function cancelDrag() {
+        if (_dragId !== "")
+            _endDrag(false);
     }
 
     // Work-area outline.
@@ -420,6 +450,7 @@ Item {
             readonly property bool _hovered: hover.hovered && root.interactive && !retiring
             readonly property bool _pressed: tap.pressed || drag.active
             readonly property bool _dropTarget: root.dropTargetId === cellId
+            readonly property bool _selected: root.selectedCellId !== "" && root.selectedCellId === cellId && !retiring
             readonly property color _lit: _hovered ? Qt.lighter(_hue, 1.1) : _hue
             // Urgent pulse, 0.4 → 1.0 at 1.2 s; steady under reduced motion.
             property real _pulse: 1
@@ -429,11 +460,11 @@ Item {
             width: Math.max(1, cw * root.width - (root.separatedCells ? 3 : 0))
             height: Math.max(1, ch * root.height - (root.separatedCells ? 3 : 0))
             radius: root.separatedCells ? Math.min(2, Appearance.radius) : root.cellRadius
-            color: occupied ? Qt.alpha(_lit, root.separatedCells ? 0.2 : _pressed || focused ? 0.55 : 0.40) : "transparent"
+            color: occupied ? Qt.alpha(_lit, root.separatedCells ? (_selected ? 0.35 : 0.2) : _pressed || focused || _selected ? 0.55 : 0.40) : (_selected ? Qt.alpha(Spectrum.focus, 0.16) : "transparent")
             // The resting hue edge is the edge layer's; the fill carries
             // only the white signals and the hover lift.
-            border.width: root.separatedCells || _dropTarget || urgent || focused || _hovered ? 1 : 0
-            border.color: _dropTarget ? Spectrum.focus : urgent ? Qt.rgba(1, 1, 1, _pulse) : focused ? Qt.rgba(1, 1, 1, 0.9) : _lit
+            border.width: root.separatedCells || _dropTarget || _selected || urgent || focused || _hovered ? (_selected ? 2 : 1) : 0
+            border.color: _dropTarget || _selected ? Spectrum.focus : urgent ? Qt.rgba(1, 1, 1, _pulse) : focused ? Qt.rgba(1, 1, 1, 0.9) : _lit
             transformOrigin: Item.Center
 
             Accessible.role: Accessible.Button
@@ -442,6 +473,11 @@ Item {
             // shell speaks. Translatable, like every other Accessible.name
             // in these libraries.
             Accessible.name: title !== "" ? qsTr("%1, %2", "placement cell: zone label, window title").arg(label).arg(title) : label
+            Accessible.focused: cell._selected
+            Accessible.onPressAction: {
+                if (root.interactive && !cell.retiring)
+                    root.cellClicked(cell.cellId);
+            }
 
             SequentialAnimation on _pulse {
                 running: cell.urgent && !Motion.reducedMotion && !cell.retiring
@@ -597,14 +633,18 @@ Item {
                         const p = cell.mapToItem(root, centroid.position.x, centroid.position.y);
                         root._updateDrag(cell.cellId, p.x, p.y);
                     } else if (root._dragId === cell.cellId) {
-                        root._endDrag(true);
+                        root._endDrag(enabled && root.interactive && !cell.retiring && cell.occupied);
                     }
                 }
                 onCentroidChanged: {
-                    if (!active)
+                    if (!active || root._dragId !== cell.cellId)
                         return;
                     const p = cell.mapToItem(root, centroid.position.x, centroid.position.y);
                     root._updateDrag(cell.cellId, p.x, p.y);
+                }
+                onCanceled: {
+                    if (root._dragId === cell.cellId)
+                        root._endDrag(false);
                 }
             }
         }
@@ -754,7 +794,7 @@ Item {
         readonly property var _row: _at >= 0 ? cellModel.get(_at) : null
         readonly property color _hue: Spectrum.at(_row ? _row.t : 0)
 
-        visible: _row !== null
+        visible: _row !== null && root.showDragGhost
         width: _row ? _row.cw * root.width : 0
         height: _row ? _row.ch * root.height : 0
         x: root._dragX - width / 2

@@ -38,11 +38,20 @@ TestCase {
             property real aspect: 1.6
             property var menuModel: []
             property string activated: ""
+            property var movedToDesktopCalls: []
             signal changed
             function refreshMenu() {
             }
             function activateNavigationWindow(id) {
                 activated = id;
+            }
+            function moveToDesktop(id, index) {
+                movedToDesktopCalls = movedToDesktopCalls.concat([
+                    {
+                        "id": id,
+                        "index": index
+                    }
+                ]);
             }
             function scrollViewByPx(px) {
                 scrollDelta += px;
@@ -295,5 +304,391 @@ TestCase {
             fuzzyCompare(frame.width, stage.previewRect.width, 0.001);
             fuzzyCompare(frame.height, stage.previewRect.height, 0.001);
         }
+    }
+    function findMiniCell(mini, id) {
+        for (let i = 0; i < mini.children.length; ++i) {
+            if (mini.children[i].cellId === id)
+                return mini.children[i];
+        }
+        return null;
+    }
+    function test_dragPreviewCellOntoAnotherDesktopCallsMoveToDesktop() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        map.cells = [
+            {
+                id: "zone-1",
+                windowId: "a",
+                title: "Editor",
+                appId: "org.kde.kate",
+                x: 0,
+                y: 0,
+                w: 0.5,
+                h: 1,
+                t: 0.2,
+                occupied: true,
+                focused: true,
+                urgent: false,
+                label: "1"
+            },
+            {
+                id: "zone-2",
+                windowId: "b",
+                title: "Browser",
+                appId: "firefox",
+                x: 0.5,
+                y: 0,
+                w: 0.5,
+                h: 1,
+                t: 0.8,
+                occupied: true,
+                focused: false,
+                urgent: false,
+                label: "2"
+            }
+        ];
+        const workspaces = createTemporaryObject(workspacesComponent, testCase);
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            workspaces: workspaces,
+            mapFor: () => map,
+            open: true
+        });
+        waitForRendering(stage);
+
+        const mini = findChild(stage, "stage-preview-miniature");
+        const ws0 = findChild(stage, "stage-workspace-0");
+        const ws1 = findChild(stage, "stage-workspace-1");
+        const ghost = findChild(stage, "stage-drag-ghost");
+        verify(mini);
+        verify(ws0);
+        verify(ws1);
+        verify(ghost);
+        verify(!ghost.visible);
+        // Wait deterministically for the cell geometry and enter scale to settle.
+        const leftCell = findMiniCell(mini, "zone-1");
+        verify(leftCell);
+        tryVerify(() => leftCell.width >= mini.width * 0.45 && leftCell.height >= mini.height * 0.9 && leftCell.scale >= 0.99, 2000);
+
+        // Press inside the left cell of the preview miniature and drag onto workspace 1.
+        const startPos = mini.mapToItem(stage, mini.width * 0.25, mini.height * 0.5);
+        const targetPos = ws1.mapToItem(stage, ws1.width * 0.5, ws1.height * 0.5);
+        mousePress(stage, startPos.x, startPos.y, Qt.LeftButton);
+        mouseMove(stage, startPos.x - 24, startPos.y);
+        mouseMove(stage, targetPos.x, targetPos.y);
+        verify(stage.draggingWindow);
+        verify(ghost.visible);
+        compare(stage.dropDesktopIndex, 1);
+        verify(ws1.dropTarget);
+        verify(!ws0.dropTarget);
+
+        mouseRelease(stage, targetPos.x, targetPos.y, Qt.LeftButton);
+        compare(map.movedToDesktopCalls.length, 1);
+        compare(map.movedToDesktopCalls[0].id, "zone-1");
+        compare(map.movedToDesktopCalls[0].index, 1);
+        verify(!stage.draggingWindow);
+        verify(!ghost.visible);
+        compare(stage.dropDesktopIndex, -1);
+        verify(!ws1.dropTarget);
+    }
+    function test_dragScrollingCardOntoAnotherDesktopCallsMoveToDesktop() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        map.mode = 2;
+        map.windows = [
+            {
+                id: "win-1",
+                windowId: "win-1",
+                title: "Terminal",
+                appId: "org.kde.konsole",
+                x: 0,
+                y: 0,
+                w: 0.5,
+                h: 1,
+                focused: true
+            }
+        ];
+        const workspaces = createTemporaryObject(workspacesComponent, testCase);
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            workspaces: workspaces,
+            mapFor: () => map,
+            open: true
+        });
+        waitForRendering(stage);
+
+        const strip = findChild(stage, "stage-window-list");
+        const card = strip.itemAtIndex(0);
+        const ws1 = findChild(stage, "stage-workspace-1");
+        verify(card);
+        verify(card.draggable);
+
+        const startPos = card.mapToItem(stage, card.width * 0.5, card.height * 0.5);
+        const targetPos = ws1.mapToItem(stage, ws1.width * 0.5, ws1.height * 0.5);
+        mousePress(stage, startPos.x, startPos.y, Qt.LeftButton);
+        mouseMove(stage, startPos.x, startPos.y - 30);
+        mouseMove(stage, targetPos.x, targetPos.y);
+        verify(stage.draggingWindow);
+        compare(stage.dropDesktopIndex, 1);
+        verify(ws1.dropTarget);
+
+        mouseRelease(stage, targetPos.x, targetPos.y, Qt.LeftButton);
+        compare(map.movedToDesktopCalls.length, 1);
+        compare(map.movedToDesktopCalls[0].id, "win-1");
+        compare(map.movedToDesktopCalls[0].index, 1);
+        verify(!stage.draggingWindow);
+        compare(stage.dropDesktopIndex, -1);
+    }
+    function test_dropOnSameDesktopAndCancelAreNoOpsAndResetState() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        map.cells = [
+            {
+                id: "zone-1",
+                windowId: "a",
+                title: "Editor",
+                appId: "org.kde.kate",
+                x: 0,
+                y: 0,
+                w: 1,
+                h: 1,
+                t: 0.2,
+                occupied: true,
+                focused: true,
+                urgent: false,
+                label: "1"
+            }
+        ];
+        const workspaces = createTemporaryObject(workspacesComponent, testCase);
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            workspaces: workspaces,
+            mapFor: () => map,
+            open: true
+        });
+        waitForRendering(stage);
+
+        const mini = findChild(stage, "stage-preview-miniature");
+        const ws0 = findChild(stage, "stage-workspace-0");
+        const ws1 = findChild(stage, "stage-workspace-1");
+        const cell = findMiniCell(mini, "zone-1");
+        verify(cell);
+        tryVerify(() => cell.width >= mini.width * 0.9 && cell.height >= mini.height * 0.9 && cell.scale >= 0.99, 2000);
+
+        // Dropping onto the current desktop does not highlight it and does not move.
+        const startPos = mini.mapToItem(stage, mini.width * 0.5, mini.height * 0.5);
+        const samePos = ws0.mapToItem(stage, ws0.width * 0.5, ws0.height * 0.5);
+        mousePress(stage, startPos.x, startPos.y, Qt.LeftButton);
+        mouseMove(stage, startPos.x - 24, startPos.y);
+        mouseMove(stage, samePos.x, samePos.y);
+        verify(stage.draggingWindow);
+        compare(stage.dropDesktopIndex, -1);
+        verify(!ws0.dropTarget);
+        mouseRelease(stage, samePos.x, samePos.y, Qt.LeftButton);
+        compare(map.movedToDesktopCalls.length, 0);
+        verify(!stage.draggingWindow);
+
+        // Canceling mid-drag with Escape resets highlight state and stays open.
+        let closedCount = 0;
+        stage.closeRequested.connect(() => closedCount += 1);
+        const otherPos = ws1.mapToItem(stage, ws1.width * 0.5, ws1.height * 0.5);
+        mousePress(stage, startPos.x, startPos.y, Qt.LeftButton);
+        mouseMove(stage, startPos.x - 24, startPos.y);
+        mouseMove(stage, otherPos.x, otherPos.y);
+        verify(ws1.dropTarget);
+        stage.forceActiveFocus();
+        keyClick(Qt.Key_Escape);
+        verify(!stage.draggingWindow);
+        verify(!ws1.dropTarget);
+        compare(stage.dropDesktopIndex, -1);
+        compare(closedCount, 0, "Escape cancels the active drag instead of closing Stage");
+        // Moving and releasing after cancel must not resurrect or commit the drag.
+        mouseMove(stage, otherPos.x + 4, otherPos.y);
+        mouseRelease(stage, otherPos.x + 4, otherPos.y, Qt.LeftButton);
+        compare(map.movedToDesktopCalls.length, 0);
+
+        // Invalid ids and out-of-range desktop indices do nothing.
+        verify(!stage.moveDraggedWindowToDesktop("", "", 1));
+        verify(!stage.moveDraggedWindowToDesktop(null, null, 1));
+        verify(!stage.moveDraggedWindowToDesktop("zone-1", "a", -1));
+        verify(!stage.moveDraggedWindowToDesktop("zone-1", "a", 2));
+        verify(!stage.moveDraggedWindowToDesktop("zone-1", "a", 0));
+        compare(map.movedToDesktopCalls.length, 0);
+    }
+    function test_midDragDisappearanceEmptyZoneAndCloseCancelWithoutCommitting() {
+        const makeCells = (occupied, includeFirst) => {
+            const list = [];
+            if (includeFirst) {
+                list.push({
+                    id: "zone-1",
+                    windowId: occupied ? "a" : "",
+                    title: occupied ? "Editor" : "",
+                    appId: occupied ? "org.kde.kate" : "",
+                    x: 0,
+                    y: 0,
+                    w: 0.5,
+                    h: 1,
+                    t: 0.2,
+                    occupied: occupied,
+                    focused: occupied,
+                    urgent: false,
+                    label: "1"
+                });
+            }
+            list.push({
+                id: "zone-2",
+                windowId: "b",
+                title: "Browser",
+                appId: "firefox",
+                x: 0.5,
+                y: 0,
+                w: 0.5,
+                h: 1,
+                t: 0.8,
+                occupied: true,
+                focused: !occupied,
+                urgent: false,
+                label: "2"
+            });
+            return list;
+        };
+
+        // (a) Closing Stage mid-drag over ws1 cancels instead of committing.
+        {
+            const map = createTemporaryObject(mapComponent, testCase);
+            map.cells = makeCells(true, true);
+            const workspaces = createTemporaryObject(workspacesComponent, testCase);
+            const stage = createTemporaryObject(stageComponent, testCase, {
+                workspaces: workspaces,
+                mapFor: () => map,
+                open: true
+            });
+            waitForRendering(stage);
+            const mini = findChild(stage, "stage-preview-miniature");
+            const ws1 = findChild(stage, "stage-workspace-1");
+            const leftCell = findMiniCell(mini, "zone-1");
+            tryVerify(() => leftCell.width >= mini.width * 0.45 && leftCell.height >= mini.height * 0.9 && leftCell.scale >= 0.99, 2000);
+
+            const startPos = mini.mapToItem(stage, mini.width * 0.25, mini.height * 0.5);
+            const targetPos = ws1.mapToItem(stage, ws1.width * 0.5, ws1.height * 0.5);
+            mousePress(stage, startPos.x, startPos.y, Qt.LeftButton);
+            mouseMove(stage, startPos.x - 24, startPos.y);
+            mouseMove(stage, targetPos.x, targetPos.y);
+            verify(stage.draggingWindow);
+            verify(ws1.dropTarget);
+
+            stage.open = false;
+            verify(!stage.draggingWindow);
+            verify(!ws1.dropTarget);
+            mouseRelease(stage, targetPos.x, targetPos.y, Qt.LeftButton);
+            compare(map.movedToDesktopCalls.length, 0);
+        }
+
+        // (b) Emptying the dragged zone mid-drag cancels instead of committing.
+        {
+            const map = createTemporaryObject(mapComponent, testCase);
+            map.cells = makeCells(true, true);
+            const workspaces = createTemporaryObject(workspacesComponent, testCase);
+            const stage = createTemporaryObject(stageComponent, testCase, {
+                workspaces: workspaces,
+                mapFor: () => map,
+                open: true
+            });
+            waitForRendering(stage);
+            const mini = findChild(stage, "stage-preview-miniature");
+            const ws1 = findChild(stage, "stage-workspace-1");
+            const leftCell = findMiniCell(mini, "zone-1");
+            tryVerify(() => leftCell.width >= mini.width * 0.45 && leftCell.height >= mini.height * 0.9 && leftCell.scale >= 0.99, 2000);
+
+            const startPos = mini.mapToItem(stage, mini.width * 0.25, mini.height * 0.5);
+            const targetPos = ws1.mapToItem(stage, ws1.width * 0.5, ws1.height * 0.5);
+            mousePress(stage, startPos.x, startPos.y, Qt.LeftButton);
+            mouseMove(stage, startPos.x - 24, startPos.y);
+            mouseMove(stage, targetPos.x, targetPos.y);
+            verify(stage.draggingWindow);
+            verify(ws1.dropTarget);
+
+            map.cells = makeCells(false, true);
+            map.changed();
+            verify(!stage.draggingWindow);
+            verify(!ws1.dropTarget);
+            mouseRelease(stage, targetPos.x, targetPos.y, Qt.LeftButton);
+            compare(map.movedToDesktopCalls.length, 0);
+        }
+
+        // (c) Removing the dragged cell mid-drag cancels instead of committing.
+        {
+            const map = createTemporaryObject(mapComponent, testCase);
+            map.cells = makeCells(true, true);
+            const workspaces = createTemporaryObject(workspacesComponent, testCase);
+            const stage = createTemporaryObject(stageComponent, testCase, {
+                workspaces: workspaces,
+                mapFor: () => map,
+                open: true
+            });
+            waitForRendering(stage);
+            const mini = findChild(stage, "stage-preview-miniature");
+            const ws1 = findChild(stage, "stage-workspace-1");
+            const leftCell = findMiniCell(mini, "zone-1");
+            tryVerify(() => leftCell.width >= mini.width * 0.45 && leftCell.height >= mini.height * 0.9 && leftCell.scale >= 0.99, 2000);
+
+            const startPos = mini.mapToItem(stage, mini.width * 0.25, mini.height * 0.5);
+            const targetPos = ws1.mapToItem(stage, ws1.width * 0.5, ws1.height * 0.5);
+            mousePress(stage, startPos.x, startPos.y, Qt.LeftButton);
+            mouseMove(stage, startPos.x - 24, startPos.y);
+            mouseMove(stage, targetPos.x, targetPos.y);
+            verify(stage.draggingWindow);
+            verify(ws1.dropTarget);
+
+            map.cells = makeCells(false, false);
+            map.changed();
+            verify(!stage.draggingWindow);
+            verify(!ws1.dropTarget);
+            mouseRelease(stage, targetPos.x, targetPos.y, Qt.LeftButton);
+            compare(map.movedToDesktopCalls.length, 0);
+        }
+    }
+    function test_horizontalDragOnOverflowingWindowListReachesFilmstrip() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        map.mode = 2;
+        const list = [];
+        for (let i = 0; i < 12; ++i) {
+            list.push({
+                id: "win-" + i,
+                windowId: "win-" + i,
+                title: "Window " + i,
+                appId: "org.kde.konsole",
+                x: i / 12,
+                y: 0,
+                w: 0.2,
+                h: 1,
+                focused: i === 0
+            });
+        }
+        map.windows = list;
+        const workspaces = createTemporaryObject(workspacesComponent, testCase);
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            workspaces: workspaces,
+            mapFor: () => map,
+            open: true
+        });
+        waitForRendering(stage);
+
+        const strip = findChild(stage, "stage-window-list");
+        verify(strip.contentWidth > strip.width, "window list overflows horizontally");
+        const card = strip.itemAtIndex(0);
+        const ws1 = findChild(stage, "stage-workspace-1");
+        verify(card);
+        verify(ws1);
+
+        // Drag purely horizontally left first, then onto ws1, so Flickable would steal if interactive.
+        const startPos = card.mapToItem(stage, card.width * 0.5, card.height * 0.5);
+        const targetPos = ws1.mapToItem(stage, ws1.width * 0.5, ws1.height * 0.5);
+        mousePress(stage, startPos.x, startPos.y, Qt.LeftButton);
+        mouseMove(stage, startPos.x - 40, startPos.y);
+        mouseMove(stage, targetPos.x, targetPos.y);
+        verify(stage.draggingWindow);
+        compare(stage.dropDesktopIndex, 1);
+        verify(ws1.dropTarget);
+
+        mouseRelease(stage, targetPos.x, targetPos.y, Qt.LeftButton);
+        compare(map.movedToDesktopCalls.length, 1);
+        compare(map.movedToDesktopCalls[0].id, "win-0");
+        compare(map.movedToDesktopCalls[0].index, 1);
+        verify(!stage.draggingWindow);
     }
 }

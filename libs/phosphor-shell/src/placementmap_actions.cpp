@@ -312,35 +312,53 @@ void PlacementMapScreen::setWindowFloating(const QString& windowId)
         });
 }
 
-void PlacementMapScreen::moveToDesktop(const QString& id, int index)
-{
-    const Cell* cell = cellById(id);
-    if (!cell || cell->windowId.isEmpty() || index < 0 || index >= m_desktopCount || !m_map->isAvailable()
-        || !m_map->m_caps.moveWindowToDesktop) {
-        return;
-    }
-    // 0-based row in, 1-based desktop on the wire. Inert on an older
-    // daemon, which has no moveWindowToDesktop method.
-    call<void>(
-        Iface::WindowTracking, QStringLiteral("moveWindowToDesktop"), {cell->windowId, index + 1}, [] { },
-        [this](const QDBusError& error) {
-            latchUnknownMethod(m_map->m_caps.moveWindowToDesktop, error);
-        });
-}
-
-void PlacementMapScreen::moveNavigationWindowToDesktop(const QString& windowId, int index)
+void PlacementMapScreen::sendMoveWindowToDesktop(const QString& windowId, int index)
 {
     if (windowId.isEmpty() || index < 0 || index >= m_desktopCount || !m_map->isAvailable()
         || !m_map->m_caps.moveWindowToDesktop) {
         return;
     }
+    const int currentDesktop = wireDesktop();
+    if (currentDesktop > 0 && index + 1 == currentDesktop) {
+        return;
+    }
+    // 0-based row in, 1-based desktop on the wire. Inert on an older
+    // daemon, which has no moveWindowToDesktop method.
+    call<void>(
+        Iface::WindowTracking, QStringLiteral("moveWindowToDesktop"), {windowId, index + 1}, [] { },
+        [this](const QDBusError& error) {
+            latchUnknownMethod(m_map->m_caps.moveWindowToDesktop, error);
+        });
+}
+
+void PlacementMapScreen::moveToDesktop(const QString& id, int index)
+{
+    if (id.isEmpty()) {
+        return;
+    }
+    const Cell* cell = cellById(id);
+    QString windowId;
+    if (cell) {
+        windowId = cell->windowId;
+    } else {
+        for (const Cell& candidate : std::as_const(m_resolvedWindows)) {
+            if (candidate.windowId == id) {
+                windowId = candidate.windowId;
+                break;
+            }
+        }
+    }
+    sendMoveWindowToDesktop(windowId, index);
+}
+
+void PlacementMapScreen::moveNavigationWindowToDesktop(const QString& windowId, int index)
+{
+    if (windowId.isEmpty()) {
+        return;
+    }
     for (const Cell& cell : std::as_const(m_resolvedWindows)) {
         if (cell.windowId == windowId) {
-            call<void>(
-                Iface::WindowTracking, QStringLiteral("moveWindowToDesktop"), {windowId, index + 1}, [] { },
-                [this](const QDBusError& error) {
-                    latchUnknownMethod(m_map->m_caps.moveWindowToDesktop, error);
-                });
+            sendMoveWindowToDesktop(windowId, index);
             return;
         }
     }

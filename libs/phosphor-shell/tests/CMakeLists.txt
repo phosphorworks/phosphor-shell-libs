@@ -164,8 +164,10 @@ phosphorshell_isolate_test(test_phosphorshell_placementmapparser "QT_QPA_PLATFOR
 set_tests_properties(test_phosphorshell_placementmapparser PROPERTIES LABELS "phosphorshell")
 
 add_executable(test_phosphorshell_placementmap_live test_placementmap_live.cpp)
+target_include_directories(test_phosphorshell_placementmap_live PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 target_link_libraries(test_phosphorshell_placementmap_live PRIVATE
-    Qt6::Test Qt6::DBus PhosphorShell::PhosphorShell)
+    Qt6::Test Qt6::DBus PhosphorProtocol::PhosphorProtocol PhosphorShell::PhosphorShell)
 add_test(NAME test_phosphorshell_placementmap_live COMMAND test_phosphorshell_placementmap_live)
 phosphorshell_isolate_test(test_phosphorshell_placementmap_live "QT_QPA_PLATFORM=offscreen")
 set_tests_properties(test_phosphorshell_placementmap_live PROPERTIES LABELS "phosphorshell")
