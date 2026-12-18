@@ -21,6 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
+- phosphor-shell-dashboard: unused `StageWindowFrame.qml` QML component.
 - phosphor-shell-bar: `AppearancePanel` and `BarLayoutEditor` unused QML panels.
 - phosphor-shell-control-center: `IdleTile` unused quick-settings tile.
 - phosphor-shell-dashboard: `Dashboard`, `FullMap`, `CalendarCell`, `MediaCell`, `DesktopCell`, and the `ShortcutGuide`
@@ -30,6 +31,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell: `Workspaces` exposes `canCreateWorkspace`, `canRemoveWorkspace()`, `createWorkspace()`,
+  `removeWorkspace()`, and the `canRemove` model role over `ext-workspace-v1` group and workspace capabilities.
+- phosphor-shell-dashboard: `StageOverview` adds capability-gated new-workspace and remove-workspace actions to the
+  workspace filmstrip with keyboard focus rings and accessibility labels.
 - phosphor-shell: `PlacementMapScreen::registerDropProxy()` registers drop proxies across snapping, tiling, and
   scrolling modes, and `PlacementMapScreen::tabCell()` moves a dragged scrolling window into another column as a tab.
 - phosphor-shell-widgets, phosphor-shell-bar, phosphor-shell-dashboard: `PlacementMiniature`, `PlacementMap`,
@@ -147,6 +152,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-shell: `WorkspaceListModel` and `Workspaces` add `m_canRemove`, `m_reloadGeneration`, and
+  `m_canCreateWorkspace` data members, breaking ABI. Rebuild code that links `PhosphorShell`.
+- phosphor-shell-dashboard: `StageOverview` and `StageBackdrop` dim the full screen behind the schematic preview without
+  window aperture cutouts while keeping the bar region clear.
 - phosphor-shell-bar: `CalendarPanel` removes duplicate clock, time-zone, and key-hint text from its drawer layout.
 - phosphor-shell-lock: `LockCard` omits idle and dismissing state text while keeping authenticating and error feedback.
 - phosphor-service-polkit: `PolkitAgent` now delegates conversation state, retry limits, and request and session

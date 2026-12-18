@@ -19,6 +19,20 @@
 namespace {
 Q_LOGGING_CATEGORY(lcExtWorkspace, "phosphorshell.workspaces.ext")
 constexpr uint32_t kManagerVersion = 1;
+
+static_assert(PhosphorShell::WorkspaceState::StateActive == EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE);
+static_assert(PhosphorShell::WorkspaceState::StateUrgent == EXT_WORKSPACE_HANDLE_V1_STATE_URGENT);
+static_assert(PhosphorShell::WorkspaceState::StateHidden == EXT_WORKSPACE_HANDLE_V1_STATE_HIDDEN);
+static_assert(PhosphorShell::WorkspaceState::GroupCapCreateWorkspace
+              == EXT_WORKSPACE_GROUP_HANDLE_V1_GROUP_CAPABILITIES_CREATE_WORKSPACE);
+static_assert(PhosphorShell::WorkspaceState::WorkspaceCapActivate
+              == EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_ACTIVATE);
+static_assert(PhosphorShell::WorkspaceState::WorkspaceCapDeactivate
+              == EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_DEACTIVATE);
+static_assert(PhosphorShell::WorkspaceState::WorkspaceCapRemove
+              == EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_REMOVE);
+static_assert(PhosphorShell::WorkspaceState::WorkspaceCapAssign
+              == EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_ASSIGN);
 } // namespace
 
 namespace PhosphorShell {
@@ -104,8 +118,15 @@ struct ExtWorkspaceClient::Listeners
     static void managerDone(void* data, ext_workspace_manager_v1*)
     {
         auto* self = static_cast<ExtWorkspaceClient*>(data);
-        if (self->m_state.commit()) {
+        const QPointer<ExtWorkspaceClient> guard(self);
+        const bool prevCanCreate = self->m_state.canCreateWorkspace();
+        const bool listChanged = self->m_state.commit();
+        const bool capChanged = self->m_state.canCreateWorkspace() != prevCanCreate;
+        if (listChanged) {
             Q_EMIT self->workspacesChanged();
+        }
+        if (guard && capChanged) {
+            Q_EMIT self->capabilitiesChanged();
         }
     }
 
@@ -127,8 +148,10 @@ struct ExtWorkspaceClient::Listeners
 
     // ── ext_workspace_group_handle_v1 ──────────────────────────────────
 
-    static void groupCapabilities(void*, ext_workspace_group_handle_v1*, uint32_t)
+    static void groupCapabilities(void* data, ext_workspace_group_handle_v1*, uint32_t capabilities)
     {
+        auto* group = static_cast<Handle*>(data);
+        group->client->m_state.setGroupCapabilities(group->key, capabilities);
     }
 
     static void groupOutput(void*, ext_workspace_group_handle_v1*, wl_output*)
@@ -198,8 +221,10 @@ struct ExtWorkspaceClient::Listeners
         handle->client->m_state.setState(handle->key, state);
     }
 
-    static void workspaceCapabilities(void*, ext_workspace_handle_v1*, uint32_t)
+    static void workspaceCapabilities(void* data, ext_workspace_handle_v1*, uint32_t capabilities)
     {
+        auto* handle = static_cast<Handle*>(data);
+        handle->client->m_state.setWorkspaceCapabilities(handle->key, capabilities);
     }
 
     static void workspaceRemoved(void* data, ext_workspace_handle_v1*)
@@ -269,6 +294,11 @@ bool ExtWorkspaceClient::isSupported() const
     return m_supported;
 }
 
+bool ExtWorkspaceClient::canCreateWorkspace() const
+{
+    return m_supported && m_state.canCreateWorkspace();
+}
+
 QList<WorkspaceEntry> ExtWorkspaceClient::workspaces() const
 {
     return m_state.workspaces();
@@ -285,6 +315,43 @@ void ExtWorkspaceClient::activate(const QString& id)
     }
     ext_workspace_handle_v1_activate(it->second->workspace);
     ext_workspace_manager_v1_commit(m_manager);
+}
+
+bool ExtWorkspaceClient::createWorkspace(const QString& name)
+{
+    if (!m_manager || !m_state.canCreateWorkspace()) {
+        return false;
+    }
+    const WorkspaceState::Key groupKey = m_state.createGroupKey();
+    if (groupKey == 0) {
+        return false;
+    }
+    const auto it = m_handles.find(groupKey);
+    if (it == m_handles.end() || !it->second->group) {
+        return false;
+    }
+    const QByteArray utf8 = name.toUtf8();
+    ext_workspace_group_handle_v1_create_workspace(it->second->group, utf8.constData());
+    ext_workspace_manager_v1_commit(m_manager);
+    return true;
+}
+
+bool ExtWorkspaceClient::removeWorkspace(const QString& id)
+{
+    if (!m_manager || id.isEmpty()) {
+        return false;
+    }
+    const WorkspaceState::Key key = m_state.keyFor(id);
+    if (key == 0 || !m_state.canRemoveKey(key)) {
+        return false;
+    }
+    const auto it = m_handles.find(key);
+    if (it == m_handles.end() || !it->second->workspace) {
+        return false;
+    }
+    ext_workspace_handle_v1_remove(it->second->workspace);
+    ext_workspace_manager_v1_commit(m_manager);
+    return true;
 }
 
 void ExtWorkspaceClient::bindManager(wl_registry* registry, uint32_t name)
@@ -305,10 +372,16 @@ void ExtWorkspaceClient::releaseManager(bool stop)
     ext_workspace_manager_v1_destroy(m_manager);
     m_manager = nullptr;
     m_managerName = 0;
+    const QPointer<ExtWorkspaceClient> guard(this);
+    const bool prevCanCreate = m_state.canCreateWorkspace();
     const bool emptied = m_state.clear();
+    const bool capChanged = m_state.canCreateWorkspace() != prevCanCreate;
     setSupported(false);
-    if (emptied) {
+    if (guard && emptied) {
         Q_EMIT workspacesChanged();
+    }
+    if (guard && capChanged) {
+        Q_EMIT capabilitiesChanged();
     }
 }
 

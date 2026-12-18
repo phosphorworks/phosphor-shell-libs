@@ -185,6 +185,77 @@ private Q_SLOTS:
         QCOMPARE(state.keyFor(QStringLiteral("a")), WorkspaceState::Key(0));
         QVERIFY(!state.commit());
     }
+
+    void groupAndWorkspaceCapabilitiesPublishAtDone()
+    {
+        WorkspaceState state;
+        const auto firstGroup = state.addGroup();
+        const auto secondGroup = state.addGroup();
+        const auto a = state.addWorkspace();
+        const auto b = state.addWorkspace();
+        state.setId(a, QStringLiteral("a"));
+        state.setId(b, QStringLiteral("b"));
+        state.enterGroup(firstGroup, a);
+        state.enterGroup(secondGroup, b);
+        state.setGroupCapabilities(firstGroup, WorkspaceState::GroupCapCreateWorkspace);
+        state.setGroupCapabilities(secondGroup, WorkspaceState::GroupCapCreateWorkspace);
+        state.setWorkspaceCapabilities(b, WorkspaceState::WorkspaceCapRemove);
+
+        // Nothing is published before commit.
+        QVERIFY(!state.canCreateWorkspace());
+        QCOMPARE(state.createGroupKey(), WorkspaceState::Key(0));
+        QVERIFY(!state.canRemoveKey(b));
+
+        QVERIFY(state.commit());
+        QVERIFY(state.canCreateWorkspace());
+        // No active workspace yet: falls back to first capable group in announcement order.
+        QCOMPARE(state.createGroupKey(), firstGroup);
+        QVERIFY(!state.workspaces().at(0).canRemove);
+        QVERIFY(state.workspaces().at(1).canRemove);
+        QVERIFY(!state.canRemoveKey(a));
+        QVERIFY(state.canRemoveKey(b));
+
+        // Mid-batch remove capability revocation fails closed immediately before commit.
+        state.setWorkspaceCapabilities(b, 0);
+        QVERIFY(!state.canRemoveKey(b));
+        // Re-granting remove before commit restores it once published again.
+        state.setWorkspaceCapabilities(b, WorkspaceState::WorkspaceCapRemove);
+        QVERIFY(state.canRemoveKey(b));
+        // Mid-batch remove grant on a previously non-removable workspace waits for commit.
+        state.setWorkspaceCapabilities(a, WorkspaceState::WorkspaceCapRemove);
+        QVERIFY(!state.canRemoveKey(a));
+        QVERIFY(state.commit());
+        QVERIFY(state.canRemoveKey(a));
+        state.setWorkspaceCapabilities(a, 0);
+        QVERIFY(state.commit());
+        QVERIFY(!state.canRemoveKey(a));
+
+        // Activating a workspace in the second capable group targets that group.
+        state.setState(b, WorkspaceState::StateActive);
+        QVERIFY(state.commit());
+        QCOMPARE(state.createGroupKey(), secondGroup);
+
+        // Withdrawing create capability from the active group falls back to the first group.
+        state.setGroupCapabilities(secondGroup, 0);
+        QVERIFY(!state.commit());
+        QVERIFY(state.canCreateWorkspace());
+        QCOMPARE(state.createGroupKey(), firstGroup);
+
+        // Removing the target group before the next commit invalidates createGroupKey immediately.
+        state.removeGroup(firstGroup);
+        QCOMPARE(state.createGroupKey(), WorkspaceState::Key(0));
+        QVERIFY(state.commit());
+        QVERIFY(!state.canCreateWorkspace());
+
+        // Clear resets published capability state.
+        const auto thirdGroup = state.addGroup();
+        state.setGroupCapabilities(thirdGroup, WorkspaceState::GroupCapCreateWorkspace);
+        state.commit();
+        QVERIFY(state.canCreateWorkspace());
+        state.clear();
+        QVERIFY(!state.canCreateWorkspace());
+        QCOMPARE(state.createGroupKey(), WorkspaceState::Key(0));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkspaceState)

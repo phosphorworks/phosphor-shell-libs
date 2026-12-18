@@ -30,11 +30,12 @@ class WorkspaceBackend;
  *                    outright on it.
  *   - `name`        — the user-visible label.
  *   - `isActive`    — whether this is the current workspace.
+ *   - `canRemove`   — whether the compositor allows removing this workspace.
  *
- * A workspace switch emits `dataChanged` over `isActive` only, so a pager
- * re-styles two pills instead of rebuilding every delegate. The list is
- * reset only when workspaces are actually added, removed, reordered, or
- * renamed.
+ * A workspace switch or capability change emits `dataChanged` over the
+ * affected roles only, so a pager re-styles affected items instead of
+ * rebuilding every delegate. The list is reset only when workspaces are
+ * actually added, removed, reordered, or renamed.
  */
 class PHOSPHORSHELL_EXPORT WorkspaceListModel : public QAbstractListModel
 {
@@ -45,6 +46,7 @@ public:
         IdRole = Qt::UserRole + 1,
         NameRole,
         IsActiveRole,
+        CanRemoveRole,
     };
     Q_ENUM(Role)
 
@@ -62,8 +64,11 @@ private:
     QPointer<WorkspaceBackend> m_backend;
     QStringList m_ids;
     QStringList m_names;
+    QList<bool> m_canRemove;
     // 0-based row of the active workspace, or -1 when none is.
     int m_activeRow = -1;
+    // Generation counter guarding multi-row dataChanged loops against reentrant reload().
+    quint64 m_reloadGeneration = 0;
 };
 
 /**
@@ -92,11 +97,10 @@ private:
  *
  * ## Identifiers, not indices
  *
- * The model's `workspaceId` role and `switchTo(id)` are the whole interface for
- * addressing a workspace. Positions renumber whenever a workspace is
- * created or removed, so anything holding a workspace across such an event
- * — a pager delegate mid-animation, a rule, a shortcut — must key on the
- * id.
+ * The model's `workspaceId` role, `switchTo(id)`, `canRemoveWorkspace(id)`, and
+ * `removeWorkspace(id)` are the interface for addressing a workspace. Positions
+ * renumber whenever a workspace is created or removed, so anything holding a
+ * workspace across such an event must key on the id.
  *
  * `supported` is true while the compositor advertises
  * ext_workspace_manager_v1, and follows the global as it appears and
@@ -122,6 +126,7 @@ class PHOSPHORSHELL_EXPORT Workspaces : public QObject
     Q_PROPERTY(int activeIndex READ activeIndex NOTIFY activeChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(bool supported READ isSupported NOTIFY supportedChanged)
+    Q_PROPERTY(bool canCreateWorkspace READ canCreateWorkspace NOTIFY capabilitiesChanged FINAL)
 
 public:
     /// Over the process-wide ext-workspace client on Qt's Wayland
@@ -141,19 +146,36 @@ public:
     [[nodiscard]] int activeIndex() const;
     [[nodiscard]] int count() const;
     [[nodiscard]] bool isSupported() const;
+    [[nodiscard]] bool canCreateWorkspace() const;
+    /// Whether the workspace with this identifier currently advertises the
+    /// remove capability.
+    Q_INVOKABLE [[nodiscard]] bool canRemoveWorkspace(const QString& id) const;
 
     /// Switch to the workspace with this identifier. Unknown or empty ids
     /// are ignored. Asynchronous: the compositor confirms by way of the
     /// change signals, so `activeId` does not update on return.
     Q_INVOKABLE void switchTo(const QString& id);
 
+    /// Ask the compositor to create a new workspace with an optional name.
+    /// Returns false when unsupported or unavailable. Asynchronous: the new
+    /// workspace appears on the model when the compositor announces it.
+    Q_INVOKABLE bool createWorkspace(const QString& name = QString());
+
+    /// Ask the compositor to remove the workspace with this identifier.
+    /// Returns false when unknown, empty, or unsupported. Asynchronous: the
+    /// workspace leaves the model when the compositor confirms removal.
+    Q_INVOKABLE bool removeWorkspace(const QString& id);
+
 Q_SIGNALS:
     void activeChanged();
     void countChanged();
     void supportedChanged();
+    /// Emitted when `canCreateWorkspace` changes.
+    void capabilitiesChanged();
 
 private:
     void sync();
+    void syncCapabilities();
 
     QPointer<WorkspaceBackend> m_backend;
     WorkspaceListModel* m_model = nullptr;
@@ -163,6 +185,7 @@ private:
     QString m_activeName;
     int m_activeIndex = 0;
     int m_count = 0;
+    bool m_canCreateWorkspace = false;
 };
 
 } // namespace PhosphorShell

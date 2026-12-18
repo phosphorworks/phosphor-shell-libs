@@ -3,7 +3,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Shapes
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 
@@ -37,54 +37,16 @@ FocusScope {
     readonly property real previewLeft: compact ? 150 : 228
     readonly property real previewTop: Math.min(174, height * 0.22)
     readonly property rect previewRect: Qt.rect(previewLeft, previewTop, Math.max(100, width - previewLeft - inspectorWidth - (compact ? 40 : 54)), Math.max(120, height - previewTop - Math.min(178, height * 0.2)))
-    readonly property rect workArea: map && map.workArea && map.workArea.width > 0 && map.workArea.height > 0 ? map.workArea : Qt.rect(0, 0, width, height)
-    // Fit the desktop canvas inside Stage without doubling its outer margin.
-    readonly property real canvasLeft: Appearance.settings.desktopStyle ? 36 : 0
-    readonly property real canvasTop: Appearance.settings.desktopStyle ? (Appearance.bottom ? 36 : 14) : 0
-    readonly property real canvasBottom: Appearance.settings.desktopStyle ? (Appearance.bottom ? 14 : 54) : 0
-    readonly property rect baseCanvas: Qt.rect(workArea.x + canvasLeft, workArea.y + canvasTop, Math.max(1, workArea.width - 2 * canvasLeft), Math.max(1, workArea.height - canvasTop - canvasBottom))
-    readonly property rect canvas: completeCanvas()
-    readonly property real previewScale: Math.min(previewRect.width / canvas.width, previewRect.height / canvas.height)
-    // Scrolling can expose only part of an edge window on the desktop. Stage
-    // includes its whole frame, then fits the desktop without distorting it.
-    readonly property rect fittedPreview: scrolling ? Qt.rect(previewRect.x + (previewRect.width - canvas.width * previewScale) / 2, previewRect.y + (previewRect.height - canvas.height * previewScale) / 2, canvas.width * previewScale, canvas.height * previewScale) : previewRect
     readonly property rect barRect: Qt.rect(Appearance.barInset, Appearance.bottom ? height - Appearance.barOffset - Appearance.barHeight : Appearance.barOffset, width - Appearance.barInset * 2, Appearance.barHeight)
     readonly property real footerY: {
         const defaultY = height - Math.min(130, height * 0.14);
         if (!scrolling)
             return defaultY;
-        // The scrolling strip is an extra row below the live preview. Keep
-        // the keyboard legend below that row instead of letting it sit on
-        // top of the card bottoms on shorter outputs.
+        // The scrolling strip is an extra row below the preview. Keep the
+        // keyboard legend below that row instead of letting it sit on top of
+        // the card bottoms on shorter outputs.
         return Math.min(height - 32, Math.max(defaultY, windowList.y + windowList.height + 12));
     }
-    function desktopFrame(window) {
-        const frame = Qt.rect(window.x, window.y, window.w, window.h);
-        return Qt.rect(workArea.x + frame.x * workArea.width, workArea.y + frame.y * workArea.height, frame.width * workArea.width, frame.height * workArea.height);
-    }
-    function completeCanvas() {
-        let left = baseCanvas.x, top = baseCanvas.y, right = left + baseCanvas.width, bottom = top + baseCanvas.height;
-        if (scrolling) {
-            for (const window of windows) {
-                if (window.offscreen || window.minimized)
-                    continue;
-                const frame = desktopFrame(window);
-                if (!(frame.width > 0 && frame.height > 0))
-                    continue;
-                left = Math.min(left, frame.x);
-                top = Math.min(top, frame.y);
-                right = Math.max(right, frame.x + frame.width);
-                bottom = Math.max(bottom, frame.y + frame.height);
-            }
-        }
-        return Qt.rect(left, top, right - left, bottom - top);
-    }
-    function windowRect(window) {
-        const frame = desktopFrame(window);
-        return Qt.rect(fittedPreview.x + (frame.x - canvas.x) * fittedPreview.width / canvas.width, fittedPreview.y + (frame.y - canvas.y) * fittedPreview.height / canvas.height, frame.width * fittedPreview.width / canvas.width, frame.height * fittedPreview.height / canvas.height);
-    }
-    readonly property var windowRects: windows.filter(w => !w.offscreen && !w.minimized).map(w => windowRect(w))
-    onWindowRectsChanged: Qt.callLater(refreshSurface)
     readonly property bool scrolling: map && map.mode === 2
     readonly property string selectedApp: selectedWindow ? appName(selectedWindow.appId) : qsTr("No window selected")
     signal closeRequested
@@ -110,8 +72,9 @@ FocusScope {
             release.restart();
         }
     }
-    onPreviewRectChanged: Qt.callLater(refreshSurface)
     onBarRectChanged: Qt.callLater(refreshSurface)
+    onWidthChanged: Qt.callLater(refreshSurface)
+    onHeightChanged: Qt.callLater(refreshSurface)
     onSurfaceEffectsChanged: Qt.callLater(refreshSurface)
     Window.onWindowChanged: Qt.callLater(refreshSurface)
     Component.onCompleted: {
@@ -146,7 +109,7 @@ FocusScope {
     }
     function refreshSurface() {
         if (surfaceEffects)
-            surfaceEffects.setOverviewRegions(root, barRect, previewRect, windowRects, Appearance.radius);
+            surfaceEffects.setOverviewRegions(root, barRect, Qt.rect(0, 0, 0, 0), [], Appearance.radius);
     }
     function appName(id) {
         const name = String(id || "").replace(/\.desktop$/, "").split(".").pop();
@@ -160,10 +123,9 @@ FocusScope {
             return;
         windowList.positionViewAtIndex(selectedIndex, ListView.Contain);
     }
-    // The scrolling engine's lens is the real desktop viewport. Selecting a
-    // card that lives outside it must pan that lens as well as revealing the
-    // card in the overview's own list; otherwise the selection points at a
-    // window the live aperture still cannot show.
+    // The scrolling engine's lens is the desktop viewport. Selecting a card
+    // outside it must pan that lens and reveal the card in the overview list.
+    // Otherwise the selection points at a window the viewport cannot show.
     function revealMapSelection() {
         if (!scrolling || !map || selectedIndex < 0 || typeof map.scrollViewByPx !== "function")
             return;
@@ -322,13 +284,12 @@ FocusScope {
         }
     }
 
-    // An aperture preserves the live desktop and the bar. The matching
-    // input region lets clicks reach the bar's own layer surface.
+    // Dim the desktop behind the schematic Stage overview while keeping the
+    // bar clear. The matching input region lets clicks reach the bar's own
+    // layer surface.
     StageBackdrop {
         anchors.fill: parent
         bar: root.barRect
-        preview: root.previewRect
-        windows: root.windowRects
     }
     MouseArea {
         anchors.fill: parent
@@ -365,81 +326,226 @@ FocusScope {
         font.family: Tokens.font_family_ui
         font.pixelSize: 11
     }
-    ListView {
-        id: workspaceList
+    Column {
+        id: filmstripColumn
+        readonly property real maxHeight: Math.max(0, root.height - y - 80)
         x: root.inset
         y: root.previewRect.y
         width: root.sideWidth
-        height: root.height - y - 80
-        clip: true
-        spacing: 14
-        model: root.workspaces ? root.workspaces.model : null
-        boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar {}
-        delegate: AbstractButton {
-            id: workspace
-            required property int index
-            required property string name
-            required property string workspaceId
-            required property bool isActive
-            // The factory returns the shared live map for the current desktop.
-            // Re-resolve every card when that desktop changes.
-            readonly property var map: root.currentDesktop >= 0 && root.mapFor ? root.mapFor(index) : null
-            readonly property bool dropTarget: root.draggingWindow && workspace.index !== root.currentDesktop && root.dropDesktopIndex === workspace.index
-            objectName: "stage-workspace-" + index
-            width: workspaceList.width
-            height: root.compact ? 98 : 116
-            padding: 12
-            Accessible.name: name
-            onClicked: root.workspaces.switchTo(workspaceId)
+        spacing: Tokens.spacing_m
+
+        ListView {
+            id: workspaceList
+            readonly property real cardHeight: root.compact ? 98 : 116
+            readonly property real reservedBottom: addWorkspaceButton.visible ? addWorkspaceButton.implicitHeight + filmstripColumn.spacing : 0
+            readonly property real fullContentHeight: count > 0 ? count * cardHeight + (count - 1) * spacing : 0
+            width: filmstripColumn.width
+            height: Math.min(fullContentHeight, Math.max(0, filmstripColumn.maxHeight - reservedBottom))
+            visible: count > 0
+            clip: true
+            spacing: 14
+            model: root.workspaces ? root.workspaces.model : null
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+            delegate: AbstractButton {
+                id: workspace
+                required property int index
+                required property string name
+                required property string workspaceId
+                required property bool isActive
+                required property bool canRemove
+                // The factory returns the shared live map for the current desktop.
+                // Re-resolve every card when that desktop changes.
+                readonly property var map: root.currentDesktop >= 0 && root.mapFor ? root.mapFor(index) : null
+                readonly property bool dropTarget: root.draggingWindow && workspace.index !== root.currentDesktop && root.dropDesktopIndex === workspace.index
+                objectName: "stage-workspace-" + index
+                width: workspaceList.width
+                height: workspaceList.cardHeight
+                padding: Tokens.spacing_m
+                hoverEnabled: true
+                Accessible.role: Accessible.Button
+                Accessible.name: name
+                Keys.onReturnPressed: event => {
+                    event.accepted = true;
+                    if (!event.isAutoRepeat && enabled)
+                        click();
+                }
+                Keys.onEnterPressed: event => {
+                    event.accepted = true;
+                    if (!event.isAutoRepeat && enabled)
+                        click();
+                }
+                onClicked: {
+                    if (root.workspaces && typeof root.workspaces.switchTo === "function")
+                        root.workspaces.switchTo(workspaceId);
+                }
+                background: Rectangle {
+                    radius: Appearance.radius * 0.7
+                    color: workspace.dropTarget ? Qt.tint(Appearance.surface, Qt.alpha(Appearance.accent, StateLayer.dragged)) : Appearance.surface
+                    border.width: workspace.dropTarget ? 2 : 1
+                    border.color: workspace.dropTarget ? Spectrum.focus : workspace.isActive || workspace.visualFocus ? Appearance.accent : Appearance.outline
+                    Behavior on border.color {
+                        ColorAnimation {
+                            duration: Motion.duration_enter
+                            easing: Motion.enter
+                        }
+                    }
+                }
+                contentItem: ColumnLayout {
+                    spacing: 9
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        radius: 5
+                        color: Appearance.recess
+                        PlacementMiniature {
+                            anchors.fill: parent
+                            anchors.margins: 3
+                            model: workspace.map
+                            interactive: false
+                        }
+                    }
+                    RowLayout {
+                        spacing: 9
+                        Text {
+                            text: String(workspace.index + 1).padStart(2, "0")
+                            font.family: Tokens.font_family_ui
+                            font.pixelSize: 11
+                            color: Appearance.muted
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: workspace.name
+                            font.family: Tokens.font_family_ui
+                            font.pixelSize: 11
+                            color: workspace.isActive ? Appearance.text : Appearance.muted
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            text: workspace.map ? workspace.map.windows.length : ""
+                            font.family: Tokens.font_family_ui
+                            font.pixelSize: 11
+                            color: Appearance.muted
+                        }
+                    }
+                }
+                AbstractButton {
+                    id: removeWorkspaceButton
+                    objectName: "stage-remove-workspace-" + workspace.index
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    anchors.margins: Tokens.spacing_xs
+                    z: 2
+                    width: Design.Metrics.targetMin
+                    height: Design.Metrics.targetMin
+                    visible: workspace.canRemove
+                    enabled: workspace.canRemove && !root.draggingWindow
+                    opacity: root.draggingWindow ? 0 : (removeWorkspaceButton.hovered || removeWorkspaceButton.visualFocus || workspace.hovered ? 1 : 0.72)
+                    hoverEnabled: true
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Remove %1").arg(workspace.name)
+                    Keys.onReturnPressed: event => {
+                        event.accepted = true;
+                        if (!event.isAutoRepeat && enabled)
+                            click();
+                    }
+                    Keys.onEnterPressed: event => {
+                        event.accepted = true;
+                        if (!event.isAutoRepeat && enabled)
+                            click();
+                    }
+                    onClicked: {
+                        if (root.workspaces && typeof root.workspaces.removeWorkspace === "function")
+                            root.workspaces.removeWorkspace(workspace.workspaceId);
+                    }
+                    background: Rectangle {
+                        radius: Design.Metrics.radiusInner
+                        color: removeWorkspaceButton.down ? Qt.tint(Appearance.surface, Qt.alpha(Design.Theme.danger, StateLayer.pressed)) : removeWorkspaceButton.hovered ? Qt.tint(Appearance.surface, Qt.alpha(Design.Theme.danger, StateLayer.hover)) : Qt.alpha(Appearance.surface, 0.85)
+                        border.width: Design.Metrics.lineWidth
+                        border.color: removeWorkspaceButton.hovered || removeWorkspaceButton.down ? Qt.alpha(Design.Theme.danger, 0.6) : Appearance.outline
+                        Design.FocusRing {
+                            target: removeWorkspaceButton
+                            around: parent.radius
+                        }
+                    }
+                    contentItem: Item {
+                        Design.Icon {
+                            anchors.centerIn: parent
+                            name: "close"
+                            size: Design.Metrics.iconSmall - Tokens.spacing_xs
+                            color: removeWorkspaceButton.hovered || removeWorkspaceButton.down ? Design.Theme.danger : Appearance.muted
+                        }
+                    }
+                }
+            }
+        }
+
+        AbstractButton {
+            id: addWorkspaceButton
+            objectName: "stage-add-workspace"
+            width: filmstripColumn.width
+            implicitHeight: Design.Metrics.fieldHeight
+            horizontalPadding: Tokens.spacing_s
+            visible: Boolean(root.workspaces && root.workspaces.canCreateWorkspace)
+            enabled: visible && !root.draggingWindow
+            opacity: enabled ? 1 : Design.Theme.disabled
+            hoverEnabled: true
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("New workspace")
+            Keys.onReturnPressed: event => {
+                event.accepted = true;
+                if (!event.isAutoRepeat && enabled)
+                    click();
+            }
+            Keys.onEnterPressed: event => {
+                event.accepted = true;
+                if (!event.isAutoRepeat && enabled)
+                    click();
+            }
+            onClicked: {
+                if (root.workspaces && typeof root.workspaces.createWorkspace === "function")
+                    root.workspaces.createWorkspace();
+            }
             background: Rectangle {
                 radius: Appearance.radius * 0.7
-                color: workspace.dropTarget ? Qt.tint(Appearance.surface, Qt.alpha(Appearance.accent, StateLayer.dragged)) : Appearance.surface
-                border.width: workspace.dropTarget ? 2 : 1
-                border.color: workspace.dropTarget ? Spectrum.focus : workspace.isActive || workspace.visualFocus ? Appearance.accent : Appearance.outline
+                color: addWorkspaceButton.down ? Qt.tint(Appearance.surface, Qt.alpha(Appearance.accent, StateLayer.pressed)) : addWorkspaceButton.hovered ? Qt.tint(Appearance.surface, Qt.alpha(Appearance.text, StateLayer.hover)) : Appearance.surface
+                border.width: Design.Metrics.lineWidth
+                border.color: addWorkspaceButton.visualFocus || addWorkspaceButton.hovered ? Appearance.accent : Appearance.outline
                 Behavior on border.color {
                     ColorAnimation {
                         duration: Motion.duration_enter
                         easing: Motion.enter
                     }
                 }
-            }
-            contentItem: ColumnLayout {
-                spacing: 9
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    radius: 5
-                    color: Appearance.recess
-                    PlacementMiniature {
-                        anchors.fill: parent
-                        anchors.margins: 3
-                        model: workspace.map
-                        interactive: false
-                    }
+                Design.FocusRing {
+                    target: addWorkspaceButton
+                    around: parent.radius
                 }
-                RowLayout {
-                    spacing: 9
-                    Text {
-                        text: String(workspace.index + 1).padStart(2, "0")
-                        font.family: Tokens.font_family_ui
-                        font.pixelSize: 11
-                        color: Appearance.muted
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        text: workspace.name
-                        font.family: Tokens.font_family_ui
-                        font.pixelSize: 11
-                        color: workspace.isActive ? Appearance.text : Appearance.muted
-                        elide: Text.ElideRight
-                    }
-                    Text {
-                        text: workspace.map ? workspace.map.windows.length : ""
-                        font.family: Tokens.font_family_ui
-                        font.pixelSize: 11
-                        color: Appearance.muted
-                    }
+            }
+            contentItem: RowLayout {
+                id: addWorkspaceRow
+                spacing: Tokens.spacing_xs
+                Item {
+                    Layout.fillWidth: true
+                }
+                Design.Icon {
+                    id: addWorkspaceIcon
+                    name: "plus"
+                    size: Design.Metrics.iconSmall
+                    color: addWorkspaceButton.hovered || addWorkspaceButton.visualFocus ? Appearance.text : Appearance.muted
+                }
+                Text {
+                    Layout.maximumWidth: Math.max(0, addWorkspaceButton.availableWidth - addWorkspaceIcon.implicitWidth - addWorkspaceRow.spacing)
+                    text: root.compact ? qsTr("New") : qsTr("New workspace")
+                    textFormat: Text.PlainText
+                    color: addWorkspaceButton.hovered || addWorkspaceButton.visualFocus ? Appearance.text : Appearance.muted
+                    font.family: Tokens.font_family_ui
+                    font.pixelSize: Tokens.font_size_label_s
+                    font.weight: Tokens.font_weight_medium
+                    elide: Text.ElideRight
+                }
+                Item {
+                    Layout.fillWidth: true
                 }
             }
         }

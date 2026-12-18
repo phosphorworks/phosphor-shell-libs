@@ -7,6 +7,9 @@
 #include "workspacebackend_p.h"
 
 #include <QCoreApplication>
+#include <QPair>
+
+#include <utility>
 
 namespace {
 /// The label for a workspace the compositor names empty. Through
@@ -49,6 +52,7 @@ WorkspaceListModel::WorkspaceListModel(WorkspaceBackend* backend, QObject* paren
         return;
     }
     connect(m_backend.data(), &WorkspaceBackend::workspacesChanged, this, &WorkspaceListModel::reload);
+    connect(m_backend.data(), &WorkspaceBackend::supportedChanged, this, &WorkspaceListModel::reload);
     reload();
 }
 
@@ -74,6 +78,8 @@ QVariant WorkspaceListModel::data(const QModelIndex& index, int role) const
         return m_names.at(index.row());
     case IsActiveRole:
         return index.row() == m_activeRow;
+    case CanRemoveRole:
+        return m_canRemove.at(index.row());
     default:
         return {};
     }
@@ -85,19 +91,25 @@ QHash<int, QByteArray> WorkspaceListModel::roleNames() const
         {IdRole, "workspaceId"},
         {NameRole, "name"},
         {IsActiveRole, "isActive"},
+        {CanRemoveRole, "canRemove"},
     };
 }
 
 void WorkspaceListModel::reload()
 {
+    const quint64 generation = ++m_reloadGeneration;
+    const bool supported = m_backend && m_backend->isSupported();
     const QList<WorkspaceEntry> entries = m_backend ? m_backend->workspaces() : QList<WorkspaceEntry>();
     QStringList ids;
     QStringList names;
+    QList<bool> canRemove;
     ids.reserve(entries.size());
     names.reserve(entries.size());
+    canRemove.reserve(entries.size());
     for (int row = 0; row < entries.size(); ++row) {
         ids.append(entries.at(row).id);
         names.append(displayName(entries.at(row), row + 1));
+        canRemove.append(supported && entries.at(row).canRemove);
     }
     const int activeRow = activeRowOf(entries);
 
@@ -105,23 +117,51 @@ void WorkspaceListModel::reload()
         beginResetModel();
         m_ids = ids;
         m_names = names;
+        m_canRemove = canRemove;
         m_activeRow = activeRow;
         endResetModel();
         return;
     }
-    if (activeRow == m_activeRow) {
+    const bool activeChanged = activeRow != m_activeRow;
+    const bool canRemoveChanged = canRemove != m_canRemove;
+    if (!activeChanged && !canRemoveChanged) {
         return;
     }
-    // Same list, a different active workspace: two targeted dataChanged
-    // emissions rather than a reset. A pager rebuilt on every workspace
-    // switch would drop hover state and restart any transition mid-flight.
+    // Same list, updated active workspace or remove capability: emit targeted
+    // dataChanged instead of resetting the model so delegates keep hover state
+    // and in-flight transitions.
     const int previous = m_activeRow;
     m_activeRow = activeRow;
-    if (previous >= 0) {
-        Q_EMIT dataChanged(index(previous), index(previous), {IsActiveRole});
+    QList<QPair<int, QList<int>>> changes;
+    if (!canRemoveChanged) {
+        if (previous >= 0) {
+            changes.append({previous, {IsActiveRole}});
+        }
+        if (m_activeRow >= 0) {
+            changes.append({m_activeRow, {IsActiveRole}});
+        }
+    } else {
+        const QList<bool> previousCanRemove = std::move(m_canRemove);
+        m_canRemove = std::move(canRemove);
+        for (int row = 0; row < m_ids.size(); ++row) {
+            QList<int> roles;
+            if (activeChanged && (row == previous || row == m_activeRow)) {
+                roles.append(IsActiveRole);
+            }
+            if (previousCanRemove.at(row) != m_canRemove.at(row)) {
+                roles.append(CanRemoveRole);
+            }
+            if (!roles.isEmpty()) {
+                changes.append({row, std::move(roles)});
+            }
+        }
     }
-    if (m_activeRow >= 0) {
-        Q_EMIT dataChanged(index(m_activeRow), index(m_activeRow), {IsActiveRole});
+    const QPointer<WorkspaceListModel> guard(this);
+    for (const auto& [row, roles] : std::as_const(changes)) {
+        if (!guard || m_reloadGeneration != generation) {
+            return;
+        }
+        Q_EMIT dataChanged(index(row), index(row), roles);
     }
 }
 
@@ -148,8 +188,11 @@ Workspaces::Workspaces(WorkspaceBackend* backend, QObject* parent)
     m_activeName = activeName();
     m_activeIndex = activeIndex();
     m_count = count();
+    m_canCreateWorkspace = canCreateWorkspace();
     connect(m_backend.data(), &WorkspaceBackend::workspacesChanged, this, &Workspaces::sync);
     connect(m_backend.data(), &WorkspaceBackend::supportedChanged, this, &Workspaces::supportedChanged);
+    connect(m_backend.data(), &WorkspaceBackend::supportedChanged, this, &Workspaces::syncCapabilities);
+    connect(m_backend.data(), &WorkspaceBackend::capabilitiesChanged, this, &Workspaces::syncCapabilities);
 }
 
 Workspaces::~Workspaces() = default;
@@ -182,6 +225,15 @@ void Workspaces::sync()
     if (nextCount != m_count) {
         m_count = nextCount;
         Q_EMIT countChanged();
+    }
+}
+
+void Workspaces::syncCapabilities()
+{
+    const bool nextCanCreate = canCreateWorkspace();
+    if (nextCanCreate != m_canCreateWorkspace) {
+        m_canCreateWorkspace = nextCanCreate;
+        Q_EMIT capabilitiesChanged();
     }
 }
 
@@ -225,11 +277,46 @@ bool Workspaces::isSupported() const
     return m_backend && m_backend->isSupported();
 }
 
+bool Workspaces::canCreateWorkspace() const
+{
+    return m_backend && m_backend->isSupported() && m_backend->canCreateWorkspace();
+}
+
+bool Workspaces::canRemoveWorkspace(const QString& id) const
+{
+    if (!m_backend || !m_backend->isSupported() || id.isEmpty()) {
+        return false;
+    }
+    const auto entries = m_backend->workspaces();
+    for (const auto& entry : entries) {
+        if (entry.id == id) {
+            return entry.canRemove;
+        }
+    }
+    return false;
+}
+
 void Workspaces::switchTo(const QString& id)
 {
     if (m_backend && !id.isEmpty()) {
         m_backend->activate(id);
     }
+}
+
+bool Workspaces::createWorkspace(const QString& name)
+{
+    if (!canCreateWorkspace()) {
+        return false;
+    }
+    return m_backend->createWorkspace(name);
+}
+
+bool Workspaces::removeWorkspace(const QString& id)
+{
+    if (!canRemoveWorkspace(id)) {
+        return false;
+    }
+    return m_backend->removeWorkspace(id);
 }
 
 } // namespace PhosphorShell

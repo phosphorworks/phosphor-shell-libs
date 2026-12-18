@@ -3,11 +3,11 @@
 #
 # QtQuickTest harness for Phosphor.Dashboard. Cases live in tst_*.qml;
 # tst_dashboard.cpp is the QUICK_TEST_MAIN entry point. The test links
-# the module + the modules it imports (Phosphor.Widgets, Phosphor.Theme)
-# and their plugin registrars so the QML engine can resolve every import.
-# No daemon and no PlacementMap singleton: the cases bind fakes.
+# the module + the modules it imports (Phosphor.Design, Phosphor.Widgets,
+# Phosphor.Theme) and their plugin registrars so the QML engine can resolve
+# every import. No daemon and no PlacementMap singleton: the cases bind fakes.
 
-find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickTest Test)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes QuickTest Test)
 
 # Shared test isolation: a private D-Bus session (ShortcutCatalog opens a
 # service watcher on construction, and nothing here may activate the
@@ -41,9 +41,12 @@ target_link_libraries(test_phosphor_shell_dashboard
         Qt6::Gui
         Qt6::Qml
         Qt6::Quick
+        Qt6::QuickShapes
         Qt6::QuickTest
         PhosphorShellDashboardQml
         PhosphorShellDashboardQmlplugin
+        PhosphorDesign::PhosphorDesignQml
+        PhosphorDesignQmlplugin
         PhosphorShellWidgetsQml
         PhosphorShellWidgetsQmlplugin
         PhosphorThemeQml

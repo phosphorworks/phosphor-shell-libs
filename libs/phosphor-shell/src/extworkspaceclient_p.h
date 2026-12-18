@@ -41,8 +41,11 @@ public:
     [[nodiscard]] static ExtWorkspaceClient* shared();
 
     [[nodiscard]] bool isSupported() const override;
+    [[nodiscard]] bool canCreateWorkspace() const override;
     [[nodiscard]] QList<WorkspaceEntry> workspaces() const override;
     void activate(const QString& id) override;
+    bool createWorkspace(const QString& name) override;
+    bool removeWorkspace(const QString& id) override;
 
 private:
     struct Handle;

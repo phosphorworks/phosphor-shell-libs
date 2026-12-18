@@ -86,21 +86,38 @@ TestCase {
     Component {
         id: workspacesComponent
         QtObject {
-            property int count: 2
+            property int count: model.length
             property int activeIndex: 1
             property string activeName: "Develop"
+            property bool canCreateWorkspace: false
+            property var switchedCalls: []
+            property var createdCalls: []
+            property var removedCalls: []
             property var model: [
                 {
                     name: "Develop",
                     workspaceId: "develop",
-                    isActive: activeIndex === 1
+                    isActive: activeIndex === 1,
+                    canRemove: false
                 },
                 {
                     name: "Build",
                     workspaceId: "build",
-                    isActive: activeIndex === 2
+                    isActive: activeIndex === 2,
+                    canRemove: false
                 }
             ]
+            function switchTo(id) {
+                switchedCalls = switchedCalls.concat([id]);
+            }
+            function createWorkspace(name) {
+                createdCalls = createdCalls.concat([name === undefined ? "" : name]);
+                return canCreateWorkspace;
+            }
+            function removeWorkspace(id) {
+                removedCalls = removedCalls.concat([id]);
+                return true;
+            }
         }
     }
     function test_workspaceCardsResolveAgainAfterDesktopSwitch() {
@@ -140,69 +157,42 @@ TestCase {
         keyClick(Qt.Key_Return);
         compare(map.activated, "b");
     }
-    function test_scrollingIncludesClippedHeadersAndPreservesAspectRatio() {
+    function test_surfaceEffectsReceivesBarCutoutWithNoWindowHoles() {
+        const calls = [];
+        const effects = {
+            setOverviewRegions: (item, bar, preview, windows, radius) => {
+                calls.push({
+                    item: item,
+                    bar: bar,
+                    preview: preview,
+                    windows: windows,
+                    radius: radius
+                });
+                return true;
+            }
+        };
         const map = createTemporaryObject(mapComponent, testCase);
-        map.mode = 2;
-        map.workArea = Qt.rect(0, 76, 1908, 1532);
-        // The top card is partly underneath the desktop bar. Another parked
-        // window has a huge offscreen position that must not affect the fit.
-        map.windows = [
-            {
-                windowId: "top",
-                x: 44 / 1908,
-                y: -76 / 1532,
-                w: 1820 / 1908,
-                h: 552 / 1532
-            },
-            {
-                windowId: "bottom",
-                x: 44 / 1908,
-                y: 492 / 1532,
-                w: 1820 / 1908,
-                h: 924 / 1532
-            },
-            {
-                windowId: "parked",
-                offscreen: true,
-                x: 0,
-                y: 20,
-                w: 1,
-                h: 1
-            }
-        ];
         const stage = createTemporaryObject(stageComponent, testCase, {
-            width: 1908,
-            height: 1608,
-            mapFor: () => map
+            mapFor: () => map,
+            surfaceEffects: effects,
+            open: true
         });
-        const top = stage.windowRect(map.windows[0]);
-        const bottom = stage.windowRect(map.windows[1]);
-        verify(top.y >= stage.previewRect.y);
-        verify(bottom.y + bottom.height <= stage.previewRect.y + stage.previewRect.height + 0.001);
-        verify(bottom.y > top.y + top.height);
-        fuzzyCompare(top.width / 1820, top.height / 552, 0.001);
-        fuzzyCompare(bottom.width / 1820, bottom.height / 924, 0.001);
-        verify(top.height > 100);
-        // The same edge condition on a horizontal strip retains both headers.
-        map.windows = [
-            {
-                windowId: "left",
-                x: -0.1,
-                y: 0,
-                w: 0.6,
-                h: 1
-            },
-            {
-                windowId: "right",
-                x: 0.51,
-                y: 0,
-                w: 0.6,
-                h: 1
-            }
-        ];
-        const left = stage.windowRect(map.windows[0]), right = stage.windowRect(map.windows[1]);
-        verify(left.x >= stage.previewRect.x - 0.001);
-        verify(right.x + right.width <= stage.previewRect.x + stage.previewRect.width + 0.001);
+        waitForRendering(stage);
+        tryVerify(() => calls.length > 0, 1000);
+        const last = calls[calls.length - 1];
+        compare(last.item, stage);
+        verify(last.bar.width > 0 && last.bar.height > 0);
+        compare(last.preview.width, 0);
+        compare(last.preview.height, 0);
+        compare(last.windows.length, 0);
+
+        // Height-only resize still triggers refreshSurface when bar sits at the top.
+        const countBeforeResize = calls.length;
+        stage.height = stage.height - 60;
+        tryVerify(() => calls.length > countBeforeResize, 1000);
+        const afterResize = calls[calls.length - 1];
+        compare(afterResize.preview.width, 0);
+        compare(afterResize.windows.length, 0);
     }
     function test_scrollingWindowStripUsesBoundedTitleCards() {
         const map = createTemporaryObject(mapComponent, testCase);
@@ -296,7 +286,7 @@ TestCase {
         tryCompare(map, "scrollDelta", 695, 1000);
         compare(stage.selectedId, "offscreen");
     }
-    function test_desktopCanvasMapsToPreviewAcrossOutputShapes() {
+    function test_previewBoundsStayInsideAcrossOutputShapes() {
         const map = createTemporaryObject(mapComponent, testCase);
         const stage = createTemporaryObject(stageComponent, testCase, {
             mapFor: () => map
@@ -304,23 +294,10 @@ TestCase {
         for (const size of [[1440, 900], [800, 600], [900, 1440]]) {
             stage.width = size[0];
             stage.height = size[1];
-            map.workArea = Qt.rect(0, 76, stage.width, stage.height - 76);
             verify(stage.previewRect.x > 0);
             verify(stage.previewRect.y > 0);
             verify(stage.previewRect.x + stage.previewRect.width < stage.width);
             verify(stage.previewRect.y + stage.previewRect.height < stage.height - 80);
-            // A window covering the whole canvas fills the whole preview.
-            const area = stage.workArea, canvas = stage.canvas;
-            const frame = stage.windowRect({
-                x: (canvas.x - area.x) / area.width,
-                y: (canvas.y - area.y) / area.height,
-                w: canvas.width / area.width,
-                h: canvas.height / area.height
-            });
-            fuzzyCompare(frame.x, stage.previewRect.x, 0.001);
-            fuzzyCompare(frame.y, stage.previewRect.y, 0.001);
-            fuzzyCompare(frame.width, stage.previewRect.width, 0.001);
-            fuzzyCompare(frame.height, stage.previewRect.height, 0.001);
         }
     }
     function findMiniCell(mini, id) {
@@ -827,5 +804,216 @@ TestCase {
         verify(mini.dropAsTab);
         mouseRelease(stage, targetPos.x, targetPos.y, Qt.LeftButton, Qt.ShiftModifier);
         compare(map.tabbedCalls.length, 3);
+    }
+    function test_filmstripAddAndRemoveButtonsAreCapabilityGatedAndAccessible() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        const workspaces = createTemporaryObject(workspacesComponent, testCase);
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            workspaces: workspaces,
+            mapFor: () => map,
+            open: true
+        });
+        waitForRendering(stage);
+
+        const addButton = findChild(stage, "stage-add-workspace");
+        const remove0 = findChild(stage, "stage-remove-workspace-0");
+        const remove1 = findChild(stage, "stage-remove-workspace-1");
+        verify(addButton);
+        verify(remove0);
+        verify(remove1);
+        verify(!addButton.visible);
+        verify(!addButton.enabled);
+        verify(!remove0.visible);
+        verify(!remove1.visible);
+
+        // Enable workspace creation and removal on the second workspace only.
+        workspaces.canCreateWorkspace = true;
+        workspaces.model = [
+            {
+                name: "Develop",
+                workspaceId: "develop",
+                isActive: true,
+                canRemove: false
+            },
+            {
+                name: "Build",
+                workspaceId: "build",
+                isActive: false,
+                canRemove: true
+            }
+        ];
+        waitForRendering(stage);
+
+        const nextRemove0 = findChild(stage, "stage-remove-workspace-0");
+        const nextRemove1 = findChild(stage, "stage-remove-workspace-1");
+        const ws1 = findChild(stage, "stage-workspace-1");
+        verify(addButton.visible);
+        verify(addButton.enabled);
+        compare(addButton.Accessible.role, Accessible.Button);
+        compare(addButton.Accessible.name, "New workspace");
+        verify(!nextRemove0.visible);
+        verify(nextRemove1.visible);
+        verify(nextRemove1.enabled);
+        compare(nextRemove1.Accessible.role, Accessible.Button);
+        compare(nextRemove1.Accessible.name, "Remove Build");
+
+        // Clicking the add button requests creating a workspace.
+        mouseClick(addButton, addButton.width * 0.5, addButton.height * 0.5, Qt.LeftButton);
+        compare(workspaces.createdCalls.length, 1);
+
+        // Clicking the remove button removes that workspace without switching to it.
+        mouseClick(nextRemove1, nextRemove1.width * 0.5, nextRemove1.height * 0.5, Qt.LeftButton);
+        compare(workspaces.removedCalls, ["build"]);
+        compare(workspaces.switchedCalls.length, 0);
+
+        // Clicking the workspace card body still switches to it.
+        mouseClick(ws1, ws1.width * 0.5, ws1.height * 0.5, Qt.LeftButton);
+        compare(workspaces.switchedCalls, ["build"]);
+    }
+    function test_dragOntoFilmstripStillWorksWhenCreateAndRemoveEnabled() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        map.cells = [
+            {
+                id: "zone-1",
+                windowId: "a",
+                title: "Editor",
+                appId: "org.kde.kate",
+                x: 0,
+                y: 0,
+                w: 0.5,
+                h: 1,
+                t: 0.2,
+                occupied: true,
+                focused: true,
+                urgent: false,
+                label: "1"
+            }
+        ];
+        const workspaces = createTemporaryObject(workspacesComponent, testCase, {
+            canCreateWorkspace: true,
+            model: [
+                {
+                    name: "Develop",
+                    workspaceId: "develop",
+                    isActive: true,
+                    canRemove: true
+                },
+                {
+                    name: "Build",
+                    workspaceId: "build",
+                    isActive: false,
+                    canRemove: true
+                }
+            ]
+        });
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            workspaces: workspaces,
+            mapFor: () => map,
+            open: true
+        });
+        waitForRendering(stage);
+
+        const mini = findChild(stage, "stage-preview-miniature");
+        const ws1 = findChild(stage, "stage-workspace-1");
+        const addButton = findChild(stage, "stage-add-workspace");
+        const remove1 = findChild(stage, "stage-remove-workspace-1");
+        const leftCell = findMiniCell(mini, "zone-1");
+        verify(leftCell);
+        tryVerify(() => leftCell.width >= mini.width * 0.45 && leftCell.height >= mini.height * 0.9 && leftCell.scale >= 0.99, 2000);
+
+        const startPos = mini.mapToItem(stage, mini.width * 0.25, mini.height * 0.5);
+        const targetPos = ws1.mapToItem(stage, ws1.width * 0.5, ws1.height * 0.5);
+        mousePress(stage, startPos.x, startPos.y, Qt.LeftButton);
+        mouseMove(stage, startPos.x - 24, startPos.y);
+        mouseMove(stage, targetPos.x, targetPos.y);
+        verify(stage.draggingWindow);
+        verify(!addButton.enabled);
+        verify(!remove1.enabled);
+        compare(stage.dropDesktopIndex, 1);
+        verify(ws1.dropTarget);
+
+        mouseRelease(stage, targetPos.x, targetPos.y, Qt.LeftButton);
+        compare(map.movedToDesktopCalls.length, 1);
+        compare(map.movedToDesktopCalls[0].id, "zone-1");
+        compare(map.movedToDesktopCalls[0].index, 1);
+        compare(workspaces.removedCalls.length, 0);
+        verify(addButton.enabled);
+        verify(remove1.enabled);
+
+        // Dropping directly over the remove button's rect moves the window without removing the workspace.
+        const removePos = remove1.mapToItem(stage, remove1.width * 0.5, remove1.height * 0.5);
+        mousePress(stage, startPos.x, startPos.y, Qt.LeftButton);
+        mouseMove(stage, startPos.x - 24, startPos.y);
+        mouseMove(stage, removePos.x, removePos.y);
+        verify(stage.draggingWindow);
+        compare(stage.dropDesktopIndex, 1);
+        mouseRelease(stage, removePos.x, removePos.y, Qt.LeftButton);
+        compare(map.movedToDesktopCalls.length, 2);
+        compare(map.movedToDesktopCalls[1].index, 1);
+        compare(workspaces.removedCalls.length, 0);
+    }
+    function test_filmstripKeyboardActivationDoesNotCloseStage() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        const workspaces = createTemporaryObject(workspacesComponent, testCase, {
+            canCreateWorkspace: true,
+            model: [
+                {
+                    name: "Develop",
+                    workspaceId: "develop",
+                    isActive: true,
+                    canRemove: false
+                },
+                {
+                    name: "Build",
+                    workspaceId: "build",
+                    isActive: false,
+                    canRemove: true
+                }
+            ]
+        });
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            workspaces: workspaces,
+            mapFor: () => map,
+            open: true
+        });
+        waitForRendering(stage);
+
+        let closedCount = 0;
+        stage.closeRequested.connect(() => closedCount += 1);
+
+        const addButton = findChild(stage, "stage-add-workspace");
+        const remove1 = findChild(stage, "stage-remove-workspace-1");
+        const ws1 = findChild(stage, "stage-workspace-1");
+        verify(addButton);
+        verify(remove1);
+        verify(ws1);
+
+        // Return and Space on addWorkspaceButton create a workspace without closing Stage.
+        addButton.forceActiveFocus(Qt.TabFocusReason);
+        verify(addButton.visualFocus);
+        keyClick(Qt.Key_Return);
+        compare(workspaces.createdCalls.length, 1);
+        keyClick(Qt.Key_Space);
+        compare(workspaces.createdCalls.length, 2);
+
+        // Return and Space on removeWorkspaceButton remove the workspace without closing Stage or switching.
+        remove1.forceActiveFocus(Qt.TabFocusReason);
+        verify(remove1.visualFocus);
+        keyClick(Qt.Key_Return);
+        compare(workspaces.removedCalls, ["build"]);
+        keyClick(Qt.Key_Space);
+        compare(workspaces.removedCalls, ["build", "build"]);
+        compare(workspaces.switchedCalls.length, 0);
+
+        // Return and Space on a workspace card switch workspaces without closing Stage.
+        ws1.forceActiveFocus(Qt.TabFocusReason);
+        verify(ws1.visualFocus);
+        keyClick(Qt.Key_Return);
+        compare(workspaces.switchedCalls, ["build"]);
+        keyClick(Qt.Key_Space);
+        compare(workspaces.switchedCalls, ["build", "build"]);
+
+        compare(map.activated, "");
+        compare(closedCount, 0);
     }
 }
