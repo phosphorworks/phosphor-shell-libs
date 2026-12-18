@@ -126,17 +126,18 @@ FocusScope {
     /// Where this surface sits along the screen, 0..1, for the stroke and
     /// the top band. Set by the host from the chip that opened it.
     property real railT: 0.5
+    property bool inDrawer: false
     property Component decoration: null
 
     ShellSurface {
         id: ground
-        visible: !detailLoader.active
+        visible: !root.inDrawer && !detailLoader.active
         property bool shaderAnchor: true
         anchors.fill: parent
         railT: root.railT
     }
     DecorationSlot {
-        visible: !detailLoader.active
+        visible: !root.inDrawer && !detailLoader.active
         anchors.fill: parent
         component: root.decoration
         contentItem: ground

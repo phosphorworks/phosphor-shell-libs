@@ -15,6 +15,7 @@ FocusScope {
     property bool settingsOpen: false
     property real maximumHeight: 760
     property real railT: 0.8
+    property bool inDrawer: false
     readonly property var attention: TrayModel.items.find(entry => entry.attention && entry.visibility !== "hidden")
     signal menuRequested(var entry, Item anchor)
     signal closeRequested
@@ -62,6 +63,7 @@ FocusScope {
     }
     ShellSurface {
         anchors.fill: parent
+        visible: !root.inDrawer
         accented: true
         railT: root.railT
     }

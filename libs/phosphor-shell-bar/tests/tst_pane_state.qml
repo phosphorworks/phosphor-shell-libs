@@ -175,6 +175,181 @@ TestCase {
         compare(host._paneCellId, "", "an inline pane rides no cell");
     }
 
+    Component {
+        id: sampleDrawerComp
+
+        Item {
+            property string tag: "default"
+            implicitWidth: 260
+            implicitHeight: 180
+        }
+    }
+
+    function test_drawer_opens_and_switches_chips_without_closing() {
+        const host = makeHost().host;
+        host.width = 1280;
+        host.height = 720;
+        verify(!host._shellBodyOpen, "drawer closed initially");
+        host.drawerId = "clock";
+        host.drawerAnchor = "clock";
+        host.drawerProps = {
+            "tag": "first"
+        };
+        host.drawerContent = sampleDrawerComp;
+        verify(host._shellBodyOpen, "drawer opens on first chip");
+        compare(host._mountedDrawerItem.tag, "first");
+        compare(host.inputRegion.length, 1);
+        compare(host.inputRegion[0].height, 720);
+
+        // Switch to another chip while open: ShellBody stays open and mounts new content.
+        host.drawerProps = {
+            "tag": "second"
+        };
+        host.drawerAnchor = "controlcenter";
+        host.drawerId = "controlcenter";
+        verify(host._shellBodyOpen, "drawer remains open across chip switch");
+        compare(host._mountedDrawerItem.tag, "second");
+
+        // Click-through OSD keeps inputRegion strictly on the bar band.
+        host.drawerInteractive = false;
+        host.drawerKeyboard = false;
+        host.drawerDismissOnOutsideClick = false;
+        host.drawerId = "osd";
+        compare(host.inputRegion.length, 1);
+        compare(host.inputRegion[0], host.bandRect);
+    }
+
+    Component {
+        id: requiredPropDrawerComp
+
+        Item {
+            required property string token
+            implicitWidth: 200
+            implicitHeight: 160
+        }
+    }
+
+    function test_drawer_mounts_component_with_required_property() {
+        const host = makeHost().host;
+        host.width = 1280;
+        host.height = 720;
+        host.drawerProps = {
+            "token": "ok"
+        };
+        host.drawerAnchor = "power";
+        host.drawerContent = requiredPropDrawerComp;
+        host.drawerId = "power";
+        verify(host._mountedDrawerItem !== null, "component with required property mounts cleanly");
+        compare(host._mountedDrawerItem.token, "ok");
+    }
+
+    property int countedCreations: 0
+
+    Component {
+        id: countedDrawerCompA
+
+        Item {
+            property string tag: "a"
+            implicitWidth: 260
+            implicitHeight: 180
+            Component.onCompleted: testCase.countedCreations += 1
+        }
+    }
+
+    Component {
+        id: countedDrawerCompB
+
+        Item {
+            required property string token
+            implicitWidth: 220
+            implicitHeight: 160
+            Component.onCompleted: testCase.countedCreations += 1
+        }
+    }
+
+    function test_atomic_drawer_spec_instantiates_once_per_switch() {
+        testCase.countedCreations = 0;
+        const host = makeHost().host;
+        host.width = 1280;
+        host.height = 720;
+        host.drawerSpec = {
+            "id": "clock",
+            "anchor": "clock",
+            "content": countedDrawerCompA,
+            "props": {
+                "tag": "one"
+            },
+            "interactive": true,
+            "keyboard": true,
+            "dismissOnOutsideClick": true,
+            "revision": 1
+        };
+        compare(testCase.countedCreations, 1, "initial open creates panel once");
+        compare(host._mountedDrawerItem.tag, "one");
+
+        // Switch atomically to a different component with a required property.
+        host.drawerSpec = {
+            "id": "power",
+            "anchor": "power",
+            "content": countedDrawerCompB,
+            "props": {
+                "token": "two"
+            },
+            "interactive": true,
+            "keyboard": true,
+            "dismissOnOutsideClick": true,
+            "revision": 2
+        };
+        compare(testCase.countedCreations, 2, "chip switch instantiates target exactly once");
+        compare(host._mountedDrawerItem.token, "two");
+
+        // Same id + component with updated props does not recreate.
+        host.drawerSpec = {
+            "id": "power",
+            "anchor": "power",
+            "content": countedDrawerCompB,
+            "props": {
+                "token": "three"
+            },
+            "interactive": true,
+            "keyboard": true,
+            "dismissOnOutsideClick": true,
+            "revision": 3
+        };
+        compare(testCase.countedCreations, 2, "prop update reuses mounted item");
+        compare(host._mountedDrawerItem.token, "three");
+    }
+
+    function test_point_in_rect_guards_inside_drawer_clicks() {
+        const host = makeHost().host;
+        host.width = 1280;
+        host.height = 720;
+        host.drawerSpec = {
+            "id": "clock",
+            "anchor": "clock",
+            "content": sampleDrawerComp,
+            "props": {
+                "tag": "open"
+            },
+            "interactive": true,
+            "keyboard": true,
+            "dismissOnOutsideClick": true,
+            "revision": 1
+        };
+        const dr = host._drawerScreenRect;
+        verify(dr.width > 0 && dr.height > 0);
+        verify(host._pointInRect(Qt.point(dr.x + dr.width / 2, dr.y + dr.height / 2), dr), "center of drawer is inside");
+        verify(!host._pointInRect(Qt.point(5, host.height - 5), dr), "far corner is outside drawer");
+    }
+
+    function test_narrow_bar_flag_follows_width() {
+        const host = makeHost().host;
+        host.width = 1280;
+        verify(!host.narrow, "wide bar is not narrow");
+        host.width = 640;
+        verify(host.narrow, "bar below 760 px is narrow");
+    }
+
     function test_the_latch_is_empty_without_a_map() {
         const host = createTemporaryObject(hostComp, testCase);
         verify(host);

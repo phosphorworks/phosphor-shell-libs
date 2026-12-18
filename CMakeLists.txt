@@ -148,6 +148,7 @@ endforeach()
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/PhosphorShellLibsDependencies.cmake")
 phosphor_shell_libs_add_phosphor_libs()
+phosphor_shell_libs_add_phosphor_components()
 
 # The shared test helpers (PhosphorTestIsolation, PhosphorTestPch) live in
 # phosphor-libs, reachable by name from here on.

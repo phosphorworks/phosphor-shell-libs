@@ -21,6 +21,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell-libs: depends on `phosphor-components` (`Phosphor.Design`) for `phosphor-shell-*` QML surfaces.
+  Service libraries keep linking only `phosphor-libs` and Qt.
+- phosphor-shell-bar: `BarHost` uses `Phosphor.Design` `ShellBody` for one drawer that moves chip-to-chip across the
+  bar. It supports top and bottom edges, hides text labels on narrow bars, and folds overflowing widgets into one chip.
+- phosphor-shell-bar: `OsdDrawerPanel`, `ToastDrawerCard`, and `CompositorStatus` support chip-anchored OSDs, arrival
+  notifications, and optional live compositor indicators.
+- phosphor-shell-power: `PowerMenu` uses a compact `Phosphor.Design` panel with two-press accent-fill confirmation
+  for destructive actions and no countdown text.
+- phosphor-theme: `AppearanceStore` adds `drawerFused` and updates the default bar layout to center the clock and
+  place status, notifications, and power on the right.
 - phosphor-service-polkit: `PolkitStore`, `PolkitHot`, `PolkitCold`, `PolkitPhase`, `PolkitRequestData`, and
   `PolkitTransition`. PolicyKit conversation state, bounded retry counters, and monotonic request and session
   generations now live in a QObject-free, polkit-qt-free store. `PolkitAgent::store()` exposes read-only access.

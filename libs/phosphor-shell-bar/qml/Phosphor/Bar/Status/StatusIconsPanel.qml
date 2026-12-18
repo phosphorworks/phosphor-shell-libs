@@ -11,6 +11,7 @@ FocusScope {
     property var controller: typeof StatusIcons !== "undefined" ? StatusIcons : null
     property string page: "settings"
     property real railT: 0.93
+    property bool inDrawer: false
     property Component decoration: null
     property real maximumHeight: Math.max(220, (Screen.height || 900) - Appearance.barHeight - Tokens.spacing_xl * 3)
     property var history: []
@@ -66,11 +67,13 @@ FocusScope {
     ShellSurface {
         id: ground
         anchors.fill: parent
+        visible: !root.inDrawer
         railT: root.railT
         accented: true
     }
     DecorationSlot {
         anchors.fill: parent
+        visible: !root.inDrawer
         component: root.decoration
         contentItem: ground
         surfacePath: "shell.phosphor.popout"

@@ -10,6 +10,7 @@ QtObject {
     readonly property bool light: settings.palette === "library" ? (0.2126 * surface.r + 0.7152 * surface.g + 0.0722 * surface.b) > 0.5 : settings.material === "light"
     readonly property bool compact: settings.density === "compact"
     readonly property bool bottom: settings.edge === "bottom"
+    readonly property bool drawerFused: settings.drawerFused !== false
     readonly property bool glass: settings.material === "glass"
     readonly property bool glow: settings.glow
     readonly property bool surfacePacks: settings.surfacePacks

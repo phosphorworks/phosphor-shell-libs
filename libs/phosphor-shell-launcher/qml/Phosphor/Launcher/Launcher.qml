@@ -13,6 +13,7 @@ FocusScope {
     property var map: null
     property var catalog: null
     property Component decoration: null
+    property bool inDrawer: false
     property bool wide: false
     readonly property bool stageHome: wide && catalog !== null && field.text.length === 0 && results.providerFilter === ""
     readonly property real panelPadding: wide ? 26 : 20
@@ -84,10 +85,12 @@ FocusScope {
     ShellSurface {
         id: ground
         property bool shaderAnchor: true
+        visible: !root.inDrawer
         anchors.fill: parent
     }
     DecorationSlot {
         anchors.fill: parent
+        visible: !root.inDrawer
         component: root.decoration
         contentItem: ground
         surfacePath: "shell.phosphor.popout"

@@ -50,9 +50,15 @@ foreach(_entry IN LISTS _packages)
     list(APPEND _plugins ${_target}plugin)
     list(APPEND _import_paths "${${_package}_STATIC_QML_IMPORT_PATH}")
 endforeach()
-# org.phosphor.animation, which Phosphor.Widgets imports, is a module of
-# phosphor-libs, in the import directory of its packages.
-list(APPEND _import_paths "${PhosphorAnimation_STATIC_QML_IMPORT_PATH}")
+# org.phosphor.animation (phosphor-libs) and Phosphor.Design (phosphor-components)
+# live in the static QML import directory of their installed packages.
+if(NOT PhosphorDesign_STATIC_QML_IMPORT_PATH)
+    message(FATAL_ERROR "PhosphorDesign_STATIC_QML_IMPORT_PATH is empty")
+endif()
+list(APPEND _import_paths
+    "${PhosphorAnimation_STATIC_QML_IMPORT_PATH}"
+    "${PhosphorDesign_STATIC_QML_IMPORT_PATH}"
+)
 list(REMOVE_DUPLICATES _import_paths)
 
 # The Phosphor.Service.* modules that the QML of the surfaces imports. A shell

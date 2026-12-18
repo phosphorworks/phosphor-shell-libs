@@ -690,9 +690,13 @@ private Q_SLOTS:
     {
         QTemporaryDir dir;
         AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
-        auto layout = AppearanceStore::defaults().value(QStringLiteral("barLayout")).toMap();
-        layout[QStringLiteral("left")] =
-            QVariantList{QVariantList{QStringLiteral("focusedapp")}, QVariantList{QStringLiteral("media")}};
+        auto layout = QVariantMap{
+            {QStringLiteral("left"),
+             QVariantList{QVariantList{QStringLiteral("focusedapp")}, QVariantList{QStringLiteral("media")}}},
+            {QStringLiteral("center"), QVariantList{QVariantList{QStringLiteral("clock")}}},
+            {QStringLiteral("right"),
+             QVariantList{QVariantList{QStringLiteral("placementmap"), QStringLiteral("power")}}},
+        };
         QVERIFY(store.setValue(QStringLiteral("barLayout"), layout));
         QVERIFY(store.moveWidget(QStringLiteral("placementmap"), QStringLiteral("left"), 1));
         QVariantList flattened;
@@ -702,6 +706,23 @@ private Q_SLOTS:
         QCOMPARE(flattened,
                  (QVariantList{QStringLiteral("focusedapp"), QStringLiteral("placementmap"), QStringLiteral("media")}));
     }
+    void drawerFusedPersistsRejectsInvalidAndSurvivesPresets()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("appearance.json"));
+        AppearanceStore store(path);
+        QCOMPARE(store.values().value(QStringLiteral("drawerFused")).toBool(), true);
+        QVERIFY(!store.setValue(QStringLiteral("drawerFused"), QStringLiteral("yes")));
+        QVERIFY(!store.setValue(QStringLiteral("drawerFused"), 1));
+        QCOMPARE(store.values().value(QStringLiteral("drawerFused")).toBool(), true);
+        QVERIFY(store.setValue(QStringLiteral("drawerFused"), false));
+        QCOMPARE(store.values().value(QStringLiteral("drawerFused")).toBool(), false);
+        QVERIFY(store.applyPreset(QStringLiteral("ember")));
+        QCOMPARE(store.values().value(QStringLiteral("drawerFused")).toBool(), false);
+        AppearanceStore reloaded(path);
+        QCOMPARE(reloaded.values().value(QStringLiteral("drawerFused")).toBool(), false);
+    }
+
     void failedWriteKeepsCurrentAppearance()
     {
         QTemporaryDir dir;

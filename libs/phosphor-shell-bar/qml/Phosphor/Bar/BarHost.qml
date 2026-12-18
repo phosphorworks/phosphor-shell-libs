@@ -1,9 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// Floating bar with registry-owned widgets and a bounded placement pane.
-// Surface geometry is rebuilt by ShellEngine when appearance dimensions change.
+// Floating bar and unified one-drawer host built on Phosphor.Design ShellBody.
+//
+// Every bar-anchored panel (quick settings, calendar, media, tray, system
+// stats, notifications, power, launcher, OSD, arrival toast, overflow widgets
+// and placement map) opens inside this single ShellBody drawer. Switching from
+// one chip to another moves and resizes the same drawer smoothly without
+// closing or creating another Wayland surface.
 
 import QtQuick
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 import Phosphor.Shell
@@ -12,31 +18,61 @@ import Phosphor.Shell as Shell
 PanelWindow {
     id: panel
 
+    focus: true
     edge: Appearance.bottom ? PanelWindow.Bottom : PanelWindow.Top
     panelLayer: PanelWindow.LayerTop
     // Reserve the floating band and its inset, keeping tiled windows clear.
     thickness: Tokens.bar_thickness
     alignment: PanelWindow.Fill
-    // Navigation keys work immediately, including when opened from a shortcut.
-    keyboardFocus: mapPaneOpen ? PanelWindow.Exclusive : PanelWindow.None
+    keyboardFocus: {
+        if (panel.mapPaneOpen || panel._overflowOpen)
+            return PanelWindow.Exclusive;
+        if (panel._hasDrawer && panel._effDrawerKeyboard)
+            return PanelWindow.Exclusive;
+        if (panel._hasDrawer && panel._effDrawerInteractive && panel._effDrawerDismissOnOutsideClick)
+            return PanelWindow.OnDemand;
+        return PanelWindow.None;
+    }
 
-    // ─── Pane (the bar-anchored popout) ─────────────────────────────────
-    //
-    // Content, mounted when `paneOpen` first goes true and kept.
+    // ─── Unified One-Drawer API ─────────────────────────────────────────
+    // Preferred atomic update surface:
+    //   { id, anchor, content, props, interactive, keyboard, dismissOnOutsideClick, revision }
+    // Updating drawerSpec swaps id, content, and props in one pass so
+    // chip-to-chip switches instantiate the new panel exactly once.
+    property var drawerSpec: null
+
+    property bool drawerFused: Appearance.drawerFused
+    property string drawerId: ""
+    property string drawerAnchor: ""
+    property Component drawerContent: null
+    property var drawerProps: ({})
+    property bool drawerInteractive: true
+    property bool drawerKeyboard: true
+    property bool drawerDismissOnOutsideClick: true
+    property int drawerRevision: 0
+
+    readonly property string _effDrawerId: panel.drawerSpec ? String(panel.drawerSpec.id || "") : panel.drawerId
+    readonly property string _effDrawerAnchor: panel.drawerSpec ? String(panel.drawerSpec.anchor || panel.drawerSpec.id || "") : panel.drawerAnchor
+    readonly property Component _effDrawerContent: panel.drawerSpec ? (panel.drawerSpec.content ?? null) : panel.drawerContent
+    readonly property var _effDrawerProps: panel.drawerSpec ? (panel.drawerSpec.props ?? ({})) : panel.drawerProps
+    readonly property bool _effDrawerInteractive: panel.drawerSpec ? (panel.drawerSpec.interactive !== undefined ? panel.drawerSpec.interactive : true) : panel.drawerInteractive
+    readonly property bool _effDrawerKeyboard: panel.drawerSpec ? (panel.drawerSpec.keyboard !== undefined ? panel.drawerSpec.keyboard : true) : panel.drawerKeyboard
+    readonly property bool _effDrawerDismissOnOutsideClick: panel.drawerSpec ? (panel.drawerSpec.dismissOnOutsideClick !== undefined ? panel.drawerSpec.dismissOnOutsideClick : true) : panel.drawerDismissOnOutsideClick
+
+    signal drawerCloseRequested
+    signal hiddenWidgetActivated(string widgetId)
+
+    readonly property bool narrow: panel.width > 0 && panel.width < 760
+
+    // ─── Legacy Pane API (kept for compatibility and tests) ─────────────
     property Component paneContent: null
     property bool paneOpen: false
-    // True when the open pane is an engine-placed toplevel: the inline
-    // pane stays down and the tether routes to `paneScreenRect`.
     property bool paneExternal: false
-    // Widget id whose chip the pane hangs under and the tether drops from.
     property string paneAnchor: "controlcenter"
     property int paneWidth: 380
     property int paneDepth: 460
 
     // ─── The map pane (the bar's own) ───────────────────────────────────
-    // Open when the map chip was long-pressed or right-clicked. Toggled
-    // by the chip; closed by the pane's own close row or by the host's
-    // pane opening.
     signal overviewRequested
     property bool mapPaneOpen: false
     function closeMapPane(restoreFocus: bool): void {
@@ -46,35 +82,70 @@ PanelWindow {
         if (restoreFocus && previous)
             panel.placementMap.activateNavigationWindow(previous.windowId);
     }
+
+    property bool _overflowOpen: false
+
+    function closeAnyDrawer(): void {
+        if (panel._overflowOpen)
+            panel._overflowOpen = false;
+        if (panel.mapPaneOpen)
+            panel.closeMapPane(false);
+        if (panel._effDrawerId !== "")
+            panel.drawerCloseRequested();
+    }
+
+    function _focusDrawer(): void {
+        if (panel.keyboardFocus === PanelWindow.None)
+            return;
+        if (panel._hasDrawer && panel._mountedDrawerItem && panel._effDrawerKeyboard) {
+            panel._mountedDrawerItem.forceActiveFocus();
+        } else if (panel._overflowOpen || panel.mapPaneOpen) {
+            panel.forceActiveFocus();
+        }
+    }
+
     Connections {
         target: panel.Window.window
         function onActiveChanged(): void {
-            if (panel.mapPaneOpen && !panel.Window.window.active)
+            if (!panel.Window.window)
+                return;
+            if (panel.Window.window.active) {
+                if (panel._shellBodyOpen)
+                    Qt.callLater(panel._focusDrawer);
+                return;
+            }
+            if (panel.mapPaneOpen)
                 panel.mapPaneOpen = false;
+            if (panel._overflowOpen)
+                panel._overflowOpen = false;
+            if (panel._hasDrawer && panel._effDrawerDismissOnOutsideClick)
+                panel.drawerCloseRequested();
         }
     }
-    // Opened on its menu section (a right-click).
+
     property bool mapPaneMenuFocused: false
     property int mapPaneWidth: 700
-    readonly property rect mapBlurRect: mapPaneOpen ? Qt.rect(pane.x, pane.y, pane.width, pane.height) : Qt.rect(0, 0, 0, 0)
+    readonly property rect mapBlurRect: panel._shellBodyOpen ? panel._drawerScreenRect : Qt.rect(0, 0, 0, 0)
 
-    // What the pane machinery below actually shows: the host's pane, or
-    // the map pane when that is the one open.
+    readonly property bool _hasDrawer: panel._effDrawerId !== "" && panel._effDrawerContent !== null
     readonly property bool _paneOpenEff: panel.paneOpen || panel.mapPaneOpen
     readonly property bool _paneExternalEff: panel.mapPaneOpen ? false : panel.paneExternal
     readonly property string _paneAnchorEff: panel.mapPaneOpen ? "placementmap" : panel.paneAnchor
-    // Keep the map width through its close animation. `mapPaneOpen` drops
-    // before the inline surface is gone, so using it here would make the
-    // map abruptly adopt the narrower host-pane width on the way out.
     readonly property int _paneWidthEff: panel._mapPaneDisplayed ? panel.mapPaneWidth : panel.paneWidth
+    readonly property bool _inlinePaneOpen: panel._paneOpenEff && !panel._paneExternalEff
+    readonly property bool _shellBodyOpen: panel._hasDrawer || panel._overflowOpen || panel._inlinePaneOpen
 
-    // The map chip, once its slot has mounted it, for the expand request
-    // and the urgency thickening.
-    readonly property Item _mapWidget: {
+    function _cellFor(id: string): Item {
         void leftSlot.mountedCount;
         void centerSlot.mountedCount;
         void rightSlot.mountedCount;
-        const c = leftSlot.cellFor("placementmap") || centerSlot.cellFor("placementmap") || rightSlot.cellFor("placementmap");
+        if (!id)
+            return null;
+        return leftSlot.cellFor(id) || centerSlot.cellFor(id) || rightSlot.cellFor(id);
+    }
+
+    readonly property Item _mapWidget: {
+        const c = panel._cellFor("placementmap");
         return c && c.widget ? c.widget : null;
     }
 
@@ -84,34 +155,44 @@ PanelWindow {
         panel.overviewRequested();
     }
 
-    Binding {
-        target: rightSlot.cellFor("clock")?.widget ?? centerSlot.cellFor("clock")?.widget ?? leftSlot.cellFor("clock")?.widget ?? null
-        property: "expanded"
-        value: BarRegistry.openPanelId === "clock"
-        when: target !== null
-    }
-    Binding {
-        target: {
-            void leftSlot.mountedCount;
-            void centerSlot.mountedCount;
-            void rightSlot.mountedCount;
-            return rightSlot.cellFor("tray")?.widget ?? centerSlot.cellFor("tray")?.widget ?? leftSlot.cellFor("tray")?.widget ?? null;
-        }
-        property: "expanded"
-        value: BarRegistry.openPanelId === "tray"
-        when: target !== null
-    }
+    readonly property QtObject _barRegistry: typeof BarRegistry !== "undefined" ? BarRegistry : null
+    readonly property string _activePanelId: panel._hasDrawer ? panel._effDrawerId : (panel._panelOpenHere && panel._barRegistry ? panel._barRegistry.openPanelId : "")
 
     Binding {
-        target: {
-            void leftSlot.mountedCount;
-            void centerSlot.mountedCount;
-            void rightSlot.mountedCount;
-            return rightSlot.cellFor("controlcenter")?.widget ?? centerSlot.cellFor("controlcenter")?.widget ?? leftSlot.cellFor("controlcenter")?.widget ?? null;
-        }
+        target: panel._cellFor("clock")?.widget ?? null
+        property: "expanded"
+        value: panel._activePanelId === "clock"
+        when: target !== null && target.expanded !== undefined
+    }
+    Binding {
+        target: panel._cellFor("tray")?.widget ?? null
+        property: "expanded"
+        value: panel._activePanelId === "tray"
+        when: target !== null && target.expanded !== undefined
+    }
+    Binding {
+        target: panel._cellFor("systemmetrics")?.widget ?? null
+        property: "expanded"
+        value: panel._activePanelId === "systemmetrics"
+        when: target !== null && target.expanded !== undefined
+    }
+    Binding {
+        target: panel._cellFor("notification")?.widget ?? null
+        property: "expanded"
+        value: panel._activePanelId === "notification"
+        when: target !== null && target.expanded !== undefined
+    }
+    Binding {
+        target: panel._cellFor("power")?.widget ?? null
+        property: "expanded"
+        value: panel._activePanelId === "power"
+        when: target !== null && target.expanded !== undefined
+    }
+    Binding {
+        target: panel._cellFor("controlcenter")?.widget ?? null
         property: "quickSettingsOpen"
-        value: BarRegistry.openPanelId === "controlcenter" && panel._panelOpenHere
-        when: target !== null
+        value: panel._activePanelId === "controlcenter" && (panel._hasDrawer || panel._panelOpenHere)
+        when: target !== null && target.quickSettingsOpen !== undefined
     }
 
     Connections {
@@ -122,13 +203,15 @@ PanelWindow {
                 panel.requestOverview();
                 return;
             }
-            // One pane per screen: the host's pane wins while it is up.
             if (panel.paneOpen)
                 return;
             if (panel.mapPaneOpen && !menu) {
                 panel.closeMapPane(true);
                 return;
             }
+            if (panel._effDrawerId !== "")
+                panel.drawerCloseRequested();
+            panel._overflowOpen = false;
             panel.mapPaneMenuFocused = menu;
             panel.mapPaneOpen = true;
         }
@@ -141,24 +224,11 @@ PanelWindow {
         when: panel._mapWidget !== null && panel._mapWidget.expanded !== undefined
     }
 
-    // The band, for a host that requests compositor effects behind it
-    // (phosphor-glass is real backdrop blur under the navy tint, and only
-    // the compositor can blur what is behind a surface).
-    readonly property Item bandItem: band
-    // The surface pack on the band: the host's decoration
-    // Component, instantiated over the band with `shell.phosphor.bar`.
+    // Geometry anchor for compositor blur behind the bar band.
+    readonly property Item bandItem: bandAnchor
     property Component decoration: null
-    readonly property rect bandRect: Qt.rect(band.x, band.y, band.width, band.height)
+    readonly property rect bandRect: shellBody.bar
 
-    // Where the engine put the external pane, in this screen's pixels, or
-    // an empty rect while unknown. A Wayland client is never told where
-    // its toplevel went, so the bar reads it off the placement map: the
-    // engines focus a window they place, and the cell that BECOMES focused
-    // after the pane opens is the pane's (a tile or column of its own, or
-    // the zone it snapped into). Latched once per open; the rect then
-    // follows the cell as the map changes (a scrolled strip, a reflow).
-    // A pane that landed in the cell that was already focused never
-    // changes focus, so it is not located and the tether drops straight.
     readonly property rect paneScreenRect: {
         void panel._mapEpoch;
         if (!panel._paneExternalEff || !panel._paneOpenEff || panel._paneCellId === "" || !panel.placementMap)
@@ -169,26 +239,66 @@ PanelWindow {
     property string _focusAtOpen: ""
     property int _mapEpoch: 0
 
-    // Re-capture the focus latch for whatever pane is showing now. This has to
-    // run on every edge that changes WHICH pane is up, not only on
-    // `_paneOpenEff`: on a map-pane -> host-pane swap the surface stays up so
-    // `_paneOpenEff` never moves, and the external pane would otherwise start
-    // life holding the focus captured when the MAP pane opened and latch the
-    // wrong cell on its first `changed()`.
     function _recaptureFocusLatch(): void {
         panel._paneCellId = "";
         panel._focusAtOpen = panel._paneOpenEff && panel.placementMap ? panel.placementMap.focusedCellId() : "";
     }
 
     on_PaneOpenEffChanged: panel._recaptureFocusLatch()
-    // A second pane replaces the first: the host's pane opening
-    // closes the map pane.
     onPaneOpenChanged: {
-        if (panel.paneOpen)
+        if (panel.paneOpen) {
             panel.mapPaneOpen = false;
+            panel._overflowOpen = false;
+            panel._syncMountedDrawer();
+        }
         panel._recaptureFocusLatch();
     }
+    onMapPaneOpenChanged: {
+        if (panel.mapPaneOpen)
+            panel._syncMountedDrawer();
+    }
+    on_OverflowOpenChanged: {
+        if (panel._overflowOpen) {
+            panel._syncMountedDrawer();
+            Qt.callLater(panel._focusDrawer);
+        }
+    }
     onPaneExternalChanged: panel._recaptureFocusLatch()
+
+    onDrawerSpecChanged: {
+        if (panel.drawerSpec && panel.drawerSpec.id) {
+            panel._overflowOpen = false;
+            if (panel.mapPaneOpen)
+                panel.mapPaneOpen = false;
+        }
+        panel._syncMountedDrawer();
+    }
+    onDrawerIdChanged: {
+        if (panel.drawerSpec)
+            return;
+        if (panel.drawerId !== "") {
+            panel._overflowOpen = false;
+            if (panel.mapPaneOpen)
+                panel.mapPaneOpen = false;
+        }
+        panel._syncMountedDrawer();
+    }
+    onDrawerContentChanged: {
+        if (!panel.drawerSpec)
+            panel._syncMountedDrawer();
+    }
+    onDrawerPropsChanged: {
+        if (panel.drawerSpec)
+            return;
+        if (!panel._mountedDrawerItem && panel.drawerId !== "" && panel.drawerContent)
+            panel._syncMountedDrawer();
+        else
+            panel._applyDrawerProps();
+    }
+    onDrawerRevisionChanged: {
+        if (!panel.drawerSpec)
+            panel._applyDrawerProps();
+    }
 
     Connections {
         target: panel.placementMap
@@ -202,43 +312,20 @@ PanelWindow {
                 panel._paneCellId = focused;
         }
     }
-    // What the pane can take on THIS output: the requested depth or what is
-    // left below the bar, whichever is less, so a short display never gets
-    // a surface the compositor clips.
+
+    // Reserve the full screen depth beyond the bar so no drawer is clipped and
+    // outside-click dismissal covers the whole output. Costs nothing while
+    // closed because explicit inputRegion restricts hit-testing to bandRect.
     readonly property int _usablePaneDepth: {
-        const available = (panel.screen ? panel.screen.geometry.height : 0) - Tokens.bar_thickness - 40;
-        return available > 0 ? Math.min(Math.max(panel.paneDepth, 720), available) : panel.paneDepth;
+        const available = (panel.screen ? panel.screen.geometry.height : 0) - Tokens.bar_thickness;
+        return available > 0 ? available : Math.max(panel.paneDepth, 720);
     }
-    // Surface reserved below the band for the pane. Reserved ONCE at
-    // materialization: ShellEngine snapshots `thickness + shadowSize` when
-    // it creates the layer surface and never resizes it. Costs nothing
-    // while closed: the strip is transparent and outside the input region.
     property int paneReserve: panel._usablePaneDepth
 
-    // Emitted when the pane has finished closing; nothing is on screen.
     signal paneClosed
 
-    // Open/close progress, 0..1. Everything in the pane derives from it so
-    // one animation carries the whole choreography: tether drops
-    // first, content enters after, and on close the content leaves first
-    // and the tether retracts.
     property real _paneProgress: panel._paneOpenEff ? 1 : 0
-
-    // A transient's tether. The pane state above only ever describes the
-    // engine-placed pane; a transient is a layer surface the shell composes
-    // and the bar never sees it, so the shell names the chip that owns it
-    // (BarRegistry.openPanelId) and this drops a wire from that chip to the
-    // band's edge. PaneTether already handles an unlocated surface that way
-    // — it is the same wire, just without a rect to run along.
-    readonly property bool _panelOpenHere: BarRegistry.openPanelId !== "" && BarRegistry.openPanelAnchorX >= 0 && (BarRegistry.openPanelScreen === "" || !panel.screen || BarRegistry.openPanelScreen === panel.screen.name)
-    property real _panelProgress: panel._panelOpenHere ? 1 : 0
-
-    Behavior on _panelProgress {
-        NumberAnimation {
-            duration: panel._panelOpenHere ? Motion.duration_reveal : Motion.duration_dismiss
-            easing: panel._panelOpenHere ? Motion.reveal : Motion.release
-        }
-    }
+    readonly property bool _panelOpenHere: panel._barRegistry !== null && panel._barRegistry.openPanelId !== "" && panel._barRegistry.openPanelAnchorX >= 0 && (panel._barRegistry.openPanelScreen === "" || !panel.screen || panel._barRegistry.openPanelScreen === panel.screen.name)
 
     Behavior on _paneProgress {
         NumberAnimation {
@@ -253,237 +340,18 @@ PanelWindow {
 
     shadowSize: panel.paneReserve
 
-    // Input region covers the pane only while it is open or in flight.
-    // Quantized, so a NumberAnimation does not issue a Wayland input-region
-    // update per frame. `thickness` is deliberately not widened: that is
-    // the exclusive zone, and growing it would shove tiled windows.
-    // An external pane takes its own input on its own surface; the strip
-    // below the band then only carries the tether, which is not clickable.
-    interactiveThickness: panel._paneProgress > 0.01 && !panel._paneExternalEff ? Tokens.bar_thickness + panel._usablePaneDepth : 0
-
-    // Bar layout: each slot is a list of groups; each group is an array of
-    // widget ids separated from its neighbors by a hairline.
-    // Compare the layout value before replacing delegate models. Theme or
-    // tray preference changes must not destroy the widgets anchoring popups.
-    readonly property string _leftGroupsJson: JSON.stringify(Appearance.settings.barLayout.left.map(group => group.filter(id => panel.width >= 1100 || (id !== "focusedapp" && id !== "media"))).filter(group => group.length))
-    readonly property string _centerGroupsJson: JSON.stringify(Appearance.settings.barLayout.center.map(group => group.filter(id => panel.width >= 1100 || (id !== "focusedapp" && id !== "media"))).filter(group => group.length))
-    readonly property string _rightGroupsJson: JSON.stringify(Appearance.settings.barLayout.right.map(group => group.filter(id => panel.width >= 1100 || (id !== "focusedapp" && id !== "media"))).filter(group => group.length))
+    // Keep all configured widgets mounted so BarRegion can fold overflow into
+    // a single overflow chip and narrow mode hides only text labels.
+    readonly property string _leftGroupsJson: JSON.stringify(Appearance.settings.barLayout.left.filter(group => group.length))
+    readonly property string _centerGroupsJson: JSON.stringify(Appearance.settings.barLayout.center.filter(group => group.length))
+    readonly property string _rightGroupsJson: JSON.stringify(Appearance.settings.barLayout.right.filter(group => group.length))
     property var leftGroups: JSON.parse(_leftGroupsJson)
     property var centerGroups: JSON.parse(_centerGroupsJson)
     property var rightGroups: JSON.parse(_rightGroupsJson)
 
-    // This screen's placement map, shared by the rail (which binds its
-    // slice to the strip on a scrolling screen) and the map widget.
     readonly property var placementMap: panel.screen ? PlacementMap.forScreen(panel.screen.name) : null
-    readonly property bool _scrolling: panel.placementMap ? panel.placementMap.mode === 2 : false
-    readonly property var _lens: panel.placementMap && panel._scrolling ? panel.placementMap.lens : null
+    readonly property Item _anchorCell: panel._cellFor(panel._paneAnchorEff)
 
-    // Floating bar. Its transparent inset stays outside the input region.
-    ShellSurface {
-        id: band
-        property bool shaderAnchor: true
-        x: Appearance.barInset
-        y: Appearance.bottom ? panel.height - Appearance.barOffset - Appearance.barHeight : Appearance.barOffset
-        width: panel.width - 2 * Appearance.barInset
-        height: Appearance.barHeight
-        accented: true
-        barSurface: true
-        radius: Appearance.stage ? Appearance.radius : Appearance.radius * 0.65
-    }
-    inputRegion: {
-        const areas = [panel.bandRect];
-        if (pane.visible && pane.enabled)
-            areas.push(Qt.rect(pane.x, pane.y, pane.width, pane.height));
-        return areas;
-    }
-
-    // The band's pack, between the band and everything drawn on it.
-    DecorationSlot {
-        anchors.fill: parent
-        component: panel.decoration
-        contentItem: band
-        surfacePath: "shell.phosphor.bar"
-    }
-
-    // ─── The rail ───────────────────────────────────────────────────────
-    SpectrumRail {
-        id: rail
-        visible: false
-
-        x: band.x + band.radius
-        y: band.y
-        width: band.width - 2 * band.radius
-        gleam: Appearance.glow && Appearance.motion
-        // Bound axis on a scrolling screen: the rail shows the same slice
-        // of the strip's gradient as the lens. The lens is the
-        // viewport's fraction of the strip from Scrolling.stripModelJson,
-        // so it narrows as columns pile up off screen; against an older
-        // daemon the visible-cut fallback gives a full-width lens.
-        sliceStart: panel._lens ? (panel._lens.vertical ? panel._lens.y : panel._lens.x) ?? 0 : 0
-        sliceEnd: panel._lens ? sliceStart + ((panel._lens.vertical ? panel._lens.h : panel._lens.w) ?? 1) : 1
-    }
-
-    // Overflow ends: on a scrolling screen with columns beyond an edge the
-    // rail brightens and thickens over the last 48 px on that side.
-    Repeater {
-        model: 2
-        delegate: Rectangle {
-            required property int index
-            readonly property bool _left: index === 0
-            readonly property int _count: panel.placementMap ? (_left ? panel.placementMap.overflowLeft : panel.placementMap.overflowRight) : 0
-            visible: false
-            x: _left ? band.x + band.radius : band.x + band.width - band.radius - width
-            y: rail.y
-            width: 48
-            height: Tokens.rail_thickness + 1
-            color: Spectrum.at(_left ? Math.max(0, rail.sliceStart - 0.05) : Math.min(1, rail.sliceEnd + 0.05))
-        }
-    }
-
-    // Hover highlight: the rail segment above a hovered chip at full
-    // opacity, the same gradient sampled at the same x.
-    Item {
-        id: railHighlight
-        y: rail.y
-
-        readonly property Item _cell: leftSlot.hoveredCell || centerSlot.hoveredCell || rightSlot.hoveredCell || _anchorCell
-        readonly property Item _anchorCell: panel._paneProgress > 0.01 ? panel._anchorCell : null
-        readonly property real _x: {
-            panel._trackCell(_cell);
-            return _cell ? _cell.mapToItem(panel.contentItem, 0, 0).x : 0;
-        }
-        readonly property real _w: _cell ? _cell.width : 0
-
-        visible: _cell !== null
-        x: _x
-        width: _w
-        height: Tokens.rail_thickness
-        clip: true
-
-        SpectrumRail {
-            x: -railHighlight._x
-            width: panel.width
-            height: Tokens.rail_thickness
-            opacity: 1
-            sliceStart: rail.sliceStart
-            sliceEnd: rail.sliceEnd
-        }
-    }
-
-    // Urgency: while any cell on the map demands attention, the rail over
-    // the map chip thickens 2 → 4 px in white, entering over
-    // 200 ms into the band (never into the screen) and pulsing 0.4 → 1.0
-    // at 1.2 s with the cell. Steady under reduced motion. Releases when
-    // clear.
-    Rectangle {
-        id: railUrgency
-
-        readonly property Item _cell: {
-            void leftSlot.mountedCount;
-            void centerSlot.mountedCount;
-            void rightSlot.mountedCount;
-            return leftSlot.cellFor("placementmap") || centerSlot.cellFor("placementmap") || rightSlot.cellFor("placementmap");
-        }
-        readonly property bool active: panel._mapWidget !== null && panel._mapWidget.urgent === true && _cell !== null
-        property real pulse: 1
-
-        visible: height > 0 && _cell !== null
-        x: {
-            panel._trackCell(_cell);
-            return _cell ? _cell.mapToItem(panel.contentItem, 0, 0).x : 0;
-        }
-        y: rail.y
-        width: _cell ? _cell.width : 0
-        height: active ? Tokens.rail_thickness * 2 : 0
-        color: Spectrum.focus
-        opacity: active ? pulse : 0
-
-        Behavior on height {
-            NumberAnimation {
-                duration: railUrgency.active ? Motion.duration_short_4 : Motion.duration_release
-                easing: railUrgency.active ? Motion.reveal : Motion.release
-            }
-        }
-        Behavior on opacity {
-            NumberAnimation {
-                duration: Motion.duration_release
-                easing: Motion.release
-            }
-        }
-        SequentialAnimation on pulse {
-            running: railUrgency.active && !Motion.reducedMotion
-            loops: Animation.Infinite
-            NumberAnimation {
-                from: 0.4
-                to: 1.0
-                duration: 600
-                easing: Motion.decelerated
-            }
-            NumberAnimation {
-                from: 1.0
-                to: 0.4
-                duration: 600
-                easing: Motion.accelerated
-            }
-            onRunningChanged: {
-                if (!running)
-                    railUrgency.pulse = 1;
-            }
-        }
-    }
-
-    // ─── Slots ──────────────────────────────────────────────────────────
-    BarRegion {
-        id: leftSlot
-
-        anchors.left: parent.left
-        anchors.leftMargin: Appearance.barInset + 12
-        anchors.verticalCenter: band.verticalCenter
-        maximumWidth: Math.max(0, (panel.width - centerSlot.width) / 2 - Appearance.barInset - 24)
-        groups: panel.leftGroups
-        registry: BarRegistry
-        screenWidth: panel.width
-        screenName: panel.screen ? panel.screen.name : ""
-    }
-
-    BarRegion {
-        id: centerSlot
-
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.verticalCenter: band.verticalCenter
-        maximumWidth: Math.max(0, panel.width * 0.32 - Appearance.barInset)
-        groups: panel.centerGroups
-        registry: BarRegistry
-        screenWidth: panel.width
-        screenName: panel.screen ? panel.screen.name : ""
-    }
-
-    BarRegion {
-        id: rightSlot
-
-        anchors.right: parent.right
-        anchors.rightMargin: Appearance.barInset + 12
-        anchors.verticalCenter: band.verticalCenter
-        maximumWidth: Math.max(0, (panel.width - centerSlot.width) / 2 - Appearance.barInset - 24)
-        groups: panel.rightGroups
-        registry: BarRegistry
-        screenWidth: panel.width
-        screenName: panel.screen ? panel.screen.name : ""
-    }
-
-    // ─── Pane geometry ──────────────────────────────────────────────────
-    // The anchor chip, looked up across the slots. Re-evaluated as cells
-    // mount (each slot bumps `mountedCount`).
-    readonly property Item _anchorCell: {
-        void leftSlot.mountedCount;
-        void centerSlot.mountedCount;
-        void rightSlot.mountedCount;
-        return leftSlot.cellFor(panel._paneAnchorEff) || centerSlot.cellFor(panel._paneAnchorEff) || rightSlot.cellFor(panel._paneAnchorEff);
-    }
-    // mapToItem registers no binding dependency, so anything that follows a
-    // chip reads the chip's own geometry chain first: its x and width, its
-    // row's, and the slots' (a clock that grows re-lays out every chip in
-    // its slot, and the center slot moves with its width).
     function _trackCell(c: Item): void {
         void panel.width;
         void leftSlot.scrollOffset;
@@ -504,142 +372,430 @@ PanelWindow {
             void c.parent.width;
         }
     }
-    readonly property real _anchorCenterX: {
-        const c = panel._anchorCell;
-        panel._trackCell(c);
-        if (!c)
-            return panel.width / 2;
-        return c.mapToItem(panel.contentItem, 0, 0).x + c.width / 2;
-    }
-    // The anchor chip's rect in the bar's own coordinates, which are the
-    // screen's (the bar sits at the screen's top-left). Empty until the
-    // chip has mounted. A host reports it to the pane transport, which
-    // asks the engine for the zone nearest the chip.
+
     readonly property rect paneAnchorRect: {
         const c = panel._anchorCell;
         panel._trackCell(c);
         if (!c || c.width <= 0)
             return Qt.rect(0, 0, 0, 0);
-        const p = c.mapToItem(panel.contentItem, 0, 0);
+        const p = c.mapToItem(shellBody, 0, 0);
         return Qt.rect(p.x, p.y, c.width, c.height);
     }
-    readonly property real _paneW: Math.min(panel._paneWidthEff, panel.width - 2 * Appearance.gap)
-    // Keep the map pane's geometry latched while its close animation is in
-    // flight. `mapPaneOpen` is cleared synchronously when the close starts,
-    // but the surface remains visible until `_paneProgress` reaches zero.
-    // Using the kept Loader state here prevents the pane from re-evaluating
-    // as a bar-anchored host pane for the final frames (which made it jump
-    // to the right before disappearing).
+
     readonly property bool _mapPaneDisplayed: mapContent.showing
-    // The map pane is as deep as its content; the host's pane takes the
-    // reserved depth. Keep the map content height through close as well as
-    // open so the collapsing surface does not resize underneath it.
-    readonly property int _paneDepthEff: panel._mapPaneDisplayed && mapContent.item && mapContent.item.implicitHeight > 0 ? Math.min(panel._usablePaneDepth, Math.round(mapContent.item.implicitHeight)) : panel._usablePaneDepth
-    // Center the map pane while it is displayed (including its close
-    // animation). A host pane remains right-aligned under its chip.
-    readonly property real _paneX: panel._mapPaneDisplayed ? Math.round((panel.width - panel._paneW) / 2) : Math.max(Appearance.gap, Math.min(panel.width - panel._paneW - Appearance.gap, panel._anchorCenterX + Tokens.spacing_l - panel._paneW))
-    readonly property real _paneT: Spectrum.tForX(panel._paneX + panel._paneW / 2, panel.width)
 
-    // The tether: rail hue at the chip's x, dropping from the rail to the
-    // pane's top edge. First to arrive, last to leave. For an external
-    // pane it runs along the rail to the pane's x when the pane is not
-    // under the chip, and drops to the pane's top edge (which lies in the
-    // surface strip reserved below the band); for the inline pane, and
-    // for an external pane not yet located, it drops to the band's edge.
-    PaneTether {
-        id: tether
-        visible: false
-
-        anchors.fill: parent
-        anchorX: panel._anchorCenterX
-        paneRect: panel.paneScreenRect
-        screenWidth: panel.width
-        progress: panel._paneProgress
-        sliceStart: rail.sliceStart
-        sliceEnd: rail.sliceEnd
+    // Source chip for ShellBody: switches smoothly when active chip changes.
+    readonly property Item _drawerSourceItem: {
+        if (panel._overflowOpen)
+            return rightSlot.moreChip;
+        if (panel.mapPaneOpen)
+            return panel._cellFor("placementmap") || bandAnchor;
+        if (panel._hasDrawer) {
+            const targetId = panel._effDrawerAnchor !== "" ? panel._effDrawerAnchor : panel._effDrawerId;
+            if (rightSlot.hiddenIds.indexOf(targetId) >= 0)
+                return rightSlot.moreChip;
+            const c = panel._cellFor(targetId);
+            if (c && c.visible && c.width > 0)
+                return c;
+            return panel._cellFor("controlcenter") || bandAnchor;
+        }
+        if (panel._inlinePaneOpen)
+            return panel._cellFor(panel._paneAnchorEff) || bandAnchor;
+        return panel._lastDrawerSource || panel._cellFor("controlcenter") || bandAnchor;
+    }
+    property Item _lastDrawerSource: null
+    on_DrawerSourceItemChanged: {
+        if (panel._shellBodyOpen && panel._drawerSourceItem)
+            panel._lastDrawerSource = panel._drawerSourceItem;
     }
 
-    // The transient's tether. Its own instance rather than a shared one
-    // because the two can be up at once — a status panel over the pane —
-    // and they hang from different chips.
-    PaneTether {
-        id: panelTether
-        visible: false
+    // Mounted drawer item lifecycle (supports required properties on panels).
+    property Item _mountedDrawerItem: null
+    property string _mountedDrawerId: ""
+    property Component _mountedDrawerComp: null
+    property real _latchedWidth: 0
+    property real _latchedHeight: 0
 
-        anchors.fill: parent
-        anchorX: BarRegistry.openPanelAnchorX
-        screenWidth: panel.width
-        progress: panel._panelProgress
-        sliceStart: rail.sliceStart
-        sliceEnd: rail.sliceEnd
+    function _destroyMountedDrawer(): void {
+        if (panel._mountedDrawerItem) {
+            const old = panel._mountedDrawerItem;
+            panel._mountedDrawerItem = null;
+            old.visible = false;
+            old.destroy();
+        }
+        panel._mountedDrawerId = "";
+        panel._mountedDrawerComp = null;
     }
 
-    Rectangle {
-        x: Math.round(panel.width / 2) - 1
-        y: Appearance.bottom ? band.y - 14 : band.y + band.height + 2
-        width: 2
-        height: 12
-        color: Appearance.accent
-        visible: panel.mapPaneOpen
-        opacity: panel._paneProgress
+    function _currentDrawerId(): string {
+        return panel.drawerSpec ? String(panel.drawerSpec.id || "") : panel.drawerId;
     }
 
-    // The pane.
+    function _currentDrawerContent(): Component {
+        return panel.drawerSpec ? (panel.drawerSpec.content ?? null) : panel.drawerContent;
+    }
+
+    function _currentDrawerProps(): var {
+        return panel.drawerSpec ? (panel.drawerSpec.props ?? ({})) : panel.drawerProps;
+    }
+
+    function _applyDrawerProps(): void {
+        const item = panel._mountedDrawerItem;
+        const props = panel._currentDrawerProps();
+        if (!item || !props)
+            return;
+        for (const key in props) {
+            if (item[key] !== undefined)
+                item[key] = props[key];
+        }
+    }
+
+    function _syncMountedDrawer(): void {
+        const id = panel._currentDrawerId();
+        const comp = panel._currentDrawerContent();
+        if (id === "" || !comp) {
+            // Destroy immediately if the drawer is already closed or another
+            // built-in view (overflow, map, legacy pane) took over the surface.
+            if (shellBody.drawerHeight <= 0.5 || panel._overflowOpen || panel.mapPaneOpen || panel.paneOpen)
+                panel._destroyMountedDrawer();
+            return;
+        }
+        if (panel._mountedDrawerItem && panel._mountedDrawerId === id && panel._mountedDrawerComp === comp) {
+            panel._applyDrawerProps();
+            return;
+        }
+        panel._destroyMountedDrawer();
+        const rawProps = panel._currentDrawerProps();
+        const props = rawProps ? Object.assign({}, rawProps) : {};
+        const created = comp.createObject(drawerItemHost, props);
+        if (!created) {
+            console.warn("BarHost: failed to create drawer content for", id, comp.errorString());
+            return;
+        }
+        if (created.inDrawer !== undefined)
+            created.inDrawer = true;
+        created.width = Qt.binding(() => drawerItemHost.width);
+        created.height = Qt.binding(() => drawerItemHost.height);
+        if (created.closeRequested && typeof created.closeRequested.connect === "function")
+            created.closeRequested.connect(panel.drawerCloseRequested);
+        panel._mountedDrawerItem = created;
+        panel._mountedDrawerId = id;
+        panel._mountedDrawerComp = comp;
+        if (shellBody.drawerHeight > 0.5)
+            Qt.callLater(panel._focusDrawer);
+    }
+
+    readonly property real _rawDrawerW: {
+        if (panel._overflowOpen)
+            return overflowList.width;
+        if (panel.mapPaneOpen || panel._mapPaneDisplayed)
+            return panel.mapPaneWidth;
+        if (panel._hasDrawer && panel._mountedDrawerItem) {
+            const w = panel._mountedDrawerItem.implicitWidth > 0 ? panel._mountedDrawerItem.implicitWidth : panel._mountedDrawerItem.width;
+            return w > 0 ? w : panel.paneWidth;
+        }
+        if (panel._inlinePaneOpen)
+            return panel.paneWidth;
+        return panel._latchedWidth;
+    }
+    readonly property real _rawDrawerH: {
+        if (panel._overflowOpen)
+            return overflowList.implicitHeight;
+        if (panel.mapPaneOpen || panel._mapPaneDisplayed)
+            return mapContent.item && mapContent.item.implicitHeight > 0 ? mapContent.item.implicitHeight : 360;
+        if (panel._hasDrawer && panel._mountedDrawerItem) {
+            const h = panel._mountedDrawerItem.implicitHeight > 0 ? panel._mountedDrawerItem.implicitHeight : panel._mountedDrawerItem.height;
+            return h > 0 ? h : 200;
+        }
+        if (panel._inlinePaneOpen)
+            return Math.min(panel.paneDepth, panel._usablePaneDepth);
+        return panel._latchedHeight;
+    }
+    readonly property real _drawerContentWidth: {
+        const cap = Math.max(120, panel.width - 2 * Design.Metrics.pad);
+        return panel._rawDrawerW > 0 ? Math.min(panel._rawDrawerW, cap) : 0;
+    }
+    readonly property real _drawerContentHeight: {
+        const cap = Math.max(80, panel._usablePaneDepth - Design.Metrics.surfaceGap - Design.Metrics.pad);
+        return panel._rawDrawerH > 0 ? Math.min(panel._rawDrawerH, cap) : 0;
+    }
+
+    on_DrawerContentWidthChanged: {
+        if (panel._shellBodyOpen && panel._drawerContentWidth > 0)
+            panel._latchedWidth = panel._drawerContentWidth;
+    }
+    on_DrawerContentHeightChanged: {
+        if (panel._shellBodyOpen && panel._drawerContentHeight > 0)
+            panel._latchedHeight = panel._drawerContentHeight;
+    }
+
+    readonly property rect _drawerScreenRect: {
+        const b = shellBody.bar;
+        if (!panel._shellBodyOpen || panel._drawerContentWidth <= 0 || panel._drawerContentHeight <= 0)
+            return Qt.rect(0, 0, 0, 0);
+        const gap = panel.drawerFused ? 0 : Design.Metrics.surfaceGap;
+        const src = panel._drawerSourceItem;
+        panel._trackCell(src);
+        const srcCenter = src ? shellBody.mapFromItem(src, src.width / 2, 0).x : panel.width / 2;
+        const w = panel._drawerContentWidth;
+        const h = panel._drawerContentHeight;
+        const least = panel.drawerFused ? b.x + 30 : Design.Metrics.pad;
+        const most = panel.drawerFused ? b.x + b.width - 30 - w : panel.width - Design.Metrics.pad - w;
+        const x = most < least ? (panel.width - w) / 2 : Math.max(least, Math.min(most, srcCenter - w / 2));
+        const y = Appearance.bottom ? b.y - gap - h : b.y + b.height + gap;
+        return Qt.rect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    }
+
+    // Input region (replaces PanelWindow's interactiveThickness band directly):
+    // - Closed or click-through OSD: only the bar band accepts clicks.
+    // - Non-modal toast: bar band + toast card accept clicks.
+    // - User-opened drawer: full output surface so clicking anywhere outside
+    //   dismisses the drawer cleanly.
+    inputRegion: {
+        if (!panel._shellBodyOpen)
+            return [panel.bandRect];
+        if (panel._hasDrawer && !panel._effDrawerInteractive)
+            return [panel.bandRect];
+        if (panel._hasDrawer && !panel._effDrawerDismissOnOutsideClick) {
+            const r = panel._drawerScreenRect;
+            return r.width > 0 && r.height > 0 ? [panel.bandRect, r] : [panel.bandRect];
+        }
+        return [Qt.rect(0, 0, panel.width, panel.height)];
+    }
+
+    function _pointInRect(p: point, r: rect): bool {
+        return r.width > 0 && r.height > 0 && p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height;
+    }
+
+    // Transparent dismiss backdrop behind ShellBody for outside clicks.
+    // Guards against taps inside the bar band or open drawer bounds.
     Item {
-        id: pane
+        id: dismissBackdrop
 
-        x: panel._paneX
-        y: Appearance.bottom ? band.y - 14 - height : band.y + band.height + 14
-        width: panel._paneW
-        height: Math.max(0, panel._paneDepthEff * Math.max(0, Math.min(1, (panel._paneProgress - 0.2) / 0.8)))
-        clip: false
-        // Never for an external pane: the toplevel is the pane then.
-        visible: height > 0 && !panel._paneExternalEff
-        // Gate input the instant a close starts: an opacity-0 Item is still
-        // hit-testable, and the collapse outlasts the fade.
-        enabled: panel._paneOpenEff && !panel._paneExternalEff
+        objectName: "drawerDismissBackdrop"
+        anchors.fill: parent
+        visible: panel._shellBodyOpen && (!panel._hasDrawer || (panel._effDrawerInteractive && panel._effDrawerDismissOnOutsideClick))
 
-        ShellSurface {
-            anchors.fill: parent
-            railT: panel._paneT
-            accented: panel.mapPaneOpen
+        TapHandler {
+            onTapped: eventPoint => {
+                const pos = eventPoint.position;
+                if (panel._pointInRect(pos, panel.bandRect) || panel._pointInRect(pos, panel._drawerScreenRect))
+                    return;
+                panel.closeAnyDrawer();
+            }
+        }
+    }
+
+    Keys.onEscapePressed: event => {
+        if (panel._shellBodyOpen) {
+            panel.closeAnyDrawer();
+            event.accepted = true;
+        }
+    }
+
+    // Invisible geometry anchor matching shellBody.bar for blur effects and packs.
+    Item {
+        id: bandAnchor
+
+        property bool shaderAnchor: true
+        readonly property real radius: Math.min(Design.Metrics.corners, height / 2)
+
+        x: shellBody.bar.x
+        y: shellBody.bar.y
+        width: shellBody.bar.width
+        height: shellBody.bar.height
+    }
+
+    DecorationSlot {
+        anchors.fill: parent
+        component: panel.decoration
+        contentItem: bandAnchor
+        surfacePath: "shell.phosphor.bar"
+    }
+
+    // ─── Unified ShellBody (Bar + One Drawer) ───────────────────────────
+    Design.ShellBody {
+        id: shellBody
+
+        objectName: "shellBody"
+
+        property bool _wasOpen: false
+
+        anchors.fill: parent
+        edge: Appearance.bottom ? "bottom" : "top"
+        bar: Appearance.bottom ? Qt.rect(Appearance.barInset, panel.height - Appearance.barOffset - Appearance.barHeight, Math.max(0, panel.width - 2 * Appearance.barInset), Appearance.barHeight) : Qt.rect(Appearance.barInset, Appearance.barOffset, Math.max(0, panel.width - 2 * Appearance.barInset), Appearance.barHeight)
+        fused: panel.drawerFused
+        open: panel._shellBodyOpen
+        source: panel._drawerSourceItem
+        contentWidth: panel._drawerContentWidth
+        contentHeight: panel._drawerContentHeight
+
+        onDrawerHeightChanged: {
+            const nowOpen = drawerHeight > 0.5;
+            if (nowOpen && !_wasOpen)
+                Qt.callLater(panel._focusDrawer);
+            _wasOpen = nowOpen;
+            if (!panel._hasDrawer && !nowOpen && panel._mountedDrawerItem)
+                panel._destroyMountedDrawer();
         }
 
-        // Latched by a plain flag rather than the Loader reading its own
-        // `item` inside its own `active` binding (a cycle).
-        property bool everOpened: false
+        barContent: [
+            BarRegion {
+                id: leftSlot
 
-        Connections {
-            target: panel
+                anchors.left: parent.left
+                anchors.leftMargin: Design.Metrics.space8
+                anchors.verticalCenter: parent.verticalCenter
+                maximumWidth: Math.max(0, (parent.width - centerSlot.width) / 2 - Design.Metrics.space16)
+                groups: panel.leftGroups
+                registry: panel._barRegistry
+                screenWidth: panel.width
+                screenName: panel.screen ? panel.screen.name : ""
+                narrow: panel.narrow
+            },
+            BarRegion {
+                id: centerSlot
 
-            function onPaneOpenChanged() {
-                if (panel.paneOpen && !panel.paneExternal)
-                    pane.everOpened = true;
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.verticalCenter: parent.verticalCenter
+                maximumWidth: Math.max(0, parent.width * 0.34)
+                groups: panel.centerGroups
+                registry: panel._barRegistry
+                screenWidth: panel.width
+                screenName: panel.screen ? panel.screen.name : ""
+                narrow: panel.narrow
+            },
+            BarRegion {
+                id: rightSlot
+
+                anchors.right: parent.right
+                anchors.rightMargin: Design.Metrics.space8
+                anchors.verticalCenter: parent.verticalCenter
+                maximumWidth: Math.max(0, (parent.width - centerSlot.width) / 2 - Design.Metrics.space16)
+                groups: panel.rightGroups
+                registry: panel._barRegistry
+                screenWidth: panel.width
+                screenName: panel.screen ? panel.screen.name : ""
+                narrow: panel.narrow
+                overflowChipEnabled: true
+                overflowOpen: panel._overflowOpen
+                onHiddenIdsChanged: {
+                    if (hiddenIds.length === 0 && panel._overflowOpen)
+                        panel._overflowOpen = false;
+                }
+                onOverflowRequested: {
+                    if (panel._overflowOpen) {
+                        panel._overflowOpen = false;
+                    } else {
+                        if (panel._effDrawerId !== "")
+                            panel.drawerCloseRequested();
+                        if (panel.mapPaneOpen)
+                            panel.mapPaneOpen = false;
+                        panel._overflowOpen = true;
+                    }
+                }
+            }
+        ]
+
+        // Pointer absorber beneath drawer content so non-button clicks inside
+        // headers, padding or labels never reach the dismiss backdrop.
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            enabled: panel._shellBodyOpen && (!panel._hasDrawer || panel._effDrawerInteractive)
+        }
+
+        // 1. Active drawer content from shell host (Quick Settings, Calendar,
+        //    Media, Tray, Stats, Notifications, Power, Launcher, OSD, Toast).
+        Item {
+            id: drawerItemHost
+
+            anchors.fill: parent
+            visible: panel._mountedDrawerItem !== null && !panel._overflowOpen && !panel._mapPaneDisplayed && !panel.paneOpen
+            opacity: panel._hasDrawer ? 1 : 0
+
+            Behavior on opacity {
+                Design.Fade {}
             }
         }
 
-        // Content enters after the tether and the surface: opacity plus
-        // a 4 px slide, no scale.
-        readonly property real _p: Math.max(0, Math.min(1, (panel._paneProgress - 0.5) / 0.5))
+        // 2. Overflow widget menu when right-slot widgets exceed bar width.
+        Column {
+            id: overflowList
 
+            visible: panel._overflowOpen
+            width: 240
+            padding: Design.Metrics.space8
+
+            readonly property var _widgetMeta: ({
+                    "media": {
+                        "icon": "music",
+                        "name": qsTr("Media")
+                    },
+                    "tray": {
+                        "icon": "tray",
+                        "name": qsTr("Background apps")
+                    },
+                    "systemmetrics": {
+                        "icon": "chip",
+                        "name": qsTr("System stats")
+                    },
+                    "controlcenter": {
+                        "icon": "tune",
+                        "name": qsTr("Quick settings")
+                    },
+                    "notification": {
+                        "icon": "bell",
+                        "name": qsTr("Notifications")
+                    },
+                    "power": {
+                        "icon": "power",
+                        "name": qsTr("Power")
+                    },
+                    "clock": {
+                        "icon": "clock",
+                        "name": qsTr("Calendar")
+                    },
+                    "compositor": {
+                        "icon": "tiling",
+                        "name": qsTr("Compositor layout")
+                    }
+                })
+
+            Repeater {
+                model: rightSlot.hiddenIds
+
+                Design.ListRow {
+                    required property string modelData
+                    readonly property var meta: overflowList._widgetMeta[modelData] ?? {
+                        "icon": "more",
+                        "name": modelData
+                    }
+
+                    width: overflowList.width - 2 * Design.Metrics.space8
+                    icon: meta.icon
+                    text: meta.name
+                    onClicked: {
+                        panel._overflowOpen = false;
+                        panel.hiddenWidgetActivated(modelData);
+                        if (panel._barRegistry && typeof panel._barRegistry.activateWidget === "function")
+                            panel._barRegistry.activateWidget(modelData);
+                    }
+                }
+            }
+        }
+
+        // 3. Legacy inline host pane (kept for paneOpen/paneContent callers).
         Loader {
             id: content
 
             anchors.fill: parent
-            anchors.topMargin: Tokens.rail_thickness
-            opacity: pane._p
-            anchors.bottomMargin: -4 * (1 - pane._p)
-            // Built on first open and kept: the tiles hold live service
-            // connections that would be re-enumerated on every open. Hidden,
-            // not unloaded, while the map pane has the surface.
-            active: (panel.paneOpen && !panel.paneExternal) || pane.everOpened
-            visible: !mapContent.showing
+            active: (panel.paneOpen && !panel.paneExternal) && !panel._hasDrawer && !panel._overflowOpen
+            visible: active && !mapContent.showing
             sourceComponent: panel.paneContent
         }
 
-        // The map pane's content, in its own loader so opening it never
-        // tears down the host's kept content. Kept through its close so
-        // the content releases before the surface collapses.
+        // 4. Placement map pane.
         Loader {
             id: mapContent
 
@@ -651,28 +807,18 @@ PanelWindow {
                 function onMapPaneOpenChanged(): void {
                     if (panel.mapPaneOpen) {
                         mapContent.showing = true;
-                    } else if (panel.paneOpen) {
-                        // A host pane is replacing the map pane. The
-                        // surface stays up, so `_paneProgress` never moves and
-                        // the release below would never fire: without this the
-                        // map's content stays latched over the host's, and
-                        // opening the control center shows the map instead.
+                    } else if (panel.paneOpen || panel._hasDrawer || panel._overflowOpen) {
                         mapContent.showing = false;
                     }
                 }
                 function on_PaneProgressChanged(): void {
-                    // The ordinary close: hold the content until the surface
-                    // has collapsed so it releases behind the animation.
                     if (!panel.mapPaneOpen && panel._paneProgress <= 0.001)
                         mapContent.showing = false;
                 }
             }
 
             anchors.fill: parent
-            anchors.topMargin: 0
             clip: true
-            opacity: pane._p
-            anchors.bottomMargin: -4 * (1 - pane._p)
             active: showing
             visible: showing
             sourceComponent: MapPane {

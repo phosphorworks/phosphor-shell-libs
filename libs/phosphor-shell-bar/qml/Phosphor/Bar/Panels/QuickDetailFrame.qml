@@ -12,6 +12,7 @@ FocusScope {
     property string footerText: ""
     property string footerIcon: "security-high"
     property real railT: 0.5
+    property bool inDrawer: false
     property real panelWidth: 410
     property real maxBodyHeight: 660
     property bool embedded: false
@@ -65,6 +66,7 @@ FocusScope {
     }
     ShellSurface {
         anchors.fill: parent
+        visible: !root.inDrawer
         railT: root.railT
         accented: true
         shadowed: !root.embedded

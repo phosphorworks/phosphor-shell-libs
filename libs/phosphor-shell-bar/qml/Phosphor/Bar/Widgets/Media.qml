@@ -27,6 +27,7 @@ BarWidget {
     /// BarWidget.
     signal activated
 
+    property bool narrow: false
     readonly property int maxTitleWidth: 135
 
     MprisHost {
@@ -108,6 +109,7 @@ BarWidget {
             // assistive tech reads the composed name and then re-reads
             // this fragment.
             Accessible.ignored: true
+            visible: !root.narrow
             text: root.trackTitle
             color: Appearance.muted
             font.pixelSize: Math.round((10) * Appearance.textScale)

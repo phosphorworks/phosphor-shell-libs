@@ -189,24 +189,15 @@ private Q_SLOTS:
         m_engine.reset();
     }
 
-    void columnSitsOnTheSummoningEdge()
+    void compactDrawerGeometryFitsColumn()
     {
-        // Default: the spec's left edge, the block vertically centered.
+        m_session->setAll(FakeSessionHost::Availability::Yes);
         buildMenu();
-        m_menu->setWidth(1920);
-        m_menu->setHeight(1080);
         auto* column = m_menu->findChild<QQuickItem*>(QStringLiteral("powerColumn"));
         QVERIFY(column);
-        QTRY_COMPARE(column->x(), 48.0);
-        QVERIFY(column->y() > 200 && column->y() < 700);
-
-        // Summoned from the bar's right-hand power button: the words hug the
-        // right edge, still vertically centered.
-        const qreal centredY = column->y();
-        m_menu->setProperty("alignRight", true);
-        QTRY_VERIFY(column->x() > 1920.0 / 2);
-        QCOMPARE(column->x() + column->width(), 1920.0 - 48.0);
-        QCOMPARE(column->y(), centredY);
+        QCOMPARE(m_menu->implicitWidth(), 200.0);
+        QVERIFY(m_menu->implicitHeight() > 0.0);
+        QCOMPARE(m_menu->implicitHeight(), column->implicitHeight());
     }
 
     void buildsOneTilePerAction()
@@ -295,7 +286,7 @@ private Q_SLOTS:
         QCOMPARE(tiles.size(), 6);
 
         const QHash<QString, int FakeSessionHost::*> counters{
-            {QStringLiteral("Suspend"), &FakeSessionHost::suspendCount},
+            {QStringLiteral("Sleep"), &FakeSessionHost::suspendCount},
             {QStringLiteral("Hibernate"), &FakeSessionHost::hibernateCount},
             {QStringLiteral("Lock"), &FakeSessionHost::lockCount},
             {QStringLiteral("Log out"), &FakeSessionHost::logoutCount},
@@ -312,11 +303,12 @@ private Q_SLOTS:
             // keyboard, and assistive tech all route through.
             QVERIFY(QMetaObject::invokeMethod(tile, "activated"));
             // Log out, Restart and Shut down arm on the first activation
-            // and run on the second (the 3 s confirm); the rest run at once.
+            // and run on the second; the rest run at once.
             const bool destructive = label == QStringLiteral("Log out") || label == QStringLiteral("Restart")
                 || label == QStringLiteral("Shut down");
             if (destructive) {
                 QCOMPARE(m_session.get()->*counters.value(label), before);
+                QVERIFY(tile->property("isArmed").toBool());
                 QVERIFY(QMetaObject::invokeMethod(tile, "activated"));
             }
             ++expectedTotal;

@@ -62,8 +62,9 @@ int main(int argc, char* argv[])
         QStringLiteral("Phosphor.Picker"),
         QStringLiteral("Phosphor.Polkit"),
         QStringLiteral("Phosphor.Lock"),
-        // The phosphor-libs module that Phosphor.Widgets links.
+        // The phosphor-libs and phosphor-components modules that surfaces link.
         QStringLiteral("org.phosphor.animation"),
+        QStringLiteral("Phosphor.Design"),
     };
     bool ok = true;
     for (const QString& uri : expected) {
