@@ -21,6 +21,7 @@ Item {
     readonly property int chosenIndex: region ? flattened(region).indexOf(chosen) : -1
     readonly property var names: ({
             launcher: qsTr("Launcher"),
+            appstrip: qsTr("Apps"),
             focusedapp: qsTr("Focused app"),
             media: qsTr("Media"),
             placementmap: qsTr("Workspace map"),
@@ -37,6 +38,7 @@ Item {
         })
     readonly property var icons: ({
             launcher: "view-grid",
+            appstrip: "view-grid",
             focusedapp: "utilities-terminal",
             media: "audio-x-generic",
             placementmap: "view-grid",
@@ -327,6 +329,72 @@ Item {
                 Layout.fillWidth: true
                 label: qsTr("Screen inset")
                 setting: "barInset"
+            }
+            LookToggle {
+                Layout.fillWidth: true
+                setting: "dockEnabled"
+                label: qsTr("Show dock")
+                description: qsTr("Show pinned and running apps on a separate dock surface.")
+            }
+            LookField {
+                Layout.fillWidth: true
+                visible: Appearance.dockEnabled
+                label: qsTr("Dock edge")
+                setting: "dockEdge"
+                choices: [
+                    {
+                        value: "bottom",
+                        label: qsTr("Bottom")
+                    },
+                    {
+                        value: "top",
+                        label: qsTr("Top")
+                    },
+                    {
+                        value: "left",
+                        label: qsTr("Left")
+                    },
+                    {
+                        value: "right",
+                        label: qsTr("Right")
+                    }
+                ]
+            }
+            LookField {
+                Layout.fillWidth: true
+                visible: Appearance.dockEnabled
+                label: qsTr("Hide dock")
+                setting: "dockAutoHide"
+                choices: [
+                    {
+                        value: "never",
+                        label: qsTr("Never")
+                    },
+                    {
+                        value: "dodge",
+                        label: qsTr("Behind a window")
+                    },
+                    {
+                        value: "always",
+                        label: qsTr("Always")
+                    }
+                ]
+            }
+            LookField {
+                Layout.fillWidth: true
+                visible: Appearance.dockEnabled || root.chosen === "appstrip"
+                label: qsTr("Apps shown")
+                setting: "appsScope"
+                choices: [
+                    {
+                        value: "all",
+                        label: qsTr("All workspaces")
+                    },
+                    {
+                        value: "workspace",
+                        label: qsTr("This workspace")
+                    }
+                ]
             }
             Rectangle {
                 Layout.fillWidth: true

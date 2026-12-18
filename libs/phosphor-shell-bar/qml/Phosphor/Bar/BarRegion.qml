@@ -114,7 +114,7 @@ Item {
         height: root.height
         contentWidth: slot.implicitWidth
         contentHeight: height
-        clip: true
+        clip: !root.overflowChipEnabled && root.overflowing
         interactive: !root.overflowChipEnabled
         flickableDirection: Flickable.HorizontalFlick
         boundsBehavior: Flickable.StopAtBounds

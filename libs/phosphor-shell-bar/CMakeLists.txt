@@ -80,9 +80,12 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 set(_phosphor_bar_qml_files
     qml/Phosphor/Bar/BarHost.qml
+    qml/Phosphor/Bar/DockHost.qml
     qml/Phosphor/Bar/OsdDrawerPanel.qml
     qml/Phosphor/Bar/ToastDrawerCard.qml
     qml/Phosphor/Bar/Slot.qml
+    qml/Phosphor/Bar/Widgets/AppStripIcon.qml
+    qml/Phosphor/Bar/Widgets/AppStripWidget.qml
     qml/Phosphor/Bar/Widgets/BarIconButton.qml
     qml/Phosphor/Bar/Widgets/BarWidget.qml
     qml/Phosphor/Bar/Widgets/CompositorStatus.qml
@@ -164,6 +167,8 @@ set(_phosphor_bar_qml_files
     qml/Phosphor/Bar/Panels/MediaPanel.qml
     qml/Phosphor/Bar/Panels/NotificationPanel.qml
     qml/Phosphor/Bar/Panels/CalendarPanel.qml
+    qml/Phosphor/Bar/Panels/AppWindowsPanel.qml
+    qml/Phosphor/Bar/Panels/AppOverflowPanel.qml
     qml/Phosphor/Bar/BarRegion.qml
     # The wire from a chip to its engine-placed pane: pure
     # routing math plus the two segments it draws.

@@ -44,6 +44,7 @@ private Q_SLOTS:
     void scanDropsHiddenAndNoDisplay();
     void scanFirstDirectoryWinsPerId();
     void scanIdFoldsSubdirectoriesWithDashes();
+    void parsesStartupWmClass();
 };
 
 void TestDesktopEntry::parsesTheFieldsALauncherNeeds()
@@ -276,6 +277,27 @@ void TestDesktopEntry::scanIdFoldsSubdirectoriesWithDashes()
         }
     }
     QVERIFY(found);
+}
+
+void TestDesktopEntry::parsesStartupWmClass()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("demo-term.desktop"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Text));
+    file.write(
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=Demo Term\n"
+        "Exec=/usr/bin/true\n"
+        "StartupWMClass=DemoTermClass\n");
+    file.close();
+
+    const auto parsed = DesktopEntry::parse(path, QString());
+    QVERIFY(parsed.has_value());
+    QCOMPARE(parsed->id, QStringLiteral("demo-term"));
+    QCOMPARE(parsed->startupWMClass, QStringLiteral("DemoTermClass"));
 }
 
 QTEST_GUILESS_MAIN(TestDesktopEntry)

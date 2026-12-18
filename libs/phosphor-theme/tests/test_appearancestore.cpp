@@ -723,6 +723,65 @@ private Q_SLOTS:
         QCOMPARE(reloaded.values().value(QStringLiteral("drawerFused")).toBool(), false);
     }
 
+    void dockAndAppsSettingsPersistAndSurvivePresets()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("appearance.json"));
+        AppearanceStore store(path);
+        QSignalSpy geometrySpy(&store, &AppearanceStore::geometryChanged);
+
+        QCOMPARE(store.values().value(QStringLiteral("dockEnabled")).toBool(), false);
+        QCOMPARE(store.values().value(QStringLiteral("dockEdge")).toString(), QStringLiteral("bottom"));
+        QCOMPARE(store.values().value(QStringLiteral("dockIconSize")).toInt(), 40);
+        QCOMPARE(store.values().value(QStringLiteral("dockMagnify")).toInt(), 140);
+        QCOMPARE(store.values().value(QStringLiteral("dockAutoHide")).toString(), QStringLiteral("never"));
+        QCOMPARE(store.values().value(QStringLiteral("appsScope")).toString(), QStringLiteral("all"));
+        QCOMPARE(store.values().value(QStringLiteral("appsGrouping")).toString(), QStringLiteral("app"));
+        QVERIFY(store.values().value(QStringLiteral("pinnedApps")).toList().isEmpty());
+
+        QVERIFY(!store.setValue(QStringLiteral("dockEdge"), QStringLiteral("diagonal")));
+        QVERIFY(!store.setValue(QStringLiteral("dockIconSize"), 16));
+        QVERIFY(!store.setValue(QStringLiteral("dockIconSize"), 96));
+        QVERIFY(!store.setValue(QStringLiteral("dockMagnify"), 80));
+        QVERIFY(!store.setValue(QStringLiteral("dockAutoHide"), QStringLiteral("sometimes")));
+        QVERIFY(!store.setValue(QStringLiteral("appsScope"), QStringLiteral("monitor")));
+        QVERIFY(!store.setValue(QStringLiteral("appsGrouping"), QStringLiteral("tab")));
+        QVERIFY(!store.setValue(QStringLiteral("pinnedApps"), QVariantList{QString()}));
+        QVERIFY(!store.setValue(QStringLiteral("pinnedApps"), QVariantList{QStringLiteral("   ")}));
+        QVERIFY(!store.setValue(QStringLiteral("pinnedApps"), QVariantList{QStringLiteral(" app.one ")}));
+        QVERIFY(!store.setValue(QStringLiteral("pinnedApps"),
+                                QVariantList{QStringLiteral("app.one"), QStringLiteral("app.one")}));
+
+        QVERIFY(store.setValue(QStringLiteral("dockEnabled"), true));
+        QVERIFY(store.setValue(QStringLiteral("dockEdge"), QStringLiteral("left")));
+        QVERIFY(store.setValue(QStringLiteral("dockIconSize"), 48));
+        QVERIFY(store.setValue(QStringLiteral("dockMagnify"), 160));
+        QVERIFY(store.setValue(QStringLiteral("dockAutoHide"), QStringLiteral("dodge")));
+        QVERIFY(store.setValue(QStringLiteral("appsScope"), QStringLiteral("workspace")));
+        QVERIFY(store.setValue(QStringLiteral("appsGrouping"), QStringLiteral("window")));
+        QVERIFY(store.setValue(QStringLiteral("appsBadges"), false));
+        const QVariantList pinned{QStringLiteral("org.example.alpha"), QStringLiteral("org.example.beta")};
+        QVERIFY(store.setValue(QStringLiteral("pinnedApps"), pinned));
+        QCOMPARE(geometrySpy.count(), 4);
+
+        QVERIFY(store.applyPreset(QStringLiteral("ember")));
+        QCOMPARE(store.values().value(QStringLiteral("dockEnabled")).toBool(), true);
+        QCOMPARE(store.values().value(QStringLiteral("dockEdge")).toString(), QStringLiteral("left"));
+        QCOMPARE(store.values().value(QStringLiteral("appsScope")).toString(), QStringLiteral("workspace"));
+        QCOMPARE(store.values().value(QStringLiteral("pinnedApps")).toList(), pinned);
+
+        AppearanceStore reloaded(path);
+        QCOMPARE(reloaded.values().value(QStringLiteral("dockEnabled")).toBool(), true);
+        QCOMPARE(reloaded.values().value(QStringLiteral("dockEdge")).toString(), QStringLiteral("left"));
+        QCOMPARE(reloaded.values().value(QStringLiteral("dockIconSize")).toInt(), 48);
+        QCOMPARE(reloaded.values().value(QStringLiteral("dockMagnify")).toInt(), 160);
+        QCOMPARE(reloaded.values().value(QStringLiteral("dockAutoHide")).toString(), QStringLiteral("dodge"));
+        QCOMPARE(reloaded.values().value(QStringLiteral("appsScope")).toString(), QStringLiteral("workspace"));
+        QCOMPARE(reloaded.values().value(QStringLiteral("appsGrouping")).toString(), QStringLiteral("window"));
+        QCOMPARE(reloaded.values().value(QStringLiteral("appsBadges")).toBool(), false);
+        QCOMPARE(reloaded.values().value(QStringLiteral("pinnedApps")).toList(), pinned);
+    }
+
     void failedWriteKeepsCurrentAppearance()
     {
         QTemporaryDir dir;
