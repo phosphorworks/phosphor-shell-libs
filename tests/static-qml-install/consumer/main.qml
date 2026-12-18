@@ -23,4 +23,8 @@ import Phosphor.Widgets
 Item {
     // A singleton of Phosphor.Theme, which most of the modules read.
     readonly property bool themed: Theme !== null
+
+    NotificationRulesModel {
+        id: rulesProbe
+    }
 }

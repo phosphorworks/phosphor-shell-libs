@@ -3,9 +3,10 @@
 #
 # PhosphorShellNotifications, the Phosphor.Notifications center and arrival surfaces.
 #
-# A pure-QML module sharing rich cards between grouped history and bounded
-# arrival stacks. It accepts an injected backend; service ownership belongs to
-# the shell. Geometry, palette and privacy follow the shared appearance store.
+# A STATIC QML module sharing rich cards between grouped history, bounded
+# arrival stacks, and the C++ NotificationRulesModel rules editor. It accepts
+# an injected backend; service ownership belongs to the shell. Geometry,
+# palette and privacy follow the shared appearance store.
 
 cmake_minimum_required(VERSION 3.16)
 
@@ -34,6 +35,9 @@ endif()
 if(NOT TARGET PhosphorShellWidgets::PhosphorShellWidgetsQml)
     find_package(PhosphorShellWidgets CONFIG QUIET)
 endif()
+if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
+    find_package(PhosphorDesign CONFIG QUIET)
+endif()
 qt_policy(SET QTP0001 NEW)
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -42,10 +46,17 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # QML module, STATIC
 # ═══════════════════════════════════════════════════════════════════════════════
 
+set(_phosphor_notifications_sources
+    include/PhosphorShellNotifications/NotificationRulesModel.h
+    src/notificationrulesmodel.cpp
+    src/phosphorshellnotifications_qml_plugin.cpp
+)
+
 set(_phosphor_notifications_qml_files
     qml/Phosphor/Notifications/NotificationLabel.qml
     qml/Phosphor/Notifications/NotificationCard.qml
     qml/Phosphor/Notifications/NotificationCenter.qml
+    qml/Phosphor/Notifications/NotificationRulesPanel.qml
     qml/Phosphor/Notifications/Toast.qml
     qml/Phosphor/Notifications/ToastHost.qml
 )
@@ -58,23 +69,28 @@ foreach(_qml_file IN LISTS _phosphor_notifications_qml_files)
     )
 endforeach()
 
-# Directory-scope suppression of -Wmissing-include-dirs. AUTOMOC does not create
-# <target>_autogen/include for a module with no Q_OBJECT source, and cc1plus
-# warns on that missing Qt-managed directory.
+# Directory-scope suppression of -Wmissing-include-dirs for the targets
+# qt_add_qml_module generates here.
 set_property(DIRECTORY APPEND PROPERTY COMPILE_OPTIONS "-Wno-missing-include-dirs")
+
+set(_phosphor_notifications_import_paths)
+if(PhosphorDesign_STATIC_QML_IMPORT_PATH)
+    list(APPEND _phosphor_notifications_import_paths IMPORT_PATH "${PhosphorDesign_STATIC_QML_IMPORT_PATH}")
+endif()
 
 qt_add_qml_module(PhosphorShellNotificationsQml
     URI Phosphor.Notifications
     VERSION 1.0
     STATIC
-    IMPORTS
+    ${_phosphor_notifications_import_paths}
+    DEPENDENCIES
+        Phosphor.Design
         Phosphor.Theme
         Phosphor.Widgets
         QtQuick.Shapes
         QtQuick.Layouts
         QtQuick.Controls
-    SOURCES
-        src/phosphorshellnotifications_qml_plugin.cpp
+    SOURCES ${_phosphor_notifications_sources}
     QML_FILES ${_phosphor_notifications_qml_files}
     OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/Phosphor/Notifications
 )
@@ -82,6 +98,14 @@ qt_add_qml_module(PhosphorShellNotificationsQml
 add_library(PhosphorShellNotifications::PhosphorShellNotificationsQml ALIAS PhosphorShellNotificationsQml)
 
 target_compile_features(PhosphorShellNotificationsQml PUBLIC cxx_std_20)
+
+target_include_directories(PhosphorShellNotificationsQml
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${KDE_INSTALL_INCLUDEDIR}>
+    PRIVATE
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/PhosphorShellNotifications>
+)
 
 target_link_libraries(PhosphorShellNotificationsQml
     PUBLIC
@@ -105,6 +129,12 @@ endif()
 if(TARGET PhosphorThemeQmlplugin)
     target_link_libraries(PhosphorShellNotificationsQml PUBLIC PhosphorThemeQmlplugin)
 endif()
+if(TARGET PhosphorDesign::PhosphorDesignQml)
+    target_link_libraries(PhosphorShellNotificationsQml PUBLIC PhosphorDesign::PhosphorDesignQml)
+endif()
+if(TARGET PhosphorDesignQmlplugin)
+    target_link_libraries(PhosphorShellNotificationsQml PUBLIC PhosphorDesignQmlplugin)
+endif()
 # ═══════════════════════════════════════════════════════════════════════════════
 # Install
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -114,11 +144,16 @@ endif()
 # a program that adds the tree. The package config finds what the module
 # links (cmake/PhosphorShellLibsQml.cmake).
 
+phosphor_install_devel(FILES
+    include/PhosphorShellNotifications/NotificationRulesModel.h
+    DESTINATION ${KDE_INSTALL_INCLUDEDIR}/PhosphorShellNotifications
+)
+
 phosphor_shell_libs_install_qml_package(PhosphorShellNotificationsQml
     PACKAGE PhosphorShellNotifications
     VERSION ${PHOSPHORSHELLNOTIFICATIONS_VERSION}
     QT_COMPONENTS Core Gui Qml Quick QuickShapes QuickControls2
-    PACKAGES PhosphorTheme PhosphorShellWidgets
+    PACKAGES PhosphorDesign PhosphorTheme PhosphorShellWidgets
 )
 
 # ═══════════════════════════════════════════════════════════════════════════════

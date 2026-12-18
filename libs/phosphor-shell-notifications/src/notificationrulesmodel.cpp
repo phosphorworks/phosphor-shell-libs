@@ -1,0 +1,697 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#include <PhosphorShellNotifications/NotificationRulesModel.h>
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
+#include <QLoggingCategory>
+#include <QPointer>
+#include <QSaveFile>
+#include <QSet>
+
+#include <algorithm>
+#include <array>
+
+namespace PhosphorShellNotifications {
+
+namespace {
+
+Q_LOGGING_CATEGORY(lcNotificationRules, "phosphor.shell.notifications.rules")
+
+constexpr int kSchemaVersion = 1;
+
+constexpr std::array<QLatin1String, 5> kTones = {
+    QLatin1String("blue"),  QLatin1String("purple"), QLatin1String("green"),
+    QLatin1String("amber"), QLatin1String("accent"),
+};
+
+constexpr std::array<QLatin1String, 24> kSymbolicIcons = {
+    QLatin1String("bell"),    QLatin1String("bellOff"),  QLatin1String("chat"),   QLatin1String("terminal"),
+    QLatin1String("globe"),   QLatin1String("calendar"), QLatin1String("music"),  QLatin1String("folder"),
+    QLatin1String("disk"),    QLatin1String("tray"),     QLatin1String("image"),  QLatin1String("clock"),
+    QLatin1String("game"),    QLatin1String("cloud"),    QLatin1String("phone"),  QLatin1String("key"),
+    QLatin1String("sync"),    QLatin1String("download"), QLatin1String("shield"), QLatin1String("code"),
+    QLatin1String("warning"), QLatin1String("info"),     QLatin1String("file"),   QLatin1String("package"),
+};
+
+QString sanitizeName(const QString& raw)
+{
+    return raw.trimmed().left(NotificationRulesModel::kMaxNameLength).trimmed();
+}
+
+QString sanitizeIcon(const QString& raw, const QString& appId, const QString& appName)
+{
+    const QString trimmed = raw.trimmed();
+    for (const QLatin1String& candidate : kSymbolicIcons) {
+        if (trimmed == candidate)
+            return trimmed;
+    }
+    return NotificationRulesModel::inferIcon(appId, appName);
+}
+
+QString sanitizeTone(const QString& raw, const QString& appId)
+{
+    const QString trimmed = raw.trimmed();
+    for (const QLatin1String& candidate : kTones) {
+        if (trimmed == candidate)
+            return trimmed;
+    }
+    return NotificationRulesModel::inferTone(appId);
+}
+
+QString firstNonEmpty(const QVariantMap& map, std::initializer_list<QLatin1String> keys)
+{
+    for (const QLatin1String& key : keys) {
+        const auto it = map.constFind(key);
+        if (it != map.cend()) {
+            const QString val = it->toString().trimmed();
+            if (!val.isEmpty())
+                return val;
+        }
+    }
+    return {};
+}
+
+} // namespace
+
+NotificationRulesModel::NotificationRulesModel(QObject* parent)
+    : QAbstractListModel(parent)
+{
+}
+
+NotificationRulesModel::~NotificationRulesModel() = default;
+
+int NotificationRulesModel::rowCount(const QModelIndex& parent) const
+{
+    return parent.isValid() ? 0 : static_cast<int>(m_rules.size());
+}
+
+QVariant NotificationRulesModel::data(const QModelIndex& index, int role) const
+{
+    if (!index.isValid() || index.row() < 0 || index.row() >= m_rules.size())
+        return {};
+    const Rule& rule = m_rules.at(index.row());
+    switch (role) {
+    case AppIdRole:
+        return rule.appId;
+    case AppNameRole:
+        return rule.appName;
+    case IconRole:
+        return rule.icon;
+    case ToneRole:
+        return rule.tone;
+    case SuppressRole:
+        return rule.suppress;
+    case TimeoutRole:
+        return rule.timeout;
+    default:
+        return {};
+    }
+}
+
+QHash<int, QByteArray> NotificationRulesModel::roleNames() const
+{
+    return {
+        {AppIdRole, "appId"}, {AppNameRole, "app"},       {IconRole, "icon"},
+        {ToneRole, "tone"},   {SuppressRole, "suppress"}, {TimeoutRole, "timeout"},
+    };
+}
+
+QString NotificationRulesModel::stateFilePath() const
+{
+    return m_stateFilePath;
+}
+
+void NotificationRulesModel::setStateFilePath(const QString& path)
+{
+    const QString trimmed = path.trimmed();
+    if (m_stateFilePath == trimmed)
+        return;
+    m_stateFilePath = trimmed;
+    QPointer<NotificationRulesModel> guard(this);
+    if (!m_stateFilePath.isEmpty()) {
+        load();
+        if (!guard)
+            return;
+    }
+    Q_EMIT stateFilePathChanged();
+}
+
+QVariantList NotificationRulesModel::rules() const
+{
+    QVariantList result;
+    result.reserve(m_rules.size());
+    for (const Rule& rule : m_rules)
+        result.append(toVariantMap(rule));
+    return result;
+}
+
+QString NotificationRulesModel::normalizeKey(const QString& raw)
+{
+    QString key = raw.trimmed().toLower();
+    constexpr QLatin1String kDesktopSuffix(".desktop");
+    if (key.endsWith(kDesktopSuffix) && key.size() > kDesktopSuffix.size())
+        key.chop(kDesktopSuffix.size());
+    return key;
+}
+
+QString NotificationRulesModel::inferIcon(const QString& appId, const QString& appName)
+{
+    const QString combined = (appId + QLatin1Char(' ') + appName).toLower();
+    if (combined.contains(QLatin1String("chat")) || combined.contains(QLatin1String("discord"))
+        || combined.contains(QLatin1String("slack")) || combined.contains(QLatin1String("mail"))
+        || combined.contains(QLatin1String("msg")) || combined.contains(QLatin1String("telegram"))
+        || combined.contains(QLatin1String("signal")) || combined.contains(QLatin1String("thunderbird"))) {
+        return QStringLiteral("chat");
+    }
+    if (combined.contains(QLatin1String("term")) || combined.contains(QLatin1String("build"))
+        || combined.contains(QLatin1String("console")) || combined.contains(QLatin1String("konsole"))
+        || combined.contains(QLatin1String("kitty")) || combined.contains(QLatin1String("alacritty"))) {
+        return QStringLiteral("terminal");
+    }
+    if (combined.contains(QLatin1String("firefox")) || combined.contains(QLatin1String("chrom"))
+        || combined.contains(QLatin1String("browser")) || combined.contains(QLatin1String("web"))) {
+        return QStringLiteral("globe");
+    }
+    if (combined.contains(QLatin1String("calendar")) || combined.contains(QLatin1String("event")))
+        return QStringLiteral("calendar");
+    if (combined.contains(QLatin1String("music")) || combined.contains(QLatin1String("spotify"))
+        || combined.contains(QLatin1String("audio")) || combined.contains(QLatin1String("player"))) {
+        return QStringLiteral("music");
+    }
+    if (combined.contains(QLatin1String("file")) || combined.contains(QLatin1String("folder"))
+        || combined.contains(QLatin1String("dolphin")) || combined.contains(QLatin1String("nautilus"))) {
+        return QStringLiteral("folder");
+    }
+    if (combined.contains(QLatin1String("backup")) || combined.contains(QLatin1String("disk"))
+        || combined.contains(QLatin1String("drive"))) {
+        return QStringLiteral("disk");
+    }
+    return QStringLiteral("bell");
+}
+
+QString NotificationRulesModel::inferTone(const QString& appId)
+{
+    const QString key = normalizeKey(appId);
+    uint hash = 0;
+    for (const QChar c : key)
+        hash = hash * 31u + c.unicode();
+    // Pick from the four chromatic tones so badges look distinct.
+    return QString(kTones[hash % 4u]);
+}
+
+int NotificationRulesModel::sanitizeTimeout(int timeout)
+{
+    if (timeout < 0)
+        return -1;
+    return std::min(timeout, kMaxTimeoutMs);
+}
+
+QVariantMap NotificationRulesModel::toVariantMap(const Rule& rule)
+{
+    return {
+        {QStringLiteral("appId"), rule.appId},     {QStringLiteral("app"), rule.appName},
+        {QStringLiteral("appName"), rule.appName}, {QStringLiteral("icon"), rule.icon},
+        {QStringLiteral("tone"), rule.tone},       {QStringLiteral("suppress"), rule.suppress},
+        {QStringLiteral("timeout"), rule.timeout},
+    };
+}
+
+int NotificationRulesModel::indexOfKey(const QString& normalizedKey) const
+{
+    if (normalizedKey.isEmpty())
+        return -1;
+    for (int i = 0; i < m_rules.size(); ++i) {
+        if (normalizeKey(m_rules.at(i).appId) == normalizedKey)
+            return i;
+    }
+    return -1;
+}
+
+int NotificationRulesModel::matchToast(const QVariantMap& toast) const
+{
+    if (m_rules.isEmpty() || toast.isEmpty())
+        return -1;
+
+    // Collect candidate identifiers in priority order: desktopEntry, appId, appKey, appName.
+    QStringList candidates;
+    for (const QLatin1String key :
+         {QLatin1String("desktopEntry"), QLatin1String("desktop-entry"), QLatin1String("appId"),
+          QLatin1String("appKey"), QLatin1String("appName"), QLatin1String("app")}) {
+        const auto it = toast.constFind(key);
+        if (it == toast.cend())
+            continue;
+        const QString norm = normalizeKey(it->toString());
+        if (!norm.isEmpty() && !candidates.contains(norm))
+            candidates.append(norm);
+    }
+
+    if (candidates.isEmpty())
+        return -1;
+
+    // Exact match against rule.appId first.
+    for (const QString& candidate : candidates) {
+        const int idx = indexOfKey(candidate);
+        if (idx >= 0)
+            return idx;
+    }
+
+    // Fallback: match against rule.appName so a rule added by desktop ID or display name matches either field.
+    for (const QString& candidate : candidates) {
+        for (int i = 0; i < m_rules.size(); ++i) {
+            if (normalizeKey(m_rules.at(i).appName) == candidate)
+                return i;
+        }
+    }
+
+    return -1;
+}
+
+QVariantMap NotificationRulesModel::evaluate(const QVariantMap& toast) const
+{
+    const int idx = matchToast(toast);
+    if (idx < 0)
+        return {};
+    const Rule& rule = m_rules.at(idx);
+    return {
+        {QStringLiteral("suppress"), rule.suppress},
+        {QStringLiteral("timeout"), rule.timeout},
+    };
+}
+
+bool NotificationRulesModel::addRule(const QString& appId, const QString& appName, bool suppress, int timeout,
+                                     const QString& icon, const QString& tone)
+{
+    const QString trimmedId = sanitizeName(appId);
+    const QString key = normalizeKey(trimmedId);
+    if (key.isEmpty() || m_rules.size() >= kMaxRules || indexOfKey(key) >= 0)
+        return false;
+
+    const QString trimmedName = sanitizeName(appName);
+    const QString displayName = trimmedName.isEmpty() ? trimmedId : trimmedName;
+    Rule rule;
+    rule.appId = trimmedId;
+    rule.appName = displayName;
+    rule.icon = sanitizeIcon(icon, trimmedId, displayName);
+    rule.tone = sanitizeTone(tone, trimmedId);
+    rule.suppress = suppress;
+    rule.timeout = sanitizeTimeout(timeout);
+    const QString canonicalId = rule.appId;
+
+    QPointer<NotificationRulesModel> guard(this);
+    beginInsertRows({}, 0, 0);
+    m_rules.prepend(rule);
+    endInsertRows();
+    if (!guard)
+        return true;
+
+    persistIfConfigured();
+
+    Q_EMIT countChanged();
+    if (!guard)
+        return true;
+    Q_EMIT rulesChanged();
+    if (!guard)
+        return true;
+    Q_EMIT ruleAdded(canonicalId);
+    return true;
+}
+
+bool NotificationRulesModel::setSuppress(const QString& appId, bool suppress)
+{
+    const int idx = indexOfKey(normalizeKey(appId));
+    if (idx < 0)
+        return false;
+    return updateRule(m_rules.at(idx).appId, suppress, m_rules.at(idx).timeout);
+}
+
+bool NotificationRulesModel::setTimeout(const QString& appId, int timeout)
+{
+    const int idx = indexOfKey(normalizeKey(appId));
+    if (idx < 0)
+        return false;
+    return updateRule(m_rules.at(idx).appId, m_rules.at(idx).suppress, timeout);
+}
+
+bool NotificationRulesModel::updateRule(const QString& appId, bool suppress, int timeout)
+{
+    const int idx = indexOfKey(normalizeKey(appId));
+    if (idx < 0)
+        return false;
+
+    const int cleanTimeout = sanitizeTimeout(timeout);
+    Rule& rule = m_rules[idx];
+    if (rule.suppress == suppress && rule.timeout == cleanTimeout)
+        return true;
+
+    rule.suppress = suppress;
+    rule.timeout = cleanTimeout;
+    const QString canonicalId = rule.appId;
+
+    persistIfConfigured();
+
+    QPointer<NotificationRulesModel> guard(this);
+    const QModelIndex modelIdx = index(idx, 0);
+    Q_EMIT dataChanged(modelIdx, modelIdx, {SuppressRole, TimeoutRole});
+    if (!guard)
+        return true;
+    Q_EMIT rulesChanged();
+    if (!guard)
+        return true;
+    Q_EMIT ruleChanged(canonicalId, suppress, cleanTimeout);
+    return true;
+}
+
+bool NotificationRulesModel::removeRule(const QString& appId)
+{
+    const int idx = indexOfKey(normalizeKey(appId));
+    if (idx < 0)
+        return false;
+
+    const QString canonicalId = m_rules.at(idx).appId;
+    QPointer<NotificationRulesModel> guard(this);
+    beginRemoveRows({}, idx, idx);
+    m_rules.removeAt(idx);
+    endRemoveRows();
+    if (!guard)
+        return true;
+
+    persistIfConfigured();
+
+    Q_EMIT countChanged();
+    if (!guard)
+        return true;
+    Q_EMIT rulesChanged();
+    if (!guard)
+        return true;
+    Q_EMIT ruleRemoved(canonicalId);
+    return true;
+}
+
+bool NotificationRulesModel::hasRule(const QString& appId) const
+{
+    return indexOfKey(normalizeKey(appId)) >= 0;
+}
+
+QVariantMap NotificationRulesModel::ruleFor(const QString& appId) const
+{
+    const int idx = indexOfKey(normalizeKey(appId));
+    if (idx < 0)
+        return {};
+    return toVariantMap(m_rules.at(idx));
+}
+
+void NotificationRulesModel::clear()
+{
+    if (m_rules.isEmpty())
+        return;
+
+    QPointer<NotificationRulesModel> guard(this);
+    beginResetModel();
+    m_rules.clear();
+    endResetModel();
+    if (!guard)
+        return;
+
+    persistIfConfigured();
+
+    Q_EMIT countChanged();
+    if (!guard)
+        return;
+    Q_EMIT rulesChanged();
+}
+
+QVariantList NotificationRulesModel::recentAppsFromModel(QObject* model) const
+{
+    auto* itemModel = qobject_cast<QAbstractItemModel*>(model);
+    if (!itemModel)
+        return {};
+
+    const QHash<int, QByteArray> roles = itemModel->roleNames();
+    const int payloadRole = roles.key(QByteArrayLiteral("payload"), -1);
+    const int desktopEntryRole = roles.key(QByteArrayLiteral("desktopEntry"), -1);
+    const int appKeyRole = roles.key(QByteArrayLiteral("appKey"), -1);
+    const int appNameRole = roles.key(QByteArrayLiteral("appName"), -1);
+    const int appIconRole = roles.key(QByteArrayLiteral("appIcon"), -1);
+
+    const int rawRows = itemModel->rowCount();
+    if (rawRows <= 0)
+        return {};
+    const int rows = std::min(rawRows, kMaxScannedRecentRows);
+    QVariantList entries;
+    entries.reserve(rows);
+    for (int i = 0; i < rows; ++i) {
+        const QModelIndex idx = itemModel->index(i, 0);
+        if (payloadRole >= 0) {
+            const QVariantMap map = idx.data(payloadRole).toMap();
+            if (!map.isEmpty()) {
+                entries.append(map);
+                continue;
+            }
+        }
+        QVariantMap entry;
+        if (desktopEntryRole >= 0)
+            entry.insert(QStringLiteral("desktopEntry"), idx.data(desktopEntryRole).toString());
+        if (appKeyRole >= 0)
+            entry.insert(QStringLiteral("appKey"), idx.data(appKeyRole).toString());
+        if (appNameRole >= 0)
+            entry.insert(QStringLiteral("appName"), idx.data(appNameRole).toString());
+        if (appIconRole >= 0)
+            entry.insert(QStringLiteral("appIcon"), idx.data(appIconRole).toString());
+        if (!entry.isEmpty())
+            entries.append(entry);
+    }
+    return recentAppsFromEntries(entries);
+}
+
+QVariantList NotificationRulesModel::recentAppsFromEntries(const QVariantList& entries) const
+{
+    QVariantList result;
+    QSet<QString> seen;
+
+    for (const Rule& rule : m_rules) {
+        seen.insert(normalizeKey(rule.appId));
+        seen.insert(normalizeKey(rule.appName));
+    }
+
+    for (const QVariant& item : entries) {
+        const QVariantMap map = item.toMap();
+        if (map.isEmpty())
+            continue;
+        const QString appId =
+            firstNonEmpty(map,
+                          {QLatin1String("desktopEntry"), QLatin1String("desktop-entry"), QLatin1String("appId"),
+                           QLatin1String("appKey"), QLatin1String("appName"), QLatin1String("app")});
+        const QString key = normalizeKey(appId);
+        if (key.isEmpty() || seen.contains(key))
+            continue;
+        const QString appName = firstNonEmpty(
+            map, {QLatin1String("appName"), QLatin1String("app"), QLatin1String("appKey"), QLatin1String("appId")});
+        const QString displayName = appName.isEmpty() ? appId : appName;
+        const QString nameKey = normalizeKey(displayName);
+        if (seen.contains(nameKey))
+            continue;
+
+        seen.insert(key);
+        seen.insert(nameKey);
+
+        const QString rawIcon = firstNonEmpty(map, {QLatin1String("icon"), QLatin1String("appIcon")});
+        const QString rawTone = firstNonEmpty(map, {QLatin1String("tone")});
+        result.append(QVariantMap{
+            {QStringLiteral("appId"), appId},
+            {QStringLiteral("app"), displayName},
+            {QStringLiteral("appName"), displayName},
+            {QStringLiteral("icon"), sanitizeIcon(rawIcon, appId, displayName)},
+            {QStringLiteral("tone"), sanitizeTone(rawTone, appId)},
+        });
+    }
+
+    return result;
+}
+
+bool NotificationRulesModel::load()
+{
+    if (m_stateFilePath.isEmpty())
+        return false;
+
+    const QFileInfo info(m_stateFilePath);
+    if (info.isSymLink()) {
+        qCWarning(lcNotificationRules) << "refusing symlink notification rules file:" << m_stateFilePath;
+        return false;
+    }
+
+    if (!info.exists()) {
+        if (!m_rules.isEmpty()) {
+            QPointer<NotificationRulesModel> guard(this);
+            beginResetModel();
+            m_rules.clear();
+            endResetModel();
+            if (!guard)
+                return true;
+            Q_EMIT countChanged();
+            if (guard)
+                Q_EMIT rulesChanged();
+        }
+        return true;
+    }
+
+    if (!info.isFile()) {
+        qCWarning(lcNotificationRules) << "refusing non-regular notification rules file:" << m_stateFilePath;
+        return false;
+    }
+
+    if (info.size() > kMaxStateBytes) {
+        qCWarning(lcNotificationRules) << "refusing oversized notification rules file:" << m_stateFilePath
+                                       << info.size();
+        return false;
+    }
+
+    QFile file(m_stateFilePath);
+    if (!file.open(QIODevice::ReadOnly)) {
+        qCWarning(lcNotificationRules) << "failed to open notification rules file:" << m_stateFilePath
+                                       << file.errorString();
+        return false;
+    }
+
+    const QByteArray bytes = file.read(kMaxStateBytes + 1);
+    if (bytes.size() > kMaxStateBytes) {
+        qCWarning(lcNotificationRules) << "refusing oversized notification rules payload:" << m_stateFilePath;
+        return false;
+    }
+
+    QJsonParseError parseError;
+    const QJsonDocument doc = QJsonDocument::fromJson(bytes, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
+        qCWarning(lcNotificationRules) << "invalid notification rules JSON:" << m_stateFilePath
+                                       << parseError.errorString();
+        return false;
+    }
+
+    const QJsonObject root = doc.object();
+    const QJsonValue rulesValue = root.value(QLatin1String("rules"));
+    if (!rulesValue.isArray()) {
+        qCWarning(lcNotificationRules) << "notification rules JSON missing rules array:" << m_stateFilePath;
+        return false;
+    }
+
+    QList<Rule> loaded;
+    QSet<QString> seen;
+    const QJsonArray array = rulesValue.toArray();
+    for (const QJsonValue& value : array) {
+        if (loaded.size() >= kMaxRules)
+            break;
+        if (!value.isObject())
+            continue;
+        const QJsonObject obj = value.toObject();
+        const QString appId = sanitizeName(obj.value(QLatin1String("appId")).toString());
+        const QString key = normalizeKey(appId);
+        if (key.isEmpty() || seen.contains(key))
+            continue;
+        seen.insert(key);
+
+        const QString rawName = sanitizeName(obj.value(QLatin1String("appName")).toString());
+        Rule rule;
+        rule.appId = appId;
+        rule.appName = rawName.isEmpty() ? appId : rawName;
+        rule.icon = sanitizeIcon(obj.value(QLatin1String("icon")).toString(), rule.appId, rule.appName);
+        rule.tone = sanitizeTone(obj.value(QLatin1String("tone")).toString(), rule.appId);
+        rule.suppress = obj.value(QLatin1String("suppress")).toBool(false);
+        const QJsonValue timeoutVal = obj.value(QLatin1String("timeout"));
+        rule.timeout = timeoutVal.isDouble() ? sanitizeTimeout(timeoutVal.toInt(-1)) : -1;
+        loaded.append(std::move(rule));
+    }
+
+    if (loaded == m_rules)
+        return true;
+
+    const int previousCount = static_cast<int>(m_rules.size());
+    QPointer<NotificationRulesModel> guard(this);
+    beginResetModel();
+    m_rules = std::move(loaded);
+    endResetModel();
+    if (!guard)
+        return true;
+
+    if (static_cast<int>(m_rules.size()) != previousCount) {
+        Q_EMIT countChanged();
+        if (!guard)
+            return true;
+    }
+    Q_EMIT rulesChanged();
+    return true;
+}
+
+bool NotificationRulesModel::save() const
+{
+    if (m_stateFilePath.isEmpty())
+        return false;
+
+    const QFileInfo info(m_stateFilePath);
+    if (info.isSymLink() || (info.exists() && !info.isFile())) {
+        qCWarning(lcNotificationRules) << "refusing non-regular notification rules path:" << m_stateFilePath;
+        return false;
+    }
+
+    QJsonArray array;
+    for (const Rule& rule : m_rules) {
+        QJsonObject obj;
+        obj.insert(QLatin1String("appId"), rule.appId);
+        obj.insert(QLatin1String("appName"), rule.appName);
+        obj.insert(QLatin1String("icon"), rule.icon);
+        obj.insert(QLatin1String("tone"), rule.tone);
+        obj.insert(QLatin1String("suppress"), rule.suppress);
+        obj.insert(QLatin1String("timeout"), rule.timeout);
+        array.append(obj);
+    }
+
+    QJsonObject root;
+    root.insert(QLatin1String("version"), kSchemaVersion);
+    root.insert(QLatin1String("rules"), array);
+
+    const QByteArray payload = QJsonDocument(root).toJson(QJsonDocument::Indented);
+    if (payload.size() > kMaxStateBytes) {
+        qCWarning(lcNotificationRules) << "refusing oversized notification rules payload:" << payload.size();
+        return false;
+    }
+
+    if (!QDir().mkpath(info.absolutePath())) {
+        qCWarning(lcNotificationRules) << "failed to create directory for notification rules:" << info.absolutePath();
+        return false;
+    }
+
+    QSaveFile out(m_stateFilePath);
+    if (!out.open(QIODevice::WriteOnly)) {
+        qCWarning(lcNotificationRules) << "failed to open notification rules for writing:" << m_stateFilePath
+                                       << out.errorString();
+        return false;
+    }
+
+    const qint64 written = out.write(payload);
+    if (written != payload.size()) {
+        out.cancelWriting();
+        qCWarning(lcNotificationRules) << "short write saving notification rules:" << m_stateFilePath;
+        return false;
+    }
+
+    if (!out.commit()) {
+        qCWarning(lcNotificationRules) << "failed to commit notification rules:" << m_stateFilePath
+                                       << out.errorString();
+        return false;
+    }
+
+    return true;
+}
+
+void NotificationRulesModel::persistIfConfigured() const
+{
+    if (!m_stateFilePath.isEmpty())
+        save();
+}
+
+} // namespace PhosphorShellNotifications
