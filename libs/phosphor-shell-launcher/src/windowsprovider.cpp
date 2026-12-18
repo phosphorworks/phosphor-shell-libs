@@ -5,11 +5,13 @@
 
 #include "fuzzyinternal_p.h"
 
+#include <PhosphorShellLauncher/AppsProvider.h>
 #include <PhosphorShellLauncher/FuzzyMatcher.h>
 
 #include <QAbstractItemModel>
 #include <QCoreApplication>
 #include <QDir>
+#include <QFileInfo>
 #include <QLoggingCategory>
 #include <QMetaMethod>
 #include <QMetaObject>
@@ -36,6 +38,34 @@ constexpr int kMaximumResults = 24;
 QString safeIconName(const QString& appId)
 {
     return (appId.contains(u'/') || QDir::isAbsolutePath(appId)) ? QString() : appId;
+}
+
+QString stripDesktopSuffix(const QString& value)
+{
+    static const QString kSuffix = QStringLiteral(".desktop");
+    if (value.endsWith(kSuffix, Qt::CaseInsensitive)) {
+        return value.left(value.size() - kSuffix.size());
+    }
+    return value;
+}
+
+QString lastSegment(const QString& value)
+{
+    const QString bare = stripDesktopSuffix(value.trimmed());
+    const qsizetype dot = bare.lastIndexOf(u'.');
+    return dot >= 0 ? bare.mid(dot + 1) : bare;
+}
+
+QString safeDesktopEntryIcon(const QString& icon)
+{
+    if (icon.isEmpty()) {
+        return {};
+    }
+    if (QDir::isAbsolutePath(icon)) {
+        const QFileInfo info(icon);
+        return info.exists() && info.isFile() ? icon : QString();
+    }
+    return icon.contains(u'/') ? QString() : icon;
 }
 } // namespace
 
@@ -135,9 +165,7 @@ void WindowsProvider::setNativeWindows(const QVariantList& windows)
         QString title = window.value(QStringLiteral("title")).toString().left(kMaxCandidateChars);
         QString appId = window.value(QStringLiteral("appId")).toString().left(kMaxCandidateChars);
         QString subtitle = window.value(QStringLiteral("subtitle"), appId).toString();
-        QString icon = safeIconName(appId);
-        parsed.push_back(
-            NativeWindowEntry{std::move(id), std::move(title), std::move(appId), std::move(subtitle), std::move(icon)});
+        parsed.push_back(NativeWindowEntry{std::move(id), std::move(title), std::move(appId), std::move(subtitle)});
     }
     if (m_native && parsed == m_nativeEntries) {
         return;
@@ -145,6 +173,84 @@ void WindowsProvider::setNativeWindows(const QVariantList& windows)
     m_native = true;
     m_nativeEntries = std::move(parsed);
     recompute();
+}
+
+void WindowsProvider::setAppsProvider(AppsProvider* provider)
+{
+    if (m_appsProvider == provider && (provider != nullptr || m_desktopEntries.isEmpty())) {
+        return;
+    }
+    if (m_appsProvider) {
+        disconnect(m_appsProvider, nullptr, this, nullptr);
+    }
+    m_appsProvider = provider;
+    if (m_appsProvider) {
+        connect(m_appsProvider, &AppsProvider::entriesChanged, this, &WindowsProvider::onAppsChanged);
+        connect(m_appsProvider, &QObject::destroyed, this, [this] {
+            m_appsProvider.clear();
+            m_desktopEntries.clear();
+            recompute();
+        });
+        m_desktopEntries = m_appsProvider->entries();
+    } else {
+        m_desktopEntries.clear();
+    }
+    recompute();
+}
+
+void WindowsProvider::onAppsChanged()
+{
+    if (m_appsProvider) {
+        m_desktopEntries = m_appsProvider->entries();
+    } else {
+        m_desktopEntries.clear();
+    }
+    recompute();
+}
+
+QString WindowsProvider::resolveIconName(const QString& appId) const
+{
+    const QString safe = safeIconName(appId);
+    if (safe.isEmpty()) {
+        return {};
+    }
+    const QString cleaned = stripDesktopSuffix(safe.trimmed());
+    if (!cleaned.isEmpty() && !m_desktopEntries.isEmpty()) {
+        const DesktopEntry* matched = nullptr;
+        for (const DesktopEntry& entry : m_desktopEntries) {
+            if (entry.id.compare(cleaned, Qt::CaseInsensitive) == 0) {
+                matched = &entry;
+                break;
+            }
+        }
+        if (!matched) {
+            for (const DesktopEntry& entry : m_desktopEntries) {
+                if (!entry.startupWMClass.isEmpty()
+                    && entry.startupWMClass.compare(cleaned, Qt::CaseInsensitive) == 0) {
+                    matched = &entry;
+                    break;
+                }
+            }
+        }
+        if (!matched) {
+            const QString tail = lastSegment(cleaned);
+            if (!tail.isEmpty()) {
+                for (const DesktopEntry& entry : m_desktopEntries) {
+                    if (lastSegment(entry.id).compare(tail, Qt::CaseInsensitive) == 0) {
+                        matched = &entry;
+                        break;
+                    }
+                }
+            }
+        }
+        if (matched) {
+            const QString entryIcon = safeDesktopEntryIcon(matched->icon);
+            if (!entryIcon.isEmpty()) {
+                return entryIcon;
+            }
+        }
+    }
+    return safe;
 }
 
 void WindowsProvider::setQuery(const QString& query)
@@ -262,7 +368,7 @@ void WindowsProvider::recompute()
                 r.id = w.id;
                 r.title = w.title.isEmpty() ? w.appId : w.title;
                 r.subtitle = w.subtitle;
-                r.iconName = w.iconName;
+                r.iconName = resolveIconName(w.appId);
                 r.score = hit.score;
                 r.primaryActionLabel = actionLabel;
                 m_results.append(std::move(r));
@@ -313,7 +419,7 @@ void WindowsProvider::recompute()
                 r.id = QString::number(reinterpret_cast<quintptr>(obj));
                 r.title = title.isEmpty() ? appId : title;
                 r.subtitle = appId;
-                r.iconName = safeIconName(appId);
+                r.iconName = resolveIconName(appId);
                 r.score = hit.score;
                 r.primaryActionLabel = actionLabel;
                 m_results.append(std::move(r));

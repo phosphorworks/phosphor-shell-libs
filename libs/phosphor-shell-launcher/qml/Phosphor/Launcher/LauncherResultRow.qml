@@ -23,6 +23,7 @@ Item {
     property bool current: false
     property bool compact: false
     readonly property bool isEmoji: providerId === "emoji"
+    readonly property bool isAppIcon: !isEmoji && (providerId === "apps" || providerId === "windows")
     signal clicked
     implicitHeight: compact ? 53 : 59
     Accessible.role: Accessible.ListItem
@@ -30,16 +31,6 @@ Item {
     Accessible.selected: current
     Accessible.onPressAction: root.clicked()
 
-    function appIcon(name: string): string {
-        const id = name.toLowerCase();
-        if (/firefox|chrom|browser/.test(id))
-            return "internet-web-browser";
-        if (/dolphin|folder|files/.test(id))
-            return "folder";
-        if (/kate|konsole|terminal|code/.test(id))
-            return "utilities-terminal";
-        return name;
-    }
     Rectangle {
         anchors.fill: parent
         radius: Math.min(9, Appearance.radius)
@@ -77,12 +68,29 @@ Item {
         anchors.leftMargin: root.compact ? 10 : 14
         anchors.rightMargin: root.compact ? 10 : 14
         spacing: 14
-        ShellIcon {
+        Item {
             visible: !root.isEmoji
-            source: root.isEmoji ? "" : root.appIcon(root.iconName)
-            implicitWidth: 18
-            implicitHeight: 18
-            color: Appearance.accent
+            Layout.preferredWidth: 20
+            Layout.preferredHeight: 20
+
+            LauncherAppIcon {
+                anchors.fill: parent
+                visible: root.isAppIcon
+                iconName: root.isAppIcon ? root.iconName : ""
+                isWindow: root.providerId === "windows"
+                fallbackSize: 18
+            }
+
+            ShellIcon {
+                objectName: "launcherActionIcon"
+                anchors.centerIn: parent
+                width: 18
+                height: 18
+                visible: !root.isEmoji && !root.isAppIcon
+                source: !root.isEmoji && !root.isAppIcon ? root.iconName : ""
+                color: Appearance.accent
+                isMask: true
+            }
         }
         Text {
             visible: root.isEmoji

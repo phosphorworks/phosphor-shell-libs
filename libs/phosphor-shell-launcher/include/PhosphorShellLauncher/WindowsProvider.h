@@ -3,6 +3,7 @@
 #pragma once
 
 #include <PhosphorRegistry/ILauncherProvider.h>
+#include <PhosphorShellLauncher/DesktopEntry.h>
 #include <PhosphorShellLauncher/phosphorshelllauncher_export.h>
 
 #include <QList>
@@ -18,6 +19,8 @@ class QAbstractItemModel;
 QT_END_NAMESPACE
 
 namespace PhosphorShellLauncher {
+
+class AppsProvider;
 
 // Open windows, for switching. Lists every toplevel on an empty query
 // and fuzzy-matches title and app id otherwise. Enter activates the
@@ -62,6 +65,10 @@ public:
     // Each row carries windowId, title, appId and an optional subtitle.
     void setNativeWindows(const QVariantList& windows);
 
+    // Optional desktop-entry source for resolving window appIds to their
+    // desktop entry icons when the window appId differs from the Icon= key.
+    void setAppsProvider(AppsProvider* provider);
+
 Q_SIGNALS:
     void nativeWindowActivated(const QString& windowId);
 
@@ -79,12 +86,13 @@ private:
         QString title;
         QString appId;
         QString subtitle;
-        QString iconName;
 
         bool operator==(const NativeWindowEntry&) const = default;
     };
 
     void onModelChanged();
+    void onAppsChanged();
+    [[nodiscard]] QString resolveIconName(const QString& appId) const;
     /// Subscribe to every toplevel's own title / app-id notifications.
     ///
     /// The list model announces rows arriving and leaving, not a window
@@ -96,6 +104,8 @@ private:
     [[nodiscard]] QObject* toplevelFor(const QString& resultId) const;
 
     QPointer<QAbstractItemModel> m_toplevels;
+    QPointer<AppsProvider> m_appsProvider;
+    QList<DesktopEntry> m_desktopEntries;
     int m_toplevelRole = -1;
     bool m_native = false;
     std::vector<NativeWindowEntry> m_nativeEntries;

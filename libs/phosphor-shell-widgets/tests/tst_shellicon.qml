@@ -64,11 +64,31 @@ TestCase {
     }
 
     function test_unknownAppIconFallsBack() {
-        const icon = createTemporaryObject(iconComp, testCase);
+        const icon = createTemporaryObject(iconComp, testCase, {
+            "width": 24,
+            "height": 24
+        });
         verify(icon);
+        waitForRendering(icon);
+
+        // Empty source renders neither inline SVG nor Kirigami fallback cube.
+        compare(icon.source, "");
+        compare(icon.drawing, "");
+        compare(icon.useFallbackVector, false, "Empty source does not trigger fallback vector");
+        compare(icon.activeDrawing, "");
+        compare(icon.children[0].visible, false, "Inline SVG Image is hidden for empty source");
+        compare(icon.children[1].visible, false, "Theme icon is hidden for empty source");
+
+        // Unknown theme icon falls back to the built-in inline fallback vector while keeping Kirigami.Icon mounted.
         icon.source = "org.example.custom-app";
+        waitForRendering(icon);
         compare(icon.drawing, "", "Unknown app icon leaves inline drawing empty");
-        compare(icon.children[0].visible, false, "Inline SVG Image is hidden for unknown app icon");
-        compare(icon.children[1].visible, true, "Fallback Icon is visible for unknown app icon");
+        tryCompare(icon, "useFallbackVector", true, 1000, "Unknown app icon activates built-in fallback vector");
+        compare(icon.activeDrawing, icon.fallbackDrawing);
+        verify(icon.activeDrawing !== "");
+        compare(icon.children[0].visible, true, "Inline fallback SVG Image is visible for unknown app icon");
+        tryCompare(icon.children[0], "status", Image.Ready, 1000, "Inline fallback SVG loaded");
+        compare(icon.children[1].visible, true, "Theme icon remains visible for future theme reloads");
+        compare(icon.children[1].opacity, 0, "Unresolved theme icon is transparent behind fallback vector");
     }
 }

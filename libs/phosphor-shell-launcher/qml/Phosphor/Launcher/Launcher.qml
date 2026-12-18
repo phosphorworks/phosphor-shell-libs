@@ -368,12 +368,13 @@ FocusScope {
                                     Item {
                                         Layout.fillHeight: true
                                     }
-                                    ShellIcon {
+                                    LauncherAppIcon {
+                                        objectName: "pinnedAppTileIcon"
                                         Layout.alignment: Qt.AlignHCenter
-                                        source: iconMapper.appIcon(appTile.modelData.iconName)
                                         implicitWidth: 26
                                         implicitHeight: 26
-                                        color: Appearance.accent
+                                        iconName: appTile.modelData.iconName || ""
+                                        isWindow: false
                                     }
                                     Text {
                                         Layout.fillWidth: true
@@ -451,7 +452,11 @@ FocusScope {
                             const name = (modelData.appId || "").split(".").pop();
                             return name.charAt(0).toUpperCase() + name.slice(1);
                         }
-                        iconName: modelData.appId
+                        providerId: "windows"
+                        iconName: {
+                            const raw = String(modelData.appId || "");
+                            return raw.indexOf("/") >= 0 || raw.indexOf("\\") >= 0 ? "" : raw;
+                        }
                         primaryActionLabel: qsTr("Open")
                         alternateActionLabel: ""
                         hasAlternateAction: false
@@ -548,17 +553,6 @@ FocusScope {
                 elide: Text.ElideRight
             }
         }
-    }
-    LauncherResultRow {
-        id: iconMapper
-        visible: false
-        index: -1
-        title: ""
-        subtitle: ""
-        iconName: ""
-        primaryActionLabel: ""
-        alternateActionLabel: ""
-        hasAlternateAction: false
     }
     component ProviderLabel: ShellButton {
         property bool selected: false

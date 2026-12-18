@@ -226,6 +226,7 @@ qt_policy(SET QTP0001 NEW)
 
 set(_phosphor_launcher_qml_files
     qml/Phosphor/Launcher/Launcher.qml
+    qml/Phosphor/Launcher/LauncherAppIcon.qml
     qml/Phosphor/Launcher/LauncherEmojiGrid.qml
     qml/Phosphor/Launcher/LauncherResultRow.qml
 )

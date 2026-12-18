@@ -159,6 +159,14 @@ Item {
     }
 
     Component {
+        id: focusedAppComp
+
+        FocusedApp {
+            appsModel: fakeApps
+        }
+    }
+
+    Component {
         id: overflowComp
 
         AppOverflowPanel {}
@@ -340,6 +348,42 @@ Item {
             dock.openAppId = "org.example.missing";
             compare(dock._openApp, null);
             dock.closePanel();
+        }
+
+        function test_focused_app_resolves_desktop_icon_and_fallback_from_apps_model() {
+            const focused = createTemporaryObject(focusedAppComp, root, {
+                "activeWindow": {
+                    "appId": "org.example.one"
+                }
+            });
+            verify(focused !== null);
+            waitForRendering(focused);
+
+            compare(focused.appName, "One");
+            compare(focused._iconName, "terminal");
+            const themeIcon = findChild(focused, "focusedAppThemeIcon");
+            const fallbackIcon = findChild(focused, "focusedAppFallbackIcon");
+            verify(themeIcon !== null && fallbackIcon !== null);
+            compare(themeIcon.isMask, false, "FocusedApp renders theme icons in full color");
+            compare(themeIcon.fallback, "", "FocusedApp delegates unresolved icon fallback to Design.Icon");
+            // Entry "org.example.one" has empty desktopIcon, so rawAppId is passed and falls back if unresolved.
+            compare(themeIcon.source, "org.example.one");
+            tryCompare(themeIcon, "opacity", 0, 1000, "synthetic appId does not resolve in icon theme");
+            verify(fallbackIcon.visible, "unresolved theme icon shows Design.Icon fallback");
+
+            // When appsModel provides an explicit desktopIcon, FocusedApp uses it directly.
+            const origItems = fakeApps.items;
+            const updated = origItems.slice();
+            updated[0] = Object.assign({}, updated[0], {
+                "desktopIcon": "custom-app-icon"
+            });
+            fakeApps.items = updated;
+            try {
+                compare(focused._desktopIcon, "custom-app-icon");
+                compare(themeIcon.source, "custom-app-icon");
+            } finally {
+                fakeApps.items = origItems;
+            }
         }
     }
 }
