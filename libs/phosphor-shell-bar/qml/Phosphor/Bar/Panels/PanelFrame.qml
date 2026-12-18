@@ -5,7 +5,6 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic as Basic
-import org.kde.kirigami as Kirigami
 import Phosphor.Theme
 import Phosphor.Widgets
 
@@ -85,7 +84,7 @@ Item {
                 Layout.fillWidth: true
                 spacing: Tokens.spacing_s
 
-                Kirigami.Icon {
+                ShellIcon {
                     visible: root.iconName !== ""
                     // Layout.preferredWidth, not width: a layout owns its
                     // items' geometry and a plain width binding is

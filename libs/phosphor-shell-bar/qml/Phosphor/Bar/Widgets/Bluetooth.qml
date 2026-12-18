@@ -8,8 +8,8 @@
 // which the chip's `activated` opens and which binds its own host.
 
 import QtQuick
-import org.kde.kirigami as Kirigami
 import Phosphor.Theme
+import Phosphor.Widgets
 import Phosphor.Service.Bluetooth
 
 BarWidget {
@@ -41,7 +41,7 @@ BarWidget {
     Accessible.role: Accessible.Indicator
     Accessible.name: root.powered ? qsTr("Bluetooth on") : qsTr("Bluetooth off")
 
-    Kirigami.Icon {
+    ShellIcon {
         anchors.centerIn: parent
         width: root.iconSize
         height: root.iconSize

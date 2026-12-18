@@ -4,7 +4,6 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Controls
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
 import Phosphor.Theme
 
 Rectangle {
@@ -66,7 +65,7 @@ Rectangle {
                         maskSource: coverMask
                     }
                 }
-                Kirigami.Icon {
+                ShellIcon {
                     anchors.centerIn: parent
                     width: 26
                     height: 26

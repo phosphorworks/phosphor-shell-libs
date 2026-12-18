@@ -136,7 +136,11 @@ private Q_SLOTS:
     void lockThatNeverReachesTheCompositorReportsFailure();
     void synchronousFinishUnlockInAboutToUnlockStopsFailsafe();
     void synchronousFinishedInUnlockAndDestroyDoesNotDoubleEmitUnlocked();
+    void requestLockPublishesCompositorLockBeforeStateChanged();
+    void synchronousLockedInLockEmitsStateChangedOnce();
+    void synchronousFinishedInLockReturnsToUnlocked();
     void selfDestructionInStateChangedIsSafe();
+    void selfDestructionInLockCallIsSafe();
 };
 
 void LockStateMachineTest::startsUnlocked()
@@ -444,6 +448,75 @@ void LockStateMachineTest::synchronousFinishedInUnlockAndDestroyDoesNotDoubleEmi
     QCOMPARE(unlockedSpy.count(), 1);
 }
 
+void LockStateMachineTest::requestLockPublishesCompositorLockBeforeStateChanged()
+{
+    FakeSessionLock lock;
+    FakeAuthenticator auth;
+    LockStateMachine machine(&lock, &auth, QStringLiteral("testuser"));
+
+    int lockCallsObservedAtStateChanged = -1;
+    int stateObservedAtStateChanged = -1;
+    QObject::connect(&machine, &LockStateMachine::stateChanged, this, [&]() {
+        lockCallsObservedAtStateChanged = lock.lockCalls;
+        stateObservedAtStateChanged = n(machine.state());
+    });
+
+    machine.requestLock();
+
+    QCOMPARE(stateObservedAtStateChanged, n(State::Locking));
+    QCOMPARE(lockCallsObservedAtStateChanged, 1);
+}
+
+void LockStateMachineTest::synchronousLockedInLockEmitsStateChangedOnce()
+{
+    class SyncGrantLock : public FakeSessionLock
+    {
+    public:
+        void lock() override
+        {
+            FakeSessionLock::lock();
+            grant();
+        }
+    };
+
+    SyncGrantLock lock;
+    FakeAuthenticator auth;
+    LockStateMachine machine(&lock, &auth, QStringLiteral("testuser"));
+    QSignalSpy stateSpy(&machine, &LockStateMachine::stateChanged);
+
+    machine.requestLock();
+
+    QCOMPARE(lock.lockCalls, 1);
+    QCOMPARE(n(machine.state()), n(State::Locked));
+    QCOMPARE(stateSpy.count(), 1);
+}
+
+void LockStateMachineTest::synchronousFinishedInLockReturnsToUnlocked()
+{
+    class SyncRefuseLock : public FakeSessionLock
+    {
+    public:
+        void lock() override
+        {
+            FakeSessionLock::lock();
+            end();
+        }
+    };
+
+    SyncRefuseLock lock;
+    FakeAuthenticator auth;
+    LockStateMachine machine(&lock, &auth, QStringLiteral("testuser"));
+    QSignalSpy stateSpy(&machine, &LockStateMachine::stateChanged);
+    QSignalSpy unlockedSpy(&machine, &LockStateMachine::unlocked);
+
+    machine.requestLock();
+
+    QCOMPARE(lock.lockCalls, 1);
+    QCOMPARE(n(machine.state()), n(State::Unlocked));
+    QCOMPARE(stateSpy.count(), 1);
+    QCOMPARE(unlockedSpy.count(), 0);
+}
+
 void LockStateMachineTest::selfDestructionInStateChangedIsSafe()
 {
     FakeSessionLock lock;
@@ -456,7 +529,32 @@ void LockStateMachineTest::selfDestructionInStateChangedIsSafe()
 
     machine->requestLock();
     QVERIFY(!machine);
-    QCOMPARE(lock.lockCalls, 0);
+    QCOMPARE(lock.lockCalls, 1);
+}
+
+void LockStateMachineTest::selfDestructionInLockCallIsSafe()
+{
+    class DestroyingLock : public FakeSessionLock
+    {
+    public:
+        std::unique_ptr<LockStateMachine>* target = nullptr;
+        void lock() override
+        {
+            FakeSessionLock::lock();
+            if (target) {
+                target->reset();
+            }
+        }
+    };
+
+    DestroyingLock lock;
+    FakeAuthenticator auth;
+    auto machine = std::make_unique<LockStateMachine>(&lock, &auth, QStringLiteral("testuser"));
+    lock.target = &machine;
+
+    machine->requestLock();
+    QVERIFY(!machine);
+    QCOMPARE(lock.lockCalls, 1);
 }
 
 QTEST_GUILESS_MAIN(LockStateMachineTest)

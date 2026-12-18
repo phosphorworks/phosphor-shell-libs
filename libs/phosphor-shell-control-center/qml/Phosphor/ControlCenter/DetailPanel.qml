@@ -14,7 +14,6 @@
 
 import QtQuick
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
 import Phosphor.Theme
 import Phosphor.Widgets
 
@@ -183,7 +182,7 @@ FocusScope {
                         cursorShape: Qt.PointingHandCursor
                     }
 
-                    Kirigami.Icon {
+                    ShellIcon {
                         anchors.centerIn: parent
                         width: 16
                         height: 16
