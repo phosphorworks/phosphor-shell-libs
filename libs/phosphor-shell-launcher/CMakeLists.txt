@@ -6,8 +6,9 @@
 # What the spotlight surface needs that is not UI: the fzf-compatible
 # fuzzy matcher, the .desktop entry parser and scanner, and the built-in
 # ILauncherProvider implementations (apps, calculator, command, windows,
-# clipboard). The QML surface (Phosphor.Launcher) is a separate module in
-# this same directory so a plugin author can link the core without the UI.
+# clipboard, emoji). The QML surface (Phosphor.Launcher) is a separate
+# module in this same directory so a plugin author can link the core
+# without the UI.
 
 cmake_minimum_required(VERSION 3.16)
 
@@ -39,10 +40,10 @@ include(GenerateExportHeader)
 # ═══════════════════════════════════════════════════════════════════════════════
 
 # Gui is needed for QGuiApplication::clipboard() in the calculator and
-# QIcon::hasThemeIcon() in AppStripModel. Everything else (matcher, parser,
-# model, the other providers) is Core, and both Gui call sites degrade cleanly
-# under a plain QCoreApplication so tests run headless. No Quick / Qml: the
-# surface is a separate module.
+# emoji providers and QIcon::hasThemeIcon() in AppStripModel. Everything
+# else (matcher, parser, model, the other providers) is Core, and all Gui
+# call sites degrade cleanly under a plain QCoreApplication so tests run
+# headless. No Quick / Qml: the surface is a separate module.
 find_package(Qt6 ${PHOSPHORSHELLLAUNCHER_QT_MIN} REQUIRED COMPONENTS Core Gui)
 
 # The provider contract (ILauncherProvider / ILauncherProviderFactory) lives
@@ -68,6 +69,7 @@ set(phosphorshelllauncher_public_HDRS
     include/PhosphorShellLauncher/CalculatorProvider.h
     include/PhosphorShellLauncher/CommandProvider.h
     include/PhosphorShellLauncher/ClipboardProvider.h
+    include/PhosphorShellLauncher/EmojiProvider.h
     include/PhosphorShellLauncher/WindowsProvider.h
 )
 
@@ -82,6 +84,9 @@ set(phosphorshelllauncher_SRCS
     src/calculatorprovider.cpp
     src/commandprovider.cpp
     src/clipboardprovider.cpp
+    src/emojidata_p.h
+    src/emojidata_p.cpp
+    src/emojiprovider.cpp
     src/windowsprovider.cpp
     src/launchhelpers_p.h
 )
@@ -131,9 +136,9 @@ target_link_libraries(PhosphorShellLauncher
         PhosphorRegistry::PhosphorRegistry
     PRIVATE
         # Gui is needed for QGuiApplication::clipboard() in the calculator and
-        # QIcon::hasThemeIcon() in AppStripModel. No public header names a
-        # QtGui type, so keeping it PRIVATE avoids leaking the dependency to
-        # every consumer of this library.
+        # emoji providers and QIcon::hasThemeIcon() in AppStripModel. No public
+        # header names a QtGui type, so keeping it PRIVATE avoids leaking the
+        # dependency to every consumer of this library.
         Qt6::Gui
 )
 
@@ -158,6 +163,9 @@ set_target_properties(PhosphorShellLauncher PROPERTIES
 # nothing, since it rides inside the binary.
 
 phosphor_install_targets(TARGETS PhosphorShellLauncher EXPORT PhosphorShellLauncherTargets)
+if(COMMAND phosphor_install_notice AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../LICENSES/Unicode-3.0.txt")
+    phosphor_install_notice("${CMAKE_CURRENT_SOURCE_DIR}/../../LICENSES/Unicode-3.0.txt" RENAME LICENSE.Unicode-3.0)
+endif()
 
 phosphor_install_devel(FILES ${phosphorshelllauncher_public_HDRS}
     DESTINATION ${KDE_INSTALL_INCLUDEDIR}/PhosphorShellLauncher
@@ -195,9 +203,9 @@ phosphor_install_devel(FILES
 # QML module, STATIC: the Phosphor.Launcher surface
 # ═══════════════════════════════════════════════════════════════════════════════
 #
-# Launcher + LauncherResultRow over the core. Kept a separate target so a
-# host can link the core (providers, model) without the UI, and so the
-# core stays free of Quick.
+# Launcher, LauncherEmojiGrid and LauncherResultRow over the core. Kept a
+# separate target so a host can link the core (providers, model) without
+# the UI, and so the core stays free of Quick.
 
 find_package(Qt6 ${PHOSPHORSHELLLAUNCHER_QT_MIN} REQUIRED COMPONENTS Qml Quick QuickShapes)
 
@@ -218,6 +226,7 @@ qt_policy(SET QTP0001 NEW)
 
 set(_phosphor_launcher_qml_files
     qml/Phosphor/Launcher/Launcher.qml
+    qml/Phosphor/Launcher/LauncherEmojiGrid.qml
     qml/Phosphor/Launcher/LauncherResultRow.qml
 )
 

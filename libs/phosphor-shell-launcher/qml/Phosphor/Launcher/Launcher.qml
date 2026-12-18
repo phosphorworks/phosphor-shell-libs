@@ -12,10 +12,24 @@ FocusScope {
     required property var results
     property var map: null
     property var catalog: null
+    property QtObject emojiProvider: results && results.emojiProvider ? results.emojiProvider : null
     property Component decoration: null
     property bool inDrawer: false
     property bool wide: false
-    readonly property bool stageHome: wide && catalog !== null && field.text.length === 0 && results.providerFilter === ""
+    property string initialFilter: ""
+    property string initialQuery: ""
+    property string initialCategory: "recent"
+    property int openRevision: 0
+    property int emojiCopyCloseDelay: 450
+    property bool _initialized: false
+    Component.onCompleted: _initialized = true
+    onOpenRevisionChanged: if (_initialized)
+        Qt.callLater(reset)
+    onVisibleChanged: if (!visible)
+        emojiCloseTimer.stop()
+    readonly property bool colonQuery: field.text.trim().startsWith(":")
+    readonly property bool emojiMode: emojiProvider !== null && (results.providerFilter === "emoji" || colonQuery)
+    readonly property bool stageHome: wide && catalog !== null && !emojiMode && field.text.length === 0 && results.providerFilter === ""
     readonly property real panelPadding: wide ? 26 : 20
     readonly property int popoutTopInset: 145
     readonly property alias queryText: field.text
@@ -23,26 +37,39 @@ FocusScope {
     readonly property var workspaceWindows: map ? map.windows : []
     signal activated
     signal dismissed
+    signal emojiCopied(string glyph, string name)
     LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
     LayoutMirroring.childrenInherit: true
     implicitWidth: Math.min(wide ? 1100 : 620, Screen.width - 44)
-    implicitHeight: Math.min(Screen.height - 80, wide ? 420 : 183 + Math.min(7, Math.max(1, list.count)) * 59)
+    implicitHeight: Math.min(Screen.height - 80, emojiMode ? (wide ? 480 : 490) : (wide ? 420 : 183 + Math.min(7, Math.max(1, list.count)) * 59))
     Binding {
         target: root.results
         property: "active"
         value: root.visible
         restoreMode: Binding.RestoreNone
     }
+    Timer {
+        id: emojiCloseTimer
+        repeat: false
+        interval: Math.max(0, root.emojiCopyCloseDelay)
+        onTriggered: root.activated()
+    }
     function reset(): void {
-        field.text = "";
-        results.query = "";
-        results.providerFilter = "";
+        emojiCloseTimer.stop();
+        field.text = initialQuery;
+        results.query = initialQuery;
+        results.providerFilter = initialFilter;
         list.currentIndex = 0;
         recent.currentIndex = 0;
         selectedApp = -1;
+        emojiGrid.selectCategory(initialCategory.length > 0 ? initialCategory : "recent");
         field.forceActiveFocus();
     }
     function activateCurrent(alternate: bool): void {
+        if (emojiMode) {
+            emojiGrid.activateCurrent(alternate);
+            return;
+        }
         if (stageHome) {
             if (selectedApp >= 0) {
                 const app = catalog.pinnedApplications[selectedApp];
@@ -62,6 +89,11 @@ FocusScope {
             root.activated();
     }
     function moveSelection(delta: int): void {
+        if (emojiMode) {
+            emojiCloseTimer.stop();
+            emojiGrid.moveVertical(delta);
+            return;
+        }
         if (stageHome) {
             selectedApp = -1;
             recent.currentIndex = Math.max(0, Math.min(recent.count - 1, recent.currentIndex + delta));
@@ -69,18 +101,31 @@ FocusScope {
             list.currentIndex = Math.max(0, Math.min(list.count - 1, list.currentIndex + delta));
     }
     function filter(id: string): void {
+        emojiCloseTimer.stop();
+        if (id !== "emoji" && colonQuery) {
+            const stripped = field.text.trim().replace(/^:+/, "").trim();
+            field.text = stripped;
+        }
         results.providerFilter = id;
         list.currentIndex = 0;
         selectedApp = -1;
+        if (id === "emoji") {
+            emojiGrid.currentIndex = 0;
+            emojiGrid.copied = false;
+        }
         field.forceActiveFocus();
     }
     function cycleFilter(delta: int): void {
+        emojiCloseTimer.stop();
         if (!catalog) {
             results.cycleProviderFilter(delta);
+            if (results.providerFilter !== "emoji" && colonQuery)
+                field.text = field.text.trim().replace(/^:+/, "").trim();
             return;
         }
-        const filters = ["", "windows", "apps", "actions"];
-        filter(filters[(filters.indexOf(results.providerFilter) + delta + filters.length) % filters.length]);
+        const filters = emojiProvider !== null ? ["", "windows", "apps", "actions", "emoji"] : ["", "windows", "apps", "actions"];
+        const current = emojiMode ? "emoji" : results.providerFilter;
+        filter(filters[(filters.indexOf(current) + delta + filters.length) % filters.length]);
     }
     ShellSurface {
         id: ground
@@ -127,19 +172,27 @@ FocusScope {
                     focus: true
                     selectByMouse: true
                     clip: true
-                    Accessible.name: qsTr("Search apps, windows and actions")
+                    Accessible.name: root.emojiMode ? qsTr("Search emoji") : qsTr("Search apps, windows and actions")
                     Text {
                         anchors.fill: parent
                         verticalAlignment: Text.AlignVCenter
                         visible: !field.text.length
-                        text: root.wide ? qsTr("Search your desktop…") : qsTr("Apps, windows, actions…")
+                        text: root.emojiMode ? qsTr("Search emoji…") : (root.wide ? qsTr("Search your desktop…") : qsTr("Apps, windows, actions…"))
                         color: Appearance.muted
                         font: field.font
                         elide: Text.ElideRight
                     }
                     onTextChanged: {
+                        emojiCloseTimer.stop();
                         root.results.query = text;
                         list.currentIndex = 0;
+                    }
+                    Keys.onPressed: event => {
+                        if (root.emojiMode && event.key === Qt.Key_T && (event.modifiers & Qt.AltModifier) !== 0) {
+                            emojiCloseTimer.stop();
+                            emojiGrid.cycleTone();
+                            event.accepted = true;
+                        }
                     }
                     Keys.onUpPressed: event => {
                         root.moveSelection(-1);
@@ -150,14 +203,22 @@ FocusScope {
                         event.accepted = true;
                     }
                     Keys.onLeftPressed: event => {
-                        if (root.stageHome && root.catalog.pinnedApplications.length) {
+                        if (root.emojiMode && emojiGrid.totalItems > 0) {
+                            emojiCloseTimer.stop();
+                            emojiGrid.moveHorizontal(-1);
+                            event.accepted = true;
+                        } else if (root.stageHome && root.catalog.pinnedApplications.length) {
                             root.selectedApp = root.selectedApp < 0 ? root.catalog.pinnedApplications.length - 1 : Math.max(0, root.selectedApp - 1);
                             event.accepted = true;
                         } else
                             event.accepted = false;
                     }
                     Keys.onRightPressed: event => {
-                        if (root.stageHome && root.selectedApp >= 0) {
+                        if (root.emojiMode && emojiGrid.totalItems > 0) {
+                            emojiCloseTimer.stop();
+                            emojiGrid.moveHorizontal(1);
+                            event.accepted = true;
+                        } else if (root.stageHome && root.selectedApp >= 0) {
                             root.selectedApp = root.selectedApp + 1 < root.catalog.pinnedApplications.length ? root.selectedApp + 1 : -1;
                             event.accepted = true;
                         } else
@@ -180,7 +241,13 @@ FocusScope {
                         event.accepted = true;
                     }
                     Keys.onEscapePressed: event => {
-                        root.dismissed();
+                        emojiCloseTimer.stop();
+                        if (root.emojiMode && field.text.length > 0) {
+                            field.text = "";
+                            emojiGrid.copied = false;
+                        } else {
+                            root.dismissed();
+                        }
                         event.accepted = true;
                     }
                 }
@@ -198,30 +265,55 @@ FocusScope {
             spacing: 8
             ProviderLabel {
                 text: qsTr("All")
-                selected: root.results.providerFilter === ""
+                selected: !root.emojiMode && root.results.providerFilter === ""
                 onClicked: root.filter("")
             }
             Repeater {
-                model: root.catalog ? [
-                    {
-                        id: "windows",
-                        name: qsTr("Windows")
-                    },
-                    {
-                        id: "apps",
-                        name: qsTr("Apps")
-                    },
-                    {
-                        id: "actions",
-                        name: qsTr("Actions")
+                model: {
+                    if (!root.catalog)
+                        return root.results.providers;
+                    const items = [
+                        {
+                            id: "windows",
+                            name: qsTr("Windows")
+                        },
+                        {
+                            id: "apps",
+                            name: qsTr("Apps")
+                        },
+                        {
+                            id: "actions",
+                            name: qsTr("Actions")
+                        }
+                    ];
+                    if (root.emojiProvider !== null) {
+                        items.push({
+                            id: "emoji",
+                            name: qsTr("Emoji")
+                        });
                     }
-                ] : root.results.providers
+                    return items;
+                }
                 ProviderLabel {
                     required property var modelData
                     text: modelData.name
-                    selected: root.results.providerFilter === modelData.id
+                    selected: root.emojiMode ? modelData.id === "emoji" : root.results.providerFilter === modelData.id
                     onClicked: root.filter(modelData.id)
                 }
+            }
+        }
+        LauncherEmojiGrid {
+            id: emojiGrid
+            objectName: "emojiGrid"
+            visible: root.emojiMode
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            provider: root.emojiProvider
+            query: field.text
+            onEmojiActivated: (glyph, name, keepOpen) => {
+                root.emojiCopied(glyph, name);
+                if (!keepOpen && root.emojiCopyCloseDelay > 0)
+                    emojiCloseTimer.restart();
             }
         }
         RowLayout {
@@ -382,7 +474,7 @@ FocusScope {
         ListView {
             id: list
             objectName: "resultList"
-            visible: !root.stageHome
+            visible: !root.stageHome && !root.emojiMode
             Layout.fillWidth: true
             Layout.fillHeight: true
             model: root.results
@@ -396,6 +488,7 @@ FocusScope {
             delegate: LauncherResultRow {
                 id: resultRow
                 required providerId
+                required providerName
                 required resultId
                 width: ListView.view.width
                 current: ListView.isCurrentItem
@@ -421,6 +514,7 @@ FocusScope {
             }
         }
         RowLayout {
+            visible: !root.emojiMode
             Layout.fillWidth: true
             Layout.topMargin: 13
             spacing: 3

@@ -18,9 +18,11 @@ Item {
     required property bool hasAlternateAction
     property string resultId: ""
     property string providerId: ""
+    property string providerName: ""
     property var catalog: null
     property bool current: false
     property bool compact: false
+    readonly property bool isEmoji: providerId === "emoji"
     signal clicked
     implicitHeight: compact ? 53 : 59
     Accessible.role: Accessible.ListItem
@@ -76,12 +78,24 @@ Item {
         anchors.rightMargin: root.compact ? 10 : 14
         spacing: 14
         ShellIcon {
-            source: root.appIcon(root.iconName)
+            visible: !root.isEmoji
+            source: root.isEmoji ? "" : root.appIcon(root.iconName)
             implicitWidth: 18
             implicitHeight: 18
             color: Appearance.accent
         }
+        Text {
+            visible: root.isEmoji
+            Layout.preferredWidth: 20
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            text: root.iconName
+            renderType: Text.NativeRendering
+            font.family: Tokens.font_family_ui
+            font.pixelSize: Math.round(18 * Appearance.textScale)
+        }
         ColumnLayout {
+            visible: !root.isEmoji
             Layout.fillWidth: true
             spacing: 1
             Text {
@@ -104,6 +118,43 @@ Item {
                 font.pixelSize: Math.round((10) * Appearance.textScale)
                 elide: Text.ElideRight
             }
+        }
+        RowLayout {
+            visible: root.isEmoji
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            spacing: Tokens.spacing_s
+            Text {
+                Layout.fillWidth: true
+                Layout.maximumWidth: implicitWidth
+                Layout.minimumWidth: 0
+                text: root.title
+                textFormat: Text.PlainText
+                color: Appearance.text
+                font.family: Tokens.font_family_ui
+                font.pixelSize: Math.round((12) * Appearance.textScale)
+                font.weight: Font.Medium
+                elide: Text.ElideRight
+            }
+            Text {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                visible: root.subtitle.length > 0
+                text: root.subtitle
+                textFormat: Text.PlainText
+                color: Appearance.muted
+                font.family: Tokens.font_family_mono
+                font.pixelSize: Math.round((10) * Appearance.textScale)
+                elide: Text.ElideRight
+            }
+        }
+        Text {
+            visible: root.isEmoji
+            text: root.providerName.length > 0 ? root.providerName : qsTr("Emoji")
+            textFormat: Text.PlainText
+            color: Appearance.muted
+            font.family: Tokens.font_family_ui
+            font.pixelSize: Math.round((10) * Appearance.textScale)
         }
         Keycap {
             visible: root.current

@@ -47,6 +47,8 @@ void ClipboardSmokeTest::supportedIsQueryableWithoutCompositor()
     // data-control protocol is unavailable and the query reports false.
     ClipboardService service;
     QVERIFY(!service.isSupported());
+    QVERIFY(!service.copyText(QString()));
+    QVERIFY(!service.copyText(QStringLiteral("🔥")));
 }
 
 QTEST_GUILESS_MAIN(ClipboardSmokeTest)

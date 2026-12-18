@@ -364,6 +364,353 @@ TestCase {
     }
 
     Component {
+        id: fakeEmojiProvider
+
+        QtObject {
+            id: ep
+
+            property int tone: 0
+            property var copiedIds: []
+            readonly property list<string> toneMods: ["", "\uD83C\uDFFB", "\uD83C\uDFFC", "\uD83C\uDFFD", "\uD83C\uDFFE", "\uD83C\uDFFF"]
+            readonly property var categories: [
+                {
+                    "id": "recent",
+                    "glyph": "🕒",
+                    "name": "Recent"
+                },
+                {
+                    "id": "smileys",
+                    "glyph": "😊",
+                    "name": "Smileys"
+                },
+                {
+                    "id": "people",
+                    "glyph": "👋",
+                    "name": "People"
+                },
+                {
+                    "id": "nature",
+                    "glyph": "🌿",
+                    "name": "Nature"
+                }
+            ]
+            readonly property var rawCatalog: [
+                {
+                    "id": ":blush:",
+                    "baseGlyph": "😊",
+                    "name": "Smiling face with smiling eyes",
+                    "shortcode": ":blush:",
+                    "keywords": "smile happy warm",
+                    "displayKeywords": "smile · happy · warm",
+                    "category": "smileys",
+                    "supportsSkinTone": false
+                },
+                {
+                    "id": ":fire:",
+                    "baseGlyph": "🔥",
+                    "name": "Fire",
+                    "shortcode": ":fire:",
+                    "keywords": "flame hot burn",
+                    "displayKeywords": "flame · hot · burn",
+                    "category": "nature",
+                    "supportsSkinTone": false
+                },
+                {
+                    "id": ":wave:",
+                    "baseGlyph": "👋",
+                    "name": "Waving hand",
+                    "shortcode": ":wave:",
+                    "keywords": "hello hand wave",
+                    "displayKeywords": "hello · hand · wave",
+                    "category": "people",
+                    "supportsSkinTone": true
+                },
+                {
+                    "id": ":thumbsup:",
+                    "baseGlyph": "👍",
+                    "name": "Thumbs up",
+                    "shortcode": ":thumbsup:",
+                    "keywords": "approve yes ok",
+                    "displayKeywords": "approve · yes · ok",
+                    "category": "people",
+                    "supportsSkinTone": true
+                }
+            ]
+            property var recentItems: [withTone(rawCatalog[1])]
+            property var searchItems: []
+
+            function withTone(entry) {
+                return {
+                    "id": entry.id,
+                    "glyph": entry.supportsSkinTone && tone > 0 ? entry.baseGlyph + toneMods[tone] : entry.baseGlyph,
+                    "baseGlyph": entry.baseGlyph,
+                    "name": entry.name,
+                    "shortcode": entry.shortcode,
+                    "keywords": entry.keywords,
+                    "displayKeywords": entry.displayKeywords,
+                    "category": entry.category,
+                    "supportsSkinTone": entry.supportsSkinTone
+                };
+            }
+
+            function itemsForCategory(categoryId) {
+                return rawCatalog.filter(e => e.category === categoryId).map(e => withTone(e));
+            }
+
+            function glyphWithTone(emojiId, toneIndex) {
+                const found = rawCatalog.find(e => e.id === emojiId);
+                if (!found)
+                    return "";
+                if (!found.supportsSkinTone || toneIndex <= 0 || toneIndex >= toneMods.length)
+                    return found.baseGlyph;
+                return found.baseGlyph + toneMods[toneIndex];
+            }
+
+            function cycleTone() {
+                tone = (tone + 1) % 6;
+            }
+
+            function copyEmoji(emojiId) {
+                const found = rawCatalog.find(e => e.id === emojiId);
+                if (!found)
+                    return false;
+                copiedIds.push(emojiId);
+                copiedIdsChanged();
+                const updated = [withTone(found)].concat(recentItems.filter(e => e.id !== emojiId));
+                recentItems = updated;
+                return true;
+            }
+
+            function updateSearch(rawQuery) {
+                const trimmed = rawQuery.trim().toLowerCase();
+                const term = trimmed.startsWith(":") ? trimmed.replace(/^:+/, "").trim() : trimmed;
+                if (term === "") {
+                    searchItems = [];
+                    return;
+                }
+                searchItems = rawCatalog.filter(e => e.name.toLowerCase().includes(term) || e.shortcode.toLowerCase().includes(term) || e.keywords.toLowerCase().includes(term)).map(e => withTone(e));
+            }
+        }
+    }
+
+    function test_emoji_colon_prefix_search_and_copy_feedback() {
+        const t = makeLauncher();
+        const emoji = createTemporaryObject(fakeEmojiProvider, testCase);
+        t.launcher.emojiProvider = emoji;
+        t.launcher.emojiCopyCloseDelay = 0;
+        t.results.onQueryChanged.connect(() => emoji.updateSearch(t.results.query));
+
+        const copiedSpy = createTemporaryObject(spyComp, testCase, {
+            "target": t.launcher,
+            "signalName": "emojiCopied"
+        });
+        const dismissedSpy = createTemporaryObject(spyComp, testCase, {
+            "target": t.launcher,
+            "signalName": "dismissed"
+        });
+
+        // Typing ':' switches into emoji browse mode with categories visible.
+        keyClick(Qt.Key_Colon);
+        compare(t.launcher.emojiMode, true, "colon enters emoji mode");
+        const grid = findChild(t.launcher, "emojiGrid");
+        verify(grid && grid.visible, "emoji grid is visible");
+        const catBar = findChild(t.launcher, "emojiCategoryBar");
+        verify(catBar && catBar.visible, "category strip visible on bare colon");
+
+        // Typing 'fire' switches to search mode and hides categories.
+        keyClick(Qt.Key_F);
+        keyClick(Qt.Key_I);
+        keyClick(Qt.Key_R);
+        keyClick(Qt.Key_E);
+        compare(catBar.visible, false, "category strip hides while searching");
+        compare(grid.selectedEntry.id, ":fire:", "Fire is selected first");
+
+        // Alt+T does nothing on non-tone emoji.
+        keyClick(Qt.Key_T, Qt.AltModifier);
+        compare(emoji.tone, 0, "tone stays default on non-tone emoji");
+
+        // Return copies and shows Copied chip.
+        keyClick(Qt.Key_Return);
+        compare(emoji.copiedIds, [":fire:"], "Return copies selected emoji");
+        compare(copiedSpy.count, 1, "emojiCopied emitted");
+        const chip = findChild(t.launcher, "emojiCopiedChip");
+        verify(chip && chip.visible, "Copied success chip appears");
+
+        // Escape clears the non-empty query first, then dismisses on second press.
+        keyClick(Qt.Key_Escape);
+        compare(t.launcher.queryText, "", "first Escape clears query");
+        compare(dismissedSpy.count, 0, "first Escape does not dismiss");
+        keyClick(Qt.Key_Escape);
+        compare(dismissedSpy.count, 1, "second Escape dismisses");
+    }
+
+    function test_emoji_tone_cycling_and_grid_navigation() {
+        const t = makeLauncher();
+        const emoji = createTemporaryObject(fakeEmojiProvider, testCase);
+        t.launcher.emojiProvider = emoji;
+        t.launcher.emojiCopyCloseDelay = 0;
+
+        t.launcher.filter("emoji");
+        compare(t.launcher.emojiMode, true, "Emoji filter activates emoji mode");
+
+        const grid = findChild(t.launcher, "emojiGrid");
+        verify(grid, "emoji grid exists");
+        grid.selectCategory("people");
+        compare(grid.selectedEntry.id, ":wave:", "Waving hand selected in People");
+        compare(grid.selectedSupportsSkinTone, true, "Waving hand supports skin tones");
+
+        // Right arrow moves to Thumbs up.
+        keyClick(Qt.Key_Right);
+        compare(grid.selectedEntry.id, ":thumbsup:", "Right arrow navigates grid");
+
+        // Left arrow moves back to Waving hand.
+        keyClick(Qt.Key_Left);
+        compare(grid.selectedEntry.id, ":wave:", "Left arrow navigates back");
+
+        // Alt+T cycles skin tone on tone-capable emoji.
+        keyClick(Qt.Key_T, Qt.AltModifier);
+        compare(emoji.tone, 1, "Alt+T advances tone to light");
+        keyClick(Qt.Key_T, Qt.AltModifier);
+        compare(emoji.tone, 2, "Alt+T advances tone to medium-light");
+
+        // Clicking All exits emoji mode cleanly.
+        t.launcher.filter("");
+        compare(t.launcher.emojiMode, false, "All filter exits emoji mode");
+    }
+
+    function test_inline_emoji_row_in_all_mode() {
+        const t = makeLauncher();
+        const activated = createTemporaryObject(spyComp, testCase, {
+            "target": t.launcher,
+            "signalName": "activated"
+        });
+        t.results.append({
+            "title": "Fire",
+            "subtitle": ":fire:",
+            "iconName": "🔥",
+            "providerId": "emoji",
+            "providerName": "Emoji",
+            "providerIcon": "face-smile",
+            "resultId": ":fire:",
+            "primaryActionLabel": "Copy",
+            "alternateActionLabel": "",
+            "hasAlternateAction": false,
+            "score": 114
+        });
+        keyClick(Qt.Key_Down);
+        keyClick(Qt.Key_Down);
+        keyClick(Qt.Key_Return);
+        compare(t.results.activations.length, 1, "inline emoji row activated");
+        compare(t.results.activations[0].row, 2, "activated the inline emoji row");
+        compare(activated.count, 1, "surface closes after inline activation");
+    }
+
+    function test_emoji_recent_copy_keeps_selection_pinned() {
+        const t = makeLauncher();
+        const emoji = createTemporaryObject(fakeEmojiProvider, testCase);
+        emoji.recentItems = [emoji.withTone(emoji.rawCatalog[1]), emoji.withTone(emoji.rawCatalog[2])];
+        t.launcher.emojiProvider = emoji;
+        t.launcher.emojiCopyCloseDelay = 0;
+
+        t.launcher.filter("emoji");
+        const grid = findChild(t.launcher, "emojiGrid");
+        verify(grid && grid.visible, "emoji grid is visible");
+
+        // Move to second recent item (:wave:) and copy it. MRU moves it to index 0,
+        // and selection must follow it to index 0 rather than jumping to another item.
+        keyClick(Qt.Key_Right);
+        compare(grid.selectedEntry.id, ":wave:", "second recent item selected");
+        keyClick(Qt.Key_Return);
+        compare(grid.currentIndex, 0, "selection tracks copied recent item to index 0");
+        compare(grid.selectedEntry.id, ":wave:", "selectedEntry stays pinned to copied emoji");
+
+        // Move down into Smileys (:blush:) below the Recent row and copy it.
+        // Adding :blush: grows recentCount from 2 to 3, and selection must stay on :blush:.
+        keyClick(Qt.Key_Down);
+        compare(grid.selectedEntry.id, ":blush:", "Smileys item selected below Recent");
+        keyClick(Qt.Key_Return);
+        compare(grid.selectedEntry.id, ":blush:", "selectedEntry stays pinned to copied Smileys item");
+    }
+
+    function test_clicking_category_and_tone_keeps_field_focus() {
+        const t = makeLauncher();
+        const emoji = createTemporaryObject(fakeEmojiProvider, testCase);
+        t.launcher.emojiProvider = emoji;
+        t.launcher.emojiCopyCloseDelay = 0;
+        const dismissedSpy = createTemporaryObject(spyComp, testCase, {
+            "target": t.launcher,
+            "signalName": "dismissed"
+        });
+
+        t.launcher.filter("emoji");
+        waitForRendering(t.launcher);
+        const catBar = findChild(t.launcher, "emojiCategoryBar");
+        verify(catBar && catBar.visible, "category bar is visible");
+        // Category index 2 is People (recent=0, smileys=1, people=2).
+        const peopleTab = catBar.children[2];
+        verify(peopleTab, "People tab exists");
+        mouseClick(peopleTab);
+
+        const grid = findChild(t.launcher, "emojiGrid");
+        compare(grid.category, "people", "clicked People category");
+        compare(grid.selectedEntry.id, ":wave:", "Waving hand selected");
+
+        // Click a tone button and confirm keyboard navigation & Escape still reach field.
+        const toneBar = findChild(t.launcher, "emojiToneBar");
+        verify(toneBar && toneBar.visible, "tone bar visible for tone-capable emoji");
+        const toneStrip = toneBar.children[0];
+        const toneRow = toneStrip.children[0];
+        const lightToneBtn = toneRow.children[1];
+        verify(lightToneBtn, "light tone button exists");
+        mouseClick(lightToneBtn);
+        compare(emoji.tone, 1, "clicked light tone button");
+
+        keyClick(Qt.Key_Right);
+        compare(grid.selectedEntry.id, ":thumbsup:", "arrow keys still work after clicking category and tone buttons");
+
+        keyClick(Qt.Key_Escape);
+        compare(dismissedSpy.count, 1, "Escape still dismisses after clicking buttons");
+    }
+
+    function test_colon_stripping_and_alt_return_keep_open() {
+        const t = makeLauncher();
+        const emoji = createTemporaryObject(fakeEmojiProvider, testCase);
+        t.launcher.emojiProvider = emoji;
+        t.launcher.emojiCopyCloseDelay = 50;
+        t.results.onQueryChanged.connect(() => emoji.updateSearch(t.results.query));
+
+        const activatedSpy = createTemporaryObject(spyComp, testCase, {
+            "target": t.launcher,
+            "signalName": "activated"
+        });
+
+        // Type '::fire' and verify Alt+Return copies while keeping the launcher open.
+        keyClick(Qt.Key_Colon);
+        keyClick(Qt.Key_Colon);
+        keyClick(Qt.Key_F);
+        keyClick(Qt.Key_I);
+        keyClick(Qt.Key_R);
+        keyClick(Qt.Key_E);
+        keyClick(Qt.Key_Return, Qt.AltModifier);
+        wait(100);
+        compare(emoji.copiedIds, [":fire:"], "Alt+Return still copies");
+        compare(activatedSpy.count, 0, "Alt+Return keeps launcher open");
+
+        // Switching to All strips all leading colons ('::fire' -> 'fire').
+        t.launcher.filter("");
+        compare(t.launcher.queryText, "fire", "filter strips multiple leading colons");
+
+        // Non-catalog cycleFilter strips leading colons when cycling away from emoji.
+        t.launcher.reset();
+        keyClick(Qt.Key_Colon);
+        keyClick(Qt.Key_Colon);
+        keyClick(Qt.Key_F);
+        t.results.providerFilter = "";
+        keyClick(Qt.Key_Tab);
+        compare(t.launcher.queryText, "f", "non-catalog Tab cycle strips leading colons");
+    }
+
+    Component {
         id: spyComp
 
         SignalSpy {}

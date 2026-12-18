@@ -59,6 +59,10 @@ public:
     /// ignored one. The launcher needs that distinction: it keeps its surface
     /// open on a refused activation rather than closing on a no-op.
     Q_INVOKABLE bool copy(int index);
+    /// Offer @p text directly on the Wayland clipboard selection as UTF-8
+    /// plain text. Returns false when @p text is empty or data-control is
+    /// unavailable.
+    Q_INVOKABLE bool copyText(const QString& text);
     /// Remove the entry at @p index from the history (and disk). Returns
     /// false when the index is out of range.
     Q_INVOKABLE bool remove(int index);

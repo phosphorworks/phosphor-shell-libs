@@ -21,6 +21,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell-launcher: `EmojiProvider` searches the bundled Unicode CLDR RGI base emoji catalog with Fitzpatrick
+  skin-tone synthesis, persistent recent history and a configurable clipboard writer. `LauncherEmojiGrid` adds the
+  category and search grid to `Launcher`, and `LauncherModel::emojiProvider()` exposes the provider.
+- phosphor-service-clipboard: `ClipboardService::copyText()` offers UTF-8 plain text directly on the Wayland clipboard
+  selection.
 - phosphor-shell-filepicker: `FilePickerModel` enumerates places, mounted volumes, breadcrumbs and sorted directory
   entries with glob and MIME filters, raster image thumbnails, overwrite detection and validated folder creation.
 - phosphor-shell-libs: depends on `phosphor-components` (`Phosphor.Design`) for `phosphor-shell-*` QML surfaces.
