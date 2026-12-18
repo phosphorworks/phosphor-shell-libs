@@ -1,14 +1,27 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// Phosphor.Bar.PowerButton, opens the power menu.
-//
-// An icon button whose `activated` signal is the seam the power menu
-// popout binds to, wired to phosphor-service-session. The activation is
-// relayed through BarRegistry.widgetActivated and handled by the shell
-// composer, which opens the menu carrying the session actions (log out,
-// suspend, reboot, shut down).
+// Phosphor.Bar.PowerButton, opens the chip-anchored power panel.
 
-BarIconButton {
-    iconName: "system-shutdown"
-    label: qsTr("Power")
+import QtQuick
+import Phosphor.Design as Design
+
+Item {
+    id: root
+
+    property bool expanded: false
+
+    signal activated
+
+    implicitWidth: chip.implicitWidth
+    implicitHeight: chip.implicitHeight
+
+    Design.BarChip {
+        id: chip
+
+        anchors.centerIn: parent
+        text: qsTr("Power")
+        icons: ["power"]
+        active: root.expanded
+        onClicked: root.activated()
+    }
 }

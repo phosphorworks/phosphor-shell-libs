@@ -11,9 +11,9 @@
 # with no tests.
 #
 # passthru.dependencies holds every derivation that the package builds from
-# pinned sources: phosphor-libs and the archives. The Nix job of the shared CI
-# caches it, so a run that changes only this repository builds only its
-# libraries.
+# pinned sources: phosphor-libs, phosphor-components and the archives. The Nix
+# job of the shared CI caches it, so a run that changes only this repository
+# builds only its libraries.
 {
   lib,
   stdenv,
@@ -53,11 +53,19 @@ let
   # gives it. CMake checks each against the pin's hash again before unpacking
   # it. fetchurl, not fetchFromGitHub: the pin hashes the archive file itself.
   phosphorLibsArchive = {
-    name = "phosphor-libs-370f246e152d4d762fa2a91ff604c0f2f3169379.tar.gz";
+    name = "phosphor-libs-f35f133ed1dc221830313a4e8046ce80616aa364.tar.gz";
     path = fetchurl {
-      url = "https://github.com/phosphorworks/phosphor-libs/archive/370f246e152d4d762fa2a91ff604c0f2f3169379.tar.gz";
-      # sha256 a33cc8844eec9d995b032fa45cb2caab48c512a081ea82b2d7592f68e871ff8b
-      hash = "sha256-ozzIhE7snZlbAy+kXLLKq0jFEqCB6oKy11kvaOhx/4s=";
+      url = "https://github.com/phosphorworks/phosphor-libs/archive/f35f133ed1dc221830313a4e8046ce80616aa364.tar.gz";
+      # sha256 be9d45377ce7a7ae6d66e7d5d8a236856f32014dc529716abeded332558a745a
+      hash = "sha256-vp1FN3znp65tZufV2KI2hW8yAU3FKXFqvt7TMlWKdFo=";
+    };
+  };
+  phosphorComponentsArchive = {
+    name = "phosphor-components-c26815e8924b04762efbdec9f2a90fbd5ffdc7c9.tar.gz";
+    path = fetchurl {
+      url = "https://github.com/phosphorworks/phosphor-components/archive/c26815e8924b04762efbdec9f2a90fbd5ffdc7c9.tar.gz";
+      # sha256 c734f586555bf0ff9019175468e60975387c85f7035cf083f6a3ed8bec185e6e
+      hash = "sha256-xzT1hlVb8P+QGRdUaOYJdTh8hfcDXPCD9qPti+wYXm4=";
     };
   };
   # The Luau and jsoncons archives of the pinned phosphor-libs commit, which
@@ -103,6 +111,14 @@ let
     # The pinned commit.
     version = lib.removeSuffix ".tar.gz" (lib.removePrefix "phosphor-libs-" phosphorLibsArchive.name);
     archives = phosphorLibsArchives;
+  };
+  phosphorComponents = callPackage ./phosphor-components.nix {
+    src = phosphorComponentsArchive.path;
+    version = lib.removeSuffix ".tar.gz" (
+      lib.removePrefix "phosphor-components-" phosphorComponentsArchive.name
+    );
+    archives = linkFarm "phosphor-components-deps-archives" [ phosphorLibsArchive ];
+    inherit phosphorLibs;
   };
   trayFixturePython = python3.withPackages (ps: [
     ps.dbus-python
@@ -152,8 +168,12 @@ stdenv.mkDerivation {
     ddcutil
   ];
 
-  # The CMake packages of the shell libraries find those of phosphor-libs.
-  propagatedBuildInputs = [ phosphorLibs ];
+  # The CMake packages of the shell libraries find those of phosphor-libs and
+  # phosphor-components.
+  propagatedBuildInputs = [
+    phosphorLibs
+    phosphorComponents
+  ];
 
   # dbus-run-session gives each test a private session bus
   # (cmake/PhosphorTestIsolation.cmake). The tray tests run a fixture of real
@@ -172,6 +192,7 @@ stdenv.mkDerivation {
     "-DBUILD_TESTING=${if withTests then "ON" else "OFF"}"
     "-DPHOSPHOR_DEPS_ARCHIVES=${depsArchives}"
     "-DPHOSPHOR_LIBS_INSTALLED=ON"
+    "-DPHOSPHOR_COMPONENTS_INSTALLED=ON"
     "-DKDE_INSTALL_QTPLUGINDIR=${placeholder "out"}/${qt6.qtbase.qtPluginPrefix}"
     "-DKDE_INSTALL_QMLDIR=${placeholder "out"}/${qt6.qtbase.qtQmlPrefix}"
   ]
@@ -209,11 +230,15 @@ stdenv.mkDerivation {
   '';
 
   passthru = {
-    inherit phosphorLibs;
+    inherit phosphorLibs phosphorComponents;
     dependencies = linkFarm "phosphor-shell-libs-dependencies" [
       {
         name = "phosphor-libs";
         path = phosphorLibs;
+      }
+      {
+        name = "phosphor-components";
+        path = phosphorComponents;
       }
       {
         name = "archives";

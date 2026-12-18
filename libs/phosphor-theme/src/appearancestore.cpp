@@ -163,14 +163,13 @@ QVariantMap AppearanceStore::defaults()
         {QStringLiteral("monoFont"), QString()},
         {QStringLiteral("barLayout"),
          QVariantMap{{QStringLiteral("left"),
-                      QVariantList{QVariantList{QStringLiteral("launcher")},
-                                   QVariantList{QStringLiteral("focusedapp"), QStringLiteral("media")}}},
-                     {QStringLiteral("center"),
-                      QVariantList{QVariantList{QStringLiteral("placementmap"), QStringLiteral("workspaces")}}},
+                      QVariantList{QVariantList{QStringLiteral("launcher"), QStringLiteral("workspaces"),
+                                                QStringLiteral("placementmap"), QStringLiteral("focusedapp")}}},
+                     {QStringLiteral("center"), QVariantList{QVariantList{QStringLiteral("clock")}}},
                      {QStringLiteral("right"),
-                      QVariantList{QVariantList{QStringLiteral("tray"), QStringLiteral("systemmetrics"),
-                                                QStringLiteral("notification"), QStringLiteral("controlcenter"),
-                                                QStringLiteral("clock"), QStringLiteral("power")}}}}},
+                      QVariantList{QVariantList{QStringLiteral("media"), QStringLiteral("tray"),
+                                                QStringLiteral("systemmetrics"), QStringLiteral("controlcenter"),
+                                                QStringLiteral("notification"), QStringLiteral("power")}}}}},
         {QStringLiteral("wallpapers"), QVariantMap{}},
         {QStringLiteral("wallpaperColors"),
          QVariantList{QStringLiteral("#919dcc"), QStringLiteral("#aca0d7"), QStringLiteral("#c0a5bd"),
@@ -186,6 +185,7 @@ QVariantMap AppearanceStore::defaults()
         {QStringLiteral("followSystemColorScheme"), false},
         {QStringLiteral("darkMaterial"), QStringLiteral("glass")},
         {QStringLiteral("edge"), QStringLiteral("top")},
+        {QStringLiteral("drawerFused"), true},
         {QStringLiteral("density"), QStringLiteral("comfortable")},
         {QStringLiteral("radius"), 18},
         {QStringLiteral("gap"), 16},
@@ -786,11 +786,12 @@ bool AppearanceStore::applyPreset(const QString& preset)
     if (next.isEmpty()) {
         return fail(tr("Unknown appearance preset."));
     }
-    static const std::array<QString, 31> kPreservedKeys{
+    static const std::array<QString, 32> kPreservedKeys{
         QStringLiteral("wallpapers"),
         QStringLiteral("wallpaperColors"),
         QStringLiteral("presentation"),
         QStringLiteral("barLayout"),
+        QStringLiteral("drawerFused"),
         QStringLiteral("uiFont"),
         QStringLiteral("monoFont"),
         QStringLiteral("motion"),

@@ -37,6 +37,8 @@ RowLayout {
     // placement map). Handed down explicitly: the Window attached
     // property is not a reliable route to the PanelWindow's screen.
     property string screenName: ""
+    property bool narrow: false
+    property var hiddenIds: []
     property real maximumWidth: 10000
 
     // Budget adaptive widgets from their neighbors, without feeding their
@@ -80,6 +82,24 @@ RowLayout {
     function cellFor(id) {
         const c = root._cells[id];
         return c ? c : null;
+    }
+
+    function widgetImplicitWidth(id: string): real {
+        void mountedCount;
+        const c = root._cells[id];
+        if (!c || !c.widget)
+            return 0;
+        return c.widget.implicitWidth > 0 ? c.widget.implicitWidth : 0;
+    }
+
+    function _isHidden(id: string): bool {
+        if (!root.hiddenIds || root.hiddenIds.length === undefined)
+            return false;
+        for (let i = 0; i < root.hiddenIds.length; ++i) {
+            if (root.hiddenIds[i] === id)
+                return true;
+        }
+        return false;
     }
 
     spacing: Tokens.spacing_m
@@ -152,7 +172,7 @@ RowLayout {
                         required property string modelData
                         property Item widget: null
 
-                        readonly property bool shown: cell.widget !== null && cell.widget.implicitWidth > 0
+                        readonly property bool shown: cell.widget !== null && cell.widget.implicitWidth > 0 && !root._isHidden(cell.modelData)
                         // Rail-axis hue of this chip, sampled at its center.
                         readonly property real railT: {
                             void root.width;
@@ -216,6 +236,8 @@ RowLayout {
                                     cell.widget.railT = Qt.binding(() => cell.railT);
                                 if (cell.widget.screenName !== undefined)
                                     cell.widget.screenName = Qt.binding(() => root.screenName);
+                                if (cell.widget.narrow !== undefined)
+                                    cell.widget.narrow = Qt.binding(() => root.narrow);
                                 if (cell.widget.maximumWidth !== undefined)
                                     cell.widget.maximumWidth = Qt.binding(() => root.roomFor(cell.modelData));
                             }

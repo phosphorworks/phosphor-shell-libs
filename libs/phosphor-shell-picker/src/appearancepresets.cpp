@@ -58,9 +58,10 @@ QVariantMap filterScopedSettings(const QVariantMap& values, bool wallpaper, bool
         QStringLiteral("desktopStyle"),
     };
     static const QString kWallpapersKey = QStringLiteral("wallpapers");
-    static const std::array<QString, 18> kBarKeys{
+    static const std::array<QString, 19> kBarKeys{
         QStringLiteral("barLayout"),
         QStringLiteral("barInset"),
+        QStringLiteral("drawerFused"),
         QStringLiteral("edge"),
         QStringLiteral("media"),
         QStringLiteral("statsStyle"),
@@ -104,16 +105,26 @@ const std::array<QVariantMap, 3>& builtInScopedSettings()
 {
     static const std::array<QVariantMap, 3> kCached = [] {
         std::array<QVariantMap, 3> out;
-        static const std::array<QString, 18> kPreservedKeys{
-            QStringLiteral("uiFont"),         QStringLiteral("monoFont"),
-            QStringLiteral("textScale"),      QStringLiteral("libraryPaletteName"),
-            QStringLiteral("libraryPalette"), QStringLiteral("wallpaperColors"),
-            QStringLiteral("surfacePacks"),   QStringLiteral("surfaceEffect"),
-            QStringLiteral("desktopStyle"),   QStringLiteral("trayIcons"),
-            QStringLiteral("trayLimit"),      QStringLiteral("trayAttention"),
-            QStringLiteral("trayOrder"),      QStringLiteral("trayVisibility"),
-            QStringLiteral("statusOrder"),    QStringLiteral("statusVisibility"),
-            QStringLiteral("statusLimit"),    QStringLiteral("statusBatteryPercent"),
+        static const std::array<QString, 19> kPreservedKeys{
+            QStringLiteral("uiFont"),
+            QStringLiteral("monoFont"),
+            QStringLiteral("textScale"),
+            QStringLiteral("libraryPaletteName"),
+            QStringLiteral("libraryPalette"),
+            QStringLiteral("wallpaperColors"),
+            QStringLiteral("surfacePacks"),
+            QStringLiteral("surfaceEffect"),
+            QStringLiteral("desktopStyle"),
+            QStringLiteral("drawerFused"),
+            QStringLiteral("trayIcons"),
+            QStringLiteral("trayLimit"),
+            QStringLiteral("trayAttention"),
+            QStringLiteral("trayOrder"),
+            QStringLiteral("trayVisibility"),
+            QStringLiteral("statusOrder"),
+            QStringLiteral("statusVisibility"),
+            QStringLiteral("statusLimit"),
+            QStringLiteral("statusBatteryPercent"),
         };
 
         for (std::size_t i = 0; i < kBuiltInPresets.size(); ++i) {

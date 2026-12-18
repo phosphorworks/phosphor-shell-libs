@@ -31,6 +31,7 @@ Item {
     /// shared diagonal field instead of giving it a private color.
     /// The shell sets it from the summoning chip; the default centers.
     property real railT: 0.5
+    property bool inDrawer: false
 
     /// Optional control in the header's trailing corner: the master switch
     /// the panel's content depends on (the Wi-Fi radio, the BT adapter).
@@ -67,6 +68,7 @@ Item {
 
         ShellSurface {
             anchors.fill: parent
+            visible: !root.inDrawer
             railT: root.railT
         }
 

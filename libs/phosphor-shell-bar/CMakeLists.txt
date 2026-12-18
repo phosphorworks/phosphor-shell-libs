@@ -66,6 +66,9 @@ endif()
 if(NOT TARGET PhosphorShellWidgets::PhosphorShellWidgetsQml)
     find_package(PhosphorShellWidgets CONFIG QUIET)
 endif()
+if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
+    find_package(PhosphorDesign CONFIG QUIET)
+endif()
 
 qt_policy(SET QTP0001 NEW)
 
@@ -77,9 +80,12 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 set(_phosphor_bar_qml_files
     qml/Phosphor/Bar/BarHost.qml
+    qml/Phosphor/Bar/OsdDrawerPanel.qml
+    qml/Phosphor/Bar/ToastDrawerCard.qml
     qml/Phosphor/Bar/Slot.qml
     qml/Phosphor/Bar/Widgets/BarIconButton.qml
     qml/Phosphor/Bar/Widgets/BarWidget.qml
+    qml/Phosphor/Bar/Widgets/CompositorStatus.qml
     qml/Phosphor/Bar/Widgets/LauncherButton.qml
     qml/Phosphor/Bar/Widgets/AppearanceButton.qml
     qml/Phosphor/Bar/Widgets/WorkspaceButtons.qml
@@ -185,10 +191,16 @@ set_property(DIRECTORY APPEND PROPERTY COMPILE_OPTIONS "-Wno-missing-include-dir
 set_source_files_properties(qml/Phosphor/Bar/Stats/StatsModel.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(qml/Phosphor/Bar/Tray/TrayModel.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
+set(_phosphor_bar_import_paths)
+if(PhosphorDesign_STATIC_QML_IMPORT_PATH)
+    list(APPEND _phosphor_bar_import_paths IMPORT_PATH "${PhosphorDesign_STATIC_QML_IMPORT_PATH}")
+endif()
+
 qt_add_qml_module(PhosphorShellBarQml
     URI Phosphor.Bar
     VERSION 1.0
     STATIC
+    ${_phosphor_bar_import_paths}
     # DEPENDENCIES, never IMPORTS. IMPORTS emits a qmldir `import` line,
     # which injects the named module's UNQUALIFIED type names into every
     # file of this module, last entry winning. Kirigami exports a type
@@ -199,6 +211,7 @@ qt_add_qml_module(PhosphorShellBarQml
     # what it uses by name. QtQuick / QtQml resolve implicitly and are
     # deliberately not listed.
     DEPENDENCIES
+        Phosphor.Design
         Phosphor.Theme
         Phosphor.Widgets
         Phosphor.Notifications
@@ -242,6 +255,12 @@ endif()
 if(TARGET PhosphorThemeQmlplugin)
     target_link_libraries(PhosphorShellBarQml PUBLIC PhosphorThemeQmlplugin)
 endif()
+if(TARGET PhosphorDesign::PhosphorDesignQml)
+    target_link_libraries(PhosphorShellBarQml PUBLIC PhosphorDesign::PhosphorDesignQml)
+endif()
+if(TARGET PhosphorDesignQmlplugin)
+    target_link_libraries(PhosphorShellBarQml PUBLIC PhosphorDesignQmlplugin)
+endif()
 
 # The Phosphor.Shell types the bar uses (PanelWindow, SystemClock,
 # SystemUsage, Toplevels, Workspaces) are all registered imperatively at runtime by ShellEngine in
@@ -267,7 +286,7 @@ phosphor_shell_libs_install_qml_package(PhosphorShellBarQml
     PACKAGE PhosphorShellBar
     VERSION ${PHOSPHORSHELLBAR_VERSION}
     QT_COMPONENTS Core Gui Qml Quick QuickShapes
-    PACKAGES KF6Kirigami PhosphorTheme PhosphorShellWidgets PhosphorShellNotifications
+    PACKAGES KF6Kirigami PhosphorDesign PhosphorTheme PhosphorShellWidgets PhosphorShellNotifications
 )
 
 # ═══════════════════════════════════════════════════════════════════════════════

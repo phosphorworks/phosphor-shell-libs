@@ -23,7 +23,7 @@ fit each prompt.
 The Phosphor shell libraries: Qt 6, C++20 and QML. The theme and popout foundation, the `Phosphor.*` QML surfaces
 (bar, control center, launcher, OSD, notifications, lock, picker, dashboard, polkit, power) and the
 `phosphor-service-*` system service libraries a Wayland desktop shell is built from. A shell app consumes them. The
-tree builds on phosphor-libs and nothing else of the suite.
+tree builds on phosphor-libs and phosphor-components (`Phosphor.Design`).
 
 ## Layout
 
@@ -46,10 +46,12 @@ tree builds on phosphor-libs and nothing else of the suite.
   against an install of the tree.
 - `examples/` holds demos and command-line acceptance harnesses. The Nix flake strips it from its source tree. Its
   files are `GPL-3.0-or-later`.
-- `cmake/PhosphorShellLibsDependencies.cmake` pins phosphor-libs. `nix/package.nix` repeats that pin.
-- The Nix package builds the pinned phosphor-libs as a derivation of its own (`nix/phosphor-libs.nix`), links it
-  with `-DPHOSPHOR_LIBS_INSTALLED=ON` and propagates it. The tree is then only unpacked, for its CMake modules, and
-  the root finds the packages that `PHOSPHOR_SHELL_LIBS_PHOSPHOR_PACKAGES` lists
+- `cmake/PhosphorShellLibsDependencies.cmake` pins phosphor-libs and phosphor-components. `nix/package.nix` repeats
+  both pins.
+- The Nix package builds the pinned phosphor-libs (`nix/phosphor-libs.nix`) and phosphor-components
+  (`nix/phosphor-components.nix`) as separate derivations. It links them with `-DPHOSPHOR_LIBS_INSTALLED=ON` and
+  `-DPHOSPHOR_COMPONENTS_INSTALLED=ON`, and propagates both. The phosphor-libs tree is then only unpacked, for its
+  CMake modules, and the root finds the packages that `PHOSPHOR_SHELL_LIBS_PHOSPHOR_PACKAGES` lists
   (`cmake/PhosphorShellLibsDependencies.cmake`). A library here that links a new phosphor-libs package adds it to
   that list, or only the Nix build fails.
 
@@ -61,21 +63,23 @@ ctest --test-dir build -R <name>         # one test
 ```
 
 `phosphor-works:build` has the rest: the memory cap, the non-unity and no-PCH gate, the warning check and the offline
-archives. The first configure downloads the pinned phosphor-libs into `.cache/cpm`. CI is the shared C++ CI of
-the workspace repository (`cpp-ci.yml`): the `dev` preset on Arch and on Fedora 44 (Qt 6.11), with
+archives. The first configure downloads the pinned phosphor-libs and phosphor-components into `.cache/cpm`. CI is the
+shared C++ CI of the workspace repository (`cpp-ci.yml`): the `dev` preset on Arch and on Fedora 44 (Qt 6.11), with
 `QT_QPA_PLATFORM=offscreen`, and the Nix flake.
 
 ## Rules
 
 ### Layers
 
-- phosphor-libs is the only suite dependency. Nothing here links phosphor-engine-libs, phosphor-components or an
-  app, and no tracked file names an app. A setting or path that belongs to the app comes in from the app
-  (`phosphor-service-nightlight` takes its settings through setters).
+- Suite dependencies are phosphor-libs and phosphor-components (`Phosphor.Design` for `phosphor-shell-*` surfaces).
+  Nothing here links phosphor-engine-libs or an app, and no tracked file names an app. A setting or path that belongs
+  to the app comes in from the app (`phosphor-service-nightlight` takes its settings through setters).
 - Foundation: `phosphor-theme`, then `phosphor-popout`, then `phosphor-shell`, then `phosphor-shell-widgets`.
-  The surfaces build on the theme and widgets (some also on `phosphor-shell`, Kirigami or phosphor-wayland).
-- A service library links phosphor-libs and Qt only. `phosphor-service-icontheme` is the one exception inside the
-  services: `phosphor-service-sni` and `phosphor-service-notifications` link it, so it configures first.
+  The surfaces build on `Phosphor.Design`, the theme and widgets (some also on `phosphor-shell`, Kirigami or
+  phosphor-wayland).
+- A service library links phosphor-libs and Qt only. It never links phosphor-components. `phosphor-service-icontheme`
+  is the one exception inside the services: `phosphor-service-sni` and `phosphor-service-notifications` link it, so it
+  configures first.
 - Services and surfaces do not link each other. The app connects a service to the surface that shows it.
 - Keep the `add_subdirectory` order in the root CMakeLists.txt in step with these links.
 - `tools/check-app-names.py` fails CI when a tracked file names an app. The release history in `CHANGELOG.md` is the
@@ -164,4 +168,4 @@ that moves in from an app or an example is a relicense (see the conventions).
 | `phosphor-shell-power` | `Phosphor.Power` session menu |
 | `phosphor-service-*` | One system service each: bluetooth, brightness, clipboard, icontheme, lock, mpris, network, nightlight, notifications, pipewire, polkit, session, sni, upower |
 | Demos and CLIs | `examples/` |
-| phosphor-libs pin | `cmake/PhosphorShellLibsDependencies.cmake`, `nix/package.nix` |
+| Dependency pins | `cmake/PhosphorShellLibsDependencies.cmake`, `nix/package.nix` |

@@ -12,6 +12,7 @@ FocusScope {
     property bool unreadOnly: false
     property var expandedGroups: []
     property real railT: 0.8
+    property bool inDrawer: false
     property bool previews: Appearance.notificationPreviews
     property bool byApp: Appearance.notificationGrouping === "app"
     readonly property int total: backend ? backend.count : 0
@@ -68,6 +69,7 @@ FocusScope {
     }
     ShellSurface {
         anchors.fill: parent
+        visible: !root.inDrawer
         accented: true
         railT: root.railT
     }

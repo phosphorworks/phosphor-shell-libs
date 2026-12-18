@@ -10,6 +10,7 @@ import Phosphor.Widgets
 FocusScope {
     id: root
     property real railT: 0.8
+    property bool inDrawer: false
     property real panelWidth: 452
     property string page: "overview"
     property int minutes: 1
@@ -52,6 +53,7 @@ FocusScope {
     }
     ShellSurface {
         anchors.fill: parent
+        visible: !root.inDrawer
         railT: root.railT
         accented: true
     }

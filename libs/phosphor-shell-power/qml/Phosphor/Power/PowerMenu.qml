@@ -1,34 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// Phosphor.Power.PowerMenu, the session menu.
+// Phosphor.Power.PowerMenu, the chip-anchored session panel.
 //
-// A column of words over your dimmed desktop. No dialog box and
-// no tiles: the surface is a full-screen layer with a void ground at
-// 60 % (a stand-in for a compositor dim, which no compositor gives yet), and
-// the six session actions are 24 px words down the left edge, colored
-// on the state axis by how destructive they are (Lock cyan through Shut
-// down rose), each with its one-letter shortcut underlined. A 3 px
-// selection line on the screen's edge slides between words.
+// An action that stops work (Log out, Restart, Shut down) needs two presses.
+// The first press gives its row the accent fill, and the second press runs the
+// action. Pressing a different row disarms it. The panel shows no question, no
+// second button, no warning sentence and no countdown.
 //
-// The column sits on the edge the menu was summoned from, vertically
-// centered either way: the left edge for a keybind or an IPC call; the
-// button's edge when the bar's power button opened it, so the pointer
-// that pressed the button does not cross the screen (`alignRight`).
-//
-// Destructive actions (log out, restart, shut down) take two presses: the
-// first grows the line to 6 px and starts a 3 s countdown that shortens
-// it, the second confirms. Lock is the default and pre-focused, because it
-// is the only entry that cannot lose the user anything.
-//
-// Availability comes from logind through SessionHost, and an action logind
-// will not perform is HIDDEN rather than grayed.
+// Availability comes from logind through SessionHost. An action the system
+// cannot perform is hidden.
 
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Layouts
-import Phosphor.Theme
-import Phosphor.Widgets
+import QtQuick.Templates as T
+import Phosphor.Design as Design
 import Phosphor.Service.Session
 
 FocusScope {
@@ -37,25 +23,23 @@ FocusScope {
     required property SessionHost session
     property Item _popoutHost: null
 
+    signal closeRequested
+
     Accessible.role: Accessible.Dialog
-    Accessible.name: qsTr("Session")
+    Accessible.name: qsTr("Power")
 
-    // Fills the screen: the popout host centers this, so claim the output.
-    implicitWidth: Screen.width
-    implicitHeight: Screen.height
+    width: 200
+    implicitWidth: 200
+    implicitHeight: column.implicitHeight
 
-    readonly property int rowHeight: 72
-    readonly property int confirmMs: 3000
-
-    // Which screen edge the column and the selection line hug. False is
-    // the spec's left edge; the host sets true when the summoning button
-    // sits in the right half of the bar.
-    property bool alignRight: false
-
-    // Id of the selected action, and the id awaiting its second press
-    // (or ""). Ids, not indices: rows come and go with logind's answers.
+    // Id of the selected action and the id awaiting its second press.
     property string selectedId: "lock"
     property string armed: ""
+
+    function resetArming(): void {
+        root.armed = "";
+        root.selectedId = "lock";
+    }
 
     function _offered(availability: int): bool {
         return availability === SessionHost.Yes || availability === SessionHost.Challenge;
@@ -63,19 +47,17 @@ FocusScope {
 
     function _runAndClose(thunk: var): void {
         thunk();
+        root.closeRequested();
         if (root._popoutHost)
             root._popoutHost.dismiss();
     }
 
-    // One entry is the WHOLE definition of an action. `t` is the
-    // state-axis position: how much the action costs the user.
     readonly property var actions: [
         {
             "id": "lock",
+            "icon": "lock",
             "label": qsTr("Lock"),
-            "key": "L",
             "code": Qt.Key_L,
-            "t": 0.0,
             "destructive": false,
             "isDefault": true,
             "available": () => true,
@@ -83,50 +65,45 @@ FocusScope {
         },
         {
             "id": "suspend",
-            "label": qsTr("Suspend"),
-            "key": "S",
+            "icon": "sleep",
+            "label": qsTr("Sleep"),
             "code": Qt.Key_S,
-            "t": 0.2,
             "destructive": false,
             "available": s => root._offered(s.canSuspend),
             "run": s => s.suspend()
         },
         {
             "id": "hibernate",
+            "icon": "hibernate",
             "label": qsTr("Hibernate"),
-            "key": "H",
             "code": Qt.Key_H,
-            "t": 0.4,
             "destructive": false,
             "available": s => root._offered(s.canHibernate),
             "run": s => s.hibernate()
         },
         {
             "id": "logout",
+            "icon": "logout",
             "label": qsTr("Log out"),
-            "key": "O",
             "code": Qt.Key_O,
-            "t": 0.6,
             "destructive": true,
             "available": () => true,
             "run": s => s.logout()
         },
         {
             "id": "reboot",
+            "icon": "restart",
             "label": qsTr("Restart"),
-            "key": "R",
             "code": Qt.Key_R,
-            "t": 0.8,
             "destructive": true,
             "available": s => root._offered(s.canReboot),
             "run": s => s.reboot()
         },
         {
             "id": "poweroff",
+            "icon": "power",
             "label": qsTr("Shut down"),
-            "key": "P",
             "code": Qt.Key_P,
-            "t": 1.0,
             "destructive": true,
             "available": s => root._offered(s.canPowerOff),
             "run": s => s.powerOff()
@@ -138,25 +115,18 @@ FocusScope {
         return s ? action.available(s) : false;
     }
 
-    // Rows by action id, filled as the Repeater builds them.
-    property var _rows: ({})
-
     function _visibleIds(): var {
         return root.actions.filter(a => root._isAvailable(a)).map(a => a.id);
     }
 
-    // Activate an action: destructive ones arm first and run on the
-    // second press within the countdown.
     function _invoke(action: var): void {
         const s = root.session;
         if (!s || !root._isAvailable(action))
             return;
         if (action.destructive && root.armed !== action.id) {
             root.armed = action.id;
-            confirmTimer.restart();
             return;
         }
-        confirmTimer.stop();
         root.armed = "";
         root._runAndClose(() => action.run(s));
     }
@@ -165,13 +135,10 @@ FocusScope {
         if (id === "")
             return;
         root.selectedId = id;
-        if (root.armed !== "" && root.armed !== id) {
+        if (root.armed !== "" && root.armed !== id)
             root.armed = "";
-            confirmTimer.stop();
-        }
     }
 
-    // Move the selection by `delta` among the rows logind offers.
     function _step(delta: int): void {
         const ids = root._visibleIds();
         if (ids.length === 0)
@@ -182,14 +149,6 @@ FocusScope {
 
     function _selectedAction(): var {
         return root.actions.find(a => a.id === root.selectedId) ?? null;
-    }
-
-    Timer {
-        id: confirmTimer
-
-        interval: root.confirmMs
-        repeat: false
-        onTriggered: root.armed = ""
     }
 
     Component.onCompleted: {
@@ -203,8 +162,10 @@ FocusScope {
         target: root._popoutHost
 
         function onOpenChanged(): void {
-            if (!root._popoutHost.open)
+            if (!root._popoutHost.open) {
+                root.resetArming();
                 return;
+            }
             if (root.session)
                 root.session.refreshCapabilities();
             root.forceActiveFocus();
@@ -215,6 +176,14 @@ FocusScope {
     Keys.onPressed: event => {
         if (event.isAutoRepeat)
             return;
+        if (event.key === Qt.Key_Escape) {
+            root.resetArming();
+            root.closeRequested();
+            if (root._popoutHost)
+                root._popoutHost.dismiss();
+            event.accepted = true;
+            return;
+        }
         if (event.key === Qt.Key_Up) {
             root._step(-1);
             event.accepted = true;
@@ -242,88 +211,15 @@ FocusScope {
         root._invoke(hit);
     }
 
-    // The ground: void at 60 %. It stands in for a compositor dim (35 %
-    // brightness, 40 % saturation on every window), which no compositor
-    // gives yet.
-    Rectangle {
-        anchors.fill: parent
-        color: Appearance.recess
-        opacity: 0.6
-    }
-
-    ShellSurface {
-        x: column.x - 22
-        y: column.y - 22
-        width: column.width + 44
-        height: column.height + 44
-        railT: 0.85
-    }
-
-    // The selection line on the column's screen edge. 3 px, 6 px while an
-    // action is armed, shortening with the countdown.
-    Rectangle {
-        id: selectionLine
-
-        readonly property var _action: root._selectedAction()
-        readonly property Item _row: root._rows[root.selectedId] ?? null
-        readonly property bool _armed: _action !== null && root.armed === _action.id
-
-        x: root.alignRight ? root.width - width : 0
-        y: column.y + (_row ? _row.y : 0)
-        width: _armed ? 6 : 3
-        height: root.rowHeight * (_armed ? countdown.remaining : 1)
-        color: _action ? Spectrum.at(_action.t) : Spectrum.resting
-
-        Behavior on y {
-            NumberAnimation {
-                duration: 110
-                easing: Motion.reveal
-            }
-        }
-        Behavior on width {
-            NumberAnimation {
-                duration: Motion.duration_enter
-                easing: Motion.enter
-            }
-        }
-    }
-
-    // Countdown fraction while armed.
-    QtObject {
-        id: countdown
-
-        property real remaining: 1
-    }
-    NumberAnimation {
-        id: countdownAnim
-
-        target: countdown
-        property: "remaining"
-        from: 1
-        to: 0
-        duration: root.confirmMs
-    }
-    onArmedChanged: {
-        if (root.armed !== "")
-            countdownAnim.restart();
-        else {
-            countdownAnim.stop();
-            countdown.remaining = 1;
-        }
-    }
-
     Column {
         id: column
 
-        // Named so the tests can check where the words landed.
         objectName: "powerColumn"
 
-        x: root.alignRight ? root.width - 48 - width : 48
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: 0
+        width: root.width
+        padding: Design.Metrics.space8
+        topPadding: Design.Metrics.space6
 
-        // One row per action, hidden (and skipped by the Column) when
-        // logind will not perform it.
         Repeater {
             model: root.actions
 
@@ -331,19 +227,14 @@ FocusScope {
         }
     }
 
-    // A row: the word, its key hint, and the armed suffix.
-    component PowerRow: Item {
+    component PowerRow: T.AbstractButton {
         id: row
 
         required property var modelData
         required property int index
 
-        // Named so the tests can walk the visual tree for rows.
         objectName: "powerRow"
 
-        // The one activation seam: pointer, keyboard and assistive tech
-        // all route through it. A destructive action arms on the first
-        // activation and runs on the second.
         signal activated
 
         onActivated: {
@@ -355,84 +246,56 @@ FocusScope {
         readonly property bool primary: row.modelData.isDefault === true
         readonly property bool isSelected: root.selectedId === row.modelData.id
         readonly property bool isArmed: root.armed === row.modelData.id
-        readonly property color hue: Spectrum.at(row.modelData.t)
 
-        width: 360
-        height: root.rowHeight
+        width: column.width - 2 * Design.Metrics.space8
+        implicitHeight: Design.Metrics.listRowHeight
         visible: root._isAvailable(row.modelData)
-        // The selected row holds focus; keys it does not handle bubble
-        // to the menu's own handler.
         focus: row.isSelected
+        hoverEnabled: true
+        onClicked: row.activated()
 
         Accessible.role: Accessible.Button
         Accessible.name: row.label
+        Accessible.description: row.isArmed ? qsTr("The second press runs the action") : ""
         Accessible.onPressAction: row.activated()
 
-        Component.onCompleted: {
-            const rows = root._rows;
-            rows[row.modelData.id] = row;
-            root._rows = rows;
-        }
+        background: Rectangle {
+            objectName: row.isArmed ? "armedFill" : "rowFill"
+            radius: Design.Metrics.radiusControl
+            color: row.isArmed ? Design.Theme.accent : (row.hovered || (row.isSelected && root.activeFocus) ? Design.Theme.hover : "transparent")
 
-        HoverHandler {
-            cursorShape: Qt.PointingHandCursor
-            onHoveredChanged: {
-                if (hovered)
-                    root._select(row.modelData.id);
+            Behavior on color {
+                Design.Tint {}
+            }
+
+            Design.FocusRing {
+                target: row
             }
         }
-        TapHandler {
-            onTapped: row.activated()
-        }
 
-        Row {
-            anchors.verticalCenter: parent.verticalCenter
-            // Words hug the column's screen edge.
-            anchors.right: root.alignRight ? parent.right : undefined
-            layoutDirection: root.alignRight ? Qt.RightToLeft : Qt.LeftToRight
-            spacing: Tokens.spacing_m
+        contentItem: Item {
+            Design.Icon {
+                id: glyph
+
+                x: Design.Metrics.padRow
+                anchors.verticalCenter: parent.verticalCenter
+                name: row.modelData.icon
+                color: row.isArmed ? Design.Theme.ink : Design.Theme.text
+            }
 
             Text {
-                id: word
-
+                anchors.left: glyph.right
+                anchors.leftMargin: Design.Metrics.iconGap
+                anchors.right: parent.right
+                anchors.rightMargin: Design.Metrics.padRow
+                anchors.verticalCenter: parent.verticalCenter
                 text: row.modelData.label
-                color: row.hue
-                opacity: row.isSelected ? 1 : 0.75
-                font.family: Tokens.font_family_ui
-                font.pixelSize: Tokens.font_size_display_m
-                font.weight: Tokens.font_weight_regular
-
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: row.isSelected ? Motion.duration_enter : Motion.duration_release
-                        easing: row.isSelected ? Motion.enter : Motion.release
-                    }
-                }
-
-                // The key hint: the first letter underlined.
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.top: parent.bottom
-                    anchors.topMargin: -2
-                    width: firstLetter.advanceWidth
-                    height: 1
-                    color: row.hue
-                    opacity: 0.9
-                }
-                TextMetrics {
-                    id: firstLetter
-
-                    font: word.font
-                    text: row.modelData.label.length > 0 ? row.modelData.label[0] : ""
-                }
-            }
-
-            TabularText {
-                anchors.baseline: word.baseline
-                visible: row.isArmed
-                text: qsTr("Enter again")
-                color: Appearance.muted
-                font.pixelSize: Tokens.font_size_body_m
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                color: row.isArmed ? Design.Theme.ink : Design.Theme.text
+                font.family: Design.Metrics.fontUi
+                font.pixelSize: Design.Metrics.textRow
+                font.weight: row.isArmed ? Design.Metrics.weightStrong : Design.Metrics.weightBody
             }
         }
     }

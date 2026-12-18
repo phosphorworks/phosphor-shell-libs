@@ -51,15 +51,23 @@ if(NOT PHOSPHOR_FORGE)
 endif()
 
 # ─── Pins ────────────────────────────────────────────────────────────────────
-set(PHOSPHOR_SHELL_LIBS_DEPS phosphor-libs)
+set(PHOSPHOR_SHELL_LIBS_DEPS phosphor-libs phosphor-components)
 
 # The phosphor-libs commit (LGPL-2.1-or-later, phosphorworks/phosphor-libs)
 # the shell libraries build against. A commit, not a release, so VERSION is the
 # commit hash.
-set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-libs_VERSION "370f246e152d4d762fa2a91ff604c0f2f3169379")
-set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-libs_URL "${PHOSPHOR_FORGE}/phosphor-libs/archive/370f246e152d4d762fa2a91ff604c0f2f3169379.tar.gz")
-set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-libs_FILE "phosphor-libs-370f246e152d4d762fa2a91ff604c0f2f3169379.tar.gz")
-set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-libs_SHA256 "a33cc8844eec9d995b032fa45cb2caab48c512a081ea82b2d7592f68e871ff8b")
+set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-libs_VERSION "f35f133ed1dc221830313a4e8046ce80616aa364")
+set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-libs_URL "${PHOSPHOR_FORGE}/phosphor-libs/archive/f35f133ed1dc221830313a4e8046ce80616aa364.tar.gz")
+set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-libs_FILE "phosphor-libs-f35f133ed1dc221830313a4e8046ce80616aa364.tar.gz")
+set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-libs_SHA256 "be9d45377ce7a7ae6d66e7d5d8a236856f32014dc529716abeded332558a745a")
+
+# The phosphor-components commit (LGPL-2.1-or-later,
+# phosphorworks/phosphor-components) providing Phosphor.Design for the
+# phosphor-shell-* QML surfaces. Its phosphor-libs pin matches the one above.
+set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_VERSION "c26815e8924b04762efbdec9f2a90fbd5ffdc7c9")
+set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_URL "${PHOSPHOR_FORGE}/phosphor-components/archive/c26815e8924b04762efbdec9f2a90fbd5ffdc7c9.tar.gz")
+set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_FILE "phosphor-components-c26815e8924b04762efbdec9f2a90fbd5ffdc7c9.tar.gz")
+set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_SHA256 "c734f586555bf0ff9019175468e60975387c85f7035cf083f6a3ed8bec185e6e")
 
 # CPM.cmake itself, the same release phosphor-libs pins, so that tree uses
 # this copy.
@@ -95,28 +103,30 @@ if(CMAKE_SCRIPT_MODE_FILE)
     endif()
     get_filename_component(_dir "${PHOSPHOR_DEPS_FETCH}" ABSOLUTE)
     file(MAKE_DIRECTORY "${_dir}")
-    set(_name phosphor-libs)
-    set(_file "${_dir}/${PHOSPHOR_SHELL_LIBS_DEP_${_name}_FILE}")
-    set(_have "")
-    if(EXISTS "${_file}")
-        file(SHA256 "${_file}" _have)
-    endif()
-    if(NOT _have STREQUAL PHOSPHOR_SHELL_LIBS_DEP_${_name}_SHA256)
-        message(STATUS "Downloading ${PHOSPHOR_SHELL_LIBS_DEP_${_name}_URL}")
-        file(DOWNLOAD "${PHOSPHOR_SHELL_LIBS_DEP_${_name}_URL}" "${_file}.part"
-             EXPECTED_HASH SHA256=${PHOSPHOR_SHELL_LIBS_DEP_${_name}_SHA256} STATUS _status)
-        list(GET _status 0 _code)
-        if(NOT _code EQUAL 0)
-            file(REMOVE "${_file}.part")
-            list(GET _status 1 _why)
-            message(FATAL_ERROR "Could not download ${PHOSPHOR_SHELL_LIBS_DEP_${_name}_URL}: ${_why}")
+    foreach(_name IN LISTS PHOSPHOR_SHELL_LIBS_DEPS)
+        set(_file "${_dir}/${PHOSPHOR_SHELL_LIBS_DEP_${_name}_FILE}")
+        set(_have "")
+        if(EXISTS "${_file}")
+            file(SHA256 "${_file}" _have)
         endif()
-        file(RENAME "${_file}.part" "${_file}")
-    endif()
-    message(STATUS "${PHOSPHOR_SHELL_LIBS_DEP_${_name}_FILE}: ok")
+        if(NOT _have STREQUAL PHOSPHOR_SHELL_LIBS_DEP_${_name}_SHA256)
+            message(STATUS "Downloading ${PHOSPHOR_SHELL_LIBS_DEP_${_name}_URL}")
+            file(DOWNLOAD "${PHOSPHOR_SHELL_LIBS_DEP_${_name}_URL}" "${_file}.part"
+                 EXPECTED_HASH SHA256=${PHOSPHOR_SHELL_LIBS_DEP_${_name}_SHA256} STATUS _status)
+            list(GET _status 0 _code)
+            if(NOT _code EQUAL 0)
+                file(REMOVE "${_file}.part")
+                list(GET _status 1 _why)
+                message(FATAL_ERROR "Could not download ${PHOSPHOR_SHELL_LIBS_DEP_${_name}_URL}: ${_why}")
+            endif()
+            file(RENAME "${_file}.part" "${_file}")
+        endif()
+        message(STATUS "${PHOSPHOR_SHELL_LIBS_DEP_${_name}_FILE}: ok")
+    endforeach()
     # The library tree's own pins, read from the pinned tree itself.
+    set(_libs_archive "${_dir}/${PHOSPHOR_SHELL_LIBS_DEP_phosphor-libs_FILE}")
     set(_libs_tmp "${_dir}/.phosphor-libs-${PHOSPHOR_SHELL_LIBS_DEP_phosphor-libs_VERSION}")
-    _phosphor_shell_libs_extract("${_file}" "${_libs_tmp}" "${_libs_tmp}.stamp")
+    _phosphor_shell_libs_extract("${_libs_archive}" "${_libs_tmp}" "${_libs_tmp}.stamp")
     execute_process(
         COMMAND "${CMAKE_COMMAND}" "-DPHOSPHOR_DEPS_FETCH=${_dir}"
                 "-DPHOSPHOR_FORGE=${PHOSPHOR_FORGE}"
@@ -247,4 +257,63 @@ macro(phosphor_shell_libs_add_phosphor_libs)
         message(STATUS "phosphor-shell-libs: links the installed phosphor-libs in ${PhosphorPaths_DIR}")
     endif()
     get_filename_component(PHOSPHOR_LIBS_SOURCE_DIR "${PHOSPHOR_LIBS_CMAKE_DIR}/.." ABSOLUTE)
+endmacro()
+
+option(PHOSPHOR_COMPONENTS_INSTALLED
+    "Link an installed phosphor-components, built from the pinned commit, instead of building the pinned tree" OFF)
+
+# phosphor_shell_libs_add_phosphor_components()
+#
+# Makes Phosphor.Design (PhosphorDesign::PhosphorDesignQml and
+# PhosphorDesignQmlplugin) available to the phosphor-shell-* QML surfaces.
+# Reuses an existing target when a parent app or the workspace superbuild has
+# already added phosphor-components. Only libs/phosphor-design is added in-tree
+# so phosphor-shell-libs does not pull in Kirigami through phosphor-components.
+macro(phosphor_shell_libs_add_phosphor_components)
+    if(TARGET PhosphorDesign::PhosphorDesignQml)
+        # A parent app or the workspace superbuild already added phosphor-components.
+    elseif(PHOSPHOR_COMPONENTS_INSTALLED)
+        find_package(PhosphorDesign CONFIG REQUIRED)
+        message(STATUS "phosphor-shell-libs: links the installed phosphor-components in ${PhosphorDesign_DIR}")
+    elseif(PHOSPHOR_DEPS_ARCHIVES)
+        set(_psl_pc_archive "${PHOSPHOR_DEPS_ARCHIVES}/${PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_FILE}")
+        if(NOT EXISTS "${_psl_pc_archive}")
+            message(FATAL_ERROR
+                "PHOSPHOR_DEPS_ARCHIVES is ${PHOSPHOR_DEPS_ARCHIVES}, which has no "
+                "${PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_FILE}. "
+                "Fill it with cmake -DPHOSPHOR_DEPS_FETCH=<dir> -P cmake/PhosphorShellLibsDependencies.cmake")
+        endif()
+        file(SHA256 "${_psl_pc_archive}" _psl_pc_have)
+        if(NOT _psl_pc_have STREQUAL PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_SHA256)
+            message(FATAL_ERROR "${_psl_pc_archive} does not match its pin:\n"
+                                "  expected ${PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_SHA256}\n  got      ${_psl_pc_have}")
+        endif()
+        set(_psl_pc_root "${CMAKE_BINARY_DIR}/_phosphor_deps")
+        set(_psl_pc_dest "${_psl_pc_root}/phosphor-components-${PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_VERSION}")
+        _phosphor_shell_libs_extract("${_psl_pc_archive}" "${_psl_pc_dest}"
+            "${_psl_pc_root}/.phosphor-components-${PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_VERSION}-${_psl_pc_have}")
+        set(PHOSPHOR_COMPONENTS_QML_INSTALL OFF)
+        add_subdirectory("${_psl_pc_dest}/libs/phosphor-design" "${CMAKE_BINARY_DIR}/_deps/phosphor-design-build")
+    else()
+        set(PHOSPHOR_COMPONENTS_GIT_REF "" CACHE STRING
+            "Build phosphor-components from this git branch, tag or commit instead of the pinned archive. Empty: the pin")
+        if(PHOSPHOR_COMPONENTS_GIT_REF)
+            CPMAddPackage(NAME phosphor-components
+                          GIT_REPOSITORY "${PHOSPHOR_FORGE}/phosphor-components.git"
+                          GIT_TAG "${PHOSPHOR_COMPONENTS_GIT_REF}"
+                          GIT_SHALLOW NO
+                          DOWNLOAD_ONLY YES)
+        else()
+            CPMAddPackage(NAME phosphor-components
+                          URL "${PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_URL}"
+                          URL_HASH SHA256=${PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_SHA256}
+                          DOWNLOAD_ONLY YES)
+        endif()
+        set(PHOSPHOR_COMPONENTS_QML_INSTALL OFF)
+        add_subdirectory("${phosphor-components_SOURCE_DIR}/libs/phosphor-design"
+                         "${CMAKE_BINARY_DIR}/_deps/phosphor-design-build")
+    endif()
+    if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
+        message(FATAL_ERROR "phosphor-components defines no PhosphorDesign::PhosphorDesignQml")
+    endif()
 endmacro()

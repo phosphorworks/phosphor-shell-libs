@@ -24,6 +24,8 @@ FocusScope {
         return "UTC " + (offset < 0 ? "−" : "+") + String(Math.floor(Math.abs(offset) / 60)).padStart(2, "0") + ":" + String(Math.abs(offset) % 60).padStart(2, "0");
     }
     signal closeRequested
+    property real railT: 0.5
+    property bool inDrawer: false
     implicitWidth: 410
     implicitHeight: layout.implicitHeight + (Appearance.padding + 1) * 2
     SystemClock {
@@ -84,6 +86,8 @@ FocusScope {
     }
     ShellSurface {
         anchors.fill: parent
+        visible: !root.inDrawer
+        railT: root.railT
         accented: true
     }
     Flickable {

@@ -6,8 +6,13 @@ import Phosphor.Theme
 FocusScope {
     id: root
     property real railT: 0.8
+    property bool inDrawer: false
     property Item sourceWidget: null
     property string initialMenuKey: ""
+    onInitialMenuKeyChanged: {
+        root.selectedKey = initialMenuKey;
+        root.directMenu = initialMenuKey.length > 0;
+    }
     property string initialPage: "overflow"
     property string selectedKey: initialMenuKey
     property bool directMenu: initialMenuKey.length > 0
@@ -90,6 +95,7 @@ FocusScope {
         height: Math.min(implicitHeight, root.height)
         maximumHeight: root.maximumHeight
         railT: root.railT
+        inDrawer: root.inDrawer
         entries: root.overflowItems
         barCount: root.shownItems.length
         shownItems: root.shownItems

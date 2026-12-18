@@ -26,16 +26,13 @@ Item {
             placementmap: qsTr("Workspace map"),
             workspaces: qsTr("Workspaces"),
             clock: qsTr("Date & time"),
+            compositor: qsTr("Compositor layout"),
             notification: qsTr("Notifications"),
             tray: qsTr("System tray"),
             controlcenter: qsTr("Quick settings"),
             appearance: qsTr("Appearance"),
             power: qsTr("Power"),
             systemmetrics: qsTr("System stats"),
-            audio: qsTr("Audio"),
-            battery: qsTr("Battery"),
-            bluetooth: qsTr("Bluetooth"),
-            network: qsTr("Network"),
             spacer: qsTr("Spacer")
         })
     readonly property var icons: ({
@@ -45,16 +42,13 @@ Item {
             placementmap: "view-grid",
             workspaces: "view-grid",
             clock: "view-calendar",
+            compositor: "view-grid",
             notification: "notifications",
             tray: "view-more-symbolic",
             controlcenter: "preferences-system",
             appearance: "preferences-desktop-theme",
             power: "system-shutdown",
             systemmetrics: "utilities-system-monitor",
-            audio: "audio-volume-high",
-            battery: "battery-full",
-            bluetooth: "bluetooth",
-            network: "network-wireless",
             spacer: "view-split-left-right"
         })
     readonly property var hiddenWidgets: availableWidgets.filter(id => !used.includes(id))

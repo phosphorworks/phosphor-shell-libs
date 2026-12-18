@@ -6,7 +6,8 @@
 phosphor-shell-libs is a set of LGPL Qt 6 libraries for building a Wayland desktop shell. It holds the theme and
 popout foundation, the `Phosphor.*` QML surfaces (bar, control center, launcher, OSD, notifications, lock, picker,
 dashboard) and the system service libraries behind them. The libraries build on
-[phosphor-libs](https://github.com/phosphorworks/phosphor-libs).
+[phosphor-libs](https://github.com/phosphorworks/phosphor-libs) and
+[phosphor-components](https://github.com/phosphorworks/phosphor-components) (`Phosphor.Design` for QML surfaces).
 
 ## Libraries
 
@@ -51,23 +52,25 @@ Each library is in `libs/<name>/`. The table has one row for each library, in th
 The build needs what phosphor-libs needs: CMake 3.23 (3.25 for the presets below), Qt 6.11 with its private headers,
 extra-cmake-modules and Wayland. It also needs KF6 Kirigami, libxkbcommon, libpipewire, polkit-qt6 and PAM.
 
-The first configure downloads the phosphor-libs commit that `cmake/PhosphorShellLibsDependencies.cmake` pins. It also
-downloads the archives that this commit pins. The downloads go into `.cache/cpm`.
+The first configure downloads the phosphor-libs and phosphor-components commits that
+`cmake/PhosphorShellLibsDependencies.cmake` pins. It also downloads the archives that the phosphor-libs commit pins.
+The downloads go into `.cache/cpm`.
 
 ```sh
 cmake --workflow --preset dev
 ```
 
-This command configures into `build/`, builds phosphor-libs and every library here, and runs the tests.
+This command configures into `build/`, builds phosphor-libs, `Phosphor.Design`, and every library here, and runs the
+tests.
 
-To build against a local phosphor-libs checkout, add `-DCPM_phosphor-libs_SOURCE=/path/to/phosphor-libs` to the
-configure.
+To build against local checkouts, pass `-DCPM_phosphor-libs_SOURCE=/path/to/phosphor-libs` and
+`-DCPM_phosphor-components_SOURCE=/path/to/phosphor-components` to the configure.
 
 ## Use from an app
 
-An app adds phosphor-libs first and then this repository, both with [CPM](https://github.com/cpm-cmake/CPM.cmake).
-The app pins each one to one commit by archive URL and SHA-256. The app's phosphor-libs pin is then the one in use,
-and this tree fetches nothing of its own.
+An app adds phosphor-libs and phosphor-components first and then this repository, with
+[CPM](https://github.com/cpm-cmake/CPM.cmake). The app pins each one to one commit by archive URL and SHA-256. The
+app's pins are then the ones in use, and this tree fetches nothing of its own.
 
 ```cmake
 CPMAddPackage(NAME phosphor-shell-libs
