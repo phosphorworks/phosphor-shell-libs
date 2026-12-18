@@ -164,6 +164,7 @@ that moves in from an app or an example is a relicense (see the conventions).
 | `phosphor-shell-notifications` | `Phosphor.Notifications` toasts and cards |
 | `phosphor-shell-osd` | `Phosphor.OSD` on-screen displays |
 | `phosphor-shell-picker` | `Phosphor.Picker` appearance workspace and wallpaper surface |
+| `phosphor-shell-filepicker` | Filesystem, places and filter model (`FilePickerModel`, `Phosphor.FilePicker`) |
 | `phosphor-shell-polkit` | `Phosphor.Polkit` authentication prompt |
 | `phosphor-shell-power` | `Phosphor.Power` session menu |
 | `phosphor-service-*` | One system service each: bluetooth, brightness, clipboard, icontheme, lock, mpris, network, nightlight, notifications, pipewire, polkit, session, sni, upower |

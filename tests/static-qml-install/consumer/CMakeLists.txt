@@ -68,7 +68,7 @@ set(_services
     PhosphorServiceBluetooth PhosphorServiceBrightness PhosphorServiceClipboard PhosphorServiceIconTheme
     PhosphorServiceIdle PhosphorServiceLock PhosphorServiceMpris PhosphorServiceNetwork PhosphorServiceNightLight
     PhosphorServiceNotifications PhosphorServicePipeWire PhosphorServicePolkit PhosphorServiceSession
-    PhosphorServiceSni PhosphorServiceUPower)
+    PhosphorServiceSni PhosphorServiceUPower PhosphorShellFilePicker)
 set(_service_targets PhosphorShell::PhosphorShell)
 foreach(_service IN LISTS _services)
     find_package(${_service} CONFIG REQUIRED)

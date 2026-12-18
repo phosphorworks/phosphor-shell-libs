@@ -7,6 +7,7 @@ import QtQuick
 import Phosphor.Bar
 import Phosphor.ControlCenter
 import Phosphor.Dashboard
+import Phosphor.FilePicker 1.0
 import Phosphor.Launcher
 import Phosphor.Lock
 import Phosphor.Notifications
