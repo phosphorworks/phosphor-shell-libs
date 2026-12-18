@@ -73,7 +73,6 @@ set(_phosphor_control_center_qml_files
     qml/Phosphor/ControlCenter/Tiles/BluetoothTile.qml
     qml/Phosphor/ControlCenter/Tiles/AudioTile.qml
     qml/Phosphor/ControlCenter/Tiles/BrightnessTile.qml
-    qml/Phosphor/ControlCenter/Tiles/IdleTile.qml
 )
 
 # Pin each QML file's resource alias to its basename so import resolution

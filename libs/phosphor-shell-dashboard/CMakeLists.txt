@@ -1,14 +1,12 @@
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
-# PhosphorShellDashboard, the Phosphor.Dashboard module: the two full-screen
-# placement-map surfaces: the dashboard and the keybind cheatsheet.
+# PhosphorShellDashboard, the Phosphor.Dashboard module: the full-screen
+# placement-map surfaces (StageOverview and the Cheatsheet shortcut reference).
 #
-#   Dashboard   every desktop's placement map at once (PlacementMap
-#               .forScreenDesktop per cell), plus the calendar and media
-#               cells in the same grammar; the shell's one scale transition.
-#   Cheatsheet  searchable shortcut reference with mode guides, grouped
-#               keycaps, alternatives, and shared shell appearance.
+#   StageOverview  workspace overview over the placement map.
+#   Cheatsheet     searchable shortcut reference with grouped keycaps,
+#                  alternatives, and shared shell appearance.
 #   ShortcutCatalog  the C++ reader behind the sheet: org.phosphor_works.Placement
 #               .Control.getShortcutsJson plus its shortcutsChanged relay.
 #
@@ -64,18 +62,12 @@ set(_phosphor_dashboard_qml_files
     qml/Phosphor/Dashboard/StageOverview.qml
     qml/Phosphor/Dashboard/StageBackdrop.qml
     qml/Phosphor/Dashboard/StageWindowFrame.qml
-    qml/Phosphor/Dashboard/Dashboard.qml
-    qml/Phosphor/Dashboard/DesktopCell.qml
-    qml/Phosphor/Dashboard/CalendarCell.qml
-    qml/Phosphor/Dashboard/MediaCell.qml
     qml/Phosphor/Dashboard/Cheatsheet.qml
     qml/Phosphor/Dashboard/ShortcutText.qml
     qml/Phosphor/Dashboard/ShortcutKeys.qml
     qml/Phosphor/Dashboard/ShortcutEntry.qml
     qml/Phosphor/Dashboard/ShortcutGroup.qml
-    qml/Phosphor/Dashboard/ShortcutGuide.qml
     qml/Phosphor/Dashboard/ShortcutSidebar.qml
-    qml/Phosphor/Dashboard/FullMap.qml
     qml/Phosphor/Dashboard/ChordPill.qml
 )
 set(_phosphor_dashboard_js_files

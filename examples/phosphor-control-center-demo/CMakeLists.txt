@@ -3,7 +3,7 @@
 #
 # phosphor-control-center-demo, the demo for the
 # Phosphor.ControlCenter surface. A tile grid driven by real services
-# (NetworkManager, BlueZ, PipeWire, logind, the idle ladder), supplied by
+# (NetworkManager, BlueZ, PipeWire, Brightness), supplied by
 # ControlCenterController's Registry<IControlCenterTileFactory>.
 
 find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 QuickShapes)
@@ -57,10 +57,8 @@ target_link_libraries(phosphor-control-center-demo
         Qt6::Quick
         Qt6::QuickControls2
         Qt6::QuickShapes
-        # C++ cores: the registry behind the controller, and the idle
-        # service the controller hands to IdleTile.
+        # C++ core: the registry behind the controller.
         PhosphorRegistry::PhosphorRegistry
-        PhosphorServiceIdle::PhosphorServiceIdle
         # Static QML modules + their plugin registrars so every import in
         # Main.qml resolves at runtime.
         phosphor_control_center_demo_qmlplugin

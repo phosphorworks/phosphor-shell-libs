@@ -246,9 +246,7 @@ Item {
 
         function test_assignedFilterAndRecovery() {
             const rows = [row("focus_master", qsTr("Focus master"), "autotile", ["Meta+M"]), row("swap_master", qsTr("Swap master"), "autotile", [])];
-            const sheet = scene({
-                showGuide: false
-            }, rows);
+            const sheet = scene({}, rows);
             compare(sheet.actionCount, 2);
             click(sheet, "shortcutAssignedOnly");
             tryCompare(sheet, "assignedOnly", true);
@@ -267,8 +265,7 @@ Item {
 
         function test_unavailableRetryLoadingAndValidEmpty() {
             const sheet = scene({
-                catalogAvailable: false,
-                showGuide: false
+                catalogAvailable: false
             });
             retrySpy.target = sheet;
             tryCompare(child(sheet, "shortcutEmptyTitle"), "text", qsTr("Shortcuts aren’t available yet."));
@@ -291,9 +288,7 @@ Item {
         }
 
         function test_familyExpansionDetailsAndLiveCatalogUpdate() {
-            const sheet = scene({
-                showGuide: false
-            }, catalog().slice(0, 4));
+            const sheet = scene({}, catalog().slice(0, 4));
             const familyId = "family:focus_zone";
             const family = child(sheet, "shortcutEntry:" + familyId);
             compare(family.expanded, false);
@@ -319,9 +314,7 @@ Item {
 
         function test_alternateBindingsReachKeyRenderer() {
             const rows = [row("focus_zone_left", qsTr("Focus left"), "all", ["Meta+H", "Alt+Shift+Left"])];
-            const sheet = scene({
-                showGuide: false
-            }, rows);
+            const sheet = scene({}, rows);
             const keys = child(sheet, "shortcutBindings:focus_zone_left");
             compare(JSON.stringify(keys.bindings), JSON.stringify([["Meta", "H"], ["Alt", "Shift", "←"]]));
             verify(keys.visible);
@@ -335,9 +328,7 @@ Item {
         }
 
         function test_keycapsResizeWithLiveTextScale() {
-            const sheet = scene({
-                showGuide: false
-            }, [row("focus_master", qsTr("Focus master"), "autotile", ["Meta+Shift+M"])]);
+            const sheet = scene({}, [row("focus_master", qsTr("Focus master"), "autotile", ["Meta+Shift+M"])]);
             const keys = child(sheet, "shortcutBindings:focus_master");
             const originalWidth = keys.naturalWidth;
             for (const percent of [115, 110, 90, 100]) {
@@ -378,9 +369,7 @@ Item {
             ];
         }
         function test_keyAliasQueries(data) {
-            const sheet = scene({
-                showGuide: false
-            }, [row(data.id, qsTr("Fixture action"), "all", [data.trigger])]);
+            const sheet = scene({}, [row(data.id, qsTr("Fixture action"), "all", [data.trigger])]);
             sheet.scope = "all";
             sheet.filter = data.query;
             tryCompare(sheet, "actionCount", 1);
@@ -438,9 +427,7 @@ Item {
         }
 
         function test_tabAndBacktabRemainInsideReference() {
-            const sheet = scene({
-                showGuide: false
-            }, [row("focus_master", qsTr("Focus master"), "autotile", ["Meta+M"])]);
+            const sheet = scene({}, [row("focus_master", qsTr("Focus master"), "autotile", ["Meta+M"])]);
             const search = child(sheet, "shortcutSearch");
             sheet.focusSearch();
             tryCompare(search, "activeFocus", true);
@@ -505,8 +492,7 @@ Item {
                 rows.push(row("fixture_action_" + index, qsTr("Action %1").arg(index), "all", ["Meta+Ctrl+F1"]));
             const sheet = scene({
                 width: 900,
-                height: 500,
-                showGuide: false
+                height: 500
             }, rows);
             sheet.scope = "general";
             tryCompare(sheet, "actionCount", 24);

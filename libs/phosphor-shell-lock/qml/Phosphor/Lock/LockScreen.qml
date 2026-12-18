@@ -103,42 +103,23 @@ FocusScope {
             }
         }
         Row {
+            readonly property var device: root.battery ? root.battery.displayDevice : null
             anchors.right: parent.right
             anchors.rightMargin: root.edgeInset
             y: 51
-            spacing: 28
-            Row {
-                spacing: 8
-                visible: root.width >= 600
-                ShellIcon {
-                    width: 16
-                    height: 16
-                    source: "object-locked"
-                    color: Appearance.muted
-                }
-                Text {
-                    text: qsTr("Session locked")
-                    color: Appearance.muted
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: Math.round((11) * Appearance.textScale)
-                }
+            visible: !!device && device.isPresent && Number.isFinite(device.percentage)
+            spacing: 8
+            ShellIcon {
+                width: 16
+                height: 16
+                source: "battery"
+                color: Appearance.muted
             }
-            Row {
-                readonly property var device: root.battery ? root.battery.displayDevice : null
-                visible: !!device && device.isPresent && Number.isFinite(device.percentage)
-                spacing: 8
-                ShellIcon {
-                    width: 16
-                    height: 16
-                    source: "battery"
-                    color: Appearance.muted
-                }
-                Text {
-                    text: parent.device ? Math.round(parent.device.percentage) + "%" : ""
-                    color: Appearance.muted
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: Math.round((11) * Appearance.textScale)
-                }
+            Text {
+                text: parent.device ? Math.round(parent.device.percentage) + "%" : ""
+                color: Appearance.muted
+                font.family: Tokens.font_family_ui
+                font.pixelSize: Math.round((11) * Appearance.textScale)
             }
         }
         // The composition keeps the reference positions on a 1440 x 900 output.

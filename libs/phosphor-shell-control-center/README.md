@@ -37,7 +37,6 @@ for those services work and the other tiles are inert.
 |---|---|---|
 | `NetworkTile`    | `NetworkHost.wirelessEnabled` (the radio, never NM's global switch) | toggle |
 | `BluetoothTile`  | the first `BluetoothAdapter.powered`                                | toggle |
-| `IdleTile`       | an injected `IdleService`, holding one inhibition cookie            | toggle |
 | `AudioTile`      | the default `PwNode` sink's volume and mute                         | slider |
 | `BrightnessTile` | the first Display-kind `BrightnessDevice`                           | slider |
 
