@@ -1,0 +1,74 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Contract tests for ShellIcon inline SVG resolution without a platform icon theme.
+
+import QtQuick
+import QtTest
+import Phosphor.Widgets
+
+TestCase {
+    id: testCase
+
+    name: "ShellIcon"
+    when: windowShown
+    visible: true
+    width: 120
+    height: 120
+
+    Component {
+        id: iconComp
+
+        ShellIcon {}
+    }
+
+    function test_allShellPanelIconsResolveInline() {
+        const names = [
+            // Window chrome, navigation, and actions
+            "window-close", "window-close-symbolic", "go-previous", "go-previous-symbolic", "go-next", "go-next-symbolic", "go-up", "go-up-symbolic", "go-down", "go-down-symbolic", "arrow-right", "arrow-left", "arrow-down", "arrow-up", "view-more-symbolic", "view-refresh", "view-grid", "view-split-left-right", "view-visible", "view-calendar", "appointment-new", "system-search", "edit-find", "edit-clear", "edit-delete", "edit-paste", "list-add", "pin", "document-save", "document-export", "document-import", "accessories-calculator", "preferences-system-windows", "applications-all", "application-x-executable", "checkmark", "dialog-ok-apply", "dialog-warning", "dialog-warning-symbolic", "security-high",
+            // Settings, theme, power, lock, and notifications
+            "configure", "preferences-system", "applications-system", "preferences-desktop-theme", "preferences-desktop-wallpaper", "preferences-system-bluetooth", "preferences-system-power-management", "color-palette", "folder", "folder-pictures", "image-x-generic", "object-locked", "object-locked-symbolic", "object-unlocked", "notifications", "notifications-disabled", "system-shutdown", "system-reboot", "system-suspend", "system-log-out", "weather-clear", "weather-clear-night", "weather-clear-night-symbolic", "brightness-low", "brightness-medium", "brightness-high", "flightmode-on", "speedometer", "power-profile-performance",
+            // Network, Bluetooth, and device classes
+            "network-wireless", "network-wireless-signal-excellent", "network-wireless-signal-ok", "network-wireless-disconnected", "network-wireless-acquiring", "network-wired", "network-offline", "network-connect", "network-mobile", "network-modem", "bluetooth", "network-bluetooth", "network-bluetooth-activated", "network-bluetooth-inactive", "network-bluetooth-symbolic", "audio-headphones", "audio-headset", "audio-speakers", "audio-speakers-symbolic", "audio-card", "audio-input-microphone", "microphone-sensitivity-muted", "audio-volume-high", "audio-volume-medium", "audio-volume-low", "audio-volume-muted", "audio-x-generic", "applications-multimedia", "media-optical", "media-playback-start", "media-playback-pause", "media-skip-backward", "media-skip-forward", "input-keyboard", "input-mouse", "input-gaming", "input-tablet", "phone", "computer", "video-display", "camera-video", "camera-photo", "printer",
+            // Stats, battery, tray, and launcher categories
+            "cpu", "video-card", "memory", "network-transfer", "drive-harddisk", "utilities-system-monitor", "utilities-terminal", "internet-web-browser", "phosphor-tray", "battery", "battery-low", "battery-missing", "battery-good-symbolic", "battery-profile-powersave"];
+
+        const icon = createTemporaryObject(iconComp, testCase, {
+            "width": 24,
+            "height": 24
+        });
+        verify(icon, "ShellIcon instantiates");
+
+        for (let i = 0; i < names.length; ++i) {
+            icon.source = names[i];
+            verify(icon.drawing !== "", "ShellIcon has inline SVG drawing for " + names[i]);
+            verify(icon.children.length >= 2, "ShellIcon has inline Image and fallback Icon");
+            compare(icon.children[0].visible, true, "Inline SVG Image is visible for " + names[i]);
+            tryCompare(icon.children[0], "status", Image.Ready, 1000, "Inline SVG Image loaded for " + names[i]);
+            compare(icon.children[1].visible, false, "Fallback Icon is hidden for " + names[i]);
+        }
+    }
+
+    function test_symbolicVariantsMatchCanonicalDrawings() {
+        const pairs = [["window-close", "window-close-symbolic"], ["go-previous", "go-previous-symbolic"], ["go-next", "go-next-symbolic"], ["go-up", "go-up-symbolic"], ["go-down", "go-down-symbolic"], ["object-locked", "object-locked-symbolic"], ["dialog-warning", "dialog-warning-symbolic"], ["network-bluetooth", "network-bluetooth-symbolic"], ["weather-clear-night", "weather-clear-night-symbolic"], ["audio-speakers", "audio-speakers-symbolic"], ["preferences-system", "configure"], ["dialog-ok-apply", "checkmark"], ["system-search", "edit-find"]];
+
+        const a = createTemporaryObject(iconComp, testCase);
+        const b = createTemporaryObject(iconComp, testCase);
+        verify(a && b);
+
+        for (let i = 0; i < pairs.length; ++i) {
+            a.source = pairs[i][0];
+            b.source = pairs[i][1];
+            verify(a.drawing !== "", "Canonical drawing non-empty for " + pairs[i][0]);
+            compare(b.drawing, a.drawing, pairs[i][1] + " matches " + pairs[i][0]);
+        }
+    }
+
+    function test_unknownAppIconFallsBack() {
+        const icon = createTemporaryObject(iconComp, testCase);
+        verify(icon);
+        icon.source = "org.example.custom-app";
+        compare(icon.drawing, "", "Unknown app icon leaves inline drawing empty");
+        compare(icon.children[0].visible, false, "Inline SVG Image is hidden for unknown app icon");
+        compare(icon.children[1].visible, true, "Fallback Icon is visible for unknown app icon");
+    }
+}

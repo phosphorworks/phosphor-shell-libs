@@ -61,12 +61,19 @@ void LockStateMachine::requestLock()
         return;
     }
     const uint32_t lockGen = m_store.lockGeneration();
-    Q_EMIT stateChanged();
-    if (!selfGuard) {
-        return;
-    }
-    if (tx.requestCompositorLock && m_store.state() == LockState::Locking && m_store.lockGeneration() == lockGen) {
+    // Request and publish the compositor session lock before emitting stateChanged().
+    // Lock surface observers bind visibility synchronously inside stateChanged().
+    // Without a published lock, the QPA layer refuses to create the surface.
+    if (tx.requestCompositorLock) {
         m_lock->lock();
+        if (!selfGuard) {
+            return;
+        }
+    }
+    // Emit Locking only if m_lock->lock() kept the machine in Locking.
+    // Synchronous locked() or finished() callbacks already emit stateChanged() for the new state.
+    if (m_store.state() == LockState::Locking && m_store.lockGeneration() == lockGen) {
+        Q_EMIT stateChanged();
     }
 }
 

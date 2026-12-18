@@ -24,8 +24,8 @@
 // actions below, so nothing became unreachable.
 
 import QtQuick
-import org.kde.kirigami as Kirigami
 import Phosphor.Theme
+import Phosphor.Widgets
 import Phosphor.Service.PipeWire
 
 BarWidget {
@@ -92,7 +92,7 @@ BarWidget {
     Accessible.role: Accessible.Indicator
     Accessible.name: root.muted ? qsTr("Volume muted") : qsTr("Volume %1 percent").arg(root.volumePercent)
 
-    Kirigami.Icon {
+    ShellIcon {
         anchors.centerIn: parent
         width: root.iconSize
         height: root.iconSize

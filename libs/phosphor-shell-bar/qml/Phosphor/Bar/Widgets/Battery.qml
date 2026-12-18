@@ -12,8 +12,8 @@
 // which the chip's `activated` opens.
 
 import QtQuick
-import org.kde.kirigami as Kirigami
 import Phosphor.Theme
+import Phosphor.Widgets
 import Phosphor.Service.UPower
 
 BarWidget {
@@ -47,7 +47,7 @@ BarWidget {
 
         spacing: Tokens.spacing_xs
 
-        Kirigami.Icon {
+        ShellIcon {
             // UPower hands back a freedesktop battery icon name that already
             // encodes level + charging state. Tinted to a single color so
             // it reads on the dark capsule.

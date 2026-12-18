@@ -12,8 +12,8 @@
 // more set of property mirrors, not a second connection's worth of traffic.
 
 import QtQuick
-import org.kde.kirigami as Kirigami
 import Phosphor.Theme
+import Phosphor.Widgets
 import Phosphor.Service.Network
 
 BarWidget {
@@ -98,7 +98,7 @@ BarWidget {
     Accessible.role: Accessible.Indicator
     Accessible.name: root.online ? qsTr("Network connected") : root.limited ? qsTr("Network limited") : qsTr("Network offline")
 
-    Kirigami.Icon {
+    ShellIcon {
         anchors.centerIn: parent
         width: root.iconSize
         height: root.iconSize

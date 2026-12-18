@@ -22,7 +22,6 @@
 
 import QtQuick
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
 import Phosphor.Theme
 import Phosphor.Widgets
 
@@ -87,7 +86,7 @@ Item {
             Layout.fillWidth: true
             spacing: Tokens.spacing_s
 
-            Kirigami.Icon {
+            ShellIcon {
                 id: glyph
 
                 visible: root.iconName !== ""

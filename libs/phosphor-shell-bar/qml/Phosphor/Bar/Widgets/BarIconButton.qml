@@ -11,7 +11,6 @@
 // dormant in the shipped bar, whose panel takes no keyboard focus.
 
 import QtQuick
-import org.kde.kirigami as Kirigami
 import Phosphor.Theme
 import Phosphor.Widgets
 
@@ -71,7 +70,7 @@ Item {
         onTapped: root._activate()
     }
 
-    Kirigami.Icon {
+    ShellIcon {
         anchors.centerIn: parent
         width: 16
         height: 16
