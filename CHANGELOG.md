@@ -21,6 +21,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell: `PlacementMapScreen::moveToDesktop()` resolves offscreen navigation window ids and ignores moves to
+  the current desktop.
+- phosphor-shell-bar: `PlacementMap` supports keyboard navigation (`Arrows`, `Home`, `End`, and `Enter`), matching
+  `WorkspaceNavigator`, with focus indicators and accessible cell focus state.
+- phosphor-shell-dashboard: `StageOverview` lets users drag windows from the Stage preview or scrolling window list onto
+  another desktop preview in the Stage filmstrip to move them through `PlacementMapScreen::moveToDesktop()`.
 - phosphor-shell-notifications: `NotificationRulesModel` persists per-app popup suppression and duration rules as atomic
   JSON and evaluates notifications for `ToastHost.rules`. `NotificationRulesPanel` provides the per-app rules editor,
   and `NotificationCenter` opens it as a header sub-view.

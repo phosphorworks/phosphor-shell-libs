@@ -158,9 +158,11 @@ public:
     /// `WindowTracking.setWindowFloatingForScreen`, falling back to the
     /// Snap verb on a daemon without it.
     Q_INVOKABLE void toggleFloat(const QString& id);
-    /// Move the cell's window to the desktop at this 0-based row of
-    /// `Workspaces.model` (`WindowTracking.moveWindowToDesktop`, 1-based on
-    /// the wire). Inert on a daemon without it.
+    /// Move the window in this cell or navigation entry to the desktop at this
+    /// 0-based row of `Workspaces.model` (`WindowTracking.moveWindowToDesktop`,
+    /// 1-based on the wire). Accepts a visible cell id or a navigation window
+    /// id (including offscreen scrolling columns). Ignores the current desktop
+    /// and is inert on a daemon without the method.
     Q_INVOKABLE void moveToDesktop(const QString& id, int index);
     /// Register the miniature as a drop proxy for the compositor's own
     /// window drag (`WindowDrag.registerDropProxy`). `miniatureScreenRect`
@@ -253,6 +255,7 @@ private:
     // placementmap_actions.cpp
     void activateWindow(const QString& windowId);
     void setWindowFloating(const QString& windowId);
+    void sendMoveWindowToDesktop(const QString& windowId, int index);
     void fetchSnappingMenu();
     void fetchTilingMenu();
     void fetchScrollingMenu();
@@ -383,6 +386,10 @@ class PHOSPHORSHELL_EXPORT PlacementMap : public QObject
 
 public:
     explicit PlacementMap(QObject* parent = nullptr);
+    /// Dependency-injection constructor for tests. Uses `workspaces` when
+    /// non-null (caller owns it and must keep it alive longer than this map),
+    /// or creates a default `Workspaces` child when null.
+    explicit PlacementMap(Workspaces* workspaces, QObject* parent);
     ~PlacementMap() override;
 
     /// QML-singleton factory hook.

@@ -574,12 +574,17 @@ QString PlacementMapScreen::focusedCellId() const
 // =====================================================================
 
 PlacementMap::PlacementMap(QObject* parent)
+    : PlacementMap(nullptr, parent)
+{
+}
+
+PlacementMap::PlacementMap(Workspaces* workspaces, QObject* parent)
     : QObject(parent)
     , m_bus(new PlacementMapBus(this))
     , m_watcher(new QDBusServiceWatcher(
           Name, QDBusConnection::sessionBus(),
           QDBusServiceWatcher::WatchForRegistration | QDBusServiceWatcher::WatchForUnregistration, this))
-    , m_workspaces(new Workspaces(this))
+    , m_workspaces(workspaces ? workspaces : new Workspaces(this))
 {
     connect(m_watcher, &QDBusServiceWatcher::serviceRegistered, this, [this] {
         setAvailable(true);

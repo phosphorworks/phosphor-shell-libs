@@ -23,7 +23,10 @@ AbstractButton {
         const name = appName.toLowerCase();
         return name === "kate" || name === "konsole" ? "utilities-terminal" : name.indexOf("firefox") >= 0 ? "internet-web-browser" : name === "dolphin" ? "folder" : windowInfo.appId || "application-x-executable";
     }
+    signal dragStarted(real localX, real localY)
+    signal dragMoved(real localX, real localY)
     signal dragFinished(real localX, real localY)
+    signal dragCanceled
     implicitHeight: 56
     implicitWidth: 200
     padding: 10
@@ -89,14 +92,49 @@ AbstractButton {
             font.pixelSize: 10
         }
     }
+    function cancelDrag() {
+        if (drag._dragging) {
+            drag._dragging = false;
+            root.dragCanceled();
+        }
+    }
     DragHandler {
         id: drag
         enabled: root.draggable
         target: null
         property point lastPosition: Qt.point(0, 0)
-        onCentroidChanged: if (active)
-            lastPosition = centroid.position
-        onActiveChanged: if (!active)
-            root.dragFinished(lastPosition.x, lastPosition.y)
+        property bool _dragging: false
+        onCentroidChanged: {
+            if (!active)
+                return;
+            lastPosition = centroid.position;
+            if (_dragging)
+                root.dragMoved(lastPosition.x, lastPosition.y);
+        }
+        onActiveChanged: {
+            if (active) {
+                _dragging = true;
+                lastPosition = centroid.position;
+                root.dragStarted(lastPosition.x, lastPosition.y);
+            } else if (_dragging) {
+                _dragging = false;
+                if (enabled && root.enabled)
+                    root.dragFinished(lastPosition.x, lastPosition.y);
+                else
+                    root.dragCanceled();
+            }
+        }
+        onCanceled: {
+            if (_dragging) {
+                _dragging = false;
+                root.dragCanceled();
+            }
+        }
+    }
+    Component.onDestruction: {
+        if (drag._dragging) {
+            drag._dragging = false;
+            root.dragCanceled();
+        }
     }
 }

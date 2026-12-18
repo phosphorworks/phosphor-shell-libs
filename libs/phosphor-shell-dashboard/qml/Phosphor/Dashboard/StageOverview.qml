@@ -21,6 +21,15 @@ FocusScope {
     property string selectedId: ""
     readonly property int selectedIndex: windows.findIndex(w => w.windowId === selectedId)
     readonly property var selectedWindow: selectedIndex >= 0 ? windows[selectedIndex] : null
+    property string dragCellId: ""
+    property string dragWindowId: ""
+    property string dragLabel: ""
+    property color dragHue: Appearance.accent
+    property real dragX: 0
+    property real dragY: 0
+    property int dropDesktopIndex: -1
+    property Item _dragCard: null
+    readonly property bool draggingWindow: dragCellId !== "" || dragWindowId !== ""
     readonly property bool compact: width < 1100
     readonly property real sideWidth: compact ? 112 : 170
     readonly property real inspectorWidth: compact ? 180 : 210
@@ -97,6 +106,7 @@ FocusScope {
             refreshPreview();
             forceActiveFocus();
         } else {
+            cancelWindowDrag();
             release.restart();
         }
     }
@@ -119,10 +129,12 @@ FocusScope {
         Qt.callLater(revealMapSelection);
     }
     onMapChanged: {
+        cancelWindowDrag();
         reconcile();
         if (map)
             map.refreshMenu();
     }
+    onCurrentDesktopChanged: cancelWindowDrag()
     Timer {
         id: release
         interval: Motion.reducedMotion ? 0 : 270
@@ -185,13 +197,94 @@ FocusScope {
             map.activateNavigationWindow(selectedId);
         closeRequested();
     }
+    function desktopAtPoint(stageX, stageY) {
+        if (!workspaceList.visible || root.desktopCount <= 0)
+            return -1;
+        const local = root.mapToItem(workspaceList, stageX, stageY);
+        if (local.x < 0 || local.x > workspaceList.width || local.y < 0 || local.y > workspaceList.height)
+            return -1;
+        const idx = workspaceList.indexAt(local.x + workspaceList.contentX, local.y + workspaceList.contentY);
+        if (idx < 0 || idx >= root.desktopCount)
+            return -1;
+        return idx;
+    }
+    function startWindowDrag(cellId, windowId, label, hue, stageX, stageY) {
+        const cId = cellId ? String(cellId) : "";
+        const wId = windowId ? String(windowId) : "";
+        if (!cId && !wId)
+            return;
+        if (!wId && root.map && root.map.cells) {
+            const cell = root.map.cells.find(c => String(c.id) === cId);
+            if (!cell || !cell.occupied)
+                return;
+        }
+        dragCellId = cId;
+        dragWindowId = wId;
+        dragLabel = label ? String(label) : "";
+        dragHue = hue || Appearance.accent;
+        updateWindowDrag(stageX, stageY);
+    }
+    function updateWindowDrag(stageX, stageY) {
+        if (!draggingWindow)
+            return;
+        dragX = stageX;
+        dragY = stageY;
+        const idx = desktopAtPoint(stageX, stageY);
+        dropDesktopIndex = idx >= 0 && idx < root.desktopCount && idx !== root.currentDesktop ? idx : -1;
+    }
+    function cancelWindowDrag() {
+        const card = _dragCard;
+        _dragCard = null;
+        dragCellId = "";
+        dragWindowId = "";
+        dragLabel = "";
+        dropDesktopIndex = -1;
+        if (card && typeof card.cancelDrag === "function")
+            card.cancelDrag();
+        if (typeof previewMiniature !== "undefined" && previewMiniature)
+            previewMiniature.cancelDrag();
+    }
+    function moveDraggedWindowToDesktop(cellId, windowId, desktopIndex) {
+        if (!root.map || desktopIndex < 0 || desktopIndex >= root.desktopCount || desktopIndex === root.currentDesktop)
+            return false;
+        const targetId = cellId ? String(cellId) : (windowId ? String(windowId) : "");
+        if (!targetId)
+            return false;
+        if (typeof root.map.moveToDesktop === "function") {
+            root.map.moveToDesktop(targetId, desktopIndex);
+            return true;
+        }
+        if (windowId && typeof root.map.moveNavigationWindowToDesktop === "function") {
+            root.map.moveNavigationWindowToDesktop(String(windowId), desktopIndex);
+            return true;
+        }
+        return false;
+    }
+    function finishWindowDrag(stageX, stageY) {
+        if (!draggingWindow || !open) {
+            cancelWindowDrag();
+            return false;
+        }
+        const cId = dragCellId;
+        const wId = dragWindowId;
+        const idx = desktopAtPoint(stageX, stageY);
+        _dragCard = null;
+        dragCellId = "";
+        dragWindowId = "";
+        dragLabel = "";
+        dropDesktopIndex = -1;
+        return moveDraggedWindowToDesktop(cId, wId, idx);
+    }
     function modeName(mode) {
         return mode === 0 ? qsTr("Snapping") : mode === 1 ? qsTr("Tiling") : mode === 2 ? qsTr("Scrolling") : qsTr("Placement off");
     }
     Keys.onPressed: event => {
         switch (event.key) {
         case Qt.Key_Escape:
-            closeRequested();
+            if (draggingWindow)
+                cancelWindowDrag();
+            else
+                closeRequested();
             break;
         case Qt.Key_Left:
         case Qt.Key_Up:
@@ -280,6 +373,7 @@ FocusScope {
             // The factory returns the shared live map for the current desktop.
             // Re-resolve every card when that desktop changes.
             readonly property var map: root.currentDesktop >= 0 && root.mapFor ? root.mapFor(index) : null
+            readonly property bool dropTarget: root.draggingWindow && workspace.index !== root.currentDesktop && root.dropDesktopIndex === workspace.index
             objectName: "stage-workspace-" + index
             width: workspaceList.width
             height: root.compact ? 98 : 116
@@ -288,9 +382,15 @@ FocusScope {
             onClicked: root.workspaces.switchTo(workspaceId)
             background: Rectangle {
                 radius: Appearance.radius * 0.7
-                color: Appearance.surface
-                border.width: 1
-                border.color: workspace.isActive || workspace.visualFocus ? Appearance.accent : Appearance.outline
+                color: workspace.dropTarget ? Qt.tint(Appearance.surface, Qt.alpha(Appearance.accent, StateLayer.dragged)) : Appearance.surface
+                border.width: workspace.dropTarget ? 2 : 1
+                border.color: workspace.dropTarget ? Spectrum.focus : workspace.isActive || workspace.visualFocus ? Appearance.accent : Appearance.outline
+                Behavior on border.color {
+                    ColorAnimation {
+                        duration: Motion.duration_enter
+                        easing: Motion.enter
+                    }
+                }
             }
             contentItem: ColumnLayout {
                 spacing: 9
@@ -339,69 +439,47 @@ FocusScope {
         height: root.previewRect.height
         clip: true
         PlacementMiniature {
+            id: previewMiniature
+            objectName: "stage-preview-miniature"
             anchors.fill: parent
-            visible: !desktop.active
             model: root.map
             interactive: true
             labels: true
+            showDragGhost: false
             onCellClicked: id => {
-                const cell = root.map.cells.find(c => c.id === id);
+                const cell = root.map ? root.map.cells.find(c => c.id === id) : null;
                 if (cell && cell.windowId)
                     root.selectedId = cell.windowId;
-                else if (root.selectedWindow)
+                else if (root.selectedWindow && root.map)
                     root.map.placeNavigationWindowInZone(root.selectedId, id);
-                else
+                else if (root.map)
                     root.map.activate(id);
             }
-        }
-        Repeater {
-            model: desktop.active ? root.windows : []
-            delegate: AbstractButton {
-                id: liveWindow
-                required property var modelData
-                required property int index
-                readonly property rect frame: root.windowRect(modelData)
-                x: frame.x - root.previewRect.x
-                y: frame.y - root.previewRect.y
-                width: frame.width
-                height: frame.height
-                visible: !modelData.offscreen && !modelData.minimized
-                Accessible.name: modelData.title || modelData.appId
-                onClicked: {
-                    root.select(index);
-                    root.forceActiveFocus();
+            onCellMoved: (fromId, toId) => {
+                if (root.map && typeof root.map.moveCell === "function")
+                    root.map.moveCell(fromId, toId);
+            }
+            onCellDragStarted: (id, x, y) => {
+                const cells = root.map && root.map.cells ? root.map.cells : [];
+                const cellIndex = cells.findIndex(c => c && String(c.id) === id);
+                const cell = cellIndex >= 0 ? cells[cellIndex] : null;
+                if (!cell || !cell.occupied)
+                    return;
+                const p = previewMiniature.mapToItem(root, x, y);
+                const hue = Appearance.windowColor(cell.colorIndex >= 0 ? cell.colorIndex : cellIndex);
+                root.startWindowDrag(id, cell.windowId || "", cell.title || root.appName(cell.appId), hue, p.x, p.y);
+            }
+            onCellDragMoved: (id, x, y) => {
+                const p = previewMiniature.mapToItem(root, x, y);
+                root.updateWindowDrag(p.x, p.y);
+            }
+            onCellDragEnded: (id, x, y, committed) => {
+                if (!committed) {
+                    root.cancelWindowDrag();
+                    return;
                 }
-                onDoubleClicked: root.openSelected()
-                background: StageWindowFrame {
-                    windowInfo: liveWindow.modelData
-                    appName: root.appName(liveWindow.modelData.appId)
-                    selected: root.selectedId === liveWindow.modelData.windowId
-                    hue: Appearance.windowColor(liveWindow.modelData.colorIndex >= 0 ? liveWindow.modelData.colorIndex : liveWindow.index)
-                }
-                contentItem: Item {
-                    Rectangle {
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        anchors.rightMargin: 15
-                        anchors.bottomMargin: 14
-                        width: Math.min(parent.width - 20, label.implicitWidth + 20)
-                        height: 28
-                        radius: 6
-                        color: Appearance.card
-                        Text {
-                            id: label
-                            anchors.fill: parent
-                            anchors.margins: 4
-                            text: root.selectedId === liveWindow.modelData.windowId ? qsTr("Selected · Enter to open") : qsTr("Click to select")
-                            font.family: Tokens.font_family_ui
-                            font.pixelSize: 10
-                            color: Appearance.text
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                            elide: Text.ElideRight
-                        }
-                    }
-                }
+                const p = previewMiniature.mapToItem(root, x, y);
+                root.finishWindowDrag(p.x, p.y);
             }
         }
     }
@@ -585,6 +663,9 @@ FocusScope {
         orientation: ListView.Horizontal
         spacing: 8
         clip: true
+        // ScrollBar and WheelHandler scroll this strip so horizontal card drags
+        // toward the desktop filmstrip are not stolen by Flickable panning.
+        interactive: false
         boundsBehavior: Flickable.StopAtBounds
         model: root.windows
         ScrollBar.horizontal: ScrollBar {}
@@ -603,6 +684,7 @@ FocusScope {
             }
         }
         delegate: WindowMapCard {
+            id: windowCard
             required property var modelData
             required property int index
             width: Math.max(150, Math.min(220, root.previewRect.width))
@@ -611,11 +693,26 @@ FocusScope {
             windowInfo: modelData
             colorIndex: modelData.colorIndex >= 0 ? modelData.colorIndex : index
             selected: root.selectedId === modelData.windowId
+            draggable: !!(modelData.windowId || modelData.id)
             onClicked: {
                 root.select(index);
                 root.forceActiveFocus();
             }
             onDoubleClicked: root.openSelected()
+            onDragStarted: (localX, localY) => {
+                const p = windowCard.mapToItem(root, localX, localY);
+                root._dragCard = windowCard;
+                root.startWindowDrag(modelData.id || "", modelData.windowId || "", modelData.title || root.appName(modelData.appId), windowCard.hue, p.x, p.y);
+            }
+            onDragMoved: (localX, localY) => {
+                const p = windowCard.mapToItem(root, localX, localY);
+                root.updateWindowDrag(p.x, p.y);
+            }
+            onDragFinished: (localX, localY) => {
+                const p = windowCard.mapToItem(root, localX, localY);
+                root.finishWindowDrag(p.x, p.y);
+            }
+            onDragCanceled: root.cancelWindowDrag()
         }
     }
     Item {
@@ -670,6 +767,35 @@ FocusScope {
             foreground: Appearance.accent
             flat: true
             onClicked: root.closeRequested()
+        }
+    }
+    Rectangle {
+        id: dragGhost
+        objectName: "stage-drag-ghost"
+        visible: root.draggingWindow
+        z: 50
+        width: Math.min(200, Math.max(88, dragGhostLabel.implicitWidth + Tokens.spacing_m * 2))
+        height: 32
+        x: root.dragX - width / 2
+        y: root.dragY - height / 2
+        radius: Tokens.radius_s
+        color: Qt.tint(Appearance.card, Qt.alpha(root.dragHue, StateLayer.dragged))
+        border.width: 1
+        border.color: root.dropDesktopIndex >= 0 ? Spectrum.focus : root.dragHue
+        opacity: 0.92
+        Text {
+            id: dragGhostLabel
+            anchors.fill: parent
+            anchors.leftMargin: Tokens.spacing_m
+            anchors.rightMargin: Tokens.spacing_m
+            text: root.dragLabel || qsTr("Window")
+            textFormat: Text.PlainText
+            color: Appearance.text
+            font.family: Tokens.font_family_ui
+            font.pixelSize: Tokens.font_size_label_s
+            verticalAlignment: Text.AlignVCenter
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
         }
     }
 }
