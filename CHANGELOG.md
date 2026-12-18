@@ -21,6 +21,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell-filepicker: `FilePickerModel` enumerates places, mounted volumes, breadcrumbs and sorted directory
+  entries with glob and MIME filters, raster image thumbnails, overwrite detection and validated folder creation.
 - phosphor-shell-libs: depends on `phosphor-components` (`Phosphor.Design`) for `phosphor-shell-*` QML surfaces.
   Service libraries keep linking only `phosphor-libs` and Qt.
 - phosphor-shell-bar: `BarHost` uses `Phosphor.Design` `ShellBody` for one drawer that moves chip-to-chip across the

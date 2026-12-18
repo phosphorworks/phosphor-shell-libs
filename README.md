@@ -27,6 +27,7 @@ Each library is in `libs/<name>/`. The table has one row for each library, in th
 | [`phosphor-shell-notifications`](libs/phosphor-shell-notifications/README.md) | Surfaces | The `Phosphor.Notifications` toasts that the shell shows when an app sends a notification. |
 | [`phosphor-shell-osd`](libs/phosphor-shell-osd/README.md) | Surfaces | The `Phosphor.OSD` on-screen displays for volume, brightness, microphone mute, caps lock and similar events. |
 | [`phosphor-shell-picker`](libs/phosphor-shell-picker/) | Surfaces | The `Phosphor.Picker` appearance workspace, wallpaper surface, and palette/retint services. |
+| [`phosphor-shell-filepicker`](libs/phosphor-shell-filepicker/README.md) | Surfaces | The filesystem, places and filter model (`FilePickerModel`, `Phosphor.FilePicker`) for shell file pickers. |
 | [`phosphor-shell-polkit`](libs/phosphor-shell-polkit/) | Surfaces | The `Phosphor.Polkit` authentication prompt and its controls. |
 | [`phosphor-shell-power`](libs/phosphor-shell-power/) | Surfaces | The `Phosphor.Power` module with `PowerMenu`, the session menu that the shell opens as a modal popout. |
 | [`phosphor-service-bluetooth`](libs/phosphor-service-bluetooth/README.md) | Services | BlueZ (`org.bluez`) adapter and device state, with pairing. |

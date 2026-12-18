@@ -178,6 +178,7 @@ add_subdirectory(libs/phosphor-shell-bar)      # Phosphor.Bar connected-corner b
 add_subdirectory(libs/phosphor-shell-power)    # Phosphor.Power session menu; depends on theme + widgets + Kirigami
 add_subdirectory(libs/phosphor-shell-dashboard) # Phosphor.Dashboard: dashboard grid + keybind cheatsheet on the placement map; depends on theme + widgets + protocol
 add_subdirectory(libs/phosphor-shell-picker)   # Phosphor.Picker wallpaper and theme strip; depends on theme + widgets
+add_subdirectory(libs/phosphor-shell-filepicker) # FilePickerModel filesystem and places model for shell file pickers
 add_subdirectory(libs/phosphor-shell-polkit)   # Phosphor.Polkit authentication prompt; depends on theme + widgets
 add_subdirectory(libs/phosphor-shell-lock)     # Phosphor.Lock lockscreen surface; depends on theme + widgets + Kirigami + phosphor-wayland (lock surfaces)
 

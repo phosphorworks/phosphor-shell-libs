@@ -22,6 +22,7 @@
 #include <PhosphorServiceSession/QmlRegistration.h>
 #include <PhosphorServiceSni/QmlRegistration.h>
 #include <PhosphorServiceUPower/QmlRegistration.h>
+#include <PhosphorShellFilePicker/QmlRegistration.h>
 
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -95,6 +96,7 @@ int main(int argc, char* argv[])
     PhosphorServiceSession::registerQmlTypes();
     PhosphorServiceSni::registerQmlTypes();
     PhosphorServiceUPower::registerQmlTypes();
+    PhosphorShellFilePicker::registerQmlTypes();
 
     QQmlEngine engine;
     QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(MAIN_QML)));
