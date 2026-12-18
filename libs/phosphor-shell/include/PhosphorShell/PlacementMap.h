@@ -153,6 +153,12 @@ public:
     /// `Snap.moveWindowToZone`. Tiling: `Autotile.swapWindows`. Scrolling:
     /// `Scrolling.moveColumnTo`, inert on a daemon without it.
     Q_INVOKABLE void moveCell(const QString& fromId, const QString& toId);
+    /// Shift-drag of one cell onto another in scrolling mode: move the
+    /// dragged window into the target column as a tab
+    /// (`Scrolling.moveWindowToColumnAsTab`). Accepts visible cell ids or
+    /// navigation window ids. Inert outside scrolling mode, on the same
+    /// column, or on a daemon without it.
+    Q_INVOKABLE void tabCell(const QString& fromId, const QString& toId);
     /// Middle-click: float the cell's window. Snapping:
     /// `Snap.toggleFloatForWindow`. Tiling and scrolling:
     /// `WindowTracking.setWindowFloatingForScreen`, falling back to the
@@ -168,9 +174,10 @@ public:
     /// window drag (`WindowDrag.registerDropProxy`). `miniatureScreenRect`
     /// is the miniature's rect and `cellScreenRects` one `{id, x, y, w, h}`
     /// map per cell, both in this screen's logical coordinates with its
-    /// top-left as origin, as the daemon reads them. Snapping only; a no-op
-    /// otherwise and on a daemon without it. Change-gated: re-sent only
-    /// when the payload differs.
+    /// top-left as origin, as the daemon reads them. Active in snapping,
+    /// tiling, and scrolling modes. A no-op otherwise, on a pinned desktop,
+    /// or on a daemon without it. Change-gated: re-sent only when the
+    /// payload differs.
     Q_INVOKABLE void registerDropProxy(const QRect& miniatureScreenRect, const QVariantList& cellScreenRects);
     /// Withdraw the drop proxy, if one is registered.
     Q_INVOKABLE void unregisterDropProxy();
@@ -464,6 +471,7 @@ private:
         bool setWindowFloatingForScreen = true;
         bool moveWindowToDesktop = true;
         bool moveColumnTo = true;
+        bool moveWindowToColumnAsTab = true;
         bool dropProxy = true;
         bool windowStatesForDesktop = true;
     };

@@ -34,6 +34,10 @@ TestCase {
             property int currentDesktop: 0
             property bool urgent: false
             property var activatedCells: []
+            property var movedCalls: []
+            property var tabbedCalls: []
+            property var dropProxyRegistrations: []
+            property int dropProxyUnregisters: 0
             signal changed
 
             function activate(id) {
@@ -41,15 +45,38 @@ TestCase {
             }
 
             function moveCell(fromId, toId) {
+                movedCalls = movedCalls.concat([
+                    {
+                        "from": fromId,
+                        "to": toId
+                    }
+                ]);
+            }
+
+            function tabCell(fromId, toId) {
+                tabbedCalls = tabbedCalls.concat([
+                    {
+                        "from": fromId,
+                        "to": toId
+                    }
+                ]);
             }
 
             function toggleFloat(id) {
             }
 
             function registerDropProxy(rect, cellRects) {
+                dropProxyRegistrations = dropProxyRegistrations.concat([
+                    {
+                        "mode": mode,
+                        "rect": rect,
+                        "cells": cellRects
+                    }
+                ]);
             }
 
             function unregisterDropProxy() {
+                dropProxyUnregisters += 1;
             }
 
             function scrollView(delta) {
@@ -257,5 +284,254 @@ TestCase {
         compare(mini.selectedCellId, "");
         verify(!cellZ1.Accessible.focused);
         verify(!cellZ2.Accessible.focused);
+    }
+
+    function test_dropProxyRegistersAcrossSnappingTilingAndScrolling() {
+        const map = createTemporaryObject(fakeMapComponent, testCase, {
+            "mode": 0,
+            "cells": sampleCells()
+        });
+        const widget = createTemporaryObject(widgetComponent, testCase, {
+            "map": map
+        });
+        waitForRendering(widget);
+        tryVerify(() => map.dropProxyRegistrations.length >= 1, 1000);
+        compare(map.dropProxyRegistrations[map.dropProxyRegistrations.length - 1].mode, 0);
+        compare(map.dropProxyRegistrations[map.dropProxyRegistrations.length - 1].cells.length, 3);
+
+        // Switching to Tiling re-registers with tile cell ids.
+        const countBeforeTiling = map.dropProxyRegistrations.length;
+        map.mode = 1;
+        map.cells = sampleCells().slice(0, 2);
+        map.changed();
+        tryVerify(() => map.dropProxyRegistrations.length > countBeforeTiling, 1000);
+        const tilingReg = map.dropProxyRegistrations[map.dropProxyRegistrations.length - 1];
+        compare(tilingReg.mode, 1);
+        compare(tilingReg.cells.length, 2);
+
+        // Switching to Scrolling re-registers with column cell ids.
+        const countBeforeScrolling = map.dropProxyRegistrations.length;
+        map.mode = 2;
+        map.cells = [
+            {
+                "id": "col-1",
+                "x": 0,
+                "y": 0,
+                "w": 0.5,
+                "h": 1,
+                "t": 0.2,
+                "occupied": true,
+                "focused": true,
+                "urgent": false,
+                "label": "1",
+                "title": "Term",
+                "windowId": "col-1",
+                "columnIndex": 0
+            },
+            {
+                "id": "col-2",
+                "x": 0.5,
+                "y": 0,
+                "w": 0.5,
+                "h": 1,
+                "t": 0.8,
+                "occupied": true,
+                "focused": false,
+                "urgent": false,
+                "label": "2",
+                "title": "Docs",
+                "windowId": "col-2",
+                "columnIndex": 1
+            }
+        ];
+        map.changed();
+        tryVerify(() => map.dropProxyRegistrations.length > countBeforeScrolling, 1000);
+        const scrollReg = map.dropProxyRegistrations[map.dropProxyRegistrations.length - 1];
+        compare(scrollReg.mode, 2);
+        compare(scrollReg.cells.length, 2);
+        compare(scrollReg.cells[0].id, "col-1");
+        compare(scrollReg.cells[1].id, "col-2");
+
+        // Hiding the widget withdraws the drop proxy.
+        const unregBeforeHide = map.dropProxyUnregisters;
+        widget.visible = false;
+        tryVerify(() => map.dropProxyUnregisters > unregBeforeHide, 1000);
+    }
+
+    function test_shiftDropScrollingColumnTabsAndPlainDropReorders() {
+        const map = createTemporaryObject(fakeMapComponent, testCase, {
+            "mode": 2,
+            "cells": [
+                {
+                    "id": "col-1",
+                    "x": 0,
+                    "y": 0,
+                    "w": 0.5,
+                    "h": 1,
+                    "t": 0.2,
+                    "occupied": true,
+                    "focused": true,
+                    "urgent": false,
+                    "label": "1",
+                    "title": "Term",
+                    "windowId": "col-1",
+                    "columnIndex": 0
+                },
+                {
+                    "id": "col-2",
+                    "x": 0.5,
+                    "y": 0,
+                    "w": 0.5,
+                    "h": 1,
+                    "t": 0.8,
+                    "occupied": true,
+                    "focused": false,
+                    "urgent": false,
+                    "label": "2",
+                    "title": "Docs",
+                    "windowId": "col-2",
+                    "columnIndex": 1
+                }
+            ]
+        });
+        const widget = createTemporaryObject(widgetComponent, testCase, {
+            "map": map
+        });
+        waitForRendering(widget);
+
+        let mini = null;
+        for (let i = 0; i < widget.children.length; ++i) {
+            if (widget.children[i].selectedCellId !== undefined) {
+                mini = widget.children[i];
+                break;
+            }
+        }
+        verify(mini !== null);
+        let cell1 = null;
+        let cell2 = null;
+        for (let i = 0; i < mini.children.length; ++i) {
+            if (mini.children[i].cellId === "col-1")
+                cell1 = mini.children[i];
+            else if (mini.children[i].cellId === "col-2")
+                cell2 = mini.children[i];
+        }
+        verify(cell1 !== null && cell2 !== null);
+        tryVerify(() => cell1.scale >= 0.99 && cell2.scale >= 0.99, 2000);
+
+        const p1 = mini.mapToItem(widget, mini.width * 0.25, mini.height * 0.5);
+        const p2 = mini.mapToItem(widget, mini.width * 0.75, mini.height * 0.5);
+
+        // Plain drag reorders via moveCell without tabbing.
+        mousePress(widget, p1.x, p1.y, Qt.LeftButton, Qt.NoModifier);
+        mouseMove(widget, p2.x, p2.y, -1, Qt.LeftButton, Qt.NoModifier);
+        compare(mini.dropTargetId, "col-2");
+        verify(!mini.dropAsTab);
+        mouseRelease(widget, p2.x, p2.y, Qt.LeftButton, Qt.NoModifier);
+        compare(map.movedCalls.length, 1);
+        compare(map.movedCalls[0].from, "col-1");
+        compare(map.movedCalls[0].to, "col-2");
+        compare(map.tabbedCalls.length, 0);
+
+        // Shift-drag shows tab-drop affordance and commits via tabCell.
+        mousePress(widget, p1.x, p1.y, Qt.LeftButton, Qt.ShiftModifier);
+        mouseMove(widget, p2.x, p2.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        compare(mini.dropTargetId, "col-2");
+        verify(mini.dropAsTab);
+        const tabIndicator = findChild(cell2, "tab-drop-indicator");
+        verify(tabIndicator !== null && tabIndicator.visible);
+        mouseRelease(widget, p2.x, p2.y, Qt.LeftButton, Qt.ShiftModifier);
+        compare(map.tabbedCalls.length, 1);
+        compare(map.tabbedCalls[0].from, "col-1");
+        compare(map.tabbedCalls[0].to, "col-2");
+        compare(map.movedCalls.length, 1);
+        verify(!mini.dropAsTab);
+
+        // Shift-drag in non-scrolling mode keeps normal moveCell behavior.
+        map.mode = 0;
+        map.changed();
+        mousePress(widget, p1.x, p1.y, Qt.LeftButton, Qt.ShiftModifier);
+        mouseMove(widget, p2.x, p2.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        verify(!mini.dropAsTab);
+        mouseRelease(widget, p2.x, p2.y, Qt.LeftButton, Qt.ShiftModifier);
+        compare(map.movedCalls.length, 2);
+        compare(map.tabbedCalls.length, 1);
+
+        // Mid-drag Shift press and release with stationary pointer update live state.
+        map.mode = 2;
+        map.changed();
+        widget.forceActiveFocus();
+        mousePress(widget, p1.x, p1.y, Qt.LeftButton, Qt.NoModifier);
+        mouseMove(widget, p2.x, p2.y, -1, Qt.LeftButton, Qt.NoModifier);
+        verify(!mini.dropAsTab);
+        keyPress(Qt.Key_Shift);
+        verify(mini.dropAsTab);
+        mouseRelease(widget, p2.x, p2.y, Qt.LeftButton, Qt.ShiftModifier);
+        keyRelease(Qt.Key_Shift);
+        compare(map.tabbedCalls.length, 2);
+        compare(map.tabbedCalls[1].from, "col-1");
+        compare(map.tabbedCalls[1].to, "col-2");
+
+        // Releasing Shift while stationary switches back to normal reorder.
+        mousePress(widget, p1.x, p1.y, Qt.LeftButton, Qt.ShiftModifier);
+        mouseMove(widget, p2.x, p2.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        verify(mini.dropAsTab);
+        keyRelease(Qt.Key_Shift);
+        verify(!mini.dropAsTab);
+        mouseRelease(widget, p2.x, p2.y, Qt.LeftButton, Qt.NoModifier);
+        compare(map.movedCalls.length, 3);
+        compare(map.tabbedCalls.length, 2);
+
+        // Mid-drag Shift toggle with pointer movement updates dropAsTab without focus.
+        testCase.forceActiveFocus();
+        mousePress(widget, p1.x, p1.y, Qt.LeftButton, Qt.NoModifier);
+        mouseMove(widget, p2.x - 2, p2.y, -1, Qt.LeftButton, Qt.NoModifier);
+        verify(!mini.dropAsTab);
+        mouseMove(widget, p2.x, p2.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        verify(mini.dropAsTab);
+        mouseMove(widget, p2.x + 2, p2.y, -1, Qt.LeftButton, Qt.NoModifier);
+        verify(!mini.dropAsTab);
+        mouseRelease(widget, p2.x + 2, p2.y, Qt.LeftButton, Qt.NoModifier);
+        compare(map.movedCalls.length, 4);
+        compare(map.tabbedCalls.length, 2);
+
+        // Ineligible targets (same column or negative columnIndex) never activate dropAsTab.
+        map.cells = [
+            {
+                "id": "col-1",
+                "x": 0,
+                "y": 0,
+                "w": 0.5,
+                "h": 1,
+                "t": 0.2,
+                "occupied": true,
+                "focused": true,
+                "urgent": false,
+                "label": "1",
+                "title": "Term",
+                "windowId": "col-1",
+                "columnIndex": 0
+            },
+            {
+                "id": "col-1b",
+                "x": 0.5,
+                "y": 0,
+                "w": 0.5,
+                "h": 1,
+                "t": 0.8,
+                "occupied": true,
+                "focused": false,
+                "urgent": false,
+                "label": "2",
+                "title": "Docs",
+                "windowId": "col-1b",
+                "columnIndex": 0
+            }
+        ];
+        map.changed();
+        mousePress(widget, p1.x, p1.y, Qt.LeftButton, Qt.ShiftModifier);
+        mouseMove(widget, p2.x, p2.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        verify(!mini.dropAsTab);
+        mouseRelease(widget, p2.x, p2.y, Qt.LeftButton, Qt.ShiftModifier);
+        compare(map.tabbedCalls.length, 2);
     }
 }

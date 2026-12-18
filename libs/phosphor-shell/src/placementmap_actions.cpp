@@ -279,6 +279,42 @@ void PlacementMapScreen::moveCell(const QString& fromId, const QString& toId)
     }
 }
 
+void PlacementMapScreen::tabCell(const QString& fromId, const QString& toId)
+{
+    if (m_mode != Scrolling || fromId.isEmpty() || toId.isEmpty() || !m_map->isAvailable()
+        || !m_map->m_caps.moveWindowToColumnAsTab || m_screenId.isEmpty()) {
+        return;
+    }
+    const auto resolveScrollingCell = [this](const QString& id) -> const Cell* {
+        if (const Cell* cell = cellById(id)) {
+            return cell;
+        }
+        for (const Cell& candidate : std::as_const(m_resolvedWindows)) {
+            if (candidate.windowId == id) {
+                return &candidate;
+            }
+        }
+        return nullptr;
+    };
+    const Cell* from = resolveScrollingCell(fromId);
+    const Cell* to = resolveScrollingCell(toId);
+    if (!from || !to || from == to) {
+        return;
+    }
+    if (from->windowId.isEmpty() || to->columnIndex < 0) {
+        return;
+    }
+    if (from->columnIndex >= 0 && from->columnIndex == to->columnIndex) {
+        return;
+    }
+    call<void>(
+        Iface::Scrolling, QStringLiteral("moveWindowToColumnAsTab"), {m_screenId, from->windowId, to->columnIndex},
+        [] { },
+        [this](const QDBusError& error) {
+            latchUnknownMethod(m_map->m_caps.moveWindowToColumnAsTab, error);
+        });
+}
+
 void PlacementMapScreen::toggleFloat(const QString& id)
 {
     const Cell* cell = cellById(id);
@@ -382,9 +418,10 @@ void PlacementMapScreen::placeNavigationWindowInZone(const QString& windowId, co
 
 void PlacementMapScreen::registerDropProxy(const QRect& miniatureScreenRect, const QVariantList& cellScreenRects)
 {
-    // Snapping only: the daemon accepts and ignores a proxy elsewhere, so
-    // there is no point sending one. An empty miniature is withdrawn.
-    if (m_mode != Snapping || !m_map->isAvailable() || !m_map->m_caps.dropProxy || m_screenId.isEmpty()) {
+    // Active across snapping, tiling, and scrolling on live screens only.
+    // An empty miniature withdraws any standing registration.
+    if (isPinned() || m_mode < Snapping || m_mode > Scrolling || !m_map->isAvailable() || !m_map->m_caps.dropProxy
+        || m_screenId.isEmpty()) {
         return;
     }
     if (miniatureScreenRect.isEmpty()) {
@@ -403,8 +440,9 @@ void PlacementMapScreen::sendDropProxy(const QString& json)
     m_dropProxyJson = json;
     call<void>(
         Iface::WindowDrag, QStringLiteral("registerDropProxy"), {m_screenId, json}, [] { },
-        [this](const QDBusError& error) {
-            if (latchUnknownMethod(m_map->m_caps.dropProxy, error)) {
+        [this, json](const QDBusError& error) {
+            latchUnknownMethod(m_map->m_caps.dropProxy, error);
+            if (m_dropProxyJson == json) {
                 m_dropProxyJson.clear();
             }
         });

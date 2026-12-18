@@ -280,6 +280,12 @@ FocusScope {
     }
     Keys.onPressed: event => {
         switch (event.key) {
+        case Qt.Key_Shift:
+            if (previewMiniature._dragId !== "") {
+                previewMiniature.setDragShift(true);
+                break;
+            }
+            return;
         case Qt.Key_Escape:
             if (draggingWindow)
                 cancelWindowDrag();
@@ -308,6 +314,12 @@ FocusScope {
             return;
         }
         event.accepted = true;
+    }
+    Keys.onReleased: event => {
+        if (event.key === Qt.Key_Shift && previewMiniature._dragId !== "") {
+            previewMiniature.setDragShift(false);
+            event.accepted = true;
+        }
     }
 
     // An aperture preserves the live desktop and the bar. The matching
@@ -458,6 +470,10 @@ FocusScope {
             onCellMoved: (fromId, toId) => {
                 if (root.map && typeof root.map.moveCell === "function")
                     root.map.moveCell(fromId, toId);
+            }
+            onCellTabbed: (fromId, toId) => {
+                if (root.map && typeof root.map.tabCell === "function")
+                    root.map.tabCell(fromId, toId);
             }
             onCellDragStarted: (id, x, y) => {
                 const cells = root.map && root.map.cells ? root.map.cells : [];
@@ -779,16 +795,16 @@ FocusScope {
         x: root.dragX - width / 2
         y: root.dragY - height / 2
         radius: Tokens.radius_s
-        color: Qt.tint(Appearance.card, Qt.alpha(root.dragHue, StateLayer.dragged))
-        border.width: 1
-        border.color: root.dropDesktopIndex >= 0 ? Spectrum.focus : root.dragHue
+        color: Qt.tint(Appearance.card, Qt.alpha(previewMiniature.dropAsTab ? Appearance.accent : root.dragHue, StateLayer.dragged))
+        border.width: previewMiniature.dropAsTab ? 2 : 1
+        border.color: previewMiniature.dropAsTab ? Appearance.accent : root.dropDesktopIndex >= 0 ? Spectrum.focus : root.dragHue
         opacity: 0.92
         Text {
             id: dragGhostLabel
             anchors.fill: parent
             anchors.leftMargin: Tokens.spacing_m
             anchors.rightMargin: Tokens.spacing_m
-            text: root.dragLabel || qsTr("Window")
+            text: previewMiniature.dropAsTab ? qsTr("Add %1 as tab").arg(root.dragLabel || qsTr("Window")) : (root.dragLabel || qsTr("Window"))
             textFormat: Text.PlainText
             color: Appearance.text
             font.family: Tokens.font_family_ui

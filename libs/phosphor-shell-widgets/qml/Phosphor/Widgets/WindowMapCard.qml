@@ -10,6 +10,8 @@ AbstractButton {
     property bool row: false
     property bool selected: false
     property bool draggable: false
+    property int dragAcceptedModifiers: Qt.KeyboardModifierMask
+    property bool tabDropTarget: false
     property int colorIndex: 0
     readonly property bool horizontal: row || height < 92
     readonly property color hue: Appearance.windowColor(colorIndex)
@@ -36,15 +38,37 @@ AbstractButton {
     ToolTip.delay: 700
     background: Rectangle {
         radius: root.row ? 8 : Appearance.radius * 0.45
-        color: root.row ? (root.selected || root.hovered ? Appearance.card : "transparent") : Qt.tint(Appearance.recess, Qt.alpha(root.hue, root.selected ? 0.22 : root.hovered ? 0.2 : 0.12))
-        border.width: root.row ? (root.visualFocus ? 1 : 0) : 1
-        border.color: root.selected || root.visualFocus ? Appearance.text : Qt.alpha(root.hue, 0.44)
+        color: root.tabDropTarget ? Qt.tint(root.row ? Appearance.card : Appearance.recess, Qt.alpha(Appearance.accent, StateLayer.dragged)) : root.row ? (root.selected || root.hovered ? Appearance.card : "transparent") : Qt.tint(Appearance.recess, Qt.alpha(root.hue, root.selected ? 0.22 : root.hovered ? 0.2 : 0.12))
+        border.width: root.tabDropTarget ? 2 : root.row ? (root.visualFocus ? 1 : 0) : 1
+        border.color: root.tabDropTarget ? Appearance.accent : root.selected || root.visualFocus ? Appearance.text : Qt.alpha(root.hue, 0.44)
         Rectangle {
-            visible: !root.row && root.selected
+            visible: !root.row && root.selected && !root.tabDropTarget
             x: parent.radius
             width: parent.width - x * 2
             height: 2
             color: Appearance.text
+        }
+        Row {
+            objectName: "card-tab-drop-indicator"
+            visible: root.tabDropTarget
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 3
+            height: 3
+            spacing: 2
+            Rectangle {
+                width: Math.max(4, (parent.width - parent.spacing) / 2)
+                height: parent.height
+                radius: 1
+                color: Spectrum.focus
+            }
+            Rectangle {
+                width: Math.max(4, (parent.width - parent.spacing) / 2)
+                height: parent.height
+                radius: 1
+                color: Appearance.accent
+            }
         }
     }
     contentItem: Item {
@@ -100,14 +124,23 @@ AbstractButton {
     }
     DragHandler {
         id: drag
-        enabled: root.draggable
+        enabled: root.draggable && root.visible
+        acceptedModifiers: _dragging ? Qt.KeyboardModifierMask : root.dragAcceptedModifiers
         target: null
         property point lastPosition: Qt.point(0, 0)
         property bool _dragging: false
+        property bool _shiftHeld: false
+        readonly property bool _requiresShift: root.dragAcceptedModifiers !== Qt.KeyboardModifierMask && (root.dragAcceptedModifiers & Qt.ShiftModifier) !== 0
         onCentroidChanged: {
             if (!active)
                 return;
             lastPosition = centroid.position;
+            _shiftHeld = Boolean(centroid.modifiers & Qt.ShiftModifier);
+            if (_dragging && _requiresShift && !_shiftHeld) {
+                _dragging = false;
+                root.dragCanceled();
+                return;
+            }
             if (_dragging)
                 root.dragMoved(lastPosition.x, lastPosition.y);
         }
@@ -115,10 +148,12 @@ AbstractButton {
             if (active) {
                 _dragging = true;
                 lastPosition = centroid.position;
+                _shiftHeld = Boolean(centroid.modifiers & Qt.ShiftModifier);
                 root.dragStarted(lastPosition.x, lastPosition.y);
             } else if (_dragging) {
                 _dragging = false;
-                if (enabled && root.enabled)
+                const shiftOk = !_requiresShift || _shiftHeld;
+                if (enabled && root.enabled && root.visible && shiftOk)
                     root.dragFinished(lastPosition.x, lastPosition.y);
                 else
                     root.dragCanceled();

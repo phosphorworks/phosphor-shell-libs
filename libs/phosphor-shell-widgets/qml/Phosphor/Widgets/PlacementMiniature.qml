@@ -37,7 +37,8 @@
 // Interactions, with `interactive: true`, are reported as signals and the
 // host routes each through the model so nothing bypasses the mode router:
 // click → cellClicked (activate), drag a cell onto another → cellMoved
-// (moveCell; a 60 % copy follows the pointer in its hue), middle-click →
+// (moveCell; a 60 % copy follows the pointer in its hue), Shift-drag onto a
+// scrolling column → cellTabbed (tabCell), middle-click →
 // cellFloatToggled (toggleFloat), right-click → contextMenuRequested with
 // the point in this item's coordinates.
 //
@@ -76,6 +77,7 @@ Item {
 
     signal cellClicked(string id)
     signal cellMoved(string fromId, string toId)
+    signal cellTabbed(string fromId, string toId)
     signal cellFloatToggled(string id)
     signal cellDragStarted(string id, real x, real y)
     signal cellDragMoved(string id, real x, real y)
@@ -113,11 +115,13 @@ Item {
     property int _releasingEdges: 0
 
     // The drag in flight: the dragged cell, the pointer in map
-    // coordinates, and the cell under it.
+    // coordinates, Shift-tab intent, and the cell under it.
     property string _dragId: ""
     property real _dragX: 0
     property real _dragY: 0
+    property bool _dragShift: false
     property string dropTargetId: ""
+    readonly property bool dropAsTab: _dragShift && _canTabDrop(_dragId, dropTargetId)
 
     ListModel {
         id: cellModel
@@ -166,6 +170,8 @@ Item {
             "label": _str(c.label),
             "appId": _str(c.appId),
             "title": _str(c.title),
+            "windowId": _str(c.windowId),
+            "columnIndex": (c.columnIndex !== undefined && c.columnIndex !== null) ? Number(c.columnIndex) : -1,
             "retiring": false
         };
     }
@@ -375,11 +381,35 @@ Item {
         return "";
     }
 
-    function _updateDrag(id, px, py) {
+    function _canTabDrop(fromId, toId) {
+        if (!_scrolling || fromId === "" || toId === "" || fromId === toId)
+            return false;
+        const fromIdx = _indexOf(fromId);
+        const toIdx = _indexOf(toId);
+        if (fromIdx < 0 || toIdx < 0)
+            return false;
+        const from = cellModel.get(fromIdx);
+        const to = cellModel.get(toIdx);
+        if (!from || !to || from.retiring || to.retiring)
+            return false;
+        if (from.windowId === "" || to.columnIndex < 0)
+            return false;
+        if (from.columnIndex >= 0 && from.columnIndex === to.columnIndex)
+            return false;
+        return true;
+    }
+
+    function setDragShift(shiftHeld) {
+        if (_dragId !== "")
+            _dragShift = Boolean(shiftHeld);
+    }
+
+    function _updateDrag(id, px, py, shiftHeld) {
         const starting = _dragId === "";
         _dragId = id;
         _dragX = px;
         _dragY = py;
+        _dragShift = Boolean(shiftHeld);
         dropTargetId = _cellAt(px, py, id);
         if (starting)
             root.cellDragStarted(id, px, py);
@@ -390,14 +420,20 @@ Item {
     function _endDrag(commit) {
         const from = _dragId;
         const to = dropTargetId;
+        const asTab = dropAsTab;
         const px = _dragX;
         const py = _dragY;
         _dragId = "";
+        _dragShift = false;
         dropTargetId = "";
         if (from !== "")
             root.cellDragEnded(from, px, py, commit);
-        if (commit && from !== "" && to !== "" && from !== to)
-            root.cellMoved(from, to);
+        if (commit && from !== "" && to !== "" && from !== to) {
+            if (asTab)
+                root.cellTabbed(from, to);
+            else
+                root.cellMoved(from, to);
+        }
     }
 
     function cancelDrag() {
@@ -450,6 +486,7 @@ Item {
             readonly property bool _hovered: hover.hovered && root.interactive && !retiring
             readonly property bool _pressed: tap.pressed || drag.active
             readonly property bool _dropTarget: root.dropTargetId === cellId
+            readonly property bool _tabDropTarget: _dropTarget && root.dropAsTab
             readonly property bool _selected: root.selectedCellId !== "" && root.selectedCellId === cellId && !retiring
             readonly property color _lit: _hovered ? Qt.lighter(_hue, 1.1) : _hue
             // Urgent pulse, 0.4 → 1.0 at 1.2 s; steady under reduced motion.
@@ -460,11 +497,11 @@ Item {
             width: Math.max(1, cw * root.width - (root.separatedCells ? 3 : 0))
             height: Math.max(1, ch * root.height - (root.separatedCells ? 3 : 0))
             radius: root.separatedCells ? Math.min(2, Appearance.radius) : root.cellRadius
-            color: occupied ? Qt.alpha(_lit, root.separatedCells ? (_selected ? 0.35 : 0.2) : _pressed || focused || _selected ? 0.55 : 0.40) : (_selected ? Qt.alpha(Spectrum.focus, 0.16) : "transparent")
+            color: _tabDropTarget ? Qt.tint(occupied ? Qt.alpha(_lit, root.separatedCells ? 0.35 : 0.55) : "transparent", Qt.alpha(Appearance.accent, StateLayer.dragged)) : occupied ? Qt.alpha(_lit, root.separatedCells ? (_selected ? 0.35 : 0.2) : _pressed || focused || _selected ? 0.55 : 0.40) : (_selected ? Qt.alpha(Spectrum.focus, 0.16) : "transparent")
             // The resting hue edge is the edge layer's; the fill carries
             // only the white signals and the hover lift.
-            border.width: root.separatedCells || _dropTarget || _selected || urgent || focused || _hovered ? (_selected ? 2 : 1) : 0
-            border.color: _dropTarget || _selected ? Spectrum.focus : urgent ? Qt.rgba(1, 1, 1, _pulse) : focused ? Qt.rgba(1, 1, 1, 0.9) : _lit
+            border.width: root.separatedCells || _dropTarget || _selected || urgent || focused || _hovered ? (_tabDropTarget || _selected ? 2 : 1) : 0
+            border.color: _tabDropTarget ? Appearance.accent : _dropTarget || _selected ? Spectrum.focus : urgent ? Qt.rgba(1, 1, 1, _pulse) : focused ? Qt.rgba(1, 1, 1, 0.9) : _lit
             transformOrigin: Item.Center
 
             Accessible.role: Accessible.Button
@@ -502,7 +539,7 @@ Item {
 
             // Focus: a 2 px white core line along the top edge.
             Rectangle {
-                visible: !root.separatedCells || root.height > 90
+                visible: (!root.separatedCells || root.height > 90) && !cell._tabDropTarget
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
@@ -516,6 +553,32 @@ Item {
                         duration: cell.focused ? Motion.duration_enter : Motion.duration_release
                         easing: cell.focused ? Motion.enter : Motion.release
                     }
+                }
+            }
+
+            // Tab-drop affordance: two tab segments along the top edge when
+            // Shift-dropping a window onto a scrolling column.
+            Row {
+                objectName: "tab-drop-indicator"
+                visible: cell._tabDropTarget
+                clip: true
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 2
+                height: Math.max(2, Math.min(4, Math.round(cell.height * 0.12)))
+                spacing: 2
+                Rectangle {
+                    width: Math.max(1, (parent.width - parent.spacing) / 2)
+                    height: parent.height
+                    radius: 1
+                    color: Spectrum.focus
+                }
+                Rectangle {
+                    width: Math.max(1, (parent.width - parent.spacing) / 2)
+                    height: parent.height
+                    radius: 1
+                    color: Appearance.accent
                 }
             }
 
@@ -631,7 +694,7 @@ Item {
                 onActiveChanged: {
                     if (active) {
                         const p = cell.mapToItem(root, centroid.position.x, centroid.position.y);
-                        root._updateDrag(cell.cellId, p.x, p.y);
+                        root._updateDrag(cell.cellId, p.x, p.y, Boolean(centroid.modifiers & Qt.ShiftModifier));
                     } else if (root._dragId === cell.cellId) {
                         root._endDrag(enabled && root.interactive && !cell.retiring && cell.occupied);
                     }
@@ -640,7 +703,7 @@ Item {
                     if (!active || root._dragId !== cell.cellId)
                         return;
                     const p = cell.mapToItem(root, centroid.position.x, centroid.position.y);
-                    root._updateDrag(cell.cellId, p.x, p.y);
+                    root._updateDrag(cell.cellId, p.x, p.y, Boolean(centroid.modifiers & Qt.ShiftModifier));
                 }
                 onCanceled: {
                     if (root._dragId === cell.cellId)
@@ -801,8 +864,8 @@ Item {
         y: root._dragY - height / 2
         radius: root.cellRadius
         color: Qt.rgba(_hue.r, _hue.g, _hue.b, 0.55)
-        border.width: 1
-        border.color: _hue
+        border.width: root.dropAsTab ? 2 : 1
+        border.color: root.dropAsTab ? Appearance.accent : _hue
         opacity: 0.6
         z: 10
     }

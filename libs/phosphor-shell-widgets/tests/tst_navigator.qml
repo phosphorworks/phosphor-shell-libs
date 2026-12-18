@@ -33,9 +33,18 @@ TestCase {
             property int stripExtentPx: 10000
             property real aspect: 1.8
             property string activated: ""
+            property var tabbedCalls: []
             signal changed
             function activateNavigationWindow(id) {
                 activated = id;
+            }
+            function tabCell(fromId, toId) {
+                tabbedCalls = tabbedCalls.concat([
+                    {
+                        "from": fromId,
+                        "to": toId
+                    }
+                ]);
             }
         }
     }
@@ -56,6 +65,7 @@ TestCase {
                 w: 1 / 3,
                 h: 1,
                 stack: 1,
+                columnIndex: i,
                 offscreen: i > 2
             });
         map.windows = windows;
@@ -159,5 +169,156 @@ TestCase {
         tryCompare(nav, "selectedId", "");
         nav.openSelection();
         compare(map.activated, "");
+    }
+    function test_shiftDragScrollingStripCardTabsIntoTargetColumn() {
+        const map = populate(4);
+        const nav = createTemporaryObject(navigatorComponent, testCase, {
+            map: map
+        });
+        waitForRendering(nav);
+        const strip = findChild(nav, "windowStrip");
+        verify(strip !== null);
+        const card0 = strip.itemAtIndex(0);
+        const card1 = strip.itemAtIndex(1);
+        verify(card0 !== null && card1 !== null);
+
+        const p0 = card0.mapToItem(nav, card0.width * 0.5, card0.height * 0.5);
+        const p1 = card1.mapToItem(nav, card1.width * 0.5, card1.height * 0.5);
+
+        // Shift-drag from card0 onto card1 lights card1's tabDropTarget and calls tabCell.
+        mousePress(nav, p0.x, p0.y, Qt.LeftButton, Qt.ShiftModifier);
+        mouseMove(nav, p0.x + 24, p0.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        mouseMove(nav, p1.x, p1.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        verify(card1.tabDropTarget);
+        verify(!card0.tabDropTarget);
+        const indicator = findChild(card1, "card-tab-drop-indicator");
+        verify(indicator !== null && indicator.visible);
+        mouseRelease(nav, p1.x, p1.y, Qt.LeftButton, Qt.ShiftModifier);
+        compare(map.tabbedCalls.length, 1);
+        compare(map.tabbedCalls[0].from, "w0");
+        compare(map.tabbedCalls[0].to, "w1");
+        verify(!card1.tabDropTarget);
+
+        // Shift-drop onto own card does nothing.
+        mousePress(nav, p0.x, p0.y, Qt.LeftButton, Qt.ShiftModifier);
+        mouseMove(nav, p0.x + 24, p0.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        mouseMove(nav, p0.x, p0.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        verify(!card0.tabDropTarget);
+        mouseRelease(nav, p0.x, p0.y, Qt.LeftButton, Qt.ShiftModifier);
+        compare(map.tabbedCalls.length, 1);
+
+        // Releasing Shift mid-drag during pointer motion cancels without tabbing.
+        mousePress(nav, p0.x, p0.y, Qt.LeftButton, Qt.ShiftModifier);
+        mouseMove(nav, p0.x + 24, p0.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        mouseMove(nav, p1.x, p1.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        verify(card1.tabDropTarget);
+        mouseMove(nav, p1.x + 2, p1.y, -1, Qt.LeftButton, Qt.NoModifier);
+        verify(!card1.tabDropTarget);
+        mouseRelease(nav, p1.x + 2, p1.y, Qt.LeftButton, Qt.NoModifier);
+        compare(map.tabbedCalls.length, 1);
+
+        // Releasing Shift via key event while focused cancels without tabbing.
+        nav.forceActiveFocus();
+        mousePress(nav, p0.x, p0.y, Qt.LeftButton, Qt.ShiftModifier);
+        mouseMove(nav, p0.x + 24, p0.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        mouseMove(nav, p1.x, p1.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        verify(card1.tabDropTarget);
+        keyRelease(Qt.Key_Shift);
+        verify(!card1.tabDropTarget);
+        mouseRelease(nav, p1.x, p1.y, Qt.LeftButton, Qt.NoModifier);
+        compare(map.tabbedCalls.length, 1);
+
+        // Pressing Escape during a tab drag cancels it cleanly.
+        mousePress(nav, p0.x, p0.y, Qt.LeftButton, Qt.ShiftModifier);
+        mouseMove(nav, p0.x + 24, p0.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        mouseMove(nav, p1.x, p1.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        verify(card1.tabDropTarget);
+        keyClick(Qt.Key_Escape);
+        verify(!card1.tabDropTarget);
+        mouseRelease(nav, p1.x, p1.y, Qt.LeftButton, Qt.ShiftModifier);
+        compare(map.tabbedCalls.length, 1);
+    }
+    function test_shiftDragScrollingStripRejectsSameColumnAndNegativeColumnIndex() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        map.windows = [
+            {
+                id: "w0",
+                windowId: "w0",
+                title: "Tab A",
+                appId: "editor",
+                focused: true,
+                occupied: true,
+                t: 0,
+                x: 0,
+                y: 0,
+                w: 1 / 3,
+                h: 1,
+                stack: 2,
+                columnIndex: 0,
+                offscreen: false
+            },
+            {
+                id: "w1",
+                windowId: "w1",
+                title: "Tab B",
+                appId: "editor",
+                focused: false,
+                occupied: true,
+                t: 0.3,
+                x: 1 / 3,
+                y: 0,
+                w: 1 / 3,
+                h: 1,
+                stack: 2,
+                columnIndex: 0,
+                offscreen: false
+            },
+            {
+                id: "wFloat",
+                windowId: "wFloat",
+                title: "Floating",
+                appId: "term",
+                focused: false,
+                occupied: true,
+                t: 0.7,
+                x: 2 / 3,
+                y: 0,
+                w: 1 / 3,
+                h: 1,
+                stack: 1,
+                columnIndex: -1,
+                offscreen: false
+            }
+        ];
+        map.cells = map.windows;
+        const nav = createTemporaryObject(navigatorComponent, testCase, {
+            map: map
+        });
+        waitForRendering(nav);
+        const strip = findChild(nav, "windowStrip");
+        const card0 = strip.itemAtIndex(0);
+        const card1 = strip.itemAtIndex(1);
+        const cardFloat = strip.itemAtIndex(2);
+        verify(card0 !== null && card1 !== null && cardFloat !== null);
+
+        const p0 = card0.mapToItem(nav, card0.width * 0.5, card0.height * 0.5);
+        const p1 = card1.mapToItem(nav, card1.width * 0.5, card1.height * 0.5);
+        const pFloat = cardFloat.mapToItem(nav, cardFloat.width * 0.5, cardFloat.height * 0.5);
+
+        // Same-column sibling tab is rejected.
+        mousePress(nav, p0.x, p0.y, Qt.LeftButton, Qt.ShiftModifier);
+        mouseMove(nav, p0.x + 24, p0.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        mouseMove(nav, p1.x, p1.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        verify(!card1.tabDropTarget);
+        mouseRelease(nav, p1.x, p1.y, Qt.LeftButton, Qt.ShiftModifier);
+        compare(map.tabbedCalls.length, 0);
+
+        // Negative columnIndex (floating window) is rejected.
+        mousePress(nav, p0.x, p0.y, Qt.LeftButton, Qt.ShiftModifier);
+        mouseMove(nav, p0.x + 24, p0.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        mouseMove(nav, pFloat.x, pFloat.y, -1, Qt.LeftButton, Qt.ShiftModifier);
+        verify(!cardFloat.tabDropTarget);
+        mouseRelease(nav, pFloat.x, pFloat.y, Qt.LeftButton, Qt.ShiftModifier);
+        compare(map.tabbedCalls.length, 0);
     }
 }

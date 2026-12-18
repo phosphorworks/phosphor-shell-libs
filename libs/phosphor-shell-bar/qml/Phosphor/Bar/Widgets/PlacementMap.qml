@@ -13,8 +13,9 @@
 // The miniature is also the compositor's DROP PROXY: whenever
 // its screen rect or the cells change, the bar registers the rect and one
 // rect per cell with the daemon (coalesced to one call per turn), so a
-// window dragged onto the miniature lands in the real zone. Withdrawn
-// when the widget goes.
+// window dragged onto the miniature lands in the real zone, tile slot, or
+// scrolling column (with Shift creating a tab). Withdrawn when the widget
+// goes.
 //
 // Long-press, or a right-click, asks the bar for the EXPANDED map (the
 // bar's pane): `expandRequested(menu)`, with `menu` true when
@@ -101,6 +102,18 @@ BarWidget {
 
     Keys.onPressed: event => {
         switch (event.key) {
+        case Qt.Key_Shift:
+            if (mini._dragId !== "") {
+                mini.setDragShift(true);
+                break;
+            }
+            return;
+        case Qt.Key_Escape:
+            if (mini._dragId !== "") {
+                mini.cancelDrag();
+                break;
+            }
+            return;
         case Qt.Key_Left:
         case Qt.Key_Up:
             select(selectedIndex - 1);
@@ -124,6 +137,12 @@ BarWidget {
             return;
         }
         event.accepted = true;
+    }
+    Keys.onReleased: event => {
+        if (event.key === Qt.Key_Shift && mini._dragId !== "") {
+            mini.setDragShift(false);
+            event.accepted = true;
+        }
     }
 
     Rectangle {
@@ -179,6 +198,10 @@ BarWidget {
         onCellMoved: (fromId, toId) => {
             if (root.map)
                 root.map.moveCell(fromId, toId);
+        }
+        onCellTabbed: (fromId, toId) => {
+            if (root.map && typeof root.map.tabCell === "function")
+                root.map.tabCell(fromId, toId);
         }
         onCellFloatToggled: id => {
             if (root.map)
@@ -243,10 +266,10 @@ BarWidget {
             onTriggered: lensDrag.flush()
         }
 
-        // Drop proxy: re-registered whenever the miniature's screen rect
-        // or the cells change, one daemon call per event-loop turn. The
-        // bar sits at the screen's top edge with no inset, so
-        // window coordinates are screen coordinates.
+        // Drop proxy: re-registered whenever the miniature's window rect,
+        // bar placement, or cells change, one daemon call per event-loop turn.
+        // The bar window spans the screen, so mapping the miniature into the
+        // window gives screen-local coordinates on top or bottom edges.
         onXChanged: proxy.restart()
         onYChanged: proxy.restart()
         onWidthChanged: proxy.restart()
@@ -270,6 +293,29 @@ BarWidget {
             root.reconcile();
         }
     }
+    Connections {
+        target: root.Window.window
+
+        function onWidthChanged() {
+            proxy.restart();
+        }
+        function onHeightChanged() {
+            proxy.restart();
+        }
+    }
+    Connections {
+        target: Appearance
+
+        function onBottomChanged() {
+            proxy.restart();
+        }
+        function onBarInsetChanged() {
+            proxy.restart();
+        }
+        function onBarOffsetChanged() {
+            proxy.restart();
+        }
+    }
     // Registration is per map, so a re-home has to withdraw from the OLD one
     // before registering on the new. Without this the previous screen's map
     // keeps a live proxy pointing at a rect this widget no longer occupies,
@@ -282,6 +328,10 @@ BarWidget {
         proxy.restart();
         root.reconcile();
     }
+    onXChanged: proxy.restart()
+    onYChanged: proxy.restart()
+    Window.onWindowChanged: proxy.restart()
+    onVisibleChanged: proxy.restart()
     Component.onCompleted: {
         root._registeredMap = root.map;
         proxy.restart();
@@ -295,13 +345,18 @@ BarWidget {
     function _registerProxy() {
         if (!root.map)
             return;
-        if (!root.visible || mini.width <= 0 || mini.height <= 0) {
+        if (!root.visible || !root.Window.window || mini.width <= 0 || mini.height <= 0) {
             if (typeof root.map.unregisterDropProxy === "function")
                 root.map.unregisterDropProxy();
             return;
         }
         const p = mini.mapToItem(null, 0, 0);
         const rect = Qt.rect(Math.round(p.x), Math.round(p.y), Math.round(mini.width), Math.round(mini.height));
+        if (rect.width <= 0 || rect.height <= 0) {
+            if (typeof root.map.unregisterDropProxy === "function")
+                root.map.unregisterDropProxy();
+            return;
+        }
         if (typeof root.map.registerDropProxy === "function")
             root.map.registerDropProxy(rect, DropProxy.cellRects(rect, root.map.cells));
     }
