@@ -14,6 +14,8 @@
 #include <QSignalSpy>
 #include <QtTest/QtTest>
 
+#include <utility>
+
 using PhosphorShell::WorkspaceBackend;
 using PhosphorShell::WorkspaceEntry;
 using PhosphorShell::WorkspaceListModel;
@@ -27,6 +29,10 @@ public:
     {
         return supported;
     }
+    bool canCreateWorkspace() const override
+    {
+        return canCreate;
+    }
     QList<WorkspaceEntry> workspaces() const override
     {
         return entries;
@@ -35,11 +41,37 @@ public:
     {
         activated.append(id);
     }
+    bool createWorkspace(const QString& name) override
+    {
+        if (!supported || !canCreate) {
+            return false;
+        }
+        created.append(name);
+        return true;
+    }
+    bool removeWorkspace(const QString& id) override
+    {
+        if (!supported || id.isEmpty()) {
+            return false;
+        }
+        for (const auto& entry : std::as_const(entries)) {
+            if (entry.id == id && entry.canRemove) {
+                removed.append(id);
+                return true;
+            }
+        }
+        return false;
+    }
 
     void setSupported(bool value)
     {
         supported = value;
         Q_EMIT supportedChanged();
+    }
+    void setCanCreate(bool value)
+    {
+        canCreate = value;
+        Q_EMIT capabilitiesChanged();
     }
     void publish(const QList<WorkspaceEntry>& next)
     {
@@ -48,13 +80,16 @@ public:
     }
 
     bool supported = false;
+    bool canCreate = false;
     QList<WorkspaceEntry> entries;
     QStringList activated;
+    QStringList created;
+    QStringList removed;
 };
 
-WorkspaceEntry entry(const char* id, const char* name, bool active = false)
+WorkspaceEntry entry(const char* id, const char* name, bool active = false, bool canRemove = false)
 {
-    return WorkspaceEntry{QString::fromLatin1(id), QString::fromLatin1(name), active, false};
+    return WorkspaceEntry{QString::fromLatin1(id), QString::fromLatin1(name), active, false, canRemove};
 }
 } // namespace
 
@@ -74,7 +109,8 @@ private Q_SLOTS:
         QCOMPARE(roles.value(WorkspaceListModel::IdRole), QByteArray("workspaceId"));
         QCOMPARE(roles.value(WorkspaceListModel::NameRole), QByteArray("name"));
         QCOMPARE(roles.value(WorkspaceListModel::IsActiveRole), QByteArray("isActive"));
-        QCOMPARE(roles.size(), 3);
+        QCOMPARE(roles.value(WorkspaceListModel::CanRemoveRole), QByteArray("canRemove"));
+        QCOMPARE(roles.size(), 4);
     }
 
     /// QML binds `Repeater { model: Workspaces.model }` unconditionally, so
@@ -84,11 +120,15 @@ private Q_SLOTS:
         Workspaces workspaces(static_cast<WorkspaceBackend*>(nullptr));
         QVERIFY(workspaces.model());
         QVERIFY(!workspaces.isSupported());
+        QVERIFY(!workspaces.canCreateWorkspace());
+        QVERIFY(!workspaces.canRemoveWorkspace(QStringLiteral("anything")));
         QCOMPARE(workspaces.count(), 0);
         QCOMPARE(workspaces.activeIndex(), 0);
         QVERIFY(workspaces.activeId().isEmpty());
         QCOMPARE(workspaces.model()->rowCount(), 0);
         workspaces.switchTo(QStringLiteral("anything"));
+        QVERIFY(!workspaces.createWorkspace(QStringLiteral("New")));
+        QVERIFY(!workspaces.removeWorkspace(QStringLiteral("anything")));
     }
 
     /// `supported` follows the source as its global comes and goes.
@@ -194,6 +234,81 @@ private Q_SLOTS:
         QCOMPARE(active.count(), 1);
         QCOMPARE(workspaces.model()->rowCount(), 0);
         QVERIFY(!workspaces.isSupported());
+    }
+
+    void createAndRemoveAreCapabilityGated()
+    {
+        FakeBackend backend;
+        Workspaces workspaces(&backend);
+        QSignalSpy capabilities(&workspaces, &Workspaces::capabilitiesChanged);
+        auto* model = workspaces.model();
+
+        // Unsupported backend blocks creation and removal even if capability flags are set.
+        backend.setCanCreate(true);
+        backend.publish({entry("a", "One", true, true)});
+        QVERIFY(!workspaces.canCreateWorkspace());
+        QCOMPARE(capabilities.count(), 0);
+        QVERIFY(!workspaces.canRemoveWorkspace(QStringLiteral("a")));
+        QCOMPARE(model->data(model->index(0), WorkspaceListModel::CanRemoveRole).toBool(), false);
+        QVERIFY(!workspaces.createWorkspace(QStringLiteral("Two")));
+        QVERIFY(!workspaces.removeWorkspace(QStringLiteral("a")));
+        QVERIFY(backend.created.isEmpty());
+        QVERIFY(backend.removed.isEmpty());
+
+        // Becoming supported exposes canCreateWorkspace, updates CanRemoveRole without a reset, and emits
+        // capabilitiesChanged once.
+        QSignalSpy supportReset(model, &QAbstractItemModel::modelReset);
+        QSignalSpy supportChanged(model, &QAbstractItemModel::dataChanged);
+        backend.setSupported(true);
+        QVERIFY(workspaces.canCreateWorkspace());
+        QCOMPARE(capabilities.count(), 1);
+        QCOMPARE(supportReset.count(), 0);
+        QCOMPARE(supportChanged.count(), 1);
+        QCOMPARE(supportChanged.at(0).at(2).value<QList<int>>(), QList<int>{WorkspaceListModel::CanRemoveRole});
+        QCOMPARE(model->data(model->index(0), WorkspaceListModel::CanRemoveRole).toBool(), true);
+        QVERIFY(workspaces.createWorkspace(QStringLiteral("Two")));
+        QVERIFY(workspaces.createWorkspace());
+        QCOMPARE(backend.created, (QStringList{QStringLiteral("Two"), QString()}));
+
+        // Duplicate capability signal with unchanged value is change-gated.
+        backend.setCanCreate(true);
+        QCOMPARE(capabilities.count(), 1);
+
+        // Per-workspace canRemove gates removeWorkspace and rejects empty/unknown/incapable ids.
+        backend.publish({entry("a", "One", true, false), entry("b", "Two", false, true)});
+        QVERIFY(!workspaces.canRemoveWorkspace(QString()));
+        QVERIFY(!workspaces.canRemoveWorkspace(QStringLiteral("unknown")));
+        QVERIFY(!workspaces.canRemoveWorkspace(QStringLiteral("a")));
+        QVERIFY(workspaces.canRemoveWorkspace(QStringLiteral("b")));
+        QCOMPARE(model->data(model->index(0), WorkspaceListModel::CanRemoveRole).toBool(), false);
+        QCOMPARE(model->data(model->index(1), WorkspaceListModel::CanRemoveRole).toBool(), true);
+        QVERIFY(!workspaces.removeWorkspace(QString()));
+        QVERIFY(!workspaces.removeWorkspace(QStringLiteral("unknown")));
+        QVERIFY(!workspaces.removeWorkspace(QStringLiteral("a")));
+        QVERIFY(workspaces.removeWorkspace(QStringLiteral("b")));
+        QCOMPARE(backend.removed, QStringList{QStringLiteral("b")});
+
+        // Toggling both active and canRemove in one publish emits targeted dataChanged with combined roles and no
+        // reset.
+        QSignalSpy reset(model, &QAbstractItemModel::modelReset);
+        QSignalSpy changed(model, &QAbstractItemModel::dataChanged);
+        backend.publish({entry("a", "One", false, true), entry("b", "Two", true, true)});
+        QCOMPARE(reset.count(), 0);
+        QCOMPARE(changed.count(), 2);
+        QCOMPARE(changed.at(0).at(0).value<QModelIndex>().row(), 0);
+        QCOMPARE(changed.at(0).at(2).value<QList<int>>(),
+                 (QList<int>{WorkspaceListModel::IsActiveRole, WorkspaceListModel::CanRemoveRole}));
+        QCOMPARE(changed.at(1).at(0).value<QModelIndex>().row(), 1);
+        QCOMPARE(changed.at(1).at(2).value<QList<int>>(), QList<int>{WorkspaceListModel::IsActiveRole});
+
+        // Losing support drops canCreateWorkspace and CanRemoveRole and emits capabilitiesChanged.
+        backend.setSupported(false);
+        QVERIFY(!workspaces.canCreateWorkspace());
+        QCOMPARE(model->data(model->index(0), WorkspaceListModel::CanRemoveRole).toBool(), false);
+        QCOMPARE(model->data(model->index(1), WorkspaceListModel::CanRemoveRole).toBool(), false);
+        QCOMPARE(capabilities.count(), 2);
+        QVERIFY(!workspaces.createWorkspace(QStringLiteral("Three")));
+        QVERIFY(!workspaces.removeWorkspace(QStringLiteral("b")));
     }
 };
 

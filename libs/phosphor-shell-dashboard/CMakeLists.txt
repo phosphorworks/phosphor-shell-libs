@@ -10,8 +10,8 @@
 #   ShortcutCatalog  the C++ reader behind the sheet: org.phosphor_works.Placement
 #               .Control.getShortcutsJson plus its shortcutsChanged relay.
 #
-# Themed through phosphor-theme, drawn with the phosphor-shell-widgets
-# atoms (PlacementMiniature, TabularText, SpectrumUnderline).
+# Themed through phosphor-theme and Phosphor.Design, drawn with the
+# phosphor-shell-widgets atoms (PlacementMiniature, TabularText, SpectrumUnderline).
 
 cmake_minimum_required(VERSION 3.16)
 
@@ -35,14 +35,17 @@ endif()
 # and control-center modules find it.
 find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes QuickControls2 DBus)
 
-# The surfaces import Phosphor.Theme (tokens) and Phosphor.Widgets (the
-# miniature and the text atoms). In-tree builds always have the sibling
-# targets; fall back to installed packages.
+# The surfaces import Phosphor.Design, Phosphor.Theme (tokens), and
+# Phosphor.Widgets (the miniature and the text atoms). In-tree builds always
+# have the sibling targets; fall back to installed packages.
 if(NOT TARGET PhosphorTheme::PhosphorThemeQml)
     find_package(PhosphorTheme CONFIG QUIET)
 endif()
 if(NOT TARGET PhosphorShellWidgets::PhosphorShellWidgetsQml)
     find_package(PhosphorShellWidgets CONFIG QUIET)
+endif()
+if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
+    find_package(PhosphorDesign CONFIG QUIET)
 endif()
 # ShortcutCatalog speaks to the daemon by the protocol library's service
 # constants; nothing here links the daemon itself.
@@ -61,7 +64,6 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(_phosphor_dashboard_qml_files
     qml/Phosphor/Dashboard/StageOverview.qml
     qml/Phosphor/Dashboard/StageBackdrop.qml
-    qml/Phosphor/Dashboard/StageWindowFrame.qml
     qml/Phosphor/Dashboard/Cheatsheet.qml
     qml/Phosphor/Dashboard/ShortcutText.qml
     qml/Phosphor/Dashboard/ShortcutKeys.qml
@@ -88,15 +90,22 @@ endforeach()
 # qt_add_qml_module generates here.
 set_property(DIRECTORY APPEND PROPERTY COMPILE_OPTIONS "-Wno-missing-include-dirs")
 
+set(_phosphor_dashboard_import_paths)
+if(PhosphorDesign_STATIC_QML_IMPORT_PATH)
+    list(APPEND _phosphor_dashboard_import_paths IMPORT_PATH "${PhosphorDesign_STATIC_QML_IMPORT_PATH}")
+endif()
+
 qt_add_qml_module(PhosphorShellDashboardQml
     URI Phosphor.Dashboard
     VERSION 1.0
     STATIC
+    ${_phosphor_dashboard_import_paths}
     # DEPENDENCIES, never IMPORTS: IMPORTS injects a module's unqualified
     # type names into every file here, and Kirigami (which
     # Phosphor.Widgets pulls for PlacementMiniature's icon) exports a
     # `Theme` that would shadow the Phosphor.Theme singleton.
     DEPENDENCIES
+        Phosphor.Design
         Phosphor.Theme
         Phosphor.Widgets
         QtQuick.Layouts
@@ -140,7 +149,7 @@ target_link_libraries(PhosphorShellDashboardQml
 )
 
 # Link the sibling QML modules + their plugin registrars so the
-# Phosphor.Theme / Phosphor.Widgets imports resolve at runtime.
+# Phosphor.Design / Phosphor.Theme / Phosphor.Widgets imports resolve at runtime.
 if(TARGET PhosphorShellWidgets::PhosphorShellWidgetsQml)
     target_link_libraries(PhosphorShellDashboardQml PUBLIC PhosphorShellWidgets::PhosphorShellWidgetsQml)
 endif()
@@ -152,6 +161,12 @@ if(TARGET PhosphorTheme::PhosphorThemeQml)
 endif()
 if(TARGET PhosphorThemeQmlplugin)
     target_link_libraries(PhosphorShellDashboardQml PUBLIC PhosphorThemeQmlplugin)
+endif()
+if(TARGET PhosphorDesign::PhosphorDesignQml)
+    target_link_libraries(PhosphorShellDashboardQml PUBLIC PhosphorDesign::PhosphorDesignQml)
+endif()
+if(TARGET PhosphorDesignQmlplugin)
+    target_link_libraries(PhosphorShellDashboardQml PUBLIC PhosphorDesignQmlplugin)
 endif()
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -167,7 +182,7 @@ phosphor_shell_libs_install_qml_package(PhosphorShellDashboardQml
     PACKAGE PhosphorShellDashboard
     VERSION ${PHOSPHORSHELLDASHBOARD_VERSION}
     QT_COMPONENTS Core Gui Qml Quick QuickControls2 DBus
-    PACKAGES PhosphorProtocol PhosphorTheme PhosphorShellWidgets
+    PACKAGES PhosphorProtocol PhosphorDesign PhosphorTheme PhosphorShellWidgets
 )
 
 # ═══════════════════════════════════════════════════════════════════════════════

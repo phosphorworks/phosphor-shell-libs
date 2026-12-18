@@ -16,10 +16,10 @@ int WorkspaceState::slotFor(Key workspace) const noexcept
     return it == m_keyToSlot.constEnd() ? -1 : it.value();
 }
 
-int WorkspaceState::groupRank(Key group) const noexcept
+int WorkspaceState::groupIndex(Key group) const noexcept
 {
     if (group == 0) {
-        return static_cast<int>(m_groups.size());
+        return -1;
     }
     const int n = static_cast<int>(m_groups.size());
     for (int i = 0; i < n; ++i) {
@@ -27,7 +27,13 @@ int WorkspaceState::groupRank(Key group) const noexcept
             return i;
         }
     }
-    return n;
+    return -1;
+}
+
+int WorkspaceState::groupRank(Key group) const noexcept
+{
+    const int idx = groupIndex(group);
+    return idx >= 0 ? idx : static_cast<int>(m_groups.size());
 }
 
 WorkspaceState::Key WorkspaceState::addWorkspace()
@@ -36,6 +42,7 @@ WorkspaceState::Key WorkspaceState::addWorkspace()
     const int slot = static_cast<int>(m_keys.size());
     m_keys.push_back(key);
     m_states.push_back(0u);
+    m_workspaceCapabilities.push_back(0u);
     m_workspaceGroups.push_back(0u);
     m_protocolIds.emplace_back();
     m_names.emplace_back();
@@ -49,6 +56,7 @@ WorkspaceState::Key WorkspaceState::addGroup()
 {
     const Key key = m_nextKey++;
     m_groups.push_back(key);
+    m_groupCapabilities.push_back(0u);
     m_dirty = true;
     return key;
 }
@@ -89,6 +97,24 @@ void WorkspaceState::setState(Key workspace, uint32_t state)
     }
 }
 
+void WorkspaceState::setGroupCapabilities(Key group, uint32_t capabilities)
+{
+    const int idx = groupIndex(group);
+    if (idx >= 0) {
+        m_groupCapabilities[static_cast<std::size_t>(idx)] = capabilities;
+        m_dirty = true;
+    }
+}
+
+void WorkspaceState::setWorkspaceCapabilities(Key workspace, uint32_t capabilities)
+{
+    const int slot = slotFor(workspace);
+    if (slot >= 0) {
+        m_workspaceCapabilities[static_cast<std::size_t>(slot)] = capabilities;
+        m_dirty = true;
+    }
+}
+
 void WorkspaceState::enterGroup(Key group, Key workspace)
 {
     const int slot = slotFor(workspace);
@@ -120,6 +146,7 @@ void WorkspaceState::removeWorkspace(Key workspace)
         const Key movedKey = m_keys[last];
         m_keys[slot] = movedKey;
         m_states[slot] = m_states[last];
+        m_workspaceCapabilities[slot] = m_workspaceCapabilities[last];
         m_workspaceGroups[slot] = m_workspaceGroups[last];
         m_protocolIds[slot] = std::move(m_protocolIds[last]);
         m_names[slot] = std::move(m_names[last]);
@@ -128,6 +155,7 @@ void WorkspaceState::removeWorkspace(Key workspace)
     }
     m_keys.pop_back();
     m_states.pop_back();
+    m_workspaceCapabilities.pop_back();
     m_workspaceGroups.pop_back();
     m_protocolIds.pop_back();
     m_names.pop_back();
@@ -137,9 +165,10 @@ void WorkspaceState::removeWorkspace(Key workspace)
 
 void WorkspaceState::removeGroup(Key group)
 {
-    const auto it = std::find(m_groups.begin(), m_groups.end(), group);
-    if (it != m_groups.end()) {
-        m_groups.erase(it);
+    const int idx = groupIndex(group);
+    if (idx >= 0) {
+        m_groups.erase(m_groups.begin() + idx);
+        m_groupCapabilities.erase(m_groupCapabilities.begin() + idx);
         m_dirty = true;
     }
     for (Key& assigned : m_workspaceGroups) {
@@ -203,8 +232,10 @@ bool WorkspaceState::commit()
 
     QList<WorkspaceEntry> next;
     QHash<QString, Key> nextKeys;
+    QSet<Key> nextRemovableKeys;
     next.reserve(visible.size());
     nextKeys.reserve(visible.size());
+    Key activeCreateGroup = 0;
     for (const SortItem& item : std::as_const(visible)) {
         const std::size_t idx = static_cast<std::size_t>(item.slot);
         WorkspaceEntry entry;
@@ -212,11 +243,35 @@ bool WorkspaceState::commit()
         entry.name = m_names[idx];
         entry.active = (m_states[idx] & StateActive) != 0u;
         entry.urgent = (m_states[idx] & StateUrgent) != 0u;
+        entry.canRemove = (m_workspaceCapabilities[idx] & WorkspaceCapRemove) != 0u;
+        if (entry.canRemove) {
+            nextRemovableKeys.insert(item.key);
+        }
+        if (entry.active && activeCreateGroup == 0) {
+            const Key group = m_workspaceGroups[idx];
+            const int gIdx = groupIndex(group);
+            if (gIdx >= 0 && (m_groupCapabilities[static_cast<std::size_t>(gIdx)] & GroupCapCreateWorkspace) != 0u) {
+                activeCreateGroup = group;
+            }
+        }
         nextKeys.insert(entry.id, item.key);
         next.append(std::move(entry));
     }
 
+    Key nextCreateGroup = activeCreateGroup;
+    if (nextCreateGroup == 0) {
+        for (std::size_t i = 0; i < m_groups.size(); ++i) {
+            if ((m_groupCapabilities[i] & GroupCapCreateWorkspace) != 0u) {
+                nextCreateGroup = m_groups[i];
+                break;
+            }
+        }
+    }
+
     m_publishedKeys = std::move(nextKeys);
+    m_publishedRemovableKeys = std::move(nextRemovableKeys);
+    m_publishedCreateGroup = nextCreateGroup;
+    m_publishedCanCreateWorkspace = (nextCreateGroup != 0);
     if (next == m_published) {
         return false;
     }
@@ -229,14 +284,19 @@ bool WorkspaceState::clear()
     const bool hadPublished = !m_published.isEmpty();
     m_keys.clear();
     m_states.clear();
+    m_workspaceCapabilities.clear();
     m_workspaceGroups.clear();
     m_protocolIds.clear();
     m_names.clear();
     m_coordinates.clear();
     m_keyToSlot.clear();
     m_groups.clear();
+    m_groupCapabilities.clear();
     m_published.clear();
     m_publishedKeys.clear();
+    m_publishedRemovableKeys.clear();
+    m_publishedCanCreateWorkspace = false;
+    m_publishedCreateGroup = 0;
     m_dirty = false;
     return hadPublished;
 }
@@ -246,12 +306,38 @@ QList<WorkspaceEntry> WorkspaceState::workspaces() const
     return m_published;
 }
 
+bool WorkspaceState::canCreateWorkspace() const
+{
+    return m_publishedCanCreateWorkspace;
+}
+
 WorkspaceState::Key WorkspaceState::keyFor(const QString& id) const
 {
     const Key key = m_publishedKeys.value(id, 0);
     // A workspace removed since the last commit is still published until the
     // next one, but there is nothing left to ask for.
     return m_keyToSlot.contains(key) ? key : 0;
+}
+
+WorkspaceState::Key WorkspaceState::createGroupKey() const
+{
+    if (m_publishedCreateGroup == 0) {
+        return 0;
+    }
+    const int idx = groupIndex(m_publishedCreateGroup);
+    if (idx < 0 || (m_groupCapabilities[static_cast<std::size_t>(idx)] & GroupCapCreateWorkspace) == 0u) {
+        return 0;
+    }
+    return m_publishedCreateGroup;
+}
+
+bool WorkspaceState::canRemoveKey(Key workspace) const
+{
+    if (!m_publishedRemovableKeys.contains(workspace)) {
+        return false;
+    }
+    const int slot = slotFor(workspace);
+    return slot >= 0 && (m_workspaceCapabilities[static_cast<std::size_t>(slot)] & WorkspaceCapRemove) != 0u;
 }
 
 } // namespace PhosphorShell

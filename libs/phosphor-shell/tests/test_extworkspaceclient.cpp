@@ -11,6 +11,7 @@
 
 #include "ext-workspace-v1-server-protocol.h"
 
+#include <QPair>
 #include <QSignalSpy>
 #include <QtTest/QtTest>
 
@@ -76,17 +77,18 @@ public:
         global = nullptr;
     }
 
-    wl_resource* addGroup()
+    wl_resource* addGroup(uint32_t capabilities = 0)
     {
         auto* group = wl_resource_create(client, &ext_workspace_group_handle_v1_interface, 1, 0);
-        wl_resource_set_implementation(group, &groupImpl, this, nullptr);
+        wl_resource_set_implementation(group, &groupImpl, this, groupDestroyed);
         ext_workspace_manager_v1_send_workspace_group(manager, group);
-        ext_workspace_group_handle_v1_send_capabilities(group, 0);
+        ext_workspace_group_handle_v1_send_capabilities(group, capabilities);
         return group;
     }
 
     wl_resource* addWorkspace(const char* id, const char* name, std::initializer_list<uint32_t> coordinates,
-                              uint32_t state)
+                              uint32_t state,
+                              uint32_t capabilities = EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_ACTIVATE)
     {
         auto* workspace = wl_resource_create(client, &ext_workspace_handle_v1_interface, 1, 0);
         wl_resource_set_implementation(workspace, &workspaceImpl, this, workspaceDestroyed);
@@ -103,7 +105,7 @@ public:
         ext_workspace_handle_v1_send_coordinates(workspace, &array);
         wl_array_release(&array);
         ext_workspace_handle_v1_send_state(workspace, state);
-        ext_workspace_handle_v1_send_capabilities(workspace, EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_ACTIVATE);
+        ext_workspace_handle_v1_send_capabilities(workspace, capabilities);
         return workspace;
     }
 
@@ -118,8 +120,11 @@ public:
     wl_global* global = nullptr;
     wl_resource* manager = nullptr;
     QList<wl_resource*> activated;
+    QList<QPair<wl_resource*, QString>> createdWorkspaces;
+    QList<wl_resource*> removedWorkspaces;
     int commits = 0;
     int stops = 0;
+    int groupsDestroyed = 0;
     int workspacesDestroyed = 0;
 
 private:
@@ -140,6 +145,11 @@ private:
         if (auto* compositor = self(resource); compositor->manager == resource) {
             compositor->manager = nullptr;
         }
+    }
+
+    static void groupDestroyed(wl_resource* resource)
+    {
+        ++self(resource)->groupsDestroyed;
     }
 
     static void workspaceDestroyed(wl_resource* resource)
@@ -164,13 +174,19 @@ private:
         wl_resource_destroy(resource);
     }
 
-    static void createWorkspace(wl_client*, wl_resource*, const char*)
+    static void createWorkspace(wl_client*, wl_resource* resource, const char* name)
     {
+        self(resource)->createdWorkspaces.append({resource, QString::fromUtf8(name)});
     }
 
     static void activate(wl_client*, wl_resource* resource)
     {
         self(resource)->activated.append(resource);
+    }
+
+    static void remove(wl_client*, wl_resource* resource)
+    {
+        self(resource)->removedWorkspaces.append(resource);
     }
 
     static void ignore(wl_client*, wl_resource*)
@@ -194,7 +210,7 @@ private:
         .activate = activate,
         .deactivate = ignore,
         .assign = assign,
-        .remove = ignore,
+        .remove = remove,
     };
 };
 
@@ -367,6 +383,201 @@ private Q_SLOTS:
         QVERIFY(!client.isSupported());
         // Finished needs no stop.
         QCOMPARE(compositor.stops, 0);
+    }
+
+    void createWorkspaceFollowsGroupCapabilitiesAndSendsCommit()
+    {
+        FakeCompositor compositor;
+        ExtWorkspaceClient client(compositor.clientDisplay);
+        QSignalSpy capabilities(&client, &ExtWorkspaceClient::capabilitiesChanged);
+        compositor.advertise();
+        compositor.pump();
+
+        auto* firstGroup = compositor.addGroup(0);
+        auto* secondGroup = compositor.addGroup(0);
+        auto* firstWs = compositor.addWorkspace("ws-1", "One", {0}, EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE);
+        auto* secondWs = compositor.addWorkspace("ws-2", "Two", {1}, 0);
+        ext_workspace_group_handle_v1_send_workspace_enter(firstGroup, firstWs);
+        ext_workspace_group_handle_v1_send_workspace_enter(secondGroup, secondWs);
+        compositor.done();
+        compositor.pump();
+
+        QVERIFY(!client.canCreateWorkspace());
+        QVERIFY(!client.createWorkspace(QStringLiteral("New")));
+        compositor.pump();
+        QVERIFY(compositor.createdWorkspaces.isEmpty());
+        QCOMPARE(compositor.commits, 0);
+
+        // Advertise create_workspace on both groups. The active workspace lives in firstGroup.
+        ext_workspace_group_handle_v1_send_capabilities(
+            firstGroup, EXT_WORKSPACE_GROUP_HANDLE_V1_GROUP_CAPABILITIES_CREATE_WORKSPACE);
+        ext_workspace_group_handle_v1_send_capabilities(
+            secondGroup, EXT_WORKSPACE_GROUP_HANDLE_V1_GROUP_CAPABILITIES_CREATE_WORKSPACE);
+        compositor.done();
+        compositor.pump();
+
+        QVERIFY(client.canCreateWorkspace());
+        QCOMPARE(capabilities.count(), 1);
+        QVERIFY(client.createWorkspace(QStringLiteral("Scratch")));
+        compositor.pump();
+        QCOMPARE(compositor.createdWorkspaces.size(), 1);
+        QCOMPARE(compositor.createdWorkspaces.at(0).first, firstGroup);
+        QCOMPARE(compositor.createdWorkspaces.at(0).second, QStringLiteral("Scratch"));
+        QCOMPARE(compositor.commits, 1);
+
+        // Move the active workspace to secondGroup. createWorkspace now targets secondGroup.
+        ext_workspace_handle_v1_send_state(firstWs, 0);
+        ext_workspace_handle_v1_send_state(secondWs, EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE);
+        compositor.done();
+        compositor.pump();
+        QVERIFY(client.createWorkspace(QString()));
+        compositor.pump();
+        QCOMPARE(compositor.createdWorkspaces.size(), 2);
+        QCOMPARE(compositor.createdWorkspaces.at(1).first, secondGroup);
+        QCOMPARE(compositor.createdWorkspaces.at(1).second, QString());
+        QCOMPARE(compositor.commits, 2);
+
+        // Withdrawing the global clears canCreateWorkspace and emits capabilitiesChanged.
+        compositor.withdraw();
+        compositor.pump();
+        QVERIFY(!client.canCreateWorkspace());
+        QCOMPARE(capabilities.count(), 2);
+        QVERIFY(!client.createWorkspace(QStringLiteral("Ignored")));
+        compositor.pump();
+        QCOMPARE(compositor.createdWorkspaces.size(), 2);
+    }
+
+    void removeWorkspaceFollowsWorkspaceCapabilitiesAndSendsCommit()
+    {
+        FakeCompositor compositor;
+        ExtWorkspaceClient client(compositor.clientDisplay);
+        compositor.advertise();
+        compositor.pump();
+
+        auto* pinned = compositor.addWorkspace("pinned", "Pinned", {0}, EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE,
+                                               EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_ACTIVATE);
+        auto* removable = compositor.addWorkspace("temp", "Temp", {1}, 0,
+                                                  EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_ACTIVATE
+                                                      | EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_REMOVE);
+        compositor.done();
+        compositor.pump();
+
+        QCOMPARE(client.workspaces().size(), 2);
+        QVERIFY(!client.workspaces().at(0).canRemove);
+        QVERIFY(client.workspaces().at(1).canRemove);
+
+        QVERIFY(!client.removeWorkspace(QString()));
+        QVERIFY(!client.removeWorkspace(QStringLiteral("unknown")));
+        QVERIFY(!client.removeWorkspace(QStringLiteral("pinned")));
+        compositor.pump();
+        QVERIFY(compositor.removedWorkspaces.isEmpty());
+        QCOMPARE(compositor.commits, 0);
+
+        QVERIFY(client.removeWorkspace(QStringLiteral("temp")));
+        compositor.pump();
+        QCOMPARE(compositor.removedWorkspaces, QList<wl_resource*>{removable});
+        QCOMPARE(compositor.commits, 1);
+
+        // Capability dynamically granted on pinned workspace enables removal.
+        ext_workspace_handle_v1_send_capabilities(pinned,
+                                                  EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_ACTIVATE
+                                                      | EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_REMOVE);
+        compositor.done();
+        compositor.pump();
+        QVERIFY(client.workspaces().at(0).canRemove);
+        QVERIFY(client.removeWorkspace(QStringLiteral("pinned")));
+        compositor.pump();
+        QCOMPARE(compositor.removedWorkspaces, (QList<wl_resource*>{removable, pinned}));
+        QCOMPARE(compositor.commits, 2);
+    }
+
+    void preDoneCapabilityAndRemovalEventsRespectBatchingAndFailClosed()
+    {
+        FakeCompositor compositor;
+        ExtWorkspaceClient client(compositor.clientDisplay);
+        QSignalSpy capabilities(&client, &ExtWorkspaceClient::capabilitiesChanged);
+        compositor.advertise();
+        compositor.pump();
+
+        auto* firstGroup = compositor.addGroup(0);
+        auto* secondGroup = compositor.addGroup(0);
+        auto* ws = compositor.addWorkspace("ws-1", "One", {0}, EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE,
+                                           EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_ACTIVATE);
+        ext_workspace_group_handle_v1_send_workspace_enter(firstGroup, ws);
+        compositor.done();
+        compositor.pump();
+
+        // Pre-done capability grants do not take effect before done.
+        ext_workspace_group_handle_v1_send_capabilities(
+            firstGroup, EXT_WORKSPACE_GROUP_HANDLE_V1_GROUP_CAPABILITIES_CREATE_WORKSPACE);
+        ext_workspace_group_handle_v1_send_capabilities(
+            secondGroup, EXT_WORKSPACE_GROUP_HANDLE_V1_GROUP_CAPABILITIES_CREATE_WORKSPACE);
+        ext_workspace_handle_v1_send_capabilities(ws,
+                                                  EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_ACTIVATE
+                                                      | EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_REMOVE);
+        compositor.pump();
+        QVERIFY(!client.canCreateWorkspace());
+        QVERIFY(!client.createWorkspace(QStringLiteral("TooEarly")));
+        QVERIFY(!client.removeWorkspace(QStringLiteral("ws-1")));
+        compositor.pump();
+        QVERIFY(compositor.createdWorkspaces.isEmpty());
+        QVERIFY(compositor.removedWorkspaces.isEmpty());
+        QCOMPARE(compositor.commits, 0);
+
+        compositor.done();
+        compositor.pump();
+        QVERIFY(client.canCreateWorkspace());
+        QCOMPARE(capabilities.count(), 1);
+        QVERIFY(client.workspaces().at(0).canRemove);
+
+        // Pre-done capability revocations fail closed immediately before done.
+        ext_workspace_group_handle_v1_send_capabilities(firstGroup, 0);
+        ext_workspace_handle_v1_send_capabilities(ws, EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_ACTIVATE);
+        compositor.pump();
+        QVERIFY(!client.createWorkspace(QStringLiteral("Revoked")));
+        QVERIFY(!client.removeWorkspace(QStringLiteral("ws-1")));
+        compositor.pump();
+        QVERIFY(compositor.createdWorkspaces.isEmpty());
+        QVERIFY(compositor.removedWorkspaces.isEmpty());
+        QCOMPARE(compositor.commits, 0);
+
+        // At done, creation falls back to secondGroup and ws stays non-removable.
+        compositor.done();
+        compositor.pump();
+        QVERIFY(client.canCreateWorkspace());
+        QVERIFY(!client.workspaces().at(0).canRemove);
+        QVERIFY(client.createWorkspace(QStringLiteral("Fallback")));
+        compositor.pump();
+        QCOMPARE(compositor.createdWorkspaces.size(), 1);
+        QCOMPARE(compositor.createdWorkspaces.at(0).first, secondGroup);
+        QCOMPARE(compositor.commits, 1);
+
+        // Re-enable remove on ws, then send pre-done removed events for secondGroup and ws.
+        ext_workspace_handle_v1_send_capabilities(ws,
+                                                  EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_ACTIVATE
+                                                      | EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_REMOVE);
+        compositor.done();
+        compositor.pump();
+        QVERIFY(client.workspaces().at(0).canRemove);
+
+        ext_workspace_group_handle_v1_send_removed(secondGroup);
+        ext_workspace_handle_v1_send_removed(ws);
+        compositor.pump();
+        QCOMPARE(compositor.groupsDestroyed, 1);
+        QCOMPARE(compositor.workspacesDestroyed, 1);
+        QVERIFY(!client.createWorkspace(QStringLiteral("RemovedGroup")));
+        QVERIFY(!client.removeWorkspace(QStringLiteral("ws-1")));
+        compositor.pump();
+        QCOMPARE(compositor.createdWorkspaces.size(), 1);
+        QVERIFY(compositor.removedWorkspaces.isEmpty());
+        QCOMPARE(compositor.commits, 1);
+
+        // At done, canCreateWorkspace drops to false because no capable group remains.
+        compositor.done();
+        compositor.pump();
+        QVERIFY(!client.canCreateWorkspace());
+        QCOMPARE(capabilities.count(), 2);
+        QVERIFY(client.workspaces().isEmpty());
     }
 };
 
