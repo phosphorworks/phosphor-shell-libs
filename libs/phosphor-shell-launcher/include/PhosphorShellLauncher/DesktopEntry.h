@@ -39,6 +39,8 @@ struct PHOSPHORSHELLLAUNCHER_EXPORT DesktopEntry
     QString exec;
     // Working directory for the process, if the entry asks for one.
     QString path;
+    // Optional StartupWMClass for matching Wayland app_id / X11 WM_CLASS.
+    QString startupWMClass;
     // Search terms the entry lists beyond its name.
     QStringList keywords;
     QStringList categories;

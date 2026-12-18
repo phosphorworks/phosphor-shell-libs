@@ -11,6 +11,21 @@ QtObject {
     readonly property bool compact: settings.density === "compact"
     readonly property bool bottom: settings.edge === "bottom"
     readonly property bool drawerFused: settings.drawerFused !== false
+    readonly property bool dockEnabled: settings.dockEnabled === true
+    readonly property string dockEdge: settings.dockEdge || "bottom"
+    readonly property int dockIconSize: settings.dockIconSize || 40
+    readonly property real dockMagnify: (settings.dockMagnify ?? 140) / 100
+    readonly property string dockAutoHide: settings.dockAutoHide || "never"
+    readonly property string appsScope: settings.appsScope || "all"
+    readonly property string appsGrouping: settings.appsGrouping || "app"
+    readonly property bool appsNames: settings.appsNames !== false
+    readonly property bool appsIndicators: settings.appsIndicators !== false
+    readonly property bool appsFocusPill: settings.appsFocusPill !== false
+    readonly property bool appsBadges: settings.appsBadges !== false
+    readonly property bool appsCounts: settings.appsCounts !== false
+    readonly property bool appsLively: settings.appsLively !== false
+    readonly property bool appsLines: settings.appsLines !== false
+    readonly property list<string> pinnedApps: settings.pinnedApps || []
     readonly property bool glass: settings.material === "glass"
     readonly property bool glow: settings.glow
     readonly property bool surfacePacks: settings.surfacePacks

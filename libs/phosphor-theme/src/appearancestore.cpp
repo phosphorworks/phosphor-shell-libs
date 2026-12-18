@@ -45,6 +45,11 @@ const QHash<QString, QStringList>& enumSchema()
         {QStringLiteral("material"), {QStringLiteral("glass"), QStringLiteral("solid"), QStringLiteral("light")}},
         {QStringLiteral("darkMaterial"), {QStringLiteral("glass"), QStringLiteral("solid")}},
         {QStringLiteral("edge"), {QStringLiteral("top"), QStringLiteral("bottom")}},
+        {QStringLiteral("dockEdge"),
+         {QStringLiteral("bottom"), QStringLiteral("top"), QStringLiteral("left"), QStringLiteral("right")}},
+        {QStringLiteral("dockAutoHide"), {QStringLiteral("never"), QStringLiteral("dodge"), QStringLiteral("always")}},
+        {QStringLiteral("appsScope"), {QStringLiteral("all"), QStringLiteral("workspace")}},
+        {QStringLiteral("appsGrouping"), {QStringLiteral("app"), QStringLiteral("window")}},
         {QStringLiteral("density"), {QStringLiteral("comfortable"), QStringLiteral("compact")}},
         {QStringLiteral("notificationGrouping"), {QStringLiteral("app"), QStringLiteral("time")}},
         {QStringLiteral("lockLayout"), {QStringLiteral("split"), QStringLiteral("centered")}},
@@ -186,6 +191,21 @@ QVariantMap AppearanceStore::defaults()
         {QStringLiteral("darkMaterial"), QStringLiteral("glass")},
         {QStringLiteral("edge"), QStringLiteral("top")},
         {QStringLiteral("drawerFused"), true},
+        {QStringLiteral("dockEnabled"), false},
+        {QStringLiteral("dockEdge"), QStringLiteral("bottom")},
+        {QStringLiteral("dockIconSize"), 40},
+        {QStringLiteral("dockMagnify"), 140},
+        {QStringLiteral("dockAutoHide"), QStringLiteral("never")},
+        {QStringLiteral("appsScope"), QStringLiteral("all")},
+        {QStringLiteral("appsGrouping"), QStringLiteral("app")},
+        {QStringLiteral("appsNames"), true},
+        {QStringLiteral("appsIndicators"), true},
+        {QStringLiteral("appsFocusPill"), true},
+        {QStringLiteral("appsBadges"), true},
+        {QStringLiteral("appsCounts"), true},
+        {QStringLiteral("appsLively"), true},
+        {QStringLiteral("appsLines"), true},
+        {QStringLiteral("pinnedApps"), QVariantList{}},
         {QStringLiteral("density"), QStringLiteral("comfortable")},
         {QStringLiteral("radius"), 18},
         {QStringLiteral("gap"), 16},
@@ -497,6 +517,35 @@ bool AppearanceStore::validate(const QVariantMap& values, QVariantMap& result)
                     }
                 }
             }
+        } else if (it.key() == QLatin1String("pinnedApps")) {
+            if (it.value().metaType().id() != QMetaType::QVariantList)
+                return false;
+            const auto list = it.value().toList();
+            if (list.size() > 64)
+                return false;
+            QSet<QString> seen;
+            seen.reserve(list.size());
+            for (const auto& entry : list) {
+                if (entry.metaType().id() != QMetaType::QString)
+                    return false;
+                const QString idText = entry.toString();
+                if (idText.trimmed().isEmpty() || idText != idText.trimmed()
+                    || !ThemeCore::isPrintableLimited(idText, 128) || seen.contains(idText))
+                    return false;
+                seen.insert(idText);
+                variableJsonUpperBound += 32 + idText.size() * 6;
+            }
+        } else if (it.key() == QLatin1String("dockIconSize") || it.key() == QLatin1String("dockMagnify")) {
+            const auto type = it.value().metaType().id();
+            if (type != QMetaType::Int && type != QMetaType::Double && type != QMetaType::LongLong)
+                return false;
+            const double number = it.value().toDouble();
+            const int minimum = it.key() == QLatin1String("dockIconSize") ? 32 : 100;
+            const int maximum = it.key() == QLatin1String("dockIconSize") ? 64 : 200;
+            if (!std::isfinite(number) || std::floor(number) != number || number < minimum || number > maximum)
+                return false;
+            result[it.key()] = int(number);
+            continue;
         } else if (it.key() == QLatin1String("uiFont") || it.key() == QLatin1String("monoFont")) {
             if (it.value().metaType().id() != QMetaType::QString
                 || !ThemeCore::isPrintableLimited(it.value().toString(), 80))
@@ -576,9 +625,10 @@ void AppearanceStore::publish(const QVariantMap& values)
 {
     if (m_values == values)
         return;
-    static const std::array<QString, 5> kGeometryKeys{
-        QStringLiteral("presentation"), QStringLiteral("edge"),     QStringLiteral("density"),
-        QStringLiteral("gap"),          QStringLiteral("barInset"),
+    static const std::array<QString, 9> kGeometryKeys{
+        QStringLiteral("presentation"), QStringLiteral("edge"),         QStringLiteral("density"),
+        QStringLiteral("gap"),          QStringLiteral("barInset"),     QStringLiteral("dockEnabled"),
+        QStringLiteral("dockEdge"),     QStringLiteral("dockIconSize"), QStringLiteral("dockAutoHide"),
     };
     bool geometry = false;
     for (const QString& key : kGeometryKeys)
@@ -786,12 +836,27 @@ bool AppearanceStore::applyPreset(const QString& preset)
     if (next.isEmpty()) {
         return fail(tr("Unknown appearance preset."));
     }
-    static const std::array<QString, 32> kPreservedKeys{
+    static const std::array<QString, 47> kPreservedKeys{
         QStringLiteral("wallpapers"),
         QStringLiteral("wallpaperColors"),
         QStringLiteral("presentation"),
         QStringLiteral("barLayout"),
         QStringLiteral("drawerFused"),
+        QStringLiteral("dockEnabled"),
+        QStringLiteral("dockEdge"),
+        QStringLiteral("dockIconSize"),
+        QStringLiteral("dockMagnify"),
+        QStringLiteral("dockAutoHide"),
+        QStringLiteral("appsScope"),
+        QStringLiteral("appsGrouping"),
+        QStringLiteral("appsNames"),
+        QStringLiteral("appsIndicators"),
+        QStringLiteral("appsFocusPill"),
+        QStringLiteral("appsBadges"),
+        QStringLiteral("appsCounts"),
+        QStringLiteral("appsLively"),
+        QStringLiteral("appsLines"),
+        QStringLiteral("pinnedApps"),
         QStringLiteral("uiFont"),
         QStringLiteral("monoFont"),
         QStringLiteral("motion"),

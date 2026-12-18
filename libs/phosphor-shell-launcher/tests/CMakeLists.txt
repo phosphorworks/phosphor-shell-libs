@@ -44,6 +44,7 @@ endfunction()
 
 phosphorshelllauncher_add_test(test_fuzzymatcher)
 phosphorshelllauncher_add_test(test_appcatalog)
+phosphorshelllauncher_add_test(test_appstripmodel)
 phosphorshelllauncher_add_test(test_desktopentry)
 phosphorshelllauncher_add_test(test_calculatorprovider)
 phosphorshelllauncher_add_test(test_commandprovider)

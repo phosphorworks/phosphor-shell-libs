@@ -38,11 +38,11 @@ include(GenerateExportHeader)
 # Dependencies
 # ═══════════════════════════════════════════════════════════════════════════════
 
-# Gui for exactly one thing: the calculator copies its answer through
-# QGuiApplication::clipboard(). Everything else (matcher, parser, model,
-# the other providers) is Core, and every provider degrades to a refusal
-# rather than a crash under a plain QCoreApplication, so the tests run
-# headless. No Quick / Qml: the surface is a separate module.
+# Gui is needed for QGuiApplication::clipboard() in the calculator and
+# QIcon::hasThemeIcon() in AppStripModel. Everything else (matcher, parser,
+# model, the other providers) is Core, and both Gui call sites degrade cleanly
+# under a plain QCoreApplication so tests run headless. No Quick / Qml: the
+# surface is a separate module.
 find_package(Qt6 ${PHOSPHORSHELLLAUNCHER_QT_MIN} REQUIRED COMPONENTS Core Gui)
 
 # The provider contract (ILauncherProvider / ILauncherProviderFactory) lives
@@ -59,6 +59,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 set(phosphorshelllauncher_public_HDRS
     include/PhosphorShellLauncher/AppCatalog.h
+    include/PhosphorShellLauncher/AppStripModel.h
     include/PhosphorShellLauncher/FuzzyMatcher.h
     include/PhosphorShellLauncher/DesktopEntry.h
     include/PhosphorShellLauncher/LauncherModel.h
@@ -72,6 +73,7 @@ set(phosphorshelllauncher_public_HDRS
 
 set(phosphorshelllauncher_SRCS
     src/appcatalog.cpp
+    src/appstripmodel.cpp
     src/fuzzymatcher.cpp
     src/fuzzyinternal_p.h
     src/desktopentry.cpp
@@ -128,10 +130,10 @@ target_link_libraries(PhosphorShellLauncher
         Qt6::Core
         PhosphorRegistry::PhosphorRegistry
     PRIVATE
-        # Gui is needed for exactly one thing, the calculator copying its
-        # answer through QGuiApplication::clipboard(). No public header names
-        # a QtGui type, so keeping it PRIVATE avoids leaking the dependency
-        # to every consumer of this library.
+        # Gui is needed for QGuiApplication::clipboard() in the calculator and
+        # QIcon::hasThemeIcon() in AppStripModel. No public header names a
+        # QtGui type, so keeping it PRIVATE avoids leaking the dependency to
+        # every consumer of this library.
         Qt6::Gui
 )
 

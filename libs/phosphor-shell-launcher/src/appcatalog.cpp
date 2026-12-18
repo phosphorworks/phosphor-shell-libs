@@ -206,7 +206,8 @@ bool AppCatalog::matchesSummary(const QList<DesktopEntry>& other) const noexcept
     for (std::size_t i = 0; i < m_entries.size(); ++i) {
         const DesktopEntry& a = m_entries[i];
         const DesktopEntry& b = other.at(static_cast<qsizetype>(i));
-        if (a.id != b.id || a.name != b.name || a.icon != b.icon) {
+        if (a.id != b.id || a.name != b.name || a.icon != b.icon || a.startupWMClass != b.startupWMClass
+            || a.categories != b.categories) {
             return false;
         }
     }

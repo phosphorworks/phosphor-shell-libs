@@ -27,10 +27,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   bar. It supports top and bottom edges, hides text labels on narrow bars, and folds overflowing widgets into one chip.
 - phosphor-shell-bar: `OsdDrawerPanel`, `ToastDrawerCard`, and `CompositorStatus` support chip-anchored OSDs, arrival
   notifications, and optional live compositor indicators.
+- phosphor-shell-bar: `AppStripWidget`, `DockHost`, `AppWindowsPanel`, and `AppOverflowPanel` provide the bar app strip
+  and standalone dock surface on `Phosphor.Design`.
+- phosphor-shell-launcher: `AppStripModel` groups pinned desktop apps and live toplevels with workspace filtering,
+  per-app or per-window grouping, and window actions. `DesktopEntry` parses `StartupWMClass`.
+- phosphor-shell-picker: `AppearanceBar` registers the `appstrip` widget and adds dock and app-scope controls.
 - phosphor-shell-power: `PowerMenu` uses a compact `Phosphor.Design` panel with two-press accent-fill confirmation
   for destructive actions and no countdown text.
-- phosphor-theme: `AppearanceStore` adds `drawerFused` and updates the default bar layout to center the clock and
-  place status, notifications, and power on the right.
+- phosphor-theme: `AppearanceStore` adds `drawerFused`, `pinnedApps`, dock settings (`dockEnabled`, `dockEdge`,
+  `dockIconSize`, `dockMagnify`, `dockAutoHide`), and app-strip display settings (`appsScope`, `appsGrouping`, mark
+  switches). It also updates the default bar layout to center the clock and place status, notifications, and power on
+  the right.
 - phosphor-service-polkit: `PolkitStore`, `PolkitHot`, `PolkitCold`, `PolkitPhase`, `PolkitRequestData`, and
   `PolkitTransition`. PolicyKit conversation state, bounded retry counters, and monotonic request and session
   generations now live in a QObject-free, polkit-qt-free store. `PolkitAgent::store()` exposes read-only access.
@@ -162,8 +169,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `ShortcutReferenceStore`. `ShortcutCatalog` validates and parses catalog JSON in a single pass.
 - phosphor-shell-launcher: `FuzzyMatcher` narrows its dynamic programming window before allocating and runs a two-row
   score-only pass. `DesktopEntry` parses UTF-8 lines directly without a temporary `QHash`, and `ClipboardProvider`,
-  `WindowsProvider`, and `LauncherModel` use stack `std::pmr` scratch and cached metadata. `AppsProvider`,
-  `WindowsProvider`, and `LauncherModel` changed member layouts, so their ABI breaks. Rebuild code that uses them.
+  `WindowsProvider`, and `LauncherModel` use stack `std::pmr` scratch and cached metadata. `DesktopEntry`,
+  `AppsProvider`, `WindowsProvider`, and `LauncherModel` changed member layouts, so their ABI breaks. Rebuild code that
+  uses them.
 - phosphor-service-bluetooth: `BluetoothHost` now tracks property changes with one service-scoped `PropertiesChanged`
   subscription and creates `BluetoothAdapter` and `BluetoothDevice` facades lazily. `BluetoothAdapterModel` and
   `BluetoothDeviceModel` read directly from `BluetoothStore` through generational handles, so their member layouts

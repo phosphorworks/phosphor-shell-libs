@@ -350,6 +350,7 @@ std::optional<DesktopEntry> parseWithLocales(const QString& filePath, const std:
     RawField onlyShowInField;
     RawField notShowInField;
     RawField tryExecField;
+    RawField startupWMClassField;
 
     const auto recordRaw = [](RawField& f, QByteArrayView val) {
         if (!f.seen) {
@@ -475,6 +476,11 @@ std::optional<DesktopEntry> parseWithLocales(const QString& filePath, const std:
                     recordRaw(onlyShowInField, valView);
                 }
                 break;
+            case 'S':
+                if (keyView == "StartupWMClass") {
+                    recordRaw(startupWMClassField, valView);
+                }
+                break;
             default:
                 break;
             }
@@ -541,6 +547,7 @@ std::optional<DesktopEntry> parseWithLocales(const QString& filePath, const std:
     entry.icon = unescape(decodeTrimmed(iconField.raw));
     entry.exec = std::move(exec);
     entry.path = unescape(decodeTrimmed(pathField.raw));
+    entry.startupWMClass = unescape(decodeTrimmed(startupWMClassField.raw));
     entry.keywords = splitList(decodeTrimmed(keywordsField.raw));
     entry.categories = splitList(decodeTrimmed(categoriesField.raw));
     entry.terminal = terminalField.seen && terminalField.raw == "true";

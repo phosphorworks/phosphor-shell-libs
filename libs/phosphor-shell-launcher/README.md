@@ -39,6 +39,7 @@ is the seam. A provider is a pure data source and owns no UI:
 | `CommandProvider`     | Runs the typed line through `/bin/sh -c`. It offers a row only when the first word resolves on `PATH`. Its score is the floor, so an app always ranks above it. Alt+Enter runs it in a terminal. |
 | `ClipboardProvider`   | History from `phosphor-service-clipboard`. It reaches the `history` model and `copy`/`remove` by name, so this library does not link the service. Rows are addressed by timestamp, not index. |
 | `WindowsProvider`     | Open windows. It is duck-typed over any model with a `toplevel` role whose objects have `title`, `appId` and `activate()`. This keeps the Wayland stack out of this library. It is inert on a compositor without foreign-toplevel. |
+| `AppStripModel`       | Combines pinned desktop entries and live toplevels (or native window lists) into one QML-ready model for bar app strips and docks. Supports workspace filtering, per-app or per-window grouping, notification counts, and window actions. |
 
 There is no emoji provider. The tree has no emoji dataset, and a bundled one needs a data decision (a subset, or a
 full CLDR-annotated set).
@@ -93,10 +94,11 @@ If the provider refuses an activation, the surface stays open.
 
 ## Tests
 
-`tests/` has eleven Qt Test suites over the core:
+`tests/` has twelve Qt Test suites over the core:
 
 - The matcher orderings, score-only parity, and the exact perfect score.
 - The `AppCatalog` generational handle lifecycle, deterministic ranking, and zero-allocation query checks.
+- The `AppStripModel` grouping, workspace filtering, notification counts, pin/unpin, and window actions.
 - The parser and the scanner over a fixture tree.
 - The gates and the ranking of the pure-logic providers (apps, calculator, command).
 - The two model-backed providers against fakes of the sources that they duck-type (clipboard, windows).
@@ -113,8 +115,8 @@ the real providers. Thus it lists the applications, the clipboard and the PATH o
 
 ## Dependencies
 
-- Qt6 >= 6.6 Core for the core library, and Gui as a private dependency for the one clipboard call of the
-  calculator. Qml / Quick / `QtQuick.Shapes` (`Qt6::QuickShapes`) and KF6 Kirigami for the QML module.
+- Qt6 >= 6.6 Core for the core library, and Gui as a private dependency for the calculator clipboard call and
+  `AppStripModel` theme-icon lookup. Qml / Quick / `QtQuick.Shapes` (`Qt6::QuickShapes`) and KF6 Kirigami for the QML module.
 - `phosphor-registry` (`ILauncherProvider`, `ILauncherProviderFactory`) as a public dependency, because the provider
   contract is in the public headers of this library.
 - `phosphor-theme` (`Phosphor.Theme`) for the tokens and Motion. `phosphor-shell-widgets` (`Phosphor.Widgets`) for the

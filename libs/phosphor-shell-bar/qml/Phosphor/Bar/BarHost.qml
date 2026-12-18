@@ -194,6 +194,18 @@ PanelWindow {
         value: panel._activePanelId === "controlcenter" && (panel._hasDrawer || panel._panelOpenHere)
         when: target !== null && target.quickSettingsOpen !== undefined
     }
+    Binding {
+        target: panel._cellFor("appstrip")?.widget ?? null
+        property: "openAppId"
+        value: panel._activePanelId === "appstrip-windows" ? String(panel._effDrawerProps?.appId || panel._effDrawerProps?.app?.id || "") : ""
+        when: target !== null && ("openAppId" in target)
+    }
+    Binding {
+        target: panel._cellFor("appstrip")?.widget ?? null
+        property: "moreOpen"
+        value: panel._activePanelId === "appstrip-more"
+        when: target !== null && ("moreOpen" in target)
+    }
 
     Connections {
         target: panel._mapWidget
@@ -395,8 +407,11 @@ PanelWindow {
             if (rightSlot.hiddenIds.indexOf(targetId) >= 0)
                 return rightSlot.moreChip;
             const c = panel._cellFor(targetId);
-            if (c && c.visible && c.width > 0)
+            if (c && c.visible && c.width > 0) {
+                if (c.widget && c.widget.requestAnchor && c.widget.requestAnchor.visible)
+                    return c.widget.requestAnchor;
                 return c;
+            }
             return panel._cellFor("controlcenter") || bandAnchor;
         }
         if (panel._inlinePaneOpen)
@@ -759,6 +774,10 @@ PanelWindow {
                     "compositor": {
                         "icon": "tiling",
                         "name": qsTr("Compositor layout")
+                    },
+                    "appstrip": {
+                        "icon": "grid",
+                        "name": qsTr("Apps")
                     }
                 })
 

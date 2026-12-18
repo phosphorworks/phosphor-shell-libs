@@ -58,10 +58,24 @@ QVariantMap filterScopedSettings(const QVariantMap& values, bool wallpaper, bool
         QStringLiteral("desktopStyle"),
     };
     static const QString kWallpapersKey = QStringLiteral("wallpapers");
-    static const std::array<QString, 19> kBarKeys{
+    static const std::array<QString, 33> kBarKeys{
         QStringLiteral("barLayout"),
         QStringLiteral("barInset"),
         QStringLiteral("drawerFused"),
+        QStringLiteral("dockEnabled"),
+        QStringLiteral("dockEdge"),
+        QStringLiteral("dockIconSize"),
+        QStringLiteral("dockMagnify"),
+        QStringLiteral("dockAutoHide"),
+        QStringLiteral("appsScope"),
+        QStringLiteral("appsGrouping"),
+        QStringLiteral("appsNames"),
+        QStringLiteral("appsIndicators"),
+        QStringLiteral("appsFocusPill"),
+        QStringLiteral("appsBadges"),
+        QStringLiteral("appsCounts"),
+        QStringLiteral("appsLively"),
+        QStringLiteral("appsLines"),
         QStringLiteral("edge"),
         QStringLiteral("media"),
         QStringLiteral("statsStyle"),
@@ -105,7 +119,7 @@ const std::array<QVariantMap, 3>& builtInScopedSettings()
 {
     static const std::array<QVariantMap, 3> kCached = [] {
         std::array<QVariantMap, 3> out;
-        static const std::array<QString, 19> kPreservedKeys{
+        static const std::array<QString, 33> kPreservedKeys{
             QStringLiteral("uiFont"),
             QStringLiteral("monoFont"),
             QStringLiteral("textScale"),
@@ -116,6 +130,20 @@ const std::array<QVariantMap, 3>& builtInScopedSettings()
             QStringLiteral("surfaceEffect"),
             QStringLiteral("desktopStyle"),
             QStringLiteral("drawerFused"),
+            QStringLiteral("dockEnabled"),
+            QStringLiteral("dockEdge"),
+            QStringLiteral("dockIconSize"),
+            QStringLiteral("dockMagnify"),
+            QStringLiteral("dockAutoHide"),
+            QStringLiteral("appsScope"),
+            QStringLiteral("appsGrouping"),
+            QStringLiteral("appsNames"),
+            QStringLiteral("appsIndicators"),
+            QStringLiteral("appsFocusPill"),
+            QStringLiteral("appsBadges"),
+            QStringLiteral("appsCounts"),
+            QStringLiteral("appsLively"),
+            QStringLiteral("appsLines"),
             QStringLiteral("trayIcons"),
             QStringLiteral("trayLimit"),
             QStringLiteral("trayAttention"),
