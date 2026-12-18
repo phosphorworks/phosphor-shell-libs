@@ -6,19 +6,12 @@
 // QGuiApplication + QQmlApplicationEngine + a ControlCenterController
 // owning a Registry<IControlCenterTileFactory> with the built-in tiles,
 // exposed to QML as the ControlCenter provider.
-//
-// The idle ladder is constructed HERE rather than inside IdleTile and
-// handed down as an initial property: a tile-owned IdleService would arm a
-// second, independent ladder, and an inhibition taken on one would not
-// hold the other open.
 
 #include "ControlCenterController.h"
 
 #include <PhosphorControl/LocalizedContext.h>
 #include <PhosphorServiceBluetooth/QmlRegistration.h>
 #include <PhosphorServiceBrightness/QmlRegistration.h>
-#include <PhosphorServiceIdle/IdleService.h>
-#include <PhosphorServiceIdle/QmlRegistration.h>
 #include <PhosphorServiceNetwork/QmlRegistration.h>
 #include <PhosphorServicePipeWire/QmlRegistration.h>
 
@@ -46,10 +39,8 @@ int main(int argc, char* argv[])
     PhosphorServiceNetwork::registerQmlTypes();
     PhosphorServiceBluetooth::registerQmlTypes();
     PhosphorServiceBrightness::registerQmlTypes();
-    PhosphorServiceIdle::registerQmlTypes();
 
-    PhosphorServiceIdle::IdleService idleService;
-    PhosphorControlCenterDemo::ControlCenterController controlCenterController(&idleService);
+    PhosphorControlCenterDemo::ControlCenterController controlCenterController;
 
     QQmlApplicationEngine engine;
     auto* localizedContext = new PhosphorControl::LocalizedContext(&engine);

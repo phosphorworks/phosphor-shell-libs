@@ -20,12 +20,12 @@ Each library is in `libs/<name>/`. The table has one row for each library, in th
 | [`phosphor-shell-widgets`](libs/phosphor-shell-widgets/README.md) | Foundation | The `Phosphor.Widgets` atoms: the spectrum primitives that draw every shell surface, and some interactive atoms. |
 | [`phosphor-shell-bar`](libs/phosphor-shell-bar/) | Surfaces | The `Phosphor.Bar` module: `BarHost`, the `Slot` left, center and right regions, and the built-in bar widgets. |
 | [`phosphor-shell-control-center`](libs/phosphor-shell-control-center/README.md) | Surfaces | The `Phosphor.ControlCenter` quick-settings panel, with its tiles for network, Bluetooth, audio and other settings. |
-| [`phosphor-shell-dashboard`](libs/phosphor-shell-dashboard/) | Surfaces | The `Phosphor.Dashboard` module: the full-screen `Dashboard` placement map and the `Cheatsheet` shortcut reference. |
+| [`phosphor-shell-dashboard`](libs/phosphor-shell-dashboard/) | Surfaces | The `Phosphor.Dashboard` module: the full-screen `StageOverview` placement view and the `Cheatsheet` shortcut reference. |
 | [`phosphor-shell-launcher`](libs/phosphor-shell-launcher/README.md) | Surfaces | The spotlight-style launcher that searches applications, windows, clipboard history, arithmetic and shell commands. |
 | [`phosphor-shell-lock`](libs/phosphor-shell-lock/) | Surfaces | The `Phosphor.Lock` module: the ext-session-lock window, the lock-screen layout and a shared authentication controller. |
 | [`phosphor-shell-notifications`](libs/phosphor-shell-notifications/README.md) | Surfaces | The `Phosphor.Notifications` toasts that the shell shows when an app sends a notification. |
 | [`phosphor-shell-osd`](libs/phosphor-shell-osd/README.md) | Surfaces | The `Phosphor.OSD` on-screen displays for volume, brightness, microphone mute, caps lock and similar events. |
-| [`phosphor-shell-picker`](libs/phosphor-shell-picker/) | Surfaces | The `Phosphor.Picker` wallpaper and theme strip, which previews a palette on the live desktop. |
+| [`phosphor-shell-picker`](libs/phosphor-shell-picker/) | Surfaces | The `Phosphor.Picker` appearance workspace, wallpaper surface, and palette/retint services. |
 | [`phosphor-shell-polkit`](libs/phosphor-shell-polkit/) | Surfaces | The `Phosphor.Polkit` authentication prompt and its controls. |
 | [`phosphor-shell-power`](libs/phosphor-shell-power/) | Surfaces | The `Phosphor.Power` module with `PowerMenu`, the session menu that the shell opens as a modal popout. |
 | [`phosphor-service-bluetooth`](libs/phosphor-service-bluetooth/README.md) | Services | BlueZ (`org.bluez`) adapter and device state, with pairing. |

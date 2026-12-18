@@ -26,8 +26,7 @@ namespace PhosphorControlCenterDemo {
 //
 // `initialProperties` covers the one thing OSD delegates never needed: a
 // tile can have a `required property` that only the host can satisfy
-// (IdleTile takes the shell's IdleService, because a tile-owned one would
-// arm a second, independent idle ladder). A required property must be set
+// (such as a shared host service). A required property must be set
 // at construction, so it goes through createWithInitialProperties rather
 // than being assigned afterwards.
 class QmlComponentTileFactory : public PhosphorRegistry::IControlCenterTileFactory

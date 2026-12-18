@@ -3,7 +3,7 @@
 // phosphor-control-center-demo, the demo.
 //
 // A control-center surface driven by real services: the tiles here talk
-// to NetworkManager, BlueZ, PipeWire, logind and the idle ladder on this
+// to NetworkManager, BlueZ, PipeWire and brightness devices on this
 // machine, so toggling Wi-Fi in this window toggles Wi-Fi.
 //
 // The backdrop is a darkened brand gradient rather than flat navy, for

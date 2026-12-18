@@ -52,11 +52,11 @@ phosphorshellpicker_add_test(test_retintcontroller)
 phosphorshellpicker_add_test(test_themepresets)
 # The test names the app's folder, where the presets sit.
 target_link_libraries(test_themepresets PRIVATE PhosphorPaths::PhosphorPaths)
-# The QML half: Picker's preview and apply call sequence against a fake
-# wallpaper service, and WallpaperSurface's crossfade against the same
-# fake. Loads the real files through `import Phosphor.Picker`, so it
-# links the module's registrar (already in the function above) and the
-# shell library whose PanelWindow the surface is built on.
+# The QML half: AppearancePalettes against the fixture palette library, and
+# WallpaperSurface's crossfade against a fake wallpaper service. Loads the real
+# files through `import Phosphor.Picker`, so it links the module's registrar
+# (already in the function above) and the shell library whose PanelWindow the
+# surface is built on.
 phosphorshellpicker_add_test(test_pickerwallpaper)
 target_link_libraries(test_pickerwallpaper PRIVATE Qt6::Qml Qt6::Quick PhosphorShell::PhosphorShell PhosphorPaths::PhosphorPaths)
 phosphorshellpicker_add_test(test_picker_benchmark)

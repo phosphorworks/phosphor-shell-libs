@@ -41,7 +41,6 @@ FocusScope {
     property string filter: ""
     property string scope: "tiling"
     property bool assignedOnly: false
-    property bool showGuide: true
     property bool scopeChosen: false
     property var expandedRows: ({})
     readonly property int mode: map ? map.mode : -1
@@ -53,11 +52,6 @@ FocusScope {
     readonly property bool fullScreen: true
     readonly property int actionCount: reference.count
     readonly property var groups: reference.groups
-    readonly property string guideId: scope === "tiling" ? "focus_master" : scope === "scrolling" ? "scroll_center_column" : "snap_to_zone_1"
-    readonly property var guideBindings: {
-        const row = catalog.find(row => row.id === guideId);
-        return row ? (row.triggers || []).map(trigger => reference.keyPartsForTrigger(trigger)) : [];
-    }
     property real progress: 0
     property bool wasOpened: false
     signal closeRequested
@@ -355,7 +349,7 @@ FocusScope {
                 Layout.bottomMargin: 10
                 spacing: 10
                 ShortcutText {
-                    width: Math.max(100, parent.width - assigned.implicitWidth - guideToggle.implicitWidth - 20)
+                    width: Math.max(100, parent.width - assigned.implicitWidth - 10)
                     height: Math.max(30, implicitHeight)
                     verticalAlignment: Text.AlignVCenter
                     text: root.catalogLoading ? qsTr("Loading shortcuts…") : root.unavailable ? qsTr("Catalog unavailable") : root.placementScope ? qsTr("%1 actions · includes shared shortcuts").arg(reference.count) : qsTr("%1 actions").arg(reference.count)
@@ -397,20 +391,6 @@ FocusScope {
                         verticalAlignment: Text.AlignVCenter
                     }
                 }
-                ShellButton {
-                    id: guideToggle
-                    objectName: "shortcutGuideToggle"
-                    visible: root.placementScope
-                    implicitWidth: visible ? contentItem.implicitWidth + 12 : 0
-                    text: root.showGuide ? qsTr("Hide field guide") : qsTr("Show field guide")
-                    iconName: "view-grid"
-                    labelSize: 10
-                    foreground: Appearance.muted
-                    flat: true
-                    checkable: true
-                    checked: root.showGuide
-                    onClicked: root.showGuide = !root.showGuide
-                }
             }
             Flickable {
                 id: viewport
@@ -430,13 +410,6 @@ FocusScope {
                     id: content
                     width: viewport.width
                     spacing: 23
-                    ShortcutGuide {
-                        width: parent.width
-                        visible: root.showGuide && root.placementScope && !root.filter.length && !root.unavailable && !root.catalogLoading
-                        scope: root.scope
-                        accent: root.accent
-                        bindings: root.guideBindings
-                    }
                     ShortcutText {
                         visible: root.scope === "shell" && !root.unavailable && !root.catalogLoading
                         width: parent.width

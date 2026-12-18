@@ -10,6 +10,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## [Unreleased]
 
+### Removed
+
+- phosphor-shell-bar: `AppearancePanel` and `BarLayoutEditor` unused QML panels.
+- phosphor-shell-control-center: `IdleTile` unused quick-settings tile.
+- phosphor-shell-dashboard: `Dashboard`, `FullMap`, `CalendarCell`, `MediaCell`, `DesktopCell`, and the `ShortcutGuide`
+  field guide card on `Cheatsheet`.
+- phosphor-shell-lock: `"Session locked"` state text and lock badge on `LockScreen`.
+- phosphor-shell-picker: legacy `Picker` strip (`Picker`, `CandidateThumb`, `PaletteTile`, and `PickerAction`).
+
 ### Added
 
 - phosphor-service-polkit: `PolkitStore`, `PolkitHot`, `PolkitCold`, `PolkitPhase`, `PolkitRequestData`, and

@@ -1,16 +1,13 @@
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
-# PhosphorShellPicker, the Phosphor.Picker wallpaper and theme strip.
-#
-# The picker tries a palette on the real desktop: hovering a
-# wallpaper candidate runs matugen on it and retints the live PaletteStore
-# for as long as the candidate is hovered; Apply commits, leaving restores.
-# Three C++ types carry the logic (the candidate scan, the debounced retint
-# with its restore snapshot, the preset palettes) and the QML strip is the
-# presentation. Built as one STATIC QML module, the way phosphor-theme
-# compiles its C++ into Phosphor.Theme, so the types register through
-# QML_ELEMENT and the tests link the same target.
+# PhosphorShellPicker, the Phosphor.Picker appearance workspace and wallpaper
+# surface. C++ services handle candidate scanning, debounced matugen retinting
+# with restore snapshots, preset palettes, and the appearance library, while
+# the QML types provide AppearanceWorkspace and WallpaperSurface. Built as one
+# STATIC QML module, the way phosphor-theme compiles its C++ into
+# Phosphor.Theme, so the types register through QML_ELEMENT and the tests link
+# the same target.
 
 cmake_minimum_required(VERSION 3.16)
 
@@ -81,11 +78,6 @@ set(_phosphor_picker_qml_files
     qml/Phosphor/Picker/LookToggle.qml
     qml/Phosphor/Picker/LookImage.qml
     qml/Phosphor/Picker/LookScene.qml
-
-    qml/Phosphor/Picker/Picker.qml
-    qml/Phosphor/Picker/CandidateThumb.qml
-    qml/Phosphor/Picker/PaletteTile.qml
-    qml/Phosphor/Picker/PickerAction.qml
     qml/Phosphor/Picker/WallpaperSurface.qml
 )
 

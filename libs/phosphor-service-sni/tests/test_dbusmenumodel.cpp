@@ -26,7 +26,7 @@ private Q_SLOTS:
     {
         DBusMenuModel m;
         const auto roles = m.roleNames();
-        // Public contract: QML's TrayMenuPopup binds these names.
+        // Public contract: QML's TrayMenu binds these names.
         // `itemType` / `itemEnabled` / `itemVisible` rather than the
         // plain forms so the QML delegate Item doesn't shadow
         // QQuickItem's FINAL `visible` and Q_PROPERTY `enabled`.

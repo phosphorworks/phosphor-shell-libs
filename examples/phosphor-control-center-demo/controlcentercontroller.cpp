@@ -5,13 +5,10 @@
 
 #include "QmlComponentTileFactory.h"
 
-#include <PhosphorServiceIdle/IdleService.h>
-
 #include <QDebug>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QStringLiteral>
-#include <QVariant>
 #include <QVariantMap>
 
 #include <memory>
@@ -25,7 +22,7 @@ namespace {
 const QString kModule = QStringLiteral("Phosphor.ControlCenter");
 }
 
-ControlCenterController::ControlCenterController(PhosphorServiceIdle::IdleService* idleService, QObject* parent)
+ControlCenterController::ControlCenterController(QObject* parent)
     : QObject(parent)
 {
     // Nothing enforces capabilities yet, but they are declared so the built-ins exercise the same
@@ -38,14 +35,12 @@ ControlCenterController::ControlCenterController(PhosphorServiceIdle::IdleServic
     };
 
     // Order here is the order they appear in the grid. The two sliders sit
-    // last because they span the full width, so the three half-width
+    // last because they span the full width, so the two half-width
     // toggles pack cleanly above them.
     reg(QStringLiteral("network"), QStringLiteral("Wi-Fi"), QStringLiteral("NetworkTile"),
         QStringLiteral("network.write"));
     reg(QStringLiteral("bluetooth"), QStringLiteral("Bluetooth"), QStringLiteral("BluetoothTile"),
         QStringLiteral("bluetooth.write"));
-    reg(QStringLiteral("idle"), QStringLiteral("Keep awake"), QStringLiteral("IdleTile"),
-        QStringLiteral("idle.inhibit"), QVariantMap{{QStringLiteral("service"), QVariant::fromValue(idleService)}});
     reg(QStringLiteral("audio"), QStringLiteral("Volume"), QStringLiteral("AudioTile"), QStringLiteral("audio.write"));
     reg(QStringLiteral("brightness"), QStringLiteral("Brightness"), QStringLiteral("BrightnessTile"),
         QStringLiteral("brightness.write"));

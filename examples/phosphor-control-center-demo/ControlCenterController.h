@@ -13,10 +13,6 @@ QT_BEGIN_NAMESPACE
 class QQuickItem;
 QT_END_NAMESPACE
 
-namespace PhosphorServiceIdle {
-class IdleService;
-}
-
 namespace PhosphorControlCenterDemo {
 
 // QML-exposed provider for ControlCenter. Owns a
@@ -33,11 +29,7 @@ class ControlCenterController : public QObject
     Q_PROPERTY(QStringList tileIds READ tileIds CONSTANT)
 
 public:
-    // `idleService` is handed to IdleTile as an initial property. Passing
-    // the shell's own service rather than letting the tile construct one
-    // matters: a tile-owned IdleService would arm a second, independent
-    // idle ladder, and inhibiting one would not inhibit the other.
-    explicit ControlCenterController(PhosphorServiceIdle::IdleService* idleService, QObject* parent = nullptr);
+    explicit ControlCenterController(QObject* parent = nullptr);
     ~ControlCenterController() override;
 
     [[nodiscard]] QStringList tileIds() const;
