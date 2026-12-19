@@ -291,7 +291,9 @@ FocusScope {
                             previews: root.previews
                             width: row.width
                             onDismissRequested: root.backend.dismiss(row.payload.id)
-                            onPauseRequested: paused => root.backend.setExpiryPaused(row.payload.id, paused)
+                            // One holder key for every center: a shell shows
+                            // one at a time.
+                            onPauseRequested: paused => root.backend.setExpiryPaused(row.payload.id, paused, "center")
                         }
                     }
                     Component {

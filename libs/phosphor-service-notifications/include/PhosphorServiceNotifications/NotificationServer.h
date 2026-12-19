@@ -96,8 +96,14 @@ public:
     Q_INVOKABLE void invokeAction(uint id, const QString& actionKey, const QString& activationToken = QString());
     /// KDE inline-reply extension; only advertised actions accept replies.
     Q_INVOKABLE bool reply(uint id, const QString& text);
-    /// Preserve the remaining lifetime while a surface is being read/edited.
-    Q_INVOKABLE void setExpiryPaused(uint id, bool paused);
+    /// Preserve the remaining lifetime of @p id while @p holder needs it, for
+    /// example while a surface is read or edited. Each holder pauses and
+    /// resumes on its own: the expiry stays paused while any holder holds it.
+    /// A second pause by the same holder changes nothing, and one resume by
+    /// it lets go. A close forgets the holders of the notification.
+    Q_INVOKABLE void setExpiryPaused(uint id, bool paused, const QString& holder);
+    /// How many holders pause the expiry of @p id now.
+    [[nodiscard]] Q_INVOKABLE int pauseHolderCount(uint id) const;
 
 public Q_SLOTS:
     // org.freedesktop.Notifications, forwarded here by the transport adaptor.

@@ -12,6 +12,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-service-notifications: a surface that resumes the expiry of a notification no longer ends a pause that
+  another holder still holds.
+- phosphor-service-notifications: `NotificationServer` keeps a `desktop-entry` hint only when it is a desktop file ID
+  (1 to 255 bytes of letters, digits, `.`, `_` and `-`), without a trailing `.desktop`. Any program on the session
+  bus sets the hint, and consumers pass it on.
 - phosphor-shell-bar: `FocusedApp` resolves full-color desktop app icons through `AppRegistry` and `Kirigami.Icon` with
   a `Design.Icon` fallback.
 - phosphor-shell-launcher: `Launcher` and `LauncherResultRow` render app, pinned tile, and window icons without
@@ -152,6 +157,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-service-notifications: `NotificationServer::setExpiryPaused()` takes a holder key, with no default. Each
+  holder pauses and resumes the expiry on its own, and the expiry stays paused while any holder holds it.
+  `pauseHolderCount()` reports the holders of a notification. `ToastHost` and `NotificationCenter` pause as the `toast`
+  and `center` holders. Its signature changed, so the ABI breaks. Rebuild code that uses `NotificationServer`.
 - phosphor-shell: `WorkspaceListModel` and `Workspaces` add `m_canRemove`, `m_reloadGeneration`, and
   `m_canCreateWorkspace` data members, breaking ABI. Rebuild code that links `PhosphorShell`.
 - phosphor-shell-dashboard: `StageOverview` and `StageBackdrop` dim the full screen behind the schematic preview without

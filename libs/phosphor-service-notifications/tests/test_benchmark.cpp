@@ -287,17 +287,17 @@ void NotificationsBenchmark::benchmarkPauseResumeBatch()
 
     // Warm up.
     for (uint id : ids)
-        server->setExpiryPaused(id, true);
+        server->setExpiryPaused(id, true, QStringLiteral("reader"));
     for (uint id : ids)
-        server->setExpiryPaused(id, false);
+        server->setExpiryPaused(id, false, QStringLiteral("reader"));
 
     {
         AllocScope allocs;
         const auto t0 = std::chrono::steady_clock::now();
         for (uint id : ids)
-            server->setExpiryPaused(id, true);
+            server->setExpiryPaused(id, true, QStringLiteral("reader"));
         for (uint id : ids)
-            server->setExpiryPaused(id, false);
+            server->setExpiryPaused(id, false, QStringLiteral("reader"));
         const auto t1 = std::chrono::steady_clock::now();
         const auto us = std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
         logBench("pauseResumeBatch", kBatchSize, static_cast<long long>(us), allocs);
@@ -305,9 +305,9 @@ void NotificationsBenchmark::benchmarkPauseResumeBatch()
 
     QBENCHMARK {
         for (uint id : ids)
-            server->setExpiryPaused(id, true);
+            server->setExpiryPaused(id, true, QStringLiteral("reader"));
         for (uint id : ids)
-            server->setExpiryPaused(id, false);
+            server->setExpiryPaused(id, false, QStringLiteral("reader"));
     }
     QCOMPARE(server->store().liveCount(), static_cast<uint32_t>(kBatchSize));
     QCOMPARE(server->store().activeExpiryCount(), static_cast<uint32_t>(kBatchSize));

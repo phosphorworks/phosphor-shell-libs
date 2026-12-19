@@ -142,9 +142,12 @@ Item {
             backend: host.backend
             previews: host.previews
             decoration: host.decoration
+            // One holder key for every ToastHost: a shell shows one at a
+            // time. A shell that showed two for one id at once would give
+            // each a key of its own.
             onPauseRequested: paused => {
                 if (host.backend && payload.managed)
-                    host.backend.setExpiryPaused(toastId, paused);
+                    host.backend.setExpiryPaused(toastId, paused, "toast");
             }
             onDismissed: {
                 if (host.backend && payload.managed)
