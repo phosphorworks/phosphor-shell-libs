@@ -15,9 +15,11 @@
 #include <QDBusMessage>
 #include <QDateTime>
 #include <QElapsedTimer>
+#include <QHash>
 #include <QLoggingCategory>
 #include <QMetaMethod>
 #include <QPointer>
+#include <QStringList>
 #include <QTimer>
 #include <QUrl>
 
@@ -26,10 +28,31 @@
 #include <cstddef>
 #include <limits>
 #include <memory_resource>
+#include <utility>
 #include <vector>
 
 namespace {
 constexpr auto kServiceName = "org.freedesktop.Notifications";
+
+/// The desktop file ID that a `desktop-entry` hint names, without a trailing
+/// ".desktop", or empty when the hint is not one: 1 to 255 bytes of
+/// [A-Za-z0-9._-]. Any program on the session bus sets the hint, and
+/// consumers pass it on, for example as the app ID of an activation request.
+QString desktopFileId(QString hint)
+{
+    if (hint.endsWith(QLatin1String(".desktop")))
+        hint.chop(8);
+    if (hint.isEmpty() || hint.size() > 255)
+        return {};
+    for (const QChar c : std::as_const(hint)) {
+        const char16_t u = c.unicode();
+        const bool allowed = (u >= u'a' && u <= u'z') || (u >= u'A' && u <= u'Z') || (u >= u'0' && u <= u'9')
+            || u == u'.' || u == u'_' || u == u'-';
+        if (!allowed)
+            return {};
+    }
+    return hint;
+}
 constexpr auto kObjectPath = "/org/freedesktop/Notifications";
 
 // GetServerInformation fields. The version tracks the library VERSION; the spec
@@ -141,6 +164,9 @@ public:
     QElapsedTimer clock;
     QTimer expiryTimer;
     int64_t armedDeadlineMs = NotificationStore::kNoDeadline;
+    // The holders that pause the expiry of each id. Only paused ids have an
+    // entry, and a close removes it.
+    QHash<uint, QStringList> pauseHolders;
     bool inExpirySweep = false;
 
     // Slot-indexed table of lazily materialized Notification QObject facades.
@@ -359,7 +385,7 @@ uint NotificationServer::Notify(const QString& appName, uint replacesId, const Q
         if (const auto it = hints.constFind(QLatin1String("category")); it != hints.cend())
             input.category = it->toString();
         if (const auto it = hints.constFind(QLatin1String("desktop-entry")); it != hints.cend())
-            input.desktopEntry = it->toString();
+            input.desktopEntry = desktopFileId(it->toString());
         if (const auto it = hints.constFind(QLatin1String("resident")); it != hints.cend())
             input.resident = it->toBool();
         if (const auto it = hints.constFind(QLatin1String("transient")); it != hints.cend())
@@ -467,14 +493,32 @@ bool NotificationServer::reply(uint id, const QString& text)
     return true;
 }
 
-void NotificationServer::setExpiryPaused(uint id, bool paused)
+void NotificationServer::setExpiryPaused(uint id, bool paused, const QString& holder)
 {
     const NotificationHandle handle = d->store.findById(id);
     if (!handle.isValid())
         return;
+    bool held = false;
+    if (paused) {
+        QStringList& holders = d->pauseHolders[id];
+        if (!holders.contains(holder))
+            holders.append(holder);
+        held = true;
+    } else if (const auto it = d->pauseHolders.find(id); it != d->pauseHolders.end()) {
+        it->removeAll(holder);
+        held = !it->isEmpty();
+        if (!held)
+            d->pauseHolders.erase(it);
+    }
     const int64_t nowMono = d->clock.elapsed();
-    if (d->store.setExpiryPaused(handle, paused, nowMono))
-        syncExpiryTimer(nowMono, paused ? NotificationStore::kNoDeadline : d->store.deadlineMs(handle));
+    if (d->store.setExpiryPaused(handle, held, nowMono))
+        syncExpiryTimer(nowMono, held ? NotificationStore::kNoDeadline : d->store.deadlineMs(handle));
+}
+
+int NotificationServer::pauseHolderCount(uint id) const
+{
+    const auto it = d->pauseHolders.constFind(id);
+    return it == d->pauseHolders.constEnd() ? 0 : static_cast<int>(it->size());
 }
 
 void NotificationServer::closeInternal(NotificationHandle handle, CloseReason reason)
@@ -483,6 +527,7 @@ void NotificationServer::closeInternal(NotificationHandle handle, CloseReason re
     uint32_t orderIdx = NotificationHandle::kInvalidIndex;
     if (!d->store.beginClose(handle, &id, &orderIdx))
         return;
+    d->pauseHolders.remove(id);
 
     if (!d->inExpirySweep)
         syncExpiryTimer(d->clock.elapsed());

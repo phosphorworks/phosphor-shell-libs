@@ -73,6 +73,11 @@ private Q_SLOTS:
     void replaceUpdatesExpiry();
     void invokeActionUnknownIdIsNoop();
     void pausePreservesLifetimeAndReplacement();
+    void pauseHoldersAreIndependent();
+    void pauseOfAnUnknownIdHoldsNothing();
+    void desktopEntryHintMustBeADesktopFileId_data();
+    void desktopEntryHintMustBeADesktopFileId();
+    void closeForgetsPauseHolders();
     void replyRequiresAnAdvertisedAction();
     void modelSeedsFromServer();
     void modelInsertsOnAdd();
@@ -844,16 +849,84 @@ void NotificationsSmokeTest::pausePreservesLifetimeAndReplacement()
     auto server = makeServer();
     QSignalSpy closed(server.get(), &NotificationServer::NotificationClosed);
     const uint id = server->Notify(QStringLiteral("app"), 0, {}, QStringLiteral("Read me"), {}, {}, {}, 100);
-    server->setExpiryPaused(id, true);
+    server->setExpiryPaused(id, true, QStringLiteral("reader"));
     QTest::qWait(160);
     QCOMPARE(closed.count(), 0);
     server->Notify(QStringLiteral("app"), id, {}, QStringLiteral("Still reading"), {}, {}, {}, 120);
     QTest::qWait(160);
     QCOMPARE(closed.count(), 0);
-    server->setExpiryPaused(id, false);
+    server->setExpiryPaused(id, false, QStringLiteral("reader"));
     QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 1, 1000);
     QCOMPARE(closed.first()[1].toUInt(), 1u);
 }
+
+void NotificationsSmokeTest::pauseHoldersAreIndependent()
+{
+    auto server = makeServer();
+    QSignalSpy closed(server.get(), &NotificationServer::NotificationClosed);
+    const uint id = server->Notify(QStringLiteral("app"), 0, {}, QStringLiteral("Read me"), {}, {}, {}, 100);
+    server->setExpiryPaused(id, true, QStringLiteral("surface"));
+    server->setExpiryPaused(id, true, QStringLiteral("activation"));
+    // One holder lets go: the other still holds the pause.
+    server->setExpiryPaused(id, false, QStringLiteral("activation"));
+    QTest::qWait(160);
+    QCOMPARE(closed.count(), 0);
+    QVERIFY(server->store().isPaused(server->store().findById(id)));
+    // A holder that asks twice still lets go with one call.
+    server->setExpiryPaused(id, true, QStringLiteral("surface"));
+    server->setExpiryPaused(id, false, QStringLiteral("surface"));
+    QVERIFY(!server->store().isPaused(server->store().findById(id)));
+    QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 1, 1000);
+}
+
+void NotificationsSmokeTest::pauseOfAnUnknownIdHoldsNothing()
+{
+    auto server = makeServer();
+    server->setExpiryPaused(12345, true, QStringLiteral("surface"));
+    QCOMPARE(server->pauseHolderCount(12345), 0);
+}
+
+void NotificationsSmokeTest::desktopEntryHintMustBeADesktopFileId_data()
+{
+    QTest::addColumn<QString>("hint");
+    QTest::addColumn<QString>("expected");
+    QTest::newRow("desktop file ID") << QStringLiteral("org.example.App") << QStringLiteral("org.example.App");
+    QTest::newRow("with .desktop") << QStringLiteral("org.example.App.desktop") << QStringLiteral("org.example.App");
+    QTest::newRow("longest") << QString(255, QLatin1Char('a')) << QString(255, QLatin1Char('a'));
+    QTest::newRow("one too long") << QString(256, QLatin1Char('a')) << QString();
+    QTest::newRow("too long") << QString(5000, QLatin1Char('a')) << QString();
+    QTest::newRow("path") << QStringLiteral("../evil") << QString();
+    QTest::newRow("space") << QStringLiteral("org.example App") << QString();
+    QTest::newRow("only .desktop") << QStringLiteral(".desktop") << QString();
+}
+
+void NotificationsSmokeTest::desktopEntryHintMustBeADesktopFileId()
+{
+    QFETCH(QString, hint);
+    QFETCH(QString, expected);
+    auto server = makeServer();
+    Notification* added = nullptr;
+    connect(server.get(), &NotificationServer::notificationAdded, this, [&added](Notification* n) {
+        added = n;
+    });
+    server->Notify(QStringLiteral("app"), 0, {}, QStringLiteral("s"), {}, {}, {{QStringLiteral("desktop-entry"), hint}},
+                   0);
+    QVERIFY(added != nullptr);
+    QCOMPARE(added->desktopEntry(), expected);
+}
+
+void NotificationsSmokeTest::closeForgetsPauseHolders()
+{
+    auto server = makeServer();
+    const uint first = server->Notify(QStringLiteral("app"), 0, {}, QStringLiteral("a"), {}, {}, {}, 0);
+    server->setExpiryPaused(first, true, QStringLiteral("surface"));
+    server->CloseNotification(first);
+    QCOMPARE(server->pauseHolderCount(first), 0);
+    // A holder that lets go after the close changes nothing.
+    server->setExpiryPaused(first, false, QStringLiteral("surface"));
+    QCOMPARE(server->pauseHolderCount(first), 0);
+}
+
 void NotificationsSmokeTest::replyRequiresAnAdvertisedAction()
 {
     auto server = makeServer();
