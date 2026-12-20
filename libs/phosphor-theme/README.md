@@ -30,9 +30,12 @@ in sync with matugen output, user-edited JSON and in-process producers.
 | `PhosphorTheme::IThemeService`    | Abstract service. Methods are `palette()`, `token()`, `loadFromJson()`, `loadFromFile()`, `applyTokens()`, `resetToDefaults()` |
 | `PhosphorTheme::TokenNames`       | `constexpr` token name strings. Covers the 50 Material 3 roles (`MaterialRoles` lists them), the status ramp and the brand-gradient stops |
 | `PhosphorTheme::PaletteStore`     | Concrete `IThemeService` with built-in dark defaults, JSON parsing, file watching, and QML singleton registration |
-| `PhosphorTheme::MatugenRunner`    | `QProcess` wrapper around `matugen image <wp> --json hex`. Emits `paletteReady(tokens, wallpaper)` and `failed(wp, reason)` |
+| `PhosphorTheme::MatugenRunner`    | `QProcess` wrapper around `matugen image <wp> --json hex --type scheme-<type>`. Emits `schemeReady(modes, wallpaper)` with the dark and the light roles, `paletteReady(tokens, wallpaper)` and `failed(wp, reason)` |
+| `PhosphorTheme::AppearanceStore`  | The appearance settings of the shell. `roles` is the one source of the shell colors: the Material roles of the palette and the four stops. `backdropLuminance` is the mean luminance of the wallpaper |
+| `PhosphorTheme::WallpaperScheme`  | The scheme of a wallpaper: the colorfulness and luminance of an image, the `auto` choice of the scheme type, the surface tint of the grounds at a fixed tone, and the glass color that keeps its lightness over the wallpaper |
 | `PhosphorTheme::TemplateEngine`   | Static renderer for `{{token[.field]}}` substitution. Supports the `hex`, `hexa`, `r`, `g`, `b`, `alpha`, `rgb`, and `rgba` field variants |
-| `Phosphor.Theme.Theme`            | QML singleton. Color tokens by name such as `Theme.primary`, `Theme.on_surface`, `Theme.brand_stop_0`. Bindings re-evaluate on `paletteChanged` |
+| `Phosphor.Theme.Theme`            | QML singleton. Color tokens by name such as `Theme.primary`, `Theme.on_surface`, `Theme.brand_stop_0`. The roles of `AppearanceStore` replace the tokens of the same name. Bindings re-evaluate on `paletteChanged` |
+| `Phosphor.Theme.Appearance`       | QML singleton. The resolved look: the grounds, the accent, `glassSurface`, and the status colors `danger`, `success` and `warning` |
 | `Phosphor.Theme.Tokens`           | Non-color tokens. Spacing, radius, elevation, typography |
 | `Phosphor.Theme.Motion`           | M3 duration tokens plus bezier easing curves named `standard`, `emphasized`, `decelerated`, `accelerated` |
 | `Phosphor.Theme.StateLayer`       | Interactive-state opacities. Properties are `hover`, `focus`, `pressed`, `dragged`, `disabled_content`, `disabled_container` |

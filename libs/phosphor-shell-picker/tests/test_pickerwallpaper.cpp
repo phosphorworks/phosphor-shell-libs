@@ -7,6 +7,7 @@
 // AppearancePalettes loading a fixture palette library.
 
 #include <PhosphorShell/PanelWindow.h>
+#include <PhosphorTheme/AppearanceStore.h>
 #include <PhosphorShellPicker/ThemePresets.h>
 #include <PhosphorPaths/SuiteDirectories.h>
 
@@ -114,6 +115,75 @@ private Q_SLOTS:
         QVERIFY(presets->presets().first().toMap().value(QStringLiteral("builtIn")).toBool());
         QVERIFY(!presets->presets().last().toMap().value(QStringLiteral("builtIn")).toBool());
         QVERIFY2(warnings.isEmpty(), "palette browser emitted QML warnings");
+    }
+
+    // The swatches of the wallpaper page are the colors that the shell takes
+    // from the shown wallpaper: the stops of the shell when it uses the
+    // matugen palette of that wallpaper, else the roles of that palette.
+    void wallpaperSwatchesAreTheStopsOfItsScheme()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("wall.png"));
+        QImage image(32, 32, QImage::Format_RGB32);
+        image.fill(QColor(QStringLiteral("#285e31")));
+        QVERIFY(image.save(path));
+        auto* store = PhosphorTheme::AppearanceStore::create(nullptr, nullptr);
+        const QVariantMap tokens{{QStringLiteral("background"), QStringLiteral("#0f1416")},
+                                 {QStringLiteral("primary"), QStringLiteral("#85d2e7")},
+                                 {QStringLiteral("secondary"), QStringLiteral("#b2cbd3")},
+                                 {QStringLiteral("tertiary"), QStringLiteral("#bfc4eb")},
+                                 {QStringLiteral("source_color"), QStringLiteral("#4c8b9b")},
+                                 {QStringLiteral("on_surface"), QStringLiteral("#dee3e5")}};
+        auto values = store->values();
+        values[QStringLiteral("wallpapers")] = QVariantMap{
+            {QString(), QVariantMap{{QStringLiteral("path"), path}, {QStringLiteral("fit"), QStringLiteral("fill")}}}};
+        values[QStringLiteral("palette")] = QStringLiteral("wallpaper");
+        values[QStringLiteral("wallpaperColors")] = QVariantList{QStringLiteral("#ff0000"), QStringLiteral("#00ff00"),
+                                                                 QStringLiteral("#0000ff"), QStringLiteral("#ffff00")};
+        values[QStringLiteral("wallpaperPalette")] =
+            QVariantMap{{QStringLiteral("dark"), tokens},
+                        {QStringLiteral("light"), tokens},
+                        {QStringLiteral("path"), path},
+                        {QStringLiteral("scheme"), QStringLiteral("auto")},
+                        {QStringLiteral("type"), QStringLiteral("tonal-spot")}};
+        QVERIFY2(store->setValues(values), qPrintable(store->error()));
+
+        QQmlEngine engine;
+        std::unique_ptr<QObject> page(build(engine,
+                                            "import QtQuick\n"
+                                            "import Phosphor.Theme\n"
+                                            "AppearanceWallpaper {\n"
+                                            "    property var shellStops: Appearance.stops\n"
+                                            "    property string primary: Appearance.primaryWallpaper\n"
+                                            "    width: 900\n"
+                                            "    controller: QtObject {\n"
+                                            "        property string selectedScreen: \"\"\n"
+                                            "        property bool linked: true\n"
+                                            "        property string page: \"\"\n"
+                                            "    }\n"
+                                            "}\n"));
+        QVERIFY(page);
+        const auto check = [&](const QByteArray& expression) {
+            QQmlExpression e(engine.rootContext(), page.get(), QString::fromUtf8(expression));
+            const bool result = e.evaluate().toBool();
+            if (e.hasError())
+                qWarning() << e.error();
+            return result;
+        };
+        QVERIFY(check("colors.length === 4 && colors.every((c, i) => Qt.colorEqual(c, shellStops[i]))"));
+        QVERIFY(check("!Qt.colorEqual(colors[0], \"#ff0000\")"));
+
+        // Another palette shows the roles of the scheme.
+        values[QStringLiteral("palette")] = QStringLiteral("spectrum");
+        QVERIFY(store->setValues(values));
+        QVERIFY(check("Qt.colorEqual(colors[0], \"#85d2e7\") && Qt.colorEqual(colors[3], \"#4c8b9b\")"));
+        QVERIFY(check("primary === \"" + path.toUtf8() + "\""));
+
+        // Without a scheme of this wallpaper, the colors of the image.
+        values[QStringLiteral("wallpaperPalette")] = QVariantMap{};
+        QVERIFY(store->setValues(values));
+        QVERIFY(check("Qt.colorEqual(colors[0], \"#ff0000\")"));
     }
 
     void initTestCase()
