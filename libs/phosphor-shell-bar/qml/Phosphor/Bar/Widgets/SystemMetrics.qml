@@ -23,7 +23,7 @@ AbstractButton {
         radius: 8
         color: root.expanded ? Qt.tint(Appearance.card, Qt.alpha(Appearance.stops[1], 0.1)) : root.hovered ? Appearance.card : Qt.alpha(Appearance.recess, 0.22)
         border.width: root.visualFocus || root.expanded ? 1 : 0
-        border.color: root.visualFocus ? Appearance.text : Appearance.outline
+        border.color: root.visualFocus ? Appearance.focus : Appearance.outline
     }
     contentItem: Item {
         StatsReadout {

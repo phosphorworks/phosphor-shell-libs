@@ -10,6 +10,23 @@ import Phosphor.Widgets
 GridLayout {
     id: root
     required property var controller
+    readonly property var _schemeLabels: ({
+            "auto": qsTr("Automatic"),
+            "tonal-spot": qsTr("Tonal spot"),
+            "content": qsTr("Content"),
+            "vibrant": qsTr("Vibrant"),
+            "expressive": qsTr("Expressive"),
+            "neutral": qsTr("Neutral"),
+            "monochrome": qsTr("Monochrome"),
+            "rainbow": qsTr("Rainbow"),
+            "fruit-salad": qsTr("Fruit salad")
+        })
+    readonly property var _tintLabels: ({
+            "off": qsTr("Off"),
+            "low": qsTr("Low"),
+            "medium": qsTr("Medium"),
+            "high": qsTr("High")
+        })
     columns: width < 640 ? 1 : 2
     columnSpacing: 18
     rowSpacing: 18
@@ -203,7 +220,7 @@ GridLayout {
                     background: Rectangle {
                         radius: 7
                         color: Appearance.settings.palette === source.modelData.id ? Qt.alpha(Appearance.accent, .11) : "transparent"
-                        border.color: source.visualFocus ? Appearance.text : Appearance.settings.palette === source.modelData.id ? Appearance.accent : Appearance.outline
+                        border.color: source.visualFocus ? Appearance.focus : Appearance.settings.palette === source.modelData.id ? Appearance.accent : Appearance.outline
                     }
                     contentItem: Item {
                         Row {
@@ -249,68 +266,25 @@ GridLayout {
                 Layout.preferredWidth: 1
                 label: qsTr("Scheme")
                 setting: "wallpaperScheme"
-                choices: [
-                    {
-                        value: "auto",
-                        label: qsTr("Automatic")
-                    },
-                    {
-                        value: "tonal-spot",
-                        label: qsTr("Tonal spot")
-                    },
-                    {
-                        value: "content",
-                        label: qsTr("Content")
-                    },
-                    {
-                        value: "vibrant",
-                        label: qsTr("Vibrant")
-                    },
-                    {
-                        value: "expressive",
-                        label: qsTr("Expressive")
-                    },
-                    {
-                        value: "neutral",
-                        label: qsTr("Neutral")
-                    },
-                    {
-                        value: "monochrome",
-                        label: qsTr("Monochrome")
-                    },
-                    {
-                        value: "rainbow",
-                        label: qsTr("Rainbow")
-                    },
-                    {
-                        value: "fruit-salad",
-                        label: qsTr("Fruit salad")
-                    }
-                ]
+                // The values come from the store (WallpaperScheme::types()), and only the
+                // labels are here.
+                choices: AppearanceStore.wallpaperSchemes.map(value => ({
+                            value: value,
+                            label: root._schemeLabels[value] ?? value
+                        }))
             }
             LookField {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 label: qsTr("Surface tint")
                 setting: "surfaceTint"
-                choices: [
-                    {
-                        value: "off",
-                        label: qsTr("Off")
-                    },
-                    {
-                        value: "low",
-                        label: qsTr("Low")
-                    },
-                    {
-                        value: "medium",
-                        label: qsTr("Medium")
-                    },
-                    {
-                        value: "high",
-                        label: qsTr("High")
-                    }
-                ]
+                // A neutral or a monochrome scheme keeps its gray grounds, so the tint has
+                // no effect there.
+                enabled: !["neutral", "monochrome"].includes((Appearance.settings.wallpaperPalette || {}).type)
+                choices: AppearanceStore.surfaceTints.map(value => ({
+                            value: value,
+                            label: root._tintLabels[value] ?? value
+                        }))
             }
         }
         RowLayout {
@@ -339,20 +313,26 @@ GridLayout {
                     required property int index
                     readonly property int stop: index - 1
                     readonly property bool chosen: Appearance.settings.focusStop === stop
-                    implicitWidth: 24
+                    implicitWidth: stop < 0 ? 44 : 24
                     implicitHeight: 24
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.checkable: true
+                    Accessible.checked: chosen
                     Accessible.name: stop < 0 ? qsTr("Use the color of the theme for focus") : qsTr("Use color %1 for focus").arg(index)
                     onClicked: AppearanceStore.setValue("focusStop", stop)
                     background: Rectangle {
                         radius: 12
-                        color: focusChoice.stop < 0 ? AppearanceStore.roles.secondary : Appearance.stops[focusChoice.stop]
+                        // The first choice shows the focus of the theme: the effective focus while
+                        // it is chosen, else the secondary role that it starts from.
+                        color: focusChoice.stop >= 0 ? Appearance.stops[focusChoice.stop] : focusChoice.chosen ? Appearance.focus : AppearanceStore.roles.secondary ?? Appearance.accent
                         border.width: focusChoice.visualFocus || focusChoice.chosen ? 2 : 0
                         border.color: Appearance.text
                     }
                     contentItem: Text {
-                        text: focusChoice.chosen ? "✓" : focusChoice.stop < 0 ? qsTr("A", "Automatic: the focus color of the theme") : ""
+                        text: focusChoice.chosen ? "✓" : focusChoice.stop < 0 ? qsTr("Auto", "Short label on a small swatch: the focus color follows the theme") : ""
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
+                        font.pixelSize: 10
                         color: Appearance.recess
                     }
                 }
@@ -400,7 +380,7 @@ GridLayout {
                     background: Rectangle {
                         radius: 7
                         color: "transparent"
-                        border.color: material.visualFocus ? Appearance.text : Appearance.settings.material === material.modelData.id ? Appearance.accent : Appearance.outline
+                        border.color: material.visualFocus ? Appearance.focus : Appearance.settings.material === material.modelData.id ? Appearance.accent : Appearance.outline
                     }
                     contentItem: Item {
                         Rectangle {

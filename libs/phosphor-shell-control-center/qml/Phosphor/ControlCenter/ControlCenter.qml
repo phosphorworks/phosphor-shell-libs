@@ -436,7 +436,7 @@ FocusScope {
                                     radius: 9
                                     color: serviceButton.service.selected ? Qt.tint(Appearance.recess, Qt.alpha(Appearance.stops[2], 0.14)) : serviceButton.hovered ? Qt.tint(Appearance.recess, Qt.alpha(Appearance.stops[1], 0.08)) : Appearance.recess
                                     border.width: 1
-                                    border.color: serviceButton.visualFocus ? Appearance.text : Appearance.outline
+                                    border.color: serviceButton.visualFocus ? Appearance.focus : Appearance.outline
                                 }
                                 contentItem: RowLayout {
                                     spacing: 9

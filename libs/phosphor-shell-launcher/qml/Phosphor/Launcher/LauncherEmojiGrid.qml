@@ -62,8 +62,8 @@ Item {
     }
     readonly property int cellHeight: Appearance.compact ? 38 : 44
     readonly property list<string> toneNames: [qsTr("Default tone"), qsTr("Light tone"), qsTr("Medium-light tone"), qsTr("Medium tone"), qsTr("Medium-dark tone"), qsTr("Dark tone")]
-    readonly property color successFill: Qt.alpha(Theme.success, 0.2)
-    readonly property color successText: Appearance.light ? Theme.success : Theme.success_bright
+    readonly property color successFill: Qt.alpha(Appearance.success, 0.2)
+    readonly property color successText: Appearance.success
 
     function resetBrowse(): void {
         category = "recent";

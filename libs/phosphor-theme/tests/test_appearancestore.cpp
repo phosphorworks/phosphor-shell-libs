@@ -556,6 +556,10 @@ private Q_SLOTS:
         QTest::newRow("fourth stop") << QVariant(3) << 3;
         QTest::newRow("out of range") << QVariant(7) << -1;
         QTest::newRow("not a number") << QVariant(QStringLiteral("cyan")) << -1;
+        QTest::newRow("not whole") << QVariant(2.5) << -1;
+        QTest::newRow("wraps an int") << QVariant(qlonglong(4294967298LL)) << -1;
+        QTest::newRow("too large") << QVariant(1e20) << -1;
+        QTest::newRow("negative") << QVariant(-2) << -1;
     }
     void upgradeMovesTheAccentChoiceToTheFocusChoice()
     {
@@ -616,6 +620,13 @@ private Q_SLOTS:
         QVERIFY(store.setValue(QStringLiteral("palette"), QStringLiteral("wallpaper")));
         QVERIFY(store.setValue(QStringLiteral("material"), QStringLiteral("solid")));
         QVERIFY(store.setValue(QStringLiteral("surfaceTint"), QStringLiteral("low")));
+        const auto wallpapers = [&dir](const QString& name) {
+            return QVariantMap{{QString(),
+                                QVariantMap{{QStringLiteral("path"), dir.filePath(name)},
+                                            {QStringLiteral("fit"), QStringLiteral("fill")}}}};
+        };
+        QVERIFY(store.setValue(QStringLiteral("wallpapers"), wallpapers(QStringLiteral("w.png"))));
+        QCOMPARE(store.primaryWallpaper(), dir.filePath(QStringLiteral("w.png")));
         QSignalSpy changed(&store, &AppearanceStore::changed);
         QVERIFY(store.setValue(QStringLiteral("wallpaperPalette"),
                                QVariantMap{{QStringLiteral("dark"), dark},
@@ -647,8 +658,25 @@ private Q_SLOTS:
         QCOMPARE(store.roles().value(QStringLiteral("surface_container")).value<QColor>(),
                  QColor(QStringLiteral("#1b2022")));
 
+        // The roles count only for the wallpaper and the scheme setting that
+        // made them: for another wallpaper (a new one while matugen runs, or
+        // one that it cannot read), the shell uses the ramp.
+        QVERIFY(store.setValue(QStringLiteral("wallpapers"), wallpapers(QStringLiteral("other.png"))));
+        QVERIFY(store.roles().value(QStringLiteral("surface_container")).value<QColor>()
+                != QColor(QStringLiteral("#1b2022")));
+        QVERIFY(store.roles().value(QStringLiteral("primary")).value<QColor>() != QColor(QStringLiteral("#85d2e7")));
+        QVERIFY(store.setValue(QStringLiteral("wallpapers"), wallpapers(QStringLiteral("w.png"))));
+        QCOMPARE(store.roles().value(QStringLiteral("primary")).value<QColor>(), QColor(QStringLiteral("#85d2e7")));
+        QVERIFY(store.setValue(QStringLiteral("wallpaperScheme"), QStringLiteral("vibrant")));
+        QVERIFY(store.roles().value(QStringLiteral("primary")).value<QColor>() != QColor(QStringLiteral("#85d2e7")));
+        QVERIFY(store.setValue(QStringLiteral("wallpaperScheme"), QStringLiteral("auto")));
+
         // The light material reads the light mode.
+        QVERIFY(!store.light());
+        QCOMPARE(store.roles().value(QStringLiteral("dark")), QVariant(true));
         QVERIFY(store.setValue(QStringLiteral("material"), QStringLiteral("light")));
+        QVERIFY(store.light());
+        QCOMPARE(store.roles().value(QStringLiteral("dark")), QVariant(false));
         QCOMPARE(store.roles().value(QStringLiteral("primary")).value<QColor>(), QColor(QStringLiteral("#00687a")));
 
         // Without matugen roles, the wallpaper palette is the ramp of the
@@ -657,6 +685,122 @@ private Q_SLOTS:
         const auto ramp = store.roles();
         QVERIFY(store.setValue(QStringLiteral("surfaceTint"), QStringLiteral("off")));
         QCOMPARE(store.roles(), ramp);
+    }
+    // A bad value in the file (a hand edit, or a cache of another version)
+    // costs only that value. matugen's own spelling of a type counts.
+    void aBadValueInTheFileCostsOnlyThatValue()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        const QVariantMap tokens{{QStringLiteral("primary"), QStringLiteral("#85d2e7")}};
+        const QJsonObject settings{
+            {QStringLiteral("radius"), 20},
+            {QStringLiteral("edge"), QStringLiteral("bottom")},
+            {QStringLiteral("wallpaperScheme"), QStringLiteral("scheme-Tonal-Spot")},
+            {QStringLiteral("surfaceTint"), QStringLiteral("Medium")},
+            {QStringLiteral("focusStop"), 4},
+            {QStringLiteral("wallpaperPalette"),
+             QJsonObject::fromVariantMap({{QStringLiteral("dark"), tokens},
+                                          {QStringLiteral("light"), tokens},
+                                          {QStringLiteral("path"), QStringLiteral("/w/a.png")},
+                                          {QStringLiteral("scheme"), QStringLiteral("auto")},
+                                          {QStringLiteral("type"), QStringLiteral("vibrant")},
+                                          {QStringLiteral("extra"), 1}})},
+        };
+        {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(
+                QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("settings"), settings}})
+                    .toJson());
+        }
+        AppearanceStore store(path);
+        QVERIFY2(store.error().isEmpty(), qPrintable(store.error()));
+        QCOMPARE(store.values().value(QStringLiteral("radius")).toInt(), 20);
+        QCOMPARE(store.values().value(QStringLiteral("edge")).toString(), QStringLiteral("bottom"));
+        QCOMPARE(store.values().value(QStringLiteral("wallpaperScheme")).toString(), QStringLiteral("tonal-spot"));
+        QCOMPARE(store.values().value(QStringLiteral("surfaceTint")).toString(), QStringLiteral("medium"));
+        QCOMPARE(store.values().value(QStringLiteral("focusStop")).toInt(), -1);
+        QCOMPARE(store.values().value(QStringLiteral("wallpaperPalette")).toMap(), QVariantMap{});
+        // A library palette is checked with its name and tokens.
+        const QJsonObject library{
+            {QStringLiteral("palette"), QStringLiteral("library")},
+            {QStringLiteral("libraryPaletteName"), QStringLiteral("Mine")},
+            {QStringLiteral("libraryPalette"),
+             QJsonObject{{QStringLiteral("surface"), QStringLiteral("#101010")},
+                         {QStringLiteral("primary"), QStringLiteral("#ff6633")}}},
+            {QStringLiteral("radius"), 99},
+        };
+        {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            file.write(QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("settings"), library}})
+                           .toJson());
+        }
+        AppearanceStore withLibrary(path);
+        QCOMPARE(withLibrary.values().value(QStringLiteral("palette")).toString(), QStringLiteral("library"));
+        // A library palette has no mode: its background decides it.
+        QCOMPARE(withLibrary.roles().value(QStringLiteral("dark")), QVariant(true));
+        QVERIFY(!withLibrary.light());
+        QCOMPARE(withLibrary.values().value(QStringLiteral("radius")),
+                 AppearanceStore::defaults().value(QStringLiteral("radius")));
+    }
+    // A file that is not a settings document stays as it is: a write would
+    // put the defaults over every choice of the user.
+    void anUnreadableFileIsNotOverwritten()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        const QByteArray broken = "{\"version\":1,\"settings\":{\"radius\":20,";
+        {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(broken);
+        }
+        AppearanceStore store(path);
+        QVERIFY(!store.error().isEmpty());
+        QVERIFY(!store.setValue(QStringLiteral("radius"), 12));
+        QVERIFY(!store.applyPreset(QStringLiteral("phosphor")));
+        {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), broken);
+        }
+        // When the user removes the file, the store writes again.
+        QVERIFY(QFile::remove(path));
+        QVERIFY(store.setValue(QStringLiteral("radius"), 12));
+        QCOMPARE(AppearanceStore(path).values().value(QStringLiteral("radius")).toInt(), 12);
+    }
+    // The roles change, and the theme computes its colors again, only when a
+    // color changes.
+    void rolesChangeOnlyWithTheColors()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        QSignalSpy roles(&store, &AppearanceStore::rolesChanged);
+        QSignalSpy backdrop(&store, &AppearanceStore::backdropLuminanceChanged);
+        QVERIFY(store.setValue(QStringLiteral("radius"), 12));
+        QVERIFY(store.setValue(QStringLiteral("edge"), QStringLiteral("bottom")));
+        QCOMPARE(roles.count(), 0);
+        QVERIFY(store.setValue(QStringLiteral("material"), QStringLiteral("light")));
+        QCOMPARE(roles.count(), 1);
+        QCOMPARE(store.roles(), PhosphorTheme::ShellPalette::roles(store.values()));
+        QCOMPARE(backdrop.count(), 0);
+    }
+    // The wallpaper palette and traits that the app makes in the background
+    // are not a change of the user.
+    void derivedValuesDoNotMakeThePreviewDirty()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        QVERIFY(store.beginPreview());
+        QVERIFY(store.setValue(
+            QStringLiteral("wallpaperTraits"),
+            QVariantMap{{QStringLiteral("path"), QStringLiteral("/w/a.png")}, {QStringLiteral("luminance"), 0.25}}));
+        QVERIFY(!store.dirty());
+        QVERIFY(store.setValue(QStringLiteral("radius"), 12));
+        QVERIFY(store.dirty());
+        store.endPreview();
     }
     void wallpaperSettingsRejectMalformedValues()
     {

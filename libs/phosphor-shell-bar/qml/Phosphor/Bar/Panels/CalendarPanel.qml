@@ -191,7 +191,7 @@ FocusScope {
                             radius: Appearance.radius * 0.4
                             color: day.selected ? Qt.tint(Appearance.recess, Qt.alpha(Appearance.stops[2], 0.24)) : day.hovered ? Appearance.card : "transparent"
                             border.width: 1
-                            border.color: day.selected || day.visualFocus ? Appearance.text : root.sameDay(day.dateValue, root.today) ? Appearance.accent : "transparent"
+                            border.color: day.visualFocus ? Appearance.focus : day.selected ? Appearance.text : root.sameDay(day.dateValue, root.today) ? Appearance.accent : "transparent"
                         }
                         contentItem: Text {
                             text: day.dateValue.getDate()

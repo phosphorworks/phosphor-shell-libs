@@ -53,7 +53,7 @@ AbstractButton {
         clip: true
         color: root.tabDropTarget ? Qt.tint(root.row ? Appearance.card : Appearance.recess, Qt.alpha(Appearance.accent, StateLayer.dragged)) : root.row ? (root.selected || root.hovered ? Appearance.card : "transparent") : Qt.tint(Appearance.recess, Qt.alpha(root.hue, root.selected ? 0.22 : root.hovered ? 0.2 : 0.12))
         border.width: root.tabDropTarget ? 2 : root.row ? (root.visualFocus ? 1 : 0) : 1
-        border.color: root.tabDropTarget ? Appearance.accent : root.selected || root.visualFocus ? Appearance.text : Qt.alpha(root.hue, 0.44)
+        border.color: root.tabDropTarget ? Appearance.accent : root.visualFocus ? Appearance.focus : root.selected ? Appearance.text : Qt.alpha(root.hue, 0.44)
         Rectangle {
             id: previewMask
             anchors.fill: previewLayer

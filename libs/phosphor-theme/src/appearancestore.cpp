@@ -287,6 +287,7 @@ AppearanceStore::AppearanceStore(const QString& path, QObject* parent)
     , m_path(path)
     , m_values(defaults())
 {
+    refreshDerived();
     if (path.isEmpty())
         return;
     m_previewLock = std::make_unique<QLockFile>(path + QStringLiteral(".preview.lock"));
@@ -298,14 +299,16 @@ AppearanceStore::AppearanceStore(const QString& path, QObject* parent)
         fail(file.errorString());
         return;
     }
-    const auto root = QJsonDocument::fromJson(file.read(65537)).object();
     QVariantMap loaded;
-    if (root.value(QStringLiteral("version")).toInt() != 1 || !root.value(QStringLiteral("settings")).isObject()
-        || !validate(upgrade(root.value(QStringLiteral("settings")).toObject().toVariantMap()), loaded)) {
+    if (!readDocument(file.read(65537), loaded)) {
+        // The file stays as it is: a write would put defaults over every
+        // choice of the user. write() refuses until the file is readable.
+        m_unreadable = true;
         fail(tr("Invalid appearance settings."));
         return;
     }
     m_values = loaded;
+    refreshDerived();
 }
 AppearanceStore::~AppearanceStore()
 {
@@ -651,8 +654,43 @@ bool AppearanceStore::fail(const QString& error)
     }
     return false;
 }
+bool AppearanceStore::readDocument(const QByteArray& bytes, QVariantMap& result)
+{
+    const auto root = QJsonDocument::fromJson(bytes).object();
+    if (root.value(QStringLiteral("version")).toInt() != 1 || !root.value(QStringLiteral("settings")).isObject())
+        return false;
+    const auto settings = upgrade(root.value(QStringLiteral("settings")).toObject().toVariantMap());
+    if (validate(settings, result))
+        return true;
+    // One bad value (a hand edit, or a cache of an older version) costs only
+    // that value: it takes its default, and the other choices stay.
+    // Each value is checked with the values kept before it, so a value that
+    // needs another one (a library palette needs its name) is checked with it.
+    QVariantMap kept;
+    QVariantMap checked;
+    for (auto it = settings.cbegin(); it != settings.cend(); ++it) {
+        QVariantMap candidate = kept;
+        candidate.insert(it.key(), it.value());
+        if (validate(candidate, checked))
+            kept = std::move(candidate);
+        else
+            qCWarning(lcPhosphorTheme) << "AppearanceStore: the saved value of" << it.key()
+                                       << "is not valid, so it takes its default";
+    }
+    return validate(kept, result);
+}
 bool AppearanceStore::write(const QVariantMap& values)
 {
+    if (m_unreadable) {
+        // A file that is readable again, or that is gone, can be written.
+        QFile file(m_path);
+        QVariantMap ignored;
+        if (file.exists() && (!file.open(QIODevice::ReadOnly) || !readDocument(file.read(65537), ignored)))
+            return fail(tr("The appearance settings file cannot be read, so it is not overwritten. "
+                           "Fix or remove %1.")
+                            .arg(m_path));
+        m_unreadable = false;
+    }
     return writeDocument(m_path, values);
 }
 bool AppearanceStore::writeDocument(const QString& path, const QVariantMap& values)
@@ -686,9 +724,42 @@ void AppearanceStore::publish(const QVariantMap& values)
     for (const QString& key : kGeometryKeys)
         geometry |= m_values.value(key) != values.value(key);
     m_values = values;
+    refreshDerived();
     Q_EMIT changed();
     if (geometry)
         Q_EMIT geometryChanged();
+}
+void AppearanceStore::refreshDerived()
+{
+    auto roles = ShellPalette::roles(m_values);
+    if (roles != m_roles) {
+        m_roles = std::move(roles);
+        m_light = !m_roles.value(QStringLiteral("dark")).toBool();
+        Q_EMIT rolesChanged();
+    }
+    const double luminance = WallpaperScheme::backdropLuminance(m_values);
+    if (luminance != m_backdropLuminance) {
+        m_backdropLuminance = luminance;
+        Q_EMIT backdropLuminanceChanged();
+    }
+    const QString wallpaper = WallpaperScheme::primaryWallpaper(m_values);
+    if (wallpaper != m_primaryWallpaper) {
+        m_primaryWallpaper = wallpaper;
+        Q_EMIT primaryWallpaperChanged();
+    }
+}
+bool AppearanceStore::dirty() const
+{
+    if (!m_editing)
+        return false;
+    static const std::array<QString, 2> kDerived{QStringLiteral("wallpaperPalette"), QStringLiteral("wallpaperTraits")};
+    auto values = m_values;
+    auto saved = m_saved;
+    for (const QString& key : kDerived) {
+        values.remove(key);
+        saved.remove(key);
+    }
+    return values != saved;
 }
 bool AppearanceStore::commit(const QVariantMap& values)
 {
@@ -796,8 +867,9 @@ bool AppearanceStore::setLibraryPalette(const QString& name, const QVariantMap& 
     next[QStringLiteral("libraryPaletteName")] = name.trimmed();
     next[QStringLiteral("libraryPalette")] = colors;
     next[QStringLiteral("followSystemColorScheme")] = false;
+    const QColor ground(colors.value(QStringLiteral("background"), colors.value(QStringLiteral("surface"))).toString());
     next[QStringLiteral("material")] =
-        surface.lightnessF() > .55 ? QStringLiteral("light") : next.value(QStringLiteral("darkMaterial"));
+        ShellPalette::isLightGround(ground) ? QStringLiteral("light") : next.value(QStringLiteral("darkMaterial"));
     return commit(next);
 }
 bool AppearanceStore::setColorMode(const QString& mode, bool systemDark)
@@ -953,12 +1025,32 @@ QVariantMap AppearanceStore::palette() const
 
 QVariantMap AppearanceStore::roles() const
 {
-    return ShellPalette::roles(m_values);
+    return m_roles;
+}
+
+bool AppearanceStore::light() const
+{
+    return m_light;
 }
 
 double AppearanceStore::backdropLuminance() const
 {
-    return WallpaperScheme::backdropLuminance(m_values);
+    return m_backdropLuminance;
+}
+
+QString AppearanceStore::primaryWallpaper() const
+{
+    return m_primaryWallpaper;
+}
+
+QStringList AppearanceStore::wallpaperSchemes()
+{
+    return WallpaperScheme::types();
+}
+
+QStringList AppearanceStore::surfaceTints()
+{
+    return WallpaperScheme::tintLevels();
 }
 
 QVariantMap AppearanceStore::upgrade(QVariantMap settings)
@@ -968,16 +1060,30 @@ QVariantMap AppearanceStore::upgrade(QVariantMap settings)
     // (1), and the choice marks the focus: focusStop. The default becomes
     // "follow the theme" (-1), so a file that kept the default keeps its look.
     static const QString kOld = QStringLiteral("accentIndex");
+    // The scheme types and tint levels are lowercase, without the "scheme-"
+    // of matugen's own spelling. A hand edit in that spelling still counts.
+    for (const QString& key : {QStringLiteral("wallpaperScheme"), QStringLiteral("surfaceTint")}) {
+        const auto value = settings.constFind(key);
+        if (value == settings.constEnd() || value.value().metaType().id() != QMetaType::QString)
+            continue;
+        QString text = value.value().toString().trimmed().toLower();
+        if (text.startsWith(QLatin1String("scheme-")))
+            text = text.mid(7);
+        settings[key] = text;
+    }
     const auto it = settings.constFind(kOld);
     if (it == settings.constEnd())
         return settings;
     const QVariant old = it.value();
     settings.remove(kOld);
     if (!settings.contains(QStringLiteral("focusStop"))) {
+        // Only a whole number from 0 to 3 was a stop.
         const auto type = old.metaType().id();
         const bool number = type == QMetaType::Int || type == QMetaType::Double || type == QMetaType::LongLong;
-        const int index = number ? old.toInt() : 1;
-        settings[QStringLiteral("focusStop")] = index == 1 || index < 0 || index > 3 ? -1 : index;
+        const double value = number ? old.toDouble() : 1;
+        const bool stop = std::isfinite(value) && value == std::floor(value) && value >= 0 && value <= 3;
+        const int index = stop ? int(value) : 1;
+        settings[QStringLiteral("focusStop")] = index == 1 ? -1 : index;
     }
     return settings;
 }

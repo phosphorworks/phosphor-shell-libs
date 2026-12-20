@@ -271,6 +271,12 @@ private Q_SLOTS:
         plain.setAlphaF(float(opacity));
         QCOMPARE(WallpaperScheme::glassSurface(surface, opacity, -1), plain);
         QCOMPARE(WallpaperScheme::glassSurface(surface, 1, backdrop), surface);
+        // No opacity is no surface: the color with alpha 0.
+        for (const double none : {0.0, -0.5}) {
+            const QColor clear = WallpaperScheme::glassSurface(surface, none, backdrop);
+            QCOMPARE(clear.alpha(), 0);
+            QCOMPARE(clear.rgb(), surface.rgb());
+        }
     }
 
     void backdropLuminanceIsOfTheShownWallpaper()

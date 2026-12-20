@@ -69,10 +69,10 @@ TestCase {
         compare(Spectrum.active, stops[1]);
         compare(Spectrum.pending, stops[2]);
         compare(Spectrum.hot, stops[3]);
-        // Focus is white and never a position on the ramp (05 R9).
-        compare(Spectrum.focus, "#ffffff");
-        for (let i = 0; i < stops.length; ++i)
-            verify(Spectrum.focus !== stops[i], "focus is not a hue on the axis");
+        // The focus and the drop target are roles of the theme, not positions on the ramp.
+        compare(Spectrum.focus, Appearance.focus);
+        compare(Spectrum.target, Appearance.target);
+        verify(!Qt.colorEqual(Spectrum.focus, Appearance.accent), "focus is not the accent");
     }
 
     function test_library_palette_updates_named_theme_colors() {

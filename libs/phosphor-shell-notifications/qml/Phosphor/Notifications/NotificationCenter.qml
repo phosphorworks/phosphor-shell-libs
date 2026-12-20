@@ -204,7 +204,7 @@ FocusScope {
                         height: 20
                         radius: 12
                         color: quiet.checked ? Appearance.stops[2] : Appearance.recess
-                        border.color: quiet.visualFocus ? Appearance.text : Appearance.outline
+                        border.color: quiet.visualFocus ? Appearance.focus : Appearance.outline
                         Rectangle {
                             x: quiet.checked ? 17 : 4
                             y: 4

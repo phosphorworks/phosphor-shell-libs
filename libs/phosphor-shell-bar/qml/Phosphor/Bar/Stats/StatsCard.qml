@@ -26,7 +26,7 @@ AbstractButton {
     background: Rectangle {
         radius: Appearance.radius * 0.68
         border.width: 1
-        border.color: root.visualFocus ? Appearance.text : root.alert ? Qt.alpha(Design.Theme.danger, 0.72) : root.hovered ? Qt.alpha(root.tint, 0.55) : root.hero ? Qt.tint(Appearance.outline, Qt.alpha(root.tint, 0.24)) : Appearance.outline
+        border.color: root.visualFocus ? Appearance.focus : root.alert ? Qt.alpha(Design.Theme.danger, 0.72) : root.hovered ? Qt.alpha(root.tint, 0.55) : root.hero ? Qt.tint(Appearance.outline, Qt.alpha(root.tint, 0.24)) : Appearance.outline
         gradient: Gradient {
             GradientStop {
                 position: 0

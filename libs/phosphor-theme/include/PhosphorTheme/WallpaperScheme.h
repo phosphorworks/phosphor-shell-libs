@@ -60,7 +60,8 @@ PHOSPHORTHEME_EXPORT QVariantMap tintGrounds(const QVariantMap& roles, const QSt
 // lightness of the opaque surface. Text keeps its contrast over a light and
 // a dark wallpaper. Where white or black stops the shift, the surface becomes
 // more opaque instead. A backdrop luminance below 0 (not known) returns
-// `surface` at `opacity`, and an opacity of 1 returns `surface`.
+// `surface` at `opacity`. An opacity of 1 returns `surface`, and an opacity of
+// 0 or less returns `surface` with alpha 0.
 PHOSPHORTHEME_EXPORT QColor glassSurface(const QColor& surface, double opacity, double backdropLuminance);
 
 } // namespace WallpaperScheme

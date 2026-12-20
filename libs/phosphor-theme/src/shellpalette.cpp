@@ -211,6 +211,11 @@ QVariantMap tokenRoles(const QVariantMap& tokens)
 
 } // namespace
 
+bool ShellPalette::isLightGround(const QColor& ground)
+{
+    return ground.isValid() && ThemeCore::srgbLuminance(ground.redF(), ground.greenF(), ground.blueF()) >= 0.5;
+}
+
 QString ShellPalette::brandStopName(int index)
 {
     return QStringLiteral("brand_stop_%1").arg(index);
@@ -246,7 +251,8 @@ QVariantMap ShellPalette::withSpectrum(const QVariantMap& tokens)
     return r;
 }
 
-QVariantMap ShellPalette::roles(const QVariantMap& settings)
+namespace {
+QVariantMap colorRoles(const QVariantMap& settings)
 {
     const QString palette = settings.value(QStringLiteral("palette")).toString();
     if (palette == QLatin1String("library")) {
@@ -257,11 +263,17 @@ QVariantMap ShellPalette::roles(const QVariantMap& settings)
         // The roles that matugen gave for the wallpaper, in the mode of the
         // material, with the surface tint of the setting. A neutral or a
         // monochrome scheme keeps its gray grounds: the tint would only add
-        // a hue that the picture does not have. Without the roles (no
-        // matugen), the shell's own ramp of the wallpaper colors.
+        // a hue that the picture does not have. The roles count only for
+        // the wallpaper that is shown and the scheme setting that made them:
+        // while matugen runs for another wallpaper or setting, or when it
+        // cannot, the shell uses its own ramp of the wallpaper colors.
         const auto modes = settings.value(QStringLiteral("wallpaperPalette")).toMap();
         const auto tokens = modes.value(light ? QStringLiteral("light") : QStringLiteral("dark")).toMap();
-        if (!tokens.isEmpty()) {
+        const bool current =
+            modes.value(QStringLiteral("path")).toString() == WallpaperScheme::primaryWallpaper(settings)
+            && modes.value(QStringLiteral("scheme")).toString()
+                == settings.value(QStringLiteral("wallpaperScheme")).toString();
+        if (!tokens.isEmpty() && current) {
             const QString type = modes.value(QStringLiteral("type")).toString();
             const bool gray = type == QLatin1String("neutral") || type == QLatin1String("monochrome");
             return tokenRoles(
@@ -280,6 +292,20 @@ QVariantMap ShellPalette::roles(const QVariantMap& settings)
         r[QStringLiteral("success")] = QColor::fromRgba(light ? 0xFF059669u : 0xFF34D399u);
         r[QStringLiteral("warning")] = QColor::fromRgba(light ? 0xFFB45309u : 0xFFFBBF24u);
     }
+    return r;
+}
+} // namespace
+
+QVariantMap ShellPalette::roles(const QVariantMap& settings)
+{
+    // The roles also give their mode (a bool "dark"): Phosphor.Design's
+    // Theme then reads the role names of that mode, even for a mid-gray
+    // ground. A library palette has no mode, so its background decides.
+    QVariantMap r = colorRoles(settings);
+    const bool library = settings.value(QStringLiteral("palette")).toString() == QLatin1String("library");
+    r[QStringLiteral("dark")] = library
+        ? !isLightGround(r.value(QStringLiteral("background")).value<QColor>())
+        : settings.value(QStringLiteral("material")).toString() != QLatin1String("light");
     return r;
 }
 

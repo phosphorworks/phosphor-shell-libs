@@ -387,7 +387,7 @@ FocusScope {
                     radius: Appearance.radius * 0.7
                     color: workspace.dropTarget ? Qt.tint(Appearance.surface, Qt.alpha(Appearance.accent, StateLayer.dragged)) : Appearance.surface
                     border.width: workspace.dropTarget ? 2 : 1
-                    border.color: workspace.dropTarget ? Spectrum.focus : workspace.isActive || workspace.visualFocus ? Appearance.accent : Appearance.outline
+                    border.color: workspace.dropTarget ? Spectrum.target : workspace.visualFocus ? Appearance.focus : workspace.isActive ? Appearance.accent : Appearance.outline
                     Behavior on border.color {
                         ColorAnimation {
                             duration: Motion.duration_enter
@@ -933,7 +933,7 @@ FocusScope {
         radius: Tokens.radius_s
         color: Qt.tint(Appearance.card, Qt.alpha(previewMiniature.dropAsTab ? Appearance.accent : root.dragHue, StateLayer.dragged))
         border.width: previewMiniature.dropAsTab ? 2 : 1
-        border.color: previewMiniature.dropAsTab ? Appearance.accent : root.dropDesktopIndex >= 0 ? Spectrum.focus : root.dragHue
+        border.color: previewMiniature.dropAsTab ? Appearance.accent : root.dropDesktopIndex >= 0 ? Spectrum.target : root.dragHue
         opacity: 0.92
         Text {
             id: dragGhostLabel

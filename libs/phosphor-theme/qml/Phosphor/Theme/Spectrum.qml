@@ -17,8 +17,10 @@ QtObject {
     readonly property color active: stops[1]
     readonly property color pending: stops[2]
     readonly property color hot: stops[3]
-    // Focus and urgency are white, never a hue (R9).
-    readonly property color focus: Appearance.light ? Appearance.text : "#FFFFFF"
+    // The focus and the drop target are roles of the theme (Appearance.focus and
+    // Appearance.target), not positions on the ramp.
+    readonly property color focus: Appearance.focus
+    readonly property color target: Appearance.target
 
     // Piecewise-linear sample of the ramp at t, clamped to 0..1.
     function at(t) {

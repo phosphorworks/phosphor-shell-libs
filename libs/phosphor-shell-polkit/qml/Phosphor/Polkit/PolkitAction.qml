@@ -24,7 +24,7 @@ Button {
         radius: Appearance.radius * .4
         color: root.primary ? Qt.tint(Appearance.card, Qt.alpha(Appearance.accent, root.hovered ? .38 : .24)) : Qt.alpha(Appearance.card, root.hovered ? 1 : .35)
         border.width: 1
-        border.color: root.visualFocus ? Appearance.text : root.primary ? Qt.tint(Appearance.outline, Qt.alpha(Appearance.accent, .46)) : Appearance.outline
+        border.color: root.visualFocus ? Appearance.focus : root.primary ? Qt.tint(Appearance.outline, Qt.alpha(Appearance.accent, .46)) : Appearance.outline
     }
     contentItem: Text {
         text: root.text
