@@ -8,6 +8,7 @@
 #include "themecore.h"
 #include <QDateTime>
 #include <QDir>
+#include <QRegularExpression>
 #include <QCoreApplication>
 #include <QColor>
 #include <QHash>
@@ -23,6 +24,7 @@
 #include <QLockFile>
 #include <QSet>
 #include <array>
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <utility>
@@ -738,11 +740,34 @@ QString AppearanceStore::settingLabel(const QString& key)
     }
     return label;
 }
+QString AppearanceStore::someNames(const QStringList& names)
+{
+    // The names come from a file: a name that is empty, long or has control
+    // characters shows as a placeholder, and the others are cut at about 40
+    // characters. About three names show, then "and N more".
+    QStringList shown;
+    for (qsizetype i = 0; i < std::min<qsizetype>(names.size(), 3); ++i) {
+        const QString& name = names.at(i);
+        const bool valid =
+            !name.trimmed().isEmpty() && name.size() <= 60 && std::all_of(name.cbegin(), name.cend(), [](QChar c) {
+                return c.isPrint();
+            });
+        if (!valid)
+            shown.append(tr("a name that cannot be shown"));
+        else
+            shown.append(name.size() > 40 ? name.left(39) + QChar(0x2026) : name);
+    }
+    if (names.size() <= 3)
+        return shown.join(QStringLiteral(", "));
+    return tr("%1 and %n more", nullptr, int(names.size() - 3)).arg(shown.join(QStringLiteral(", ")));
+}
 void AppearanceStore::adoptLoad(const QStringList& dropped, const QByteArray& bytes)
 {
+    // Only the state: the caller emits noticeChanged when the notice changed.
     m_dropped = dropped;
     m_original = dropped.isEmpty() ? QByteArray() : bytes;
     m_backup.clear();
+    m_copyError.clear();
     for (const QString& key : dropped) {
         if (defaults().contains(key))
             qCWarning(lcPhosphorTheme) << "AppearanceStore: the saved value of" << key
@@ -751,7 +776,6 @@ void AppearanceStore::adoptLoad(const QStringList& dropped, const QByteArray& by
             qCWarning(lcPhosphorTheme) << "AppearanceStore: the saved setting" << key
                                        << "is not known, so it is left out";
     }
-    Q_EMIT noticeChanged();
 }
 QString AppearanceStore::notice() const
 {
@@ -760,7 +784,11 @@ QString AppearanceStore::notice() const
     QStringList labels;
     for (const QString& key : m_dropped)
         labels.append(settingLabel(key));
-    const QString names = labels.join(QStringLiteral(", "));
+    const QString names = someNames(labels);
+    if (!m_copyError.isEmpty())
+        return tr("Some saved appearance settings are not valid or not known, so they were reset or dropped: %1. "
+                  "A copy of the original file could not be kept (%2), so their saved values are lost.")
+            .arg(names, m_copyError);
     if (m_backup.isEmpty())
         return tr("Some saved appearance settings are not valid or not known, so they were reset or dropped: %1. "
                   "The next change keeps a copy of the file.")
@@ -769,52 +797,69 @@ QString AppearanceStore::notice() const
               "A copy of the original file is %2.")
         .arg(names, m_backup);
 }
+void AppearanceStore::noticeIfChanged(const QString& before)
+{
+    if (notice() != before)
+        Q_EMIT noticeChanged();
+}
 QString AppearanceStore::keepCopy(const QString& path, const QByteArray& bytes, QString* error)
 {
     // A copy of its own for each cleaned load, so a later copy never
-    // replaces one that the user has not seen. The last three stay.
+    // replaces one that the user has not seen. The name holds the time to the
+    // millisecond and a counter, so that the order of the names is the order
+    // of the copies. The last three stay.
     const QFileInfo info(path);
-    const QString stamp = path + u'.' + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
-    QString copyPath = stamp + QStringLiteral(".bak");
-    for (int n = 1; QFileInfo::exists(copyPath); ++n)
-        copyPath = stamp + u'-' + QString::number(n) + QStringLiteral(".bak");
+    const QString stamp =
+        path + u'.' + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz")) + u'-';
+    const auto numbered = [&stamp](int n) {
+        return stamp + QStringLiteral("%1.bak").arg(n, 3, 10, QChar(u'0'));
+    };
+    int n = 0;
+    while (QFileInfo::exists(numbered(n)))
+        ++n;
+    const QString copyPath = numbered(n);
     QSaveFile copy(copyPath);
     if (!copy.open(QIODevice::WriteOnly) || copy.write(bytes) != bytes.size() || !copy.commit()) {
         if (error)
             *error = copy.errorString();
         return {};
     }
+    // Only the copies of this function count: a copy that the user made,
+    // such as appearance.json.mine.bak, stays. The new copy always stays,
+    // also when the clock went back.
+    const QRegularExpression ours(QStringLiteral("^") + QRegularExpression::escape(info.fileName())
+                                  + QStringLiteral("\\.\\d{8}-\\d{6}-\\d{3}-\\d{3,}\\.bak$"));
+    const QString copyName = QFileInfo(copyPath).fileName();
     QDir directory = info.absoluteDir();
-    const auto copies = directory.entryInfoList({info.fileName() + QStringLiteral(".*.bak")}, QDir::Files, QDir::Time);
-    for (qsizetype i = 3; i < copies.size(); ++i)
-        directory.remove(copies.at(i).fileName());
+    QStringList older;
+    for (const QString& name :
+         directory.entryList({info.fileName() + QStringLiteral(".*.bak")}, QDir::Files, QDir::Name | QDir::Reversed)) {
+        if (name != copyName && ours.match(name).hasMatch())
+            older.append(name);
+    }
+    for (qsizetype i = 2; i < older.size(); ++i)
+        directory.remove(older.at(i));
     return copyPath;
 }
 bool AppearanceStore::write(const QVariantMap& values)
 {
     // A mutator loads a file that is readable again before it builds its
     // change (reloadIfRecovered), so only a file that is still unreadable
-    // comes here with the flag.
+    // comes here with the flag. write() emits no signal: the caller emits
+    // after it has published the values.
     if (m_unreadable)
         return fail(unreadableMessage());
-    bool copied = false;
     if (!m_original.isEmpty()) {
-        // A copy that fails stops this save once. The next save goes on
-        // without a copy.
+        // A copy that fails does not stop the save: the notice says that the
+        // dropped values, the only content that the save loses, are lost.
         QString error;
         const QString copy = keepCopy(m_path, std::exchange(m_original, QByteArray()), &error);
         if (copy.isEmpty())
-            return fail(
-                tr("Cannot keep a copy of the appearance settings: %1. Save again to save without a copy.").arg(error));
-        m_backup = copy;
-        copied = true;
+            m_copyError = error.isEmpty() ? tr("unknown error") : error;
+        else
+            m_backup = copy;
     }
-    const bool written = writeDocument(m_path, values);
-    // After the write: a handler of the notice that changes a setting is not
-    // overwritten by it.
-    if (copied)
-        Q_EMIT noticeChanged();
-    return written;
+    return writeDocument(m_path, values);
 }
 AppearanceStore::Recovery AppearanceStore::reloadIfRecovered()
 {
@@ -823,6 +868,7 @@ AppearanceStore::Recovery AppearanceStore::reloadIfRecovered()
     QVariantMap loaded;
     QStringList dropped;
     QByteArray bytes;
+    const QString before = notice();
     switch (readFile(m_path, loaded, &dropped, &bytes)) {
     case FileState::Unreadable:
         fail(unreadableMessage());
@@ -834,11 +880,12 @@ AppearanceStore::Recovery AppearanceStore::reloadIfRecovered()
         adoptLoad(dropped, bytes);
         break;
     }
-    // The values of the file are published before the flag clears, so a
-    // later change that fails cannot leave the defaults to be written.
+    // All the state first, then the signals: a handler that changes a
+    // setting finds a readable store with the values of the file.
+    m_unreadable = false;
     fail(QString());
     publish(loaded);
-    m_unreadable = false;
+    noticeIfChanged(before);
     return Recovery::Recovered;
 }
 bool AppearanceStore::writeDocument(const QString& path, const QVariantMap& values)
@@ -930,12 +977,18 @@ bool AppearanceStore::commit(const QVariantMap& values)
         return fail(tr("Invalid appearance settings."));
     if (validated.value(QStringLiteral("material")).toString() != QLatin1String("light"))
         validated[QStringLiteral("darkMaterial")] = validated.value(QStringLiteral("material"));
-    if (!m_editing && !write(validated))
+    const QString before = notice();
+    if (!m_editing && !write(validated)) {
+        noticeIfChanged(before);
         return false;
+    }
     if (m_editing && !writeDocument(m_path + QStringLiteral(".preview"), validated))
         return false;
     fail(QString());
     publish(validated);
+    // After the values are in memory: a handler of the notice that changes
+    // a setting builds on them.
+    noticeIfChanged(before);
     return true;
 }
 double AppearanceStore::contrast(const QColor& a, const QColor& b) const
@@ -967,16 +1020,22 @@ bool AppearanceStore::beginPreview()
 }
 bool AppearanceStore::applyPreview()
 {
-    if (!write(m_values))
+    const QString before = notice();
+    // The first write after a cleaned load keeps the copy, and the notice
+    // names it. A later apply, after the user saw that, clears the notice.
+    const bool copyPending = !m_original.isEmpty();
+    if (!write(m_values)) {
+        noticeIfChanged(before);
         return false;
-    // The user saw the notice of the load and applied a look after it.
-    if (!m_dropped.isEmpty() && m_original.isEmpty()) {
+    }
+    if (!copyPending && !m_dropped.isEmpty()) {
         m_dropped.clear();
         m_backup.clear();
-        Q_EMIT noticeChanged();
+        m_copyError.clear();
     }
     m_saved = m_values;
     Q_EMIT changed();
+    noticeIfChanged(before);
     return true;
 }
 void AppearanceStore::revertPreview()
@@ -1001,12 +1060,16 @@ void AppearanceStore::endPreview()
 bool AppearanceStore::setValues(const QVariantMap& values)
 {
     // The caller built the map from the values before the file was read
-    // again: it would put them over the file of the user.
+    // again: when the file had other values, it would put the old values
+    // over the file of the user.
+    const QVariantMap before = m_values;
     switch (reloadIfRecovered()) {
     case Recovery::Unreadable:
         return false;
     case Recovery::Recovered:
-        return fail(tr("The appearance settings file was read again. Make the change again."));
+        if (m_values != before)
+            return fail(tr("The appearance settings file was read again. Make the change again."));
+        break;
     case Recovery::Clean:
         break;
     }
@@ -1352,6 +1415,9 @@ bool AppearanceStore::exportPreset(const QUrl& url)
 {
     if (!url.isLocalFile())
         return fail(tr("Choose a local preset file."));
+    // Not the defaults of a failed load: the values of the user.
+    if (reloadIfRecovered() == Recovery::Unreadable)
+        return false;
     QSaveFile file(url.toLocalFile());
     const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1},
                                                  {QStringLiteral("settings"), QJsonObject::fromVariantMap(m_values)}})

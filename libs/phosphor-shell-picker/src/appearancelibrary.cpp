@@ -210,10 +210,12 @@ void AppearanceLibrary::applyWallpaperScheme(const QVariantMap& modes, const QSt
                     {QStringLiteral("scheme"), setting},
                     {QStringLiteral("type"), m_matugen->type()}};
     // A result that is not valid keeps the key, so it does not run again on
-    // each change. A write that fails (a full disk) runs again later.
+    // each change. A write that fails (a full disk) runs again later. A
+    // handler of the write can start work for another wallpaper: its key
+    // stays.
     const bool written = m_store->setValues(next);
     QVariantMap ignored;
-    if (written || PhosphorTheme::AppearanceStore::validate(next, ignored))
+    if (m_schemeKey == key && (written || PhosphorTheme::AppearanceStore::validate(next, ignored)))
         m_schemeKey.clear();
     if (!written)
         fail(m_store->error());

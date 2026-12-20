@@ -58,6 +58,46 @@ QVariantMap wallpaperOf(const QString& path)
 {
     return {{QString(), QVariantMap{{QStringLiteral("path"), path}, {QStringLiteral("fit"), QStringLiteral("fill")}}}};
 }
+// Makes a folder read-only and gives its rights back at the end of the
+// scope, also when a check fails first.
+class ReadOnlyFolder
+{
+public:
+    explicit ReadOnlyFolder(QString path)
+        : m_path(std::move(path))
+        , m_set(QFile::setPermissions(m_path, QFileDevice::ReadOwner | QFileDevice::ExeOwner))
+    {
+    }
+    ~ReadOnlyFolder()
+    {
+        restore();
+    }
+    ReadOnlyFolder(const ReadOnlyFolder&) = delete;
+    ReadOnlyFolder& operator=(const ReadOnlyFolder&) = delete;
+    bool isSet() const
+    {
+        return m_set;
+    }
+    void restore()
+    {
+        if (std::exchange(m_set, false))
+            QFile::setPermissions(m_path, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    }
+
+private:
+    QString m_path;
+    bool m_set;
+};
+void writeFile(const QString& path, const QByteArray& bytes)
+{
+    QFile file(path);
+    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        file.write(bytes);
+}
+// A looks file with one bad value in a good look, for the copy at the first
+// write.
+const QByteArray kLooksWithATypo =
+    R"({"version":1,"presets":[{"id":"{6f1c2a3e-1d2b-4c5d-9e8f-0a1b2c3d4e5f}","name":"Typo","settings":{"radius":99,"gap":10}}]})";
 QStringList loggedTypes(const QTemporaryDir& dir, const QString& name = QStringLiteral("types"))
 {
     QFile f(dir.filePath(name));
@@ -711,12 +751,12 @@ private Q_SLOTS:
         QVERIFY(store.setValue(QStringLiteral("wallpapers"), wallpaperOf(image)));
         QTRY_VERIFY(store.values().contains(QStringLiteral("wallpaperTraits"))
                     && !store.values().value(QStringLiteral("wallpaperTraits")).toMap().isEmpty());
-        QVERIFY(QFile::setPermissions(folder, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+        ReadOnlyFolder locked(folder);
+        QVERIFY(locked.isSet());
         QTRY_COMPARE_WITH_TIMEOUT(loggedTypes(dir, QStringLiteral("images")).size(), 1, 5000);
         QTRY_VERIFY(!library.error().isEmpty());
         QVERIFY(store.values().value(QStringLiteral("wallpaperPalette")).toMap().isEmpty());
-        QVERIFY(
-            QFile::setPermissions(folder, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+        locked.restore();
         QVERIFY(store.setValue(QStringLiteral("radius"), 12));
         QTRY_COMPARE_WITH_TIMEOUT(
             store.values().value(QStringLiteral("wallpaperPalette")).toMap().value(QStringLiteral("path")),
@@ -749,6 +789,96 @@ private Q_SLOTS:
             QVariant(second), 5000);
         QVERIFY(switched);
         QCOMPARE(loggedTypes(dir, QStringLiteral("images")), QStringList{second});
+    }
+    // A scheme setting chosen by a handler of the scheme write runs: the
+    // write does not end the work of the new setting.
+    void aSettingChosenDuringTheSchemeWriteRuns()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, QString());
+        library.matugen().setMatugenBinary(fakeMatugen(dir));
+        const auto image = sampleImage(dir, QStringLiteral("a.png"), QColor(0xe0, 0x40, 0x30));
+        QVERIFY(store.setValue(QStringLiteral("palette"), QStringLiteral("wallpaper")));
+        bool switched = false;
+        connect(&store, &AppearanceStore::changed, this, [&] {
+            if (!switched && !store.values().value(QStringLiteral("wallpaperPalette")).toMap().isEmpty()) {
+                switched = true;
+                QVERIFY(store.setValue(QStringLiteral("wallpaperScheme"), QStringLiteral("vibrant")));
+            }
+        });
+        QVERIFY(store.setValue(QStringLiteral("wallpapers"), wallpaperOf(image)));
+        QTRY_COMPARE_WITH_TIMEOUT(
+            store.values().value(QStringLiteral("wallpaperPalette")).toMap().value(QStringLiteral("scheme")),
+            QVariant(QStringLiteral("vibrant")), 5000);
+        QVERIFY(switched);
+    }
+    // A copy that cannot be made does not stop the save of the looks, and
+    // the notice says that the looks and values left out are lost.
+    void aFailedCopyOfTheLooksDoesNotStopTheSave()
+    {
+        if (::geteuid() == 0)
+            QSKIP("root writes to a read-only folder");
+        QTemporaryDir dir;
+        // presets.json is a link in a read-only folder: the copy goes next to
+        // the link and fails, and the save goes to the target of the link.
+        const QString directory = dir.filePath(QStringLiteral("library"));
+        const QString real = dir.filePath(QStringLiteral("real"));
+        QVERIFY(QDir().mkpath(directory) && QDir().mkpath(real));
+        writeFile(real + QStringLiteral("/presets.json"), kLooksWithATypo);
+        QVERIFY(QFile::link(real + QStringLiteral("/presets.json"), directory + QStringLiteral("/presets.json")));
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, directory);
+        QVERIFY(library.notice().contains(QStringLiteral("Typo")));
+        ReadOnlyFolder locked(directory);
+        QVERIFY(locked.isSet());
+        QSignalSpy notice(&library, &AppearanceLibrary::noticeChanged);
+        QVERIFY2(library.savePreset(QStringLiteral("New"), false, false), qPrintable(library.error()));
+        QCOMPARE(notice.count(), 1);
+        QVERIFY2(library.notice().contains(QStringLiteral("could not be kept")), qPrintable(library.notice()));
+        QVERIFY(QDir(directory).entryList({QStringLiteral("presets.json.*.bak")}).isEmpty());
+        locked.restore();
+        AppearanceLibrary reloaded(&store, directory);
+        QCOMPARE(reloaded.presets().size(), library.presets().size());
+    }
+    // A copy that is made before a save of the looks that fails is in the
+    // notice, with its signal.
+    void aCopyBeforeAFailedSaveOfTheLooksIsInTheNotice()
+    {
+        if (::geteuid() == 0)
+            QSKIP("root writes to a read-only folder");
+        QTemporaryDir dir;
+        const QString directory = dir.filePath(QStringLiteral("library"));
+        const QString real = dir.filePath(QStringLiteral("real"));
+        QVERIFY(QDir().mkpath(directory) && QDir().mkpath(real));
+        writeFile(real + QStringLiteral("/presets.json"), kLooksWithATypo);
+        QVERIFY(QFile::link(real + QStringLiteral("/presets.json"), directory + QStringLiteral("/presets.json")));
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, directory);
+        ReadOnlyFolder locked(real);
+        QVERIFY(locked.isSet());
+        QSignalSpy notice(&library, &AppearanceLibrary::noticeChanged);
+        QVERIFY(!library.savePreset(QStringLiteral("New"), false, false));
+        QCOMPARE(notice.count(), 1);
+        const auto copies = QDir(directory).entryList({QStringLiteral("presets.json.*.bak")});
+        QCOMPARE(copies.size(), 1);
+        QVERIFY2(library.notice().contains(directory + u'/' + copies.first()), qPrintable(library.notice()));
+    }
+    // The name of a look that is not valid comes from the file: the notice
+    // shows a placeholder for it, not the text of the file.
+    void aBadLookNameIsNotShownAsItIs()
+    {
+        QTemporaryDir dir;
+        const QString directory = dir.filePath(QStringLiteral("library"));
+        QVERIFY(QDir().mkpath(directory));
+        writeFile(directory + QStringLiteral("/presets.json"),
+                  QStringLiteral(R"({"version":1,"presets":[{"id":"bad","name":"%1","settings":{}}]})")
+                      .arg(QString(80, u'q'))
+                      .toUtf8());
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, directory);
+        QVERIFY2(library.notice().contains(QStringLiteral("cannot be shown")), qPrintable(library.notice()));
+        QVERIFY(!library.notice().contains(QString(41, u'q')));
     }
     // One bad look, or one bad value of a look, costs only that, and the
     // first write keeps the original file as a copy.
@@ -830,7 +960,11 @@ private Q_SLOTS:
         AppearanceLibrary library(&store, directory);
         QVERIFY(library.error().contains(path));
         const auto before = library.presets().size();
+        // A read again that finds the same file changes no notice.
+        QSignalSpy unchanged(&library, &AppearanceLibrary::noticeChanged);
         QVERIFY(!library.savePreset(QStringLiteral("New"), false, false));
+        QVERIFY(!library.savePreset(QStringLiteral("New"), false, false));
+        QCOMPARE(unchanged.count(), 0);
         {
             QFile file(path);
             QVERIFY(file.open(QIODevice::ReadOnly));

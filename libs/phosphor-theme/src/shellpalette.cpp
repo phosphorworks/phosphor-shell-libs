@@ -41,13 +41,6 @@ double luminance(const QColor& c) noexcept
     return ThemeCore::srgbLuminance(c.redF(), c.greenF(), c.blueF());
 }
 
-double contrast(const QColor& a, const QColor& b) noexcept
-{
-    const double la = luminance(a);
-    const double lb = luminance(b);
-    return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
-}
-
 QColor blend(const QColor& a, const QColor& b, double t)
 {
     const auto mix = [t](float x, float y) {
@@ -162,7 +155,8 @@ QVariantMap rolesFromBase(const Base& b, bool light)
     r[QStringLiteral("secondary")] = b.stops[0];
     r[QStringLiteral("tertiary")] = b.stops[2];
     r[QStringLiteral("source_color")] = b.stops[0];
-    const QColor ink = contrast(b.recess, b.stops[1]) >= contrast(b.text, b.stops[1]) ? b.recess : b.text;
+    const QColor ink =
+        ShellPalette::contrast(b.recess, b.stops[1]) >= ShellPalette::contrast(b.text, b.stops[1]) ? b.recess : b.text;
     r[QStringLiteral("on_primary")] = ink;
     for (int i = 0; i < 4; ++i) {
         r[ShellPalette::brandStopName(i)] = b.stops[i];
@@ -213,13 +207,13 @@ QVariantMap tokenRoles(const QVariantMap& tokens)
 
 bool ShellPalette::isLightGround(const QColor& ground)
 {
-    return ground.isValid() && ThemeCore::srgbLuminance(ground.redF(), ground.greenF(), ground.blueF()) >= 0.5;
+    return ground.isValid() && luminance(ground) >= 0.5;
 }
 
 double ShellPalette::contrast(const QColor& a, const QColor& b)
 {
-    const double la = ThemeCore::srgbLuminance(a.redF(), a.greenF(), a.blueF());
-    const double lb = ThemeCore::srgbLuminance(b.redF(), b.greenF(), b.blueF());
+    const double la = luminance(a);
+    const double lb = luminance(b);
     return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
 }
 QString ShellPalette::brandStopName(int index)

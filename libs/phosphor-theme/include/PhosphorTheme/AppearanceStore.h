@@ -83,6 +83,10 @@ public:
     static QVariantMap sanitize(const QVariantMap& settings, QStringList* dropped = nullptr);
     /// The name of a setting for a message: "surfaceTint" is "surface tint".
     static QString settingLabel(const QString& key);
+    /// About three of `names`, then "and N more": the list of a notice. A
+    /// name from a file that is not valid shows as a placeholder, and a long
+    /// name is cut at about 40 characters.
+    static QString someNames(const QStringList& names);
     /// Writes `bytes` to `<path>.<yyyyMMdd-HHmmss>.bak` and keeps the last
     /// three such copies. The path of the copy, or an empty string with the
     /// reason in `error`.
@@ -173,7 +177,10 @@ private:
     // failed load.
     Recovery reloadIfRecovered();
     // The warnings, the notice and the copy of a load that dropped values.
+    // It sets the state only: the caller emits noticeChanged.
     void adoptLoad(const QStringList& dropped, const QByteArray& bytes);
+    // Emits noticeChanged when the notice is not `before`.
+    void noticeIfChanged(const QString& before);
     QString unreadableMessage() const;
     bool write(const QVariantMap& values);
     bool writeDocument(const QString& path, const QVariantMap& values);
@@ -200,8 +207,9 @@ private:
     // until the first write keeps them in the copy.
     QStringList m_dropped;
     QByteArray m_original;
-    // The copy that the first write made, for the notice.
+    // The copy that the first write made, for the notice, or why it failed.
     QString m_backup;
+    QString m_copyError;
     std::unique_ptr<QLockFile> m_previewLock;
 };
 }

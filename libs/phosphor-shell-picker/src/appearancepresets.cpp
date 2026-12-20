@@ -275,24 +275,22 @@ QString AppearanceLibrary::presetsPath() const
 {
     return m_directory + QStringLiteral("/presets.json");
 }
-namespace {
-// About three names, then "and N more".
-QString someNames(const QStringList& names)
-{
-    if (names.size() <= 3)
-        return names.join(QStringLiteral(", "));
-    return AppearanceLibrary::tr("%1 and %n more", nullptr, int(names.size() - 3))
-        .arg(names.mid(0, 3).join(QStringLiteral(", ")));
-}
-}
 bool AppearanceLibrary::loadPresets()
+{
+    const QString before = notice();
+    const bool loaded = readPresets();
+    if (notice() != before)
+        Q_EMIT noticeChanged();
+    return loaded;
+}
+bool AppearanceLibrary::readPresets()
 {
     m_presetsUnreadable = false;
     m_presetsOriginal.clear();
     m_removedLooks.clear();
     m_cleanedLooks.clear();
     m_presetsCopy.clear();
-    Q_EMIT noticeChanged();
+    m_presetsCopyError.clear();
     if (m_directory.isEmpty())
         return true;
     // A directory is not a file of looks, and a write cannot replace it.
@@ -340,24 +338,28 @@ bool AppearanceLibrary::loadPresets()
         loaded.append(value);
     }
     m_saved = loaded;
-    if (!m_removedLooks.isEmpty() || !m_cleanedLooks.isEmpty()) {
+    if (!m_removedLooks.isEmpty() || !m_cleanedLooks.isEmpty())
         m_presetsOriginal = bytes;
-        Q_EMIT noticeChanged();
-    }
     return true;
 }
 QString AppearanceLibrary::notice() const
 {
     QStringList parts;
     if (!m_removedLooks.isEmpty())
-        parts.append(tr("These saved looks are not valid and are not shown: %1.").arg(someNames(m_removedLooks)));
+        parts.append(tr("These saved looks are not valid and are not shown: %1.")
+                         .arg(PhosphorTheme::AppearanceStore::someNames(m_removedLooks)));
     if (!m_cleanedLooks.isEmpty())
         parts.append(tr("These saved looks had values that are not valid, which were reset: %1.")
-                         .arg(someNames(m_cleanedLooks)));
+                         .arg(PhosphorTheme::AppearanceStore::someNames(m_cleanedLooks)));
     if (parts.isEmpty())
         return {};
-    parts.append(m_presetsCopy.isEmpty() ? tr("The next change keeps a copy of the file.")
-                                         : tr("A copy of the original file is %1.").arg(m_presetsCopy));
+    if (!m_presetsCopyError.isEmpty())
+        parts.append(tr("A copy of the original file could not be kept (%1), so those looks and values are lost.")
+                         .arg(m_presetsCopyError));
+    else if (m_presetsCopy.isEmpty())
+        parts.append(tr("The next change keeps a copy of the file."));
+    else
+        parts.append(tr("A copy of the original file is %1.").arg(m_presetsCopy));
     return parts.join(u' ');
 }
 bool AppearanceLibrary::presetsWritable()
@@ -376,28 +378,29 @@ bool AppearanceLibrary::writePresets(const QVariantList& presets)
 {
     if (presets.size() > 64)
         return fail(tr("You can save up to 64 looks. Remove one before adding another."));
-    bool copied = false;
-    if (!m_presetsOriginal.isEmpty()) {
-        // A copy that fails stops this save once. The next save goes on
-        // without a copy.
+    const QString before = notice();
+    if (!m_presetsOriginal.isEmpty() && !m_directory.isEmpty()) {
+        // A copy that fails does not stop the save: the notice says that the
+        // looks and values left out at load are lost.
         QString error;
         m_presetsCopy = PhosphorTheme::AppearanceStore::keepCopy(
             presetsPath(), std::exchange(m_presetsOriginal, QByteArray()), &error);
         if (m_presetsCopy.isEmpty())
-            return fail(
-                tr("Cannot keep a copy of your saved looks: %1. Save again to save without a copy.").arg(error));
-        copied = true;
+            m_presetsCopyError = error.isEmpty() ? tr("unknown error") : error;
     }
     if (m_directory.isEmpty() || !QDir().mkpath(m_directory)
         || !saveJson(
             presetsPath(),
             {{QStringLiteral("version"), 1}, {QStringLiteral("presets"), QJsonArray::fromVariantList(presets)}},
-            1024 * 1024))
+            1024 * 1024)) {
+        if (notice() != before)
+            Q_EMIT noticeChanged();
         return fail(tr("Could not save your looks. Check the folder permissions and available space."));
+    }
     m_saved = presets;
     fail(QString());
     Q_EMIT presetsChanged();
-    if (copied)
+    if (notice() != before)
         Q_EMIT noticeChanged();
     return true;
 }

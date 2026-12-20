@@ -17,6 +17,54 @@
 #include <QtTest>
 #include <unistd.h>
 using PhosphorTheme::AppearanceStore;
+namespace {
+// Makes a folder read-only and gives its rights back at the end of the
+// scope, also when a check fails first.
+class ReadOnlyFolder
+{
+public:
+    explicit ReadOnlyFolder(QString path)
+        : m_path(std::move(path))
+        , m_set(QFile::setPermissions(m_path, QFileDevice::ReadOwner | QFileDevice::ExeOwner))
+    {
+    }
+    ~ReadOnlyFolder()
+    {
+        restore();
+    }
+    ReadOnlyFolder(const ReadOnlyFolder&) = delete;
+    ReadOnlyFolder& operator=(const ReadOnlyFolder&) = delete;
+    bool isSet() const
+    {
+        return m_set;
+    }
+    void restore()
+    {
+        if (std::exchange(m_set, false))
+            QFile::setPermissions(m_path, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    }
+
+private:
+    QString m_path;
+    bool m_set;
+};
+// Counts the warnings of a value that takes its default: one for each read
+// of a file with a bad value.
+int g_badValueWarnings = 0;
+QtMessageHandler g_previousHandler = nullptr;
+void countBadValueWarnings(QtMsgType type, const QMessageLogContext& context, const QString& message)
+{
+    if (message.contains(QLatin1String("is not valid, so it takes its default")))
+        ++g_badValueWarnings;
+    g_previousHandler(type, context, message);
+}
+void writeFile(const QString& path, const QByteArray& bytes)
+{
+    QFile file(path);
+    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        file.write(bytes);
+}
+}
 class TestAppearanceStore : public QObject
 {
     Q_OBJECT
@@ -778,8 +826,9 @@ private Q_SLOTS:
     void aFixedFileKeepsItsValuesAndTheChange_data()
     {
         QTest::addColumn<QString>("change");
-        for (const char* change : {"setValue", "setColorMode", "applyPreset", "resetBarLayout", "setWallpaper",
-                                   "moveWidget", "updateSystemColorScheme", "setLibraryPalette", "setValues"})
+        for (const char* change :
+             {"setValue", "setColorMode", "applyPreset", "resetBarLayout", "setWallpaper", "moveWidget",
+              "updateSystemColorScheme", "setLibraryPalette", "setValues", "importPreset"})
             QTest::newRow(change) << QString::fromLatin1(change);
     }
     void aFixedFileKeepsItsValuesAndTheChange()
@@ -848,6 +897,10 @@ private Q_SLOTS:
             auto next = store.values();
             next[QStringLiteral("gap")] = 10;
             done = store.setValues(next);
+        } else if (change == QLatin1String("importPreset")) {
+            const auto preset = dir.filePath(QStringLiteral("look.json"));
+            writeFile(preset, R"({"version":1,"settings":{"radius":16,"material":"glass"}})");
+            done = store.importPreset(QUrl::fromLocalFile(preset));
         }
         QVERIFY2(done, qPrintable(store.error()));
         const auto saved = AppearanceStore(path).values();
@@ -855,7 +908,7 @@ private Q_SLOTS:
         const auto value = [&saved](const char* key) {
             return saved.value(QString::fromLatin1(key));
         };
-        if (change != QLatin1String("applyPreset"))
+        if (change != QLatin1String("applyPreset") && change != QLatin1String("importPreset"))
             QCOMPARE(value("radius").toInt(), 20);
         if (change == QLatin1String("setValue")) {
             QCOMPARE(value("material").toString(), QStringLiteral("glass"));
@@ -888,6 +941,9 @@ private Q_SLOTS:
             QCOMPARE(value("gap").toInt(), 10);
             QCOMPARE(value("material").toString(), QStringLiteral("light"));
             QCOMPARE(value("wallpapers").toMap().size(), 1);
+        } else if (change == QLatin1String("importPreset")) {
+            QCOMPARE(value("radius").toInt(), 16);
+            QCOMPARE(value("material").toString(), QStringLiteral("glass"));
         }
     }
     // A change that fails after the file was read again does not leave the
@@ -908,10 +964,10 @@ private Q_SLOTS:
         write("{");
         AppearanceStore store(path);
         write(R"({"version":1,"settings":{"radius":20}})");
-        QVERIFY(QFile::setPermissions(folder, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+        ReadOnlyFolder locked(folder);
+        QVERIFY(locked.isSet());
         QVERIFY(!store.setValue(QStringLiteral("gap"), 10));
-        QVERIFY(
-            QFile::setPermissions(folder, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+        locked.restore();
         QVERIFY(store.setValue(QStringLiteral("edge"), QStringLiteral("bottom")));
         const auto saved = AppearanceStore(path).values();
         QCOMPARE(saved.value(QStringLiteral("radius")).toInt(), 20);
@@ -935,7 +991,8 @@ private Q_SLOTS:
         write(fixed);
         QSignalSpy notice(&store, &AppearanceStore::noticeChanged);
         QVERIFY(store.setValue(QStringLiteral("gap"), 10));
-        QVERIFY(notice.count() >= 2);
+        // Once for the read of the file, once for the copy.
+        QCOMPARE(notice.count(), 2);
         QVERIFY2(store.notice().contains(QStringLiteral("surface tint")), qPrintable(store.notice()));
         const auto copies = QDir(dir.path()).entryList({QStringLiteral("appearance.json.*.bak")});
         QCOMPARE(copies.size(), 1);
@@ -1019,10 +1076,25 @@ private Q_SLOTS:
         QVERIFY(store.setValue(QStringLiteral("gap"), 12));
         QCOMPARE(notice.count(), 1);
         QCOMPARE(folder.entryList(pattern).size(), 1);
-        // Each copy has its own name, and the last three stay.
-        for (int i = 0; i < 4; ++i)
-            QVERIFY(!AppearanceStore::keepCopy(path, QByteArray::number(i)).isEmpty());
-        QCOMPARE(folder.entryList(pattern).size(), 3);
+        // Each copy has its own name, and the last three stay. A copy that
+        // the user made stays.
+        const QString mine = folder.filePath(QStringLiteral("appearance.json.mine.bak"));
+        writeFile(mine, "mine");
+        QString last;
+        for (int i = 0; i < 4; ++i) {
+            last = AppearanceStore::keepCopy(path, QByteArray::number(i));
+            QVERIFY(QFile::exists(last));
+        }
+        QVERIFY(QFile::exists(mine));
+        QCOMPARE(folder.entryList(pattern).size(), 4);
+        // A copy with a later time in its name (the clock went back) does not
+        // remove the new copy.
+        for (int i = 0; i < 3; ++i)
+            writeFile(folder.filePath(QStringLiteral("appearance.json.29991231-235959-999-00%1.bak").arg(i)), "later");
+        last = AppearanceStore::keepCopy(path, "new");
+        QVERIFY(QFile::exists(last));
+        QVERIFY(QFile::exists(mine));
+        QCOMPARE(folder.entryList(pattern).size(), 4);
         // The notice clears when the user applies a look after it.
         QVERIFY(store.beginPreview());
         QVERIFY(store.setValue(QStringLiteral("gap"), 14));
@@ -1031,6 +1103,195 @@ private Q_SLOTS:
         store.endPreview();
         // A cross-process reader cleans the file the same way.
         QCOMPARE(AppearanceStore::effectiveValues(path).value(QStringLiteral("gap")).toInt(), 14);
+    }
+    // In the Appearance window the first write is an apply. The notice then
+    // names the copy, and the next apply clears it.
+    void theFirstApplyAfterALoadShowsTheCopy()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        writeFile(path, R"({"version":1,"settings":{"radius":20,"edge":"botom"}})");
+        AppearanceStore store(path);
+        QSignalSpy notice(&store, &AppearanceStore::noticeChanged);
+        QVERIFY(store.beginPreview());
+        QVERIFY(store.setValue(QStringLiteral("gap"), 10));
+        QCOMPARE(notice.count(), 0);
+        QVERIFY(store.applyPreview());
+        const auto copies = QDir(dir.path()).entryList({QStringLiteral("appearance.json.*.bak")});
+        QCOMPARE(copies.size(), 1);
+        QCOMPARE(notice.count(), 1);
+        QVERIFY2(store.notice().contains(dir.filePath(copies.first())), qPrintable(store.notice()));
+        QVERIFY(store.setValue(QStringLiteral("gap"), 12));
+        QVERIFY(store.applyPreview());
+        QVERIFY(store.notice().isEmpty());
+        QCOMPARE(notice.count(), 2);
+        store.endPreview();
+    }
+    // A handler of the notice that changes a setting builds on the change
+    // that made the notice, in memory and in the file.
+    void aNoticeHandlerBuildsOnTheNewValues()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        writeFile(path, R"({"version":1,"settings":{"radius":20,"edge":"botom"}})");
+        AppearanceStore store(path);
+        bool handled = false;
+        connect(&store, &AppearanceStore::noticeChanged, this, [&] {
+            if (!std::exchange(handled, true))
+                QVERIFY(store.setValue(QStringLiteral("radius"), 7));
+        });
+        QVERIFY(store.setValue(QStringLiteral("gap"), 10));
+        QVERIFY(handled);
+        for (const auto& values : {store.values(), AppearanceStore(path).values()}) {
+            QCOMPARE(values.value(QStringLiteral("gap")).toInt(), 10);
+            QCOMPARE(values.value(QStringLiteral("radius")).toInt(), 7);
+        }
+    }
+    // A file that is read again sets all of its state before the first
+    // signal: a handler reads the values of the file, and a change in a
+    // handler does not read the file again.
+    void aReadAgainSignalsAfterItsState()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        writeFile(path, "{");
+        AppearanceStore store(path);
+        writeFile(path, R"({"version":1,"settings":{"radius":20,"edge":"botom"}})");
+        int radiusAtNotice = -1;
+        connect(&store, &AppearanceStore::noticeChanged, this, [&] {
+            if (radiusAtNotice < 0)
+                radiusAtNotice = store.values().value(QStringLiteral("radius")).toInt();
+        });
+        bool handled = false;
+        connect(&store, &AppearanceStore::changed, this, [&] {
+            if (!std::exchange(handled, true))
+                QVERIFY(store.updateSystemColorScheme(true));
+        });
+        g_badValueWarnings = 0;
+        g_previousHandler = qInstallMessageHandler(countBadValueWarnings);
+        const bool done = store.setValue(QStringLiteral("gap"), 10);
+        qInstallMessageHandler(g_previousHandler);
+        QVERIFY2(done, qPrintable(store.error()));
+        QVERIFY(handled);
+        QCOMPARE(radiusAtNotice, 20);
+        QCOMPARE(g_badValueWarnings, 1);
+        const auto saved = AppearanceStore(path).values();
+        QCOMPARE(saved.value(QStringLiteral("radius")).toInt(), 20);
+        QCOMPARE(saved.value(QStringLiteral("gap")).toInt(), 10);
+        QCOMPARE(saved.value(QStringLiteral("followSystemColorScheme")).toBool(), false);
+    }
+    // A copy that cannot be made does not stop the save. The notice says that
+    // the dropped values are lost, and the next save does not try again.
+    void aFailedCopyDoesNotStopTheSave()
+    {
+        if (::geteuid() == 0)
+            QSKIP("root writes to a read-only folder");
+        QTemporaryDir dir;
+        // The file is a link in a read-only folder: the copy goes next to the
+        // link and fails, and the save goes to the target of the link.
+        const auto folder = dir.filePath(QStringLiteral("config"));
+        const auto real = dir.filePath(QStringLiteral("real"));
+        QVERIFY(QDir().mkpath(folder) && QDir().mkpath(real));
+        const auto target = real + QStringLiteral("/appearance.json");
+        writeFile(target, R"({"version":1,"settings":{"radius":20,"edge":"botom"}})");
+        const auto path = folder + QStringLiteral("/appearance.json");
+        QVERIFY(QFile::link(target, path));
+        AppearanceStore store(path);
+        QVERIFY(store.notice().contains(QStringLiteral("edge")));
+        ReadOnlyFolder locked(folder);
+        QVERIFY(locked.isSet());
+        QSignalSpy notice(&store, &AppearanceStore::noticeChanged);
+        QVERIFY2(store.setValue(QStringLiteral("gap"), 10), qPrintable(store.error()));
+        QCOMPARE(notice.count(), 1);
+        QVERIFY2(store.notice().contains(QStringLiteral("could not be kept")), qPrintable(store.notice()));
+        QVERIFY(store.notice().contains(QStringLiteral("edge")));
+        QCOMPARE(AppearanceStore(path).values().value(QStringLiteral("gap")).toInt(), 10);
+        QVERIFY(QDir(folder).entryList({QStringLiteral("appearance.json.*.bak")}).isEmpty());
+        QVERIFY(store.setValue(QStringLiteral("gap"), 12));
+        QCOMPARE(notice.count(), 1);
+    }
+    // A copy that is made before a save that fails is in the notice.
+    void aCopyBeforeAFailedSaveIsInTheNotice()
+    {
+        if (::geteuid() == 0)
+            QSKIP("root writes to a read-only folder");
+        QTemporaryDir dir;
+        const auto folder = dir.filePath(QStringLiteral("config"));
+        const auto real = dir.filePath(QStringLiteral("real"));
+        QVERIFY(QDir().mkpath(folder) && QDir().mkpath(real));
+        const auto target = real + QStringLiteral("/appearance.json");
+        writeFile(target, R"({"version":1,"settings":{"radius":20,"edge":"botom"}})");
+        const auto path = folder + QStringLiteral("/appearance.json");
+        QVERIFY(QFile::link(target, path));
+        AppearanceStore store(path);
+        ReadOnlyFolder locked(real);
+        QVERIFY(locked.isSet());
+        QSignalSpy notice(&store, &AppearanceStore::noticeChanged);
+        QVERIFY(!store.setValue(QStringLiteral("gap"), 10));
+        QCOMPARE(notice.count(), 1);
+        const auto copies = QDir(folder).entryList({QStringLiteral("appearance.json.*.bak")});
+        QCOMPARE(copies.size(), 1);
+        QVERIFY2(store.notice().contains(folder + u'/' + copies.first()), qPrintable(store.notice()));
+    }
+    // A change after the user removed a file that could not be read has
+    // nothing to put over: it goes on.
+    void aChangeAfterTheUnreadableFileIsRemovedGoesOn()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        writeFile(path, "{");
+        AppearanceStore store(path);
+        QVERIFY(QFile::remove(path));
+        auto next = store.values();
+        next[QStringLiteral("gap")] = 10;
+        QVERIFY2(store.setValues(next), qPrintable(store.error()));
+        QCOMPARE(AppearanceStore(path).values().value(QStringLiteral("gap")).toInt(), 10);
+    }
+    // An export is the values of the user: not the defaults of a file that
+    // cannot be read, and the values of the file when the user fixed it.
+    void anExportReadsAFixedFileFirst()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        const auto out = dir.filePath(QStringLiteral("look.json"));
+        writeFile(path, "{");
+        AppearanceStore store(path);
+        QVERIFY(!store.exportPreset(QUrl::fromLocalFile(out)));
+        QVERIFY(!QFile::exists(out));
+        writeFile(path, R"({"version":1,"settings":{"radius":20}})");
+        QVERIFY2(store.exportPreset(QUrl::fromLocalFile(out)), qPrintable(store.error()));
+        QFile file(out);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto settings = QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("settings"));
+        QCOMPARE(settings.toObject().value(QStringLiteral("radius")).toInt(), 20);
+    }
+    // A notice shows about three names. A name from a file that is long or
+    // has control characters is not shown as it is.
+    void aNoticeShowsSomeNamesSafely()
+    {
+        QCOMPARE(AppearanceStore::someNames({QStringLiteral("a"), QStringLiteral("b")}), QStringLiteral("a, b"));
+        const QString five = AppearanceStore::someNames(
+            {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d"), QStringLiteral("e")});
+        QVERIFY2(five.startsWith(QStringLiteral("a, b, c")) && five.contains(QStringLiteral("2 more")),
+                 qPrintable(five));
+        const QString fifty(50, u'x');
+        const QString cut = AppearanceStore::someNames({fifty});
+        QCOMPARE(cut.size(), 40);
+        QVERIFY(cut.endsWith(QChar(0x2026)));
+        for (const QString& bad : {QString(80, u'y'), QStringLiteral("bell\u0007"), QStringLiteral("   ")}) {
+            const QString shown = AppearanceStore::someNames({bad});
+            QVERIFY2(shown.contains(QStringLiteral("cannot be shown")), qPrintable(shown));
+        }
+        // The keys of a file go through the same list.
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        writeFile(path,
+                  QStringLiteral(R"({"version":1,"settings":{"k1":1,"k2":1,"k3":1,"k4":1,"%1":1}})")
+                      .arg(QString(80, u'z'))
+                      .toUtf8());
+        AppearanceStore store(path);
+        QVERIFY2(store.notice().contains(QStringLiteral("2 more")), qPrintable(store.notice()));
+        QVERIFY(!store.notice().contains(QString(41, u'z')));
     }
     // The values are checked in an order that keeps the choices of the user:
     // a bad material takes the dark material, a tray order over the limit
