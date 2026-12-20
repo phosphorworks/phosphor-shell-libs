@@ -18,6 +18,8 @@ import QtQuick.Layouts
 
 ApplicationWindow {
     id: root
+    // The shell binds Phosphor.Design to its appearance: the example does the same.
+    ThemeSync {}
 
     // Local state so the buttons produce changing values / toggles.
     property int volume: 40

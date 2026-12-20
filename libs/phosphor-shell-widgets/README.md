@@ -77,7 +77,8 @@ shows the widgets.
 - **Color is a coordinate.** The hue of a stroke comes from `t`. Anything on the bar uses the rail axis (x over the
   screen width). Anything that shows a level uses the state axis (a value 0..1). The cells of a miniature use the
   structure axis. Focus, a drop target and urgency are not sampled. Focus is `Appearance.focus`, a drop target
-  `Spectrum.target`, and urgency rose.
+  `Spectrum.target`, and urgency `Appearance.danger`. The focused window is `Appearance.text`: it is a state of the
+  window, not keyboard focus, and it shows on a cell of any hue.
 - **Depth is a stroke, not a shadow.** Chrome has no drop shadow and no radius above 10 px
   (`Tokens.radius_edge/tile/container/mini`). `PhosphorCard.elevation` selects the surface tint tier and lights the
   stroke. The M3 shadow tiers in `Tokens` are for settings pages.

@@ -376,7 +376,11 @@ FocusScope {
                         implicitHeight: implicitWidth
                         radius: 2
                         color: assigned.checked ? root.accent : Appearance.recess
-                        border.color: assigned.visualFocus ? Appearance.focus : Appearance.outline
+                        border.color: Appearance.outline
+                        FocusRing {
+                            controlRadius: parent.radius
+                            visible: assigned.visualFocus
+                        }
                         ShellIcon {
                             anchors.fill: parent
                             anchors.margins: 1

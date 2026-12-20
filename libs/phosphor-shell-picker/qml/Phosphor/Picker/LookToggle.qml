@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import Phosphor.Theme
+import Phosphor.Widgets
 
 RowLayout {
     id: root
@@ -49,7 +50,11 @@ RowLayout {
             height: 20
             radius: 10
             color: toggle.checked ? Qt.alpha(Appearance.accent, 0.5) : Appearance.recess
-            border.color: toggle.visualFocus ? Appearance.focus : Appearance.outline
+            border.color: Appearance.outline
+            FocusRing {
+                controlRadius: parent.radius
+                visible: toggle.visualFocus
+            }
             Rectangle {
                 x: toggle.checked ? 18 : 3
                 y: 3

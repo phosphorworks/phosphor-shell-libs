@@ -338,7 +338,7 @@ FocusScope {
         x: root.sidebarWidth + 28
         y: 93
         width: parent.width - root.sidebarWidth - 56
-        height: parent.height - 161
+        height: parent.height - 161 - (noticeLine.visible ? noticeLine.height + 8 : 0)
         contentWidth: width
         contentHeight: pageLoader.height + 24
         clip: true
@@ -393,6 +393,18 @@ FocusScope {
             }
         }
     }
+    // A notice of the load has its own line above the footer, in full: it
+    // names the settings or looks and the copy of the file.
+    LookText {
+        id: noticeLine
+        x: root.sidebarWidth + 28
+        y: parent.height - 76 - height
+        width: parent.width - root.sidebarWidth - 56
+        visible: text !== ""
+        text: [AppearanceStore.notice, AppearanceLibrary.notice].filter(line => line !== "").join(" ")
+        size: 9
+        muted: true
+    }
     Rectangle {
         x: root.sidebarWidth + 1
         y: parent.height - 68
@@ -421,7 +433,7 @@ FocusScope {
             }
             LookText {
                 Layout.fillWidth: true
-                text: AppearanceLibrary.error || AppearanceStore.error || AppearanceStore.notice || (AppearanceStore.dirty ? qsTr("Apply when it feels right.") : qsTr("Changes preview here before you apply them."))
+                text: AppearanceLibrary.error || AppearanceStore.error || (AppearanceStore.dirty ? qsTr("Apply when it feels right.") : qsTr("Changes preview here before you apply them."))
                 size: 9
                 muted: true
                 maximumLineCount: 2

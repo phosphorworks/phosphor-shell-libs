@@ -10,14 +10,6 @@ import Phosphor.Widgets
 GridLayout {
     id: root
     required property var controller
-    // The WCAG contrast of two colors.
-    function _contrast(a: color, b: color): real {
-        const channel = v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-        const luminance = c => 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
-        const la = luminance(a);
-        const lb = luminance(b);
-        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
-    }
     readonly property var _schemeLabels: ({
             "auto": qsTr("Automatic"),
             "tonal-spot": qsTr("Tonal spot"),
@@ -314,6 +306,11 @@ GridLayout {
             }
             // The first choice follows the theme (its secondary role). The
             // others use a color of the spectrum.
+            TextMetrics {
+                id: autoLabel
+                font.pixelSize: 10
+                text: qsTr("Auto", "Short label on a small swatch: the focus color follows the theme")
+            }
             Repeater {
                 model: 5
                 Basic.AbstractButton {
@@ -321,8 +318,9 @@ GridLayout {
                     required property int index
                     readonly property int stop: index - 1
                     readonly property bool chosen: Appearance.settings.focusStop === stop
-                    // The swatch of the theme is as wide as its label, in each language.
-                    implicitWidth: stop < 0 ? Math.max(44, label.implicitWidth + 16) : 24
+                    // The swatch of the theme is as wide as its label, in each language,
+                    // also while it shows the check mark.
+                    implicitWidth: stop < 0 ? Math.max(44, Math.ceil(autoLabel.advanceWidth) + 16) : 24
                     implicitHeight: 24
                     Accessible.role: Accessible.RadioButton
                     Accessible.checkable: true
@@ -340,24 +338,19 @@ GridLayout {
                         border.color: Appearance.text
                         // Keyboard focus is a ring outside the swatch, on the ground: the
                         // swatch itself can be the focus color.
-                        Rectangle {
-                            anchors.fill: parent
-                            anchors.margins: -3
-                            radius: parent.radius + 3
-                            color: "transparent"
-                            border.width: 2
-                            border.color: Appearance.focus
+                        FocusRing {
+                            controlRadius: parent.radius
                             visible: focusChoice.visualFocus
                         }
                     }
                     contentItem: Text {
                         id: label
-                        text: focusChoice.chosen ? "✓" : focusChoice.stop < 0 ? qsTr("Auto", "Short label on a small swatch: the focus color follows the theme") : ""
+                        text: focusChoice.chosen ? "✓" : focusChoice.stop < 0 ? autoLabel.text : ""
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                         font.pixelSize: 10
                         // The label takes the ink of the two with more contrast on the swatch.
-                        color: root._contrast(Appearance.text, focusChoice.swatch) >= root._contrast(Appearance.recess, focusChoice.swatch) ? Appearance.text : Appearance.recess
+                        color: AppearanceStore.contrast(Appearance.text, focusChoice.swatch) >= AppearanceStore.contrast(Appearance.recess, focusChoice.swatch) ? Appearance.text : Appearance.recess
                     }
                 }
             }

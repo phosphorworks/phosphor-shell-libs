@@ -19,6 +19,8 @@ import Phosphor.Launcher
 
 Window {
     id: window
+    // The shell binds Phosphor.Design to its appearance: the example does the same.
+    ThemeSync {}
 
     width: 900
     height: 640

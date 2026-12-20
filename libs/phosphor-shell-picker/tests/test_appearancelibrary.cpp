@@ -13,6 +13,8 @@
 #include <QTemporaryDir>
 #include <QUuid>
 #include <QtTest>
+
+#include <unistd.h>
 using PhosphorShellPicker::AppearanceLibrary;
 using PhosphorTheme::AppearanceStore;
 namespace {
@@ -691,6 +693,36 @@ private Q_SLOTS:
         QTest::qWait(150);
         QCOMPARE(store.primaryWallpaper(), image);
     }
+    // A scheme that the store cannot write (a full disk, a read-only folder)
+    // runs again on the next change. Only a result that is not valid keeps
+    // its key.
+    void aSchemeThatCannotBeWrittenRunsAgain()
+    {
+        if (::geteuid() == 0)
+            QSKIP("root writes to a read-only folder");
+        QTemporaryDir dir;
+        const auto folder = dir.filePath(QStringLiteral("config"));
+        QVERIFY(QDir().mkpath(folder));
+        AppearanceStore store(folder + QStringLiteral("/appearance.json"));
+        AppearanceLibrary library(&store, QString());
+        library.matugen().setMatugenBinary(fakeMatugen(dir, false, QStringLiteral("0.3")));
+        const auto image = sampleImage(dir, QStringLiteral("a.png"), QColor(0xe0, 0x40, 0x30));
+        QVERIFY(store.setValue(QStringLiteral("palette"), QStringLiteral("wallpaper")));
+        QVERIFY(store.setValue(QStringLiteral("wallpapers"), wallpaperOf(image)));
+        QTRY_VERIFY(store.values().contains(QStringLiteral("wallpaperTraits"))
+                    && !store.values().value(QStringLiteral("wallpaperTraits")).toMap().isEmpty());
+        QVERIFY(QFile::setPermissions(folder, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+        QTRY_COMPARE_WITH_TIMEOUT(loggedTypes(dir, QStringLiteral("images")).size(), 1, 5000);
+        QTRY_VERIFY(!library.error().isEmpty());
+        QVERIFY(store.values().value(QStringLiteral("wallpaperPalette")).toMap().isEmpty());
+        QVERIFY(
+            QFile::setPermissions(folder, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+        QVERIFY(store.setValue(QStringLiteral("radius"), 12));
+        QTRY_COMPARE_WITH_TIMEOUT(
+            store.values().value(QStringLiteral("wallpaperPalette")).toMap().value(QStringLiteral("path")),
+            QVariant(image), 5000);
+        QCOMPARE(loggedTypes(dir, QStringLiteral("images")).size(), 2);
+    }
     // A handler of the traits write that chooses another wallpaper ends the
     // work of the first: matugen never runs for it.
     void aWallpaperChosenDuringTheTraitsWriteEndsTheFirstWork()
@@ -736,7 +768,10 @@ private Q_SLOTS:
         }
         AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
         AppearanceLibrary library(&store, directory);
-        QVERIFY(library.error().contains(QStringLiteral("presets.json.bak")));
+        // The notice names the left-out look and the cleaned look apart.
+        QVERIFY(library.error().isEmpty());
+        QVERIFY(library.notice().contains(QStringLiteral("not shown: Broken.")));
+        QVERIFY(library.notice().contains(QStringLiteral("which were reset: Typo.")));
         QStringList names;
         QVariantMap typo;
         for (const auto& value : library.presets()) {
@@ -749,13 +784,33 @@ private Q_SLOTS:
         }
         QCOMPARE(names, (QStringList{QStringLiteral("Good"), QStringLiteral("Typo")}));
         QCOMPARE(typo, (QVariantMap{{QStringLiteral("gap"), 10}}));
+        QSignalSpy notice(&library, &AppearanceLibrary::noticeChanged);
         QVERIFY(library.savePreset(QStringLiteral("New"), false, false));
-        QFile copy(directory + QStringLiteral("/presets.json.bak"));
+        QCOMPARE(notice.count(), 1);
+        const auto copies = QDir(directory).entryList({QStringLiteral("presets.json.*.bak")});
+        QCOMPARE(copies.size(), 1);
+        QVERIFY(library.notice().contains(directory + u'/' + copies.first()));
+        QFile copy(directory + u'/' + copies.first());
         QVERIFY(copy.open(QIODevice::ReadOnly));
         QCOMPARE(copy.readAll(), bytes);
         AppearanceLibrary reloaded(&store, directory);
         QVERIFY2(reloaded.error().isEmpty(), qPrintable(reloaded.error()));
+        QVERIFY(reloaded.notice().isEmpty());
         QCOMPARE(reloaded.presets().size(), library.presets().size());
+    }
+    // A folder at the path of the looks is no file of looks: the looks of
+    // the library load, and a save reports the failure.
+    void aFolderAtThePathOfTheLooksIsNotAFile()
+    {
+        QTemporaryDir dir;
+        const QString directory = dir.filePath(QStringLiteral("library"));
+        QVERIFY(QDir().mkpath(directory + QStringLiteral("/presets.json")));
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, directory);
+        QVERIFY2(library.error().isEmpty(), qPrintable(library.error()));
+        QVERIFY(!library.presets().isEmpty());
+        QVERIFY(!library.savePreset(QStringLiteral("New"), false, false));
+        QVERIFY(QFileInfo(directory + QStringLiteral("/presets.json")).isDir());
     }
     // A file of looks that cannot be read is not overwritten. When the user
     // fixes it, a new look goes onto its looks.
@@ -781,9 +836,15 @@ private Q_SLOTS:
             QVERIFY(file.open(QIODevice::ReadOnly));
             QCOMPARE(file.readAll(), QByteArray("{\"version\":1,\"presets\":["));
         }
+        // The fixed file has one bad look: the list still shows the good one
+        // before the new look is saved.
         write(
-            R"({"version":1,"presets":[{"id":"{6f1c2a3e-1d2b-4c5d-9e8f-0a1b2c3d4e5f}","name":"Kept","settings":{"radius":12}}]})");
+            R"({"version":1,"presets":[{"id":"{6f1c2a3e-1d2b-4c5d-9e8f-0a1b2c3d4e5f}","name":"Kept","settings":{"radius":12}},
+            {"id":"bad","name":"Bad","settings":{}}]})");
+        QSignalSpy changed(&library, &AppearanceLibrary::presetsChanged);
         QVERIFY(library.savePreset(QStringLiteral("New"), false, false));
+        QCOMPARE(changed.count(), 2);
+        QVERIFY(library.notice().contains(QStringLiteral("Bad")));
         QCOMPARE(library.presets().size(), before + 2);
         AppearanceLibrary reloaded(&store, directory);
         QCOMPARE(reloaded.presets().size(), before + 2);
@@ -804,6 +865,10 @@ private Q_SLOTS:
         write(R"({"version":1,"settings":{"radius":99,"gap":10}})");
         QVERIFY(!library.inspectImport(QUrl::fromLocalFile(file)));
         QVERIFY(library.error().contains(QStringLiteral("radius")));
+        // The message names the setting, not its key.
+        write(R"({"version":1,"settings":{"surfaceTint":"loud"}})");
+        QVERIFY(!library.inspectImport(QUrl::fromLocalFile(file)));
+        QVERIFY2(library.error().contains(QStringLiteral("surface tint")), qPrintable(library.error()));
         write(R"({"version":1,"settings":{"radius":12,"wallpaperTraits":{"path":"x"}}})");
         QVERIFY2(library.inspectImport(QUrl::fromLocalFile(file)), qPrintable(library.error()));
     }

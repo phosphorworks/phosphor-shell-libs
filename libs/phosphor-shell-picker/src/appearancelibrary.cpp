@@ -209,13 +209,14 @@ void AppearanceLibrary::applyWallpaperScheme(const QVariantMap& modes, const QSt
                     {Path, wallpaper},
                     {QStringLiteral("scheme"), setting},
                     {QStringLiteral("type"), m_matugen->type()}};
-    // A result that the store refuses keeps the key, so it does not run
-    // again on each change.
-    if (!m_store->setValues(next)) {
+    // A result that is not valid keeps the key, so it does not run again on
+    // each change. A write that fails (a full disk) runs again later.
+    const bool written = m_store->setValues(next);
+    QVariantMap ignored;
+    if (written || PhosphorTheme::AppearanceStore::validate(next, ignored))
+        m_schemeKey.clear();
+    if (!written)
         fail(m_store->error());
-        return;
-    }
-    m_schemeKey.clear();
 }
 AppearanceLibrary* AppearanceLibrary::create(QQmlEngine*, QJSEngine*)
 {

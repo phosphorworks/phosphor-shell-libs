@@ -3,6 +3,7 @@
 #pragma once
 
 #include <PhosphorTheme/phosphortheme_export.h>
+#include <QColor>
 #include <QObject>
 #include <QStringList>
 #include <QVariantMap>
@@ -22,9 +23,10 @@ class PHOSPHORTHEME_EXPORT AppearanceStore : public QObject
     QML_SINGLETON
     Q_PROPERTY(QVariantMap values READ values NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
-    /// A message that is not an error: the saved values that were not valid
-    /// and took their defaults, and the copy of the original file
-    /// (`<path>.bak`) that the first write after such a load keeps.
+    /// A message that is not an error: the saved settings that were not valid
+    /// or not known and took their defaults, and the copy of the original
+    /// file (`<path>.<time>.bak`) that the first write after such a load
+    /// keeps. It clears when the user applies a preview after that write.
     Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
     Q_PROPERTY(QString currentPreset READ currentPreset NOTIFY changed)
     Q_PROPERTY(QVariantMap palette READ palette NOTIFY paletteChanged)
@@ -76,8 +78,15 @@ public:
     /// The valid settings of `settings`, with defaults for the rest. A value
     /// that is not valid takes its default, and its key goes to `dropped`.
     /// Values that need other values are checked after them (the palette
-    /// after the library palette), and the caches of the app come last.
+    /// after the library palette), and the caches of the app come last. A
+    /// material that is given but not valid takes the dark material.
     static QVariantMap sanitize(const QVariantMap& settings, QStringList* dropped = nullptr);
+    /// The name of a setting for a message: "surfaceTint" is "surface tint".
+    static QString settingLabel(const QString& key);
+    /// Writes `bytes` to `<path>.<yyyyMMdd-HHmmss>.bak` and keeps the last
+    /// three such copies. The path of the copy, or an empty string with the
+    /// reason in `error`.
+    static QString keepCopy(const QString& path, const QByteArray& bytes, QString* error = nullptr);
     /// Settings that an earlier version saved, in the current keys. The
     /// accent choice `accentIndex` became the focus choice `focusStop`. The
     /// wallpaperScheme and surfaceTint values become lowercase, without the
@@ -95,6 +104,10 @@ public:
     /// True when the preview has a change of the user. The wallpaper palette
     /// and traits that the app makes in the background are not one.
     bool dirty() const;
+    /// The WCAG contrast of two colors (ShellPalette::contrast), for QML.
+    Q_INVOKABLE double contrast(const QColor& a, const QColor& b) const;
+    /// True when text on `ground` is dark (ShellPalette::isLightGround).
+    Q_INVOKABLE bool isLightGround(const QColor& ground) const;
     Q_INVOKABLE bool beginPreview();
     Q_INVOKABLE bool applyPreview();
     Q_INVOKABLE void revertPreview();
@@ -150,12 +163,18 @@ private:
     };
     static FileState readFile(const QString& path, QVariantMap& result, QStringList* dropped = nullptr,
                               QByteArray* original = nullptr);
-    // When the file was unreadable at load and is readable or gone now, puts
-    // its values (or the values in memory) in `loaded` and clears the flag.
-    // False, with the error, when it is still unreadable or was never.
-    bool recover(QVariantMap& loaded);
+    enum class Recovery {
+        Clean, // the file was readable at load
+        Recovered, // the file was unreadable and is readable or gone now: it is loaded
+        Unreadable, // it is still unreadable: the error says so
+    };
+    // Each public mutator runs this first, so that it builds its change from
+    // the values of a file that the user fixed, not from the defaults of the
+    // failed load.
+    Recovery reloadIfRecovered();
+    // The warnings, the notice and the copy of a load that dropped values.
+    void adoptLoad(const QStringList& dropped, const QByteArray& bytes);
     QString unreadableMessage() const;
-    QString backupPath() const;
     bool write(const QVariantMap& values);
     bool writeDocument(const QString& path, const QVariantMap& values);
     void publish(const QVariantMap& values);
@@ -181,6 +200,8 @@ private:
     // until the first write keeps them in the copy.
     QStringList m_dropped;
     QByteArray m_original;
+    // The copy that the first write made, for the notice.
+    QString m_backup;
     std::unique_ptr<QLockFile> m_previewLock;
 };
 }

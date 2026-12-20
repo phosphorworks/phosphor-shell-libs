@@ -6,6 +6,7 @@
 #include <PhosphorTheme/WallpaperScheme.h>
 #include "phosphortheme_logging.h"
 #include "themecore.h"
+#include <QDateTime>
 #include <QDir>
 #include <QCoreApplication>
 #include <QColor>
@@ -305,20 +306,7 @@ AppearanceStore::AppearanceStore(const QString& path, QObject* parent)
             break;
         case FileState::Read:
             m_values = loaded;
-            if (!dropped.isEmpty()) {
-                // The next write keeps the original bytes as a copy, so a typo
-                // of a hand edit is not lost without notice.
-                m_original = bytes;
-                m_dropped = dropped;
-                for (const QString& key : std::as_const(dropped)) {
-                    if (defaults().contains(key))
-                        qCWarning(lcPhosphorTheme)
-                            << "AppearanceStore: the saved value of" << key << "is not valid, so it takes its default";
-                    else
-                        qCWarning(lcPhosphorTheme)
-                            << "AppearanceStore: the saved key" << key << "is not known, so it is dropped";
-                }
-            }
+            adoptLoad(dropped, bytes);
             break;
         }
     }
@@ -712,7 +700,8 @@ QVariantMap AppearanceStore::sanitize(const QVariantMap& settings, QStringList* 
     }
     // A material that is not valid takes the material of the dark mode,
     // which the user chose with it, and not the default.
-    if (!kept.contains(QStringLiteral("material")) && kept.contains(QStringLiteral("darkMaterial")))
+    if (settings.contains(QStringLiteral("material")) && !kept.contains(QStringLiteral("material"))
+        && kept.contains(QStringLiteral("darkMaterial")))
         kept[QStringLiteral("material")] = kept.value(QStringLiteral("darkMaterial"));
     if (!validate(kept, result))
         result = defaults();
@@ -738,58 +727,119 @@ QString AppearanceStore::unreadableMessage() const
 {
     return tr("The appearance settings file cannot be read, so it is not overwritten. Fix or remove %1.").arg(m_path);
 }
+QString AppearanceStore::settingLabel(const QString& key)
+{
+    // "surfaceTint" reads "surface tint".
+    QString label;
+    for (const QChar c : key) {
+        if (c.isUpper() && !label.isEmpty())
+            label += u' ';
+        label += c.toLower();
+    }
+    return label;
+}
+void AppearanceStore::adoptLoad(const QStringList& dropped, const QByteArray& bytes)
+{
+    m_dropped = dropped;
+    m_original = dropped.isEmpty() ? QByteArray() : bytes;
+    m_backup.clear();
+    for (const QString& key : dropped) {
+        if (defaults().contains(key))
+            qCWarning(lcPhosphorTheme) << "AppearanceStore: the saved value of" << key
+                                       << "is not valid, so it takes its default";
+        else
+            qCWarning(lcPhosphorTheme) << "AppearanceStore: the saved setting" << key
+                                       << "is not known, so it is left out";
+    }
+    Q_EMIT noticeChanged();
+}
 QString AppearanceStore::notice() const
 {
     if (m_dropped.isEmpty())
         return {};
-    const QString keys = m_dropped.join(QStringLiteral(", "));
-    if (!m_original.isEmpty())
-        return tr("Some saved appearance settings are not valid, so they take their defaults: %1. "
-                  "The next change keeps a copy of the file as %2.")
-            .arg(keys, backupPath());
-    return tr("Some saved appearance settings were not valid, so they took their defaults: %1. "
+    QStringList labels;
+    for (const QString& key : m_dropped)
+        labels.append(settingLabel(key));
+    const QString names = labels.join(QStringLiteral(", "));
+    if (m_backup.isEmpty())
+        return tr("Some saved appearance settings are not valid or not known, so they were reset or dropped: %1. "
+                  "The next change keeps a copy of the file.")
+            .arg(names);
+    return tr("Some saved appearance settings are not valid or not known, so they were reset or dropped: %1. "
               "A copy of the original file is %2.")
-        .arg(keys, backupPath());
+        .arg(names, m_backup);
 }
-QString AppearanceStore::backupPath() const
+QString AppearanceStore::keepCopy(const QString& path, const QByteArray& bytes, QString* error)
 {
-    return m_path + QStringLiteral(".bak");
+    // A copy of its own for each cleaned load, so a later copy never
+    // replaces one that the user has not seen. The last three stay.
+    const QFileInfo info(path);
+    const QString stamp = path + u'.' + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+    QString copyPath = stamp + QStringLiteral(".bak");
+    for (int n = 1; QFileInfo::exists(copyPath); ++n)
+        copyPath = stamp + u'-' + QString::number(n) + QStringLiteral(".bak");
+    QSaveFile copy(copyPath);
+    if (!copy.open(QIODevice::WriteOnly) || copy.write(bytes) != bytes.size() || !copy.commit()) {
+        if (error)
+            *error = copy.errorString();
+        return {};
+    }
+    QDir directory = info.absoluteDir();
+    const auto copies = directory.entryInfoList({info.fileName() + QStringLiteral(".*.bak")}, QDir::Files, QDir::Time);
+    for (qsizetype i = 3; i < copies.size(); ++i)
+        directory.remove(copies.at(i).fileName());
+    return copyPath;
 }
 bool AppearanceStore::write(const QVariantMap& values)
 {
-    if (m_unreadable) {
-        // commit() and beginPreview() load a file that is readable again.
-        // Only a file that is still unreadable comes here.
-        QVariantMap ignored;
-        if (readFile(m_path, ignored) == FileState::Unreadable)
-            return fail(unreadableMessage());
-        m_unreadable = false;
-    }
+    // A mutator loads a file that is readable again before it builds its
+    // change (reloadIfRecovered), so only a file that is still unreadable
+    // comes here with the flag.
+    if (m_unreadable)
+        return fail(unreadableMessage());
+    bool copied = false;
     if (!m_original.isEmpty()) {
-        QSaveFile copy(backupPath());
-        if (!copy.open(QIODevice::WriteOnly) || copy.write(m_original) != m_original.size() || !copy.commit())
+        // A copy that fails stops this save once. The next save goes on
+        // without a copy.
+        QString error;
+        const QString copy = keepCopy(m_path, std::exchange(m_original, QByteArray()), &error);
+        if (copy.isEmpty())
             return fail(
-                tr("Cannot keep a copy of the appearance settings as %1: %2").arg(backupPath(), copy.errorString()));
-        m_original.clear();
-        Q_EMIT noticeChanged();
+                tr("Cannot keep a copy of the appearance settings: %1. Save again to save without a copy.").arg(error));
+        m_backup = copy;
+        copied = true;
     }
-    return writeDocument(m_path, values);
+    const bool written = writeDocument(m_path, values);
+    // After the write: a handler of the notice that changes a setting is not
+    // overwritten by it.
+    if (copied)
+        Q_EMIT noticeChanged();
+    return written;
 }
-bool AppearanceStore::recover(QVariantMap& loaded)
+AppearanceStore::Recovery AppearanceStore::reloadIfRecovered()
 {
     if (!m_unreadable)
-        return false;
-    switch (readFile(m_path, loaded)) {
+        return Recovery::Clean;
+    QVariantMap loaded;
+    QStringList dropped;
+    QByteArray bytes;
+    switch (readFile(m_path, loaded, &dropped, &bytes)) {
     case FileState::Unreadable:
-        return fail(unreadableMessage());
+        fail(unreadableMessage());
+        return Recovery::Unreadable;
     case FileState::Missing:
         loaded = m_values;
         break;
     case FileState::Read:
+        adoptLoad(dropped, bytes);
         break;
     }
+    // The values of the file are published before the flag clears, so a
+    // later change that fails cannot leave the defaults to be written.
+    fail(QString());
+    publish(loaded);
     m_unreadable = false;
-    return true;
+    return Recovery::Recovered;
 }
 bool AppearanceStore::writeDocument(const QString& path, const QVariantMap& values)
 {
@@ -829,32 +879,36 @@ void AppearanceStore::publish(const QVariantMap& values)
 }
 void AppearanceStore::refreshDerived()
 {
+    // Every derived value is up to date before the first signal, so a
+    // handler of one reads the others new.
     auto palette = ShellPalette::fromSettings(m_values).toVariant();
-    if (palette != m_palette) {
-        m_palette = std::move(palette);
-        Q_EMIT paletteChanged();
-    }
     auto roles = ShellPalette::roles(m_values);
-    if (roles != m_roles) {
+    const double luminance = WallpaperScheme::backdropLuminance(m_values);
+    QString wallpaper = WallpaperScheme::primaryWallpaper(m_values);
+    const bool tint = ShellPalette::surfaceTintApplies(m_values);
+    const bool newPalette = palette != m_palette;
+    const bool newRoles = roles != m_roles;
+    const bool newLuminance = luminance != m_backdropLuminance;
+    const bool newWallpaper = wallpaper != m_primaryWallpaper;
+    const bool newTint = tint != m_surfaceTintApplies;
+    m_palette = std::move(palette);
+    if (newRoles) {
         m_roles = std::move(roles);
         m_light = !m_roles.value(QStringLiteral("dark")).toBool();
+    }
+    m_backdropLuminance = luminance;
+    m_primaryWallpaper = std::move(wallpaper);
+    m_surfaceTintApplies = tint;
+    if (newPalette)
+        Q_EMIT paletteChanged();
+    if (newRoles)
         Q_EMIT rolesChanged();
-    }
-    const double luminance = WallpaperScheme::backdropLuminance(m_values);
-    if (luminance != m_backdropLuminance) {
-        m_backdropLuminance = luminance;
+    if (newLuminance)
         Q_EMIT backdropLuminanceChanged();
-    }
-    const QString wallpaper = WallpaperScheme::primaryWallpaper(m_values);
-    if (wallpaper != m_primaryWallpaper) {
-        m_primaryWallpaper = wallpaper;
+    if (newWallpaper)
         Q_EMIT primaryWallpaperChanged();
-    }
-    const bool tint = ShellPalette::surfaceTintApplies(m_values);
-    if (tint != m_surfaceTintApplies) {
-        m_surfaceTintApplies = tint;
+    if (newTint)
         Q_EMIT surfaceTintAppliesChanged();
-    }
 }
 bool AppearanceStore::dirty() const
 {
@@ -874,20 +928,6 @@ bool AppearanceStore::commit(const QVariantMap& values)
     QVariantMap validated;
     if (!validate(values, validated))
         return fail(tr("Invalid appearance settings."));
-    if (m_unreadable) {
-        // The user fixed the file, or removed it. The change goes onto the
-        // file as it is now: only the keys that this change sets move.
-        QVariantMap loaded;
-        if (!recover(loaded))
-            return false;
-        const QVariantMap before = m_values;
-        for (auto it = validated.cbegin(); it != validated.cend(); ++it) {
-            if (before.value(it.key()) != it.value())
-                loaded[it.key()] = it.value();
-        }
-        if (!validate(loaded, validated))
-            return fail(tr("Invalid appearance settings."));
-    }
     if (validated.value(QStringLiteral("material")).toString() != QLatin1String("light"))
         validated[QStringLiteral("darkMaterial")] = validated.value(QStringLiteral("material"));
     if (!m_editing && !write(validated))
@@ -898,17 +938,21 @@ bool AppearanceStore::commit(const QVariantMap& values)
     publish(validated);
     return true;
 }
+double AppearanceStore::contrast(const QColor& a, const QColor& b) const
+{
+    return ShellPalette::contrast(a, b);
+}
+bool AppearanceStore::isLightGround(const QColor& ground) const
+{
+    return ShellPalette::isLightGround(ground);
+}
 bool AppearanceStore::beginPreview()
 {
     if (m_editing)
         return true;
-    if (m_unreadable) {
-        // A preview of defaults would hide that the file cannot be saved.
-        QVariantMap loaded;
-        if (!recover(loaded))
-            return false;
-        publish(loaded);
-    }
+    // A preview of defaults would hide that the file cannot be saved.
+    if (reloadIfRecovered() == Recovery::Unreadable)
+        return false;
     if (m_previewLock && (!QDir().mkpath(QFileInfo(m_path).absolutePath()) || !m_previewLock->tryLock()))
         return fail(tr("Cannot start a preview. Another Appearance window may be using these settings."));
     if (!writeDocument(m_path + QStringLiteral(".preview"), m_values)) {
@@ -925,6 +969,12 @@ bool AppearanceStore::applyPreview()
 {
     if (!write(m_values))
         return false;
+    // The user saw the notice of the load and applied a look after it.
+    if (!m_dropped.isEmpty() && m_original.isEmpty()) {
+        m_dropped.clear();
+        m_backup.clear();
+        Q_EMIT noticeChanged();
+    }
     m_saved = m_values;
     Q_EMIT changed();
     return true;
@@ -950,10 +1000,23 @@ void AppearanceStore::endPreview()
 }
 bool AppearanceStore::setValues(const QVariantMap& values)
 {
+    // The caller built the map from the values before the file was read
+    // again: it would put them over the file of the user.
+    switch (reloadIfRecovered()) {
+    case Recovery::Unreadable:
+        return false;
+    case Recovery::Recovered:
+        return fail(tr("The appearance settings file was read again. Make the change again."));
+    case Recovery::Clean:
+        break;
+    }
     return commit(values);
 }
 bool AppearanceStore::setWallpaper(const QString& path, const QString& screen, const QString& fit)
 {
+    // A file that the user fixed loads first: the change builds on it.
+    if (reloadIfRecovered() == Recovery::Unreadable)
+        return false;
     const QFileInfo info(path);
     QImageReader reader(path);
     if (!info.isFile() || !info.isReadable() || !reader.canRead())
@@ -966,6 +1029,9 @@ bool AppearanceStore::setWallpaper(const QString& path, const QString& screen, c
 }
 bool AppearanceStore::setValue(const QString& key, const QVariant& value)
 {
+    // A file that the user fixed loads first: the change builds on it.
+    if (reloadIfRecovered() == Recovery::Unreadable)
+        return false;
     auto next = m_values;
     // QML passes arrays/objects through QVariant as QJSValue. Normalize at
     // this boundary so the same strict validation serves native and QML callers.
@@ -976,6 +1042,9 @@ bool AppearanceStore::setValue(const QString& key, const QVariant& value)
 }
 bool AppearanceStore::setLibraryPalette(const QString& name, const QVariantMap& tokens)
 {
+    // A file that the user fixed loads first: the change builds on it.
+    if (reloadIfRecovered() == Recovery::Unreadable)
+        return false;
     if (tokens.size() > MaxPaletteTokens)
         return fail(tr("This palette has too many colors."));
     QVariantMap colors;
@@ -1003,6 +1072,9 @@ bool AppearanceStore::setLibraryPalette(const QString& name, const QVariantMap& 
 }
 bool AppearanceStore::setColorMode(const QString& mode, bool systemDark)
 {
+    // A file that the user fixed loads first: the change builds on it.
+    if (reloadIfRecovered() == Recovery::Unreadable)
+        return false;
     if (mode != QLatin1String("system") && mode != QLatin1String("light") && mode != QLatin1String("dark"))
         return false;
     auto next = m_values;
@@ -1016,6 +1088,9 @@ bool AppearanceStore::setColorMode(const QString& mode, bool systemDark)
 }
 bool AppearanceStore::updateSystemColorScheme(bool dark)
 {
+    // A file that the user fixed loads first: the change builds on it.
+    if (reloadIfRecovered() == Recovery::Unreadable)
+        return false;
     // Environmental updates must not alter the saved baseline or the user's
     // draft while an Appearance transaction is open. The controller retries
     // when it ends, against whichever mode was applied or restored.
@@ -1030,6 +1105,9 @@ bool AppearanceStore::updateSystemColorScheme(bool dark)
 }
 bool AppearanceStore::moveWidget(const QString& id, const QString& region, int index)
 {
+    // A file that the user fixed loads first: the change builds on it.
+    if (reloadIfRecovered() == Recovery::Unreadable)
+        return false;
     if (!region.isEmpty() && region != QLatin1String("left") && region != QLatin1String("center")
         && region != QLatin1String("right"))
         return fail(tr("Unknown bar region."));
@@ -1067,6 +1145,9 @@ bool AppearanceStore::moveWidget(const QString& id, const QString& region, int i
 }
 bool AppearanceStore::resetBarLayout()
 {
+    // A file that the user fixed loads first: the change builds on it.
+    if (reloadIfRecovered() == Recovery::Unreadable)
+        return false;
     return setValue(QStringLiteral("barLayout"), defaults().value(QStringLiteral("barLayout")));
 }
 QVariantMap AppearanceStore::presetValues(const QString& preset)
@@ -1085,6 +1166,9 @@ QVariantMap AppearanceStore::presetValues(const QString& preset)
 }
 bool AppearanceStore::applyPreset(const QString& preset)
 {
+    // A file that the user fixed loads first: the change builds on it.
+    if (reloadIfRecovered() == Recovery::Unreadable)
+        return false;
     auto next = presetValues(preset);
     if (next.isEmpty()) {
         return fail(tr("Unknown appearance preset."));
@@ -1200,18 +1284,6 @@ QVariantMap AppearanceStore::upgrade(QVariantMap settings)
             text = text.mid(7);
         settings[key] = text;
     }
-    // The mode of a library palette is its ground (ShellPalette::roles). A
-    // version that tested the ground another way saved the light material
-    // for a mid-gray ground that is dark now: it takes the dark material.
-    if (settings.value(QStringLiteral("palette")).toString() == QLatin1String("library")
-        && settings.value(QStringLiteral("material")).toString() == QLatin1String("light")) {
-        const auto tokens = settings.value(QStringLiteral("libraryPalette")).toMap();
-        const QColor ground(
-            tokens.value(QStringLiteral("background"), tokens.value(QStringLiteral("surface"))).toString());
-        if (ground.isValid() && !ShellPalette::isLightGround(ground))
-            settings[QStringLiteral("material")] =
-                settings.value(QStringLiteral("darkMaterial"), defaults().value(QStringLiteral("darkMaterial")));
-    }
     const auto it = settings.constFind(kOld);
     if (it == settings.constEnd())
         return settings;
@@ -1261,6 +1333,9 @@ QString AppearanceStore::currentPreset() const
 
 bool AppearanceStore::importPreset(const QUrl& url)
 {
+    // A file that the user fixed loads first: the change builds on it.
+    if (reloadIfRecovered() == Recovery::Unreadable)
+        return false;
     if (!url.isLocalFile())
         return fail(tr("Choose a local preset file."));
     QFile file(url.toLocalFile());
