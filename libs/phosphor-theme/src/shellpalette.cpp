@@ -252,6 +252,22 @@ QVariantMap ShellPalette::withSpectrum(const QVariantMap& tokens)
 }
 
 namespace {
+// The matugen roles of the wallpaper that is shown, made with the scheme
+// setting, or an empty map: while matugen runs for another wallpaper or
+// setting, or when it cannot, they are not current.
+QVariantMap currentWallpaperModes(const QVariantMap& settings)
+{
+    const auto modes = settings.value(QStringLiteral("wallpaperPalette")).toMap();
+    const bool current = modes.value(QStringLiteral("path")).toString() == WallpaperScheme::primaryWallpaper(settings)
+        && modes.value(QStringLiteral("scheme")).toString()
+            == settings.value(QStringLiteral("wallpaperScheme")).toString();
+    return current ? modes : QVariantMap{};
+}
+bool grayType(const QVariantMap& modes)
+{
+    const QString type = modes.value(QStringLiteral("type")).toString();
+    return type == QLatin1String("neutral") || type == QLatin1String("monochrome");
+}
 QVariantMap colorRoles(const QVariantMap& settings)
 {
     const QString palette = settings.value(QStringLiteral("palette")).toString();
@@ -267,18 +283,12 @@ QVariantMap colorRoles(const QVariantMap& settings)
         // the wallpaper that is shown and the scheme setting that made them:
         // while matugen runs for another wallpaper or setting, or when it
         // cannot, the shell uses its own ramp of the wallpaper colors.
-        const auto modes = settings.value(QStringLiteral("wallpaperPalette")).toMap();
+        const auto modes = currentWallpaperModes(settings);
         const auto tokens = modes.value(light ? QStringLiteral("light") : QStringLiteral("dark")).toMap();
-        const bool current =
-            modes.value(QStringLiteral("path")).toString() == WallpaperScheme::primaryWallpaper(settings)
-            && modes.value(QStringLiteral("scheme")).toString()
-                == settings.value(QStringLiteral("wallpaperScheme")).toString();
-        if (!tokens.isEmpty() && current) {
-            const QString type = modes.value(QStringLiteral("type")).toString();
-            const bool gray = type == QLatin1String("neutral") || type == QLatin1String("monochrome");
-            return tokenRoles(
-                gray ? tokens
-                     : WallpaperScheme::tintGrounds(tokens, settings.value(QStringLiteral("surfaceTint")).toString()));
+        if (!tokens.isEmpty()) {
+            return tokenRoles(grayType(modes) ? tokens
+                                              : WallpaperScheme::tintGrounds(
+                                                    tokens, settings.value(QStringLiteral("surfaceTint")).toString()));
         }
         Base base = builtInBase(palette, light);
         tintWallpaper(base, settings, light);
@@ -295,6 +305,14 @@ QVariantMap colorRoles(const QVariantMap& settings)
     return r;
 }
 } // namespace
+
+bool ShellPalette::surfaceTintApplies(const QVariantMap& settings)
+{
+    if (settings.value(QStringLiteral("palette")).toString() != QLatin1String("wallpaper"))
+        return false;
+    const auto modes = currentWallpaperModes(settings);
+    return !modes.value(QStringLiteral("dark")).toMap().isEmpty() && !grayType(modes);
+}
 
 QVariantMap ShellPalette::roles(const QVariantMap& settings)
 {

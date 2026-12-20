@@ -166,7 +166,7 @@ Item {
             radius: 3
             color: Appearance.text
             border.width: slider.visualFocus ? 2 : 0
-            border.color: Appearance.accent
+            border.color: Appearance.focus
         }
         WheelHandler {
             enabled: root.available

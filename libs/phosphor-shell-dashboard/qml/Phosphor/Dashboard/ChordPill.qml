@@ -3,9 +3,9 @@
 // Phosphor.Dashboard.ChordPill, the cheatsheet's one pill.
 //
 // 20 px tall, `radius_edge` corners, abyss ground at 90 % under a 1 px
-// cyan edge, the chord in 12 px tabular text. An unbound chord reads
+// resting edge, the chord in 12 px tabular text. An unbound chord reads
 // "unbound" and dims; a `hot` pill (the chord just performed, or the
-// hovered one) turns its edge white. `description` shows under the pill
+// hovered one) turns its edge to the text color. `description` shows under the pill
 // while hovered.
 
 import QtQuick
@@ -41,7 +41,7 @@ Item {
         radius: Tokens.radius_edge
         color: Qt.rgba(Appearance.surface.r, Appearance.surface.g, Appearance.surface.b, 0.9)
         border.width: 1
-        border.color: root.hot || root.hovered ? Spectrum.focus : Spectrum.resting
+        border.color: root.hot || root.hovered ? Appearance.text : Spectrum.resting
 
         Behavior on border.color {
             ColorAnimation {

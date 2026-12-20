@@ -89,7 +89,7 @@ Basic.Popup {
             background: Rectangle {
                 radius: 7
                 color: Appearance.recess
-                border.color: name.activeFocus ? Appearance.accent : Appearance.outline
+                border.color: name.activeFocus ? Appearance.focus : Appearance.outline
             }
         }
         ColumnLayout {

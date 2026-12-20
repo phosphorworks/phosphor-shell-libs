@@ -538,7 +538,7 @@ FocusScope {
                 radius: Appearance.radius * 0.7
                 color: addWorkspaceButton.down ? Qt.tint(Appearance.surface, Qt.alpha(Appearance.accent, StateLayer.pressed)) : addWorkspaceButton.hovered ? Qt.tint(Appearance.surface, Qt.alpha(Appearance.text, StateLayer.hover)) : Appearance.surface
                 border.width: Design.Metrics.lineWidth
-                border.color: addWorkspaceButton.visualFocus || addWorkspaceButton.hovered ? Appearance.accent : Appearance.outline
+                border.color: addWorkspaceButton.visualFocus ? Appearance.focus : addWorkspaceButton.hovered ? Appearance.accent : Appearance.outline
                 Behavior on border.color {
                     ColorAnimation {
                         duration: Motion.duration_enter

@@ -53,7 +53,7 @@ QuickDetailFrame {
             radius: Tokens.radius_s
             color: Appearance.recess
             border.width: field.activeFocus ? 2 : 1
-            border.color: field.activeFocus ? Appearance.accent : Appearance.outline
+            border.color: field.activeFocus ? Appearance.focus : Appearance.outline
         }
     }
     headerAction: Component {
@@ -146,7 +146,7 @@ QuickDetailFrame {
                     radius: 3
                     color: Appearance.text
                     border.width: temperature.visualFocus ? 2 : 0
-                    border.color: Appearance.stops[1]
+                    border.color: Appearance.focus
                 }
             }
             RowLayout {

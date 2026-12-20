@@ -399,7 +399,7 @@ QuickDetailFrame {
                 radius: 8
                 color: Appearance.recess
                 border.width: 1
-                border.color: pin.activeFocus ? Appearance.stops[1] : Appearance.outline
+                border.color: pin.activeFocus ? Appearance.focus : Appearance.outline
             }
             onAccepted: if (pairButton.enabled)
                 root.respond(true)

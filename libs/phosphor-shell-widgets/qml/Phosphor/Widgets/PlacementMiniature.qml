@@ -27,10 +27,13 @@
 // shared by a snapping layout and a tiling result is handed over, never
 // redrawn. `morphing` is true while any edge is entering or releasing.
 //
-// Cell states: focused = white edge + a 2 px white core
-// line along the top; hovered = +10 % lightness, edge at 100 %; pressed =
-// fill at 55 %; urgent = white edge pulsing 0.4 → 1.0 at 1.2 s (steady
-// under reduced motion); a drag's target = white edge. Labels (the app
+// Cell states: focused (the focused window) = an edge and a 2 px core
+// line along the top in the focus role (Appearance.focus); the keyboard
+// selection = a 2 px edge in the focus role; hovered = +10 % lightness,
+// edge at 100 %; pressed = fill at 55 %; urgent = white edge pulsing
+// 0.4 → 1.0 at 1.2 s (steady under reduced motion); a drag's target = an
+// edge in the target role (Spectrum.target); a tab drop = an accent edge
+// and two tab segments in the accent and the target. Labels (the app
 // icon, or the title's first letter) draw only with `labels: true`, the
 // expanded height.
 //
@@ -520,11 +523,11 @@ Item {
             height: Math.max(1, ch * root.height - (root.separatedCells ? 3 : 0))
             radius: root.separatedCells ? Math.min(2, Appearance.radius) : root.cellRadius
             clip: _hasLiveFrame
-            color: _hasLiveFrame ? "transparent" : (_tabDropTarget ? Qt.tint(occupied ? Qt.alpha(_lit, root.separatedCells ? 0.35 : 0.55) : "transparent", Qt.alpha(Appearance.accent, StateLayer.dragged)) : occupied ? Qt.alpha(_lit, root.separatedCells ? (_selected ? 0.35 : 0.2) : _pressed || focused || _selected ? 0.55 : 0.40) : (_selected ? Qt.alpha(Spectrum.focus, 0.16) : "transparent"))
+            color: _hasLiveFrame ? "transparent" : (_tabDropTarget ? Qt.tint(occupied ? Qt.alpha(_lit, root.separatedCells ? 0.35 : 0.55) : "transparent", Qt.alpha(Appearance.accent, StateLayer.dragged)) : occupied ? Qt.alpha(_lit, root.separatedCells ? (_selected ? 0.35 : 0.2) : _pressed || focused || _selected ? 0.55 : 0.40) : (_selected ? Qt.alpha(Appearance.focus, 0.16) : "transparent"))
             // The resting hue edge is the edge layer's; the fill carries
-            // only the white signals and the hover lift.
+            // only the state signals and the hover lift.
             border.width: root.separatedCells || _dropTarget || _selected || urgent || focused || _hovered ? (_tabDropTarget || _selected ? 2 : 1) : 0
-            border.color: _tabDropTarget ? Appearance.accent : _dropTarget || _selected ? Spectrum.focus : urgent ? Qt.rgba(1, 1, 1, _pulse) : focused ? Qt.rgba(1, 1, 1, 0.9) : _lit
+            border.color: _tabDropTarget ? Appearance.accent : _dropTarget ? Spectrum.target : _selected ? Appearance.focus : urgent ? Qt.rgba(1, 1, 1, _pulse) : focused ? Qt.alpha(Appearance.focus, 0.9) : _lit
             transformOrigin: Item.Center
 
             Accessible.role: Accessible.Button
@@ -571,7 +574,8 @@ Item {
                 fillMode: WindowThumbnail.PreserveAspectCrop
             }
 
-            // Focus: a 2 px white core line along the top edge.
+            // The focused window: a 2 px core line in the focus role along
+            // the top edge.
             Rectangle {
                 visible: (!root.separatedCells || root.height > 90) && !cell._tabDropTarget
                 anchors.left: parent.left
@@ -580,7 +584,7 @@ Item {
                 anchors.margins: 1
                 height: 2
                 radius: 1
-                color: Spectrum.focus
+                color: Appearance.focus
                 opacity: cell.focused ? 0.9 : 0
                 Behavior on opacity {
                     NumberAnimation {
@@ -591,7 +595,8 @@ Item {
             }
 
             // Tab-drop affordance: two tab segments along the top edge when
-            // Shift-dropping a window onto a scrolling column.
+            // Shift-dropping a window onto a scrolling column, in the target
+            // and the accent, two roles that the theme keeps apart.
             Row {
                 objectName: "tab-drop-indicator"
                 visible: cell._tabDropTarget
@@ -606,7 +611,7 @@ Item {
                     width: Math.max(1, (parent.width - parent.spacing) / 2)
                     height: parent.height
                     radius: 1
-                    color: Spectrum.focus
+                    color: Spectrum.target
                 }
                 Rectangle {
                     width: Math.max(1, (parent.width - parent.spacing) / 2)
@@ -843,7 +848,7 @@ Item {
         }
     }
 
-    // Scrolling: the viewport lens, white at 70 %.
+    // Scrolling: the viewport lens, a text-colored edge at 70 %.
     Rectangle {
         objectName: "viewport-lens"
         visible: root.showLens && root._scrolling && root._lens !== null
@@ -854,7 +859,7 @@ Item {
         radius: root.cellRadius
         color: "transparent"
         border.width: 1
-        border.color: Spectrum.focus
+        border.color: Appearance.text
         opacity: 0.7
 
         Behavior on x {

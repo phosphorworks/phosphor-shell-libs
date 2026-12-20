@@ -77,7 +77,7 @@ Item {
         radius: Appearance.radius * 0.6
         color: root && root.active ? Qt.tint(Appearance.card, Qt.alpha(Appearance.accent, 0.12)) : Appearance.card
         border.width: 1
-        border.color: root.activeFocus ? Appearance.text : Appearance.outline
+        border.color: root.activeFocus ? Appearance.focus : Appearance.outline
     }
 
     Item {
@@ -169,7 +169,7 @@ Item {
             radius: Math.max(3, Appearance.radius - 8)
             color: detailsHover.hovered ? Qt.alpha(Appearance.text, 0.07) : "transparent"
             border.width: chevron.activeFocus ? 1 : 0
-            border.color: Appearance.text
+            border.color: Appearance.focus
         }
         ShellIcon {
             anchors.centerIn: parent

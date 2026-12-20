@@ -149,14 +149,15 @@ Item {
         color: root.enabled ? Theme.primary : root._disabledTint
     }
 
-    // Focus halo behind the handle: the M3 focus indicator when the slider
-    // is reached by Tab. Declared before the handle so it paints behind it.
+    // Focus halo behind the handle: the focus indicator when the slider is
+    // reached by Tab, in the focus role. Declared before the handle so it
+    // paints behind it.
     Rectangle {
         anchors.centerIn: handle
         width: handle.width + 2 * Tokens.spacing_s
         height: width
         radius: width / 2
-        color: Theme.primary
+        color: Appearance.focus
         opacity: root.activeFocus ? StateLayer.focus : 0
         visible: opacity > 0
 

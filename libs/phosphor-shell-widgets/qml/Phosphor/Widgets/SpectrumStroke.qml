@@ -7,8 +7,9 @@
 // at Tokens.stroke_resting and rising to stroke_active while `active`:
 // the rise is the enter primitive, the fall the release, so hover and
 // press read as the stroke lighting up rather than a filled overlay.
-// `focused` lays a white edge over it, because focus is white and never a
-// hue (R9).
+// `focused` lays an edge in the focus role (Appearance.focus) over it.
+// The theme gives that role: a palette's secondary, a chosen stop, or the
+// brand cyan.
 //
 // `t` defaults to the rail axis of the surface's screen position when
 // `screenX` / `screenWidth` are given; bind `t` directly for the structure
@@ -57,7 +58,7 @@ Item {
         radius: root.radius
         color: "transparent"
         border.width: 1
-        border.color: Spectrum.focus
+        border.color: Appearance.focus
         opacity: root.focused ? 1 : 0
         visible: opacity > 0
 

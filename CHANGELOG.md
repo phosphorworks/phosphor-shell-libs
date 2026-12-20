@@ -29,7 +29,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   from a wallpaper. The swatches of the picker show them.
 - phosphor-theme: `AppearanceStore` has `light`, `primaryWallpaper`, `wallpaperSchemes` and `surfaceTints`. The roles
   give their mode in a `dark` key. `roles` changes, and `rolesChanged` comes, only when a role changes, so a setting
-  that is not a color costs about half as much.
+  that is not a color costs about half as much. `palette` has its own `paletteChanged` for the same reason.
+  `surfaceTintApplies` tells when the tint changes the grounds. `notice` names the saved values that took their
+  defaults. `sanitize()` is the check of a saved file, which saved looks share.
 - phosphor-theme: `Appearance.focus` and `Appearance.target` are the focus ring and the drop target. A host binds them
   to Phosphor.Design's `Theme.focus` and `Theme.target`, so the focus choice reaches the shell's own focus rings.
 
@@ -44,9 +46,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   stops of its own roles.
 - The surfaces show errors, attention, caps lock and battery states in `Appearance.danger`, `warning` and
   `success`, not in a stop of the spectrum or a fixed color.
-- phosphor-theme: a bad value in the settings file takes its default, and the other values stay. matugen's own
-  spelling of a scheme type, such as `scheme-tonal-spot`, counts. A file that is not a settings document is not
-  overwritten until it is readable again or gone.
+- phosphor-theme: a bad value in the settings file takes its default, and the other values stay. The first write
+  after such a load keeps the original file as `appearance.json.bak`. matugen's own spelling of a scheme type, such as
+  `scheme-tonal-spot`, counts.
+- phosphor-theme: a file that cannot be opened or read as a settings document is not overwritten, and a preview does
+  not start on it. When the user fixes it, a change goes onto the fixed file: only the keys of that change move.
+- phosphor-theme: the mode of a library palette is the WCAG luminance of its ground (0.5 or more is light), as for
+  Phosphor.Design. It was a luminance of the sRGB values over 0.5, so a mid-gray ground such as `#a0a0a0` is dark
+  now. A saved file that gave such a palette the light material gets the dark material. `Theme.isDark` follows the
+  same mode.
+- phosphor-shell-picker: one bad saved look, or one bad value of a look, costs only that, and the first write keeps
+  `presets.json.bak`. A file of looks that cannot be read is not overwritten. An import names its first bad value
+  and checks only the values that a look applies.
+- phosphor-shell-picker: a cache that the app writes in the background no longer ends a wallpaper choice or an
+  import in flight. A failed matugen run keeps the wallpaper palette of another wallpaper, and the custom colors of
+  a user's matugen config are left out of the roles.
 
 ### Fixed
 

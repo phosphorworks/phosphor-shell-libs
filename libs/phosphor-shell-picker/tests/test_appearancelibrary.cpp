@@ -11,28 +11,35 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
+#include <QUuid>
 #include <QtTest>
 using PhosphorShellPicker::AppearanceLibrary;
 using PhosphorTheme::AppearanceStore;
 namespace {
-// A stand-in for matugen: a script that adds its --type to a log and prints
-// a palette with two modes, or fails when `fails` is true.
-QString fakeMatugen(const QTemporaryDir& dir, bool fails = false, const QString& delay = QString())
+const QString kTwoModes = QStringLiteral(
+    "{\"colors\":{"
+    "\"surface_container\":{\"dark\":{\"color\":\"#1b2022\"},\"light\":{\"color\":\"#e9eff1\"}},"
+    "\"primary\":{\"dark\":{\"color\":\"#85d2e7\"},\"light\":{\"color\":\"#00687a\"}}}}");
+// A stand-in for matugen: a script that adds its --type to a log, and the
+// image to another, and prints `output` (a palette with two modes), or fails
+// when `fails` is true.
+QString fakeMatugen(const QTemporaryDir& dir, bool fails = false, const QString& delay = QString(),
+                    const QString& output = kTwoModes)
 {
     const QString binary = dir.filePath(QStringLiteral("matugen"));
     QFile f(binary);
     if (!f.open(QIODevice::WriteOnly))
         return {};
     const QString log = dir.filePath(QStringLiteral("types"));
+    const QString images = dir.filePath(QStringLiteral("images"));
     f.write(QStringLiteral("#!/bin/sh\n"
-                           "while [ $# -gt 0 ]; do [ \"$1\" = --type ] && echo \"$2\" >> '%1'; shift; done\n"
+                           "while [ $# -gt 0 ]; do [ \"$1\" = --type ] && echo \"$2\" >> '%1';"
+                           " [ \"$1\" = image ] && echo \"$2\" >> '%5'; shift; done\n"
                            "%3\n"
                            "%2\n"
-                           "echo '{\"colors\":{"
-                           "\"surface_container\":{\"dark\":{\"color\":\"#1b2022\"},\"light\":{\"color\":\"#e9eff1\"}},"
-                           "\"primary\":{\"dark\":{\"color\":\"#85d2e7\"},\"light\":{\"color\":\"#00687a\"}}}}'\n")
+                           "echo '%4'\n")
                 .arg(log, fails ? QStringLiteral("exit 3") : QString(),
-                     delay.isEmpty() ? QString() : QStringLiteral("sleep ") + delay)
+                     delay.isEmpty() ? QString() : QStringLiteral("sleep ") + delay, output, images)
                 .toUtf8());
     f.close();
     f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
@@ -49,9 +56,9 @@ QVariantMap wallpaperOf(const QString& path)
 {
     return {{QString(), QVariantMap{{QStringLiteral("path"), path}, {QStringLiteral("fit"), QStringLiteral("fill")}}}};
 }
-QStringList loggedTypes(const QTemporaryDir& dir)
+QStringList loggedTypes(const QTemporaryDir& dir, const QString& name = QStringLiteral("types"))
 {
-    QFile f(dir.filePath(QStringLiteral("types")));
+    QFile f(dir.filePath(name));
     if (!f.open(QIODevice::ReadOnly))
         return {};
     return QString::fromUtf8(f.readAll()).split(u'\n', Qt::SkipEmptyParts);
@@ -592,29 +599,213 @@ private Q_SLOTS:
         AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
         AppearanceLibrary library(&store, QString());
         library.matugen().setMatugenBinary(fakeMatugen(dir, true));
-        const auto image = dir.filePath(QStringLiteral("w.png"));
-        QImage sample(32, 32, QImage::Format_RGB32);
-        sample.fill(QColor(0xe0, 0x40, 0x30));
-        QVERIFY(sample.save(image));
-        // A palette of another wallpaper: the shell drops it when matugen fails.
+        const auto image = sampleImage(dir, QStringLiteral("w.png"), QColor(0xe0, 0x40, 0x30));
+        // A palette of another wallpaper stays: it counts only for its own
+        // wallpaper, and choosing that again needs no new run.
         const QVariantMap tokens{{QStringLiteral("primary"), QStringLiteral("#123456")}};
-        QVERIFY(store.setValue(QStringLiteral("wallpaperPalette"),
-                               QVariantMap{{QStringLiteral("dark"), tokens},
-                                           {QStringLiteral("light"), tokens},
-                                           {QStringLiteral("path"), dir.filePath(QStringLiteral("old.png"))},
-                                           {QStringLiteral("scheme"), QStringLiteral("auto")},
-                                           {QStringLiteral("type"), QStringLiteral("tonal-spot")}}));
+        const QVariantMap old{{QStringLiteral("dark"), tokens},
+                              {QStringLiteral("light"), tokens},
+                              {QStringLiteral("path"), dir.filePath(QStringLiteral("old.png"))},
+                              {QStringLiteral("scheme"), QStringLiteral("auto")},
+                              {QStringLiteral("type"), QStringLiteral("tonal-spot")}};
+        QVERIFY(store.setValue(QStringLiteral("wallpaperPalette"), old));
         QVERIFY(store.setValue(QStringLiteral("palette"), QStringLiteral("wallpaper")));
-        QVERIFY(store.setValue(QStringLiteral("wallpapers"),
-                               QVariantMap{{QString(),
-                                            QVariantMap{{QStringLiteral("path"), image},
-                                                        {QStringLiteral("fit"), QStringLiteral("fill")}}}}));
-        QTRY_VERIFY(store.values().value(QStringLiteral("wallpaperPalette")).toMap().isEmpty());
-        QCOMPARE(loggedTypes(dir), QStringList{QStringLiteral("scheme-tonal-spot")});
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("matugen made no scheme")));
+        QVERIFY(store.setValue(QStringLiteral("wallpapers"), wallpaperOf(image)));
+        QTRY_COMPARE(loggedTypes(dir), QStringList{QStringLiteral("scheme-tonal-spot")});
+        QTRY_VERIFY(!library.matugen().isRunning());
+        QTest::qWait(50);
+        QCOMPARE(store.values().value(QStringLiteral("wallpaperPalette")).toMap(), old);
+        // The shell uses its ramp of the wallpaper colors, not the old roles.
+        QVERIFY(store.roles().value(QStringLiteral("primary")).value<QColor>() != QColor(QStringLiteral("#123456")));
         // Other changes do not run the failed work again.
         QVERIFY(store.setValue(QStringLiteral("radius"), 12));
         QTest::qWait(150);
         QCOMPARE(loggedTypes(dir).size(), 1);
+    }
+    // A run whose output has no scheme of both modes is a failure: it does
+    // not run again, and it says so.
+    void aRunWithoutBothModesIsAFailure()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, QString());
+        library.matugen().setMatugenBinary(fakeMatugen(
+            dir, false, QString(), QStringLiteral("{\"colors\":{\"primary\":{\"dark\":{\"color\":\"#85d2e7\"}}}}")));
+        const auto image = sampleImage(dir, QStringLiteral("w.png"), QColor(0xe0, 0x40, 0x30));
+        QVERIFY(store.setValue(QStringLiteral("palette"), QStringLiteral("wallpaper")));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("matugen made no scheme")));
+        QVERIFY(store.setValue(QStringLiteral("wallpapers"), wallpaperOf(image)));
+        QTRY_COMPARE(loggedTypes(dir).size(), 1);
+        QTRY_VERIFY(!library.matugen().isRunning());
+        QTest::qWait(50);
+        QVERIFY(store.values().value(QStringLiteral("wallpaperPalette")).toMap().isEmpty());
+        QVERIFY(store.setValue(QStringLiteral("radius"), 12));
+        QTest::qWait(150);
+        QCOMPARE(loggedTypes(dir).size(), 1);
+    }
+    // The custom colors of a user's matugen config are not Material roles:
+    // they are left out, and the result is kept.
+    void customColorsOfMatugenAreLeftOut()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, QString());
+        library.matugen().setMatugenBinary(fakeMatugen(
+            dir, false, QString(),
+            QStringLiteral("{\"colors\":{"
+                           "\"primary\":{\"dark\":{\"color\":\"#85d2e7\"},\"light\":{\"color\":\"#00687a\"}},"
+                           "\"Brand-Red\":{\"dark\":{\"color\":\"#ff0000\"},\"light\":{\"color\":\"#aa0000\"}},"
+                           "\"brand_red\":{\"dark\":{\"color\":\"#ff0000\"},\"light\":{\"color\":\"#aa0000\"}}}}")));
+        const auto image = sampleImage(dir, QStringLiteral("w.png"), QColor(0xe0, 0x40, 0x30));
+        QVERIFY(store.setValue(QStringLiteral("palette"), QStringLiteral("wallpaper")));
+        QVERIFY(store.setValue(QStringLiteral("wallpapers"), wallpaperOf(image)));
+        QTRY_VERIFY(!store.values().value(QStringLiteral("wallpaperPalette")).toMap().isEmpty());
+        const auto dark =
+            store.values().value(QStringLiteral("wallpaperPalette")).toMap().value(QStringLiteral("dark")).toMap();
+        QCOMPARE(dark.keys(), QStringList{QStringLiteral("primary")});
+        QVERIFY(store.setValue(QStringLiteral("radius"), 12));
+        QTest::qWait(150);
+        QCOMPARE(loggedTypes(dir).size(), 1);
+    }
+    // A cache that the app writes in the background does not end a
+    // wallpaper choice in flight.
+    void aBackgroundWriteKeepsAWallpaperChoice()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, QString());
+        const auto image = sampleImage(dir, QStringLiteral("w.png"), QColor(0xe0, 0x40, 0x30));
+        library.chooseWallpaper(image, QString(), QStringLiteral("fill"));
+        QVERIFY(library.busy());
+        QVERIFY(store.setValue(QStringLiteral("wallpaperTraits"),
+                               QVariantMap{{QStringLiteral("path"), dir.filePath(QStringLiteral("other.png"))},
+                                           {QStringLiteral("luminance"), 0.5}}));
+        QVERIFY(library.busy());
+        QTRY_COMPARE(store.primaryWallpaper(), image);
+        // A change of the user ends it.
+        const auto second = sampleImage(dir, QStringLiteral("b.png"), QColor(0x30, 0x60, 0xe0));
+        library.chooseWallpaper(second, QString(), QStringLiteral("fill"));
+        QVERIFY(store.setValue(QStringLiteral("radius"), 12));
+        QVERIFY(!library.busy());
+        QTest::qWait(150);
+        QCOMPARE(store.primaryWallpaper(), image);
+    }
+    // A handler of the traits write that chooses another wallpaper ends the
+    // work of the first: matugen never runs for it.
+    void aWallpaperChosenDuringTheTraitsWriteEndsTheFirstWork()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, QString());
+        library.matugen().setMatugenBinary(fakeMatugen(dir));
+        const auto first = sampleImage(dir, QStringLiteral("a.png"), QColor(0xe0, 0x40, 0x30));
+        const auto second = sampleImage(dir, QStringLiteral("b.png"), QColor(0x30, 0x60, 0xe0));
+        QVERIFY(store.setValue(QStringLiteral("palette"), QStringLiteral("wallpaper")));
+        bool switched = false;
+        connect(&store, &AppearanceStore::changed, this, [&] {
+            if (!switched
+                && store.values().value(QStringLiteral("wallpaperTraits")).toMap().value(QStringLiteral("path"))
+                    == first) {
+                switched = true;
+                QVERIFY(store.setValue(QStringLiteral("wallpapers"), wallpaperOf(second)));
+            }
+        });
+        QVERIFY(store.setValue(QStringLiteral("wallpapers"), wallpaperOf(first)));
+        QTRY_COMPARE_WITH_TIMEOUT(
+            store.values().value(QStringLiteral("wallpaperPalette")).toMap().value(QStringLiteral("path")),
+            QVariant(second), 5000);
+        QVERIFY(switched);
+        QCOMPARE(loggedTypes(dir, QStringLiteral("images")), QStringList{second});
+    }
+    // One bad look, or one bad value of a look, costs only that, and the
+    // first write keeps the original file as a copy.
+    void aBadLookCostsOnlyThatLook()
+    {
+        QTemporaryDir dir;
+        const QString directory = dir.filePath(QStringLiteral("library"));
+        QVERIFY(QDir().mkpath(directory));
+        const QByteArray bytes = R"({"version":1,"presets":[
+            {"id":"{6f1c2a3e-1d2b-4c5d-9e8f-0a1b2c3d4e5f}","name":"Good","settings":{"radius":12}},
+            {"id":"{7f1c2a3e-1d2b-4c5d-9e8f-0a1b2c3d4e5f}","name":"Typo","settings":{"radius":99,"gap":10}},
+            {"id":"not an id","name":"Broken","settings":{"radius":12}}]})";
+        {
+            QFile file(directory + QStringLiteral("/presets.json"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(bytes);
+        }
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, directory);
+        QVERIFY(library.error().contains(QStringLiteral("presets.json.bak")));
+        QStringList names;
+        QVariantMap typo;
+        for (const auto& value : library.presets()) {
+            const auto look = value.toMap();
+            if (!look.value(QStringLiteral("builtIn")).toBool() && look.contains(QStringLiteral("id"))
+                && !QUuid(look.value(QStringLiteral("id")).toString()).isNull())
+                names.append(look.value(QStringLiteral("name")).toString());
+            if (look.value(QStringLiteral("name")) == QStringLiteral("Typo"))
+                typo = look.value(QStringLiteral("settings")).toMap();
+        }
+        QCOMPARE(names, (QStringList{QStringLiteral("Good"), QStringLiteral("Typo")}));
+        QCOMPARE(typo, (QVariantMap{{QStringLiteral("gap"), 10}}));
+        QVERIFY(library.savePreset(QStringLiteral("New"), false, false));
+        QFile copy(directory + QStringLiteral("/presets.json.bak"));
+        QVERIFY(copy.open(QIODevice::ReadOnly));
+        QCOMPARE(copy.readAll(), bytes);
+        AppearanceLibrary reloaded(&store, directory);
+        QVERIFY2(reloaded.error().isEmpty(), qPrintable(reloaded.error()));
+        QCOMPARE(reloaded.presets().size(), library.presets().size());
+    }
+    // A file of looks that cannot be read is not overwritten. When the user
+    // fixes it, a new look goes onto its looks.
+    void anUnreadableLooksFileIsNotOverwritten()
+    {
+        QTemporaryDir dir;
+        const QString directory = dir.filePath(QStringLiteral("library"));
+        QVERIFY(QDir().mkpath(directory));
+        const QString path = directory + QStringLiteral("/presets.json");
+        const auto write = [&path](const QByteArray& bytes) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            file.write(bytes);
+        };
+        write("{\"version\":1,\"presets\":[");
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, directory);
+        QVERIFY(library.error().contains(path));
+        const auto before = library.presets().size();
+        QVERIFY(!library.savePreset(QStringLiteral("New"), false, false));
+        {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), QByteArray("{\"version\":1,\"presets\":["));
+        }
+        write(
+            R"({"version":1,"presets":[{"id":"{6f1c2a3e-1d2b-4c5d-9e8f-0a1b2c3d4e5f}","name":"Kept","settings":{"radius":12}}]})");
+        QVERIFY(library.savePreset(QStringLiteral("New"), false, false));
+        QCOMPARE(library.presets().size(), before + 2);
+        AppearanceLibrary reloaded(&store, directory);
+        QCOMPARE(reloaded.presets().size(), before + 2);
+    }
+    // An import names its bad value, and a value that a look does not apply
+    // does not count.
+    void anImportNamesItsBadValue()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, QString());
+        const auto file = dir.filePath(QStringLiteral("look.json"));
+        const auto write = [&file](const QByteArray& bytes) {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(bytes);
+        };
+        write(R"({"version":1,"settings":{"radius":99,"gap":10}})");
+        QVERIFY(!library.inspectImport(QUrl::fromLocalFile(file)));
+        QVERIFY(library.error().contains(QStringLiteral("radius")));
+        write(R"({"version":1,"settings":{"radius":12,"wallpaperTraits":{"path":"x"}}})");
+        QVERIFY2(library.inspectImport(QUrl::fromLocalFile(file)), qPrintable(library.error()));
     }
     void savedLooksOfAnEarlierVersionUpgrade()
     {

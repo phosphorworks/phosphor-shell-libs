@@ -291,7 +291,7 @@ FocusScope {
                 Layout.rightMargin: sheet.inset
                 implicitHeight: Math.max(43, search.implicitHeight + 8)
                 color: Qt.alpha(Appearance.recess, .78)
-                border.color: search.activeFocus ? root.accent : Appearance.outline
+                border.color: search.activeFocus ? Appearance.focus : Appearance.outline
                 radius: Appearance.radius * .5
                 RowLayout {
                     anchors.fill: parent
@@ -376,7 +376,7 @@ FocusScope {
                         implicitHeight: implicitWidth
                         radius: 2
                         color: assigned.checked ? root.accent : Appearance.recess
-                        border.color: assigned.visualFocus ? root.accent : Appearance.outline
+                        border.color: assigned.visualFocus ? Appearance.focus : Appearance.outline
                         ShellIcon {
                             anchors.fill: parent
                             anchors.margins: 1

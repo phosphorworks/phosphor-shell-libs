@@ -91,19 +91,34 @@ private:
     void setBusy(bool busy);
     bool writePresets(const QVariantList& presets);
     QVariantMap recipe(const QString& id) const;
-    static QVariantMap normalizeRecipe(const QVariantMap& value);
+    // The recipe with its name and the settings of the keys that a look
+    // applies, or an empty map. A value that is not valid goes to `dropped`
+    // and is left out; with no `dropped`, it makes the recipe empty.
+    static QVariantMap normalizeRecipe(const QVariantMap& value, QStringList* dropped = nullptr);
     static QVariantMap scopedSettings(const QVariantMap& values, bool wallpaper, bool bar);
     QString uniqueName(const QString& name) const;
-    void loadPresets();
+    // Reads presets.json. False, with the error, when it is not a file of
+    // looks: then it is not written until it is readable or gone.
+    bool loadPresets();
+    bool presetsWritable();
+    QString presetsPath() const;
     // Starts the work that the wallpaper settings need, if any: see the
     // class comment.
     void refreshWallpaperScheme();
     void applyWallpaperScheme(const QVariantMap& modes, const QString& path);
+    void schemeFailed();
     PhosphorTheme::AppearanceStore* m_store;
     QString m_directory;
     QVariantList m_wallpapers;
     QVariantList m_saved;
+    bool m_presetsUnreadable = false;
+    // The bytes of a presets.json that had bad looks, until the first write
+    // keeps them in presets.json.bak.
+    QByteArray m_presetsOriginal;
     QVariantMap m_imported;
+    // The settings of the last change, without the caches of the app.
+    QVariantMap m_userSettings;
+    bool m_userEditing = false;
     QString m_error;
     bool m_busy = false;
     quint64 m_generation = 0;

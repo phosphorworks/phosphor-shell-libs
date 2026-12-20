@@ -9,7 +9,7 @@ FocusScope {
     property var controller: null
     readonly property string phase: controller ? controller.phase : "idle"
     readonly property int dotCount: controller ? Array.from(controller.password).length : 0
-    readonly property color edgeColor: phase === "error" ? Appearance.danger : Appearance.accent
+    readonly property color edgeColor: phase === "error" ? Appearance.danger : Appearance.focus
     implicitWidth: 318
     implicitHeight: 52
     activeFocusOnTab: true

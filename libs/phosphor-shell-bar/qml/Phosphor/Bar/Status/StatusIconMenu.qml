@@ -96,7 +96,7 @@ Column {
                 radius: width / 2
                 color: Appearance.text
                 border.width: volume.visualFocus ? 2 : 0
-                border.color: Appearance.stops[1]
+                border.color: Appearance.focus
             }
         }
     }

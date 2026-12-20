@@ -160,7 +160,7 @@ Item {
                     background: Rectangle {
                         radius: Appearance.radius * .52
                         color: button.checked ? Qt.tint(Appearance.card, Qt.alpha(button.modelData.color, .17)) : button.hovered ? Qt.alpha(Appearance.card, .35) : "transparent"
-                        border.color: button.visualFocus ? button.modelData.color : "transparent"
+                        border.color: button.visualFocus ? Appearance.focus : "transparent"
                         Rectangle {
                             x: 0
                             y: 13

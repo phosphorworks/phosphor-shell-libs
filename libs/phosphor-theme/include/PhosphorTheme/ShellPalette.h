@@ -28,6 +28,10 @@ struct PHOSPHORTHEME_EXPORT ShellPalette
     // for a wallpaper of known luminance, WallpaperScheme::glassSurface().
     QColor glass;
     static QVariantMap roles(const QVariantMap& settings);
+    // True when the surfaceTint setting changes the grounds: the wallpaper
+    // palette has current matugen roles of a scheme that is not gray
+    // (neutral and monochrome keep their gray grounds).
+    static bool surfaceTintApplies(const QVariantMap& settings);
     static ShellPalette fromRoles(const QVariantMap& roles, const QString& palette, const QString& material);
     static ShellPalette fromSettings(const QVariantMap& settings);
     static QString brandStopName(int index);
