@@ -94,8 +94,8 @@ Item {
         }
     }
 
-    // Keyboard focus: a white stroke, the one place the button paints an
-    // outline.
+    // Keyboard focus: a stroke in the focus role, the one place the button
+    // paints an outline.
     SpectrumStroke {
         anchors.fill: parent
         radius: Tokens.radius_edge

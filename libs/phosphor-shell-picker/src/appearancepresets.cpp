@@ -250,7 +250,7 @@ QVariantMap AppearanceLibrary::recipe(const QString& id) const
     }
     return {};
 }
-QVariantMap AppearanceLibrary::normalizeRecipe(const QVariantMap& value, QStringList* dropped)
+QVariantMap AppearanceLibrary::normalizeRecipe(const QVariantMap& value, QStringList& dropped)
 {
     if (!validName(value.value(RecipeName).toString())
         || value.value(Settings).metaType().id() != QMetaType::QVariantMap)
@@ -261,15 +261,12 @@ QVariantMap AppearanceLibrary::normalizeRecipe(const QVariantMap& value, QString
         scopedSettings(PhosphorTheme::AppearanceStore::upgrade(value.value(Settings).toMap()), true, true);
     QStringList bad;
     const auto validated = PhosphorTheme::AppearanceStore::sanitize(source, &bad);
-    if (!bad.isEmpty() && !dropped)
-        return {};
     QVariantMap settings;
     for (auto it = source.cbegin(); it != source.cend(); ++it) {
         if (!bad.contains(it.key()))
             settings.insert(it.key(), validated.value(it.key()));
     }
-    if (dropped)
-        *dropped = bad;
+    dropped = bad;
     if (settings.isEmpty())
         return {};
     return {{RecipeName, value.value(RecipeName).toString().trimmed()}, {Settings, settings}};
@@ -278,14 +275,29 @@ QString AppearanceLibrary::presetsPath() const
 {
     return m_directory + QStringLiteral("/presets.json");
 }
+namespace {
+// About three names, then "and N more".
+QString someNames(const QStringList& names)
+{
+    if (names.size() <= 3)
+        return names.join(QStringLiteral(", "));
+    return AppearanceLibrary::tr("%1 and %n more", nullptr, int(names.size() - 3))
+        .arg(names.mid(0, 3).join(QStringLiteral(", ")));
+}
+}
 bool AppearanceLibrary::loadPresets()
 {
     m_presetsUnreadable = false;
     m_presetsOriginal.clear();
+    m_removedLooks.clear();
+    m_cleanedLooks.clear();
+    m_presetsCopy.clear();
+    Q_EMIT noticeChanged();
     if (m_directory.isEmpty())
         return true;
+    // A directory is not a file of looks, and a write cannot replace it.
     QFile file(presetsPath());
-    if (!file.exists())
+    if (!file.exists() || QFileInfo(presetsPath()).isDir())
         return true;
     // A file that cannot be read as a whole is not overwritten: a write
     // would lose every look in it.
@@ -306,22 +318,21 @@ bool AppearanceLibrary::loadPresets()
     // value. The first write keeps the original file as a copy.
     QSet<QString> ids, names;
     QVariantList loaded;
-    int skipped = 0;
     for (const auto& entry : entries) {
         QStringList dropped;
-        auto value = normalizeRecipe(entry.toObject().toVariantMap(), &dropped);
+        auto value = normalizeRecipe(entry.toObject().toVariantMap(), dropped);
         const auto id = entry.toObject().value(Id).toString();
         const auto name = value.value(RecipeName).toString().toCaseFolded();
         if (value.isEmpty() || QUuid(id).isNull() || ids.contains(id) || names.contains(name)) {
-            qCWarning(lcLooks) << "the saved look" << entry.toObject().value(RecipeName).toString()
-                               << "is not valid, so it is not loaded";
-            ++skipped;
+            const QString shown = entry.toObject().value(RecipeName).toString().trimmed();
+            qCWarning(lcLooks) << "the saved look" << shown << "is not valid, so it is not loaded";
+            m_removedLooks.append(shown.isEmpty() ? tr("a look without a name") : shown);
             continue;
         }
         if (!dropped.isEmpty()) {
             qCWarning(lcLooks) << "the saved look" << value.value(RecipeName).toString()
                                << "has values that are not valid:" << dropped;
-            ++skipped;
+            m_cleanedLooks.append(value.value(RecipeName).toString());
         }
         value[Id] = id;
         ids.insert(id);
@@ -329,33 +340,53 @@ bool AppearanceLibrary::loadPresets()
         loaded.append(value);
     }
     m_saved = loaded;
-    if (skipped > 0) {
+    if (!m_removedLooks.isEmpty() || !m_cleanedLooks.isEmpty()) {
         m_presetsOriginal = bytes;
-        return fail(tr("%n saved look(s) had values that are not valid. "
-                       "The next change keeps a copy of the file as %1.",
-                       nullptr, skipped)
-                        .arg(presetsPath() + QStringLiteral(".bak")));
+        Q_EMIT noticeChanged();
     }
     return true;
+}
+QString AppearanceLibrary::notice() const
+{
+    QStringList parts;
+    if (!m_removedLooks.isEmpty())
+        parts.append(tr("These saved looks are not valid and are not shown: %1.").arg(someNames(m_removedLooks)));
+    if (!m_cleanedLooks.isEmpty())
+        parts.append(tr("These saved looks had values that are not valid, which were reset: %1.")
+                         .arg(someNames(m_cleanedLooks)));
+    if (parts.isEmpty())
+        return {};
+    parts.append(m_presetsCopy.isEmpty() ? tr("The next change keeps a copy of the file.")
+                                         : tr("A copy of the original file is %1.").arg(m_presetsCopy));
+    return parts.join(u' ');
 }
 bool AppearanceLibrary::presetsWritable()
 {
     // The user fixed or removed a file that could not be read: its looks
     // load first, so that a change goes onto them.
-    if (m_presetsUnreadable && loadPresets())
-        Q_EMIT presetsChanged();
+    if (m_presetsUnreadable) {
+        const auto before = m_saved;
+        loadPresets();
+        if (m_saved != before)
+            Q_EMIT presetsChanged();
+    }
     return !m_presetsUnreadable;
 }
 bool AppearanceLibrary::writePresets(const QVariantList& presets)
 {
     if (presets.size() > 64)
         return fail(tr("You can save up to 64 looks. Remove one before adding another."));
+    bool copied = false;
     if (!m_presetsOriginal.isEmpty()) {
-        QSaveFile copy(presetsPath() + QStringLiteral(".bak"));
-        if (!copy.open(QIODevice::WriteOnly) || copy.write(m_presetsOriginal) != m_presetsOriginal.size()
-            || !copy.commit())
-            return fail(tr("Cannot keep a copy of your saved looks: %1").arg(copy.errorString()));
-        m_presetsOriginal.clear();
+        // A copy that fails stops this save once. The next save goes on
+        // without a copy.
+        QString error;
+        m_presetsCopy = PhosphorTheme::AppearanceStore::keepCopy(
+            presetsPath(), std::exchange(m_presetsOriginal, QByteArray()), &error);
+        if (m_presetsCopy.isEmpty())
+            return fail(
+                tr("Cannot keep a copy of your saved looks: %1. Save again to save without a copy.").arg(error));
+        copied = true;
     }
     if (m_directory.isEmpty() || !QDir().mkpath(m_directory)
         || !saveJson(
@@ -366,6 +397,8 @@ bool AppearanceLibrary::writePresets(const QVariantList& presets)
     m_saved = presets;
     fail(QString());
     Q_EMIT presetsChanged();
+    if (copied)
+        Q_EMIT noticeChanged();
     return true;
 }
 QString AppearanceLibrary::uniqueName(const QString& name) const
@@ -434,9 +467,10 @@ bool AppearanceLibrary::inspectImport(const QUrl& url)
     // An import refuses a preset with a bad value and names it: nothing is
     // lost, and the user can fix the file.
     QStringList bad;
-    const auto normalized = normalizeRecipe(root.toVariantMap(), &bad);
+    const auto normalized = normalizeRecipe(root.toVariantMap(), bad);
     if (!bad.isEmpty())
-        return fail(tr("This preset has an invalid value for %1.").arg(bad.first()));
+        return fail(tr("This preset has an invalid value for %1.")
+                        .arg(PhosphorTheme::AppearanceStore::settingLabel(bad.first())));
     if (normalized.isEmpty())
         return fail(tr("This preset contains invalid appearance settings."));
     m_imported = normalized;

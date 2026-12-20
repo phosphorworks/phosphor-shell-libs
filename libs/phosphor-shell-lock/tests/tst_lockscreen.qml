@@ -247,6 +247,24 @@ TestCase {
         // Nothing gets typed while PAM is thinking.
         verify(!c.handleKey(keyEvent(Qt.Key_X, "x")));
         compare(c.password, "pw");
+        // The check is the accent. Only keyboard focus is the focus role.
+        const findField = item => {
+            if (item.edgeColor !== undefined && item.dotCount !== undefined)
+                return item;
+            for (let i = 0; i < item.children.length; ++i) {
+                const found = findField(item.children[i]);
+                if (found)
+                    return found;
+            }
+            return null;
+        };
+        const field = findField(s.screen);
+        verify(field !== null);
+        testCase.forceActiveFocus();
+        verify(!field.activeFocus);
+        verify(Qt.colorEqual(field.edgeColor, Appearance.accent), "the edge of a check without focus is " + field.edgeColor);
+        field.forceActiveFocus();
+        verify(Qt.colorEqual(field.edgeColor, Appearance.focus));
     }
 
     function test_failureClearsAndShowsTheReason() {

@@ -56,6 +56,11 @@ if(NOT TARGET PhosphorWayland::PhosphorWayland)
     find_package(PhosphorWayland CONFIG REQUIRED)
 endif()
 
+# ThemeSync binds Phosphor.Design to the appearance of the shell.
+if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
+    find_package(PhosphorDesign CONFIG QUIET)
+endif()
+
 # Qt 6.5+ resource-prefix policy. NEW = use `:/qt/qml/` as the QML module
 # resource prefix.
 qt_policy(SET QTP0001 NEW)
@@ -72,6 +77,8 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 set(_phosphor_widgets_qml_files
     qml/Phosphor/Widgets/ShellSurface.qml
+    qml/Phosphor/Widgets/FocusRing.qml
+    qml/Phosphor/Widgets/ThemeSync.qml
     qml/Phosphor/Widgets/ShellButton.qml
     qml/Phosphor/Widgets/ShellComboBox.qml
     qml/Phosphor/Widgets/ShellIcon.qml
@@ -115,10 +122,16 @@ endforeach()
 # warns on a Qt-managed scratch path.
 set_property(DIRECTORY APPEND PROPERTY COMPILE_OPTIONS "-Wno-missing-include-dirs")
 
+set(_phosphor_widgets_import_paths)
+if(PhosphorDesign_STATIC_QML_IMPORT_PATH)
+    list(APPEND _phosphor_widgets_import_paths IMPORT_PATH "${PhosphorDesign_STATIC_QML_IMPORT_PATH}")
+endif()
+
 qt_add_qml_module(PhosphorShellWidgetsQml
     URI Phosphor.Widgets
     VERSION 1.0
     STATIC
+    ${_phosphor_widgets_import_paths}
     # The atoms import Phosphor.Theme (Theme / Motion / StateLayer) and
     # QtQuick.Shapes (PhosphorRipple). Declaring the imports here lets
     # qmllint and qmlcachegen resolve symbols at build time; the
@@ -132,6 +145,8 @@ qt_add_qml_module(PhosphorShellWidgetsQml
         # linked below so the import resolves in a static build.
         org.phosphor.animation
         QtQuick.Effects
+        # ThemeSync binds the inputs of Phosphor.Design.
+        Phosphor.Design
     SOURCES
         src/phosphorshellwidgets_qml_plugin.cpp
         src/AudioSpectrumStore.h
@@ -190,6 +205,12 @@ endif()
 if(TARGET PhosphorThemeQmlplugin)
     target_link_libraries(PhosphorShellWidgetsQml PUBLIC PhosphorThemeQmlplugin)
 endif()
+if(TARGET PhosphorDesign::PhosphorDesignQml)
+    target_link_libraries(PhosphorShellWidgetsQml PUBLIC PhosphorDesign::PhosphorDesignQml)
+endif()
+if(TARGET PhosphorDesignQmlplugin)
+    target_link_libraries(PhosphorShellWidgetsQml PUBLIC PhosphorDesignQmlplugin)
+endif()
 # The motion runtime behind SettleAnimation, module and registrar both, so
 # every consumer of the widgets (and their tests) resolves the import.
 target_link_libraries(PhosphorShellWidgetsQml
@@ -216,7 +237,7 @@ phosphor_shell_libs_install_qml_package(PhosphorShellWidgetsQml
     PACKAGE PhosphorShellWidgets
     VERSION ${PHOSPHORSHELLWIDGETS_VERSION}
     QT_COMPONENTS Core Gui Qml Quick QuickShapes Svg WaylandClient
-    PACKAGES PhosphorAudio PhosphorAnimation PhosphorIdentity PhosphorTheme PhosphorWayland
+    PACKAGES PhosphorAudio PhosphorAnimation PhosphorIdentity PhosphorTheme PhosphorWayland PhosphorDesign
 )
 
 # ═══════════════════════════════════════════════════════════════════════════════

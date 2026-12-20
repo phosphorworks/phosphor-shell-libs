@@ -16,6 +16,8 @@ import QtQuick.Layouts
 
 ApplicationWindow {
     id: root
+    // The shell binds Phosphor.Design to its appearance: the example does the same.
+    ThemeSync {}
 
     // A small inline image (no external assets / icon theme needed) to
     // demonstrate Toast image support.

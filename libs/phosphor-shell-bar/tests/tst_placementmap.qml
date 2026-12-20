@@ -287,6 +287,60 @@ TestCase {
         verify(!cellZ2.Accessible.focused);
     }
 
+    // The focused window shows on a cell of every hue: its edge is the text
+    // role, which no window hue is, and not the focus role, which can be the
+    // hue of a cell.
+    function test_focusedCellShowsOnEveryHue() {
+        const map = createTemporaryObject(fakeMapComponent, testCase, {
+            "cells": []
+        });
+        const widget = createTemporaryObject(widgetComponent, testCase, {
+            "map": map
+        });
+        let mini = null;
+        for (let i = 0; i < widget.children.length; ++i) {
+            if (widget.children[i].selectedCellId !== undefined)
+                mini = widget.children[i];
+        }
+        verify(mini !== null);
+        const edge = (colorIndex, focused) => {
+            map.cells = [
+                {
+                    "id": "w",
+                    "x": 0,
+                    "y": 0,
+                    "w": 1,
+                    "h": 1,
+                    "t": 0.1,
+                    "occupied": true,
+                    "focused": focused,
+                    "urgent": false,
+                    "label": "1",
+                    "title": "Editor",
+                    "windowId": "win-1",
+                    "colorIndex": colorIndex
+                }
+            ];
+            map.changed();
+            let cell = null;
+            tryVerify(() => {
+                for (let i = 0; i < mini.children.length; ++i) {
+                    if (mini.children[i].cellId === "w" && mini.children[i].focused === focused && mini.children[i].colorIndex === colorIndex)
+                        cell = mini.children[i];
+                }
+                return cell !== null;
+            });
+            // A copy: a color read from a property follows the property.
+            return Qt.color(cell.border.color.toString());
+        };
+        for (let colorIndex = 0; colorIndex < 4; ++colorIndex) {
+            const plain = edge(colorIndex, false);
+            const focused = edge(colorIndex, true);
+            const apart = Math.hypot(focused.r - plain.r, focused.g - plain.g, focused.b - plain.b);
+            verify(apart >= 0.25, "the focused edge of hue " + colorIndex + " is " + focused + ", the plain edge " + plain);
+        }
+    }
+
     function test_dropProxyRegistersAcrossSnappingTilingAndScrolling() {
         const map = createTemporaryObject(fakeMapComponent, testCase, {
             "mode": 0,

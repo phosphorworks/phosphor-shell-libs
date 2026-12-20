@@ -39,6 +39,8 @@ struct PHOSPHORTHEME_EXPORT ShellPalette
     // Phosphor.Design's Theme decides `dark` from the background role with
     // the same test.
     static bool isLightGround(const QColor& ground);
+    // The WCAG contrast of two opaque colors, from 1 to 21.
+    static double contrast(const QColor& a, const QColor& b);
     // `tokens` with the four brand_stop_N that it does not have: primary,
     // secondary, tertiary and source_color, readable on its grounds. The
     // spectrum of a palette is a part of the palette.

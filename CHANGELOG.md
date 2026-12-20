@@ -34,6 +34,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   defaults. `sanitize()` is the check of a saved file, which saved looks share.
 - phosphor-theme: `Appearance.focus` and `Appearance.target` are the focus ring and the drop target. A host binds them
   to Phosphor.Design's `Theme.focus` and `Theme.target`, so the focus choice reaches the shell's own focus rings.
+- phosphor-shell-widgets: `ThemeSync` holds these bindings between the appearance store and Phosphor.Design. A shell,
+  a preview and each example hold one. The host gives the reduced motion of the platform in `reducedMotion`.
+  Phosphor.Widgets now depends on Phosphor.Design.
+- phosphor-shell-widgets: `FocusRing` is the keyboard focus of a filled control: 2 px of `Appearance.focus` outside
+  the control, with a 2 px gap of the ground. The switches, the check boxes, the focus swatches and the slider knob
+  use it, so the ring shows when the fill is the focus color.
+- phosphor-theme: `AppearanceStore.contrast()` and `isLightGround()` give the checks of `ShellPalette` to QML.
+- phosphor-shell-picker: `AppearanceLibrary.notice` names the saved looks that were left out and the looks whose
+  values were reset, and the copy of the file. The Appearance workspace shows the notices on their own line.
 
 ### Changed
 
@@ -46,21 +55,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   stops of its own roles.
 - The surfaces show errors, attention, caps lock and battery states in `Appearance.danger`, `warning` and
   `success`, not in a stop of the spectrum or a fixed color.
-- phosphor-theme: a bad value in the settings file takes its default, and the other values stay. The first write
-  after such a load keeps the original file as `appearance.json.bak`. matugen's own spelling of a scheme type, such as
-  `scheme-tonal-spot`, counts.
+- phosphor-theme: a bad or unknown value in the settings file is reset or dropped, and the other values stay. The
+  first write after such a load keeps the original file as `appearance.json.<time>.bak`, and the last three copies
+  stay. `notice` names the settings and the copy, and it clears when the user applies a look. matugen's own spelling
+  of a scheme type, such as `scheme-tonal-spot`, counts.
 - phosphor-theme: a file that cannot be opened or read as a settings document is not overwritten, and a preview does
-  not start on it. When the user fixes it, a change goes onto the fixed file: only the keys of that change move.
+  not start on it. When the user fixes it, the next change reads the fixed file first and builds on its values.
+  `setValues()` refuses the call that reads the file again, because its map came from the values before the read.
 - phosphor-theme: the mode of a library palette is the WCAG luminance of its ground (0.5 or more is light), as for
   Phosphor.Design. It was a luminance of the sRGB values over 0.5, so a mid-gray ground such as `#a0a0a0` is dark
-  now. A saved file that gave such a palette the light material gets the dark material. `Theme.isDark` follows the
-  same mode.
+  now. `Theme.isDark` follows the same mode.
 - phosphor-shell-picker: one bad saved look, or one bad value of a look, costs only that, and the first write keeps
-  `presets.json.bak`. A file of looks that cannot be read is not overwritten. An import names its first bad value
-  and checks only the values that a look applies.
+  a copy of `presets.json`. A file of looks that cannot be read is not overwritten, and a folder at its path is not a
+  file of looks. An import names the setting of its first bad value and checks only the values that a look applies.
+- phosphor-shell-widgets: the focused window of a placement map and the selected card of a window map show the text
+  role, not the focus role: a window hue can be the focus color. Keyboard focus is the ring outside the card. An
+  urgent cell pulses in `Appearance.danger`, not in white.
+- phosphor-shell-lock: the password field shows the accent while a check runs without keyboard focus. The focus color
+  shows only keyboard focus.
 - phosphor-shell-picker: a cache that the app writes in the background no longer ends a wallpaper choice or an
   import in flight. A failed matugen run keeps the wallpaper palette of another wallpaper, and the custom colors of
-  a user's matugen config are left out of the roles.
+  a user's matugen config are left out of the roles. A matugen result that the store cannot write, for example on
+  a full disk, runs again on the next change.
 
 ### Fixed
 

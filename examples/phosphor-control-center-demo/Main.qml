@@ -19,6 +19,8 @@ import Phosphor.ControlCenter
 
 Window {
     id: window
+    // The shell binds Phosphor.Design to its appearance: the example does the same.
+    ThemeSync {}
 
     width: 520
     height: 620

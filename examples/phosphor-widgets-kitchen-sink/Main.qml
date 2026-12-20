@@ -25,6 +25,8 @@ import QtQuick.Layouts
 
 ApplicationWindow {
     id: root
+    // The shell binds Phosphor.Design to its appearance: the example does the same.
+    ThemeSync {}
 
     // Round-robin index into the accent list below, advanced by the
     // "Cycle accent" button. Held here because PaletteStore doesn't track

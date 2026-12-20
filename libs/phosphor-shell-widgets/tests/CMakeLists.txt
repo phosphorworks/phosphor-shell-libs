@@ -53,6 +53,10 @@ target_link_libraries(test_phosphor_shell_widgets
         PhosphorThemeQml
         PhosphorThemeQmlplugin
 )
+# ThemeSync binds Phosphor.Design.
+if(TARGET PhosphorDesignQmlplugin)
+    target_link_libraries(test_phosphor_shell_widgets PRIVATE PhosphorDesignQmlplugin)
+endif()
 
 add_test(
     NAME test_phosphor_shell_widgets

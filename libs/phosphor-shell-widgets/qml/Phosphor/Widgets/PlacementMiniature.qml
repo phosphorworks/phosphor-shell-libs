@@ -28,10 +28,11 @@
 // redrawn. `morphing` is true while any edge is entering or releasing.
 //
 // Cell states: focused (the focused window) = an edge and a 2 px core
-// line along the top in the focus role (Appearance.focus); the keyboard
-// selection = a 2 px edge in the focus role; hovered = +10 % lightness,
-// edge at 100 %; pressed = fill at 55 %; urgent = white edge pulsing
-// 0.4 → 1.0 at 1.2 s (steady under reduced motion); a drag's target = an
+// line along the top in the text role (Appearance.text), a state of the
+// window and not keyboard focus, so it shows on a cell of any hue; the
+// keyboard selection = a 2 px edge in the focus role; hovered = +10 %
+// lightness, edge at 100 %; pressed = fill at 55 %; urgent = a danger edge
+// pulsing 0.4 → 1.0 at 1.2 s (steady under reduced motion); a drag's target = an
 // edge in the target role (Spectrum.target); a tab drop = an accent edge
 // and two tab segments in the accent and the target. Labels (the app
 // icon, or the title's first letter) draw only with `labels: true`, the
@@ -527,7 +528,7 @@ Item {
             // The resting hue edge is the edge layer's; the fill carries
             // only the state signals and the hover lift.
             border.width: root.separatedCells || _dropTarget || _selected || urgent || focused || _hovered ? (_tabDropTarget || _selected ? 2 : 1) : 0
-            border.color: _tabDropTarget ? Appearance.accent : _dropTarget ? Spectrum.target : _selected ? Appearance.focus : urgent ? Qt.rgba(1, 1, 1, _pulse) : focused ? Qt.alpha(Appearance.focus, 0.9) : _lit
+            border.color: _tabDropTarget ? Appearance.accent : _dropTarget ? Spectrum.target : _selected ? Appearance.focus : urgent ? Qt.alpha(Appearance.danger, _pulse) : focused ? Qt.alpha(Appearance.text, 0.9) : _lit
             transformOrigin: Item.Center
 
             Accessible.role: Accessible.Button
@@ -574,8 +575,8 @@ Item {
                 fillMode: WindowThumbnail.PreserveAspectCrop
             }
 
-            // The focused window: a 2 px core line in the focus role along
-            // the top edge.
+            // The focused window: a 2 px core line in the text role along the
+            // top edge.
             Rectangle {
                 visible: (!root.separatedCells || root.height > 90) && !cell._tabDropTarget
                 anchors.left: parent.left
@@ -584,7 +585,7 @@ Item {
                 anchors.margins: 1
                 height: 2
                 radius: 1
-                color: Appearance.focus
+                color: Appearance.text
                 opacity: cell.focused ? 0.9 : 0
                 Behavior on opacity {
                     NumberAnimation {

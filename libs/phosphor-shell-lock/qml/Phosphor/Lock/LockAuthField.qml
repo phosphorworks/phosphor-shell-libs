@@ -9,7 +9,9 @@ FocusScope {
     property var controller: null
     readonly property string phase: controller ? controller.phase : "idle"
     readonly property int dotCount: controller ? Array.from(controller.password).length : 0
-    readonly property color edgeColor: phase === "error" ? Appearance.danger : Appearance.focus
+    // An error is danger, keyboard focus the focus role. A check that runs
+    // without focus is the accent: it is not keyboard focus.
+    readonly property color edgeColor: phase === "error" ? Appearance.danger : activeFocus ? Appearance.focus : Appearance.accent
     implicitWidth: 318
     implicitHeight: 52
     activeFocusOnTab: true

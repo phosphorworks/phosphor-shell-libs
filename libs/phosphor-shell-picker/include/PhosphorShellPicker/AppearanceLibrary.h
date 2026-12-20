@@ -28,6 +28,9 @@ class AppearanceLibrary : public QObject
     Q_PROPERTY(QVariantList presets READ presets NOTIFY presetsChanged)
     Q_PROPERTY(QVariantMap imported READ imported NOTIFY importedChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    /// A message that is not an error: the saved looks that were left out or
+    /// cleaned at load, and the copy of the file that the next write keeps.
+    Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(QStringList fonts READ fonts CONSTANT)
 public:
@@ -49,6 +52,7 @@ public:
     {
         return m_imported;
     }
+    QString notice() const;
     QString error() const
     {
         return m_error;
@@ -83,6 +87,7 @@ Q_SIGNALS:
     void presetsChanged();
     void importedChanged();
     void errorChanged();
+    void noticeChanged();
     void busyChanged();
 
 private:
@@ -93,12 +98,13 @@ private:
     QVariantMap recipe(const QString& id) const;
     // The recipe with its name and the settings of the keys that a look
     // applies, or an empty map. A value that is not valid goes to `dropped`
-    // and is left out; with no `dropped`, it makes the recipe empty.
-    static QVariantMap normalizeRecipe(const QVariantMap& value, QStringList* dropped = nullptr);
+    // and is left out.
+    static QVariantMap normalizeRecipe(const QVariantMap& value, QStringList& dropped);
     static QVariantMap scopedSettings(const QVariantMap& values, bool wallpaper, bool bar);
     QString uniqueName(const QString& name) const;
     // Reads presets.json. False, with the error, when it is not a file of
-    // looks: then it is not written until it is readable or gone.
+    // looks: then it is not written until it is readable or gone. The looks
+    // that it leaves out or cleans go to the notice.
     bool loadPresets();
     bool presetsWritable();
     QString presetsPath() const;
@@ -112,6 +118,10 @@ private:
     QVariantList m_wallpapers;
     QVariantList m_saved;
     bool m_presetsUnreadable = false;
+    QStringList m_removedLooks;
+    QStringList m_cleanedLooks;
+    // The copy that the first write after such a load made.
+    QString m_presetsCopy;
     // The bytes of a presets.json that had bad looks, until the first write
     // keeps them in presets.json.bak.
     QByteArray m_presetsOriginal;

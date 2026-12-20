@@ -216,6 +216,12 @@ bool ShellPalette::isLightGround(const QColor& ground)
     return ground.isValid() && ThemeCore::srgbLuminance(ground.redF(), ground.greenF(), ground.blueF()) >= 0.5;
 }
 
+double ShellPalette::contrast(const QColor& a, const QColor& b)
+{
+    const double la = ThemeCore::srgbLuminance(a.redF(), a.greenF(), a.blueF());
+    const double lb = ThemeCore::srgbLuminance(b.redF(), b.greenF(), b.blueF());
+    return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+}
 QString ShellPalette::brandStopName(int index)
 {
     return QStringLiteral("brand_stop_%1").arg(index);

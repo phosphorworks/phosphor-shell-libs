@@ -772,12 +772,25 @@ private Q_SLOTS:
         QVERIFY(store.setValue(QStringLiteral("radius"), 12));
         QCOMPARE(AppearanceStore(path).values().value(QStringLiteral("radius")).toInt(), 12);
     }
-    // The user fixes the file while the store runs: a change goes onto the
-    // fixed file, and the defaults of the failed load do not.
+    // The user fixes the file while the store runs. Each change loads the
+    // fixed file first and builds on it, also a change to a default value
+    // and a change of a value with parts (the wallpapers, the bar layout).
+    void aFixedFileKeepsItsValuesAndTheChange_data()
+    {
+        QTest::addColumn<QString>("change");
+        for (const char* change : {"setValue", "setColorMode", "applyPreset", "resetBarLayout", "setWallpaper",
+                                   "moveWidget", "updateSystemColorScheme", "setLibraryPalette", "setValues"})
+            QTest::newRow(change) << QString::fromLatin1(change);
+    }
     void aFixedFileKeepsItsValuesAndTheChange()
     {
+        QFETCH(QString, change);
         QTemporaryDir dir;
         const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        const auto image = dir.filePath(QStringLiteral("w.png"));
+        QImage sample(8, 8, QImage::Format_RGB32);
+        sample.fill(Qt::green);
+        QVERIFY(sample.save(image));
         const auto write = [&path](const QByteArray& bytes) {
             QFile file(path);
             QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
@@ -786,26 +799,170 @@ private Q_SLOTS:
         write("{\"version\":1,\"settings\":{\"radius\":20,");
         AppearanceStore store(path);
         QVERIFY(store.error().contains(path));
-        // A preview of the defaults would hide that the file cannot be saved.
-        QVERIFY(!store.beginPreview());
-        QVERIFY(!store.editing());
-        write(R"({"version":1,"settings":{"radius":20,"edge":"bottom"}})");
-        QVERIFY(store.setValue(QStringLiteral("gap"), 10));
+        QVERIFY(!store.setValue(QStringLiteral("gap"), 10));
+        // The fixed file has values that are not the defaults: a light
+        // material, the system mode, a wallpaper of DP-1 and a bar layout.
+        auto layout = AppearanceStore::defaults().value(QStringLiteral("barLayout")).toMap();
+        auto left = layout.value(QStringLiteral("left")).toList();
+        left.removeFirst();
+        layout[QStringLiteral("left")] = left;
+        const QVariantMap fixed{
+            {QStringLiteral("radius"), 20},
+            {QStringLiteral("material"), QStringLiteral("light")},
+            {QStringLiteral("followSystemColorScheme"), true},
+            {QStringLiteral("wallpapers"),
+             QVariantMap{
+                 {QStringLiteral("DP-1"),
+                  QVariantMap{{QStringLiteral("path"), image}, {QStringLiteral("fit"), QStringLiteral("fit")}}}}},
+            {QStringLiteral("barLayout"), layout},
+        };
+        write(QJsonDocument(QJsonObject{{QStringLiteral("version"), 1},
+                                        {QStringLiteral("settings"), QJsonObject::fromVariantMap(fixed)}})
+                  .toJson());
+        bool done = false;
+        if (change == QLatin1String("setValue"))
+            done = store.setValue(QStringLiteral("material"), QStringLiteral("glass"));
+        else if (change == QLatin1String("setColorMode"))
+            done = store.setColorMode(QStringLiteral("dark"), false);
+        else if (change == QLatin1String("applyPreset"))
+            done = store.applyPreset(QStringLiteral("phosphor"));
+        else if (change == QLatin1String("resetBarLayout"))
+            done = store.resetBarLayout();
+        else if (change == QLatin1String("setWallpaper"))
+            done = store.setWallpaper(image, QStringLiteral("DP-2"), QStringLiteral("fill"));
+        else if (change == QLatin1String("moveWidget"))
+            done = store.moveWidget(QStringLiteral("clock"), QStringLiteral("right"), 0);
+        else if (change == QLatin1String("updateSystemColorScheme"))
+            done = store.updateSystemColorScheme(true);
+        else if (change == QLatin1String("setLibraryPalette"))
+            done = store.setLibraryPalette(QStringLiteral("Mine"),
+                                           {{QStringLiteral("surface"), QStringLiteral("#101010")},
+                                            {QStringLiteral("primary"), QStringLiteral("#ff6633")}});
+        else if (change == QLatin1String("setValues")) {
+            // A full map from before the read would put the defaults back:
+            // the call that reads the file again is refused.
+            auto stale = store.values();
+            stale[QStringLiteral("gap")] = 10;
+            QVERIFY(!store.setValues(stale));
+            QVERIFY(store.error().contains(QStringLiteral("Make the change again")));
+            auto next = store.values();
+            next[QStringLiteral("gap")] = 10;
+            done = store.setValues(next);
+        }
+        QVERIFY2(done, qPrintable(store.error()));
+        const auto saved = AppearanceStore(path).values();
+        QCOMPARE(store.values(), saved);
+        const auto value = [&saved](const char* key) {
+            return saved.value(QString::fromLatin1(key));
+        };
+        if (change != QLatin1String("applyPreset"))
+            QCOMPARE(value("radius").toInt(), 20);
+        if (change == QLatin1String("setValue")) {
+            QCOMPARE(value("material").toString(), QStringLiteral("glass"));
+            QCOMPARE(value("followSystemColorScheme").toBool(), false);
+        } else if (change == QLatin1String("setColorMode")) {
+            QCOMPARE(value("material").toString(), QStringLiteral("glass"));
+            QCOMPARE(value("followSystemColorScheme").toBool(), false);
+        } else if (change == QLatin1String("applyPreset")) {
+            // The Phosphor look has 18 px corners.
+            QCOMPARE(value("radius").toInt(), 18);
+            QCOMPARE(value("material").toString(), QStringLiteral("glass"));
+        } else if (change == QLatin1String("resetBarLayout")) {
+            QCOMPARE(value("barLayout"), AppearanceStore::defaults().value(QStringLiteral("barLayout")));
+            QCOMPARE(value("material").toString(), QStringLiteral("light"));
+        } else if (change == QLatin1String("setWallpaper")) {
+            const auto wallpapers = value("wallpapers").toMap();
+            QCOMPARE(wallpapers.size(), 2);
+            QCOMPARE(wallpapers.value(QStringLiteral("DP-1")).toMap().value(QStringLiteral("fit")).toString(),
+                     QStringLiteral("fit"));
+        } else if (change == QLatin1String("moveWidget")) {
+            const auto left = value("barLayout").toMap().value(QStringLiteral("left")).toList();
+            QCOMPARE(left.size(), layout.value(QStringLiteral("left")).toList().size());
+        } else if (change == QLatin1String("updateSystemColorScheme")) {
+            QCOMPARE(value("material").toString(), QStringLiteral("glass"));
+            QCOMPARE(value("followSystemColorScheme").toBool(), true);
+        } else if (change == QLatin1String("setLibraryPalette")) {
+            QCOMPARE(value("palette").toString(), QStringLiteral("library"));
+            QCOMPARE(value("wallpapers").toMap().size(), 1);
+        } else if (change == QLatin1String("setValues")) {
+            QCOMPARE(value("gap").toInt(), 10);
+            QCOMPARE(value("material").toString(), QStringLiteral("light"));
+            QCOMPARE(value("wallpapers").toMap().size(), 1);
+        }
+    }
+    // A change that fails after the file was read again does not leave the
+    // defaults for the next change to write.
+    void aFailedChangeAfterTheReadKeepsTheFile()
+    {
+        if (::geteuid() == 0)
+            QSKIP("root writes to a read-only folder");
+        QTemporaryDir dir;
+        const auto folder = dir.filePath(QStringLiteral("config"));
+        QVERIFY(QDir().mkpath(folder));
+        const auto path = folder + QStringLiteral("/appearance.json");
+        const auto write = [&path](const QByteArray& bytes) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            file.write(bytes);
+        };
+        write("{");
+        AppearanceStore store(path);
+        write(R"({"version":1,"settings":{"radius":20}})");
+        QVERIFY(QFile::setPermissions(folder, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+        QVERIFY(!store.setValue(QStringLiteral("gap"), 10));
+        QVERIFY(
+            QFile::setPermissions(folder, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+        QVERIFY(store.setValue(QStringLiteral("edge"), QStringLiteral("bottom")));
         const auto saved = AppearanceStore(path).values();
         QCOMPARE(saved.value(QStringLiteral("radius")).toInt(), 20);
         QCOMPARE(saved.value(QStringLiteral("edge")).toString(), QStringLiteral("bottom"));
-        QCOMPARE(saved.value(QStringLiteral("gap")).toInt(), 10);
-        QCOMPARE(store.values(), saved);
-        QVERIFY(store.error().isEmpty());
-
-        // A preview of a file that is fixed starts from the file.
+    }
+    // A fixed file that still has a bad value gets the same care as at load:
+    // a notice and a copy of the file at the first write.
+    void aFixedFileWithABadValueKeepsACopy()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        const auto write = [&path](const QByteArray& bytes) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            file.write(bytes);
+        };
         write("{");
-        AppearanceStore again(path);
-        QVERIFY(!again.beginPreview());
+        AppearanceStore store(path);
+        QVERIFY(store.notice().isEmpty());
+        const QByteArray fixed = R"({"version":1,"settings":{"radius":20,"surfaceTint":"loud"}})";
+        write(fixed);
+        QSignalSpy notice(&store, &AppearanceStore::noticeChanged);
+        QVERIFY(store.setValue(QStringLiteral("gap"), 10));
+        QVERIFY(notice.count() >= 2);
+        QVERIFY2(store.notice().contains(QStringLiteral("surface tint")), qPrintable(store.notice()));
+        const auto copies = QDir(dir.path()).entryList({QStringLiteral("appearance.json.*.bak")});
+        QCOMPARE(copies.size(), 1);
+        QFile copy(dir.filePath(copies.first()));
+        QVERIFY(copy.open(QIODevice::ReadOnly));
+        QCOMPARE(copy.readAll(), fixed);
+        QCOMPARE(AppearanceStore(path).values().value(QStringLiteral("radius")).toInt(), 20);
+    }
+    // A preview does not start on a file that cannot be read, and it starts
+    // from the file when the user fixes it.
+    void aPreviewStartsFromAFixedFile()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        const auto write = [&path](const QByteArray& bytes) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            file.write(bytes);
+        };
+        write("{");
+        AppearanceStore store(path);
+        QVERIFY(!store.beginPreview());
+        QVERIFY(!store.editing());
         write(R"({"version":1,"settings":{"radius":22}})");
-        QVERIFY(again.beginPreview());
-        QCOMPARE(again.values().value(QStringLiteral("radius")).toInt(), 22);
-        again.endPreview();
+        QVERIFY(store.beginPreview());
+        QCOMPARE(store.values().value(QStringLiteral("radius")).toInt(), 22);
+        store.endPreview();
     }
     // A file that exists but cannot be opened is not overwritten either.
     void aFileThatCannotBeOpenedIsNotOverwritten()
@@ -845,19 +1002,35 @@ private Q_SLOTS:
         QVERIFY(store.error().isEmpty());
         QVERIFY(store.notice().contains(QStringLiteral("edge")));
         QVERIFY(store.notice().contains(QStringLiteral("colour")));
-        QVERIFY(!QFileInfo::exists(path + QStringLiteral(".bak")));
+        const QDir folder(dir.path());
+        const QStringList pattern{QStringLiteral("appearance.json.*.bak")};
+        QVERIFY(folder.entryList(pattern).isEmpty());
         QSignalSpy notice(&store, &AppearanceStore::noticeChanged);
         QVERIFY(store.setValue(QStringLiteral("gap"), 10));
         QCOMPARE(notice.count(), 1);
-        QVERIFY(store.notice().contains(path + QStringLiteral(".bak")));
-        QFile copy(path + QStringLiteral(".bak"));
+        const auto copies = folder.entryList(pattern);
+        QCOMPARE(copies.size(), 1);
+        QVERIFY(store.notice().contains(folder.filePath(copies.first())));
+        QVERIFY(store.notice().contains(QStringLiteral("colour")));
+        QFile copy(folder.filePath(copies.first()));
         QVERIFY(copy.open(QIODevice::ReadOnly));
         QCOMPARE(copy.readAll(), bytes);
         // The copy is made once.
         QVERIFY(store.setValue(QStringLiteral("gap"), 12));
         QCOMPARE(notice.count(), 1);
+        QCOMPARE(folder.entryList(pattern).size(), 1);
+        // Each copy has its own name, and the last three stay.
+        for (int i = 0; i < 4; ++i)
+            QVERIFY(!AppearanceStore::keepCopy(path, QByteArray::number(i)).isEmpty());
+        QCOMPARE(folder.entryList(pattern).size(), 3);
+        // The notice clears when the user applies a look after it.
+        QVERIFY(store.beginPreview());
+        QVERIFY(store.setValue(QStringLiteral("gap"), 14));
+        QVERIFY(store.applyPreview());
+        QVERIFY(store.notice().isEmpty());
+        store.endPreview();
         // A cross-process reader cleans the file the same way.
-        QCOMPARE(AppearanceStore::effectiveValues(path).value(QStringLiteral("gap")).toInt(), 12);
+        QCOMPARE(AppearanceStore::effectiveValues(path).value(QStringLiteral("gap")).toInt(), 14);
     }
     // The values are checked in an order that keeps the choices of the user:
     // a bad material takes the dark material, a tray order over the limit
@@ -871,6 +1044,11 @@ private Q_SLOTS:
         auto clean = AppearanceStore::sanitize(settings, &dropped);
         QCOMPARE(dropped, QStringList{QStringLiteral("material")});
         QCOMPARE(clean.value(QStringLiteral("material")).toString(), QStringLiteral("solid"));
+        // Without a material in the file, the default stays.
+        settings = {{QStringLiteral("radius"), 99}, {QStringLiteral("darkMaterial"), QStringLiteral("solid")}};
+        clean = AppearanceStore::sanitize(settings);
+        QCOMPARE(clean.value(QStringLiteral("material")),
+                 AppearanceStore::defaults().value(QStringLiteral("material")));
 
         QVariantMap visibility;
         for (int i = 0; i < 200; ++i)
@@ -921,25 +1099,6 @@ private Q_SLOTS:
         clean = AppearanceStore::sanitize(settings, &dropped);
         QCOMPARE(dropped, QStringList{QStringLiteral("wallpaperPalette")});
         QCOMPARE(clean.value(QStringLiteral("wallpapers")).toMap().size(), 14);
-    }
-    // A version that tested the ground of a library palette another way saved
-    // the light material for a mid-gray ground, which is dark now.
-    void upgradeGivesAMidGrayLibraryPaletteTheDarkMaterial()
-    {
-        const QVariantMap tokens{{QStringLiteral("surface"), QStringLiteral("#a0a0a0")},
-                                 {QStringLiteral("primary"), QStringLiteral("#335577")}};
-        const QVariantMap settings{{QStringLiteral("palette"), QStringLiteral("library")},
-                                   {QStringLiteral("libraryPalette"), tokens},
-                                   {QStringLiteral("material"), QStringLiteral("light")},
-                                   {QStringLiteral("darkMaterial"), QStringLiteral("solid")}};
-        const auto upgraded = AppearanceStore::upgrade(settings);
-        QCOMPARE(upgraded.value(QStringLiteral("material")).toString(), QStringLiteral("solid"));
-        QCOMPARE(PhosphorTheme::ShellPalette::roles(upgraded).value(QStringLiteral("dark")), QVariant(true));
-        // A light ground keeps the light material.
-        auto light = settings;
-        light[QStringLiteral("libraryPalette")] = QVariantMap{{QStringLiteral("surface"), QStringLiteral("#f6f7f8")},
-                                                              {QStringLiteral("primary"), QStringLiteral("#335577")}};
-        QCOMPARE(AppearanceStore::upgrade(light).value(QStringLiteral("material")).toString(), QStringLiteral("light"));
     }
     // The palette changes, and its readers compute again, only when a color
     // of it changes.

@@ -5,9 +5,12 @@ import QtQuick
 import Phosphor.Ipc
 import Phosphor.Polkit
 import Phosphor.Theme
+import Phosphor.Widgets
 
 Window {
     id: window
+    // The shell binds Phosphor.Design to its appearance: the example does the same.
+    ThemeSync {}
 
     property string initialExample: "file"
     property string initialState: "ready"

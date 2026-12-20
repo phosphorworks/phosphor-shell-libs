@@ -186,6 +186,12 @@ Item {
         Behavior on x {
             SettleAnimation {}
         }
+
+        // Keyboard focus: a ring outside the knob, which is the accent.
+        FocusRing {
+            controlRadius: handle.radius
+            visible: root.activeFocus
+        }
     }
 
     DragHandler {
