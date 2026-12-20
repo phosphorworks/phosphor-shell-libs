@@ -839,7 +839,37 @@ private Q_SLOTS:
         QVERIFY(QDir(directory).entryList({QStringLiteral("presets.json.*.bak")}).isEmpty());
         locked.restore();
         AppearanceLibrary reloaded(&store, directory);
-        QCOMPARE(reloaded.presets().size(), library.presets().size());
+        QStringList names;
+        for (const QVariant& look : reloaded.presets())
+            names.append(look.toMap().value(QStringLiteral("name")).toString());
+        QVERIFY2(names.contains(QStringLiteral("New")), qPrintable(names.join(u',')));
+        QVERIFY2(names.contains(QStringLiteral("Typo")), qPrintable(names.join(u',')));
+    }
+    // When the copy and the save of the looks both fail, the file keeps the
+    // looks that were left out, and the next save tries the copy again.
+    void aCopyAndASaveOfTheLooksThatFailTryTheCopyAgain()
+    {
+        if (::geteuid() == 0)
+            QSKIP("root writes to a read-only folder");
+        QTemporaryDir dir;
+        const QString directory = dir.filePath(QStringLiteral("library"));
+        QVERIFY(QDir().mkpath(directory));
+        writeFile(directory + QStringLiteral("/presets.json"), kLooksWithATypo);
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, directory);
+        {
+            ReadOnlyFolder locked(directory);
+            QVERIFY(locked.isSet());
+            QVERIFY(!library.savePreset(QStringLiteral("New"), false, false));
+            QVERIFY2(library.notice().contains(QStringLiteral("tries the copy again")), qPrintable(library.notice()));
+        }
+        QVERIFY2(library.savePreset(QStringLiteral("New"), false, false), qPrintable(library.error()));
+        const auto copies = QDir(directory).entryList({QStringLiteral("presets.json.*.bak")});
+        QCOMPARE(copies.size(), 1);
+        QFile copy(directory + u'/' + copies.first());
+        QVERIFY(copy.open(QIODevice::ReadOnly));
+        QCOMPARE(copy.readAll(), QByteArray(kLooksWithATypo));
+        QVERIFY(!library.notice().contains(QStringLiteral("could not be kept")));
     }
     // A copy that is made before a save of the looks that fails is in the
     // notice, with its signal.

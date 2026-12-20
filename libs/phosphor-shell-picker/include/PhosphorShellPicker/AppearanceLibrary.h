@@ -106,7 +106,8 @@ private:
     // looks: then it is not written until it is readable or gone. The looks
     // that it leaves out or cleans go to the notice.
     bool loadPresets();
-    // The state of loadPresets, with no signal.
+    // The state of loadPresets, with no noticeChanged or presetsChanged. An
+    // unreadable file sets the error, which emits errorChanged.
     bool readPresets();
     bool presetsWritable();
     QString presetsPath() const;
@@ -126,8 +127,8 @@ private:
     QString m_presetsCopy;
     // Why the copy failed, for the notice.
     QString m_presetsCopyError;
-    // The bytes of a presets.json that had bad looks, until the first write
-    // keeps them as presets.json.<time>.bak.
+    // The bytes of a presets.json that had bad looks, until a copy of them
+    // (presets.json.<time>-<NNN>.bak) is kept or a save replaces the file.
     QByteArray m_presetsOriginal;
     QVariantMap m_imported;
     // The settings of the last change, without the caches of the app.

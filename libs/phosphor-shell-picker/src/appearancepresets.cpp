@@ -205,9 +205,7 @@ QVariantMap makeBuiltInPresetMap(std::size_t index)
 
 bool validName(const QString& name)
 {
-    return !name.trimmed().isEmpty() && name.size() <= 60 && std::all_of(name.cbegin(), name.cend(), [](QChar c) {
-        return c.isPrint();
-    });
+    return PhosphorTheme::AppearanceStore::validName(name);
 }
 bool saveJson(const QString& path, const QJsonObject& object, qsizetype maximum = 65536)
 {
@@ -353,7 +351,11 @@ QString AppearanceLibrary::notice() const
                          .arg(PhosphorTheme::AppearanceStore::someNames(m_cleanedLooks)));
     if (parts.isEmpty())
         return {};
-    if (!m_presetsCopyError.isEmpty())
+    if (!m_presetsCopyError.isEmpty() && !m_presetsOriginal.isEmpty())
+        parts.append(tr("A copy of the original file could not be kept (%1). The file still has those looks and "
+                        "values, and the next change tries the copy again.")
+                         .arg(m_presetsCopyError));
+    else if (!m_presetsCopyError.isEmpty())
         parts.append(tr("A copy of the original file could not be kept (%1), so those looks and values are lost.")
                          .arg(m_presetsCopyError));
     else if (m_presetsCopy.isEmpty())
@@ -380,13 +382,17 @@ bool AppearanceLibrary::writePresets(const QVariantList& presets)
         return fail(tr("You can save up to 64 looks. Remove one before adding another."));
     const QString before = notice();
     if (!m_presetsOriginal.isEmpty() && !m_directory.isEmpty()) {
-        // A copy that fails does not stop the save: the notice says that the
-        // looks and values left out at load are lost.
+        // A copy that fails does not stop the save. The original bytes stay
+        // until a save replaces the file, so a save that also fails tries the
+        // copy again the next time.
         QString error;
-        m_presetsCopy = PhosphorTheme::AppearanceStore::keepCopy(
-            presetsPath(), std::exchange(m_presetsOriginal, QByteArray()), &error);
-        if (m_presetsCopy.isEmpty())
+        m_presetsCopy = PhosphorTheme::AppearanceStore::keepCopy(presetsPath(), m_presetsOriginal, &error);
+        if (m_presetsCopy.isEmpty()) {
             m_presetsCopyError = error.isEmpty() ? tr("unknown error") : error;
+        } else {
+            m_presetsOriginal.clear();
+            m_presetsCopyError.clear();
+        }
     }
     if (m_directory.isEmpty() || !QDir().mkpath(m_directory)
         || !saveJson(
@@ -397,6 +403,7 @@ bool AppearanceLibrary::writePresets(const QVariantList& presets)
             Q_EMIT noticeChanged();
         return fail(tr("Could not save your looks. Check the folder permissions and available space."));
     }
+    m_presetsOriginal.clear();
     m_saved = presets;
     fail(QString());
     Q_EMIT presetsChanged();
