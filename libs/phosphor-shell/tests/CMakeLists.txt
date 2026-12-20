@@ -300,6 +300,32 @@ set_tests_properties(test_phosphorshell_inputregion_rearm PROPERTIES
     TIMEOUT 60
 )
 
+# A screen change does not rebuild the shell: the panels follow their outputs.
+# Builds a real shell against the mock layer-shell transport and two offscreen
+# screens. Qt6::GuiPrivate is for QWindowSystemInterface, which reports the
+# mode change of a screen the way a platform plugin does.
+add_executable(test_phosphorshell_shellengine_screens test_shellengine_screens.cpp)
+target_link_libraries(test_phosphorshell_shellengine_screens
+    PRIVATE
+        # The test names the app's folder (ShellLoader and the wallpaper store).
+        PhosphorPaths::PhosphorPaths
+        Qt6::Test
+        Qt6::Qml
+        Qt6::Quick
+        Qt6::GuiPrivate
+        PhosphorShell::PhosphorShell
+        PhosphorShell::PhosphorShellQml
+        PhosphorShellQmlplugin
+        PhosphorLayer::PhosphorLayer
+)
+add_test(NAME test_phosphorshell_shellengine_screens COMMAND test_phosphorshell_shellengine_screens)
+phosphorshell_isolate_test(test_phosphorshell_shellengine_screens
+    "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/two-screens.json")
+set_tests_properties(test_phosphorshell_shellengine_screens PROPERTIES
+    LABELS "phosphorshell"
+    TIMEOUT 60
+)
+
 # WallpaperService as the shell's own wallpaper store: the per-screen map,
 # the preview layer, persistence, and the one-time seed. Points
 # XDG_CONFIG_HOME at a fixture itself, on top of the sandbox.
@@ -346,7 +372,8 @@ set_tests_properties(test_phosphorshell_procparser PROPERTIES LABELS "phosphorsh
 # and would have broken silently the moment that link changed.
 foreach(_mock_consumer test_phosphorshell_persistentproperties_scan
                        test_phosphorshell_engineenvironment
-                       test_phosphorshell_inputregion_rearm)
+                       test_phosphorshell_inputregion_rearm
+                       test_phosphorshell_shellengine_screens)
     if(TARGET ${_mock_consumer})
         target_include_directories(${_mock_consumer}
             PRIVATE ${PHOSPHOR_LIBS_SOURCE_DIR}/libs/phosphor-layer/tests)

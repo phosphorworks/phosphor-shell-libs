@@ -1,41 +1,47 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
+import QtQuick.Shapes
 import Phosphor.Theme
 
 // Dim the desktop behind Stage while keeping the bar cutout clear.
-Canvas {
+//
+// A shape, not a Canvas. A Canvas paints into an image of its own size, and
+// this item fills the screen: at 3840x2160 that is a 33 MB image in memory
+// and a texture of the same size for each time Stage opens, to show one
+// color with a hole. Two rectangles with the odd-even fill rule give the
+// same picture from a few triangles.
+Shape {
     id: root
     property rect bar
     property real radius: Appearance.radius
     property color tint: Qt.alpha(Appearance.recess, 0.76)
-    onBarChanged: requestPaint()
-    onRadiusChanged: requestPaint()
-    onTintChanged: requestPaint()
-    onWidthChanged: requestPaint()
-    onHeightChanged: requestPaint()
-    onPaint: {
-        const ctx = getContext("2d");
-        ctx.reset();
-        ctx.fillStyle = tint;
-        ctx.fillRect(0, 0, width, height);
-        const x = bar.x, y = bar.y, w = bar.width, h = bar.height;
-        const r = Math.min(radius, w / 2, h / 2);
-        if (w <= 0 || h <= 0)
-            return;
-        ctx.globalCompositeOperation = "destination-out";
-        ctx.fillStyle = "black";
-        ctx.beginPath();
-        ctx.moveTo(x + r, y);
-        ctx.lineTo(x + w - r, y);
-        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-        ctx.lineTo(x + w, y + h - r);
-        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-        ctx.lineTo(x + r, y + h);
-        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-        ctx.lineTo(x, y + r);
-        ctx.quadraticCurveTo(x, y, x + r, y);
-        ctx.closePath();
-        ctx.fill();
+    readonly property real cutRadius: Math.max(0, Math.min(radius, bar.width / 2, bar.height / 2))
+
+    preferredRendererType: Shape.CurveRenderer
+    // The odd-even rule fills the part of the bar that is outside the item,
+    // because only one of the two rectangles covers it. Nothing of this item
+    // shows outside its own rectangle.
+    clip: true
+
+    ShapePath {
+        strokeColor: "transparent"
+        strokeWidth: -1
+        fillColor: root.tint
+        fillRule: ShapePath.OddEvenFill
+
+        PathRectangle {
+            x: 0
+            y: 0
+            width: root.width
+            height: root.height
+        }
+        PathRectangle {
+            x: root.bar.x
+            y: root.bar.y
+            width: Math.max(0, root.bar.width)
+            height: Math.max(0, root.bar.height)
+            radius: root.cutRadius
+        }
     }
 }

@@ -27,6 +27,7 @@ ScreenModel::ScreenModel(PhosphorLayer::IScreenProvider* provider, QObject* pare
         qFatal("ScreenModel: IScreenProvider is required — the model dereferences it on every screen query");
     }
     m_screens = m_provider->screens();
+    m_sizes = currentSizes();
 
     // Resolved once and guarded, matching ShellEngine::load: the notifier is
     // optional — a screen provider need not expose one — and connecting to a
@@ -111,12 +112,32 @@ void ScreenModel::onScreensChanged()
     const QList<QScreen*> newScreens = m_provider->screens();
 
     if (newScreens == m_screens) {
+        // The same outputs. A mode or scale change still moves the size roles,
+        // and a delegate that reads them must see the new values.
+        const QList<QSize> newSizes = currentSizes();
+        if (newSizes != m_sizes) {
+            m_sizes = newSizes;
+            if (!m_screens.isEmpty()) {
+                Q_EMIT dataChanged(index(0), index(m_screens.size() - 1), {WidthRole, HeightRole});
+            }
+        }
         return;
     }
 
     beginResetModel();
     m_screens = newScreens;
+    m_sizes = currentSizes();
     endResetModel();
+}
+
+QList<QSize> ScreenModel::currentSizes() const
+{
+    QList<QSize> sizes;
+    sizes.reserve(m_screens.size());
+    for (const QScreen* screen : m_screens) {
+        sizes.append(screen ? screen->size() : QSize());
+    }
+    return sizes;
 }
 
 void ScreenModel::onPrimaryScreenChanged()

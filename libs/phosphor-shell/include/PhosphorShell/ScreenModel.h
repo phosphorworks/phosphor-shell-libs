@@ -7,6 +7,7 @@
 
 #include <QAbstractListModel>
 #include <QList>
+#include <QSize>
 
 QT_BEGIN_NAMESPACE
 class QScreen;
@@ -49,6 +50,9 @@ private Q_SLOTS:
 private:
     PhosphorLayer::IScreenProvider* m_provider;
     QList<QScreen*> m_screens;
+    /// The size of each row's screen when the model last reported it. Index-aligned with m_screens.
+    QList<QSize> m_sizes;
+    [[nodiscard]] QList<QSize> currentSizes() const;
 };
 
 } // namespace PhosphorShell

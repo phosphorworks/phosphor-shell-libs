@@ -12,6 +12,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell: `ShellEngine` no longer rebuilds the QML engine when a screen changes. Each mode change, scale
+  change and hotplug tore the whole shell down and built it again, which dropped every open surface and left the
+  process larger each time. The engine now syncs the panels with the screens and emits `screensSynced()`: a panel
+  gets the new size, margins and exclusive zone of its output, a new output gets its panels, and the panels of a
+  removed output go away. `PerScreenPanels` follows its model, and `ScreenModel` reports a size change of the same
+  screens as `dataChanged`. A panel that is not per-screen and loses its output still reloads the shell.
+- phosphor-shell-dashboard: `StageBackdrop` is a `Shape`, not a `Canvas`. The Canvas held an image of the size of
+  the screen (33 MB at 3840x2160) and a texture of the same size each time Stage opened, to show one color with a
+  cutout for the bar.
+
 - phosphor-service-notifications: a surface that resumes the expiry of a notification no longer ends a pause that
   another holder still holds.
 - phosphor-service-notifications: `NotificationServer` keeps a `desktop-entry` hint only when it is a desktop file ID
@@ -35,6 +45,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-picker: legacy `Picker` strip (`Picker`, `CandidateThumb`, `PaletteTile`, and `PickerAction`).
 
 ### Added
+
+- phosphor-shell: `PanelWindow.mapped`. A panel that starts with `mapped: false` gets no layer surface and no
+  buffers until the property becomes true. After that, false hides the surface and true shows it. Use it for a
+  full-screen overlay that is open only at times.
 
 - phosphor-shell: `Workspaces` exposes `canCreateWorkspace`, `canRemoveWorkspace()`, `createWorkspace()`,
   `removeWorkspace()`, and the `canRemove` model role over `ext-workspace-v1` group and workspace capabilities.

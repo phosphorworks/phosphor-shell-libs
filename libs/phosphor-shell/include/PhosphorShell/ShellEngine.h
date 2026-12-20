@@ -16,6 +16,7 @@
 #include <QUrl>
 #include <QVariantMap>
 
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <utility>
@@ -157,9 +158,17 @@ Q_SIGNALS:
     /// through the watcher; that reports `reloaded`. A consumer that mounts
     /// on `loaded` alone stays dark after one bad shell.qml.
     void loaded();
-    /// A successful rebuild after a file or screen change, including the
-    /// first successful build following a failed load().
+    /// A successful rebuild after a file change or a requestReload(),
+    /// including the first successful build following a failed load(). A
+    /// screen change does not rebuild: see screensSynced().
     void reloaded();
+    /// The panels follow a screen change, and the engine and the QML root
+    /// stay as they are. Emitted after the sync: the panel of an output that
+    /// went away is gone, a panel whose output changed its mode or scale has
+    /// its new geometry, and the panels of a new output have their surfaces.
+    /// Not emitted when the sync had to reload instead, which happens only
+    /// when a panel that is not per-screen lost its output.
+    void screensSynced();
     /// Something went wrong, with a human-readable reason.
     ///
     /// Two POSTCONDITIONS share this signal. A rejected call (empty URL,
@@ -174,13 +183,15 @@ public Q_SLOTS:
     void requestReload();
 
 private Q_SLOTS:
-    void onFileChanged();
+    void reload();
     void onScreensChanged();
+    void syncScreens();
+    void onPanelMappedChanged();
 
 private:
     /// Build a fresh QQmlEngine, instantiate the shell QML, and
     /// materialize its panels. Shared by the initial load() and the
-    /// hot-reload onFileChanged() path. Emits failed() and returns false
+    /// hot-reload reload() path. Emits failed() and returns false
     /// if the QML fails to load or instantiate.
     [[nodiscard]] bool buildAndMaterialize();
     /// Build a layer surface for every PanelWindow the QML graph declares.
@@ -193,7 +204,30 @@ private:
     /// STATIC: touches no engine state. Everything it needs arrives as an
     /// argument, and saying so in the signature keeps a future edit from
     /// quietly reaching for a member.
-    static void installDynamicAutoFit(PanelWindow* panel, PhosphorLayer::Surface* surface, QSize screenSize);
+    static void installDynamicAutoFit(PanelWindow* panel, PhosphorLayer::Surface* surface, QScreen* screen);
+
+    enum class MaterializeResult {
+        Materialized, ///< The panel has a surface now
+        Skipped, ///< No surface: not mapped, no output, or the surface failed
+        Fatal, ///< The ROOT panel failed, and the engine cannot run
+    };
+    /// Build the layer surface of one panel. `rootPanel` is the QML root when
+    /// the root is itself a panel, else null.
+    [[nodiscard]] MaterializeResult materializePanel(PanelWindow* panel, PanelWindow* rootPanel,
+                                                     QString* failureReason);
+    /// Give a surface to every panel that has none and asks for one. False
+    /// when the root panel failed: the engine is torn down and failed() is
+    /// emitted, so the caller touches nothing more.
+    [[nodiscard]] bool materializePendingPanels();
+    /// The queued form, for a panel that asked for its surface from a signal.
+    void materializeQueuedPanels();
+    /// Push the geometry of panel `index` again when its output changed.
+    void applyPanelGeometry(std::size_t index);
+    /// True for a per-screen panel whose output is no longer in the list of
+    /// the screen provider. The sync removes such a panel.
+    [[nodiscard]] bool outputLeft(std::size_t index) const;
+    /// Destroy the surface of panel `index`, and the panel with it.
+    void removePanelAt(std::size_t index);
     /// Mask the surface's input region down to the painted band, so the
     /// shadow strip beyond `thickness` stops accepting pointer events meant
     /// for the window underneath. Re-applied on resize and on changes to the
@@ -236,10 +270,10 @@ private:
     // Recorded beside the surface rather than re-derived from it: a
     // Surface exposes its window, not the PanelWindow it adopted, and the
     // zone actually sent to the compositor is the Role's, which is
-    // computed once at materialization and would otherwise be lost.
-    // Cleared with m_surfaces. QPointer: a screen can die before the
-    // reload that rebuilds this list, and a dead entry must read as "no
-    // screen", not as a match.
+    // computed at materialization and again at each screen sync, and would
+    // otherwise be lost. Cleared with m_surfaces. QPointer: a screen can die
+    // before the sync that removes its row, and a dead entry must read as
+    // "no screen", not as a match.
     struct ReservedEdge
     {
         QPointer<QScreen> screen;
@@ -247,8 +281,21 @@ private:
         int zone = 0;
     };
     std::vector<ReservedEdge> m_reserved;
+    /// What each panel was last given by its output. m_surfaces, m_panels,
+    /// m_reserved and m_records are index-aligned: row i of each describes
+    /// the same panel.
+    struct PanelRecord
+    {
+        QPointer<QScreen> screen;
+        QSize screenSize;
+        QSize surfaceSize;
+        QMargins margins;
+        bool perScreen = false; ///< Made by PerScreenPanels: it goes with its output
+    };
+    std::vector<PanelRecord> m_records;
     QFileSystemWatcher* m_watcher = nullptr;
     QTimer* m_reloadTimer = nullptr;
+    QTimer* m_screenSyncTimer = nullptr;
     ScreenModel* m_screenModel = nullptr;
     ShellGlobal* m_shellGlobal = nullptr;
     QHash<QString, QVariantMap> m_persistentState;
