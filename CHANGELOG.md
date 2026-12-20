@@ -58,12 +58,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - The surfaces show errors, attention, caps lock and battery states in `Appearance.danger`, `warning` and
   `success`, not in a stop of the spectrum or a fixed color.
 - phosphor-theme: a bad or unknown value in the settings file is reset or dropped, and the other values stay. The
-  first write after such a load keeps the original file as `appearance.json.<time>.bak`, and the last three copies
-  stay. `notice` names the settings and the copy, and it clears when the user applies a look. matugen's own spelling
-  of a scheme type, such as `scheme-tonal-spot`, counts.
+  first write after such a load keeps the original file as `appearance.json.<UTC time>-<NNN>.bak`, and the last
+  three of these copies stay. Other `.bak` files stay. `notice` names the settings and the copy. It clears at the
+  apply after the one that names the copy. When the copy fails, the save goes on and the notice says so. The file
+  keeps the original values until a save replaces it, and the next change tries the copy again. matugen's own
+  spelling of a scheme type, such as `scheme-tonal-spot`, counts.
 - phosphor-theme: a file that cannot be opened or read as a settings document is not overwritten, and a preview does
   not start on it. When the user fixes it, the next change reads the fixed file first and builds on its values.
-  `setValues()` refuses the call that reads the file again, because its map came from the values before the read.
+  `setValues()` refuses the call that reads the file again when the file has other values, because its map came
+  from the values before the read.
 - phosphor-theme: the mode of a library palette is the WCAG luminance of its ground (0.5 or more is light), as for
   Phosphor.Design. It was a luminance of the sRGB values over 0.5, so a mid-gray ground such as `#a0a0a0` is dark
   now. `Theme.isDark` follows the same mode.

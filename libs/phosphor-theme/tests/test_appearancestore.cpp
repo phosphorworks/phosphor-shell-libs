@@ -1080,20 +1080,33 @@ private Q_SLOTS:
         // the user made stays.
         const QString mine = folder.filePath(QStringLiteral("appearance.json.mine.bak"));
         writeFile(mine, "mine");
-        QString last;
+        QStringList made;
         for (int i = 0; i < 4; ++i) {
-            last = AppearanceStore::keepCopy(path, QByteArray::number(i));
-            QVERIFY(QFile::exists(last));
+            made.append(AppearanceStore::keepCopy(path, QByteArray::number(i)));
+            QVERIFY(QFile::exists(made.last()));
         }
+        // The three newest stay: the first copy of the loop and the copy of
+        // the change are gone.
         QVERIFY(QFile::exists(mine));
+        QVERIFY(!QFile::exists(folder.filePath(copies.first())));
+        QVERIFY(!QFile::exists(made.at(0)));
+        for (int i = 1; i < 4; ++i)
+            QVERIFY2(QFile::exists(made.at(i)), qPrintable(made.at(i)));
         QCOMPARE(folder.entryList(pattern).size(), 4);
         // A copy with a later time in its name (the clock went back) does not
-        // remove the new copy.
-        for (int i = 0; i < 3; ++i)
-            writeFile(folder.filePath(QStringLiteral("appearance.json.29991231-235959-999-00%1.bak").arg(i)), "later");
-        last = AppearanceStore::keepCopy(path, "new");
+        // remove the new copy. The two latest names stay with it.
+        QStringList later;
+        for (int i = 0; i < 3; ++i) {
+            later.append(folder.filePath(QStringLiteral("appearance.json.29991231-235959-999-00%1.bak").arg(i)));
+            writeFile(later.last(), "later");
+        }
+        const QString last = AppearanceStore::keepCopy(path, "new");
         QVERIFY(QFile::exists(last));
         QVERIFY(QFile::exists(mine));
+        QVERIFY(QFile::exists(later.at(2)) && QFile::exists(later.at(1)));
+        QVERIFY(!QFile::exists(later.at(0)));
+        for (const QString& copy : std::as_const(made))
+            QVERIFY2(!QFile::exists(copy), qPrintable(copy));
         QCOMPARE(folder.entryList(pattern).size(), 4);
         // The notice clears when the user applies a look after it.
         QVERIFY(store.beginPreview());
@@ -1156,7 +1169,7 @@ private Q_SLOTS:
         const auto path = dir.filePath(QStringLiteral("appearance.json"));
         writeFile(path, "{");
         AppearanceStore store(path);
-        writeFile(path, R"({"version":1,"settings":{"radius":20,"edge":"botom"}})");
+        writeFile(path, R"({"version":1,"settings":{"radius":20,"edge":"botom","followSystemColorScheme":true}})");
         int radiusAtNotice = -1;
         connect(&store, &AppearanceStore::noticeChanged, this, [&] {
             if (radiusAtNotice < 0)
@@ -1165,7 +1178,7 @@ private Q_SLOTS:
         bool handled = false;
         connect(&store, &AppearanceStore::changed, this, [&] {
             if (!std::exchange(handled, true))
-                QVERIFY(store.updateSystemColorScheme(true));
+                QVERIFY(store.updateSystemColorScheme(false));
         });
         g_badValueWarnings = 0;
         g_previousHandler = qInstallMessageHandler(countBadValueWarnings);
@@ -1178,7 +1191,61 @@ private Q_SLOTS:
         const auto saved = AppearanceStore(path).values();
         QCOMPARE(saved.value(QStringLiteral("radius")).toInt(), 20);
         QCOMPARE(saved.value(QStringLiteral("gap")).toInt(), 10);
-        QCOMPARE(saved.value(QStringLiteral("followSystemColorScheme")).toBool(), false);
+        // The handler wrote on the values of the file.
+        QCOMPARE(saved.value(QStringLiteral("material")).toString(), QStringLiteral("light"));
+    }
+    // A handler of errorChanged at the read of a fixed file builds on the
+    // values of the file, not on the defaults of the failed load.
+    void anErrorHandlerBuildsOnTheFixedFile()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        writeFile(path, "{");
+        AppearanceStore store(path);
+        QVERIFY(!store.error().isEmpty());
+        writeFile(path, R"({"version":1,"settings":{"radius":20}})");
+        bool handled = false;
+        connect(&store, &AppearanceStore::errorChanged, this, [&] {
+            if (store.error().isEmpty() && !std::exchange(handled, true))
+                QVERIFY2(store.setValue(QStringLiteral("gap"), 10), qPrintable(store.error()));
+        });
+        QVERIFY2(store.setValue(QStringLiteral("edge"), QStringLiteral("bottom")), qPrintable(store.error()));
+        QVERIFY(handled);
+        const auto saved = AppearanceStore(path).values();
+        QCOMPARE(saved.value(QStringLiteral("radius")).toInt(), 20);
+        QCOMPARE(saved.value(QStringLiteral("gap")).toInt(), 10);
+        QCOMPARE(saved.value(QStringLiteral("edge")).toString(), QStringLiteral("bottom"));
+        QCOMPARE(store.values().value(QStringLiteral("gap")).toInt(), 10);
+    }
+    // When the copy and the save both fail, the file keeps the original
+    // values, and the next save tries the copy again.
+    void aCopyAndASaveThatFailTryTheCopyAgain()
+    {
+        if (::geteuid() == 0)
+            QSKIP("root writes to a read-only folder");
+        QTemporaryDir dir;
+        const auto folder = dir.filePath(QStringLiteral("config"));
+        QVERIFY(QDir().mkpath(folder));
+        const auto path = folder + QStringLiteral("/appearance.json");
+        const QByteArray bytes = R"({"version":1,"settings":{"radius":20,"edge":"botom"}})";
+        writeFile(path, bytes);
+        AppearanceStore store(path);
+        const QStringList pattern{QStringLiteral("appearance.json.*.bak")};
+        {
+            ReadOnlyFolder locked(folder);
+            QVERIFY(locked.isSet());
+            QVERIFY(!store.setValue(QStringLiteral("gap"), 10));
+            QVERIFY2(store.notice().contains(QStringLiteral("tries the copy again")), qPrintable(store.notice()));
+            QVERIFY(!store.notice().contains(QStringLiteral("lost")));
+        }
+        QVERIFY2(store.setValue(QStringLiteral("gap"), 10), qPrintable(store.error()));
+        const auto copies = QDir(folder).entryList(pattern);
+        QCOMPARE(copies.size(), 1);
+        QFile copy(folder + u'/' + copies.first());
+        QVERIFY(copy.open(QIODevice::ReadOnly));
+        QCOMPARE(copy.readAll(), bytes);
+        QVERIFY2(store.notice().contains(folder + u'/' + copies.first()), qPrintable(store.notice()));
+        QVERIFY(!store.notice().contains(QStringLiteral("could not be kept")));
     }
     // A copy that cannot be made does not stop the save. The notice says that
     // the dropped values are lost, and the next save does not try again.
@@ -1285,12 +1352,14 @@ private Q_SLOTS:
         // The keys of a file go through the same list.
         QTemporaryDir dir;
         const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        // The long key sorts first, so it is one of the names that show.
         writeFile(path,
                   QStringLiteral(R"({"version":1,"settings":{"k1":1,"k2":1,"k3":1,"k4":1,"%1":1}})")
-                      .arg(QString(80, u'z'))
+                      .arg(u'a' + QString(80, u'z'))
                       .toUtf8());
         AppearanceStore store(path);
         QVERIFY2(store.notice().contains(QStringLiteral("2 more")), qPrintable(store.notice()));
+        QVERIFY2(store.notice().contains(QStringLiteral("cannot be shown")), qPrintable(store.notice()));
         QVERIFY(!store.notice().contains(QString(41, u'z')));
     }
     // The values are checked in an order that keeps the choices of the user:

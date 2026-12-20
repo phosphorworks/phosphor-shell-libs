@@ -87,9 +87,13 @@ public:
     /// name from a file that is not valid shows as a placeholder, and a long
     /// name is cut at about 40 characters.
     static QString someNames(const QStringList& names);
-    /// Writes `bytes` to `<path>.<yyyyMMdd-HHmmss>.bak` and keeps the last
-    /// three such copies. The path of the copy, or an empty string with the
-    /// reason in `error`.
+    /// True when `name`, which comes from a file, can show in a message: not
+    /// empty, 60 characters at most, and with no control characters.
+    static bool validName(const QString& name);
+    /// Writes `bytes` to `<path>.<yyyyMMdd-HHmmss-zzz>-<NNN>.bak`, with the
+    /// time in UTC and a counter, and keeps the last three copies with names
+    /// of that form. Other `.bak` files stay. The path of the copy, or an
+    /// empty string with the reason in `error`.
     static QString keepCopy(const QString& path, const QByteArray& bytes, QString* error = nullptr);
     /// Settings that an earlier version saved, in the current keys. The
     /// accent choice `accentIndex` became the focus choice `focusStop`. The
@@ -204,7 +208,7 @@ private:
     // The file exists but is not a settings document: it is not overwritten.
     bool m_unreadable = false;
     // The keys that took their defaults at load, and the bytes of that file
-    // until the first write keeps them in the copy.
+    // until a copy of them is kept or a save replaces the file.
     QStringList m_dropped;
     QByteArray m_original;
     // The copy that the first write made, for the notice, or why it failed.

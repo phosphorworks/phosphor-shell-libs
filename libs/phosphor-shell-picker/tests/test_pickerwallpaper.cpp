@@ -20,6 +20,7 @@
 #include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QScopeGuard>
 #include <QScreen>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -206,6 +207,11 @@ private Q_SLOTS:
     void aChosenMaterialKeepsItsBorderWithFocus()
     {
         auto* store = PhosphorTheme::AppearanceStore::create(nullptr, nullptr);
+        // The store is shared by the tests: its material comes back.
+        const QString material = store->values().value(QStringLiteral("material")).toString();
+        const auto restore = qScopeGuard([store, material] {
+            store->setValue(QStringLiteral("material"), material);
+        });
         QVERIFY(store->setValue(QStringLiteral("material"), QStringLiteral("glass")));
         QQmlEngine engine;
         QQuickWindow window;
@@ -221,6 +227,7 @@ private Q_SLOTS:
                                             "}\n"));
         QVERIFY(page);
         auto* item = qobject_cast<QQuickItem*>(page.get());
+        QVERIFY(item);
         item->setParentItem(window.contentItem());
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
@@ -261,6 +268,7 @@ private Q_SLOTS:
         std::unique_ptr<QObject> range(build(engine, "LookRange { width: 300; label: \"Gap\"; setting: \"gap\" }"));
         QVERIFY(range);
         auto* item = qobject_cast<QQuickItem*>(range.get());
+        QVERIFY(item);
         item->setParentItem(window.contentItem());
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
