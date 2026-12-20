@@ -341,12 +341,15 @@ FocusScope {
             id: workspaceList
             readonly property real cardHeight: root.compact ? 98 : 116
             readonly property real reservedBottom: addWorkspaceButton.visible ? addWorkspaceButton.implicitHeight + filmstripColumn.spacing : 0
-            readonly property real fullContentHeight: count > 0 ? count * cardHeight + (count - 1) * spacing : 0
+            // Each cell holds the card and the room of its focus ring.
+            readonly property real cellHeight: cardHeight + 2 * Design.Metrics.focusOffset
+            readonly property real fullContentHeight: count > 0 ? count * cellHeight + (count - 1) * spacing : 0
             width: filmstripColumn.width
             height: Math.min(fullContentHeight, Math.max(0, filmstripColumn.maxHeight - reservedBottom))
             visible: count > 0
             clip: true
-            spacing: 14
+            // 14 px between the cards.
+            spacing: 14 - 2 * Design.Metrics.focusOffset
             model: root.workspaces ? root.workspaces.model : null
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
@@ -364,8 +367,13 @@ FocusScope {
                 readonly property bool inViewport: workspace.y + workspace.height > workspaceList.contentY && workspace.y < workspaceList.contentY + workspaceList.height
                 objectName: "stage-workspace-" + index
                 width: workspaceList.width
-                height: workspaceList.cardHeight
-                padding: Tokens.spacing_m
+                height: workspaceList.cellHeight
+                // The background is the card, after the room of its ring.
+                topInset: Design.Metrics.focusOffset
+                bottomInset: Design.Metrics.focusOffset
+                leftInset: Design.Metrics.focusOffset
+                rightInset: Design.Metrics.focusOffset
+                padding: Tokens.spacing_m + Design.Metrics.focusOffset
                 hoverEnabled: true
                 Accessible.role: Accessible.Button
                 Accessible.name: name
@@ -387,12 +395,17 @@ FocusScope {
                     radius: Appearance.radius * 0.7
                     color: workspace.dropTarget ? Qt.tint(Appearance.surface, Qt.alpha(Appearance.accent, StateLayer.dragged)) : Appearance.surface
                     border.width: workspace.dropTarget ? 2 : 1
-                    border.color: workspace.dropTarget ? Spectrum.target : workspace.visualFocus ? Appearance.focus : workspace.isActive ? Appearance.accent : Appearance.outline
+                    border.color: workspace.dropTarget ? Spectrum.target : workspace.isActive ? Appearance.accent : Appearance.outline
                     Behavior on border.color {
                         ColorAnimation {
                             duration: Motion.duration_enter
                             easing: Motion.enter
                         }
+                    }
+                    // The state border stays, and keyboard focus is the ring outside it.
+                    Design.FocusRing {
+                        target: workspace
+                        around: parent.radius
                     }
                 }
                 contentItem: ColumnLayout {
@@ -538,7 +551,7 @@ FocusScope {
                 radius: Appearance.radius * 0.7
                 color: addWorkspaceButton.down ? Qt.tint(Appearance.surface, Qt.alpha(Appearance.accent, StateLayer.pressed)) : addWorkspaceButton.hovered ? Qt.tint(Appearance.surface, Qt.alpha(Appearance.text, StateLayer.hover)) : Appearance.surface
                 border.width: Design.Metrics.lineWidth
-                border.color: addWorkspaceButton.visualFocus ? Appearance.focus : addWorkspaceButton.hovered ? Appearance.accent : Appearance.outline
+                border.color: addWorkspaceButton.hovered ? Appearance.accent : Appearance.outline
                 Behavior on border.color {
                     ColorAnimation {
                         duration: Motion.duration_enter
@@ -722,7 +735,7 @@ FocusScope {
                 Text {
                     Layout.fillWidth: true
                     Layout.topMargin: 7
-                    text: root.selectedWindow ? root.selectedWindow.title : ""
+                    text: root.selectedWindow ? root.selectedWindow.title || "" : ""
                     color: Appearance.muted
                     font.family: Tokens.font_family_ui
                     font.pixelSize: 10
@@ -812,7 +825,8 @@ FocusScope {
         height: 56
         visible: root.scrolling
         orientation: ListView.Horizontal
-        spacing: 8
+        // 8 px between the cards: each cell holds the room of a ring.
+        spacing: 8 - 2 * Design.Metrics.focusOffset
         clip: true
         // ScrollBar and WheelHandler scroll this strip so horizontal card drags
         // toward the desktop filmstrip are not stolen by Flickable panning.
@@ -838,13 +852,15 @@ FocusScope {
             id: windowCard
             required property var modelData
             required property int index
-            width: Math.max(150, Math.min(220, root.previewRect.width))
-            height: 48
+            ringRoom: Design.Metrics.focusOffset
+            width: Math.max(150, Math.min(220, root.previewRect.width)) + 2 * ringRoom
+            height: windowList.height
             row: true
             windowInfo: modelData
             iconName: modelData.iconName || ""
             colorIndex: modelData.colorIndex >= 0 ? modelData.colorIndex : index
-            selected: root.selectedId === modelData.windowId
+            // The selection of the overview is the cursor of its arrow keys.
+            cursor: root.selectedId === modelData.windowId
             draggable: !!(modelData.windowId || modelData.id)
             onClicked: {
                 root.select(index);

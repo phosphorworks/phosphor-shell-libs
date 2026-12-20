@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import Phosphor.Theme
+import Phosphor.Widgets
 
 Button {
     id: root
@@ -24,7 +25,12 @@ Button {
         radius: Appearance.radius * .4
         color: root.primary ? Qt.tint(Appearance.card, Qt.alpha(Appearance.accent, root.hovered ? .38 : .24)) : Qt.alpha(Appearance.card, root.hovered ? 1 : .35)
         border.width: 1
-        border.color: root.visualFocus ? Appearance.focus : root.primary ? Qt.tint(Appearance.outline, Qt.alpha(Appearance.accent, .46)) : Appearance.outline
+        border.color: root.primary ? Qt.tint(Appearance.outline, Qt.alpha(Appearance.accent, .46)) : Appearance.outline
+        // The state border stays, and keyboard focus is the ring outside it.
+        FocusRing {
+            control: root
+            controlRadius: parent.radius
+        }
     }
     contentItem: Text {
         text: root.text

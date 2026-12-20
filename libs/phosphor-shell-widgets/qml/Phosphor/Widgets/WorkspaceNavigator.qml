@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Phosphor.Theme
+import Phosphor.Design as Design
 
 FocusScope {
     id: root
@@ -171,7 +172,8 @@ FocusScope {
                     y: 5 + modelData.y * (mapCanvas.height - 10)
                     width: Math.max(1, modelData.w * (mapCanvas.width - 10) - 4)
                     height: Math.max(1, modelData.h * (mapCanvas.height - 10) - 4)
-                    selected: !!modelData.windowId && root.selectedId === modelData.windowId
+                    // The selection of the navigator is the cursor of its arrow keys.
+                    cursor: !!modelData.windowId && root.selectedId === modelData.windowId
                     draggable: !!modelData.windowId
                     onClicked: {
                         const index = root.windows.findIndex(w => w.windowId === modelData.windowId);
@@ -198,7 +200,8 @@ FocusScope {
                 anchors.margins: 5
                 visible: root.scrolling
                 orientation: root.verticalScrolling ? ListView.Vertical : ListView.Horizontal
-                spacing: 8
+                // 8 px between the cards: each cell holds the room of a ring.
+                spacing: 8 - 2 * Design.Metrics.focusOffset
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 model: root.scrolling ? root.windows : []
@@ -215,14 +218,15 @@ FocusScope {
                     required property var modelData
                     required property int index
                     readonly property bool inViewport: root.verticalScrolling ? (stripCard.y + stripCard.height > strip.contentY && stripCard.y < strip.contentY + strip.height) : (stripCard.x + stripCard.width > strip.contentX && stripCard.x < strip.contentX + strip.width)
-                    width: root.verticalScrolling ? Math.max(104, strip.width - 10) : 104
-                    height: root.verticalScrolling ? 104 : 196
+                    ringRoom: Design.Metrics.focusOffset
+                    width: root.verticalScrolling ? Math.max(104 + 2 * ringRoom, strip.width - 10) : 104 + 2 * ringRoom
+                    height: root.verticalScrolling ? 104 + 2 * ringRoom : 196 + 2 * ringRoom
                     colorIndex: modelData.colorIndex >= 0 ? modelData.colorIndex : index
                     windowInfo: modelData
                     iconName: modelData.iconName || ""
                     row: root.verticalScrolling
                     livePreview: root.livePreviews && root.visible && !row && inViewport
-                    selected: root.selectedId === modelData.windowId
+                    cursor: root.selectedId === modelData.windowId
                     draggable: !!modelData.windowId
                     dragAcceptedModifiers: Qt.ShiftModifier
                     tabDropTarget: root._tabDropTargetId !== "" && root._tabDropTargetId === modelData.windowId
@@ -265,10 +269,13 @@ FocusScope {
                 }
                 Rectangle {
                     parent: strip.contentItem
-                    x: root.verticalScrolling ? -2 : root.firstVisibleWindowIndex * 112 - 2
-                    y: root.verticalScrolling ? root.firstVisibleWindowIndex * 112 - 2 : -2
-                    width: root.verticalScrolling ? Math.max(1, strip.width - 4) : root.visibleWindowCount * 112 - 4
-                    height: root.verticalScrolling ? root.visibleWindowCount * 112 - 4 : 204
+                    // 2 px around the cards in view; each card sits after the
+                    // room of its ring.
+                    readonly property real room: Design.Metrics.focusOffset
+                    x: (root.verticalScrolling ? 0 : root.firstVisibleWindowIndex * 112) + room - 2
+                    y: (root.verticalScrolling ? root.firstVisibleWindowIndex * 112 : 0) + room - 2
+                    width: root.verticalScrolling ? Math.max(1, strip.width - 6 - 2 * room) : root.visibleWindowCount * 112 - 4
+                    height: root.verticalScrolling ? root.visibleWindowCount * 112 - 4 : 200
                     visible: root.windows.length > 0
                     radius: 8
                     color: "transparent"
@@ -285,7 +292,8 @@ FocusScope {
             Layout.preferredWidth: root.wide ? (root.width - 20) / 2.7 : root.width
             Layout.preferredHeight: 222
             clip: true
-            spacing: 6
+            // 6 px between the rows: each cell holds the room of a ring.
+            spacing: 6 - 2 * Design.Metrics.focusOffset
             boundsBehavior: Flickable.StopAtBounds
             model: root.windows
             ScrollBar.vertical: ScrollBar {
@@ -294,14 +302,15 @@ FocusScope {
             delegate: WindowMapCard {
                 required property var modelData
                 required property int index
+                ringRoom: Design.Metrics.focusOffset
                 width: titles.width
-                height: 56
+                height: 56 + 2 * ringRoom
                 row: true
                 colorIndex: modelData.colorIndex >= 0 ? modelData.colorIndex : index
                 windowInfo: modelData
                 iconName: modelData.iconName || ""
                 livePreview: false
-                selected: root.selectedId === modelData.windowId
+                cursor: root.selectedId === modelData.windowId
                 onClicked: root.choose(index)
             }
             Text {

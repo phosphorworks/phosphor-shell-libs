@@ -187,7 +187,12 @@ Item {
                                 background: Rectangle {
                                     radius: 7
                                     color: root.chosen === chip.modelData ? Qt.alpha(Appearance.accent, .14) : Qt.alpha(Appearance.card, .4)
-                                    border.color: chip.visualFocus ? Appearance.focus : root.chosen === chip.modelData ? Appearance.accent : Appearance.outline
+                                    border.color: root.chosen === chip.modelData ? Appearance.accent : Appearance.outline
+                                    // The state border stays, and keyboard focus is the ring outside it.
+                                    FocusRing {
+                                        control: chip
+                                        controlRadius: parent.radius
+                                    }
                                 }
                                 contentItem: RowLayout {
                                     spacing: 6

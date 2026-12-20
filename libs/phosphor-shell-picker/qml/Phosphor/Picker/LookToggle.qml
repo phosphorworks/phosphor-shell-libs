@@ -53,7 +53,7 @@ RowLayout {
             border.color: Appearance.outline
             FocusRing {
                 controlRadius: parent.radius
-                visible: toggle.visualFocus
+                control: toggle
             }
             Rectangle {
                 x: toggle.checked ? 18 : 3

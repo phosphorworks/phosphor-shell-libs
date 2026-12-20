@@ -145,7 +145,12 @@ Item {
                     background: Rectangle {
                         radius: Math.max(8, Appearance.radius * .55)
                         color: tile.selected ? Qt.alpha(Appearance.accent, .13) : Qt.alpha(Appearance.card, .28)
-                        border.color: tile.visualFocus ? Appearance.focus : tile.selected ? Appearance.accent : Appearance.outline
+                        border.color: tile.selected ? Appearance.accent : Appearance.outline
+                        // The state border stays, and keyboard focus is the ring outside it.
+                        FocusRing {
+                            control: tile
+                            controlRadius: parent.radius
+                        }
                     }
                     contentItem: Item {
                         Row {

@@ -30,9 +30,12 @@
 // Cell states: focused (the focused window) = an edge and a 2 px core
 // line along the top in the text role (Appearance.text), a state of the
 // window and not keyboard focus, so it shows on a cell of any hue; the
-// keyboard selection = a 2 px edge in the focus role; hovered = +10 %
-// lightness, edge at 100 %; pressed = fill at 55 %; urgent = a danger edge
-// pulsing 0.4 → 1.0 at 1.2 s (steady under reduced motion); a drag's target = an
+// cursor of the arrow keys (keyboard focus) = 2 px of the ground (`ground`)
+// and then 2 px in the focus role inside the cell, because a cell is too
+// small for a ring outside it and a hue can be the focus color; hovered =
+// +10 % lightness, edge at 100 %; pressed = fill at 55 %; urgent = 1 px of
+// the ground and then a danger edge pulsing 0.4 → 1.0 at 1.2 s (steady under
+// reduced motion), because a hue can be the danger color; a drag's target = an
 // edge in the target role (Spectrum.target); a tab drop = an accent edge
 // and two tab segments in the accent and the target. Labels (the app
 // icon, or the title's first letter) draw only with `labels: true`, the
@@ -80,6 +83,9 @@ Item {
     property string screenName: ""
     // Keyboard-selected cell id, highlighted with the focus stroke when set.
     property string selectedCellId: ""
+    // The ground behind the map. It separates the focus and the urgent edge
+    // from the hue of a cell.
+    property color ground: Appearance.surface
     // Draw the built-in drag ghost inside this miniature. Hosts that render
     // an unclipped drag ghost across a wider surface set this to false.
     property bool showDragGhost: true
@@ -527,8 +533,10 @@ Item {
             color: _hasLiveFrame ? "transparent" : (_tabDropTarget ? Qt.tint(occupied ? Qt.alpha(_lit, root.separatedCells ? 0.35 : 0.55) : "transparent", Qt.alpha(Appearance.accent, StateLayer.dragged)) : occupied ? Qt.alpha(_lit, root.separatedCells ? (_selected ? 0.35 : 0.2) : _pressed || focused || _selected ? 0.55 : 0.40) : (_selected ? Qt.alpha(Appearance.focus, 0.16) : "transparent"))
             // The resting hue edge is the edge layer's; the fill carries
             // only the state signals and the hover lift.
+            // The cursor and the urgent state start with an inset of the
+            // ground; their own edges are the rectangles below.
             border.width: root.separatedCells || _dropTarget || _selected || urgent || focused || _hovered ? (_tabDropTarget || _selected ? 2 : 1) : 0
-            border.color: _tabDropTarget ? Appearance.accent : _dropTarget ? Spectrum.target : _selected ? Appearance.focus : urgent ? Qt.alpha(Appearance.danger, _pulse) : focused ? Qt.alpha(Appearance.text, 0.9) : _lit
+            border.color: _tabDropTarget ? Appearance.accent : _dropTarget ? Spectrum.target : _selected || urgent ? root.ground : focused ? Qt.alpha(Appearance.text, 0.9) : _lit
             transformOrigin: Item.Center
 
             Accessible.role: Accessible.Button
@@ -573,6 +581,32 @@ Item {
                 active: root.livePreviews && root.visible && cell.occupied && !cell.retiring && cell.windowId !== "" && cell.width >= 32 && cell.height >= 24
                 visible: active
                 fillMode: WindowThumbnail.PreserveAspectCrop
+            }
+
+            // The cursor of the arrow keys: 2 px in the focus role inside the
+            // 2 px of the ground.
+            Rectangle {
+                objectName: "cell-cursor"
+                visible: cell._selected && !cell._dropTarget
+                anchors.fill: parent
+                anchors.margins: 2
+                radius: Math.max(0, parent.radius - 2)
+                color: "transparent"
+                border.width: 2
+                border.color: Appearance.focus
+            }
+
+            // Urgent: a danger edge inside the inset of the ground, and inside
+            // the cursor when the cell has both.
+            Rectangle {
+                objectName: "cell-urgent"
+                visible: cell.urgent && !cell._dropTarget
+                anchors.fill: parent
+                anchors.margins: cell._selected ? 4 : 1
+                radius: Math.max(0, parent.radius - anchors.margins)
+                color: "transparent"
+                border.width: 1
+                border.color: Qt.alpha(Appearance.danger, cell._pulse)
             }
 
             // The focused window: a 2 px core line in the text role along the

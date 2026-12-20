@@ -379,7 +379,7 @@ FocusScope {
                         border.color: Appearance.outline
                         FocusRing {
                             controlRadius: parent.radius
-                            visible: assigned.visualFocus
+                            control: assigned
                         }
                         ShellIcon {
                             anchors.fill: parent

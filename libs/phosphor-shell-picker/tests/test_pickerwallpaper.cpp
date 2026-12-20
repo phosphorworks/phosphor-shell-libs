@@ -18,6 +18,8 @@
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlExpression>
+#include <QQuickItem>
+#include <QQuickWindow>
 #include <QScreen>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -90,6 +92,19 @@ QObject* build(QQmlEngine& engine, const char* source)
         return nullptr;
     }
     return component.create();
+}
+
+// The item named `name` in the item tree under `root`: a delegate of a
+// Repeater is a child item, not always a child object.
+QQuickItem* itemNamed(QQuickItem* root, const QString& name)
+{
+    if (root->objectName() == name)
+        return root;
+    for (QQuickItem* child : root->childItems()) {
+        if (QQuickItem* found = itemNamed(child, name))
+            return found;
+    }
+    return nullptr;
 }
 
 } // namespace
@@ -184,6 +199,86 @@ private Q_SLOTS:
         values[QStringLiteral("wallpaperPalette")] = QVariantMap{};
         QVERIFY(store->setValues(values));
         QVERIFY(check("Qt.colorEqual(colors[0], \"#ff0000\")"));
+    }
+
+    // The chosen material keeps its accent border when it has keyboard
+    // focus, and the focus is a ring outside it.
+    void aChosenMaterialKeepsItsBorderWithFocus()
+    {
+        auto* store = PhosphorTheme::AppearanceStore::create(nullptr, nullptr);
+        QVERIFY(store->setValue(QStringLiteral("material"), QStringLiteral("glass")));
+        QQmlEngine engine;
+        QQuickWindow window;
+        window.resize(960, 900);
+        std::unique_ptr<QObject> page(build(engine,
+                                            "import QtQuick\n"
+                                            "AppearanceStyle {\n"
+                                            "    width: 900\n"
+                                            "    controller: QtObject {\n"
+                                            "        property string selectedScreen: \"\"\n"
+                                            "        property string page: \"style\"\n"
+                                            "    }\n"
+                                            "}\n"));
+        QVERIFY(page);
+        auto* item = qobject_cast<QQuickItem*>(page.get());
+        item->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* glass = itemNamed(item, QStringLiteral("material-glass"));
+        QVERIFY(glass);
+        auto* background = glass->property("background").value<QQuickItem*>();
+        QVERIFY(background);
+        const auto border = [background] {
+            return background->property("border").value<QObject*>()->property("color").value<QColor>();
+        };
+        const QColor chosen = border();
+        QQuickItem* ring = nullptr;
+        for (QQuickItem* child : background->childItems()) {
+            if (child->property("control").value<QQuickItem*>() == glass)
+                ring = child;
+        }
+        QVERIFY(ring);
+        QVERIFY(!ring->isVisible());
+        glass->forceActiveFocus(Qt::TabFocusReason);
+        QVERIFY(glass->property("visualFocus").toBool());
+        QCOMPARE(border(), chosen);
+        QVERIFY(ring->isVisible());
+        QVERIFY(ring->x() < 0);
+        // Another material has the plain outline.
+        auto* solid = itemNamed(item, QStringLiteral("material-solid"));
+        QVERIFY(solid);
+        QVERIFY(
+            solid->property("background").value<QQuickItem*>()->property("border").value<QObject*>()->property("color")
+            != QVariant(chosen));
+    }
+
+    // The knob of a look range shows keyboard focus with a ring outside it.
+    void theKnobOfALookRangeHasARing()
+    {
+        QQmlEngine engine;
+        QQuickWindow window;
+        window.resize(400, 200);
+        std::unique_ptr<QObject> range(build(engine, "LookRange { width: 300; label: \"Gap\"; setting: \"gap\" }"));
+        QVERIFY(range);
+        auto* item = qobject_cast<QQuickItem*>(range.get());
+        item->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* slider = itemNamed(item, QStringLiteral("lookRangeSlider"));
+        QVERIFY(slider);
+        auto* handle = slider->property("handle").value<QQuickItem*>();
+        QVERIFY(handle);
+        QQuickItem* ring = nullptr;
+        for (QQuickItem* child : handle->childItems()) {
+            if (child->property("control").value<QQuickItem*>() == slider)
+                ring = child;
+        }
+        QVERIFY(ring);
+        QVERIFY(!ring->isVisible());
+        slider->forceActiveFocus(Qt::TabFocusReason);
+        QVERIFY(slider->property("visualFocus").toBool());
+        QVERIFY(ring->isVisible());
+        QVERIFY(ring->x() < 0 && ring->width() > handle->width());
     }
 
     void initTestCase()

@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import Phosphor.Theme
+import Phosphor.Design as Design
 import Phosphor.Widgets
 
 Item {
@@ -101,10 +102,15 @@ Item {
             GridView {
                 id: gallery
                 Layout.fillWidth: true
-                implicitHeight: Math.min(248, Math.max(124, Math.ceil(count / 4) * 124))
-                cellWidth: width / 4
+                implicitHeight: Math.min(248, Math.max(124, Math.ceil(count / 4) * 124)) + topMargin + bottomMargin
+                cellWidth: (width - leftMargin - rightMargin) / 4
                 cellHeight: 124
                 clip: true
+                // Room for the focus ring of a tile inside the clip.
+                leftMargin: Design.Metrics.focusOffset
+                rightMargin: Design.Metrics.focusOffset
+                topMargin: Design.Metrics.focusOffset
+                bottomMargin: Design.Metrics.focusOffset
                 boundsBehavior: Flickable.StopAtBounds
                 model: root.filtered
                 Basic.ScrollBar.vertical: Basic.ScrollBar {
@@ -121,7 +127,12 @@ Item {
                     background: Rectangle {
                         radius: 9
                         color: tile.hovered ? Qt.alpha(Appearance.text, .1) : Qt.alpha(Appearance.card, .4)
-                        border.color: tile.visualFocus ? Appearance.focus : root.assignment.path === tile.modelData.path ? Appearance.accent : "transparent"
+                        border.color: root.assignment.path === tile.modelData.path ? Appearance.accent : "transparent"
+                        // The state border stays, and keyboard focus is the ring outside it.
+                        FocusRing {
+                            control: tile
+                            controlRadius: parent.radius
+                        }
                     }
                     contentItem: Item {
                         LookImage {

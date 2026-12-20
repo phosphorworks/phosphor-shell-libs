@@ -19,7 +19,7 @@ AbstractButton {
         border.color: root.on ? Qt.alpha(Appearance.stops[0], 0.55) : Appearance.outline
         FocusRing {
             controlRadius: parent.radius
-            visible: root.visualFocus
+            control: root
         }
         Rectangle {
             x: root.on ? 18 : 3

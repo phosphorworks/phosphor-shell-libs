@@ -95,13 +95,22 @@ endforeach()
 # qt_add_qml_module generates here.
 set_property(DIRECTORY APPEND PROPERTY COMPILE_OPTIONS "-Wno-missing-include-dirs")
 
+# The pages read the room of the focus ring from Phosphor.Design, which the
+# widgets link.
+set(_phosphor_picker_import_paths)
+if(PhosphorDesign_STATIC_QML_IMPORT_PATH)
+    list(APPEND _phosphor_picker_import_paths IMPORT_PATH "${PhosphorDesign_STATIC_QML_IMPORT_PATH}")
+endif()
+
 qt_add_qml_module(PhosphorShellPickerQml
     URI Phosphor.Picker
     VERSION 1.0
     STATIC
+    ${_phosphor_picker_import_paths}
     # DEPENDENCIES, never IMPORTS: IMPORTS injects unqualified type names
     # into every file here. Same rule as the launcher and the bar.
     DEPENDENCIES
+        Phosphor.Design
         Phosphor.Shell
         Phosphor.Theme
         Phosphor.Widgets

@@ -133,6 +133,63 @@ TestCase {
         keyClick(Qt.Key_Home);
         compare(nav.selectedId, "w0");
     }
+    // The cursor of the arrow keys is keyboard focus: the ring outside the
+    // card, whole inside the clip of each list, and no text edge.
+    function test_cursorRingShowsWholeInEachList() {
+        const map = populate(4);
+        const nav = createTemporaryObject(navigatorComponent, testCase, {
+            map: map
+        });
+        waitForRendering(nav);
+        nav.forceActiveFocus();
+        tryCompare(nav, "selectedIndex", 0);
+        for (const name of ["windowTitles", "windowStrip"]) {
+            const list = findChild(nav, name);
+            const card = list.itemAtIndex(0);
+            verify(card.cursor, name);
+            const ring = findChild(card, "card-focus-ring");
+            verify(ring !== null && ring.visible, name);
+            verify(!findChild(card, "card-selection-bar").visible, name);
+            verify(!Qt.colorEqual(card.background.border.color, Appearance.text), name);
+            const p = ring.mapToItem(list, 0, 0);
+            verify(p.x >= 0 && p.y >= 0, name + " ring at " + p.x + ", " + p.y);
+            verify(p.x + ring.width <= list.width && p.y + ring.height <= list.height, name + " ring ends inside the list");
+            // The rendered list shows the ring at its left edge.
+            waitForRendering(list);
+            const image = grabImage(list);
+            const shown = image.pixel(Math.round(p.x) + 1, Math.round(p.y + ring.height / 2));
+            const focus = Appearance.focus;
+            verify(Math.hypot(shown.r - focus.r, shown.g - focus.g, shown.b - focus.b) < 0.05, name + " shows " + shown + " at the ring, not " + focus);
+            // Another card is not the cursor.
+            const other = list.itemAtIndex(1);
+            verify(!other.cursor && !findChild(other, "card-focus-ring").visible, name);
+        }
+    }
+    Component {
+        id: cardComponent
+        WindowMapCard {
+            width: 200
+            height: 120
+            windowInfo: ({
+                    appId: "editor",
+                    title: "Notes"
+                })
+        }
+    }
+    // A selection that is not the cursor is a state: the text edge and bar,
+    // and no focus ring.
+    function test_aSelectionThatIsNotTheCursorTakesTheText() {
+        const card = createTemporaryObject(cardComponent, testCase, {
+            selected: true
+        });
+        verify(Qt.colorEqual(card.background.border.color, Appearance.text));
+        compare(card.background.border.width, 2);
+        verify(findChild(card, "card-selection-bar").visible);
+        verify(!findChild(card, "card-focus-ring").visible);
+        card.cursor = true;
+        verify(!findChild(card, "card-selection-bar").visible);
+        verify(findChild(card, "card-focus-ring").visible);
+    }
     function test_verticalScrollingUsesVerticalWindowStrip() {
         const map = populate(6);
         map.lens = {
@@ -150,7 +207,8 @@ TestCase {
         const strip = findChild(nav, "windowStrip");
         compare(strip.orientation, ListView.Vertical);
         verify(strip.itemAtIndex(0).row);
-        compare(strip.itemAtIndex(0).height, 104);
+        // The card is 104 px, inside a cell with the room of its focus ring.
+        compare(strip.itemAtIndex(0).background.height, 104);
         verify(strip.contentHeight > strip.height);
     }
     function test_selectionSurvivesRefreshAndRecoversFromClosedWindow() {
@@ -325,7 +383,7 @@ TestCase {
         compare(map.tabbedCalls.length, 0);
     }
     Component {
-        id: cardComponent
+        id: iconCardComponent
         WindowMapCard {
             width: 180
             height: 120
@@ -333,7 +391,7 @@ TestCase {
     }
     function test_windowMapCardUsesIconNameAndFallsBackWithoutHardcodedHeuristics() {
         // Explicit iconName prop takes precedence over windowInfo.iconName and appId.
-        const card = createTemporaryObject(cardComponent, testCase, {
+        const card = createTemporaryObject(iconCardComponent, testCase, {
             iconName: "custom-editor-icon",
             windowInfo: {
                 windowId: "org.example.kate|view-1",

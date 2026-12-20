@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import Phosphor.Theme
+import Phosphor.Widgets
 
 ColumnLayout {
     id: root
@@ -29,6 +30,7 @@ ColumnLayout {
     }
     Basic.Slider {
         id: slider
+        objectName: "lookRangeSlider"
         Layout.fillWidth: true
         implicitHeight: 25
         from: root.minimum
@@ -61,8 +63,11 @@ ColumnLayout {
             height: 13
             radius: 7
             color: Appearance.text
-            border.width: slider.visualFocus ? 2 : 0
-            border.color: Appearance.focus
+            // Keyboard focus: a ring outside the knob, with a gap of the ground.
+            FocusRing {
+                control: slider
+                controlRadius: parent.radius
+            }
         }
     }
 }

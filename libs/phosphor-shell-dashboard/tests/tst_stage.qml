@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtTest
+import Phosphor.Theme
 import Phosphor.Dashboard
 
 TestCase {
@@ -120,6 +121,37 @@ TestCase {
             }
         }
     }
+    // The active workspace keeps its accent border when it has keyboard
+    // focus, and the focus is the ring outside it, whole inside the list.
+    function test_theActiveWorkspaceKeepsItsBorderWithFocus() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        const workspaces = createTemporaryObject(workspacesComponent, testCase);
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            workspaces: workspaces,
+            mapFor: () => map,
+            open: true
+        });
+        waitForRendering(stage);
+        const card = findChild(stage, "stage-workspace-0");
+        verify(card.isActive);
+        const background = card.background;
+        verify(Qt.colorEqual(background.border.color, Appearance.accent));
+        let ring = null;
+        for (let i = 0; i < background.children.length; ++i) {
+            if (background.children[i].target === card)
+                ring = background.children[i];
+        }
+        verify(ring !== null && !ring.visible);
+        card.forceActiveFocus(Qt.TabFocusReason);
+        verify(card.visualFocus);
+        // The border has a Behavior: give it time to run.
+        wait(400);
+        verify(Qt.colorEqual(background.border.color, Appearance.accent), "the focus changed the border to " + background.border.color);
+        verify(ring.visible);
+        const list = card.ListView.view;
+        const p = ring.mapToItem(list, 0, 0);
+        verify(p.x >= 0 && p.y >= 0 && p.x + ring.width <= list.width, "the ring is at " + p.x + ", " + p.y);
+    }
     function test_workspaceCardsResolveAgainAfterDesktopSwitch() {
         const live = createTemporaryObject(mapComponent, testCase);
         const first = createTemporaryObject(mapComponent, testCase);
@@ -214,7 +246,8 @@ TestCase {
         const card = strip.itemAtIndex(0);
         verify(card);
         verify(card.row);
-        verify(card.width <= 220);
+        // The card, inside a cell with the room of its focus ring.
+        verify(card.background.width <= 220);
         verify(card.contentItem.clip);
         const footer = findChild(stage, "stage-footer");
         verify(footer.y >= strip.y + strip.height + 12);
@@ -243,6 +276,40 @@ TestCase {
         stage.select(11);
         tryCompare(strip, "contentX", strip.contentWidth - strip.width, 1000);
         compare(stage.selectedId, "window-11");
+    }
+    function test_theCursorRingShowsWholeAtEachEndOfTheStrip() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        map.mode = 2;
+        map.windows = [];
+        for (let i = 0; i < 12; ++i) {
+            map.windows.push({
+                windowId: "window-" + i,
+                appId: "org.kde.konsole",
+                title: "Window " + i,
+                x: i / 12,
+                y: 0,
+                w: 0.2,
+                h: 1
+            });
+        }
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            mapFor: () => map,
+            open: true
+        });
+        waitForRendering(stage);
+        const strip = findChild(stage, "stage-window-list");
+        for (const index of [0, 11]) {
+            stage.select(index);
+            tryVerify(() => strip.itemAtIndex(index) !== null, 1000, "card " + index + " is made");
+            const card = strip.itemAtIndex(index);
+            const ring = findChild(card, "card-focus-ring");
+            verify(ring !== null);
+            tryVerify(() => ring.visible, 1000, "the ring of card " + index + " shows: cursor " + card.cursor);
+            tryVerify(() => {
+                const p = ring.mapToItem(strip, 0, 0);
+                return p.x >= -0.5 && p.y >= -0.5 && p.x + ring.width <= strip.width + 0.5 && p.y + ring.height <= strip.height + 0.5;
+            }, 1000, "the ring of card " + index + " is inside the strip");
+        }
     }
     function test_scrollingSelectionPansTheLiveLensToAnOffscreenWindow() {
         const map = createTemporaryObject(mapComponent, testCase);
