@@ -53,7 +53,7 @@ OSDCard {
                 // Muted cross, shown only at zero.
                 ShapePath {
                     fillColor: "transparent"
-                    strokeColor: osd.value <= 0 ? Theme.error : "transparent"
+                    strokeColor: osd.value <= 0 ? Appearance.danger : "transparent"
                     strokeWidth: 2
                     capStyle: ShapePath.RoundCap
 

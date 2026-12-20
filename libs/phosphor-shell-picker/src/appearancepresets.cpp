@@ -37,7 +37,7 @@ constexpr std::array<BuiltInPresetSpec, 3> kBuiltInPresets{{
 
 QVariantMap filterScopedSettings(const QVariantMap& values, bool wallpaper, bool bar)
 {
-    static const std::array<QString, 18> kBaseKeys{
+    static const std::array<QString, 20> kBaseKeys{
         QStringLiteral("palette"),
         QStringLiteral("libraryPaletteName"),
         QStringLiteral("libraryPalette"),
@@ -51,7 +51,9 @@ QVariantMap filterScopedSettings(const QVariantMap& values, bool wallpaper, bool
         QStringLiteral("uiFont"),
         QStringLiteral("monoFont"),
         QStringLiteral("textScale"),
-        QStringLiteral("accentIndex"),
+        QStringLiteral("focusStop"),
+        QStringLiteral("wallpaperScheme"),
+        QStringLiteral("surfaceTint"),
         QStringLiteral("wallpaperColors"),
         QStringLiteral("surfacePacks"),
         QStringLiteral("surfaceEffect"),
@@ -119,8 +121,10 @@ const std::array<QVariantMap, 3>& builtInScopedSettings()
 {
     static const std::array<QVariantMap, 3> kCached = [] {
         std::array<QVariantMap, 3> out;
-        static const std::array<QString, 33> kPreservedKeys{
+        static const std::array<QString, 35> kPreservedKeys{
             QStringLiteral("uiFont"),
+            QStringLiteral("wallpaperScheme"),
+            QStringLiteral("surfaceTint"),
             QStringLiteral("monoFont"),
             QStringLiteral("textScale"),
             QStringLiteral("libraryPaletteName"),
@@ -250,7 +254,8 @@ QVariantMap AppearanceLibrary::normalizeRecipe(const QVariantMap& value)
         || value.value(Settings).metaType().id() != QMetaType::QVariantMap)
         return {};
     QVariantMap validated;
-    const auto source = value.value(Settings).toMap();
+    // A recipe that an earlier version saved has the keys of that version.
+    const auto source = PhosphorTheme::AppearanceStore::upgrade(value.value(Settings).toMap());
     if (source.isEmpty() || !PhosphorTheme::AppearanceStore::validate(source, validated))
         return {};
     const auto settings = scopedSettings(source, true, true);

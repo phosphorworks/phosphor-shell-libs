@@ -4,6 +4,7 @@
 #include <PhosphorTheme/MatugenRunner.h>
 
 #include <QColor>
+#include <QFile>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTemporaryFile>
@@ -14,9 +15,8 @@
 using namespace PhosphorTheme;
 
 // Matugen integration is exercised via parseMatugenJson with prebaked
-// JSON fixtures. We do NOT spawn matugen in tests, that would either
-// require matugen on PATH (CI flake) or a mock binary (more code than
-// the parser itself).
+// JSON fixtures. The tests never need matugen on PATH: the arguments of a
+// run are checked with a small script that stands in for it.
 
 class TestMatugenRunner : public QObject
 {
@@ -37,6 +37,8 @@ private Q_SLOTS:
     void run_syncFailDoesNotEmitDoubleRunningChanged();
     void cancel_onIdleRunnerIsNoOp();
     void setters_onlyEmitOnChange();
+    void run_passesTheTypeAndGivesBothModes();
+    void run_rejectsAnUnknownType();
 };
 
 void TestMatugenRunner::parse_handlesWrappedDarkLight()
@@ -269,12 +271,15 @@ void TestMatugenRunner::setters_onlyEmitOnChange()
     QSignalSpy binSpy(&r, &MatugenRunner::matugenBinaryChanged);
     QSignalSpy modeSpy(&r, &MatugenRunner::modeChanged);
     QSignalSpy prefSpy(&r, &MatugenRunner::preferChanged);
+    QSignalSpy typeSpy(&r, &MatugenRunner::typeChanged);
 
     // Same value is a no-op (CLAUDE.md "only emit signals when value
     // actually changes").
     r.setMatugenBinary(r.matugenBinary());
     r.setMode(r.mode());
     r.setPrefer(r.prefer());
+    r.setType(r.type());
+    QCOMPARE(typeSpy.count(), 0);
     QCOMPARE(binSpy.count(), 0);
     QCOMPARE(modeSpy.count(), 0);
     QCOMPARE(prefSpy.count(), 0);
@@ -282,9 +287,76 @@ void TestMatugenRunner::setters_onlyEmitOnChange()
     r.setMatugenBinary(QStringLiteral("/usr/local/bin/matugen"));
     r.setMode(QStringLiteral("light"));
     r.setPrefer(QStringLiteral("darkness"));
+    r.setType(QStringLiteral("neutral"));
+    QCOMPARE(typeSpy.count(), 1);
     QCOMPARE(binSpy.count(), 1);
     QCOMPARE(modeSpy.count(), 1);
     QCOMPARE(prefSpy.count(), 1);
+}
+
+// A stand-in for matugen: a script that writes its arguments to a file and
+// prints a v4 palette with two modes.
+void TestMatugenRunner::run_passesTheTypeAndGivesBothModes()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString wallpaper = tmp.filePath(QStringLiteral("w.png"));
+    {
+        QFile f(wallpaper);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("image");
+    }
+    const QString argsFile = tmp.filePath(QStringLiteral("args"));
+    const QString binary = tmp.filePath(QStringLiteral("matugen"));
+    {
+        QFile f(binary);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QStringLiteral("#!/bin/sh\nprintf '%s\\n' \"$@\" > '%1'\n"
+                               "echo '{\"colors\":{\"primary\":{\"dark\":{\"color\":\"#85d2e7\"},"
+                               "\"light\":{\"color\":\"#00687a\"}}}}'\n")
+                    .arg(argsFile)
+                    .toUtf8());
+    }
+    QVERIFY(QFile::setPermissions(binary, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+
+    MatugenRunner r;
+    r.setMatugenBinary(binary);
+    r.setType(QStringLiteral("neutral"));
+    QSignalSpy schemeSpy(&r, &MatugenRunner::schemeReady);
+    QSignalSpy paletteSpy(&r, &MatugenRunner::paletteReady);
+    r.run(wallpaper);
+    QVERIFY(paletteSpy.wait(5000));
+    QCOMPARE(schemeSpy.count(), 1);
+    const auto modes = schemeSpy.first().first().toMap();
+    QCOMPARE(modes.value(QStringLiteral("dark")).toMap().value(QStringLiteral("primary")).value<QColor>(),
+             QColor(QStringLiteral("#85d2e7")));
+    QCOMPARE(modes.value(QStringLiteral("light")).toMap().value(QStringLiteral("primary")).value<QColor>(),
+             QColor(QStringLiteral("#00687a")));
+
+    QFile args(argsFile);
+    QVERIFY(args.open(QIODevice::ReadOnly));
+    const QStringList passed = QString::fromUtf8(args.readAll()).split(u'\n', Qt::SkipEmptyParts);
+    const auto type = passed.indexOf(QStringLiteral("--type"));
+    QVERIFY(type >= 0);
+    QCOMPARE(passed.value(type + 1), QStringLiteral("scheme-neutral"));
+}
+
+void TestMatugenRunner::run_rejectsAnUnknownType()
+{
+    QTemporaryFile wallpaper;
+    QVERIFY(wallpaper.open());
+    MatugenRunner r;
+    r.setMatugenBinary(QStringLiteral("/nonexistent/binary/matugen"));
+    QSignalSpy failedSpy(&r, &MatugenRunner::failed);
+    QSignalSpy runSpy(&r, &MatugenRunner::runningChanged);
+    // "auto" is a setting, not a type of matugen.
+    for (const auto& type : {QStringLiteral("auto"), QStringLiteral("fidelity --dry-run")}) {
+        r.setType(type);
+        r.run(wallpaper.fileName());
+    }
+    QCOMPARE(failedSpy.count(), 2);
+    QVERIFY(failedSpy.first().at(1).toString().contains(QStringLiteral("unknown scheme type")));
+    QCOMPARE(runSpy.count(), 0);
 }
 
 QTEST_MAIN(TestMatugenRunner)

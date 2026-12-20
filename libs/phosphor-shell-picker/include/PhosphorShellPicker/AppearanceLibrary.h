@@ -5,14 +5,20 @@
 #include <QVariantMap>
 #include <QUrl>
 #include <QtQmlIntegration/qqmlintegration.h>
+
+#include <memory>
 class QQmlEngine;
 class QJSEngine;
 namespace PhosphorTheme {
 class AppearanceStore;
+class MatugenRunner;
 }
 namespace PhosphorShellPicker {
 // The wallpaper catalog and portable look recipes. Selection/decoding happens
 // off the GUI thread; AppearanceStore owns the single Apply/Revert transaction.
+// The library also keeps the wallpaper's own settings up to date: its mean
+// luminance (wallpaperTraits) and, for the wallpaper palette, the roles that
+// matugen makes in the scheme type of the setting (wallpaperPalette).
 class AppearanceLibrary : public QObject
 {
     Q_OBJECT
@@ -28,6 +34,7 @@ public:
     // `directory` holds the library's own files: the bundled artwork, imported
     // images and saved looks. Empty keeps none, so nothing can be saved.
     AppearanceLibrary(PhosphorTheme::AppearanceStore* store, const QString& directory, QObject* parent = nullptr);
+    ~AppearanceLibrary() override;
     // The directory of the process-wide instance create() returns, such as
     // `<data>/<app>/appearance`. Set it once at startup, before QML loads.
     static void setSingletonDirectory(const QString& directory);
@@ -62,7 +69,15 @@ public:
     Q_INVOKABLE bool previewPreset(const QString& id, bool wallpaper, bool bar);
     Q_INVOKABLE bool saveImported(const QString& name);
     Q_INVOKABLE bool exportPreset(const QString& id, const QUrl& file);
+    // The colors, the size, the colorfulness and the mean luminance of an
+    // image (WallpaperScheme::measure), or an empty map.
     static QVariantMap inspectImage(const QString& path);
+    // The runner that makes the wallpaper palette. A host or a test can set
+    // its binary.
+    PhosphorTheme::MatugenRunner& matugen() const
+    {
+        return *m_matugen;
+    }
 Q_SIGNALS:
     void wallpapersChanged();
     void presetsChanged();
@@ -80,6 +95,10 @@ private:
     static QVariantMap scopedSettings(const QVariantMap& values, bool wallpaper, bool bar);
     QString uniqueName(const QString& name) const;
     void loadPresets();
+    // Starts the work that the wallpaper settings need, if any: see the
+    // class comment.
+    void refreshWallpaperScheme();
+    void applyWallpaperScheme(const QVariantMap& modes, const QString& path);
     PhosphorTheme::AppearanceStore* m_store;
     QString m_directory;
     QVariantList m_wallpapers;
@@ -88,5 +107,10 @@ private:
     QString m_error;
     bool m_busy = false;
     quint64 m_generation = 0;
+    std::unique_ptr<PhosphorTheme::MatugenRunner> m_matugen;
+    // The wallpaper and the scheme setting of the work in flight, or of the
+    // last work that failed, so a failure does not run again on each change.
+    QString m_schemeKey;
+    quint64 m_schemeGeneration = 0;
 };
 }

@@ -30,7 +30,7 @@ Item {
         property bool shaderAnchor: true
         anchors.fill: parent
         accented: true
-        border.color: root.notification.urgency === 2 ? Qt.alpha(Appearance.stops[3], 0.45) : Appearance.outline
+        border.color: root.notification.urgency === 2 ? Qt.alpha(Appearance.danger, 0.45) : Appearance.outline
     }
     NotificationCard {
         id: card

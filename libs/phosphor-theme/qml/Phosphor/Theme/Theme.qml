@@ -29,21 +29,23 @@ QtObject {
     // edit it. The effective colors, including Appearance selections,
     // are available through palette and the named accessors below.
     readonly property var paletteStore: PaletteStore
-    // Appearance's selected library palette overlays the legacy token
-    // store, so controls still using Theme follow the same preview and
-    // Apply/Revert transaction as the rest of the shell.
+    // The roles of the appearance (AppearanceStore.roles, the one source of
+    // the shell colors) overlay the legacy token store, so controls still
+    // using Theme follow the same palette, preview and Apply/Revert
+    // transaction as the rest of the shell. A token that the roles do not
+    // have keeps the value of the store.
     readonly property var palette: {
-        const base = PaletteStore.palette;
-        const settings = AppearanceStore.values;
-        if (settings.palette !== "library")
-            return base;
-        const selected = settings.libraryPalette;
-        const merged = Object.assign({}, base, selected);
-        if (selected.background === undefined)
-            merged.background = selected.surface;
-        // The tint of a library palette follows its own primary, not the
-        // tint of the palette below it. See surface_tint.
-        if (selected.surface_tint === undefined)
+        const roles = AppearanceStore.roles;
+        // The status colors of the appearance, so that a control that reads Theme.error shows
+        // the same red as the rest of the shell.
+        const merged = Object.assign({}, PaletteStore.palette, roles, {
+            "error": Appearance.danger,
+            "success": Appearance.success,
+            "warning": Appearance.warning
+        });
+        // The tint of a palette follows its own primary, not the tint of the
+        // store below it. See surface_tint.
+        if (roles.surface_tint === undefined)
             delete merged.surface_tint;
         return merged;
     }

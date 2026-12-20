@@ -164,9 +164,9 @@ FocusScope {
                     Accessible.name: root.attention ? qsTr("%1 needs attention").arg(TrayModel.title(root.attention)) : ""
                     background: Rectangle {
                         radius: Appearance.radius * 0.55
-                        color: Qt.tint(Appearance.card, Qt.alpha(Appearance.stops[3], 0.08))
+                        color: Qt.tint(Appearance.card, Qt.alpha(Appearance.danger, 0.08))
                         border.width: 1
-                        border.color: attentionCard.visualFocus ? Appearance.text : Qt.alpha(Appearance.stops[3], 0.32)
+                        border.color: attentionCard.visualFocus ? Appearance.text : Qt.alpha(Appearance.danger, 0.32)
                     }
                     contentItem: RowLayout {
                         spacing: 12
@@ -175,7 +175,7 @@ FocusScope {
                             Layout.leftMargin: 12
                             Layout.preferredWidth: 26
                             Layout.preferredHeight: 26
-                            tint: Appearance.stops[3]
+                            tint: Appearance.danger
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
@@ -183,7 +183,7 @@ FocusScope {
                             DetailText {
                                 Layout.fillWidth: true
                                 text: root.attention ? TrayModel.title(root.attention) : ""
-                                color: Appearance.stops[3]
+                                color: Appearance.danger
                                 size: 12
                             }
                             DetailText {
@@ -197,7 +197,7 @@ FocusScope {
                         }
                         ShellIcon {
                             source: "go-next-symbolic"
-                            color: Appearance.stops[3]
+                            color: Appearance.danger
                             Layout.preferredWidth: 16
                             Layout.preferredHeight: 16
                             Layout.rightMargin: 12

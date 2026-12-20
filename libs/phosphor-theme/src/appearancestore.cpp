@@ -3,6 +3,7 @@
 #include <PhosphorTheme/AppearanceStore.h>
 #include <PhosphorTheme/IThemeService.h>
 #include <PhosphorTheme/ShellPalette.h>
+#include <PhosphorTheme/WallpaperScheme.h>
 #include "phosphortheme_logging.h"
 #include "themecore.h"
 #include <QDir>
@@ -42,6 +43,8 @@ const QHash<QString, QStringList>& enumSchema()
         {QStringLiteral("presentation"), {QStringLiteral("navigator"), QStringLiteral("stage")}},
         {QStringLiteral("palette"),
          {QStringLiteral("spectrum"), QStringLiteral("wallpaper"), QStringLiteral("ember"), QStringLiteral("library")}},
+        {QStringLiteral("wallpaperScheme"), WallpaperScheme::types()},
+        {QStringLiteral("surfaceTint"), WallpaperScheme::tintLevels()},
         {QStringLiteral("material"), {QStringLiteral("glass"), QStringLiteral("solid"), QStringLiteral("light")}},
         {QStringLiteral("darkMaterial"), {QStringLiteral("glass"), QStringLiteral("solid")}},
         {QStringLiteral("edge"), {QStringLiteral("top"), QStringLiteral("bottom")}},
@@ -104,6 +107,26 @@ bool isValidWallpaperFit(QStringView value) noexcept
 {
     return value == QLatin1StringView("fill") || value == QLatin1StringView("fit")
         || value == QLatin1StringView("stretch") || value == QLatin1StringView("center");
+}
+
+// A map of palette token names to color strings, as a library palette and
+// each mode of the wallpaper palette hold.
+bool validTokens(const QVariant& value, qsizetype& jsonUpperBound)
+{
+    if (value.metaType().id() != QMetaType::QVariantMap)
+        return false;
+    const auto tokens = value.toMap();
+    if (tokens.size() > MaxPaletteTokens)
+        return false;
+    for (auto token = tokens.cbegin(); token != tokens.cend(); ++token) {
+        if (!ThemeCore::isValidPaletteTokenName(token.key()) || token.value().metaType().id() != QMetaType::QString)
+            return false;
+        const QString colorText = token.value().toString();
+        if (!QColor(colorText).isValid())
+            return false;
+        jsonUpperBound += 64 + (token.key().size() + colorText.size()) * 6;
+    }
+    return true;
 }
 
 struct PresetSignature
@@ -179,13 +202,17 @@ QVariantMap AppearanceStore::defaults()
         {QStringLiteral("wallpaperColors"),
          QVariantList{QStringLiteral("#919dcc"), QStringLiteral("#aca0d7"), QStringLiteral("#c0a5bd"),
                       QStringLiteral("#d4b8b5")}},
-        {QStringLiteral("accentIndex"), 1},
+        {QStringLiteral("focusStop"), -1},
         {QStringLiteral("textScale"), 100},
         {QStringLiteral("barInset"), 16},
         {QStringLiteral("surfaceEffect"), QStringLiteral("none")},
         {QStringLiteral("palette"), QStringLiteral("spectrum")},
         {QStringLiteral("libraryPaletteName"), QString()},
         {QStringLiteral("libraryPalette"), QVariantMap{}},
+        {QStringLiteral("wallpaperScheme"), QStringLiteral("auto")},
+        {QStringLiteral("surfaceTint"), QStringLiteral("medium")},
+        {QStringLiteral("wallpaperPalette"), QVariantMap{}},
+        {QStringLiteral("wallpaperTraits"), QVariantMap{}},
         {QStringLiteral("material"), QStringLiteral("glass")},
         {QStringLiteral("followSystemColorScheme"), false},
         {QStringLiteral("darkMaterial"), QStringLiteral("glass")},
@@ -274,7 +301,7 @@ AppearanceStore::AppearanceStore(const QString& path, QObject* parent)
     const auto root = QJsonDocument::fromJson(file.read(65537)).object();
     QVariantMap loaded;
     if (root.value(QStringLiteral("version")).toInt() != 1 || !root.value(QStringLiteral("settings")).isObject()
-        || !validate(root.value(QStringLiteral("settings")).toObject().toVariantMap(), loaded)) {
+        || !validate(upgrade(root.value(QStringLiteral("settings")).toObject().toVariantMap()), loaded)) {
         fail(tr("Invalid appearance settings."));
         return;
     }
@@ -331,20 +358,45 @@ bool AppearanceStore::validate(const QVariantMap& values, QVariantMap& result)
                 || !ThemeCore::isPrintableLimited(it.value().toString(), 80))
                 return false;
         } else if (it.key() == QLatin1String("libraryPalette")) {
+            if (!validTokens(it.value(), variableJsonUpperBound))
+                return false;
+        } else if (it.key() == QLatin1String("wallpaperPalette")) {
+            // The roles that matugen gave for a wallpaper: an empty map, or a
+            // "dark" and a "light" token map with the wallpaper ("path"), the
+            // scheme type setting ("scheme") and the type that matugen made
+            // ("type", which "auto" chose).
             if (it.value().metaType().id() != QMetaType::QVariantMap)
                 return false;
-            const auto tokens = it.value().toMap();
-            if (tokens.size() > MaxPaletteTokens)
+            const auto modes = it.value().toMap();
+            const QString source = modes.value(QStringLiteral("path")).toString();
+            if (!modes.isEmpty()
+                && (modes.size() != 5 || !validTokens(modes.value(QStringLiteral("dark")), variableJsonUpperBound)
+                    || !validTokens(modes.value(QStringLiteral("light")), variableJsonUpperBound)
+                    || modes.value(QStringLiteral("path")).metaType().id() != QMetaType::QString || source.size() > 4096
+                    || !QFileInfo(source).isAbsolute()
+                    || modes.value(QStringLiteral("scheme")).metaType().id() != QMetaType::QString
+                    || !WallpaperScheme::types().contains(modes.value(QStringLiteral("scheme")).toString())
+                    || modes.value(QStringLiteral("type")).metaType().id() != QMetaType::QString
+                    || modes.value(QStringLiteral("type")).toString() == QLatin1String("auto")
+                    || !WallpaperScheme::types().contains(modes.value(QStringLiteral("type")).toString())))
                 return false;
-            for (auto token = tokens.cbegin(); token != tokens.cend(); ++token) {
-                if (!ThemeCore::isValidPaletteTokenName(token.key())
-                    || token.value().metaType().id() != QMetaType::QString)
-                    return false;
-                const QString colorText = token.value().toString();
-                if (!QColor(colorText).isValid())
-                    return false;
-                variableJsonUpperBound += 64 + (token.key().size() + colorText.size()) * 6;
-            }
+            variableJsonUpperBound += 128 + source.size() * 6;
+        } else if (it.key() == QLatin1String("wallpaperTraits")) {
+            // What the shell measured on a wallpaper: an empty map, or its
+            // "path" and its mean "luminance".
+            if (it.value().metaType().id() != QMetaType::QVariantMap)
+                return false;
+            const auto traits = it.value().toMap();
+            const QString source = traits.value(QStringLiteral("path")).toString();
+            const auto type = traits.value(QStringLiteral("luminance")).metaType().id();
+            const double number = traits.value(QStringLiteral("luminance")).toDouble();
+            if (!traits.isEmpty()
+                && (traits.size() != 2 || traits.value(QStringLiteral("path")).metaType().id() != QMetaType::QString
+                    || source.size() > 4096 || !QFileInfo(source).isAbsolute()
+                    || (type != QMetaType::Int && type != QMetaType::Double && type != QMetaType::LongLong)
+                    || !std::isfinite(number) || number < 0 || number > 1))
+                return false;
+            variableJsonUpperBound += 128 + source.size() * 6;
         } else if (it.key() == QLatin1String("statusOrder")) {
             if (it.value().metaType().id() != QMetaType::QVariantList)
                 return false;
@@ -558,13 +610,13 @@ bool AppearanceStore::validate(const QVariantMap& values, QVariantMap& result)
             if (type != QMetaType::Int && type != QMetaType::Double && type != QMetaType::LongLong)
                 return false;
             const double number = it.value().toDouble();
-            const int minimum = it.key() == QLatin1String("accentIndex") ? 0
-                : it.key() == QLatin1String("textScale")                 ? 90
-                : it.key() == QLatin1String("radius")                    ? 4
-                                                                         : 6;
-            const int maximum = it.key() == QLatin1String("accentIndex") ? 3
-                : it.key() == QLatin1String("textScale")                 ? 115
-                                                                         : 30;
+            const int minimum = it.key() == QLatin1String("focusStop") ? -1
+                : it.key() == QLatin1String("textScale")               ? 90
+                : it.key() == QLatin1String("radius")                  ? 4
+                                                                       : 6;
+            const int maximum = it.key() == QLatin1String("focusStop") ? 3
+                : it.key() == QLatin1String("textScale")               ? 115
+                                                                       : 30;
             if (!std::isfinite(number) || std::floor(number) != number || number < minimum || number > maximum)
                 return false;
         }
@@ -836,9 +888,13 @@ bool AppearanceStore::applyPreset(const QString& preset)
     if (next.isEmpty()) {
         return fail(tr("Unknown appearance preset."));
     }
-    static const std::array<QString, 47> kPreservedKeys{
+    static const std::array<QString, 51> kPreservedKeys{
         QStringLiteral("wallpapers"),
         QStringLiteral("wallpaperColors"),
+        QStringLiteral("wallpaperPalette"),
+        QStringLiteral("wallpaperTraits"),
+        QStringLiteral("wallpaperScheme"),
+        QStringLiteral("surfaceTint"),
         QStringLiteral("presentation"),
         QStringLiteral("barLayout"),
         QStringLiteral("drawerFused"),
@@ -895,6 +951,37 @@ QVariantMap AppearanceStore::palette() const
     return ShellPalette::fromSettings(m_values).toVariant();
 }
 
+QVariantMap AppearanceStore::roles() const
+{
+    return ShellPalette::roles(m_values);
+}
+
+double AppearanceStore::backdropLuminance() const
+{
+    return WallpaperScheme::backdropLuminance(m_values);
+}
+
+QVariantMap AppearanceStore::upgrade(QVariantMap settings)
+{
+    // accentIndex chose the stop that was the accent of the shell. The accent
+    // is now the primary role of the palette, which is that stop's default
+    // (1), and the choice marks the focus: focusStop. The default becomes
+    // "follow the theme" (-1), so a file that kept the default keeps its look.
+    static const QString kOld = QStringLiteral("accentIndex");
+    const auto it = settings.constFind(kOld);
+    if (it == settings.constEnd())
+        return settings;
+    const QVariant old = it.value();
+    settings.remove(kOld);
+    if (!settings.contains(QStringLiteral("focusStop"))) {
+        const auto type = old.metaType().id();
+        const bool number = type == QMetaType::Int || type == QMetaType::Double || type == QMetaType::LongLong;
+        const int index = number ? old.toInt() : 1;
+        settings[QStringLiteral("focusStop")] = index == 1 || index < 0 || index > 3 ? -1 : index;
+    }
+    return settings;
+}
+
 QString AppearanceStore::currentPreset() const
 {
     static const QString kPaletteKey = QStringLiteral("palette");
@@ -937,7 +1024,7 @@ bool AppearanceStore::importPreset(const QUrl& url)
     const auto root = QJsonDocument::fromJson(file.readAll()).object();
     if (root.value(QStringLiteral("version")).toInt() != 1 || !root.value(QStringLiteral("settings")).isObject())
         return fail(tr("Invalid appearance preset."));
-    return commit(root.value(QStringLiteral("settings")).toObject().toVariantMap());
+    return commit(upgrade(root.value(QStringLiteral("settings")).toObject().toVariantMap()));
 }
 bool AppearanceStore::exportPreset(const QUrl& url)
 {

@@ -46,7 +46,7 @@ Item {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 text: root.entry.attention ? qsTr("Needs attention") : ""
-                color: Appearance.stops[3]
+                color: Appearance.danger
                 size: 8
                 maximumLineCount: 1
                 elide: Text.ElideRight

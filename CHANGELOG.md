@@ -10,6 +10,34 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## [Unreleased]
 
+### Added
+
+- phosphor-theme: `AppearanceStore.roles` is the one source of the shell colors: the roles of Material and the four
+  stops of the spectrum. A host gives it to Phosphor.Design's `Theme.palette`, and `Appearance` and `Theme` read the
+  same roles. `AppearanceStore.backdropLuminance` is the mean luminance of the wallpaper.
+- phosphor-theme: the wallpaper palette comes from matugen. The new settings `wallpaperScheme` (default `auto`) and
+  `surfaceTint` (`off`, `low`, `medium` (the default), `high`) choose the scheme type and the tint of the grounds.
+  `auto` chooses `neutral`, `content` or `tonal-spot` from the colorfulness of the wallpaper. The tint changes the
+  chroma of a ground and keeps its tone, so every contrast stays. `WallpaperScheme` has these functions.
+- phosphor-theme: `MatugenRunner.type` sets the scheme type, and `schemeReady` gives both modes.
+- phosphor-theme: `Appearance.glassSurface` is the color of a translucent surface. Its lightness moves for the
+  wallpaper behind it, so text keeps its contrast. `Appearance.danger`, `success` and `warning` are the status
+  colors.
+- phosphor-shell-picker: `AppearanceLibrary` measures the wallpaper and runs matugen for the wallpaper palette. The
+  Style page has the scheme type, the surface tint and a "follow the theme" focus choice.
+
+### Changed
+
+- phosphor-theme: the focus choice `accentIndex` is now `focusStop`, with -1 (follow the theme) as the default. The
+  accent is the primary role of the palette. A settings file, a preset or a saved look with `accentIndex` upgrades
+  when it loads, and the old default keeps its look.
+- phosphor-theme: `ShellPalette` is a view of the roles, with the grounds that Phosphor.Design gives them. In the
+  light mode a card is lighter than its window.
+- phosphor-shell-picker: `RetintController` no longer strips the brand stops. A palette without stops gets the
+  stops of its own roles.
+- The surfaces show errors, attention, caps lock and battery states in `Appearance.danger`, `warning` and
+  `success`, not in a stop of the spectrum or a fixed color.
+
 ### Fixed
 
 - phosphor-shell: `ShellEngine` no longer rebuilds the QML engine when a screen changes. Each mode change, scale

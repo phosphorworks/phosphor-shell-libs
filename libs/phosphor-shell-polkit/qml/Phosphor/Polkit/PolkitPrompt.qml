@@ -30,8 +30,8 @@ FocusScope {
     readonly property bool success: phase === "success"
     readonly property bool hasError: errorText !== "" && !errorDismissed
     readonly property real contentPadding: Appearance.padding + 6
-    readonly property color errorColor: Appearance.light ? "#a32742" : "#fda2a4"
-    readonly property color successColor: Appearance.light ? "#256b50" : "#89cfb1"
+    readonly property color errorColor: Appearance.danger
+    readonly property color successColor: Appearance.success
     readonly property string message: request ? request.message : ""
     readonly property string actionId: request ? request.actionId : ""
     readonly property string fieldPrompt: {
@@ -414,7 +414,7 @@ FocusScope {
                 AuthText {
                     objectName: "polkitCaps"
                     text: qsTr("Caps Lock is on")
-                    color: Appearance.stops[3]
+                    color: Appearance.warning
                     visible: !!root.keyboard && root.keyboard.capsLock
                 }
             }

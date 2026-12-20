@@ -11,7 +11,7 @@ Rectangle {
     property bool barSurface: false
     property bool shadowed: true
     radius: Appearance.radius
-    color: Qt.alpha(Appearance.surface, Appearance.surfaceOpacity)
+    color: Appearance.glassSurface
     border.width: 1
     border.color: Appearance.outline
     RectangularShadow {

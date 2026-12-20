@@ -60,6 +60,7 @@ set(phosphortheme_public_HDRS
     include/PhosphorTheme/MatugenRunner.h
     include/PhosphorTheme/PaletteStore.h
     include/PhosphorTheme/TemplateEngine.h
+    include/PhosphorTheme/WallpaperScheme.h
 )
 
 set(phosphortheme_SRCS
@@ -72,6 +73,7 @@ set(phosphortheme_SRCS
     src/palettestore.cpp
     src/templateengine.cpp
     src/themecore.cpp
+    src/wallpaperscheme.cpp
 )
 
 if(NOT COMMAND phosphor_install_targets)

@@ -113,7 +113,7 @@ QuickDetailFrame {
                 width: parent.width * root.percentage / 100
                 height: parent.height
                 radius: parent.radius
-                color: root.low ? Theme.error : root.charging ? Theme.success : Appearance.stops[0]
+                color: root.low ? Appearance.danger : root.charging ? Appearance.success : Appearance.stops[0]
             }
         }
         Fact {

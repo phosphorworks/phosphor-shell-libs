@@ -9,7 +9,7 @@ Rectangle {
     id: root
     property string text: ""
     property bool error: false
-    readonly property color tint: error ? (Appearance.light ? "#9b233d" : "#ffa9b9") : Appearance.stops[0]
+    readonly property color tint: error ? Appearance.danger : Appearance.stops[0]
     visible: text !== ""
     width: parent ? parent.width : 0
     implicitHeight: layout.implicitHeight + 24

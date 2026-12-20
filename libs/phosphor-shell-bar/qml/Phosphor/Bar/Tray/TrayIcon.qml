@@ -35,7 +35,7 @@ Item {
         width: 6
         height: 6
         radius: 3
-        color: Appearance.stops[3]
+        color: Appearance.danger
         border.width: 1
         border.color: Appearance.surface
     }

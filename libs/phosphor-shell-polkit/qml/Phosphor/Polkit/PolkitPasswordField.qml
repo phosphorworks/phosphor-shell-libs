@@ -16,7 +16,7 @@ Item {
     property bool echo: false
     property bool invalid: false
     property bool revealed: false
-    readonly property color edgeColor: invalid ? (Appearance.light ? "#a32742" : "#fda2a4") : Appearance.accent
+    readonly property color edgeColor: invalid ? Appearance.danger : Appearance.accent
     signal accepted
     signal edited
     implicitHeight: Math.max(46, field.implicitHeight + 6)
