@@ -28,11 +28,10 @@ endif()
 # Dependencies
 # ═══════════════════════════════════════════════════════════════════════════════
 
-# QuickShapes is not imported by this module's own QML; it is found here in
-# THIS directory scope so the static plugin's dependency walk resolves the
-# Qt6::QuickShapes target that Phosphor.Widgets links (its PhosphorRipple
-# Shape) without a configure warning. Same reason the lock, power, launcher
-# and control-center modules find it.
+# QuickShapes: StageBackdrop is a Shape, and Phosphor.Widgets links the target
+# too (its PhosphorRipple Shape). It is found here in THIS directory scope so
+# the static plugin's dependency walk resolves Qt6::QuickShapes without a
+# configure warning.
 find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes QuickControls2 DBus)
 
 # The surfaces import Phosphor.Design, Phosphor.Theme (tokens), and
@@ -108,6 +107,7 @@ qt_add_qml_module(PhosphorShellDashboardQml
         Phosphor.Design
         Phosphor.Theme
         Phosphor.Widgets
+        QtQuick.Shapes
         QtQuick.Layouts
         QtQuick.Controls.Basic
     SOURCES
@@ -142,6 +142,7 @@ target_link_libraries(PhosphorShellDashboardQml
         Qt6::Gui
         Qt6::Qml
         Qt6::Quick
+        Qt6::QuickShapes
         Qt6::QuickControls2
     PRIVATE
         Qt6::DBus
@@ -181,7 +182,7 @@ endif()
 phosphor_shell_libs_install_qml_package(PhosphorShellDashboardQml
     PACKAGE PhosphorShellDashboard
     VERSION ${PHOSPHORSHELLDASHBOARD_VERSION}
-    QT_COMPONENTS Core Gui Qml Quick QuickControls2 DBus
+    QT_COMPONENTS Core Gui Qml Quick QuickShapes QuickControls2 DBus
     PACKAGES PhosphorProtocol PhosphorDesign PhosphorTheme PhosphorShellWidgets
 )
 

@@ -1016,4 +1016,68 @@ TestCase {
         compare(map.activated, "");
         compare(closedCount, 0);
     }
+    Component {
+        id: backdropComponent
+        StageBackdrop {
+            width: 400
+            height: 300
+            bar: Qt.rect(100, 20, 200, 40)
+            radius: 10
+            tint: Qt.rgba(0, 0, 1, 1)
+        }
+    }
+    Component {
+        id: framedBackdropComponent
+        Item {
+            width: 300
+            height: 200
+            property alias backdrop: inner
+            StageBackdrop {
+                id: inner
+                x: 50
+                y: 50
+                width: 200
+                height: 100
+                // The bar reaches 40 px past the right edge of the backdrop.
+                bar: Qt.rect(120, 20, 120, 40)
+                radius: 0
+                tint: Qt.rgba(0, 0, 1, 1)
+            }
+        }
+    }
+    function test_backdropPaintsNothingOutsideItself() {
+        const frame = createTemporaryObject(framedBackdropComponent, testCase);
+        verify(frame);
+        waitForRendering(frame);
+        const image = grabImage(frame);
+        compare(image.pixel(60, 60), Qt.rgba(0, 0, 1, 1));
+        // Inside the backdrop the bar is clear.
+        verify(!Qt.colorEqual(image.pixel(200, 90), Qt.rgba(0, 0, 1, 1)));
+        // Outside the backdrop the bar is not tinted, and neither is anything else.
+        verify(!Qt.colorEqual(image.pixel(270, 90), Qt.rgba(0, 0, 1, 1)));
+        verify(!Qt.colorEqual(image.pixel(20, 20), Qt.rgba(0, 0, 1, 1)));
+    }
+    function test_backdropHoldsNoImageOfItsSizeAndKeepsTheBarClear() {
+        const backdrop = createTemporaryObject(backdropComponent, testCase);
+        verify(backdrop);
+        // A Canvas has a canvasSize, and an image of that size behind it. The
+        // backdrop fills the screen, so it must not be one.
+        compare(typeof backdrop.canvasSize, "undefined");
+        waitForRendering(backdrop);
+        const image = grabImage(backdrop);
+        // The tint everywhere but in the bar cutout.
+        compare(image.pixel(20, 150), Qt.rgba(0, 0, 1, 1));
+        compare(image.pixel(380, 280), Qt.rgba(0, 0, 1, 1));
+        // The cutout shows what is behind the backdrop, so it is not the tint.
+        // (The grab of the software renderer has an opaque ground, so the
+        // test compares the color and not the alpha.)
+        verify(!Qt.colorEqual(image.pixel(200, 40), Qt.rgba(0, 0, 1, 1)));
+        verify(!Qt.colorEqual(image.pixel(112, 30), Qt.rgba(0, 0, 1, 1)));
+        // The corner of the cutout is round: its outermost pixel keeps the tint.
+        compare(image.pixel(100, 20), Qt.rgba(0, 0, 1, 1));
+        // No bar: the tint covers everything.
+        backdrop.bar = Qt.rect(0, 0, 0, 0);
+        waitForRendering(backdrop);
+        compare(grabImage(backdrop).pixel(200, 40), Qt.rgba(0, 0, 1, 1));
+    }
 }

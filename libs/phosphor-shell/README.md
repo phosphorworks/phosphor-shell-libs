@@ -14,8 +14,13 @@ binary makes a `ShellEngine` and points it at an XDG-located config tree. The en
 which declares `PanelWindow`, `PopupWindow` and the other window types. Each window type makes the correct
 layer-shell surface through `phosphor-layer`. Thus the QML author writes panels without wlr-protocol primitives.
 
-`ShellEngine` also drives hot reload. It watches the config tree and the screen topology, and rebuilds the QML
-engine when one of them changes. It saves the `PersistentProperties` state before the reload and restores it after.
+`ShellEngine` also drives hot reload. It watches the config tree, and rebuilds the QML engine when a file changes. It
+saves the `PersistentProperties` state before the reload and restores it after.
+
+A screen change does not reload. The panels follow their outputs: a mode or scale change gives each panel its new
+size, a new output gets the panels that `PerScreenPanels` declares, and the panels of a removed output go away. The
+engine emits `screensSynced()` after each sync. Only a panel that is not per-screen and loses its output makes the
+engine reload, because its surface cannot move to another output.
 
 Where it matters, the API is the same as the Quickshell API (`PanelWindow`, `Variants`, `LazyLoader`,
 `PersistentProperties`, `Process`, `FileView`). Thus existing configs port with little change.

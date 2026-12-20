@@ -5,6 +5,7 @@
 
 #include <PhosphorShell/Environment.h>
 #include <PhosphorShell/PanelWindow.h>
+#include <PhosphorShell/PerScreenPanels.h>
 #include <PhosphorShell/PersistentProperties.h>
 #include <PhosphorShell/QmlRegistration.h>
 #include <PhosphorShell/ScreenModel.h>
@@ -39,12 +40,11 @@
 #include <memory>
 
 namespace {
-// Coalescing window for a rebuild. It serves TWO requirements, which is worth
-// knowing before retuning it: an editor writing shell.qml (often several
-// events per save), and a screen-topology change routed through the same
-// timer so a KVM switch or lid toggle does not rebuild once per output. A
-// physical transition can span longer than this, in which case it drives more
-// than one rebuild; raising it to fix that would also delay every hot reload.
+// Coalescing window for a rebuild and for a screen sync, on a timer each. An
+// editor that writes shell.qml sends several events for one save, and a KVM
+// switch or lid toggle sends several screen events. A physical transition
+// can span longer than this, in which case it drives more than one sync;
+// raising it to fix that would also delay every hot reload.
 constexpr int kReloadDebounceMs = 100;
 } // namespace
 
@@ -57,6 +57,22 @@ Q_LOGGING_CATEGORY(lcShellEngine, "phosphorshell.engine")
 
 namespace PhosphorShell {
 
+namespace {
+
+/// What the surface of a panel takes from its output.
+struct PanelGeometry
+{
+    PhosphorLayer::Anchors anchors;
+    QMargins margins;
+    QSize size;
+};
+
+[[nodiscard]] bool panelEffectiveFill(const PanelWindow& window);
+[[nodiscard]] PanelGeometry panelGeometry(const PanelWindow& window, QSize screenSize);
+[[nodiscard]] int panelExclusiveZone(const PanelWindow& window, bool warn);
+
+} // namespace
+
 ShellEngine::ShellEngine(Deps deps, QObject* parent)
     : QObject(parent)
     , m_deps(deps)
@@ -64,7 +80,15 @@ ShellEngine::ShellEngine(Deps deps, QObject* parent)
     m_reloadTimer = new QTimer(this);
     m_reloadTimer->setSingleShot(true);
     m_reloadTimer->setInterval(kReloadDebounceMs);
-    connect(m_reloadTimer, &QTimer::timeout, this, &ShellEngine::onFileChanged);
+    connect(m_reloadTimer, &QTimer::timeout, this, &ShellEngine::reload);
+
+    // Screen changes come in bursts (KVM switches, lid toggles and DPMS
+    // wake-ups fire several in quick succession), so they are debounced
+    // too, on a timer of their own: a screen change does not reload.
+    m_screenSyncTimer = new QTimer(this);
+    m_screenSyncTimer->setSingleShot(true);
+    m_screenSyncTimer->setInterval(kReloadDebounceMs);
+    connect(m_screenSyncTimer, &QTimer::timeout, this, &ShellEngine::syncScreens);
 }
 
 ShellEngine::~ShellEngine()
@@ -112,15 +136,14 @@ bool ShellEngine::load(const QUrl& shellUrl)
     m_shellGlobal = new ShellGlobal(PhosphorPaths::appConfigDir() + QStringLiteral("/wallpaper.json"), this);
     m_shellGlobal->setScreenModel(m_screenModel);
 
-    // Screen-topology changes drive a hot reload. The notifier is
+    // Screen changes drive a screen sync, not a reload. The notifier is
     // optional — a screen provider need not expose one — so guard the
-    // connect; a null notifier means no automatic reload on monitor
+    // connect; a null notifier means the panels do not follow monitor
     // hotplug / resolution changes (the shell still loads and runs).
     if (auto* notifier = m_deps.screenProvider->notifier()) {
         connect(notifier, &PhosphorLayer::ScreenProviderNotifier::screensChanged, this, &ShellEngine::onScreensChanged);
     } else {
-        qCWarning(lcShellEngine)
-            << "screenProvider exposes no notifier — shell will not reload on screen-topology changes";
+        qCWarning(lcShellEngine) << "screenProvider exposes no notifier — the panels will not follow screen changes";
     }
 
     PhosphorShell::registerQmlTypes();
@@ -247,9 +270,15 @@ QMargins ShellEngine::reservedMarginsFor(QScreen* screen) const
     if (!screen) {
         return margins;
     }
-    for (const ReservedEdge& reserved : m_reserved) {
+    for (std::size_t i = 0; i < m_reserved.size(); ++i) {
+        const ReservedEdge& reserved = m_reserved[i];
         // A dead QPointer compares equal to nullptr, never to a live screen.
         if (reserved.screen != screen || reserved.zone <= 0) {
+            continue;
+        }
+        // A panel that `mapped: false` hid shows no band, so a popout is
+        // not inset by it.
+        if (i < m_panels.size() && m_panels[i] && !m_panels[i]->mapped()) {
             continue;
         }
         // Largest wins per edge: two panels reserving the same edge overlap
@@ -284,6 +313,7 @@ void ShellEngine::teardown()
     // Same generation, same lifetime. savePersistentState() runs before
     // teardown, so clearing here does not cost the state it collected.
     m_panels.clear();
+    m_records.clear();
     // Drop singleton entries before the QQmlEngine destroys their backing
     // PersistentProperties. QPointer auto-nulls on destruction, so the map
     // stays safe to query, but we'd accumulate one stale (null) entry per
@@ -308,15 +338,264 @@ void ShellEngine::teardown()
 
 void ShellEngine::onScreensChanged()
 {
-    // Coalesce bursts of screen-topology events (KVM switches, lid toggles,
-    // and DPMS wake-ups can fire screensChanged several times in quick
-    // succession). Routing through the same debounce timer that handles
-    // file-change reloads avoids tearing down the engine more than once
-    // per topology transition. m_reloadTimer is created unconditionally
-    // in the constructor and lives as long as `this`, so no null-guard
-    // is needed.
-    qCDebug(lcShellEngine) << "Screen topology changed, scheduling shell reload";
-    m_reloadTimer->start();
+    // Coalesce bursts of screen events. m_screenSyncTimer is created
+    // unconditionally in the constructor and lives as long as `this`, so no
+    // null-guard is needed.
+    qCDebug(lcShellEngine) << "Screens changed, scheduling a screen sync";
+    // The panels of an output that is gone are hidden at once, not after the
+    // debounce: Qt moves the window of a removed screen to another screen,
+    // and a bar that is still visible would map there with its exclusive
+    // zone until the sync removes it.
+    for (std::size_t i = 0; i < m_records.size(); ++i) {
+        if (outputLeft(i)) {
+            m_surfaces[i]->hide();
+        }
+    }
+    m_screenSyncTimer->start();
+}
+
+void ShellEngine::syncScreens()
+{
+    // A screen change does NOT rebuild the engine. The panels follow their
+    // outputs: a panel whose output went away is removed, a panel whose
+    // output changed its mode or scale gets its new geometry, and a panel
+    // that PerScreenPanels made for a new output gets a surface.
+    if (!m_deps.screenProvider || !m_screenModel) {
+        return;
+    }
+    const QList<QScreen*> screens = m_deps.screenProvider->screens();
+    // No output at all (every monitor is off or unplugged). There is nothing
+    // to place a panel on, so keep what exists until an output is back.
+    if (screens.isEmpty()) {
+        return;
+    }
+    // A shell whose last build failed has no engine. An output that arrives
+    // can be what it missed, so a screen change builds it again.
+    if (!m_engine || !m_rootRef) {
+        qCDebug(lcShellEngine) << "Screens changed with no running shell, building it again";
+        reload();
+        return;
+    }
+
+    // 1. Outputs that went away. A per-screen panel goes with its output. A
+    //    panel that the shell declared once cannot move to another output:
+    //    its surface is bound to the output it was created on, so only a
+    //    rebuild can place it again.
+    for (const PanelRecord& record : m_records) {
+        const bool lost = !record.screen || !screens.contains(record.screen.data());
+        if (lost && !record.perScreen) {
+            qCDebug(lcShellEngine) << "The output of a panel that is not per-screen went away, reloading the shell";
+            reload();
+            return;
+        }
+    }
+    for (std::size_t i = m_records.size(); i-- > 0;) {
+        if (!m_records[i].screen || !screens.contains(m_records[i].screen.data())) {
+            removePanelAt(i);
+        }
+    }
+
+    // 2. Outputs that changed their size. A compositor can also close a
+    //    layer surface by itself (an output that changes under it is one
+    //    reason), which closes the window. A panel that still wants its
+    //    surface gets a new one here.
+    for (std::size_t i = 0; i < m_records.size(); ++i) {
+        applyPanelGeometry(i);
+        PhosphorLayer::Surface* const surface = m_surfaces[i].get();
+        const QQuickWindow* const window = surface->window();
+        if (!m_panels[i] || !m_panels[i]->mapped()) {
+            continue;
+        }
+        if (surface->state() == PhosphorLayer::Surface::State::Shown && window && !window->isVisible()) {
+            qCDebug(lcShellEngine) << "The surface of a mapped panel was closed, showing it again";
+            surface->hide();
+            surface->show();
+        } else if (surface->state() == PhosphorLayer::Surface::State::Hidden) {
+            // onScreensChanged() hid this panel because its output was gone
+            // from the list, and the output is back before the sync ran.
+            surface->show();
+        }
+    }
+
+    // 3. Panels with no surface yet. PerScreenPanels follows the screen
+    //    model, so the panels of a new output are children of the root now.
+    //    A root panel that fails here took the engine down, and failed()
+    //    was the last word on that.
+    if (!materializePendingPanels()) {
+        return;
+    }
+
+    Q_EMIT screensSynced();
+}
+
+void ShellEngine::materializeQueuedPanels()
+{
+    (void)materializePendingPanels();
+}
+
+bool ShellEngine::materializePendingPanels()
+{
+    if (!m_rootRef || !m_engine) {
+        return true;
+    }
+    const auto hasSurface = [this](const PanelWindow* panel) {
+        return std::any_of(m_panels.cbegin(), m_panels.cend(), [panel](const QPointer<PanelWindow>& known) {
+            return known.data() == panel;
+        });
+    };
+    // Where a panel with no surface can be: the root itself, under the
+    // root, and inside a panel that has a surface (a materialized panel is
+    // detached from the root, so the walk from the root does not reach into
+    // it). Snapshot first: materializing changes m_panels.
+    QList<QPointer<PanelWindow>> panels;
+    auto* const rootPanel = qobject_cast<PanelWindow*>(m_rootRef.data());
+    const bool rootPending = rootPanel && !hasSurface(rootPanel);
+    if (rootPending) {
+        panels.append(rootPanel);
+    }
+    const auto collect = [&panels, &hasSurface](const QObject* subtree) {
+        const auto found = subtree->findChildren<PanelWindow*>();
+        for (PanelWindow* panel : found) {
+            if (!hasSurface(panel) && !panels.contains(QPointer<PanelWindow>(panel))) {
+                panels.append(panel);
+            }
+        }
+    };
+    collect(m_rootRef);
+    const std::vector<QPointer<PanelWindow>> materialized = m_panels;
+    for (const QPointer<PanelWindow>& panel : materialized) {
+        if (panel && panel.data() != m_rootRef.data()) {
+            collect(panel);
+        }
+    }
+
+    const std::size_t before = m_surfaces.size();
+    for (const QPointer<PanelWindow>& panel : std::as_const(panels)) {
+        if (!panel) {
+            continue;
+        }
+        // Only the root panel can abort: its failure destroys the QML root,
+        // and the engine cannot run without it. The root is still owned by
+        // m_rootObject here, which materializePanel releases to the surface.
+        QString failure;
+        const bool isRoot = rootPending && panel.data() == rootPanel;
+        if (materializePanel(panel, isRoot ? rootPanel : nullptr, &failure) == MaterializeResult::Fatal) {
+            // failed() is the last touch of `this`: a handler may replace
+            // the engine.
+            teardown();
+            Q_EMIT failed(failure);
+            return false;
+        }
+    }
+    if (m_surfaces.size() == before) {
+        return true;
+    }
+    const auto persists = collectPersistentProperties();
+    for (auto* p : persists) {
+        if (!p->reloadId().isEmpty()) {
+            m_shellGlobal->registerSingleton(p->reloadId(), p);
+        }
+    }
+    return true;
+}
+
+void ShellEngine::removePanelAt(std::size_t index)
+{
+    if (index >= m_surfaces.size()) {
+        return;
+    }
+    qCDebug(lcShellEngine) << "Removing the panel surface of an output that went away";
+    m_surfaces[index]->hide();
+    // The four lists are index-aligned. The surface owns the panel as its
+    // content item, so erasing the surface destroys the panel too.
+    const auto at = static_cast<std::ptrdiff_t>(index);
+    m_surfaces.erase(m_surfaces.begin() + at);
+    m_reserved.erase(m_reserved.begin() + at);
+    m_panels.erase(m_panels.begin() + at);
+    m_records.erase(m_records.begin() + at);
+}
+
+void ShellEngine::applyPanelGeometry(std::size_t index)
+{
+    PanelRecord& record = m_records[index];
+    PanelWindow* const panel = m_panels[index];
+    PhosphorLayer::Surface* const surface = m_surfaces[index].get();
+    if (!panel || !record.screen) {
+        return;
+    }
+    const QSize screenSize = record.screen->size();
+    const PanelGeometry geometry = panelGeometry(*panel, screenSize);
+    const int zone = panelExclusiveZone(*panel, /*warn=*/false);
+    if (screenSize == record.screenSize && geometry.size == record.surfaceSize && geometry.margins == record.margins
+        && zone == m_reserved[index].zone) {
+        return;
+    }
+    auto* const handle = surface->transport();
+    if (!handle) {
+        // No transport handle yet (the content is still warming). The
+        // surface attaches with the size it was created with, and the next
+        // sync corrects it.
+        return;
+    }
+    qCDebug(lcShellEngine) << "Panel follows its output:" << record.surfaceSize << "->" << geometry.size;
+    // Margins, exclusive zone and size together, as at materialization, and
+    // all three each time: the auto-fit of a panel moves its margins and its
+    // size without telling the record, so a compare of one value against
+    // the record can miss a change. The compositor answers with a configure,
+    // which resizes the window and the panel item with it.
+    handle->setMargins(geometry.margins);
+    handle->setExclusiveZone(zone);
+    handle->setDesiredSize(geometry.size);
+    m_reserved[index].zone = zone;
+    record.screenSize = screenSize;
+    record.surfaceSize = geometry.size;
+    record.margins = geometry.margins;
+}
+
+bool ShellEngine::outputLeft(std::size_t index) const
+{
+    if (index >= m_records.size() || !m_records[index].perScreen || !m_deps.screenProvider) {
+        return false;
+    }
+    const QList<QScreen*> screens = m_deps.screenProvider->screens();
+    // An empty list means that every output is off. Nothing moves then.
+    return !screens.isEmpty() && (!m_records[index].screen || !screens.contains(m_records[index].screen.data()));
+}
+
+void ShellEngine::onPanelMappedChanged()
+{
+    auto* const panel = qobject_cast<PanelWindow*>(sender());
+    if (!panel || !m_engine) {
+        return;
+    }
+    for (std::size_t i = 0; i < m_panels.size(); ++i) {
+        if (m_panels[i].data() != panel) {
+            continue;
+        }
+        // The panel has a surface: show or hide it. A hide destroys the
+        // layer surface and keeps the window object, and a show makes a new
+        // layer surface. The geometry goes first, so that the first commit
+        // of the new layer surface carries the size of today's output.
+        if (panel->mapped()) {
+            // Not a panel that onScreensChanged() hid because its output
+            // left: the sync removes it, and a show before that would map
+            // it on another output.
+            if (!outputLeft(i)) {
+                applyPanelGeometry(i);
+                m_surfaces[i]->show();
+            }
+        } else {
+            m_surfaces[i]->hide();
+        }
+        return;
+    }
+    // No surface yet: the panel started with `mapped: false`. Queued, not
+    // direct: a surface that fails destroys its panel, and this slot runs
+    // inside the panel's own mappedChanged, with setMapped and the QML
+    // binding that wrote it still on the stack.
+    if (panel->mapped()) {
+        QMetaObject::invokeMethod(this, &ShellEngine::materializeQueuedPanels, Qt::QueuedConnection);
+    }
 }
 
 void ShellEngine::requestReload()
@@ -324,11 +603,14 @@ void ShellEngine::requestReload()
     m_reloadTimer->start();
 }
 
-void ShellEngine::onFileChanged()
+void ShellEngine::reload()
 {
-    // Triggered by both the file watcher and screen-topology changes
-    // (onScreensChanged routes through the same debounce timer), so the
-    // message stays neutral about the cause.
+    // One rebuild serves every request that is still waiting for one.
+    m_reloadTimer->stop();
+
+    // Triggered by the file watcher, by requestReload() and by the loss of
+    // the output of a panel that is not per-screen, so the message stays
+    // neutral about the cause.
     qCDebug(lcShellEngine) << "Reloading shell...";
 
     // Before savePersistentState, and well before teardown: consumers
@@ -341,7 +623,7 @@ void ShellEngine::onFileChanged()
 
     // Re-arm the file watch FIRST — editors that save via atomic
     // rename invalidate the old watch on every save, and we want the
-    // next save to fire onFileChanged even if THIS reload fails. The
+    // next save to start a reload even if THIS reload fails. The
     // earlier rev only re-armed in the success branch, so a single
     // failed reload (broken QML) silenced the watcher and the user
     // had to restart the shell to recover.
@@ -393,6 +675,414 @@ static PhosphorLayer::Anchor edgeToAnchor(PanelWindow::Edge edge)
     Q_UNREACHABLE_RETURN(PhosphorLayer::Anchor::Top);
 }
 
+namespace {
+
+bool panelEffectiveFill(const PanelWindow& window)
+{
+    // ONE definition of "this panel behaves as Fill", used by the sizing
+    // AND by the exclusive zone. The fallback case (non-Fill alignment with
+    // panelLength=-1) spans the whole edge, so it must also reserve like a
+    // Fill panel.
+    return window.alignment() == PanelWindow::Fill || window.panelLength() < 0;
+}
+
+PanelGeometry panelGeometry(const PanelWindow& window, QSize screenSize)
+{
+    // Everything that the surface of a panel takes from its output: the
+    // anchors, the margins and the size. Materialization and the screen sync
+    // both call this, so a mode change gives a panel the same geometry as a
+    // fresh start on the new mode.
+    const PanelWindow* const panel = &window;
+    const bool effectiveFill = panelEffectiveFill(window);
+    const bool horizontal = (panel->edge() == PanelWindow::Top || panel->edge() == PanelWindow::Bottom);
+    const PhosphorLayer::Anchor primaryAnchor = edgeToAnchor(panel->edge());
+
+    PhosphorLayer::Anchors anchors;
+    QMargins layerMargins = panel->margins();
+    QSize panelSize;
+    // Surface-axis thickness includes the shadow strip; the
+    // exclusiveZone advertised to the compositor stays at the
+    // VISIBLE thickness so other windows don't reserve the
+    // shadow space. The shader is responsible for rendering the
+    // shadow into the extra strip.
+    const int surfaceThickness = panel->thickness() + panel->shadowSize();
+
+    if (effectiveFill) {
+        if (horizontal) {
+            anchors = primaryAnchor | PhosphorLayer::Anchor::Left | PhosphorLayer::Anchor::Right;
+            panelSize = QSize(screenSize.width(), surfaceThickness);
+        } else {
+            anchors = primaryAnchor | PhosphorLayer::Anchor::Top | PhosphorLayer::Anchor::Bottom;
+            panelSize = QSize(surfaceThickness, screenSize.height());
+        }
+    } else {
+        int length = panel->panelLength();
+        if (length == 0) {
+            // Auto-fit: derive length from the panel's implicit size.
+            //
+            // The user binds implicitWidth (or implicitHeight for vertical
+            // panels) to the content's implicit size — typically a Row/
+            // Column inside the panel:
+            //
+            //     PanelWindow {
+            //         implicitWidth: contentRow.implicitWidth
+            //         Row { id: contentRow; ... }
+            //     }
+            //
+            // We deliberately do NOT measure panel->childrenRect() because
+            // decorative items anchored to the panel (anchors.fill: parent
+            // for a ShaderBackground; anchors.centerIn: parent for a content
+            // Row) make childrenRect depend on panel.width — and we'd be
+            // *setting* panel.width from that measurement. Qt's anchor system
+            // detects the cycle ("Possible anchor loop detected on centerIn")
+            // and freezes the affected anchors, leaving content stuck at
+            // its first-measured position. Using implicitWidth, which the
+            // user binds to a child whose size is independent of the panel,
+            // breaks the cycle.
+            //
+            // Falls back to the QML width/height when implicitWidth is unset
+            // so callers that prefer explicit sizing still work.
+            const qreal implicitLength = horizontal ? panel->implicitWidth() : panel->implicitHeight();
+            if (implicitLength > 0.0) {
+                length = qMax(1, static_cast<int>(std::ceil(implicitLength)));
+            } else {
+                length =
+                    horizontal ? qMax(1, static_cast<int>(panel->width())) : qMax(1, static_cast<int>(panel->height()));
+            }
+        }
+
+        switch (panel->alignment()) {
+        case PanelWindow::Start:
+            if (horizontal) {
+                anchors = primaryAnchor | PhosphorLayer::Anchor::Left;
+                panelSize = QSize(length, surfaceThickness);
+            } else {
+                anchors = primaryAnchor | PhosphorLayer::Anchor::Top;
+                panelSize = QSize(surfaceThickness, length);
+            }
+            break;
+        case PanelWindow::End:
+            if (horizontal) {
+                anchors = primaryAnchor | PhosphorLayer::Anchor::Right;
+                panelSize = QSize(length, surfaceThickness);
+            } else {
+                anchors = primaryAnchor | PhosphorLayer::Anchor::Bottom;
+                panelSize = QSize(surfaceThickness, length);
+            }
+            break;
+        case PanelWindow::Center:
+            if (horizontal) {
+                anchors = primaryAnchor | PhosphorLayer::Anchor::Left | PhosphorLayer::Anchor::Right;
+                const int margin = (screenSize.width() - length) / 2;
+                layerMargins.setLeft(qMax(layerMargins.left(), margin));
+                layerMargins.setRight(qMax(layerMargins.right(), margin));
+                panelSize = QSize(length, surfaceThickness);
+            } else {
+                anchors = primaryAnchor | PhosphorLayer::Anchor::Top | PhosphorLayer::Anchor::Bottom;
+                const int margin = (screenSize.height() - length) / 2;
+                layerMargins.setTop(qMax(layerMargins.top(), margin));
+                layerMargins.setBottom(qMax(layerMargins.bottom(), margin));
+                panelSize = QSize(surfaceThickness, length);
+            }
+            break;
+        case PanelWindow::Fill:
+            break;
+        }
+    }
+    return {anchors, layerMargins, panelSize};
+}
+
+int panelExclusiveZone(const PanelWindow& window, bool warn)
+{
+    const PanelWindow* const panel = &window;
+    const bool effectiveFill = panelEffectiveFill(window);
+    PhosphorLayer::Role role;
+    if (panel->panelLayer() == PanelWindow::LayerOverlay) {
+        // Role::isValid REJECTS an Overlay that reserves or respects a
+        // zone, and the factory refuses to create on an invalid role, so
+        // every branch below would make an overlay panel fail outright.
+        // exclusiveZoneEnabled defaults to TRUE, so testing it alone
+        // would warn for every overlay panel that never asked for
+        // anything. Warn only for a requested reservation.
+        const bool wouldHaveReserved = panel->exclusiveZone() >= 0 || (effectiveFill && panel->exclusiveZoneEnabled());
+        if (wouldHaveReserved && warn) {
+            qCWarning(lcShellEngine)
+                << "PanelWindow asks for an exclusive zone on the Overlay layer, which cannot reserve one;"
+                << "ignoring the zone request";
+        }
+        role = role.withExclusiveZone(-1);
+    } else if (panel->panelLayer() == PanelWindow::LayerBackground && !panel->exclusiveZoneEnabled()) {
+        role = role.withExclusiveZone(-1);
+    } else if (effectiveFill && panel->exclusiveZoneEnabled()) {
+        role = role.withExclusiveZone(panel->thickness());
+    } else if (panel->exclusiveZone() >= 0) {
+        role = role.withExclusiveZone(panel->exclusiveZone());
+    } else {
+        role = role.withExclusiveZone(0);
+    }
+    return role.exclusiveZone;
+}
+
+} // namespace
+
+ShellEngine::MaterializeResult ShellEngine::materializePanel(PanelWindow* panel, PanelWindow* rootPanel,
+                                                             QString* failureReason)
+{
+    const std::size_t surfacesBefore = m_surfaces.size();
+    // Every panel reports a change of `mapped` to the engine, materialized or
+    // not. A panel that waits for `mapped` comes through here at each sync,
+    // and the connection is new only the first time, which is also when the
+    // two warnings below are due.
+    const bool firstVisit = static_cast<bool>(
+        connect(panel, &PanelWindow::mappedChanged, this, &ShellEngine::onPanelMappedChanged, Qt::UniqueConnection));
+    // A panel nested inside another panel is silently re-hosted: the outer
+    // one's Surface adopts the whole subtree, then this iteration tears the
+    // inner one back out and gives it a surface of its own. Safe, but the
+    // QML author never asked for it and gets no other signal.
+    for (QObject* ancestor = firstVisit ? panel->parent() : nullptr; ancestor; ancestor = ancestor->parent()) {
+        if (qobject_cast<PanelWindow*>(ancestor)) {
+            qCWarning(lcShellEngine)
+                << "PanelWindow is nested inside another PanelWindow; it will be detached and given its own"
+                << "layer surface rather than rendered inside its parent";
+            break;
+        }
+    }
+    // panelEffectiveFill() treats this panel as Fill. Say so once, here.
+    if (firstVisit && panel->alignment() != PanelWindow::Fill && panel->panelLength() < 0) {
+        qCWarning(lcShellEngine) << "PanelWindow has alignment=" << panel->alignment()
+                                 << "but panelLength=-1 (Fill) — set panelLength to a non-negative"
+                                 << " value (0 = auto-fit, >0 = explicit pin) or change alignment to Fill."
+                                 << "Falling back to Fill for this panel.";
+    }
+    // A panel that is not mapped gets no surface. It stays where the QML tree
+    // put it, and onPanelMappedChanged materializes it when it asks for one.
+    if (!panel->mapped()) {
+        return MaterializeResult::Skipped;
+    }
+    // A panel that PerScreenPanels made lives and dies with its output. Read
+    // this before the detach below takes the parent away.
+    const bool perScreen = qobject_cast<PerScreenPanels*>(panel->parent()) != nullptr;
+    QScreen* targetScreen = panel->screen() ? panel->screen() : m_deps.screenProvider->primary();
+    if (!targetScreen) {
+        // For the ROOT panel this is fatal, the same as a failed surface
+        // below: the QML root IS that panel, so skipping it leaves an
+        // engine with nothing on screen while load() still reports
+        // success and the embedder believes the shell is up. A child
+        // panel is skipped and the rest still build, which keeps a
+        // usable shell.
+        if (panel == rootPanel) {
+            qCCritical(lcShellEngine) << "Root PanelWindow has no screen available "
+                                      << "(neither panel.screen nor screenProvider.primary()) — aborting load";
+            m_surfaces.clear();
+            m_reserved.clear();
+            m_panels.clear();
+            m_records.clear();
+            if (failureReason) {
+                *failureReason = QStringLiteral("ShellEngine: the root PanelWindow has no screen to materialize on");
+            }
+            return MaterializeResult::Fatal;
+        }
+        qCWarning(lcShellEngine) << "Skipping PanelWindow: no screen available "
+                                 << "(neither panel.screen nor screenProvider.primary())";
+        return MaterializeResult::Skipped;
+    }
+    const QSize screenSize = targetScreen->size();
+    const PanelGeometry geometry = panelGeometry(*panel, screenSize);
+    const PhosphorLayer::Anchors anchors = geometry.anchors;
+    const QMargins layerMargins = geometry.margins;
+    const QSize panelSize = geometry.size;
+
+    PhosphorLayer::Role role;
+    role = role.withAnchors(anchors).withScopePrefix(m_deps.shellName);
+    const auto panelKeyboard = [panel] {
+        return panel->keyboardFocus() == PanelWindow::Exclusive ? PhosphorLayer::KeyboardInteractivity::Exclusive
+            : panel->keyboardFocus() == PanelWindow::OnDemand   ? PhosphorLayer::KeyboardInteractivity::OnDemand
+                                                                : PhosphorLayer::KeyboardInteractivity::None;
+    };
+    role = role.withKeyboard(panelKeyboard());
+
+    switch (panel->panelLayer()) {
+    case PanelWindow::LayerBackground:
+        role = role.withLayer(PhosphorLayer::Layer::Background);
+        break;
+    case PanelWindow::LayerBottom:
+        role = role.withLayer(PhosphorLayer::Layer::Bottom);
+        break;
+    case PanelWindow::LayerTop:
+        role = role.withLayer(PhosphorLayer::Layer::Top);
+        break;
+    case PanelWindow::LayerOverlay:
+        role = role.withLayer(PhosphorLayer::Layer::Overlay);
+        break;
+    }
+
+    role = role.withExclusiveZone(panelExclusiveZone(*panel, /*warn=*/true));
+
+    panel->setWidth(panelSize.width());
+    panel->setHeight(panelSize.height());
+
+    // Detach panel from its QML parent BEFORE wrapping in unique_ptr.
+    // findChildren returned panel through its QObject parent chain, so
+    // both the QML root AND the unique_ptr would otherwise own it; if
+    // surfaceFactory->create() returns null below, the unique_ptr
+    // destructs and deletes panel, then m_rootObject.reset() during
+    // teardown would double-free. Surface re-parents panel to its
+    // wrapper QQuickWindow on success.
+    // Order: clear visual parent BEFORE QObject parent so QQuickItem's
+    // visual-parent bookkeeping doesn't observe a transient QObject-
+    // parent mismatch (matches Qt practice elsewhere in the codebase).
+    panel->setParentItem(nullptr);
+    panel->setParent(nullptr);
+
+    // Build the SurfaceConfig FIRST, then atomically transfer ownership.
+    // Constructing cfg before the release keeps panel owned by
+    // m_rootObject across any throwing operations on cfg's other
+    // fields (role, debugName, etc.) — only the unique_ptr move is
+    // noexcept, so we can pair `release()` and `cfg.contentItem =`
+    // adjacently without an exception window in between.
+    PhosphorLayer::SurfaceConfig cfg;
+    cfg.role = role;
+    cfg.screen = targetScreen;
+    cfg.initialSize = panelSize;
+    cfg.marginsOverride = layerMargins;
+    cfg.debugName = m_deps.shellName + QStringLiteral("-panel");
+
+    // Hand off rootPanel ownership in one noexcept step:
+    // unique_ptr::release returns a raw pointer and clears its source;
+    // the unique_ptr ctor that takes a raw pointer is also noexcept.
+    // No exception can fire between these two lines, so the panel is
+    // never orphaned. For non-rootPanel iterations the release is a
+    // no-op-equivalent because m_rootObject still holds the QML root
+    // (the wrapping Item), not this panel.
+    if (panel == rootPanel) {
+        // m_rootRef tracks the live root via QPointer regardless of
+        // unique_ptr ownership, so we discard the released raw
+        // pointer — explicit (void) silences any [[nodiscard]] from
+        // a hardened C++23 stdlib build.
+        (void)m_rootObject.release();
+    }
+    cfg.contentItem = std::unique_ptr<QQuickItem>(panel);
+
+    // m_surfaces (a vector of unique_ptr) is the single owner — but
+    // the factory does NOT hand back an unparented object. `create`
+    // ends in `parent ? parent : this`, so a null parent parents the
+    // Surface to the FACTORY, and the unique_ptr below would then be a
+    // second owner. That is safe today only because main declares the
+    // factory before the engine, so reverse destruction happens to run
+    // these unique_ptrs first; any reordering makes it a double free.
+    // Detach explicitly right after creation so the unique_ptr really
+    // is the sole owner, rather than relying on declaration order.
+    const bool wasRootPanel = (panel == rootPanel);
+    // Own it immediately. create() parents the Surface to the FACTORY
+    // when the parent argument is null, so the setParent(nullptr) below
+    // detaches it and leaves this unique_ptr the sole owner — do not
+    // delete that line as redundant. Until the surface lands in
+    // m_surfaces the unique_ptr is the only thing that will free it, and
+    // the Failed branch below needs to DESTROY it rather than just stop
+    // referring to it. The surface has already adopted the panel as its
+    // content item, so destroying it takes the panel with it.
+    std::unique_ptr<PhosphorLayer::Surface> ownedSurface(m_deps.surfaceFactory->create(std::move(cfg), nullptr));
+    // The two failures below are NOT the same event and the diagnostics
+    // must not read as though they are: a null factory result never
+    // reached the compositor, while a surface that reaches Failed after
+    // show() has already committed a wl_surface and been rejected. The
+    // first points at configuration, the second at the compositor.
+    bool failedAfterShow = false;
+    if (ownedSurface) {
+        ownedSurface->setParent(nullptr);
+        ownedSurface->show();
+        // AFTER show(), not before. create() only constructs — it never
+        // warms or attaches — so the state is always Constructed on
+        // return and a pre-show check can never see Failed. The
+        // transition happens inside show()'s warm/attach drive, where a
+        // content error or a transport rejection lands.
+        //
+        // reset() rather than abandoning the pointer: the factory owns
+        // whatever it hands back when the parent argument is null, so
+        // simply dropping the local would leave a Failed surface alive
+        // for the process lifetime still holding the panel (and, for a
+        // root panel, the whole QML root) — with m_rootRef non-null, so
+        // the fail-loud branch below would not even fire correctly.
+        if (ownedSurface->state() == PhosphorLayer::Surface::State::Failed) {
+            failedAfterShow = true;
+            ownedSurface.reset();
+        }
+    }
+    if (ownedSurface) {
+        auto* surface = ownedSurface.get();
+        connect(panel, &PanelWindow::keyboardFocusChanged, surface, [surface, panelKeyboard] {
+            surface->setKeyboardInteractivity(panelKeyboard());
+        });
+        m_surfaces.emplace_back(std::move(ownedSurface));
+        // What this panel reserved, for reservedMarginsFor(). The zone
+        // recorded is the Role's, i.e. what was actually advertised —
+        // an Overlay panel that asked for one gets -1 and reserves
+        // nothing, and that is what a popout hanging from it must see.
+        // Record the RESOLVED screen, not the panel's own property. A
+        // panel that leaves `screen` unset is materialized on the primary
+        // output, and storing the unset value would leave a null QPointer
+        // here that never matches a live screen, so reservedMarginsFor()
+        // would report zero margins for a panel that is genuinely
+        // reserving space.
+        m_reserved.push_back({QPointer<QScreen>(targetScreen), static_cast<int>(panel->edge()), role.exclusiveZone});
+        // The panel is no longer a descendant of the QML root (it was
+        // detached above and handed to the Surface), so record it here
+        // or collectPersistentProperties() cannot see inside it.
+        m_panels.emplace_back(panel);
+        // Index-aligned with m_surfaces, m_reserved and m_panels.
+        m_records.push_back({QPointer<QScreen>(targetScreen), screenSize, panelSize, layerMargins, perScreen});
+        qCDebug(lcShellEngine) << "Created panel surface on edge" << panel->edge() << "alignment" << panel->alignment()
+                               << "size" << panelSize;
+
+        // Dynamic auto-fit: when panelLength == 0, the panel resizes to
+        // follow content changes (clock text loading, fluctuating CPU%
+        // strings, etc.). The Fill case already spans the screen so it
+        // never needs this; non-zero panelLength is an explicit pin.
+        if (panel->panelLength() == 0 && panel->alignment() != PanelWindow::Fill) {
+            installDynamicAutoFit(panel, surface, targetScreen);
+        }
+
+        // Confine pointer input to the visible band. Must run AFTER
+        // show(): setMask is a silent no-op with no platform window
+        // and Qt never re-applies it.
+        installInputRegion(panel, surface);
+    } else {
+        qCWarning(lcShellEngine) << (failedAfterShow ? "PanelWindow surface was rejected by the compositor after show()"
+                                                     : "PanelWindow surface could not be created at all");
+        // For child panels we soldier on — losing one panel still
+        // leaves a usable shell. For the ROOT panel, the cfg.contentItem
+        // destructor has already deleted the QML root and m_rootRef
+        // QPointer auto-cleared. m_rootObject was released
+        // up-front so there's nothing to roll back, but every later
+        // step (PersistentProperties scan, hot-reload save/restore)
+        // would silently no-op against the null root. Fail loudly
+        // and tear down what we've built so the embedder can react
+        // (retry, fallback, exit) instead of running headless.
+        if (wasRootPanel) {
+            qCCritical(lcShellEngine) << "Root panel surface creation failed — aborting load";
+            m_surfaces.clear();
+            // Keep the two in step. The caller's failure path runs
+            // teardown(), which clears both, but leaving reservations
+            // that describe destroyed surfaces here would bite the first
+            // time this function grows a second failure exit.
+            m_reserved.clear();
+            m_panels.clear();
+            m_records.clear();
+            // Report rather than emit. `failed` has to reach the consumer
+            // AFTER teardown, or a handler that synchronously rebuilds
+            // would have its fresh engine destroyed by the teardown that
+            // runs when this returns.
+            if (failureReason) {
+                *failureReason = failedAfterShow
+                    ? QStringLiteral("The compositor rejected the root PanelWindow's surface")
+                    : QStringLiteral("The root PanelWindow's surface could not be created");
+            }
+            return MaterializeResult::Fatal;
+        }
+    }
+    return m_surfaces.size() > surfacesBefore ? MaterializeResult::Materialized : MaterializeResult::Skipped;
+}
+
 bool ShellEngine::materializePanels(QString* failureReason)
 {
     // QPointer, not raw: a panel whose surface fails is destroyed by
@@ -417,362 +1107,9 @@ bool ShellEngine::materializePanels(QString* failureReason)
         if (!panelRef) {
             continue;
         }
-        PanelWindow* panel = panelRef;
-        // A panel nested inside another panel is silently re-hosted: the outer
-        // one's Surface adopts the whole subtree, then this iteration tears the
-        // inner one back out and gives it a surface of its own. Safe, but the
-        // QML author never asked for it and gets no other signal.
-        for (QObject* ancestor = panel->parent(); ancestor; ancestor = ancestor->parent()) {
-            if (qobject_cast<PanelWindow*>(ancestor)) {
-                qCWarning(lcShellEngine)
-                    << "PanelWindow is nested inside another PanelWindow; it will be detached and given its own"
-                    << "layer surface rather than rendered inside its parent";
-                break;
-            }
-        }
-        // ONE definition of "this panel behaves as Fill", used by the sizing
-        // branch AND the exclusive-zone branches below. The fallback case
-        // (non-Fill alignment with panelLength=-1) spans the whole edge, so
-        // it must also reserve like a Fill panel; testing alignment alone in
-        // the zone branch left the fallback spanning the edge with zone 0
-        // and windows tiling underneath it.
-        const bool effectiveFill = panel->alignment() == PanelWindow::Fill || panel->panelLength() < 0;
-        if (panel->alignment() != PanelWindow::Fill && panel->panelLength() < 0) {
-            qCWarning(lcShellEngine) << "PanelWindow has alignment=" << panel->alignment()
-                                     << "but panelLength=-1 (Fill) — set panelLength to a non-negative"
-                                     << " value (0 = auto-fit, >0 = explicit pin) or change alignment to Fill."
-                                     << "Falling back to Fill for this panel.";
-        }
-        QScreen* targetScreen = panel->screen() ? panel->screen() : m_deps.screenProvider->primary();
-        if (!targetScreen) {
-            // For the ROOT panel this is fatal, the same as a failed surface
-            // below: the QML root IS that panel, so skipping it leaves an
-            // engine with nothing on screen while load() still reports
-            // success and the embedder believes the shell is up. A child
-            // panel is skipped and the rest still build, which keeps a
-            // usable shell.
-            if (panel == rootPanel) {
-                qCCritical(lcShellEngine) << "Root PanelWindow has no screen available "
-                                          << "(neither panel.screen nor screenProvider.primary()) — aborting load";
-                m_surfaces.clear();
-                m_reserved.clear();
-                m_panels.clear();
-                if (failureReason) {
-                    *failureReason =
-                        QStringLiteral("ShellEngine: the root PanelWindow has no screen to materialize on");
-                }
-                return false;
-            }
-            qCWarning(lcShellEngine) << "Skipping PanelWindow: no screen available "
-                                     << "(neither panel.screen nor screenProvider.primary())";
-            continue;
-        }
-        const QSize screenSize = targetScreen->size();
-        const bool horizontal = (panel->edge() == PanelWindow::Top || panel->edge() == PanelWindow::Bottom);
-        const PhosphorLayer::Anchor primaryAnchor = edgeToAnchor(panel->edge());
-
-        PhosphorLayer::Anchors anchors;
-        QMargins layerMargins = panel->margins();
-        QSize panelSize;
-        // Surface-axis thickness includes the shadow strip; the
-        // exclusiveZone advertised to the compositor stays at the
-        // VISIBLE thickness so other windows don't reserve the
-        // shadow space. The shader is responsible for rendering the
-        // shadow into the extra strip.
-        const int surfaceThickness = panel->thickness() + panel->shadowSize();
-
-        if (effectiveFill) {
-            if (horizontal) {
-                anchors = primaryAnchor | PhosphorLayer::Anchor::Left | PhosphorLayer::Anchor::Right;
-                panelSize = QSize(screenSize.width(), surfaceThickness);
-            } else {
-                anchors = primaryAnchor | PhosphorLayer::Anchor::Top | PhosphorLayer::Anchor::Bottom;
-                panelSize = QSize(surfaceThickness, screenSize.height());
-            }
-        } else {
-            int length = panel->panelLength();
-            if (length == 0) {
-                // Auto-fit: derive length from the panel's implicit size.
-                //
-                // The user binds implicitWidth (or implicitHeight for vertical
-                // panels) to the content's implicit size — typically a Row/
-                // Column inside the panel:
-                //
-                //     PanelWindow {
-                //         implicitWidth: contentRow.implicitWidth
-                //         Row { id: contentRow; ... }
-                //     }
-                //
-                // We deliberately do NOT measure panel->childrenRect() because
-                // decorative items anchored to the panel (anchors.fill: parent
-                // for a ShaderBackground; anchors.centerIn: parent for a content
-                // Row) make childrenRect depend on panel.width — and we'd be
-                // *setting* panel.width from that measurement. Qt's anchor system
-                // detects the cycle ("Possible anchor loop detected on centerIn")
-                // and freezes the affected anchors, leaving content stuck at
-                // its first-measured position. Using implicitWidth, which the
-                // user binds to a child whose size is independent of the panel,
-                // breaks the cycle.
-                //
-                // Falls back to the QML width/height when implicitWidth is unset
-                // so callers that prefer explicit sizing still work.
-                const qreal implicitLength = horizontal ? panel->implicitWidth() : panel->implicitHeight();
-                if (implicitLength > 0.0) {
-                    length = qMax(1, static_cast<int>(std::ceil(implicitLength)));
-                } else {
-                    length = horizontal ? qMax(1, static_cast<int>(panel->width()))
-                                        : qMax(1, static_cast<int>(panel->height()));
-                }
-            }
-
-            switch (panel->alignment()) {
-            case PanelWindow::Start:
-                if (horizontal) {
-                    anchors = primaryAnchor | PhosphorLayer::Anchor::Left;
-                    panelSize = QSize(length, surfaceThickness);
-                } else {
-                    anchors = primaryAnchor | PhosphorLayer::Anchor::Top;
-                    panelSize = QSize(surfaceThickness, length);
-                }
-                break;
-            case PanelWindow::End:
-                if (horizontal) {
-                    anchors = primaryAnchor | PhosphorLayer::Anchor::Right;
-                    panelSize = QSize(length, surfaceThickness);
-                } else {
-                    anchors = primaryAnchor | PhosphorLayer::Anchor::Bottom;
-                    panelSize = QSize(surfaceThickness, length);
-                }
-                break;
-            case PanelWindow::Center:
-                if (horizontal) {
-                    anchors = primaryAnchor | PhosphorLayer::Anchor::Left | PhosphorLayer::Anchor::Right;
-                    const int margin = (screenSize.width() - length) / 2;
-                    layerMargins.setLeft(qMax(layerMargins.left(), margin));
-                    layerMargins.setRight(qMax(layerMargins.right(), margin));
-                    panelSize = QSize(length, surfaceThickness);
-                } else {
-                    anchors = primaryAnchor | PhosphorLayer::Anchor::Top | PhosphorLayer::Anchor::Bottom;
-                    const int margin = (screenSize.height() - length) / 2;
-                    layerMargins.setTop(qMax(layerMargins.top(), margin));
-                    layerMargins.setBottom(qMax(layerMargins.bottom(), margin));
-                    panelSize = QSize(surfaceThickness, length);
-                }
-                break;
-            case PanelWindow::Fill:
-                break;
-            }
-        }
-
-        PhosphorLayer::Role role;
-        role = role.withAnchors(anchors).withScopePrefix(m_deps.shellName);
-        const auto panelKeyboard = [panel] {
-            return panel->keyboardFocus() == PanelWindow::Exclusive ? PhosphorLayer::KeyboardInteractivity::Exclusive
-                : panel->keyboardFocus() == PanelWindow::OnDemand   ? PhosphorLayer::KeyboardInteractivity::OnDemand
-                                                                    : PhosphorLayer::KeyboardInteractivity::None;
-        };
-        role = role.withKeyboard(panelKeyboard());
-
-        switch (panel->panelLayer()) {
-        case PanelWindow::LayerBackground:
-            role = role.withLayer(PhosphorLayer::Layer::Background);
-            break;
-        case PanelWindow::LayerBottom:
-            role = role.withLayer(PhosphorLayer::Layer::Bottom);
-            break;
-        case PanelWindow::LayerTop:
-            role = role.withLayer(PhosphorLayer::Layer::Top);
-            break;
-        case PanelWindow::LayerOverlay:
-            role = role.withLayer(PhosphorLayer::Layer::Overlay);
-            break;
-        }
-
-        if (panel->panelLayer() == PanelWindow::LayerOverlay) {
-            // Role::isValid REJECTS an Overlay that reserves or respects a
-            // zone, and the factory refuses to create on an invalid role, so
-            // every branch below would make an overlay panel fail outright.
-            // exclusiveZoneEnabled defaults to TRUE, so testing it alone
-            // would warn for every overlay panel that never asked for
-            // anything. Warn only for a requested reservation.
-            const bool wouldHaveReserved =
-                panel->exclusiveZone() >= 0 || (effectiveFill && panel->exclusiveZoneEnabled());
-            if (wouldHaveReserved) {
-                qCWarning(lcShellEngine)
-                    << "PanelWindow asks for an exclusive zone on the Overlay layer, which cannot reserve one;"
-                    << "ignoring the zone request";
-            }
-            role = role.withExclusiveZone(-1);
-        } else if (panel->panelLayer() == PanelWindow::LayerBackground && !panel->exclusiveZoneEnabled()) {
-            role = role.withExclusiveZone(-1);
-        } else if (effectiveFill && panel->exclusiveZoneEnabled()) {
-            role = role.withExclusiveZone(panel->thickness());
-        } else if (panel->exclusiveZone() >= 0) {
-            role = role.withExclusiveZone(panel->exclusiveZone());
-        } else {
-            role = role.withExclusiveZone(0);
-        }
-
-        panel->setWidth(panelSize.width());
-        panel->setHeight(panelSize.height());
-
-        // Detach panel from its QML parent BEFORE wrapping in unique_ptr.
-        // findChildren returned panel through its QObject parent chain, so
-        // both the QML root AND the unique_ptr would otherwise own it; if
-        // surfaceFactory->create() returns null below, the unique_ptr
-        // destructs and deletes panel, then m_rootObject.reset() during
-        // teardown would double-free. Surface re-parents panel to its
-        // wrapper QQuickWindow on success.
-        // Order: clear visual parent BEFORE QObject parent so QQuickItem's
-        // visual-parent bookkeeping doesn't observe a transient QObject-
-        // parent mismatch (matches Qt practice elsewhere in the codebase).
-        panel->setParentItem(nullptr);
-        panel->setParent(nullptr);
-
-        // Build the SurfaceConfig FIRST, then atomically transfer ownership.
-        // Constructing cfg before the release keeps panel owned by
-        // m_rootObject across any throwing operations on cfg's other
-        // fields (role, debugName, etc.) — only the unique_ptr move is
-        // noexcept, so we can pair `release()` and `cfg.contentItem =`
-        // adjacently without an exception window in between.
-        PhosphorLayer::SurfaceConfig cfg;
-        cfg.role = role;
-        cfg.screen = targetScreen;
-        cfg.initialSize = panelSize;
-        cfg.marginsOverride = layerMargins;
-        cfg.debugName = m_deps.shellName + QStringLiteral("-panel");
-
-        // Hand off rootPanel ownership in one noexcept step:
-        // unique_ptr::release returns a raw pointer and clears its source;
-        // the unique_ptr ctor that takes a raw pointer is also noexcept.
-        // No exception can fire between these two lines, so the panel is
-        // never orphaned. For non-rootPanel iterations the release is a
-        // no-op-equivalent because m_rootObject still holds the QML root
-        // (the wrapping Item), not this panel.
-        if (panel == rootPanel) {
-            // m_rootRef tracks the live root via QPointer regardless of
-            // unique_ptr ownership, so we discard the released raw
-            // pointer — explicit (void) silences any [[nodiscard]] from
-            // a hardened C++23 stdlib build.
-            (void)m_rootObject.release();
-        }
-        cfg.contentItem = std::unique_ptr<QQuickItem>(panel);
-
-        // m_surfaces (a vector of unique_ptr) is the single owner — but
-        // the factory does NOT hand back an unparented object. `create`
-        // ends in `parent ? parent : this`, so a null parent parents the
-        // Surface to the FACTORY, and the unique_ptr below would then be a
-        // second owner. That is safe today only because main declares the
-        // factory before the engine, so reverse destruction happens to run
-        // these unique_ptrs first; any reordering makes it a double free.
-        // Detach explicitly right after creation so the unique_ptr really
-        // is the sole owner, rather than relying on declaration order.
-        const bool wasRootPanel = (panel == rootPanel);
-        // Own it immediately. create() parents the Surface to the FACTORY
-        // when the parent argument is null, so the setParent(nullptr) below
-        // detaches it and leaves this unique_ptr the sole owner — do not
-        // delete that line as redundant. Until the surface lands in
-        // m_surfaces the unique_ptr is the only thing that will free it, and
-        // the Failed branch below needs to DESTROY it rather than just stop
-        // referring to it. The surface has already adopted the panel as its
-        // content item, so destroying it takes the panel with it.
-        std::unique_ptr<PhosphorLayer::Surface> ownedSurface(m_deps.surfaceFactory->create(std::move(cfg), nullptr));
-        // The two failures below are NOT the same event and the diagnostics
-        // must not read as though they are: a null factory result never
-        // reached the compositor, while a surface that reaches Failed after
-        // show() has already committed a wl_surface and been rejected. The
-        // first points at configuration, the second at the compositor.
-        bool failedAfterShow = false;
-        if (ownedSurface) {
-            ownedSurface->setParent(nullptr);
-            ownedSurface->show();
-            // AFTER show(), not before. create() only constructs — it never
-            // warms or attaches — so the state is always Constructed on
-            // return and a pre-show check can never see Failed. The
-            // transition happens inside show()'s warm/attach drive, where a
-            // content error or a transport rejection lands.
-            //
-            // reset() rather than abandoning the pointer: the factory owns
-            // whatever it hands back when the parent argument is null, so
-            // simply dropping the local would leave a Failed surface alive
-            // for the process lifetime still holding the panel (and, for a
-            // root panel, the whole QML root) — with m_rootRef non-null, so
-            // the fail-loud branch below would not even fire correctly.
-            if (ownedSurface->state() == PhosphorLayer::Surface::State::Failed) {
-                failedAfterShow = true;
-                ownedSurface.reset();
-            }
-        }
-        if (ownedSurface) {
-            auto* surface = ownedSurface.get();
-            connect(panel, &PanelWindow::keyboardFocusChanged, surface, [surface, panelKeyboard] {
-                surface->setKeyboardInteractivity(panelKeyboard());
-            });
-            m_surfaces.emplace_back(std::move(ownedSurface));
-            // What this panel reserved, for reservedMarginsFor(). The zone
-            // recorded is the Role's, i.e. what was actually advertised —
-            // an Overlay panel that asked for one gets -1 and reserves
-            // nothing, and that is what a popout hanging from it must see.
-            // Record the RESOLVED screen, not the panel's own property. A
-            // panel that leaves `screen` unset is materialized on the primary
-            // output, and storing the unset value would leave a null QPointer
-            // here that never matches a live screen, so reservedMarginsFor()
-            // would report zero margins for a panel that is genuinely
-            // reserving space.
-            m_reserved.push_back(
-                {QPointer<QScreen>(targetScreen), static_cast<int>(panel->edge()), role.exclusiveZone});
-            // The panel is no longer a descendant of the QML root (it was
-            // detached above and handed to the Surface), so record it here
-            // or collectPersistentProperties() cannot see inside it.
-            m_panels.emplace_back(panel);
-            qCDebug(lcShellEngine) << "Created panel surface on edge" << panel->edge() << "alignment"
-                                   << panel->alignment() << "size" << panelSize;
-
-            // Dynamic auto-fit: when panelLength == 0, the panel resizes to
-            // follow content changes (clock text loading, fluctuating CPU%
-            // strings, etc.). The Fill case already spans the screen so it
-            // never needs this; non-zero panelLength is an explicit pin.
-            if (panel->panelLength() == 0 && panel->alignment() != PanelWindow::Fill) {
-                installDynamicAutoFit(panel, surface, screenSize);
-            }
-
-            // Confine pointer input to the visible band. Must run AFTER
-            // show(): setMask is a silent no-op with no platform window
-            // and Qt never re-applies it.
-            installInputRegion(panel, surface);
-        } else {
-            qCWarning(lcShellEngine) << (failedAfterShow
-                                             ? "PanelWindow surface was rejected by the compositor after show()"
-                                             : "PanelWindow surface could not be created at all");
-            // For child panels we soldier on — losing one panel still
-            // leaves a usable shell. For the ROOT panel, the cfg.contentItem
-            // destructor has already deleted the QML root and m_rootRef
-            // QPointer auto-cleared. m_rootObject was released
-            // up-front so there's nothing to roll back, but every later
-            // step (PersistentProperties scan, hot-reload save/restore)
-            // would silently no-op against the null root. Fail loudly
-            // and tear down what we've built so the embedder can react
-            // (retry, fallback, exit) instead of running headless.
-            if (wasRootPanel) {
-                qCCritical(lcShellEngine) << "Root panel surface creation failed — aborting load";
-                m_surfaces.clear();
-                // Keep the two in step. The caller's failure path runs
-                // teardown(), which clears both, but leaving reservations
-                // that describe destroyed surfaces here would bite the first
-                // time this function grows a second failure exit.
-                m_reserved.clear();
-                m_panels.clear();
-                // Report rather than emit. `failed` has to reach the consumer
-                // AFTER teardown, or a handler that synchronously rebuilds
-                // would have its fresh engine destroyed by the teardown that
-                // runs when this returns.
-                if (failureReason) {
-                    *failureReason = failedAfterShow
-                        ? QStringLiteral("The compositor rejected the root PanelWindow's surface")
-                        : QStringLiteral("The root PanelWindow's surface could not be created");
-                }
-                return false;
-            }
+        const MaterializeResult result = materializePanel(panelRef, rootPanel, failureReason);
+        if (result == MaterializeResult::Fatal) {
+            return false;
         }
     }
 
@@ -861,7 +1198,7 @@ void ShellEngine::installInputRegion(PanelWindow* panel, PhosphorLayer::Surface*
     // a QObject child of `window`), but the guard should mean what it says.
     const QPointer<PanelWindow> guardedPanel(panel);
     // Edge is captured BY VALUE, matching the closing comment's contract:
-    // panel geometry is fixed at materialization (installDynamicAutoFit
+    // the anchors of a panel are fixed at materialization (installDynamicAutoFit
     // snapshots the same way). Sampling the live edge/thickness here would
     // let a post-materialization QML write move the input band on the next
     // resize tick while the surface size, anchors and exclusive zone stayed
@@ -990,10 +1327,10 @@ void ShellEngine::installInputRegion(PanelWindow* panel, PhosphorLayer::Surface*
 
     // Deliberately NOT connected to thicknessChanged / edgeChanged.
     //
-    // Those are QML-writable, but nothing else in materializePanels reacts
-    // to them after the fact: the surface size, the anchors, the exclusive
-    // zone and the auto-fit's captured screen size are all computed once,
-    // here, and never recomputed. Tracking them in the input region alone
+    // Those are QML-writable, but a write does not reach the surface by
+    // itself. The anchors are computed once, at materialization. The size,
+    // the margins and the exclusive zone are computed there and again at each
+    // screen sync (applyPanelGeometry). Tracking them in the input region alone
     // would produce a surface whose clickable band disagrees with its own
     // geometry — and for an edge change it is strictly worse than doing
     // nothing, because the band would move to the opposite side of a
@@ -1001,12 +1338,15 @@ void ShellEngine::installInputRegion(PanelWindow* panel, PhosphorLayer::Surface*
     // unclickable and the shadow strip as the only live area. That is the
     // bug this function exists to fix, inverted.
     //
-    // Panel geometry is fixed at materialization. If it ever needs to be
-    // live, the whole surface has to be re-materialized (size, anchors,
+    // The edge of a panel is fixed at materialization. If it ever needs to
+    // be live, the whole surface has to be re-materialized (size, anchors,
     // exclusive zone, margins, and mask together), not just this one piece.
+    // A new thickness reaches the surface at the next screen sync, and the
+    // resize that follows applies the mask again through the connections
+    // above.
 }
 
-void ShellEngine::installDynamicAutoFit(PanelWindow* panel, PhosphorLayer::Surface* surface, QSize screenSize)
+void ShellEngine::installDynamicAutoFit(PanelWindow* panel, PhosphorLayer::Surface* surface, QScreen* screen)
 {
     // Re-derive the auto-fit length and (for Center alignment) margins each
     // time the panel's implicit size changes — i.e. when whatever the user
@@ -1028,11 +1368,15 @@ void ShellEngine::installDynamicAutoFit(PanelWindow* panel, PhosphorLayer::Surfa
     const QMargins userMargins = panel->margins();
     const bool horizontal = (edge == PanelWindow::Top || edge == PanelWindow::Bottom);
 
-    auto resize = [panel, surface, horizontal, alignment, surfaceThickness, userMargins, screenSize]() {
+    // The size of the output is read at each call, not captured: a mode
+    // change moves it, and the centering margins must follow.
+    auto resize = [panel, surface, horizontal, alignment, surfaceThickness, userMargins,
+                   screen = QPointer<QScreen>(screen)]() {
         auto* window = surface->window();
-        if (!window) {
+        if (!window || !screen) {
             return;
         }
+        const QSize screenSize = screen->size();
         auto* handle = surface->transport();
         if (!handle) {
             return;

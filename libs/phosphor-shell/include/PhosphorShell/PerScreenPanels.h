@@ -15,7 +15,10 @@
 #include <QList>
 #include <QPointer>
 #include <QQmlComponent>
+#include <QQmlContext>
 #include <QQuickItem>
+#include <QScreen>
+#include <QVariantMap>
 
 namespace PhosphorShell {
 
@@ -51,8 +54,8 @@ namespace PhosphorShell {
  *  - Whatever creates an instance must NOT also claim the right to
  *    destroy it. `Repeater` deletes its delegates on model reset, and
  *    `ScreenModel` resets on every hotplug — about 100 ms before
- *    ShellEngine's debounced reload. The Surface holds its content item
- *    by raw pointer, so a delegate deleted out from under it dangles.
+ *    ShellEngine's debounced screen sync. The Surface holds its content
+ *    item by raw pointer, so a delegate deleted out from under it dangles.
  *    `PerScreen` and `Variants` both `destroy()` / `deleteLater()` what
  *    they built, for the same reason.
  *
@@ -66,15 +69,18 @@ namespace PhosphorShell {
  * remains the right tool for per-monitor WINDOWS (wallpaper, OSD); this
  * is the right tool for per-monitor PANELS.
  *
- * ## One-shot by design
+ * ## It follows the model, and it destroys only what nobody adopted
  *
- * The screen set is read once, at `componentComplete`. Topology changes
- * are NOT tracked here, because ShellEngine already responds to them by
- * tearing down and rebuilding the whole engine (debounced 100 ms), which
- * re-runs this enumeration against the new screen set. Reacting to model
- * changes as well would create duplicate panels in the window between the
- * model reset and the reload. Tracking a live model would also mean
- * destroying instances, which is exactly what this type must not do.
+ * The delegate and the model are read once, at `componentComplete`. After
+ * that the type follows the model: a new row gets an instance, and a row
+ * whose data changed gets a fresh `modelData`. ShellEngine gives each new
+ * panel a surface in its screen sync, with no reload of the shell.
+ *
+ * Rows are matched to instances by the output of the `screen` role. When a
+ * row goes away, an instance that is still a child of this item was never
+ * adopted and is deleted here. An adopted instance belongs to its Surface,
+ * and ShellEngine removes it together with the output. A model with no
+ * `screen` role cannot be matched, so its instances stay as first built.
  *
  * Each instance is created in a context exposing `modelData` — a map of
  * the model's role names to their values for that row (`screen`, `name`,
@@ -119,21 +125,37 @@ protected:
     void componentComplete() override;
 
 private:
+    struct RowData
+    {
+        QVariantMap modelData;
+        QScreen* screen = nullptr;
+        bool hasScreenRole = false;
+    };
     void build();
+    [[nodiscard]] RowData readRow(int row) const;
+    bool createRow(int row);
+    /// Bring the instances in step with the model: drop, refresh, create.
+    void syncWithModel();
+    /// Drop the rows of instances that are gone (the engine removes an
+    /// adopted instance with its output) and report the new count.
+    void pruneDeadInstances();
     /// Warn when a property that only matters before build() is written
-    /// after it. Enumeration is one-shot, so such a write is silently inert.
+    /// after it. Both are read once, so such a write is silently inert.
     void warnIfAlreadyBuilt(const char* property) const;
 
     QPointer<QAbstractListModel> m_model;
     QPointer<QQmlComponent> m_delegate;
-    // Latches in build(), unconditionally, so the one-shot contract holds
-    // even when a build produced nothing.
+    // Latches in build(), unconditionally, so build() runs once even when
+    // it produced nothing.
     bool m_built = false;
-    // QPointer rows: an instance leaves this list's control the moment
-    // ShellEngine detaches it, and the Surface that adopts it may outlive
-    // or predecease us. Nothing here ever deletes an instance — the
-    // pointers exist so `count` and tests can observe what was built.
+    // One row for each instance, in four index-aligned lists. QPointer
+    // rows: an instance leaves this item's control the moment ShellEngine
+    // detaches it, and the Surface that adopts it may outlive or predecease
+    // us. Only an instance that is still our child is ever deleted here.
     QList<QPointer<QObject>> m_instances;
+    QList<QPointer<QScreen>> m_instanceScreens;
+    QList<QPointer<QQmlContext>> m_instanceContexts;
+    QList<QVariantMap> m_instanceData;
 };
 
 } // namespace PhosphorShell

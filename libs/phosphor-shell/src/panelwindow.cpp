@@ -224,11 +224,10 @@ QScreen* PanelWindow::screen() const
 void PanelWindow::setScreen(QScreen* screen)
 {
     // The member is a QPointer, so an unplugged output nulls it WITHOUT this
-    // setter running and without screenChanged. The engine rebuilds the whole
-    // shell on a topology change, so nothing observes the gap today, and
-    // emitting from a QPointer's silent clear is not possible without
-    // watching every screen. The property is documented as read-once at
-    // materialization for that reason; see the header.
+    // setter running and without screenChanged. Emitting from a QPointer's
+    // silent clear is not possible without watching every screen. The engine
+    // removes a per-screen panel with its output, so the property is
+    // documented as read-once at materialization; see the header.
     if (m_screen == screen) {
         return;
     }
@@ -332,6 +331,20 @@ void PanelWindow::setKeyboardFocus(KeyboardFocus focus)
     }
     m_keyboardFocus = focus;
     Q_EMIT keyboardFocusChanged();
+}
+
+bool PanelWindow::mapped() const
+{
+    return m_mapped;
+}
+
+void PanelWindow::setMapped(bool mapped)
+{
+    if (m_mapped == mapped) {
+        return;
+    }
+    m_mapped = mapped;
+    Q_EMIT mappedChanged();
 }
 
 } // namespace PhosphorShell

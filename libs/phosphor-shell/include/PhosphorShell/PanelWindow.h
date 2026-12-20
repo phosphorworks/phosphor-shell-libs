@@ -102,9 +102,9 @@ class PHOSPHORSHELL_EXPORT PanelWindow : public QQuickItem
     ///
     /// READ ONCE, at materialization. The notify fires on an explicit write,
     /// but the member is a guarded pointer and an unplugged output clears it
-    /// silently, so a binding on this property can go stale. Nothing observes
-    /// that today because a topology change rebuilds the whole shell, which
-    /// is the supported way this value ever changes.
+    /// silently, so a binding on this property can go stale. The engine
+    /// removes the surface of a per-screen panel when its output goes away,
+    /// and the panel goes with it.
     Q_PROPERTY(QScreen* screen READ screen WRITE setScreen NOTIFY screenChanged)
     // `panelLayer` rather than `layer` — QQuickItem already exposes a
     // FINAL `layer` group property (the cached-rendering layer accessed
@@ -128,6 +128,17 @@ class PHOSPHORSHELL_EXPORT PanelWindow : public QQuickItem
     // Popups attached to the panel get their own xdg_popup grab and
     // can receive keyboard input independently of this setting.
     Q_PROPERTY(KeyboardFocus keyboardFocus READ keyboardFocus WRITE setKeyboardFocus NOTIFY keyboardFocusChanged)
+    /// Whether the panel has a surface on the compositor. Default true.
+    ///
+    /// A panel that starts with `mapped: false` gets no surface at all: no
+    /// window, no wl_surface and no buffers. The engine gives it one when the
+    /// property first becomes true. After that, false hides the surface and
+    /// true shows it again.
+    ///
+    /// Use it for a surface that is rarely open, such as a full-screen
+    /// overlay: a mapped surface holds its buffers for as long as it is
+    /// mapped, even when it draws nothing.
+    Q_PROPERTY(bool mapped READ mapped WRITE setMapped NOTIFY mappedChanged)
 
 public:
     enum Edge {
@@ -204,12 +215,13 @@ public:
     /// Note WHICH of the two inputs a caller should expect to be live.
     /// `interactiveThickness` is designed to change after materialization
     /// (the bar's socket animates it) and ShellEngine re-applies the input
-    /// region when it does. `thickness` is not: the surface size, anchors
-    /// and exclusive zone are all fixed at materialization, so a panel that
-    /// changes `thickness` afterwards is already inconsistent with its own
-    /// surface, and the depth this returns will follow the new value on the
-    /// next re-apply. Treat a post-materialization `thickness` write as
-    /// unsupported rather than as a supported live property.
+    /// region when it does. `thickness` is not live in that way: the engine
+    /// computes the surface size and the exclusive zone at materialization
+    /// and again at each screen sync, so a new `thickness` reaches the
+    /// surface only with the next screen change (a panel that binds it to
+    /// the size of its output is the supported case). Until then the depth
+    /// this returns is ahead of the surface. The anchors never follow: treat
+    /// a post-materialization `edge` or `alignment` write as unsupported.
     [[nodiscard]] int effectiveInputThickness() const;
 
     [[nodiscard]] QVariant inputRegion() const;
@@ -254,6 +266,9 @@ public:
     [[nodiscard]] KeyboardFocus keyboardFocus() const;
     void setKeyboardFocus(KeyboardFocus focus);
 
+    [[nodiscard]] bool mapped() const;
+    void setMapped(bool mapped);
+
 Q_SIGNALS:
     void edgeChanged();
     void thicknessChanged();
@@ -269,6 +284,7 @@ Q_SIGNALS:
     void panelLengthChanged();
     void marginsChanged();
     void keyboardFocusChanged();
+    void mappedChanged();
 
 private:
     Edge m_edge = Top;
@@ -295,6 +311,7 @@ private:
     int m_panelLength = -1;
     QMargins m_margins;
     KeyboardFocus m_keyboardFocus = None;
+    bool m_mapped = true;
 };
 
 } // namespace PhosphorShell
