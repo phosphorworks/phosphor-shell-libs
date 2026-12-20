@@ -72,7 +72,11 @@ AppearanceLibrary::AppearanceLibrary(PhosphorTheme::AppearanceStore* store, cons
         // m_schemeKey stays, so the same wallpaper and setting do not run
         // again. Without matugen roles, the wallpaper palette is a ramp of
         // the wallpaper colors.
-        if (!m_schemeKey.startsWith(path + u'\n'))
+        // Only the run in flight can fail: a run that a change of the key
+        // ended was cancelled, and its signals do not come.
+        Q_UNUSED(path)
+        const QString key = std::exchange(m_runKey, QString());
+        if (key.isEmpty() || key != m_schemeKey)
             return;
         auto next = m_store->values();
         next[QStringLiteral("wallpaperPalette")] = QVariantMap{};
@@ -81,14 +85,28 @@ AppearanceLibrary::AppearanceLibrary(PhosphorTheme::AppearanceStore* store, cons
     });
     refreshWallpaperScheme();
 }
-AppearanceLibrary::~AppearanceLibrary() = default;
+AppearanceLibrary::~AppearanceLibrary()
+{
+    // The runner ends a run in flight when it is destroyed, after the members
+    // that its handlers read. Its signals must not reach this object then.
+    m_matugen->disconnect(this);
+}
+void AppearanceLibrary::dropSchemeWork()
+{
+    m_schemeKey.clear();
+    m_runKey.clear();
+    ++m_schemeGeneration;
+    m_matugen->cancel();
+}
 void AppearanceLibrary::refreshWallpaperScheme()
 {
     using namespace PhosphorTheme;
     const auto values = m_store->values();
     const QString path = WallpaperScheme::primaryWallpaper(values);
-    if (path.isEmpty())
+    if (path.isEmpty()) {
+        dropSchemeWork();
         return;
+    }
     // The palette of matugen is made for the wallpaper palette only. The
     // traits (the luminance, for glass) are made for every palette.
     const QString setting = values.value(QStringLiteral("wallpaperScheme")).toString();
@@ -97,14 +115,19 @@ void AppearanceLibrary::refreshWallpaperScheme()
     const bool paletteCurrent = stored.value(QStringLiteral("path")).toString() == path
         && stored.value(QStringLiteral("scheme")).toString() == setting;
     const bool traitsCurrent = WallpaperScheme::backdropLuminance(values) >= 0;
-    if ((paletteCurrent || !wantPalette) && traitsCurrent)
+    if ((paletteCurrent || !wantPalette) && traitsCurrent) {
+        // Nothing to make: work for another wallpaper or setting (a preview
+        // that was discarded, say) ends, and a later choice of it runs again.
+        dropSchemeWork();
         return;
+    }
     const bool runMatugen = wantPalette && !paletteCurrent;
     const QString key = path + u'\n' + (runMatugen ? setting : QString());
     if (key == m_schemeKey)
         return;
+    dropSchemeWork();
     m_schemeKey = key;
-    const auto generation = ++m_schemeGeneration;
+    const auto generation = m_schemeGeneration;
     QPointer<AppearanceLibrary> guard(this);
     QThreadPool::globalInstance()->start([guard, generation, path, setting, runMatugen] {
         const auto details = inspectImage(path);
@@ -123,10 +146,15 @@ void AppearanceLibrary::refreshWallpaperScheme()
                     if (!guard->m_store->setValues(next))
                         guard->fail(guard->m_store->error());
                 }
-                if (!runMatugen)
+                if (!runMatugen) {
+                    // The traits are made, so a later loss of them runs again.
+                    if (generation == guard->m_schemeGeneration)
+                        guard->m_schemeKey.clear();
                     return;
+                }
                 guard->m_matugen->setType(
                     WallpaperScheme::resolveType(setting, details.value(QStringLiteral("colorfulness")).toDouble()));
+                guard->m_runKey = guard->m_schemeKey;
                 guard->m_matugen->run(path);
             },
             Qt::QueuedConnection);
@@ -138,7 +166,9 @@ void AppearanceLibrary::applyWallpaperScheme(const QVariantMap& modes, const QSt
     const QString wallpaper = PhosphorTheme::WallpaperScheme::primaryWallpaper(next);
     const QString setting = next.value(QStringLiteral("wallpaperScheme")).toString();
     // A result for a wallpaper or a setting that changed meanwhile is old.
-    if (QFileInfo(wallpaper).absoluteFilePath() != path || m_schemeKey != wallpaper + u'\n' + setting)
+    const QString key = std::exchange(m_runKey, QString());
+    if (key.isEmpty() || key != m_schemeKey || key != wallpaper + u'\n' + setting
+        || QFileInfo(wallpaper).absoluteFilePath() != path)
         return;
     next[QStringLiteral("wallpaperPalette")] =
         QVariantMap{{QStringLiteral("dark"), hexTokens(modes.value(QStringLiteral("dark")).toMap())},

@@ -31,6 +31,10 @@ struct PHOSPHORTHEME_EXPORT ShellPalette
     static ShellPalette fromRoles(const QVariantMap& roles, const QString& palette, const QString& material);
     static ShellPalette fromSettings(const QVariantMap& settings);
     static QString brandStopName(int index);
+    // True when text on `ground` is dark: its WCAG luminance is 0.5 or more.
+    // Phosphor.Design's Theme decides `dark` from the background role with
+    // the same test.
+    static bool isLightGround(const QColor& ground);
     // `tokens` with the four brand_stop_N that it does not have: primary,
     // secondary, tertiary and source_color, readable on its grounds. The
     // spectrum of a palette is a part of the palette.

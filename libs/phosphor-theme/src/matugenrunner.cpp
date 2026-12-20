@@ -116,6 +116,20 @@ QVariantMap parseNestedColorsObject(const QJsonObject& colors, const QString& mo
     return out;
 }
 
+// The tokens of one mode, only from data of that mode: a token without it is
+// left out, with no fallback to another mode.
+QVariantMap parseModeOnly(const QJsonObject& colors, const QString& mode)
+{
+    QVariantMap out;
+    for (auto it = colors.constBegin(); it != colors.constEnd(); ++it) {
+        const auto color = it.value().toObject().value(mode).toObject().value(QLatin1String("color"));
+        const QColor c(color.toString());
+        if (color.isString() && c.isValid())
+            out.insert(it.key(), c);
+    }
+    return out;
+}
+
 } // namespace
 
 MatugenRunner::MatugenRunner(QObject* parent)
@@ -244,7 +258,11 @@ void MatugenRunner::run(const QString& wallpaperPath)
     // message. That's better than silently falling back to an
     // undocumented schema.
     QStringList args;
-    args << QStringLiteral("image") << absolutePath << QStringLiteral("--json") << QStringLiteral("hex");
+    // `--dry-run` keeps matugen to the JSON: without it, matugen also
+    // renders the templates of the user's own matugen config, sets the
+    // wallpaper and runs its hooks, for a wallpaper that is only a preview.
+    args << QStringLiteral("image") << absolutePath << QStringLiteral("--json") << QStringLiteral("hex")
+         << QStringLiteral("--dry-run");
     if (!m_prefer.isEmpty()) {
         args << QStringLiteral("--prefer") << m_prefer;
     }
@@ -383,12 +401,30 @@ QVariantMap MatugenRunner::parseMatugenJson(const QByteArray& json, const QStrin
 
 QVariantMap MatugenRunner::parseMatugenModes(const QByteArray& json) const
 {
-    const auto dark = parseMatugenJson(json, QStringLiteral("dark"));
-    const auto light = parseMatugenJson(json, QStringLiteral("light"));
-    if (dark.isEmpty() || light.isEmpty()) {
+    // Both modes come from data of that mode: the per-token shape of v4+
+    // (`colors.<token>.<mode>.color`) or the mode maps of v3
+    // (`colors.<mode>.<token>`). Single-mode output has no light mode, and
+    // its dark grounds must not pass as one.
+    QJsonParseError err{};
+    const auto doc = QJsonDocument::fromJson(json, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject())
         return {};
+    const auto root = doc.object();
+    const auto colors = root.value(QLatin1String("colors")).toObject();
+    const auto modeMaps = colors.isEmpty() ? root : colors;
+    QVariantMap modes;
+    for (const QString& mode : {QStringLiteral("dark"), QStringLiteral("light")}) {
+        QVariantMap tokens = modeMaps.value(mode).isObject() ? parseFlatColorsObject(modeMaps.value(mode).toObject())
+                                                             : parseModeOnly(colors, mode);
+        if (tokens.isEmpty())
+            return {};
+        modes.insert(mode, tokens);
     }
-    return {{QStringLiteral("dark"), dark}, {QStringLiteral("light"), light}};
+    // Each mode has the same tokens: a token that one mode lacks is not a
+    // whole scheme.
+    if (modes.value(QStringLiteral("dark")).toMap().keys() != modes.value(QStringLiteral("light")).toMap().keys())
+        return {};
+    return modes;
 }
 
 void MatugenRunner::teardownProcess()
@@ -400,6 +436,9 @@ void MatugenRunner::teardownProcess()
     if (!m_process) {
         return;
     }
+    // The run ends with no signal: the owner of this runner may be half
+    // destroyed, and waitForFinished() would emit failed() into it.
+    m_process->disconnect(this);
     if (m_process->state() != QProcess::NotRunning) {
         m_process->terminate();
         if (!m_process->waitForFinished(500)) {

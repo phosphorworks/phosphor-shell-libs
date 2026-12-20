@@ -74,7 +74,7 @@ public:
     static QVariantMap inspectImage(const QString& path);
     // The runner that makes the wallpaper palette. A host or a test can set
     // its binary.
-    PhosphorTheme::MatugenRunner& matugen() const
+    PhosphorTheme::MatugenRunner& matugen()
     {
         return *m_matugen;
     }
@@ -111,6 +111,11 @@ private:
     // The wallpaper and the scheme setting of the work in flight, or of the
     // last work that failed, so a failure does not run again on each change.
     QString m_schemeKey;
+    // The key that the matugen run in flight started with. Only its result
+    // counts, and only while it is still m_schemeKey.
+    QString m_runKey;
     quint64 m_schemeGeneration = 0;
+    // Ends the work in flight: its decode and its matugen run do not count.
+    void dropSchemeWork();
 };
 }

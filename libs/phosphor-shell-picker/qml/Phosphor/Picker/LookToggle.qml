@@ -49,7 +49,7 @@ RowLayout {
             height: 20
             radius: 10
             color: toggle.checked ? Qt.alpha(Appearance.accent, 0.5) : Appearance.recess
-            border.color: toggle.visualFocus ? Appearance.text : Appearance.outline
+            border.color: toggle.visualFocus ? Appearance.focus : Appearance.outline
             Rectangle {
                 x: toggle.checked ? 18 : 3
                 y: 3

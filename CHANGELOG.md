@@ -27,6 +27,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   Style page has the scheme type, the surface tint and a "follow the theme" focus choice.
 - phosphor-theme: `Appearance.wallpaperStops()` and `Appearance.primaryWallpaper` give the colors that the shell takes
   from a wallpaper. The swatches of the picker show them.
+- phosphor-theme: `AppearanceStore` has `light`, `primaryWallpaper`, `wallpaperSchemes` and `surfaceTints`. The roles
+  give their mode in a `dark` key. `roles` changes, and `rolesChanged` comes, only when a role changes, so a setting
+  that is not a color costs about half as much.
+- phosphor-theme: `Appearance.focus` and `Appearance.target` are the focus ring and the drop target. A host binds them
+  to Phosphor.Design's `Theme.focus` and `Theme.target`, so the focus choice reaches the shell's own focus rings.
 
 ### Changed
 
@@ -39,9 +44,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   stops of its own roles.
 - The surfaces show errors, attention, caps lock and battery states in `Appearance.danger`, `warning` and
   `success`, not in a stop of the spectrum or a fixed color.
+- phosphor-theme: a bad value in the settings file takes its default, and the other values stay. matugen's own
+  spelling of a scheme type, such as `scheme-tonal-spot`, counts. A file that is not a settings document is not
+  overwritten until it is readable again or gone.
 
 ### Fixed
 
+- phosphor-theme: `MatugenRunner` runs matugen with `--dry-run`, so matugen does not render the templates of the
+  user's matugen config, set the wallpaper or run its hooks.
+- phosphor-shell-picker: a change of the wallpaper or of the scheme setting ends the matugen run in flight, so an old
+  result cannot pass as the new one, and a discarded preview runs again when it is chosen again. The library no
+  longer handles a signal of the runner while it is destroyed.
+- phosphor-theme: the roles of matugen count only for the wallpaper and the scheme setting that made them. A light
+  mode is no longer made from dark tokens. The wallpaper palette and traits no longer make a preview dirty.
 - phosphor-shell: `ShellEngine` no longer rebuilds the QML engine when a screen changes. Each mode change, scale
   change and hotplug tore the whole shell down and built it again, which dropped every open surface and left the
   process larger each time. The engine now syncs the panels with the screens and emits `screensSynced()`: a panel

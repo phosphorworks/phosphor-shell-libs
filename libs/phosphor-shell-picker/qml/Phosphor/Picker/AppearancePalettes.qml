@@ -145,7 +145,7 @@ Item {
                     background: Rectangle {
                         radius: Math.max(8, Appearance.radius * .55)
                         color: tile.selected ? Qt.alpha(Appearance.accent, .13) : Qt.alpha(Appearance.card, .28)
-                        border.color: tile.visualFocus ? Appearance.text : tile.selected ? Appearance.accent : Appearance.outline
+                        border.color: tile.visualFocus ? Appearance.focus : tile.selected ? Appearance.accent : Appearance.outline
                     }
                     contentItem: Item {
                         Row {

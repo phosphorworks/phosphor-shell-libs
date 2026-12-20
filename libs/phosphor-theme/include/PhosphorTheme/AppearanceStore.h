@@ -4,6 +4,7 @@
 
 #include <PhosphorTheme/phosphortheme_export.h>
 #include <QObject>
+#include <QStringList>
 #include <QVariantMap>
 #include <QUrl>
 #include <QtQmlIntegration/qqmlintegration.h>
@@ -26,10 +27,21 @@ class PHOSPHORTHEME_EXPORT AppearanceStore : public QObject
     /// The one source of the shell colors: the roles of Material and the
     /// four brand_stop_N (ShellPalette::roles). A host gives this map to
     /// Phosphor.Design's Theme.palette, and `palette` is a view of it.
-    Q_PROPERTY(QVariantMap roles READ roles NOTIFY changed)
+    /// It changes only when a role changes, so a setting that does not touch
+    /// the colors does not make the theme compute them again.
+    Q_PROPERTY(QVariantMap roles READ roles NOTIFY rolesChanged)
+    /// True when the roles are of the light mode: the opposite of their
+    /// "dark" key, which Phosphor.Design's Theme.dark follows too.
+    Q_PROPERTY(bool light READ light NOTIFY rolesChanged)
     /// The mean luminance of the wallpaper behind the shell, 0 to 1, or -1
     /// when it is not known: Phosphor.Design's Theme.backdropLuminance.
-    Q_PROPERTY(double backdropLuminance READ backdropLuminance NOTIFY changed)
+    Q_PROPERTY(double backdropLuminance READ backdropLuminance NOTIFY backdropLuminanceChanged)
+    /// The wallpaper that the wallpaper palette follows
+    /// (WallpaperScheme::primaryWallpaper), or an empty string.
+    Q_PROPERTY(QString primaryWallpaper READ primaryWallpaper NOTIFY primaryWallpaperChanged)
+    /// The choices of the wallpaperScheme and surfaceTint settings.
+    Q_PROPERTY(QStringList wallpaperSchemes READ wallpaperSchemes CONSTANT)
+    Q_PROPERTY(QStringList surfaceTints READ surfaceTints CONSTANT)
     Q_PROPERTY(bool editing READ editing NOTIFY changed)
     Q_PROPERTY(bool dirty READ dirty NOTIFY changed)
 public:
@@ -64,10 +76,9 @@ public:
     {
         return m_editing;
     }
-    bool dirty() const
-    {
-        return m_editing && m_values != m_saved;
-    }
+    /// True when the preview has a change of the user. The wallpaper palette
+    /// and traits that the app makes in the background are not one.
+    bool dirty() const;
     Q_INVOKABLE bool beginPreview();
     Q_INVOKABLE bool applyPreview();
     Q_INVOKABLE void revertPreview();
@@ -78,7 +89,11 @@ public:
     QString currentPreset() const;
     QVariantMap palette() const;
     QVariantMap roles() const;
+    bool light() const;
     double backdropLuminance() const;
+    QString primaryWallpaper() const;
+    static QStringList wallpaperSchemes();
+    static QStringList surfaceTints();
     Q_INVOKABLE QVariantMap paletteFor(const QVariantMap& settings) const;
     Q_INVOKABLE bool setValue(const QString& key, const QVariant& value);
     Q_INVOKABLE bool setLibraryPalette(const QString& name, const QVariantMap& tokens);
@@ -92,21 +107,36 @@ public:
 Q_SIGNALS:
     void changed();
     void geometryChanged();
+    void rolesChanged();
+    void backdropLuminanceChanged();
+    void primaryWallpaperChanged();
     void errorChanged();
 
 private:
     explicit AppearanceStore(QObject* parent = nullptr);
     static QVariantMap presetValues(const QString& preset);
+    // Reads a settings document into `result`. A value that is not valid
+    // takes its default. False when the document is not a settings document.
+    static bool readDocument(const QByteArray& bytes, QVariantMap& result);
     bool write(const QVariantMap& values);
     bool writeDocument(const QString& path, const QVariantMap& values);
     void publish(const QVariantMap& values);
+    // Computes the values that come from the settings, and tells when each
+    // one changes.
+    void refreshDerived();
     bool commit(const QVariantMap& values);
     bool fail(const QString& error);
     QString m_path;
     QString m_error;
     QVariantMap m_values;
     QVariantMap m_saved;
+    QVariantMap m_roles;
+    bool m_light = false;
+    double m_backdropLuminance = -1;
+    QString m_primaryWallpaper;
     bool m_editing = false;
+    // The file exists but is not a settings document: it is not overwritten.
+    bool m_unreadable = false;
     std::unique_ptr<QLockFile> m_previewLock;
 };
 }

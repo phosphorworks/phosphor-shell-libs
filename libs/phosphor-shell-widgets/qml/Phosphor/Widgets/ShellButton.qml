@@ -20,7 +20,7 @@ Button {
         radius: root.cornerRadius
         color: root.highlighted || root.down ? Qt.alpha(Appearance.accent, 0.28) : root.hovered ? Qt.alpha(Appearance.text, 0.12) : root.flat ? "transparent" : Appearance.card
         border.width: root.flat && !root.outlined && !root.visualFocus ? 0 : 1
-        border.color: root.visualFocus ? Appearance.text : Appearance.outline
+        border.color: root.visualFocus ? Appearance.focus : Appearance.outline
     }
     contentItem: Item {
         implicitWidth: labelRow.implicitWidth

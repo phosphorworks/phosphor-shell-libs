@@ -210,7 +210,7 @@ FocusScope {
                 background: Rectangle {
                     radius: 11
                     color: root.controller.page === nav.modelData.id ? Qt.alpha(Appearance.accent, .17) : nav.hovered ? Qt.alpha(Appearance.card, .3) : "transparent"
-                    border.color: nav.visualFocus ? Appearance.text : "transparent"
+                    border.color: nav.visualFocus ? Appearance.focus : "transparent"
                     Rectangle {
                         x: 0
                         y: 13

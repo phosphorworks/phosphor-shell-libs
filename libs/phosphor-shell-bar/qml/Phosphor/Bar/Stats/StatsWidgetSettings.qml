@@ -92,7 +92,7 @@ Column {
                         radius: Appearance.radius * 0.6
                         color: Qt.alpha(Appearance.card, 0.6)
                         border.width: 1
-                        border.color: styleButton.visualFocus ? Appearance.text : Appearance.settings.statsStyle === styleButton.modelData.id ? Appearance.stops[1] : Appearance.outline
+                        border.color: styleButton.visualFocus ? Appearance.focus : Appearance.settings.statsStyle === styleButton.modelData.id ? Appearance.stops[1] : Appearance.outline
                     }
                     contentItem: Column {
                         spacing: 9
@@ -163,7 +163,7 @@ Column {
                         radius: Appearance.radius * 0.45
                         color: Qt.alpha(Appearance.recess, 0.25)
                         border.width: 1
-                        border.color: metricButton.visualFocus ? Appearance.text : Appearance.outline
+                        border.color: metricButton.visualFocus ? Appearance.focus : Appearance.outline
                     }
                     contentItem: RowLayout {
                         spacing: 9

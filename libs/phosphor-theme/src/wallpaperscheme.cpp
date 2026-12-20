@@ -254,8 +254,13 @@ QVariantMap tintGrounds(const QVariantMap& roles, const QString& level)
 
 QColor glassSurface(const QColor& surface, double opacity, double backdropLuminance)
 {
-    if (!surface.isValid() || opacity >= 1 || opacity <= 0) {
+    if (!surface.isValid() || opacity >= 1) {
         return surface;
+    }
+    if (opacity <= 0) {
+        QColor clear = surface;
+        clear.setAlphaF(0);
+        return clear;
     }
     if (backdropLuminance < 0) {
         QColor plain = surface;

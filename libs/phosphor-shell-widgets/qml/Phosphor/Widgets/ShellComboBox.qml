@@ -17,7 +17,7 @@ Basic.ComboBox {
         radius: 7
         color: Appearance.card
         border.width: 1
-        border.color: root.visualFocus ? Appearance.text : Appearance.outline
+        border.color: root.visualFocus ? Appearance.focus : Appearance.outline
     }
     contentItem: Text {
         text: root.displayText

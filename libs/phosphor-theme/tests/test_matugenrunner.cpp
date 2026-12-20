@@ -39,6 +39,8 @@ private Q_SLOTS:
     void setters_onlyEmitOnChange();
     void run_passesTheTypeAndGivesBothModes();
     void run_rejectsAnUnknownType();
+    void modes_needDataOfEachMode();
+    void destroyingARunnerInFlightEmitsNothing();
 };
 
 void TestMatugenRunner::parse_handlesWrappedDarkLight()
@@ -339,6 +341,72 @@ void TestMatugenRunner::run_passesTheTypeAndGivesBothModes()
     const auto type = passed.indexOf(QStringLiteral("--type"));
     QVERIFY(type >= 0);
     QCOMPARE(passed.value(type + 1), QStringLiteral("scheme-neutral"));
+    // matugen gives only its JSON: it does not render the templates of the
+    // user's matugen config, set the wallpaper or run hooks.
+    QVERIFY(passed.contains(QStringLiteral("--dry-run")));
+}
+
+// A light mode must come from light data: single-mode output, or tokens
+// without a light entry, give no modes rather than dark colors as light.
+void TestMatugenRunner::modes_needDataOfEachMode()
+{
+    MatugenRunner r;
+    QVERIFY(r.parseMatugenModes(R"({"colors":{"primary":"#85d2e7","surface":"#101415"}})").isEmpty());
+    QVERIFY(r.parseMatugenModes(R"({"colors":{"primary":{"dark":{"color":"#85d2e7"}},
+        "surface":{"dark":{"color":"#101415"}}}})")
+                .isEmpty());
+    QVERIFY(r.parseMatugenModes(R"({"colors":{"primary":{"dark":{"color":"#85d2e7"},"light":{"color":"#00687a"}},
+        "surface":{"dark":{"color":"#101415"},"default":{"color":"#101415"}}}})")
+                .isEmpty());
+    const auto v3 = r.parseMatugenModes(R"({"colors":{"dark":{"primary":"#85d2e7"},"light":{"primary":"#00687a"}}})");
+    QCOMPARE(v3.value(QStringLiteral("light")).toMap().value(QStringLiteral("primary")).value<QColor>(),
+             QColor(QStringLiteral("#00687a")));
+    const auto v4 = r.parseMatugenModes(
+        R"({"colors":{"primary":{"dark":{"color":"#85d2e7"},"light":{"color":"#00687a"},"default":{"color":"#85d2e7"}}}})");
+    QCOMPARE(v4.value(QStringLiteral("dark")).toMap().value(QStringLiteral("primary")).value<QColor>(),
+             QColor(QStringLiteral("#85d2e7")));
+    QCOMPARE(v4.value(QStringLiteral("light")).toMap().value(QStringLiteral("primary")).value<QColor>(),
+             QColor(QStringLiteral("#00687a")));
+}
+
+// The owner of a runner can be half destroyed when the runner ends its run:
+// the run ends with no signal.
+void TestMatugenRunner::destroyingARunnerInFlightEmitsNothing()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString wallpaper = tmp.filePath(QStringLiteral("w.png"));
+    {
+        QFile f(wallpaper);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("image");
+    }
+    const QString binary = tmp.filePath(QStringLiteral("matugen"));
+    {
+        QFile f(binary);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("#!/bin/sh\nsleep 5\n");
+    }
+    QVERIFY(QFile::setPermissions(binary, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+    int emitted = 0;
+    {
+        MatugenRunner r;
+        r.setMatugenBinary(binary);
+        r.setType(QStringLiteral("tonal-spot"));
+        connect(&r, &MatugenRunner::failed, this, [&emitted] {
+            ++emitted;
+        });
+        connect(&r, &MatugenRunner::schemeReady, this, [&emitted] {
+            ++emitted;
+        });
+        connect(&r, &MatugenRunner::runningChanged, this, [&emitted] {
+            ++emitted;
+        });
+        r.run(wallpaper);
+        QTRY_VERIFY(r.isRunning());
+        emitted = 0;
+    }
+    QCOMPARE(emitted, 0);
 }
 
 void TestMatugenRunner::run_rejectsAnUnknownType()

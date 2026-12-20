@@ -27,7 +27,9 @@ TestCase {
             verify(Qt.colorEqual(Theme[name], token), name + " does not read its token");
         }
         // A role of the appearance wins over the token of the store.
-        for (const name of Object.keys(AppearanceStore.roles))
+        // The roles also give their mode, a bool and not a color.
+        compare(typeof AppearanceStore.roles.dark, "boolean");
+        for (const name of Object.keys(AppearanceStore.roles).filter(name => name !== "dark"))
             verify(Qt.colorEqual(Theme.palette[name], AppearanceStore.roles[name]), name + " is not the role of the appearance");
     }
 

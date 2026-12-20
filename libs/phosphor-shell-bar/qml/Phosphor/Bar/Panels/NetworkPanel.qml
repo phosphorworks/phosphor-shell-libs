@@ -484,7 +484,7 @@ QuickDetailFrame {
                     radius: 3
                     color: autoConnectCheck.checked ? Qt.alpha(Appearance.stops[1], 0.25) : Appearance.recess
                     border.width: 1
-                    border.color: autoConnectCheck.visualFocus ? Appearance.text : Appearance.outline
+                    border.color: autoConnectCheck.visualFocus ? Appearance.focus : Appearance.outline
                     ShellIcon {
                         anchors.centerIn: parent
                         width: 12
@@ -616,7 +616,7 @@ QuickDetailFrame {
                     radius: 3
                     color: hiddenAutoConnectCheck.checked ? Qt.alpha(Appearance.stops[1], 0.25) : Appearance.recess
                     border.width: 1
-                    border.color: hiddenAutoConnectCheck.visualFocus ? Appearance.text : Appearance.outline
+                    border.color: hiddenAutoConnectCheck.visualFocus ? Appearance.focus : Appearance.outline
                     ShellIcon {
                         anchors.centerIn: parent
                         width: 12

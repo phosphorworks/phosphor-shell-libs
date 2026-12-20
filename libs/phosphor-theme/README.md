@@ -68,6 +68,32 @@ render from the built-in palette. `TokenNames::MaterialRoles` lists them.
 The values of the built-in palette are `[roles.dark]` of `palette/phosphor.toml` in the branding repository. A
 palette can hold `MaxPaletteTokens` tokens at most.
 
+## The role map
+
+`AppearanceStore.roles` is the one source of the shell colors. It is a map from a role name to a color, in the mode
+of the current material (dark or light). `ShellPalette::roles()` makes it from the settings. A host gives the same
+map to `Theme.palette` of Phosphor.Design, and the `Theme` and `Appearance` singletons of this module read it.
+
+| Group | Roles |
+|-------|-------|
+| Grounds | `background`, `surface_dim`, `surface`, `surface_bright`, `surface_container_lowest`, `surface_container_low`, `surface_container`, `surface_container_high`, `surface_container_highest`, `surface_variant` |
+| Text | `on_background`, `on_surface`, `on_surface_variant`, `outline` |
+| Accents | `primary`, `on_primary`, `secondary`, `tertiary`, `source_color`, and `error` when the palette has it |
+| Spectrum | `brand_stop_0`, `brand_stop_1`, `brand_stop_2`, `brand_stop_3` |
+| Mode | `dark`, a bool: the mode of the roles. A library palette has no mode, so its background decides it |
+
+The names are the role names of matugen. A palette of matugen keeps all its roles. Phosphor.Design reads the grounds
+for each mode, so that each ground in front is lighter. It makes the focus from `secondary`, the drop target from
+`tertiary` and the status colors from `error` and `primary`. A palette can also give the Phosphor.Design names
+`focus`, `target`, `danger`, `success`, `warning`, `line`, `hover` and `shade`, which replace a role as they
+are. When a palette has no stops, `ShellPalette::withSpectrum()` makes them from `primary`, `secondary`,
+`tertiary` and `source_color`.
+
+`Theme.dark` of Phosphor.Design follows the `dark` key, so that a mid-gray ground keeps the role names of its mode.
+`AppearanceStore.light` is the opposite of the key. The map changes, and `rolesChanged` comes, only when a role
+changes. The roles of matugen count only for the wallpaper (`primaryWallpaper`) and the scheme setting that made
+them. While matugen runs for another wallpaper or setting, the shell uses its own ramp of the wallpaper colors.
+
 ## Use
 
 **C++: load a palette and react to changes.**

@@ -121,7 +121,7 @@ Item {
                     background: Rectangle {
                         radius: 9
                         color: tile.hovered ? Qt.alpha(Appearance.text, .1) : Qt.alpha(Appearance.card, .4)
-                        border.color: tile.visualFocus ? Appearance.text : root.assignment.path === tile.modelData.path ? Appearance.accent : "transparent"
+                        border.color: tile.visualFocus ? Appearance.focus : root.assignment.path === tile.modelData.path ? Appearance.accent : "transparent"
                     }
                     contentItem: Item {
                         LookImage {

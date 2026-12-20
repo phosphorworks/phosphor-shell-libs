@@ -369,7 +369,7 @@ FocusScope {
                             implicitHeight: 36
                             radius: Appearance.radius * .4
                             color: Appearance.recess
-                            border.color: identityChoice.visualFocus ? Appearance.text : Appearance.outline
+                            border.color: identityChoice.visualFocus ? Appearance.focus : Appearance.outline
                         }
                     }
                 }

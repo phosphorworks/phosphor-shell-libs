@@ -7,7 +7,8 @@ QtObject {
     readonly property var settings: AppearanceStore.values
     readonly property var _palette: AppearanceStore.palette
     readonly property bool stage: settings.presentation === "stage"
-    readonly property bool light: settings.palette === "library" ? (0.2126 * surface.r + 0.7152 * surface.g + 0.0722 * surface.b) > 0.5 : settings.material === "light"
+    // The mode of the roles, with the same test as Phosphor.Design's Theme.dark.
+    readonly property bool light: AppearanceStore.light
     readonly property bool compact: settings.density === "compact"
     readonly property bool bottom: settings.edge === "bottom"
     readonly property bool drawerFused: settings.drawerFused !== false
@@ -57,16 +58,13 @@ QtObject {
     readonly property color recess: _palette.recess
     readonly property color outline: _palette.outline
     readonly property list<color> stops: _palette.stops
-    // The four colors that the wallpaper palette takes from a wallpaper. With matugen roles for
-    // that wallpaper they are its primary, secondary, tertiary and key color (the stops, when the
-    // shell uses that palette). Otherwise they are the colors that the picker found in the image.
     // The wallpaper of the desktop that the wallpaper palette follows: the wallpaper of all
     // displays, else the first wallpaper of a display.
-    readonly property string primaryWallpaper: {
-        const wallpapers = settings.wallpapers || {};
-        const entry = wallpapers[""] || Object.values(wallpapers)[0] || {};
-        return entry.path || "";
-    }
+    readonly property string primaryWallpaper: AppearanceStore.primaryWallpaper
+    // The four colors that the wallpaper palette takes from a wallpaper. With matugen roles for
+    // that wallpaper they are its primary, secondary, tertiary and key color (the stops, when the
+    // shell uses that palette). Otherwise null, and the picker shows the colors it found in the
+    // image.
     function wallpaperStops(path: string): var {
         const scheme = settings.wallpaperPalette || {};
         if (!path || scheme.path !== path)
@@ -84,8 +82,13 @@ QtObject {
     // roles of the palette, else the brand colors of the mode.
     readonly property var _roles: AppearanceStore.roles
     property color danger: _roles.danger ?? _roles.error ?? (light ? "#E11D48" : "#F43F5E")
-    property color success: _roles.success ?? (light ? "#047857" : "#34D399")
+    property color success: _roles.success ?? (light ? "#059669" : "#34D399")
     property color warning: _roles.warning ?? (light ? "#B45309" : "#FBBF24")
+    // The focus ring and the drop target. A host that loads Phosphor.Design binds them to
+    // Design.Theme's focus and target, which follow the focus choice and keep 3:1 on the grounds.
+    // Without that binding, they are the roles of the palette: its secondary and tertiary.
+    property color focus: _roles.focus ?? _roles.secondary ?? text
+    property color target: _roles.target ?? _roles.tertiary ?? stops[2]
     readonly property list<int> _windowOrder: [0, 2, 3, 1]
     function windowColor(index: int): color {
         return stops[_windowOrder[Math.max(0, index) % 4]];
