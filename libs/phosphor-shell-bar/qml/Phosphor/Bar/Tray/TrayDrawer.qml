@@ -166,7 +166,12 @@ FocusScope {
                         radius: Appearance.radius * 0.55
                         color: Qt.tint(Appearance.card, Qt.alpha(Appearance.danger, 0.08))
                         border.width: 1
-                        border.color: attentionCard.visualFocus ? Appearance.focus : Qt.alpha(Appearance.danger, 0.32)
+                        border.color: Qt.alpha(Appearance.danger, 0.32)
+                        // The state border stays, and keyboard focus is the ring outside it.
+                        FocusRing {
+                            control: attentionCard
+                            controlRadius: parent.radius
+                        }
                     }
                     contentItem: RowLayout {
                         spacing: 12

@@ -290,7 +290,10 @@ TestCase {
     // The focused window shows on a cell of every hue: its edge is the text
     // role, which no window hue is, and not the focus role, which can be the
     // hue of a cell.
-    function test_focusedCellShowsOnEveryHue() {
+    // Each state of a cell shows on every hue, also when the hue is the focus
+    // or the danger color: the focused window in the text role, the cursor
+    // and the urgent edge each after an inset of the ground.
+    function test_cellStatesShowOnEveryHue() {
         const map = createTemporaryObject(fakeMapComponent, testCase, {
             "cells": []
         });
@@ -303,7 +306,7 @@ TestCase {
                 mini = widget.children[i];
         }
         verify(mini !== null);
-        const edge = (colorIndex, focused) => {
+        const cellOf = (colorIndex, focused, urgent) => {
             map.cells = [
                 {
                     "id": "w",
@@ -314,7 +317,7 @@ TestCase {
                     "t": 0.1,
                     "occupied": true,
                     "focused": focused,
-                    "urgent": false,
+                    "urgent": urgent,
                     "label": "1",
                     "title": "Editor",
                     "windowId": "win-1",
@@ -325,19 +328,63 @@ TestCase {
             let cell = null;
             tryVerify(() => {
                 for (let i = 0; i < mini.children.length; ++i) {
-                    if (mini.children[i].cellId === "w" && mini.children[i].focused === focused && mini.children[i].colorIndex === colorIndex)
-                        cell = mini.children[i];
+                    const c = mini.children[i];
+                    if (c.cellId === "w" && c.focused === focused && c.urgent === urgent && c.colorIndex === colorIndex)
+                        cell = c;
                 }
                 return cell !== null;
             });
-            // A copy: a color read from a property follows the property.
-            return Qt.color(cell.border.color.toString());
+            return cell;
         };
-        for (let colorIndex = 0; colorIndex < 4; ++colorIndex) {
-            const plain = edge(colorIndex, false);
-            const focused = edge(colorIndex, true);
-            const apart = Math.hypot(focused.r - plain.r, focused.g - plain.g, focused.b - plain.b);
-            verify(apart >= 0.25, "the focused edge of hue " + colorIndex + " is " + focused + ", the plain edge " + plain);
+        const part = (cell, name) => {
+            for (let i = 0; i < cell.children.length; ++i) {
+                if (cell.children[i].objectName === name)
+                    return cell.children[i];
+            }
+            return null;
+        };
+        // A copy: a color read from a property follows the property.
+        const opaque = c => Qt.rgba(c.r, c.g, c.b, 1);
+        const apart = (a, b) => Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b);
+        const savedFocus = Qt.color(Appearance.focus.toString());
+        try {
+            for (let colorIndex = 0; colorIndex < 4; ++colorIndex) {
+                const plain = Qt.color(cellOf(colorIndex, false, false).border.color.toString());
+                const focused = Qt.color(cellOf(colorIndex, true, false).border.color.toString());
+                verify(apart(focused, plain) >= 0.25, "the focused edge of hue " + colorIndex + " is " + focused + ", the plain edge " + plain);
+
+                const urgent = cellOf(colorIndex, false, true);
+                verify(Qt.colorEqual(urgent.border.color, mini.ground), "the urgent cell of hue " + colorIndex + " starts with the ground");
+                const danger = part(urgent, "cell-urgent");
+                verify(danger !== null && danger.visible);
+                verify(danger.x >= urgent.border.width, "the urgent edge of hue " + colorIndex + " is inside the ground edge");
+                verify(Qt.colorEqual(opaque(danger.border.color), opaque(Appearance.danger)));
+                verify(apart(mini.ground, Appearance.danger) >= 0.25);
+
+                // The cursor, with the focus at each stop of the spectrum.
+                mini.selectedCellId = "w";
+                for (let stop = 0; stop < 4; ++stop) {
+                    Appearance.focus = Appearance.stops[stop];
+                    const cell = cellOf(colorIndex, false, false);
+                    const cursor = part(cell, "cell-cursor");
+                    verify(cursor !== null && cursor.visible);
+                    verify(Qt.colorEqual(cursor.border.color, Appearance.focus), "the cursor of hue " + colorIndex + " at stop " + stop);
+                    compare(cursor.border.width, 2);
+                    compare(cell.border.width, 2);
+                    verify(Qt.colorEqual(cell.border.color, mini.ground), "the cursor of hue " + colorIndex + " at stop " + stop + " starts with the ground");
+                    verify(apart(mini.ground, Appearance.focus) >= 0.25);
+                }
+                // An urgent cursor cell: the urgent edge is inside the cursor.
+                Appearance.focus = savedFocus;
+                const both = cellOf(colorIndex, false, true);
+                const bothCursor = part(both, "cell-cursor");
+                const bothDanger = part(both, "cell-urgent");
+                verify(bothCursor.visible && bothDanger.visible);
+                verify(bothDanger.x >= bothCursor.x + bothCursor.border.width, "the urgent edge of hue " + colorIndex + " is inside the cursor");
+                mini.selectedCellId = "";
+            }
+        } finally {
+            Appearance.focus = savedFocus;
         }
     }
 

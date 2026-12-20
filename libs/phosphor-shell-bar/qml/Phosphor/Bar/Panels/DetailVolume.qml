@@ -45,6 +45,7 @@ Column {
         }
         Basic.Slider {
             id: slider
+            objectName: "detailVolumeSlider"
             Layout.fillWidth: true
             implicitHeight: 30
             padding: 0
@@ -85,8 +86,11 @@ Column {
                 height: 22
                 radius: 3
                 color: Appearance.text
-                border.width: slider.visualFocus ? 2 : 0
-                border.color: Appearance.focus
+                // Keyboard focus: a ring outside the knob, with a gap of the ground.
+                FocusRing {
+                    control: slider
+                    controlRadius: parent.radius
+                }
             }
         }
     }

@@ -7,14 +7,16 @@
 // 2 px ring in the focus role (Appearance.focus) outside the control, with
 // a 2 px gap of the ground between them: the geometry of the FocusRing of
 // Phosphor.Design, in the focus role of the shell. Put it in the control's
-// background and bind `visible` to the control's `visualFocus`.
+// background. It shows while `control` has visual focus.
 //
-//   FocusRing { controlRadius: parent.radius; visible: control.visualFocus }
+//   FocusRing { control: root; controlRadius: parent.radius }
 import QtQuick
 import Phosphor.Design as Design
 import Phosphor.Theme
 
 Rectangle {
+    // The control whose keyboard focus the ring shows.
+    property Item control: parent
     // The radius of the control. The ring follows it at its own distance.
     property real controlRadius: 0
     anchors.fill: parent
@@ -23,4 +25,5 @@ Rectangle {
     color: "transparent"
     border.width: Design.Metrics.focusWidth
     border.color: Appearance.focus
+    visible: control !== null && control.visualFocus === true
 }

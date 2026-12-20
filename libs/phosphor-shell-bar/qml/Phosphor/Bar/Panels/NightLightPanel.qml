@@ -145,8 +145,11 @@ QuickDetailFrame {
                     height: 22
                     radius: 3
                     color: Appearance.text
-                    border.width: temperature.visualFocus ? 2 : 0
-                    border.color: Appearance.focus
+                    // Keyboard focus: a ring outside the knob, with a gap of the ground.
+                    FocusRing {
+                        control: temperature
+                        controlRadius: parent.radius
+                    }
                 }
             }
             RowLayout {

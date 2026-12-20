@@ -207,7 +207,7 @@ FocusScope {
                         border.color: Appearance.outline
                         FocusRing {
                             controlRadius: parent.radius
-                            visible: quiet.visualFocus
+                            control: quiet
                         }
                         Rectangle {
                             x: quiet.checked ? 17 : 4

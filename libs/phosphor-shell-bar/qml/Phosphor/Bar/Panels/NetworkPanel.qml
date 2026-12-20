@@ -487,7 +487,7 @@ QuickDetailFrame {
                     border.color: Appearance.outline
                     FocusRing {
                         controlRadius: parent.radius
-                        visible: autoConnectCheck.visualFocus
+                        control: autoConnectCheck
                     }
                     ShellIcon {
                         anchors.centerIn: parent
@@ -623,7 +623,7 @@ QuickDetailFrame {
                     border.color: Appearance.outline
                     FocusRing {
                         controlRadius: parent.radius
-                        visible: hiddenAutoConnectCheck.visualFocus
+                        control: hiddenAutoConnectCheck
                     }
                     ShellIcon {
                         anchors.centerIn: parent

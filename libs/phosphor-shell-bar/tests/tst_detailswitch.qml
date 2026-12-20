@@ -25,6 +25,43 @@ TestCase {
         }
     }
 
+    // The knob shows keyboard focus with a ring outside it.
+    function checkKnob(slider) {
+        const handle = slider.handle;
+        let ring = null;
+        for (let i = 0; i < handle.children.length; ++i) {
+            if (handle.children[i].control === slider)
+                ring = handle.children[i];
+        }
+        verify(ring !== null, "the knob has a focus ring");
+        verify(!ring.visible);
+        slider.forceActiveFocus(Qt.TabFocusReason);
+        verify(slider.visualFocus);
+        verify(ring.visible);
+        verify(ring.x < 0 && ring.width > handle.width);
+    }
+    Component {
+        id: volumeComponent
+        DetailVolume {
+            x: 10
+            y: 10
+            width: 180
+            label: "Speakers"
+            node: QtObject {
+                property var volumes: [0.5]
+                property bool muted: false
+                function setMuted(value) {
+                }
+                function setVolume(value) {
+                }
+            }
+        }
+    }
+    function test_theVolumeKnobHasARing() {
+        const volume = createTemporaryObject(volumeComponent, testCase);
+        checkKnob(findChild(volume, "detailVolumeSlider"));
+    }
+
     function test_focusIsARingOutsideTheSwitch() {
         const control = createTemporaryObject(switchComponent, testCase);
         control.forceActiveFocus(Qt.TabFocusReason);

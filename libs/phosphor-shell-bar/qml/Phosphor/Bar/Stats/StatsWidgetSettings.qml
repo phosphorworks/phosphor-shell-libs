@@ -92,7 +92,12 @@ Column {
                         radius: Appearance.radius * 0.6
                         color: Qt.alpha(Appearance.card, 0.6)
                         border.width: 1
-                        border.color: styleButton.visualFocus ? Appearance.focus : Appearance.settings.statsStyle === styleButton.modelData.id ? Appearance.stops[1] : Appearance.outline
+                        border.color: Appearance.settings.statsStyle === styleButton.modelData.id ? Appearance.accent : Appearance.outline
+                        // The state border stays, and keyboard focus is the ring outside it.
+                        FocusRing {
+                            control: styleButton
+                            controlRadius: parent.radius
+                        }
                     }
                     contentItem: Column {
                         spacing: 9

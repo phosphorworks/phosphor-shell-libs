@@ -49,6 +49,29 @@ TestCase {
         }
     }
 
+    // The knob shows keyboard focus with a ring outside it.
+    function checkKnob(slider) {
+        const handle = slider.handle;
+        let ring = null;
+        for (let i = 0; i < handle.children.length; ++i) {
+            if (handle.children[i].control === slider)
+                ring = handle.children[i];
+        }
+        verify(ring !== null, "the knob has a focus ring");
+        verify(!ring.visible);
+        slider.forceActiveFocus(Qt.TabFocusReason);
+        verify(slider.visualFocus);
+        verify(ring.visible);
+        verify(ring.x < 0 && ring.width > handle.width);
+    }
+    function test_theSliderTileKnobHasARing() {
+        const tile = createTemporaryObject(sliderComp, testCase, {
+            width: 220,
+            height: 90
+        });
+        checkKnob(findChild(tile, "sliderTileSlider"));
+    }
+
     function test_shelfReflowsWithoutRecreatingControls() {
         AppearanceStore.setValue("presentation", "stage");
         const cc = createTemporaryObject(controlCenterComp, testCase, {

@@ -220,7 +220,12 @@ GridLayout {
                     background: Rectangle {
                         radius: 7
                         color: Appearance.settings.palette === source.modelData.id ? Qt.alpha(Appearance.accent, .11) : "transparent"
-                        border.color: source.visualFocus ? Appearance.focus : Appearance.settings.palette === source.modelData.id ? Appearance.accent : Appearance.outline
+                        border.color: Appearance.settings.palette === source.modelData.id ? Appearance.accent : Appearance.outline
+                        // The state border stays, and keyboard focus is the ring outside it.
+                        FocusRing {
+                            control: source
+                            controlRadius: parent.radius
+                        }
                     }
                     contentItem: Item {
                         Row {
@@ -340,7 +345,7 @@ GridLayout {
                         // swatch itself can be the focus color.
                         FocusRing {
                             controlRadius: parent.radius
-                            visible: focusChoice.visualFocus
+                            control: focusChoice
                         }
                     }
                     contentItem: Text {
@@ -389,6 +394,7 @@ GridLayout {
                 Basic.AbstractButton {
                     id: material
                     required property var modelData
+                    objectName: "material-" + modelData.id
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
                     implicitHeight: 101
@@ -397,7 +403,12 @@ GridLayout {
                     background: Rectangle {
                         radius: 7
                         color: "transparent"
-                        border.color: material.visualFocus ? Appearance.focus : Appearance.settings.material === material.modelData.id ? Appearance.accent : Appearance.outline
+                        border.color: Appearance.settings.material === material.modelData.id ? Appearance.accent : Appearance.outline
+                        // The state border stays, and keyboard focus is the ring outside it.
+                        FocusRing {
+                            control: material
+                            controlRadius: parent.radius
+                        }
                     }
                     contentItem: Item {
                         Rectangle {

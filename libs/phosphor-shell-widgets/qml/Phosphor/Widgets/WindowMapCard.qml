@@ -11,13 +11,21 @@ AbstractButton {
     property string iconName: ""
     property bool livePreview: !row
     property bool row: false
+    // A selection that stays when the cursor moves: a 2 px edge and a top
+    // bar in the text role.
     property bool selected: false
+    // The cursor of the arrow keys: keyboard focus, so the focus ring
+    // outside the card, as for the visual focus of the card itself.
+    property bool cursor: false
     property bool draggable: false
     property int dragAcceptedModifiers: Qt.KeyboardModifierMask
     property bool tabDropTarget: false
     property int colorIndex: 0
     readonly property string windowId: windowInfo && windowInfo.windowId ? String(windowInfo.windowId) : ""
     readonly property bool hasLiveFrame: thumbnail.hasFrame
+    // Room around the card for its focus ring, inside the cell that a list
+    // gives it: a list that clips then shows the whole ring.
+    property real ringRoom: 0
     readonly property bool horizontal: row || height < 92
     readonly property bool compactOverlay: !row && hasLiveFrame
     readonly property color hue: Appearance.windowColor(colorIndex)
@@ -42,7 +50,11 @@ AbstractButton {
     signal dragCanceled
     implicitHeight: 56
     implicitWidth: 200
-    padding: 10
+    padding: 10 + ringRoom
+    topInset: ringRoom
+    bottomInset: ringRoom
+    leftInset: ringRoom
+    rightInset: ringRoom
     Accessible.name: appName + ", " + (windowInfo.title || "")
     ToolTip.visible: hovered && (windowInfo.title || "") !== ""
     ToolTip.text: windowInfo.title || ""
@@ -51,11 +63,13 @@ AbstractButton {
         id: bg
         radius: root.row ? 8 : Appearance.radius * 0.45
         clip: true
-        color: root.tabDropTarget ? Qt.tint(root.row ? Appearance.card : Appearance.recess, Qt.alpha(Appearance.accent, StateLayer.dragged)) : root.row ? (root.selected || root.hovered ? Appearance.card : "transparent") : Qt.tint(Appearance.recess, Qt.alpha(root.hue, root.selected ? 0.22 : root.hovered ? 0.2 : 0.12))
-        // The selected window is a state of the window: a 2 px edge and a top
-        // bar in the text role. Keyboard focus is the ring outside the card.
-        border.width: root.tabDropTarget || (root.selected && !root.row) ? 2 : root.row ? 0 : 1
-        border.color: root.tabDropTarget ? Appearance.accent : root.selected ? Appearance.text : Qt.alpha(root.hue, 0.44)
+        color: root.tabDropTarget ? Qt.tint(root.row ? Appearance.card : Appearance.recess, Qt.alpha(Appearance.accent, StateLayer.dragged)) : root.row ? (root.selected || root.cursor || root.hovered ? Appearance.card : "transparent") : Qt.tint(Appearance.recess, Qt.alpha(root.hue, root.selected || root.cursor ? 0.22 : root.hovered ? 0.2 : 0.12))
+        // A selection that is not the cursor is a state of the window: a 2 px
+        // edge and a top bar in the text role. The cursor and the visual
+        // focus are keyboard focus: the ring outside the card.
+        readonly property bool showsSelection: root.selected && !root.cursor && !root.tabDropTarget
+        border.width: root.tabDropTarget || (showsSelection && !root.row) ? 2 : root.row ? 0 : 1
+        border.color: root.tabDropTarget ? Appearance.accent : showsSelection ? Appearance.text : Qt.alpha(root.hue, 0.44)
         Rectangle {
             id: previewMask
             anchors.fill: previewLayer
@@ -105,15 +119,17 @@ AbstractButton {
             }
         }
         Rectangle {
-            visible: !root.row && root.selected && !root.tabDropTarget
+            objectName: "card-selection-bar"
+            visible: !root.row && parent.showsSelection
             x: parent.radius
             width: parent.width - x * 2
             height: 2
             color: Appearance.text
         }
         FocusRing {
+            objectName: "card-focus-ring"
             controlRadius: parent.radius
-            visible: root.visualFocus
+            visible: root.visualFocus || root.cursor
         }
         Row {
             objectName: "card-tab-drop-indicator"
@@ -190,7 +206,7 @@ AbstractButton {
             }
         }
         Text {
-            visible: root.row && (root.windowInfo.urgent || root.windowInfo.offscreen)
+            visible: root.row && !!(root.windowInfo.urgent || root.windowInfo.offscreen)
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             text: root.windowInfo.urgent ? "●" : "↗"

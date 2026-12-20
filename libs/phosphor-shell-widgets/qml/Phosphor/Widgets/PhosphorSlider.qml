@@ -38,6 +38,9 @@ Item {
     implicitHeight: 40
 
     readonly property real _step: stepSize > 0 ? stepSize : (to - from) / 20
+    // The slider takes focus only from the keyboard (Tab), so its focus is
+    // visual focus, as for a control of Qt Quick Controls.
+    readonly property bool visualFocus: activeFocus
 
     // Keyboard: Tab-focusable when enabled; Left/Down nudge down, Right/Up
     // nudge up, Home/End jump to the ends.
@@ -149,26 +152,6 @@ Item {
         color: root.enabled ? Theme.primary : root._disabledTint
     }
 
-    // Focus halo behind the handle: the focus indicator when the slider is
-    // reached by Tab, in the focus role. Declared before the handle so it
-    // paints behind it.
-    Rectangle {
-        anchors.centerIn: handle
-        width: handle.width + 2 * Tokens.spacing_s
-        height: width
-        radius: width / 2
-        color: Appearance.focus
-        opacity: root.activeFocus ? StateLayer.focus : 0
-        visible: opacity > 0
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: Motion.duration_short_2
-                easing: Motion.standard
-            }
-        }
-    }
-
     Rectangle {
         id: handle
 
@@ -189,8 +172,9 @@ Item {
 
         // Keyboard focus: a ring outside the knob, which is the accent.
         FocusRing {
+            objectName: "slider-focus-ring"
+            control: root
             controlRadius: handle.radius
-            visible: root.activeFocus
         }
     }
 

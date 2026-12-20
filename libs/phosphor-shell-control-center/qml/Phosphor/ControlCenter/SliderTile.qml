@@ -124,6 +124,7 @@ Item {
     }
     Slider {
         id: slider
+        objectName: "sliderTileSlider"
         anchors.left: parent.left
         anchors.right: parent.right
         y: 31
@@ -165,8 +166,11 @@ Item {
             height: 22
             radius: 3
             color: Appearance.text
-            border.width: slider.visualFocus ? 2 : 0
-            border.color: Appearance.focus
+            // Keyboard focus: a ring outside the knob, with a gap of the ground.
+            FocusRing {
+                control: slider
+                controlRadius: parent.radius
+            }
         }
         WheelHandler {
             enabled: root.available

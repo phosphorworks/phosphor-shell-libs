@@ -38,8 +38,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   a preview and each example hold one. The host gives the reduced motion of the platform in `reducedMotion`.
   Phosphor.Widgets now depends on Phosphor.Design.
 - phosphor-shell-widgets: `FocusRing` is the keyboard focus of a filled control: 2 px of `Appearance.focus` outside
-  the control, with a 2 px gap of the ground. The switches, the check boxes, the focus swatches and the slider knob
-  use it, so the ring shows when the fill is the focus color.
+  the control, with a 2 px gap of the ground. It shows while its `control` has visual focus. The switches, the check
+  boxes, the focus swatches and every slider knob use it, so the ring shows when the fill is the focus color. A
+  selection or state border, such as a chosen tile, the active workspace or a selected day, stays when its control
+  has focus, and the ring goes outside it. Lists that clip leave room for the ring.
 - phosphor-theme: `AppearanceStore.contrast()` and `isLightGround()` give the checks of `ShellPalette` to QML.
 - phosphor-shell-picker: `AppearanceLibrary.notice` names the saved looks that were left out and the looks whose
   values were reset, and the copy of the file. The Appearance workspace shows the notices on their own line.
@@ -68,9 +70,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-picker: one bad saved look, or one bad value of a look, costs only that, and the first write keeps
   a copy of `presets.json`. A file of looks that cannot be read is not overwritten, and a folder at its path is not a
   file of looks. An import names the setting of its first bad value and checks only the values that a look applies.
-- phosphor-shell-widgets: the focused window of a placement map and the selected card of a window map show the text
-  role, not the focus role: a window hue can be the focus color. Keyboard focus is the ring outside the card. An
-  urgent cell pulses in `Appearance.danger`, not in white.
+- phosphor-shell-widgets: the focused window of a placement map shows the text role, not the focus role: a window
+  hue can be the focus color. The cursor of the arrow keys is keyboard focus. On a placement map it is 2 px of the
+  ground (`PlacementMiniature.ground`) and then 2 px of the focus inside the cell. On a window map it is the ring
+  outside the card (`WindowMapCard.cursor`). `WindowMapCard.ringRoom` insets the card in its list cell, so a list
+  that clips shows the whole ring. A selection that is not the cursor takes the text role. An urgent cell
+  pulses in `Appearance.danger` after 1 px of the ground, because a hue can be the danger color. The slider has no
+  focus halo.
 - phosphor-shell-lock: the password field shows the accent while a check runs without keyboard focus. The focus color
   shows only keyboard focus.
 - phosphor-shell-picker: a cache that the app writes in the background no longer ends a wallpaper choice or an

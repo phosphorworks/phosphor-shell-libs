@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Controls.Basic as Basic
 import Phosphor.Theme
+import Phosphor.Widgets
 
 Item {
     id: root
@@ -15,8 +16,13 @@ Item {
         anchors.fill: parent
         radius: Appearance.radius * 0.6
         color: root.selected ? Qt.tint(Appearance.card, Qt.alpha(Appearance.accent, 0.13)) : launch.hovered || launch.activeFocus ? Qt.alpha(Appearance.card, 0.65) : "transparent"
-        border.width: root.selected || launch.hovered || launch.activeFocus ? 1 : 0
-        border.color: launch.visualFocus ? Appearance.focus : root.selected ? Qt.alpha(Appearance.accent, 0.45) : Appearance.outline
+        border.width: root.selected || launch.hovered ? 1 : 0
+        border.color: root.selected ? Qt.alpha(Appearance.accent, 0.45) : Appearance.outline
+        // The state border stays, and keyboard focus is the ring outside it.
+        FocusRing {
+            control: launch
+            controlRadius: parent.radius
+        }
     }
     Basic.AbstractButton {
         id: launch

@@ -189,9 +189,14 @@ FocusScope {
                         onClicked: root.selectDate(dateValue)
                         background: Rectangle {
                             radius: Appearance.radius * 0.4
-                            color: day.selected ? Qt.tint(Appearance.recess, Qt.alpha(Appearance.stops[2], 0.24)) : day.hovered ? Appearance.card : "transparent"
+                            color: day.selected ? Qt.tint(Appearance.recess, Qt.alpha(Appearance.accent, 0.24)) : day.hovered ? Appearance.card : "transparent"
                             border.width: 1
-                            border.color: day.visualFocus ? Appearance.focus : day.selected ? Appearance.text : root.sameDay(day.dateValue, root.today) ? Appearance.accent : "transparent"
+                            border.color: day.selected ? Appearance.text : root.sameDay(day.dateValue, root.today) ? Appearance.accent : "transparent"
+                            // The state border stays, and keyboard focus is the ring outside it.
+                            FocusRing {
+                                control: day
+                                controlRadius: parent.radius
+                            }
                         }
                         contentItem: Text {
                             text: day.dateValue.getDate()

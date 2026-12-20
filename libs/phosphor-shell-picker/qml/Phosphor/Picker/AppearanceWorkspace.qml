@@ -6,6 +6,7 @@ import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import Phosphor.Theme
+import Phosphor.Design as Design
 import Phosphor.Widgets
 
 FocusScope {
@@ -335,12 +336,15 @@ FocusScope {
     }
     Flickable {
         id: viewport
-        x: root.sidebarWidth + 28
-        y: 93
-        width: parent.width - root.sidebarWidth - 56
-        height: parent.height - 161 - (noticeLine.visible ? noticeLine.height + 8 : 0)
+        // The clip reaches past the page by the room of a focus ring, so the
+        // ring of a tile at the edge of a page shows whole.
+        readonly property real ringRoom: Design.Metrics.focusOffset
+        x: root.sidebarWidth + 28 - ringRoom
+        y: 93 - ringRoom
+        width: parent.width - root.sidebarWidth - 56 + 2 * ringRoom
+        height: parent.height - 161 - (noticeLine.visible ? noticeLine.height + 8 : 0) + 2 * ringRoom
         contentWidth: width
-        contentHeight: pageLoader.height + 24
+        contentHeight: pageLoader.height + 24 + 2 * ringRoom
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         Basic.ScrollBar.vertical: Basic.ScrollBar {
@@ -353,7 +357,9 @@ FocusScope {
         }
         Loader {
             id: pageLoader
-            width: viewport.width
+            x: viewport.ringRoom
+            y: viewport.ringRoom
+            width: viewport.width - 2 * viewport.ringRoom
             height: item ? item.implicitHeight : 0
             sourceComponent: root.controller.page === "style" ? stylePage : root.controller.page === "palettes" ? palettesPage : root.controller.page === "bar" ? barPage : root.controller.page === "presets" ? presetsPage : wallpaperPage
             onLoaded: root.restoreScroll()
@@ -404,6 +410,8 @@ FocusScope {
         text: [AppearanceStore.notice, AppearanceLibrary.notice].filter(line => line !== "").join(" ")
         size: 9
         muted: true
+        // A path of a copy has no spaces: it breaks anywhere.
+        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
     }
     Rectangle {
         x: root.sidebarWidth + 1
