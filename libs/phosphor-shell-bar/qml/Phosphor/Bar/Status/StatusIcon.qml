@@ -33,7 +33,7 @@ Item {
         width: 6
         height: width
         radius: width / 2
-        color: Appearance.stops[3]
+        color: Appearance.danger
         border.width: 1
         border.color: Appearance.card
     }

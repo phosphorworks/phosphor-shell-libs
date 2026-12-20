@@ -5,7 +5,7 @@
 
 #include <PhosphorPaths/SuiteDirectories.h>
 
-#include <PhosphorTheme/IThemeService.h>
+#include <PhosphorTheme/ShellPalette.h>
 
 #include <QColor>
 #include <QDir>
@@ -24,13 +24,6 @@ namespace PhosphorShellPicker {
 namespace {
 
 constexpr int kDefaultDebounceMs = 150;
-
-bool isBrandStop(const QString& key)
-{
-    using PhosphorTheme::TokenNames;
-    return key == QLatin1String(TokenNames::BrandStop0) || key == QLatin1String(TokenNames::BrandStop1)
-        || key == QLatin1String(TokenNames::BrandStop2) || key == QLatin1String(TokenNames::BrandStop3);
-}
 
 } // namespace
 
@@ -148,17 +141,6 @@ QString RetintController::lastError() const
 QString RetintController::defaultPersistPath()
 {
     return QDir(PhosphorPaths::appDataDir()).filePath(QStringLiteral("palettes/current.json"));
-}
-
-QVariantMap RetintController::withoutBrandStops(const QVariantMap& tokens)
-{
-    QVariantMap result;
-    for (auto it = tokens.constBegin(); it != tokens.constEnd(); ++it) {
-        if (!isBrandStop(it.key())) {
-            result.insert(it.key(), it.value());
-        }
-    }
-    return result;
 }
 
 bool RetintController::writePalette(const QString& path, const QVariantMap& tokens)
@@ -355,13 +337,14 @@ bool RetintController::applyToStore(const QVariantMap& tokens)
     if (!m_store) {
         return false;
     }
-    // Only the tokens the palette already publishes, minus the brand
-    // stops: the restore is then an exact merge of the snapshot, and the
-    // spectrum stays where the brand put it.
+    // Only the tokens the palette already publishes: the restore is then an
+    // exact merge of the snapshot. The spectrum is a part of the palette, so
+    // a palette without brand stops gets the stops of its own roles.
     const QVariantMap known = m_hasSnapshot ? m_snapshot : storePalette();
+    const QVariantMap themed = PhosphorTheme::ShellPalette::withSpectrum(tokens);
     QVariantMap filtered;
-    for (auto it = tokens.constBegin(); it != tokens.constEnd(); ++it) {
-        if (!isBrandStop(it.key()) && known.contains(it.key())) {
+    for (auto it = themed.constBegin(); it != themed.constEnd(); ++it) {
+        if (known.contains(it.key())) {
             filtered.insert(it.key(), it.value());
         }
     }

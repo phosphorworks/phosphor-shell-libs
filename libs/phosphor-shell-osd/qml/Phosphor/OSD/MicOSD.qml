@@ -62,7 +62,7 @@ OSDCard {
 
                 ShapePath {
                     fillColor: "transparent"
-                    strokeColor: osd.active ? Theme.error : "transparent"
+                    strokeColor: osd.active ? Appearance.danger : "transparent"
                     strokeWidth: 2.5
                     capStyle: ShapePath.RoundCap
 

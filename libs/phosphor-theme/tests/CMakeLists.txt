@@ -57,6 +57,11 @@ phosphortheme_add_test(test_materialroles)
 target_compile_definitions(test_materialroles
     PRIVATE PHOSPHORTHEME_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 phosphortheme_add_test(test_matugenrunner)
+# The auto scheme type, the surface tint and the glass correction, with the
+# grounds of real matugen 4.2 palettes.
+phosphortheme_add_test(test_wallpaperscheme)
+target_compile_definitions(test_wallpaperscheme
+    PRIVATE PHOSPHORTHEME_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 phosphortheme_add_test(test_fontfaces)
 phosphortheme_add_test(test_theme_benchmark)
 

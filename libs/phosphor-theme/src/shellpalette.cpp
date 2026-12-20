@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorTheme/ShellPalette.h>
+#include <PhosphorTheme/WallpaperScheme.h>
 
 #include "themecore.h"
 
@@ -13,6 +14,20 @@ namespace PhosphorTheme {
 
 namespace {
 
+// The colors that a built-in palette starts from: three grounds, two text
+// colors, an outline and the four stops. roles() turns them into the roles of
+// Material, which are the one source of every shell color.
+struct Base
+{
+    QColor surface;
+    QColor card;
+    QColor recess;
+    QColor text;
+    QColor muted;
+    QColor outline;
+    QList<QColor> stops;
+};
+
 QColor readableColor(const QColor& seed, const double (&bgLum)[3], bool light)
 {
     const ThemeCore::RgbF rgb = ThemeCore::readableOnBackgrounds(static_cast<double>(seed.hslHueF()),
@@ -21,14 +36,34 @@ QColor readableColor(const QColor& seed, const double (&bgLum)[3], bool light)
     return QColor::fromRgbF(static_cast<float>(rgb.r), static_cast<float>(rgb.g), static_cast<float>(rgb.b));
 }
 
-void computeBackgroundLuminances(const ShellPalette& p, double (&out)[3]) noexcept
+double luminance(const QColor& c) noexcept
 {
-    out[0] = ThemeCore::srgbLuminance(p.surface.redF(), p.surface.greenF(), p.surface.blueF());
-    out[1] = ThemeCore::srgbLuminance(p.card.redF(), p.card.greenF(), p.card.blueF());
-    out[2] = ThemeCore::srgbLuminance(p.recess.redF(), p.recess.greenF(), p.recess.blueF());
+    return ThemeCore::srgbLuminance(c.redF(), c.greenF(), c.blueF());
 }
 
-void tintWallpaper(ShellPalette& p, const QVariantMap& settings, const QString& material)
+double contrast(const QColor& a, const QColor& b) noexcept
+{
+    const double la = luminance(a);
+    const double lb = luminance(b);
+    return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+}
+
+QColor blend(const QColor& a, const QColor& b, double t)
+{
+    const auto mix = [t](float x, float y) {
+        return static_cast<float>(x + (y - x) * t);
+    };
+    return QColor::fromRgbF(mix(a.redF(), b.redF()), mix(a.greenF(), b.greenF()), mix(a.blueF(), b.blueF()));
+}
+
+void backgroundLuminances(const Base& b, double (&out)[3]) noexcept
+{
+    out[0] = luminance(b.surface);
+    out[1] = luminance(b.card);
+    out[2] = luminance(b.recess);
+}
+
+void tintWallpaper(Base& b, const QVariantMap& settings, bool light)
 {
     const auto colors = settings.value(QStringLiteral("wallpaperColors")).toList();
     if (colors.size() != 4) {
@@ -38,99 +73,37 @@ void tintWallpaper(ShellPalette& p, const QVariantMap& settings, const QString& 
     if (!seed.isValid()) {
         return;
     }
-    const bool light = material == QLatin1String("light");
     const qreal hue = std::max<qreal>(qreal(0), seed.hslHueF());
     const qreal saturation = std::min<qreal>(qreal(0.38), seed.hslSaturationF() * 1.15);
     const auto tone = [hue, saturation](qreal level, qreal scale = 1) {
         return QColor::fromHslF(static_cast<float>(hue), static_cast<float>(saturation * scale),
                                 static_cast<float>(level));
     };
-    p.surface = tone(light ? 0.952 : 0.135);
-    p.card = tone(light ? 0.885 : 0.205, 0.86);
-    p.recess = tone(light ? 0.916 : 0.085, 0.8);
+    b.surface = tone(light ? 0.952 : 0.135);
+    b.card = tone(light ? 0.885 : 0.205, 0.86);
+    b.recess = tone(light ? 0.916 : 0.085, 0.8);
     double bgLum[3];
-    computeBackgroundLuminances(p, bgLum);
-    p.text = readableColor(tone(light ? 0.145 : 0.945, 0.6), bgLum, light);
-    p.muted = readableColor(tone(light ? 0.355 : 0.715, 0.65), bgLum, light);
-    p.outline = tone(light ? 0.28 : 0.76, 0.7);
-    p.outline.setAlpha(light ? 48 : 43);
-    p.opacity = material == QLatin1String("solid") ? 1.0 : light ? 0.96 : 0.95;
-    p.stops.clear();
-    p.stops.reserve(4);
+    backgroundLuminances(b, bgLum);
+    b.text = readableColor(tone(light ? 0.145 : 0.945, 0.6), bgLum, light);
+    b.muted = readableColor(tone(light ? 0.355 : 0.715, 0.65), bgLum, light);
+    b.outline = tone(light ? 0.28 : 0.76, 0.7);
+    b.stops.clear();
     for (const auto& color : colors) {
-        p.stops.append(readableColor(QColor(color.toString()), bgLum, light));
+        b.stops.append(readableColor(QColor(color.toString()), bgLum, light));
     }
 }
 
-void applyLibraryPalette(ShellPalette& p, const QVariantMap& settings)
+Base builtInBase(const QString& palette, bool light)
 {
-    const auto tokens = settings.value(QStringLiteral("libraryPalette")).toMap();
-    const auto color = [&tokens](const QString& key, const QColor& fallback) {
-        const auto it = tokens.constFind(key);
-        if (it == tokens.constEnd()) {
-            return fallback;
-        }
-        const QColor value(it.value().toString());
-        return value.isValid() ? value : fallback;
-    };
-
-    static const QString kSurface = QStringLiteral("surface");
-    static const QString kSurfaceContainerHigh = QStringLiteral("surface_container_high");
-    static const QString kSurfaceContainer = QStringLiteral("surface_container");
-    static const QString kBackground = QStringLiteral("background");
-    static const QString kOnSurface = QStringLiteral("on_surface");
-    static const QString kOnSurfaceVariant = QStringLiteral("on_surface_variant");
-    static const QString kOutline = QStringLiteral("outline");
-    static const std::array<QString, 4> kBrand{
-        QStringLiteral("brand_stop_0"),
-        QStringLiteral("brand_stop_1"),
-        QStringLiteral("brand_stop_2"),
-        QStringLiteral("brand_stop_3"),
-    };
-    static const std::array<QString, 4> kAccents{
-        QStringLiteral("primary"),
-        QStringLiteral("secondary"),
-        QStringLiteral("tertiary"),
-        QStringLiteral("primary"),
-    };
-
-    p.surface = color(kSurface, p.surface);
-    p.card = color(kSurfaceContainerHigh, color(kSurfaceContainer, p.card));
-    p.recess = color(kBackground, p.recess);
-    double bgLum[3];
-    computeBackgroundLuminances(p, bgLum);
-    const bool light = bgLum[0] > 0.35;
-    p.text = readableColor(color(kOnSurface, p.text), bgLum, light);
-    p.muted = readableColor(color(kOnSurfaceVariant, p.muted), bgLum, light);
-    p.outline = color(kOutline, p.outline);
-    p.outline.setAlphaF(light ? 0.24f : 0.2f);
-    for (int i = 0; i < 4; ++i) {
-        p.stops[i] = readableColor(
-            color(kBrand[static_cast<std::size_t>(i)], color(kAccents[static_cast<std::size_t>(i)], p.stops[i])), bgLum,
-            light);
-    }
-}
-
-} // namespace
-
-ShellPalette ShellPalette::fromSettings(const QVariantMap& settings)
-{
-    const QString material = settings.value(QStringLiteral("material")).toString();
-    const QString palette = settings.value(QStringLiteral("palette")).toString();
-    const bool light = material == QLatin1String("light");
     const bool ember = palette == QLatin1String("ember");
     const bool wallpaper = palette == QLatin1String("wallpaper");
-
-    ShellPalette p;
-    p.surface = QColor::fromRgba(light ? 0xFFEEF2FAu : ember ? 0xFF272620u : wallpaper ? 0xFF222338u : 0xFF101D32u);
-    p.card = QColor::fromRgba(light ? 0xFFDCE3EFu : ember ? 0xFF403C32u : wallpaper ? 0xFF39394Fu : 0xFF23314Au);
-    p.recess = QColor::fromRgba(light ? 0xFFE1E8F4u : ember ? 0xFF1C1E1Bu : wallpaper ? 0xFF181B2Bu : 0xFF0B1528u);
-    p.text = QColor::fromRgba(light ? 0xFF172740u : ember ? 0xFFEEE9DCu : 0xFFE8EEF9u);
-    p.muted = QColor::fromRgba(light ? 0xFF4D607Au : ember ? 0xFFB6B1A4u : 0xFF97A8C0u);
-    p.outline = QColor::fromRgba(light ? 0x28234064u : 0x1CB4C8F1u);
-    p.opacity = light                        ? 0.93
-        : material == QLatin1String("glass") ? (palette == QLatin1String("spectrum") ? 0.95 : 0.93)
-                                             : 1.0;
+    Base b;
+    b.surface = QColor::fromRgba(light ? 0xFFEEF2FAu : ember ? 0xFF272620u : wallpaper ? 0xFF222338u : 0xFF101D32u);
+    b.card = QColor::fromRgba(light ? 0xFFDCE3EFu : ember ? 0xFF403C32u : wallpaper ? 0xFF39394Fu : 0xFF23314Au);
+    b.recess = QColor::fromRgba(light ? 0xFFE1E8F4u : ember ? 0xFF1C1E1Bu : wallpaper ? 0xFF181B2Bu : 0xFF0B1528u);
+    b.text = QColor::fromRgba(light ? 0xFF172740u : ember ? 0xFFEEE9DCu : 0xFFE8EEF9u);
+    b.muted = QColor::fromRgba(light ? 0xFF4D607Au : ember ? 0xFFB6B1A4u : 0xFF97A8C0u);
+    b.outline = QColor::fromRgba(light ? 0xFF234064u : 0xFFB4C8F1u);
 
     static constexpr std::array<uint32_t, 4> kEmberLight{0xFF856127u, 0xFF8B5A34u, 0xFF9D4E2Fu, 0xFF984350u};
     static constexpr std::array<uint32_t, 4> kEmberDark{0xFFE8C988u, 0xFFD4B08Au, 0xFFD3906Cu, 0xFFD27B83u};
@@ -138,20 +111,229 @@ ShellPalette ShellPalette::fromSettings(const QVariantMap& settings)
     static constexpr std::array<uint32_t, 4> kWallpaperDark{0xFF93B6DBu, 0xFFAEACE6u, 0xFFDB9AB4u, 0xFFEABB9Cu};
     static constexpr std::array<uint32_t, 4> kSpectrumLight{0xFF137B91u, 0xFF3567B3u, 0xFF8154A8u, 0xFFA34E76u};
     static constexpr std::array<uint32_t, 4> kSpectrumDark{0xFF41D4E8u, 0xFF6E9CFDu, 0xFFB68AEEu, 0xFFF390B3u};
-
     const auto& stopArgb = ember ? (light ? kEmberLight : kEmberDark)
         : wallpaper              ? (light ? kWallpaperLight : kWallpaperDark)
                                  : (light ? kSpectrumLight : kSpectrumDark);
-    p.stops.reserve(4);
     for (const uint32_t argb : stopArgb) {
-        p.stops.append(QColor::fromRgba(argb));
+        b.stops.append(QColor::fromRgba(argb));
     }
+    return b;
+}
 
-    if (wallpaper) {
-        tintWallpaper(p, settings, material);
-    } else if (palette == QLatin1String("library")) {
-        applyLibraryPalette(p, settings);
+// The roles of a built-in palette. The grounds keep the order of the theme
+// (each ground in front is lighter), so the dark mode and the light mode use
+// different roles, as Phosphor.Design's Theme reads them.
+QVariantMap rolesFromBase(const Base& b, bool light)
+{
+    const QColor black(Qt::black);
+    const QColor white(Qt::white);
+    QVariantMap r;
+    if (light) {
+        r[QStringLiteral("surface_dim")] = b.recess;
+        r[QStringLiteral("surface_container_low")] = blend(b.recess, b.surface, 0.5);
+        r[QStringLiteral("surface")] = b.surface;
+        r[QStringLiteral("background")] = b.surface;
+        r[QStringLiteral("surface_bright")] = b.surface;
+        r[QStringLiteral("surface_container_lowest")] = blend(b.surface, white, 0.65);
+        r[QStringLiteral("surface_container")] = blend(b.surface, b.text, 0.05);
+        r[QStringLiteral("surface_container_high")] = blend(b.surface, b.text, 0.08);
+        r[QStringLiteral("surface_container_highest")] = blend(b.surface, b.text, 0.11);
+        r[QStringLiteral("surface_variant")] = blend(b.surface, b.text, 0.14);
+    } else {
+        r[QStringLiteral("surface_container_lowest")] = blend(b.recess, black, 0.35);
+        r[QStringLiteral("background")] = b.recess;
+        r[QStringLiteral("surface")] = b.recess;
+        r[QStringLiteral("surface_dim")] = b.recess;
+        r[QStringLiteral("surface_container_low")] = blend(b.recess, b.surface, 0.5);
+        r[QStringLiteral("surface_container")] = b.surface;
+        r[QStringLiteral("surface_container_high")] = b.card;
+        r[QStringLiteral("surface_container_highest")] = blend(b.card, b.text, 0.07);
+        r[QStringLiteral("surface_bright")] = blend(b.card, b.text, 0.1);
+        r[QStringLiteral("surface_variant")] = blend(b.card, b.text, 0.14);
     }
+    r[QStringLiteral("on_surface")] = b.text;
+    r[QStringLiteral("on_background")] = b.text;
+    r[QStringLiteral("on_surface_variant")] = b.muted;
+    r[QStringLiteral("outline")] = b.outline;
+    // The stops make the accents: stop 1 is the accent, as it was the default
+    // accent of the shell, and stop 0 the secondary role, so that the focus of
+    // the theme is the first stop (cyan in the Phosphor palette).
+    r[QStringLiteral("primary")] = b.stops[1];
+    r[QStringLiteral("secondary")] = b.stops[0];
+    r[QStringLiteral("tertiary")] = b.stops[2];
+    r[QStringLiteral("source_color")] = b.stops[0];
+    const QColor ink = contrast(b.recess, b.stops[1]) >= contrast(b.text, b.stops[1]) ? b.recess : b.text;
+    r[QStringLiteral("on_primary")] = ink;
+    for (int i = 0; i < 4; ++i) {
+        r[ShellPalette::brandStopName(i)] = b.stops[i];
+    }
+    return r;
+}
+
+QColor roleColor(const QVariantMap& roles, const QString& name)
+{
+    const auto it = roles.constFind(name);
+    if (it == roles.constEnd()) {
+        return {};
+    }
+    return it.value().typeId() == QMetaType::QColor ? it.value().value<QColor>() : QColor(it.value().toString());
+}
+
+// The first role of `names` that the palette has.
+QColor firstRole(const QVariantMap& roles, std::initializer_list<const char*> names)
+{
+    for (const char* name : names) {
+        const QColor c = roleColor(roles, QString::fromLatin1(name));
+        if (c.isValid()) {
+            return c;
+        }
+    }
+    return {};
+}
+
+// The roles of a palette that has the names of Material: a library palette,
+// or the palette that matugen gives for the wallpaper.
+QVariantMap tokenRoles(const QVariantMap& tokens)
+{
+    QVariantMap r;
+    for (auto it = tokens.cbegin(); it != tokens.cend(); ++it) {
+        const QColor c =
+            it.value().typeId() == QMetaType::QColor ? it.value().value<QColor>() : QColor(it.value().toString());
+        if (c.isValid()) {
+            r[it.key()] = c;
+        }
+    }
+    if (!r.contains(QStringLiteral("background")) && r.contains(QStringLiteral("surface"))) {
+        r[QStringLiteral("background")] = r.value(QStringLiteral("surface"));
+    }
+    return ShellPalette::withSpectrum(r);
+}
+
+} // namespace
+
+QString ShellPalette::brandStopName(int index)
+{
+    return QStringLiteral("brand_stop_%1").arg(index);
+}
+
+QVariantMap ShellPalette::withSpectrum(const QVariantMap& tokens)
+{
+    QVariantMap r = tokens;
+    const QColor primary = roleColor(r, QStringLiteral("primary"));
+    if (!primary.isValid()) {
+        return r;
+    }
+    // Primary, secondary, tertiary and the key color, readable on the
+    // surface, the card and the recess of the palette.
+    const ShellPalette view = fromRoles(r, QStringLiteral("library"), {});
+    const double bgLum[3]{luminance(view.surface), luminance(view.card), luminance(view.recess)};
+    const bool light = bgLum[0] > 0.35;
+    const std::array<QColor, 4> from{primary, firstRole(r, {"secondary", "primary"}),
+                                     firstRole(r, {"tertiary", "primary"}), firstRole(r, {"source_color", "primary"})};
+    for (int i = 0; i < 4; ++i) {
+        const QString name = brandStopName(i);
+        if (r.contains(name)) {
+            continue;
+        }
+        const QColor stop = from[static_cast<std::size_t>(i)];
+        const double lum = luminance(stop);
+        const auto ratio = [lum](double bg) {
+            return (std::max(lum, bg) + 0.05) / (std::min(lum, bg) + 0.05);
+        };
+        const bool readable = ratio(bgLum[0]) >= 4.5 && ratio(bgLum[1]) >= 4.5 && ratio(bgLum[2]) >= 4.5;
+        r[name] = readable ? stop : readableColor(stop, bgLum, light);
+    }
+    return r;
+}
+
+QVariantMap ShellPalette::roles(const QVariantMap& settings)
+{
+    const QString palette = settings.value(QStringLiteral("palette")).toString();
+    if (palette == QLatin1String("library")) {
+        return tokenRoles(settings.value(QStringLiteral("libraryPalette")).toMap());
+    }
+    const bool light = settings.value(QStringLiteral("material")).toString() == QLatin1String("light");
+    if (palette == QLatin1String("wallpaper")) {
+        // The roles that matugen gave for the wallpaper, in the mode of the
+        // material, with the surface tint of the setting. A neutral or a
+        // monochrome scheme keeps its gray grounds: the tint would only add
+        // a hue that the picture does not have. Without the roles (no
+        // matugen), the shell's own ramp of the wallpaper colors.
+        const auto modes = settings.value(QStringLiteral("wallpaperPalette")).toMap();
+        const auto tokens = modes.value(light ? QStringLiteral("light") : QStringLiteral("dark")).toMap();
+        if (!tokens.isEmpty()) {
+            const QString type = modes.value(QStringLiteral("type")).toString();
+            const bool gray = type == QLatin1String("neutral") || type == QLatin1String("monochrome");
+            return tokenRoles(
+                gray ? tokens
+                     : WallpaperScheme::tintGrounds(tokens, settings.value(QStringLiteral("surfaceTint")).toString()));
+        }
+        Base base = builtInBase(palette, light);
+        tintWallpaper(base, settings, light);
+        return rolesFromBase(base, light);
+    }
+    QVariantMap r = rolesFromBase(builtInBase(palette, light), light);
+    if (palette == QLatin1String("spectrum")) {
+        // The Phosphor palette is the brand: its status colors are the brand
+        // colors, not colors that the theme harmonizes.
+        r[QStringLiteral("danger")] = QColor::fromRgba(light ? 0xFFE11D48u : 0xFFF43F5Eu);
+        r[QStringLiteral("success")] = QColor::fromRgba(light ? 0xFF059669u : 0xFF34D399u);
+        r[QStringLiteral("warning")] = QColor::fromRgba(light ? 0xFFB45309u : 0xFFFBBF24u);
+    }
+    return r;
+}
+
+ShellPalette ShellPalette::fromRoles(const QVariantMap& roles, const QString& palette, const QString& material)
+{
+    // fromRoles() knows no wallpaper: its glass is the surface at the opacity.
+    ShellPalette p;
+    const QColor background = firstRole(roles, {"background", "surface"});
+    const bool dark = !background.isValid() || luminance(background) < 0.5;
+    // The same roles as the grounds of Phosphor.Design's Theme: surface,
+    // card and desktop (here the recess).
+    if (dark) {
+        p.surface = firstRole(roles, {"surface_container", "surface"});
+        p.card = firstRole(roles, {"surface_container_high", "surface_container"});
+        p.recess = firstRole(roles, {"background", "surface"});
+    } else {
+        p.surface = firstRole(roles, {"surface", "background"});
+        p.card = firstRole(roles, {"surface_container_lowest", "surface"});
+        p.recess = firstRole(roles, {"surface_dim", "background"});
+    }
+    p.text = roleColor(roles, QStringLiteral("on_surface"));
+    p.muted = roleColor(roles, QStringLiteral("on_surface_variant"));
+    p.accent = roleColor(roles, QStringLiteral("primary"));
+    p.outline = roleColor(roles, QStringLiteral("outline"));
+    if (palette == QLatin1String("library")) {
+        p.outline.setAlphaF(dark ? 0.2f : 0.24f);
+    } else if (palette == QLatin1String("wallpaper")) {
+        p.outline.setAlpha(dark ? 43 : 48);
+    } else {
+        p.outline.setAlpha(dark ? 0x1C : 0x28);
+    }
+    for (int i = 0; i < 4; ++i) {
+        const QColor stop = roleColor(roles, brandStopName(i));
+        p.stops.append(stop.isValid() ? stop : p.accent);
+    }
+    const bool light = material == QLatin1String("light");
+    if (palette == QLatin1String("wallpaper")) {
+        p.opacity = material == QLatin1String("solid") ? 1.0 : light ? 0.96 : 0.95;
+    } else {
+        p.opacity = light                        ? 0.93
+            : material == QLatin1String("glass") ? (palette == QLatin1String("spectrum") ? 0.95 : 0.93)
+                                                 : 1.0;
+    }
+    p.glass = p.surface;
+    p.glass.setAlphaF(static_cast<float>(p.opacity));
+    return p;
+}
+
+ShellPalette ShellPalette::fromSettings(const QVariantMap& settings)
+{
+    ShellPalette p = fromRoles(roles(settings), settings.value(QStringLiteral("palette")).toString(),
+                               settings.value(QStringLiteral("material")).toString());
+    // A translucent surface keeps its lightness over the wallpaper.
+    p.glass = WallpaperScheme::glassSurface(p.surface, p.opacity, WallpaperScheme::backdropLuminance(settings));
     return p;
 }
 
@@ -165,7 +347,8 @@ QVariantMap ShellPalette::toVariant() const
     return {{QStringLiteral("surface"), surface}, {QStringLiteral("card"), card},
             {QStringLiteral("recess"), recess},   {QStringLiteral("text"), text},
             {QStringLiteral("muted"), muted},     {QStringLiteral("outline"), outline},
-            {QStringLiteral("opacity"), opacity}, {QStringLiteral("stops"), colors}};
+            {QStringLiteral("accent"), accent},   {QStringLiteral("opacity"), opacity},
+            {QStringLiteral("glass"), glass},     {QStringLiteral("stops"), colors}};
 }
 
 QColor ShellPalette::windowColor(int index) const

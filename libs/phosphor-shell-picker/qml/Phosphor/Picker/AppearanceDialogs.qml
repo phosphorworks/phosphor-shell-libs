@@ -125,7 +125,7 @@ Basic.Popup {
             visible: !!text
             text: AppearanceLibrary.error || AppearanceStore.error
             size: 10
-            color: Appearance.light ? "#a52b34" : "#f5a0a5"
+            color: Appearance.danger
         }
         RowLayout {
             Layout.fillWidth: true

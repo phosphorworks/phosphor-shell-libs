@@ -12,3 +12,4 @@
 #include <PhosphorTheme/MatugenRunner.h>
 #include <PhosphorTheme/PaletteStore.h>
 #include <PhosphorTheme/TemplateEngine.h>
+#include <PhosphorTheme/WallpaperScheme.h>

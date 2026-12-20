@@ -4,6 +4,9 @@
 #include <PhosphorTheme/IThemeService.h>
 #include <PhosphorTheme/PaletteStore.h>
 #include <PhosphorTheme/ShellPalette.h>
+#include <PhosphorTheme/WallpaperScheme.h>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QDir>
 #include <QFile>
 #include <QImage>
@@ -44,6 +47,7 @@ private Q_SLOTS:
         const auto original = store.values();
         const QVariantMap colors{{QStringLiteral("surface"), QColor(QStringLiteral("#f5f1e8"))},
                                  {QStringLiteral("surface_container_high"), QColor(QStringLiteral("#e5dccd"))},
+                                 {QStringLiteral("surface_container_lowest"), QColor(QStringLiteral("#fffdf8"))},
                                  {QStringLiteral("on_surface"), QColor(QStringLiteral("#252015"))},
                                  {QStringLiteral("primary"), QColor(QStringLiteral("#765432"))},
                                  {QStringLiteral("secondary"), QColor(QStringLiteral("#674d8c"))}};
@@ -52,7 +56,8 @@ private Q_SLOTS:
         QCOMPARE(store.values().value(QStringLiteral("palette")).toString(), QStringLiteral("library"));
         QCOMPARE(store.values().value(QStringLiteral("material")).toString(), QStringLiteral("light"));
         QCOMPARE(store.palette().value(QStringLiteral("surface")).value<QColor>(), QColor(QStringLiteral("#f5f1e8")));
-        QCOMPARE(store.palette().value(QStringLiteral("card")).value<QColor>(), QColor(QStringLiteral("#e5dccd")));
+        // In the light mode, a card is lighter than its window.
+        QCOMPARE(store.palette().value(QStringLiteral("card")).value<QColor>(), QColor(QStringLiteral("#fffdf8")));
         QVERIFY(store.dirty());
         QCOMPARE(AppearanceStore(path).values(), original);
         store.revertPreview();
@@ -517,7 +522,11 @@ private Q_SLOTS:
     {
         QTemporaryDir dir;
         AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
-        QVERIFY(!store.setValue(QStringLiteral("accentIndex"), 4));
+        QVERIFY(!store.setValue(QStringLiteral("accentIndex"), 2));
+        QVERIFY(!store.setValue(QStringLiteral("focusStop"), 4));
+        QVERIFY(!store.setValue(QStringLiteral("focusStop"), -2));
+        QVERIFY(store.setValue(QStringLiteral("focusStop"), -1));
+        QVERIFY(store.setValue(QStringLiteral("focusStop"), 3));
         QVERIFY(!store.setValue(QStringLiteral("textScale"), 400));
         QVERIFY(!store.setValue(QStringLiteral("wallpaperColors"), QVariantList{QStringLiteral("invalid")}));
         QVERIFY(!store.setValue(QStringLiteral("wallpapers"),
@@ -534,6 +543,185 @@ private Q_SLOTS:
                                 QVariantList{paddedColor, paddedColor, paddedColor, paddedColor}));
     }
 
+    // accentIndex (the accent stop, default 1) became focusStop (the focus
+    // stop, default -1: follow the theme). The old default keeps its look: the
+    // accent is the primary role, which is stop 1 of a built-in palette.
+    void upgradeMovesTheAccentChoiceToTheFocusChoice_data()
+    {
+        QTest::addColumn<QVariant>("accentIndex");
+        QTest::addColumn<int>("focusStop");
+        QTest::newRow("default") << QVariant(1) << -1;
+        QTest::newRow("first stop") << QVariant(0) << 0;
+        QTest::newRow("third stop") << QVariant(2) << 2;
+        QTest::newRow("fourth stop") << QVariant(3) << 3;
+        QTest::newRow("out of range") << QVariant(7) << -1;
+        QTest::newRow("not a number") << QVariant(QStringLiteral("cyan")) << -1;
+    }
+    void upgradeMovesTheAccentChoiceToTheFocusChoice()
+    {
+        QFETCH(QVariant, accentIndex);
+        QFETCH(int, focusStop);
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            const QJsonObject settings{{QStringLiteral("accentIndex"), QJsonValue::fromVariant(accentIndex)},
+                                       {QStringLiteral("radius"), 20}};
+            file.write(
+                QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("settings"), settings}})
+                    .toJson());
+        }
+        AppearanceStore store(path);
+        QVERIFY2(store.error().isEmpty(), qPrintable(store.error()));
+        QCOMPARE(store.values().value(QStringLiteral("radius")).toInt(), 20);
+        QCOMPARE(store.values().value(QStringLiteral("focusStop")).toInt(), focusStop);
+        QVERIFY(!store.values().contains(QStringLiteral("accentIndex")));
+        // A preset that an earlier version exported upgrades the same way.
+        QVERIFY(store.setValue(QStringLiteral("radius"), 12));
+        QVERIFY(store.importPreset(QUrl::fromLocalFile(path)));
+        QCOMPARE(store.values().value(QStringLiteral("focusStop")).toInt(), focusStop);
+        // A file that has both keys keeps its focusStop.
+        QVariantMap both{{QStringLiteral("accentIndex"), 2}, {QStringLiteral("focusStop"), 0}};
+        QCOMPARE(AppearanceStore::upgrade(both), (QVariantMap{{QStringLiteral("focusStop"), 0}}));
+        // The default look is the look of the old default: the accent is stop 1.
+        auto spectrum = AppearanceStore::defaults();
+        QCOMPARE(PhosphorTheme::ShellPalette::fromSettings(spectrum).accent,
+                 PhosphorTheme::ShellPalette::fromSettings(spectrum).stops[1]);
+    }
+    // The wallpaper palette is the palette that matugen made, with the tint of
+    // the setting on its grounds and a spectrum of its own roles.
+    void wallpaperPaletteUsesTheRolesOfMatugen()
+    {
+        const QVariantMap dark{{QStringLiteral("background"), QStringLiteral("#0f1416")},
+                               {QStringLiteral("surface"), QStringLiteral("#0f1416")},
+                               {QStringLiteral("surface_container_low"), QStringLiteral("#171c1e")},
+                               {QStringLiteral("surface_container"), QStringLiteral("#1b2022")},
+                               {QStringLiteral("surface_container_high"), QStringLiteral("#252b2d")},
+                               {QStringLiteral("surface_container_highest"), QStringLiteral("#303638")},
+                               {QStringLiteral("on_surface"), QStringLiteral("#dee3e6")},
+                               {QStringLiteral("on_surface_variant"), QStringLiteral("#bfc8cb")},
+                               {QStringLiteral("outline"), QStringLiteral("#899295")},
+                               {QStringLiteral("primary"), QStringLiteral("#85d2e7")},
+                               {QStringLiteral("secondary"), QStringLiteral("#b2cbd3")},
+                               {QStringLiteral("tertiary"), QStringLiteral("#bfc4eb")},
+                               {QStringLiteral("source_color"), QStringLiteral("#28cff1")}};
+        QVariantMap light = dark;
+        light[QStringLiteral("surface")] = QStringLiteral("#f5fafc");
+        light[QStringLiteral("background")] = QStringLiteral("#f5fafc");
+        light[QStringLiteral("on_surface")] = QStringLiteral("#171d1e");
+        light[QStringLiteral("primary")] = QStringLiteral("#00687a");
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        QVERIFY(store.setValue(QStringLiteral("palette"), QStringLiteral("wallpaper")));
+        QVERIFY(store.setValue(QStringLiteral("material"), QStringLiteral("solid")));
+        QVERIFY(store.setValue(QStringLiteral("surfaceTint"), QStringLiteral("low")));
+        QSignalSpy changed(&store, &AppearanceStore::changed);
+        QVERIFY(store.setValue(QStringLiteral("wallpaperPalette"),
+                               QVariantMap{{QStringLiteral("dark"), dark},
+                                           {QStringLiteral("light"), light},
+                                           {QStringLiteral("path"), dir.filePath(QStringLiteral("w.png"))},
+                                           {QStringLiteral("scheme"), QStringLiteral("auto")},
+                                           {QStringLiteral("type"), QStringLiteral("tonal-spot")}}));
+        QCOMPARE(changed.count(), 1);
+        const auto roles = store.roles();
+        QCOMPARE(roles.value(QStringLiteral("surface_container")).value<QColor>(), QColor(QStringLiteral("#1b2022")));
+        QCOMPARE(roles.value(QStringLiteral("brand_stop_0")).value<QColor>(), QColor(QStringLiteral("#85d2e7")));
+        QCOMPARE(roles.value(QStringLiteral("brand_stop_3")).value<QColor>(), QColor(QStringLiteral("#28cff1")));
+        auto palette = PhosphorTheme::ShellPalette::fromSettings(store.values());
+        QCOMPARE(palette.surface, QColor(QStringLiteral("#1b2022")));
+        QCOMPARE(palette.accent, QColor(QStringLiteral("#85d2e7")));
+        QCOMPARE(store.palette(), palette.toVariant());
+
+        // The tint changes the grounds only, at the same tone.
+        QVERIFY(store.setValue(QStringLiteral("surfaceTint"), QStringLiteral("high")));
+        const QColor tinted = store.roles().value(QStringLiteral("surface_container")).value<QColor>();
+        QCOMPARE(tinted,
+                 PhosphorTheme::WallpaperScheme::tint(QColor(QStringLiteral("#1b2022")), QStringLiteral("high")));
+        QVERIFY(tinted != QColor(QStringLiteral("#1b2022")));
+        QCOMPARE(store.roles().value(QStringLiteral("primary")).value<QColor>(), QColor(QStringLiteral("#85d2e7")));
+        // A neutral scheme keeps its gray grounds.
+        auto neutral = store.values().value(QStringLiteral("wallpaperPalette")).toMap();
+        neutral[QStringLiteral("type")] = QStringLiteral("neutral");
+        QVERIFY(store.setValue(QStringLiteral("wallpaperPalette"), neutral));
+        QCOMPARE(store.roles().value(QStringLiteral("surface_container")).value<QColor>(),
+                 QColor(QStringLiteral("#1b2022")));
+
+        // The light material reads the light mode.
+        QVERIFY(store.setValue(QStringLiteral("material"), QStringLiteral("light")));
+        QCOMPARE(store.roles().value(QStringLiteral("primary")).value<QColor>(), QColor(QStringLiteral("#00687a")));
+
+        // Without matugen roles, the wallpaper palette is the ramp of the
+        // wallpaper colors, without the tint of the setting.
+        QVERIFY(store.setValue(QStringLiteral("wallpaperPalette"), QVariantMap{}));
+        const auto ramp = store.roles();
+        QVERIFY(store.setValue(QStringLiteral("surfaceTint"), QStringLiteral("off")));
+        QCOMPARE(store.roles(), ramp);
+    }
+    void wallpaperSettingsRejectMalformedValues()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        const QVariantMap tokens{{QStringLiteral("primary"), QStringLiteral("#85d2e7")}};
+        const QVariantMap good{{QStringLiteral("dark"), tokens},
+                               {QStringLiteral("light"), tokens},
+                               {QStringLiteral("path"), QStringLiteral("/w/a.png")},
+                               {QStringLiteral("scheme"), QStringLiteral("auto")},
+                               {QStringLiteral("type"), QStringLiteral("vibrant")}};
+        QVERIFY(store.setValue(QStringLiteral("wallpaperPalette"), good));
+        for (const auto& [key, value] : std::initializer_list<std::pair<QString, QVariant>>{
+                 {QStringLiteral("path"), QStringLiteral("relative.png")},
+                 {QStringLiteral("scheme"), QStringLiteral("fidelity")},
+                 {QStringLiteral("type"), QStringLiteral("auto")},
+                 {QStringLiteral("dark"), QVariantMap{{QStringLiteral("primary"), QStringLiteral("not a color")}}},
+                 {QStringLiteral("light"), QStringLiteral("#ffffff")},
+             }) {
+            QVariantMap bad = good;
+            bad[key] = value;
+            QVERIFY2(!store.setValue(QStringLiteral("wallpaperPalette"), bad), qPrintable(key));
+        }
+        QVariantMap missing = good;
+        missing.remove(QStringLiteral("scheme"));
+        QVERIFY(!store.setValue(QStringLiteral("wallpaperPalette"), missing));
+        QVERIFY(!store.setValue(QStringLiteral("wallpaperScheme"), QStringLiteral("fidelity")));
+        QVERIFY(store.setValue(QStringLiteral("wallpaperScheme"), QStringLiteral("neutral")));
+        QVERIFY(!store.setValue(QStringLiteral("surfaceTint"), QStringLiteral("max")));
+        QVERIFY(store.setValue(QStringLiteral("surfaceTint"), QStringLiteral("off")));
+        const QVariantMap traits{{QStringLiteral("path"), QStringLiteral("/w/a.png")},
+                                 {QStringLiteral("luminance"), 0.25}};
+        QVERIFY(store.setValue(QStringLiteral("wallpaperTraits"), traits));
+        for (const QVariant& luminance : {QVariant(1.5), QVariant(-0.1), QVariant(QStringLiteral("dark"))}) {
+            QVariantMap bad = traits;
+            bad[QStringLiteral("luminance")] = luminance;
+            QVERIFY(!store.setValue(QStringLiteral("wallpaperTraits"), bad));
+        }
+        QVERIFY(!store.setValue(QStringLiteral("wallpaperTraits"),
+                                QVariantMap{{QStringLiteral("path"), QStringLiteral("/w/a.png")}}));
+    }
+    // Glass keeps its lightness over the wallpaper that the traits measured.
+    void glassFollowsTheLuminanceOfTheWallpaper()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        const QString wallpaper = dir.filePath(QStringLiteral("w.png"));
+        QVERIFY(store.setValue(QStringLiteral("wallpapers"),
+                               QVariantMap{{QString(),
+                                            QVariantMap{{QStringLiteral("path"), wallpaper},
+                                                        {QStringLiteral("fit"), QStringLiteral("fill")}}}}));
+        auto plain = PhosphorTheme::ShellPalette::fromSettings(store.values());
+        QCOMPARE(store.backdropLuminance(), -1.0);
+        QCOMPARE(plain.glass.rgb(), plain.surface.rgb());
+        QCOMPARE(plain.glass.alphaF(), float(plain.opacity));
+        QVERIFY(plain.opacity < 1);
+        QVERIFY(store.setValue(QStringLiteral("wallpaperTraits"),
+                               QVariantMap{{QStringLiteral("path"), wallpaper}, {QStringLiteral("luminance"), 0.9}}));
+        QCOMPARE(store.backdropLuminance(), 0.9);
+        const auto glass = PhosphorTheme::ShellPalette::fromSettings(store.values());
+        // Over a light wallpaper, the dark glass becomes darker.
+        QVERIFY(glass.glass.lightnessF() < plain.glass.lightnessF());
+        QCOMPARE(glass.surface, plain.surface);
+        QCOMPARE(store.palette().value(QStringLiteral("glass")).value<QColor>(), glass.glass);
+    }
     void notificationPreferencesSurvivePresetAndReload()
     {
         QTemporaryDir dir;

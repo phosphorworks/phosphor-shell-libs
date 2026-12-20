@@ -57,6 +57,12 @@ class PHOSPHORTHEME_EXPORT MatugenRunner : public QObject
     // and "closest-to-fallback".
     Q_PROPERTY(QString prefer READ prefer WRITE setPrefer NOTIFY preferChanged)
 
+    // The scheme type of Material that matugen makes (its `--type`, without
+    // the "scheme-" prefix), such as "tonal-spot", "content" or "neutral".
+    // Empty uses matugen's default. WallpaperScheme::resolveType() turns the
+    // "auto" setting into one. Default: empty.
+    Q_PROPERTY(QString type READ type WRITE setType NOTIFY typeChanged)
+
     // True while a `run()` call is in flight. Bind UI busy indicators here.
     Q_PROPERTY(bool running READ isRunning NOTIFY runningChanged)
 
@@ -72,6 +78,9 @@ public:
 
     [[nodiscard]] QString prefer() const;
     void setPrefer(const QString& prefer);
+
+    [[nodiscard]] QString type() const;
+    void setType(const QString& type);
 
     [[nodiscard]] bool isRunning() const;
 
@@ -96,16 +105,25 @@ public:
     // empty on parse failure (no signal fires).
     [[nodiscard]] QVariantMap parseMatugenJson(const QByteArray& json, const QString& mode) const;
 
+    // Both modes of a matugen JSON: {"dark": tokens, "light": tokens}.
+    // Empty when either mode has no colors.
+    [[nodiscard]] QVariantMap parseMatugenModes(const QByteArray& json) const;
+
 Q_SIGNALS:
     void matugenBinaryChanged();
     void modeChanged();
     void preferChanged();
+    void typeChanged();
     void runningChanged();
 
     // The matugen invocation completed and yielded a non-empty token map.
     // The map has Phosphor-canonical snake_case keys; any matugen names
     // that don't round-trip have already been remapped.
     void paletteReady(const QVariantMap& tokens, const QString& wallpaperPath);
+
+    // The same run, with both modes: {"dark": tokens, "light": tokens}. It
+    // comes just before paletteReady, for a caller that stores both modes.
+    void schemeReady(const QVariantMap& modes, const QString& wallpaperPath);
 
     // Anything that prevented `paletteReady` from firing, missing
     // binary, non-zero exit, parse error. `reason` is human-readable.
@@ -120,6 +138,7 @@ private:
     QString m_matugenBinary;
     QString m_mode;
     QString m_prefer;
+    QString m_type;
     QString m_pendingWallpaper;
     std::unique_ptr<QProcess> m_process;
     // Last value we actually emitted via runningChanged. The signal

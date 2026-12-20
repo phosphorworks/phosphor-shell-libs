@@ -3,7 +3,8 @@
 //
 // Theme has one accessor for each token of the built-in palette. A token
 // without an accessor is not reachable from QML, and an accessor without a
-// token shows the magenta of a missing token.
+// token shows the magenta of a missing token. The roles of the appearance
+// (AppearanceStore.roles) overlay the tokens of the store.
 
 import QtQuick
 import QtTest
@@ -21,8 +22,13 @@ TestCase {
         compare(names.length, 61);
         for (const name of names) {
             verify(Theme[name] !== undefined, name + " has no accessor");
-            verify(Qt.colorEqual(Theme[name], palette[name]), name + " does not read its token");
+            // A palette without a tint of its own takes its primary.
+            const token = Theme.palette[name] !== undefined ? Theme.palette[name] : Theme.primary;
+            verify(Qt.colorEqual(Theme[name], token), name + " does not read its token");
         }
+        // A role of the appearance wins over the token of the store.
+        for (const name of Object.keys(AppearanceStore.roles))
+            verify(Qt.colorEqual(Theme.palette[name], AppearanceStore.roles[name]), name + " is not the role of the appearance");
     }
 
     function test_no_color_accessor_shows_the_missing_token_color() {
@@ -42,10 +48,11 @@ TestCase {
     }
 
     function test_a_library_palette_without_a_tint_takes_its_own_primary() {
-        // The default palette has surface_tint. A palette that a user chose
-        // and that has no tint must not keep the tint of the palette below.
+        // The store has surface_tint. A palette that has no tint must not keep
+        // the tint of the store below: the shell palettes follow their primary.
         const original = Theme.surface_tint;
-        verify(Qt.colorEqual(original, Theme.paletteStore.palette.surface_tint));
+        verify(Theme.paletteStore.palette.surface_tint !== undefined);
+        verify(Qt.colorEqual(original, Theme.primary));
         verify(AppearanceStore.beginPreview());
         try {
             verify(AppearanceStore.setLibraryPalette("Sand", {

@@ -34,10 +34,10 @@ namespace PhosphorShellPicker {
  * and is why a preview can never introduce a token the shell does not
  * know.
  *
- * The four `brand_stop_*` tokens never change through this controller
- * (the spectrum is fixed; matugen moves ground, containers and
- * text). They are stripped from every incoming map before it is
- * applied, and the store's merge leaves them as they were.
+ * The spectrum is a part of the palette: the four `brand_stop_*`
+ * tokens follow it. A palette without them gets the stops of its own
+ * roles (PhosphorTheme::ShellPalette::withSpectrum: primary,
+ * secondary, tertiary and the key color).
  *
  * `runner` and `store` are duck-typed QObjects so a test can stand in a
  * fake for the matugen subprocess. The runner needs `run(QString)`,
@@ -106,9 +106,6 @@ public:
     /// PhosphorPaths::appDataDir(), the layout phosphor-theme-cli's `--apply`
     /// uses in its own.
     [[nodiscard]] static QString defaultPersistPath();
-
-    /// `tokens` without the four brand stops. Pure, for the tests.
-    [[nodiscard]] static QVariantMap withoutBrandStops(const QVariantMap& tokens);
 
     /// Write `tokens` to `path` atomically in the wrapped shape.
     [[nodiscard]] static bool writePalette(const QString& path, const QVariantMap& tokens);

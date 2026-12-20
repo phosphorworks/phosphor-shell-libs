@@ -410,7 +410,7 @@ FocusScope {
             implicitWidth: 7
             implicitHeight: 7
             radius: 4
-            color: AppearanceStore.dirty ? Appearance.stops[3] : Appearance.stops[0]
+            color: AppearanceStore.dirty ? Appearance.warning : Appearance.stops[0]
         }
         ColumnLayout {
             Layout.fillWidth: true

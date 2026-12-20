@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorTheme/MatugenRunner.h>
+#include <PhosphorTheme/WallpaperScheme.h>
 
 #include <QColor>
 #include <QFileInfo>
@@ -174,6 +175,20 @@ void MatugenRunner::setPrefer(const QString& prefer)
     Q_EMIT preferChanged();
 }
 
+QString MatugenRunner::type() const
+{
+    return m_type;
+}
+
+void MatugenRunner::setType(const QString& type)
+{
+    if (type == m_type) {
+        return;
+    }
+    m_type = type;
+    Q_EMIT typeChanged();
+}
+
 bool MatugenRunner::isRunning() const
 {
     return m_process && m_process->state() != QProcess::NotRunning;
@@ -192,6 +207,10 @@ void MatugenRunner::run(const QString& wallpaperPath)
 {
     if (!QFileInfo::exists(wallpaperPath)) {
         Q_EMIT failed(wallpaperPath, QStringLiteral("wallpaper does not exist"));
+        return;
+    }
+    if (!m_type.isEmpty() && (m_type == QLatin1String("auto") || !WallpaperScheme::types().contains(m_type))) {
+        Q_EMIT failed(wallpaperPath, QStringLiteral("unknown scheme type \"%1\"").arg(m_type));
         return;
     }
 
@@ -228,6 +247,9 @@ void MatugenRunner::run(const QString& wallpaperPath)
     args << QStringLiteral("image") << absolutePath << QStringLiteral("--json") << QStringLiteral("hex");
     if (!m_prefer.isEmpty()) {
         args << QStringLiteral("--prefer") << m_prefer;
+    }
+    if (!m_type.isEmpty()) {
+        args << QStringLiteral("--type") << QStringLiteral("scheme-") + m_type;
     }
 
     QProcess* proc = m_process.get();
@@ -271,6 +293,10 @@ void MatugenRunner::run(const QString& wallpaperPath)
                     Q_EMIT failed(absolutePath, QStringLiteral("matugen output had no usable colors"));
                     emitRunningChangedIfTransitioned();
                     return;
+                }
+                const auto modes = parseMatugenModes(stdoutBytes);
+                if (!modes.isEmpty()) {
+                    Q_EMIT schemeReady(modes, absolutePath);
                 }
                 Q_EMIT paletteReady(tokens, absolutePath);
                 emitRunningChangedIfTransitioned();
@@ -353,6 +379,16 @@ QVariantMap MatugenRunner::parseMatugenJson(const QByteArray& json, const QStrin
     // Last resort: treat `colors` itself as a flat token-keyed hex map
     // (older single-mode matugen output).
     return parseFlatColorsObject(candidate);
+}
+
+QVariantMap MatugenRunner::parseMatugenModes(const QByteArray& json) const
+{
+    const auto dark = parseMatugenJson(json, QStringLiteral("dark"));
+    const auto light = parseMatugenJson(json, QStringLiteral("light"));
+    if (dark.isEmpty() || light.isEmpty()) {
+        return {};
+    }
+    return {{QStringLiteral("dark"), dark}, {QStringLiteral("light"), light}};
 }
 
 void MatugenRunner::teardownProcess()

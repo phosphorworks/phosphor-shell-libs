@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include <PhosphorShellPicker/AppearanceLibrary.h>
 #include <PhosphorTheme/AppearanceStore.h>
+#include <PhosphorTheme/MatugenRunner.h>
 #include <QColor>
 #include <QDir>
 #include <QFile>
@@ -13,6 +14,36 @@
 #include <QtTest>
 using PhosphorShellPicker::AppearanceLibrary;
 using PhosphorTheme::AppearanceStore;
+namespace {
+// A stand-in for matugen: a script that adds its --type to a log and prints
+// a palette with two modes, or fails when `fails` is true.
+QString fakeMatugen(const QTemporaryDir& dir, bool fails = false)
+{
+    const QString binary = dir.filePath(QStringLiteral("matugen"));
+    QFile f(binary);
+    if (!f.open(QIODevice::WriteOnly))
+        return {};
+    const QString log = dir.filePath(QStringLiteral("types"));
+    f.write(QStringLiteral("#!/bin/sh\n"
+                           "while [ $# -gt 0 ]; do [ \"$1\" = --type ] && echo \"$2\" >> '%1'; shift; done\n"
+                           "%2\n"
+                           "echo '{\"colors\":{"
+                           "\"surface_container\":{\"dark\":{\"color\":\"#1b2022\"},\"light\":{\"color\":\"#e9eff1\"}},"
+                           "\"primary\":{\"dark\":{\"color\":\"#85d2e7\"},\"light\":{\"color\":\"#00687a\"}}}}'\n")
+                .arg(log, fails ? QStringLiteral("exit 3") : QString())
+                .toUtf8());
+    f.close();
+    f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    return binary;
+}
+QStringList loggedTypes(const QTemporaryDir& dir)
+{
+    QFile f(dir.filePath(QStringLiteral("types")));
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    return QString::fromUtf8(f.readAll()).split(u'\n', Qt::SkipEmptyParts);
+}
+}
 class TestAppearanceLibrary : public QObject
 {
     Q_OBJECT
@@ -262,6 +293,8 @@ private Q_SLOTS:
         AppearanceLibrary library(&store, dir.filePath(QStringLiteral("library")));
         library.rescan();
         QVERIFY(library.wallpapers().size() >= 8);
+        // The library measures the first wallpaper in the background.
+        QTRY_VERIFY(store.backdropLuminance() >= 0);
         const auto moss = library.wallpapers()[5].toMap();
         const auto image = moss.value(QStringLiteral("path")).toString();
         QVERIFY(QFileInfo::exists(image));
@@ -320,6 +353,8 @@ private Q_SLOTS:
         bad.write("not an image");
         bad.close();
         QVERIFY(AppearanceLibrary::inspectImage(path).isEmpty());
+        // The library measures the first wallpaper in the background.
+        QTRY_VERIFY(store.backdropLuminance() >= 0);
         store.beginPreview();
         const auto before = store.values();
         library.chooseWallpaper(path, QString(), QStringLiteral("fill"));
@@ -423,6 +458,96 @@ private Q_SLOTS:
         file.write("{\"version\":1,\"kind\":42,\"settings\":{\"radius\":10}}");
         file.close();
         QVERIFY(!library.inspectImport(QUrl::fromLocalFile(file.fileName())));
+    }
+
+    // The wallpaper palette comes from matugen, in the scheme type that the
+    // setting names; "auto" chooses it from the colorfulness of the picture.
+    void wallpaperPaletteRunsMatugenInTheChosenType()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, QString());
+        library.matugen().setMatugenBinary(fakeMatugen(dir));
+        const auto image = dir.filePath(QStringLiteral("muted.png"));
+        QImage sample(64, 64, QImage::Format_RGB32);
+        sample.fill(QColor(0x6a, 0x5a, 0x4c));
+        for (int y = 0; y < 32; ++y)
+            for (int x = 0; x < 64; ++x)
+                sample.setPixelColor(x, y, QColor(0x50, 0x58, 0x66));
+        QVERIFY(sample.save(image));
+        QVERIFY(store.setValue(QStringLiteral("wallpapers"),
+                               QVariantMap{{QString(),
+                                            QVariantMap{{QStringLiteral("path"), image},
+                                                        {QStringLiteral("fit"), QStringLiteral("fill")}}}}));
+        // The traits are measured for every palette; matugen runs only for the
+        // wallpaper palette.
+        QTRY_VERIFY(store.backdropLuminance() >= 0);
+        QVERIFY(std::abs(store.backdropLuminance() - 0.103) < 0.01);
+        QVERIFY(loggedTypes(dir).isEmpty());
+        QVERIFY(store.setValue(QStringLiteral("palette"), QStringLiteral("wallpaper")));
+        QTRY_VERIFY(!store.values().value(QStringLiteral("wallpaperPalette")).toMap().isEmpty());
+        const auto palette = store.values().value(QStringLiteral("wallpaperPalette")).toMap();
+        QCOMPARE(palette.value(QStringLiteral("path")).toString(), image);
+        QCOMPARE(palette.value(QStringLiteral("scheme")).toString(), QStringLiteral("auto"));
+        QCOMPARE(palette.value(QStringLiteral("type")).toString(), QStringLiteral("content"));
+        QCOMPARE(loggedTypes(dir), QStringList{QStringLiteral("scheme-content")});
+        QVERIFY(store.setValue(QStringLiteral("surfaceTint"), QStringLiteral("low")));
+        QCOMPARE(store.roles().value(QStringLiteral("primary")).value<QColor>(), QColor(QStringLiteral("#85d2e7")));
+
+        // A type of the user's choice runs again, once.
+        QVERIFY(store.setValue(QStringLiteral("wallpaperScheme"), QStringLiteral("vibrant")));
+        QTRY_COMPARE(store.values().value(QStringLiteral("wallpaperPalette")).toMap().value(QStringLiteral("scheme")),
+                     QVariant(QStringLiteral("vibrant")));
+        QTest::qWait(100);
+        QCOMPARE(loggedTypes(dir), (QStringList{QStringLiteral("scheme-content"), QStringLiteral("scheme-vibrant")}));
+    }
+    void failedMatugenFallsBackToTheRampOnce()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, QString());
+        library.matugen().setMatugenBinary(fakeMatugen(dir, true));
+        const auto image = dir.filePath(QStringLiteral("w.png"));
+        QImage sample(32, 32, QImage::Format_RGB32);
+        sample.fill(QColor(0xe0, 0x40, 0x30));
+        QVERIFY(sample.save(image));
+        // A palette of another wallpaper: the shell drops it when matugen fails.
+        const QVariantMap tokens{{QStringLiteral("primary"), QStringLiteral("#123456")}};
+        QVERIFY(store.setValue(QStringLiteral("wallpaperPalette"),
+                               QVariantMap{{QStringLiteral("dark"), tokens},
+                                           {QStringLiteral("light"), tokens},
+                                           {QStringLiteral("path"), dir.filePath(QStringLiteral("old.png"))},
+                                           {QStringLiteral("scheme"), QStringLiteral("auto")},
+                                           {QStringLiteral("type"), QStringLiteral("tonal-spot")}}));
+        QVERIFY(store.setValue(QStringLiteral("palette"), QStringLiteral("wallpaper")));
+        QVERIFY(store.setValue(QStringLiteral("wallpapers"),
+                               QVariantMap{{QString(),
+                                            QVariantMap{{QStringLiteral("path"), image},
+                                                        {QStringLiteral("fit"), QStringLiteral("fill")}}}}));
+        QTRY_VERIFY(store.values().value(QStringLiteral("wallpaperPalette")).toMap().isEmpty());
+        QCOMPARE(loggedTypes(dir), QStringList{QStringLiteral("scheme-tonal-spot")});
+        // Other changes do not run the failed work again.
+        QVERIFY(store.setValue(QStringLiteral("radius"), 12));
+        QTest::qWait(150);
+        QCOMPARE(loggedTypes(dir).size(), 1);
+    }
+    void savedLooksOfAnEarlierVersionUpgrade()
+    {
+        QTemporaryDir dir;
+        const QString directory = dir.filePath(QStringLiteral("library"));
+        QVERIFY(QDir().mkpath(directory));
+        QFile file(directory + QStringLiteral("/presets.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(R"({"version":1,"presets":[{"id":"{6f1c2a3e-1d2b-4c5d-9e8f-0a1b2c3d4e5f}","name":"Old look",
+            "settings":{"accentIndex":2,"radius":12}}]})");
+        file.close();
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, directory);
+        QVERIFY2(library.error().isEmpty(), qPrintable(library.error()));
+        const auto saved = library.presets().last().toMap();
+        QCOMPARE(saved.value(QStringLiteral("name")).toString(), QStringLiteral("Old look"));
+        QCOMPARE(saved.value(QStringLiteral("settings")).toMap().value(QStringLiteral("focusStop")).toInt(), 2);
+        QVERIFY(!saved.value(QStringLiteral("settings")).toMap().contains(QStringLiteral("accentIndex")));
     }
 
     void withoutADirectoryNothingIsWritten()

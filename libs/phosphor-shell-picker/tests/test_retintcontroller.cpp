@@ -3,8 +3,8 @@
 
 // RetintController against a fake runner (MatugenRunner's run / cancel /
 // paletteReady / failed surface, with the calls recorded) and the REAL
-// PaletteStore, which is what pins the brand-stop guarantee: whatever a
-// preview sends, brand_stop_0..3 read the same before and after.
+// PaletteStore. The spectrum is a part of the palette: a preview moves
+// brand_stop_0..3 to the stops of the palette, and a clear puts them back.
 
 #include <PhosphorShellPicker/RetintController.h>
 
@@ -126,7 +126,7 @@ private Q_SLOTS:
         QVERIFY(!retint.isBusy());
     }
 
-    void brandStopsSurviveAPreviewThroughTheRealStore()
+    void brandStopsFollowThePaletteThroughTheRealStore()
     {
         FakeRunner runner;
         PaletteStore store;
@@ -139,26 +139,37 @@ private Q_SLOTS:
 
         retint.preview(QStringLiteral("/w.png"));
         QTRY_COMPARE(runner.runs.size(), 1);
-        // A palette that tries to move every brand stop, plus a real token.
-        QVariantMap tokens{
-            {QString::fromLatin1(TokenNames::BrandStop0), QColor(QStringLiteral("#ff0000"))},
-            {QString::fromLatin1(TokenNames::BrandStop1), QColor(QStringLiteral("#00ff00"))},
-            {QString::fromLatin1(TokenNames::BrandStop2), QColor(QStringLiteral("#0000ff"))},
-            {QString::fromLatin1(TokenNames::BrandStop3), QColor(QStringLiteral("#ffffff"))},
-            {QString::fromLatin1(TokenNames::Surface), QColor(QStringLiteral("#101010"))},
+        // What matugen gives: roles, and no brand stops.
+        const QVariantMap roles{
+            {QStringLiteral("background"), QColor(QStringLiteral("#0f1416"))},
+            {QStringLiteral("surface"), QColor(QStringLiteral("#0f1416"))},
+            {QStringLiteral("surface_container"), QColor(QStringLiteral("#1b2022"))},
+            {QStringLiteral("surface_container_high"), QColor(QStringLiteral("#252b2d"))},
+            {QStringLiteral("primary"), QColor(QStringLiteral("#85d2e7"))},
+            {QStringLiteral("secondary"), QColor(QStringLiteral("#b2cbd3"))},
+            {QStringLiteral("tertiary"), QColor(QStringLiteral("#bfc4eb"))},
+            {QStringLiteral("source_color"), QColor(QStringLiteral("#28cff1"))},
         };
-        runner.finish(QStringLiteral("/w.png"), tokens);
-        QCOMPARE(store.token(QString::fromLatin1(TokenNames::Surface)), QColor(QStringLiteral("#101010")));
-        QCOMPARE(brandStops(store), before);
+        runner.finish(QStringLiteral("/w.png"), roles);
+        QCOMPARE(store.token(QStringLiteral("surface")), QColor(QStringLiteral("#0f1416")));
+        // The stops are the palette's primary, secondary, tertiary and key
+        // color. These pass the contrast check as they are.
+        QCOMPARE(store.token(QString::fromLatin1(TokenNames::BrandStop0)), QColor(QStringLiteral("#85d2e7")));
+        QCOMPARE(store.token(QString::fromLatin1(TokenNames::BrandStop1)), QColor(QStringLiteral("#b2cbd3")));
+        QCOMPARE(store.token(QString::fromLatin1(TokenNames::BrandStop2)), QColor(QStringLiteral("#bfc4eb")));
+        QCOMPARE(store.token(QString::fromLatin1(TokenNames::BrandStop3)), QColor(QStringLiteral("#28cff1")));
+        QVERIFY(brandStops(store) != before);
 
-        // Same through the theme-tile path.
-        retint.previewTokens(tokens, QStringLiteral("Tile"));
-        QCOMPARE(brandStops(store), before);
+        // A theme tile with stops of its own keeps them.
+        QVariantMap tile = roles;
+        tile.insert(QString::fromLatin1(TokenNames::BrandStop0), QColor(QStringLiteral("#e8c988")));
+        retint.previewTokens(tile, QStringLiteral("Tile"));
+        QCOMPARE(store.token(QString::fromLatin1(TokenNames::BrandStop0)), QColor(QStringLiteral("#e8c988")));
+        QCOMPARE(store.token(QString::fromLatin1(TokenNames::BrandStop1)), QColor(QStringLiteral("#b2cbd3")));
 
-        // And the static helper strips exactly those four.
-        const QVariantMap stripped = RetintController::withoutBrandStops(tokens);
-        QCOMPARE(stripped.size(), 1);
-        QVERIFY(stripped.contains(QString::fromLatin1(TokenNames::Surface)));
+        // The pointer leaves: the brand stops come back with the rest.
+        retint.clearPreview();
+        QCOMPARE(brandStops(store), before);
     }
 
     void clearPreviewRestoresTheSnapshot()

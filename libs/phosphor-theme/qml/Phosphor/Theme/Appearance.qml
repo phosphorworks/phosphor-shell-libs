@@ -49,12 +49,24 @@ QtObject {
     readonly property real textScale: settings.textScale / 100
     readonly property int barOffset: 12
     readonly property real surfaceOpacity: _palette.opacity
+    // The color of a translucent surface: the surface at surfaceOpacity, with its lightness moved
+    // for the wallpaper behind it so that text keeps its contrast.
+    readonly property color glassSurface: _palette.glass
     readonly property color surface: _palette.surface
     readonly property color card: _palette.card
     readonly property color recess: _palette.recess
     readonly property color outline: _palette.outline
     readonly property list<color> stops: _palette.stops
-    readonly property color accent: stops[settings.accentIndex]
+    // The primary role of the palette. Phosphor.Design's Theme.accent has the same value.
+    readonly property color accent: _palette.accent
+    // The status colors keep their meaning: danger is red, success green, warning amber. A host
+    // that also loads Phosphor.Design binds them to Design.Theme's danger, success and warning,
+    // which turn toward the palette and keep their contrast. Without that binding, they are the
+    // roles of the palette, else the brand colors of the mode.
+    readonly property var _roles: AppearanceStore.roles
+    property color danger: _roles.danger ?? _roles.error ?? (light ? "#E11D48" : "#F43F5E")
+    property color success: _roles.success ?? (light ? "#047857" : "#34D399")
+    property color warning: _roles.warning ?? (light ? "#B45309" : "#FBBF24")
     readonly property list<int> _windowOrder: [0, 2, 3, 1]
     function windowColor(index: int): color {
         return stops[_windowOrder[Math.max(0, index) % 4]];

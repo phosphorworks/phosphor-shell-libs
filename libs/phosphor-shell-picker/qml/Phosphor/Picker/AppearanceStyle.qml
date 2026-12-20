@@ -239,6 +239,80 @@ GridLayout {
                 }
             }
         }
+        // How matugen makes the wallpaper palette.
+        RowLayout {
+            Layout.fillWidth: true
+            visible: Appearance.settings.palette === "wallpaper"
+            spacing: 8
+            LookField {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                label: qsTr("Scheme")
+                setting: "wallpaperScheme"
+                choices: [
+                    {
+                        value: "auto",
+                        label: qsTr("Automatic")
+                    },
+                    {
+                        value: "tonal-spot",
+                        label: qsTr("Tonal spot")
+                    },
+                    {
+                        value: "content",
+                        label: qsTr("Content")
+                    },
+                    {
+                        value: "vibrant",
+                        label: qsTr("Vibrant")
+                    },
+                    {
+                        value: "expressive",
+                        label: qsTr("Expressive")
+                    },
+                    {
+                        value: "neutral",
+                        label: qsTr("Neutral")
+                    },
+                    {
+                        value: "monochrome",
+                        label: qsTr("Monochrome")
+                    },
+                    {
+                        value: "rainbow",
+                        label: qsTr("Rainbow")
+                    },
+                    {
+                        value: "fruit-salad",
+                        label: qsTr("Fruit salad")
+                    }
+                ]
+            }
+            LookField {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                label: qsTr("Surface tint")
+                setting: "surfaceTint"
+                choices: [
+                    {
+                        value: "off",
+                        label: qsTr("Off")
+                    },
+                    {
+                        value: "low",
+                        label: qsTr("Low")
+                    },
+                    {
+                        value: "medium",
+                        label: qsTr("Medium")
+                    },
+                    {
+                        value: "high",
+                        label: qsTr("High")
+                    }
+                ]
+            }
+        }
         RowLayout {
             Layout.fillWidth: true
             spacing: 7
@@ -252,27 +326,31 @@ GridLayout {
                 Layout.fillWidth: true
             }
             LookText {
-                text: qsTr("Focus accent")
+                text: qsTr("Focus color")
                 size: 9
                 muted: true
             }
+            // The first choice follows the theme (its secondary role). The
+            // others use a color of the spectrum.
             Repeater {
-                model: 4
+                model: 5
                 Basic.AbstractButton {
-                    id: accent
+                    id: focusChoice
                     required property int index
+                    readonly property int stop: index - 1
+                    readonly property bool chosen: Appearance.settings.focusStop === stop
                     implicitWidth: 24
                     implicitHeight: 24
-                    Accessible.name: qsTr("Use color %1 for focus").arg(index + 1)
-                    onClicked: AppearanceStore.setValue("accentIndex", index)
+                    Accessible.name: stop < 0 ? qsTr("Use the color of the theme for focus") : qsTr("Use color %1 for focus").arg(index)
+                    onClicked: AppearanceStore.setValue("focusStop", stop)
                     background: Rectangle {
                         radius: 12
-                        color: Appearance.stops[accent.index]
-                        border.width: accent.visualFocus || Appearance.settings.accentIndex === accent.index ? 2 : 0
+                        color: focusChoice.stop < 0 ? AppearanceStore.roles.secondary : Appearance.stops[focusChoice.stop]
+                        border.width: focusChoice.visualFocus || focusChoice.chosen ? 2 : 0
                         border.color: Appearance.text
                     }
                     contentItem: Text {
-                        text: Appearance.settings.accentIndex === accent.index ? "✓" : ""
+                        text: focusChoice.chosen ? "✓" : focusChoice.stop < 0 ? qsTr("A", "Automatic: the focus color of the theme") : ""
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                         color: Appearance.recess

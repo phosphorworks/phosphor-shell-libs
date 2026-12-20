@@ -23,6 +23,13 @@ class PHOSPHORTHEME_EXPORT AppearanceStore : public QObject
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(QString currentPreset READ currentPreset NOTIFY changed)
     Q_PROPERTY(QVariantMap palette READ palette NOTIFY changed)
+    /// The one source of the shell colors: the roles of Material and the
+    /// four brand_stop_N (ShellPalette::roles). A host gives this map to
+    /// Phosphor.Design's Theme.palette, and `palette` is a view of it.
+    Q_PROPERTY(QVariantMap roles READ roles NOTIFY changed)
+    /// The mean luminance of the wallpaper behind the shell, 0 to 1, or -1
+    /// when it is not known: Phosphor.Design's Theme.backdropLuminance.
+    Q_PROPERTY(double backdropLuminance READ backdropLuminance NOTIFY changed)
     Q_PROPERTY(bool editing READ editing NOTIFY changed)
     Q_PROPERTY(bool dirty READ dirty NOTIFY changed)
 public:
@@ -47,6 +54,9 @@ public:
     static AppearanceStore* create(QQmlEngine* engine, QJSEngine* scriptEngine);
     static QVariantMap defaults();
     static bool validate(const QVariantMap& values, QVariantMap& result);
+    /// Settings that an earlier version saved, in the current keys. The
+    /// accent choice `accentIndex` became the focus choice `focusStop`.
+    static QVariantMap upgrade(QVariantMap settings);
     // Cross-process decoration readers use a draft only while its producer
     // holds the preview lock. A crashed editor cannot leave a saved-looking draft.
     static QVariantMap effectiveValues(const QString& path, bool* previewActive = nullptr);
@@ -67,6 +77,8 @@ public:
 
     QString currentPreset() const;
     QVariantMap palette() const;
+    QVariantMap roles() const;
+    double backdropLuminance() const;
     Q_INVOKABLE QVariantMap paletteFor(const QVariantMap& settings) const;
     Q_INVOKABLE bool setValue(const QString& key, const QVariant& value);
     Q_INVOKABLE bool setLibraryPalette(const QString& name, const QVariantMap& tokens);

@@ -3,6 +3,8 @@
 #include <PhosphorShellPicker/AppearanceLibrary.h>
 #include <PhosphorShellPicker/WallpaperCandidates.h>
 #include <PhosphorTheme/AppearanceStore.h>
+#include <PhosphorTheme/MatugenRunner.h>
+#include <PhosphorTheme/WallpaperScheme.h>
 
 #include "pickercore.h"
 
@@ -32,6 +34,13 @@ QString& singletonDirectoryStorage()
     static QString directory;
     return directory;
 }
+QVariantMap hexTokens(const QVariantMap& tokens)
+{
+    QVariantMap out;
+    for (auto it = tokens.cbegin(); it != tokens.cend(); ++it)
+        out.insert(it.key(), it.value().value<QColor>().name(QColor::HexRgb));
+    return out;
+}
 }
 void AppearanceLibrary::setSingletonDirectory(const QString& directory)
 {
@@ -49,12 +58,97 @@ AppearanceLibrary::AppearanceLibrary(PhosphorTheme::AppearanceStore* store, cons
     : QObject(parent)
     , m_store(store)
     , m_directory(directory)
+    , m_matugen(std::make_unique<PhosphorTheme::MatugenRunner>())
 {
     loadPresets();
     connect(m_store, &PhosphorTheme::AppearanceStore::changed, this, [this] {
         if (!m_store->editing())
             cancel();
+        refreshWallpaperScheme();
     });
+    connect(m_matugen.get(), &PhosphorTheme::MatugenRunner::schemeReady, this,
+            &AppearanceLibrary::applyWallpaperScheme);
+    connect(m_matugen.get(), &PhosphorTheme::MatugenRunner::failed, this, [this](const QString& path) {
+        // m_schemeKey stays, so the same wallpaper and setting do not run
+        // again. Without matugen roles, the wallpaper palette is a ramp of
+        // the wallpaper colors.
+        if (!m_schemeKey.startsWith(path + u'\n'))
+            return;
+        auto next = m_store->values();
+        next[QStringLiteral("wallpaperPalette")] = QVariantMap{};
+        if (!m_store->setValues(next))
+            fail(m_store->error());
+    });
+    refreshWallpaperScheme();
+}
+AppearanceLibrary::~AppearanceLibrary() = default;
+void AppearanceLibrary::refreshWallpaperScheme()
+{
+    using namespace PhosphorTheme;
+    const auto values = m_store->values();
+    const QString path = WallpaperScheme::primaryWallpaper(values);
+    if (path.isEmpty())
+        return;
+    // The palette of matugen is made for the wallpaper palette only. The
+    // traits (the luminance, for glass) are made for every palette.
+    const QString setting = values.value(QStringLiteral("wallpaperScheme")).toString();
+    const auto stored = values.value(QStringLiteral("wallpaperPalette")).toMap();
+    const bool wantPalette = values.value(QStringLiteral("palette")).toString() == QLatin1String("wallpaper");
+    const bool paletteCurrent = stored.value(QStringLiteral("path")).toString() == path
+        && stored.value(QStringLiteral("scheme")).toString() == setting;
+    const bool traitsCurrent = WallpaperScheme::backdropLuminance(values) >= 0;
+    if ((paletteCurrent || !wantPalette) && traitsCurrent)
+        return;
+    const bool runMatugen = wantPalette && !paletteCurrent;
+    const QString key = path + u'\n' + (runMatugen ? setting : QString());
+    if (key == m_schemeKey)
+        return;
+    m_schemeKey = key;
+    const auto generation = ++m_schemeGeneration;
+    QPointer<AppearanceLibrary> guard(this);
+    QThreadPool::globalInstance()->start([guard, generation, path, setting, runMatugen] {
+        const auto details = inspectImage(path);
+        QMetaObject::invokeMethod(
+            qApp,
+            [guard, generation, path, setting, runMatugen, details] {
+                if (!guard || generation != guard->m_schemeGeneration || details.isEmpty())
+                    return;
+                auto next = guard->m_store->values();
+                if (WallpaperScheme::primaryWallpaper(next) != path)
+                    return;
+                const QVariantMap traits{{Path, path},
+                                         {QStringLiteral("luminance"), details.value(QStringLiteral("luminance"))}};
+                if (next.value(QStringLiteral("wallpaperTraits")).toMap() != traits) {
+                    next[QStringLiteral("wallpaperTraits")] = traits;
+                    if (!guard->m_store->setValues(next))
+                        guard->fail(guard->m_store->error());
+                }
+                if (!runMatugen)
+                    return;
+                guard->m_matugen->setType(
+                    WallpaperScheme::resolveType(setting, details.value(QStringLiteral("colorfulness")).toDouble()));
+                guard->m_matugen->run(path);
+            },
+            Qt::QueuedConnection);
+    });
+}
+void AppearanceLibrary::applyWallpaperScheme(const QVariantMap& modes, const QString& path)
+{
+    auto next = m_store->values();
+    const QString wallpaper = PhosphorTheme::WallpaperScheme::primaryWallpaper(next);
+    const QString setting = next.value(QStringLiteral("wallpaperScheme")).toString();
+    // A result for a wallpaper or a setting that changed meanwhile is old.
+    if (QFileInfo(wallpaper).absoluteFilePath() != path || m_schemeKey != wallpaper + u'\n' + setting)
+        return;
+    next[QStringLiteral("wallpaperPalette")] =
+        QVariantMap{{QStringLiteral("dark"), hexTokens(modes.value(QStringLiteral("dark")).toMap())},
+                    {QStringLiteral("light"), hexTokens(modes.value(QStringLiteral("light")).toMap())},
+                    {Path, wallpaper},
+                    {QStringLiteral("scheme"), setting},
+                    {QStringLiteral("type"), m_matugen->type()}};
+    m_schemeKey.clear();
+    if (!m_store->setValues(next))
+        fail(m_store->error());
 }
 AppearanceLibrary* AppearanceLibrary::create(QQmlEngine*, QJSEngine*)
 {
@@ -263,8 +357,11 @@ QVariantMap AppearanceLibrary::inspectImage(const QString& path)
     for (const uint32_t argb : chosen) {
         colors.append(QColor::fromRgba(argb).name());
     }
+    const auto traits = PhosphorTheme::WallpaperScheme::measure(image);
     return {{Colors, std::move(colors)},
-            {QStringLiteral("size"), QStringLiteral("%1 × %2").arg(size.width()).arg(size.height())}};
+            {QStringLiteral("size"), QStringLiteral("%1 × %2").arg(size.width()).arg(size.height())},
+            {QStringLiteral("colorfulness"), traits.colorfulness},
+            {QStringLiteral("luminance"), traits.luminance}};
 }
 void AppearanceLibrary::chooseWallpaper(const QString& path, const QString& screen, const QString& fit)
 {
@@ -295,6 +392,10 @@ void AppearanceLibrary::chooseWallpaper(const QString& path, const QString& scre
                 wallpapers[screen] = QVariantMap{{Path, path}, {QStringLiteral("fit"), fit}};
                 next[QStringLiteral("wallpapers")] = wallpapers;
                 next[QStringLiteral("wallpaperColors")] = details.value(Colors);
+                if (PhosphorTheme::WallpaperScheme::primaryWallpaper(next) == path)
+                    next[QStringLiteral("wallpaperTraits")] =
+                        QVariantMap{{Path, path},
+                                    {QStringLiteral("luminance"), details.value(QStringLiteral("luminance"))}};
                 if (!guard->m_store->setValues(next))
                     return;
                 for (auto& value : guard->m_wallpapers) {

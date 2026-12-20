@@ -37,7 +37,7 @@ Column {
             implicitHeight: 34
             iconName: root.microphone ? (root.muted ? "microphone-sensitivity-muted" : "audio-input-microphone") : root.muted ? "audio-volume-muted" : "audio-volume-high"
             label: root.muted ? qsTr("Unmute %1").arg(root.label) : qsTr("Mute %1").arg(root.label)
-            foreground: root.muted ? Appearance.stops[3] : Appearance.muted
+            foreground: root.muted ? Appearance.danger : Appearance.muted
             enabled: root.node !== null
             Accessible.checkable: true
             Accessible.checked: root.muted

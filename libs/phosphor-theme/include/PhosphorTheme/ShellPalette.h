@@ -7,18 +7,34 @@
 #include <QVariantMap>
 
 namespace PhosphorTheme {
-// Shared by QML surfaces and the native window decoration.
+// The colors of the shell. roles() is the one source: the roles of Material
+// (matugen's names, such as surface_container and primary) and the four
+// brand_stop_N, for the appearance settings. Phosphor.Design's Theme takes the
+// same map as its palette. A ShellPalette is a view of those roles with the
+// grounds that Theme gives them, so that a shell surface and a Phosphor.Design
+// component show the same colors. The QML surfaces read it as `Appearance`.
 struct PHOSPHORTHEME_EXPORT ShellPalette
 {
-    QColor surface;
-    QColor card;
-    QColor recess;
-    QColor text;
-    QColor muted;
+    QColor surface; // Theme.surface
+    QColor card; // Theme.card
+    QColor recess; // Theme.desktop
+    QColor text; // Theme.text
+    QColor muted; // Theme.muted
     QColor outline;
-    QList<QColor> stops;
+    QColor accent; // Theme.accent, the primary role
+    QList<QColor> stops; // Theme.spectrum
     qreal opacity = 1;
+    // The surface of a translucent shell surface: `surface` at `opacity`, or
+    // for a wallpaper of known luminance, WallpaperScheme::glassSurface().
+    QColor glass;
+    static QVariantMap roles(const QVariantMap& settings);
+    static ShellPalette fromRoles(const QVariantMap& roles, const QString& palette, const QString& material);
     static ShellPalette fromSettings(const QVariantMap& settings);
+    static QString brandStopName(int index);
+    // `tokens` with the four brand_stop_N that it does not have: primary,
+    // secondary, tertiary and source_color, readable on its grounds. The
+    // spectrum of a palette is a part of the palette.
+    static QVariantMap withSpectrum(const QVariantMap& tokens);
     QVariantMap toVariant() const;
     QColor windowColor(int index) const;
 };

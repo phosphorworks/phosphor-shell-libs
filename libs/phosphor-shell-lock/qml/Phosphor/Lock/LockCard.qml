@@ -178,7 +178,7 @@ FocusScope {
                 objectName: "lockCaps"
                 readonly property bool caps: !!root.keyboard && root.keyboard.capsLock
                 text: caps ? qsTr("⇪ Caps Lock") : qsTr("Esc to clear")
-                color: caps ? Appearance.stops[3] : Appearance.muted
+                color: caps ? Appearance.warning : Appearance.muted
                 font.family: Tokens.font_family_ui
                 font.pixelSize: Math.round((10) * Appearance.textScale)
             }
