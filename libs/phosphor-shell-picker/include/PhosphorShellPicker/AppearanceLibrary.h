@@ -106,6 +106,8 @@ private:
     // looks: then it is not written until it is readable or gone. The looks
     // that it leaves out or cleans go to the notice.
     bool loadPresets();
+    // The state of loadPresets, with no signal.
+    bool readPresets();
     bool presetsWritable();
     QString presetsPath() const;
     // Starts the work that the wallpaper settings need, if any: see the
@@ -122,8 +124,10 @@ private:
     QStringList m_cleanedLooks;
     // The copy that the first write after such a load made.
     QString m_presetsCopy;
+    // Why the copy failed, for the notice.
+    QString m_presetsCopyError;
     // The bytes of a presets.json that had bad looks, until the first write
-    // keeps them in presets.json.bak.
+    // keeps them as presets.json.<time>.bak.
     QByteArray m_presetsOriginal;
     QVariantMap m_imported;
     // The settings of the last change, without the caches of the app.
