@@ -19,7 +19,8 @@ Item {
         library;
         return AppearanceLibrary.wallpaper(assignment.path || "");
     }
-    readonly property var colors: wallpaper.colors || Appearance.settings.wallpaperColors
+    // The colors that the shell takes from this wallpaper.
+    readonly property var colors: Appearance.wallpaperStops(assignment.path || "") || wallpaper.colors || Appearance.settings.wallpaperColors
     readonly property var filtered: library.filter(w => (filter === "All" || w.collection === filter) && w.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
     implicitHeight: pageLayout.implicitHeight
     function choose(path, fit) {

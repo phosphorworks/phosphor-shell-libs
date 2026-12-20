@@ -25,6 +25,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   colors.
 - phosphor-shell-picker: `AppearanceLibrary` measures the wallpaper and runs matugen for the wallpaper palette. The
   Style page has the scheme type, the surface tint and a "follow the theme" focus choice.
+- phosphor-theme: `Appearance.wallpaperStops()` and `Appearance.primaryWallpaper` give the colors that the shell takes
+  from a wallpaper. The swatches of the picker show them.
 
 ### Changed
 

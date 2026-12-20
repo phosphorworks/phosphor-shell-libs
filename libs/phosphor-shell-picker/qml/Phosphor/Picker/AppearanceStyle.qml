@@ -177,7 +177,7 @@ GridLayout {
                         id: "wallpaper",
                         name: qsTr("Wallpaper"),
                         description: qsTr("Drawn from your background"),
-                        colors: Appearance.settings.wallpaperColors
+                        colors: Appearance.wallpaperStops(Appearance.primaryWallpaper) || Appearance.settings.wallpaperColors
                     },
                     {
                         id: "ember",

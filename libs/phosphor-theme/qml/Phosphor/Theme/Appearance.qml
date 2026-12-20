@@ -57,6 +57,25 @@ QtObject {
     readonly property color recess: _palette.recess
     readonly property color outline: _palette.outline
     readonly property list<color> stops: _palette.stops
+    // The four colors that the wallpaper palette takes from a wallpaper. With matugen roles for
+    // that wallpaper they are its primary, secondary, tertiary and key color (the stops, when the
+    // shell uses that palette). Otherwise they are the colors that the picker found in the image.
+    // The wallpaper of the desktop that the wallpaper palette follows: the wallpaper of all
+    // displays, else the first wallpaper of a display.
+    readonly property string primaryWallpaper: {
+        const wallpapers = settings.wallpapers || {};
+        const entry = wallpapers[""] || Object.values(wallpapers)[0] || {};
+        return entry.path || "";
+    }
+    function wallpaperStops(path: string): var {
+        const scheme = settings.wallpaperPalette || {};
+        if (!path || scheme.path !== path)
+            return null;
+        if (settings.palette === "wallpaper")
+            return stops;
+        const tokens = scheme[light ? "light" : "dark"] || {};
+        return ["primary", "secondary", "tertiary", "source_color"].map(role => tokens[role]);
+    }
     // The primary role of the palette. Phosphor.Design's Theme.accent has the same value.
     readonly property color accent: _palette.accent
     // The status colors keep their meaning: danger is red, success green, warning amber. A host
