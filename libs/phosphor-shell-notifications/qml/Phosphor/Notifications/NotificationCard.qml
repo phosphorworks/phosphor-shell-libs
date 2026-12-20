@@ -269,7 +269,7 @@ FocusScope {
                             radius: 7
                             color: parent.down || parent.hovered ? Qt.alpha(root.appColor, 0.24) : parent.modelData.key === "inline-reply" ? "transparent" : Qt.alpha(root.appColor, 0.12)
                             border.width: 1
-                            border.color: parent.visualFocus ? root.appColor : parent.modelData.key === "inline-reply" ? Appearance.outline : "transparent"
+                            border.color: parent.visualFocus ? Appearance.focus : parent.modelData.key === "inline-reply" ? Appearance.outline : "transparent"
                         }
                         text: modelData.label || (modelData.key === "default" ? qsTr("Open") : modelData.key === "inline-reply" ? qsTr("Reply") : modelData.key)
                         implicitHeight: root.arrival ? 29 : 23
@@ -320,7 +320,7 @@ FocusScope {
                 background: Rectangle {
                     radius: 7
                     color: Appearance.recess
-                    border.color: replyInput.activeFocus ? root.appColor : Appearance.outline
+                    border.color: replyInput.activeFocus ? Appearance.focus : Appearance.outline
                 }
                 onAccepted: submit.clicked()
                 Keys.onEscapePressed: {

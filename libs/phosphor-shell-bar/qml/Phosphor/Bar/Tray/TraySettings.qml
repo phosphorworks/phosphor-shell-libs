@@ -137,7 +137,7 @@ ColumnLayout {
             radius: 7
             color: Appearance.recess
             border.width: 1
-            border.color: search.activeFocus ? Appearance.text : Appearance.outline
+            border.color: search.activeFocus ? Appearance.focus : Appearance.outline
         }
     }
     Column {

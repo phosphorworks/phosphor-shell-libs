@@ -24,7 +24,7 @@ AbstractButton {
     background: Rectangle {
         radius: 8
         border.width: root.visualFocus ? 1 : 0
-        border.color: Appearance.text
+        border.color: Appearance.focus
         color: root.expanded ? Appearance.card : root.hovered ? Qt.alpha(Appearance.text, 0.05) : "transparent"
         Rectangle {
             anchors.bottom: parent.bottom

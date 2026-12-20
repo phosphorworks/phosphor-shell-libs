@@ -67,7 +67,8 @@ QtObject {
     // image.
     function wallpaperStops(path: string): var {
         const scheme = settings.wallpaperPalette || {};
-        if (!path || scheme.path !== path)
+        // The roles count only for the scheme setting that made them.
+        if (!path || scheme.path !== path || scheme.scheme !== settings.wallpaperScheme)
             return null;
         if (settings.palette === "wallpaper")
             return stops;

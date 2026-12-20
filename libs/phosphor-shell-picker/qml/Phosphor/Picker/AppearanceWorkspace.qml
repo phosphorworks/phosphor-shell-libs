@@ -421,7 +421,7 @@ FocusScope {
             }
             LookText {
                 Layout.fillWidth: true
-                text: AppearanceLibrary.error || AppearanceStore.error || (AppearanceStore.dirty ? qsTr("Apply when it feels right.") : qsTr("Changes preview here before you apply them."))
+                text: AppearanceLibrary.error || AppearanceStore.error || AppearanceStore.notice || (AppearanceStore.dirty ? qsTr("Apply when it feels right.") : qsTr("Changes preview here before you apply them."))
                 size: 9
                 muted: true
                 maximumLineCount: 2

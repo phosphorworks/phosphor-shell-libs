@@ -3,6 +3,7 @@
 #include <PhosphorShellPicker/AppearanceLibrary.h>
 #include <PhosphorShellPicker/WallpaperCandidates.h>
 #include <PhosphorTheme/AppearanceStore.h>
+#include <PhosphorTheme/IThemeService.h>
 #include <PhosphorTheme/MatugenRunner.h>
 #include <PhosphorTheme/WallpaperScheme.h>
 
@@ -17,6 +18,7 @@
 #include <QFontDatabase>
 #include <QHash>
 #include <QImageReader>
+#include <QLoggingCategory>
 #include <QPointer>
 #include <QQmlEngine>
 #include <QSaveFile>
@@ -34,12 +36,27 @@ QString& singletonDirectoryStorage()
     static QString directory;
     return directory;
 }
+Q_LOGGING_CATEGORY(lcScheme, "phosphorshellpicker.scheme")
+// The Material roles of a mode of matugen, as hex text. Other tokens, such
+// as the custom colors of a user's matugen config, are left out.
 QVariantMap hexTokens(const QVariantMap& tokens)
 {
     QVariantMap out;
-    for (auto it = tokens.cbegin(); it != tokens.cend(); ++it)
-        out.insert(it.key(), it.value().value<QColor>().name(QColor::HexRgb));
+    for (const char* role : PhosphorTheme::TokenNames::MaterialRoles) {
+        const QString name = QString::fromLatin1(role);
+        const QColor color = tokens.value(name).value<QColor>();
+        if (color.isValid())
+            out.insert(name, color.name(QColor::HexRgb));
+    }
     return out;
+}
+// The settings that the user sees: the caches that the app makes in the
+// background are not among them.
+QVariantMap userSettings(QVariantMap values)
+{
+    values.remove(QStringLiteral("wallpaperPalette"));
+    values.remove(QStringLiteral("wallpaperTraits"));
+    return values;
 }
 }
 void AppearanceLibrary::setSingletonDirectory(const QString& directory)
@@ -61,27 +78,29 @@ AppearanceLibrary::AppearanceLibrary(PhosphorTheme::AppearanceStore* store, cons
     , m_matugen(std::make_unique<PhosphorTheme::MatugenRunner>())
 {
     loadPresets();
+    m_userSettings = userSettings(m_store->values());
+    m_userEditing = m_store->editing();
     connect(m_store, &PhosphorTheme::AppearanceStore::changed, this, [this] {
-        if (!m_store->editing())
-            cancel();
+        // A change of the user, or the end of a preview, ends a wallpaper
+        // choice or an import in flight. A cache that the app writes in the
+        // background does not.
+        auto settings = userSettings(m_store->values());
+        const bool editing = m_store->editing();
+        if (settings != m_userSettings || editing != m_userEditing) {
+            m_userSettings = std::move(settings);
+            m_userEditing = editing;
+            if (!editing)
+                cancel();
+        }
         refreshWallpaperScheme();
     });
     connect(m_matugen.get(), &PhosphorTheme::MatugenRunner::schemeReady, this,
             &AppearanceLibrary::applyWallpaperScheme);
-    connect(m_matugen.get(), &PhosphorTheme::MatugenRunner::failed, this, [this](const QString& path) {
-        // m_schemeKey stays, so the same wallpaper and setting do not run
-        // again. Without matugen roles, the wallpaper palette is a ramp of
-        // the wallpaper colors.
-        // Only the run in flight can fail: a run that a change of the key
-        // ended was cancelled, and its signals do not come.
-        Q_UNUSED(path)
-        const QString key = std::exchange(m_runKey, QString());
-        if (key.isEmpty() || key != m_schemeKey)
-            return;
-        auto next = m_store->values();
-        next[QStringLiteral("wallpaperPalette")] = QVariantMap{};
-        if (!m_store->setValues(next))
-            fail(m_store->error());
+    connect(m_matugen.get(), &PhosphorTheme::MatugenRunner::failed, this, &AppearanceLibrary::schemeFailed);
+    // A run that gives no scheme of both modes ends with paletteReady only.
+    connect(m_matugen.get(), &PhosphorTheme::MatugenRunner::paletteReady, this, [this] {
+        if (!m_runKey.isEmpty())
+            schemeFailed();
     });
     refreshWallpaperScheme();
 }
@@ -90,6 +109,18 @@ AppearanceLibrary::~AppearanceLibrary()
     // The runner ends a run in flight when it is destroyed, after the members
     // that its handlers read. Its signals must not reach this object then.
     m_matugen->disconnect(this);
+}
+void AppearanceLibrary::schemeFailed()
+{
+    // m_schemeKey stays, so the same wallpaper and setting do not run again.
+    // Without matugen roles, the wallpaper palette is a ramp of the
+    // wallpaper colors. Only the run in flight can fail: a run that a change
+    // of the key ended was cancelled, and its signals do not come.
+    const QString key = std::exchange(m_runKey, QString());
+    if (key.isEmpty() || key != m_schemeKey)
+        return;
+    qCWarning(lcScheme) << "matugen made no scheme of the wallpaper" << key.section(u'\n', 0, 0)
+                        << "so the wallpaper palette is a ramp of its colors";
 }
 void AppearanceLibrary::dropSchemeWork()
 {
@@ -145,11 +176,13 @@ void AppearanceLibrary::refreshWallpaperScheme()
                     next[QStringLiteral("wallpaperTraits")] = traits;
                     if (!guard->m_store->setValues(next))
                         guard->fail(guard->m_store->error());
+                    // A handler of that change can start other work.
+                    if (!guard || generation != guard->m_schemeGeneration)
+                        return;
                 }
                 if (!runMatugen) {
                     // The traits are made, so a later loss of them runs again.
-                    if (generation == guard->m_schemeGeneration)
-                        guard->m_schemeKey.clear();
+                    guard->m_schemeKey.clear();
                     return;
                 }
                 guard->m_matugen->setType(
@@ -176,9 +209,13 @@ void AppearanceLibrary::applyWallpaperScheme(const QVariantMap& modes, const QSt
                     {Path, wallpaper},
                     {QStringLiteral("scheme"), setting},
                     {QStringLiteral("type"), m_matugen->type()}};
-    m_schemeKey.clear();
-    if (!m_store->setValues(next))
+    // A result that the store refuses keeps the key, so it does not run
+    // again on each change.
+    if (!m_store->setValues(next)) {
         fail(m_store->error());
+        return;
+    }
+    m_schemeKey.clear();
 }
 AppearanceLibrary* AppearanceLibrary::create(QQmlEngine*, QJSEngine*)
 {

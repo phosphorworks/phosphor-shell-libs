@@ -138,12 +138,16 @@ QtObject {
     readonly property color brand_stop_2: _t("brand_stop_2")
     readonly property color brand_stop_3: _t("brand_stop_3")
     // ─── Field polarity ──────────────────────────────────────────────────
-    // Whether the active palette is a dark field. The palette wire format
-    // carries no polarity token, so it is derived from the relative
-    // luminance of `background`: matugen's dark schemes sit well under
-    // 0.5 and its light schemes well over. Spectrum reads this to pick the
-    // dark or light brand ramp.
-    readonly property bool isDark: (0.2126 * background.r + 0.7152 * background.g + 0.0722 * background.b) < 0.5
+    // Whether the active palette is a dark field. A palette that gives its
+    // mode (a bool "dark", as AppearanceStore.roles does) decides. Else the
+    // WCAG luminance of `background` decides, as ShellPalette::isLightGround
+    // does: matugen's dark schemes sit well under 0.5 and its light schemes
+    // well over. Spectrum reads this to pick the dark or light brand ramp.
+    readonly property bool isDark: typeof palette.dark === "boolean" ? palette.dark : _luminance(background) < 0.5
+    function _luminance(c: color): real {
+        const channel = v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
+    }
 
     // A color at a fraction of its own alpha, for a translucent ground that
     // a surface pack decorates. The depth goes in the color rather than the

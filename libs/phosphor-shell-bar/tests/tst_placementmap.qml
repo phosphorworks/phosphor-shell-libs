@@ -8,6 +8,7 @@
 import QtQuick
 import QtTest
 import Phosphor.Bar
+import Phosphor.Theme
 import Phosphor.Widgets
 
 TestCase {
@@ -426,6 +427,8 @@ TestCase {
         mouseMove(widget, p2.x, p2.y, -1, Qt.LeftButton, Qt.NoModifier);
         compare(mini.dropTargetId, "col-2");
         verify(!mini.dropAsTab);
+        // A drop target draws the target role, not the focus.
+        verify(Qt.colorEqual(cell2.border.color, Spectrum.target));
         mouseRelease(widget, p2.x, p2.y, Qt.LeftButton, Qt.NoModifier);
         compare(map.movedCalls.length, 1);
         compare(map.movedCalls[0].from, "col-1");
@@ -439,6 +442,12 @@ TestCase {
         verify(mini.dropAsTab);
         const tabIndicator = findChild(cell2, "tab-drop-indicator");
         verify(tabIndicator !== null && tabIndicator.visible);
+        // A tab drop draws the accent edge and two tab segments in the
+        // target and the accent, two roles that the theme keeps apart.
+        verify(Qt.colorEqual(cell2.border.color, Appearance.accent));
+        verify(Qt.colorEqual(tabIndicator.children[0].color, Spectrum.target));
+        verify(Qt.colorEqual(tabIndicator.children[1].color, Appearance.accent));
+        verify(!Qt.colorEqual(Spectrum.target, Appearance.accent));
         mouseRelease(widget, p2.x, p2.y, Qt.LeftButton, Qt.ShiftModifier);
         compare(map.tabbedCalls.length, 1);
         compare(map.tabbedCalls[0].from, "col-1");

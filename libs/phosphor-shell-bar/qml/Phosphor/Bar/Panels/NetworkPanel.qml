@@ -463,7 +463,7 @@ QuickDetailFrame {
                         radius: 8
                         color: Appearance.recess
                         border.width: 1
-                        border.color: password.activeFocus ? Appearance.stops[1] : Appearance.outline
+                        border.color: password.activeFocus ? Appearance.focus : Appearance.outline
                     }
                     onAccepted: if (connectButton.enabled)
                         root.connectNetwork(null)
@@ -566,7 +566,7 @@ QuickDetailFrame {
                     radius: 8
                     color: Appearance.recess
                     border.width: 1
-                    border.color: hiddenSsid.activeFocus ? Appearance.stops[1] : Appearance.outline
+                    border.color: hiddenSsid.activeFocus ? Appearance.focus : Appearance.outline
                 }
                 onAccepted: hiddenPassword.forceActiveFocus()
             }
@@ -595,7 +595,7 @@ QuickDetailFrame {
                         radius: 8
                         color: Appearance.recess
                         border.width: 1
-                        border.color: hiddenPassword.activeFocus ? Appearance.stops[1] : Appearance.outline
+                        border.color: hiddenPassword.activeFocus ? Appearance.focus : Appearance.outline
                     }
                     onAccepted: if (hiddenConnectButton.enabled)
                         root.connectHidden()

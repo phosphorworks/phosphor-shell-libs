@@ -150,7 +150,7 @@ BarWidget {
         radius: Appearance.compact ? 6 : 8
         color: Appearance.recess
         border.width: root.activeFocus ? 1 : 0
-        border.color: Spectrum.focus
+        border.color: Appearance.focus
         z: -1
     }
 

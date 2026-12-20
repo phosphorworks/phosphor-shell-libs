@@ -22,8 +22,12 @@ class PHOSPHORTHEME_EXPORT AppearanceStore : public QObject
     QML_SINGLETON
     Q_PROPERTY(QVariantMap values READ values NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    /// A message that is not an error: the saved values that were not valid
+    /// and took their defaults, and the copy of the original file
+    /// (`<path>.bak`) that the first write after such a load keeps.
+    Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
     Q_PROPERTY(QString currentPreset READ currentPreset NOTIFY changed)
-    Q_PROPERTY(QVariantMap palette READ palette NOTIFY changed)
+    Q_PROPERTY(QVariantMap palette READ palette NOTIFY paletteChanged)
     /// The one source of the shell colors: the roles of Material and the
     /// four brand_stop_N (ShellPalette::roles). A host gives this map to
     /// Phosphor.Design's Theme.palette, and `palette` is a view of it.
@@ -42,6 +46,8 @@ class PHOSPHORTHEME_EXPORT AppearanceStore : public QObject
     /// The choices of the wallpaperScheme and surfaceTint settings.
     Q_PROPERTY(QStringList wallpaperSchemes READ wallpaperSchemes CONSTANT)
     Q_PROPERTY(QStringList surfaceTints READ surfaceTints CONSTANT)
+    /// ShellPalette::surfaceTintApplies() of the settings.
+    Q_PROPERTY(bool surfaceTintApplies READ surfaceTintApplies NOTIFY surfaceTintAppliesChanged)
     Q_PROPERTY(bool editing READ editing NOTIFY changed)
     Q_PROPERTY(bool dirty READ dirty NOTIFY changed)
 public:
@@ -56,6 +62,7 @@ public:
     {
         return m_error;
     }
+    QString notice() const;
     // The file the process-wide instance create() returns reads and writes,
     // such as `<config>/<app>/appearance.json`. Set it once at startup,
     // before the first create() (and so before QML loads). Empty, the
@@ -66,11 +73,20 @@ public:
     static AppearanceStore* create(QQmlEngine* engine, QJSEngine* scriptEngine);
     static QVariantMap defaults();
     static bool validate(const QVariantMap& values, QVariantMap& result);
+    /// The valid settings of `settings`, with defaults for the rest. A value
+    /// that is not valid takes its default, and its key goes to `dropped`.
+    /// Values that need other values are checked after them (the palette
+    /// after the library palette), and the caches of the app come last.
+    static QVariantMap sanitize(const QVariantMap& settings, QStringList* dropped = nullptr);
     /// Settings that an earlier version saved, in the current keys. The
-    /// accent choice `accentIndex` became the focus choice `focusStop`.
+    /// accent choice `accentIndex` became the focus choice `focusStop`. The
+    /// wallpaperScheme and surfaceTint values become lowercase, without the
+    /// "scheme-" prefix of matugen's spelling.
     static QVariantMap upgrade(QVariantMap settings);
     // Cross-process decoration readers use a draft only while its producer
     // holds the preview lock. A crashed editor cannot leave a saved-looking draft.
+    // The file is read with sanitize(), as the store reads it, and a file
+    // that cannot be read gives the defaults.
     static QVariantMap effectiveValues(const QString& path, bool* previewActive = nullptr);
     bool editing() const
     {
@@ -92,6 +108,10 @@ public:
     bool light() const;
     double backdropLuminance() const;
     QString primaryWallpaper() const;
+    bool surfaceTintApplies() const
+    {
+        return m_surfaceTintApplies;
+    }
     static QStringList wallpaperSchemes();
     static QStringList surfaceTints();
     Q_INVOKABLE QVariantMap paletteFor(const QVariantMap& settings) const;
@@ -102,6 +122,8 @@ public:
     Q_INVOKABLE bool moveWidget(const QString& id, const QString& region, int index = -1);
     Q_INVOKABLE bool resetBarLayout();
     Q_INVOKABLE bool applyPreset(const QString& preset);
+    /// Restores a file that exportPreset() wrote, as a whole: a setting that
+    /// the file does not hold takes its default.
     Q_INVOKABLE bool importPreset(const QUrl& file);
     Q_INVOKABLE bool exportPreset(const QUrl& file);
 Q_SIGNALS:
@@ -110,14 +132,30 @@ Q_SIGNALS:
     void rolesChanged();
     void backdropLuminanceChanged();
     void primaryWallpaperChanged();
+    void surfaceTintAppliesChanged();
     void errorChanged();
+    void noticeChanged();
+    void paletteChanged();
 
 private:
     explicit AppearanceStore(QObject* parent = nullptr);
     static QVariantMap presetValues(const QString& preset);
-    // Reads a settings document into `result`. A value that is not valid
-    // takes its default. False when the document is not a settings document.
-    static bool readDocument(const QByteArray& bytes, QVariantMap& result);
+    // Reads a settings document into `result` with sanitize(). False when
+    // the document is not a settings document.
+    static bool readDocument(const QByteArray& bytes, QVariantMap& result, QStringList* dropped = nullptr);
+    enum class FileState {
+        Missing,
+        Read,
+        Unreadable, // it exists, but it cannot be opened or it is not a settings document
+    };
+    static FileState readFile(const QString& path, QVariantMap& result, QStringList* dropped = nullptr,
+                              QByteArray* original = nullptr);
+    // When the file was unreadable at load and is readable or gone now, puts
+    // its values (or the values in memory) in `loaded` and clears the flag.
+    // False, with the error, when it is still unreadable or was never.
+    bool recover(QVariantMap& loaded);
+    QString unreadableMessage() const;
+    QString backupPath() const;
     bool write(const QVariantMap& values);
     bool writeDocument(const QString& path, const QVariantMap& values);
     void publish(const QVariantMap& values);
@@ -130,13 +168,19 @@ private:
     QString m_error;
     QVariantMap m_values;
     QVariantMap m_saved;
+    QVariantMap m_palette;
     QVariantMap m_roles;
     bool m_light = false;
     double m_backdropLuminance = -1;
     QString m_primaryWallpaper;
+    bool m_surfaceTintApplies = false;
     bool m_editing = false;
     // The file exists but is not a settings document: it is not overwritten.
     bool m_unreadable = false;
+    // The keys that took their defaults at load, and the bytes of that file
+    // until the first write keeps them in the copy.
+    QStringList m_dropped;
+    QByteArray m_original;
     std::unique_ptr<QLockFile> m_previewLock;
 };
 }

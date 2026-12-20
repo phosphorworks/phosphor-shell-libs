@@ -446,6 +446,13 @@ void MatugenRunner::teardownProcess()
             m_process->waitForFinished(500);
         }
     }
+    // A process that ended is deleted here: its finished() came during the
+    // wait, so the deleteLater of disposeProcess() would not run, and no
+    // event loop may run the timer at shutdown.
+    if (m_process->state() == QProcess::NotRunning) {
+        m_process.reset();
+        return;
+    }
     disposeProcess();
 }
 

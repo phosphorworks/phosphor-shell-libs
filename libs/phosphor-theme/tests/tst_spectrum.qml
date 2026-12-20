@@ -75,6 +75,37 @@ TestCase {
         verify(!Qt.colorEqual(Spectrum.focus, Appearance.accent), "focus is not the accent");
     }
 
+    function test_wallpaper_stops_follow_the_scheme_setting() {
+        verify(AppearanceStore.beginPreview());
+        try {
+            const path = "/tmp/phosphor-test-wallpaper.png";
+            const tokens = {
+                primary: "#112233",
+                secondary: "#223344",
+                tertiary: "#334455",
+                source_color: "#445566",
+                surface: "#101010"
+            };
+            verify(AppearanceStore.setValues(Object.assign({}, AppearanceStore.values, {
+                wallpaperScheme: "vibrant",
+                wallpaperPalette: {
+                    dark: tokens,
+                    light: tokens,
+                    path: path,
+                    scheme: "vibrant",
+                    type: "vibrant"
+                }
+            })));
+            compare(Appearance.wallpaperStops(path)[0], "#112233");
+            // Roles of another scheme setting are old: the picker shows its own colors.
+            verify(AppearanceStore.setValue("wallpaperScheme", "content"));
+            compare(Appearance.wallpaperStops(path), null);
+            AppearanceStore.revertPreview();
+        } finally {
+            AppearanceStore.endPreview();
+        }
+    }
+
     function test_library_palette_updates_named_theme_colors() {
         const original = Theme.primary;
         verify(AppearanceStore.beginPreview());
@@ -94,6 +125,16 @@ TestCase {
             }));
             compare(Theme.background, "#f6f7f8");
             compare(Appearance.light, true);
+            compare(Theme.isDark, false);
+            // A mid-gray ground: its WCAG luminance (0.35) makes it dark, and
+            // the mode of the roles decides Theme.isDark too.
+            verify(AppearanceStore.setLibraryPalette("Mid test", {
+                surface: "#a0a0a0",
+                primary: "#335577"
+            }));
+            compare(AppearanceStore.roles.dark, true);
+            compare(Appearance.light, false);
+            compare(Theme.isDark, true);
             AppearanceStore.revertPreview();
             compare(Theme.primary, original);
         } finally {

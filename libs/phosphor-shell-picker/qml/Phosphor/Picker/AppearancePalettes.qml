@@ -97,7 +97,7 @@ Item {
                 background: Rectangle {
                     radius: 7
                     color: Qt.alpha(Appearance.card, .28)
-                    border.color: search.activeFocus ? Appearance.accent : Appearance.outline
+                    border.color: search.activeFocus ? Appearance.focus : Appearance.outline
                 }
             }
         }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtTest
+import Phosphor.Theme
 import Phosphor.Widgets
 
 TestCase {
@@ -193,6 +194,8 @@ TestCase {
         verify(!card0.tabDropTarget);
         const indicator = findChild(card1, "card-tab-drop-indicator");
         verify(indicator !== null && indicator.visible);
+        verify(Qt.colorEqual(indicator.children[0].color, Spectrum.target));
+        verify(Qt.colorEqual(indicator.children[1].color, Appearance.accent));
         mouseRelease(nav, p1.x, p1.y, Qt.LeftButton, Qt.ShiftModifier);
         compare(map.tabbedCalls.length, 1);
         compare(map.tabbedCalls[0].from, "w0");

@@ -53,7 +53,7 @@ AbstractButton {
         clip: true
         color: root.tabDropTarget ? Qt.tint(root.row ? Appearance.card : Appearance.recess, Qt.alpha(Appearance.accent, StateLayer.dragged)) : root.row ? (root.selected || root.hovered ? Appearance.card : "transparent") : Qt.tint(Appearance.recess, Qt.alpha(root.hue, root.selected ? 0.22 : root.hovered ? 0.2 : 0.12))
         border.width: root.tabDropTarget ? 2 : root.row ? (root.visualFocus ? 1 : 0) : 1
-        border.color: root.tabDropTarget ? Appearance.accent : root.visualFocus ? Appearance.focus : root.selected ? Appearance.text : Qt.alpha(root.hue, 0.44)
+        border.color: root.tabDropTarget ? Appearance.accent : root.visualFocus || root.selected ? Appearance.focus : Qt.alpha(root.hue, 0.44)
         Rectangle {
             id: previewMask
             anchors.fill: previewLayer
@@ -107,7 +107,7 @@ AbstractButton {
             x: parent.radius
             width: parent.width - x * 2
             height: 2
-            color: Appearance.text
+            color: Appearance.focus
         }
         Row {
             objectName: "card-tab-drop-indicator"
@@ -122,7 +122,7 @@ AbstractButton {
                 width: Math.max(4, (parent.width - parent.spacing) / 2)
                 height: parent.height
                 radius: 1
-                color: Spectrum.focus
+                color: Spectrum.target
             }
             Rectangle {
                 width: Math.max(4, (parent.width - parent.spacing) / 2)

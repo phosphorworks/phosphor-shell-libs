@@ -23,7 +23,7 @@ The library owns presentation only. It holds no business logic and no service bi
 | Component | Role |
 |---|---|
 | `SpectrumRail` | The 2 px gradient rail on a screen edge. It samples the spectrum by position. `gleam` runs the idle sweep. `sliceStart`/`sliceEnd` show the lens of a scrolling strip. |
-| `SpectrumStroke` | The 1 px inset stroke that gives chrome its edge. Rest opacity, full when `active`, white when `focused`. The hue comes from `t`. |
+| `SpectrumStroke` | The 1 px inset stroke that gives chrome its edge. Rest opacity, full when `active`, the focus role when `focused`. The hue comes from `t`. |
 | `SpectrumUnderline` | A 2 px underline. Its length is a value and its hue is the state axis. `tick()` flashes it. |
 | `TabularText` | A value in the mono face with tabular figures. `tickOnChange` underlines a changed digit. |
 | `PlacementMiniature` | The placement map of a screen (zones, tiles or strip columns) as a miniature. `MiniatureEdges.js` morphs matched edges between modes. |
@@ -76,7 +76,8 @@ shows the widgets.
   singleton (a `NOTIFY`-backed property).
 - **Color is a coordinate.** The hue of a stroke comes from `t`. Anything on the bar uses the rail axis (x over the
   screen width). Anything that shows a level uses the state axis (a value 0..1). The cells of a miniature use the
-  structure axis. Focus and urgency are white and rose. These are the only colors that are not sampled.
+  structure axis. Focus, a drop target and urgency are not sampled. Focus is `Appearance.focus`, a drop target
+  `Spectrum.target`, and urgency rose.
 - **Depth is a stroke, not a shadow.** Chrome has no drop shadow and no radius above 10 px
   (`Tokens.radius_edge/tile/container/mini`). `PhosphorCard.elevation` selects the surface tint tier and lights the
   stroke. The M3 shadow tiers in `Tokens` are for settings pages.

@@ -50,7 +50,7 @@ FocusScope {
         radius: Tokens.radius_s
         color: "transparent"
         border.width: root._focused ? 2 : 1
-        border.color: !root.enabled ? StateLayer.disabledContainer(Theme.on_surface) : (root._focused ? Theme.primary : Theme.outline)
+        border.color: !root.enabled ? StateLayer.disabledContainer(Theme.on_surface) : (root._focused ? Appearance.focus : Theme.outline)
 
         Behavior on border.color {
             ColorAnimation {

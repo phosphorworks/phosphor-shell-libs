@@ -5,6 +5,8 @@
 
 #include <QColor>
 #include <QFile>
+#include <QPointer>
+#include <QProcess>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTemporaryFile>
@@ -389,6 +391,7 @@ void TestMatugenRunner::destroyingARunnerInFlightEmitsNothing()
     }
     QVERIFY(QFile::setPermissions(binary, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
     int emitted = 0;
+    QPointer<QProcess> process;
     {
         MatugenRunner r;
         r.setMatugenBinary(binary);
@@ -404,9 +407,13 @@ void TestMatugenRunner::destroyingARunnerInFlightEmitsNothing()
         });
         r.run(wallpaper);
         QTRY_VERIFY(r.isRunning());
+        process = r.findChild<QProcess*>();
+        QVERIFY(process);
         emitted = 0;
     }
     QCOMPARE(emitted, 0);
+    // The process is gone with the runner: no event loop needs to run.
+    QVERIFY(process.isNull());
 }
 
 void TestMatugenRunner::run_rejectsAnUnknownType()

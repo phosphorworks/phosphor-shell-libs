@@ -470,7 +470,7 @@ FocusScope {
                     color: "transparent"
                     radius: 4
                     border.width: detailsButton.visualFocus ? 1 : 0
-                    border.color: Appearance.text
+                    border.color: Appearance.focus
                 }
                 contentItem: RowLayout {
                     AuthText {
