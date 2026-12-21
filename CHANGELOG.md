@@ -46,6 +46,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell-dashboard: `ShortcutReferenceModel` and `Cheatsheet` accept compositor-provided `shellBindings` to
+  display keycaps and support filtering on shell actions.
+
 - phosphor-shell: `PanelWindow.mapped`. A panel that starts with `mapped: false` gets no layer surface and no
   buffers until the property becomes true. After that, false hides the surface and true shows it. Use it for a
   full-screen overlay that is open only at times.

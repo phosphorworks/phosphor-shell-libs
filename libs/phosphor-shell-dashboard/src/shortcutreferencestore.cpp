@@ -6,6 +6,7 @@
 #include <QCoreApplication>
 #include <QHash>
 #include <QKeySequence>
+#include <QMetaType>
 #include <QSet>
 #include <QVarLengthArray>
 
@@ -373,7 +374,41 @@ int referenceOrder(const QString& id)
     return order.value(id, -1);
 }
 
-QVariantList buildShellRows()
+QStringList extractShellTriggers(const QVariant& value)
+{
+    QStringList result;
+    QSet<QString> seen;
+    auto appendUnique = [&result, &seen](const QString& entry) {
+        const QString trimmed = entry.trimmed();
+        if (trimmed.isEmpty() || seen.contains(trimmed)) {
+            return;
+        }
+        seen.insert(trimmed);
+        result.append(trimmed);
+    };
+
+    const int typeId = value.typeId();
+    if (typeId == QMetaType::QStringList) {
+        const QStringList list = value.toStringList();
+        result.reserve(list.size());
+        seen.reserve(list.size());
+        for (const auto& entry : list) {
+            appendUnique(entry);
+        }
+    } else if (typeId == QMetaType::QVariantList) {
+        const QVariantList list = value.toList();
+        result.reserve(list.size());
+        seen.reserve(list.size());
+        for (const auto& item : list) {
+            if (item.typeId() == QMetaType::QString) {
+                appendUnique(item.toString());
+            }
+        }
+    }
+    return result;
+}
+
+QVariantList buildShellRows(const QVariantMap& shellBindings)
 {
     constexpr std::pair<const char*, const char*> actions[] = {
         {"launcher.toggle", QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Launcher")},
@@ -385,18 +420,22 @@ QVariantList buildShellRows()
         {"lock.lock", QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Lock session")},
         {"cheatsheet.toggle", QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Shell shortcut reference")},
     };
-    const QString desc = translated(QT_TRANSLATE_NOOP(
+    const QString unassignedDesc = translated(QT_TRANSLATE_NOOP(
         "PhosphorShellDashboard", "Assign this shell action in your compositor’s shortcut configuration."));
+    const QString assignedDesc =
+        translated(QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Configured in your compositor’s shortcut settings."));
     QVariantList rows;
     rows.reserve(static_cast<qsizetype>(std::size(actions)));
     for (const auto& [id, label] : actions) {
+        const QString actionId = QString::fromLatin1(id);
+        const QStringList triggers = extractShellTriggers(shellBindings.value(actionId));
         rows.append(QVariantMap{
-            {QStringLiteral("id"), QString::fromLatin1(id)},
+            {QStringLiteral("id"), actionId},
             {QStringLiteral("label"), translated(label)},
-            {QStringLiteral("description"), desc},
+            {QStringLiteral("description"), triggers.isEmpty() ? unassignedDesc : assignedDesc},
             {QStringLiteral("mode"), QStringLiteral("shell")},
             {QStringLiteral("external"), true},
-            {QStringLiteral("triggers"), QStringList{}},
+            {QStringLiteral("triggers"), triggers},
         });
     }
     return rows;
@@ -693,6 +732,12 @@ void ShortcutReferenceStore::setSourceRows(const QVariantList& nativeRows)
     rebuildIndex();
 }
 
+void ShortcutReferenceStore::setShellBindings(const QVariantMap& shellBindings)
+{
+    m_shellBindings = shellBindings;
+    rebuildIndex();
+}
+
 void ShortcutReferenceStore::retranslate()
 {
     rebuildIndex();
@@ -717,7 +762,7 @@ void ShortcutReferenceStore::rebuildIndex()
     m_rowMapDefault.clear();
     m_rowMapScrolling.clear();
 
-    const QVariantList externalRows = buildShellRows();
+    const QVariantList externalRows = buildShellRows(m_shellBindings);
     QSet<QString> seen;
     seen.reserve(m_nativeRows.size() + externalRows.size());
     for (const auto& row : externalRows) {

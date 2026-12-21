@@ -13,6 +13,7 @@ FocusScope {
     property string screenName: ""
     property var map: null
     property var catalog: []
+    property var shellBindings: ({})
     property bool catalogAvailable: true
     property bool catalogLoading: false
     property string catalogError: ""
@@ -69,6 +70,7 @@ FocusScope {
     ShortcutReferenceModel {
         id: reference
         rows: root.catalog
+        shellBindings: root.shellBindings || ({})
         scope: root.scope
         query: root.filter
         assignedOnly: root.assignedOnly
