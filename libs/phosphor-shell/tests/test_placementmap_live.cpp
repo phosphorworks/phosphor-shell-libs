@@ -59,7 +59,10 @@ public:
     }
     bool publish()
     {
-        published = bus.registerVirtualObject(ObjectPath, this) && bus.registerService(Name);
+        if (!objectRegistered) {
+            objectRegistered = bus.registerVirtualObject(ObjectPath, this);
+        }
+        published = objectRegistered && bus.registerService(Name);
         return published;
     }
     void withdraw()
@@ -71,6 +74,26 @@ public:
     bool settingsChanged()
     {
         return bus.send(QDBusMessage::createSignal(ObjectPath, Interface::Settings, QStringLiteral("settingsChanged")));
+    }
+    bool emitWindowMetadataChanged(const QString& windowId, const QString& appId, const QString& title)
+    {
+        QDBusMessage sig =
+            QDBusMessage::createSignal(ObjectPath, Interface::WindowTracking, QStringLiteral("windowMetadataChanged"));
+        sig.setArguments({windowId, appId, title});
+        return bus.send(sig);
+    }
+    void flushDeferredMetadataReplies()
+    {
+        const QList<QDBusMessage> pending = std::exchange(deferredMetadataCalls, {});
+        for (const QDBusMessage& msg : pending) {
+            const QString id = msg.arguments().value(0).toString();
+            const auto it = metadataReplies.constFind(id);
+            if (it != metadataReplies.cend()) {
+                bus.send(msg.createReply(*it));
+            } else {
+                bus.send(msg.createErrorReply(QDBusError::UnknownMethod, QStringLiteral("Not used by this fixture")));
+            }
+        }
     }
     QString introspect(const QString&) const override
     {
@@ -132,6 +155,20 @@ public:
                                       message.arguments().value(2).toInt()});
                 connection.send(message.createReply(QVariantList{true}));
             }
+        } else if (message.interface() == Interface::WindowTracking
+                   && message.member() == QLatin1String("getWindowMetadata")) {
+            const QString id = message.arguments().value(0).toString();
+            if (deferMetadataReplies) {
+                deferredMetadataCalls.append(message);
+                return true;
+            }
+            const auto it = metadataReplies.constFind(id);
+            if (it != metadataReplies.cend()) {
+                connection.send(message.createReply(*it));
+            } else {
+                connection.send(
+                    message.createErrorReply(QDBusError::UnknownMethod, QStringLiteral("Not used by this fixture")));
+            }
         } else if (message.interface() == Interface::LayoutRegistry
                    && message.member() == QLatin1String("getModeForScreenDesktop")) {
             connection.send(message.createReply(QVariantList{dp1Mode}));
@@ -152,6 +189,7 @@ public:
     bool layoutsAvailable = true;
     bool supportMoveWindowToColumnAsTab = true;
     bool failNextDropProxy = false;
+    bool deferMetadataReplies = false;
     int dp1Mode = 1;
     int dp2Mode = 1;
     int virtualDesktop = 1;
@@ -164,9 +202,12 @@ public:
     QList<QPair<QString, QString>> registeredDropProxies;
     QStringList unregisteredDropProxies;
     QList<TabCall> tabbedWindows;
+    QHash<QString, QVariantList> metadataReplies;
+    QList<QDBusMessage> deferredMetadataCalls;
 
 private:
     QDBusConnection bus;
+    bool objectRegistered = false;
     bool published = false;
 };
 
@@ -467,6 +508,142 @@ private Q_SLOTS:
         scrollScreen->tabCell(QStringLiteral("w-vis-1"), QStringLiteral("w-vis-0a"));
         QTest::qWait(40);
         QCOMPARE(service.tabCallAttempts, beforeLatch + 1);
+    }
+
+    void windowIconNameOverridesMergeWithDaemonMetadataAndSurviveTitleUpdates()
+    {
+        const auto bus = QDBusConnection::sessionBus();
+        QVERIFY(bus.isConnected());
+        if (bus.interface()->isServiceRegistered(Name))
+            QSKIP("Requires the isolated test bus; never replace a running daemon");
+        PlacementService service;
+        service.dp1Mode = 2;
+        service.stripModelJson = QStringLiteral(R"({
+            "axis":0,"viewOffsetPx":0,"viewportPx":400,"stripExtentPx":400,"activeColumn":0,
+            "columns":[
+                {"index":0,"stripPosPx":0,"extentPx":400,"display":0,"activeTile":0,"maximized":false,
+                 "tiles":[{"windowId":"org.example.editor|view-1","crossPx":400,"minimized":false}]}
+            ]
+        })");
+        service.metadataReplies.insert(QStringLiteral("org.example.editor|view-1"),
+                                       {QStringLiteral("org.example.editor"), QStringLiteral("Initial Title")});
+        QVERIFY(service.publish());
+
+        PlacementMap map;
+        map.setWindowIconName(QStringLiteral("org.example.editor|view-1"), QStringLiteral("accessories-text-editor"));
+        auto* screen = map.forScreen(QStringLiteral("DP-1"));
+        QTRY_COMPARE(screen->cells().size(), 1);
+        QTRY_COMPARE(screen->cells().first().toMap().value(QStringLiteral("title")).toString(),
+                     QStringLiteral("Initial Title"));
+        QCOMPARE(screen->cells().first().toMap().value(QStringLiteral("appId")).toString(),
+                 QStringLiteral("org.example.editor"));
+        QCOMPARE(screen->cells().first().toMap().value(QStringLiteral("iconName")).toString(),
+                 QStringLiteral("accessories-text-editor"));
+
+        // A D-Bus title change updates title while preserving shell-supplied iconName.
+        QVERIFY(service.emitWindowMetadataChanged(QStringLiteral("org.example.editor|view-1"),
+                                                  QStringLiteral("org.example.editor"),
+                                                  QStringLiteral("Updated Title")));
+        QTRY_COMPARE(screen->cells().first().toMap().value(QStringLiteral("title")).toString(),
+                     QStringLiteral("Updated Title"));
+        QCOMPARE(screen->cells().first().toMap().value(QStringLiteral("iconName")).toString(),
+                 QStringLiteral("accessories-text-editor"));
+    }
+
+    void threeArgSetWindowMetadataPreservesDaemonIconAndEmptyClearsOverride()
+    {
+        const auto bus = QDBusConnection::sessionBus();
+        QVERIFY(bus.isConnected());
+        if (bus.interface()->isServiceRegistered(Name))
+            QSKIP("Requires the isolated test bus; never replace a running daemon");
+        PlacementService service;
+        service.dp1Mode = 2;
+        service.stripModelJson = QStringLiteral(R"({
+            "axis":0,"viewOffsetPx":0,"viewportPx":400,"stripExtentPx":400,"activeColumn":0,
+            "columns":[
+                {"index":0,"stripPosPx":0,"extentPx":400,"display":0,"activeTile":0,"maximized":false,
+                 "tiles":[{"windowId":"org.example.editor|view-2","crossPx":400,"minimized":false}]}
+            ]
+        })");
+        service.metadataReplies.insert(
+            QStringLiteral("org.example.editor|view-2"),
+            {QStringLiteral("org.example.editor"), QStringLiteral("Daemon Title"), QStringLiteral("daemon-icon")});
+        QVERIFY(service.publish());
+
+        PlacementMap map;
+        auto* screen = map.forScreen(QStringLiteral("DP-1"));
+        QTRY_COMPARE(screen->cells().size(), 1);
+        QTRY_COMPARE(screen->cells().first().toMap().value(QStringLiteral("iconName")).toString(),
+                     QStringLiteral("daemon-icon"));
+
+        // 3-arg setWindowMetadata() omits iconName and must preserve daemon-provided iconName.
+        map.setWindowMetadata(QStringLiteral("org.example.editor|view-2"), QStringLiteral("org.example.editor"),
+                              QStringLiteral("Shell Title"));
+        QTRY_COMPARE(screen->cells().first().toMap().value(QStringLiteral("title")).toString(),
+                     QStringLiteral("Shell Title"));
+        QCOMPARE(screen->cells().first().toMap().value(QStringLiteral("iconName")).toString(),
+                 QStringLiteral("daemon-icon"));
+
+        // Explicit icon override then empty string clears override back to daemon icon.
+        map.setWindowIconName(QStringLiteral("org.example.editor|view-2"), QStringLiteral("override-icon"));
+        QTRY_COMPARE(screen->cells().first().toMap().value(QStringLiteral("iconName")).toString(),
+                     QStringLiteral("override-icon"));
+        map.setWindowIconName(QStringLiteral("org.example.editor|view-2"), QString());
+        QTRY_COMPARE(screen->cells().first().toMap().value(QStringLiteral("iconName")).toString(),
+                     QStringLiteral("daemon-icon"));
+    }
+
+    void lateGetWindowMetadataReplyIgnoredAfterSignalOrServiceLoss()
+    {
+        const auto bus = QDBusConnection::sessionBus();
+        QVERIFY(bus.isConnected());
+        if (bus.interface()->isServiceRegistered(Name))
+            QSKIP("Requires the isolated test bus; never replace a running daemon");
+        PlacementService service;
+        service.dp1Mode = 2;
+        service.deferMetadataReplies = true;
+        service.stripModelJson = QStringLiteral(R"({
+            "axis":0,"viewOffsetPx":0,"viewportPx":400,"stripExtentPx":400,"activeColumn":0,
+            "columns":[
+                {"index":0,"stripPosPx":0,"extentPx":400,"display":0,"activeTile":0,"maximized":false,
+                 "tiles":[{"windowId":"org.example.editor|view-3","crossPx":400,"minimized":false}]}
+            ]
+        })");
+        service.metadataReplies.insert(QStringLiteral("org.example.editor|view-3"),
+                                       {QStringLiteral("org.example.editor"), QStringLiteral("Stale Reply")});
+        QVERIFY(service.publish());
+
+        PlacementMap map;
+        auto* screen = map.forScreen(QStringLiteral("DP-1"));
+        QTRY_COMPARE(screen->cells().size(), 1);
+        QTRY_COMPARE(service.deferredMetadataCalls.size(), 1);
+
+        // Live signal supersedes the in-flight getWindowMetadata request.
+        QVERIFY(service.emitWindowMetadataChanged(QStringLiteral("org.example.editor|view-3"),
+                                                  QStringLiteral("org.example.editor"),
+                                                  QStringLiteral("Fresh Signal")));
+        QTRY_COMPARE(screen->cells().first().toMap().value(QStringLiteral("title")).toString(),
+                     QStringLiteral("Fresh Signal"));
+
+        // Flushing the late reply must not overwrite the newer signal title.
+        service.flushDeferredMetadataReplies();
+        QTest::qWait(40);
+        QCOMPARE(screen->cells().first().toMap().value(QStringLiteral("title")).toString(),
+                 QStringLiteral("Fresh Signal"));
+
+        // Re-seed with a deferred reply, then drop the service before the reply arrives.
+        service.withdraw();
+        QTRY_VERIFY(!map.isAvailable());
+        service.metadataReplies.insert(QStringLiteral("org.example.editor|view-3"),
+                                       {QStringLiteral("org.example.editor"), QStringLiteral("Zombie")});
+        QVERIFY(service.publish());
+        QTRY_VERIFY(map.isAvailable());
+        QTRY_COMPARE(service.deferredMetadataCalls.size(), 1);
+        service.withdraw();
+        QTRY_VERIFY(!map.isAvailable());
+        service.flushDeferredMetadataReplies();
+        QTest::qWait(40);
+        QVERIFY(!map.windowMetadata().contains(QStringLiteral("org.example.editor|view-3")));
     }
 };
 

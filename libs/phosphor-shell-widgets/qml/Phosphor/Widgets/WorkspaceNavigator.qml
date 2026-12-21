@@ -9,6 +9,7 @@ FocusScope {
     id: root
     property var map: null
     property bool selectOnly: false
+    property bool livePreviews: true
     property string selectedId: ""
     readonly property var windows: map ? (map.windows ?? map.cells.filter(c => c.occupied && c.windowId)) : []
     readonly property int selectedIndex: windows.findIndex(w => w.windowId === selectedId)
@@ -164,6 +165,8 @@ FocusScope {
                     required property int index
                     colorIndex: modelData.colorIndex >= 0 ? modelData.colorIndex : index
                     windowInfo: modelData
+                    iconName: modelData.iconName || ""
+                    livePreview: root.livePreviews && root.visible
                     x: 5 + modelData.x * (mapCanvas.width - 10)
                     y: 5 + modelData.y * (mapCanvas.height - 10)
                     width: Math.max(1, modelData.w * (mapCanvas.width - 10) - 4)
@@ -211,11 +214,14 @@ FocusScope {
                     id: stripCard
                     required property var modelData
                     required property int index
+                    readonly property bool inViewport: root.verticalScrolling ? (stripCard.y + stripCard.height > strip.contentY && stripCard.y < strip.contentY + strip.height) : (stripCard.x + stripCard.width > strip.contentX && stripCard.x < strip.contentX + strip.width)
                     width: root.verticalScrolling ? Math.max(104, strip.width - 10) : 104
                     height: root.verticalScrolling ? 104 : 196
                     colorIndex: modelData.colorIndex >= 0 ? modelData.colorIndex : index
                     windowInfo: modelData
+                    iconName: modelData.iconName || ""
                     row: root.verticalScrolling
+                    livePreview: root.livePreviews && root.visible && !row && inViewport
                     selected: root.selectedId === modelData.windowId
                     draggable: !!modelData.windowId
                     dragAcceptedModifiers: Qt.ShiftModifier
@@ -293,6 +299,8 @@ FocusScope {
                 row: true
                 colorIndex: modelData.colorIndex >= 0 ? modelData.colorIndex : index
                 windowInfo: modelData
+                iconName: modelData.iconName || ""
+                livePreview: false
                 selected: root.selectedId === modelData.windowId
                 onClicked: root.choose(index)
             }

@@ -321,4 +321,134 @@ TestCase {
         mouseRelease(nav, pFloat.x, pFloat.y, Qt.LeftButton, Qt.ShiftModifier);
         compare(map.tabbedCalls.length, 0);
     }
+    Component {
+        id: cardComponent
+        WindowMapCard {
+            width: 180
+            height: 120
+        }
+    }
+    function test_windowMapCardUsesIconNameAndFallsBackWithoutHardcodedHeuristics() {
+        // Explicit iconName prop takes precedence over windowInfo.iconName and appId.
+        const card = createTemporaryObject(cardComponent, testCase, {
+            iconName: "custom-editor-icon",
+            windowInfo: {
+                windowId: "org.example.kate|view-1",
+                appId: "org.kde.kate",
+                iconName: "text-editor",
+                title: "Notes",
+                occupied: true
+            }
+        });
+        waitForRendering(card);
+        compare(card.appIcon, "custom-editor-icon");
+        // Offscreen platform has no live Wayland capture: falls back cleanly.
+        verify(!card.hasLiveFrame);
+
+        // Clearing explicit iconName falls back to windowInfo.iconName.
+        card.iconName = "";
+        compare(card.appIcon, "text-editor");
+
+        // Clearing windowInfo.iconName falls back directly to appId with no hardcoded remapping.
+        card.windowInfo = {
+            windowId: "org.kde.konsole|view-2",
+            appId: "org.kde.konsole",
+            title: "Shell",
+            occupied: true
+        };
+        compare(card.appIcon, "org.kde.konsole");
+
+        const iconItem = findChild(card, "window-map-card-icon");
+        verify(iconItem !== null);
+        compare(iconItem.source, "org.kde.konsole");
+    }
+    function test_placementMiniaturePropagatesIconNameAndGatesLivePreviews() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        map.mode = 1;
+        map.cells = [
+            {
+                id: "w0",
+                windowId: "org.example.editor|view-1",
+                appId: "org.example.editor",
+                iconName: "document-edit",
+                title: "Draft",
+                x: 0,
+                y: 0,
+                w: 1,
+                h: 1,
+                t: 0.5,
+                occupied: true,
+                focused: true,
+                urgent: false
+            }
+        ];
+        const mini = createTemporaryObject(miniatureComponent, testCase, {
+            model: map,
+            labels: true,
+            livePreviews: false
+        });
+        waitForRendering(mini);
+        const iconItem = findChild(mini, "miniature-cell-icon");
+        verify(iconItem !== null);
+        compare(iconItem.source, "document-edit");
+
+        const thumbOff = findChild(mini, "miniature-cell-thumbnail");
+        verify(thumbOff !== null);
+        verify(!thumbOff.active);
+        verify(!thumbOff.hasFrame);
+
+        mini.livePreviews = true;
+        waitForRendering(mini);
+        verify(thumbOff.active);
+        verify(!thumbOff.hasFrame);
+
+        // Removing iconName falls back cleanly to appId.
+        map.cells = [
+            {
+                id: "w0",
+                windowId: "org.example.editor|view-1",
+                appId: "org.example.editor",
+                title: "Draft",
+                x: 0,
+                y: 0,
+                w: 1,
+                h: 1,
+                t: 0.5,
+                occupied: true,
+                focused: true,
+                urgent: false
+            }
+        ];
+        map.changed();
+        waitForRendering(mini);
+        compare(iconItem.source, "org.example.editor");
+    }
+    function test_scrollingStripGatesLivePreviewsToViewportDelegates() {
+        const map = populate(12);
+        const nav = createTemporaryObject(navigatorComponent, testCase, {
+            map: map
+        });
+        waitForRendering(nav);
+        const strip = findChild(nav, "windowStrip");
+        verify(strip !== null);
+        // Ensure cached off-viewport delegates stay materialized when scrolling.
+        strip.cacheBuffer = 600;
+        strip.forceLayout();
+        waitForRendering(nav);
+
+        const visibleCard = strip.itemAtIndex(0);
+        verify(visibleCard !== null);
+        verify(visibleCard.inViewport);
+        verify(visibleCard.livePreview);
+        const visibleThumb = findChild(visibleCard, "window-map-card-thumbnail");
+        verify(visibleThumb !== null);
+        verify(visibleThumb.active);
+
+        // Scroll past card 0 so it stays alive in cacheBuffer while off-viewport.
+        strip.contentX = 250;
+        strip.forceLayout();
+        tryCompare(visibleCard, "inViewport", false);
+        verify(!visibleCard.livePreview);
+        verify(!visibleThumb.active);
+    }
 }

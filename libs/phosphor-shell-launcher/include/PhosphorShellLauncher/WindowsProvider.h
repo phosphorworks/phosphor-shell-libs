@@ -62,7 +62,7 @@ public:
     [[nodiscard]] bool activate(const QString& resultId, Activation activation) override;
 
     // A host without foreign-toplevel can supply stable native window IDs.
-    // Each row carries windowId, title, appId and an optional subtitle.
+    // Each row carries windowId, title, appId and optional subtitle / iconName.
     void setNativeWindows(const QVariantList& windows);
 
     // Optional desktop-entry source for resolving window appIds to their
@@ -86,6 +86,7 @@ private:
         QString title;
         QString appId;
         QString subtitle;
+        QString iconName;
 
         bool operator==(const NativeWindowEntry&) const = default;
     };

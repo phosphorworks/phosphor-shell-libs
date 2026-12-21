@@ -24,7 +24,7 @@ endif()
 # Dependencies
 # ═══════════════════════════════════════════════════════════════════════════════
 
-find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes Svg)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes Svg WaylandClient)
 
 # The atoms import Phosphor.Theme for Theme / Motion / StateLayer. The
 # QML import scanner (qmllint, qmlcachegen) needs the registered theme
@@ -48,6 +48,12 @@ endif()
 # the animation and transition types
 if(NOT TARGET PhosphorAnimation::PhosphorAnimation)
     find_package(PhosphorAnimation CONFIG REQUIRED)
+endif()
+if(NOT TARGET PhosphorIdentity::PhosphorIdentity)
+    find_package(PhosphorIdentity CONFIG REQUIRED)
+endif()
+if(NOT TARGET PhosphorWayland::PhosphorWayland)
+    find_package(PhosphorWayland CONFIG REQUIRED)
 endif()
 
 # Qt 6.5+ resource-prefix policy. NEW = use `:/qt/qml/` as the QML module
@@ -125,12 +131,17 @@ qt_add_qml_module(PhosphorShellWidgetsQml
         # SettleAnimation is a PhosphorMotionAnimation; the module is
         # linked below so the import resolves in a static build.
         org.phosphor.animation
+        QtQuick.Effects
     SOURCES
         src/phosphorshellwidgets_qml_plugin.cpp
         src/AudioSpectrumStore.h
         src/audiospectrumstore.cpp
         src/AudioSpectrum.h
         src/audiospectrum.cpp
+        src/LiveCaptureCoordinator.h
+        src/livecapturecoordinator.cpp
+        src/WindowThumbnail.h
+        src/windowthumbnail.cpp
         src/XdgIconLookup.h
         src/xdgiconlookup.cpp
         src/ThemeIcon.h
@@ -150,6 +161,8 @@ target_include_directories(PhosphorShellWidgetsQml PRIVATE ${CMAKE_CURRENT_SOURC
 target_link_libraries(PhosphorShellWidgetsQml
     PUBLIC
         PhosphorAudio::PhosphorAudio
+        PhosphorIdentity::PhosphorIdentity
+        PhosphorWayland::PhosphorWayland
         Qt6::Core
         Qt6::Gui
         Qt6::Qml
@@ -160,6 +173,9 @@ target_link_libraries(PhosphorShellWidgetsQml
         Qt6::QuickShapes
         # ThemeIcon renders SVG and SVGZ icons directly via QSvgRenderer.
         Qt6::Svg
+    PRIVATE
+        # libwayland-client for LiveCaptureCoordinator's wl_output registry on explicit displays.
+        Qt6::WaylandClient
 )
 
 # Link the PhosphorTheme QML plugin and module when available so
@@ -199,8 +215,8 @@ target_link_libraries(PhosphorShellWidgetsQml
 phosphor_shell_libs_install_qml_package(PhosphorShellWidgetsQml
     PACKAGE PhosphorShellWidgets
     VERSION ${PHOSPHORSHELLWIDGETS_VERSION}
-    QT_COMPONENTS Core Gui Qml Quick QuickShapes Svg
-    PACKAGES PhosphorAudio PhosphorAnimation PhosphorTheme
+    QT_COMPONENTS Core Gui Qml Quick QuickShapes Svg WaylandClient
+    PACKAGES PhosphorAudio PhosphorAnimation PhosphorIdentity PhosphorTheme PhosphorWayland
 )
 
 # ═══════════════════════════════════════════════════════════════════════════════

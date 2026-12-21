@@ -37,6 +37,7 @@ The library owns presentation only. It holds no business logic and no service bi
 | `AudioSpectrum` | Shared QML singleton for audio spectrum capture. Thin adapter over `AudioSpectrumStore`. |
 | `AudioSpectrumStore` | QObject-free store with a fixed inline sample buffer and a generational consumer slot map. |
 | `ThemeIcon` | Native Qt Quick XDG icon item with theme lookup, SVG rendering, tinting, and HiDPI scaling. |
+| `WindowThumbnail` | Live Wayland window and output thumbnail item backed by `ext-image-copy-capture-v1` and a shared `LiveCaptureCoordinator`. |
 
 ## Use
 
@@ -64,8 +65,9 @@ opacities (`StateLayer.disabled_container` / `StateLayer.disabled_content`).
 ## Tests
 
 `tests/` holds C++ tests (`test_audiospectrum.cpp`, `test_audiospectrumstore.cpp`, `test_audiospectrum_benchmark.cpp`,
-`test_themeicon.cpp`). It also holds QtQuickTest suites for the atoms, the decoration slot, the navigator, the ripple
-clip, the icon wrapper, and the spectrum lifetime. `examples/phosphor-widgets-kitchen-sink/` shows the widgets.
+`test_themeicon.cpp`, `test_windowthumbnail.cpp`). It also holds QtQuickTest suites for the atoms, the decoration slot,
+the navigator, the ripple clip, the icon wrapper, and the spectrum lifetime. `examples/phosphor-widgets-kitchen-sink/`
+shows the widgets.
 
 ## Design notes
 
@@ -95,8 +97,9 @@ clip, the icon wrapper, and the spectrum lifetime. `examples/phosphor-widgets-ki
 
 ## Dependencies
 
-- Qt6 >= 6.11 Core / Gui / Qml / Quick / Svg. `PhosphorRipple` uses `QtQuick.Shapes` (`Qt6::QuickShapes`).
-  `ThemeIcon` uses `Qt6::Svg` (`QSvgRenderer`) and native XDG icon lookup. `SettleAnimation` uses
-  `org.phosphor.animation` (`PhosphorMotionAnimation`).
+- Qt6 >= 6.11 Core / Gui / Qml / Quick / Svg / WaylandClient. `PhosphorRipple` uses `QtQuick.Shapes`
+  (`Qt6::QuickShapes`). `ThemeIcon` uses `Qt6::Svg` (`QSvgRenderer`) and native XDG icon lookup. `SettleAnimation` uses
+  `org.phosphor.animation` (`PhosphorMotionAnimation`). `WindowThumbnail` uses `phosphor-wayland` and
+  `phosphor-identity`.
 - `phosphor-theme` (`Phosphor.Theme` QML module) for the singletons. In-tree builds link the theme QML plugin
   automatically. The module is static and in-tree only.

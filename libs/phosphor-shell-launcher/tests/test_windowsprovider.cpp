@@ -33,6 +33,7 @@ class FakeToplevel : public QObject
     Q_OBJECT
     Q_PROPERTY(QString title READ title NOTIFY titleChanged)
     Q_PROPERTY(QString appId READ appId NOTIFY appIdChanged)
+    Q_PROPERTY(QString iconName READ iconName NOTIFY iconNameChanged)
 
 public:
     FakeToplevel(QString title, QString appId, QObject* parent = nullptr)
@@ -50,11 +51,21 @@ public:
     {
         return m_appId;
     }
+    QString iconName() const
+    {
+        return m_iconName;
+    }
 
     void retitle(const QString& t)
     {
         m_title = t;
         Q_EMIT titleChanged();
+    }
+
+    void setIconName(const QString& icon)
+    {
+        m_iconName = icon;
+        Q_EMIT iconNameChanged();
     }
 
     Q_INVOKABLE void activate()
@@ -67,10 +78,12 @@ public:
 Q_SIGNALS:
     void titleChanged();
     void appIdChanged();
+    void iconNameChanged();
 
 private:
     QString m_title;
     QString m_appId;
+    QString m_iconName;
 };
 
 class FakeToplevelModel : public QAbstractListModel
@@ -143,6 +156,7 @@ private Q_SLOTS:
     void anAppIdShapedLikeAPathIsNotUsedAsAnIconName();
     void desktopEntrySuppliesWindowIconWhenAppIdDiffers();
     void activationSwitchesToTheWindowTheIdNames();
+    void toplevelIconNameChangesUpdateResultsAndRejectUnsafeValues();
 };
 
 void TestWindowsProvider::aNullModelIsInertRatherThanFatal()
@@ -331,12 +345,14 @@ void TestWindowsProvider::nativeWindowsKeepStableIdsAndRejectClosedWindows()
     const QVariantMap native{{QStringLiteral("windowId"), QStringLiteral("kate|uuid")},
                              {QStringLiteral("title"), QStringLiteral("Shell.qml")},
                              {QStringLiteral("appId"), QStringLiteral("org.kde.kate")},
+                             {QStringLiteral("iconName"), QStringLiteral("accessories-text-editor")},
                              {QStringLiteral("subtitle"), QStringLiteral("Kate · Develop")}};
     provider.setNativeWindows({native});
     provider.setQuery(QStringLiteral("shell"));
     QCOMPARE(provider.results().size(), 1);
     QCOMPARE(provider.results().first().id, QStringLiteral("kate|uuid"));
     QCOMPARE(provider.results().first().subtitle, QStringLiteral("Kate · Develop"));
+    QCOMPARE(provider.results().first().iconName, QStringLiteral("accessories-text-editor"));
     QSignalSpy activated(&provider, &WindowsProvider::nativeWindowActivated);
     QVERIFY(provider.activate(QStringLiteral("kate|uuid"), Activation::Primary));
     QCOMPARE(activated.count(), 1);
@@ -348,6 +364,30 @@ void TestWindowsProvider::nativeWindowsKeepStableIdsAndRejectClosedWindows()
     QVERIFY(provider.results().isEmpty());
     QVERIFY(!provider.activate(QStringLiteral("kate|uuid"), Activation::Primary));
     QCOMPARE(activated.count(), 1);
+}
+
+void TestWindowsProvider::toplevelIconNameChangesUpdateResultsAndRejectUnsafeValues()
+{
+    FakeToplevelModel model;
+    FakeToplevel* top = model.append(QStringLiteral("Notes"), QStringLiteral("org.example.editor"));
+    top->setIconName(QStringLiteral("document-edit"));
+
+    WindowsProvider provider(&model);
+    provider.setQuery(QString());
+    QCOMPARE(provider.results().size(), 1);
+    QCOMPARE(provider.results().first().iconName, QStringLiteral("document-edit"));
+
+    QSignalSpy changed(&provider, &WindowsProvider::resultsChanged);
+    top->setIconName(QStringLiteral("accessories-text-editor"));
+    QCOMPARE(changed.count(), 1);
+    QCOMPARE(provider.results().first().iconName, QStringLiteral("accessories-text-editor"));
+
+    // Unsafe relative path or nonexistent absolute path falls back to appId resolution.
+    top->setIconName(QStringLiteral("../evil/icon"));
+    QCOMPARE(provider.results().first().iconName, QStringLiteral("org.example.editor"));
+
+    top->setIconName(QStringLiteral("/nonexistent/path/icon.png"));
+    QCOMPARE(provider.results().first().iconName, QStringLiteral("org.example.editor"));
 }
 
 QTEST_GUILESS_MAIN(TestWindowsProvider)

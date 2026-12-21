@@ -58,6 +58,8 @@ struct PHOSPHORSHELL_EXPORT Cell
     /// has answered.
     QString appId;
     QString title;
+    /// Resolved icon name or path for `windowId`, empty when unknown.
+    QString iconName;
     /// Snapping: any occupant demands attention. Tiling and scrolling:
     /// the cell's window does.
     bool urgent = false;
@@ -80,6 +82,7 @@ struct PHOSPHORSHELL_EXPORT WindowMeta
 {
     QString appId;
     QString title;
+    QString iconName = {};
 };
 
 /// One screen's row of `LayoutRegistry.getScreenStates`.
@@ -233,8 +236,8 @@ PHOSPHORSHELL_EXPORT void applyOccupancy(QList<Cell>& cells, const QHash<QString
 PHOSPHORSHELL_EXPORT void applyOccupancy(QList<Cell>& cells, const QList<Occupant>& occupants,
                                          const QString& focusedWindowId = {});
 
-/// Fill `appId` / `title` from `meta` for every cell with a window id
-/// the table knows. Cells without an entry keep empty labels.
+/// Fill `appId` / `title` / `iconName` from `meta` for every cell with a
+/// window id the table knows. Cells without an entry keep empty labels.
 PHOSPHORSHELL_EXPORT void applyMetadata(QList<Cell>& cells, const QHash<QString, WindowMeta>& meta);
 
 /// Mark the cells whose `windowId` is in `urgent`. Tiling and scrolling
@@ -248,7 +251,7 @@ PHOSPHORSHELL_EXPORT void applyFocusByWindowId(QList<Cell>& cells, const QString
 
 /// The QML-facing shape: one QVariantMap per cell with the documented keys
 /// (id, x, y, w, h, t, occupied, focused, label, zoneNumber, stack,
-/// stripT, columnIndex, windowId, appId, title, urgent).
+/// stripT, columnIndex, windowId, appId, title, iconName, urgent).
 PHOSPHORSHELL_EXPORT QVariantList toVariantList(const QList<Cell>& cells);
 
 /// `{x, y, w, h, vertical}` for a lens band, or an empty map for a null rect.

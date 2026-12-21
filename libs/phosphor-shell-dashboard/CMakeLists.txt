@@ -106,6 +106,7 @@ qt_add_qml_module(PhosphorShellDashboardQml
         Phosphor.Design
         Phosphor.Theme
         Phosphor.Widgets
+        QtQuick.Effects
         QtQuick.Shapes
         QtQuick.Layouts
         QtQuick.Controls.Basic

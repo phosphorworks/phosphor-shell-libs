@@ -68,6 +68,12 @@ Item {
     // Draw the app glyph (or the title's first letter) in each occupied
     // cell. Only at expanded height.
     property bool labels: false
+    // Enable live Wayland window/output thumbnail capture inside cells when
+    // visible and sized. Off by default so tiny bar chips stay zero-cost.
+    property bool livePreviews: false
+    // Optional output connector name for a live output backdrop when
+    // `livePreviews` is enabled.
+    property string screenName: ""
     // Keyboard-selected cell id, highlighted with the focus stroke when set.
     property string selectedCellId: ""
     // Draw the built-in drag ghost inside this miniature. Hosts that render
@@ -169,6 +175,7 @@ Item {
             "label": _str(c.label),
             "appId": _str(c.appId),
             "title": _str(c.title),
+            "iconName": _str(c.iconName),
             "windowId": _str(c.windowId),
             "columnIndex": (c.columnIndex !== undefined && c.columnIndex !== null) ? Number(c.columnIndex) : -1,
             "retiring": false
@@ -440,6 +447,17 @@ Item {
             _endDrag(false);
     }
 
+    // Optional live output backdrop when enabled and bound to an output.
+    WindowThumbnail {
+        id: outputThumbnail
+        objectName: "miniature-output-thumbnail"
+        anchors.fill: parent
+        screenName: root.screenName
+        active: root.livePreviews && root.visible && root.screenName !== "" && root.width >= 32 && root.height >= 24
+        visible: active
+        fillMode: WindowThumbnail.PreserveAspectCrop
+    }
+
     // Work-area outline.
     Rectangle {
         anchors.fill: parent
@@ -479,7 +497,12 @@ Item {
             required property string label
             required property string appId
             required property string title
+            required property string iconName
+            required property string windowId
             required property bool retiring
+
+            readonly property string _iconSource: iconName !== "" ? iconName : appId
+            readonly property bool _hasLiveFrame: cellThumbnail.hasFrame
 
             readonly property color _hue: root.separatedCells ? Appearance.windowColor(colorIndex >= 0 ? colorIndex : index) : Spectrum.at(t)
             readonly property bool _hovered: hover.hovered && root.interactive && !retiring
@@ -496,7 +519,8 @@ Item {
             width: Math.max(1, cw * root.width - (root.separatedCells ? 3 : 0))
             height: Math.max(1, ch * root.height - (root.separatedCells ? 3 : 0))
             radius: root.separatedCells ? Math.min(2, Appearance.radius) : root.cellRadius
-            color: _tabDropTarget ? Qt.tint(occupied ? Qt.alpha(_lit, root.separatedCells ? 0.35 : 0.55) : "transparent", Qt.alpha(Appearance.accent, StateLayer.dragged)) : occupied ? Qt.alpha(_lit, root.separatedCells ? (_selected ? 0.35 : 0.2) : _pressed || focused || _selected ? 0.55 : 0.40) : (_selected ? Qt.alpha(Spectrum.focus, 0.16) : "transparent")
+            clip: _hasLiveFrame
+            color: _hasLiveFrame ? "transparent" : (_tabDropTarget ? Qt.tint(occupied ? Qt.alpha(_lit, root.separatedCells ? 0.35 : 0.55) : "transparent", Qt.alpha(Appearance.accent, StateLayer.dragged)) : occupied ? Qt.alpha(_lit, root.separatedCells ? (_selected ? 0.35 : 0.2) : _pressed || focused || _selected ? 0.55 : 0.40) : (_selected ? Qt.alpha(Spectrum.focus, 0.16) : "transparent"))
             // The resting hue edge is the edge layer's; the fill carries
             // only the white signals and the hover lift.
             border.width: root.separatedCells || _dropTarget || _selected || urgent || focused || _hovered ? (_tabDropTarget || _selected ? 2 : 1) : 0
@@ -534,6 +558,17 @@ Item {
                     if (!running)
                         cell._pulse = 1;
                 }
+            }
+
+            WindowThumbnail {
+                id: cellThumbnail
+                objectName: "miniature-cell-thumbnail"
+                anchors.fill: parent
+                anchors.margins: cell.border.width
+                windowId: cell.windowId
+                active: root.livePreviews && root.visible && cell.occupied && !cell.retiring && cell.windowId !== "" && cell.width >= 32 && cell.height >= 24
+                visible: active
+                fillMode: WindowThumbnail.PreserveAspectCrop
             }
 
             // Focus: a 2 px white core line along the top edge.
@@ -582,19 +617,32 @@ Item {
             }
 
             // Label at expanded height: the app glyph, or the title's first
-            // letter when no icon resolves.
+            // letter when no icon resolves. Over a live thumbnail, tuck it in a
+            // small corner badge so the preview content stays clear.
+            Rectangle {
+                visible: cell._hasLiveFrame && (glyph.visible || fallbackLetter.visible)
+                anchors.centerIn: glyph.visible ? glyph : fallbackLetter
+                width: (glyph.visible ? glyph.width : fallbackLetter.implicitWidth) + 8
+                height: (glyph.visible ? glyph.height : fallbackLetter.implicitHeight) + 6
+                radius: 4
+                color: Qt.alpha(Appearance.recess, 0.85)
+            }
             ThemeIcon {
                 id: glyph
+                objectName: "miniature-cell-icon"
 
-                anchors.centerIn: parent
+                x: cell._hasLiveFrame ? 6 : (parent.width - width) / 2
+                y: cell._hasLiveFrame ? Math.max(6, parent.height - height - 6) : (parent.height - height) / 2
                 width: 12
                 height: 12
                 visible: root.labels && cell.occupied && valid && source !== "" && cell.width >= 16 && cell.height >= 16
-                source: cell.appId
+                source: cell._iconSource
                 color: Appearance.text
             }
             TabularText {
-                anchors.centerIn: parent
+                id: fallbackLetter
+                x: cell._hasLiveFrame ? 6 : (parent.width - width) / 2
+                y: cell._hasLiveFrame ? Math.max(6, parent.height - height - 6) : (parent.height - height) / 2
                 visible: root.labels && cell.occupied && !glyph.visible && text !== "" && cell.width >= 12 && cell.height >= 12
                 text: cell.title.length > 0 ? cell.title.charAt(0).toUpperCase() : ""
                 font.pixelSize: Tokens.font_size_label_s

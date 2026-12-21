@@ -451,10 +451,12 @@ void applyMetadata(QList<Cell>& cells, const QHash<QString, WindowMeta>& meta)
         if (cell.windowId.isEmpty() || it == meta.cend()) {
             cell.appId.clear();
             cell.title.clear();
+            cell.iconName.clear();
             continue;
         }
         cell.appId = it->appId;
         cell.title = it->title;
+        cell.iconName = it->iconName;
     }
 }
 
@@ -490,6 +492,7 @@ QVariantList toVariantList(const QList<Cell>& cells)
     static const QString kWindowId = QStringLiteral("windowId");
     static const QString kAppId = QStringLiteral("appId");
     static const QString kTitle = QStringLiteral("title");
+    static const QString kIconName = QStringLiteral("iconName");
     static const QString kUrgent = QStringLiteral("urgent");
     static const QString kOffscreen = QStringLiteral("offscreen");
     static const QString kMinimized = QStringLiteral("minimized");
@@ -514,6 +517,7 @@ QVariantList toVariantList(const QList<Cell>& cells)
         map.insert(kWindowId, cell.windowId);
         map.insert(kAppId, cell.appId);
         map.insert(kTitle, cell.title);
+        map.insert(kIconName, cell.iconName);
         map.insert(kUrgent, cell.urgent);
         map.insert(kOffscreen, cell.offscreen);
         map.insert(kMinimized, cell.minimized);

@@ -607,14 +607,20 @@ PlacementMap::PlacementMap(Workspaces* workspaces, QObject* parent)
     });
     connect(m_bus, &PlacementMapBus::windowMetadataChanged, this,
             [this](const QString& windowId, const QString& appId, const QString& title) {
-                const WindowMeta meta{appId, title};
-                auto it = m_metadata.find(windowId);
-                if (it != m_metadata.end() && it->appId == meta.appId && it->title == meta.title) {
-                    return;
-                }
-                m_metadata.insert(windowId, meta);
                 m_metadataPending.remove(windowId);
-                forEachScreen(&PlacementMapScreen::occupancyChanged);
+                auto it = m_dbusMetadata.find(windowId);
+                if (it != m_dbusMetadata.end()) {
+                    if (it->appId == appId && it->title == title) {
+                        return;
+                    }
+                    it->appId = appId;
+                    it->title = title;
+                } else {
+                    m_dbusMetadata.insert(windowId, WindowMeta{appId, title, {}});
+                }
+                if (updateMergedMetadata(windowId)) {
+                    forEachScreen(&PlacementMapScreen::occupancyChanged);
+                }
             });
     connect(m_bus, &PlacementMapBus::windowUrgencyChanged, this, [this](const QString& windowId, bool urgent) {
         const bool was = m_urgent.contains(windowId);
@@ -801,6 +807,156 @@ const QHash<QString, WindowMeta>& PlacementMap::windowMetadata() const
     return m_metadata;
 }
 
+void PlacementMap::setWindowMetadata(const QString& windowId, const QString& appId, const QString& title,
+                                     const QString& iconName)
+{
+    if (windowId.isEmpty()) {
+        return;
+    }
+    ExternalWindowMeta ext;
+    ext.appId = appId;
+    ext.title = title;
+    if (!iconName.isEmpty()) {
+        ext.iconName = iconName;
+    }
+    m_externalMetadata.insert(windowId, std::move(ext));
+    if (updateMergedMetadata(windowId)) {
+        forEachScreen(&PlacementMapScreen::occupancyChanged);
+    }
+}
+
+void PlacementMap::setWindowIconName(const QString& windowId, const QString& iconName)
+{
+    if (windowId.isEmpty()) {
+        return;
+    }
+    if (iconName.isEmpty()) {
+        auto it = m_externalMetadata.find(windowId);
+        if (it == m_externalMetadata.end() || !it->iconName.has_value()) {
+            return;
+        }
+        it->iconName.reset();
+        if (!it->appId.has_value() && !it->title.has_value()) {
+            m_externalMetadata.erase(it);
+        }
+    } else {
+        m_externalMetadata[windowId].iconName = iconName;
+    }
+    if (updateMergedMetadata(windowId)) {
+        forEachScreen(&PlacementMapScreen::occupancyChanged);
+    }
+}
+
+void PlacementMap::setWindowMetadataSnapshot(const QVariantList& entries)
+{
+    static const QString kWindowId = QStringLiteral("windowId");
+    static const QString kAppId = QStringLiteral("appId");
+    static const QString kTitle = QStringLiteral("title");
+    static const QString kIconName = QStringLiteral("iconName");
+
+    QHash<QString, ExternalWindowMeta> next;
+    next.reserve(entries.size());
+    for (const QVariant& item : entries) {
+        const QVariantMap map = item.toMap();
+        const QString windowId = map.value(kWindowId).toString();
+        if (windowId.isEmpty()) {
+            continue;
+        }
+        ExternalWindowMeta ext;
+        if (map.contains(kAppId)) {
+            ext.appId = map.value(kAppId).toString();
+        }
+        if (map.contains(kTitle)) {
+            ext.title = map.value(kTitle).toString();
+        }
+        if (map.contains(kIconName)) {
+            ext.iconName = map.value(kIconName).toString();
+        }
+        if (ext.appId.has_value() || ext.title.has_value() || ext.iconName.has_value()) {
+            next.insert(windowId, std::move(ext));
+        }
+    }
+    m_externalMetadata = std::move(next);
+    if (rebuildMergedMetadata()) {
+        forEachScreen(&PlacementMapScreen::occupancyChanged);
+    }
+}
+
+void PlacementMap::removeWindowMetadata(const QString& windowId)
+{
+    if (windowId.isEmpty() || m_externalMetadata.remove(windowId) == 0) {
+        return;
+    }
+    if (updateMergedMetadata(windowId)) {
+        forEachScreen(&PlacementMapScreen::occupancyChanged);
+    }
+}
+
+bool PlacementMap::updateMergedMetadata(const QString& windowId)
+{
+    const auto dbusIt = m_dbusMetadata.constFind(windowId);
+    const auto extIt = m_externalMetadata.constFind(windowId);
+    if (dbusIt == m_dbusMetadata.cend() && extIt == m_externalMetadata.cend()) {
+        return m_metadata.remove(windowId) > 0;
+    }
+    WindowMeta merged = (dbusIt != m_dbusMetadata.cend()) ? *dbusIt : WindowMeta{};
+    if (extIt != m_externalMetadata.cend()) {
+        if (extIt->appId.has_value()) {
+            merged.appId = *extIt->appId;
+        }
+        if (extIt->title.has_value()) {
+            merged.title = *extIt->title;
+        }
+        if (extIt->iconName.has_value()) {
+            merged.iconName = *extIt->iconName;
+        }
+    }
+    const auto prev = m_metadata.constFind(windowId);
+    if (prev != m_metadata.cend() && prev->appId == merged.appId && prev->title == merged.title
+        && prev->iconName == merged.iconName) {
+        return false;
+    }
+    m_metadata.insert(windowId, std::move(merged));
+    return true;
+}
+
+bool PlacementMap::rebuildMergedMetadata()
+{
+    QHash<QString, WindowMeta> next;
+    next.reserve(m_dbusMetadata.size() + m_externalMetadata.size());
+    for (auto it = m_dbusMetadata.cbegin(); it != m_dbusMetadata.cend(); ++it) {
+        next.insert(it.key(), it.value());
+    }
+    for (auto it = m_externalMetadata.cbegin(); it != m_externalMetadata.cend(); ++it) {
+        WindowMeta& merged = next[it.key()];
+        if (it->appId.has_value()) {
+            merged.appId = *it->appId;
+        }
+        if (it->title.has_value()) {
+            merged.title = *it->title;
+        }
+        if (it->iconName.has_value()) {
+            merged.iconName = *it->iconName;
+        }
+    }
+    if (next.size() == m_metadata.size()) {
+        bool equal = true;
+        for (auto it = next.cbegin(); it != next.cend(); ++it) {
+            const auto cur = m_metadata.constFind(it.key());
+            if (cur == m_metadata.cend() || cur->appId != it->appId || cur->title != it->title
+                || cur->iconName != it->iconName) {
+                equal = false;
+                break;
+            }
+        }
+        if (equal) {
+            return false;
+        }
+    }
+    m_metadata = std::move(next);
+    return true;
+}
+
 const QSet<QString>& PlacementMap::urgentWindows() const
 {
     return m_urgent;
@@ -816,13 +972,15 @@ void PlacementMap::setAvailable(bool available)
     if (available == m_available) {
         return;
     }
+    ++m_availabilityGeneration;
     m_available = available;
     Q_EMIT availableChanged();
     if (available) {
         // A restarted daemon may be a newer one: probe every surface again.
         m_caps = Capabilities();
-        m_metadata.clear();
+        m_dbusMetadata.clear();
         m_metadataPending.clear();
+        rebuildMergedMetadata();
         m_urgent.clear();
         seedWindowStates();
         seedUrgentWindows();
@@ -832,8 +990,9 @@ void PlacementMap::setAvailable(bool available)
         m_occupancy.clear();
         m_focusedWindowId.clear();
         m_activity.clear();
-        m_metadata.clear();
+        m_dbusMetadata.clear();
         m_metadataPending.clear();
+        rebuildMergedMetadata();
         m_urgent.clear();
         forEachScreen(&PlacementMapScreen::serviceLost);
     }
@@ -882,25 +1041,37 @@ void PlacementMap::seedActivity()
 
 void PlacementMap::requestMetadata(const QString& windowId)
 {
-    if (!m_available || !m_caps.windowMetadata || windowId.isEmpty() || m_metadata.contains(windowId)
+    if (!m_available || !m_caps.windowMetadata || windowId.isEmpty() || m_dbusMetadata.contains(windowId)
         || m_metadataPending.contains(windowId)) {
         return;
     }
+    const quint64 gen = m_availabilityGeneration;
     m_metadataPending.insert(windowId);
     auto* watcher = new QDBusPendingCallWatcher(
         m_bus->call(Iface::WindowTracking, QStringLiteral("getWindowMetadata"), {windowId}), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, windowId](QDBusPendingCallWatcher* w) {
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, windowId, gen](QDBusPendingCallWatcher* w) {
         w->deleteLater();
-        m_metadataPending.remove(windowId);
-        // (appId, title), plus whatever a later daemon appends after them.
-        QDBusPendingReply<QString, QString> reply = *w;
-        if (reply.isError()) {
-            // Older daemon: cells stay unlabeled, and nothing is asked again.
-            latchUnknownMethod(m_caps.windowMetadata, reply.error());
+        if (gen != m_availabilityGeneration || !m_available || !m_metadataPending.remove(windowId)) {
             return;
         }
-        m_metadata.insert(windowId, WindowMeta{reply.argumentAt<0>(), reply.argumentAt<1>()});
-        forEachScreen(&PlacementMapScreen::occupancyChanged);
+        // (appId, title), plus an optional iconName if a later daemon appends it.
+        const QDBusMessage msg = w->reply();
+        if (msg.type() == QDBusMessage::ErrorMessage) {
+            // Older daemon: cells stay unlabeled, and nothing is asked again.
+            latchUnknownMethod(m_caps.windowMetadata, QDBusError(msg));
+            return;
+        }
+        const QVariantList args = msg.arguments();
+        if (args.size() < 2) {
+            return;
+        }
+        const QString appId = args.at(0).toString();
+        const QString title = args.at(1).toString();
+        const QString iconName = args.size() >= 3 ? args.at(2).toString() : QString();
+        m_dbusMetadata.insert(windowId, WindowMeta{appId, title, iconName});
+        if (updateMergedMetadata(windowId)) {
+            forEachScreen(&PlacementMapScreen::occupancyChanged);
+        }
     });
 }
 
@@ -930,8 +1101,14 @@ void PlacementMap::pruneMetadata()
     for (auto it = m_occupancy.cbegin(); it != m_occupancy.cend(); ++it) {
         keep.insert(it.key());
     }
-    for (auto it = m_metadata.begin(); it != m_metadata.end();) {
-        it = keep.contains(it.key()) ? std::next(it) : m_metadata.erase(it);
+    for (auto it = m_dbusMetadata.begin(); it != m_dbusMetadata.end();) {
+        if (keep.contains(it.key())) {
+            ++it;
+        } else {
+            const QString removedId = it.key();
+            it = m_dbusMetadata.erase(it);
+            updateMergedMetadata(removedId);
+        }
     }
 }
 

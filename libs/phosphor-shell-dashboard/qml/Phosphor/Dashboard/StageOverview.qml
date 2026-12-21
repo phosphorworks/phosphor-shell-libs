@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Effects
 import QtQuick.Layouts
 import Phosphor.Design as Design
 import Phosphor.Theme
@@ -12,7 +13,9 @@ FocusScope {
     property var workspaces: null
     property var mapFor: null
     property var surfaceEffects: null
+    property string screenName: ""
     property bool open: false
+    readonly property string activeScreenName: root.screenName !== "" ? root.screenName : (root.map && root.map.screenName ? String(root.map.screenName) : "")
     readonly property bool fullScreen: true
     readonly property int desktopCount: workspaces ? workspaces.count : 0
     readonly property int currentDesktop: workspaces ? workspaces.activeIndex - 1 : 0
@@ -358,6 +361,7 @@ FocusScope {
                 // Re-resolve every card when that desktop changes.
                 readonly property var map: root.currentDesktop >= 0 && root.mapFor ? root.mapFor(index) : null
                 readonly property bool dropTarget: root.draggingWindow && workspace.index !== root.currentDesktop && root.dropDesktopIndex === workspace.index
+                readonly property bool inViewport: workspace.y + workspace.height > workspaceList.contentY && workspace.y < workspaceList.contentY + workspaceList.height
                 objectName: "stage-workspace-" + index
                 width: workspaceList.width
                 height: workspaceList.cardHeight
@@ -397,12 +401,36 @@ FocusScope {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         radius: 5
+                        clip: true
                         color: Appearance.recess
+                        Rectangle {
+                            id: workspaceThumbMask
+                            anchors.fill: workspaceOutputThumb
+                            radius: 5
+                            color: "white"
+                            visible: false
+                            layer.enabled: workspaceOutputThumb.hasFrame
+                        }
+                        WindowThumbnail {
+                            id: workspaceOutputThumb
+                            objectName: "stage-workspace-output-thumbnail-" + workspace.index
+                            anchors.fill: parent
+                            screenName: workspace.isActive ? root.activeScreenName : ""
+                            active: root.open && root.visible && workspace.isActive && workspace.inViewport && screenName !== ""
+                            visible: active
+                            fillMode: WindowThumbnail.PreserveAspectCrop
+                            layer.enabled: hasFrame
+                            layer.effect: MultiEffect {
+                                maskEnabled: true
+                                maskSource: workspaceThumbMask
+                            }
+                        }
                         PlacementMiniature {
                             anchors.fill: parent
                             anchors.margins: 3
                             model: workspace.map
                             interactive: false
+                            visible: !workspaceOutputThumb.hasFrame
                         }
                     }
                     RowLayout {
@@ -563,6 +591,7 @@ FocusScope {
             model: root.map
             interactive: true
             labels: true
+            livePreviews: root.open && root.visible
             showDragGhost: false
             onCellClicked: id => {
                 const cell = root.map ? root.map.cells.find(c => c.id === id) : null;
@@ -813,6 +842,7 @@ FocusScope {
             height: 48
             row: true
             windowInfo: modelData
+            iconName: modelData.iconName || ""
             colorIndex: modelData.colorIndex >= 0 ? modelData.colorIndex : index
             selected: root.selectedId === modelData.windowId
             draggable: !!(modelData.windowId || modelData.id)
