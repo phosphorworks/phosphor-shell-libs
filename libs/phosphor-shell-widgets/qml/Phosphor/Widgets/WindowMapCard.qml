@@ -2,18 +2,24 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Effects
 import Phosphor.Theme
 
 AbstractButton {
     id: root
     property var windowInfo: ({})
+    property string iconName: ""
+    property bool livePreview: !row
     property bool row: false
     property bool selected: false
     property bool draggable: false
     property int dragAcceptedModifiers: Qt.KeyboardModifierMask
     property bool tabDropTarget: false
     property int colorIndex: 0
+    readonly property string windowId: windowInfo && windowInfo.windowId ? String(windowInfo.windowId) : ""
+    readonly property bool hasLiveFrame: thumbnail.hasFrame
     readonly property bool horizontal: row || height < 92
+    readonly property bool compactOverlay: !row && hasLiveFrame
     readonly property color hue: Appearance.windowColor(colorIndex)
     readonly property string appName: {
         if (windowInfo.occupied === false && !windowInfo.windowId)
@@ -22,8 +28,13 @@ AbstractButton {
         return id ? id.charAt(0).toUpperCase() + id.slice(1).replace(/[-_]/g, " ") : qsTr("Window");
     }
     readonly property string appIcon: {
-        const name = appName.toLowerCase();
-        return name === "kate" || name === "konsole" ? "utilities-terminal" : name.indexOf("firefox") >= 0 ? "internet-web-browser" : name === "dolphin" ? "folder" : windowInfo.appId || "application-x-executable";
+        if (root.iconName !== "")
+            return root.iconName;
+        if (windowInfo && windowInfo.iconName)
+            return String(windowInfo.iconName);
+        if (windowInfo && windowInfo.appId)
+            return String(windowInfo.appId);
+        return "";
     }
     signal dragStarted(real localX, real localY)
     signal dragMoved(real localX, real localY)
@@ -37,10 +48,60 @@ AbstractButton {
     ToolTip.text: windowInfo.title || ""
     ToolTip.delay: 700
     background: Rectangle {
+        id: bg
         radius: root.row ? 8 : Appearance.radius * 0.45
+        clip: true
         color: root.tabDropTarget ? Qt.tint(root.row ? Appearance.card : Appearance.recess, Qt.alpha(Appearance.accent, StateLayer.dragged)) : root.row ? (root.selected || root.hovered ? Appearance.card : "transparent") : Qt.tint(Appearance.recess, Qt.alpha(root.hue, root.selected ? 0.22 : root.hovered ? 0.2 : 0.12))
         border.width: root.tabDropTarget ? 2 : root.row ? (root.visualFocus ? 1 : 0) : 1
         border.color: root.tabDropTarget ? Appearance.accent : root.selected || root.visualFocus ? Appearance.text : Qt.alpha(root.hue, 0.44)
+        Rectangle {
+            id: previewMask
+            anchors.fill: previewLayer
+            radius: Math.max(0, bg.radius - bg.border.width)
+            color: "white"
+            visible: false
+            layer.enabled: root.hasLiveFrame
+        }
+        Item {
+            id: previewLayer
+            anchors.fill: parent
+            anchors.margins: bg.border.width
+            layer.enabled: root.hasLiveFrame
+            layer.effect: MultiEffect {
+                maskEnabled: true
+                maskSource: previewMask
+            }
+            WindowThumbnail {
+                id: thumbnail
+                objectName: "window-map-card-thumbnail"
+                anchors.fill: parent
+                windowId: root.windowId
+                active: root.livePreview && root.visible && root.windowId !== "" && (!root.windowInfo || root.windowInfo.occupied !== false) && root.width >= 32 && root.height >= 24
+                visible: active
+                fillMode: WindowThumbnail.PreserveAspectCrop
+            }
+            Rectangle {
+                visible: root.compactOverlay
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: Math.min(Math.max(0, bg.height - bg.border.width * 2), 64)
+                gradient: Gradient {
+                    GradientStop {
+                        position: 0.0
+                        color: "transparent"
+                    }
+                    GradientStop {
+                        position: 0.45
+                        color: Qt.alpha(Appearance.recess, 0.72)
+                    }
+                    GradientStop {
+                        position: 1.0
+                        color: Qt.alpha(Appearance.recess, 0.92)
+                    }
+                }
+            }
+        }
         Rectangle {
             visible: !root.row && root.selected && !root.tabDropTarget
             x: parent.radius
@@ -73,24 +134,38 @@ AbstractButton {
     }
     contentItem: Item {
         clip: true
-        ShellIcon {
-            id: icon
+        Item {
+            id: iconSlot
             x: 0
-            y: root.horizontal ? (parent.height - height) / 2 : Math.max(0, (parent.height - labels.height - height - 9) / 2)
-            width: root.horizontal ? 19 : 24
+            y: root.compactOverlay ? Math.max(0, labels.y + (labels.height - height) / 2) : (root.horizontal ? (parent.height - height) / 2 : Math.max(0, (parent.height - labels.height - height - 9) / 2))
+            width: root.compactOverlay || root.horizontal ? 19 : 24
             height: width
-            source: root.appIcon
-            color: root.hue
+            ThemeIcon {
+                id: icon
+                objectName: "window-map-card-icon"
+                anchors.fill: parent
+                source: root.appIcon
+                fallback: "application-x-executable"
+                color: root.hue
+                visible: valid
+            }
+            ShellIcon {
+                anchors.fill: parent
+                visible: !icon.valid
+                source: "application-x-executable"
+                color: root.hue
+            }
         }
         Column {
             id: labels
-            x: root.horizontal ? 30 : 0
-            y: root.horizontal ? (parent.height - height) / 2 : icon.y + icon.height + 9
-            width: parent.width - x
-            spacing: root.horizontal ? 1 : 7
+            x: root.compactOverlay || root.horizontal ? iconSlot.width + 8 : 0
+            y: root.compactOverlay ? Math.max(0, parent.height - height) : (root.horizontal ? (parent.height - height) / 2 : iconSlot.y + iconSlot.height + 9)
+            width: Math.max(0, parent.width - x)
+            spacing: root.compactOverlay || root.horizontal ? 1 : 7
             Text {
                 width: parent.width
                 text: root.appName
+                textFormat: Text.PlainText
                 font.family: Tokens.font_family_ui
                 font.pixelSize: 11
                 color: Appearance.text
@@ -99,12 +174,13 @@ AbstractButton {
             Text {
                 width: parent.width
                 text: root.windowInfo.title || (root.windowInfo.occupied === false ? qsTr("Place selected window") : root.windowInfo.minimized ? qsTr("Minimized") : qsTr("Untitled window"))
+                textFormat: Text.PlainText
                 font.family: Tokens.font_family_ui
                 font.pixelSize: 9
                 color: Appearance.muted
                 elide: Text.ElideRight
-                maximumLineCount: root.row ? 1 : 2
-                wrapMode: root.row ? Text.NoWrap : Text.WrapAnywhere
+                maximumLineCount: root.row || root.compactOverlay ? 1 : 2
+                wrapMode: root.row || root.compactOverlay ? Text.NoWrap : Text.WrapAnywhere
             }
         }
         Text {

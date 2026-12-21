@@ -1080,4 +1080,54 @@ TestCase {
         waitForRendering(backdrop);
         compare(grabImage(backdrop).pixel(200, 40), Qt.rgba(0, 0, 1, 1));
     }
+    function test_stageOverviewGatesLivePreviewsOnOpenAndWiresOutputThumbnail() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        map.mode = 1;
+        map.cells = [
+            {
+                id: "a",
+                windowId: "org.example.editor|view-1",
+                appId: "org.example.editor",
+                iconName: "document-edit",
+                title: "Editor",
+                x: 0,
+                y: 0,
+                w: 1,
+                h: 1,
+                t: 0.5,
+                occupied: true,
+                focused: true,
+                urgent: false
+            }
+        ];
+        const workspaces = createTemporaryObject(workspacesComponent, testCase);
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            workspaces: workspaces,
+            mapFor: () => map,
+            screenName: "DP-1",
+            open: false
+        });
+        waitForRendering(stage);
+        const mini = findChild(stage, "stage-preview-miniature");
+        verify(mini !== null);
+        verify(!mini.livePreviews);
+
+        stage.open = true;
+        waitForRendering(stage);
+        verify(mini.livePreviews);
+
+        const activeOutputThumb = findChild(stage, "stage-workspace-output-thumbnail-0");
+        const inactiveOutputThumb = findChild(stage, "stage-workspace-output-thumbnail-1");
+        verify(activeOutputThumb !== null);
+        verify(inactiveOutputThumb !== null);
+        compare(activeOutputThumb.screenName, "DP-1");
+        verify(activeOutputThumb.active);
+        verify(!activeOutputThumb.hasFrame);
+        compare(inactiveOutputThumb.screenName, "");
+        verify(!inactiveOutputThumb.active);
+
+        stage.open = false;
+        verify(!mini.livePreviews);
+        verify(!activeOutputThumb.active);
+    }
 }

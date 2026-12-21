@@ -19,6 +19,8 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <optional>
+
 QT_BEGIN_NAMESPACE
 class QQmlEngine;
 class QJSEngine;
@@ -42,8 +44,8 @@ class Workspaces;
  * `mode` is 0 snapping, 1 tiling, 2 scrolling, and -1 when the daemon is
  * absent or does not list this screen. `cells` is a list of maps with
  * `id, x, y, w, h, t, occupied, focused, label, zoneNumber, stack, stripT,
- * columnIndex, windowId, appId, title, urgent`, where the rect is 0..1 of
- * the work area and `t` is the hue axis. `lens` is `{x, w}` in
+ * columnIndex, windowId, appId, title, iconName, urgent`, where the rect is
+ * 0..1 of the work area and `t` is the hue axis. `lens` is `{x, w}` in
  * scrolling mode and empty otherwise; `stripExtentPx` is the strip's
  * length in scrolling mode (0 against a daemon without `stripModelJson`).
  * `urgent` is true while any cell demands attention (it drives the rail
@@ -432,8 +434,23 @@ public:
     /// activate, or empty. The focus proxy a screen falls back on until
     /// `Tiling.managedFocusedWindow` has answered for it; see the .cpp.
     [[nodiscard]] QString focusedWindowId() const;
-    /// `WindowTracking.getWindowMetadata` answers so far, by window id.
+    /// `WindowTracking.getWindowMetadata` answers plus any shell-supplied
+    /// overrides, by window id.
     [[nodiscard]] const QHash<QString, PlacementMapParser::WindowMeta>& windowMetadata() const;
+    /// Supply or override metadata (`appId`, `title`, `iconName`) for one
+    /// window, e.g. from compositor IPC or a desktop-entry lookup. Rebuilds
+    /// every screen when the merged metadata changes.
+    Q_INVOKABLE void setWindowMetadata(const QString& windowId, const QString& appId, const QString& title,
+                                       const QString& iconName = QString());
+    /// Supply or override only `iconName` for one window while preserving
+    /// daemon-provided `appId` and `title`.
+    Q_INVOKABLE void setWindowIconName(const QString& windowId, const QString& iconName);
+    /// Replace all shell-supplied metadata overrides from a snapshot of
+    /// `{windowId, appId, title, iconName}` maps. Keys omitted from a map
+    /// leave the daemon's value intact.
+    Q_INVOKABLE void setWindowMetadataSnapshot(const QVariantList& entries);
+    /// Remove shell-supplied metadata overrides for `windowId`.
+    Q_INVOKABLE void removeWindowMetadata(const QString& windowId);
     /// Windows demanding attention (`getUrgentWindows` seeded, then
     /// `windowUrgencyChanged`).
     [[nodiscard]] const QSet<QString>& urgentWindows() const;
@@ -476,6 +493,13 @@ private:
         bool windowStatesForDesktop = true;
     };
 
+    struct ExternalWindowMeta
+    {
+        std::optional<QString> appId;
+        std::optional<QString> title;
+        std::optional<QString> iconName;
+    };
+
     void setAvailable(bool available);
     void seedWindowStates();
     void seedUrgentWindows();
@@ -491,6 +515,11 @@ private:
     /// windows no screen references any more is dropped (coalesced).
     void noteReferencedWindows(PlacementMapScreen* screen, const QSet<QString>& windowIds);
     void pruneMetadata();
+    /// Recompute `m_metadata[windowId]` from D-Bus and shell-supplied tables.
+    /// Returns true if the merged entry changed.
+    bool updateMergedMetadata(const QString& windowId);
+    /// Recompute all merged entries. Returns true if anything changed.
+    bool rebuildMergedMetadata();
 
     PlacementMapBus* m_bus = nullptr;
     QDBusServiceWatcher* m_watcher = nullptr;
@@ -509,6 +538,11 @@ private:
     QTimer m_prune;
     Capabilities m_caps;
     bool m_available = false;
+    // Appended last (installed class): daemon metadata and shell overrides
+    // merged into `m_metadata`.
+    QHash<QString, PlacementMapParser::WindowMeta> m_dbusMetadata;
+    QHash<QString, ExternalWindowMeta> m_externalMetadata;
+    quint64 m_availabilityGeneration = 0;
 };
 
 } // namespace PhosphorShell

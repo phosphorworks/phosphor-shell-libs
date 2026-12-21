@@ -100,3 +100,68 @@ add_test(NAME test_themeicon COMMAND test_themeicon)
 phosphor_apply_test_isolation(test_themeicon)
 set_property(TEST test_themeicon APPEND PROPERTY LABELS "phosphorshellwidgets")
 phosphor_append_test_environment(test_themeicon "QT_QPA_PLATFORM=offscreen")
+
+if(PHOSPHOR_LIBS_SOURCE_DIR AND EXISTS "${PHOSPHOR_LIBS_SOURCE_DIR}/libs/phosphor-wayland/protocols/ext-image-copy-capture-v1.xml")
+    find_package(Wayland REQUIRED COMPONENTS Server)
+    find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
+    set(_psw_proto_dir "${PHOSPHOR_LIBS_SOURCE_DIR}/libs/phosphor-wayland/protocols")
+    set(_psw_gen_dir "${CMAKE_CURRENT_BINARY_DIR}/generated-protocols")
+    file(MAKE_DIRECTORY "${_psw_gen_dir}")
+
+    set(_psw_server_srcs)
+    foreach(_proto ext-foreign-toplevel-list-v1 ext-image-capture-source-v1 ext-image-copy-capture-v1)
+        add_custom_command(
+            OUTPUT "${_psw_gen_dir}/${_proto}-server-protocol.h"
+                   "${_psw_gen_dir}/${_proto}-protocol.c"
+            COMMAND ${WAYLAND_SCANNER} server-header
+                    "${_psw_proto_dir}/${_proto}.xml"
+                    "${_psw_gen_dir}/${_proto}-server-protocol.h"
+            COMMAND ${WAYLAND_SCANNER} private-code
+                    "${_psw_proto_dir}/${_proto}.xml"
+                    "${_psw_gen_dir}/${_proto}-protocol.c"
+            DEPENDS "${_psw_proto_dir}/${_proto}.xml"
+            COMMENT "PhosphorShellWidgets tests: generating ${_proto} server code"
+        )
+        list(APPEND _psw_server_srcs
+            "${_psw_gen_dir}/${_proto}-server-protocol.h"
+            "${_psw_gen_dir}/${_proto}-protocol.c"
+        )
+    endforeach()
+
+    # Keep generated C protocol tables in a static helper library so they stay
+    # out of the C++ test target and its shared precompiled header.
+    add_library(phosphorshellwidgets_test_capture_server STATIC ${_psw_server_srcs})
+    set_target_properties(phosphorshellwidgets_test_capture_server PROPERTIES
+        UNITY_BUILD OFF
+        AUTOMOC OFF
+    )
+    target_include_directories(phosphorshellwidgets_test_capture_server PUBLIC "${_psw_gen_dir}")
+    target_link_libraries(phosphorshellwidgets_test_capture_server PUBLIC Wayland::Server)
+
+    add_executable(test_windowthumbnail test_windowthumbnail.cpp)
+    target_compile_features(test_windowthumbnail PRIVATE cxx_std_20)
+    target_include_directories(test_windowthumbnail
+        PRIVATE
+            "${PHOSPHOR_LIBS_SOURCE_DIR}/libs/phosphor-wayland/tests"
+    )
+    target_link_libraries(test_windowthumbnail
+        PRIVATE
+            phosphorshellwidgets_test_capture_server
+            PhosphorShellWidgetsQml
+            PhosphorShellWidgetsQmlplugin
+            PhosphorThemeQml
+            PhosphorThemeQmlplugin
+            PhosphorWayland::PhosphorWayland
+            Qt6::Core
+            Qt6::Gui
+            Qt6::Qml
+            Qt6::Quick
+            Qt6::WaylandClient
+            Qt6::Test
+    )
+    add_test(NAME test_windowthumbnail COMMAND test_windowthumbnail)
+    phosphor_apply_test_isolation(test_windowthumbnail)
+    set_property(TEST test_windowthumbnail APPEND PROPERTY LABELS "phosphorshellwidgets")
+    set_property(TEST test_windowthumbnail APPEND PROPERTY TIMEOUT 30)
+    phosphor_append_test_environment(test_windowthumbnail "QT_QPA_PLATFORM=offscreen")
+endif()

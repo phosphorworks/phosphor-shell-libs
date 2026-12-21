@@ -165,7 +165,9 @@ void WindowsProvider::setNativeWindows(const QVariantList& windows)
         QString title = window.value(QStringLiteral("title")).toString().left(kMaxCandidateChars);
         QString appId = window.value(QStringLiteral("appId")).toString().left(kMaxCandidateChars);
         QString subtitle = window.value(QStringLiteral("subtitle"), appId).toString();
-        parsed.push_back(NativeWindowEntry{std::move(id), std::move(title), std::move(appId), std::move(subtitle)});
+        QString iconName = safeDesktopEntryIcon(window.value(QStringLiteral("iconName")).toString());
+        parsed.push_back(NativeWindowEntry{std::move(id), std::move(title), std::move(appId), std::move(subtitle),
+                                           std::move(iconName)});
     }
     if (m_native && parsed == m_nativeEntries) {
         return;
@@ -282,7 +284,7 @@ void WindowsProvider::watchToplevels()
         // Wayland toplevel type, and a host can pass any model whose rows
         // carry these notifications.
         const QMetaObject* meta = obj->metaObject();
-        for (const char* signalName : {"titleChanged()", "appIdChanged()"}) {
+        for (const char* signalName : {"titleChanged()", "appIdChanged()", "iconNameChanged()"}) {
             const int index = meta->indexOfSignal(signalName);
             if (index < 0) {
                 continue;
@@ -368,7 +370,7 @@ void WindowsProvider::recompute()
                 r.id = w.id;
                 r.title = w.title.isEmpty() ? w.appId : w.title;
                 r.subtitle = w.subtitle;
-                r.iconName = resolveIconName(w.appId);
+                r.iconName = !w.iconName.isEmpty() ? w.iconName : resolveIconName(w.appId);
                 r.score = hit.score;
                 r.primaryActionLabel = actionLabel;
                 m_results.append(std::move(r));
@@ -415,11 +417,12 @@ void WindowsProvider::recompute()
                 }
                 const QString title = obj->property("title").toString().left(kMaxCandidateChars);
                 const QString appId = obj->property("appId").toString().left(kMaxCandidateChars);
+                const QString explicitIcon = safeDesktopEntryIcon(obj->property("iconName").toString());
                 LauncherResult r;
                 r.id = QString::number(reinterpret_cast<quintptr>(obj));
                 r.title = title.isEmpty() ? appId : title;
                 r.subtitle = appId;
-                r.iconName = resolveIconName(appId);
+                r.iconName = !explicitIcon.isEmpty() ? explicitIcon : resolveIconName(appId);
                 r.score = hit.score;
                 r.primaryActionLabel = actionLabel;
                 m_results.append(std::move(r));

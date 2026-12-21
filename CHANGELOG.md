@@ -33,6 +33,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   monochrome accent masking, and `WindowsProvider::setAppsProvider()` resolves running window icons from scanned desktop
   entries.
 - phosphor-shell-widgets: `ShellIcon` falls back to its built-in fallback vector when a theme icon is unavailable.
+- phosphor-shell-widgets: `WindowMapCard` removes hardcoded app icon heuristics and renders `iconName` or `appId` through
+  `ThemeIcon`.
 
 ### Removed
 
@@ -49,6 +51,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - phosphor-shell-widgets: `ThemeIcon` native Qt Quick XDG icon item with theme lookup, SVG rendering, tinting, and
   HiDPI scaling without a platform theme.
+- phosphor-shell-widgets: `WindowThumbnail` captures live Wayland window and output thumbnails over
+  `ext-image-copy-capture-v1` through a shared lazy `LiveCaptureCoordinator`. `WindowMapCard`, `PlacementMiniature`,
+  `WorkspaceNavigator`, and `StageOverview` show live previews while visible and fall back cleanly when unavailable.
+- phosphor-shell: `PlacementMap` tracks `iconName` window metadata with `setWindowMetadata()`, `setWindowIconName()`,
+  `setWindowMetadataSnapshot()`, and `removeWindowMetadata()`, and exposes `iconName` on published cells.
+- phosphor-shell-launcher: `WindowsProvider` accepts an optional `iconName` field on native windows and toplevel rows.
 - phosphor-shell-dashboard: `ShortcutReferenceModel` and `Cheatsheet` accept compositor-provided `shellBindings` to
   display keycaps and support filtering on shell actions.
 
@@ -185,6 +193,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   and `center` holders. Its signature changed, so the ABI breaks. Rebuild code that uses `NotificationServer`.
 - phosphor-shell: `WorkspaceListModel` and `Workspaces` add `m_canRemove`, `m_reloadGeneration`, and
   `m_canCreateWorkspace` data members, breaking ABI. Rebuild code that links `PhosphorShell`.
+- phosphor-shell: `PlacementMap`, `PlacementMapParser::Cell`, and `PlacementMapParser::WindowMeta` add data members
+  for `iconName` metadata and availability tracking, breaking ABI. Rebuild code that links `PhosphorShell`.
 - phosphor-shell-dashboard: `StageOverview` and `StageBackdrop` dim the full screen behind the schematic preview without
   window aperture cutouts while keeping the bar region clear.
 - phosphor-shell-bar: `CalendarPanel` removes duplicate clock, time-zone, and key-hint text from its drawer layout.

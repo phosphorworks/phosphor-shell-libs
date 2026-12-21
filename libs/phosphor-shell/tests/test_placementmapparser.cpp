@@ -382,18 +382,51 @@ private Q_SLOTS:
         b.appId = QStringLiteral("stale");
         cells << a << b;
         QHash<QString, WindowMeta> meta;
-        meta.insert(QStringLiteral("w1"), WindowMeta{QStringLiteral("org.kde.konsole"), QStringLiteral("Shell")});
+        meta.insert(QStringLiteral("w1"),
+                    WindowMeta{QStringLiteral("org.kde.konsole"), QStringLiteral("Shell"),
+                               QStringLiteral("utilities-terminal")});
         applyMetadata(cells, meta);
         QCOMPARE(cells[0].appId, QStringLiteral("org.kde.konsole"));
         QCOMPARE(cells[0].title, QStringLiteral("Shell"));
+        QCOMPARE(cells[0].iconName, QStringLiteral("utilities-terminal"));
         // A window the table does not know is unlabeled, not stale.
         QVERIFY(cells[1].appId.isEmpty());
         QVERIFY(cells[1].title.isEmpty());
+        QVERIFY(cells[1].iconName.isEmpty());
         const QVariantMap m = toVariantList(cells)[0].toMap();
-        for (const char* key : {"windowId", "appId", "title", "urgent"}) {
+        for (const char* key : {"windowId", "appId", "title", "iconName", "urgent"}) {
             QVERIFY2(m.contains(QLatin1String(key)), key);
         }
         QCOMPARE(m.value(QStringLiteral("windowId")).toString(), QStringLiteral("w1"));
+        QCOMPARE(m.value(QStringLiteral("iconName")).toString(), QStringLiteral("utilities-terminal"));
+    }
+
+    void placementMapExternalMetadataAndSnapshotsPropagateIconName()
+    {
+        PlacementMap map;
+        map.setWindowMetadata(QStringLiteral("w1"), QStringLiteral("org.example.editor"), QStringLiteral("Notes"),
+                              QStringLiteral("accessories-text-editor"));
+        QVERIFY(map.windowMetadata().contains(QStringLiteral("w1")));
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("w1")).appId, QStringLiteral("org.example.editor"));
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("w1")).title, QStringLiteral("Notes"));
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("w1")).iconName, QStringLiteral("accessories-text-editor"));
+
+        map.setWindowIconName(QStringLiteral("w1"), QStringLiteral("document-edit"));
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("w1")).appId, QStringLiteral("org.example.editor"));
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("w1")).title, QStringLiteral("Notes"));
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("w1")).iconName, QStringLiteral("document-edit"));
+
+        QVariantList snapshot;
+        snapshot.append(QVariantMap{{QStringLiteral("windowId"), QStringLiteral("w2")},
+                                    {QStringLiteral("appId"), QStringLiteral("org.example.browser")},
+                                    {QStringLiteral("title"), QStringLiteral("Docs")},
+                                    {QStringLiteral("iconName"), QStringLiteral("web-browser")}});
+        map.setWindowMetadataSnapshot(snapshot);
+        QVERIFY(!map.windowMetadata().contains(QStringLiteral("w1")));
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("w2")).iconName, QStringLiteral("web-browser"));
+
+        map.removeWindowMetadata(QStringLiteral("w2"));
+        QVERIFY(!map.windowMetadata().contains(QStringLiteral("w2")));
     }
 
     void screenStateCarriesTheResolvedIds()
