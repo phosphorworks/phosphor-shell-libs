@@ -369,7 +369,11 @@ FocusScope {
                             implicitHeight: 36
                             radius: Appearance.radius * .4
                             color: Appearance.recess
-                            border.color: identityChoice.visualFocus ? Appearance.focus : Appearance.outline
+                            border.color: Appearance.outline
+                            FocusRing {
+                                control: identityChoice
+                                controlRadius: parent.radius
+                            }
                         }
                     }
                 }
@@ -469,8 +473,10 @@ FocusScope {
                 background: Rectangle {
                     color: "transparent"
                     radius: 4
-                    border.width: detailsButton.visualFocus ? 1 : 0
-                    border.color: Appearance.focus
+                    FocusRing {
+                        control: detailsButton
+                        controlRadius: parent.radius
+                    }
                 }
                 contentItem: RowLayout {
                     AuthText {

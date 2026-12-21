@@ -26,7 +26,8 @@ AbstractButton {
     // Room around the card for its focus ring, inside the cell that a list
     // gives it: a list that clips then shows the whole ring.
     property real ringRoom: 0
-    readonly property bool horizontal: row || height < 92
+    // The card without the room of its ring decides the layout.
+    readonly property bool horizontal: row || height - 2 * ringRoom < 92
     readonly property bool compactOverlay: !row && hasLiveFrame
     readonly property color hue: Appearance.windowColor(colorIndex)
     readonly property string appName: {
@@ -48,8 +49,11 @@ AbstractButton {
     signal dragMoved(real localX, real localY)
     signal dragFinished(real localX, real localY)
     signal dragCanceled
-    implicitHeight: 56
-    implicitWidth: 200
+    implicitHeight: 56 + 2 * ringRoom
+    implicitWidth: 200 + 2 * ringRoom
+    // Hover, clicks and drags count on the card, not in the room of its
+    // ring.
+    containmentMask: background
     padding: 10 + ringRoom
     topInset: ringRoom
     bottomInset: ringRoom

@@ -168,7 +168,11 @@ Column {
                         radius: Appearance.radius * 0.45
                         color: Qt.alpha(Appearance.recess, 0.25)
                         border.width: 1
-                        border.color: metricButton.visualFocus ? Appearance.focus : Appearance.outline
+                        border.color: Appearance.outline
+                        FocusRing {
+                            control: metricButton
+                            controlRadius: parent.radius
+                        }
                     }
                     contentItem: RowLayout {
                         spacing: 9

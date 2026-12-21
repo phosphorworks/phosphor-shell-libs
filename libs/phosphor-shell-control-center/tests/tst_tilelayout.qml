@@ -7,6 +7,7 @@ import QtQuick.Layouts
 import QtTest
 import Phosphor.ControlCenter
 import Phosphor.Theme
+import "../../../tests/qml/FocusChecks.js" as FocusChecks
 
 TestCase {
     id: testCase
@@ -49,27 +50,35 @@ TestCase {
         }
     }
 
-    // The knob shows keyboard focus with a ring outside it.
-    function checkKnob(slider) {
-        const handle = slider.handle;
-        let ring = null;
-        for (let i = 0; i < handle.children.length; ++i) {
-            if (handle.children[i].control === slider)
-                ring = handle.children[i];
-        }
-        verify(ring !== null, "the knob has a focus ring");
+    // Tab shows the ring of the tile and of its details button. A click
+    // shows neither, because a tap gives no focus.
+    function test_theTileShowsItsRingForTheKeyboardOnly() {
+        const tile = createTemporaryObject(toggleComp, testCase, {
+            width: 320,
+            label: "Wi-Fi",
+            detailPanelId: "network"
+        });
+        waitForRendering(tile);
+        const ring = findChild(tile, "tile-focus-ring");
+        const chevronRing = findChild(tile, "tile-chevron-focus-ring");
+        verify(ring !== null && chevronRing !== null);
+        mouseClick(tile, 40, tile.height / 2);
+        verify(!tile.activeFocus, "a click gives the tile no focus");
         verify(!ring.visible);
-        slider.forceActiveFocus(Qt.TabFocusReason);
-        verify(slider.visualFocus);
-        verify(ring.visible);
-        verify(ring.x < 0 && ring.width > handle.width);
+        tile.forceActiveFocus(Qt.TabFocusReason);
+        verify(ring.visible, "Tab shows the ring of the tile");
+        verify(ring.x < 0, "the ring is outside the tile");
+        verify(!chevronRing.visible);
+        keyClick(Qt.Key_Tab);
+        verify(chevronRing.visible, "Tab shows the ring of the details button");
+        verify(!ring.visible);
     }
     function test_theSliderTileKnobHasARing() {
         const tile = createTemporaryObject(sliderComp, testCase, {
             width: 220,
             height: 90
         });
-        checkKnob(findChild(tile, "sliderTileSlider"));
+        FocusChecks.knobHasARing(testCase, findChild(tile, "sliderTileSlider"));
     }
 
     function test_shelfReflowsWithoutRecreatingControls() {

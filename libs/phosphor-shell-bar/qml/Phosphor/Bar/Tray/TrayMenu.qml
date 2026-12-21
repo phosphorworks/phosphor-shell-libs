@@ -214,8 +214,10 @@ FocusScope {
                             background: Rectangle {
                                 radius: 6
                                 color: button.hovered || button.activeFocus ? Qt.tint(Appearance.card, Qt.alpha(Appearance.accent, 0.16)) : "transparent"
-                                border.width: button.visualFocus ? 1 : 0
-                                border.color: Appearance.focus
+                                FocusRing {
+                                    control: button
+                                    controlRadius: parent.radius
+                                }
                             }
                             contentItem: RowLayout {
                                 spacing: 10

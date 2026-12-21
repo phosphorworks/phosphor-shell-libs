@@ -24,8 +24,10 @@ Basic.Button {
     background: Rectangle {
         radius: Tokens.radius_s
         color: root.selected ? Qt.alpha(Appearance.stops[1], 0.12) : root.hovered || root.down ? Qt.alpha(Appearance.text, 0.08) : "transparent"
-        border.width: root.visualFocus ? 1 : 0
-        border.color: Appearance.focus
+        FocusRing {
+            control: root
+            controlRadius: parent.radius
+        }
     }
     contentItem: RowLayout {
         spacing: Tokens.spacing_m

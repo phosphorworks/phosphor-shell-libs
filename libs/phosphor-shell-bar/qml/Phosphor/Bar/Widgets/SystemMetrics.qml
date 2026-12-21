@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Phosphor.Theme
 import Phosphor.Shell
+import Phosphor.Widgets as Widgets
 
 AbstractButton {
     id: root
@@ -22,8 +23,12 @@ AbstractButton {
     background: Rectangle {
         radius: 8
         color: root.expanded ? Qt.tint(Appearance.card, Qt.alpha(Appearance.stops[1], 0.1)) : root.hovered ? Appearance.card : Qt.alpha(Appearance.recess, 0.22)
-        border.width: root.visualFocus || root.expanded ? 1 : 0
-        border.color: root.visualFocus ? Appearance.focus : Appearance.outline
+        border.width: root.expanded ? 1 : 0
+        border.color: Appearance.outline
+        Widgets.FocusRing {
+            control: root
+            controlRadius: parent.radius
+        }
     }
     contentItem: Item {
         StatsReadout {

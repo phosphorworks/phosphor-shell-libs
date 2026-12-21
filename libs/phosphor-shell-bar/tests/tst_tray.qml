@@ -4,6 +4,7 @@ import QtQuick
 import QtTest
 import Phosphor.Bar
 import Phosphor.Theme
+import "../../../tests/qml/FocusChecks.js" as FocusChecks
 
 Item {
     id: root
@@ -77,45 +78,10 @@ Item {
         // QtTest's 5 s default, so one wait timed out while the fixture worked.
         readonly property int busTimeout: 20000
 
-        // Two colors within rounding of each other: a color read back from its
-        // text has 8 bits a channel.
-        function nearColor(a, b) {
-            return Math.abs(a.r - b.r) < 0.01 && Math.abs(a.g - b.g) < 0.01 && Math.abs(a.b - b.b) < 0.01 && Math.abs(a.a - b.a) < 0.01;
-        }
-        // Every item under `item` (itself included) that `pick` accepts.
-        function itemsUnder(item, pick) {
-            const out = [];
-            const walk = node => {
-                if (pick(node))
-                    out.push(node);
-                for (let i = 0; i < node.children.length; ++i)
-                    walk(node.children[i]);
-            };
-            walk(item);
-            return out;
-        }
-        // A state border stays when its control gets keyboard focus, and the
-        // focus is one ring outside it.
-        function checkStateKeepsItsBorder(control, background, stateColor) {
-            verify(nearColor(background.border.color, stateColor), "the state border is " + background.border.color);
-            const before = Qt.color(background.border.color.toString());
-            const width = background.border.width;
-            const rings = itemsUnder(background, node => node !== background && (node.control === control || node.target === control) && node.border !== undefined);
-            compare(rings.length, 1);
-            verify(!rings[0].visible);
-            control.forceActiveFocus(Qt.TabFocusReason);
-            verify(control.visualFocus);
-            // A Behavior on the border has time to run.
-            wait(400);
-            verify(nearColor(background.border.color, before), "the focus changed the state border to " + background.border.color);
-            compare(background.border.width, width, "the focus changed the width of the state border");
-            verify(rings[0].visible);
-            verify(rings[0].x < 0, "the ring is outside the control");
-        }
         function test_aSelectedTileKeepsItsBorderWithFocus() {
             const tile = createTemporaryObject(tileComponent, root);
-            const launch = itemsUnder(tile, node => node.objectName === "trayApp-notes")[0];
-            checkStateKeepsItsBorder(launch, tile.children[0], Qt.alpha(Appearance.accent, 0.45));
+            const launch = FocusChecks.itemsUnder(tile, node => node.objectName === "trayApp-notes")[0];
+            FocusChecks.stateKeepsItsBorder(tests, launch, tile.children[0], Qt.alpha(Appearance.accent, 0.45));
         }
         function initTestCase() {
             root.savedSettings = JSON.parse(JSON.stringify(AppearanceStore.values));

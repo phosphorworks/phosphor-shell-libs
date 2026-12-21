@@ -35,8 +35,10 @@ FocusScope {
         background: Rectangle {
             radius: 9
             color: Qt.alpha(Appearance.text, parent.hovered ? 0.1 : 0.04)
-            border.width: parent.visualFocus ? 1 : 0
-            border.color: Appearance.focus
+            FocusRing {
+                control: parent
+                controlRadius: parent.radius
+            }
         }
     }
     function goBack(): void {

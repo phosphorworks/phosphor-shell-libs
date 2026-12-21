@@ -44,6 +44,10 @@ TestCase {
             function focusedCellId() {
                 return focused;
             }
+
+            // The map pane asks for the menu when it opens.
+            function refreshMenu() {
+            }
         }
     }
 

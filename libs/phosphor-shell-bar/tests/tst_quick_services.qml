@@ -4,6 +4,7 @@ import QtQuick
 import QtTest
 import Phosphor.Bar
 import Phosphor.Service.Network
+import "../../../tests/qml/FocusChecks.js" as FocusChecks
 
 TestCase {
     id: testCase
@@ -191,24 +192,9 @@ TestCase {
         compare(mockController.lastArguments, ["06:45", "22:15"]);
     }
 
-    // The knob shows keyboard focus with a ring outside it.
-    function checkKnob(slider) {
-        const handle = slider.handle;
-        let ring = null;
-        for (let i = 0; i < handle.children.length; ++i) {
-            if (handle.children[i].control === slider)
-                ring = handle.children[i];
-        }
-        verify(ring !== null, "the knob has a focus ring");
-        verify(!ring.visible);
-        slider.forceActiveFocus(Qt.TabFocusReason);
-        verify(slider.visualFocus);
-        verify(ring.visible);
-        verify(ring.x < 0 && ring.width > handle.width);
-    }
     function test_theTemperatureKnobHasARing() {
         const item = panel(nightLightComponent);
-        checkKnob(findChild(item, "nightLightTemperature"));
+        FocusChecks.knobHasARing(testCase, findChild(item, "nightLightTemperature"));
     }
 
     function test_temperature_keyboard_uses_the_service() {

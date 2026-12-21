@@ -67,6 +67,7 @@ FocusScope {
     opacity: progress
     onOpenChanged: {
         progress = open ? 1 : 0;
+        _keyCursor = false;
         if (open) {
             refreshPreview();
             forceActiveFocus();
@@ -119,7 +120,25 @@ FocusScope {
         return name ? name.charAt(0).toUpperCase() + name.slice(1).replace(/[-_]/g, " ") : qsTr("Window");
     }
     function reconcile() {
+        if (selectedIndex < 0)
+            _keyCursor = false;
         select(selectedIndex < 0 ? Math.max(0, windows.findIndex(w => w.focused)) : selectedIndex);
+    }
+    // True when the arrow keys, Home or End moved the selection. Then it is
+    // the cursor of the keyboard, with the focus ring. A click, the first
+    // selection, a new opening and the loss of focus make it a selection in
+    // the text role. The window cards are one Tab stop: they take no focus,
+    // and the ring shows only while the overview itself has the focus. Tab
+    // to another control hides it.
+    property bool _keyCursor: false
+    readonly property bool _cursorShown: _keyCursor && Window.activeFocusItem === root
+    onActiveFocusChanged: {
+        if (!activeFocus)
+            _keyCursor = false;
+    }
+    function _moveByKey(index) {
+        _keyCursor = true;
+        select(index);
     }
     function revealSelection() {
         if (!scrolling || selectedIndex < 0 || windowList.count <= selectedIndex)
@@ -259,17 +278,17 @@ FocusScope {
             break;
         case Qt.Key_Left:
         case Qt.Key_Up:
-            select(selectedIndex - 1);
+            _moveByKey(selectedIndex - 1);
             break;
         case Qt.Key_Right:
         case Qt.Key_Down:
-            select(selectedIndex + 1);
+            _moveByKey(selectedIndex + 1);
             break;
         case Qt.Key_Home:
-            select(0);
+            _moveByKey(0);
             break;
         case Qt.Key_End:
-            select(windows.length - 1);
+            _moveByKey(windows.length - 1);
             break;
         case Qt.Key_Return:
         case Qt.Key_Enter:
@@ -344,7 +363,10 @@ FocusScope {
             // Each cell holds the card and the room of its focus ring.
             readonly property real cellHeight: cardHeight + 2 * Design.Metrics.focusOffset
             readonly property real fullContentHeight: count > 0 ? count * cellHeight + (count - 1) * spacing : 0
-            width: filmstripColumn.width
+            // The list reaches out by the room of a ring on each side, so a
+            // card keeps the width of the column and its ring shows whole.
+            x: -Design.Metrics.focusOffset
+            width: filmstripColumn.width + 2 * Design.Metrics.focusOffset
             height: Math.min(fullContentHeight, Math.max(0, filmstripColumn.maxHeight - reservedBottom))
             visible: count > 0
             clip: true
@@ -441,6 +463,7 @@ FocusScope {
                         PlacementMiniature {
                             anchors.fill: parent
                             anchors.margins: 3
+                            ground: Appearance.recess
                             model: workspace.map
                             interactive: false
                             visible: !workspaceOutputThumb.hasFrame
@@ -601,6 +624,8 @@ FocusScope {
             id: previewMiniature
             objectName: "stage-preview-miniature"
             anchors.fill: parent
+            // The dimmed backdrop of the stage is the recess.
+            ground: Appearance.recess
             model: root.map
             interactive: true
             labels: true
@@ -608,9 +633,10 @@ FocusScope {
             showDragGhost: false
             onCellClicked: id => {
                 const cell = root.map ? root.map.cells.find(c => c.id === id) : null;
-                if (cell && cell.windowId)
+                if (cell && cell.windowId) {
+                    root._keyCursor = false;
                     root.selectedId = cell.windowId;
-                else if (root.selectedWindow && root.map)
+                } else if (root.selectedWindow && root.map)
                     root.map.placeNavigationWindowInZone(root.selectedId, id);
                 else if (root.map)
                     root.map.activate(id);
@@ -828,6 +854,7 @@ FocusScope {
         // 8 px between the cards: each cell holds the room of a ring.
         spacing: 8 - 2 * Design.Metrics.focusOffset
         clip: true
+        keyNavigationEnabled: false
         // ScrollBar and WheelHandler scroll this strip so horizontal card drags
         // toward the desktop filmstrip are not stolen by Flickable panning.
         interactive: false
@@ -855,14 +882,18 @@ FocusScope {
             ringRoom: Design.Metrics.focusOffset
             width: Math.max(150, Math.min(220, root.previewRect.width)) + 2 * ringRoom
             height: windowList.height
+            focusPolicy: Qt.NoFocus
             row: true
             windowInfo: modelData
             iconName: modelData.iconName || ""
             colorIndex: modelData.colorIndex >= 0 ? modelData.colorIndex : index
-            // The selection of the overview is the cursor of its arrow keys.
-            cursor: root.selectedId === modelData.windowId
+            // The selection is the cursor of the keyboard after an arrow
+            // key, and a selection in the text role otherwise.
+            cursor: root._cursorShown && root.selectedId === modelData.windowId
+            selected: !root._cursorShown && root.selectedId === modelData.windowId
             draggable: !!(modelData.windowId || modelData.id)
             onClicked: {
+                root._keyCursor = false;
                 root.select(index);
                 root.forceActiveFocus();
             }

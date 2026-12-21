@@ -30,7 +30,7 @@ FocusScope {
     property bool inDrawer: false
     readonly property bool _onToday: displayedMonth.getFullYear() === today.getFullYear() && displayedMonth.getMonth() === today.getMonth() && sameDay(selectedDate, today)
     implicitWidth: 340
-    implicitHeight: layout.implicitHeight + (Appearance.padding + 1) * 2
+    implicitHeight: layout.implicitHeight + (Appearance.padding + 1) * 2 + 2 * Design.Metrics.focusOffset
     SystemClock {
         id: systemClock
         precision: SystemClock.Minutes
@@ -94,17 +94,22 @@ FocusScope {
         accented: true
     }
     Flickable {
+        objectName: "calendar-days-view"
         anchors.fill: parent
         anchors.margins: Appearance.padding + 1
         contentWidth: width
-        contentHeight: layout.implicitHeight
+        // The room of a focus ring on each side: a day at an edge shows its
+        // whole ring inside the clip.
+        contentHeight: layout.implicitHeight + 2 * Design.Metrics.focusOffset
         clip: true
         interactive: contentHeight > height
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
         ColumnLayout {
             id: layout
-            width: parent.width
+            x: Design.Metrics.focusOffset
+            y: Design.Metrics.focusOffset
+            width: parent.width - 2 * Design.Metrics.focusOffset
             spacing: 0
             RowLayout {
                 Layout.fillWidth: true
@@ -150,12 +155,14 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.topMargin: 15
                 Layout.preferredHeight: 13
-                spacing: 3
+                // The spacing of the days, so each name sits over its column.
+                spacing: Design.Metrics.focusOffset
                 Repeater {
                     model: 7
                     Text {
+                        objectName: "calendar-day-name"
                         required property int index
-                        width: (parent.width - 18) / 7
+                        width: (parent.width - 6 * Design.Metrics.focusOffset) / 7
                         height: 13
                         text: Qt.locale().standaloneDayName((root.firstWeekday + index) % 7, Locale.NarrowFormat)
                         horizontalAlignment: Text.AlignHCenter
@@ -169,8 +176,10 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.topMargin: 9
                 columns: 7
-                columnSpacing: 3
-                rowSpacing: 3
+                // The ring of a day reaches 4 px out: the next day starts
+                // after it.
+                columnSpacing: Design.Metrics.focusOffset
+                rowSpacing: Design.Metrics.focusOffset
                 Repeater {
                     model: 42
                     AbstractButton {
@@ -178,7 +187,7 @@ FocusScope {
                         required property int index
                         readonly property date dateValue: new Date(root.displayedMonth.getFullYear(), root.displayedMonth.getMonth(), index - root.lead + 1, 12)
                         readonly property bool selected: root.sameDay(dateValue, root.selectedDate)
-                        width: (parent.width - 18) / 7
+                        width: (parent.width - 6 * Design.Metrics.focusOffset) / 7
                         height: Appearance.compact ? 31 : 36
                         Accessible.name: Qt.formatDate(dateValue, Qt.locale().dateFormat(Locale.LongFormat))
                         Accessible.role: Accessible.Button

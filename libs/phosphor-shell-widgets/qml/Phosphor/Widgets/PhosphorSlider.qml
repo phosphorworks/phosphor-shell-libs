@@ -38,8 +38,10 @@ Item {
     implicitHeight: 40
 
     readonly property real _step: stepSize > 0 ? stepSize : (to - from) / 20
-    // The slider takes focus only from the keyboard (Tab), so its focus is
-    // visual focus, as for a control of Qt Quick Controls.
+    // The visual focus of the slider. A click does not give it focus (an
+    // Item has no focus policy), so its focus comes from Tab or from a
+    // program. An Item cannot read the reason of its focus, as a Control
+    // can: focus that a program gives also shows the ring.
     readonly property bool visualFocus: activeFocus
 
     // Keyboard: Tab-focusable when enabled; Left/Down nudge down, Right/Up

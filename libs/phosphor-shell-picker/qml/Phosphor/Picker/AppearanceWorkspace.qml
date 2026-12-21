@@ -203,6 +203,7 @@ FocusScope {
             Basic.AbstractButton {
                 id: nav
                 required property var modelData
+                objectName: "appearance-nav-" + modelData.id
                 width: parent.width
                 height: 44
                 Accessible.name: modelData.title
@@ -211,7 +212,10 @@ FocusScope {
                 background: Rectangle {
                     radius: 11
                     color: root.controller.page === nav.modelData.id ? Qt.alpha(Appearance.accent, .17) : nav.hovered ? Qt.alpha(Appearance.card, .3) : "transparent"
-                    border.color: nav.visualFocus ? Appearance.focus : "transparent"
+                    FocusRing {
+                        control: nav
+                        controlRadius: parent.radius
+                    }
                     Rectangle {
                         x: 0
                         y: 13
