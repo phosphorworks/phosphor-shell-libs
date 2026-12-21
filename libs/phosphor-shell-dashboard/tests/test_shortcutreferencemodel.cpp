@@ -5,6 +5,7 @@
 
 #include <QCoreApplication>
 #include <QEvent>
+#include <QHash>
 #include <QSignalSpy>
 #include <QTest>
 #include <QTranslator>
@@ -128,6 +129,7 @@ private Q_SLOTS:
     void shellCommandsAreExternalAndNeverInventBindings()
     {
         ShortcutReferenceModel model;
+        QVERIFY(model.shellBindings().isEmpty());
         model.setRows(
             {action(QStringLiteral("launcher.toggle"), QStringLiteral("all"), {QStringLiteral("Meta+Space")})});
         model.setScope(QStringLiteral("shell"));
@@ -137,12 +139,164 @@ private Q_SLOTS:
             QVERIFY(row.value(QLatin1String("external")).toBool());
             QVERIFY(!row.value(QLatin1String("assigned")).toBool());
             QVERIFY(row.value(QLatin1String("triggers")).toStringList().isEmpty());
+            QVERIFY(row.value(QLatin1String("bindings")).toList().isEmpty());
         }
         model.setAssignedOnly(true);
         QCOMPARE(model.count(), 0);
         model.setAssignedOnly(false);
         model.setQuery(QStringLiteral("quick settings"));
         QCOMPARE(ids(model), QStringList{QStringLiteral("control-center.toggle")});
+    }
+
+    void shellBindingsPopulateShellRowsAndFilterCorrectly()
+    {
+        ShortcutReferenceModel model;
+        model.setScope(QStringLiteral("shell"));
+        QCOMPARE(model.count(), 8);
+
+        QSignalSpy bindingsSpy(&model, &ShortcutReferenceModel::shellBindingsChanged);
+        QSignalSpy groupsSpy(&model, &ShortcutReferenceModel::groupsChanged);
+
+        const QVariantMap bindings{
+            {QStringLiteral("launcher.toggle"),
+             QStringList{QStringLiteral(" Meta "), QString(), QStringLiteral("   "), QStringLiteral("Meta"),
+                         QStringLiteral("Alt+Space")}},
+            {QStringLiteral("lock.lock"),
+             QVariantList{QStringLiteral("Meta+L"), QStringLiteral("  "), QStringLiteral("Meta+L"), 123}},
+            {QStringLiteral("notify.toggle"), QStringLiteral("Meta+N")},
+            {QStringLiteral("power.toggle"), 42},
+            {QStringLiteral("unknown.action"), QStringList{QStringLiteral("Meta+X")}},
+        };
+        model.setShellBindings(bindings);
+        QCOMPARE(bindingsSpy.count(), 1);
+        QCOMPARE(groupsSpy.count(), 1);
+        QCOMPARE(model.shellBindings(), bindings);
+        QCOMPARE(model.count(), 8);
+
+        // Re-setting an identical map is a no-op.
+        model.setShellBindings(bindings);
+        QCOMPARE(bindingsSpy.count(), 1);
+        QCOMPARE(groupsSpy.count(), 1);
+
+        QHash<QString, QVariantMap> byId;
+        for (const auto& value : displayed(model)) {
+            const auto row = value.toMap();
+            byId.insert(row.value(QLatin1String("id")).toString(), row);
+        }
+        QCOMPARE(byId.size(), 8);
+        QVERIFY(!byId.contains(QStringLiteral("unknown.action")));
+
+        const auto launcher = byId.value(QStringLiteral("launcher.toggle"));
+        QVERIFY(launcher.value(QLatin1String("external")).toBool());
+        QVERIFY(launcher.value(QLatin1String("assigned")).toBool());
+        QCOMPARE(launcher.value(QLatin1String("description")).toString(),
+                 QStringLiteral("Configured in your compositor’s shortcut settings."));
+        QCOMPARE(launcher.value(QLatin1String("triggers")).toStringList(),
+                 (QStringList{QStringLiteral("Meta"), QStringLiteral("Alt+Space")}));
+        const auto launcherBindings = launcher.value(QLatin1String("bindings")).toList();
+        QCOMPARE(launcherBindings.size(), 2);
+        QCOMPARE(launcherBindings[0].toStringList(), (QStringList{QStringLiteral("Meta")}));
+        QCOMPARE(launcherBindings[1].toStringList(), (QStringList{QStringLiteral("Alt"), QStringLiteral("Space")}));
+
+        const auto lock = byId.value(QStringLiteral("lock.lock"));
+        QVERIFY(lock.value(QLatin1String("external")).toBool());
+        QVERIFY(lock.value(QLatin1String("assigned")).toBool());
+        QCOMPARE(lock.value(QLatin1String("triggers")).toStringList(), (QStringList{QStringLiteral("Meta+L")}));
+        const auto lockBindings = lock.value(QLatin1String("bindings")).toList();
+        QCOMPARE(lockBindings.size(), 1);
+        QCOMPARE(lockBindings[0].toStringList(), (QStringList{QStringLiteral("Meta"), QStringLiteral("L")}));
+
+        for (auto it = byId.cbegin(); it != byId.cend(); ++it) {
+            QVERIFY(it.value().value(QLatin1String("external")).toBool());
+            if (it.key() == QLatin1String("launcher.toggle") || it.key() == QLatin1String("lock.lock")) {
+                continue;
+            }
+            QVERIFY(!it.value().value(QLatin1String("assigned")).toBool());
+            QCOMPARE(it.value().value(QLatin1String("description")).toString(),
+                     QStringLiteral("Assign this shell action in your compositor’s shortcut configuration."));
+            QVERIFY(it.value().value(QLatin1String("triggers")).toStringList().isEmpty());
+            QVERIFY(it.value().value(QLatin1String("bindings")).toList().isEmpty());
+        }
+
+        // Updating native rows preserves shellBindings and still drops colliding native shell IDs.
+        model.setRows(
+            {action(QStringLiteral("focus_master"), QStringLiteral("autotile"), {QStringLiteral("Meta+Shift+M")}),
+             action(QStringLiteral("launcher.toggle"), QStringLiteral("all"), {QStringLiteral("Meta+Space")})});
+        QCOMPARE(model.count(), 8);
+        QVariantMap launcherAfterRows;
+        for (const auto& value : displayed(model)) {
+            const auto row = value.toMap();
+            if (row.value(QLatin1String("id")).toString() == QLatin1String("launcher.toggle")) {
+                launcherAfterRows = row;
+                break;
+            }
+        }
+        QVERIFY(!launcherAfterRows.isEmpty());
+        QVERIFY(launcherAfterRows.value(QLatin1String("external")).toBool());
+        QCOMPARE(launcherAfterRows.value(QLatin1String("triggers")).toStringList(),
+                 (QStringList{QStringLiteral("Meta"), QStringLiteral("Alt+Space")}));
+        model.setScope(QStringLiteral("all"));
+        QCOMPARE(model.count(), 9);
+        QVERIFY(ids(model).contains(QStringLiteral("focus_master")));
+        model.setScope(QStringLiteral("shell"));
+
+        // assignedOnly filters down to bound shell actions.
+        model.setAssignedOnly(true);
+        QCOMPARE(model.count(), 2);
+        QCOMPARE(ids(model), (QStringList{QStringLiteral("launcher.toggle"), QStringLiteral("lock.lock")}));
+
+        // Search matches compositor-provided key triggers and respects assigned state.
+        model.setQuery(QStringLiteral("Super L"));
+        QCOMPARE(ids(model), QStringList{QStringLiteral("lock.lock")});
+        model.setQuery(QStringLiteral("Alt Space"));
+        QCOMPARE(ids(model), QStringList{QStringLiteral("launcher.toggle")});
+        model.setAssignedOnly(false);
+        model.setQuery(QStringLiteral("unassigned"));
+        QCOMPARE(model.count(), 6);
+        QVERIFY(!ids(model).contains(QStringLiteral("launcher.toggle")));
+        QVERIFY(!ids(model).contains(QStringLiteral("lock.lock")));
+        model.setQuery(QString());
+
+        // Updating and clearing shellBindings notifies and resets shell rows to unassigned.
+        const int groupsBeforeUpdate = groupsSpy.count();
+        const QVariantMap updated{
+            {QStringLiteral("dashboard.toggle"), QStringList{QStringLiteral("Meta+Return")}},
+        };
+        model.setShellBindings(updated);
+        QCOMPARE(bindingsSpy.count(), 2);
+        QCOMPARE(groupsSpy.count(), groupsBeforeUpdate + 1);
+
+        ReferenceTranslator translator;
+        QCoreApplication::installTranslator(&translator);
+        QEvent change(QEvent::LanguageChange);
+        QCoreApplication::sendEvent(&model, &change);
+        QCoreApplication::removeTranslator(&translator);
+        QVariantMap translatedDashboard;
+        for (const auto& value : displayed(model)) {
+            const auto row = value.toMap();
+            if (row.value(QLatin1String("id")).toString() == QLatin1String("dashboard.toggle")) {
+                translatedDashboard = row;
+                break;
+            }
+        }
+        QVERIFY(!translatedDashboard.isEmpty());
+        const auto dashboardBindings = translatedDashboard.value(QLatin1String("bindings")).toList();
+        QCOMPARE(dashboardBindings.size(), 1);
+        QCOMPARE(dashboardBindings[0].toStringList(), (QStringList{QStringLiteral("Meta"), QStringLiteral("Eingabe")}));
+
+        const int groupsBeforeClear = groupsSpy.count();
+        model.setShellBindings({});
+        QCOMPARE(bindingsSpy.count(), 3);
+        QCOMPARE(groupsSpy.count(), groupsBeforeClear + 1);
+        QVERIFY(model.shellBindings().isEmpty());
+        QCOMPARE(model.count(), 8);
+        for (const auto& value : displayed(model)) {
+            const auto row = value.toMap();
+            QVERIFY(row.value(QLatin1String("external")).toBool());
+            QVERIFY(!row.value(QLatin1String("assigned")).toBool());
+            QVERIFY(row.value(QLatin1String("triggers")).toStringList().isEmpty());
+            QVERIFY(row.value(QLatin1String("bindings")).toList().isEmpty());
+        }
     }
 
     void completeFamiliesPreserveChildrenAndCount()

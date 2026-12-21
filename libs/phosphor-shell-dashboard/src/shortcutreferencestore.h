@@ -89,6 +89,9 @@ public:
     // Replaces the native catalog rows and rebuilds the pre-sorted SoA index.
     void setSourceRows(const QVariantList& nativeRows);
 
+    // Replaces the compositor-provided shell bindings and rebuilds the pre-sorted SoA index.
+    void setShellBindings(const QVariantMap& shellBindings);
+
     // Rebuilds translated labels, descriptions, keycaps, and search haystacks after QEvent::LanguageChange.
     void retranslate();
 
@@ -118,8 +121,9 @@ private:
                                     const ShortcutParsedQuery& parsedQuery) const noexcept;
     [[nodiscard]] QStringList compressedPartsForFamily(int familyIndex, const std::vector<uint32_t>& members) const;
 
-    // Retained source rows for retranslate().
+    // Retained source rows and shell bindings for retranslate() and incremental updates.
     QVariantList m_nativeRows;
+    QVariantMap m_shellBindings;
 
     // Hot SoA columns scanned on every query or scope update (pre-sorted in reference order).
     std::vector<uint8_t> m_group;

@@ -229,6 +229,59 @@ private Q_SLOTS:
         QCOMPARE(movedGroups, incompleteGroups);
     }
 
+    void shellBindingsTrimDeduplicateAndPreserveExternalContract()
+    {
+        ShortcutReferenceStore store;
+        QVariantList groups;
+        QCOMPARE(store.buildGroups(ShortcutScope::Shell, QString(), true, true, groups), 0);
+
+        store.setShellBindings({
+            {QStringLiteral("launcher.toggle"),
+             QStringList{QStringLiteral(" Meta "), QStringLiteral("Meta"), QStringLiteral("   ")}},
+            {QStringLiteral("lock.lock"), QVariantList{QStringLiteral("Meta+L"), QStringLiteral("Ctrl+Alt+L")}},
+        });
+
+        QCOMPARE(store.buildGroups(ShortcutScope::Shell, QString(), true, true, groups), 2);
+        QCOMPARE(groups.size(), qsizetype{1});
+        const QVariantList rows = groups[0].toMap().value(QLatin1String("rows")).toList();
+        QCOMPARE(rows.size(), qsizetype{2});
+        const QVariantMap launcher = rows[0].toMap();
+        QCOMPARE(launcher.value(QLatin1String("id")).toString(), QStringLiteral("launcher.toggle"));
+        QVERIFY(launcher.value(QLatin1String("external")).toBool());
+        QVERIFY(launcher.value(QLatin1String("assigned")).toBool());
+        QCOMPARE(launcher.value(QLatin1String("triggers")).toStringList(), QStringList{QStringLiteral("Meta")});
+
+        const QVariantMap lock = rows[1].toMap();
+        QCOMPARE(lock.value(QLatin1String("id")).toString(), QStringLiteral("lock.lock"));
+        QVERIFY(lock.value(QLatin1String("external")).toBool());
+        QVERIFY(lock.value(QLatin1String("assigned")).toBool());
+        QCOMPARE(lock.value(QLatin1String("triggers")).toStringList(),
+                 (QStringList{QStringLiteral("Meta+L"), QStringLiteral("Ctrl+Alt+L")}));
+
+        QCOMPARE(store.buildGroups(ShortcutScope::Shell, QStringLiteral("ctrl alt l"), true, true, groups), 1);
+        QCOMPARE(groups.size(), qsizetype{1});
+        const QVariantList matchedRows = groups[0].toMap().value(QLatin1String("rows")).toList();
+        QCOMPARE(matchedRows.size(), qsizetype{1});
+        QCOMPARE(matchedRows[0].toMap().value(QLatin1String("id")).toString(), QStringLiteral("lock.lock"));
+
+        // Combining native rows (including a colliding shell ID) with shellBindings keeps shell rows authoritative.
+        store.setSourceRows({
+            makeRow(QStringLiteral("focus_master"), QStringLiteral("autotile"), {QStringLiteral("Meta+Shift+M")},
+                    QStringLiteral("Focus master")),
+            makeRow(QStringLiteral("launcher.toggle"), QStringLiteral("all"), {QStringLiteral("Meta+Space")},
+                    QStringLiteral("Colliding native launcher")),
+        });
+        QCOMPARE(store.buildGroups(ShortcutScope::Shell, QString(), true, true, groups), 2);
+        const QVariantList shellAfterNative = groups[0].toMap().value(QLatin1String("rows")).toList();
+        QCOMPARE(shellAfterNative.size(), qsizetype{2});
+        QCOMPARE(shellAfterNative[0].toMap().value(QLatin1String("triggers")).toStringList(),
+                 QStringList{QStringLiteral("Meta")});
+        QCOMPARE(store.buildGroups(ShortcutScope::All, QString(), false, true, groups), 9);
+
+        store.setShellBindings({});
+        QCOMPARE(store.buildGroups(ShortcutScope::Shell, QString(), true, true, groups), 0);
+    }
+
     void filterIndicesPerformsZeroSteadyStateHeapAllocations()
     {
         ShortcutReferenceStore store;

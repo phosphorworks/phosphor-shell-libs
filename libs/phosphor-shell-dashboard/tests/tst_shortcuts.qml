@@ -536,5 +536,53 @@ Item {
             tryCompare(releaseSpy, "count", 2);
             compare(sheet.visible, false);
         }
+
+        function test_shellBindingsRenderKeycapsAndUpdateLive() {
+            const sheet = scene({
+                shellBindings: {
+                    "launcher.toggle": ["Meta"],
+                    "lock.lock": ["Meta+L"]
+                }
+            });
+            click(sheet, "shortcutScope:shell");
+            tryCompare(sheet, "scope", "shell");
+            tryCompare(sheet, "actionCount", 8);
+
+            const launcherKeys = child(sheet, "shortcutBindings:launcher.toggle");
+            compare(JSON.stringify(launcherKeys.bindings), JSON.stringify([["Meta"]]));
+            verify(launcherKeys.visible);
+            compare(child(sheet, "shortcutSummary:launcher.toggle").Accessible.description, "Meta");
+
+            const lockKeys = child(sheet, "shortcutBindings:lock.lock");
+            compare(JSON.stringify(lockKeys.bindings), JSON.stringify([["Meta", "L"]]));
+            verify(lockKeys.visible);
+
+            const powerKeys = child(sheet, "shortcutBindings:power.toggle");
+            compare(powerKeys.bindings.length, 0);
+            verify(!powerKeys.visible);
+            compare(child(sheet, "shortcutSummary:power.toggle").Accessible.description, qsTr("Set in compositor"));
+
+            sheet.assignedOnly = true;
+            tryCompare(sheet, "actionCount", 2);
+            compare(actionIds(sheet), ["launcher.toggle", "lock.lock"]);
+
+            sheet.shellBindings = {};
+            tryCompare(sheet, "actionCount", 0);
+            sheet.assignedOnly = false;
+            tryCompare(sheet, "actionCount", 8);
+            tryVerify(() => {
+                const keys = findChild(sheet, "shortcutBindings:launcher.toggle");
+                return !!keys && !keys.visible && keys.bindings.length === 0;
+            });
+
+            sheet.shellBindings = null;
+            tryCompare(sheet, "actionCount", 8);
+            sheet.shellBindings = undefined;
+            tryCompare(sheet, "actionCount", 8);
+            tryVerify(() => {
+                const keys = findChild(sheet, "shortcutBindings:launcher.toggle");
+                return !!keys && !keys.visible && keys.bindings.length === 0;
+            });
+        }
     }
 }

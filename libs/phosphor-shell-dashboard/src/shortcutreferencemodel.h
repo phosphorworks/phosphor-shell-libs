@@ -8,6 +8,7 @@
 #include <QObject>
 #include <QStringList>
 #include <QVariantList>
+#include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
 namespace PhosphorShellDashboard {
@@ -18,6 +19,7 @@ class ShortcutReferenceModel : public QObject
     Q_OBJECT
     QML_ELEMENT
     Q_PROPERTY(QVariantList rows READ rows WRITE setRows NOTIFY rowsChanged)
+    Q_PROPERTY(QVariantMap shellBindings READ shellBindings WRITE setShellBindings NOTIFY shellBindingsChanged)
     Q_PROPERTY(QString scope READ scope WRITE setScope NOTIFY scopeChanged)
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY queryChanged)
     Q_PROPERTY(bool assignedOnly READ assignedOnly WRITE setAssignedOnly NOTIFY assignedOnlyChanged)
@@ -31,6 +33,10 @@ public:
     [[nodiscard]] QVariantList rows() const
     {
         return m_rows;
+    }
+    [[nodiscard]] QVariantMap shellBindings() const
+    {
+        return m_shellBindings;
     }
     [[nodiscard]] QString scope() const
     {
@@ -63,6 +69,7 @@ public:
     }
 
     void setRows(const QVariantList& rows);
+    void setShellBindings(const QVariantMap& shellBindings);
     void setScope(const QString& scope);
     void setQuery(const QString& query);
     void setAssignedOnly(bool assignedOnly);
@@ -71,6 +78,7 @@ public:
 
 Q_SIGNALS:
     void rowsChanged();
+    void shellBindingsChanged();
     void scopeChanged();
     void queryChanged();
     void assignedOnlyChanged();
@@ -86,6 +94,7 @@ private:
 
     ShortcutReferenceStore m_store;
     QVariantList m_rows;
+    QVariantMap m_shellBindings;
     QVariantList m_groups;
     QString m_scope = QStringLiteral("tiling");
     ShortcutScope m_scopeKind = ShortcutScope::Tiling;

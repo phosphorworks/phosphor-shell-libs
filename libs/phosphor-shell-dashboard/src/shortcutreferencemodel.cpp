@@ -30,6 +30,20 @@ void ShortcutReferenceModel::setRows(const QVariantList& rows)
     }
 }
 
+void ShortcutReferenceModel::setShellBindings(const QVariantMap& shellBindings)
+{
+    if (m_shellBindings == shellBindings) {
+        return;
+    }
+    m_shellBindings = shellBindings;
+    m_store.setShellBindings(m_shellBindings);
+    const QPointer<ShortcutReferenceModel> self(this);
+    rebuild();
+    if (self) {
+        Q_EMIT shellBindingsChanged();
+    }
+}
+
 void ShortcutReferenceModel::setScope(const QString& scope)
 {
     const auto parsed = ShortcutReferenceStore::parseScope(scope);
