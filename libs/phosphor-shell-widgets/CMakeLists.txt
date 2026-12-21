@@ -24,7 +24,7 @@ endif()
 # Dependencies
 # ═══════════════════════════════════════════════════════════════════════════════
 
-find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes Svg)
 
 # The atoms import Phosphor.Theme for Theme / Motion / StateLayer. The
 # QML import scanner (qmllint, qmlcachegen) needs the registered theme
@@ -121,16 +121,7 @@ qt_add_qml_module(PhosphorShellWidgetsQml
     IMPORTS
         Phosphor.Theme
         QtQuick.Shapes
-    # org.kde.kirigami: PlacementMiniature draws each cell's app glyph
-    # through Kirigami.Icon at expanded height. A DEPENDENCY, never an
-    # IMPORT: an IMPORTS entry lands in the qmldir as an unqualified
-    # import for every consumer, and Kirigami's `Theme` attached type
-    # would then shadow the Phosphor.Theme singleton of the same name
-    # (the guard case in the bar's Slot test). The plugin resolves from
-    # the KF6 install at runtime, as every shell surface's Kirigami
-    # import does.
     DEPENDENCIES
-        org.kde.kirigami
         # SettleAnimation is a PhosphorMotionAnimation; the module is
         # linked below so the import resolves in a static build.
         org.phosphor.animation
@@ -140,6 +131,10 @@ qt_add_qml_module(PhosphorShellWidgetsQml
         src/audiospectrumstore.cpp
         src/AudioSpectrum.h
         src/audiospectrum.cpp
+        src/XdgIconLookup.h
+        src/xdgiconlookup.cpp
+        src/ThemeIcon.h
+        src/themeicon.cpp
     QML_FILES ${_phosphor_widgets_qml_files}
     RESOURCES
         assets/phosphor-mark.svg
@@ -163,6 +158,8 @@ target_link_libraries(PhosphorShellWidgetsQml
         # linking the module pulls its plugin so the import resolves in a
         # static build.
         Qt6::QuickShapes
+        # ThemeIcon renders SVG and SVGZ icons directly via QSvgRenderer.
+        Qt6::Svg
 )
 
 # Link the PhosphorTheme QML plugin and module when available so
@@ -202,7 +199,7 @@ target_link_libraries(PhosphorShellWidgetsQml
 phosphor_shell_libs_install_qml_package(PhosphorShellWidgetsQml
     PACKAGE PhosphorShellWidgets
     VERSION ${PHOSPHORSHELLWIDGETS_VERSION}
-    QT_COMPONENTS Core Gui Qml Quick QuickShapes
+    QT_COMPONENTS Core Gui Qml Quick QuickShapes Svg
     PACKAGES PhosphorAudio PhosphorAnimation PhosphorTheme
 )
 

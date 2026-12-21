@@ -114,9 +114,8 @@ the real providers. Thus it lists the applications, the clipboard and the PATH o
 
 ## Dependencies
 
-- Qt6 >= 6.6 Core for the core library, and Gui as a private dependency for the calculator and emoji clipboard calls
-  and `AppStripModel` theme-icon lookup. Qml / Quick / `QtQuick.Shapes` (`Qt6::QuickShapes`) and KF6 Kirigami for the
-  QML module.
+- Qt6 >= 6.11 Core for the core library, and Gui as a private dependency for the calculator and emoji clipboard calls
+  and `AppStripModel` theme-icon lookup. Qml / Quick / `QtQuick.Shapes` (`Qt6::QuickShapes`) for the QML module.
 - `phosphor-registry` (`ILauncherProvider`, `ILauncherProviderFactory`) as a public dependency, because the provider
   contract is in the public headers of this library.
 - `phosphor-theme` (`Phosphor.Theme`) for the tokens and Motion. `phosphor-shell-widgets` (`Phosphor.Widgets`) for the

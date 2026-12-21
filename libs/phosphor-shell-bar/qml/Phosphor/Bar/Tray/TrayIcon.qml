@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import org.kde.kirigami as Kirigami
 import Phosphor.Theme
+import Phosphor.Widgets
 
 Item {
     id: root
@@ -11,14 +11,14 @@ Item {
     property color tint: Appearance.muted
     implicitWidth: 21
     implicitHeight: 21
-    Kirigami.Icon {
+    ThemeIcon {
         anchors.fill: parent
         source: root.entry.attention && root.entry.attentionIconUrl ? root.entry.attentionIconUrl : root.entry.iconUrl || "application-x-executable"
         fallback: "application-x-executable"
         isMask: Appearance.settings.trayIcons === "symbolic"
         color: root.tint
     }
-    Kirigami.Icon {
+    ThemeIcon {
         visible: !!root.entry.overlayIconUrl
         anchors.right: parent.right
         anchors.bottom: parent.bottom

@@ -268,7 +268,7 @@ option(PHOSPHOR_COMPONENTS_INSTALLED
 # PhosphorDesignQmlplugin) available to the phosphor-shell-* QML surfaces.
 # Reuses an existing target when a parent app or the workspace superbuild has
 # already added phosphor-components. Only libs/phosphor-design is added in-tree
-# so phosphor-shell-libs does not pull in Kirigami through phosphor-components.
+# so phosphor-shell-libs pulls only Phosphor.Design from phosphor-components.
 macro(phosphor_shell_libs_add_phosphor_components)
     if(TARGET PhosphorDesign::PhosphorDesignQml)
         # A parent app or the workspace superbuild already added phosphor-components.

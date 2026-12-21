@@ -166,10 +166,9 @@ TestCase {
         //
         // This is a regression guard, not decoration: listing a module under
         // qt_add_qml_module IMPORTS (rather than DEPENDENCIES) injects its
-        // unqualified type names into every file here, and Kirigami exports
-        // a `Theme` of its own. That shadowed the Phosphor.Theme singleton
-        // across the whole bar and made every color read undefined, which
-        // no test noticed because none of them asserted a color.
+        // unqualified type names into every file here, which can shadow the
+        // Phosphor.Theme singleton across the bar and make every color read
+        // undefined.
         // Groups paint no background any more; the hairline between groups
         // is the one themed color, and it must read the Phosphor token.
         compare(chipAt(s, 1).children[0].color, Appearance.text, "the hairline paints the theme token, so Theme is not shadowed");

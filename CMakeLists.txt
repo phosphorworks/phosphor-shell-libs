@@ -83,10 +83,6 @@ if(PHOSPHOR_SHELL_LIBS_TOP_LEVEL)
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/*.h
     )
     kde_clang_format(${PHOSPHOR_SHELL_LIBS_CLANG_FORMAT_FILES})
-
-    # The shell libraries draw their icons through Kirigami and have no Qt-only
-    # fallback, so the KDE frameworks are not optional here.
-    find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS Kirigami)
 endif()
 
 # The libraries' tests build only in this repository's own build, or in a
@@ -172,15 +168,15 @@ add_subdirectory(libs/phosphor-shell)   # shell infrastructure and QML types
 add_subdirectory(libs/phosphor-shell-widgets)  # Phosphor.Widgets M3 atom library; depends on phosphor-theme
 add_subdirectory(libs/phosphor-shell-osd)      # Phosphor.OSD on-screen-display framework; depends on theme + widgets
 add_subdirectory(libs/phosphor-shell-notifications) # Phosphor.Notifications toast framework; depends on theme + widgets
-add_subdirectory(libs/phosphor-shell-control-center) # Phosphor.ControlCenter tile surface; depends on theme + widgets + Kirigami
+add_subdirectory(libs/phosphor-shell-control-center) # Phosphor.ControlCenter tile surface; depends on theme + widgets
 add_subdirectory(libs/phosphor-shell-launcher)       # Launcher core: ILauncherProvider implementations, fzf-style matcher, .desktop scanner; depends on registry
-add_subdirectory(libs/phosphor-shell-bar)      # Phosphor.Bar connected-corner bar surface. Depends on theme + widgets, and is one of the shell-tier libs that also require KF6 Kirigami (bar, power, control-center, launcher and lock)
-add_subdirectory(libs/phosphor-shell-power)    # Phosphor.Power session menu; depends on theme + widgets + Kirigami
+add_subdirectory(libs/phosphor-shell-bar)      # Phosphor.Bar connected-corner bar surface; depends on theme + widgets
+add_subdirectory(libs/phosphor-shell-power)    # Phosphor.Power session menu; depends on theme + widgets
 add_subdirectory(libs/phosphor-shell-dashboard) # Phosphor.Dashboard: dashboard grid + keybind cheatsheet on the placement map; depends on theme + widgets + protocol
 add_subdirectory(libs/phosphor-shell-picker)   # Phosphor.Picker wallpaper and theme strip; depends on theme + widgets
 add_subdirectory(libs/phosphor-shell-filepicker) # FilePickerModel filesystem and places model for shell file pickers
 add_subdirectory(libs/phosphor-shell-polkit)   # Phosphor.Polkit authentication prompt; depends on theme + widgets
-add_subdirectory(libs/phosphor-shell-lock)     # Phosphor.Lock lockscreen surface; depends on theme + widgets + Kirigami + phosphor-wayland (lock surfaces)
+add_subdirectory(libs/phosphor-shell-lock)     # Phosphor.Lock lockscreen surface; depends on theme + widgets + phosphor-wayland (lock surfaces)
 
 # Order: icontheme is consumed by sni (SNI publisher uses the
 # image provider + theme resolver), so configure it first. The

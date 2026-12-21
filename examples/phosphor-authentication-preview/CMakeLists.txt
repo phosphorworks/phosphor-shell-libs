@@ -13,7 +13,7 @@ qt_policy(SET QTP0005 NEW)
 
 # Plain add_executable, like the sibling demos. qt_add_executable's deferred
 # finalization would try to import every QML plugin the static modules name,
-# including the system Kirigami plugins that are loaded at runtime instead.
+# including shared system plugins that are loaded at runtime instead.
 add_executable(phosphor-authentication-preview
     main.cpp
 )

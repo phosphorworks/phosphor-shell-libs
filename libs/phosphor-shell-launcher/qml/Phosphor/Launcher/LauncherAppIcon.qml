@@ -3,7 +3,6 @@
 import QtQuick
 import Phosphor.Theme
 import Phosphor.Widgets
-import org.kde.kirigami as Kirigami
 
 // Full-color freedesktop icon for launcher app and window entries, falling back
 // to an accent-colored ShellIcon vector when no theme icon resolves.
@@ -25,15 +24,16 @@ Item {
         return isWindow ? "preferences-system-windows" : "application-x-executable";
     }
 
-    Kirigami.Icon {
+    ThemeIcon {
         id: themeIcon
 
         objectName: "launcherAppThemeIcon"
         anchors.fill: parent
         visible: root.iconName !== ""
-        opacity: themeIcon.status === Kirigami.Icon.Ready ? 1 : 0
+        opacity: themeIcon.status === ThemeIcon.Ready ? 1 : 0
         source: root.iconName
         fallback: ""
+        color: Appearance.text
         isMask: false
         smooth: true
     }
@@ -45,8 +45,8 @@ Item {
         anchors.centerIn: parent
         width: root.fallbackSize
         height: root.fallbackSize
-        visible: root.iconName === "" || themeIcon.status !== Kirigami.Icon.Ready
-        source: root.iconName === "" || themeIcon.status !== Kirigami.Icon.Ready ? root.fallbackName : ""
+        visible: root.iconName === "" || themeIcon.status !== ThemeIcon.Ready
+        source: root.iconName === "" || themeIcon.status !== ThemeIcon.Ready ? root.fallbackName : ""
         color: Appearance.accent
         isMask: true
     }

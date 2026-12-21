@@ -209,12 +209,6 @@ phosphor_install_devel(FILES
 
 find_package(Qt6 ${PHOSPHORSHELLLAUNCHER_QT_MIN} REQUIRED COMPONENTS Qml Quick QuickShapes)
 
-# Kirigami.Icon resolves freedesktop icon names through QIcon::fromTheme
-# for the result rows. REQUIRED, not QUIET, for the same reason the bar,
-# power and control-center modules require it: a host without Kirigami
-# should fail at configure rather than draw a launcher with no icons.
-find_package(KF6Kirigami REQUIRED)
-
 if(NOT TARGET PhosphorTheme::PhosphorThemeQml)
     find_package(PhosphorTheme CONFIG QUIET)
 endif()
@@ -250,14 +244,12 @@ qt_add_qml_module(PhosphorShellLauncherQml
     VERSION 1.0
     STATIC
     # DEPENDENCIES, never IMPORTS: IMPORTS injects a module's unqualified
-    # type names into every file here, and Kirigami exports a `Theme` that
-    # would shadow the Phosphor.Theme singleton. Same rule as the bar,
-    # power and control-center modules, learned the hard way on the bar.
+    # type names into every file here, which can shadow the Phosphor.Theme
+    # singleton. Same rule as the other shell surface modules.
     DEPENDENCIES
         Phosphor.Theme
         Phosphor.Widgets
         QtQuick.Layouts
-        org.kde.kirigami
     SOURCES
         src/phosphorshelllauncher_qml_plugin.cpp
     QML_FILES ${_phosphor_launcher_qml_files}
@@ -280,7 +272,6 @@ target_link_libraries(PhosphorShellLauncherQml
         # propagates it. The find_package above still runs in this scope so
         # the static plugin's dependency walk resolves the target without a
         # configure warning.
-        KF6::Kirigami
         PhosphorShellLauncher::PhosphorShellLauncher
 )
 

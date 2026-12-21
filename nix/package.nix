@@ -136,8 +136,8 @@ stdenv.mkDerivation {
     kdePackages.extra-cmake-modules
     wayland-scanner
     # Its environment hook collects every Qt input's plugin and QML directories
-    # (QtQuick, Controls, Kirigami, each in its own store path) into
-    # qtWrapperArgs, which preCheck turns into the test environment.
+    # (QtQuick and Controls, each in its own store path) into qtWrapperArgs,
+    # which preCheck turns into the test environment.
     qt6.wrapQtAppsHook
   ];
 
@@ -154,8 +154,6 @@ stdenv.mkDerivation {
     # Qt declares QVulkanInstance only with the Vulkan headers present, and
     # phosphor-surfaces uses it when Qt has Vulkan, as nixpkgs' Qt does.
     vulkan-headers
-    # The shell libraries draw their icons through Kirigami.
-    kdePackages.kirigami
     # phosphor-shell-lock reads the keyboard layout and Caps Lock from the
     # seat's keymap.
     libxkbcommon
@@ -205,7 +203,7 @@ stdenv.mkDerivation {
   # nixpkgs' Qt finds QML modules through NIXPKGS_QT6_QML_IMPORT_PATH and
   # plugins through QT_PLUGIN_PATH, and wrapQtAppsHook puts both only into the
   # wrapper arguments of installed programs. Export the same entries here, so
-  # the tests that load QtQuick, Controls or Kirigami find them. Then the
+  # the tests that load QtQuick or Controls find them. Then the
   # offscreen platform for the GUI tests, and a writable HOME for the ones the
   # XDG sandbox does not cover.
   preCheck = ''

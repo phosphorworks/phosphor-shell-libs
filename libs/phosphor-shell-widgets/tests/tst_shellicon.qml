@@ -71,7 +71,7 @@ TestCase {
         verify(icon);
         waitForRendering(icon);
 
-        // Empty source renders neither inline SVG nor Kirigami fallback cube.
+        // Empty source renders neither inline SVG nor theme fallback cube.
         compare(icon.source, "");
         compare(icon.drawing, "");
         compare(icon.useFallbackVector, false, "Empty source does not trigger fallback vector");
@@ -79,7 +79,7 @@ TestCase {
         compare(icon.children[0].visible, false, "Inline SVG Image is hidden for empty source");
         compare(icon.children[1].visible, false, "Theme icon is hidden for empty source");
 
-        // Unknown theme icon falls back to the built-in inline fallback vector while keeping Kirigami.Icon mounted.
+        // Unknown theme icon falls back to the built-in inline fallback vector while keeping ThemeIcon mounted.
         icon.source = "org.example.custom-app";
         waitForRendering(icon);
         compare(icon.drawing, "", "Unknown app icon leaves inline drawing empty");
@@ -90,5 +90,50 @@ TestCase {
         tryCompare(icon.children[0], "status", Image.Ready, 1000, "Inline fallback SVG loaded");
         compare(icon.children[1].visible, true, "Theme icon remains visible for future theme reloads");
         compare(icon.children[1].opacity, 0, "Unresolved theme icon is transparent behind fallback vector");
+    }
+
+    Component {
+        id: themeIconComp
+
+        ThemeIcon {}
+    }
+
+    Component {
+        id: markComp
+
+        PhosphorMark {}
+    }
+
+    function test_themeIconStatusAndPhosphorMark() {
+        const ti = createTemporaryObject(themeIconComp, testCase, {
+            "width": 24,
+            "height": 24
+        });
+        verify(ti !== null, "ThemeIcon instantiates");
+        compare(ti.status, Image.Null, "Empty ThemeIcon reports Image.Null");
+        compare(ti.status, ThemeIcon.Null, "ThemeIcon.Null matches Image.Null");
+        compare(ti.valid, false);
+
+        ti.source = "org.example.missing-icon";
+        compare(ti.status, Image.Error, "Unresolved ThemeIcon reports Image.Error");
+        compare(ti.status, ThemeIcon.Error, "ThemeIcon.Error matches Image.Error");
+        compare(ti.valid, false);
+
+        ti.source = Qt.resolvedUrl("../assets/phosphor-mark.svg");
+        compare(ti.status, Image.Ready, "Local file URL resolves in ThemeIcon");
+        compare(ti.valid, true);
+
+        const mark = createTemporaryObject(markComp, testCase, {
+            "width": 32,
+            "height": 32
+        });
+        verify(mark !== null, "PhosphorMark instantiates");
+        compare(mark.status, Image.Ready, "PhosphorMark resolves bundled symbolic SVG");
+        compare(mark.status, ThemeIcon.Ready, "ThemeIcon.Ready matches Image.Ready");
+        compare(mark.valid, true);
+
+        mark.isMask = false;
+        compare(mark.status, Image.Ready, "PhosphorMark resolves bundled full-color SVG");
+        compare(mark.valid, true);
     }
 }

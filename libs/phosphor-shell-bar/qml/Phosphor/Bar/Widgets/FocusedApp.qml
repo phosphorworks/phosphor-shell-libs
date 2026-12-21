@@ -3,7 +3,7 @@
 import QtQuick
 import Phosphor.Design as Design
 import Phosphor.Shell
-import org.kde.kirigami as Kirigami
+import Phosphor.Widgets
 
 Item {
     id: root
@@ -74,15 +74,16 @@ Item {
             width: Design.Metrics.iconSize
             height: Design.Metrics.iconSize
 
-            Kirigami.Icon {
+            ThemeIcon {
                 id: themeIcon
 
                 objectName: "focusedAppThemeIcon"
                 anchors.fill: parent
                 visible: root._desktopIcon !== ""
-                opacity: themeIcon.status === Kirigami.Icon.Ready ? 1 : 0
+                opacity: themeIcon.status === ThemeIcon.Ready ? 1 : 0
                 source: root._desktopIcon
                 fallback: ""
+                color: Design.Theme.text
                 isMask: false
                 smooth: true
             }
@@ -92,7 +93,7 @@ Item {
 
                 objectName: "focusedAppFallbackIcon"
                 anchors.centerIn: parent
-                visible: root._desktopIcon === "" || themeIcon.status !== Kirigami.Icon.Ready
+                visible: root._desktopIcon === "" || themeIcon.status !== ThemeIcon.Ready
                 name: root._iconName
                 color: Design.Theme.text
             }
