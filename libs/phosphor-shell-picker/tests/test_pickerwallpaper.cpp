@@ -259,6 +259,56 @@ private Q_SLOTS:
             != QVariant(chosen));
     }
 
+    // A page button of the workspace shows keyboard focus with a ring
+    // outside it, and its border does not change.
+    void aPageButtonShowsFocusWithARing()
+    {
+        QQmlEngine engine;
+        QQuickWindow window;
+        window.resize(1100, 800);
+        std::unique_ptr<QObject> page(build(engine,
+                                            "import QtQuick\n"
+                                            "AppearanceWorkspace {\n"
+                                            "    width: 1060\n"
+                                            "    height: 760\n"
+                                            "    controller: QtObject {\n"
+                                            "        property string selectedScreen: \"\"\n"
+                                            "        property string page: \"style\"\n"
+                                            "        property var scrollPositions: ({})\n"
+                                            "        property bool desktopPreview: false\n"
+                                            "        property bool closePending: false\n"
+                                            "        function hide() {}\n"
+                                            "        function apply() {}\n"
+                                            "    }\n"
+                                            "}\n"));
+        QVERIFY(page);
+        auto* item = qobject_cast<QQuickItem*>(page.get());
+        QVERIFY(item);
+        item->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* nav = itemNamed(item, QStringLiteral("appearance-nav-palettes"));
+        QVERIFY(nav);
+        auto* background = nav->property("background").value<QQuickItem*>();
+        QVERIFY(background);
+        const auto border = [background] {
+            return background->property("border").value<QObject*>()->property("color").value<QColor>();
+        };
+        const QColor before = border();
+        QQuickItem* ring = nullptr;
+        for (QQuickItem* child : background->childItems()) {
+            if (child->property("control").value<QQuickItem*>() == nav)
+                ring = child;
+        }
+        QVERIFY(ring);
+        QVERIFY(!ring->isVisible());
+        nav->forceActiveFocus(Qt::TabFocusReason);
+        QVERIFY(nav->property("visualFocus").toBool());
+        QCOMPARE(border(), before);
+        QVERIFY(ring->isVisible());
+        QVERIFY(ring->x() < 0);
+    }
+
     // The knob of a look range shows keyboard focus with a ring outside it.
     void theKnobOfALookRangeHasARing()
     {

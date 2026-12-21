@@ -4,6 +4,7 @@ import QtQuick
 import QtTest
 import Phosphor.Theme
 import Phosphor.Widgets
+import "../../../tests/qml/FocusChecks.js" as FocusChecks
 
 TestCase {
     id: testCase
@@ -142,6 +143,7 @@ TestCase {
         });
         waitForRendering(nav);
         nav.forceActiveFocus();
+        keyClick(Qt.Key_Home);
         tryCompare(nav, "selectedIndex", 0);
         for (const name of ["windowTitles", "windowStrip"]) {
             const list = findChild(nav, name);
@@ -175,6 +177,145 @@ TestCase {
                     title: "Notes"
                 })
         }
+    }
+    // The ring of the last card shows whole too, after End.
+    function test_theLastCursorRingShowsWhole() {
+        const map = populate(8);
+        const nav = createTemporaryObject(navigatorComponent, testCase, {
+            map: map
+        });
+        waitForRendering(nav);
+        nav.forceActiveFocus();
+        keyClick(Qt.Key_End);
+        tryCompare(nav, "selectedIndex", 7);
+        for (const name of ["windowTitles", "windowStrip"]) {
+            const list = findChild(nav, name);
+            tryVerify(() => list.itemAtIndex(7) !== null, 1000, name);
+            const card = list.itemAtIndex(7);
+            const ring = findChild(card, "card-focus-ring");
+            verify(card.cursor && ring.visible, name);
+            tryVerify(() => FocusChecks.ringInside(ring, list), 1000, name + " shows the whole ring of the last card");
+        }
+    }
+    // The ring is keyboard focus: it shows after an arrow key, not when the
+    // navigator opens and not after a click. Then the selection is in the
+    // text role.
+    function test_theRingShowsOnlyAfterAnArrowKey() {
+        const map = populate(4);
+        const nav = createTemporaryObject(navigatorComponent, testCase, {
+            map: map
+        });
+        waitForRendering(nav);
+        nav.forceActiveFocus();
+        tryCompare(nav, "selectedIndex", 0);
+        const titles = findChild(nav, "windowTitles");
+        const ringOf = i => findChild(titles.itemAtIndex(i), "card-focus-ring");
+        verify(!ringOf(0).visible, "no ring on open");
+        verify(titles.itemAtIndex(0).selected, "the selection is in the text role on open");
+        mouseClick(titles.itemAtIndex(1));
+        tryCompare(nav, "selectedIndex", 1);
+        verify(!ringOf(1).visible, "no ring after a click");
+        verify(titles.itemAtIndex(1).selected);
+        // The navigator is one Tab stop: a click gives the card no focus,
+        // and the next arrow key reaches the navigator, not the list.
+        verify(!titles.itemAtIndex(1).activeFocus, "a click gives the card no focus");
+        keyClick(Qt.Key_Right);
+        tryCompare(nav, "selectedIndex", 2);
+        verify(ringOf(2).visible, "a ring after an arrow key");
+        verify(titles.itemAtIndex(2).cursor && !titles.itemAtIndex(2).selected);
+        // A click after the keys ends the cursor of the keyboard.
+        mouseClick(titles.itemAtIndex(3));
+        tryCompare(nav, "selectedIndex", 3);
+        verify(!ringOf(3).visible, "no ring after a click that follows an arrow key");
+        verify(titles.itemAtIndex(3).selected);
+    }
+    // The cards keep their width: a title row reaches the end of the
+    // navigator, and a card of the vertical strip ends 10 px before the end
+    // of the strip. The room of the ring is not part of the hit area.
+    function test_theCardsKeepTheirSize() {
+        const map = populate(4);
+        const nav = createTemporaryObject(navigatorComponent, testCase, {
+            map: map
+        });
+        waitForRendering(nav);
+        const titles = findChild(nav, "windowTitles");
+        const row = titles.itemAtIndex(0);
+        const p = row.background.mapToItem(nav, 0, 0);
+        fuzzyCompare(p.x + row.background.width, nav.width, 0.5);
+        compare(row.background.height, 56);
+        verify(!row.contains(Qt.point(1, 1)), "the room of the ring is not the card");
+        verify(row.contains(Qt.point(row.width / 2, row.height / 2)));
+        map.lens = {
+            x: 0,
+            y: 0,
+            w: 1,
+            h: 0.4,
+            vertical: true
+        };
+        const strip = findChild(nav, "windowStrip");
+        tryVerify(() => strip.orientation === ListView.Vertical && strip.itemAtIndex(0) !== null);
+        const card = strip.itemAtIndex(0);
+        const q = card.background.mapToItem(strip, 0, 0);
+        fuzzyCompare(q.x + card.background.width, strip.width - 10, 0.5);
+        // The card starts where it did before the room of the ring: 5 px in
+        // from the edge of the map, and 20 px narrower than the map.
+        const r = card.background.mapToItem(strip.parent, 0, 0);
+        fuzzyCompare(r.x, 5, 0.5);
+        fuzzyCompare(card.background.width, strip.parent.width - 20, 0.5);
+        // A row card of the horizontal strip starts 5 px in, as before.
+        map.lens = {
+            x: 0,
+            w: 0.2
+        };
+        tryVerify(() => strip.orientation === ListView.Horizontal && strip.itemAtIndex(0) !== null);
+        const rowCard = strip.itemAtIndex(0);
+        const t = rowCard.background.mapToItem(strip.parent, 0, 0);
+        fuzzyCompare(t.x, 5, 0.5);
+        fuzzyCompare(t.y, 5, 0.5);
+        compare(rowCard.background.width, 104);
+        compare(rowCard.background.height, 196);
+    }
+    Component {
+        id: otherFocusComponent
+        TextInput {
+            width: 40
+            height: 20
+        }
+    }
+    // The cursor of the keyboard ends when the navigator loses the focus:
+    // when the focus comes back, the selection is in the text role until the
+    // next arrow key.
+    function test_theCursorEndsWhenTheFocusLeaves() {
+        const map = populate(3);
+        const nav = createTemporaryObject(navigatorComponent, testCase, {
+            map: map
+        });
+        const other = createTemporaryObject(otherFocusComponent, testCase);
+        waitForRendering(nav);
+        nav.forceActiveFocus();
+        keyClick(Qt.Key_Down);
+        tryCompare(nav, "selectedIndex", 1);
+        const titles = findChild(nav, "windowTitles");
+        const ring = findChild(titles.itemAtIndex(1), "card-focus-ring");
+        verify(ring.visible);
+        other.forceActiveFocus();
+        verify(!ring.visible, "no ring without the focus");
+        nav.forceActiveFocus();
+        verify(!ring.visible, "no ring when the focus comes back");
+        verify(titles.itemAtIndex(1).selected);
+    }
+    // The room of the ring is part of the size of the card, and not of the
+    // card that decides its layout.
+    function test_theRoomOfTheRingIsOutsideTheCard() {
+        const card = createTemporaryObject(cardComponent, testCase, {
+            ringRoom: 4
+        });
+        compare(card.implicitHeight, 64);
+        compare(card.implicitWidth, 208);
+        card.height = 96;
+        verify(card.horizontal, "a card of 88 px is a row");
+        card.height = 108;
+        verify(!card.horizontal, "a card of 100 px is a column");
     }
     // A selection that is not the cursor is a state: the text edge and bar,
     // and no focus ring.

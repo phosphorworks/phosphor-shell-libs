@@ -95,8 +95,10 @@ Column {
                 height: width
                 radius: width / 2
                 color: Appearance.text
-                border.width: volume.visualFocus ? 2 : 0
-                border.color: Appearance.focus
+                FocusRing {
+                    control: volume
+                    controlRadius: width / 2
+                }
             }
         }
     }

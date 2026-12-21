@@ -4,6 +4,7 @@ import QtQuick
 import QtTest
 import Phosphor.Bar
 import Phosphor.Theme
+import "../../../tests/qml/FocusChecks.js" as FocusChecks
 
 TestCase {
     id: tests
@@ -16,46 +17,54 @@ TestCase {
         id: calendar
         CalendarPanel {}
     }
-    // Two colors within rounding of each other: a color read back from its
-    // text has 8 bits a channel.
-    function nearColor(a, b) {
-        return Math.abs(a.r - b.r) < 0.01 && Math.abs(a.g - b.g) < 0.01 && Math.abs(a.b - b.b) < 0.01 && Math.abs(a.a - b.a) < 0.01;
+    // The ring of a day in the first and in the last column shows whole in
+    // the clip of the calendar.
+    function test_theRingOfADayAtAnEdgeShowsWhole() {
+        const view = createTemporaryObject(calendar, tests);
+        waitForRendering(view);
+        const flick = findChild(view, "calendar-days-view");
+        verify(flick !== null);
+        const days = FocusChecks.itemsUnder(view, node => node.dateValue !== undefined && node.index !== undefined);
+        compare(days.length, 42);
+        verify(days[0].width > 30, "a day is " + days[0].width + " px wide");
+        for (const index of [0, 6, 35, 41]) {
+            const day = days.find(d => d.index === index);
+            const ring = FocusChecks.itemsUnder(day.background, node => node.control === day)[0];
+            day.forceActiveFocus(Qt.TabFocusReason);
+            verify(ring.visible, "day " + index);
+            verify(FocusChecks.ringInside(ring, flick), "the ring of day " + index + " is inside the clip");
+        }
+        // The ring of a day does not cover the day next to it or under it.
+        const first = days.find(d => d.index === 8);
+        const ring = FocusChecks.itemsUnder(first.background, node => node.control === first)[0];
+        first.forceActiveFocus(Qt.TabFocusReason);
+        for (const other of [days.find(d => d.index === 9), days.find(d => d.index === 15)]) {
+            const r = ring.mapToItem(other, 0, 0);
+            // Half a pixel of rounding: the days have fractional widths.
+            const covers = r.x + ring.width > 0.5 && r.x < other.width - 0.5 && r.y + ring.height > 0.5 && r.y < other.height - 0.5;
+            verify(!covers, "the ring of day 8 covers day " + other.index + " at " + r.x + "," + r.y);
+        }
     }
-    // Every item under `item` (itself included) that `pick` accepts.
-    function itemsUnder(item, pick) {
-        const out = [];
-        const walk = node => {
-            if (pick(node))
-                out.push(node);
-            for (let i = 0; i < node.children.length; ++i)
-                walk(node.children[i]);
-        };
-        walk(item);
-        return out;
-    }
-    // A state border stays when its control gets keyboard focus, and the
-    // focus is one ring outside it.
-    function checkStateKeepsItsBorder(control, background, stateColor) {
-        verify(nearColor(background.border.color, stateColor), "the state border is " + background.border.color);
-        const before = Qt.color(background.border.color.toString());
-        const width = background.border.width;
-        const rings = itemsUnder(background, node => node !== background && (node.control === control || node.target === control) && node.border !== undefined);
-        compare(rings.length, 1);
-        verify(!rings[0].visible);
-        control.forceActiveFocus(Qt.TabFocusReason);
-        verify(control.visualFocus);
-        // A Behavior on the border has time to run.
-        wait(400);
-        verify(nearColor(background.border.color, before), "the focus changed the state border to " + background.border.color);
-        compare(background.border.width, width, "the focus changed the width of the state border");
-        verify(rings[0].visible);
-        verify(rings[0].x < 0, "the ring is outside the control");
+    // Each day name sits over the column of its days.
+    function test_theDayNamesLineUpWithTheDays() {
+        const view = createTemporaryObject(calendar, tests);
+        waitForRendering(view);
+        const days = FocusChecks.itemsUnder(view, node => node.dateValue !== undefined && node.index !== undefined);
+        const names = FocusChecks.itemsUnder(view, node => node.objectName === "calendar-day-name");
+        compare(names.length, 7);
+        for (let column = 0; column < 7; ++column) {
+            const day = days.find(d => d.index === column);
+            const name = names.find(n => n.index === column);
+            const dayCenter = day.mapToItem(view, day.width / 2, 0).x;
+            const nameCenter = name.mapToItem(view, name.width / 2, 0).x;
+            fuzzyCompare(nameCenter, dayCenter, 0.5, "column " + column);
+        }
     }
     function test_aSelectedDayKeepsItsBorderWithFocus() {
         const view = createTemporaryObject(calendar, tests);
-        const days = itemsUnder(view, node => node.selected === true && node.dateValue !== undefined);
+        const days = FocusChecks.itemsUnder(view, node => node.selected === true && node.dateValue !== undefined);
         compare(days.length, 1);
-        checkStateKeepsItsBorder(days[0], days[0].background, Appearance.text);
+        FocusChecks.stateKeepsItsBorder(tests, days[0], days[0].background, Appearance.text);
     }
     function test_monthEndAndLeapYear() {
         const view = createTemporaryObject(calendar, tests);

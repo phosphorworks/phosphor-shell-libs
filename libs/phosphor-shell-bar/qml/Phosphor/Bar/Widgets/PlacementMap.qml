@@ -145,13 +145,23 @@ BarWidget {
         }
     }
 
+    // The visual focus of the chip: the focus ring and the cell cursor. A
+    // click does not give the chip focus (an Item has no focus policy), so
+    // its focus comes from Tab or from a program. An Item cannot read the
+    // reason of its focus, as a Control can: focus that a program gives
+    // also shows the ring.
+    readonly property bool visualFocus: activeFocus
+
     Rectangle {
         anchors.fill: parent
         radius: Appearance.compact ? 6 : 8
         color: Appearance.recess
-        border.width: root.activeFocus ? 1 : 0
-        border.color: Appearance.focus
         z: -1
+        FocusRing {
+            objectName: "placement-focus-ring"
+            control: root
+            controlRadius: parent.radius
+        }
     }
 
     Accessible.role: Accessible.PageTabList
@@ -191,7 +201,8 @@ BarWidget {
         height: root._mapH
         model: root.map
         interactive: true
-        selectedCellId: root.activeFocus ? root.selectedId : ""
+        ground: Appearance.recess
+        selectedCellId: root.visualFocus ? root.selectedId : ""
         onCellClicked: id => {
             root.expandRequested(false);
         }

@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Phosphor.Theme
 import Phosphor.Shell
+import Phosphor.Widgets as Widgets
 
 AbstractButton {
     id: root
@@ -23,8 +24,10 @@ AbstractButton {
     onClicked: activated()
     background: Rectangle {
         radius: 8
-        border.width: root.visualFocus ? 1 : 0
-        border.color: Appearance.focus
+        Widgets.FocusRing {
+            control: root
+            controlRadius: parent.radius
+        }
         color: root.expanded ? Appearance.card : root.hovered ? Qt.alpha(Appearance.text, 0.05) : "transparent"
         Rectangle {
             anchors.bottom: parent.bottom

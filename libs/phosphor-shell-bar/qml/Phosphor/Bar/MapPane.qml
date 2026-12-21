@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 
@@ -54,8 +55,13 @@ FocusScope {
     }
 
     Flickable {
+        objectName: "map-pane-view"
         anchors.fill: parent
         anchors.margins: Appearance.padding + 1
+        // The clip reaches out by the room of a focus ring on each side, and
+        // the content keeps its place: a ring at a side edge shows whole.
+        anchors.leftMargin: Appearance.padding + 1 - Design.Metrics.focusOffset
+        anchors.rightMargin: Appearance.padding + 1 - Design.Metrics.focusOffset
         anchors.bottomMargin: Appearance.padding - 2
         contentWidth: width
         contentHeight: layout.implicitHeight + 3
@@ -67,7 +73,8 @@ FocusScope {
         }
         ColumnLayout {
             id: layout
-            width: parent.width
+            x: Design.Metrics.focusOffset
+            width: parent.width - 2 * Design.Metrics.focusOffset
             spacing: 0
             RowLayout {
                 Layout.fillWidth: true

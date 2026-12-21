@@ -35,7 +35,11 @@ Column {
         background: Rectangle {
             radius: 5
             color: summary.hovered || root.expanded && !root.familyHeader ? Qt.alpha(Appearance.card, .6) : "transparent"
-            border.color: summary.visualFocus ? Appearance.focus : "transparent"
+            border.width: 0
+            FocusRing {
+                control: summary
+                controlRadius: parent.radius
+            }
         }
         contentItem: RowLayout {
             id: line

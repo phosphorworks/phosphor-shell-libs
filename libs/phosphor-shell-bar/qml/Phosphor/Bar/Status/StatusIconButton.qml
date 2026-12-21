@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Controls.Basic as Basic
 import Phosphor.Theme
+import Phosphor.Widgets as Widgets
 
 Basic.Button {
     id: root
@@ -23,8 +24,10 @@ Basic.Button {
     background: Rectangle {
         radius: Tokens.radius_s
         color: root.hovered || root.expanded || root.down ? Qt.alpha(Appearance.stops[1], 0.18) : "transparent"
-        border.width: root.visualFocus ? 1 : 0
-        border.color: Appearance.focus
+        Widgets.FocusRing {
+            control: root
+            controlRadius: parent.radius
+        }
     }
     contentItem: Row {
         spacing: Tokens.spacing_xs

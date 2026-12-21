@@ -48,6 +48,9 @@ Item {
     opacity: root.available ? 1 : StateLayer.disabled_content
 
     activeFocusOnTab: true
+    // An Item has no focus reason. A tap gives the tile no focus, so its
+    // focus comes from the keyboard: the FocusRing reads this.
+    readonly property bool visualFocus: activeFocus
 
     Accessible.role: Accessible.Button
     Accessible.name: root.label
@@ -77,7 +80,12 @@ Item {
         radius: Appearance.radius * 0.6
         color: root && root.active ? Qt.tint(Appearance.card, Qt.alpha(Appearance.accent, 0.12)) : Appearance.card
         border.width: 1
-        border.color: root.activeFocus ? Appearance.focus : Appearance.outline
+        border.color: Appearance.outline
+        FocusRing {
+            objectName: "tile-focus-ring"
+            control: root
+            controlRadius: parent.radius
+        }
     }
 
     Item {
@@ -143,6 +151,8 @@ Item {
         width: 44
         visible: root.hasDetail
         activeFocusOnTab: true
+        // As for the tile: a tap gives no focus.
+        readonly property bool visualFocus: activeFocus
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("%1 details").arg(root.label)
         Accessible.onPressAction: root.detailRequested()
@@ -168,8 +178,11 @@ Item {
             anchors.margins: 5
             radius: Math.max(3, Appearance.radius - 8)
             color: detailsHover.hovered ? Qt.alpha(Appearance.text, 0.07) : "transparent"
-            border.width: chevron.activeFocus ? 1 : 0
-            border.color: Appearance.focus
+            FocusRing {
+                objectName: "tile-chevron-focus-ring"
+                control: chevron
+                controlRadius: parent.radius
+            }
         }
         ShellIcon {
             anchors.centerIn: parent

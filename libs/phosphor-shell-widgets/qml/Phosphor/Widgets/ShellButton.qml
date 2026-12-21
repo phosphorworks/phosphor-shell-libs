@@ -19,8 +19,13 @@ Button {
     background: Rectangle {
         radius: root.cornerRadius
         color: root.highlighted || root.down ? Qt.alpha(Appearance.accent, 0.28) : root.hovered ? Qt.alpha(Appearance.text, 0.12) : root.flat ? "transparent" : Appearance.card
-        border.width: root.flat && !root.outlined && !root.visualFocus ? 0 : 1
-        border.color: root.visualFocus ? Appearance.focus : Appearance.outline
+        border.width: root.flat && !root.outlined ? 0 : 1
+        border.color: Appearance.outline
+        FocusRing {
+            objectName: "shell-button-focus-ring"
+            control: root
+            controlRadius: parent.radius
+        }
     }
     contentItem: Item {
         implicitWidth: labelRow.implicitWidth

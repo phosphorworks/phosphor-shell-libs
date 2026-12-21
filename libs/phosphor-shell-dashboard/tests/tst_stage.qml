@@ -4,6 +4,7 @@ import QtQuick
 import QtTest
 import Phosphor.Theme
 import Phosphor.Dashboard
+import "../../../tests/qml/FocusChecks.js" as FocusChecks
 
 TestCase {
     id: testCase
@@ -136,6 +137,16 @@ TestCase {
         verify(card.isActive);
         const background = card.background;
         verify(Qt.colorEqual(background.border.color, Appearance.accent));
+        // The card keeps the width of the column.
+        compare(background.width, stage.sideWidth);
+        // The miniature of the workspace sits on the recess, and its cursor
+        // and urgent edges start with that ground.
+        const minis = FocusChecks.itemsUnder(card, node => node.selectedCellId !== undefined && node.ground !== undefined);
+        compare(minis.length, 1);
+        verify(Qt.colorEqual(minis[0].parent.color, Appearance.recess));
+        verify(Qt.colorEqual(minis[0].ground, minis[0].parent.color), "the ground is " + minis[0].ground);
+        // The preview sits on the dimmed backdrop, which is the recess.
+        verify(Qt.colorEqual(findChild(stage, "stage-preview-miniature").ground, Appearance.recess));
         let ring = null;
         for (let i = 0; i < background.children.length; ++i) {
             if (background.children[i].target === card)
@@ -298,18 +309,90 @@ TestCase {
         });
         waitForRendering(stage);
         const strip = findChild(stage, "stage-window-list");
+        // On open, the selection is in the text role, with no ring.
+        tryVerify(() => strip.itemAtIndex(0) !== null);
+        verify(!findChild(strip.itemAtIndex(0), "card-focus-ring").visible, "no ring on open");
+        verify(strip.itemAtIndex(0).selected);
+        stage.forceActiveFocus();
         for (const index of [0, 11]) {
-            stage.select(index);
+            keyClick(index === 0 ? Qt.Key_Home : Qt.Key_End);
+            tryCompare(stage, "selectedIndex", index);
             tryVerify(() => strip.itemAtIndex(index) !== null, 1000, "card " + index + " is made");
             const card = strip.itemAtIndex(index);
             const ring = findChild(card, "card-focus-ring");
             verify(ring !== null);
             tryVerify(() => ring.visible, 1000, "the ring of card " + index + " shows: cursor " + card.cursor);
-            tryVerify(() => {
-                const p = ring.mapToItem(strip, 0, 0);
-                return p.x >= -0.5 && p.y >= -0.5 && p.x + ring.width <= strip.width + 0.5 && p.y + ring.height <= strip.height + 0.5;
-            }, 1000, "the ring of card " + index + " is inside the strip");
+            tryVerify(() => FocusChecks.ringInside(ring, strip), 1000, "the ring of card " + index + " is inside the strip");
         }
+        // A click on a card after the keys ends the cursor of the keyboard.
+        const clicked = strip.itemAtIndex(11);
+        mouseClick(clicked);
+        tryCompare(stage, "selectedIndex", 11);
+        verify(!findChild(clicked, "card-focus-ring").visible, "no ring after a click that follows a key");
+        verify(clicked.selected);
+        // A click on a cell of the preview does the same.
+        stage.forceActiveFocus();
+        keyClick(Qt.Key_Home);
+        tryVerify(() => findChild(strip.itemAtIndex(0), "card-focus-ring").visible);
+        map.cells = [
+            {
+                id: "cell-0",
+                windowId: "window-0"
+            }
+        ];
+        const preview = findChild(stage, "stage-preview-miniature");
+        preview.cellClicked("cell-0");
+        verify(!findChild(strip.itemAtIndex(0), "card-focus-ring").visible, "no ring after a click on a cell");
+    }
+    // The window cards are one Tab stop. After an arrow key, Tab to another
+    // control of the stage hides the cursor ring: only one ring shows. A
+    // click on a card gives the card no focus, and the arrow keys still move
+    // the cursor.
+    function test_tabToAnotherControlLeavesOneRing() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        map.mode = 2;
+        map.windows = [];
+        for (let i = 0; i < 3; ++i)
+            map.windows.push({
+                windowId: "window-" + i,
+                appId: "org.kde.konsole",
+                title: "Window " + i,
+                x: i / 3,
+                y: 0,
+                w: 0.3,
+                h: 1
+            });
+        const workspaces = createTemporaryObject(workspacesComponent, testCase, {
+            model: [
+                {
+                    name: "Develop",
+                    workspaceId: "develop",
+                    isActive: true,
+                    canRemove: false
+                }
+            ]
+        });
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            workspaces: workspaces,
+            mapFor: () => map,
+            open: true
+        });
+        waitForRendering(stage);
+        const strip = findChild(stage, "stage-window-list");
+        tryVerify(() => strip.itemAtIndex(2) !== null);
+        const ringOf = i => findChild(strip.itemAtIndex(i), "card-focus-ring");
+        mouseClick(strip.itemAtIndex(1));
+        tryCompare(stage, "selectedIndex", 1);
+        verify(!strip.itemAtIndex(1).activeFocus, "a click gives the card no focus");
+        keyClick(Qt.Key_Right);
+        tryCompare(stage, "selectedIndex", 2);
+        verify(ringOf(2).visible, "the arrow key after a click moves the cursor");
+        keyClick(Qt.Key_Tab);
+        const focused = stage.Window.activeFocusItem;
+        verify(focused !== stage && focused !== null, "Tab moves the focus to another control");
+        verify(!ringOf(2).visible, "the cursor ring hides when the focus is on another control");
+        const shown = FocusChecks.itemsUnder(stage, node => node.objectName === "card-focus-ring" && node.visible);
+        compare(shown.length, 0);
     }
     function test_scrollingSelectionPansTheLiveLensToAnOffscreenWindow() {
         const map = createTemporaryObject(mapComponent, testCase);

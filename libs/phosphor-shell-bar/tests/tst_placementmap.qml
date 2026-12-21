@@ -10,6 +10,7 @@ import QtTest
 import Phosphor.Bar
 import Phosphor.Theme
 import Phosphor.Widgets
+import "../../../tests/qml/FocusChecks.js" as FocusChecks
 
 TestCase {
     id: testCase
@@ -306,6 +307,14 @@ TestCase {
                 mini = widget.children[i];
         }
         verify(mini !== null);
+        // The ground of the cursor and of the urgent edge is the ground of
+        // the chip.
+        verify(Qt.colorEqual(mini.ground, Appearance.recess), "the ground is " + mini.ground);
+        // The focus comes from the focus choice, through the bindings of
+        // the shell: the test does not write the singleton.
+        const sync = createTemporaryObject(syncComponent, testCase);
+        verify(sync !== null);
+        const savedStop = AppearanceStore.values.focusStop;
         const cellOf = (colorIndex, focused, urgent) => {
             map.cells = [
                 {
@@ -346,7 +355,6 @@ TestCase {
         // A copy: a color read from a property follows the property.
         const opaque = c => Qt.rgba(c.r, c.g, c.b, 1);
         const apart = (a, b) => Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b);
-        const savedFocus = Qt.color(Appearance.focus.toString());
         try {
             for (let colorIndex = 0; colorIndex < 4; ++colorIndex) {
                 const plain = Qt.color(cellOf(colorIndex, false, false).border.color.toString());
@@ -363,19 +371,27 @@ TestCase {
 
                 // The cursor, with the focus at each stop of the spectrum.
                 mini.selectedCellId = "w";
+                const cursorColors = [];
                 for (let stop = 0; stop < 4; ++stop) {
-                    Appearance.focus = Appearance.stops[stop];
+                    verify(AppearanceStore.setValue("focusStop", stop));
                     const cell = cellOf(colorIndex, false, false);
                     const cursor = part(cell, "cell-cursor");
                     verify(cursor !== null && cursor.visible);
                     verify(Qt.colorEqual(cursor.border.color, Appearance.focus), "the cursor of hue " + colorIndex + " at stop " + stop);
+                    cursorColors.push(Qt.color(cursor.border.color.toString()));
                     compare(cursor.border.width, 2);
                     compare(cell.border.width, 2);
                     verify(Qt.colorEqual(cell.border.color, mini.ground), "the cursor of hue " + colorIndex + " at stop " + stop + " starts with the ground");
                     verify(apart(mini.ground, Appearance.focus) >= 0.25);
                 }
+                // Each stop gives the cursor a color of its own: the focus
+                // choice reaches the cursor.
+                for (let a = 0; a < 4; ++a) {
+                    for (let b = a + 1; b < 4; ++b)
+                        verify(apart(cursorColors[a], cursorColors[b]) > 0.05, "the cursor of hue " + colorIndex + " is " + cursorColors[a] + " at stop " + a + " and at stop " + b);
+                }
                 // An urgent cursor cell: the urgent edge is inside the cursor.
-                Appearance.focus = savedFocus;
+                verify(AppearanceStore.setValue("focusStop", savedStop));
                 const both = cellOf(colorIndex, false, true);
                 const bothCursor = part(both, "cell-cursor");
                 const bothDanger = part(both, "cell-urgent");
@@ -384,7 +400,164 @@ TestCase {
                 mini.selectedCellId = "";
             }
         } finally {
-            Appearance.focus = savedFocus;
+            AppearanceStore.setValue("focusStop", savedStop);
+        }
+    }
+    Component {
+        id: syncComponent
+        ThemeSync {}
+    }
+    Component {
+        id: smallComponent
+        PlacementMiniature {
+            width: 24
+            height: 7
+            separatedCells: false
+            ground: Appearance.recess
+        }
+    }
+    // A cell under 8 px has no room for the ground and the cursor: its own
+    // 2 px edge in the focus is the cursor.
+    function test_aSmallCellShowsTheCursorOnItsEdge() {
+        const map = createTemporaryObject(fakeMapComponent, testCase, {
+            "cells": [
+                {
+                    "id": "w",
+                    "x": 0,
+                    "y": 0,
+                    "w": 1,
+                    "h": 1,
+                    "t": 0.1,
+                    "occupied": true,
+                    "urgent": true,
+                    "label": "1",
+                    "title": "Editor",
+                    "windowId": "win-1",
+                    "colorIndex": 0
+                }
+            ]
+        });
+        const mini = createTemporaryObject(smallComponent, testCase, {
+            "model": map,
+            "selectedCellId": "w"
+        });
+        let cell = null;
+        tryVerify(() => {
+            for (let i = 0; i < mini.children.length; ++i) {
+                if (mini.children[i].cellId === "w")
+                    cell = mini.children[i];
+            }
+            return cell !== null;
+        });
+        const partOf = name => {
+            for (let i = 0; i < cell.children.length; ++i) {
+                if (cell.children[i].objectName === name)
+                    return cell.children[i];
+            }
+            return null;
+        };
+        compare(cell.height, 7);
+        compare(cell.border.width, 2);
+        verify(Qt.colorEqual(cell.border.color, Appearance.focus), "the edge is " + cell.border.color);
+        verify(!partOf("cell-cursor").visible);
+        // The urgent edge starts inside the 2 px edge of the cursor.
+        const urgent = partOf("cell-urgent");
+        verify(urgent.visible, "a cell of 7 px shows the urgent edge");
+        compare(urgent.x, 2);
+        compare(urgent.y, 2);
+        compare(urgent.width, cell.width - 4);
+        compare(urgent.height, cell.height - 4);
+        // A cell with no room for the urgent edge inside the cursor shows
+        // the cursor alone.
+        mini.height = 5;
+        tryCompare(cell, "height", 5);
+        verify(!urgent.visible, "a cell of 5 px has no room for the urgent edge");
+        compare(cell.border.width, 2);
+    }
+    // The chip shows its focus with the focus ring outside it, and with no
+    // border. A click does not give it focus, so it shows no ring.
+    function test_theChipShowsFocusOnlyFromTheKeyboard() {
+        const map = createTemporaryObject(fakeMapComponent, testCase, {
+            "cells": sampleCells()
+        });
+        const chip = createTemporaryObject(widgetComponent, testCase, {
+            "map": map
+        });
+        const ring = findChild(chip, "placement-focus-ring");
+        verify(ring !== null);
+        let mini = null;
+        for (let i = 0; i < chip.children.length; ++i) {
+            if (chip.children[i].selectedCellId !== undefined)
+                mini = chip.children[i];
+        }
+        waitForRendering(chip);
+        mouseClick(chip, chip.width - 2, chip.height / 2);
+        verify(!chip.activeFocus, "a click gives the chip no focus");
+        verify(!ring.visible);
+        compare(mini.selectedCellId, "");
+        chip.forceActiveFocus(Qt.TabFocusReason);
+        verify(ring.visible);
+        verify(ring.x < 0, "the ring is outside the chip");
+        verify(mini.selectedCellId !== "");
+        // The ground of the chip has no border in the focus color.
+        verify(!Qt.colorEqual(ring.parent.border.color, Appearance.focus));
+    }
+
+    Component {
+        id: paneMapComponent
+        QtObject {
+            property int mode: 0
+            property int currentDesktop: 0
+            property var lens: null
+            property real aspect: 16 / 9
+            property var menuModel: []
+            property var windows: [0, 1, 2].map(i => ({
+                        "id": "z" + i,
+                        "windowId": "win-" + i,
+                        "title": "Document " + i,
+                        "appId": "org.kde.kate",
+                        "occupied": true,
+                        "colorIndex": i,
+                        "x": i / 3,
+                        "y": 0,
+                        "w": 1 / 3,
+                        "h": 1
+                    }))
+            property var cells: windows
+            signal changed
+            function refreshMenu() {
+            }
+            function setPlacementMode(mode) {
+            }
+            function applyMenuChoice(id) {
+            }
+            function activateNavigationWindow(id) {
+            }
+        }
+    }
+    Component {
+        id: mapPaneComponent
+        MapPane {}
+    }
+    // The pane clips its content. The ring of a title row reaches out by the
+    // room of the ring, and shows whole in a wide and in a narrow pane.
+    function test_theMapPaneShowsTheWholeRingOfATitleRow() {
+        for (const width of [700, 480]) {
+            const map = createTemporaryObject(paneMapComponent, testCase);
+            const pane = createTemporaryObject(mapPaneComponent, testCase, {
+                "map": map,
+                "width": width,
+                "height": 640
+            });
+            waitForRendering(pane);
+            const view = findChild(pane, "map-pane-view");
+            const titles = findChild(pane, "windowTitles");
+            verify(view !== null && titles !== null);
+            keyClick(Qt.Key_Down);
+            tryVerify(() => titles.itemAtIndex(1) !== null && titles.itemAtIndex(1).cursor, 1000, "the cursor moves in a pane of " + width + " px");
+            const ring = findChild(titles.itemAtIndex(1), "card-focus-ring");
+            verify(ring.visible);
+            verify(FocusChecks.ringInside(ring, view), "the ring of a title row is inside the clip of a pane of " + width + " px");
         }
     }
 

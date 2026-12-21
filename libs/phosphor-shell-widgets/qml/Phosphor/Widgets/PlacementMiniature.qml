@@ -520,6 +520,9 @@ Item {
             readonly property bool _dropTarget: root.dropTargetId === cellId
             readonly property bool _tabDropTarget: _dropTarget && root.dropAsTab
             readonly property bool _selected: root.selectedCellId !== "" && root.selectedCellId === cellId && !retiring
+            // The cursor needs 8 px: 2 px of the ground and 2 px of the focus
+            // on each side.
+            readonly property bool _cursorFits: Math.min(width, height) >= 8
             readonly property color _lit: _hovered ? Qt.lighter(_hue, 1.1) : _hue
             // Urgent pulse, 0.4 → 1.0 at 1.2 s; steady under reduced motion.
             property real _pulse: 1
@@ -536,7 +539,7 @@ Item {
             // The cursor and the urgent state start with an inset of the
             // ground; their own edges are the rectangles below.
             border.width: root.separatedCells || _dropTarget || _selected || urgent || focused || _hovered ? (_tabDropTarget || _selected ? 2 : 1) : 0
-            border.color: _tabDropTarget ? Appearance.accent : _dropTarget ? Spectrum.target : _selected || urgent ? root.ground : focused ? Qt.alpha(Appearance.text, 0.9) : _lit
+            border.color: _tabDropTarget ? Appearance.accent : _dropTarget ? Spectrum.target : _selected && !_cursorFits ? Appearance.focus : _selected || urgent ? root.ground : focused ? Qt.alpha(Appearance.text, 0.9) : _lit
             transformOrigin: Item.Center
 
             Accessible.role: Accessible.Button
@@ -584,10 +587,11 @@ Item {
             }
 
             // The cursor of the arrow keys: 2 px in the focus role inside the
-            // 2 px of the ground.
+            // 2 px of the ground. A cell under 8 px has no room for both: its
+            // own 2 px edge is the cursor then.
             Rectangle {
                 objectName: "cell-cursor"
-                visible: cell._selected && !cell._dropTarget
+                visible: cell._selected && !cell._dropTarget && cell._cursorFits
                 anchors.fill: parent
                 anchors.margins: 2
                 radius: Math.max(0, parent.radius - 2)
@@ -600,9 +604,9 @@ Item {
             // the cursor when the cell has both.
             Rectangle {
                 objectName: "cell-urgent"
-                visible: cell.urgent && !cell._dropTarget
+                visible: cell.urgent && !cell._dropTarget && Math.min(cell.width, cell.height) >= 2 * anchors.margins + 2
                 anchors.fill: parent
-                anchors.margins: cell._selected ? 4 : 1
+                anchors.margins: cell._selected && cell._cursorFits ? 4 : cell._selected ? 2 : 1
                 radius: Math.max(0, parent.radius - anchors.margins)
                 color: "transparent"
                 border.width: 1

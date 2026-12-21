@@ -31,6 +31,17 @@ FocusScope {
     implicitWidth: 654
     implicitHeight: (wide ? 222 : 456) + (scrolling ? 44 : 0)
 
+    // True when the arrow keys, Home or End moved the selection. Then it is
+    // the cursor of the keyboard, with the focus ring. A click, the first
+    // selection, a new opening and the loss of focus make it a selection in
+    // the text role. The navigator is one Tab stop: its cards take no focus,
+    // and the ring shows only while the navigator itself has the focus.
+    property bool _keyCursor: false
+    readonly property bool _cursorShown: _keyCursor && Window.activeFocusItem === root
+    function _moveByKey(index) {
+        _keyCursor = true;
+        select(index);
+    }
     function select(index) {
         if (!windows.length) {
             selectedId = "";
@@ -51,6 +62,7 @@ FocusScope {
         activated(selectedId);
     }
     function choose(index) {
+        _keyCursor = false;
         select(index);
         if (!selectOnly)
             openSelection();
@@ -90,13 +102,19 @@ FocusScope {
             card.cancelDrag();
     }
     function reconcile() {
-        if (selectedIndex < 0)
+        if (selectedIndex < 0) {
+            _keyCursor = false;
             select(Math.max(0, windows.findIndex(w => w.focused)));
-        else
+        } else
             select(selectedIndex);
     }
     onWindowsChanged: Qt.callLater(reconcile)
+    onActiveFocusChanged: {
+        if (!activeFocus)
+            _keyCursor = false;
+    }
     onVisibleChanged: {
+        _keyCursor = false;
         if (!visible)
             cancelTabDrag();
     }
@@ -116,17 +134,17 @@ FocusScope {
             return;
         case Qt.Key_Left:
         case Qt.Key_Up:
-            select(selectedIndex - 1);
+            _moveByKey(selectedIndex - 1);
             break;
         case Qt.Key_Right:
         case Qt.Key_Down:
-            select(selectedIndex + 1);
+            _moveByKey(selectedIndex + 1);
             break;
         case Qt.Key_Home:
-            select(0);
+            _moveByKey(0);
             break;
         case Qt.Key_End:
-            select(windows.length - 1);
+            _moveByKey(windows.length - 1);
             break;
         case Qt.Key_Return:
         case Qt.Key_Enter:
@@ -164,6 +182,7 @@ FocusScope {
                     id: card
                     required property var modelData
                     required property int index
+                    focusPolicy: Qt.NoFocus
                     colorIndex: modelData.colorIndex >= 0 ? modelData.colorIndex : index
                     windowInfo: modelData
                     iconName: modelData.iconName || ""
@@ -172,8 +191,10 @@ FocusScope {
                     y: 5 + modelData.y * (mapCanvas.height - 10)
                     width: Math.max(1, modelData.w * (mapCanvas.width - 10) - 4)
                     height: Math.max(1, modelData.h * (mapCanvas.height - 10) - 4)
-                    // The selection of the navigator is the cursor of its arrow keys.
-                    cursor: !!modelData.windowId && root.selectedId === modelData.windowId
+                    // The selection is the cursor of the keyboard after an
+                    // arrow key, and a selection in the text role otherwise.
+                    cursor: root._cursorShown && !!modelData.windowId && root.selectedId === modelData.windowId
+                    selected: !root._cursorShown && !!modelData.windowId && root.selectedId === modelData.windowId
                     draggable: !!modelData.windowId
                     onClicked: {
                         const index = root.windows.findIndex(w => w.windowId === modelData.windowId);
@@ -198,7 +219,12 @@ FocusScope {
                 objectName: "windowStrip"
                 anchors.fill: parent
                 anchors.margins: 5
+                // The strip reaches out by the room of a ring on its leading
+                // sides, so each card keeps its place and its size.
+                anchors.leftMargin: 5 - Design.Metrics.focusOffset
+                anchors.topMargin: 5 - Design.Metrics.focusOffset
                 visible: root.scrolling
+                keyNavigationEnabled: false
                 orientation: root.verticalScrolling ? ListView.Vertical : ListView.Horizontal
                 // 8 px between the cards: each cell holds the room of a ring.
                 spacing: 8 - 2 * Design.Metrics.focusOffset
@@ -219,14 +245,19 @@ FocusScope {
                     required property int index
                     readonly property bool inViewport: root.verticalScrolling ? (stripCard.y + stripCard.height > strip.contentY && stripCard.y < strip.contentY + strip.height) : (stripCard.x + stripCard.width > strip.contentX && stripCard.x < strip.contentX + strip.width)
                     ringRoom: Design.Metrics.focusOffset
-                    width: root.verticalScrolling ? Math.max(104 + 2 * ringRoom, strip.width - 10) : 104 + 2 * ringRoom
+                    // The card is 104 px (196 px tall in a row); the cell adds
+                    // the room of the ring. A vertical card ends 10 px before
+                    // the end of the strip, clear of its scroll bar.
+                    width: root.verticalScrolling ? Math.max(104, strip.width - 10 - ringRoom) + 2 * ringRoom : 104 + 2 * ringRoom
+                    focusPolicy: Qt.NoFocus
                     height: root.verticalScrolling ? 104 + 2 * ringRoom : 196 + 2 * ringRoom
                     colorIndex: modelData.colorIndex >= 0 ? modelData.colorIndex : index
                     windowInfo: modelData
                     iconName: modelData.iconName || ""
                     row: root.verticalScrolling
                     livePreview: root.livePreviews && root.visible && !row && inViewport
-                    cursor: root.selectedId === modelData.windowId
+                    cursor: root._cursorShown && root.selectedId === modelData.windowId
+                    selected: !root._cursorShown && root.selectedId === modelData.windowId
                     draggable: !!modelData.windowId
                     dragAcceptedModifiers: Qt.ShiftModifier
                     tabDropTarget: root._tabDropTargetId !== "" && root._tabDropTargetId === modelData.windowId
@@ -274,7 +305,7 @@ FocusScope {
                     readonly property real room: Design.Metrics.focusOffset
                     x: (root.verticalScrolling ? 0 : root.firstVisibleWindowIndex * 112) + room - 2
                     y: (root.verticalScrolling ? root.firstVisibleWindowIndex * 112 : 0) + room - 2
-                    width: root.verticalScrolling ? Math.max(1, strip.width - 6 - 2 * room) : root.visibleWindowCount * 112 - 4
+                    width: root.verticalScrolling ? Math.max(1, strip.width - 10) : root.visibleWindowCount * 112 - 4
                     height: root.verticalScrolling ? root.visibleWindowCount * 112 - 4 : 200
                     visible: root.windows.length > 0
                     radius: 8
@@ -291,7 +322,12 @@ FocusScope {
             Layout.minimumWidth: 0
             Layout.preferredWidth: root.wide ? (root.width - 20) / 2.7 : root.width
             Layout.preferredHeight: 222
+            // The list reaches out by the room of a ring on each side, so a
+            // row keeps the width of the column and its ring shows whole.
+            Layout.leftMargin: -Design.Metrics.focusOffset
+            Layout.rightMargin: -Design.Metrics.focusOffset
             clip: true
+            keyNavigationEnabled: false
             // 6 px between the rows: each cell holds the room of a ring.
             spacing: 6 - 2 * Design.Metrics.focusOffset
             boundsBehavior: Flickable.StopAtBounds
@@ -305,12 +341,14 @@ FocusScope {
                 ringRoom: Design.Metrics.focusOffset
                 width: titles.width
                 height: 56 + 2 * ringRoom
+                focusPolicy: Qt.NoFocus
                 row: true
                 colorIndex: modelData.colorIndex >= 0 ? modelData.colorIndex : index
                 windowInfo: modelData
                 iconName: modelData.iconName || ""
                 livePreview: false
-                cursor: root.selectedId === modelData.windowId
+                cursor: root._cursorShown && root.selectedId === modelData.windowId
+                selected: !root._cursorShown && root.selectedId === modelData.windowId
                 onClicked: root.choose(index)
             }
             Text {
@@ -334,7 +372,10 @@ FocusScope {
                 text: qsTr("← Previous")
                 labelSize: 10
                 enabled: root.selectedIndex > 0
-                onClicked: root.select(root.selectedIndex - 1)
+                onClicked: {
+                    root._keyCursor = false;
+                    root.select(root.selectedIndex - 1);
+                }
             }
             Text {
                 Layout.fillWidth: true
@@ -349,7 +390,10 @@ FocusScope {
                 text: qsTr("Next →")
                 labelSize: 10
                 enabled: root.selectedIndex >= 0 && root.selectedIndex < root.windows.length - 1
-                onClicked: root.select(root.selectedIndex + 1)
+                onClicked: {
+                    root._keyCursor = false;
+                    root.select(root.selectedIndex + 1);
+                }
             }
         }
     }

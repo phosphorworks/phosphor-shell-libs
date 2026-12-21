@@ -24,8 +24,12 @@ Button {
     background: Rectangle {
         color: root.down || root.selected ? Qt.alpha(Appearance.stops[0], 0.08) : root.hovered ? Qt.alpha(Appearance.stops[1], 0.09) : root.grouped ? "transparent" : Qt.alpha(Appearance.recess, 0.32)
         radius: Appearance.radius * 0.6
-        border.width: root.grouped && !root.visualFocus ? 0 : 1
-        border.color: root.visualFocus ? Appearance.focus : Appearance.outline
+        border.width: root.grouped ? 0 : 1
+        border.color: Appearance.outline
+        FocusRing {
+            control: root
+            controlRadius: parent.radius
+        }
     }
     Rectangle {
         anchors.bottom: parent.bottom

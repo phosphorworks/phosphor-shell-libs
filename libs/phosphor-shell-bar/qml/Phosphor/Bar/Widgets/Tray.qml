@@ -52,8 +52,10 @@ BarWidget {
                 background: Rectangle {
                     radius: 7
                     color: appButton.hovered || appButton.visualFocus ? Appearance.card : "transparent"
-                    border.width: appButton.visualFocus ? 1 : 0
-                    border.color: Appearance.focus
+                    FocusRing {
+                        control: appButton
+                        controlRadius: parent.radius
+                    }
                 }
                 contentItem: Item {
                     TrayIcon {
