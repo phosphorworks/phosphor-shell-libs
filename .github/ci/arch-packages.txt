@@ -24,10 +24,8 @@ xkeyboard-config
 # Qt declares QVulkanInstance only when the Vulkan headers are present, and
 # phosphor-libs' phosphor-surfaces uses it wherever Qt was built with Vulkan.
 vulkan-headers
-# KF6: the libraries draw their icons through Kirigami. KGlobalAccel and
-# PlasmaActivities are optional lookups in phosphor-libs, installed so CI
-# builds what they switch on.
-kirigami
+# KF6: KGlobalAccel and PlasmaActivities are optional lookups in phosphor-libs,
+# installed so CI builds what they switch on.
 kglobalaccel
 plasma-activities
 # The service libraries' system interfaces: PipeWire (phosphor-service-pipewire),

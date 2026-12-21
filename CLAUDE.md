@@ -75,8 +75,8 @@ shared C++ CI of the workspace repository (`cpp-ci.yml`): the `dev` preset on Ar
   Nothing here links phosphor-engine-libs or an app, and no tracked file names an app. A setting or path that belongs
   to the app comes in from the app (`phosphor-service-nightlight` takes its settings through setters).
 - Foundation: `phosphor-theme`, then `phosphor-popout`, then `phosphor-shell`, then `phosphor-shell-widgets`.
-  The surfaces build on `Phosphor.Design`, the theme and widgets (some also on `phosphor-shell`, Kirigami or
-  phosphor-wayland).
+  The surfaces build on `Phosphor.Design`, the theme and widgets (some also on `phosphor-shell` or
+  `phosphor-wayland`).
 - A service library links phosphor-libs and Qt only. It never links phosphor-components. `phosphor-service-icontheme`
   is the one exception inside the services: `phosphor-service-sni` and `phosphor-service-notifications` link it, so it
   configures first.
@@ -111,7 +111,7 @@ that moves in from an app or an example is a relicense (see the conventions).
 - Each `qt_add_qml_module` file list sets `QT_RESOURCE_ALIAS` to the basename, so the resource path matches the
   URI. Without it, a module's QML singletons do not resolve inside the same module.
 - Put a module the QML needs under `DEPENDENCIES`, not `IMPORTS`. An `IMPORTS` entry injects that module's
-  unqualified names into every file, and Kirigami's `Theme` then shadows the `Phosphor.Theme` singleton.
+  unqualified names into every file, which can shadow the `Phosphor.Theme` singleton.
 - Colors, motion and state layers come from `Phosphor.Theme` (`Theme`, `Tokens`, `Motion`, `StateLayer`).
 - Only `phosphor-theme` also builds a SHARED plugin, which a program loads at run time (`PhosphorThemeQmlShared`,
   option `PHOSPHOR_THEME_QML_INSTALL`, default ON). The other modules are STATIC only and link into the app.

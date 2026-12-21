@@ -127,8 +127,7 @@ disappear.
 
 ## Dependencies
 
-- Qt6 >= 6.6 Core / Gui / Qml / Quick and KF6 Kirigami, for the tile icons. This module is QML only. It builds no
-  C++ library.
+- Qt6 >= 6.11 Core / Gui / Qml / Quick. This module is QML only. It builds no C++ library.
 - `phosphor-theme` (`Phosphor.Theme`) for the tokens, Motion and the state-layer opacities. `phosphor-shell-widgets`
   (`Phosphor.Widgets`) for the slider and the ripple. In-tree builds link their QML plugins automatically.
 - No service dependency. The tiles bind the `Phosphor.Service.*` types that their host registered, so this module

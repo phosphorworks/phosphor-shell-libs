@@ -27,7 +27,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-service-notifications: `NotificationServer` keeps a `desktop-entry` hint only when it is a desktop file ID
   (1 to 255 bytes of letters, digits, `.`, `_` and `-`), without a trailing `.desktop`. Any program on the session
   bus sets the hint, and consumers pass it on.
-- phosphor-shell-bar: `FocusedApp` resolves full-color desktop app icons through `AppRegistry` and `Kirigami.Icon` with
+- phosphor-shell-bar: `FocusedApp` resolves full-color desktop app icons through `AppRegistry` and `ThemeIcon` with
   a `Design.Icon` fallback.
 - phosphor-shell-launcher: `Launcher` and `LauncherResultRow` render app, pinned tile, and window icons without
   monochrome accent masking, and `WindowsProvider::setAppsProvider()` resolves running window icons from scanned desktop
@@ -36,6 +36,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
+- phosphor-shell-libs: `KF6::Kirigami` dependency across all shell modules.
 - phosphor-shell-dashboard: unused `StageWindowFrame.qml` QML component.
 - phosphor-shell-bar: `AppearancePanel` and `BarLayoutEditor` unused QML panels.
 - phosphor-shell-control-center: `IdleTile` unused quick-settings tile.
@@ -46,6 +47,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell-widgets: `ThemeIcon` native Qt Quick XDG icon item with theme lookup, SVG rendering, tinting, and
+  HiDPI scaling without a platform theme.
 - phosphor-shell-dashboard: `ShortcutReferenceModel` and `Cheatsheet` accept compositor-provided `shellBindings` to
   display keycaps and support filtering on shell actions.
 
@@ -174,6 +177,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-shell-libs: all shell surfaces now render theme and app icons through `ThemeIcon` instead of
+  `KF6::Kirigami`.
 - phosphor-service-notifications: `NotificationServer::setExpiryPaused()` takes a holder key, with no default. Each
   holder pauses and resumes the expiry on its own, and the expiry stays paused while any holder holds it.
   `pauseHolderCount()` reports the holders of a notification. `ToastHost` and `NotificationCenter` pause as the `toast`

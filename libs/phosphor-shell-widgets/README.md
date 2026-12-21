@@ -36,6 +36,7 @@ The library owns presentation only. It holds no business logic and no service bi
 | `PhosphorRipple` | Shared interaction layer: the hover / press tint and the press ripple. |
 | `AudioSpectrum` | Shared QML singleton for audio spectrum capture. Thin adapter over `AudioSpectrumStore`. |
 | `AudioSpectrumStore` | QObject-free store with a fixed inline sample buffer and a generational consumer slot map. |
+| `ThemeIcon` | Native Qt Quick XDG icon item with theme lookup, SVG rendering, tinting, and HiDPI scaling. |
 
 ## Use
 
@@ -62,9 +63,9 @@ opacities (`StateLayer.disabled_container` / `StateLayer.disabled_content`).
 
 ## Tests
 
-`tests/` has C++ tests (`test_audiospectrum.cpp`, `test_audiospectrumstore.cpp`, `test_audiospectrum_benchmark.cpp`) and
-QtQuickTest suites for the atoms, the decoration slot, the navigator, the ripple clip and the spectrum lifetime.
-`examples/phosphor-widgets-kitchen-sink/` shows the widgets.
+`tests/` holds C++ tests (`test_audiospectrum.cpp`, `test_audiospectrumstore.cpp`, `test_audiospectrum_benchmark.cpp`,
+`test_themeicon.cpp`). It also holds QtQuickTest suites for the atoms, the decoration slot, the navigator, the ripple
+clip, the icon wrapper, and the spectrum lifetime. `examples/phosphor-widgets-kitchen-sink/` shows the widgets.
 
 ## Design notes
 
@@ -94,9 +95,8 @@ QtQuickTest suites for the atoms, the decoration slot, the navigator, the ripple
 
 ## Dependencies
 
-- Qt6 ≥ 6.6 Core / Gui / Qml / Quick. `PhosphorRipple` uses `QtQuick.Shapes` (`Qt6::QuickShapes`).
-  `SettleAnimation` uses `org.phosphor.animation` (`PhosphorMotionAnimation`).
+- Qt6 >= 6.11 Core / Gui / Qml / Quick / Svg. `PhosphorRipple` uses `QtQuick.Shapes` (`Qt6::QuickShapes`).
+  `ThemeIcon` uses `Qt6::Svg` (`QSvgRenderer`) and native XDG icon lookup. `SettleAnimation` uses
+  `org.phosphor.animation` (`PhosphorMotionAnimation`).
 - `phosphor-theme` (`Phosphor.Theme` QML module) for the singletons. In-tree builds link the theme QML plugin
   automatically. The module is static and in-tree only.
-- `org.kde.kirigami` at runtime, for the app glyphs of `PlacementMiniature` (`Kirigami.Icon`). It is a
-  `DEPENDENCIES` entry, never `IMPORTS`, because the `Theme` attached type of Kirigami would hide ours.

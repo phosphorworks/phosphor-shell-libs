@@ -81,3 +81,22 @@ target_link_libraries(test_audiospectrum_benchmark PRIVATE PhosphorShellWidgetsQ
 add_test(NAME test_audiospectrum_benchmark COMMAND test_audiospectrum_benchmark)
 phosphor_apply_test_isolation(test_audiospectrum_benchmark)
 set_property(TEST test_audiospectrum_benchmark APPEND PROPERTY LABELS "phosphorshellwidgets")
+
+add_executable(test_themeicon test_themeicon.cpp)
+target_compile_features(test_themeicon PRIVATE cxx_std_20)
+target_link_libraries(test_themeicon
+    PRIVATE
+        PhosphorShellWidgetsQml
+        PhosphorShellWidgetsQmlplugin
+        PhosphorThemeQml
+        PhosphorThemeQmlplugin
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Qml
+        Qt6::Quick
+        Qt6::Test
+)
+add_test(NAME test_themeicon COMMAND test_themeicon)
+phosphor_apply_test_isolation(test_themeicon)
+set_property(TEST test_themeicon APPEND PROPERTY LABELS "phosphorshellwidgets")
+phosphor_append_test_environment(test_themeicon "QT_QPA_PLATFORM=offscreen")

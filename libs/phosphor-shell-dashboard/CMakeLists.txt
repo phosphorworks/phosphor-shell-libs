@@ -100,9 +100,8 @@ qt_add_qml_module(PhosphorShellDashboardQml
     STATIC
     ${_phosphor_dashboard_import_paths}
     # DEPENDENCIES, never IMPORTS: IMPORTS injects a module's unqualified
-    # type names into every file here, and Kirigami (which
-    # Phosphor.Widgets pulls for PlacementMiniature's icon) exports a
-    # `Theme` that would shadow the Phosphor.Theme singleton.
+    # type names into every file here, which can shadow the Phosphor.Theme
+    # singleton.
     DEPENDENCIES
         Phosphor.Design
         Phosphor.Theme

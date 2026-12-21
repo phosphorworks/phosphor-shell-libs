@@ -34,18 +34,10 @@ endif()
 # resolves Qt6::QuickShapes here and warns at configure time without it.
 find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes)
 
-# Tile / DetailPanel draw their glyphs with Kirigami.Icon, which resolves
-# freedesktop icon names through QIcon::fromTheme and falls back to its own
-# glyph for a name the theme lacks. REQUIRED, not QUIET: a missing Kirigami
-# should fail the configure rather than yield a surface whose every glyph
-# silently never loads. This is one of five shell-tier libraries requiring KF6
-# Kirigami, alongside phosphor-shell-bar, phosphor-shell-power, phosphor-shell-launcher and phosphor-shell-lock.
-find_package(KF6Kirigami REQUIRED)
-
 # The tiles import Phosphor.Theme (tokens) and Phosphor.Widgets
-# (PhosphorRipple). The QML import scanner needs those modules visible at
-# build time, and consumers need their runtime plugins linked. In-tree
-# builds always have the sibling targets; fall back to installed packages.
+# (PhosphorRipple, ShellIcon). The QML import scanner needs those modules
+# visible at build time, and consumers need their runtime plugins linked.
+# In-tree builds always have the sibling targets; fall back to installed packages.
 if(NOT TARGET PhosphorTheme::PhosphorThemeQml)
     find_package(PhosphorTheme CONFIG QUIET)
 endif()
@@ -95,16 +87,13 @@ qt_add_qml_module(PhosphorShellControlCenterQml
     STATIC
     # DEPENDENCIES, never IMPORTS. IMPORTS emits a qmldir `import` line,
     # which injects the named module's UNQUALIFIED type names into every
-    # file of this module, last entry winning. Kirigami exports a type
-    # called `Theme`, which would shadow the Phosphor.Theme `Theme`
-    # singleton and make every M3 color token read undefined — the exact
-    # bug that cost the bar five audit passes to find. DEPENDENCIES
-    # satisfies the import scanner without injecting anything.
+    # file of this module, last entry winning, which can shadow the
+    # Phosphor.Theme `Theme` singleton. DEPENDENCIES satisfies the import
+    # scanner without injecting anything.
     DEPENDENCIES
         Phosphor.Theme
         Phosphor.Widgets
         QtQuick.Layouts
-        org.kde.kirigami
     SOURCES
         src/phosphorshellcontrolcenter_qml_plugin.cpp
     QML_FILES ${_phosphor_control_center_qml_files}
@@ -121,7 +110,6 @@ target_link_libraries(PhosphorShellControlCenterQml
         Qt6::Gui
         Qt6::Qml
         Qt6::Quick
-        KF6::Kirigami
 )
 
 # Link the sibling QML modules + their plugin registrars so the
@@ -153,7 +141,7 @@ phosphor_shell_libs_install_qml_package(PhosphorShellControlCenterQml
     PACKAGE PhosphorShellControlCenter
     VERSION ${PHOSPHORSHELLCONTROLCENTER_VERSION}
     QT_COMPONENTS Core Gui Qml Quick
-    PACKAGES KF6Kirigami PhosphorTheme PhosphorShellWidgets
+    PACKAGES PhosphorTheme PhosphorShellWidgets
 )
 
 # ═══════════════════════════════════════════════════════════════════════════════

@@ -26,11 +26,6 @@ endif()
 # configure warning. Same reason the launcher module finds it.
 find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes WaylandClient)
 
-# Kirigami.Icon draws the app glyph in each outline and the field's lock
-# glyph. Same requirement as the bar, power, control-center and launcher
-# modules: a host without Kirigami cannot build this tier.
-find_package(KF6Kirigami REQUIRED)
-
 # LockKeyboard reads the layout and Caps Lock from the seat's keymap and
 # modifiers. GLOBAL: this module is static, so the shell that links it
 # resolves the target too.
@@ -101,15 +96,12 @@ qt_add_qml_module(PhosphorShellLockQml
     VERSION 1.0
     STATIC
     # DEPENDENCIES, never IMPORTS: IMPORTS injects a module's unqualified
-    # type names into every file here, and Kirigami exports a `Theme` that
-    # would shadow the Phosphor.Theme singleton. Same rule as the bar,
-    # power, control-center and launcher modules. QtQuick.Effects ships
-    # with Qt6::Quick and resolves at runtime.
+    # type names into every file here, which can shadow the Phosphor.Theme
+    # singleton. QtQuick.Effects ships with Qt6::Quick and resolves at runtime.
     DEPENDENCIES
         Phosphor.Theme
         Phosphor.Widgets
         QtQuick.Effects
-        org.kde.kirigami
     SOURCES ${_phosphor_lock_qml_sources}
     QML_FILES ${_phosphor_lock_qml_files}
     OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/Phosphor/Lock
@@ -135,7 +127,6 @@ target_link_libraries(PhosphorShellLockQml
         Qt6::Gui
         Qt6::Qml
         Qt6::Quick
-        KF6::Kirigami
         PhosphorWayland::PhosphorWayland
     PRIVATE
         # libwayland-client, for the seat's wl_keyboard.
@@ -178,7 +169,7 @@ phosphor_shell_libs_install_qml_package(PhosphorShellLockQml
     PACKAGE PhosphorShellLock
     VERSION ${PHOSPHORSHELLLOCK_VERSION}
     QT_COMPONENTS Core Gui Qml Quick WaylandClient
-    PACKAGES KF6Kirigami PhosphorWayland PhosphorTheme PhosphorShellWidgets
+    PACKAGES PhosphorWayland PhosphorTheme PhosphorShellWidgets
     PKG_CONFIG XKBCOMMON=xkbcommon
 )
 

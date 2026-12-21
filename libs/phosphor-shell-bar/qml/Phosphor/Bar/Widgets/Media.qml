@@ -14,7 +14,6 @@
 // widget whose primary action is worth more than opening a panel.
 
 import QtQuick
-import org.kde.kirigami as Kirigami
 import Phosphor.Theme
 import Phosphor.Widgets
 import Phosphor.Service.Mpris

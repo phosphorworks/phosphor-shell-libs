@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import org.kde.kirigami as Kirigami
 import Phosphor.Theme
 
 Item {
@@ -179,7 +178,7 @@ Item {
     }
     readonly property string drawing: vectorPath(source)
     readonly property string fallbackDrawing: vectorPath(fallback)
-    readonly property bool useFallbackVector: root.source !== "" && root.drawing === "" && themeIcon.status !== Kirigami.Icon.Ready && root.fallbackDrawing !== ""
+    readonly property bool useFallbackVector: root.source !== "" && root.drawing === "" && themeIcon.status !== ThemeIcon.Ready && root.fallbackDrawing !== ""
     readonly property string activeDrawing: root.drawing !== "" ? root.drawing : (root.useFallbackVector ? root.fallbackDrawing : "")
     Image {
         anchors.fill: parent
@@ -188,7 +187,7 @@ Item {
         sourceSize.height: height * Screen.devicePixelRatio
         source: root.activeDrawing ? "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="' + root.strokeColor + '" stroke-opacity="' + root.color.a + '" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + root.activeDrawing + '</g></svg>') : ""
     }
-    Kirigami.Icon {
+    ThemeIcon {
         id: themeIcon
         anchors.fill: parent
         visible: root.drawing === "" && root.source !== ""

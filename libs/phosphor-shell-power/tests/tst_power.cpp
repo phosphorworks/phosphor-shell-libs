@@ -17,7 +17,7 @@
 //
 // What url() does NOT buy, stated plainly because an earlier version of this
 // comment claimed otherwise and mutation testing disproved it: it does not
-// cover the IMPORTS-vs-DEPENDENCIES Kirigami-shadows-Theme hazard the module's
+// cover the IMPORTS-vs-DEPENDENCIES Theme-shadowing hazard the module's
 // CMakeLists warns about. Swapping DEPENDENCIES for IMPORTS leaves this test
 // green, because a qmldir-injected unqualified import ranks BELOW a file's own
 // import list and PowerMenu imports Phosphor.Theme directly. Neither url() nor

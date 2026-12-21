@@ -52,7 +52,6 @@
 // The miniature reads none of the pixel members; the bar's lens drag does.
 
 import QtQuick
-import org.kde.kirigami as Kirigami
 import Phosphor.Theme
 import "MiniatureEdges.js" as Edges
 
@@ -584,7 +583,7 @@ Item {
 
             // Label at expanded height: the app glyph, or the title's first
             // letter when no icon resolves.
-            Kirigami.Icon {
+            ThemeIcon {
                 id: glyph
 
                 anchors.centerIn: parent

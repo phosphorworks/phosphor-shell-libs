@@ -30,8 +30,8 @@ unset(ENV{DESTDIR})
 #    package came from the DESTDIR. A warning that names a plugin of this tree
 #    or of phosphor-libs fails the step: that is how qt_import_qml_plugins()
 #    reports a plugin that it cannot link. It also warns about the SHARED
-#    plugins of the modules that the QML of the surfaces imports (Kirigami,
-#    QtQuick.Layouts), which a program loads at run time.
+#    plugins of the modules that the QML of the surfaces imports
+#    (QtQuick.Layouts), which a program loads at run time.
 run_step("configure the consumer" ${CMAKE_COMMAND}
     -S "${PHOSPHOR_CONSUMER_DIR}" -B "${consumer_build}"
     -G "${PHOSPHOR_GENERATOR}"
