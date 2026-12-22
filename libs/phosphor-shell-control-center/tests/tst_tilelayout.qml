@@ -187,6 +187,7 @@ TestCase {
     // in the clip, and the header keeps its place.
     function test_theHeaderButtonsShowTheirWholeRings() {
         const cc = createTemporaryObject(controlCenterComp, testCase, {
+            batteryAvailable: true,
             provider: provider,
             tileIds: ["first"],
             width: 400,
@@ -306,6 +307,7 @@ TestCase {
     // request.
     function test_aPointerCloseOfAServicePageGivesNoRing() {
         const cc = createTemporaryObject(controlCenterComp, testCase, {
+            batteryAvailable: true,
             provider: provider,
             tileIds: ["first"],
             width: 400,
@@ -922,6 +924,107 @@ TestCase {
         fuzzyCompare(p.x + bar.width, cc.width - pad, 0.5);
         fuzzyCompare(p.y, pad, 0.5);
         fuzzyCompare(bar.height, cc.height - 2 * pad, 0.5);
+        for (const id of ["first", "second", "third"]) {
+            const tile = findChild(cc, id);
+            verify(tile.mapToItem(cc, tile.width, 0).x <= p.x, "the scroll bar has its own room next to " + id);
+        }
+    }
+
+    // The bar is at the left in a right-to-left layout, and it covers no tile
+    // there.
+    function test_theScrollBarHasItsRoomInAMirroredLayout() {
+        const cc = createTemporaryObject(controlCenterComp, testCase, {
+            provider: provider,
+            tileIds: ["first", "second", "third"],
+            width: 400,
+            height: 300
+        });
+        cc.LayoutMirroring.enabled = true;
+        waitForRendering(cc);
+        const bar = FocusChecks.itemsUnder(cc, node => node.orientation === Qt.Vertical && node.minimumSize !== undefined && node.policy !== undefined)[0];
+        const x = bar.mapToItem(cc, bar.width, 0).x;
+        verify(x < cc.width / 2, "the bar is at the left");
+        for (const id of ["first", "second", "third"])
+            verify(findChild(cc, id).mapToItem(cc, 0, 0).x >= x, "the scroll bar has its own room next to " + id);
+    }
+
+    Component {
+        id: networkTileComp
+
+        NetworkTile {}
+    }
+
+    Component {
+        id: networkHostComp
+
+        QtObject {
+            property var devices: []
+            readonly property int deviceCount: devices.length
+            property bool available: true
+            property bool networkingEnabled: true
+            property bool wirelessHardwareEnabled: true
+            property bool wirelessEnabled: true
+            property int connectivity: 0
+            property string primaryConnectionType: ""
+            signal deviceAdded(var device)
+            signal deviceRemoved(var device)
+            function deviceAt(index: int): var {
+                return devices[index] ?? null;
+            }
+        }
+    }
+
+    Component {
+        id: networkDeviceComp
+
+        QtObject {
+            property int deviceType: 2
+            property bool managed: true
+        }
+    }
+
+    // A computer with only an Ethernet port has no Wi-Fi to turn on. The tile
+    // is dim and says no state.
+    function test_theWifiTileNeedsAWifiAdapter() {
+        const host = createTemporaryObject(networkHostComp, testCase, {
+            devices: [
+                {
+                    deviceType: 1,
+                    managed: true
+                }
+            ]
+        });
+        const tile = createTemporaryObject(networkTileComp, testCase, {
+            serviceHost: host
+        });
+        verify(!tile.available, "no Wi-Fi adapter");
+        verify(tile.opacity < 1);
+        verify(!findChild(tile, "tileSublabel").visible);
+        host.devices = [
+            {
+                deviceType: 2,
+                managed: true
+            }
+        ];
+        verify(tile.available, "a Wi-Fi adapter");
+        verify(findChild(tile, "tileSublabel").visible);
+        host.networkingEnabled = false;
+        verify(!tile.available);
+    }
+
+    // A change of a device that is there also counts.
+    function test_theWifiTileFollowsItsAdapter() {
+        const device = createTemporaryObject(networkDeviceComp, testCase, {
+            managed: false
+        });
+        const tile = createTemporaryObject(networkTileComp, testCase, {
+            serviceHost: createTemporaryObject(networkHostComp, testCase, {
+                devices: [device]
+            })
+        });
+        verify(!tile.available, "the network service does not manage the adapter");
+        device.managed = true;
+        verify(tile.available);
     }
 
     function test_shelfReflowsWithoutRecreatingControls() {

@@ -199,6 +199,7 @@ TestCase {
 
     function test_service_navigation_restores_the_original_overview_control() {
         const cc = createTemporaryObject(controlCenterComp, testCase.parent, {
+            batteryAvailable: true,
             width: 410,
             height: 700,
             detailPanels: {
@@ -319,6 +320,55 @@ TestCase {
         }, 2000, "an open panel holds focus");
         keyClick(Qt.Key_Escape);
         compare(dismissals.length, 1, "Escape returns to the grid");
+    }
+
+    // One name for one function: the notifications and the status icons say
+    // "Do not disturb" too.
+    function test_do_not_disturb_has_one_name() {
+        const cc = createTemporaryObject(controlCenterComp, testCase);
+        verify(findChild(cc, "quickSettings-focus").Accessible.name.startsWith("Do not disturb"));
+        const texts = item => [item.text ?? ""].concat(...Array.from(item.children ?? [], texts));
+        compare(texts(cc).filter(text => /focus/i.test(String(text))), []);
+    }
+
+    // The power mode is on the page one time, as a tile.
+    function test_the_power_mode_is_one_tile() {
+        const cc = createTemporaryObject(controlCenterComp, testCase, {
+            powerSummary: "Balanced"
+        });
+        verify(findChild(cc, "quickSettings-power"));
+        compare(findChild(cc, "quickSettingsPower"), null);
+    }
+
+    function test_a_computer_with_no_battery_has_no_battery_button() {
+        const cc = createTemporaryObject(controlCenterComp, testCase.parent);
+        compare(findChild(cc, "quickSettingsBattery").visible, false);
+        cc.batteryAvailable = true;
+        compare(findChild(cc, "quickSettingsBattery").visible, true);
+    }
+
+    // A tile with no service is dim and has no text for its state. The screen
+    // reader still says the state.
+    function test_a_tile_with_no_service_is_dim_with_no_text() {
+        const cc = createTemporaryObject(controlCenterComp, testCase.parent, {
+            width: 410,
+            height: 700,
+            airplaneSummary: "Unavailable",
+            powerSummary: "Unavailable",
+            airplaneAvailable: false,
+            powerAvailable: false,
+            nightLightAvailable: false
+        });
+        for (const id of ["airplane", "power", "nightlight"]) {
+            const button = findChild(cc, "quickSettings-" + id);
+            verify(button.opacity < 1, id + " is dim");
+            verify(button.enabled, id + " still opens its page, which says why");
+            compare(findChild(button, "serviceSummary").visible, false, id);
+            verify(button.Accessible.name.includes("Unavailable"), id);
+        }
+        cc.airplaneAvailable = true;
+        compare(findChild(cc, "quickSettings-airplane").opacity, 1);
+        compare(findChild(findChild(cc, "quickSettings-airplane"), "serviceSummary").visible, true);
     }
 
     function test_no_provider_builds_nothing() {

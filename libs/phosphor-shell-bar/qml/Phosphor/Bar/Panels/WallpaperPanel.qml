@@ -8,6 +8,8 @@ import Phosphor.Widgets
 QuickDetailFrame {
     id: root
     property string screenName: ""
+    // The picture that the shell shows when the user has chosen none.
+    property url defaultImage: ""
     signal appearanceRequested(string page)
     title: i18n("Wallpaper")
     footerIcon: "preferences-desktop-wallpaper"
@@ -16,7 +18,7 @@ QuickDetailFrame {
     readonly property var assignment: assignments[screenName] || assignments[""] || ({})
     readonly property string imagePath: assignment.path || ""
     readonly property string imageName: imagePath ? imagePath.split("/").pop() : i18n("Current desktop")
-    readonly property url imageUrl: imagePath ? "file://" + imagePath.split("/").map(part => encodeURIComponent(part)).join("/") : ""
+    readonly property url imageUrl: imagePath ? "file://" + imagePath.split("/").map(part => encodeURIComponent(part)).join("/") : defaultImage
     readonly property string fit: assignment.fit || "fill"
     DetailNotice {
         text: AppearanceStore.editing ? i18n("This is your Appearance preview. Apply it there to save your changes.") : ""
@@ -36,6 +38,7 @@ QuickDetailFrame {
             border.color: Appearance.outline
             Image {
                 id: preview
+                objectName: "wallpaperPreview"
                 anchors.fill: parent
                 anchors.margins: 1
                 source: root.imageUrl
@@ -49,7 +52,8 @@ QuickDetailFrame {
             ColumnLayout {
                 anchors.centerIn: parent
                 width: parent.width - Tokens.spacing_l * 2
-                visible: !root.imagePath || preview.status === Image.Error
+                objectName: "wallpaperMissing"
+                visible: String(root.imageUrl) === "" || preview.status === Image.Error
                 ShellIcon {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.preferredWidth: Tokens.spacing_xl

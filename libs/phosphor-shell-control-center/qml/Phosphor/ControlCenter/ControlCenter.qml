@@ -54,6 +54,10 @@ FocusScope {
     property bool focusAvailable: true
     property bool nightLightEnabled: false
     property bool nightLightAvailable: false
+    // A computer with no battery has no battery button.
+    property bool batteryAvailable: false
+    property bool airplaneAvailable: true
+    property bool powerAvailable: true
     property string batterySummary: ""
     property string powerSummary: ""
     property string notificationSummary: ""
@@ -65,40 +69,46 @@ FocusScope {
     property bool airplaneEnabled: false
     readonly property var serviceItems: ({
             focus: {
-                title: i18n("Focus"),
+                title: i18n("Do not disturb"),
                 summary: root.focusEnabled ? i18n("On") : i18n("Off"),
                 icon: "notifications-disabled",
-                selected: root.focusEnabled
+                selected: root.focusEnabled,
+                available: root.focusAvailable
             },
             nightlight: {
                 title: i18n("Night light"),
                 summary: root.nightLightSummary,
                 icon: "brightness-high",
-                selected: root.nightLightEnabled
+                selected: root.nightLightEnabled,
+                available: root.nightLightAvailable
             },
             darkmode: {
                 title: i18n("Dark mode"),
                 summary: root.darkModeSummary,
                 icon: "weather-clear-night",
-                selected: root.darkModeEnabled
+                selected: root.darkModeEnabled,
+                available: true
             },
             airplane: {
                 title: i18n("Airplane mode"),
                 summary: root.airplaneSummary,
                 icon: "flightmode-on",
-                selected: root.airplaneEnabled
+                selected: root.airplaneEnabled,
+                available: root.airplaneAvailable
             },
             power: {
                 title: i18n("Power profiles"),
                 summary: root.powerSummary,
                 icon: "speedometer",
-                selected: false
+                selected: false,
+                available: root.powerAvailable
             },
             wallpaper: {
                 title: i18n("Wallpaper"),
                 summary: root.wallpaperSummary,
                 icon: "preferences-desktop-wallpaper",
-                selected: false
+                selected: false,
+                available: true
             }
         })
 
@@ -374,6 +384,7 @@ FocusScope {
         // Outside the Flickable, which would put the bar at the edge of the
         // clip. The bar stays at the edge of the content.
         Basic.ScrollBar.vertical: Basic.ScrollBar {
+            id: scrollBar
             parent: scroller.parent
             anchors.top: scroller.top
             anchors.bottom: scroller.bottom
@@ -385,9 +396,11 @@ FocusScope {
         ColumnLayout {
             id: main
             objectName: "control-center-main"
-            x: Design.Metrics.focusOffset
+            readonly property real barRoom: scroller.interactive ? scrollBar.width + Design.Metrics.space4 : 0
+            // The bar is at the left in a right-to-left layout.
+            x: Design.Metrics.focusOffset + (root.LayoutMirroring.enabled ? barRoom : 0)
             y: Design.Metrics.focusOffset
-            width: Math.max(0, scroller.width - 2 * Design.Metrics.focusOffset - (scroller.interactive ? 8 : 0))
+            width: Math.max(0, scroller.width - 2 * Design.Metrics.focusOffset - barRoom)
             spacing: 0
             RowLayout {
                 Layout.fillWidth: true
@@ -406,6 +419,7 @@ FocusScope {
                 ShellButton {
                     id: batteryButton
                     objectName: "quickSettingsBattery"
+                    visible: root.batteryAvailable
                     text: root.batterySummary
                     label: i18n("Battery details, %1").arg(root.batterySummary)
                     iconName: "battery"
@@ -445,7 +459,7 @@ FocusScope {
                     Text {
                         visible: root.shelf
                         Layout.bottomMargin: 18
-                        text: qsTr("CONNECTIONS & FOCUS")
+                        text: qsTr("CONNECTIONS")
                         color: Appearance.muted
                         font.family: Tokens.font_family_ui
                         font.pixelSize: Math.round((10) * Appearance.textScale)
@@ -476,7 +490,10 @@ FocusScope {
                                 Layout.preferredWidth: 1
                                 implicitHeight: Math.max(62, contentItem.implicitHeight + 20)
                                 padding: 10
+                                // A tile with no service is dim. It still opens its page, which
+                                // says what is missing. "Do not disturb" has no page.
                                 enabled: modelData !== "focus" || root.focusAvailable
+                                opacity: service.available ? 1 : StateLayer.disabled_content
                                 Accessible.name: i18n("%1, %2").arg(service.title).arg(service.summary)
                                 Accessible.checkable: modelData === "focus"
                                 Accessible.checked: modelData === "focus" && root.focusEnabled
@@ -517,7 +534,9 @@ FocusScope {
                                             wrapMode: Text.Wrap
                                         }
                                         Text {
+                                            objectName: "serviceSummary"
                                             Layout.fillWidth: true
+                                            visible: serviceButton.service.available
                                             text: serviceButton.service.summary
                                             color: Appearance.muted
                                             font.family: Tokens.font_family_ui
@@ -606,21 +625,6 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.topMargin: 16
                 spacing: Tokens.spacing_m
-                ShellButton {
-                    id: powerButton
-                    objectName: "quickSettingsPower"
-                    implicitWidth: contentItem.implicitWidth + 2 * Tokens.spacing_s
-                    implicitHeight: root.shelf ? 26 : 27
-                    text: root.powerSummary
-                    foreground: Appearance.accent
-                    label: i18n("Power profiles, %1").arg(root.powerSummary)
-                    labelSize: 10
-                    flat: true
-                    onClicked: {
-                        if (!root.openPanel("power", powerButton))
-                            root.panelRequested("power");
-                    }
-                }
                 Item {
                     Layout.fillWidth: true
                 }

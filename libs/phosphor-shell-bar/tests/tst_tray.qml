@@ -206,6 +206,17 @@ Item {
             mouseClick(control(panel, "traySettings"));
             tryCompare(panel, "settingsOpen", true, busTimeout);
             tryVerify(() => fitsHorizontally(close, panel), busTimeout);
+            // The limit is a maximum, and the page says which apps fill it.
+            const note = control(panel, "trayLimitNote");
+            verify(AppearanceStore.setValue("trayLimit", 2));
+            verify(AppearanceStore.setValue("trayAttention", true));
+            compare(note.text, "This is a maximum. Pinned and automatic apps that need you come first, then the other pinned apps.");
+            verify(AppearanceStore.setValue("trayAttention", false));
+            compare(note.text, "This is a maximum. Only pinned apps show in the bar.");
+            verify(AppearanceStore.setValue("trayLimit", 0));
+            compare(note.text, "No app shows in the bar.");
+            verify(AppearanceStore.setValue("trayAttention", true));
+            verify(AppearanceStore.setValue("trayLimit", 4));
             const limit = control(panel, "trayLimit");
             tryVerify(() => limit.visible && fitsHorizontally(limit, panel), busTimeout);
             tryCompare(panel, "width", 340, busTimeout);

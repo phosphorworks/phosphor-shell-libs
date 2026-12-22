@@ -235,6 +235,27 @@ TestCase {
         AppearanceStore.endPreview();
         compare(AppearanceStore.values, before);
     }
+    // At first start the store has no picture, and the desktop shows the
+    // default picture of the shell. The page shows the same picture.
+    function test_wallpaper_shows_the_default_picture_of_the_shell() {
+        const before = AppearanceStore.values;
+        verify(AppearanceStore.beginPreview());
+        verify(AppearanceStore.setValues(Object.assign({}, before, {
+            wallpapers: {}
+        })));
+        const picture = Qt.resolvedUrl("../../phosphor-shell-picker/wallpapers/linen.svg");
+        const item = panel(wallpaperComponent, {
+            defaultImage: picture
+        });
+        compare(item.imagePath, "");
+        compare(String(item.imageUrl), String(picture));
+        const image = findChild(item, "wallpaperPreview");
+        tryCompare(image, "status", Image.Ready);
+        verify(!findChild(item, "wallpaperMissing").visible);
+        item.defaultImage = "";
+        verify(findChild(item, "wallpaperMissing").visible);
+        AppearanceStore.endPreview();
+    }
     function cleanup() {
         if (AppearanceStore.editing)
             AppearanceStore.endPreview();
