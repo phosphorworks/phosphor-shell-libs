@@ -8,7 +8,8 @@ import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 
-FocusScope {
+// A Control, not a FocusScope: the focus reason tells Tab from a click.
+Control {
     id: root
     property var workspaces: null
     property var mapFor: null
@@ -48,7 +49,9 @@ FocusScope {
         // The scrolling strip is an extra row below the preview. Keep the
         // keyboard legend below that row instead of letting it sit on top of
         // the card bottoms on shorter outputs.
-        return Math.min(height - 32, Math.max(defaultY, windowList.y + windowList.height + 12));
+        // 20 px below the cards of the window list, which end one ring room
+        // above the end of the list.
+        return Math.min(height - 32, Math.max(defaultY, windowList.y + windowList.height - Design.Metrics.focusOffset + 20));
     }
     readonly property bool scrolling: map && map.mode === 2
     readonly property string selectedApp: selectedWindow ? appName(selectedWindow.appId) : qsTr("No window selected")
@@ -64,6 +67,13 @@ FocusScope {
     visible: open || progress > 0
     enabled: open
     focus: true
+    // The window list is one Tab stop: Tab and Backtab come back to it.
+    focusPolicy: Qt.TabFocus
+    // The Tab stop is a list of windows for a screen reader. The description
+    // tells the title of the selected window.
+    Accessible.role: Accessible.List
+    Accessible.name: qsTr("Windows")
+    Accessible.description: selectedWindow ? (selectedWindow.title || "") : ""
     opacity: progress
     onOpenChanged: {
         progress = open ? 1 : 0;
@@ -95,9 +105,11 @@ FocusScope {
         Qt.callLater(revealSelection);
         Qt.callLater(revealMapSelection);
     }
+    // A new map gives new windows, and onWindowsChanged checks the
+    // selection then. A check here ran while the overview was made, before
+    // the windows had a value.
     onMapChanged: {
         cancelWindowDrag();
-        reconcile();
         if (map)
             map.refreshMenu();
     }
@@ -120,21 +132,27 @@ FocusScope {
         return name ? name.charAt(0).toUpperCase() + name.slice(1).replace(/[-_]/g, " ") : qsTr("Window");
     }
     function reconcile() {
-        if (selectedIndex < 0)
+        // The window of the cursor went. While the overview has the focus,
+        // the cursor goes to the next selection with its ring.
+        if (selectedIndex < 0 && !activeFocus)
             _keyCursor = false;
         select(selectedIndex < 0 ? Math.max(0, windows.findIndex(w => w.focused)) : selectedIndex);
     }
-    // True when the arrow keys, Home or End moved the selection. Then it is
-    // the cursor of the keyboard, with the focus ring. A click, the first
-    // selection, a new opening and the loss of focus make it a selection in
-    // the text role. The window cards are one Tab stop: they take no focus,
-    // and the ring shows only while the overview itself has the focus. Tab
-    // to another control hides it.
+    // True when the keyboard put the cursor on the selection: Tab or Backtab
+    // back to the overview, or an arrow key, Home or End. Then it has the
+    // focus ring. A click, the first selection, a new opening and the loss of
+    // focus make it a selection in the text role. The window cards are one
+    // Tab stop: they take no focus, and the ring shows only while the
+    // overview itself has the focus. Tab to another control hides it.
     property bool _keyCursor: false
     readonly property bool _cursorShown: _keyCursor && Window.activeFocusItem === root
     onActiveFocusChanged: {
         if (!activeFocus)
             _keyCursor = false;
+    }
+    onVisualFocusChanged: {
+        if (visualFocus)
+            _keyCursor = true;
     }
     function _moveByKey(index) {
         _keyCursor = true;
@@ -674,22 +692,40 @@ FocusScope {
         }
     }
     ShellSurface {
+        objectName: "stage-inspector-surface"
         x: root.width - root.inspectorWidth - root.inset + (root.compact ? 0 : 2)
         y: root.previewRect.y
         width: root.inspectorWidth
         height: Math.min(inspector.implicitHeight + 40, root.height - y - 80)
         railT: 0.82
         Flickable {
+            id: inspectorView
+            objectName: "stage-inspector"
             anchors.fill: parent
-            anchors.margins: 20
+            // The clip reaches one ring room past the controls at the sides
+            // and the end, so the focus ring of a control at an edge shows
+            // whole. The controls keep their places, 20 px in.
+            anchors.margins: 20 - Design.Metrics.focusOffset
+            anchors.topMargin: 20
             contentWidth: width
-            contentHeight: inspector.implicitHeight
+            contentHeight: inspector.implicitHeight + Design.Metrics.focusOffset
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar {}
+            // Outside the Flickable, which would put the bar at the edge of
+            // the clip. The bar stays at the edge of the controls.
+            ScrollBar.vertical: ScrollBar {
+                objectName: "stage-inspector-scroll-bar"
+                parent: inspectorView.parent
+                anchors.top: inspectorView.top
+                anchors.bottom: inspectorView.bottom
+                anchors.right: inspectorView.right
+                anchors.rightMargin: Design.Metrics.focusOffset
+                anchors.bottomMargin: Design.Metrics.focusOffset
+            }
             ColumnLayout {
                 id: inspector
-                width: parent.width
+                x: Design.Metrics.focusOffset
+                width: parent.width - 2 * Design.Metrics.focusOffset
                 spacing: 0
                 Text {
                     text: qsTr("THIS WORKSPACE")
@@ -715,6 +751,7 @@ FocusScope {
                     font.pixelSize: 10
                 }
                 ShellComboBox {
+                    objectName: "stage-placement"
                     Layout.fillWidth: true
                     Layout.topMargin: 8
                     implicitHeight: 33
@@ -789,6 +826,7 @@ FocusScope {
                         model: root.desktopCount
                         ShellButton {
                             required property int index
+                            objectName: "stage-move-" + index
                             width: 50
                             height: 34
                             text: String(index + 1).padStart(2, "0")
@@ -845,10 +883,12 @@ FocusScope {
         id: windowList
         objectName: "stage-window-list"
         onWidthChanged: Qt.callLater(root.reconcile)
-        x: root.previewRect.x
-        y: root.previewRect.y + root.previewRect.height + 8
-        width: root.previewRect.width
-        height: 56
+        // The list reaches one ring room past the cards on each side, so the
+        // cards keep their places: 8 px below the preview, 48 px high.
+        x: root.previewRect.x - Design.Metrics.focusOffset
+        y: root.previewRect.y + root.previewRect.height + 8 - Design.Metrics.focusOffset
+        width: root.previewRect.width + 2 * Design.Metrics.focusOffset
+        height: 48 + 2 * Design.Metrics.focusOffset
         visible: root.scrolling
         orientation: ListView.Horizontal
         // 8 px between the cards: each cell holds the room of a ring.
@@ -860,7 +900,20 @@ FocusScope {
         interactive: false
         boundsBehavior: Flickable.StopAtBounds
         model: root.windows
-        ScrollBar.horizontal: ScrollBar {}
+        // Outside the list, which would put the bar at the edge of the clip.
+        // The bar keeps its place below the cards: one ring room inside the
+        // list at the sides, and one ring room past its end.
+        ScrollBar.horizontal: ScrollBar {
+            objectName: "stage-window-list-scroll-bar"
+            parent: windowList.parent
+            anchors.left: windowList.left
+            anchors.right: windowList.right
+            anchors.bottom: windowList.bottom
+            anchors.leftMargin: Design.Metrics.focusOffset
+            anchors.rightMargin: Design.Metrics.focusOffset
+            anchors.bottomMargin: -Design.Metrics.focusOffset
+            visible: windowList.visible && policy !== ScrollBar.AlwaysOff
+        }
         // A horizontal strip should respond to the usual vertical wheel too;
         // otherwise a mouse wheel appears to do nothing unless the user finds
         // the tiny scrollbar handle.

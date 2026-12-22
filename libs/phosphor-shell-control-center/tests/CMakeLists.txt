@@ -41,6 +41,9 @@ target_link_libraries(test_phosphor_shell_control_center
         PhosphorThemeQml
         PhosphorThemeQmlplugin
 )
+if(TARGET PhosphorDesignQmlplugin)
+    target_link_libraries(test_phosphor_shell_control_center PRIVATE PhosphorDesignQmlplugin)
+endif()
 
 add_test(
     NAME test_phosphor_shell_control_center

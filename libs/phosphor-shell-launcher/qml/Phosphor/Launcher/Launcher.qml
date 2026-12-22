@@ -555,6 +555,7 @@ FocusScope {
         }
     }
     component ProviderLabel: ShellButton {
+        id: providerLabel
         property bool selected: false
         implicitHeight: 28
         implicitWidth: label.implicitWidth + 22
@@ -562,6 +563,13 @@ FocusScope {
         background: Rectangle {
             radius: 7
             color: parent.highlighted || parent.hovered ? Appearance.card : "transparent"
+            // This background replaces the one of ShellButton: it takes its
+            // focus ring along.
+            FocusRing {
+                objectName: "provider-focus-ring"
+                control: providerLabel
+                controlRadius: parent.radius
+            }
         }
         contentItem: Text {
             id: label

@@ -177,6 +177,8 @@ private Q_SLOTS:
                                             "        property string selectedScreen: \"\"\n"
                                             "        property bool linked: true\n"
                                             "        property string page: \"\"\n"
+                                            "        property var screens: []\n"
+                                            "        property bool desktopPreview: false\n"
                                             "    }\n"
                                             "}\n"));
         QVERIFY(page);

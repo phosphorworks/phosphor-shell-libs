@@ -303,6 +303,44 @@ TestCase {
         nav.forceActiveFocus();
         verify(!ring.visible, "no ring when the focus comes back");
         verify(titles.itemAtIndex(1).selected);
+        // Tab is the keyboard: the navigator is a Tab stop, and the cursor
+        // shows its ring when Tab gives the focus back.
+        other.forceActiveFocus();
+        keyClick(Qt.Key_Tab);
+        verify(nav.activeFocus, "Tab reaches the navigator");
+        verify(ring.visible, "the cursor shows its ring after Tab");
+    }
+    // The navigator is a Tab stop, so a screen reader names it: a list of
+    // windows that tells the title of the selected window.
+    function test_theNavigatorIsANamedListForAScreenReader() {
+        const map = populate(3);
+        const nav = createTemporaryObject(navigatorComponent, testCase, {
+            map: map
+        });
+        waitForRendering(nav);
+        compare(nav.Accessible.role, Accessible.List);
+        compare(nav.Accessible.name, "Windows");
+        nav.select(1);
+        compare(nav.Accessible.description, "Document 1");
+    }
+    // The keyboard cursor stays when its window goes while the navigator has
+    // the focus: the next window takes the cursor and its ring.
+    function test_theCursorStaysWhenItsWindowGoes() {
+        const map = populate(4);
+        const nav = createTemporaryObject(navigatorComponent, testCase, {
+            map: map
+        });
+        waitForRendering(nav);
+        const titles = findChild(nav, "windowTitles");
+        const shownRings = () => FocusChecks.itemsUnder(titles, node => node.objectName === "card-focus-ring" && node.visible).length;
+        nav.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Down);
+        tryCompare(nav, "selectedId", "w1");
+        tryVerify(() => shownRings() === 1, 2000, "the cursor shows its ring");
+        map.windows = map.windows.filter(w => w.windowId !== "w1");
+        verify(nav.activeFocus);
+        tryVerify(() => nav.selectedIndex >= 0 && nav.selectedId !== "w1");
+        tryVerify(() => shownRings() === 1, 2000, "one card shows the ring after its window goes");
     }
     // The room of the ring is part of the size of the card, and not of the
     // card that decides its layout.

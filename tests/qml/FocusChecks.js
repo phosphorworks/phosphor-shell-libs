@@ -40,10 +40,13 @@ function stateKeepsItsBorder(tc, control, background, stateColor) {
     tc.verify(!rings[0].visible);
     control.forceActiveFocus(Qt.TabFocusReason);
     tc.verify(control.visualFocus);
-    // A Behavior on the border has time to run.
-    tc.wait(400);
-    tc.verify(nearColor(background.border.color, before), "the focus changed the state border to " + background.border.color);
-    tc.compare(background.border.width, width, "the focus changed the width of the state border");
+    // A Behavior on the border would show a value between the two at some
+    // frame: look at the border for a second, not once after a fixed time.
+    for (let i = 0; i < 20; ++i) {
+        tc.verify(nearColor(background.border.color, before), "the focus changed the state border to " + background.border.color);
+        tc.compare(background.border.width, width, "the focus changed the width of the state border");
+        tc.wait(50);
+    }
     tc.verify(rings[0].visible);
     tc.verify(rings[0].x < 0, "the ring is outside the control");
 }

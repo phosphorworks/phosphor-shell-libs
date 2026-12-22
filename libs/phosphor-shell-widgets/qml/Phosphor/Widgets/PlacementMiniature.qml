@@ -27,19 +27,23 @@
 // shared by a snapping layout and a tiling result is handed over, never
 // redrawn. `morphing` is true while any edge is entering or releasing.
 //
-// Cell states: focused (the focused window) = an edge and a 2 px core
-// line along the top in the text role (Appearance.text), a state of the
-// window and not keyboard focus, so it shows on a cell of any hue; the
-// cursor of the arrow keys (keyboard focus) = 2 px of the ground (`ground`)
-// and then 2 px in the focus role inside the cell, because a cell is too
-// small for a ring outside it and a hue can be the focus color; hovered =
-// +10 % lightness, edge at 100 %; pressed = fill at 55 %; urgent = 1 px of
-// the ground and then a danger edge pulsing 0.4 → 1.0 at 1.2 s (steady under
-// reduced motion), because a hue can be the danger color; a drag's target = an
-// edge in the target role (Spectrum.target); a tab drop = an accent edge
-// and two tab segments in the accent and the target. Labels (the app
-// icon, or the title's first letter) draw only with `labels: true`, the
-// expanded height.
+// Cell states:
+// - Focused (the focused window): an edge and a 2 px core line along the
+//   top in the text role (Appearance.text). It is a state of the window and
+//   not keyboard focus, so it shows on a cell of any hue.
+// - The cursor of the arrow keys (keyboard focus): 2 px of the ground
+//   (`ground`) and then 2 px in the focus role inside the cell. A cell is
+//   too small for a ring outside it, and a hue can be the focus color.
+// - Hovered: +10 % lightness, and the edge at 100 %.
+// - Pressed: the fill at 55 %.
+// - Urgent: 1 px of the ground and then a danger edge that pulses from 0.4
+//   to 1.0 in 1.2 s (steady under reduced motion). A hue can be the danger
+//   color.
+// - The target of a drag: an edge in the target role (Spectrum.target).
+// - A tab drop: an accent edge and two tab segments in the accent and the
+//   target.
+// Labels (the app icon, or the first letter of the title) draw only with
+// `labels: true`, the expanded height.
 //
 // Interactions, with `interactive: true`, are reported as signals and the
 // host routes each through the model so nothing bypasses the mode router:
@@ -537,7 +541,7 @@ Item {
             // The resting hue edge is the edge layer's; the fill carries
             // only the state signals and the hover lift.
             // The cursor and the urgent state start with an inset of the
-            // ground; their own edges are the rectangles below.
+            // ground. Their own edges are the rectangles below.
             border.width: root.separatedCells || _dropTarget || _selected || urgent || focused || _hovered ? (_tabDropTarget || _selected ? 2 : 1) : 0
             border.color: _tabDropTarget ? Appearance.accent : _dropTarget ? Spectrum.target : _selected && !_cursorFits ? Appearance.focus : _selected || urgent ? root.ground : focused ? Qt.alpha(Appearance.text, 0.9) : _lit
             transformOrigin: Item.Center

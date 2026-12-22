@@ -20,6 +20,10 @@ FocusScope {
     property var cancelTask: null
     default property alias content: body.data
     signal backRequested
+    // The focus reason of the last back request: Qt.TabFocusReason after a
+    // key, else Qt.OtherFocusReason. The host gives the focus back with it,
+    // so a ring shows only after a key.
+    property int backReason: Qt.OtherFocusReason
     signal closeRequested
     implicitWidth: panelWidth
     implicitHeight: header.implicitHeight + (Appearance.compact ? 32 : 36) + 28 + Math.min(body.implicitHeight + 2 * bodyPadding, maxBodyHeight) + footer.implicitHeight + 2
@@ -41,14 +45,17 @@ FocusScope {
             }
         }
     }
-    function goBack(): void {
+    function goBack(reason: int): void {
         if (root.cancelTask)
             root.cancelTask();
+        root.backReason = reason;
         root.backRequested();
     }
     Keys.onEscapePressed: event => {
-        if (!root.cancelTask || !root.cancelTask())
+        if (!root.cancelTask || !root.cancelTask()) {
+            root.backReason = Qt.TabFocusReason;
             root.backRequested();
+        }
         event.accepted = true;
     }
     Component.onCompleted: back.forceActiveFocus()
@@ -86,7 +93,33 @@ FocusScope {
                 objectName: "detailBack"
                 iconName: "go-previous-symbolic"
                 label: qsTr("Back to quick settings")
-                onClicked: root.goBack()
+                // True when a key pressed the button last, false after a
+                // pointer press. The reason of the back request comes from
+                // the press, not from the reason of the focus: the page gives
+                // the button its focus with no key, and Tab can give it the
+                // focus before a click.
+                property bool keyPress: false
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Space)
+                        back.keyPress = true;
+                }
+                // A Button clicks for Space only. Return and Enter go back
+                // here, as on the back button of a detail panel.
+                Keys.onReturnPressed: event => back._goBackFromKey(event)
+                Keys.onEnterPressed: event => back._goBackFromKey(event)
+                function _goBackFromKey(event: var): void {
+                    if (!event.isAutoRepeat)
+                        root.goBack(Qt.TabFocusReason);
+                    event.accepted = true;
+                }
+                PointHandler {
+                    acceptedButtons: Qt.AllButtons
+                    onActiveChanged: {
+                        if (active)
+                            back.keyPress = false;
+                    }
+                }
+                onClicked: root.goBack(back.keyPress ? Qt.TabFocusReason : Qt.OtherFocusReason)
             }
             ColumnLayout {
                 Layout.fillWidth: true

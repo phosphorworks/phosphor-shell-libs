@@ -265,6 +265,20 @@ TestCase {
         compare(t.results.providerFilter, "", "All clears it again");
     }
 
+    // A provider pill has a background of its own, and keeps the focus ring
+    // of a ShellButton: Tab shows it outside the pill, a click does not.
+    function test_aProviderPillShowsKeyboardFocus() {
+        const t = makeLauncher();
+        const pill = findChild(t.launcher, "providerPills").children[1];
+        const ring = findChild(pill, "provider-focus-ring");
+        verify(ring !== null, "the pill has a focus ring");
+        mouseClick(pill);
+        verify(!ring.visible, "no ring after a click");
+        pill.forceActiveFocus(Qt.TabFocusReason);
+        verify(ring.visible, "Tab shows the ring");
+        verify(ring.x < 0, "the ring is outside the pill");
+    }
+
     function test_escape_dismisses() {
         const t = makeLauncher();
         const dismissed = createTemporaryObject(spyComp, testCase, {

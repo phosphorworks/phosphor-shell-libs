@@ -97,7 +97,7 @@ Column {
                 color: Appearance.text
                 FocusRing {
                     control: volume
-                    controlRadius: width / 2
+                    controlRadius: parent.radius
                 }
             }
         }
