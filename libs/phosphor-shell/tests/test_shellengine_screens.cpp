@@ -115,6 +115,20 @@ Item {
 }
 )";
 
+constexpr auto kRaisedShell = R"(
+import QtQuick
+import Phosphor.Shell
+
+Item {
+    PanelWindow {
+        objectName: "bar"
+        edge: PanelWindow.Top
+        thickness: 30
+        raised: testState.open
+    }
+}
+)";
+
 // What the unmapped shell binds `mapped` to. The panel has no surface, so the
 // test cannot reach it through a window and drives it from here.
 class TestState : public QObject
@@ -238,6 +252,8 @@ private Q_SLOTS:
     void aLatePanelInsideAMaterializedPanelGetsItsSurface();
     void aWaitingPanelWarnsOnce();
     void thePanelsOfALostOutputHideAtOnceAndComeBackWithIt();
+    void aRaisedPanelStacksOnTheOverlayLayerAndKeepsItsZone_data();
+    void aRaisedPanelStacksOnTheOverlayLayerAndKeepsItsZone();
 };
 
 void TestShellEngineScreens::aModeChangeKeepsTheEngineAndResizesThePanels_data()
@@ -753,5 +769,48 @@ void TestShellEngineScreens::thePanelsOfALostOutputHideAtOnceAndComeBackWithIt()
     QCOMPARE(rig.transport.m_attachCount, 2);
 }
 
+void TestShellEngineScreens::aRaisedPanelStacksOnTheOverlayLayerAndKeepsItsZone_data()
+{
+    QTest::addColumn<bool>("raisedAtLoad");
+    QTest::newRow("raised later") << false;
+    QTest::newRow("raised at load") << true;
+}
+
+void TestShellEngineScreens::aRaisedPanelStacksOnTheOverlayLayerAndKeepsItsZone()
+{
+    QFETCH(bool, raisedAtLoad);
+
+    QScreen* const screen = QGuiApplication::screens().at(0);
+    Rig rig;
+    rig.screens.setScreens({screen});
+    rig.state.setOpen(raisedAtLoad);
+    QVERIFY(rig.load(kRaisedShell));
+
+    const QList<PanelWindow*> panels = materializedPanels(QStringLiteral("bar"));
+    QCOMPARE(panels.size(), 1);
+    const QPointer<PanelWindow> panel = panels.front();
+    QCOMPARE(rig.transport.m_attachCount, 1);
+    auto* const handle = rig.transport.m_lastHandle;
+    QVERIFY(handle);
+    // The surface attaches on the layer the panel rests on, with that layer's zone.
+    QCOMPARE(rig.transport.m_lastArgs.layer, PhosphorLayer::Layer::Top);
+    QCOMPARE(rig.transport.m_lastArgs.exclusiveZone, 30);
+    const int zoneBefore = handle->m_exclusiveZone;
+
+    if (!raisedAtLoad) {
+        rig.state.setOpen(true);
+    }
+    QCOMPARE(panel->stackingLayer(), PanelWindow::LayerOverlay);
+    QCOMPARE(handle->m_layer, PhosphorLayer::Layer::Overlay);
+    QCOMPARE(handle->m_exclusiveZone, zoneBefore);
+
+    rig.state.setOpen(false);
+    QCOMPARE(panel->stackingLayer(), PanelWindow::LayerTop);
+    QCOMPARE(handle->m_layer, PhosphorLayer::Layer::Top);
+    QCOMPARE(handle->m_exclusiveZone, zoneBefore);
+    QCOMPARE(rig.transport.m_attachCount, 1);
+}
+
 QTEST_MAIN(TestShellEngineScreens)
+
 #include "test_shellengine_screens.moc"

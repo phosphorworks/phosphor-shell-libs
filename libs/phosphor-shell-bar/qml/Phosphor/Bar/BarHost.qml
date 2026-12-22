@@ -21,6 +21,11 @@ PanelWindow {
     focus: true
     edge: Appearance.bottom ? PanelWindow.Bottom : PanelWindow.Top
     panelLayer: PanelWindow.LayerTop
+    // The band rests on the Top layer, under fullscreen windows. A drawer, an
+    // OSD or a toast must show over a fullscreen window, so the surface moves
+    // to the Overlay layer while the body is open or still closing. It keeps
+    // its exclusive zone, so no window moves.
+    raised: panel._shellBodyOpen || shellBody.drawerHeight > 0.5
     // Reserve the floating band and its inset, keeping tiled windows clear.
     thickness: Tokens.bar_thickness
     alignment: PanelWindow.Fill

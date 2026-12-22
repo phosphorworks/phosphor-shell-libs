@@ -13,6 +13,7 @@
 import QtQuick
 import QtTest
 import Phosphor.Bar
+import Phosphor.Shell
 
 TestCase {
     id: testCase
@@ -368,5 +369,35 @@ TestCase {
         verify(host);
         host.paneOpen = true;
         compare(host._focusAtOpen, "", "no map means nothing to latch, not a crash");
+    }
+
+    // A drawer, an OSD or a toast shares the surface of the band. The surface
+    // rests on the Top layer, and it rises to the Overlay layer while the body
+    // shows, so that a fullscreen window does not cover the drawer.
+    function test_the_bar_rises_while_its_body_shows() {
+        const host = makeHost().host;
+        host.width = 1280;
+        host.height = 720;
+        compare(host.panelLayer, PanelWindow.LayerTop);
+        verify(!host.raised, "a closed bar rests on the Top layer");
+
+        host.drawerInteractive = false;
+        host.drawerKeyboard = false;
+        host.drawerDismissOnOutsideClick = false;
+        host.drawerId = "osd";
+        host.drawerAnchor = "controlcenter";
+        host.drawerContent = sampleDrawerComp;
+        verify(host.raised, "an OSD with no keyboard raises the bar");
+
+        host.drawerContent = null;
+        host.drawerId = "";
+        tryVerify(() => !host.raised, 3000, "the bar goes back to the Top layer once the body has closed");
+
+        host._overflowOpen = true;
+        verify(host.raised, "the overflow menu raises the bar");
+        host._overflowOpen = false;
+        tryVerify(() => !host.raised, 3000, "the bar goes back to the Top layer once the overflow menu has closed");
+        host.mapPaneOpen = true;
+        verify(host.raised, "the map pane raises the bar");
     }
 }

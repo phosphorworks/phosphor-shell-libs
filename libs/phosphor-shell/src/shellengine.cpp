@@ -792,6 +792,21 @@ PanelGeometry panelGeometry(const PanelWindow& window, QSize screenSize)
     return {anchors, layerMargins, panelSize};
 }
 
+PhosphorLayer::Layer toRoleLayer(PanelWindow::Layer layer)
+{
+    switch (layer) {
+    case PanelWindow::LayerBackground:
+        return PhosphorLayer::Layer::Background;
+    case PanelWindow::LayerBottom:
+        return PhosphorLayer::Layer::Bottom;
+    case PanelWindow::LayerTop:
+        return PhosphorLayer::Layer::Top;
+    case PanelWindow::LayerOverlay:
+        return PhosphorLayer::Layer::Overlay;
+    }
+    return PhosphorLayer::Layer::Top;
+}
+
 int panelExclusiveZone(const PanelWindow& window, bool warn)
 {
     const PanelWindow* const panel = &window;
@@ -901,20 +916,9 @@ ShellEngine::MaterializeResult ShellEngine::materializePanel(PanelWindow* panel,
     };
     role = role.withKeyboard(panelKeyboard());
 
-    switch (panel->panelLayer()) {
-    case PanelWindow::LayerBackground:
-        role = role.withLayer(PhosphorLayer::Layer::Background);
-        break;
-    case PanelWindow::LayerBottom:
-        role = role.withLayer(PhosphorLayer::Layer::Bottom);
-        break;
-    case PanelWindow::LayerTop:
-        role = role.withLayer(PhosphorLayer::Layer::Top);
-        break;
-    case PanelWindow::LayerOverlay:
-        role = role.withLayer(PhosphorLayer::Layer::Overlay);
-        break;
-    }
+    // The role takes the layer the panel rests on. A raised panel moves to
+    // the Overlay layer once its surface is shown (see raised below).
+    role = role.withLayer(toRoleLayer(panel->panelLayer()));
 
     role = role.withExclusiveZone(panelExclusiveZone(*panel, /*warn=*/true));
 
@@ -1013,6 +1017,27 @@ ShellEngine::MaterializeResult ShellEngine::materializePanel(PanelWindow* panel,
         connect(panel, &PanelWindow::keyboardFocusChanged, surface, [surface, panelKeyboard] {
             surface->setKeyboardInteractivity(panelKeyboard());
         });
+        // A raised panel stacks on the Overlay layer and keeps the exclusive
+        // zone of the layer it rests on, so the role stays on that layer and
+        // only the live surface moves. A panel can change `raised` before its
+        // surface attaches, while the surface has no handle yet, so the layer
+        // is sent again when the surface reaches Shown.
+        const auto applyStackingLayer = [surface, panelGuard = QPointer<PanelWindow>(panel)] {
+            PhosphorLayer::ITransportHandle* const handle = surface->transport();
+            if (handle && panelGuard) {
+                handle->setLayer(toRoleLayer(panelGuard->stackingLayer()));
+            }
+        };
+        connect(panel, &PanelWindow::raisedChanged, surface, applyStackingLayer);
+        connect(surface, &PhosphorLayer::Surface::stateChanged, surface,
+                [applyStackingLayer](PhosphorLayer::Surface::State state) {
+                    if (state == PhosphorLayer::Surface::State::Shown) {
+                        applyStackingLayer();
+                    }
+                });
+        if (panel->raised()) {
+            applyStackingLayer();
+        }
         m_surfaces.emplace_back(std::move(ownedSurface));
         // What this panel reserved, for reservedMarginsFor(). The zone
         // recorded is the Role's, i.e. what was actually advertised —
