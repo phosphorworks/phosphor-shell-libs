@@ -173,7 +173,7 @@ void StatusNotifierHost::Private::connectToWatcher()
 
     watcher = new StatusNotifierWatcher(q);
     qCInfo(lcSniHost) << "watcher owner?" << watcher->isServiceOwner()
-                      << "(if false, another shell (likely plasma) is the canonical watcher)";
+                      << "(if false, another shell owns the canonical watcher)";
 
     if (watcher->isServiceOwner()) {
         QObject::connect(watcher, &StatusNotifierWatcher::StatusNotifierItemRegistered, q, [this](const QString& c) {

@@ -14,7 +14,7 @@
 
 // Freedesktop XDG Icon Theme Specification (0.13) file lookup.
 // Searches active and fallback icon themes plus pixmaps directories without a
-// KDE platform theme. Call on the GUI thread because it reads QIcon theme names.
+// platform icon theme. Call on the GUI thread because it reads QIcon theme names.
 class XdgIconLookup
 {
 public:

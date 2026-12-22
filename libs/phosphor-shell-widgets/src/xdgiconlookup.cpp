@@ -615,8 +615,6 @@ void XdgIconLookup::ensureThemeChainLocked()
     }
     seedThemes.push_back(QStringLiteral("hicolor"));
     seedThemes.push_back(QStringLiteral("Adwaita"));
-    seedThemes.push_back(QStringLiteral("breeze"));
-    seedThemes.push_back(QStringLiteral("breeze-dark"));
 
     std::unordered_set<QString> visited;
     for (const QString& root : seedThemes) {

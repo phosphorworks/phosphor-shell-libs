@@ -104,8 +104,7 @@ let
     ]
   );
 
-  # phosphor-libs at the pinned commit, with the optional parts that the tree
-  # built here: KGlobalAccel (phosphor-shortcuts).
+  # phosphor-libs at the pinned commit.
   phosphorLibs = callPackage ./phosphor-libs.nix {
     src = phosphorLibsArchive.path;
     # The pinned commit.

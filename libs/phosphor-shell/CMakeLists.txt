@@ -55,9 +55,6 @@ endif()
 if(NOT TARGET PhosphorRendering::PhosphorRendering)
     find_package(PhosphorRendering CONFIG REQUIRED)
 endif()
-if(NOT TARGET PhosphorShaders::PhosphorShaders)
-    find_package(PhosphorShaders CONFIG REQUIRED)
-endif()
 if(NOT TARGET PhosphorWayland::PhosphorWayland)
     find_package(PhosphorWayland CONFIG REQUIRED)
 endif()
@@ -238,7 +235,6 @@ target_link_libraries(PhosphorShell
         # placementmapparser test failed in CI while a warm local tree passed.
         PhosphorProtocol::PhosphorProtocol
         PhosphorRendering::PhosphorRendering
-        PhosphorShaders::PhosphorShaders
         PhosphorWayland::PhosphorWayland
     PRIVATE
         # PlacementMap: JSON zone keys and D-Bus for the placement engine's

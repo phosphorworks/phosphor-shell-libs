@@ -110,8 +110,8 @@ The tests need no `polkitd`.
 - **Wraps polkit-qt privately.** `PolkitAgent` is a plain `QObject`. The `PolkitQt1::Agent::Listener` that it
   subclasses is in the `.cpp`. polkit-qt6 is a private link, so consumers do not include or link it.
 - **Registration is explicit.** `registerAgent()` makes the object the agent of the session. The constructor has no
-  side effects. Only one agent serves a session. When the agent of the desktop (KDE / GNOME) already holds it, the
-  registration fails and the object stays inert (`registered() == false`).
+  side effects. Only one agent serves a session. When another desktop agent already holds it, the registration fails
+  and the object stays inert (`registered() == false`).
 - **Show the request, never the secret.** The response of the user goes directly into
   `Agent::Session::setResponse`. The library never stores, logs or echoes it.
 - **Dependency injection for tests.** The agent takes an injectable session id and object path. Thus the tests

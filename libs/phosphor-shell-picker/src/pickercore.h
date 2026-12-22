@@ -19,10 +19,6 @@ namespace PhosphorShellPicker::PickerCore {
 // constructing a QFileInfo or allocating on the heap.
 [[nodiscard]] bool isImageFileName(QStringView fileName) noexcept;
 
-// Parses the first "<width>x<height>" resolution token in baseName and returns
-// width * height, or 0 if no valid resolution token is present.
-[[nodiscard]] int64_t parseResolutionArea(QStringView baseName) noexcept;
-
 // Checks whether name matches ^[a-z][a-z0-9_]{0,63}$ without a regex engine.
 [[nodiscard]] bool isValidPaletteTokenName(QStringView name) noexcept;
 

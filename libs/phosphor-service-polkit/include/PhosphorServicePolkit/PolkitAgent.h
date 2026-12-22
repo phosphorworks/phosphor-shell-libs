@@ -42,7 +42,7 @@ class AuthenticationSession;
  * Registration is explicit (`registerAgent()`), not done in the constructor:
  * becoming the session's agent intercepts every authentication, so it is an
  * opt-in step a shell or the CLI demo takes deliberately. Exactly one agent
- * serves a session, so when the desktop's agent (KDE / GNOME) already holds it
+ * serves a session, so when another desktop agent already holds it,
  * `registerAgent()` fails and the object stays inert (`registered() == false`),
  * mirroring the name-conflict-is-inert shape of `phosphor-service-notifications`.
  *

@@ -7,15 +7,12 @@
 //     alpha.png            plain file
 //     Beta.JPG             plain file, suffix case ignored
 //     notes.txt            not an image
-//     Empty/               a directory that is not a package
-//     Nightbloom/          a Plasma package: two renditions, metadata.json
-//       metadata.json
-//       contents/images/1920x1080.png
-//       contents/images/3840x2160.png
+//     Empty/               a subdirectory, ignored by the flat scan
 
 #include <PhosphorShellPicker/WallpaperCandidates.h>
 
 #include <QDir>
+#include <QFile>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -47,30 +44,26 @@ private Q_SLOTS:
         QVERIFY(!WallpaperCandidates::isImageFile(QStringLiteral("noext")));
     }
 
-    void scanFindsFilesThenPackages()
+    void scanFindsPlainImageFilesOnly()
     {
         const QList<Candidate> found = WallpaperCandidates::scanDirectory(fixtures());
-        QCOMPARE(found.size(), 3);
+        QCOMPARE(found.size(), 2);
         QCOMPARE(found[0].name, QStringLiteral("alpha"));
         QCOMPARE(found[0].source, QStringLiteral("file"));
         QCOMPARE(found[1].name, QStringLiteral("Beta"));
-        QCOMPARE(found[2].name, QStringLiteral("Nightbloom Package"));
-        QCOMPARE(found[2].source, QStringLiteral("package"));
-        QVERIFY(found[2].path.endsWith(QStringLiteral("/Nightbloom/contents/images/3840x2160.png")));
+        QCOMPARE(found[1].source, QStringLiteral("file"));
     }
 
-    void packagePicksTheLargestRendition()
+    void scanIgnoresSubdirectories()
     {
-        const QString image =
-            WallpaperCandidates::packageImage(QDir(fixtures()).filePath(QStringLiteral("Nightbloom")));
-        QVERIFY(image.endsWith(QStringLiteral("3840x2160.png")));
-        QVERIFY(WallpaperCandidates::packageImage(QDir(fixtures()).filePath(QStringLiteral("Empty"))).isEmpty());
-    }
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        QVERIFY(QDir(root.path()).mkpath(QStringLiteral("nested/contents/images")));
+        QFile nestedImage(root.filePath(QStringLiteral("nested/contents/images/3840x2160.png")));
+        QVERIFY(nestedImage.open(QIODevice::WriteOnly));
+        nestedImage.close();
 
-    void packageNameFallsBackToTheDirectory()
-    {
-        QCOMPARE(WallpaperCandidates::packageName(QDir(fixtures()).filePath(QStringLiteral("Empty"))),
-                 QStringLiteral("Empty"));
+        QVERIFY(WallpaperCandidates::scanDirectory(root.path()).isEmpty());
     }
 
     void scanOfMissingDirectoryIsEmpty()
@@ -88,12 +81,11 @@ private Q_SLOTS:
         QSignalSpy changed(&candidates, &WallpaperCandidates::candidatesChanged);
         candidates.rescan();
         QCOMPARE(changed.count(), 1);
-        QCOMPARE(candidates.count(), 3);
+        QCOMPARE(candidates.count(), 2);
         const QVariantList list = candidates.candidates();
         QCOMPARE(list[0].toMap().value(QStringLiteral("source")).toString(), QStringLiteral("current"));
         QCOMPARE(list[0].toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Beta"));
         QCOMPARE(list[1].toMap().value(QStringLiteral("name")).toString(), QStringLiteral("alpha"));
-        QCOMPARE(list[2].toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Nightbloom Package"));
 
         // An identical rescan is silent.
         candidates.rescan();
@@ -106,7 +98,7 @@ private Q_SLOTS:
         candidates.setDirectories({fixtures()});
         candidates.setCurrentPath(QStringLiteral("/nonexistent/wallpaper.png"));
         candidates.rescan();
-        QCOMPARE(candidates.count(), 3);
+        QCOMPARE(candidates.count(), 2);
         QCOMPARE(candidates.candidates()[0].toMap().value(QStringLiteral("source")).toString(), QStringLiteral("file"));
     }
 
@@ -121,7 +113,7 @@ private Q_SLOTS:
         WallpaperCandidates candidates;
         candidates.setDirectories({second.path(), fixtures()});
         candidates.rescan();
-        QCOMPARE(candidates.count(), 4);
+        QCOMPARE(candidates.count(), 3);
         QCOMPARE(candidates.candidates()[0].toMap().value(QStringLiteral("name")).toString(), QStringLiteral("zeta"));
     }
 };

@@ -118,10 +118,9 @@ class PHOSPHORSHELL_EXPORT PanelWindow : public QQuickItem
     Q_PROPERTY(Alignment alignment READ alignment WRITE setAlignment NOTIFY alignmentChanged)
     Q_PROPERTY(int panelLength READ panelLength WRITE setPanelLength NOTIFY panelLengthChanged)
     Q_PROPERTY(QMargins margins READ margins WRITE setMargins NOTIFY marginsChanged)
-    // Layer-shell keyboard_interactivity. Default `None` matches what
-    // Plasma's panel ships with: panels grab pointer events for their
-    // own widgets but never keyboard focus from other windows. Clicking
-    // a tray icon shouldn't steal focus from the user's terminal /
+    // Layer-shell keyboard_interactivity. Default `None` matches standard
+    // panel behavior: panels grab pointer events for their own widgets but
+    // never keyboard focus from other windows. Clicking a tray icon shouldn't steal focus from the user's terminal /
     // editor / browser. Set to `OnDemand` when the panel hosts an
     // input field (search launcher etc.) that needs key events; set
     // to `Exclusive` for shell-modal surfaces like a lock screen.

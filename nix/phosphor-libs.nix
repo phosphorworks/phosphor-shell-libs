@@ -50,8 +50,6 @@ stdenv.mkDerivation {
     wayland
     # Qt declares QVulkanInstance only with the Vulkan headers present.
     vulkan-headers
-    # An optional lookup, so phosphor-shortcuts builds its KGlobalAccel code.
-    kdePackages.kglobalaccel
   ];
 
   # Libraries, and one program in bin/, phosphor-mcp-ipc, which needs no Qt

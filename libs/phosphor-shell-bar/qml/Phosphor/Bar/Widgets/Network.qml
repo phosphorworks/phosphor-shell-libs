@@ -67,10 +67,8 @@ BarWidget {
         if (!root.online && !root.limited)
             return "network-offline";
         if (root.cellular)
-            // "network-modem" is the generic freedesktop name a theme
-            // actually ships; breeze has only the parameterized
-            // network-mobile-<level> family, so that name resolves to
-            // nothing and falls back to the unknown-icon glyph.
+            // Use the generic freedesktop network-modem name so standard icon
+            // themes resolve a glyph without level suffixes.
             return "network-modem";
         if (root.wireless)
             return "network-wireless";

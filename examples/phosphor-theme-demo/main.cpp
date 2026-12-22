@@ -38,14 +38,9 @@ int main(int argc, char* argv[])
     QCoreApplication::setOrganizationName(QStringLiteral("Phosphor"));
     QCoreApplication::setApplicationName(QStringLiteral("phosphor"));
 
-    // Pin QtQuick.Controls to its Basic style. On KDE, the system-wide
-    // Breeze QtQuick.Controls style ships an `ApplicationWindow` /
-    // `ScrollView` chrome path that null-derefs on `palette` access in
-    // some Qt6 versions ("qrc:/qt/qml/org/kde/breeze/impl/ButtonBackground.qml
-    // TypeError"). The demo doesn't theme through QtQuick.Controls, every
-    // colored surface binds to Theme.* directly, so an unstyled "Basic"
-    // base both silences the Breeze noise and keeps the chrome out of
-    // our token-driven retint path.
+    // Pin QtQuick.Controls to the Basic style. The demo themes every surface
+    // through Theme.* tokens directly, so Basic keeps system widget chrome out
+    // of the token-driven retint path.
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     QQmlApplicationEngine engine;

@@ -82,10 +82,9 @@ private:
     void acceptHost(const QString& service, const QString& sender);
 
     QDBusServiceWatcher* m_busWatcher;
-    /// Separate watcher for the org.kde.StatusNotifierWatcher well-known
-    /// name. When we boot as a passive watcher (Plasma owned the name)
-    /// and the prior owner later exits, this fires so we can promote
-    /// ourselves rather than leaving the tray broken.
+    /// Separate watcher for the org.kde.StatusNotifierWatcher well-known name.
+    /// When another shell owns the name at startup, this service starts passive.
+    /// When that owner exits, this watcher promotes us so the tray keeps working.
     QDBusServiceWatcher* m_ownershipWatcher = nullptr;
     bool m_serviceOwner = false;
 

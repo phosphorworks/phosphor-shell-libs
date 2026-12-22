@@ -21,6 +21,7 @@
 #include <QQuickImageResponse>
 #include <QQuickTextureFactory>
 #include <QQuickWindow>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QUrl>
@@ -255,7 +256,7 @@ private Q_SLOTS:
         m_origThemeName = QIcon::themeName();
         m_origFallbackThemeName = QIcon::fallbackThemeName();
 
-        // Simulate an isolated environment with NO KDE platform theme active.
+        // Simulate an isolated environment with no platform icon theme active.
         QIcon::setThemeName(QString());
         QIcon::setFallbackThemeName(QString());
         const QByteArray emptyHome = (root + QStringLiteral("/empty-home")).toUtf8();
@@ -594,6 +595,49 @@ private Q_SLOTS:
 
         QCOMPARE(icon.status(), ThemeIcon::Ready);
         QCOMPARE(icon.renderedImage().pixelColor(12, 12), QColor(0x33, 0xAA, 0x66, 0xFF));
+    }
+
+    void testFallbackDoesNotHardcodeBreeze()
+    {
+        const QString root = m_tempDir.path();
+        const auto writeTheme = [&root](const QString& themeName, const QString& iconName, const QColor& color) {
+            const QString themeDir = root + QStringLiteral("/icons/") + themeName;
+            const QByteArray index = QByteArrayLiteral("[Icon Theme]\nName=") + themeName.toUtf8()
+                + QByteArrayLiteral("\nDirectories=48x48/apps\n\n[48x48/apps]\nSize=48\nType=Fixed\n");
+            return writeTextFile(themeDir + QStringLiteral("/index.theme"), index)
+                && writeSolidPng(themeDir + QStringLiteral("/48x48/apps/") + iconName + QStringLiteral(".png"),
+                                 QSize(48, 48), color);
+        };
+
+        QVERIFY(
+            writeTheme(QStringLiteral("breeze"), QStringLiteral("test-breeze-only"), QColor(0x11, 0x22, 0x33, 0xFF)));
+        QVERIFY(writeTheme(QStringLiteral("breeze-dark"), QStringLiteral("test-breeze-dark-only"),
+                           QColor(0x22, 0x33, 0x44, 0xFF)));
+        QVERIFY(
+            writeTheme(QStringLiteral("Adwaita"), QStringLiteral("test-adwaita-only"), QColor(0x33, 0x44, 0x55, 0xFF)));
+
+        auto restore = qScopeGuard([] {
+            QIcon::setThemeName(QString());
+            QIcon::setFallbackThemeName(QString());
+            XdgIconLookup::instance().clearCache();
+        });
+
+        QIcon::setThemeName(QString());
+        QIcon::setFallbackThemeName(QString());
+        XdgIconLookup::instance().clearCache();
+
+        QVERIFY(XdgIconLookup::instance().resolveIconPath(QStringLiteral("test-breeze-only"), 48, 1).isEmpty());
+        QVERIFY(XdgIconLookup::instance().resolveIconPath(QStringLiteral("test-breeze-dark-only"), 48, 1).isEmpty());
+        QVERIFY(XdgIconLookup::instance()
+                    .resolveIconPath(QStringLiteral("test-adwaita-only"), 48, 1)
+                    .endsWith(QLatin1String("/Adwaita/48x48/apps/test-adwaita-only.png")));
+
+        // An explicitly configured fallback theme still resolves.
+        QIcon::setFallbackThemeName(QStringLiteral("breeze"));
+        XdgIconLookup::instance().clearCache();
+        QVERIFY(XdgIconLookup::instance()
+                    .resolveIconPath(QStringLiteral("test-breeze-only"), 48, 1)
+                    .endsWith(QLatin1String("/breeze/48x48/apps/test-breeze-only.png")));
     }
 
 private:

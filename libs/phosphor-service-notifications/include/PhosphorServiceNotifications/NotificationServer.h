@@ -29,7 +29,7 @@ class NotificationModel;
  * This library OWNS the well-known name `org.freedesktop.Notifications` and
  * answers it: it is the notification daemon, not a client of one. Because
  * exactly one process may own the name, a notification daemon already running
- * (dunst / mako / Plasma) is a hard conflict, surfaced as `nameAcquired() ==
+ * (such as dunst or mako) is a hard conflict, surfaced as `nameAcquired() ==
  * false` rather than a degraded backend. The server then stays inert.
  *
  * Core notification state lives in the QObject-free `NotificationStore` (dense

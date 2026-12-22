@@ -2,14 +2,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // WallpaperService as the shell's own wallpaper store: the per-screen map
-// and its all-screens entry, the transient preview layered over it, the
-// persistence across instances, and the one-time seed from the previous
-// desktop that happens only while the store is empty. The store is a file
-// in a temporary directory, so nothing touches the developer's config.
+// and its all-screens entry, the transient preview layered over it, and
+// persistence across instances. The store is a file in a temporary
+// directory, so nothing touches the developer's config.
 
 #include <PhosphorShell/WallpaperService.h>
-
-#include <PhosphorShaders/IWallpaperProvider.h>
 
 #include <QDir>
 #include <QFile>
@@ -23,28 +20,6 @@
 #include <memory>
 
 using PhosphorShell::WallpaperService;
-
-// The seed source, with its calls counted through a pointer the test keeps
-// (the service owns the provider and drops it after the seed).
-class FakeProvider : public PhosphorShaders::IWallpaperProvider
-{
-public:
-    FakeProvider(QString path, int* calls)
-        : m_path(std::move(path))
-        , m_calls(calls)
-    {
-    }
-
-    QString wallpaperPath() override
-    {
-        ++*m_calls;
-        return m_path;
-    }
-
-private:
-    QString m_path;
-    int* m_calls;
-};
 
 class TestWallpaperService : public QObject
 {
@@ -70,16 +45,17 @@ private Q_SLOTS:
         QCOMPARE(service->effectiveFit(QStringLiteral("DP-1")), QStringLiteral("fill"));
     }
     void init();
-    void seedsFromTheDesktopOnlyWhileEmpty();
+    void startsEmptyAndReloadsPersistedStore();
     void setPathPerScreenAndForAll();
     void previewLayersOverTheStoreUntilCleared();
     void rejectsWhatItCannotDraw();
     void pathIsDeterministicWithOnlyPerScreenEntries();
     void loadsTheImage();
+    void clearingAppearanceOnEmptyStoreClearsLoadedImage();
     void withoutAStorePathNothingIsSaved();
 
 private:
-    std::unique_ptr<WallpaperService> make(const QString& seed);
+    std::unique_ptr<WallpaperService> make(const QString& initialPath = QString());
     QJsonObject storedWallpapers() const;
 
     std::unique_ptr<QTemporaryDir> m_dir;
@@ -87,7 +63,6 @@ private:
     QString m_alpha;
     QString m_beta;
     QString m_notes;
-    int m_seedCalls = 0;
 };
 
 void TestWallpaperService::init()
@@ -95,7 +70,6 @@ void TestWallpaperService::init()
     m_dir = std::make_unique<QTemporaryDir>();
     QVERIFY(m_dir->isValid());
     m_store = QDir(m_dir->path()).filePath(QStringLiteral("config/shell/wallpaper.json"));
-    m_seedCalls = 0;
 
     QImage image(4, 4, QImage::Format_RGBA8888);
     image.fill(Qt::red);
@@ -111,9 +85,13 @@ void TestWallpaperService::init()
     notes.close();
 }
 
-std::unique_ptr<WallpaperService> TestWallpaperService::make(const QString& seed)
+std::unique_ptr<WallpaperService> TestWallpaperService::make(const QString& initialPath)
 {
-    return std::make_unique<WallpaperService>(m_store, std::make_unique<FakeProvider>(seed, &m_seedCalls));
+    auto service = std::make_unique<WallpaperService>(m_store);
+    if (!initialPath.isEmpty()) {
+        service->setPath(initialPath);
+    }
+    return service;
 }
 
 QJsonObject TestWallpaperService::storedWallpapers() const
@@ -125,34 +103,28 @@ QJsonObject TestWallpaperService::storedWallpapers() const
     return QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("wallpapers")).toObject();
 }
 
-void TestWallpaperService::seedsFromTheDesktopOnlyWhileEmpty()
+void TestWallpaperService::startsEmptyAndReloadsPersistedStore()
 {
     QVERIFY(!QFile::exists(m_store));
     {
-        auto service = make(m_alpha);
-        QCOMPARE(m_seedCalls, 1);
+        auto service = make();
+        QVERIFY(service->path().isEmpty());
+        QVERIFY(service->configuredPath(QStringLiteral("DP-1")).isEmpty());
+        QVERIFY(!QFile::exists(m_store));
+
+        QVERIFY(service->setPath(m_alpha));
         QCOMPARE(service->path(), m_alpha);
         QCOMPARE(service->configuredPath(QStringLiteral("DP-1")), m_alpha);
     }
-    // The seed is persisted, under the all-screens key, in the store the
-    // service was given, its directory created on the way.
+    // The entry is persisted under the all-screens key in the store, its
+    // directory created on the way.
     QCOMPARE(storedWallpapers().value(QString()).toString(), m_alpha);
 
-    // A populated store is authoritative: the desktop is never asked again,
-    // even when it would now answer differently.
+    // A second instance reads the populated store back.
     {
-        auto service = make(m_beta);
-        QCOMPARE(m_seedCalls, 1);
+        auto service = make();
         QCOMPARE(service->path(), m_alpha);
-    }
-
-    // A seed that points at nothing drawable leaves the store empty rather
-    // than persisting a path the surface cannot load.
-    QVERIFY(QFile::remove(m_store));
-    {
-        auto service = make(m_notes);
-        QVERIFY(service->path().isEmpty());
-        QVERIFY(!QFile::exists(m_store));
+        QCOMPARE(service->configuredPath(QStringLiteral("DP-1")), m_alpha);
     }
 }
 
@@ -178,7 +150,7 @@ void TestWallpaperService::setPathPerScreenAndForAll()
     QVERIFY(service->setPath(m_beta, QStringLiteral("DP-1")));
     QCOMPARE(effective.count(), 1);
 
-    // Persisted, and readable by a second instance without a seed.
+    // Persisted, and readable by a second instance.
     QCOMPARE(storedWallpapers().value(QStringLiteral("DP-1")).toString(), m_beta);
     {
         auto again = make(QString());
@@ -251,8 +223,8 @@ void TestWallpaperService::rejectsWhatItCannotDraw()
 
 void TestWallpaperService::pathIsDeterministicWithOnlyPerScreenEntries()
 {
-    // No seed and no all-screens entry: `path` is the first per-screen
-    // entry by name, not whichever the hash yields.
+    // With only per-screen entries and no all-screens entry, `path` is the
+    // first per-screen entry by name, not whichever the hash yields.
     auto service = make(QString());
     QVERIFY(service->path().isEmpty());
     QVERIFY(service->setPath(m_beta, QStringLiteral("DP-2")));
@@ -275,10 +247,33 @@ void TestWallpaperService::loadsTheImage()
     QCOMPARE(service->image().pixelColor(0, 0), QColor(Qt::blue));
 }
 
+void TestWallpaperService::clearingAppearanceOnEmptyStoreClearsLoadedImage()
+{
+    auto service = make();
+    QVERIFY(service->path().isEmpty());
+    QVERIFY(!service->isAvailable());
+
+    service->setAppearance(
+        {{QString(), QVariantMap{{QStringLiteral("path"), m_alpha}, {QStringLiteral("fit"), QStringLiteral("fill")}}}});
+    QCOMPARE(service->path(), m_alpha);
+    QTRY_VERIFY(service->isAvailable());
+    QVERIFY(!service->image().isNull());
+
+    QSignalSpy pathSpy(service.get(), &WallpaperService::pathChanged);
+    QSignalSpy imageSpy(service.get(), &WallpaperService::imageChanged);
+    service->setAppearance({});
+    QVERIFY(service->path().isEmpty());
+    QVERIFY(!service->isAvailable());
+    QVERIFY(service->image().isNull());
+    QCOMPARE(pathSpy.count(), 1);
+    QCOMPARE(imageSpy.count(), 1);
+}
+
 void TestWallpaperService::withoutAStorePathNothingIsSaved()
 {
-    WallpaperService service(QString(), std::make_unique<FakeProvider>(m_alpha, &m_seedCalls));
+    WallpaperService service(QString{});
     QVERIFY(service.storePath().isEmpty());
+    QVERIFY(service.setPath(m_alpha));
     QCOMPARE(service.path(), m_alpha);
     QVERIFY(service.setPath(m_beta, QStringLiteral("DP-1")));
     QCOMPARE(service.effectivePath(QStringLiteral("DP-1")), m_beta);

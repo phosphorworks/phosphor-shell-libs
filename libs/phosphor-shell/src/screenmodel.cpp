@@ -45,8 +45,8 @@ ScreenModel::ScreenModel(PhosphorLayer::IScreenProvider* provider, QObject* pare
 
     connect(notifier, &PhosphorLayer::ScreenProviderNotifier::screensChanged, this, &ScreenModel::onScreensChanged);
     // The provider's screensChanged signal fires for set / geometry changes
-    // but not for a primary-screen swap on the same set. KDE allows changing
-    // primary at runtime. We listen to the provider's primaryChanged
+    // but not for a primary-screen swap on the same set. Compositors allow
+    // changing the primary output at runtime. We listen to the provider's primaryChanged
     // signal (rather than qGuiApp directly) so a custom IScreenProvider
     // implementation whose `primary()` diverges from qGuiApp — e.g. a
     // virtual-screen provider with focused-monitor primary policy — gets
@@ -143,9 +143,9 @@ QList<QSize> ScreenModel::currentSizes() const
 void ScreenModel::onPrimaryScreenChanged()
 {
     // Emit dataChanged for IsPrimaryRole across the whole model. Cheap —
-    // primary changes are rare (user-initiated KCM action), and a targeted
-    // scan to find old/new primary indices would still re-evaluate the
-    // same N bindings.
+    // primary changes are rare (user-initiated display configuration change),
+    // and a targeted scan to find old/new primary indices would still
+    // re-evaluate the same N bindings.
     if (m_screens.isEmpty()) {
         return;
     }

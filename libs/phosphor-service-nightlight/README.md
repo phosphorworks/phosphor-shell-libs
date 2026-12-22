@@ -79,7 +79,7 @@ headless output and the release on exit. To set ramps on an output that accepts 
   `available` until `refresh()`.
 - **Availability.** `available` is true when the compositor offers `zwlr_gamma_control_manager_v1` and at least one
   output has not refused. The night light does not take the outputs before the first enable, so it learns of a
-  refusal only then. KWin does not offer the protocol, so the night light is unavailable on KWin.
+  refusal only then. On a compositor that does not offer the protocol, the night light stays unavailable.
 - **Color.** `whitePoint()` integrates Planck's law over the CIE 1931 2° observer (the multi-lobe Gaussian fit of
   Wyman, Sloan and Shirley, JCGT 2(2), 2013). It converts XYZ to linear sRGB (IEC 61966-2-1) and divides by the
   same value at 6500 K. Thus 6500 K does not change the screen, and the curve is continuous on both sides of it.

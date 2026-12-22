@@ -49,10 +49,9 @@ StatusNotifierWatcher::StatusNotifierWatcher(QObject* parent)
     // the adaptor be a child of the object it adapts.
     new StatusNotifierWatcherAdaptor(this);
 
-    // Watch for the canonical watcher name being released. If we boot
-    // as a passive watcher (Plasma owned it) and Plasma later exits,
-    // this fires so we can promote ourselves rather than leaving the
-    // tray broken with no canonical watcher on the bus.
+    // Watch for the canonical watcher name being released. We may boot in
+    // passive mode when another shell owns the name. When that owner exits,
+    // this watcher promotes us so the tray keeps working.
     m_ownershipWatcher =
         new QDBusServiceWatcher(kWatcherServiceName(), bus, QDBusServiceWatcher::WatchForUnregistration, this);
     connect(m_ownershipWatcher, &QDBusServiceWatcher::serviceUnregistered, this,
@@ -89,10 +88,9 @@ bool StatusNotifierWatcher::tryClaimOwnership()
         return false;
     }
 
-    // Try to claim the well-known name. If someone else already owns
-    // it, fall back to passive mode: the host will register with the
-    // existing watcher and ignore us. Don't queue or replace: Plasma
-    // and other shells already use NoQueue here too.
+    // Try to claim the well-known name. If another process already owns it,
+    // fall back to passive mode so the host registers with the existing watcher.
+    // Do not queue or replace. Other shells use NoQueue here too.
     const auto reply =
         bus.interface()->registerService(kWatcherServiceName(), QDBusConnectionInterface::DontQueueService,
                                          QDBusConnectionInterface::DontAllowReplacement);
