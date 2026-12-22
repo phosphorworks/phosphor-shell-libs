@@ -74,3 +74,53 @@ target_link_libraries(test_phosphorservicenightlight_benchmark
     PRIVATE Qt6::Test PhosphorServiceNightLight::PhosphorServiceNightLight
 )
 _phosphorservicenightlight_register(test_phosphorservicenightlight_benchmark)
+
+# WaylandGammaBackend against an in-process libwayland server over a socket
+# pair: wl_output v4 binding, metadata/done handling, wl_output_release on
+# v3/v4 removal and teardown, and v1/v2 destroy fallback.
+find_package(Wayland REQUIRED COMPONENTS Client Server)
+find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
+set(_nl_test_gen_dir ${CMAKE_CURRENT_BINARY_DIR}/generated-protocols)
+file(MAKE_DIRECTORY ${_nl_test_gen_dir})
+add_custom_command(
+    OUTPUT ${_nl_test_gen_dir}/wlr-gamma-control-unstable-v1-server-protocol.h
+           ${_nl_test_gen_dir}/wlr-gamma-control-unstable-v1-protocol.c
+    COMMAND ${WAYLAND_SCANNER} server-header
+            ${CMAKE_CURRENT_SOURCE_DIR}/../protocols/wlr-gamma-control-unstable-v1.xml
+            ${_nl_test_gen_dir}/wlr-gamma-control-unstable-v1-server-protocol.h
+    COMMAND ${WAYLAND_SCANNER} private-code
+            ${CMAKE_CURRENT_SOURCE_DIR}/../protocols/wlr-gamma-control-unstable-v1.xml
+            ${_nl_test_gen_dir}/wlr-gamma-control-unstable-v1-protocol.c
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../protocols/wlr-gamma-control-unstable-v1.xml
+    COMMENT "PhosphorServiceNightLight tests: generating wlr-gamma-control server code"
+)
+
+add_library(phosphorservicenightlight_test_gamma_server STATIC
+    ${_nl_test_gen_dir}/wlr-gamma-control-unstable-v1-server-protocol.h
+    ${_nl_test_gen_dir}/wlr-gamma-control-unstable-v1-protocol.c
+)
+set_target_properties(phosphorservicenightlight_test_gamma_server PROPERTIES UNITY_BUILD OFF AUTOMOC OFF)
+target_include_directories(phosphorservicenightlight_test_gamma_server PUBLIC ${_nl_test_gen_dir})
+target_link_libraries(phosphorservicenightlight_test_gamma_server PUBLIC Wayland::Server)
+
+add_executable(test_phosphorservicenightlight_waylandgammabackend
+    test_waylandgammabackend.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/waylandgammabackend.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/waylandgammabackend.h
+)
+set_target_properties(test_phosphorservicenightlight_waylandgammabackend PROPERTIES UNITY_BUILD OFF)
+target_include_directories(test_phosphorservicenightlight_waylandgammabackend PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src
+    ${CMAKE_CURRENT_BINARY_DIR}/../generated-protocols
+)
+target_link_libraries(test_phosphorservicenightlight_waylandgammabackend
+    PRIVATE
+        Qt6::Test
+        Qt6::Gui
+        PhosphorServiceNightLight::PhosphorServiceNightLight
+        phosphorservicenightlight_test_gamma_server
+        Wayland::Client
+)
+add_dependencies(test_phosphorservicenightlight_waylandgammabackend PhosphorServiceNightLight)
+_phosphorservicenightlight_register(test_phosphorservicenightlight_waylandgammabackend)
+set_tests_properties(test_phosphorservicenightlight_waylandgammabackend PROPERTIES TIMEOUT 30)

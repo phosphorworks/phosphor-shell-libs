@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorShell/PopupWindow.h>
+#include "popupwindow_p.h"
 
 #include <QLoggingCategory>
 #include <QQuickWindow>
@@ -33,7 +34,10 @@ constexpr uint kConstraintAdjustAll = 0xF;
 // "bind it ourselves rather than reach into Qt's private state"
 // approach because Qt's xdg-shell module headers aren't exported.
 //
-// Bind version 6 — matches quickshell's pick. Reposition needs ≥3.
+// Targets xdg_wm_base v7 (wayland-protocols 1.46+ / 1.50), clamped to the
+// version compiled into Qt's xdg_wm_base interface table so builds against
+// Qt with an older bundled xdg-shell.xml never warn at runtime. Reposition
+// needs >= 3.
 class XdgWmBaseExt : public QWaylandClientExtensionTemplate<XdgWmBaseExt>, public QtWayland::xdg_wm_base
 {
 public:
@@ -45,7 +49,8 @@ public:
 
 private:
     XdgWmBaseExt()
-        : QWaylandClientExtensionTemplate(6)
+        : QWaylandClientExtensionTemplate(PhosphorShell::detail::negotiatedXdgWmBaseVersion(
+              QtWayland::xdg_wm_base::interface() ? QtWayland::xdg_wm_base::interface()->version : 0))
     {
         initialize();
     }

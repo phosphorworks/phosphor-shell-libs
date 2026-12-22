@@ -27,17 +27,38 @@ namespace PhosphorServiceNightLight {
 namespace {
 
 constexpr uint32_t kMaxGammaSize = 65536u;
+constexpr uint32_t kMaxOutputVersion = 4u;
 
-void destroyOutput(wl_output* output)
+void destroyOutput(wl_output* output, uint32_t boundVersion)
 {
     if (!output) {
         return;
     }
-    if (wl_output_get_version(output) >= WL_OUTPUT_RELEASE_SINCE_VERSION) {
+    wl_proxy_set_user_data(reinterpret_cast<wl_proxy*>(output), nullptr);
+    const uint32_t effectiveVersion = std::min(boundVersion, wl_output_get_version(output));
+    if (effectiveVersion >= WL_OUTPUT_RELEASE_SINCE_VERSION) {
         wl_output_release(output);
     } else {
         wl_output_destroy(output);
     }
+}
+
+constexpr wl_output_listener makeOutputListener(void (*onGeometry)(void*, wl_output*, int32_t, int32_t, int32_t,
+                                                                   int32_t, int32_t, const char*, const char*, int32_t),
+                                                void (*onMode)(void*, wl_output*, uint32_t, int32_t, int32_t, int32_t),
+                                                void (*onDone)(void*, wl_output*),
+                                                void (*onScale)(void*, wl_output*, int32_t),
+                                                void (*onName)(void*, wl_output*, const char*),
+                                                void (*onDescription)(void*, wl_output*, const char*))
+{
+    wl_output_listener listener{};
+    listener.geometry = onGeometry;
+    listener.mode = onMode;
+    listener.done = onDone;
+    listener.scale = onScale;
+    listener.name = onName;
+    listener.description = onDescription;
+    return listener;
 }
 
 // Writes all of @p bytes to a new sealed memfd, rewound to its start. Returns
@@ -84,7 +105,12 @@ struct WaylandGammaBackend::Listeners
             return;
         }
         if (std::strcmp(interface, wl_output_interface.name) == 0) {
-            const uint32_t bindVersion = std::min<uint32_t>(version, WL_OUTPUT_RELEASE_SINCE_VERSION);
+            for (const auto& existing : self->m_outputs) {
+                if (existing->name == name) {
+                    return;
+                }
+            }
+            const uint32_t bindVersion = std::min<uint32_t>(version, kMaxOutputVersion);
             auto* wlOutput =
                 static_cast<wl_output*>(wl_registry_bind(registry, name, &wl_output_interface, bindVersion));
             if (!wlOutput) {
@@ -93,13 +119,15 @@ struct WaylandGammaBackend::Listeners
             auto output = std::make_unique<Output>();
             output->backend = self;
             output->name = name;
+            output->boundVersion = bindVersion;
             output->output = wlOutput;
+            wl_output_add_listener(wlOutput, &Listeners::output, output.get());
             Output& added = *output;
             self->m_outputs.push_back(std::move(output));
             if (self->m_active) {
                 self->acquire(added);
-                self->flush();
             }
+            self->flush();
             self->updateAvailable();
         } else if (std::strcmp(interface, zwlr_gamma_control_manager_v1_interface.name) == 0 && !self->m_manager) {
             const uint32_t bindVersion = std::min<uint32_t>(version, 1u);
@@ -135,12 +163,66 @@ struct WaylandGammaBackend::Listeners
                 continue;
             }
             self->release(**it);
-            destroyOutput((*it)->output);
+            destroyOutput((*it)->output, (*it)->boundVersion);
+            (*it)->output = nullptr;
             self->m_outputs.erase(it);
             self->flush();
             self->updateAvailable();
             return;
         }
+    }
+
+    static void outputGeometry(void*, wl_output*, int32_t, int32_t, int32_t, int32_t, int32_t, const char*, const char*,
+                               int32_t)
+    {
+    }
+
+    static void outputMode(void*, wl_output*, uint32_t, int32_t, int32_t, int32_t)
+    {
+    }
+
+    static void outputDone(void* data, wl_output* wlOutput)
+    {
+        auto* output = static_cast<Output*>(data);
+        if (!output || output->output != wlOutput) {
+            return;
+        }
+        output->outputName = output->pendingOutputName;
+        output->description = output->pendingDescription;
+        output->doneReceived = true;
+    }
+
+    static void outputScale(void*, wl_output*, int32_t)
+    {
+    }
+
+    static void outputName(void* data, wl_output* wlOutput, const char* name)
+    {
+        auto* output = static_cast<Output*>(data);
+        if (!output || output->output != wlOutput) {
+            return;
+        }
+        output->pendingOutputName = name ? QString::fromUtf8(name) : QString();
+    }
+
+    static void outputDescription(void* data, wl_output* wlOutput, const char* description)
+    {
+        auto* output = static_cast<Output*>(data);
+        if (!output || output->output != wlOutput) {
+            return;
+        }
+        output->pendingDescription = description ? QString::fromUtf8(description) : QString();
+    }
+
+    static QString outputLabel(const Output& output)
+    {
+        if (!output.outputName.isEmpty()) {
+            return output.outputName;
+        }
+        if (!output.pendingOutputName.isEmpty()) {
+            return output.pendingOutputName;
+        }
+        return QString::number(output.name);
     }
 
     static void gammaSize(void* data, zwlr_gamma_control_v1* control, uint32_t size)
@@ -149,7 +231,7 @@ struct WaylandGammaBackend::Listeners
         if (!output || output->control != control) {
             return;
         }
-        qCDebug(lcNightLightWayland) << "Output" << output->name << "has gamma ramps of" << size << "entries";
+        qCDebug(lcNightLightWayland) << "Output" << outputLabel(*output) << "has gamma ramps of" << size << "entries";
         if (size < 2 || size > kMaxGammaSize) {
             // Reject outputs without usable ramps or an out-of-range table size.
             output->backend->fail(*output);
@@ -174,6 +256,9 @@ struct WaylandGammaBackend::Listeners
         .global_remove = globalRemove,
     };
 
+    static constexpr wl_output_listener output =
+        makeOutputListener(&outputGeometry, &outputMode, &outputDone, &outputScale, &outputName, &outputDescription);
+
     static constexpr zwlr_gamma_control_v1_listener control = {
         .gamma_size = gammaSize,
         .failed = failed,
@@ -186,11 +271,35 @@ WaylandGammaBackend::WaylandGammaBackend(QObject* parent)
     // qGuiApp is a plain cast; under a QCoreApplication it is not a QGuiApplication.
     auto* gui = qobject_cast<QGuiApplication*>(QCoreApplication::instance());
     auto* wayland = gui ? gui->nativeInterface<QNativeInterface::QWaylandApplication>() : nullptr;
-    m_display = wayland ? wayland->display() : nullptr;
-    if (!m_display) {
+    wl_display* display = wayland ? wayland->display() : nullptr;
+    if (!display) {
         qCDebug(lcNightLightWayland) << "Not a Wayland session; night light has no outputs to control";
         return;
     }
+    attachDisplay(display);
+    if (!m_display) {
+        return;
+    }
+    // The display goes with the platform integration, which QGuiApplication
+    // deletes after it emits destroyed(). A backend that outlives the
+    // application lets go of its objects here, while the connection is open.
+    connect(gui, &QObject::destroyed, this, [this] {
+        teardown();
+    });
+}
+
+WaylandGammaBackend::WaylandGammaBackend(wl_display* display, QObject* parent)
+    : GammaBackend(parent)
+{
+    attachDisplay(display);
+}
+
+void WaylandGammaBackend::attachDisplay(wl_display* display)
+{
+    if (!display) {
+        return;
+    }
+    m_display = display;
     m_registry = wl_display_get_registry(m_display);
     if (!m_registry) {
         qCWarning(lcNightLightWayland) << "Could not obtain the Wayland registry";
@@ -199,12 +308,22 @@ WaylandGammaBackend::WaylandGammaBackend(QObject* parent)
     }
     wl_registry_add_listener(m_registry, &Listeners::registry, this);
     flush();
-    // The display goes with the platform integration, which QGuiApplication
-    // deletes after it emits destroyed(). A backend that outlives the
-    // application lets go of its objects here, while the connection is open.
-    connect(gui, &QObject::destroyed, this, [this] {
-        teardown();
-    });
+}
+
+std::vector<WaylandGammaBackend::OutputInfo> WaylandGammaBackend::outputs() const
+{
+    std::vector<OutputInfo> result;
+    result.reserve(m_outputs.size());
+    for (const auto& output : m_outputs) {
+        result.push_back(OutputInfo{
+            .registryName = output->name,
+            .boundVersion = output->boundVersion,
+            .name = output->outputName,
+            .description = output->description,
+            .done = output->doneReceived,
+        });
+    }
+    return result;
 }
 
 WaylandGammaBackend::~WaylandGammaBackend()
@@ -310,7 +429,7 @@ void WaylandGammaBackend::apply(Output& output)
 
 void WaylandGammaBackend::fail(Output& output)
 {
-    qCInfo(lcNightLightWayland) << "The compositor refused gamma control of output" << output.name
+    qCInfo(lcNightLightWayland) << "The compositor refused gamma control of output" << Listeners::outputLabel(output)
                                 << "(another program may hold it, or the output has no gamma ramps)";
     release(output);
     output.failed = true;
@@ -339,7 +458,8 @@ void WaylandGammaBackend::teardown()
     }
     releaseManager();
     for (auto& output : m_outputs) {
-        destroyOutput(output->output);
+        destroyOutput(output->output, output->boundVersion);
+        output->output = nullptr;
     }
     m_outputs.clear();
     m_rampBuffer.clear();
