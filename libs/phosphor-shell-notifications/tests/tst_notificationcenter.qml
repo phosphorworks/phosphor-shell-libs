@@ -178,6 +178,15 @@ TestCase {
         compare(backend.dismissed, [4], "an open stack loses one card");
         button.clicked();
         compare(center.expandedGroups, []);
+
+        // A card that is open closes with its stack.
+        button.clicked();
+        let cardItem = findChild(center, "notificationTitle");
+        while (cardItem.expandable === undefined)
+            cardItem = cardItem.parent;
+        cardItem.expanded = true;
+        button.clicked();
+        verify(!cardItem.expanded);
         findChild(center, "dismissNotification").clicked();
         compare(backend.cleared, [4, 3, 2, 1]);
     }
