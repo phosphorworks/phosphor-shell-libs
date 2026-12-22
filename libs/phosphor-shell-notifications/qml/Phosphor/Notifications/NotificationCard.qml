@@ -31,6 +31,10 @@ FocusScope {
             result.push(source.get(i));
         return result;
     }
+    // Not the visibility of the button: the button is in the row that this shows.
+    readonly property bool expandable: previews && (message.truncated || expanded)
+    // A finger gives no hover, so a tap on the card shows its buttons.
+    property bool touched: false
     property double now: Date.now()
     readonly property string receivedTime: {
         if (!notification.timestamp)
@@ -59,6 +63,12 @@ FocusScope {
     Accessible.name: previews ? [notification.appName || "", notification.summary || "", notification.body || ""].join(", ") : qsTr("%1 notification. Preview hidden.").arg(notification.appName || "")
     HoverHandler {
         id: hover
+        // The press of a finger is no hover: the buttons would show under it.
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad | PointerDevice.Stylus
+    }
+    TapHandler {
+        acceptedDevices: PointerDevice.TouchScreen
+        onTapped: root.touched = true
     }
     Rectangle {
         anchors.fill: parent
@@ -132,7 +142,7 @@ FocusScope {
                 Layout.alignment: Qt.AlignTop
                 Layout.preferredWidth: Math.max(buttons.implicitWidth, stamp.implicitWidth)
                 Layout.preferredHeight: buttons.implicitHeight
-                readonly property bool shown: hover.hovered || markRead.visualFocus || dismiss.visualFocus
+                readonly property bool shown: hover.hovered || root.touched || markRead.visualFocus || dismiss.visualFocus
                 NotificationLabel {
                     id: stamp
                     anchors.right: parent.right
@@ -165,6 +175,13 @@ FocusScope {
                         text: qsTr("Dismiss notification")
                         onClicked: root.dismissRequested()
                     }
+                }
+                // Hidden buttons take no press.
+                MouseArea {
+                    anchors.fill: buttons
+                    enabled: !parent.shown
+                    visible: enabled
+                    onClicked: root.touched = true
                 }
             }
         }
@@ -200,7 +217,7 @@ FocusScope {
         Flow {
             Layout.fillWidth: true
             Layout.preferredHeight: implicitHeight
-            visible: root.previews && (root.actions.length > 0 || expand.visible)
+            visible: root.previews && (root.actions.length > 0 || root.expandable)
             spacing: Design.Metrics.space6
             Repeater {
                 model: root.previews ? root.actions : []
@@ -210,6 +227,7 @@ FocusScope {
                     objectName: modelData.key === "inline-reply" ? "notificationReplyAction" : "notificationAction"
                     width: Math.min(implicitWidth, parent.width)
                     text: label.replace(/&/g, "&&")
+                    font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
                     Accessible.name: label
                     onClicked: {
                         if (modelData.key === "inline-reply") {
@@ -225,7 +243,7 @@ FocusScope {
             Design.IconButton {
                 id: expand
                 objectName: "expandNotification"
-                visible: root.previews && (message.truncated || root.expanded)
+                visible: root.expandable
                 width: Design.Metrics.controlHeight
                 height: Design.Metrics.controlHeight
                 iconName: root.expanded ? "chevronUp" : "chevronDown"
@@ -241,6 +259,7 @@ FocusScope {
                 id: replyInput
                 objectName: "notificationReply"
                 Layout.fillWidth: true
+                font.pixelSize: Math.round(Design.Metrics.textRow * Appearance.textScale)
                 placeholderText: root.notification.replyPlaceholder || qsTr("Reply")
                 Accessible.name: qsTr("Reply to %1").arg(root.notification.appName || "")
                 onAccepted: submit.clicked()
@@ -254,6 +273,7 @@ FocusScope {
                 objectName: "sendNotificationReply"
                 readonly property string label: root.notification.replyLabel || qsTr("Send")
                 highlighted: true
+                font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
                 text: label.replace(/&/g, "&&")
                 Accessible.name: label
                 enabled: replyInput.text.trim().length > 0
