@@ -256,7 +256,7 @@ QVariantMap AppearanceStore::defaults()
         {QStringLiteral("media"), true},
         {QStringLiteral("notificationGrouping"), QStringLiteral("app")},
         {QStringLiteral("notificationPreviews"), true},
-        {QStringLiteral("lockLayout"), QStringLiteral("split")},
+        {QStringLiteral("lockLayout"), QStringLiteral("centered")},
         {QStringLiteral("lockMedia"), false},
         {QStringLiteral("lockNotifications"), true},
         {QStringLiteral("statsStyle"), QStringLiteral("numbers")},

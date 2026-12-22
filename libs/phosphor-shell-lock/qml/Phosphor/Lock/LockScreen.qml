@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtQuick.Controls
+import Phosphor.Design as Design
 import Phosphor.Theme
-import Phosphor.Widgets
 
 FocusScope {
     id: root
@@ -13,14 +13,13 @@ FocusScope {
     property var keyboard: null
     property var session: null
     property var player: null
-    property var spectrum: AudioSpectrum
     property string userName: ""
     property int notificationCount: 0
     property date now: new Date()
     readonly property bool centered: Appearance.lockLayout === "centered" || width < 1100
     readonly property bool showMedia: Appearance.lockMedia && player !== null
     readonly property bool showNotifications: Appearance.lockNotifications && notificationCount > 0
-    readonly property int edgeInset: width < 600 ? 20 : 48
+    readonly property int edgeInset: width < 600 ? 20 : Design.Metrics.pageMargin
     readonly property string clockText: Qt.formatTime(now, "HH:mm")
     focus: true
     clip: true
@@ -85,54 +84,15 @@ FocusScope {
                 easing: Motion.dismiss
             }
         }
-        Row {
-            x: root.edgeInset
-            y: 40
-            spacing: 14
-            PhosphorMark {
-                width: 42
-                height: 42
-            }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "PHOSPHOR"
-                color: Appearance.muted
-                font.family: Tokens.font_family_ui
-                font.pixelSize: Math.round((10) * Appearance.textScale)
-                font.letterSpacing: 3.5
-            }
-        }
-        Row {
-            readonly property var device: root.battery ? root.battery.displayDevice : null
-            anchors.right: parent.right
-            anchors.rightMargin: root.edgeInset
-            y: 51
-            visible: !!device && device.isPresent && Number.isFinite(device.percentage)
-            spacing: 8
-            ShellIcon {
-                width: 16
-                height: 16
-                source: "battery"
-                color: Appearance.muted
-            }
-            Text {
-                text: parent.device ? Math.round(parent.device.percentage) + "%" : ""
-                color: Appearance.muted
-                font.family: Tokens.font_family_ui
-                font.pixelSize: Math.round((11) * Appearance.textScale)
-            }
-        }
-        // The composition keeps the reference positions on a 1440 x 900 output.
-        // Short outputs scroll the central content, leaving power always reachable.
+        // Short outputs scroll the clock and the field, and the row at the
+        // bottom stays.
         Flickable {
             id: viewport
-            x: 0
-            y: 80
             width: parent.width
-            height: Math.max(1, parent.height - 170)
+            height: Math.max(1, parent.height - status.height - 2 * root.edgeInset)
             clip: true
             contentWidth: width
-            contentHeight: Math.max(height, Math.max(card.y + card.height, extras.y + extras.height) + 4)
+            contentHeight: Math.max(height, account.y + account.height + 4)
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {
                 policy: viewport.contentHeight > viewport.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
@@ -142,31 +102,27 @@ FocusScope {
                 objectName: "lockClock"
                 now: root.now
                 centered: root.centered
-                compact: root.centered && root.height < 720
-                timeSize: compact ? 56 : root.centered ? (root.height < 800 ? 80 : 116) : 154
-                width: root.centered ? Math.min(600, root.width - 40) : Math.min(600, root.width * .42)
-                x: root.centered ? (root.width - width) / 2 : root.width * .091667
-                y: root.centered ? Math.max(0, (root.height - 900) / 2 + (root.showMedia ? 82 : 134) - viewport.y) : Math.max(0, root.height * .325556 - viewport.y)
-            }
-            LockCard {
-                id: card
-                objectName: "lockCard"
-                controller: root.controller
-                decoration: root.decoration
-                keyboard: root.keyboard
-                userName: root.userName
-                width: Math.min(382, root.width - root.edgeInset * 2)
-                height: implicitHeight
-                x: root.centered ? (root.width - width) / 2 : Math.min(root.width - width - root.edgeInset, root.width * .618056)
-                y: root.centered ? clock.y + clock.height + (clock.compact ? 18 : root.showMedia ? 46 : 52) : Math.max(0, Math.min(root.height * .331111 - viewport.y, viewport.height - height - 8))
+                timeSize: root.height < 560 ? 56 : Design.Metrics.textDisplay
+                width: root.centered ? Math.min(600, root.width - 2 * root.edgeInset) : Math.min(600, root.width * 0.42)
+                x: root.centered ? (root.width - width) / 2 : root.width * 0.12
+                y: Math.max(Design.Metrics.space24, root.centered ? root.height / 2 - height - Design.Metrics.space16 : (root.height - height) / 2)
             }
             Column {
-                id: extras
-                objectName: "lockExtras"
-                width: Math.min(402, root.width - root.edgeInset * 2)
-                x: root.centered ? (root.width - width) / 2 : root.width * .097222
-                y: root.centered ? Math.max(card.y + card.height + 16, root.height - (root.showMedia ? 94 : 103) - viewport.y - height) : Math.max(clock.y + clock.height + 40, root.height - 138 - viewport.y - height)
-                spacing: root.centered ? 12 : 19
+                id: account
+                width: card.width
+                x: root.centered ? (root.width - width) / 2 : root.width * 0.88 - width
+                y: root.centered ? clock.y + clock.height + 2 * Design.Metrics.space16 : Math.max(Design.Metrics.space24, (root.height - card.height) / 2)
+                spacing: Design.Metrics.gapLoose
+                LockCard {
+                    id: card
+                    objectName: "lockCard"
+                    controller: root.controller
+                    decoration: root.decoration
+                    keyboard: root.keyboard
+                    userName: root.userName
+                    width: Math.min(implicitWidth, root.width - root.edgeInset * 2)
+                    height: implicitHeight
+                }
                 Loader {
                     active: root.showMedia
                     visible: active
@@ -174,55 +130,28 @@ FocusScope {
                     sourceComponent: LockMedia {
                         objectName: "lockMedia"
                         player: root.player
-                        spectrum: root.spectrum
-                    }
-                }
-                Row {
-                    objectName: "lockNotificationCount"
-                    visible: root.showNotifications
-                    x: root.centered ? (parent.width - width) / 2 : 0
-                    spacing: 13
-                    ShellIcon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 17
-                        height: 17
-                        source: "notifications"
-                        color: Appearance.muted
-                    }
-                    Column {
-                        spacing: 5
-                        Text {
-                            text: root.notificationCount === 1 ? qsTr("1 notification") : qsTr("%1 notifications").arg(root.notificationCount)
-                            color: Appearance.text
-                            font.family: Tokens.font_family_ui
-                            font.pixelSize: Math.round((11) * Appearance.textScale)
-                        }
-                        Text {
-                            text: qsTr("Content hidden while locked")
-                            color: Appearance.muted
-                            font.family: Tokens.font_family_ui
-                            font.pixelSize: Math.round((9) * Appearance.textScale)
-                        }
                     }
                 }
             }
         }
+        // The number only: the text of a notification does not show here.
         Row {
-            x: root.edgeInset
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 48
-            spacing: 8
-            ShellIcon {
-                width: 13
-                height: 13
-                source: viewport.contentHeight > viewport.height ? "go-down" : "object-locked"
-                color: Appearance.muted
+            objectName: "lockNotificationCount"
+            anchors.left: parent.left
+            anchors.leftMargin: root.edgeInset
+            anchors.verticalCenter: status.verticalCenter
+            visible: root.showNotifications
+            spacing: Design.Metrics.space8
+            Accessible.role: Accessible.StaticText
+            Accessible.name: root.notificationCount === 1 ? qsTr("1 notification") : qsTr("%1 notifications").arg(root.notificationCount)
+            Design.Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                name: "bell"
+                color: Design.Theme.muted
             }
-            Text {
-                text: viewport.contentHeight > viewport.height ? qsTr("Scroll for more") : qsTr("Your session stays here.")
-                color: Appearance.muted
-                font.family: Tokens.font_family_ui
-                font.pixelSize: Math.round((10) * Appearance.textScale)
+            Design.Badge {
+                anchors.verticalCenter: parent.verticalCenter
+                count: root.notificationCount
             }
         }
         MouseArea {
@@ -230,16 +159,65 @@ FocusScope {
             visible: power.open
             onClicked: power.close()
         }
-        LockPowerMenu {
-            id: power
-            objectName: "lockPower"
+        Row {
+            id: status
             anchors.right: parent.right
             anchors.rightMargin: root.edgeInset
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: 36
-            session: root.session
-            enabled: !root.controller || (!root.controller.authenticating && !root.controller.dismissing)
-            onClosed: root.focusPassword()
+            anchors.bottomMargin: root.edgeInset
+            spacing: root.width < 600 ? Design.Metrics.space12 : Design.Metrics.gapSection
+            // The active layout, read only: Wayland has no standard request
+            // to switch it.
+            Row {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: !!root.keyboard && root.keyboard.layoutName !== ""
+                spacing: Design.Metrics.space8
+                Design.Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "keyboard"
+                    color: Design.Theme.muted
+                }
+                LockValue {
+                    objectName: "lockKeyboard"
+                    text: root.keyboard ? root.keyboard.layoutName : ""
+                    Accessible.name: qsTr("Keyboard layout") + ": " + text
+                }
+            }
+            Row {
+                id: charge
+                objectName: "lockBattery"
+                readonly property var device: root.battery ? root.battery.displayDevice : null
+                readonly property int level: visible ? Math.round(device.percentage) : 0
+                // A battery that is almost empty is an error state.
+                readonly property bool low: visible && level < 15
+                anchors.verticalCenter: parent.verticalCenter
+                visible: !!device && device.isPresent && Number.isFinite(device.percentage)
+                spacing: Design.Metrics.space8
+                Design.Icon {
+                    objectName: "lockBatteryIcon"
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "battery"
+                    color: charge.low ? Design.Theme.danger : Design.Theme.muted
+                }
+                LockValue {
+                    text: charge.level + "%"
+                    Accessible.name: qsTr("Battery") + ": " + text
+                }
+            }
+            LockPowerMenu {
+                id: power
+                objectName: "lockPower"
+                anchors.verticalCenter: parent.verticalCenter
+                session: root.session
+                enabled: !root.controller || (!root.controller.authenticating && !root.controller.dismissing)
+                onClosed: root.focusPassword()
+            }
         }
+    }
+    component LockValue: Text {
+        anchors.verticalCenter: parent.verticalCenter
+        color: Design.Theme.muted
+        font.family: Design.Metrics.fontMono
+        font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
     }
 }

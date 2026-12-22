@@ -45,6 +45,9 @@ endif()
 if(NOT TARGET PhosphorShellWidgets::PhosphorShellWidgetsQml)
     find_package(PhosphorShellWidgets CONFIG QUIET)
 endif()
+if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
+    find_package(PhosphorDesign CONFIG QUIET)
+endif()
 
 qt_policy(SET QTP0001 NEW)
 
@@ -91,14 +94,21 @@ set(_phosphor_lock_qml_sources
 # qt_add_qml_module generates here.
 set_property(DIRECTORY APPEND PROPERTY COMPILE_OPTIONS "-Wno-missing-include-dirs")
 
+set(_phosphor_lock_import_paths)
+if(PhosphorDesign_STATIC_QML_IMPORT_PATH)
+    list(APPEND _phosphor_lock_import_paths IMPORT_PATH "${PhosphorDesign_STATIC_QML_IMPORT_PATH}")
+endif()
+
 qt_add_qml_module(PhosphorShellLockQml
     URI Phosphor.Lock
     VERSION 1.0
     STATIC
+    ${_phosphor_lock_import_paths}
     # DEPENDENCIES, never IMPORTS: IMPORTS injects a module's unqualified
     # type names into every file here, which can shadow the Phosphor.Theme
     # singleton. QtQuick.Effects ships with Qt6::Quick and resolves at runtime.
     DEPENDENCIES
+        Phosphor.Design
         Phosphor.Theme
         Phosphor.Widgets
         QtQuick.Effects
@@ -149,6 +159,12 @@ endif()
 if(TARGET PhosphorThemeQmlplugin)
     target_link_libraries(PhosphorShellLockQml PUBLIC PhosphorThemeQmlplugin)
 endif()
+if(TARGET PhosphorDesign::PhosphorDesignQml)
+    target_link_libraries(PhosphorShellLockQml PUBLIC PhosphorDesign::PhosphorDesignQml)
+endif()
+if(TARGET PhosphorDesignQmlplugin)
+    target_link_libraries(PhosphorShellLockQml PUBLIC PhosphorDesignQmlplugin)
+endif()
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Install
@@ -169,7 +185,7 @@ phosphor_shell_libs_install_qml_package(PhosphorShellLockQml
     PACKAGE PhosphorShellLock
     VERSION ${PHOSPHORSHELLLOCK_VERSION}
     QT_COMPONENTS Core Gui Qml Quick WaylandClient
-    PACKAGES PhosphorWayland PhosphorTheme PhosphorShellWidgets
+    PACKAGES PhosphorWayland PhosphorDesign PhosphorTheme PhosphorShellWidgets
     PKG_CONFIG XKBCOMMON=xkbcommon
 )
 

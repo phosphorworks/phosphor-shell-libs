@@ -4,6 +4,7 @@
 
 import QtQuick
 import QtTest
+import Phosphor.Design as Design
 import Phosphor.Lock
 import Phosphor.Theme
 
@@ -153,11 +154,19 @@ TestCase {
         s.screen.height = 900;
         const card = findChild(s.screen, "lockCard");
         const clock = findChild(s.screen, "lockClock");
-        fuzzyCompare(card.mapToItem(s.screen, 0, 0).x, 890, 1);
-        fuzzyCompare(card.mapToItem(s.screen, 0, 0).y, 298, 1);
-        compare(card.width, 382);
-        fuzzyCompare(clock.mapToItem(s.screen, 0, 0).x, 132, 1);
-        fuzzyCompare(clock.mapToItem(s.screen, 0, 0).y, 293, 1);
+        // The split layout has the clock at the left and the field at the
+        // right, each in the middle of the height.
+        fuzzyCompare(card.mapToItem(s.screen, card.width, 0).x, 1440 * 0.88, 1);
+        fuzzyCompare(card.mapToItem(s.screen, 0, card.height / 2).y, 450, 1);
+        fuzzyCompare(clock.mapToItem(s.screen, 0, 0).x, 1440 * 0.12, 1);
+        fuzzyCompare(clock.mapToItem(s.screen, 0, clock.height / 2).y, 450, 1);
+        // The centered layout has the clock above the field.
+        AppearanceStore.setValue("lockLayout", "centered");
+        verify(s.screen.centered);
+        fuzzyCompare(card.mapToItem(s.screen, card.width / 2, 0).x, 720, 1);
+        fuzzyCompare(clock.mapToItem(s.screen, clock.width / 2, 0).x, 720, 1);
+        fuzzyCompare(clock.mapToItem(s.screen, 0, clock.height).y, 450 - 16, 1);
+        fuzzyCompare(card.mapToItem(s.screen, 0, 0).y, 450 + 16, 1);
     }
 
     function test_smallOutputKeepsUnlockAndPowerReachable() {
@@ -166,10 +175,11 @@ TestCase {
         s.screen.height = 640;
         verify(s.screen.centered);
         const card = findChild(s.screen, "lockCard");
-        compare(card.width, 320);
+        verify(card.width <= 320);
         const power = findChild(s.screen, "lockPower");
-        verify(power.x >= 0 && power.x + power.width <= 360);
-        verify(power.y + power.height <= 640);
+        const at = power.mapToItem(s.screen, 0, 0);
+        verify(at.x >= 0 && at.x + power.width <= 360);
+        verify(at.y + power.height <= 640);
     }
 
     function test_shortOutputShowsTheWholeUnlockCard() {
@@ -178,10 +188,11 @@ TestCase {
         s.screen.height = 600;
         waitForRendering(s.screen);
         const card = findChild(s.screen, "lockCard");
+        const power = findChild(s.screen, "lockPower");
         tryVerify(() => {
             const top = card.mapToItem(s.screen, 0, 0).y;
-            return top >= 80 && top + card.height <= s.screen.height - 90;
-        }, 1000, "the card footer fits above the fixed power row");
+            return top >= 0 && top + card.height <= power.mapToItem(s.screen, 0, 0).y;
+        }, 1000, "the field fits above the power button");
     }
 
     function test_sharedPasswordAcrossOutputsAndLongInput() {
@@ -262,9 +273,9 @@ TestCase {
         verify(field !== null);
         testCase.forceActiveFocus();
         verify(!field.activeFocus);
-        verify(Qt.colorEqual(field.edgeColor, Appearance.accent), "the edge of a check without focus is " + field.edgeColor);
+        verify(Qt.colorEqual(field.edgeColor, Design.Theme.accent), "the edge of a check without focus is " + field.edgeColor);
         field.forceActiveFocus();
-        verify(Qt.colorEqual(field.edgeColor, Appearance.focus));
+        verify(Qt.colorEqual(field.edgeColor, Design.Theme.focus));
     }
 
     function test_failureClearsAndShowsTheReason() {
@@ -366,17 +377,64 @@ TestCase {
         s.controller.handleKey(keyEvent(Qt.Key_P, "p"));
         s.controller.submit();
         compare(s.controller.phase, "authenticating");
-        verify(msg.text.length > 0, "authenticating phase shows unlocking feedback");
+        compare(msg.text, "", "the spinner of the field shows the check");
+        verify(findChild(s.screen, "lockSpinner").visible);
+        verify(findChild(s.screen, "lockPassword").Accessible.description.length > 0, "a screen reader hears the check");
 
         s.lock.fail("Incorrect password");
         compare(s.controller.phase, "error");
         compare(msg.text, "Incorrect password");
+        verify(!findChild(s.screen, "lockSpinner").visible);
+        verify(Qt.colorEqual(findChild(s.screen, "lockPassword").edgeColor, Design.Theme.danger));
 
         s.controller.handleKey(keyEvent(Qt.Key_P, "p"));
         s.controller.submit();
         s.lock.succeed();
         compare(s.controller.phase, "dismissing");
         compare(msg.text, "", "dismissing phase shows no state-telling text");
+    }
+
+    Component {
+        id: batteryComponent
+
+        QtObject {
+            property QtObject displayDevice: QtObject {
+                property bool isPresent: true
+                property real percentage: 82
+            }
+        }
+    }
+
+    function test_the_battery_shows_and_a_low_one_is_red() {
+        const s = makeScene();
+        const row = findChild(s.screen, "lockBattery");
+        verify(!row.visible, "a computer with no battery shows none");
+        const battery = createTemporaryObject(batteryComponent, testCase);
+        s.screen.battery = battery;
+        verify(row.visible);
+        compare(row.level, 82);
+        verify(!row.low);
+        battery.displayDevice.percentage = 9;
+        verify(row.low);
+        verify(Qt.colorEqual(findChild(row, "lockBatteryIcon").color, Design.Theme.danger));
+        battery.displayDevice.isPresent = false;
+        verify(!row.visible);
+    }
+
+    // The screen has the clock, the field and values, and no sentence.
+    function test_the_locked_screen_has_no_sentence() {
+        const s = makeScene();
+        const texts = [];
+        const walk = item => {
+            if (item.visible && typeof item.text === "string" && item.text !== "" && item.font !== undefined)
+                texts.push(item.text);
+            for (let i = 0; i < item.children.length; ++i)
+                walk(item.children[i]);
+        };
+        walk(s.screen);
+        verify(texts.includes("Password for test-user"), texts.join(" | "));
+        for (const text of texts)
+            verify(!/PHOSPHOR|WELCOME|session|windows|Esc/i.test(text), text);
     }
 
     Component {

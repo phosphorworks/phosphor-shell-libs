@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtQuick.Layouts
+import Phosphor.Design as Design
 import Phosphor.Theme
-import Phosphor.Widgets
 
 Item {
     id: root
@@ -14,25 +14,25 @@ Item {
         {
             id: "suspend",
             label: qsTr("Sleep"),
-            icon: "system-suspend",
+            icon: "sleep",
             capability: "canSuspend"
         },
         {
             id: "hibernate",
             label: qsTr("Hibernate"),
-            icon: "drive-harddisk",
+            icon: "hibernate",
             capability: "canHibernate"
         },
         {
             id: "reboot",
             label: qsTr("Restart"),
-            icon: "system-reboot",
+            icon: "restart",
             capability: "canReboot"
         },
         {
             id: "powerOff",
             label: qsTr("Shut down"),
-            icon: "system-shutdown",
+            icon: "power",
             capability: "canPowerOff"
         }
     ]
@@ -63,113 +63,84 @@ Item {
     implicitHeight: trigger.implicitHeight
     onEnabledChanged: if (!enabled)
         close()
-    ShellButton {
+    Design.IconButton {
         id: trigger
         objectName: "lockPowerButton"
-        implicitHeight: 40
+        iconName: "power"
+        iconSize: Design.Metrics.iconSize
         text: qsTr("Power")
-        iconName: "system-shutdown"
-        flat: true
-        outlined: true
-        cornerRadius: Appearance.radius * .55
         onClicked: {
-            if (root.open)
+            if (root.open) {
                 root.close();
-            else {
+            } else {
                 if (root.session)
                     root.session.refreshCapabilities();
                 root.open = true;
             }
         }
     }
-    ShellSurface {
+    component Line: Text {
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        color: Design.Theme.muted
+        font.family: Design.Metrics.fontUi
+        font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+        font.weight: Design.Metrics.weightBody
+    }
+    Design.Surface {
         anchors.right: parent.right
         anchors.bottom: parent.top
-        anchors.bottomMargin: 16
+        anchors.bottomMargin: Design.Metrics.space8
         visible: root.open
         width: root.pending ? 254 : 210
-        height: body.implicitHeight + 32
+        height: body.implicitHeight + 2 * Design.Metrics.pad
         ColumnLayout {
             id: body
-            x: 16
-            y: 16
-            width: parent.width - 32
-            spacing: 10
-            Text {
-                Layout.fillWidth: true
-                text: root.pending ? (root.pending === "reboot" ? qsTr("Restart your computer?") : qsTr("Shut down your computer?")) : qsTr("POWER")
-                font.family: Tokens.font_family_ui
-                font.pixelSize: Math.round((root.pending ? 14 : 8) * Appearance.textScale)
-                font.letterSpacing: root.pending ? 0 : 1.6
-                color: root.pending ? Appearance.text : Appearance.muted
-                wrapMode: Text.WordWrap
+            width: parent.width
+            spacing: root.pending ? Design.Metrics.gap : 0
+            Line {
+                visible: root.pending !== ""
+                text: root.pending === "reboot" ? qsTr("Restart your computer?") : qsTr("Shut down your computer?")
+                color: Design.Theme.text
+                font.weight: Design.Metrics.weightStrong
             }
             Repeater {
                 model: root.actions
-                ShellButton {
-                    id: actionButton
+                Design.ListRow {
                     required property var modelData
-                    contentItem: RowLayout {
-                        spacing: 12
-                        ShellIcon {
-                            Layout.preferredWidth: 16
-                            Layout.preferredHeight: 16
-                            source: actionButton.iconName
-                            color: Appearance.text
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            text: actionButton.text
-                            color: Appearance.text
-                            font.family: Tokens.font_family_ui
-                            font.pixelSize: Math.round((12) * Appearance.textScale)
-                        }
-                    }
-                    leftPadding: 7
-                    rightPadding: 7
                     objectName: "lockAction-" + modelData.id
                     Layout.fillWidth: true
-                    implicitHeight: 38
                     visible: !root.pending && root.available(modelData)
                     text: modelData.label
-                    iconName: modelData.icon
-                    flat: true
-                    labelSize: 12
+                    icon: modelData.icon
                     onClicked: root.invoke(modelData, false)
                 }
             }
-            Text {
+            Line {
                 visible: !root.pending && !root.actions.some(a => root.available(a))
-                Layout.fillWidth: true
                 text: qsTr("No power actions are available while locked.")
-                wrapMode: Text.WordWrap
-                color: Appearance.muted
-                font.family: Tokens.font_family_ui
-                font.pixelSize: Math.round((11) * Appearance.textScale)
             }
-            Text {
+            Line {
                 visible: root.pending !== ""
-                Layout.fillWidth: true
                 text: qsTr("Unsaved work may be lost.")
-                wrapMode: Text.WordWrap
-                color: Appearance.muted
-                font.family: Tokens.font_family_ui
-                font.pixelSize: Math.round((11) * Appearance.textScale)
             }
             RowLayout {
                 visible: root.pending !== ""
                 Layout.fillWidth: true
+                spacing: Design.Metrics.space6
                 Item {
                     Layout.fillWidth: true
                 }
-                ShellButton {
+                Design.PushButton {
                     id: cancel
                     objectName: "lockPowerCancel"
+                    flat: true
                     text: qsTr("Cancel")
                     onClicked: root.close()
                 }
-                ShellButton {
+                Design.PushButton {
                     objectName: "lockPowerConfirm"
+                    highlighted: true
                     text: root.pending === "reboot" ? qsTr("Restart") : qsTr("Shut down")
                     onClicked: {
                         const action = root.actions.find(a => a.id === root.pending);
