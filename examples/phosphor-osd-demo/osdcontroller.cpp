@@ -32,6 +32,7 @@ OSDController::OSDController(QObject* parent)
     };
     reg(QStringLiteral("volume"), QStringLiteral("Volume"), QStringLiteral("VolumeOSD"));
     reg(QStringLiteral("brightness"), QStringLiteral("Brightness"), QStringLiteral("BrightnessOSD"));
+    reg(QStringLiteral("keyboard"), QStringLiteral("Keyboard light"), QStringLiteral("KeyboardOSD"));
     reg(QStringLiteral("mic"), QStringLiteral("Microphone"), QStringLiteral("MicOSD"));
     reg(QStringLiteral("caps"), QStringLiteral("Caps Lock"), QStringLiteral("CapsLockOSD"));
 }
