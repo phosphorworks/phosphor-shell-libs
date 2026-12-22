@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 
@@ -29,9 +30,9 @@ FocusScope {
     readonly property bool canRetry: current && agent.canRetry
     readonly property bool success: phase === "success"
     readonly property bool hasError: errorText !== "" && !errorDismissed
-    readonly property real contentPadding: Appearance.padding + 6
-    readonly property color errorColor: Appearance.danger
-    readonly property color successColor: Appearance.success
+    readonly property real contentPadding: Design.Metrics.padCard
+    readonly property color errorColor: Design.Theme.danger
+    readonly property color successColor: Design.Theme.success
     readonly property string message: request ? request.message : ""
     readonly property string actionId: request ? request.actionId : ""
     readonly property string fieldPrompt: {
@@ -43,25 +44,20 @@ FocusScope {
     readonly property int selectedIdentity: request ? request.selectedIdentity : 0
     readonly property string identityName: identities.length > selectedIdentity ? String(identities[selectedIdentity]).replace(/^unix-user:/, "") : qsTr("Administrator")
     readonly property Item firstControl: identityChoice.visible && identityChoice.enabled ? identityChoice : passwordField.enabled ? passwordField.field : detailsButton
+    // Only what the user must know or do: the spinner shows a check.
     readonly property string statusText: {
-        if (success)
-            return qsTr("Authenticated. Returning to your app.");
         if (hasError)
             return errorText;
         if (agent && agent.info !== "")
             return agent.info;
-        if (phase === "starting")
-            return qsTr("Preparing authentication…");
-        if (phase === "checking")
-            return qsTr("Checking your credentials…");
         if (phase === "unavailable")
             return qsTr("Authentication is unavailable. Try again or cancel this request.");
         if (phase === "failed")
             return qsTr("Authentication failed.");
-        return qsTr("Authenticate to continue.");
+        return "";
     }
-    implicitWidth: 460
-    implicitHeight: header.height + content.implicitHeight + footer.implicitHeight
+    implicitWidth: 380
+    implicitHeight: content.implicitHeight + footer.implicitHeight
     Accessible.role: Accessible.Dialog
     Accessible.name: qsTr("Authentication required")
     Accessible.description: message
@@ -127,18 +123,20 @@ FocusScope {
         }
     }
     component AuthText: Text {
-        property real size: 12
-        color: Appearance.text
-        font.family: Tokens.font_family_ui
+        property real size: Design.Metrics.textLabel
+        color: Design.Theme.text
+        font.family: Design.Metrics.fontUi
         font.pixelSize: Math.round(size * Appearance.textScale)
+        font.weight: Design.Metrics.weightBody
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
     }
-    ShellSurface {
+    // An empty Surface: the decoration takes one plate, and the content
+    // stays above it.
+    Design.Surface {
         id: ground
         property bool shaderAnchor: true
         anchors.fill: parent
-        accented: true
     }
     DecorationSlot {
         anchors.fill: parent
@@ -147,54 +145,18 @@ FocusScope {
         surfacePath: "shell.phosphor.popout"
         layeredStages: true
     }
-    Item {
-        id: header
-        width: parent.width
-        height: Math.max(Appearance.compact ? 50 : 56, branding.implicitHeight + 22)
-        RowLayout {
-            id: branding
-            anchors.fill: parent
-            anchors.leftMargin: root.contentPadding - 7
-            anchors.rightMargin: root.contentPadding
-            spacing: 10
-            PhosphorMark {
-                Layout.preferredWidth: 32
-                Layout.preferredHeight: 32
-                color: Appearance.stops[0]
-            }
-            AuthText {
-                text: qsTr("Authentication").toUpperCase()
-                size: 10
-                color: Appearance.muted
-                font.letterSpacing: 1.5
-                Layout.fillWidth: true
-            }
-            ShellIcon {
-                source: "security-high"
-                color: root.success ? root.successColor : Appearance.muted
-                Layout.preferredWidth: 17
-                Layout.preferredHeight: 17
-            }
-        }
-        Rectangle {
-            anchors.bottom: parent.bottom
-            width: parent.width
-            height: 1
-            color: Appearance.outline
-        }
-    }
     Flickable {
         id: content
         objectName: "polkitContent"
-        anchors.top: header.bottom
+        anchors.top: parent.top
         anchors.bottom: footer.top
         anchors.left: parent.left
         anchors.right: parent.right
         implicitHeight: body.implicitHeight + topMargin + bottomMargin
         contentWidth: width
         contentHeight: body.implicitHeight
-        topMargin: Appearance.compact ? 16 : 20
-        bottomMargin: Appearance.compact ? 12 : 16
+        topMargin: root.contentPadding
+        bottomMargin: Design.Metrics.space4
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
@@ -225,346 +187,249 @@ FocusScope {
             id: body
             x: root.contentPadding
             width: Math.max(0, content.width - 2 * root.contentPadding)
-            spacing: 0
+            spacing: Design.Metrics.gapLoose
+            // The check takes the place of the form.
+            opacity: root.success ? 0 : 1
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 11
+                spacing: Design.Metrics.gapLoose
                 Rectangle {
-                    Layout.preferredWidth: 36
-                    Layout.preferredHeight: 36
-                    radius: Appearance.radius * .5
-                    color: Qt.alpha(Appearance.card, .6)
-                    border.color: Appearance.outline
+                    Layout.preferredWidth: 40
+                    Layout.preferredHeight: 40
+                    Layout.alignment: Qt.AlignTop
+                    radius: Design.Metrics.radiusControl + 2
+                    color: Design.Theme.tint(Design.Theme.accent, 0.16)
                     ShellIcon {
                         anchors.centerIn: parent
-                        width: 20
-                        height: 20
+                        width: 22
+                        height: 22
                         isMask: false
                         // Icon names from policies are theme identifiers, never remote URLs.
                         source: root.request && /^[a-zA-Z0-9._-]+$/.test(root.request.iconName) ? root.request.iconName : "security-high"
-                        color: Appearance.accent
+                        color: Design.Theme.accent
                     }
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 2
+                    spacing: Design.Metrics.space2
+                    // The whole message of the policy: it says what the user approves.
+                    AuthText {
+                        objectName: "polkitDescription"
+                        text: root.message
+                        size: Design.Metrics.textHeading
+                        font.weight: Design.Metrics.weightStrong
+                        Layout.fillWidth: true
+                    }
                     AuthText {
                         objectName: "polkitRequester"
                         text: root.requester || qsTr("System service")
-                        size: 16
-                        font.weight: Font.Medium
-                        Layout.fillWidth: true
-                    }
-                    AuthText {
-                        text: root.requester ? qsTr("Requesting permission") : qsTr("Background request")
-                        color: Appearance.muted
+                        color: Design.Theme.muted
                         Layout.fillWidth: true
                     }
                 }
-            }
-            AuthText {
-                text: qsTr("Authentication required")
-                size: 24
-                font.weight: Font.Medium
-                font.letterSpacing: -.7
-                Layout.topMargin: 18
-                Layout.fillWidth: true
-            }
-            AuthText {
-                objectName: "polkitDescription"
-                text: root.message
-                size: 16
-                lineHeightMode: Text.FixedHeight
-                lineHeight: Math.round(24 * Appearance.textScale)
-                Layout.topMargin: 8
-                Layout.fillWidth: true
+                Design.IconButton {
+                    id: detailsButton
+                    objectName: "polkitDetails"
+                    Layout.alignment: Qt.AlignTop
+                    checkable: true
+                    checked: root.detailsOpen
+                    iconName: root.detailsOpen ? "chevronUp" : "chevronDown"
+                    text: qsTr("Request details")
+                    onClicked: root.detailsOpen = !root.detailsOpen
+                    KeyNavigation.tab: cancelButton
+                    KeyNavigation.backtab: passwordField.enabled ? (passwordField.revealButton.visible ? passwordField.revealButton : passwordField.field) : submitButton.enabled ? submitButton : cancelButton
+                }
             }
             Rectangle {
                 visible: root.resourceText !== ""
                 Layout.fillWidth: true
-                Layout.topMargin: visible ? 12 : 0
-                implicitHeight: resourceLabel.implicitHeight + 16
-                color: Qt.alpha(Appearance.recess, .6)
-                radius: 5
-                Rectangle {
-                    width: 2
-                    height: parent.height
-                    color: Qt.alpha(Appearance.stops[2], .6)
-                }
+                implicitHeight: resourceLabel.implicitHeight + 2 * Design.Metrics.space8
+                color: Design.Theme.field
+                radius: Design.Metrics.radiusControl
                 AuthText {
                     id: resourceLabel
+                    objectName: "polkitResource"
                     anchors.fill: parent
-                    anchors.margins: 8
-                    anchors.leftMargin: 10
+                    anchors.margins: Design.Metrics.space8
+                    anchors.leftMargin: Design.Metrics.space12
+                    anchors.rightMargin: Design.Metrics.space12
                     text: root.resourceText
-                    font.family: Tokens.font_family_mono
+                    font.family: Design.Metrics.fontMono
+                    wrapMode: Text.WrapAnywhere
                 }
             }
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.topMargin: Appearance.compact ? 16 : 20
-                implicitHeight: 1
-                color: Appearance.outline
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.topMargin: Appearance.compact ? 12 : 16
-                spacing: 11
-                Rectangle {
-                    Layout.preferredWidth: 36
-                    Layout.preferredHeight: 36
-                    radius: Appearance.radius * .55
-                    color: Qt.tint(Appearance.recess, Qt.alpha(Appearance.stops[2], .13))
-                    border.color: Qt.alpha(Appearance.stops[2], .4)
-                    AuthText {
-                        anchors.centerIn: parent
-                        text: root.identityName.slice(0, 1)
-                        size: 16
-                    }
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 0
-                    AuthText {
-                        text: qsTr("Authenticate as")
-                        color: Appearance.muted
-                        Layout.fillWidth: true
-                    }
-                    AuthText {
-                        text: root.identityName
-                        size: 16
-                        visible: root.identities.length <= 1
-                        Layout.fillWidth: true
-                    }
-                    ShellComboBox {
-                        id: identityChoice
-                        objectName: "polkitIdentity"
-                        Layout.fillWidth: true
-                        Layout.topMargin: 5
-                        visible: root.identities.length > 1
-                        enabled: root.current && !root.busy && !root.success
-                        model: root.identities.map(identity => String(identity).replace(/^unix-user:/, ""))
-                        currentIndex: root.selectedIdentity
-                        displayText: root.identityName
-                        implicitHeight: 36
-                        labelSize: 14
-                        Accessible.name: qsTr("Authenticate as")
-                        onActivated: index => {
-                            if (!root.current)
-                                return;
-                            root.resetInput();
-                            root.agent.selectIdentity(index);
-                        }
-                        KeyNavigation.tab: passwordField.field
-                        KeyNavigation.backtab: submitButton.enabled ? submitButton : cancelButton
-                        indicator: ShellIcon {
-                            source: "go-down"
-                            color: Appearance.muted
-                            width: 14
-                            height: 14
-                            x: identityChoice.width - width - 10
-                            y: (identityChoice.height - height) / 2
-                        }
-                        background: Rectangle {
-                            implicitHeight: 36
-                            radius: Appearance.radius * .4
-                            color: Appearance.recess
-                            border.color: Appearance.outline
-                            FocusRing {
-                                control: identityChoice
-                                controlRadius: parent.radius
-                            }
-                        }
-                    }
-                }
-            }
-            AuthText {
-                objectName: "polkitFieldLabel"
-                text: root.fieldPrompt
-                color: Appearance.muted
-                Layout.topMargin: 16
-                Layout.fillWidth: true
-            }
-            PolkitPasswordField {
-                id: passwordField
-                Layout.fillWidth: true
-                Layout.topMargin: 8
-                enabled: root.inputReady
-                echo: root.echo
-                label: root.fieldPrompt
-                invalid: root.hasError
-                nextFocusItem: detailsButton
-                previousFocusItem: identityChoice.visible && identityChoice.enabled ? identityChoice : submitButton.enabled ? submitButton : cancelButton
-                onAccepted: root.submit()
-                onEdited: root.errorDismissed = true
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.minimumHeight: 28
-                spacing: 6
-                ShellIcon {
-                    source: "input-keyboard"
-                    color: Appearance.muted
-                    Layout.preferredWidth: 13
-                    Layout.preferredHeight: 13
-                    visible: !!root.keyboard && root.keyboard.layoutName !== ""
-                }
-                AuthText {
-                    objectName: "polkitKeyboard"
-                    text: root.keyboard ? root.keyboard.layoutName : ""
-                    color: Appearance.muted
-                    Layout.fillWidth: true
-                }
-                AuthText {
-                    objectName: "polkitCaps"
-                    text: qsTr("Caps Lock is on")
-                    color: Appearance.warning
-                    visible: !!root.keyboard && root.keyboard.capsLock
-                }
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.minimumHeight: Math.round(44 * Appearance.textScale)
-                Layout.topMargin: 4
-                spacing: 8
-                BusyIndicator {
-                    Layout.preferredWidth: 16
-                    Layout.preferredHeight: 16
-                    Layout.alignment: Qt.AlignTop
-                    visible: root.busy && !root.hasError
-                    running: visible && Appearance.motion
-                }
-                ShellIcon {
-                    source: root.success ? "dialog-ok-apply" : "security-high"
-                    color: root.success ? root.successColor : root.errorColor
-                    visible: root.hasError || root.success || root.phase === "unavailable"
-                    Layout.preferredWidth: 15
-                    Layout.preferredHeight: 15
-                    Layout.alignment: Qt.AlignTop
-                }
-                AuthText {
-                    objectName: "polkitMessage"
-                    text: root.statusText
-                    color: root.hasError || root.phase === "unavailable" || root.phase === "failed" ? root.errorColor : root.success ? root.successColor : Appearance.muted
-                    lineHeightMode: Text.FixedHeight
-                    lineHeight: Math.round(18 * Appearance.textScale)
-                    Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignTop
-                    Accessible.role: Accessible.StaticText
-                }
-            }
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.topMargin: 3
-                implicitHeight: 1
-                color: Appearance.outline
-            }
-            Button {
-                id: detailsButton
-                objectName: "polkitDetails"
-                Layout.fillWidth: true
-                implicitHeight: Math.max(36, contentItem.implicitHeight + 14)
-                checkable: true
-                checked: root.detailsOpen
-                onClicked: root.detailsOpen = !root.detailsOpen
-                Accessible.name: qsTr("Request details")
-                KeyNavigation.tab: cancelButton
-                KeyNavigation.backtab: passwordField.enabled ? (passwordField.revealButton.visible ? passwordField.revealButton : passwordField.field) : submitButton.enabled ? submitButton : cancelButton
-                background: Rectangle {
-                    color: "transparent"
-                    radius: 4
-                    FocusRing {
-                        control: detailsButton
-                        controlRadius: parent.radius
-                    }
-                }
-                contentItem: RowLayout {
-                    AuthText {
-                        text: qsTr("Request details")
-                        color: Appearance.muted
-                        Layout.fillWidth: true
-                    }
-                    ShellIcon {
-                        source: root.detailsOpen ? "go-up" : "go-down"
-                        color: Appearance.muted
-                        Layout.preferredWidth: 13
-                        Layout.preferredHeight: 13
-                    }
-                }
-            }
-            Rectangle {
+            GridLayout {
                 visible: root.detailsOpen
                 Layout.fillWidth: true
-                implicitHeight: detailsLayout.implicitHeight + 24
-                color: Qt.alpha(Appearance.recess, .5)
-                radius: Appearance.radius * .4
-                border.color: Appearance.outline
-                GridLayout {
-                    id: detailsLayout
-                    anchors.fill: parent
-                    anchors.margins: 12
-                    columns: 2
-                    columnSpacing: 14
-                    rowSpacing: 8
-                    AuthText {
-                        text: qsTr("Action")
-                        color: Appearance.muted
-                        Layout.alignment: Qt.AlignTop
-                    }
-                    AuthText {
-                        text: root.actionId
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                    }
-                    AuthText {
-                        text: qsTr("Application")
-                        color: Appearance.muted
-                        Layout.alignment: Qt.AlignTop
-                    }
-                    AuthText {
-                        text: root.requesterProgram || qsTr("Application information unavailable")
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                    }
+                columns: 2
+                columnSpacing: Design.Metrics.gapLoose
+                rowSpacing: Design.Metrics.space4
+                AuthText {
+                    text: qsTr("Action")
+                    color: Design.Theme.muted
+                    Layout.alignment: Qt.AlignTop
+                }
+                AuthText {
+                    text: root.actionId
+                    font.family: Design.Metrics.fontMono
+                    wrapMode: Text.WrapAnywhere
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                }
+                AuthText {
+                    text: qsTr("Application")
+                    color: Design.Theme.muted
+                    Layout.alignment: Qt.AlignTop
+                }
+                AuthText {
+                    text: root.requesterProgram || qsTr("Application information unavailable")
+                    font.family: root.requesterProgram ? Design.Metrics.fontMono : Design.Metrics.fontUi
+                    wrapMode: root.requesterProgram ? Text.WrapAnywhere : Text.Wrap
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                 }
             }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Design.Metrics.gap
+                Design.Avatar {
+                    visible: !identityChoice.visible
+                    size: Design.Metrics.fieldHeight
+                    name: root.identityName
+                }
+                // With more than one account, the plate opens the list of accounts.
+                ShellComboBox {
+                    id: identityChoice
+                    objectName: "polkitIdentity"
+                    Layout.preferredWidth: Design.Metrics.fieldHeight
+                    Layout.preferredHeight: Design.Metrics.fieldHeight
+                    visible: root.identities.length > 1
+                    enabled: root.current && !root.busy && !root.success
+                    model: root.identities.map(identity => String(identity).replace(/^unix-user:/, ""))
+                    currentIndex: root.selectedIdentity
+                    displayText: root.identityName
+                    padding: 0
+                    leftPadding: 0
+                    rightPadding: 0
+                    popupWidth: 220
+                    Accessible.name: qsTr("Authenticate as")
+                    onActivated: index => {
+                        if (!root.current)
+                            return;
+                        root.resetInput();
+                        root.agent.selectIdentity(index);
+                    }
+                    KeyNavigation.tab: passwordField.field
+                    KeyNavigation.backtab: submitButton.enabled ? submitButton : cancelButton
+                    contentItem: Design.Avatar {
+                        size: Design.Metrics.fieldHeight
+                        name: root.identityName
+                    }
+                    indicator: Rectangle {
+                        x: identityChoice.width - width + 3
+                        y: identityChoice.height - height + 3
+                        width: 16
+                        height: 16
+                        radius: 8
+                        color: Design.Theme.track
+                        Design.Icon {
+                            anchors.centerIn: parent
+                            name: "chevronDown"
+                            size: 12
+                            color: Design.Theme.text
+                        }
+                    }
+                    background: Item {
+                        FocusRing {
+                            control: identityChoice
+                            controlRadius: Design.Metrics.radiusControl + 2
+                        }
+                    }
+                }
+                PolkitPasswordField {
+                    id: passwordField
+                    Layout.fillWidth: true
+                    enabled: root.inputReady
+                    echo: root.echo
+                    label: root.fieldPrompt
+                    // The module that asks sets the prompt, for example for a code.
+                    placeholder: qsTr("%1 for %2").replace(/%[12]/g, mark => mark === "%1" ? root.fieldPrompt : root.identityName)
+                    capsLock: !!root.keyboard && root.keyboard.capsLock
+                    invalid: root.hasError
+                    nextFocusItem: detailsButton
+                    previousFocusItem: identityChoice.visible && identityChoice.enabled ? identityChoice : submitButton.enabled ? submitButton : cancelButton
+                    onAccepted: root.submit()
+                    onEdited: root.errorDismissed = true
+                }
+            }
+            // The line keeps its height, so nothing moves when an error shows.
+            AuthText {
+                objectName: "polkitMessage"
+                text: root.statusText
+                color: root.hasError || root.phase === "unavailable" || root.phase === "failed" ? root.errorColor : Design.Theme.muted
+                lineHeightMode: Text.FixedHeight
+                lineHeight: Math.round(Design.Metrics.lineLabel * Appearance.textScale)
+                Layout.fillWidth: true
+                Layout.minimumHeight: 2 * lineHeight
+                Accessible.role: Accessible.StaticText
+            }
+        }
+    }
+    Rectangle {
+        objectName: "polkitSuccess"
+        anchors.centerIn: content
+        visible: root.success
+        width: 44
+        height: 44
+        radius: 22
+        color: root.successColor
+        Accessible.role: Accessible.StaticText
+        Accessible.name: qsTr("Authenticated")
+        Design.Icon {
+            anchors.centerIn: parent
+            name: "check"
+            color: Design.Theme.ink
         }
     }
     Item {
         id: footer
         anchors.bottom: parent.bottom
         width: parent.width
-        implicitHeight: actions.implicitHeight + (Appearance.compact ? 24 : 30)
+        implicitHeight: actions.implicitHeight + root.contentPadding
         height: implicitHeight
-        Rectangle {
-            width: parent.width
-            height: 1
-            color: Appearance.outline
-        }
         RowLayout {
             id: actions
             anchors.fill: parent
             anchors.leftMargin: root.contentPadding
             anchors.rightMargin: root.contentPadding
-            anchors.topMargin: Appearance.compact ? 12 : 15
-            anchors.bottomMargin: Appearance.compact ? 12 : 15
-            spacing: 10
-            AuthText {
-                text: qsTr("Esc to cancel")
-                color: Appearance.muted
-                visible: root.width >= 420
-                Layout.fillWidth: true
+            anchors.bottomMargin: root.contentPadding
+            spacing: Design.Metrics.gap
+            Design.Icon {
+                name: "keyboard"
+                color: Design.Theme.muted
+                visible: !!root.keyboard && root.keyboard.layoutName !== ""
             }
-            Item {
-                visible: root.width < 420
+            AuthText {
+                objectName: "polkitKeyboard"
+                text: root.keyboard ? root.keyboard.layoutName : ""
+                color: Design.Theme.muted
+                font.family: Design.Metrics.fontMono
+                wrapMode: Text.NoWrap
+                elide: Text.ElideRight
                 Layout.fillWidth: true
+                Accessible.name: qsTr("Keyboard layout") + ": " + text
+            }
+            Design.Spinner {
+                objectName: "polkitSpinner"
+                visible: root.busy && !root.hasError
+                Accessible.role: Accessible.StaticText
+                Accessible.name: root.phase === "starting" ? qsTr("Preparing authentication…") : qsTr("Checking your credentials…")
             }
             PolkitAction {
                 id: cancelButton
                 objectName: "polkitCancel"
                 text: root.success ? qsTr("Close") : qsTr("Cancel")
                 Layout.minimumWidth: 0
-                Layout.maximumWidth: Math.max(0, actions.width * .42)
                 onClicked: root.cancel()
                 KeyNavigation.tab: submitButton.enabled ? submitButton : root.firstControl
                 KeyNavigation.backtab: detailsButton
@@ -573,11 +438,10 @@ FocusScope {
                 id: submitButton
                 objectName: "polkitSubmit"
                 primary: true
-                text: root.canRetry ? qsTr("Try again") : root.success ? qsTr("Authenticated") : root.busy ? qsTr("Authenticating…") : qsTr("Authenticate")
+                visible: !root.success
+                text: root.canRetry ? qsTr("Try again") : qsTr("Authenticate")
                 Layout.minimumWidth: 0
-                Layout.maximumWidth: Math.max(0, actions.width * .58 - 10)
                 enabled: root.canRetry || (root.inputReady && passwordField.text.length > 0)
-                opacity: root.busy || root.success || enabled ? 1 : .4
                 onClicked: {
                     if (root.canRetry) {
                         root.resetInput();

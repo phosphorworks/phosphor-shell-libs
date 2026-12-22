@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtQuick.Controls.Basic
+import Phosphor.Design as Design
 import Phosphor.Theme
-import Phosphor.Widgets
 
 Item {
     id: root
@@ -13,13 +13,16 @@ Item {
     property Item nextFocusItem: null
     property Item previousFocusItem: null
     property string label: qsTr("Password")
+    // The text of the empty field. It names the account.
+    property string placeholder: label
+    property bool capsLock: false
     property bool echo: false
     property bool invalid: false
     property bool revealed: false
-    readonly property color edgeColor: invalid ? Appearance.danger : Appearance.focus
+    readonly property color edgeColor: invalid ? Design.Theme.danger : Design.Theme.focus
     signal accepted
     signal edited
-    implicitHeight: Math.max(46, field.implicitHeight + 6)
+    implicitHeight: Math.max(Design.Metrics.fieldHeight, field.implicitHeight + 6)
     function clear(): void {
         field.clear();
         revealed = false;
@@ -29,32 +32,27 @@ Item {
         clear()
     Rectangle {
         anchors.fill: parent
-        anchors.margins: -3
-        radius: Appearance.radius * .5 + 3
-        color: Qt.alpha(root.edgeColor, .15)
-        border.width: 1
-        border.color: Qt.alpha(root.edgeColor, .48)
-        visible: field.activeFocus
-    }
-    Rectangle {
-        anchors.fill: parent
-        radius: Appearance.radius * .5
-        color: Appearance.recess
-        border.width: 1
-        border.color: field.activeFocus || root.invalid ? root.edgeColor : Appearance.outline
+        radius: Design.Metrics.radiusControl + 2
+        color: Design.Theme.field
+        opacity: root.enabled ? 1 : Design.Theme.disabled
+        border.width: field.activeFocus || root.invalid ? Design.Metrics.focusWidth : 0
+        border.color: root.edgeColor
     }
     TextField {
         id: field
         objectName: "polkitField"
         anchors.fill: parent
         anchors.margins: 3
-        rightPadding: reveal.visible ? reveal.width + 7 : 10
-        leftPadding: 10
+        rightPadding: marks.implicitWidth + Design.Metrics.space10
+        leftPadding: Design.Metrics.space12 - 3
         topPadding: 5
         bottomPadding: 5
-        color: Appearance.text
-        font.family: Tokens.font_family_ui
-        font.pixelSize: Math.round(16 * Appearance.textScale)
+        color: Design.Theme.text
+        selectionColor: Design.Theme.tint(Design.Theme.accent, 0.45)
+        selectedTextColor: Design.Theme.text
+        font.family: Design.Metrics.fontUi
+        font.pixelSize: Math.round(Design.Metrics.textRow * Appearance.textScale)
+        font.weight: Design.Metrics.weightBody
         echoMode: root.echo || root.revealed ? TextInput.Normal : TextInput.Password
         passwordCharacter: "•"
         passwordMaskDelay: 0
@@ -70,37 +68,48 @@ Item {
         onAccepted: root.accepted()
         onTextEdited: root.edited()
         Text {
+            objectName: "polkitFieldLabel"
             anchors.left: parent.left
             anchors.leftMargin: field.leftPadding
             anchors.right: parent.right
             anchors.rightMargin: field.rightPadding
             anchors.verticalCenter: parent.verticalCenter
             visible: field.text.length === 0
-            text: root.echo ? qsTr("Enter your response") : qsTr("Enter your password")
+            text: root.placeholder
             textFormat: Text.PlainText
-            color: Appearance.muted
-            font.family: Tokens.font_family_ui
-            font.pixelSize: Math.round(12 * Appearance.textScale)
+            color: Design.Theme.muted
+            font: field.font
             elide: Text.ElideRight
             Accessible.ignored: true
         }
     }
-    ShellButton {
-        id: reveal
-        objectName: "polkitReveal"
+    Row {
+        id: marks
         anchors.right: parent.right
-        anchors.rightMargin: 4
+        anchors.rightMargin: Design.Metrics.space6
         anchors.verticalCenter: parent.verticalCenter
-        visible: !root.echo
-        width: 36
-        height: 36
-        flat: true
-        iconName: "view-visible"
-        label: root.revealed ? qsTr("Hide password") : qsTr("Show password")
-        checkable: true
-        checked: root.revealed
-        KeyNavigation.tab: root.nextFocusItem
-        KeyNavigation.backtab: field
-        onClicked: root.revealed = !root.revealed
+        spacing: Design.Metrics.space4
+        // Caps Lock changes what the user types, so the field shows it.
+        Design.Icon {
+            objectName: "polkitCaps"
+            anchors.verticalCenter: parent.verticalCenter
+            visible: root.capsLock
+            name: "capsLock"
+            color: Design.Theme.warning
+            Accessible.role: Accessible.StaticText
+            Accessible.name: qsTr("Caps Lock is on")
+        }
+        Design.IconButton {
+            id: reveal
+            objectName: "polkitReveal"
+            visible: !root.echo
+            iconName: root.revealed ? "eyeOff" : "eye"
+            text: root.revealed ? qsTr("Hide password") : qsTr("Show password")
+            checkable: true
+            checked: root.revealed
+            KeyNavigation.tab: root.nextFocusItem
+            KeyNavigation.backtab: field
+            onClicked: root.revealed = !root.revealed
+        }
     }
 }

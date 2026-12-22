@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtTest
+import Phosphor.Design as Design
 import Phosphor.Polkit
 import Phosphor.Theme
 import "../../../tests/qml/FocusChecks.js" as FocusChecks
@@ -121,9 +122,14 @@ Item {
                 primary: true
             }
         }
-        function test_thePrimaryActionKeepsItsBorderWithFocus() {
+        function test_thePrimaryActionKeepsItsFillWithFocus() {
             const action = createTemporaryObject(actionComponent, root);
-            FocusChecks.stateKeepsItsBorder(tests, action, action.background, Qt.tint(Appearance.outline, Qt.alpha(Appearance.accent, .46)));
+            verify(Qt.colorEqual(action.background.color, Design.Theme.accent));
+            action.forceActiveFocus(Qt.TabFocusReason);
+            verify(Qt.colorEqual(action.background.color, Design.Theme.accent));
+            const rings = FocusChecks.itemsUnder(action.background, node => node.target === action);
+            compare(rings.length, 1);
+            tryCompare(rings[0], "visible", true);
         }
         SignalSpy {
             id: submittedSpy
@@ -426,10 +432,41 @@ Item {
             fuzzyCompare(s.item.height, cardHeight, 1);
             compare(s.agent.responses, ["answer"]);
         }
+        // The spinner shows a check, and the dialog says only what the user needs.
+        function test_theDialogSaysOnlyWhatTheUserNeeds() {
+            const s = scene();
+            const spinner = child(s.item, "polkitSpinner");
+            compare(child(s.item, "polkitMessage").text, "");
+            compare(child(s.item, "polkitFieldLabel").text, "Password for test-user");
+            verify(!spinner.visible);
+            s.item.password = "answer";
+            s.item.submit();
+            verify(spinner.visible);
+            compare(child(s.item, "polkitMessage").text, "");
+            s.agent.lastError = "Wrong password";
+            verify(!spinner.visible);
+            compare(child(s.item, "polkitMessage").text, "Wrong password");
+            verify(Qt.colorEqual(child(s.item, "polkitMessage").color, Design.Theme.danger));
+            s.agent.lastError = "";
+            s.agent.phase = "unavailable";
+            verify(child(s.item, "polkitMessage").text.length > 0);
+            // A module that asks for a code names it.
+            s.agent.issuePrompt("Verification code: ", true);
+            compare(child(s.item, "polkitFieldLabel").text, "Verification code for test-user");
+        }
+        function test_aCheckShowsSuccess() {
+            const s = scene();
+            const check = child(s.item, "polkitSuccess");
+            verify(!check.visible);
+            s.agent.phase = "success";
+            s.agent.inputReady = false;
+            verify(check.visible);
+            verify(!child(s.item, "polkitSubmit").visible);
+        }
         function test_surfaceUsesCenteredCardInsteadOfRequesterGeometry() {
             const s = scene(surfaceComponent);
             const card = child(s.item, "polkitPrompt");
-            tryCompare(card, "width", 460);
+            tryCompare(card, "width", 380);
             compare(s.item.fullScreen, true);
             const origin = card.mapToItem(s.item, 0, 0);
             fuzzyCompare(origin.x + card.width / 2, s.item.width / 2, 1);
