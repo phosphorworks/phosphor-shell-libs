@@ -131,6 +131,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   window.
 - phosphor-popout, phosphor-shell-widgets: in the light mode a pane of `PaneHost` and a `PhosphorCard` show the window
   ground, as in the dark mode. Before, they showed the color of a field.
+- phosphor-theme: the brand fallbacks of `Appearance.qml` for the light danger, success and warning are the new values
+  of the light Phosphor palette.
 - phosphor-shell-control-center: the quick settings (focus, night light and the others) stand on the card, as the
   tiles do. Before, they were on the recess, darker than the drawer.
 - phosphor-shell-picker: `RetintController` no longer strips the brand stops. A palette without stops gets the
@@ -187,6 +189,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-theme: the danger, the success and the warning of the light Phosphor palette are darker tones of the brand
+  hues (`#D80941`, `#027C56`, `#B15103`). Before, the danger and the success had less than 4.5:1 on the window of the
+  shell (4.19:1 and 3.36:1).
 - phosphor-service-pipewire: a `PipeWireConnection` that is destroyed right after its construction ends its loop
   thread at once. Before, the destructor could wait 5 s and terminate the thread, and a `connectToDaemon()` at that
   time ran on the calling thread.

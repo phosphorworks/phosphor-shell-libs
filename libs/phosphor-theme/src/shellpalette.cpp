@@ -511,9 +511,11 @@ QVariantMap colorRoles(const QVariantMap& settings)
     if (palette == QLatin1String("spectrum")) {
         // The Phosphor palette is the brand: its status colors are the brand
         // colors, not colors that the theme harmonizes.
-        r[QStringLiteral("danger")] = QColor::fromRgba(light ? 0xFFE11D48u : 0xFFF43F5Eu);
-        r[QStringLiteral("success")] = QColor::fromRgba(light ? 0xFF059669u : 0xFF34D399u);
-        r[QStringLiteral("warning")] = QColor::fromRgba(light ? 0xFFB45309u : 0xFFFBBF24u);
+        // In the light mode each is a darker tone of the brand hue, so that
+        // it keeps 4.5:1 on the window and the card of the shell.
+        r[QStringLiteral("danger")] = QColor::fromRgba(light ? 0xFFD80941u : 0xFFF43F5Eu);
+        r[QStringLiteral("success")] = QColor::fromRgba(light ? 0xFF027C56u : 0xFF34D399u);
+        r[QStringLiteral("warning")] = QColor::fromRgba(light ? 0xFFB15103u : 0xFFFBBF24u);
     }
     return r;
 }
