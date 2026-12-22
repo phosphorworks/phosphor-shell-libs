@@ -192,6 +192,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-theme: the danger, the success and the warning of the light Phosphor palette are darker tones of the brand
   hues (`#D80941`, `#027C56`, `#B15103`). Before, the danger and the success had less than 4.5:1 on the window of the
   shell (4.19:1 and 3.36:1).
+- phosphor-shell-picker: the preset "Light" has a sidebar darker than its window (`#DCE4F8`), and an error, a success
+  and a warning with 4.5:1 on the window and the card (`#D80941`, `#047D57`, `#A75A04`).
 - phosphor-service-pipewire: a `PipeWireConnection` that is destroyed right after its construction ends its loop
   thread at once. Before, the destructor could wait 5 s and terminate the thread, and a `connectToDaemon()` at that
   time ran on the calling thread.
