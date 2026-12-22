@@ -335,6 +335,37 @@ TestCase {
         compare(host._mountedDrawerItem.token, "three");
     }
 
+    // The body sets its height to 0 when a panel opens in the last part of a
+    // closing motion. The new panel must stay.
+    function test_a_drawer_that_opens_at_the_end_of_a_close_keeps_its_content() {
+        const host = makeHost().host;
+        host.width = 1920;
+        for (let i = 0; i < 3; ++i) {
+            host.drawerSpec = drawer();
+            verify(host._mountedDrawerItem !== null, "the drawer has content");
+            tryVerify(() => host._bodyHeight > 100);
+            verify(host._mountedDrawerItem !== null, "the drawer keeps its content");
+            host.drawerSpec = null;
+            // The motion passes 0 and comes back, so this waits for a small height.
+            // It looks at each frame, because the part is short.
+            const closing = () => host._bodyHeight > 0 && host._bodyHeight <= 0.5;
+            for (let n = 0; n < 3000 && !closing(); ++n)
+                wait(1);
+            verify(closing(), "the end of the closing motion");
+        }
+    }
+
+    function test_a_drawer_with_no_content_goes_after_the_close() {
+        const host = makeHost().host;
+        host.width = 1920;
+        host.drawerSpec = drawer();
+        tryVerify(() => host._bodyHeight > 100);
+        host.drawerSpec = Object.assign(drawer(), {
+            "content": null
+        });
+        tryVerify(() => host._mountedDrawerItem === null);
+    }
+
     function test_point_in_rect_guards_inside_drawer_clicks() {
         const host = makeHost().host;
         host.width = 1280;

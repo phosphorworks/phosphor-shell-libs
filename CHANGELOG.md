@@ -374,6 +374,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-bar: the wallpaper page shows the default picture of the shell when the user has chosen none. The
   host gives it in `WallpaperPanel.defaultImage`.
 - phosphor-shell-bar: the tray settings say that the number of bar icons is a maximum and which apps fill it.
+- phosphor-shell-bar: a drawer that opens at the end of the closing motion of another drawer keeps its content. It was
+  empty before.
 - phosphor-shell-launcher: a filter stays when its provider has no results, and the actions filter lists its actions
   before the user types. The home columns keep their share of the width, and an emoji name uses the free width of its
   row.
