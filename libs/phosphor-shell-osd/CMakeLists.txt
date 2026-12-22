@@ -57,6 +57,7 @@ set(_phosphor_osd_qml_files
     qml/Phosphor/OSD/OSDCard.qml
     qml/Phosphor/OSD/VolumeOSD.qml
     qml/Phosphor/OSD/BrightnessOSD.qml
+    qml/Phosphor/OSD/KeyboardOSD.qml
     qml/Phosphor/OSD/MicOSD.qml
     qml/Phosphor/OSD/CapsLockOSD.qml
 )

@@ -14,7 +14,7 @@ The framework owns the lifecycle of the transient OSD surface. It shows one OSD 
 hides it, and sends triggers to the correct screen. It debounces and deduplicates repeated triggers. Thus a turning
 volume key keeps one OSD alive and refreshed, and does not stack surfaces.
 
-The framework owns presentation and timing only. Delegates supply the OSD *content*: the four built-ins here, or
+The framework owns presentation and timing only. Delegates supply the OSD *content*: the five built-ins here, or
 delegates from plugins. The host supplies the *triggers*: a hotkey handler, an IPC call or a service signal.
 
 ## Key types
@@ -25,6 +25,7 @@ delegates from plugins. The host supplies the *triggers*: a hotkey handler, an I
 | `OSDCard`       | Shared chrome: a screen-edge band that draws out along the edge, with a glyph, a label and optional progress. It is not a card in the center. |
 | `VolumeOSD`     | Speaker glyph and progress. A muted cross at zero. `value` is 0..100.                        |
 | `BrightnessOSD` | Sun glyph and progress. `value` is 0..100.                                                   |
+| `KeyboardOSD`   | Keyboard glyph and progress for the keyboard light. `value` is 0..100.                       |
 | `MicOSD`        | Microphone glyph. `active` true = muted (red slash and label).                               |
 | `CapsLockOSD`   | Caps-lock glyph. `active` true = on (primary tint and label).                                |
 
@@ -45,7 +46,7 @@ osd.show("volume", 62, undefined, "DP-1")
 ```
 
 `provider` is any object that has `createOSD(kind, parent) -> Item`. In the shell, a `Registry<IOSDFactory>` backs
-it. The OSD demo sets this up and registers the four built-ins as `IOSDFactory` instances. A delegate has `value`
+it. The OSD demo sets this up and registers the five built-ins as `IOSDFactory` instances. A delegate has `value`
 (0..100), `active` (bool) or both. `OSDHost` sets the properties that the delegate has.
 
 The host owns the lifetime of the delegate and destroys it on a swap or a hide. Thus a provider MUST return a
@@ -63,7 +64,7 @@ The `targetScreen` argument of `show()` routes the trigger. `""` or no argument 
 
 ## Tests
 
-A QtQuickTest suite tests `OSDHost`, the band chrome and the four built-in OSDs. The acceptance demo is
+A QtQuickTest suite tests `OSDHost`, the band chrome and the five built-in OSDs. The acceptance demo is
 `../../examples/phosphor-osd-demo/`, and an IPC client (`<app>ctl call osd.show`) drives it.
 
 ## Design notes
