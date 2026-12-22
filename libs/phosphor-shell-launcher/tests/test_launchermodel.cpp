@@ -115,6 +115,7 @@ private Q_SLOTS:
     void providersPropertyReportsUnfilteredCounts();
     void aDestroyedProviderDropsOut();
     void aFilterOnAnEmptyProviderStays();
+    void theActionsFilterHasNoClips();
     void countAndProvidersNotifyOnRealChangesOnly();
     void aProviderAddedAfterAQueryIsGivenIt();
     void addingTheSameProviderTwiceIsRefused();
@@ -219,6 +220,19 @@ void TestLauncherModel::everyRebuildKeepsTheModelSignalsWellFormed()
 
 // A caller can open the launcher on the windows while no window is open. The
 // filter stays, and the list is empty. Only a provider that is gone clears it.
+void TestLauncherModel::theActionsFilterHasNoClips()
+{
+    LauncherModel model;
+    auto* clips = new FakeProvider(QStringLiteral("clipboard"), true, &model);
+    auto* actions = new FakeProvider(QStringLiteral("shell-actions"), false, &model);
+    clips->rows = {FakeProvider::row(QStringLiteral("clip"), 0)};
+    actions->rows = {FakeProvider::row(QStringLiteral("lock"), 0)};
+    model.addProvider(clips);
+    model.addProvider(actions);
+    model.setProviderFilter(QStringLiteral("actions"));
+    QCOMPARE(titles(model), QStringList{QStringLiteral("lock")});
+}
+
 void TestLauncherModel::aFilterOnAnEmptyProviderStays()
 {
     LauncherModel model;

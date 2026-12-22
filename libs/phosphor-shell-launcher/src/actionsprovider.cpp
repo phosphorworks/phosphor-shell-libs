@@ -40,6 +40,9 @@ QString ActionsProvider::iconName() const
 
 QList<LauncherResult> ActionsProvider::matches() const
 {
+    if (m_blankQuery) {
+        return {};
+    }
     const bool caseSensitive = FuzzyMatcher::patternIsCaseSensitive(m_query);
     QList<LauncherResult> out;
     for (const Action& action : m_actions) {
@@ -61,6 +64,7 @@ QList<LauncherResult> ActionsProvider::matches() const
 void ActionsProvider::setQuery(const QString& query)
 {
     m_query = query.trimmed();
+    m_blankQuery = m_query.isEmpty() && !query.isEmpty();
     // Each resultsChanged costs the model a full reset, so an equal list is
     // not reported.
     QList<LauncherResult> next = matches();

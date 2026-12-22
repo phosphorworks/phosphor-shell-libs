@@ -53,6 +53,14 @@ private Q_SLOTS:
         QCOMPARE(titles(model), QStringList{QStringLiteral("Lock the screen")});
     }
 
+    void aQueryOfSpacesListsNoAction()
+    {
+        LauncherModel model;
+        model.addProvider(new ActionsProvider(actions(), &model));
+        model.setQuery(QStringLiteral("   "));
+        QCOMPARE(titles(model), QStringList{});
+    }
+
     void anActivationIsReported()
     {
         ActionsProvider provider(actions());

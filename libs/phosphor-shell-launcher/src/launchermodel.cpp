@@ -18,9 +18,12 @@ namespace {
 // model-level refusals would leave no trace when activation does nothing.
 Q_LOGGING_CATEGORY(lcLauncherModel, "phosphor.launcher.model")
 
+// The "actions" filter shows results that do something. A clip of the
+// clipboard is not one, and its history would come before the actions.
 bool isActionExcludedId(const QString& id)
 {
-    return id == QLatin1String("apps") || id == QLatin1String("windows") || id == QLatin1String("emoji");
+    return id == QLatin1String("apps") || id == QLatin1String("windows") || id == QLatin1String("emoji")
+        || id == QLatin1String("clipboard");
 }
 } // namespace
 
