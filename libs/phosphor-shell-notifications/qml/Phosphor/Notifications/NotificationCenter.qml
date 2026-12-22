@@ -302,6 +302,7 @@ FocusScope {
                 visible: root.backend ? root.backend.canUndo : false
                 flat: true
                 text: qsTr("Undo")
+                font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
                 Accessible.name: qsTr("Undo clear")
                 onClicked: root.backend.undoClear()
             }
@@ -310,6 +311,7 @@ FocusScope {
                 visible: root.total > 0
                 flat: true
                 text: qsTr("Clear")
+                font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
                 Accessible.name: qsTr("Clear all notifications")
                 onClicked: root.backend.clear()
             }

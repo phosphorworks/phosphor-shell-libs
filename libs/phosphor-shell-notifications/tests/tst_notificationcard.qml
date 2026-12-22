@@ -54,7 +54,8 @@ TestCase {
         });
         const body = findChild(card, "notificationMessage");
         const toggle = findChild(card, "expandNotification");
-        tryVerify(() => body.truncated);
+        tryVerify(() => body.truncated && toggle.visible);
+        verify(waitForRendering(card));
         const collapsed = card.height;
         toggle.clicked();
         verify(card.expanded);
@@ -64,6 +65,39 @@ TestCase {
         toggle.clicked();
         tryCompare(card, "height", collapsed);
     }
+    function test_a_long_message_with_no_action_expands() {
+        const value = payload();
+        value.actions = [];
+        const card = createTemporaryObject(cardComponent, testCase, {
+            notification: value
+        });
+        const toggle = findChild(card, "expandNotification");
+        tryVerify(() => toggle.visible);
+        verify(waitForRendering(card));
+        mouseClick(toggle);
+        verify(card.expanded);
+    }
+    // A finger gives no hover. The first tap shows the buttons, and only the
+    // second one dismisses.
+    function test_a_tap_on_the_time_dismisses_nothing() {
+        const card = createTemporaryObject(cardComponent, testCase, {
+            notification: payload()
+        });
+        verify(waitForRendering(card));
+        let dismissed = 0;
+        card.dismissRequested.connect(() => ++dismissed);
+        const button = findChild(card, "dismissNotification");
+        const tap = () => {
+            const touch = touchEvent(button);
+            touch.press(1, button).commit();
+            touch.release(1, button).commit();
+        };
+        tap();
+        compare(dismissed, 0);
+        tryCompare(button.parent, "opacity", 1);
+        tap();
+        compare(dismissed, 1);
+    }
     function test_hidden_previews_remove_content_and_accessible_text() {
         const card = createTemporaryObject(cardComponent, testCase, {
             notification: payload(),
@@ -71,7 +105,7 @@ TestCase {
         });
         compare(findChild(card, "notificationMessage").text, "");
         verify(!card.Accessible.name.includes("Private title"));
-        verify(!findChild(card, "notificationReplyAction").visible);
+        verify(!findChild(card, "notificationReplyAction"));
         card.previews = true;
         compare(findChild(card, "notificationMessage").text, payload().body);
     }
