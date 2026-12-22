@@ -249,6 +249,25 @@ void PanelWindow::setPanelLayer(Layer layer)
     Q_EMIT panelLayerChanged();
 }
 
+bool PanelWindow::raised() const
+{
+    return m_raised;
+}
+
+void PanelWindow::setRaised(bool raised)
+{
+    if (m_raised == raised) {
+        return;
+    }
+    m_raised = raised;
+    Q_EMIT raisedChanged();
+}
+
+PanelWindow::Layer PanelWindow::stackingLayer() const
+{
+    return m_raised ? LayerOverlay : m_layer;
+}
+
 int PanelWindow::exclusiveZone() const
 {
     return m_exclusiveZone;

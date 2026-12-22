@@ -112,6 +112,16 @@ class PHOSPHORSHELL_EXPORT PanelWindow : public QQuickItem
     // `qt.qml.propertyCache: Final member layer is overridden` warning
     // on every panel construction. Renaming avoids the collision.
     Q_PROPERTY(Layer panelLayer READ panelLayer WRITE setPanelLayer NOTIFY panelLayerChanged)
+    /// Whether the panel stacks on the Overlay layer for now. Default false.
+    ///
+    /// `panelLayer` is the layer the panel rests on, and it decides the
+    /// exclusive zone. While `raised` is true, the surface moves to the
+    /// Overlay layer, above fullscreen windows, and keeps that zone, so no
+    /// window moves. A bar raises itself while it shows a drawer, an OSD or a
+    /// toast, which a fullscreen window must not cover. The change applies at
+    /// once on a materialized panel, through the layer-shell `set_layer`
+    /// request. A panel that already rests on the Overlay layer ignores it.
+    Q_PROPERTY(bool raised READ raised WRITE setRaised NOTIFY raisedChanged)
     Q_PROPERTY(int exclusiveZone READ exclusiveZone WRITE setExclusiveZone NOTIFY exclusiveZoneChanged)
     Q_PROPERTY(bool exclusiveZoneEnabled READ exclusiveZoneEnabled WRITE setExclusiveZoneEnabled NOTIFY
                    exclusiveZoneEnabledChanged)
@@ -247,6 +257,12 @@ public:
     [[nodiscard]] Layer panelLayer() const;
     void setPanelLayer(Layer layer);
 
+    [[nodiscard]] bool raised() const;
+    void setRaised(bool raised);
+
+    /// The layer the surface stacks on now: Overlay while raised, else panelLayer.
+    [[nodiscard]] Layer stackingLayer() const;
+
     [[nodiscard]] int exclusiveZone() const;
     void setExclusiveZone(int zone);
 
@@ -277,6 +293,7 @@ Q_SIGNALS:
     void cornerCarveRadiusChanged();
     void screenChanged();
     void panelLayerChanged();
+    void raisedChanged();
     void exclusiveZoneChanged();
     void exclusiveZoneEnabledChanged();
     void alignmentChanged();
@@ -298,6 +315,7 @@ private:
     // QScreen pointer. ScreenManager owns QScreen lifetimes externally.
     QPointer<QScreen> m_screen;
     Layer m_layer = LayerTop;
+    bool m_raised = false;
     // -1 sentinel: "no explicit override, derive from alignment"
     //  0 sentinel: "auto-fit to content via implicitWidth/Height"
     // >0:         "explicit pin in screen-axis pixels"

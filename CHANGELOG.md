@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell: `PanelWindow.raised` moves the surface of a panel to the Overlay layer, above fullscreen windows,
+  and keeps the exclusive zone of the layer it rests on. The engine sends it at once through `set_layer`.
+- phosphor-shell-bar: `BarHost` raises itself while it shows a drawer, an OSD or a toast, so that a fullscreen window
+  no longer covers them.
 - phosphor-theme: `AppearanceStore.roles` is the one source of the shell colors: the roles of Material and the four
   stops of the spectrum. A host gives it to Phosphor.Design's `Theme.palette`, and `Appearance` and `Theme` read the
   same roles. `AppearanceStore.backdropLuminance` is the mean luminance of the wallpaper, and
