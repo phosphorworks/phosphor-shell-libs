@@ -16,6 +16,7 @@
 #include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QFile>
 #include <QFileSystemWatcher>
 #include <QLoggingCategory>
 #include <QPointer>
@@ -28,6 +29,7 @@
 Q_LOGGING_CATEGORY(lcBrightnessHost, "phosphor.service.brightness.host")
 
 namespace {
+constexpr QLatin1StringView kHardwareChangeSuffix("_hw_changed");
 constexpr auto kLogindService = "org.freedesktop.login1";
 constexpr auto kManagerPath = "/org/freedesktop/login1";
 constexpr auto kManagerIface = "org.freedesktop.login1.Manager";
@@ -156,6 +158,12 @@ public:
         for (std::size_t i = 0; i < hotSpan.size(); ++i) {
             if (hotSpan[i].isSysfs() && !coldSpan[i].brightnessPath.isEmpty()) {
                 paths.append(coldSpan[i].brightnessPath);
+                // The kernel reports a change that the firmware made, such as
+                // the key of a keyboard light, on this file only.
+                const QString hardwarePath = coldSpan[i].brightnessPath + kHardwareChangeSuffix;
+                if (QFile::exists(hardwarePath)) {
+                    paths.append(hardwarePath);
+                }
             }
         }
         if (paths.isEmpty()) {
@@ -171,7 +179,8 @@ public:
             return;
         }
         QObject::connect(watcher.get(), &QFileSystemWatcher::fileChanged, owner, [this](const QString& path) {
-            const BrightnessDeviceHandle handle = store.findByBrightnessPath(path);
+            const BrightnessDeviceHandle handle = store.findByBrightnessPath(
+                path.endsWith(kHardwareChangeSuffix) ? path.chopped(kHardwareChangeSuffix.size()) : path);
             if (!handle.isValid()) {
                 return;
             }
