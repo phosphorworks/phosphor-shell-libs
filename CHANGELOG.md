@@ -51,10 +51,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-control-center: the mute button, the slider and the details button of a slider tile are its Tab
   stops, each with a ring. The tile itself is no Tab stop, and a screen reader finds one slider in it. The arrow
   keys, the wheel and the increase and decrease actions of a screen reader move the slider by a twentieth of the
-  range. The wheel steps once for each 120 units, so the small events of a touchpad add up to one step. A drag gives
-  any value, and so does a screen reader that sets the value. Each step adds to the last value that the tile sent,
-  until the host echoes it or sends a different value. Thus a host that echoes late does not stall the level. An
+  range. The wheel steps once for each 120 units, so the small events of a touchpad add up to one step. A pause or
+  a change of direction starts a new sum. A drag gives any value, and so does a screen reader that sets the value.
+  Each step adds to the last value that the tile sent, until the host echoes it or sends a different value. Thus a
+  host that echoes late does not stall the level, and the level ends at the last value that the user asked for. An
   echo can differ from the sent value by `SliderTile.echoTolerance`, which covers a host that reports whole percent.
+  The brightness tile adds half a level of its device. A step that gives no new value sends nothing, and a step up
+  never lowers a level past the end of the range. An unavailable tile sends nothing.
 - phosphor-shell-control-center: a detail view gives the focus back to the control that had it. A key, such as
   Escape, gives it back with its ring. A click gives it back with no ring, and the next Tab goes on from that
   control. `DetailPanel.dismissed` gives the reason, and so does `QuickDetailFrame.backReason` of

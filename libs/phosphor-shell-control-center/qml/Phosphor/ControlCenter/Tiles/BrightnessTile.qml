@@ -56,6 +56,10 @@ SliderTile {
     // so the readout and the slider share one scale.
     value: root._device ? Math.round(root._device.percentage * 100) : 0
     available: root._device !== null
+    // The device stores maxBrightness levels, and the tile shows whole
+    // percent. An echo can thus differ from the sent value by half a level
+    // and half a percent.
+    echoTolerance: root._device && root._device.maxBrightness > 0 ? 0.5 + 50 / root._device.maxBrightness : 0.5
     // Only worth drilling into when there is more than one device to pick
     // between; a laptop with a single panel has nothing to show.
     // No detailContent yet, so no chevron: hasDetail derives from whether
