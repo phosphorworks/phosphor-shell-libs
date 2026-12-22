@@ -270,11 +270,19 @@ TestCase {
             "actions": [testCase._view]
         });
         verify(item.implicitHeight < 300, "the card is " + item.implicitHeight + " px high");
-        const lines = toast({
-            "body": "line\n".repeat(200),
+        verify(item._body.startsWith("An error dump") && item._body.endsWith("…"));
+        for (const count of [40, 200]) {
+            const lines = toast({
+                "body": "line\n".repeat(count),
+                "actions": [testCase._view]
+            });
+            verify(lines.implicitHeight < 300, "the card is " + lines.implicitHeight + " px high");
+        }
+        const emoji = toast({
+            "body": "a" + "😀".repeat(400),
             "actions": [testCase._view]
         });
-        verify(lines.implicitHeight < 300, "the card is " + lines.implicitHeight + " px high");
+        compare(emoji._body, "a" + "😀".repeat(139) + "…");
     }
 
     // No word tells on and off, so the color of the icon must.

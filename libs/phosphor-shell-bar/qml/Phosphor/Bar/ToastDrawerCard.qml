@@ -32,9 +32,11 @@ Item {
     readonly property int _longest: 280
     readonly property string _body: {
         const text = hidePreview ? "" : String(notification?.body ?? "");
-        if (_actions.length === 0 || text.length <= _longest)
+        if (_actions.length === 0)
             return text;
-        return text.slice(0, _longest).trimEnd().split("\n").slice(0, 6).join("\n") + "…";
+        // An emoji has two halves, and the end must not have only the first one.
+        const start = text.slice(0, _longest).replace(/[\uD800-\uDBFF]$/, "").split("\n").slice(0, 6).join("\n");
+        return start.length < text.length ? start.replace(/\s+$/, "") + "…" : text;
     }
     readonly property bool _critical: Number(notification?.urgency ?? 1) >= 2
     readonly property string _appIcon: String(notification?.appIcon ?? "")
