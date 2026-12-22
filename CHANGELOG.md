@@ -170,6 +170,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-service-pipewire: a `PipeWireConnection` that is destroyed right after its construction ends its loop
+  thread at once. Before, the destructor could wait 5 s and terminate the thread, and a `connectToDaemon()` at that
+  time ran on the calling thread.
 - phosphor-theme: `MatugenRunner` gives matugen a PNG copy of an image that matugen cannot read, such as an SVG. The
   copy is at most 512 px on its longer side. Before, matugen failed on seven of the eight bundled wallpapers of the
   picker, which are SVG files, so the wallpaper palette was always the ramp of the wallpaper colors.
