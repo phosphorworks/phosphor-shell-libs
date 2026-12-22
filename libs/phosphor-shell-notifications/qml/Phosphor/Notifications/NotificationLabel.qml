@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
+import Phosphor.Design as Design
 import Phosphor.Theme
 
 Text {
-    color: Appearance.muted
-    font.family: Tokens.font_family_ui
-    font.pixelSize: Math.round((10) * Appearance.textScale)
+    color: Design.Theme.muted
+    font.family: Design.Metrics.fontUi
+    font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+    font.weight: Design.Metrics.weightBody
     textFormat: Text.PlainText
     elide: Text.ElideRight
 }
