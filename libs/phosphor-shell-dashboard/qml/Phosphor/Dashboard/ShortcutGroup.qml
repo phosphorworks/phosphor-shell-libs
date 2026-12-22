@@ -39,7 +39,15 @@ Column {
                 delegate: Column {
                     id: row
                     required property var modelData
+                    required property int index
                     width: rows.width
+                    Rectangle {
+                        x: 5
+                        width: parent.width - 2 * x
+                        height: Design.Metrics.lineWidth
+                        visible: row.index > 0
+                        color: Design.Theme.line
+                    }
                     ShortcutEntry {
                         id: header
                         width: row.width
