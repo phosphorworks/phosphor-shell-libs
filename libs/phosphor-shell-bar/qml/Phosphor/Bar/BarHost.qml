@@ -585,7 +585,8 @@ PanelWindow {
         if (nowOpen && !panel._bodyWasOpen)
             Qt.callLater(panel._focusDrawer);
         panel._bodyWasOpen = nowOpen;
-        if (!panel._hasDrawer && !nowOpen && panel._mountedDrawerItem)
+        // The inputs themselves, because _hasDrawer can still have its old value here.
+        if ((panel._currentDrawerId() === "" || !panel._currentDrawerContent()) && !nowOpen && panel._mountedDrawerItem)
             panel._destroyMountedDrawer();
     }
     onTransientSurfaceChanged: panel._syncMountedDrawer()
