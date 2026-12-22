@@ -27,7 +27,15 @@ Item {
 
     readonly property int _id: Number(notification?.id ?? 0)
     readonly property string _summary: String((notification?.summary || notification?.appName) ?? "")
-    readonly property string _body: hidePreview ? "" : String(notification?.body ?? "")
+    // A card with buttons shows this many characters, so that a long text does
+    // not push the buttons off the screen. The notification center has all of it.
+    readonly property int _longest: 280
+    readonly property string _body: {
+        const text = hidePreview ? "" : String(notification?.body ?? "");
+        if (_actions.length === 0 || text.length <= _longest)
+            return text;
+        return text.slice(0, _longest).trimEnd().split("\n").slice(0, 6).join("\n") + "…";
+    }
     readonly property bool _critical: Number(notification?.urgency ?? 1) >= 2
     readonly property string _appIcon: String(notification?.appIcon ?? "")
     readonly property color _tone: _critical ? Design.Theme.danger : Design.Theme.accent
@@ -75,6 +83,8 @@ Item {
                 width: parent.width
                 height: implicitHeight
                 flat: true
+                // The buttons need a decision, so the text above them is complete.
+                expanded: root._actions.length > 0
                 icon: root._appIcon !== "" ? "" : root._critical ? "warning" : "bell"
                 tone: root._tone
                 title: root._summary
@@ -132,13 +142,13 @@ Item {
             objectName: "toastTime"
             visible: root.timeoutProgress >= 0
             width: parent.width
-            // The height of the word, so that the card does not move when the time stops.
-            height: pausedLabel.implicitHeight
+            height: Design.Metrics.space4
+            Accessible.role: Accessible.ProgressBar
+            Accessible.name: root.paused ? qsTr("Time that remains, paused") : qsTr("Time that remains")
 
             Rectangle {
                 anchors.left: parent.left
-                anchors.right: root.paused ? pausedLabel.left : parent.right
-                anchors.rightMargin: root.paused ? Design.Metrics.space8 : 0
+                anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 height: Design.Metrics.markerWidth
                 radius: height / 2
@@ -151,20 +161,6 @@ Item {
                     radius: parent.radius
                     color: root.paused ? Design.Theme.muted : root._tone
                 }
-            }
-
-            Text {
-                id: pausedLabel
-
-                objectName: "toastPaused"
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                visible: root.paused
-                text: qsTr("Paused")
-                color: Design.Theme.muted
-                font.family: Design.Metrics.fontUi
-                font.pixelSize: Design.Metrics.textCaption
-                font.weight: Design.Metrics.weightBody
             }
         }
     }
