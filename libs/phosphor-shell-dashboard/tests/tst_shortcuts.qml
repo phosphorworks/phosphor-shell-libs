@@ -36,7 +36,6 @@ Item {
             width: 1440
             height: 900
             layoutsAvailable: false
-            workspaceName: qsTr("Develop")
         }
     }
     Component {
@@ -244,6 +243,26 @@ Item {
             verify(!actionIds(sheet).includes("scroll_center_column"));
         }
 
+        function test_theSidebarIsOneShape() {
+            const sheet = scene();
+            const ground = child(sheet, "shortcutSidebarGround");
+            compare(ground.children.length, 0);
+            verify(ground.topLeftRadius > 0);
+            compare(ground.topRightRadius, 0);
+            compare(ground.bottomRightRadius, 0);
+        }
+
+        function test_onlyAnErrorHasWords() {
+            const sheet = scene({}, []);
+            tryCompare(child(sheet, "shortcutEmpty"), "visible", true);
+            compare(child(sheet, "shortcutEmptyTitle").visible, false);
+            sheet.catalogLoading = true;
+            tryCompare(child(sheet, "shortcutLoading"), "visible", true);
+            sheet.catalogLoading = false;
+            sheet.catalogAvailable = false;
+            tryCompare(child(sheet, "shortcutEmptyTitle"), "visible", true);
+        }
+
         function test_assignedFilterAndRecovery() {
             const rows = [row("focus_master", qsTr("Focus master"), "autotile", ["Meta+M"]), row("swap_master", qsTr("Swap master"), "autotile", [])];
             const sheet = scene({}, rows);
@@ -423,7 +442,7 @@ Item {
                 verify(rect.x + rect.width <= card.width + 1);
                 verify(rect.y + rect.height <= card.height + 1);
             }
-            fuzzyCompare(child(sheet, "shortcutSearch").font.pixelSize, 12 * data.scale / 100, 1);
+            fuzzyCompare(child(sheet, "shortcutSearch").font.pixelSize, 14 * data.scale / 100, 1);
         }
 
         function test_tabAndBacktabRemainInsideReference() {

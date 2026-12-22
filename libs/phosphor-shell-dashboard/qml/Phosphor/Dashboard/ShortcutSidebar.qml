@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 
@@ -11,92 +12,46 @@ Item {
     id: root
     property string scope: "tiling"
     property string currentMode: "tiling"
-    property string workspaceName: ""
     property bool horizontal: false
     signal chosen(string scope)
     readonly property var sections: [
         {
             id: "tiling",
             label: qsTr("Tiling"),
-            icon: "view-split-left-right",
-            color: Appearance.stops[1]
+            icon: "view-split-left-right"
         },
         {
             id: "scrolling",
             label: qsTr("Scrolling"),
-            icon: "view-split-left-right",
-            color: Appearance.stops[2]
+            icon: "view-split-left-right"
         },
         {
             id: "snapping",
             label: qsTr("Snapping"),
-            icon: "view-grid",
-            color: Appearance.stops[0]
+            icon: "view-grid"
         },
         {
             id: "general",
             label: qsTr("General"),
-            icon: "configure",
-            color: Appearance.stops[1]
+            icon: "configure"
         },
         {
             id: "shell",
             label: qsTr("Shell"),
-            icon: "input-keyboard",
-            color: Appearance.stops[3]
+            icon: "input-keyboard"
         },
         {
             id: "all",
             label: qsTr("All shortcuts"),
-            icon: "edit-find",
-            color: Appearance.stops[1]
+            icon: "edit-find"
         }
     ]
-    readonly property string currentModeLabel: (sections.find(section => section.id === currentMode) || {
-            label: qsTr("No placement")
-        }).label
-    Row {
-        id: brand
-        visible: !root.horizontal
-        x: 22
-        y: 27
-        spacing: 9
-        PhosphorMark {
-            width: 37
-            height: 37
-        }
-        Column {
-            spacing: 3
-            anchors.verticalCenter: parent.verticalCenter
-            ShortcutText {
-                text: "PHOSPHOR"
-                size: 9
-                kicker: true
-                color: Appearance.text
-                font.weight: Font.DemiBold
-            }
-            ShortcutText {
-                text: qsTr("At your fingertips.")
-                width: root.width - 93
-                size: 10
-                muted: true
-            }
-        }
-    }
-    ShortcutText {
-        x: 27
-        y: 95
-        visible: !root.horizontal
-        text: qsTr("BROWSE SHORTCUTS")
-        size: 9
-        kicker: true
-    }
     Flickable {
         id: navViewport
         x: root.horizontal ? 12 : 15
-        y: root.horizontal ? 8 : 120
+        y: root.horizontal ? 8 : 15
         width: root.width - x * 2
-        height: root.horizontal ? root.height - 16 : Math.max(0, (context.visible ? context.y - 15 : root.height - 15) - y)
+        height: root.horizontal ? root.height - 16 : Math.max(0, root.height - 2 * y)
         contentWidth: root.horizontal ? navigation.implicitWidth : width
         contentHeight: navigation.implicitHeight
         clip: true
@@ -117,12 +72,12 @@ Item {
                     objectName: "shortcutScope:" + modelData.id
                     Layout.fillWidth: !root.horizontal
                     Layout.preferredWidth: root.horizontal ? contentItem.implicitWidth + 24 : -1
-                    Layout.minimumHeight: 43
-                    Layout.topMargin: !root.horizontal && index === 3 ? 20 : 0
+                    Layout.minimumHeight: Design.Metrics.navRowHeight
+                    Layout.topMargin: !root.horizontal && index === 3 ? Design.Metrics.gapSection : 0
                     leftPadding: 12
                     rightPadding: 12
-                    topPadding: 10
-                    bottomPadding: 10
+                    topPadding: Design.Metrics.space4
+                    bottomPadding: Design.Metrics.space4
                     checkable: true
                     autoExclusive: true
                     checked: root.scope === modelData.id
@@ -158,21 +113,12 @@ Item {
                             navViewport.contentY = Math.max(0, Math.min(point.y, navViewport.contentHeight - navViewport.height));
                     }
                     background: Rectangle {
-                        radius: Appearance.radius * .52
-                        color: button.checked ? Qt.tint(Appearance.card, Qt.alpha(button.modelData.color, .17)) : button.hovered ? Qt.alpha(Appearance.card, .35) : "transparent"
+                        radius: Design.Metrics.radiusControl
+                        color: button.checked ? Design.Theme.selected : button.hovered ? Design.Theme.hover : "transparent"
                         border.width: 0
                         FocusRing {
                             control: button
                             controlRadius: parent.radius
-                        }
-                        Rectangle {
-                            x: 0
-                            y: 13
-                            width: 2
-                            height: parent.height - 26
-                            radius: 1
-                            color: button.modelData.color
-                            visible: button.checked
                         }
                     }
                     contentItem: RowLayout {
@@ -181,57 +127,26 @@ Item {
                             Layout.preferredWidth: 17
                             Layout.preferredHeight: 17
                             source: button.modelData.icon
-                            color: button.checked ? Appearance.text : Appearance.muted
+                            color: button.checked ? Design.Theme.accent : Design.Theme.muted
                         }
                         ShortcutText {
                             Layout.fillWidth: !root.horizontal
                             text: button.modelData.label
                             muted: !button.checked
-                            size: 12
+                            size: Design.Metrics.textRow
+                            font.weight: Design.Metrics.weightStrong
                         }
                         Rectangle {
                             visible: button.modelData.id === root.currentMode
                             implicitWidth: 5
                             implicitHeight: 5
                             radius: 3
-                            color: button.modelData.color
+                            color: Design.Theme.accent
                             Accessible.ignored: true
                         }
                     }
                 }
             }
-        }
-    }
-    Column {
-        id: context
-        x: 27
-        width: root.width - 54
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 22
-        visible: !root.horizontal && root.height > 600
-        spacing: 7
-        SpectrumRail {
-            width: 36
-            height: 2
-        }
-        ShortcutText {
-            width: parent.width
-            text: qsTr("THIS WORKSPACE")
-            kicker: true
-            size: 9
-            topPadding: 6
-        }
-        ShortcutText {
-            width: parent.width
-            text: root.workspaceName.length ? qsTr("%1 · %2").arg(root.workspaceName).arg(root.currentModeLabel) : root.currentModeLabel
-            size: 12
-        }
-        ShortcutText {
-            width: parent.width
-            text: qsTr("Browse any mode.\nYour windows stay in place.")
-            size: 10
-            lineHeight: 1.4
-            muted: true
         }
     }
 }

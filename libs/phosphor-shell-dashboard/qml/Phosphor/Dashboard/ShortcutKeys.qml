@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 pragma ComponentBehavior: Bound
 import QtQuick
+import Phosphor.Design as Design
 import Phosphor.Theme
 
 Item {
     id: root
     property var bindings: []
-    property color keyColor: Appearance.text
+    property color keyColor: Design.Theme.text
     readonly property real keyHeight: Math.max(24, metrics.height + 8)
     readonly property real naturalWidth: bindings.reduce((sum, binding, index) => sum + chordWidth(binding, index) + (index ? 6 : 0), 0)
     implicitWidth: naturalWidth
@@ -22,8 +23,8 @@ Item {
     }
     FontMetrics {
         id: metrics
-        font.family: Tokens.font_family_mono
-        font.pixelSize: Math.round(10 * Appearance.textScale)
+        font.family: Design.Metrics.fontMono
+        font.pixelSize: Math.round(Design.Metrics.textCaption * Appearance.textScale)
     }
     Flow {
         id: chords
@@ -45,7 +46,7 @@ Item {
                     verticalAlignment: Text.AlignVCenter
                     text: qsTr("or")
                     muted: true
-                    size: 9
+                    size: Design.Metrics.textCaption
                 }
                 Repeater {
                     model: chord.modelData
@@ -53,19 +54,8 @@ Item {
                         required property string modelData
                         width: Math.min(chord.width, Math.max(23, keyLabel.implicitWidth + 10))
                         height: root.keyHeight
-                        radius: 5
-                        color: Appearance.card
-                        border.color: Qt.tint(Appearance.outline, Qt.alpha(Appearance.text, .13))
-                        border.width: 1
-                        Rectangle {
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.bottom: parent.bottom
-                            anchors.margins: 1
-                            height: 1
-                            color: Qt.alpha(Appearance.text, .16)
-                            radius: 1
-                        }
+                        radius: Design.Metrics.radiusInner
+                        color: Design.Theme.track
                         Text {
                             id: keyLabel
                             anchors.fill: parent
