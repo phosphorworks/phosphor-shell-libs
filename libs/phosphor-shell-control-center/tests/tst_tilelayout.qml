@@ -535,9 +535,9 @@ TestCase {
         fuzzyCompare(moves[2], dragged + 15, 0.001);
     }
 
-    // A step that gives no new value sends nothing, and a value equal to
-    // the level of the host clears the steps on their way. No echo comes
-    // for them, so a later value from the host is not taken as one.
+    // A step that gives no new value sends nothing. While steps are on
+    // their way, a step back to the level of the host waits for its echo
+    // as any other step does.
     function test_aStepWithNoEchoDoesNotStay() {
         const tile = createTemporaryObject(sliderComp, testCase, {
             width: 220,
@@ -552,10 +552,11 @@ TestCase {
         keyClick(Qt.Key_Right);
         keyClick(Qt.Key_Left);
         compare(moves, [55, 50]);
-        // Another program sets 55. It is not the echo of the first step.
+        // The echo of the first step comes. The second step is still on its
+        // way, so the next step adds to it.
         tile.value = 55;
         keyClick(Qt.Key_Right);
-        compare(moves, [55, 50, 60]);
+        compare(moves, [55, 50, 55]);
         // At the end of the range, a step sends nothing.
         moves.length = 0;
         tile.value = 100;
@@ -563,6 +564,114 @@ TestCase {
         compare(moves, []);
         keyClick(Qt.Key_Left);
         compare(moves, [95]);
+    }
+
+    // Right, Left and Right before the host echoes: the host echoes each
+    // write late, and the level ends at the last value that the user asked
+    // for.
+    function test_aStepBackWaitsForItsEcho() {
+        const tile = createTemporaryObject(sliderComp, testCase, {
+            width: 220,
+            height: 100,
+            value: 50
+        });
+        waitForRendering(tile);
+        const moves = [];
+        const writes = [];
+        tile.moved.connect(value => {
+            moves.push(value);
+            writes.push(value);
+        });
+        const echo = () => tile.value = writes.shift();
+        const slider = findChild(tile, "sliderTileSlider");
+        slider.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Right);
+        keyClick(Qt.Key_Left);
+        echo();
+        keyClick(Qt.Key_Right);
+        echo();
+        echo();
+        compare(moves, [55, 50, 55]);
+        compare(tile.value, 55);
+        // Each echo came, so the next step adds to the level of the host.
+        keyClick(Qt.Key_Right);
+        compare(moves, [55, 50, 55, 60]);
+    }
+
+    // A host that stores 15 levels, as a backlight can, reports a value up
+    // to a half level from the value that the tile sent. The tolerance of
+    // the brightness tile covers this, so fast steps still add up.
+    function test_aQuantizingHostKeepsTheSteps() {
+        const levels = 15;
+        const tile = createTemporaryObject(sliderComp, testCase, {
+            width: 220,
+            height: 100,
+            value: 50,
+            echoTolerance: 0.5 + 50 / levels
+        });
+        waitForRendering(tile);
+        const moves = [];
+        const writes = [];
+        tile.moved.connect(value => {
+            moves.push(value);
+            writes.push(value);
+        });
+        // The host stores the nearest level and reports whole percent.
+        const echo = () => tile.value = Math.round(Math.round(writes.shift() / 100 * levels) / levels * 100);
+        const slider = findChild(tile, "sliderTileSlider");
+        slider.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Right);
+        keyClick(Qt.Key_Right);
+        echo();
+        keyClick(Qt.Key_Right);
+        echo();
+        echo();
+        compare(moves, [55, 60, 65]);
+        compare(tile.value, 67);
+    }
+
+    // A host can report a level past the end of the range, such as a
+    // boosted volume. A step up then sends nothing, and a step down starts
+    // from the end of the range.
+    function test_aStepUpNeverLowersTheLevel() {
+        const tile = createTemporaryObject(sliderComp, testCase, {
+            width: 220,
+            height: 100,
+            value: 120
+        });
+        waitForRendering(tile);
+        const moves = [];
+        tile.moved.connect(value => moves.push(value));
+        const slider = findChild(tile, "sliderTileSlider");
+        slider.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Right);
+        slider.Accessible.increaseAction();
+        compare(moves, []);
+        keyClick(Qt.Key_Left);
+        compare(moves, [95]);
+    }
+
+    // An echo exactly a half unit away, from a host that stores 32-bit
+    // floats, is still an echo.
+    function test_anEchoAtTheToleranceIsAnEcho() {
+        const tile = createTemporaryObject(sliderComp, testCase, {
+            width: 220,
+            height: 100,
+            from: 0,
+            to: 1,
+            value: 0.5
+        });
+        waitForRendering(tile);
+        const moves = [];
+        tile.moved.connect(value => moves.push(value));
+        const slider = findChild(tile, "sliderTileSlider");
+        slider.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Right);
+        keyClick(Qt.Key_Right);
+        tile.value = Math.fround(0.555);
+        keyClick(Qt.Key_Right);
+        compare(moves.length, 3);
+        fuzzyCompare(moves[2], 0.65, 1e-9);
     }
 
     // A value that the tile did not send replaces the steps on their way:
@@ -629,6 +738,35 @@ TestCase {
         compare(moves, [55, 50]);
     }
 
+    // The small events of the wheel add up only while they come in one
+    // movement. The sum starts again after a pause, and when the tile
+    // becomes unavailable.
+    function test_theWheelSumStartsAgain() {
+        const tile = createTemporaryObject(sliderComp, testCase, {
+            width: 220,
+            height: 100,
+            value: 50
+        });
+        waitForRendering(tile);
+        const moves = [];
+        tile.moved.connect(value => moves.push(value));
+        const slider = findChild(tile, "sliderTileSlider");
+        const x = slider.width / 2;
+        const y = slider.height / 2;
+        mouseWheel(slider, x, y, 0, 60);
+        tile.available = false;
+        tile.available = true;
+        mouseWheel(slider, x, y, 0, 60);
+        compare(moves, []);
+        mouseWheel(slider, x, y, 0, 60);
+        compare(moves, [55]);
+        // A pause longer than the gap of the tile.
+        mouseWheel(slider, x, y, 0, 60);
+        wait(600);
+        mouseWheel(slider, x, y, 0, 60);
+        compare(moves, [55]);
+    }
+
     // The increase and decrease actions of a screen reader step the slider
     // by a twentieth of the range, as the keys do.
     function test_aScreenReaderStepsTheSlider() {
@@ -663,11 +801,38 @@ TestCase {
         tile.value = 60;
         compare(slider.value, 60);
         compare(moves, []);
+        // A write from JavaScript removes the binding of the slider to the
+        // level, and a write of a screen reader from C++ does not. Only the
+        // path from the value to the host is under test, so the binding
+        // comes back after the write.
         slider.value = 70;
+        slider.value = Qt.binding(() => tile.value);
         compare(moves, [70]);
         // The tile sent 70, so the next step adds to it.
         slider.Accessible.increaseAction();
         compare(moves, [70, 75]);
+        tile.value = 75;
+        compare(slider.value, 75);
+    }
+
+    // An unavailable tile sends no value that a screen reader sets.
+    function test_anUnavailableTileSendsNothing() {
+        const tile = createTemporaryObject(sliderComp, testCase, {
+            width: 220,
+            height: 100,
+            value: 50,
+            available: false
+        });
+        waitForRendering(tile);
+        const moves = [];
+        tile.moved.connect(value => moves.push(value));
+        const slider = findChild(tile, "sliderTileSlider");
+        // As above, only the path from the value to the host is under test.
+        slider.value = 70;
+        slider.value = Qt.binding(() => tile.value);
+        compare(moves, []);
+        slider.Accessible.increaseAction();
+        compare(moves, []);
     }
 
     Component {
