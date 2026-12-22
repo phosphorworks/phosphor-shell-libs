@@ -8,10 +8,13 @@
 
 #include <QByteArray>
 #include <QElapsedTimer>
+#include <QScopeGuard>
 #include <QSet>
 #include <QSignalSpy>
 #include <QtGlobal>
 #include <QtTest/QtTest>
+
+#include <sched.h>
 
 #include <iterator>
 
@@ -155,6 +158,40 @@ private Q_SLOTS:
         const qint64 elapsedMs = timer.elapsed();
         QVERIFY2(elapsedMs < 2000,
                  qPrintable(QStringLiteral("destruction took %1ms (expected < 2000ms)").arg(elapsedMs)));
+    }
+
+    /// A connection destroyed at once after its construction ends its
+    /// loop thread. The constructor used to return before the loop thread
+    /// entered the loop. A quit in that window ran on the calling thread,
+    /// and pw_main_loop_run then ran forever. The window is short, so the
+    /// test repeats the pair, with and without a connect, and stops at the
+    /// first slow teardown. One CPU for the test thread, and so for the
+    /// loop threads that it starts, makes the window open in most runs.
+    void destructionRightAfterConstructionEnds()
+    {
+        cpu_set_t saved;
+        CPU_ZERO(&saved);
+        QCOMPARE(sched_getaffinity(0, sizeof(saved), &saved), 0);
+        int first = 0;
+        while (first < CPU_SETSIZE && !CPU_ISSET(first, &saved))
+            ++first;
+        cpu_set_t one;
+        CPU_ZERO(&one);
+        CPU_SET(first, &one);
+        QCOMPARE(sched_setaffinity(0, sizeof(one), &one), 0);
+        const auto restore = qScopeGuard([&saved] {
+            sched_setaffinity(0, sizeof(saved), &saved);
+        });
+        for (int i = 0; i < 2000; ++i) {
+            auto conn = std::make_unique<PhosphorServicePipeWire::PipeWireConnection>();
+            if (i % 2 == 1)
+                conn->connectToDaemon();
+            QElapsedTimer timer;
+            timer.start();
+            conn.reset();
+            const qint64 elapsedMs = timer.elapsed();
+            QVERIFY2(elapsedMs < 2000, qPrintable(QStringLiteral("teardown %1 took %2ms").arg(i).arg(elapsedMs)));
+        }
     }
 
     /// `nodes()` returns an empty list pre-connectToDaemon.

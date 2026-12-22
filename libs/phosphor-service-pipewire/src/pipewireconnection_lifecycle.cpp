@@ -30,16 +30,29 @@ namespace PhosphorServicePipeWire {
 void PipeWireConnection::Private::LoopThread::run()
 {
     pw_main_loop* createdLoop = pw_main_loop_new(nullptr);
+    // The constructor returns only when this thread is inside
+    // pw_main_loop_run, so that every pw_loop_invoke of the GUI thread
+    // (connect, disconnect, quit) goes through the loop. This event
+    // fires on the first iteration, after pw_loop_enter. A loop without
+    // the event is a failed loop: no path returns from the constructor
+    // while a loop exists that this thread has not entered. The GUI
+    // thread is blocked in the constructor, so nothing reads the loop yet.
+    spa_source* started = nullptr;
+    if (createdLoop) {
+        started = pw_loop_add_event(pw_main_loop_get_loop(createdLoop), &Private::onLoopStarted, owner);
+        if (!started) {
+            pw_main_loop_destroy(createdLoop);
+            createdLoop = nullptr;
+        }
+    }
     // Release-store so the GUI thread either sees null (the failure
     // path below) or the fully constructed loop pointer.
     owner->loop.store(createdLoop, std::memory_order_release);
-    // Signal startup completion to the constructor whether or not the
-    // loop was created. The constructor blocks on this semaphore so the
-    // destructor never races against a worker that hasn't yet reached
-    // pw_main_loop_new.
-    owner->startupReady.release();
     if (!createdLoop) {
-        qCWarning(lcPipeWire) << "pw_main_loop_new failed; PipeWire integration disabled";
+        // The constructor blocks on startupReady. Without a loop there is
+        // nothing to quit, so it can return now.
+        owner->startupReady.release();
+        qCWarning(lcPipeWire) << "the PipeWire loop could not start; PipeWire integration disabled";
         // Surface the failure to GUI observers via the error() signal
         // so a status indicator can render "PipeWire integration
         // disabled" instead of silently staying in the
@@ -57,14 +70,17 @@ void PipeWireConnection::Private::LoopThread::run()
         QMetaObject::invokeMethod(
             d->q,
             [d]() {
-                Q_EMIT d->q->error(QStringLiteral("PipeWire integration disabled: pw_main_loop_new returned null"));
+                Q_EMIT d->q->error(QStringLiteral("PipeWire integration disabled: the PipeWire loop could not start"));
             },
             Qt::QueuedConnection);
         return;
     }
+    pw_loop* pwLoop = pw_main_loop_get_loop(createdLoop);
+    pw_loop_signal_event(pwLoop, started);
     // Blocks until pw_main_loop_quit fires or the loop exits on a
     // libpipewire-internal error.
     pw_main_loop_run(createdLoop);
+    pw_loop_destroy_source(pwLoop, started);
     // Tear down any remaining loop-owned state on the loop thread, in
     // the correct order, before exit. doDisconnect is idempotent.
     owner->doDisconnect();
@@ -319,16 +335,23 @@ int PipeWireConnection::Private::dispatchDisconnect(struct spa_loop* loop, bool 
     return 0;
 }
 
+void PipeWireConnection::Private::onLoopStarted(void* data, uint64_t count)
+{
+    Q_UNUSED(count);
+    // The loop signals the event once, so this runs once.
+    static_cast<Private*>(data)->startupReady.release();
+}
+
 PipeWireConnection::PipeWireConnection(QObject* parent)
     : QObject(parent)
     , d(std::make_unique<Private>(this))
 {
     detail::ensurePipeWireInit();
     d->thread.start();
-    // Block until the worker has either created the loop or given up.
-    // After this point `d->loop` is stable (either a valid pointer or
-    // null with the thread already exiting) so the destructor's quit
-    // path can't race against worker startup.
+    // Block until the worker runs the loop or has given up. After this
+    // point `d->loop` is stable (a running loop, or null with the thread
+    // already exiting), so the destructor's quit and every dispatch go
+    // through the loop thread.
     d->startupReady.acquire();
 }
 
@@ -359,10 +382,12 @@ PipeWireConnection::~PipeWireConnection()
         // after we load the pointer but before we call quit on it —
         // classic TOCTOU UAF. The matching lock in LoopThread::run
         // makes the load+quit pair atomic w.r.t. destroy+null-store.
-        // pw_main_loop_quit itself is MT-safe (routes through
-        // pw_loop_signal_event internally); quitting before the loop
-        // has started running is also safe — pw_main_loop records
-        // the request and exits on entry to pw_main_loop_run.
+        // pw_main_loop_quit is a pw_loop_invoke(do_stop). The
+        // constructor returns only after the loop thread is inside
+        // pw_main_loop_run (onLoopStarted), so the quit is queued to
+        // the loop thread. Before that point, do_stop would run here,
+        // and pw_main_loop_run would then set its running flag again and
+        // never return.
         QMutexLocker locker(&d->loopMutex);
         if (pw_main_loop* mainLoop = d->loop.load(std::memory_order_acquire)) {
             pw_main_loop_quit(mainLoop);

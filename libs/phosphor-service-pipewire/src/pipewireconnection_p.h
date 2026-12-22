@@ -79,11 +79,15 @@ public:
 
     LoopThread thread{this};
 
-    /// Released by the worker thread once `pw_main_loop_new` has
-    /// either succeeded or failed (so `loop` has its final value).
-    /// The constructor acquires this before returning so the
-    /// destructor never observes the worker mid-startup.
+    /// Released by the worker thread when the loop could not start, or
+    /// else from inside `pw_main_loop_run`, after the worker entered the
+    /// loop (onLoopStarted). The constructor acquires this before it
+    /// returns. Before the worker enters the loop, `pw_loop_invoke` runs
+    /// its callback at once on the calling thread: a `pw_main_loop_quit`
+    /// from the destructor then ran before `pw_main_loop_run` set its
+    /// running flag, and the loop never ended.
     QSemaphore startupReady{0};
+    static void onLoopStarted(void* data, uint64_t count);
 
     /// `pw_main_loop*` is touched from both threads: the loop thread
     /// owns its lifetime (allocates in LoopThread::run, clears on exit),
