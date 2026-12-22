@@ -11,6 +11,7 @@
 #include <QList>
 #include <QObject>
 #include <QPointer>
+#include <QStringList>
 
 // `create()` below names both of these. Every existing consumer happened
 // to pull them in first, so the omission only surfaced once a translation
@@ -136,7 +137,29 @@ class PHOSPHORSHELL_EXPORT Toplevels : public QObject
     /// the whole process.
     Q_PROPERTY(PhosphorWayland::ForeignToplevel* activeToplevel READ activeToplevel NOTIFY activeToplevelChanged)
 
+    /// The names of the outputs that show a fullscreen window now, sorted.
+    ///
+    /// The protocol does not tell which windows are visible, and some
+    /// compositors keep a window on its output while its workspace is hidden.
+    /// So a fullscreen window counts when it is the activated one, or when its
+    /// output has no activated window. A fullscreen window on a hidden
+    /// workspace still counts while no window on that output is activated. A
+    /// shell that can ask its compositor uses that answer instead.
+    Q_PROPERTY(QStringList fullscreenOutputs READ fullscreenOutputs NOTIFY fullscreenOutputsChanged)
+
 public:
+    /// The state of one window that decides fullscreenOutputs.
+    struct WindowPlace
+    {
+        QStringList outputs;
+        bool fullscreen = false;
+        bool activated = false;
+        bool minimized = false;
+        /// The index of the parent window in the list, or -1. A dialog that is
+        /// activated activates its parents too.
+        qsizetype parent = -1;
+    };
+
     explicit Toplevels(QObject* parent = nullptr);
     ~Toplevels() override;
 
@@ -147,10 +170,16 @@ public:
     [[nodiscard]] QAbstractListModel* model() const;
     [[nodiscard]] bool isSupported() const;
     [[nodiscard]] PhosphorWayland::ForeignToplevel* activeToplevel() const;
+    [[nodiscard]] QStringList fullscreenOutputs() const;
+
+    /// The rule of fullscreenOutputs. Static and pure, so a test needs no
+    /// compositor.
+    [[nodiscard]] static QStringList outputsWithFullscreen(const QList<WindowPlace>& windows);
 
 Q_SIGNALS:
     void toplevelsChanged();
     void activeToplevelChanged();
+    void fullscreenOutputsChanged();
 
 private:
     /// Wire one toplevel's state signals to the active scan. Does NOT
@@ -161,6 +190,12 @@ private:
     void watchToplevel(PhosphorWayland::ForeignToplevel* toplevel);
     /// Re-pick the activated toplevel and emit only on a real change.
     void recomputeActive();
+    /// Read the outputs with a fullscreen window again and emit on a change.
+    void recomputeFullscreen();
+    /// Run recomputeFullscreen() one time after the events that wait now. A
+    /// focus change is one event for each window, and between the two no window
+    /// is activated.
+    void scheduleFullscreen();
     /// Process-wide ForeignToplevelManager. Lazily constructed on first
     /// access and parented to qApp so it dies at process exit. Sharing
     /// across engines avoids two protocol bindings to the same global
@@ -184,6 +219,8 @@ private:
     // published state rather than a handle that can clear itself out from
     // under the comparison.
     PhosphorWayland::ForeignToplevel* m_publishedActive = nullptr;
+    QStringList m_fullscreenOutputs;
+    bool m_fullscreenScheduled = false;
 };
 
 } // namespace PhosphorShell

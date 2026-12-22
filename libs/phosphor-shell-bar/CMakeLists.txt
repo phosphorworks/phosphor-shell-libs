@@ -65,6 +65,7 @@ set(_phosphor_bar_qml_files
     qml/Phosphor/Bar/DockHost.qml
     qml/Phosphor/Bar/OsdDrawerPanel.qml
     qml/Phosphor/Bar/ToastDrawerCard.qml
+    qml/Phosphor/Bar/TransientSurface.qml
     qml/Phosphor/Bar/Slot.qml
     qml/Phosphor/Bar/Widgets/AppStripIcon.qml
     qml/Phosphor/Bar/Widgets/AppStripWidget.qml

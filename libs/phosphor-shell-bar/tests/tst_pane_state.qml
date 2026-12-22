@@ -14,6 +14,7 @@ import QtQuick
 import QtTest
 import Phosphor.Bar
 import Phosphor.Shell
+import Phosphor.Theme
 
 TestCase {
     id: testCase
@@ -371,33 +372,374 @@ TestCase {
         compare(host._focusAtOpen, "", "no map means nothing to latch, not a crash");
     }
 
-    // A drawer, an OSD or a toast shares the surface of the band. The surface
-    // rests on the Top layer, and it rises to the Overlay layer while the body
-    // shows, so that a fullscreen window does not cover the drawer.
-    function test_the_bar_rises_while_its_body_shows() {
+    // The band is one shape with a drawer that the user opened, so the surface
+    // of the bar rises to the Overlay layer with it. A transient panel (an OSD
+    // or a toast) never brings the band over a fullscreen window.
+    function test_the_bar_rises_for_what_the_user_opened() {
         const host = makeHost().host;
         host.width = 1280;
         host.height = 720;
         compare(host.panelLayer, PanelWindow.LayerTop);
         verify(!host.raised, "a closed bar rests on the Top layer");
 
-        host.drawerInteractive = false;
-        host.drawerKeyboard = false;
-        host.drawerDismissOnOutsideClick = false;
-        host.drawerId = "osd";
-        host.drawerAnchor = "controlcenter";
-        host.drawerContent = sampleDrawerComp;
-        verify(host.raised, "an OSD with no keyboard raises the bar");
+        host.drawerSpec = drawer();
+        verify(host.raised, "a drawer raises the bar");
+        tryVerify(() => host._bodyHeight > 100);
+        host.drawerSpec = null;
+        verify(host.raised, "the bar stays raised while the drawer closes");
+        tryVerify(() => !host.raised, 3000, "the bar goes back to the Top layer once the drawer has closed");
 
-        host.drawerContent = null;
-        host.drawerId = "";
-        tryVerify(() => !host.raised, 3000, "the bar goes back to the Top layer once the body has closed");
+        // Each body also after a transient panel that took its place.
+        for (const body of ["_overflowOpen", "mapPaneOpen", "paneOpen"]) {
+            for (let round = 0; round < 3; ++round) {
+                host[body] = true;
+                verify(host.raised, body + " raises the bar");
+                tryVerify(() => host._bodyHeight > 5);
+                host[body] = false;
+                verify(host.raised, body + " keeps the bar raised while it closes");
+                tryVerify(() => !host.raised, 3000, "the bar goes back to the Top layer once the body has closed");
+                host[body] = true;
+                host.drawerSpec = transientPanel("osd", false);
+                host[body] = false;
+                verify(!host.raised);
+                host.drawerSpec = null;
+                tryVerify(() => host._bodyHeight <= 0.5);
+            }
+        }
+    }
 
-        host._overflowOpen = true;
-        verify(host.raised, "the overflow menu raises the bar");
-        host._overflowOpen = false;
-        tryVerify(() => !host.raised, 3000, "the bar goes back to the Top layer once the overflow menu has closed");
+    SignalSpy {
+        id: raisedSpy
+
+        signalName: "raisedChanged"
+    }
+
+    SignalSpy {
+        id: keyboardSpy
+
+        signalName: "keyboardFocusChanged"
+    }
+
+    // The engine sends each change of the layer and of the keyboard mode to the
+    // compositor at once, so a value for a moment counts too.
+    function test_a_transient_panel_sends_no_layer_and_no_keyboard_change_data() {
+        return [
+            {
+                "tag": "on screen",
+                "covered": false
+            },
+            {
+                "tag": "covered",
+                "covered": true
+            }
+        ];
+    }
+
+    function test_a_transient_panel_sends_no_layer_and_no_keyboard_change(data) {
+        const host = makePair().host;
+        host.covered = data.covered;
+        raisedSpy.target = host;
+        keyboardSpy.target = host;
+        raisedSpy.clear();
+        keyboardSpy.clear();
+        for (const spec of [transientPanel("osd", false), transientPanel("toast", true), null, transientPanel("toast", true), null])
+            host.drawerSpec = spec;
+        compare(raisedSpy.count, 0);
+        compare(keyboardSpy.count, 0);
+        raisedSpy.target = null;
+        keyboardSpy.target = null;
+    }
+
+    // The map goes at once when a panel takes its place, so the panel has its
+    // own size from the start.
+    function test_a_panel_does_not_take_the_size_of_the_map_data() {
+        return [
+            {
+                "tag": "on screen",
+                "covered": false
+            },
+            {
+                "tag": "covered",
+                "covered": true
+            }
+        ];
+    }
+
+    function test_a_panel_does_not_take_the_size_of_the_map(data) {
+        const {
+            host,
+            surface
+        } = makePair();
+        host.covered = data.covered;
         host.mapPaneOpen = true;
-        verify(host.raised, "the map pane raises the bar");
+        tryVerify(() => host._bodyHeight > 100);
+        host.drawerSpec = transientPanel("toast", true);
+        verify(!host.mapPaneOpen);
+        compare(host.drawerContentWidth, 260);
+        compare(host.drawerContentHeight, 180);
+        const region = data.covered ? surface.inputRegion[0] : host.inputRegion[1];
+        compare(region.width, 260);
+        compare(region.height, 180);
+    }
+
+    function test_a_transient_panel_does_not_raise_the_bar_data() {
+        return [
+            {
+                "tag": "OSD, covered band",
+                "id": "osd",
+                "interactive": false,
+                "covered": true
+            },
+            {
+                "tag": "toast, covered band",
+                "id": "toast",
+                "interactive": true,
+                "covered": true
+            },
+            {
+                "tag": "OSD in the bar",
+                "id": "osd",
+                "interactive": false,
+                "covered": false
+            }
+        ];
+    }
+
+    function test_a_transient_panel_does_not_raise_the_bar(data) {
+        const host = makePair().host;
+        host.covered = data.covered;
+        host.drawerSpec = transientPanel(data.id, data.interactive);
+        verify(host._shellBodyOpen);
+        verify(!host.raised, "the open panel does not raise the bar");
+        tryVerify(() => host._bodyHeight > 100);
+        verify(!host.raised);
+        host.drawerSpec = null;
+        verify(!host.raised, "the closing panel does not raise the bar");
+        tryVerify(() => host._bodyHeight <= 0.5);
+
+        // A drawer that takes the place of the panel raises the bar, and a panel
+        // that comes while that drawer closes does not hold the bar up.
+        host.drawerSpec = transientPanel(data.id, data.interactive);
+        host.drawerSpec = drawer();
+        verify(host.raised);
+        tryVerify(() => host._bodyHeight > 100);
+        host.drawerSpec = null;
+        verify(host.raised);
+        host.drawerSpec = transientPanel(data.id, data.interactive);
+        verify(!host.raised);
+        host.drawerSpec = null;
+        verify(!host.raised);
+    }
+
+    function drawer(): var {
+        return {
+            "id": "controlcenter",
+            "anchor": "controlcenter",
+            "content": sampleDrawerComp,
+            "props": {}
+        };
+    }
+
+    function transientPanel(id: string, interactive: bool): var {
+        return {
+            "id": id,
+            "anchor": "controlcenter",
+            "content": sampleDrawerComp,
+            "props": {
+                "tag": id
+            },
+            "interactive": interactive,
+            "keyboard": false,
+            "dismissOnOutsideClick": false,
+            "transient": true
+        };
+    }
+
+    Component {
+        id: transientComp
+
+        TransientSurface {}
+    }
+
+    // A bar and the surface of its transient panels, as a host makes them.
+    function makePair() {
+        const host = makeHost().host;
+        host.width = 1280;
+        host.height = 720;
+        const surface = createTemporaryObject(transientComp, testCase, {
+            "bar": host
+        });
+        verify(surface, "TransientSurface instantiates");
+        // ShellEngine gives a panel its size when it makes the layer surface.
+        surface.width = 1280;
+        surface.height = surface.thickness + surface.shadowSize;
+        compare(host.transientSurface, surface);
+        return {
+            "host": host,
+            "surface": surface
+        };
+    }
+
+    function test_the_transient_surface_takes_nothing_from_the_desktop() {
+        const {
+            host,
+            surface
+        } = makePair();
+        compare(surface.panelLayer, PanelWindow.LayerOverlay);
+        verify(!surface.exclusiveZoneEnabled);
+        compare(surface.exclusiveZone, -1);
+        compare(surface.keyboardFocus, PanelWindow.None);
+        verify(!surface.mapped, "it has no layer surface while it shows nothing");
+
+        host.covered = true;
+        host.drawerSpec = transientPanel("toast", true);
+        verify(surface.mapped);
+        compare(surface.keyboardFocus, PanelWindow.None);
+        compare(host.keyboardFocus, PanelWindow.None);
+        tryVerify(() => host._bodyHeight > 100);
+        host.drawerSpec = null;
+        verify(surface.mapped, "it stays while the panel closes");
+        tryVerify(() => !surface.mapped, 3000);
+
+        host.drawerSpec = drawer();
+        verify(!surface.mapped, "a drawer of the user is not on this surface");
+        host.drawerSpec = null;
+        host.covered = false;
+        host.drawerSpec = transientPanel("toast", true);
+        verify(!surface.mapped, "the bar shows the panel while the band is on screen");
+    }
+
+    function test_the_input_region_is_the_card_of_a_toast() {
+        const {
+            host,
+            surface
+        } = makePair();
+        host.covered = true;
+        compare(surface.inputRegion.length, 0);
+
+        host.drawerSpec = transientPanel("osd", false);
+        compare(surface.inputRegion.length, 0, "an OSD lets the pointer through");
+        compare(host.inputRegion.length, 1);
+        compare(host.inputRegion[0], host.bandRect);
+
+        host.drawerSpec = transientPanel("toast", true);
+        compare(surface.inputRegion.length, 1);
+        compare(surface.inputRegion[0], Qt.rect(host.drawerRect.x, Appearance.barOffset, 260, 180));
+        compare(host.inputRegion.length, 1, "the bar takes the pointer only on the band");
+        compare(host.inputRegion[0], host.bandRect);
+
+        host.drawerSpec = null;
+        compare(surface.inputRegion.length, 0, "a closing toast lets the pointer through");
+
+        host.covered = false;
+        host.drawerSpec = transientPanel("toast", true);
+        compare(surface.inputRegion.length, 0);
+        compare(host.inputRegion.length, 2, "the bar takes the pointer on the band and the card");
+    }
+
+    // One surface draws the band, the glass and the content of a panel, so they
+    // always move together.
+    function test_the_bar_shows_a_panel_while_the_band_is_on_screen() {
+        const {
+            host,
+            surface
+        } = makePair();
+        const body = findChild(host, "shellBody");
+        host.drawerSpec = transientPanel("osd", false);
+        verify(body.open);
+        compare(host._mountedDrawerItem.tag, "osd");
+        verify(host._mountedDrawerItem.parent !== surface.contentHost);
+        tryCompare(body, "drawerHeight", 180);
+        verify(host.mapBlurRect.height > 0);
+        compare(surface.bodyHeight, 0);
+        compare(surface.glassRect.height, 0);
+        host.drawerSpec = null;
+        verify(host._mountedDrawerItem, "the content stays while the drawer closes");
+        tryVerify(() => host._mountedDrawerItem === null, 3000);
+    }
+
+    // The host can move the panel past a band that it leaves in view.
+    function test_the_edge_offset_moves_the_panel() {
+        const {
+            host,
+            surface
+        } = makePair();
+        surface.edgeOffset = 90;
+        host.covered = true;
+        host.drawerSpec = transientPanel("toast", true);
+        compare(surface.inputRegion[0].y, 90);
+        tryVerify(() => surface.glassRect.height === 180);
+        compare(surface.glassRect.y, 90);
+    }
+
+    // With the band covered there is nothing to join: the surface draws a
+    // complete shape, and the bar does not change.
+    function test_a_covered_band_leaves_the_whole_panel_to_the_surface() {
+        const {
+            host,
+            surface
+        } = makePair();
+        const body = findChild(host, "shellBody");
+        host.covered = true;
+        host.drawerSpec = transientPanel("osd", false);
+        verify(!body.open);
+        compare(host.mapBlurRect.height, 0);
+        tryCompare(surface, "bodyHeight", 180);
+        compare(body.drawerHeight, 0);
+        tryVerify(() => surface.glassRect.width === 260);
+        compare(surface.glassRect.y, Appearance.barOffset);
+        compare(surface.glassRect.x, host.drawerRect.x);
+        const view = surface.contentHost.parent;
+        fuzzyCompare(view.y, Appearance.barOffset, 0.01);
+        fuzzyCompare(view.height, 180, 0.5);
+
+        host.drawerSpec = null;
+        verify(host._mountedDrawerItem, "the content stays while the shape closes");
+        verify(surface.contentHost.parent.height > 100, "the content stays in the shape that closes");
+        tryVerify(() => host._mountedDrawerItem === null && !surface.mapped, 3000);
+        compare(body.drawerHeight, 0);
+    }
+
+    // A window can go fullscreen, or leave, while a panel shows.
+    function test_the_glass_changes_hands_when_the_band_is_covered() {
+        const {
+            host,
+            surface
+        } = makePair();
+        const body = findChild(host, "shellBody");
+        host.drawerSpec = transientPanel("toast", true);
+        tryCompare(body, "drawerHeight", 180);
+        const item = host._mountedDrawerItem;
+        host.covered = true;
+        verify(!body.open);
+        tryCompare(surface, "bodyHeight", 180);
+        compare(host._mountedDrawerItem, item, "the content stays the same item");
+        compare(item.parent, surface.contentHost);
+        host.covered = false;
+        verify(body.open);
+        verify(item.parent !== surface.contentHost);
+        compare(surface.bodyHeight, 0, "no empty shape closes over the band");
+        verify(!surface.mapped);
+        tryCompare(body, "drawerHeight", 180);
+        compare(surface.bodyHeight, 0);
+        compare(host._mountedDrawerItem, item);
+    }
+
+    function cleanup() {
+        AppearanceStore.setValue("edge", "top");
+    }
+
+    function test_a_bar_at_the_bottom_edge() {
+        AppearanceStore.setValue("edge", "bottom");
+        const {
+            host,
+            surface
+        } = makePair();
+        compare(surface.edge, PanelWindow.Bottom);
+        host.covered = true;
+        host.drawerSpec = transientPanel("toast", true);
+        compare(surface.inputRegion[0].y + 180, surface.height - Appearance.barOffset);
+        tryVerify(() => surface.glassRect.height === 180);
+        compare(surface.glassRect.y + 180, surface.height - Appearance.barOffset);
     }
 }

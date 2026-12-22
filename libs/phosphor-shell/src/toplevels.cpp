@@ -7,7 +7,11 @@
 #include <QLoggingCategory>
 #include <QPointer>
 #include <QQmlEngine>
+#include <QScreen>
 #include <QThread>
+
+#include <algorithm>
+#include <utility>
 
 namespace {
 Q_LOGGING_CATEGORY(lcToplevels, "phosphorshell.toplevels")
@@ -203,6 +207,7 @@ Toplevels::Toplevels(QObject* parent)
         // constructor and would otherwise never be watched.
         connect(mgr, &ForeignToplevelManager::toplevelAdded, this, &Toplevels::watchToplevel);
         connect(mgr, &ForeignToplevelManager::toplevelRemoved, this, &Toplevels::recomputeActive);
+        connect(mgr, &ForeignToplevelManager::toplevelRemoved, this, &Toplevels::scheduleFullscreen);
         // Subscribe each, then scan ONCE. watchToplevel's own trailing
         // scan is what the per-toplevel path needs, but running it per
         // element while seeding would make startup O(n^2) for a result only
@@ -212,6 +217,7 @@ Toplevels::Toplevels(QObject* parent)
             subscribeToplevel(tl);
         }
         recomputeActive();
+        recomputeFullscreen();
     }
 }
 
@@ -228,6 +234,10 @@ void Toplevels::subscribeToplevel(ForeignToplevel* toplevel)
     // has no obligation to clear the flag on its way out — so the close
     // must be a scan trigger in its own right.
     connect(toplevel, &ForeignToplevel::closedChanged, this, &Toplevels::recomputeActive);
+    connect(toplevel, &ForeignToplevel::stateChanged, this, &Toplevels::scheduleFullscreen);
+    connect(toplevel, &ForeignToplevel::outputsChanged, this, &Toplevels::scheduleFullscreen);
+    connect(toplevel, &ForeignToplevel::parentToplevelChanged, this, &Toplevels::scheduleFullscreen);
+    connect(toplevel, &ForeignToplevel::closedChanged, this, &Toplevels::scheduleFullscreen);
 }
 
 void Toplevels::watchToplevel(ForeignToplevel* toplevel)
@@ -236,6 +246,92 @@ void Toplevels::watchToplevel(ForeignToplevel* toplevel)
     // A newly-arrived toplevel can already be the activated one, so the
     // scan is not optional on this path.
     recomputeActive();
+    scheduleFullscreen();
+}
+
+void Toplevels::scheduleFullscreen()
+{
+    if (m_fullscreenScheduled) {
+        return;
+    }
+    m_fullscreenScheduled = true;
+    QMetaObject::invokeMethod(
+        this,
+        [this] {
+            m_fullscreenScheduled = false;
+            recomputeFullscreen();
+        },
+        Qt::QueuedConnection);
+}
+
+QStringList Toplevels::outputsWithFullscreen(const QList<WindowPlace>& windows)
+{
+    QList<bool> activated(windows.size(), false);
+    for (qsizetype i = 0; i < windows.size(); ++i) {
+        // A window that is already marked ends the walk, also in a loop of parents.
+        for (qsizetype w = windows.at(i).activated ? i : -1; w >= 0 && w < windows.size() && !activated.at(w);
+             w = windows.at(w).parent) {
+            activated[w] = true;
+        }
+    }
+    QStringList found;
+    for (qsizetype i = 0; i < windows.size(); ++i) {
+        const WindowPlace& window = windows.at(i);
+        if (!window.fullscreen || window.minimized) {
+            continue;
+        }
+        for (const QString& output : window.outputs) {
+            const bool anotherIsActive =
+                !activated.at(i) && std::any_of(windows.cbegin(), windows.cend(), [&output](const WindowPlace& other) {
+                    return other.activated && other.outputs.contains(output);
+                });
+            if (!anotherIsActive && !found.contains(output)) {
+                found.append(output);
+            }
+        }
+    }
+    found.sort();
+    return found;
+}
+
+void Toplevels::recomputeFullscreen()
+{
+    QList<WindowPlace> windows;
+    if (auto* mgr = sharedManager()) {
+        const auto all = mgr->toplevels();
+        windows.reserve(all.size());
+        QList<const ForeignToplevel*> listed;
+        QList<const ForeignToplevel*> parents;
+        for (const auto* tl : all) {
+            if (!tl || tl->isClosed()) {
+                continue;
+            }
+            WindowPlace place{{}, tl->isFullscreen(), tl->isActivated(), tl->isMinimized()};
+            const auto outputs = tl->outputs();
+            for (const QScreen* screen : outputs) {
+                if (screen) {
+                    place.outputs.append(screen->name());
+                }
+            }
+            windows.append(place);
+            listed.append(tl);
+            parents.append(tl->parentToplevel());
+        }
+        for (qsizetype i = 0; i < windows.size(); ++i) {
+            windows[i].parent = parents.at(i) ? listed.indexOf(parents.at(i)) : -1;
+        }
+    }
+    QStringList next = outputsWithFullscreen(windows);
+    if (m_fullscreenOutputs == next) {
+        return;
+    }
+    m_fullscreenOutputs = std::move(next);
+    Q_EMIT fullscreenOutputsChanged();
+}
+
+QStringList Toplevels::fullscreenOutputs() const
+{
+    return m_fullscreenOutputs;
 }
 
 void Toplevels::recomputeActive()

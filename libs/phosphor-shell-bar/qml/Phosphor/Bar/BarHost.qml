@@ -3,10 +3,14 @@
 // Floating bar and unified one-drawer host built on Phosphor.Design ShellBody.
 //
 // Every bar-anchored panel (quick settings, calendar, media, tray, system
-// stats, notifications, power, launcher, OSD, arrival toast, overflow widgets
-// and placement map) opens inside this single ShellBody drawer. Switching from
-// one chip to another moves and resizes the same drawer smoothly without
-// closing or creating another Wayland surface.
+// stats, notifications, power, launcher, overflow widgets and placement map)
+// opens inside this single ShellBody drawer. Switching from one chip to another
+// moves and resizes the same drawer smoothly without closing or creating
+// another Wayland surface.
+//
+// The transient panels (the OSD and the arrival toast) use the same drawer.
+// While the band is covered, they show on a surface of their own instead,
+// TransientSurface, and the bar does not change.
 
 import QtQuick
 import Phosphor.Design as Design
@@ -21,27 +25,38 @@ PanelWindow {
     focus: true
     edge: Appearance.bottom ? PanelWindow.Bottom : PanelWindow.Top
     panelLayer: PanelWindow.LayerTop
-    // The band rests on the Top layer, under fullscreen windows. A drawer, an
-    // OSD or a toast must show over a fullscreen window, so the surface moves
-    // to the Overlay layer while the body is open or still closing. It keeps
-    // its exclusive zone, so no window moves.
-    raised: panel._shellBodyOpen || shellBody.drawerHeight > 0.5
+    // The band rests on the Top layer, under fullscreen windows. A drawer that
+    // the user opened is one shape with the band, so the surface moves to the
+    // Overlay layer while such a drawer is open or still closing. It keeps its
+    // exclusive zone, so no window moves. A transient panel never raises the
+    // band: over a fullscreen window it shows alone, on its own surface.
+    raised: panel._bodyKind === 2 || (panel._userBodyLast && panel._bodyKind === 0 && shellBody.drawerHeight > 0.5)
     // Reserve the floating band and its inset, keeping tiled windows clear.
     thickness: Tokens.bar_thickness
     alignment: PanelWindow.Fill
     keyboardFocus: {
         if (panel.mapPaneOpen || panel._overflowOpen)
             return PanelWindow.Exclusive;
-        if (panel._hasDrawer && panel._effDrawerKeyboard)
+        // Each change of this value goes to the compositor at once. Read the
+        // spec itself: the properties made from it change one after the other,
+        // and an OSD would take the keyboard for a moment.
+        const spec = panel.drawerSpec;
+        const id = spec ? String(spec.id || "") : panel.drawerId;
+        const content = spec ? spec.content : panel.drawerContent;
+        if (id === "" || !content)
+            return PanelWindow.None;
+        if (spec ? spec.keyboard ?? true : panel.drawerKeyboard)
             return PanelWindow.Exclusive;
-        if (panel._hasDrawer && panel._effDrawerInteractive && panel._effDrawerDismissOnOutsideClick)
+        if (spec ? (spec.interactive ?? true) && (spec.dismissOnOutsideClick ?? true) : panel.drawerInteractive && panel.drawerDismissOnOutsideClick)
             return PanelWindow.OnDemand;
         return PanelWindow.None;
     }
 
     // ─── Unified One-Drawer API ─────────────────────────────────────────
     // Preferred atomic update surface:
-    //   { id, anchor, content, props, interactive, keyboard, dismissOnOutsideClick, revision }
+    //   { id, anchor, content, props, interactive, keyboard, dismissOnOutsideClick, transient, revision }
+    // `transient` marks a panel that comes and goes with no action of the user:
+    // an OSD or an arrival toast.
     // Updating drawerSpec swaps id, content, and props in one pass so
     // chip-to-chip switches instantiate the new panel exactly once.
     property var drawerSpec: null
@@ -54,6 +69,7 @@ PanelWindow {
     property bool drawerInteractive: true
     property bool drawerKeyboard: true
     property bool drawerDismissOnOutsideClick: true
+    property bool drawerTransient: false
     property int drawerRevision: 0
 
     readonly property string _effDrawerId: panel.drawerSpec ? String(panel.drawerSpec.id || "") : panel.drawerId
@@ -63,6 +79,25 @@ PanelWindow {
     readonly property bool _effDrawerInteractive: panel.drawerSpec ? (panel.drawerSpec.interactive !== undefined ? panel.drawerSpec.interactive : true) : panel.drawerInteractive
     readonly property bool _effDrawerKeyboard: panel.drawerSpec ? (panel.drawerSpec.keyboard !== undefined ? panel.drawerSpec.keyboard : true) : panel.drawerKeyboard
     readonly property bool _effDrawerDismissOnOutsideClick: panel.drawerSpec ? (panel.drawerSpec.dismissOnOutsideClick !== undefined ? panel.drawerSpec.dismissOnOutsideClick : true) : panel.drawerDismissOnOutsideClick
+
+    // ─── Transient panels ───────────────────────────────────────────────
+    // The TransientSurface of this output. It sets this property itself. With
+    // no such surface, the drawer of the bar shows the transient panels.
+    property PanelWindow transientSurface: null
+    // A window covers the band now, for example a fullscreen window. A host
+    // sets it. The bar then leaves the whole transient panel to its surface.
+    property bool covered: false
+    // A transient panel is open on its own surface.
+    readonly property bool transientApart: panel._bodyKind === 1 && panel._apartReady
+    readonly property bool _apartReady: panel.transientSurface !== null && panel.covered
+    onTransientApartChanged: panel._syncMountedDrawer()
+    readonly property bool transientInteractive: panel._effDrawerInteractive
+    // The drawer, for TransientSurface: the rectangle at the end of the motion,
+    // the chip and the content size.
+    readonly property rect drawerRect: panel._drawerScreenRect
+    readonly property Item drawerSourceItem: panel._drawerSourceItem
+    readonly property real drawerContentWidth: panel._drawerContentWidth
+    readonly property real drawerContentHeight: panel._drawerContentHeight
 
     signal drawerCloseRequested
     signal hiddenWidgetActivated(string widgetId)
@@ -130,7 +165,7 @@ PanelWindow {
 
     property bool mapPaneMenuFocused: false
     property int mapPaneWidth: 700
-    readonly property rect mapBlurRect: panel._shellBodyOpen ? panel._drawerScreenRect : Qt.rect(0, 0, 0, 0)
+    readonly property rect mapBlurRect: panel._bodyOpenHere ? panel._drawerScreenRect : Qt.rect(0, 0, 0, 0)
 
     readonly property bool _hasDrawer: panel._effDrawerId !== "" && panel._effDrawerContent !== null
     readonly property bool _paneOpenEff: panel.paneOpen || panel.mapPaneOpen
@@ -138,7 +173,26 @@ PanelWindow {
     readonly property string _paneAnchorEff: panel.mapPaneOpen ? "placementmap" : panel.paneAnchor
     readonly property int _paneWidthEff: panel._mapPaneDisplayed ? panel.mapPaneWidth : panel.paneWidth
     readonly property bool _inlinePaneOpen: panel._paneOpenEff && !panel._paneExternalEff
-    readonly property bool _shellBodyOpen: panel._hasDrawer || panel._overflowOpen || panel._inlinePaneOpen
+    // What shows now: 0 for nothing, 1 for a transient panel, and 2 for a body
+    // that the user opened (a drawer, the overflow menu or the map). One binding
+    // reads all of the inputs, so no wrong value shows between two of them.
+    readonly property int _bodyKind: {
+        if (panel._overflowOpen || panel.mapPaneOpen || (panel.paneOpen && !panel.paneExternal))
+            return 2;
+        const spec = panel.drawerSpec;
+        if (spec)
+            return String(spec.id || "") === "" || !spec.content ? 0 : spec.transient === true ? 1 : 2;
+        return panel.drawerId === "" || panel.drawerContent === null ? 0 : panel.drawerTransient ? 1 : 2;
+    }
+    readonly property bool _shellBodyOpen: panel._bodyKind !== 0
+    // The bar draws the body that shows now.
+    readonly property bool _bodyOpenHere: panel._bodyKind === 2 || (panel._bodyKind === 1 && !panel._apartReady)
+    // The user opened the last body, so the band stays raised until it has closed.
+    property bool _userBodyLast: false
+    on_BodyKindChanged: {
+        if (panel._bodyKind !== 0)
+            panel._userBodyLast = panel._bodyKind === 2;
+    }
 
     function _cellFor(id: string): Item {
         void leftSlot.mountedCount;
@@ -470,38 +524,60 @@ PanelWindow {
         }
     }
 
+    // The height of the open or closing drawer, on the surface that draws it.
+    readonly property real _bodyHeight: Math.max(shellBody.drawerHeight, panel.transientSurface ? panel.transientSurface.bodyHeight : 0)
+    property bool _bodyWasOpen: false
+    on_BodyHeightChanged: {
+        const nowOpen = panel._bodyHeight > 0.5;
+        if (nowOpen && !panel._bodyWasOpen)
+            Qt.callLater(panel._focusDrawer);
+        panel._bodyWasOpen = nowOpen;
+        if (!panel._hasDrawer && !nowOpen && panel._mountedDrawerItem)
+            panel._destroyMountedDrawer();
+    }
+    onTransientSurfaceChanged: panel._syncMountedDrawer()
+
+    function _placeDrawerItem(item: Item, itemHost: Item): void {
+        item.parent = itemHost;
+        item.width = Qt.binding(() => itemHost.width);
+        item.height = Qt.binding(() => itemHost.height);
+    }
+
     function _syncMountedDrawer(): void {
         const id = panel._currentDrawerId();
         const comp = panel._currentDrawerContent();
         if (id === "" || !comp) {
             // Destroy immediately if the drawer is already closed or another
             // built-in view (overflow, map, legacy pane) took over the surface.
-            if (shellBody.drawerHeight <= 0.5 || panel._overflowOpen || panel.mapPaneOpen || panel.paneOpen)
+            if (panel._bodyHeight <= 0.5 || panel._overflowOpen || panel.mapPaneOpen || panel.paneOpen)
                 panel._destroyMountedDrawer();
             return;
         }
+        const isTransient = panel.drawerSpec ? panel.drawerSpec.transient === true : panel.drawerTransient;
+        const itemHost = isTransient && panel.covered && panel.transientSurface ? panel.transientSurface.contentHost : drawerItemHost;
         if (panel._mountedDrawerItem && panel._mountedDrawerId === id && panel._mountedDrawerComp === comp) {
+            if (panel._mountedDrawerItem.parent !== itemHost)
+                panel._placeDrawerItem(panel._mountedDrawerItem, itemHost);
             panel._applyDrawerProps();
             return;
         }
         panel._destroyMountedDrawer();
         const rawProps = panel._currentDrawerProps();
         const props = rawProps ? Object.assign({}, rawProps) : {};
-        const created = comp.createObject(drawerItemHost, props);
+        const created = comp.createObject(itemHost, props);
         if (!created) {
             console.warn("BarHost: failed to create drawer content for", id, comp.errorString());
             return;
         }
         if (created.inDrawer !== undefined)
             created.inDrawer = true;
-        created.width = Qt.binding(() => drawerItemHost.width);
-        created.height = Qt.binding(() => drawerItemHost.height);
+        panel._placeDrawerItem(created, itemHost);
         if (created.closeRequested && typeof created.closeRequested.connect === "function")
             created.closeRequested.connect(panel.drawerCloseRequested);
         panel._mountedDrawerItem = created;
         panel._mountedDrawerId = id;
         panel._mountedDrawerComp = comp;
-        if (shellBody.drawerHeight > 0.5)
+        if (panel._bodyHeight > 0.5)
             Qt.callLater(panel._focusDrawer);
     }
 
@@ -567,14 +643,16 @@ PanelWindow {
     }
 
     // Input region (replaces PanelWindow's interactiveThickness band directly):
-    // - Closed or click-through OSD: only the bar band accepts clicks.
-    // - Non-modal toast: bar band + toast card accept clicks.
+    // - Closed, or a transient panel on its own surface: only the bar band
+    //   accepts clicks.
+    // - Transient panel in the drawer: the band and, for a toast, its card
+    //   accept clicks.
     // - User-opened drawer: full output surface so clicking anywhere outside
     //   dismisses the drawer cleanly.
     inputRegion: {
         if (!panel._shellBodyOpen)
             return [panel.bandRect];
-        if (panel._hasDrawer && !panel._effDrawerInteractive)
+        if (panel.transientApart || (panel._hasDrawer && !panel._effDrawerInteractive))
             return [panel.bandRect];
         if (panel._hasDrawer && !panel._effDrawerDismissOnOutsideClick) {
             const r = panel._drawerScreenRect;
@@ -639,25 +717,14 @@ PanelWindow {
 
         objectName: "shellBody"
 
-        property bool _wasOpen: false
-
         anchors.fill: parent
         edge: Appearance.bottom ? "bottom" : "top"
         bar: Appearance.bottom ? Qt.rect(Appearance.barInset, panel.height - Appearance.barOffset - Appearance.barHeight, Math.max(0, panel.width - 2 * Appearance.barInset), Appearance.barHeight) : Qt.rect(Appearance.barInset, Appearance.barOffset, Math.max(0, panel.width - 2 * Appearance.barInset), Appearance.barHeight)
         fused: panel.drawerFused
-        open: panel._shellBodyOpen
+        open: panel._bodyOpenHere
         source: panel._drawerSourceItem
         contentWidth: panel._drawerContentWidth
         contentHeight: panel._drawerContentHeight
-
-        onDrawerHeightChanged: {
-            const nowOpen = drawerHeight > 0.5;
-            if (nowOpen && !_wasOpen)
-                Qt.callLater(panel._focusDrawer);
-            _wasOpen = nowOpen;
-            if (!panel._hasDrawer && !nowOpen && panel._mountedDrawerItem)
-                panel._destroyMountedDrawer();
-        }
 
         barContent: [
             BarRegion {
@@ -831,7 +898,9 @@ PanelWindow {
                 function onMapPaneOpenChanged(): void {
                     if (panel.mapPaneOpen) {
                         mapContent.showing = true;
-                    } else if (panel.paneOpen || panel._hasDrawer || panel._overflowOpen) {
+                    } else if (panel.paneOpen || panel._currentDrawerId() !== "" || panel._overflowOpen) {
+                        // The new drawer closes the map from its change handler,
+                        // where _hasDrawer still has its old value.
                         mapContent.showing = false;
                     }
                 }

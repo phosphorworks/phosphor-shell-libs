@@ -14,8 +14,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - phosphor-shell: `PanelWindow.raised` moves the surface of a panel to the Overlay layer, above fullscreen windows,
   and keeps the exclusive zone of the layer it rests on. The engine sends it at once through `set_layer`.
-- phosphor-shell-bar: `BarHost` raises itself while it shows a drawer, an OSD or a toast, so that a fullscreen window
-  no longer covers them.
+- phosphor-shell-bar: `BarHost` raises itself while it shows a drawer that the user opened, the overflow menu or the
+  map, so that a fullscreen window no longer covers them.
+- phosphor-shell-bar: `TransientSurface` shows the OSD and the arrival toast of a `BarHost` while a window covers the
+  band (`BarHost.covered`). It is a surface on the Overlay layer with no exclusive zone and no keyboard focus, and only
+  the card of a toast takes the pointer. The panel shows alone, in a complete shape, and the bar stays below the
+  window. While the band is on screen, the panel is a part of its shape. A `drawerSpec` marks such a panel with
+  `transient`.
+- phosphor-shell: `Toplevels.fullscreenOutputs` names the outputs that show a fullscreen window.
 - phosphor-theme: `AppearanceStore.roles` is the one source of the shell colors: the roles of Material and the four
   stops of the spectrum. A host gives it to Phosphor.Design's `Theme.palette`, and `Appearance` and `Theme` read the
   same roles. `AppearanceStore.backdropLuminance` is the mean luminance of the wallpaper, and
