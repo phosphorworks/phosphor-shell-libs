@@ -3,7 +3,7 @@
 import QtQuick
 import QtTest
 import Phosphor.Bar
-import Phosphor.Theme
+import Phosphor.Design as Design
 import "../../../tests/qml/FocusChecks.js" as FocusChecks
 
 TestCase {
@@ -21,6 +21,8 @@ TestCase {
     // the clip of the calendar.
     function test_theRingOfADayAtAnEdgeShowsWhole() {
         const view = createTemporaryObject(calendar, tests);
+        // A month of six weeks.
+        view.selectDate(new Date(2026, 7, 12));
         waitForRendering(view);
         const flick = findChild(view, "calendar-days-view");
         verify(flick !== null);
@@ -60,11 +62,39 @@ TestCase {
             fuzzyCompare(nameCenter, dayCenter, 0.5, "column " + column);
         }
     }
-    function test_aSelectedDayKeepsItsBorderWithFocus() {
+    // Today is a round accent mark, and another selected day is a square one.
+    function test_todayIsRoundAndASelectedDayIsSquare() {
         const view = createTemporaryObject(calendar, tests);
-        const days = FocusChecks.itemsUnder(view, node => node.selected === true && node.dateValue !== undefined);
-        compare(days.length, 1);
-        FocusChecks.stateKeepsItsBorder(tests, days[0], days[0].background, Appearance.text);
+        const today = view.today;
+        view.selectDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() === 10 ? 11 : 10));
+        const days = FocusChecks.itemsUnder(view, node => node.dateValue !== undefined && node.index !== undefined);
+        const now = findChild(days.find(d => d.isToday), "calendarDayMark");
+        const selected = findChild(days.find(d => d.selected), "calendarDayMark");
+        verify(now !== null && selected !== null);
+        verify(Qt.colorEqual(now.color, Design.Theme.accent));
+        compare(now.radius, now.height / 2);
+        verify(Qt.colorEqual(selected.color, Design.Theme.selected));
+        verify(selected.radius < selected.height / 2);
+        // The focus changes no fill: it is a ring outside the mark.
+        const day = days.find(d => d.selected);
+        day.forceActiveFocus(Qt.TabFocusReason);
+        verify(FocusChecks.itemsUnder(day, node => node.control === day)[0].visible);
+        verify(Qt.colorEqual(selected.color, Design.Theme.selected));
+    }
+    // The grid has the weeks of the month, and the panel is lower without a sixth one.
+    function test_anEmptyWeekDoesNotShow() {
+        const view = createTemporaryObject(calendar, tests);
+        const shown = () => FocusChecks.itemsUnder(view, node => node.dateValue !== undefined && node.index !== undefined && node.visible).length;
+        view.selectDate(new Date(2026, 7, 1));
+        compare(shown(), 42);
+        waitForPolish(view);
+        const six = view.implicitHeight;
+        view.selectDate(new Date(2026, 8, 1));
+        compare(shown(), 35);
+        tryVerify(() => view.implicitHeight < six);
+        // February 2027 starts on a Monday.
+        view.selectDate(new Date(2027, 1, 1));
+        compare(shown(), 28);
     }
     function test_monthEndAndLeapYear() {
         const view = createTemporaryObject(calendar, tests);

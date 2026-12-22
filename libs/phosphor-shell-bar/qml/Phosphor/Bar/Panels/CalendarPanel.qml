@@ -29,8 +29,8 @@ FocusScope {
     property real railT: 0.5
     property bool inDrawer: false
     readonly property bool _onToday: displayedMonth.getFullYear() === today.getFullYear() && displayedMonth.getMonth() === today.getMonth() && sameDay(selectedDate, today)
-    implicitWidth: 340
-    implicitHeight: layout.implicitHeight + (Appearance.padding + 1) * 2 + 2 * Design.Metrics.focusOffset
+    implicitWidth: 320
+    implicitHeight: layout.implicitHeight + Design.Metrics.pad * 2 + 2 * Design.Metrics.focusOffset
     SystemClock {
         id: systemClock
         precision: SystemClock.Minutes
@@ -45,6 +45,7 @@ FocusScope {
     property date displayedMonth: new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1)
     property int firstWeekday: 1
     readonly property int lead: (displayedMonth.getDay() - firstWeekday + 7) % 7
+    readonly property int weeks: Math.ceil((lead + new Date(displayedMonth.getFullYear(), displayedMonth.getMonth() + 1, 0).getDate()) / 7)
 
     function sameDay(a: date, b: date): bool {
         return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
@@ -96,7 +97,7 @@ FocusScope {
     Flickable {
         objectName: "calendar-days-view"
         anchors.fill: parent
-        anchors.margins: Appearance.padding + 1
+        anchors.margins: Design.Metrics.pad
         contentWidth: width
         // The room of a focus ring on each side: a day at an edge shows its
         // whole ring inside the clip.
@@ -111,50 +112,31 @@ FocusScope {
             y: Design.Metrics.focusOffset
             width: parent.width - 2 * Design.Metrics.focusOffset
             spacing: 0
-            RowLayout {
+            Design.PanelHeader {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 29
-                spacing: 5
-                Text {
-                    Layout.fillWidth: true
-                    text: Qt.formatDate(root.displayedMonth, "MMMM yyyy")
-                    color: Appearance.text
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: Math.round((15) * Appearance.textScale)
-                    font.weight: Font.Medium
-                }
-                ShellButton {
+                canGoBack: false
+                text: Qt.formatDate(root.displayedMonth, "MMMM yyyy")
+                Design.PushButton {
                     objectName: "calendarTodayButton"
                     visible: !root._onToday
-                    text: qsTr("Today")
-                    implicitHeight: 29
-                    labelSize: 10
                     flat: true
+                    text: qsTr("Today")
                     onClicked: root.selectDate(root.today)
                 }
-                ShellButton {
-                    text: "‹"
-                    label: qsTr("Previous month")
-                    implicitWidth: 29
-                    implicitHeight: 29
-                    labelSize: 16
-                    flat: true
+                Design.IconButton {
+                    iconName: "chevronLeft"
+                    text: qsTr("Previous month")
                     onClicked: root.browseMonth(-1)
                 }
-                ShellButton {
-                    text: "›"
-                    label: qsTr("Next month")
-                    implicitWidth: 29
-                    implicitHeight: 29
-                    labelSize: 16
-                    flat: true
+                Design.IconButton {
+                    iconName: "chevronRight"
+                    text: qsTr("Next month")
                     onClicked: root.browseMonth(1)
                 }
             }
             Row {
                 Layout.fillWidth: true
-                Layout.topMargin: 15
-                Layout.preferredHeight: 13
+                Layout.topMargin: Design.Metrics.space4
                 // The spacing of the days, so each name sits over its column.
                 spacing: Design.Metrics.focusOffset
                 Repeater {
@@ -163,18 +145,18 @@ FocusScope {
                         objectName: "calendar-day-name"
                         required property int index
                         width: (parent.width - 6 * Design.Metrics.focusOffset) / 7
-                        height: 13
+                        height: Design.Metrics.lineCaption + Design.Metrics.space8
                         text: Qt.locale().standaloneDayName((root.firstWeekday + index) % 7, Locale.NarrowFormat)
                         horizontalAlignment: Text.AlignHCenter
-                        color: Appearance.muted
-                        font.family: Tokens.font_family_ui
-                        font.pixelSize: Math.round((9) * Appearance.textScale)
+                        color: Design.Theme.muted
+                        font.family: Design.Metrics.fontUi
+                        font.pixelSize: Math.round(Design.Metrics.textCaption * Appearance.textScale)
+                        font.weight: Design.Metrics.weightBody
                     }
                 }
             }
             Grid {
                 Layout.fillWidth: true
-                Layout.topMargin: 9
                 columns: 7
                 // The ring of a day reaches 4 px out: the next day starts
                 // after it.
@@ -187,119 +169,76 @@ FocusScope {
                         required property int index
                         readonly property date dateValue: new Date(root.displayedMonth.getFullYear(), root.displayedMonth.getMonth(), index - root.lead + 1, 12)
                         readonly property bool selected: root.sameDay(dateValue, root.selectedDate)
+                        readonly property bool isToday: root.sameDay(dateValue, root.today)
+                        readonly property bool inMonth: dateValue.getMonth() === root.displayedMonth.getMonth()
+                        // The delegates stay when the number of weeks changes, so
+                        // a day keeps the focus.
+                        visible: index < root.weeks * 7
                         width: (parent.width - 6 * Design.Metrics.focusOffset) / 7
                         height: Appearance.compact ? 31 : 36
                         Accessible.name: Qt.formatDate(dateValue, Qt.locale().dateFormat(Locale.LongFormat))
+                        Accessible.description: isToday ? qsTr("Today") : ""
                         Accessible.role: Accessible.Button
                         checkable: true
                         autoExclusive: true
                         checked: selected
-                        opacity: selected || dateValue.getMonth() === root.displayedMonth.getMonth() ? 1 : 0.45
                         onClicked: root.selectDate(dateValue)
-                        background: Rectangle {
-                            radius: Appearance.radius * 0.4
-                            color: day.selected ? Qt.tint(Appearance.recess, Qt.alpha(Appearance.accent, 0.24)) : day.hovered ? Appearance.card : "transparent"
-                            border.width: 1
-                            border.color: day.selected ? Appearance.text : root.sameDay(day.dateValue, root.today) ? Appearance.accent : "transparent"
-                            // The state border stays, and keyboard focus is the ring outside it.
+                        background: Item {
+                            Rectangle {
+                                id: dayMark
+                                objectName: "calendarDayMark"
+                                anchors.centerIn: parent
+                                width: Math.min(parent.width, parent.height)
+                                height: width
+                                // Today is a round mark, and another selected day is a square one.
+                                radius: day.isToday ? height / 2 : Design.Metrics.radiusControl
+                                color: day.isToday ? Design.Theme.accent : day.selected ? Design.Theme.selected : day.hovered ? Design.Theme.hover : "transparent"
+                            }
                             FocusRing {
+                                parent: dayMark
                                 control: day
-                                controlRadius: parent.radius
+                                controlRadius: dayMark.radius
                             }
                         }
                         contentItem: Text {
                             text: day.dateValue.getDate()
-                            font.family: Tokens.font_family_mono
-                            font.pixelSize: Math.round((12) * Appearance.textScale)
-                            color: day.dateValue.getMonth() === root.displayedMonth.getMonth() ? Appearance.text : Appearance.muted
+                            font.family: Design.Metrics.fontUi
+                            font.features: {
+                                "tnum": 1
+                            }
+                            font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+                            font.weight: day.isToday ? Design.Metrics.weightStrong : Design.Metrics.weightBody
+                            color: day.isToday ? Design.Theme.ink : Design.Theme.text
+                            opacity: day.inMonth || day.selected ? 1 : 0.4
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                         }
                         Rectangle {
                             width: 4
-                            height: 3
+                            height: 4
                             radius: 2
                             anchors.horizontalCenter: parent.horizontalCenter
                             anchors.bottom: parent.bottom
                             anchors.bottomMargin: 3
-                            color: Appearance.stops[2]
+                            color: day.isToday ? Design.Theme.ink : Design.Theme.accent
                             visible: root.hasEvents(day.dateValue)
                         }
                     }
                 }
             }
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.topMargin: 18
-                height: 1
-                color: Appearance.outline
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.topMargin: 17
-                Layout.preferredHeight: 16
-                Text {
-                    Layout.fillWidth: true
-                    text: Qt.formatDate(root.selectedDate, "dddd, MMM d")
-                    color: Appearance.text
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: Math.round((11) * Appearance.textScale)
-                    font.weight: Font.Medium
-                    elide: Text.ElideRight
-                }
-                Text {
-                    text: root.agenda ? root.agenda.name || qsTr("Agenda") : ""
-                    color: Appearance.muted
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: Math.round((9) * Appearance.textScale)
-                }
-            }
             Column {
                 Layout.fillWidth: true
-                Layout.topMargin: 15
-                spacing: 16
+                Layout.topMargin: Design.Metrics.space8
+                visible: !root.agenda || root.events.length > 0
                 Repeater {
                     model: root.events
-                    RowLayout {
+                    Design.ListRow {
                         required property var modelData
                         width: parent.width
-                        height: 35
-                        spacing: 14
-                        Text {
-                            Layout.preferredWidth: 40
-                            Layout.alignment: Qt.AlignTop
-                            Layout.topMargin: 2
-                            text: modelData.time
-                            color: Appearance.muted
-                            font.family: Tokens.font_family_mono
-                            font.pixelSize: Math.round((10) * Appearance.textScale)
-                        }
-                        Rectangle {
-                            Layout.fillHeight: true
-                            width: 2
-                            color: modelData.color || Appearance.accent
-                        }
-                        Column {
-                            Layout.fillWidth: true
-                            spacing: 4
-                            Text {
-                                width: parent.width
-                                text: modelData.title
-                                font.family: Tokens.font_family_ui
-                                font.pixelSize: Math.round((11) * Appearance.textScale)
-                                font.weight: Font.Medium
-                                color: Appearance.text
-                                elide: Text.ElideRight
-                            }
-                            Text {
-                                width: parent.width
-                                text: modelData.detail || ""
-                                font.family: Tokens.font_family_ui
-                                font.pixelSize: Math.round((9) * Appearance.textScale)
-                                color: Appearance.muted
-                                elide: Text.ElideRight
-                            }
-                        }
+                        icon: "clock"
+                        text: modelData.title
+                        value: modelData.time ?? ""
+                        Accessible.description: modelData.detail ?? ""
                     }
                 }
                 Design.ListRow {
@@ -309,22 +248,6 @@ FocusScope {
                     icon: "plus"
                     text: qsTr("Add a calendar")
                     onClicked: root.addCalendarRequested()
-                }
-                Rectangle {
-                    width: parent.width
-                    height: 46
-                    visible: !!root.agenda && !root.events.length
-                    radius: 8
-                    color: Appearance.recess
-                    Text {
-                        anchors.fill: parent
-                        anchors.margins: 14
-                        text: qsTr("Nothing scheduled for this day.")
-                        color: Appearance.muted
-                        font.family: Tokens.font_family_ui
-                        font.pixelSize: Math.round((11) * Appearance.textScale)
-                        verticalAlignment: Text.AlignVCenter
-                    }
                 }
             }
         }
