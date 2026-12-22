@@ -482,6 +482,20 @@ private Q_SLOTS:
                  QStringList{QStringLiteral("Touchpad toggle")});
     }
 
+    void aSearchFindsTheLabelOfAMediaKey()
+    {
+        ShortcutReferenceModel model;
+        auto rows = directionalFamily();
+        auto first = rows[0].toMap();
+        first.insert(QStringLiteral("triggers"), QStringList{QStringLiteral("XF86AudioRaiseVolume")});
+        rows[0] = first;
+        model.setRows(rows);
+        model.setQuery(QStringLiteral("volume up"));
+        QCOMPARE(displayed(model).size(), 1);
+        model.setQuery(QStringLiteral("XF86AudioRaiseVolume"));
+        QCOMPARE(displayed(model).size(), 1);
+    }
+
     void scrollingUsesTemplatesExplanation()
     {
         ShortcutReferenceModel model;
