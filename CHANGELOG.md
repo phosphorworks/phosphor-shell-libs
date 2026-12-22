@@ -45,6 +45,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-service-sni: `DBusMenuModel` has the role `iconIsMask` for the icon of an entry.
 - phosphor-shell-widgets: `PlainToolTip` draws its text as it is, with no markup. The tooltips of quick settings, the
   system numbers and the tray use it, because a name of a network, a device or an app comes from outside.
+- phosphor-shell-bar: `ToastDrawerCard` shows the action buttons of a notification and sends the choice with
+  `actionRequested(notificationId, key)`. It also shows the icon of the app, the time, and a line for the time that is
+  left (`timeoutProgress`, `paused`, `hovered`).
+- phosphor-shell-bar: `OsdDrawerPanel` has the kinds `keyboard`, `profile` and `track`, with the new properties `text`,
+  `subtext` and `profile`. A host that reuses one panel sets them for each display.
+- phosphor-shell-osd: `KeyboardOSD` shows the level of the keyboard light.
+- phosphor-shell-launcher: `ActionsProvider` lists the actions that a host gives it, and `triggered(id)` tells the host
+  which one to run.
+- phosphor-shell-lock: the power menu of the lock screen has Hibernate, when logind can do it.
 - phosphor-shell: `PanelWindow.raised` moves the surface of a panel to the Overlay layer, above fullscreen windows,
   and keeps the exclusive zone of the layer it rests on. The engine sends it at once through `set_layer`.
 - phosphor-shell-bar: `BarHost` raises itself while it shows a drawer that the user opened, the overflow menu or the
@@ -219,6 +228,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   switch that puts the app in the bar. `popoutBlurRect` and `popoutSecondaryBlurRect` of the panel are gone.
 - phosphor-shell-bar: `StatusIconsPanel` and the settings of the status icons, the tray and the system numbers are built on
   Phosphor.Design, with short names in place of sentences.
+- phosphor-shell-bar: `MediaPanel` has one row for each player, the position and the visualizer, with the parts of
+  Phosphor.Design. A click on the visualizer changes its style.
+- phosphor-shell-notifications: the line for the earlier notifications of a group shows only their number. A screen
+  reader gets the sentence.
 - phosphor-shell-picker: `AppearanceLibrary::chooseWallpaper()` returns `bool`. Callers that ignore the result need
   no change.
 - phosphor-service-nightlight: `WaylandGammaBackend` binds `wl_output` up to v4, handles `name`, `description`, and
@@ -361,6 +374,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-bar: the wallpaper page shows the default picture of the shell when the user has chosen none. The
   host gives it in `WallpaperPanel.defaultImage`.
 - phosphor-shell-bar: the tray settings say that the number of bar icons is a maximum and which apps fill it.
+- phosphor-shell-launcher: a filter stays when its provider has no results, and the actions filter lists its actions
+  before the user types. The home columns keep their share of the width, and an emoji name uses the free width of its
+  row.
+- phosphor-shell-dashboard: the shortcut list shows readable names for the media keys, such as "Volume up", and not
+  their XF86 names.
 - phosphor-theme: the danger, the success and the warning of the light Phosphor palette are darker tones of the brand
   hues (`#D80941`, `#027C56`, `#B15103`). Before, the danger and the success had less than 4.5:1 on the window of the
   shell (4.19:1 and 3.36:1).
