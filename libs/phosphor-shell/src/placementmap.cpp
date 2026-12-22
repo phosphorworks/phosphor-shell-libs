@@ -24,6 +24,65 @@ namespace {
 // Settle window for Scrolling.stripChanged wake-ups: long enough to fold a
 // drag or auto-scroll step burst into one read, short enough to feel live.
 constexpr int kStripRefetchSettleMs = 40;
+
+[[nodiscard]] bool readFiniteDouble(const QVariant& value, double& out)
+{
+    if (value.isNull() || value.typeId() == QMetaType::Bool) {
+        return false;
+    }
+    bool ok = false;
+    out = value.toDouble(&ok);
+    return ok && std::isfinite(out);
+}
+
+[[nodiscard]] std::optional<QRectF> parseFrameGeometryEntry(const QVariantMap& map)
+{
+    static const QString kFrameGeometry = QStringLiteral("frameGeometry");
+    static const QString kFrameX = QStringLiteral("frameX");
+    static const QString kFrameY = QStringLiteral("frameY");
+    static const QString kFrameWidth = QStringLiteral("frameWidth");
+    static const QString kFrameHeight = QStringLiteral("frameHeight");
+    static const QString kX = QStringLiteral("x");
+    static const QString kY = QStringLiteral("y");
+    static const QString kWidth = QStringLiteral("width");
+    static const QString kHeight = QStringLiteral("height");
+
+    if (const QVariant value = map.value(kFrameGeometry); !value.isNull()) {
+        QRectF rect;
+        if (value.typeId() == QMetaType::QRectF) {
+            rect = value.toRectF();
+        } else if (value.typeId() == QMetaType::QRect) {
+            rect = QRectF(value.toRect());
+        } else if (value.typeId() == QMetaType::QVariantMap) {
+            const QVariantMap rectMap = value.toMap();
+            double x = 0.0;
+            double y = 0.0;
+            double w = 0.0;
+            double h = 0.0;
+            if (readFiniteDouble(rectMap.value(kX), x) && readFiniteDouble(rectMap.value(kY), y)
+                && readFiniteDouble(rectMap.value(kWidth), w) && readFiniteDouble(rectMap.value(kHeight), h)) {
+                rect = QRectF(x, y, w, h);
+            }
+        }
+        return PhosphorShell::PlacementMapParser::isValidFrameGeometry(rect) ? std::optional<QRectF>(rect)
+                                                                             : std::nullopt;
+    }
+
+    if (map.contains(kFrameX) && map.contains(kFrameY) && map.contains(kFrameWidth) && map.contains(kFrameHeight)) {
+        double x = 0.0;
+        double y = 0.0;
+        double w = 0.0;
+        double h = 0.0;
+        if (readFiniteDouble(map.value(kFrameX), x) && readFiniteDouble(map.value(kFrameY), y)
+            && readFiniteDouble(map.value(kFrameWidth), w) && readFiniteDouble(map.value(kFrameHeight), h)) {
+            const QRectF rect(x, y, w, h);
+            if (PhosphorShell::PlacementMapParser::isValidFrameGeometry(rect)) {
+                return rect;
+            }
+        }
+    }
+    return std::nullopt;
+}
 } // namespace
 
 namespace PhosphorShell {
@@ -222,18 +281,25 @@ void PlacementMapScreen::refreshGeometry()
             return;
         }
         m_screenGeometry = rect;
-        schedulePublish();
+        if (isPinned() && m_workArea.isEmpty() && (m_mode == Tiling || m_mode == Scrolling)) {
+            rebuildFromSource();
+        } else {
+            schedulePublish();
+        }
     });
     call<QRect>(Iface::Screen, QStringLiteral("getAvailableGeometry"), {m_screenId}, [this](const QRect& rect) {
         if (rect == m_workArea) {
             return;
         }
         m_workArea = rect;
-        // A tiling batch is in screen pixels; re-normalize it against the new
-        // work area. Snapping is relative already; scrolling is re-read, and
-        // so is a pinned desktop (its cells are not from a batch).
+        // A tiling batch is in screen pixels, so re-normalize it against the new
+        // work area. Snapping layouts are relative already. Scrolling re-reads
+        // its strip, and a pinned tiling or scrolling desktop re-normalizes any
+        // supplied frame geometry against the new work area.
         if (m_mode == Tiling && !isPinned()) {
             applyTiles(m_lastBatch);
+        } else if (isPinned() && (m_mode == Tiling || m_mode == Scrolling)) {
+            rebuildFromSource();
         } else {
             fetchModeData();
         }
@@ -312,6 +378,7 @@ void PlacementMapScreen::setMode(int mode)
         m_stripRefetch.stop();
         m_stripRefetchWanted = false;
     }
+    m_changedSincePublish = true;
     Q_EMIT modeChanged();
     schedulePublish();
 }
@@ -399,11 +466,13 @@ void PlacementMapScreen::desktopsChanged()
     bool changed = false;
     if (count != m_desktopCount) {
         m_desktopCount = count;
+        m_changedSincePublish = true;
         Q_EMIT desktopCountChanged();
         changed = true;
     }
     if (current != m_currentDesktop) {
         m_currentDesktop = current;
+        m_changedSincePublish = true;
         Q_EMIT currentDesktopChanged();
         changed = true;
         // Assignments resolve per desktop; the mode may differ over there.
@@ -420,6 +489,9 @@ void PlacementMapScreen::desktopsChanged()
 
 void PlacementMapScreen::rebuildFromSource()
 {
+    if (isPinned() && (m_mode == Tiling || m_mode == Scrolling)) {
+        rebuildPinnedSource();
+    }
     m_resolved = m_source;
     // The engine's focus is the current desktop's; a pinned screen shows
     // no focus, and its snapping occupancy is its own desktop's read.
@@ -487,20 +559,24 @@ void PlacementMapScreen::schedulePublish()
 
 void PlacementMapScreen::publish()
 {
+    bool anyChanged = std::exchange(m_changedSincePublish, false);
     const QVariantList cells = toVariantList(m_resolved);
     if (cells != m_cells) {
         m_cells = cells;
         Q_EMIT cellsChanged();
+        anyChanged = true;
     }
     const QVariantList windows = toVariantList(m_resolvedWindows);
     if (windows != m_windows) {
         m_windows = windows;
         Q_EMIT windowsChanged();
+        anyChanged = true;
     }
     const QVariantMap lens = m_mode == Scrolling ? lensToVariant(m_sourceLens, m_sourceVertical) : QVariantMap();
     if (lens != m_lens) {
         m_lens = lens;
         Q_EMIT lensChanged();
+        anyChanged = true;
     }
     const int left = m_mode == Scrolling ? m_sourceOverflowLeft : 0;
     const int right = m_mode == Scrolling ? m_sourceOverflowRight : 0;
@@ -508,21 +584,25 @@ void PlacementMapScreen::publish()
         m_overflowLeft = left;
         m_overflowRight = right;
         Q_EMIT overflowChanged();
+        anyChanged = true;
     }
     const int extent = m_mode == Scrolling ? m_sourceStripExtentPx : 0;
     if (extent != m_stripExtentPx) {
         m_stripExtentPx = extent;
         Q_EMIT stripExtentChanged();
+        anyChanged = true;
     }
-    const QRect workArea = m_workArea.translated(-m_screenGeometry.topLeft());
+    const QRect workArea = m_workArea.isEmpty() ? QRect() : m_workArea.translated(-m_screenGeometry.topLeft());
     if (workArea != m_publishedWorkArea) {
         m_publishedWorkArea = workArea;
         Q_EMIT workAreaChanged();
+        anyChanged = true;
     }
     const qreal aspect = m_workArea.height() > 0 ? qreal(m_workArea.width()) / m_workArea.height() : 0.0;
     if (!qFuzzyCompare(aspect, m_aspect)) {
         m_aspect = aspect;
         Q_EMIT aspectChanged();
+        anyChanged = true;
     }
     const bool urgent = std::any_of(m_resolved.cbegin(), m_resolved.cend(), [](const Cell& c) {
         return c.urgent;
@@ -530,8 +610,11 @@ void PlacementMapScreen::publish()
     if (urgent != m_urgent) {
         m_urgent = urgent;
         Q_EMIT urgentChanged();
+        anyChanged = true;
     }
-    Q_EMIT changed();
+    if (anyChanged) {
+        Q_EMIT changed();
+    }
 }
 
 const Cell* PlacementMapScreen::cellById(const QString& id) const
@@ -552,7 +635,7 @@ const Cell* PlacementMapScreen::cellById(const QString& id) const
 QRect PlacementMapScreen::cellRect(const QString& id) const
 {
     const Cell* cell = cellById(id);
-    if (!cell || m_publishedWorkArea.isEmpty()) {
+    if (!cell || cell->offscreen || cell->rect.isEmpty() || m_publishedWorkArea.isEmpty()) {
         return QRect();
     }
     const QRect& area = m_publishedWorkArea;
@@ -618,9 +701,7 @@ PlacementMap::PlacementMap(Workspaces* workspaces, QObject* parent)
                 } else {
                     m_dbusMetadata.insert(windowId, WindowMeta{appId, title, {}});
                 }
-                if (updateMergedMetadata(windowId)) {
-                    forEachScreen(&PlacementMapScreen::occupancyChanged);
-                }
+                notifyMetadataChanged(updateMergedMetadata(windowId), windowId);
             });
     connect(m_bus, &PlacementMapBus::windowUrgencyChanged, this, [this](const QString& windowId, bool urgent) {
         const bool was = m_urgent.contains(windowId);
@@ -813,16 +894,15 @@ void PlacementMap::setWindowMetadata(const QString& windowId, const QString& app
     if (windowId.isEmpty()) {
         return;
     }
-    ExternalWindowMeta ext;
+    ExternalWindowMeta& ext = m_externalMetadata[windowId];
     ext.appId = appId;
     ext.title = title;
     if (!iconName.isEmpty()) {
         ext.iconName = iconName;
+    } else {
+        ext.iconName.reset();
     }
-    m_externalMetadata.insert(windowId, std::move(ext));
-    if (updateMergedMetadata(windowId)) {
-        forEachScreen(&PlacementMapScreen::occupancyChanged);
-    }
+    notifyMetadataChanged(updateMergedMetadata(windowId), windowId);
 }
 
 void PlacementMap::setWindowIconName(const QString& windowId, const QString& iconName)
@@ -836,14 +916,53 @@ void PlacementMap::setWindowIconName(const QString& windowId, const QString& ico
             return;
         }
         it->iconName.reset();
-        if (!it->appId.has_value() && !it->title.has_value()) {
+        if (!it->appId.has_value() && !it->title.has_value() && !it->frameGeometry.has_value()) {
             m_externalMetadata.erase(it);
         }
     } else {
         m_externalMetadata[windowId].iconName = iconName;
     }
-    if (updateMergedMetadata(windowId)) {
-        forEachScreen(&PlacementMapScreen::occupancyChanged);
+    notifyMetadataChanged(updateMergedMetadata(windowId), windowId);
+}
+
+void PlacementMap::setWindowFrameGeometry(const QString& windowId, const QRectF& frameGeometry)
+{
+    if (windowId.isEmpty()) {
+        return;
+    }
+    if (!isValidFrameGeometry(frameGeometry)) {
+        auto it = m_externalMetadata.find(windowId);
+        if (it == m_externalMetadata.end() || !it->frameGeometry.has_value()) {
+            return;
+        }
+        it->frameGeometry.reset();
+        if (!it->appId.has_value() && !it->title.has_value() && !it->iconName.has_value()) {
+            m_externalMetadata.erase(it);
+        }
+    } else {
+        m_externalMetadata[windowId].frameGeometry = frameGeometry;
+    }
+    notifyMetadataChanged(updateMergedMetadata(windowId), windowId);
+}
+
+void PlacementMap::clearWindowFrameGeometries()
+{
+    bool changed = false;
+    for (auto it = m_externalMetadata.begin(); it != m_externalMetadata.end();) {
+        if (!it->frameGeometry.has_value()) {
+            ++it;
+            continue;
+        }
+        changed = true;
+        it->frameGeometry.reset();
+        if (!it->appId.has_value() && !it->title.has_value() && !it->iconName.has_value()) {
+            it = m_externalMetadata.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (changed) {
+        notifyMetadataChanged(rebuildMergedMetadata());
     }
 }
 
@@ -872,14 +991,14 @@ void PlacementMap::setWindowMetadataSnapshot(const QVariantList& entries)
         if (map.contains(kIconName)) {
             ext.iconName = map.value(kIconName).toString();
         }
-        if (ext.appId.has_value() || ext.title.has_value() || ext.iconName.has_value()) {
+        ext.frameGeometry = parseFrameGeometryEntry(map);
+        if (ext.appId.has_value() || ext.title.has_value() || ext.iconName.has_value()
+            || ext.frameGeometry.has_value()) {
             next.insert(windowId, std::move(ext));
         }
     }
     m_externalMetadata = std::move(next);
-    if (rebuildMergedMetadata()) {
-        forEachScreen(&PlacementMapScreen::occupancyChanged);
-    }
+    notifyMetadataChanged(rebuildMergedMetadata());
 }
 
 void PlacementMap::removeWindowMetadata(const QString& windowId)
@@ -887,17 +1006,44 @@ void PlacementMap::removeWindowMetadata(const QString& windowId)
     if (windowId.isEmpty() || m_externalMetadata.remove(windowId) == 0) {
         return;
     }
-    if (updateMergedMetadata(windowId)) {
+    notifyMetadataChanged(updateMergedMetadata(windowId), windowId);
+}
+
+void PlacementMap::notifyMetadataChanged(const MetadataDiff& diff, const QString& singleWindowId)
+{
+    if (diff.labelsChanged) {
         forEachScreen(&PlacementMapScreen::occupancyChanged);
+        return;
+    }
+    if (!diff.frameGeometryChanged) {
+        return;
+    }
+    for (PlacementMapScreen* s : std::as_const(m_screens)) {
+        if (!s->usesPinnedFrameGeometry()) {
+            continue;
+        }
+        if (!singleWindowId.isEmpty() && !s->hasPinnedWindow(singleWindowId)) {
+            continue;
+        }
+        s->occupancyChanged();
     }
 }
 
-bool PlacementMap::updateMergedMetadata(const QString& windowId)
+PlacementMap::MetadataDiff PlacementMap::updateMergedMetadata(const QString& windowId)
 {
     const auto dbusIt = m_dbusMetadata.constFind(windowId);
     const auto extIt = m_externalMetadata.constFind(windowId);
     if (dbusIt == m_dbusMetadata.cend() && extIt == m_externalMetadata.cend()) {
-        return m_metadata.remove(windowId) > 0;
+        const auto prev = m_metadata.find(windowId);
+        if (prev == m_metadata.end()) {
+            return {};
+        }
+        const MetadataDiff diff{
+            !prev->appId.isEmpty() || !prev->title.isEmpty() || !prev->iconName.isEmpty(),
+            !prev->frameGeometry.isNull(),
+        };
+        m_metadata.erase(prev);
+        return diff;
     }
     WindowMeta merged = (dbusIt != m_dbusMetadata.cend()) ? *dbusIt : WindowMeta{};
     if (extIt != m_externalMetadata.cend()) {
@@ -910,17 +1056,30 @@ bool PlacementMap::updateMergedMetadata(const QString& windowId)
         if (extIt->iconName.has_value()) {
             merged.iconName = *extIt->iconName;
         }
+        if (extIt->frameGeometry.has_value()) {
+            merged.frameGeometry = *extIt->frameGeometry;
+        }
     }
     const auto prev = m_metadata.constFind(windowId);
-    if (prev != m_metadata.cend() && prev->appId == merged.appId && prev->title == merged.title
-        && prev->iconName == merged.iconName) {
-        return false;
+    if (prev == m_metadata.cend()) {
+        const MetadataDiff diff{
+            !merged.appId.isEmpty() || !merged.title.isEmpty() || !merged.iconName.isEmpty(),
+            !merged.frameGeometry.isNull(),
+        };
+        m_metadata.insert(windowId, std::move(merged));
+        return diff;
     }
-    m_metadata.insert(windowId, std::move(merged));
-    return true;
+    const MetadataDiff diff{
+        prev->appId != merged.appId || prev->title != merged.title || prev->iconName != merged.iconName,
+        prev->frameGeometry != merged.frameGeometry,
+    };
+    if (diff.labelsChanged || diff.frameGeometryChanged) {
+        m_metadata.insert(windowId, std::move(merged));
+    }
+    return diff;
 }
 
-bool PlacementMap::rebuildMergedMetadata()
+PlacementMap::MetadataDiff PlacementMap::rebuildMergedMetadata()
 {
     QHash<QString, WindowMeta> next;
     next.reserve(m_dbusMetadata.size() + m_externalMetadata.size());
@@ -938,23 +1097,50 @@ bool PlacementMap::rebuildMergedMetadata()
         if (it->iconName.has_value()) {
             merged.iconName = *it->iconName;
         }
+        if (it->frameGeometry.has_value()) {
+            merged.frameGeometry = *it->frameGeometry;
+        }
     }
-    if (next.size() == m_metadata.size()) {
-        bool equal = true;
-        for (auto it = next.cbegin(); it != next.cend(); ++it) {
-            const auto cur = m_metadata.constFind(it.key());
-            if (cur == m_metadata.cend() || cur->appId != it->appId || cur->title != it->title
-                || cur->iconName != it->iconName) {
-                equal = false;
+    MetadataDiff diff;
+    for (auto it = next.cbegin(); it != next.cend(); ++it) {
+        const auto cur = m_metadata.constFind(it.key());
+        if (cur == m_metadata.cend()) {
+            if (!it->appId.isEmpty() || !it->title.isEmpty() || !it->iconName.isEmpty()) {
+                diff.labelsChanged = true;
+            }
+            if (!it->frameGeometry.isNull()) {
+                diff.frameGeometryChanged = true;
+            }
+        } else {
+            if (cur->appId != it->appId || cur->title != it->title || cur->iconName != it->iconName) {
+                diff.labelsChanged = true;
+            }
+            if (cur->frameGeometry != it->frameGeometry) {
+                diff.frameGeometryChanged = true;
+            }
+        }
+        if (diff.labelsChanged && diff.frameGeometryChanged) {
+            break;
+        }
+    }
+    if (!diff.labelsChanged || !diff.frameGeometryChanged) {
+        for (auto it = m_metadata.cbegin(); it != m_metadata.cend(); ++it) {
+            if (next.contains(it.key())) {
+                continue;
+            }
+            if (!it->appId.isEmpty() || !it->title.isEmpty() || !it->iconName.isEmpty()) {
+                diff.labelsChanged = true;
+            }
+            if (!it->frameGeometry.isNull()) {
+                diff.frameGeometryChanged = true;
+            }
+            if (diff.labelsChanged && diff.frameGeometryChanged) {
                 break;
             }
         }
-        if (equal) {
-            return false;
-        }
     }
     m_metadata = std::move(next);
-    return true;
+    return diff;
 }
 
 const QSet<QString>& PlacementMap::urgentWindows() const
@@ -1069,9 +1255,7 @@ void PlacementMap::requestMetadata(const QString& windowId)
         const QString title = args.at(1).toString();
         const QString iconName = args.size() >= 3 ? args.at(2).toString() : QString();
         m_dbusMetadata.insert(windowId, WindowMeta{appId, title, iconName});
-        if (updateMergedMetadata(windowId)) {
-            forEachScreen(&PlacementMapScreen::occupancyChanged);
-        }
+        notifyMetadataChanged(updateMergedMetadata(windowId), windowId);
     });
 }
 

@@ -15,6 +15,8 @@
 #include <QSignalSpy>
 #include <QTest>
 
+#include <limits>
+
 using namespace PhosphorShell;
 using namespace PhosphorShell::PlacementMapParser;
 
@@ -622,6 +624,227 @@ private Q_SLOTS:
         second->activate(QStringLiteral("x"));
         second->switchDesktop(1);
         QVERIFY(second->cellRect(QStringLiteral("x")).isNull());
+    }
+
+    void parseDesktopWindowsProjectsRealFramesAndHandlesMultiMonitorOrigins()
+    {
+        QHash<QString, WindowMeta> meta;
+        meta.insert(QStringLiteral("w1"),
+                    WindowMeta{QStringLiteral("org.example.term"), QStringLiteral("Term"), QString(),
+                               QRectF(1920, 36, 1280, 1404)});
+        meta.insert(QStringLiteral("w2"),
+                    WindowMeta{QStringLiteral("org.example.code"), QStringLiteral("Code"), QString(),
+                               QRectF(3200, 36, 1280, 702)});
+        meta.insert(QStringLiteral("w3"),
+                    WindowMeta{QStringLiteral("org.example.docs"), QStringLiteral("Docs"), QString(),
+                               QRectF(3200, 738, 1280, 702)});
+        const QRect workArea(1920, 36, 2560, 1404);
+        const DesktopGeometryParse parse = parseDesktopWindows(
+            {QStringLiteral("w1"), QString(), QStringLiteral("w2"), QStringLiteral("w3")}, meta, workArea);
+        QVERIFY(parse.usedFrameGeometry);
+        QCOMPARE(parse.cells.size(), 3);
+        QCOMPARE(parse.windows.size(), 3);
+        QCOMPARE(parse.overflowLeft, 0);
+        QCOMPARE(parse.overflowRight, 0);
+        QCOMPARE(parse.cells[0].id, QStringLiteral("w1"));
+        QCOMPARE(parse.cells[0].rect, QRectF(0.0, 0.0, 0.5, 1.0));
+        QCOMPARE(parse.cells[0].t, 0.25);
+        QCOMPARE(parse.cells[1].rect, QRectF(0.5, 0.0, 0.5, 0.5));
+        QCOMPARE(parse.cells[2].rect, QRectF(0.5, 0.5, 0.5, 0.5));
+
+        // Negative origin monitor (placed left of primary).
+        QHash<QString, WindowMeta> negMeta;
+        negMeta.insert(QStringLiteral("left"),
+                       WindowMeta{QString(), QString(), QString(), QRectF(-1920, -1044, 960, 1044)});
+        negMeta.insert(QStringLiteral("straddle"),
+                       WindowMeta{QString(), QString(), QString(), QRectF(-480, -1044, 960, 1044)});
+        const DesktopGeometryParse negParse = parseDesktopWindows({QStringLiteral("left"), QStringLiteral("straddle")},
+                                                                  negMeta, QRect(-1920, -1044, 1920, 1044));
+        QVERIFY(negParse.usedFrameGeometry);
+        QCOMPARE(negParse.cells.size(), 2);
+        QCOMPARE(negParse.cells[0].rect, QRectF(0.0, 0.0, 0.5, 1.0));
+        QCOMPARE(negParse.cells[1].rect, QRectF(0.75, 0.0, 0.25, 1.0));
+    }
+
+    void parseDesktopWindowsHandlesPartialInvalidOffscreenAndFallbacks()
+    {
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        const double inf = std::numeric_limits<double>::infinity();
+        const QRect workArea(0, 36, 1920, 1044);
+
+        // Partial coverage: valid, offscreen left/right, missing, zero-sized, NaN/Inf.
+        QHash<QString, WindowMeta> meta;
+        meta.insert(QStringLiteral("vis"), WindowMeta{QString(), QString(), QString(), QRectF(0, 36, 960, 1044)});
+        meta.insert(QStringLiteral("offL"), WindowMeta{QString(), QString(), QString(), QRectF(-960, 36, 960, 1044)});
+        meta.insert(QStringLiteral("offR"), WindowMeta{QString(), QString(), QString(), QRectF(1920, 36, 960, 1044)});
+        meta.insert(QStringLiteral("zero"), WindowMeta{QString(), QString(), QString(), QRectF(0, 36, 0, 500)});
+        meta.insert(QStringLiteral("negW"), WindowMeta{QString(), QString(), QString(), QRectF(0, 36, -100, 500)});
+        meta.insert(QStringLiteral("negH"), WindowMeta{QString(), QString(), QString(), QRectF(0, 36, 100, -500)});
+        meta.insert(QStringLiteral("nan"), WindowMeta{QString(), QString(), QString(), QRectF(nan, 36, 500, 500)});
+        meta.insert(QStringLiteral("inf"), WindowMeta{QString(), QString(), QString(), QRectF(0, 36, inf, 500)});
+        meta.insert(QStringLiteral("overflow"),
+                    WindowMeta{QString(), QString(), QString(), QRectF(1e308, 0, 1e308, 100)});
+        meta.insert(QStringLiteral("ulp"),
+                    WindowMeta{QString(), QString(), QString(), QRectF(1000.0, 100.0, 1e-20, 500.0)});
+        meta.insert(QStringLiteral("offTop"), WindowMeta{QString(), QString(), QString(), QRectF(0, -500, 960, 400)});
+        meta.insert(QStringLiteral("offBot"), WindowMeta{QString(), QString(), QString(), QRectF(0, 1200, 960, 400)});
+
+        const QStringList ids = {QStringLiteral("vis"),  QStringLiteral("offL"),   QStringLiteral("offR"),
+                                 QStringLiteral("zero"), QStringLiteral("negW"),   QStringLiteral("negH"),
+                                 QStringLiteral("nan"),  QStringLiteral("inf"),    QStringLiteral("overflow"),
+                                 QStringLiteral("ulp"),  QStringLiteral("missing")};
+        const DesktopGeometryParse partial = parseDesktopWindows(ids, meta, workArea);
+        QVERIFY(partial.usedFrameGeometry);
+        QCOMPARE(partial.cells.size(), 1);
+        QCOMPARE(partial.cells[0].id, QStringLiteral("vis"));
+        QCOMPARE(partial.cells[0].rect, QRectF(0.0, 0.0, 0.5, 1.0));
+        QCOMPARE(partial.windows.size(), 11);
+        QVERIFY(!partial.windows[0].offscreen);
+        QVERIFY(partial.windows[1].offscreen);
+        QVERIFY(partial.windows[2].offscreen);
+        // Invalid rects (zero, negative, NaN, Inf, overflow, ULP-absorbed) are not marked offscreen.
+        for (int i = 3; i < partial.windows.size(); ++i) {
+            QVERIFY(!partial.windows[i].offscreen);
+        }
+        QCOMPARE(partial.overflowLeft, 1);
+        QCOMPARE(partial.overflowRight, 1);
+
+        // Vertical-only offscreen windows are marked offscreen without horizontal overflow counts.
+        const DesktopGeometryParse vertOff = parseDesktopWindows(
+            {QStringLiteral("vis"), QStringLiteral("offTop"), QStringLiteral("offBot")}, meta, workArea);
+        QVERIFY(vertOff.usedFrameGeometry);
+        QCOMPARE(vertOff.cells.size(), 1);
+        QCOMPARE(vertOff.windows.size(), 3);
+        QVERIFY(!vertOff.windows[0].offscreen);
+        QVERIFY(vertOff.windows[1].offscreen);
+        QVERIFY(vertOff.windows[2].offscreen);
+        QCOMPARE(vertOff.overflowLeft, 0);
+        QCOMPARE(vertOff.overflowRight, 0);
+
+        // Empty work area falls back to stackedColumns.
+        const DesktopGeometryParse noArea =
+            parseDesktopWindows({QStringLiteral("vis"), QStringLiteral("offR")}, meta, QRect());
+        QVERIFY(!noArea.usedFrameGeometry);
+        QCOMPARE(noArea.cells.size(), 2);
+        QCOMPARE(noArea.cells[0].rect, QRectF(0.0, 0.0, 0.5, 1.0));
+        QCOMPARE(noArea.cells[1].rect, QRectF(0.5, 0.0, 0.5, 1.0));
+
+        // All windows valid but offscreen falls back to stackedColumns with clean flags.
+        const DesktopGeometryParse allValidOffscreen =
+            parseDesktopWindows({QStringLiteral("offL"), QStringLiteral("offR")}, meta, workArea);
+        QVERIFY(!allValidOffscreen.usedFrameGeometry);
+        QCOMPARE(allValidOffscreen.cells.size(), 2);
+        QCOMPARE(allValidOffscreen.windows.size(), 2);
+        QCOMPARE(allValidOffscreen.cells[0].rect, QRectF(0.0, 0.0, 0.5, 1.0));
+        QCOMPARE(allValidOffscreen.cells[1].rect, QRectF(0.5, 0.0, 0.5, 1.0));
+        QCOMPARE(allValidOffscreen.overflowLeft, 0);
+        QCOMPARE(allValidOffscreen.overflowRight, 0);
+        QVERIFY(!allValidOffscreen.windows[0].offscreen);
+        QVERIFY(!allValidOffscreen.windows[1].offscreen);
+
+        // Empty list produces empty result.
+        const DesktopGeometryParse empty = parseDesktopWindows({}, meta, workArea);
+        QVERIFY(!empty.usedFrameGeometry);
+        QVERIFY(empty.cells.isEmpty());
+        QVERIFY(empty.windows.isEmpty());
+    }
+
+    void placementMapExternalFrameGeometryMergesAndValidates()
+    {
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        const double inf = std::numeric_limits<double>::infinity();
+        PlacementMap map;
+        map.setWindowMetadata(QStringLiteral("w1"), QStringLiteral("org.example.editor"), QStringLiteral("Notes"),
+                              QStringLiteral("accessories-text-editor"));
+        map.setWindowFrameGeometry(QStringLiteral("w1"), QRectF(10, 20, 800, 600));
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("w1")).frameGeometry, QRectF(10, 20, 800, 600));
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("w1")).title, QStringLiteral("Notes"));
+
+        // Updating metadata, setting an icon, or clearing the icon preserves frameGeometry.
+        map.setWindowMetadata(QStringLiteral("w1"), QStringLiteral("org.example.editor"), QStringLiteral("Updated"));
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("w1")).frameGeometry, QRectF(10, 20, 800, 600));
+        map.setWindowIconName(QStringLiteral("w1"), QStringLiteral("document-edit"));
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("w1")).frameGeometry, QRectF(10, 20, 800, 600));
+        map.setWindowIconName(QStringLiteral("w1"), QString());
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("w1")).frameGeometry, QRectF(10, 20, 800, 600));
+
+        // Invalid or degenerate geometry clears only frameGeometry while keeping appId/title.
+        for (const QRectF& bad :
+             {QRectF(0, 0, 0, 100), QRectF(0, 0, -50, 100), QRectF(0, 0, 100, -50), QRectF(0, 0, inf, 100),
+              QRectF(1e308, 0, 1e308, 100), QRectF(1000.0, 100.0, 1e-20, 500.0)}) {
+            map.setWindowFrameGeometry(QStringLiteral("w1"), QRectF(10, 20, 800, 600));
+            map.setWindowFrameGeometry(QStringLiteral("w1"), bad);
+            QVERIFY(map.windowMetadata().value(QStringLiteral("w1")).frameGeometry.isNull());
+            QCOMPARE(map.windowMetadata().value(QStringLiteral("w1")).title, QStringLiteral("Updated"));
+        }
+
+        // removeWindowMetadata clears frameGeometry along with other overrides.
+        map.setWindowFrameGeometry(QStringLiteral("w1"), QRectF(10, 20, 800, 600));
+        map.removeWindowMetadata(QStringLiteral("w1"));
+        QVERIFY(!map.windowMetadata().contains(QStringLiteral("w1")));
+
+        // Snapshot supports QRectF, QRect, map, and flat frame keys. It rejects invalid, boolean, and non-finite
+        // values.
+        QVariantList snapshot;
+        snapshot.append(QVariantMap{{QStringLiteral("windowId"), QStringLiteral("w-rectf")},
+                                    {QStringLiteral("frameGeometry"), QRectF(0, 36, 960, 1044)}});
+        snapshot.append(QVariantMap{{QStringLiteral("windowId"), QStringLiteral("w-rect")},
+                                    {QStringLiteral("frameGeometry"), QRect(960, 36, 960, 1044)}});
+        snapshot.append(QVariantMap{{QStringLiteral("windowId"), QStringLiteral("w-map")},
+                                    {QStringLiteral("frameGeometry"),
+                                     QVariantMap{{QStringLiteral("x"), 100},
+                                                 {QStringLiteral("y"), 200},
+                                                 {QStringLiteral("width"), 300},
+                                                 {QStringLiteral("height"), 400}}}});
+        snapshot.append(QVariantMap{{QStringLiteral("windowId"), QStringLiteral("w-flat")},
+                                    {QStringLiteral("frameX"), 1920},
+                                    {QStringLiteral("frameY"), 36},
+                                    {QStringLiteral("frameWidth"), 1280},
+                                    {QStringLiteral("frameHeight"), 1404}});
+        // Null frameGeometry falls through to valid flat keys.
+        snapshot.append(QVariantMap{{QStringLiteral("windowId"), QStringLiteral("w-null-fallthrough")},
+                                    {QStringLiteral("frameGeometry"), QVariant()},
+                                    {QStringLiteral("frameX"), 10},
+                                    {QStringLiteral("frameY"), 20},
+                                    {QStringLiteral("frameWidth"), 300},
+                                    {QStringLiteral("frameHeight"), 200}});
+        // Explicit invalid non-null frameGeometry takes precedence and rejects even when flat keys exist.
+        snapshot.append(QVariantMap{{QStringLiteral("windowId"), QStringLiteral("w-explicit-invalid")},
+                                    {QStringLiteral("frameGeometry"), QRectF(0, 0, 0, 100)},
+                                    {QStringLiteral("frameX"), 10},
+                                    {QStringLiteral("frameY"), 20},
+                                    {QStringLiteral("frameWidth"), 300},
+                                    {QStringLiteral("frameHeight"), 200}});
+        snapshot.append(QVariantMap{{QStringLiteral("windowId"), QStringLiteral("w-bad-bool")},
+                                    {QStringLiteral("title"), QStringLiteral("KeepTitle")},
+                                    {QStringLiteral("frameX"), 0},
+                                    {QStringLiteral("frameY"), 0},
+                                    {QStringLiteral("frameWidth"), true},
+                                    {QStringLiteral("frameHeight"), 100}});
+        snapshot.append(QVariantMap{{QStringLiteral("windowId"), QStringLiteral("w-bad-nan")},
+                                    {QStringLiteral("frameGeometry"), QRectF(nan, 0, 100, 100)}});
+        snapshot.append(QVariantMap{{QStringLiteral("windowId"), QStringLiteral("w-bad-ulp")},
+                                    {QStringLiteral("frameGeometry"), QRectF(1000.0, 100.0, 1e-20, 500.0)}});
+        snapshot.append(QVariantMap{{QStringLiteral("windowId"), QStringLiteral("w-bad-overflow")},
+                                    {QStringLiteral("frameGeometry"), QRectF(1e308, 0, 1e308, 100)}});
+        map.setWindowMetadataSnapshot(snapshot);
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("w-rectf")).frameGeometry, QRectF(0, 36, 960, 1044));
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("w-rect")).frameGeometry, QRectF(960, 36, 960, 1044));
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("w-map")).frameGeometry, QRectF(100, 200, 300, 400));
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("w-flat")).frameGeometry, QRectF(1920, 36, 1280, 1404));
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("w-null-fallthrough")).frameGeometry,
+                 QRectF(10, 20, 300, 200));
+        QVERIFY(!map.windowMetadata().contains(QStringLiteral("w-explicit-invalid")));
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("w-bad-bool")).title, QStringLiteral("KeepTitle"));
+        QVERIFY(map.windowMetadata().value(QStringLiteral("w-bad-bool")).frameGeometry.isNull());
+        QVERIFY(!map.windowMetadata().contains(QStringLiteral("w-bad-nan")));
+        QVERIFY(!map.windowMetadata().contains(QStringLiteral("w-bad-ulp")));
+        QVERIFY(!map.windowMetadata().contains(QStringLiteral("w-bad-overflow")));
+
+        // clearWindowFrameGeometries clears geometries while preserving title overrides.
+        map.clearWindowFrameGeometries();
+        QVERIFY(!map.windowMetadata().contains(QStringLiteral("w-flat")));
+        QCOMPARE(map.windowMetadata().value(QStringLiteral("w-bad-bool")).title, QStringLiteral("KeepTitle"));
     }
 };
 

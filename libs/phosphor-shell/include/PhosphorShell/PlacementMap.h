@@ -12,6 +12,7 @@
 #include <QList>
 #include <QObject>
 #include <QRect>
+#include <QRectF>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -114,6 +115,8 @@ public:
 
     [[nodiscard]] int pinnedDesktop() const;
     [[nodiscard]] bool isPinned() const;
+    [[nodiscard]] bool usesPinnedFrameGeometry() const;
+    [[nodiscard]] bool hasPinnedWindow(const QString& windowId) const;
 
     [[nodiscard]] QString screenName() const;
     [[nodiscard]] QString screenId() const;
@@ -276,6 +279,7 @@ private:
     void fetchPinnedSnappingLayout();
     void fetchDesktopWindows();
     void applyDesktopWindows(const PhosphorProtocol::WindowStateList& states);
+    void rebuildPinnedSource();
     void clearPinnedSource();
     void sendDropProxy(const QString& json);
     [[nodiscard]] int wireDesktop() const;
@@ -370,6 +374,10 @@ private:
     // device pixels is divided by. 0 until the daemon has answered. Re-read
     // with the work area. Appended last (installed class).
     qreal m_deviceScale = 0.0;
+    // True when a pre-publish property (mode, desktop count/current) changed
+    // since the last publish(), so publish() emits changed() even if cells did
+    // not move.
+    bool m_changedSincePublish = false;
 };
 
 /**
@@ -445,9 +453,17 @@ public:
     /// Supply or override only `iconName` for one window while preserving
     /// daemon-provided `appId` and `title`.
     Q_INVOKABLE void setWindowIconName(const QString& windowId, const QString& iconName);
+    /// Supply or override only `frameGeometry` (in global logical coordinates)
+    /// for one window while preserving `appId`, `title`, and `iconName`. An
+    /// empty or non-finite rect clears the geometry override.
+    Q_INVOKABLE void setWindowFrameGeometry(const QString& windowId, const QRectF& frameGeometry);
+    /// Clear all shell-supplied `frameGeometry` overrides while preserving
+    /// `appId`, `title`, and `iconName` overrides.
+    Q_INVOKABLE void clearWindowFrameGeometries();
     /// Replace all shell-supplied metadata overrides from a snapshot of
-    /// `{windowId, appId, title, iconName}` maps. Keys omitted from a map
-    /// leave the daemon's value intact.
+    /// `{windowId, appId, title, iconName, frameGeometry}` maps (or
+    /// `frameX`, `frameY`, `frameWidth`, `frameHeight` in global logical
+    /// coordinates). Keys omitted from a map leave the daemon's value intact.
     Q_INVOKABLE void setWindowMetadataSnapshot(const QVariantList& entries);
     /// Remove shell-supplied metadata overrides for `windowId`.
     Q_INVOKABLE void removeWindowMetadata(const QString& windowId);
@@ -498,6 +514,13 @@ private:
         std::optional<QString> appId;
         std::optional<QString> title;
         std::optional<QString> iconName;
+        std::optional<QRectF> frameGeometry;
+    };
+
+    struct MetadataDiff
+    {
+        bool labelsChanged = false;
+        bool frameGeometryChanged = false;
     };
 
     void setAvailable(bool available);
@@ -506,6 +529,7 @@ private:
     void seedActivity();
     void applyWindowState(const QString& windowId, const QString& screenId, const QStringList& zoneIds, bool floating);
     void forEachScreen(void (PlacementMapScreen::*fn)());
+    void notifyMetadataChanged(const MetadataDiff& diff, const QString& singleWindowId = {});
     /// The `m_screens` key for a live (-1) or pinned screen.
     [[nodiscard]] static QString screenKey(const QString& screenName, int desktopIndex);
     /// Ask the daemon for a window's app id and title once; the answer
@@ -516,10 +540,10 @@ private:
     void noteReferencedWindows(PlacementMapScreen* screen, const QSet<QString>& windowIds);
     void pruneMetadata();
     /// Recompute `m_metadata[windowId]` from D-Bus and shell-supplied tables.
-    /// Returns true if the merged entry changed.
-    bool updateMergedMetadata(const QString& windowId);
-    /// Recompute all merged entries. Returns true if anything changed.
-    bool rebuildMergedMetadata();
+    /// Reports which metadata fields changed.
+    MetadataDiff updateMergedMetadata(const QString& windowId);
+    /// Recompute all merged entries. Reports which metadata fields changed.
+    MetadataDiff rebuildMergedMetadata();
 
     PlacementMapBus* m_bus = nullptr;
     QDBusServiceWatcher* m_watcher = nullptr;

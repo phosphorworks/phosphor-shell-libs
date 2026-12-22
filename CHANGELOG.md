@@ -74,6 +74,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-theme: `AppearanceStore.contrast()` and `isLightGround()` give the checks of `ShellPalette` to QML.
 - phosphor-shell-picker: `AppearanceLibrary.notice` names the saved looks that were left out and the looks whose
   values were reset, and the copy of the file. The Appearance workspace shows the notices on their own line.
+- phosphor-shell: `PlacementMap` accepts per-window `frameGeometry` through `setWindowFrameGeometry()`,
+  `clearWindowFrameGeometries()`, and `setWindowMetadataSnapshot()`. `PlacementMapParser::parseDesktopWindows()`
+  projects supplied frame geometry onto the work area for inactive tiling and scrolling desktops. It falls back to
+  `stackedColumns()` when no usable frame geometry exists.
 
 ### Changed
 
@@ -306,8 +310,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   and `center` holders. Its signature changed, so the ABI breaks. Rebuild code that uses `NotificationServer`.
 - phosphor-shell: `WorkspaceListModel` and `Workspaces` add `m_canRemove`, `m_reloadGeneration`, and
   `m_canCreateWorkspace` data members, breaking ABI. Rebuild code that links `PhosphorShell`.
-- phosphor-shell: `PlacementMap`, `PlacementMapParser::Cell`, and `PlacementMapParser::WindowMeta` add data members
-  for `iconName` metadata and availability tracking, breaking ABI. Rebuild code that links `PhosphorShell`.
+- phosphor-shell: `PlacementMap`, `PlacementMapScreen`, `PlacementMapParser::Cell`, and
+  `PlacementMapParser::WindowMeta` add data members for `iconName` and `frameGeometry` metadata, availability
+  tracking, and publish gating, breaking ABI. Rebuild code that links `PhosphorShell`.
 - phosphor-shell-dashboard: `StageOverview` and `StageBackdrop` dim the full screen behind the schematic preview without
   window aperture cutouts while keeping the bar region clear.
 - phosphor-shell-bar: `CalendarPanel` removes duplicate clock, time-zone, and key-hint text from its drawer layout.
