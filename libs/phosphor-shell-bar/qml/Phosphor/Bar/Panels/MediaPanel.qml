@@ -2,58 +2,369 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Phosphor.Bar.MediaPanel, the media chip's panel.
 //
-// Every MPRIS player on the bus, each with its own art, track and
-// transport. The chip shows player 0 and toggles it; this is where the
-// other players are, which is the whole reason the chip's right button
-// opens something.
+// The panel shows one MPRIS player: the cover, the track, a picture of the
+// sound, the position and the transport. With more than one player on the bus,
+// a selector at the top changes the player.
 //
-// Each transport button is gated on the player's own capability
-// (canGoNext, canPause, ...). MPRIS players publish these and mean them:
-// a radio stream has no previous track, and a button that looks live and
-// does nothing is worse than one that is visibly unavailable.
+// Each control follows the player's own capability (canGoNext, canSeek, ...).
+// MPRIS players publish these and mean them: a radio stream has no previous
+// track, and a button that looks live and does nothing is worse than one that
+// is visibly unavailable.
 
 import QtQuick
-import QtQuick.Layouts
+import QtQuick.Templates as T
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 import Phosphor.Service.Mpris
 
-PanelFrame {
+Item {
     id: root
 
-    title: qsTr("Media")
-    iconName: "media-playback-start"
-    subtitle: mprisHost.playerCount === 1 ? qsTr("1 player") : qsTr("%1 players").arg(mprisHost.playerCount)
+    property real railT: 0.5
+    property bool inDrawer: false
+    // The players on the bus. A test gives its own list.
+    property var players: {
+        const list = [];
+        for (let i = 0; i < mprisHost.playerCount; ++i)
+            list.push(mprisHost.playerAt(i));
+        return list;
+    }
+    property var spectrum: AudioSpectrum
+    // The player that the user selected. Until then, the panel shows the first
+    // player that plays, or the first player.
+    property QtObject selectedPlayer: null
+    readonly property QtObject player: root.players.indexOf(root.selectedPlayer) >= 0 ? root.selectedPlayer : (root.players.find(item => item.isPlaying) ?? root.players[0] ?? null)
+    readonly property bool playing: root.player !== null && root.player.isPlaying
+    readonly property bool _controllable: root.player !== null && root.player.canControl
+    readonly property string _style: Appearance.visualizer
+    readonly property real _inner: root.width - 2 * Design.Metrics.pad
+    readonly property bool _analyzing: root.playing && picture.visible && Appearance.motion
+    property var _registeredSpectrum: null
 
-    // Named mprisHost, not host: MprisPlayerModel has a `host` property of
-    // its own, and `host: host` inside it would bind to itself.
+    // The time as minutes and seconds, for a screen reader.
+    function _time(seconds: real): string {
+        const whole = Math.max(0, Math.floor(seconds));
+        return Math.floor(whole / 60) + ":" + String(whole % 60).padStart(2, "0");
+    }
+
+    function _updateAnalyzer(): void {
+        if (root._registeredSpectrum && root._registeredSpectrum !== root.spectrum)
+            root._registeredSpectrum.setActive(root, false);
+        root._registeredSpectrum = root.spectrum;
+        if (root.spectrum)
+            root.spectrum.setActive(root, root._analyzing);
+    }
+
+    implicitWidth: 316
+    implicitHeight: content.implicitHeight
+    onSpectrumChanged: _updateAnalyzer()
+    on_AnalyzingChanged: _updateAnalyzer()
+    Component.onCompleted: _updateAnalyzer()
+    Component.onDestruction: if (root._registeredSpectrum)
+        root._registeredSpectrum.setActive(root, false)
+
+    // Named mprisHost, not host, so that no binding of a child finds a `host`
+    // property of its own.
     MprisHost {
         id: mprisHost
     }
 
-    MprisPlayerModel {
-        id: players
-
-        host: mprisHost
+    ShellSurface {
+        anchors.fill: parent
+        visible: !root.inDrawer
+        railT: root.railT
     }
 
-    Text {
-        width: parent.width
-        visible: players.count === 0
-        text: qsTr("Nothing is playing")
-        color: Appearance.muted
-        font.pixelSize: Tokens.font_size_body_s
-        font.family: Tokens.font_family_ui
-        topPadding: Tokens.spacing_s
-        bottomPadding: Tokens.spacing_s
-    }
+    Column {
+        id: content
 
-    Repeater {
-        model: players
-        delegate: MediaCard {
-            required property var model
-            player: model.player
-            width: parent ? parent.width : 0
+        width: root.width
+        padding: Design.Metrics.pad
+        topPadding: root.inDrawer ? Design.Metrics.space8 : Design.Metrics.pad
+        spacing: Design.Metrics.gapLoose
+
+        // The names of many players are wider than the panel, and then the row scrolls.
+        Flickable {
+            width: root._inner
+            height: selector.implicitHeight
+            visible: root.players.length > 1
+            contentWidth: selector.implicitWidth
+            interactive: contentWidth > width
+            boundsBehavior: Flickable.StopAtBounds
+            clip: interactive
+
+            Design.Segmented {
+                id: selector
+
+                objectName: "mediaPlayers"
+                label: qsTr("Player")
+                options: root.players.map((item, index) => ({
+                            "value": index,
+                            "text": item.identity || qsTr("Player")
+                        }))
+                onPicked: index => root.selectedPlayer = root.players[index]
+
+                // Segmented writes `value` when the user picks an option.
+                Binding {
+                    target: selector
+                    property: "value"
+                    value: root.players.indexOf(root.player)
+                    restoreMode: Binding.RestoreNone
+                }
+            }
+        }
+
+        Row {
+            width: root._inner
+            spacing: Design.Metrics.gapLoose
+            visible: root.player !== null
+
+            Design.Artwork {
+                id: art
+
+                size: 56
+                source: root.player ? root.player.trackArtUrl : ""
+            }
+
+            Column {
+                width: parent.width - art.width - (bars.visible ? bars.width + parent.spacing : 0) - parent.spacing
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Design.Metrics.space2
+
+                Text {
+                    objectName: "mediaTitle"
+                    width: parent.width
+                    text: root.player ? (root.player.trackTitle || root.player.identity) : ""
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: Design.Theme.text
+                    font.family: Design.Metrics.fontUi
+                    font.pixelSize: Design.Metrics.textRow
+                    font.weight: Design.Metrics.weightStrong
+                }
+
+                Text {
+                    objectName: "mediaArtist"
+                    width: parent.width
+                    visible: text !== ""
+                    text: root.player ? root.player.trackArtist : ""
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: Design.Theme.muted
+                    font.family: Design.Metrics.fontUi
+                    font.pixelSize: Design.Metrics.textLabel
+                    font.weight: Design.Metrics.weightBody
+                }
+            }
+
+            // With no visualizer, the small bars show that the track plays.
+            Design.Bars {
+                id: bars
+
+                anchors.verticalCenter: parent.verticalCenter
+                visible: root._style === "off"
+                running: root.playing && Appearance.motion
+                color: root.playing ? Design.Theme.accent : Design.Theme.muted
+            }
+        }
+
+        // A press changes the style, as the setting in Appearance does.
+        Design.Visualizer {
+            id: picture
+
+            objectName: "mediaVisualizer"
+            width: root._inner
+            height: root._style === "halo" ? 96 : 56
+            visible: root.player !== null && root._style !== "off"
+            style: root._style
+            count: root._style === "halo" ? 64 : 40
+            running: root.playing
+            animated: Appearance.motion
+            levels: root._analyzing && root.spectrum ? root.spectrum.samples : []
+            Accessible.name: qsTr("Visualizer")
+
+            TapHandler {
+                onTapped: {
+                    const styles = ["bars", "ribbon", "halo"];
+                    AppearanceStore.setValue("visualizer", styles[(styles.indexOf(root._style) + 1) % styles.length]);
+                }
+            }
+        }
+
+        T.Slider {
+            id: seek
+
+            // The player publishes its position with a delay. The slider keeps the
+            // value of the user until then.
+            property real _asked: -1
+            readonly property real _at: root.player ? root.player.position : 0
+
+            function _send(): void {
+                _asked = value;
+                settle.restart();
+                root.player.setPosition(value);
+            }
+
+            objectName: "mediaPosition"
+            width: root._inner
+            implicitHeight: 22
+            visible: root.player !== null && root.player.length > 0
+            enabled: root._controllable && root.player.canSeek
+            from: 0
+            to: root.player ? Math.max(1, root.player.length) : 1
+            stepSize: 5
+            snapMode: T.Slider.NoSnap
+            onMoved: if (!pressed)
+                _send()
+            onPressedChanged: if (!pressed && root.player && value !== _at)
+                _send()
+            on_AtChanged: if (!settle.running)
+                _asked = -1
+
+            Accessible.name: qsTr("Position")
+            Accessible.description: qsTr("%1 of %2").arg(root._time(value)).arg(root._time(to))
+
+            Binding {
+                target: seek
+                property: "value"
+                value: seek._asked >= 0 ? seek._asked : seek._at
+                when: !seek.pressed
+                restoreMode: Binding.RestoreNone
+            }
+
+            Timer {
+                id: settle
+
+                interval: 1000
+                onTriggered: seek._asked = -1
+            }
+
+            Connections {
+                target: root
+                function onPlayerChanged(): void {
+                    settle.stop();
+                    seek._asked = -1;
+                }
+            }
+
+            background: Rectangle {
+                radius: Design.Metrics.radiusControl - 2
+                color: Design.Theme.track
+
+                Rectangle {
+                    width: Math.max(parent.radius * 2, seek.visualPosition * parent.width)
+                    height: parent.height
+                    radius: parent.radius
+                    visible: seek.visualPosition > 0
+                    color: seek.enabled ? Design.Theme.accent : Design.Theme.muted
+                }
+
+                Design.FocusRing {
+                    target: seek
+                    around: parent.radius
+                }
+            }
+
+            handle: Rectangle {
+                x: Math.max(4, Math.min(seek.width - 8, seek.visualPosition * seek.width - 8))
+                y: (seek.height - height) / 2
+                visible: seek.enabled
+                implicitWidth: 4
+                implicitHeight: 12
+                radius: 2
+                color: seek.visualPosition > 0.06 ? Design.Theme.ink : Design.Theme.text
+            }
+        }
+
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: Design.Metrics.gapLoose
+            visible: root.player !== null
+
+            Design.IconButton {
+                objectName: "mediaPrevious"
+                anchors.verticalCenter: parent.verticalCenter
+                iconName: "previous"
+                text: qsTr("Previous")
+                enabled: root._controllable && root.player.canGoPrevious
+                opacity: enabled ? 1 : Design.Theme.disabled
+                onClicked: root.player.previous()
+            }
+
+            // The button is a circle while the track plays, and a rounded square
+            // while it is paused.
+            T.AbstractButton {
+                id: play
+
+                objectName: "mediaPlay"
+                width: 44
+                height: 44
+                scale: down ? Design.Metrics.pressScale : 1
+                text: root.playing ? qsTr("Pause") : qsTr("Play")
+                enabled: root._controllable && (root.playing ? root.player.canPause : root.player.canPlay)
+                opacity: enabled ? 1 : Design.Theme.disabled
+                onClicked: root.player.togglePlaying()
+
+                Accessible.role: Accessible.Button
+                Accessible.name: text
+
+                Behavior on scale {
+                    Design.SnapSpring {
+                        epsilon: 0.002
+                    }
+                }
+
+                contentItem: Item {
+                    Design.Icon {
+                        anchors.centerIn: parent
+                        name: root.playing ? "pause" : "play"
+                        color: Design.Theme.ink
+                    }
+                }
+
+                background: Rectangle {
+                    radius: root.playing ? play.height / 2 : Design.Metrics.radiusCard
+                    color: Design.Theme.accent
+
+                    Behavior on radius {
+                        Design.FlowSpring {}
+                    }
+
+                    Design.FocusRing {
+                        target: play
+                        around: parent.radius
+                    }
+                }
+            }
+
+            Design.IconButton {
+                objectName: "mediaNext"
+                anchors.verticalCenter: parent.verticalCenter
+                iconName: "next"
+                text: qsTr("Next")
+                enabled: root._controllable && root.player.canGoNext
+                opacity: enabled ? 1 : Design.Theme.disabled
+                onClicked: root.player.next()
+            }
+        }
+
+        // No player. A dim icon is the full content.
+        Item {
+            objectName: "mediaEmpty"
+            width: root._inner
+            height: Design.Metrics.rowHeight
+            visible: root.player === null
+            Accessible.role: Accessible.StaticText
+            Accessible.name: qsTr("Nothing is playing")
+
+            Design.Icon {
+                anchors.centerIn: parent
+                name: "music"
+                size: Design.Metrics.iconLarge
+                color: Design.Theme.muted
+                opacity: 0.5
+            }
         }
     }
 }

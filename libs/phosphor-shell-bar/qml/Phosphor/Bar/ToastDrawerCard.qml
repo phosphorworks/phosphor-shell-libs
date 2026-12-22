@@ -2,51 +2,170 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Chip-anchored arrival notification inside the bar drawer.
 
+//
+// The card shows the actions of the notification and a line for the time that is
+// left. The owner counts the time: it sets `timeoutProgress` and `paused`, and it
+// stops the time while `hovered` is true.
+
 import QtQuick
 import Phosphor.Design as Design
+import Phosphor.Widgets
 
 Item {
     id: root
 
     property var notification: ({})
     property bool hidePreview: false
+    // The part of the time that is left, from 1 to 0. A value below 0 hides the line.
+    property real timeoutProgress: -1
+    property bool paused: false
+    readonly property alias hovered: pointer.hovered
 
     signal openInboxRequested
     signal dismissRequested(int notificationId)
+    signal actionRequested(int notificationId, string key)
 
     readonly property int _id: Number(notification?.id ?? 0)
     readonly property string _summary: String((notification?.summary || notification?.appName) ?? "")
     readonly property string _body: hidePreview ? "" : String(notification?.body ?? "")
-    readonly property int _urgency: Number(notification?.urgency ?? 1)
-    readonly property string _iconName: {
-        if (_urgency >= 2)
-            return "warning";
-        const app = String(notification?.appName ?? "").toLowerCase();
-        if (app.indexOf("screen") >= 0 || app.indexOf("shot") >= 0)
-            return "image";
-        if (app.indexOf("mail") >= 0 || app.indexOf("chat") >= 0 || app.indexOf("msg") >= 0)
-            return "chat";
-        return "bell";
+    readonly property bool _critical: Number(notification?.urgency ?? 1) >= 2
+    readonly property string _appIcon: String(notification?.appIcon ?? "")
+    readonly property color _tone: _critical ? Design.Theme.danger : Design.Theme.accent
+    // A hidden preview also hides the names of the actions.
+    readonly property var _actions: hidePreview ? [] : (notification?.actions ?? [])
+
+    function _label(action: var): string {
+        if (action.label)
+            return action.label;
+        return action.key === "default" ? qsTr("Open") : action.key === "inline-reply" ? qsTr("Reply") : action.key;
     }
-    readonly property color _tone: _urgency >= 2 ? Design.Theme.danger : Design.Theme.accent
+
+    function _trigger(key: string): void {
+        // The drawer takes no keys. The notification center has the field for the reply.
+        if (key === "inline-reply")
+            root.openInboxRequested();
+        else
+            root.actionRequested(root._id, key);
+    }
 
     width: 344
     implicitWidth: 344
-    implicitHeight: card.implicitHeight + Design.Metrics.space8 + Design.Metrics.space12
+    implicitHeight: content.implicitHeight + Design.Metrics.space8 + Design.Metrics.space12
 
-    Design.NotificationCard {
-        id: card
+    HoverHandler {
+        id: pointer
+    }
+
+    Column {
+        id: content
 
         x: Design.Metrics.pad
         y: Design.Metrics.space8
         width: root.width - 2 * Design.Metrics.pad
-        flat: true
-        icon: root._iconName
-        tone: root._tone
-        title: root._summary
-        body: root._body
-        time: qsTr("now")
-        onPressed: root.openInboxRequested()
-        onDismissed: root.dismissRequested(root._id)
+        spacing: Design.Metrics.space8
+
+        Item {
+            width: parent.width
+            height: implicitHeight
+            implicitHeight: card.implicitHeight + (actions.visible ? actions.implicitHeight + Design.Metrics.space4 : 0)
+
+            Design.NotificationCard {
+                id: card
+
+                width: parent.width
+                height: implicitHeight
+                flat: true
+                icon: root._appIcon !== "" ? "" : root._critical ? "warning" : "bell"
+                tone: root._tone
+                title: root._summary
+                body: root._body
+                time: qsTr("now")
+                onPressed: root.openInboxRequested()
+                onDismissed: root.dismissRequested(root._id)
+            }
+
+            // The icon of the app fills the empty plate of the card.
+            ShellIcon {
+                objectName: "toastAppIcon"
+                visible: root._appIcon !== ""
+                x: 8
+                y: 12
+                width: 20
+                height: 20
+                source: root._appIcon
+                isMask: false
+                fallback: "notifications"
+                color: root._tone
+            }
+
+            // A Flow, because long names of actions need a second line.
+            Flow {
+                id: actions
+
+                objectName: "toastActions"
+                anchors.top: card.bottom
+                anchors.topMargin: Design.Metrics.space4
+                x: 2
+                width: parent.width - 4
+                spacing: Design.Metrics.space6
+                visible: root._actions.length > 0
+
+                Repeater {
+                    model: root._actions
+
+                    Design.PushButton {
+                        required property var modelData
+                        required property int index
+
+                        objectName: "toastAction-" + modelData.key
+                        width: Math.min(implicitWidth, actions.width)
+                        highlighted: index === 0 && root._critical
+                        text: root._label(modelData).replace(/&/g, "&&")
+                        Accessible.name: root._label(modelData)
+                        onClicked: root._trigger(modelData.key)
+                    }
+                }
+            }
+        }
+
+        Item {
+            objectName: "toastTime"
+            visible: root.timeoutProgress >= 0
+            width: parent.width
+            // The height of the word, so that the card does not move when the time stops.
+            height: pausedLabel.implicitHeight
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: root.paused ? pausedLabel.left : parent.right
+                anchors.rightMargin: root.paused ? Design.Metrics.space8 : 0
+                anchors.verticalCenter: parent.verticalCenter
+                height: Design.Metrics.markerWidth
+                radius: height / 2
+                color: Design.Theme.track
+
+                Rectangle {
+                    objectName: "toastTimeLeft"
+                    width: parent.width * Math.max(0, Math.min(1, root.timeoutProgress))
+                    height: parent.height
+                    radius: parent.radius
+                    color: root.paused ? Design.Theme.muted : root._tone
+                }
+            }
+
+            Text {
+                id: pausedLabel
+
+                objectName: "toastPaused"
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                visible: root.paused
+                text: qsTr("Paused")
+                color: Design.Theme.muted
+                font.family: Design.Metrics.fontUi
+                font.pixelSize: Design.Metrics.textCaption
+                font.weight: Design.Metrics.weightBody
+            }
+        }
     }
 }
