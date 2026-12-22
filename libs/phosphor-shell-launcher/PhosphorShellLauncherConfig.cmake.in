@@ -9,11 +9,12 @@ include(CMakeFindDependencyMacro)
 # headers name PhosphorRegistry types (ILauncherProvider and friends), so
 # PhosphorRegistry is a PUBLIC link dependency consumers need transitively.
 # The STATIC QML module also links Gui, Qml, Quick and the QML
-# modules of PhosphorTheme and PhosphorShellWidgets.
+# modules of PhosphorDesign, PhosphorTheme and PhosphorShellWidgets.
 find_dependency(Qt6 @PHOSPHORSHELLLAUNCHER_QT_MIN@ COMPONENTS Core Gui Qml Quick)
 if(NOT TARGET PhosphorRegistry::PhosphorRegistry)
     find_dependency(PhosphorRegistry)
 endif()
+find_dependency(PhosphorDesign)
 find_dependency(PhosphorTheme)
 find_dependency(PhosphorShellWidgets)
 

@@ -192,6 +192,15 @@ void AppsProvider::setListOnEmptyQuery(bool enabled)
     recompute();
 }
 
+void AppsProvider::setPinnedIds(const QStringList& ids)
+{
+    if (m_pinnedIds == ids) {
+        return;
+    }
+    m_pinnedIds = ids;
+    recompute();
+}
+
 void AppsProvider::setQuery(const QString& query)
 {
     m_query = query;
@@ -217,19 +226,33 @@ void AppsProvider::recompute()
             const QString openLabel = QCoreApplication::translate("PhosphorShellLauncher", "Open");
             const bool emptyQuery = m_query.isEmpty();
             m_results.reserve(static_cast<qsizetype>(scored.size()));
-            for (const ScoredApp& s : scored) {
-                const DesktopEntry* entry = m_catalog.entryAtDense(s.denseIndex);
-                if (!entry) {
-                    continue;
-                }
+            const auto append = [this, &openLabel](const DesktopEntry& entry, int score) {
                 LauncherResult r;
-                r.id = entry->id;
-                r.title = entry->name;
-                r.subtitle = entry->genericName.isEmpty() ? entry->comment : entry->genericName;
-                r.iconName = entry->icon;
-                r.score = emptyQuery ? -100 : s.score;
+                r.id = entry.id;
+                r.title = entry.name;
+                r.subtitle = entry.genericName.isEmpty() ? entry.comment : entry.genericName;
+                r.iconName = entry.icon;
+                r.score = score;
                 r.primaryActionLabel = openLabel;
                 m_results.append(std::move(r));
+            };
+            for (const ScoredApp& s : scored) {
+                if (const DesktopEntry* entry = m_catalog.entryAtDense(s.denseIndex)) {
+                    append(*entry, emptyQuery ? -100 : s.score);
+                }
+            }
+            if (emptyQuery && !m_pinnedIds.isEmpty()) {
+                const auto listed = [this](const QString& id) {
+                    return std::any_of(m_results.cbegin(), m_results.cend(), [&id](const LauncherResult& r) {
+                        return r.id == id;
+                    });
+                };
+                const QList<DesktopEntry> entries = m_catalog.entries();
+                for (const DesktopEntry& entry : entries) {
+                    if (m_pinnedIds.contains(entry.id, Qt::CaseInsensitive) && !listed(entry.id)) {
+                        append(entry, -100);
+                    }
+                }
             }
         }
     }

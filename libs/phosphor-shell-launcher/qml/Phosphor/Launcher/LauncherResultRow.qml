@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 
@@ -21,11 +22,12 @@ Item {
     property string providerName: ""
     property var catalog: null
     property bool current: false
-    property bool compact: false
     readonly property bool isEmoji: providerId === "emoji"
     readonly property bool isAppIcon: !isEmoji && (providerId === "apps" || providerId === "windows")
     signal clicked
-    implicitHeight: compact ? 53 : 59
+    // The kind of the result at the end of the row. An app has none.
+    readonly property string kind: providerId === "apps" ? "" : providerId === "windows" ? qsTr("Window") : providerId === "shell-actions" ? qsTr("Action") : isEmoji ? qsTr("Emoji") : providerName
+    implicitHeight: Design.Metrics.listRowHeight
     Accessible.role: Accessible.ListItem
     Accessible.name: root.subtitle.length ? qsTr("%1, %2").arg(root.title).arg(root.subtitle) : root.title
     Accessible.selected: current
@@ -33,16 +35,8 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: Math.min(9, Appearance.radius)
-        color: root.current ? Qt.tint(Appearance.recess, Qt.alpha(Appearance.accent, 0.18)) : hover.hovered ? Appearance.card : "transparent"
-    }
-    Rectangle {
-        visible: root.current
-        width: 2
-        height: parent.height - 8
-        y: 4
-        radius: 1
-        color: Appearance.text
+        radius: Design.Metrics.radiusControl
+        color: root.current ? Design.Theme.selected : hover.hovered ? Design.Theme.hover : "transparent"
     }
     HoverHandler {
         id: hover
@@ -65,9 +59,9 @@ Item {
     }
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: root.compact ? 10 : 14
-        anchors.rightMargin: root.compact ? 10 : 14
-        spacing: 14
+        anchors.leftMargin: Design.Metrics.padRow
+        anchors.rightMargin: Design.Metrics.padRow
+        spacing: Design.Metrics.iconGap
         Item {
             visible: !root.isEmoji
             Layout.preferredWidth: 20
@@ -88,7 +82,7 @@ Item {
                 height: 18
                 visible: !root.isEmoji && !root.isAppIcon
                 source: !root.isEmoji && !root.isAppIcon ? root.iconName : ""
-                color: Appearance.accent
+                color: root.current ? Design.Theme.accent : Design.Theme.muted
                 isMask: true
             }
         }
@@ -99,33 +93,20 @@ Item {
             verticalAlignment: Text.AlignVCenter
             text: root.iconName
             renderType: Text.NativeRendering
-            font.family: Tokens.font_family_ui
+            font.family: Design.Metrics.fontUi
             font.pixelSize: Math.round(18 * Appearance.textScale)
         }
-        ColumnLayout {
+        Text {
+            objectName: "resultTitle"
             visible: !root.isEmoji
             Layout.fillWidth: true
-            spacing: 1
-            Text {
-                Layout.fillWidth: true
-                text: root.title
-                textFormat: Text.PlainText
-                color: Appearance.text
-                font.family: Tokens.font_family_ui
-                font.pixelSize: Math.round((12) * Appearance.textScale)
-                font.weight: Font.Medium
-                elide: Text.ElideRight
-            }
-            Text {
-                Layout.fillWidth: true
-                visible: root.subtitle.length > 0
-                text: root.subtitle
-                textFormat: Text.PlainText
-                color: Appearance.muted
-                font.family: Tokens.font_family_ui
-                font.pixelSize: Math.round((10) * Appearance.textScale)
-                elide: Text.ElideRight
-            }
+            text: root.title
+            textFormat: Text.PlainText
+            color: Design.Theme.text
+            font.family: Design.Metrics.fontUi
+            font.pixelSize: Math.round(Design.Metrics.textRow * Appearance.textScale)
+            font.weight: Design.Metrics.weightStrong
+            elide: Text.ElideRight
         }
         // The name takes the width that it needs, and the short code the rest.
         Item {
@@ -139,38 +120,36 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.title
                 textFormat: Text.PlainText
-                color: Appearance.text
-                font.family: Tokens.font_family_ui
-                font.pixelSize: Math.round((12) * Appearance.textScale)
-                font.weight: Font.Medium
+                color: Design.Theme.text
+                font.family: Design.Metrics.fontUi
+                font.pixelSize: Math.round(Design.Metrics.textRow * Appearance.textScale)
+                font.weight: Design.Metrics.weightStrong
                 elide: Text.ElideRight
             }
             Text {
                 id: emojiCode
                 anchors.left: emojiName.right
-                anchors.leftMargin: Tokens.spacing_s
+                anchors.leftMargin: Design.Metrics.space8
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 visible: root.subtitle.length > 0
                 text: root.subtitle
                 textFormat: Text.PlainText
-                color: Appearance.muted
-                font.family: Tokens.font_family_mono
-                font.pixelSize: Math.round((10) * Appearance.textScale)
+                color: Design.Theme.muted
+                font.family: Design.Metrics.fontMono
+                font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
                 elide: Text.ElideRight
             }
         }
         Text {
-            visible: root.isEmoji
-            text: root.providerName.length > 0 ? root.providerName : qsTr("Emoji")
+            objectName: "resultKind"
+            visible: text !== ""
+            text: root.kind
             textFormat: Text.PlainText
-            color: Appearance.muted
-            font.family: Tokens.font_family_ui
-            font.pixelSize: Math.round((10) * Appearance.textScale)
-        }
-        Keycap {
-            visible: root.current
-            text: "↵"
+            color: Design.Theme.muted
+            font.family: Design.Metrics.fontUi
+            font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
+            font.weight: Design.Metrics.weightBody
         }
     }
 }

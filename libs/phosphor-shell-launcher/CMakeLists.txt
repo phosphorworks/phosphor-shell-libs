@@ -217,6 +217,9 @@ endif()
 if(NOT TARGET PhosphorShellWidgets::PhosphorShellWidgetsQml)
     find_package(PhosphorShellWidgets CONFIG QUIET)
 endif()
+if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
+    find_package(PhosphorDesign CONFIG QUIET)
+endif()
 
 qt_policy(SET QTP0001 NEW)
 
@@ -241,14 +244,21 @@ endforeach()
 # qt_add_qml_module generates here.
 set_property(DIRECTORY APPEND PROPERTY COMPILE_OPTIONS "-Wno-missing-include-dirs")
 
+set(_phosphor_launcher_import_paths)
+if(PhosphorDesign_STATIC_QML_IMPORT_PATH)
+    list(APPEND _phosphor_launcher_import_paths IMPORT_PATH "${PhosphorDesign_STATIC_QML_IMPORT_PATH}")
+endif()
+
 qt_add_qml_module(PhosphorShellLauncherQml
     URI Phosphor.Launcher
     VERSION 1.0
     STATIC
+    ${_phosphor_launcher_import_paths}
     # DEPENDENCIES, never IMPORTS: IMPORTS injects a module's unqualified
     # type names into every file here, which can shadow the Phosphor.Theme
     # singleton. Same rule as the other shell surface modules.
     DEPENDENCIES
+        Phosphor.Design
         Phosphor.Theme
         Phosphor.Widgets
         QtQuick.Layouts
@@ -288,6 +298,12 @@ if(TARGET PhosphorTheme::PhosphorThemeQml)
 endif()
 if(TARGET PhosphorThemeQmlplugin)
     target_link_libraries(PhosphorShellLauncherQml PUBLIC PhosphorThemeQmlplugin)
+endif()
+if(TARGET PhosphorDesign::PhosphorDesignQml)
+    target_link_libraries(PhosphorShellLauncherQml PUBLIC PhosphorDesign::PhosphorDesignQml)
+endif()
+if(TARGET PhosphorDesignQmlplugin)
+    target_link_libraries(PhosphorShellLauncherQml PUBLIC PhosphorDesignQmlplugin)
 endif()
 
 # The STATIC QML module and its plugin, in the export set of the C++ core

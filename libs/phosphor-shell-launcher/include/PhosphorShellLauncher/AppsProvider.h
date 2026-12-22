@@ -67,6 +67,9 @@ public:
         return m_listOnEmptyQuery;
     }
     void setListOnEmptyQuery(bool enabled);
+    // The entry ids that an empty query always lists, also past the maximum
+    // of results. LauncherModel::setPinnedApps() shows them on the start page.
+    void setPinnedIds(const QStringList& ids);
     void setQuery(const QString& query) override;
     [[nodiscard]] QList<PhosphorRegistry::LauncherResult> results() const override;
     [[nodiscard]] bool activate(const QString& resultId, Activation activation) override;
@@ -146,6 +149,7 @@ private:
     QString m_query;
     QList<PhosphorRegistry::LauncherResult> m_results;
     int m_maximumResults = 24;
+    QStringList m_pinnedIds;
     bool m_listOnEmptyQuery = false;
 };
 

@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 
@@ -30,7 +31,11 @@ FocusScope {
     readonly property bool colonQuery: field.text.trim().startsWith(":")
     readonly property bool emojiMode: emojiProvider !== null && (results.providerFilter === "emoji" || colonQuery)
     readonly property bool stageHome: wide && catalog !== null && !emojiMode && field.text.length === 0 && results.providerFilter === ""
-    readonly property real panelPadding: wide ? 26 : 20
+    readonly property real panelPadding: Design.Metrics.pad
+    // A search or a filter that finds nothing.
+    readonly property bool noMatch: list.count === 0 && (field.text.trim().length > 0 || results.providerFilter !== "")
+    readonly property int maximumRows: 6
+    readonly property real listHeight: list.count > 0 ? Design.Metrics.gap + Math.min(maximumRows, list.count) * Design.Metrics.listRowHeight : noMatch ? Design.Metrics.gap + Design.Metrics.rowHeight : 0
     readonly property int popoutTopInset: 145
     readonly property alias queryText: field.text
     property int selectedApp: -1
@@ -40,8 +45,8 @@ FocusScope {
     signal emojiCopied(string glyph, string name)
     LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
     LayoutMirroring.childrenInherit: true
-    implicitWidth: Math.min(wide ? 1100 : 620, Screen.width - 44)
-    implicitHeight: Math.min(Screen.height - 80, emojiMode ? (wide ? 480 : 490) : (wide ? 420 : 183 + Math.min(7, Math.max(1, list.count)) * 59))
+    implicitWidth: Math.min(wide ? 1100 : 430, Screen.width - 44)
+    implicitHeight: Math.min(Screen.height - 80, emojiMode ? (wide ? 480 : 490) : (wide ? 420 : head.implicitHeight + 2 * panelPadding + listHeight))
     Binding {
         target: root.results
         property: "active"
@@ -144,161 +149,163 @@ FocusScope {
     }
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: root.panelPadding + 1
-        spacing: 0
-        Rectangle {
+        anchors.margins: root.panelPadding
+        spacing: Design.Metrics.gap
+        ColumnLayout {
+            id: head
             Layout.fillWidth: true
-            Layout.preferredHeight: root.wide ? 66 : 55
-            radius: Appearance.radius * 0.6
-            color: Appearance.recess
-            RowLayout {
-                anchors.fill: parent
-                anchors.margins: root.wide ? 17 : 15
-                spacing: 13
-                ShellIcon {
-                    source: "system-search"
-                    implicitWidth: 19
-                    implicitHeight: 19
-                    color: Appearance.text
-                }
-                TextInput {
-                    id: field
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    verticalAlignment: TextInput.AlignVCenter
-                    color: Appearance.text
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: Math.round((root.wide ? 22 : 17) * Appearance.textScale)
-                    focus: true
-                    selectByMouse: true
-                    clip: true
-                    Accessible.name: root.emojiMode ? qsTr("Search emoji") : qsTr("Search apps, windows and actions")
-                    Text {
-                        anchors.fill: parent
-                        verticalAlignment: Text.AlignVCenter
-                        visible: !field.text.length
-                        text: root.emojiMode ? qsTr("Search emoji…") : (root.wide ? qsTr("Search your desktop…") : qsTr("Apps, windows, actions…"))
-                        color: Appearance.muted
-                        font: field.font
-                        elide: Text.ElideRight
+            spacing: Design.Metrics.gap
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Design.Metrics.fieldHeight
+                radius: Design.Metrics.radiusControl + 2
+                color: Design.Theme.field
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: Design.Metrics.space12
+                    anchors.rightMargin: Design.Metrics.space12
+                    spacing: Design.Metrics.iconGap
+                    Design.Icon {
+                        name: "search"
+                        color: Design.Theme.muted
                     }
-                    onTextChanged: {
-                        emojiCloseTimer.stop();
-                        root.results.query = text;
-                        list.currentIndex = 0;
-                    }
-                    Keys.onPressed: event => {
-                        if (root.emojiMode && event.key === Qt.Key_T && (event.modifiers & Qt.AltModifier) !== 0) {
+                    TextInput {
+                        id: field
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        verticalAlignment: TextInput.AlignVCenter
+                        color: Design.Theme.text
+                        selectionColor: Design.Theme.tint(Design.Theme.accent, 0.45)
+                        selectedTextColor: Design.Theme.text
+                        font.family: Design.Metrics.fontUi
+                        font.pixelSize: Math.round(Design.Metrics.textRow * Appearance.textScale)
+                        font.weight: Design.Metrics.weightBody
+                        focus: true
+                        selectByMouse: true
+                        clip: true
+                        Accessible.name: root.emojiMode ? qsTr("Search emoji") : qsTr("Search apps, windows and actions")
+                        Text {
+                            anchors.fill: parent
+                            verticalAlignment: Text.AlignVCenter
+                            visible: !field.text.length
+                            text: root.emojiMode ? qsTr("Search emoji") : qsTr("Search")
+                            color: Design.Theme.muted
+                            font: field.font
+                            elide: Text.ElideRight
+                        }
+                        onTextChanged: {
                             emojiCloseTimer.stop();
-                            emojiGrid.cycleTone();
+                            root.results.query = text;
+                            list.currentIndex = 0;
+                        }
+                        Keys.onPressed: event => {
+                            if (root.emojiMode && event.key === Qt.Key_T && (event.modifiers & Qt.AltModifier) !== 0) {
+                                emojiCloseTimer.stop();
+                                emojiGrid.cycleTone();
+                                event.accepted = true;
+                            }
+                        }
+                        Keys.onUpPressed: event => {
+                            root.moveSelection(-1);
+                            event.accepted = true;
+                        }
+                        Keys.onDownPressed: event => {
+                            root.moveSelection(1);
+                            event.accepted = true;
+                        }
+                        Keys.onLeftPressed: event => {
+                            if (root.emojiMode && emojiGrid.totalItems > 0) {
+                                emojiCloseTimer.stop();
+                                emojiGrid.moveHorizontal(-1);
+                                event.accepted = true;
+                            } else if (root.stageHome && root.catalog.pinnedApplications.length) {
+                                root.selectedApp = root.selectedApp < 0 ? root.catalog.pinnedApplications.length - 1 : Math.max(0, root.selectedApp - 1);
+                                event.accepted = true;
+                            } else
+                                event.accepted = false;
+                        }
+                        Keys.onRightPressed: event => {
+                            if (root.emojiMode && emojiGrid.totalItems > 0) {
+                                emojiCloseTimer.stop();
+                                emojiGrid.moveHorizontal(1);
+                                event.accepted = true;
+                            } else if (root.stageHome && root.selectedApp >= 0) {
+                                root.selectedApp = root.selectedApp + 1 < root.catalog.pinnedApplications.length ? root.selectedApp + 1 : -1;
+                                event.accepted = true;
+                            } else
+                                event.accepted = false;
+                        }
+                        Keys.onReturnPressed: event => {
+                            root.activateCurrent((event.modifiers & Qt.AltModifier) !== 0);
+                            event.accepted = true;
+                        }
+                        Keys.onEnterPressed: event => {
+                            root.activateCurrent((event.modifiers & Qt.AltModifier) !== 0);
+                            event.accepted = true;
+                        }
+                        Keys.onTabPressed: event => {
+                            root.cycleFilter(1);
+                            event.accepted = true;
+                        }
+                        Keys.onBacktabPressed: event => {
+                            root.cycleFilter(-1);
+                            event.accepted = true;
+                        }
+                        Keys.onEscapePressed: event => {
+                            emojiCloseTimer.stop();
+                            if (root.emojiMode && field.text.length > 0) {
+                                field.text = "";
+                                emojiGrid.copied = false;
+                            } else {
+                                root.dismissed();
+                            }
                             event.accepted = true;
                         }
                     }
-                    Keys.onUpPressed: event => {
-                        root.moveSelection(-1);
-                        event.accepted = true;
-                    }
-                    Keys.onDownPressed: event => {
-                        root.moveSelection(1);
-                        event.accepted = true;
-                    }
-                    Keys.onLeftPressed: event => {
-                        if (root.emojiMode && emojiGrid.totalItems > 0) {
-                            emojiCloseTimer.stop();
-                            emojiGrid.moveHorizontal(-1);
-                            event.accepted = true;
-                        } else if (root.stageHome && root.catalog.pinnedApplications.length) {
-                            root.selectedApp = root.selectedApp < 0 ? root.catalog.pinnedApplications.length - 1 : Math.max(0, root.selectedApp - 1);
-                            event.accepted = true;
-                        } else
-                            event.accepted = false;
-                    }
-                    Keys.onRightPressed: event => {
-                        if (root.emojiMode && emojiGrid.totalItems > 0) {
-                            emojiCloseTimer.stop();
-                            emojiGrid.moveHorizontal(1);
-                            event.accepted = true;
-                        } else if (root.stageHome && root.selectedApp >= 0) {
-                            root.selectedApp = root.selectedApp + 1 < root.catalog.pinnedApplications.length ? root.selectedApp + 1 : -1;
-                            event.accepted = true;
-                        } else
-                            event.accepted = false;
-                    }
-                    Keys.onReturnPressed: event => {
-                        root.activateCurrent((event.modifiers & Qt.AltModifier) !== 0);
-                        event.accepted = true;
-                    }
-                    Keys.onEnterPressed: event => {
-                        root.activateCurrent((event.modifiers & Qt.AltModifier) !== 0);
-                        event.accepted = true;
-                    }
-                    Keys.onTabPressed: event => {
-                        root.cycleFilter(1);
-                        event.accepted = true;
-                    }
-                    Keys.onBacktabPressed: event => {
-                        root.cycleFilter(-1);
-                        event.accepted = true;
-                    }
-                    Keys.onEscapePressed: event => {
-                        emojiCloseTimer.stop();
-                        if (root.emojiMode && field.text.length > 0) {
-                            field.text = "";
-                            emojiGrid.copied = false;
-                        } else {
-                            root.dismissed();
-                        }
-                        event.accepted = true;
-                    }
-                }
-                Keycap {
-                    text: qsTr("Esc")
                 }
             }
-        }
-        Flow {
-            id: pills
-            objectName: "providerPills"
-            Layout.fillWidth: true
-            Layout.topMargin: 17
-            Layout.bottomMargin: 12
-            spacing: 8
-            ProviderLabel {
-                text: qsTr("All")
-                selected: !root.emojiMode && root.results.providerFilter === ""
-                onClicked: root.filter("")
-            }
-            Repeater {
-                model: {
-                    if (!root.catalog)
-                        return root.results.providers;
-                    const items = [
-                        {
-                            id: "windows",
-                            name: qsTr("Windows")
-                        },
-                        {
-                            id: "apps",
-                            name: qsTr("Apps")
-                        },
-                        {
-                            id: "actions",
-                            name: qsTr("Actions")
-                        }
-                    ];
-                    if (root.emojiProvider !== null) {
-                        items.push({
-                            id: "emoji",
-                            name: qsTr("Emoji")
-                        });
-                    }
-                    return items;
-                }
+            Flow {
+                id: pills
+                objectName: "providerPills"
+                Layout.fillWidth: true
+                spacing: Design.Metrics.space4
                 ProviderLabel {
-                    required property var modelData
-                    text: modelData.name
-                    selected: root.emojiMode ? modelData.id === "emoji" : root.results.providerFilter === modelData.id
-                    onClicked: root.filter(modelData.id)
+                    text: qsTr("All")
+                    selected: !root.emojiMode && root.results.providerFilter === ""
+                    onClicked: root.filter("")
+                }
+                Repeater {
+                    model: {
+                        if (!root.catalog)
+                            return root.results.providers;
+                        const items = [
+                            {
+                                id: "windows",
+                                name: qsTr("Windows")
+                            },
+                            {
+                                id: "apps",
+                                name: qsTr("Apps")
+                            },
+                            {
+                                id: "actions",
+                                name: qsTr("Actions")
+                            }
+                        ];
+                        if (root.emojiProvider !== null) {
+                            items.push({
+                                id: "emoji",
+                                name: qsTr("Emoji")
+                            });
+                        }
+                        return items;
+                    }
+                    ProviderLabel {
+                        required property var modelData
+                        text: modelData.name
+                        selected: root.emojiMode ? modelData.id === "emoji" : root.results.providerFilter === modelData.id
+                        onClicked: root.filter(modelData.id)
+                    }
                 }
             }
         }
@@ -359,10 +366,10 @@ FocusScope {
                                 implicitHeight: 100
                                 Accessible.name: modelData.name
                                 background: Rectangle {
-                                    color: Appearance.card
-                                    radius: Appearance.radius * 0.7
+                                    color: Design.Theme.card
+                                    radius: Design.Metrics.radiusCard
                                     border.width: 1
-                                    border.color: root.selectedApp === appTile.index || appTile.hovered ? Appearance.text : Appearance.outline
+                                    border.color: root.selectedApp === appTile.index || appTile.hovered ? Design.Theme.accent : "transparent"
                                 }
                                 contentItem: ColumnLayout {
                                     spacing: 12
@@ -383,9 +390,9 @@ FocusScope {
                                         Layout.rightMargin: 8
                                         horizontalAlignment: Text.AlignHCenter
                                         text: appTile.modelData.name
-                                        color: Appearance.text
-                                        font.family: Tokens.font_family_ui
-                                        font.pixelSize: Math.round((11) * Appearance.textScale)
+                                        color: Design.Theme.text
+                                        font.family: Design.Metrics.fontUi
+                                        font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
                                         elide: Text.ElideRight
                                     }
                                     Item {
@@ -410,20 +417,12 @@ FocusScope {
                             }
                         }
                     }
-                    Text {
-                        visible: root.catalog && root.catalog.pinnedApplications.length === 0
-                        width: parent.width
-                        text: qsTr("Right-click an application in search to pin it here.")
-                        wrapMode: Text.WordWrap
-                        color: Appearance.muted
-                        font.pixelSize: Math.round((11) * Appearance.textScale)
-                    }
                 }
             }
             Rectangle {
                 Layout.fillHeight: true
                 implicitWidth: 1
-                color: Appearance.outline
+                color: Design.Theme.line
             }
             ColumnLayout {
                 Layout.fillWidth: true
@@ -448,7 +447,6 @@ FocusScope {
                     delegate: LauncherResultRow {
                         required property var modelData
                         width: ListView.view.width
-                        compact: true
                         current: ListView.isCurrentItem && root.selectedApp < 0
                         title: modelData.title || modelData.appId
                         subtitle: {
@@ -473,8 +471,8 @@ FocusScope {
                         visible: recent.count === 0
                         width: parent.width
                         text: qsTr("No open windows")
-                        color: Appearance.muted
-                        font.pixelSize: Math.round((11) * Appearance.textScale)
+                        color: Design.Theme.muted
+                        font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
                     }
                 }
             }
@@ -500,7 +498,6 @@ FocusScope {
                 required resultId
                 width: ListView.view.width
                 current: ListView.isCurrentItem
-                compact: root.wide
                 catalog: root.catalog
                 onClicked: {
                     list.currentIndex = resultRow.index;
@@ -509,51 +506,16 @@ FocusScope {
             }
             onCountChanged: if (currentIndex < 0 || currentIndex >= count)
                 currentIndex = 0
-            Text {
-                visible: list.count === 0
+            Design.Icon {
+                objectName: "launcherNoMatch"
+                visible: root.noMatch
                 anchors.centerIn: parent
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                text: root.results.query.length ? qsTr("No results for %1").arg(root.results.query) : qsTr("Type to search")
-                textFormat: Text.PlainText
-                color: Appearance.muted
-                font.pixelSize: Math.round((12) * Appearance.textScale)
-                elide: Text.ElideRight
-            }
-        }
-        RowLayout {
-            visible: !root.emojiMode
-            Layout.fillWidth: true
-            Layout.topMargin: 13
-            spacing: 3
-            Keycap {
-                text: "↑"
-            }
-            Keycap {
-                text: "↓"
-            }
-            Text {
-                text: qsTr("Select")
-                color: Appearance.muted
-                font.pixelSize: Math.round((10) * Appearance.textScale)
-            }
-            Keycap {
-                Layout.leftMargin: 5
-                text: qsTr("Enter")
-            }
-            Text {
-                text: qsTr("Open")
-                color: Appearance.muted
-                font.pixelSize: Math.round((10) * Appearance.textScale)
-            }
-            Item {
-                Layout.fillWidth: true
-            }
-            Text {
-                text: qsTr("Search by title or application")
-                color: Appearance.muted
-                font.pixelSize: Math.round((10) * Appearance.textScale)
-                elide: Text.ElideRight
+                name: "search"
+                size: Design.Metrics.iconLarge
+                color: Design.Theme.muted
+                opacity: 0.5
+                Accessible.role: Accessible.StaticText
+                Accessible.name: qsTr("No results for %1").arg(root.results.query)
             }
         }
     }
@@ -564,8 +526,8 @@ FocusScope {
         implicitWidth: label.implicitWidth + 22
         highlighted: selected
         background: Rectangle {
-            radius: 7
-            color: parent.highlighted || parent.hovered ? Appearance.card : "transparent"
+            radius: Design.Metrics.radiusControl - 2
+            color: parent.highlighted ? Design.Theme.selected : parent.hovered ? Design.Theme.hover : "transparent"
             // This background replaces the one of ShellButton: it takes its
             // focus ring along.
             FocusRing {
@@ -577,17 +539,18 @@ FocusScope {
         contentItem: Text {
             id: label
             text: parent.text
-            color: parent.highlighted ? Appearance.text : Appearance.muted
-            font.family: Tokens.font_family_ui
-            font.pixelSize: Math.round((10) * Appearance.textScale)
+            color: parent.highlighted ? Design.Theme.text : Design.Theme.muted
+            font.family: Design.Metrics.fontUi
+            font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
+            font.weight: Design.Metrics.weightStrong
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
     }
     component Eyebrow: Text {
-        color: Appearance.muted
-        font.family: Tokens.font_family_ui
-        font.pixelSize: Math.round((10) * Appearance.textScale)
+        color: Design.Theme.muted
+        font.family: Design.Metrics.fontUi
+        font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
         font.letterSpacing: 1
     }
 }
