@@ -71,6 +71,16 @@ Item {
         property: "backdropLuminance"
         value: AppearanceStore.backdropLuminance
     }
+    Binding {
+        target: Design.Theme
+        property: "backdropLuminanceLow"
+        value: AppearanceStore.backdropLuminanceLow
+    }
+    Binding {
+        target: Design.Theme
+        property: "backdropLuminanceHigh"
+        value: AppearanceStore.backdropLuminanceHigh
+    }
     // One glass: the Phosphor.Design surfaces take the opacity of the shell.
     Binding {
         target: Design.Theme

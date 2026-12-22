@@ -564,11 +564,13 @@ private Q_SLOTS:
         AppearanceLibrary library(&store, QString());
         library.matugen().setMatugenBinary(fakeMatugen(dir));
         const auto image = dir.filePath(QStringLiteral("muted.png"));
+        // Two shades of one muted brown: little colorfulness, but a chroma
+        // that content keeps colored.
         QImage sample(64, 64, QImage::Format_RGB32);
-        sample.fill(QColor(0x6a, 0x5a, 0x4c));
+        sample.fill(QColor(0x6a, 0x52, 0x40));
         for (int y = 0; y < 32; ++y)
             for (int x = 0; x < 64; ++x)
-                sample.setPixelColor(x, y, QColor(0x50, 0x58, 0x66));
+                sample.setPixelColor(x, y, QColor(0x7a, 0x5e, 0x48));
         QVERIFY(sample.save(image));
         QVERIFY(store.setValue(QStringLiteral("wallpapers"),
                                QVariantMap{{QString(),
@@ -577,7 +579,10 @@ private Q_SLOTS:
         // The traits are measured for every palette. matugen runs only for the
         // wallpaper palette.
         QTRY_VERIFY(store.backdropLuminance() >= 0);
-        QVERIFY(std::abs(store.backdropLuminance() - 0.103) < 0.01);
+        QVERIFY(std::abs(store.backdropLuminance() - 0.110) < 0.01);
+        // The darkest and the lightest part of the picture.
+        QVERIFY(store.backdropLuminanceLow() < store.backdropLuminanceHigh());
+        QVERIFY(store.backdropLuminanceLow() > 0.08 && store.backdropLuminanceHigh() < 0.14);
         QVERIFY(loggedTypes(dir).isEmpty());
         QVERIFY(store.setValue(QStringLiteral("palette"), QStringLiteral("wallpaper")));
         QTRY_VERIFY(!store.values().value(QStringLiteral("wallpaperPalette")).toMap().isEmpty());

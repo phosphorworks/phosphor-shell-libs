@@ -42,6 +42,11 @@ class PHOSPHORTHEME_EXPORT AppearanceStore : public QObject
     /// The mean luminance of the wallpaper behind the shell, 0 to 1, or -1
     /// when it is not known: Phosphor.Design's Theme.backdropLuminance.
     Q_PROPERTY(double backdropLuminance READ backdropLuminance NOTIFY backdropLuminanceChanged)
+    /// The luminance of the darkest and the lightest pixels of the wallpaper
+    /// (the 1st and the 99th percentiles), or -1 when they are not known:
+    /// Phosphor.Design's Theme.backdropLuminanceLow and High.
+    Q_PROPERTY(double backdropLuminanceLow READ backdropLuminanceLow NOTIFY backdropLuminanceChanged)
+    Q_PROPERTY(double backdropLuminanceHigh READ backdropLuminanceHigh NOTIFY backdropLuminanceChanged)
     /// The wallpaper that the wallpaper palette follows
     /// (WallpaperScheme::primaryWallpaper), or an empty string.
     Q_PROPERTY(QString primaryWallpaper READ primaryWallpaper NOTIFY primaryWallpaperChanged)
@@ -147,6 +152,8 @@ public:
     QVariantMap roles() const;
     bool light() const;
     double backdropLuminance() const;
+    double backdropLuminanceLow() const;
+    double backdropLuminanceHigh() const;
     QString primaryWallpaper() const;
     bool surfaceTintApplies() const
     {
@@ -224,6 +231,8 @@ private:
     QVariantMap m_roles;
     bool m_light = false;
     double m_backdropLuminance = -1;
+    double m_backdropLuminanceLow = -1;
+    double m_backdropLuminanceHigh = -1;
     QString m_primaryWallpaper;
     bool m_surfaceTintApplies = false;
     bool m_editing = false;

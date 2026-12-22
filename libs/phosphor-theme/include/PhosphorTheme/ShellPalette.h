@@ -25,7 +25,8 @@ struct PHOSPHORTHEME_EXPORT ShellPalette
     QList<QColor> stops; // Theme.spectrum
     qreal opacity = 1;
     // The surface of a translucent shell surface: `surface` at `opacity`, or
-    // for a wallpaper of known luminance, WallpaperScheme::glassSurface().
+    // for a wallpaper of known luminance, WallpaperScheme::openGlassSurface(),
+    // which lets the wallpaper show through as far as the text stays readable.
     QColor glass;
     static QVariantMap roles(const QVariantMap& settings);
     // True when the surfaceTint setting changes the grounds: the wallpaper

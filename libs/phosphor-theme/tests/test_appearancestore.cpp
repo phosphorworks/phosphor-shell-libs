@@ -776,15 +776,20 @@ private Q_SLOTS:
         QCOMPARE(roles.value(QStringLiteral("brand_stop_0")).value<QColor>(), QColor(QStringLiteral("#85d2e7")));
         QCOMPARE(roles.value(QStringLiteral("brand_stop_3")).value<QColor>(), QColor(QStringLiteral("#28cff1")));
         auto palette = PhosphorTheme::ShellPalette::fromSettings(store.values());
-        QCOMPARE(palette.surface, QColor(QStringLiteral("#1b2022")));
+        // In the dark mode the surface is one step lighter than its name.
+        QCOMPARE(palette.surface, QColor(QStringLiteral("#252b2d")));
+        QCOMPARE(palette.card, QColor(QStringLiteral("#303638")));
+        QCOMPARE(palette.recess, QColor(QStringLiteral("#171c1e")));
         QCOMPARE(palette.accent, QColor(QStringLiteral("#85d2e7")));
         QCOMPARE(store.palette(), palette.toVariant());
 
-        // The tint changes the grounds only, at the same tone.
+        // The tint changes the grounds only, at the same tone, toward the
+        // hue of the key color.
         QVERIFY(store.setValue(QStringLiteral("surfaceTint"), QStringLiteral("high")));
         const QColor tinted = store.roles().value(QStringLiteral("surface_container")).value<QColor>();
         QCOMPARE(tinted,
-                 PhosphorTheme::WallpaperScheme::tint(QColor(QStringLiteral("#1b2022")), QStringLiteral("high")));
+                 PhosphorTheme::WallpaperScheme::tint(QColor(QStringLiteral("#1b2022")), QStringLiteral("high"),
+                                                      QColor(QStringLiteral("#28cff1"))));
         QVERIFY(tinted != QColor(QStringLiteral("#1b2022")));
         QCOMPARE(store.roles().value(QStringLiteral("primary")).value<QColor>(), QColor(QStringLiteral("#85d2e7")));
         // A neutral scheme keeps its gray grounds.
@@ -1691,6 +1696,25 @@ private Q_SLOTS:
         }
         QVERIFY(!store.setValue(QStringLiteral("wallpaperTraits"),
                                 QVariantMap{{QStringLiteral("path"), QStringLiteral("/w/a.png")}}));
+        // The darkest and the lightest part come together, each from 0 to 1.
+        QVariantMap parts = traits;
+        parts[QStringLiteral("luminanceLow")] = 0.01;
+        parts[QStringLiteral("luminanceHigh")] = 0.7;
+        QVERIFY(store.setValue(QStringLiteral("wallpaperTraits"), parts));
+        for (const auto& [key, value] : std::initializer_list<std::pair<QString, QVariant>>{
+                 {QStringLiteral("luminanceLow"), 1.2},
+                 {QStringLiteral("luminanceHigh"), -0.5},
+                 {QStringLiteral("luminanceHigh"), QStringLiteral("light")},
+                 // The darkest part is not lighter than the lightest.
+                 {QStringLiteral("luminanceLow"), 0.8},
+             }) {
+            QVariantMap bad = parts;
+            bad[key] = value;
+            QVERIFY2(!store.setValue(QStringLiteral("wallpaperTraits"), bad), qPrintable(key));
+        }
+        QVariantMap half = parts;
+        half.remove(QStringLiteral("luminanceHigh"));
+        QVERIFY(!store.setValue(QStringLiteral("wallpaperTraits"), half));
     }
     // Glass keeps its lightness over the wallpaper that the traits measured.
     void glassFollowsTheLuminanceOfTheWallpaper()
@@ -1715,6 +1739,52 @@ private Q_SLOTS:
         QVERIFY(glass.glass.lightnessF() < plain.glass.lightnessF());
         QCOMPARE(glass.surface, plain.surface);
         QCOMPARE(store.palette().value(QStringLiteral("glass")).value<QColor>(), glass.glass);
+        QCOMPARE(store.backdropLuminanceLow(), -1.0);
+        QCOMPARE(store.backdropLuminanceHigh(), -1.0);
+
+        // With the darkest and the lightest part, the glass of the wallpaper
+        // palette lets the wallpaper show through, and the text keeps its
+        // contrast over the lightest part.
+        QVERIFY(store.setValue(QStringLiteral("palette"), QStringLiteral("wallpaper")));
+        QVERIFY(store.setValue(QStringLiteral("material"), QStringLiteral("glass")));
+        // Until the two parts are known, the glass lets less of the
+        // wallpaper through.
+        QCOMPARE(PhosphorTheme::ShellPalette::fromSettings(store.values()).opacity, 0.95);
+        QVERIFY(PhosphorTheme::ShellPalette::fromSettings(store.values()).glass.alphaF() >= 0.95f - 1e-3f);
+        QSignalSpy backdrop(&store, &AppearanceStore::backdropLuminanceChanged);
+        QVERIFY(store.setValue(QStringLiteral("wallpaperTraits"),
+                               QVariantMap{{QStringLiteral("path"), wallpaper},
+                                           {QStringLiteral("luminance"), 0.25},
+                                           {QStringLiteral("luminanceLow"), 0.01},
+                                           {QStringLiteral("luminanceHigh"), 0.72}}));
+        QVERIFY(backdrop.count() >= 1);
+        QCOMPARE(store.backdropLuminanceLow(), 0.01);
+        QCOMPARE(store.backdropLuminanceHigh(), 0.72);
+        const auto open = PhosphorTheme::ShellPalette::fromSettings(store.values());
+        QCOMPARE(open.opacity, 0.78);
+        const QColor seen = open.glass;
+        const double a = seen.alphaF();
+        const auto over = [&](double luminance) {
+            const double w = luminance <= 0.0031308 ? 12.92 * luminance : 1.055 * std::pow(luminance, 1 / 2.4) - 0.055;
+            return QColor::fromRgbF(float(a * seen.redF() + (1 - a) * w), float(a * seen.greenF() + (1 - a) * w),
+                                    float(a * seen.blueF() + (1 - a) * w));
+        };
+        QVERIFY(PhosphorTheme::ShellPalette::contrast(open.text, over(0.72)) >= 4.5);
+        QVERIFY(PhosphorTheme::ShellPalette::contrast(open.muted, over(0.72)) >= 4.5);
+        // Over the mean wallpaper, the glass is lighter than the surface.
+        QVERIFY(over(0.25).lightnessF() > open.surface.lightnessF());
+
+        // The mode of the glass is the mode of the roles, as Theme.dark reads
+        // it: light roles check the darkest part with the light share.
+        QVERIFY(store.setValue(QStringLiteral("material"), QStringLiteral("light")));
+        const auto lightRoles = store.roles();
+        QCOMPARE(lightRoles.value(QStringLiteral("dark")), QVariant(false));
+        auto glassSettings = store.values();
+        glassSettings[QStringLiteral("material")] = QStringLiteral("glass");
+        const auto lightGlass = PhosphorTheme::ShellPalette::fromSettings(glassSettings, lightRoles);
+        QCOMPARE(lightGlass.glass,
+                 PhosphorTheme::WallpaperScheme::openGlassSurface(lightGlass.surface, lightGlass.opacity, 0.25, 0.01,
+                                                                  lightGlass.text, lightGlass.muted, 0.12));
     }
     void notificationPreferencesSurvivePresetAndReload()
     {

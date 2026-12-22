@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <vector>
 
 namespace PhosphorTheme::WallpaperScheme {
 
@@ -19,6 +20,15 @@ namespace {
 // below 15 a picture is "not colorful", below 33 "slightly colorful".
 constexpr double kNeutralColorfulness = 15;
 constexpr double kContentColorfulness = 33;
+// The mean OKLab chroma of a gray picture (JPEG noise included), and of a
+// muted picture that content keeps colored.
+constexpr double kNeutralChroma = 0.015;
+constexpr double kContentChroma = 0.035;
+// The CIELAB chroma that a tinted ground takes from the source: at least
+// the floor, so that a muted picture still colors the shell, at most the
+// ceiling.
+constexpr double kTintChromaFloor = 12;
+constexpr double kTintChromaCeiling = 30;
 
 struct Lab
 {
@@ -85,6 +95,17 @@ bool inGamut(const std::array<double, 3>& rgb)
     });
 }
 
+// The OKLab chroma of a linear sRGB color.
+double oklabChroma(double r, double g, double b)
+{
+    const double l = std::cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const double m = std::cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const double s = std::cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    const double a = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+    const double bb = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+    return std::hypot(a, bb);
+}
+
 QColor fromLinear(const std::array<double, 3>& rgb, float alpha)
 {
     const auto channel = [](double v) {
@@ -107,7 +128,10 @@ Traits measure(const QImage& source)
     double sumRg2 = 0;
     double sumYb2 = 0;
     double sumY = 0;
+    double sumChroma = 0;
     const qsizetype count = qsizetype(image.width()) * image.height();
+    std::vector<double> lums;
+    lums.reserve(static_cast<std::size_t>(count));
     for (int row = 0; row < image.height(); ++row) {
         const auto* line = reinterpret_cast<const QRgb*>(image.constScanLine(row));
         for (int column = 0; column < image.width(); ++column) {
@@ -121,7 +145,10 @@ Traits measure(const QImage& source)
             sumYb += yb;
             sumRg2 += rg * rg;
             sumYb2 += yb * yb;
-            sumY += ThemeCore::srgbLuminance(r / 255.0, g / 255.0, b / 255.0);
+            const double y = ThemeCore::srgbLuminance(r / 255.0, g / 255.0, b / 255.0);
+            sumY += y;
+            lums.push_back(y);
+            sumChroma += oklabChroma(toLinear(r / 255.0), toLinear(g / 255.0), toLinear(b / 255.0));
         }
     }
     const double n = static_cast<double>(count);
@@ -131,6 +158,15 @@ Traits measure(const QImage& source)
     const double varYb = std::max(0.0, sumYb2 / n - meanYb * meanYb);
     traits.colorfulness = std::sqrt(varRg + varYb) + 0.3 * std::hypot(meanRg, meanYb);
     traits.luminance = sumY / n;
+    traits.chroma = sumChroma / n;
+    const auto percentile = [&lums](double p) {
+        const auto nth =
+            lums.begin() + static_cast<std::ptrdiff_t>(std::lround(p * static_cast<double>(lums.size() - 1)));
+        std::nth_element(lums.begin(), nth, lums.end());
+        return *nth;
+    };
+    traits.luminanceLow = percentile(0.01);
+    traits.luminanceHigh = percentile(0.99);
     return traits;
 }
 
@@ -143,14 +179,33 @@ QString primaryWallpaper(const QVariantMap& settings)
                                            : chosen.value().toMap().value(QStringLiteral("path")).toString();
 }
 
-double backdropLuminance(const QVariantMap& settings)
+namespace {
+// The value `key` of `wallpaperTraits` for primaryWallpaper(), or -1 when the
+// traits are of another wallpaper or do not have it.
+double traitLuminance(const QVariantMap& settings, const char* key)
 {
     const auto traits = settings.value(QStringLiteral("wallpaperTraits")).toMap();
     const QString path = primaryWallpaper(settings);
     if (path.isEmpty() || traits.value(QStringLiteral("path")).toString() != path) {
         return -1;
     }
-    return traits.value(QStringLiteral("luminance"), -1.0).toDouble();
+    return traits.value(QString::fromLatin1(key), -1.0).toDouble();
+}
+} // namespace
+
+double backdropLuminance(const QVariantMap& settings)
+{
+    return traitLuminance(settings, "luminance");
+}
+
+double backdropLuminanceLow(const QVariantMap& settings)
+{
+    return traitLuminance(settings, "luminanceLow");
+}
+
+double backdropLuminanceHigh(const QVariantMap& settings)
+{
+    return traitLuminance(settings, "luminanceHigh");
 }
 
 const QStringList& types()
@@ -163,10 +218,19 @@ const QStringList& types()
     return kTypes;
 }
 
-QString resolveType(const QString& setting, double colorfulness)
+QString resolveType(const QString& setting, double colorfulness, double chroma)
 {
     if (setting != QLatin1String("auto") && types().contains(setting)) {
         return setting;
+    }
+    if (chroma >= 0) {
+        if (chroma < kNeutralChroma) {
+            return QStringLiteral("neutral");
+        }
+        if (colorfulness < kContentColorfulness && chroma >= kContentChroma) {
+            return QStringLiteral("content");
+        }
+        return QStringLiteral("tonal-spot");
     }
     if (colorfulness < kNeutralColorfulness) {
         return QStringLiteral("neutral");
@@ -201,43 +265,65 @@ const QStringList& groundRoles()
     return kRoles;
 }
 
-QColor tint(const QColor& color, const QString& level)
+QColor tint(const QColor& color, const QString& level, const QColor& source)
 {
     if (!color.isValid() || level == QLatin1String("low") || !tintLevels().contains(level)) {
         return color;
     }
     const Lab lab = toLab(color);
     const double chroma = std::hypot(lab.a, lab.b);
-    double scale = 0;
-    if (level != QLatin1String("off")) {
-        if (chroma < 1e-6) {
-            return color;
-        }
-        const bool medium = level == QLatin1String("medium");
-        const double factor = medium ? 2.0 : 3.0;
-        const double cap = medium ? 10.0 : 16.0;
-        scale = std::min(factor * chroma, std::max(chroma, cap)) / chroma;
-    }
-    const auto at = [&lab](double s) {
-        return linearRgb({lab.l, lab.a * s, lab.b * s});
+    const auto at = [&lab](double a, double b) {
+        return linearRgb({lab.l, a, b});
     };
-    // Only the lightness of a gray is sure to be in gamut. Find the largest
-    // scale up to the wanted one that is.
-    if (!inGamut(at(scale))) {
+    // The largest scale from 0 to `wanted` of (a, b) that is in sRGB. Only
+    // the lightness of a gray is sure to be in gamut.
+    const auto fit = [&at](double a, double b, double wanted) {
+        if (inGamut(at(a * wanted, b * wanted))) {
+            return wanted;
+        }
         double low = 0;
-        double high = scale;
+        double high = wanted;
         for (int i = 0; i < 30; ++i) {
             const double middle = (low + high) / 2;
-            (inGamut(at(middle)) ? low : high) = middle;
+            (inGamut(at(a * middle, b * middle)) ? low : high) = middle;
         }
-        scale = low;
+        return low;
+    };
+    if (level == QLatin1String("off")) {
+        return fromLinear(at(0, 0), color.alphaF());
     }
-    return fromLinear(at(scale), color.alphaF());
+    const bool medium = level == QLatin1String("medium");
+    if (source.isValid()) {
+        const Lab key = toLab(source);
+        const double keyChroma = std::hypot(key.a, key.b);
+        if (keyChroma >= 1e-6) {
+            // The hue of the source, with the chroma of the source (12 at
+            // least, 30 at most), up to a share of the most that sRGB has.
+            const double ua = key.a / keyChroma;
+            const double ub = key.b / keyChroma;
+            const double most = fit(ua, ub, 150);
+            const double wanted =
+                std::min({std::max(keyChroma, kTintChromaFloor), (medium ? 0.85 : 1.0) * most, kTintChromaCeiling});
+            if (wanted <= chroma) {
+                return color;
+            }
+            return fromLinear(at(ua * wanted, ub * wanted), color.alphaF());
+        }
+    }
+    if (chroma < 1e-6) {
+        return color;
+    }
+    const double factor = medium ? 2.0 : 3.0;
+    const double cap = medium ? 10.0 : 16.0;
+    const double scale = fit(lab.a, lab.b, std::min(factor * chroma, std::max(chroma, cap)) / chroma);
+    return fromLinear(at(lab.a * scale, lab.b * scale), color.alphaF());
 }
 
 QVariantMap tintGrounds(const QVariantMap& roles, const QString& level)
 {
     QVariantMap r = roles;
+    const QVariant key = r.value(QStringLiteral("source_color"));
+    const QColor source = key.typeId() == QMetaType::QColor ? key.value<QColor>() : QColor(key.toString());
     for (const QString& name : groundRoles()) {
         const auto it = r.find(name);
         if (it == r.end()) {
@@ -246,7 +332,7 @@ QVariantMap tintGrounds(const QVariantMap& roles, const QString& level)
         const QColor c =
             it.value().typeId() == QMetaType::QColor ? it.value().value<QColor>() : QColor(it.value().toString());
         if (c.isValid()) {
-            it.value() = tint(c, level);
+            it.value() = tint(c, level, source);
         }
     }
     return r;
@@ -291,6 +377,67 @@ QColor glassSurface(const QColor& surface, double opacity, double backdropLumina
     }
     return QColor::fromRgbF(static_cast<float>(clamped[0]), static_cast<float>(clamped[1]),
                             static_cast<float>(clamped[2]), static_cast<float>(alpha));
+}
+
+QColor openGlassSurface(const QColor& surface, double opacity, double backdropLuminance, double worstLuminance,
+                        const QColor& text, const QColor& muted, double share)
+{
+    if (!surface.isValid() || opacity >= 1 || opacity <= 0 || backdropLuminance < 0 || worstLuminance < 0
+        || !text.isValid() || !muted.isValid()) {
+        return glassSurface(surface, opacity, backdropLuminance);
+    }
+    // Over a backdrop gray w, a channel shows a * (s + d) + (1 - a) * w. The
+    // glass shows the gray g of the surface moved a part k toward the mean
+    // backdrop gray: d = (g + k * (w - g) - a * g - (1 - a) * w) / a. Over the
+    // worst backdrop the gray moves by (1 - a) * (worst - w) more.
+    const auto contrastWith = [](const QColor& c, double gray) {
+        const double lc = ThemeCore::srgbLuminance(c.redF(), c.greenF(), c.blueF());
+        const double lg = toLinear(std::clamp(gray, 0.0, 1.0));
+        return (std::max(lc, lg) + 0.05) / (std::min(lc, lg) + 0.05);
+    };
+    const double a = opacity;
+    const double g = toGamma(ThemeCore::srgbLuminance(surface.redF(), surface.greenF(), surface.blueF()));
+    const double w = toGamma(std::min(1.0, backdropLuminance));
+    // A mean beyond the worst part (a few white pixels on black) is worse.
+    const bool lightText = ThemeCore::srgbLuminance(text.redF(), text.greenF(), text.blueF())
+        > ThemeCore::srgbLuminance(surface.redF(), surface.greenF(), surface.blueF());
+    const double worst = toGamma(std::min(
+        1.0, lightText ? std::max(worstLuminance, backdropLuminance) : std::min(worstLuminance, backdropLuminance)));
+    std::array<double, 3> best{surface.redF(), surface.greenF(), surface.blueF()};
+    bool found = false;
+    constexpr int kSteps = 60;
+    for (int i = 0; i <= kSteps; ++i) {
+        const double k = share * i / kSteps;
+        const double d = (g + k * (w - g) - a * g - (1 - a) * w) / a;
+        std::array<double, 3> shifted{std::clamp(surface.redF() + d, 0.0, 1.0),
+                                      std::clamp(surface.greenF() + d, 0.0, 1.0),
+                                      std::clamp(surface.blueF() + d, 0.0, 1.0)};
+        const double gs = toGamma(ThemeCore::srgbLuminance(shifted[0], shifted[1], shifted[2]));
+        const double seen = a * gs + (1 - a) * worst;
+        if (contrastWith(text, seen) >= 4.7 && contrastWith(muted, seen) >= 4.7) {
+            best = shifted;
+            found = true;
+        }
+    }
+    if (!found) {
+        // No share passes: the glass keeps the lightness of the surface and
+        // becomes more opaque until the text passes over the worst backdrop.
+        constexpr int kOpacitySteps = 20;
+        for (int i = 0; i < kOpacitySteps; ++i) {
+            const QColor glass = glassSurface(surface, opacity + (1 - opacity) * i / kOpacitySteps, backdropLuminance);
+            const double ga = glass.alphaF();
+            const double seen =
+                ga * toGamma(ThemeCore::srgbLuminance(glass.redF(), glass.greenF(), glass.blueF())) + (1 - ga) * worst;
+            if (contrastWith(text, seen) >= 4.7 && contrastWith(muted, seen) >= 4.7) {
+                return glass;
+            }
+        }
+        QColor opaque = surface;
+        opaque.setAlphaF(1);
+        return opaque;
+    }
+    return QColor::fromRgbF(static_cast<float>(best[0]), static_cast<float>(best[1]), static_cast<float>(best[2]),
+                            static_cast<float>(a));
 }
 
 } // namespace PhosphorTheme::WallpaperScheme

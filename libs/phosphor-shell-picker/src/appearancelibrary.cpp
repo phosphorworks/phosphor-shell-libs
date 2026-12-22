@@ -145,7 +145,8 @@ void AppearanceLibrary::refreshWallpaperScheme()
     const bool wantPalette = values.value(QStringLiteral("palette")).toString() == QLatin1String("wallpaper");
     const bool paletteCurrent = stored.value(QStringLiteral("path")).toString() == path
         && stored.value(QStringLiteral("scheme")).toString() == setting;
-    const bool traitsCurrent = WallpaperScheme::backdropLuminance(values) >= 0;
+    const bool traitsCurrent =
+        WallpaperScheme::backdropLuminance(values) >= 0 && WallpaperScheme::backdropLuminanceHigh(values) >= 0;
     if ((paletteCurrent || !wantPalette) && traitsCurrent) {
         // Nothing to make: work for another wallpaper or setting (a preview
         // that was discarded, say) ends, and a later choice of it runs again.
@@ -170,8 +171,11 @@ void AppearanceLibrary::refreshWallpaperScheme()
                 auto next = guard->m_store->values();
                 if (WallpaperScheme::primaryWallpaper(next) != path)
                     return;
-                const QVariantMap traits{{Path, path},
-                                         {QStringLiteral("luminance"), details.value(QStringLiteral("luminance"))}};
+                const QVariantMap traits{
+                    {Path, path},
+                    {QStringLiteral("luminance"), details.value(QStringLiteral("luminance"))},
+                    {QStringLiteral("luminanceLow"), details.value(QStringLiteral("luminanceLow"))},
+                    {QStringLiteral("luminanceHigh"), details.value(QStringLiteral("luminanceHigh"))}};
                 if (next.value(QStringLiteral("wallpaperTraits")).toMap() != traits) {
                     next[QStringLiteral("wallpaperTraits")] = traits;
                     if (!guard->m_store->setValues(next))
@@ -186,7 +190,8 @@ void AppearanceLibrary::refreshWallpaperScheme()
                     return;
                 }
                 guard->m_matugen->setType(
-                    WallpaperScheme::resolveType(setting, details.value(QStringLiteral("colorfulness")).toDouble()));
+                    WallpaperScheme::resolveType(setting, details.value(QStringLiteral("colorfulness")).toDouble(),
+                                                 details.value(QStringLiteral("chroma")).toDouble()));
                 guard->m_runKey = guard->m_schemeKey;
                 guard->m_matugen->run(path);
             },
@@ -433,7 +438,10 @@ QVariantMap AppearanceLibrary::inspectImage(const QString& path)
     return {{Colors, std::move(colors)},
             {QStringLiteral("size"), QStringLiteral("%1 × %2").arg(size.width()).arg(size.height())},
             {QStringLiteral("colorfulness"), traits.colorfulness},
-            {QStringLiteral("luminance"), traits.luminance}};
+            {QStringLiteral("chroma"), traits.chroma},
+            {QStringLiteral("luminance"), traits.luminance},
+            {QStringLiteral("luminanceLow"), traits.luminanceLow},
+            {QStringLiteral("luminanceHigh"), traits.luminanceHigh}};
 }
 void AppearanceLibrary::chooseWallpaper(const QString& path, const QString& screen, const QString& fit)
 {
@@ -467,7 +475,9 @@ void AppearanceLibrary::chooseWallpaper(const QString& path, const QString& scre
                 if (PhosphorTheme::WallpaperScheme::primaryWallpaper(next) == path)
                     next[QStringLiteral("wallpaperTraits")] =
                         QVariantMap{{Path, path},
-                                    {QStringLiteral("luminance"), details.value(QStringLiteral("luminance"))}};
+                                    {QStringLiteral("luminance"), details.value(QStringLiteral("luminance"))},
+                                    {QStringLiteral("luminanceLow"), details.value(QStringLiteral("luminanceLow"))},
+                                    {QStringLiteral("luminanceHigh"), details.value(QStringLiteral("luminanceHigh"))}};
                 if (!guard->m_store->setValues(next))
                     return;
                 for (auto& value : guard->m_wallpapers) {

@@ -389,20 +389,32 @@ bool AppearanceStore::validate(const QVariantMap& values, QVariantMap& result)
             variableJsonUpperBound += 128 + source.size() * 6;
         } else if (it.key() == QLatin1String("wallpaperTraits")) {
             // What the shell measured on a wallpaper: an empty map, or its
-            // "path" and its mean "luminance".
+            // "path", its mean "luminance", and the luminance of its darkest
+            // and lightest pixels ("luminanceLow", "luminanceHigh").
             if (it.value().metaType().id() != QMetaType::QVariantMap)
                 return false;
             const auto traits = it.value().toMap();
             const QString source = traits.value(QStringLiteral("path")).toString();
-            const auto type = traits.value(QStringLiteral("luminance")).metaType().id();
-            const double number = traits.value(QStringLiteral("luminance")).toDouble();
+            const auto validLuminance = [&traits](const QString& key) {
+                const auto type = traits.value(key).metaType().id();
+                const double number = traits.value(key).toDouble();
+                return (type == QMetaType::Int || type == QMetaType::Double || type == QMetaType::LongLong)
+                    && std::isfinite(number) && number >= 0 && number <= 1;
+            };
             if (!traits.isEmpty()
-                && (traits.size() != 2 || traits.value(QStringLiteral("path")).metaType().id() != QMetaType::QString
+                && ((traits.size() != 2 && traits.size() != 4)
+                    || traits.value(QStringLiteral("path")).metaType().id() != QMetaType::QString
                     || source.size() > 4096 || !QFileInfo(source).isAbsolute()
-                    || (type != QMetaType::Int && type != QMetaType::Double && type != QMetaType::LongLong)
-                    || !std::isfinite(number) || number < 0 || number > 1))
+                    || !validLuminance(QStringLiteral("luminance"))
+                    || (traits.size() == 4
+                        && (!validLuminance(QStringLiteral("luminanceLow"))
+                            || !validLuminance(QStringLiteral("luminanceHigh"))
+                            || traits.value(QStringLiteral("luminanceLow")).toDouble()
+                                > traits.value(QStringLiteral("luminanceHigh")).toDouble()))))
                 return false;
-            variableJsonUpperBound += 128 + source.size() * 6;
+            // Three numbers of up to 24 characters each, their keys and the
+            // indentation, besides the path.
+            variableJsonUpperBound += 256 + source.size() * 6;
         } else if (it.key() == QLatin1String("statusOrder")) {
             if (it.value().metaType().id() != QMetaType::QVariantList)
                 return false;
@@ -957,11 +969,14 @@ void AppearanceStore::refreshDerived()
     auto roles = ShellPalette::roles(m_values);
     auto palette = ShellPalette::fromSettings(m_values, roles).toVariant();
     const double luminance = WallpaperScheme::backdropLuminance(m_values);
+    const double luminanceLow = WallpaperScheme::backdropLuminanceLow(m_values);
+    const double luminanceHigh = WallpaperScheme::backdropLuminanceHigh(m_values);
     QString wallpaper = WallpaperScheme::primaryWallpaper(m_values);
     const bool tint = ShellPalette::surfaceTintApplies(m_values);
     const bool newPalette = palette != m_palette;
     const bool newRoles = roles != m_roles;
-    const bool newLuminance = luminance != m_backdropLuminance;
+    const bool newLuminance = luminance != m_backdropLuminance || luminanceLow != m_backdropLuminanceLow
+        || luminanceHigh != m_backdropLuminanceHigh;
     const bool newWallpaper = wallpaper != m_primaryWallpaper;
     const bool newTint = tint != m_surfaceTintApplies;
     m_palette = std::move(palette);
@@ -970,6 +985,8 @@ void AppearanceStore::refreshDerived()
         m_light = !m_roles.value(QStringLiteral("dark")).toBool();
     }
     m_backdropLuminance = luminance;
+    m_backdropLuminanceLow = luminanceLow;
+    m_backdropLuminanceHigh = luminanceHigh;
     m_primaryWallpaper = std::move(wallpaper);
     m_surfaceTintApplies = tint;
     if (newPalette)
@@ -1379,6 +1396,16 @@ bool AppearanceStore::light() const
 double AppearanceStore::backdropLuminance() const
 {
     return m_backdropLuminance;
+}
+
+double AppearanceStore::backdropLuminanceLow() const
+{
+    return m_backdropLuminanceLow;
+}
+
+double AppearanceStore::backdropLuminanceHigh() const
+{
+    return m_backdropLuminanceHigh;
 }
 
 QString AppearanceStore::primaryWallpaper() const
