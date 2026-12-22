@@ -993,7 +993,10 @@ void ShortcutReferenceStore::rebuildIndex()
         for (const auto& trigger : entry.triggers) {
             const QString normTrig = normalizeText(trigger);
             const QStringList trigParts = splitTriggerParts(normTrig);
-            m_normTrigger.push_back(normTrig);
+            // A media key also matches the label that the list shows for it.
+            const bool mediaKey = trigger.contains(QLatin1String("XF86"));
+            m_normTrigger.push_back(mediaKey ? normTrig + u' ' + normalizeText(keyPartsForTrigger(trigger).join(u' '))
+                                             : normTrig);
             m_keyPartOffset.push_back(static_cast<uint32_t>(m_normTriggerKeyParts.size()));
             m_keyPartCount.push_back(static_cast<uint32_t>(trigParts.size()));
             for (const auto& part : trigParts) {
