@@ -136,11 +136,13 @@ Item {
                     objectName: "lockPowerCancel"
                     flat: true
                     text: qsTr("Cancel")
+                    font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
                     onClicked: root.close()
                 }
                 Design.PushButton {
                     objectName: "lockPowerConfirm"
                     highlighted: true
+                    font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
                     text: root.pending === "reboot" ? qsTr("Restart") : qsTr("Shut down")
                     onClicked: {
                         const action = root.actions.find(a => a.id === root.pending);

@@ -121,6 +121,7 @@ FocusScope {
                     visible: !root._onToday
                     flat: true
                     text: qsTr("Today")
+                    font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
                     onClicked: root.selectDate(root.today)
                 }
                 Design.IconButton {
@@ -232,13 +233,55 @@ FocusScope {
                 visible: !root.agenda || root.events.length > 0
                 Repeater {
                     model: root.events
-                    Design.ListRow {
+                    // An event does nothing when the user presses it, so it is no button.
+                    Item {
+                        id: event
+                        objectName: "calendarEvent"
                         required property var modelData
                         width: parent.width
-                        icon: "clock"
-                        text: modelData.title
-                        value: modelData.time ?? ""
-                        Accessible.description: modelData.detail ?? ""
+                        implicitHeight: Design.Metrics.listRowHeight
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: [modelData.title, modelData.time, modelData.detail].filter(part => part).join(", ")
+                        HoverHandler {
+                            id: eventHover
+                        }
+                        ToolTip.text: modelData.detail ?? ""
+                        ToolTip.visible: eventHover.hovered && ToolTip.text !== ""
+                        ToolTip.delay: 700
+                        Design.Icon {
+                            id: eventIcon
+                            x: Design.Metrics.padRow
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "clock"
+                            color: Design.Theme.muted
+                        }
+                        Text {
+                            anchors.left: eventIcon.right
+                            anchors.leftMargin: Design.Metrics.space12
+                            anchors.right: eventTime.left
+                            anchors.rightMargin: Design.Metrics.space8
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: event.modelData.title
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            color: Design.Theme.text
+                            font.family: Design.Metrics.fontUi
+                            font.pixelSize: Math.round(Design.Metrics.textRow * Appearance.textScale)
+                            font.weight: Design.Metrics.weightBody
+                            Accessible.ignored: true
+                        }
+                        Text {
+                            id: eventTime
+                            anchors.right: parent.right
+                            anchors.rightMargin: Design.Metrics.space10
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: event.modelData.time ?? ""
+                            textFormat: Text.PlainText
+                            color: Design.Theme.muted
+                            font.family: Design.Metrics.fontMono
+                            font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
+                            Accessible.ignored: true
+                        }
                     }
                 }
                 Design.ListRow {

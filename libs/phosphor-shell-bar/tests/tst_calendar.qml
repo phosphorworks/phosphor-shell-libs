@@ -81,13 +81,30 @@ TestCase {
         verify(FocusChecks.itemsUnder(day, node => node.control === day)[0].visible);
         verify(Qt.colorEqual(selected.color, Design.Theme.selected));
     }
+    function test_anEventIsReadWithItsTimeAndDetail() {
+        const view = createTemporaryObject(calendar, tests, {
+            "agenda": {
+                "name": "Calendar",
+                "eventsForDate": () => [
+                        {
+                            "title": "Review",
+                            "time": "14:00",
+                            "detail": "Room 2"
+                        }
+                    ]
+            }
+        });
+        const row = findChild(view, "calendarEvent");
+        verify(row);
+        compare(row.Accessible.name, "Review, 14:00, Room 2");
+    }
     // The grid has the weeks of the month, and the panel is lower without a sixth one.
     function test_anEmptyWeekDoesNotShow() {
         const view = createTemporaryObject(calendar, tests);
         const shown = () => FocusChecks.itemsUnder(view, node => node.dateValue !== undefined && node.index !== undefined && node.visible).length;
         view.selectDate(new Date(2026, 7, 1));
         compare(shown(), 42);
-        waitForPolish(view);
+        verify(waitForRendering(view));
         const six = view.implicitHeight;
         view.selectDate(new Date(2026, 8, 1));
         compare(shown(), 35);
@@ -183,6 +200,7 @@ TestCase {
         verify(!todayBtn.visible);
         view.browseMonth(1);
         verify(todayBtn.visible);
+        verify(waitForRendering(view));
         mouseClick(todayBtn);
         verify(view.sameDay(view.selectedDate, view.today));
         verify(!todayBtn.visible);
