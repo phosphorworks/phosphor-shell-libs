@@ -418,6 +418,33 @@ private Q_SLOTS:
 #endif
     }
 
+    void aChangeOfTheFirmwareIsRead()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString dir = root.path() + QStringLiteral("/class/leds/kbd::kbd_backlight");
+        QVERIFY(QDir().mkpath(dir));
+        const QString path = dir + QStringLiteral("/brightness");
+        writeTextFile(dir + QStringLiteral("/max_brightness"), QByteArrayLiteral("3\n"));
+        writeTextFile(dir + QStringLiteral("/old"), QByteArrayLiteral("1\n"));
+        writeTextFile(dir + QStringLiteral("/new"), QByteArrayLiteral("2\n"));
+        writeTextFile(path + QStringLiteral("_hw_changed"), QByteArrayLiteral("1\n"));
+        QVERIFY(QFile::link(dir + QStringLiteral("/old"), path));
+
+        BrightnessHost host(root.path(), QDBusConnection(QString()), QStringLiteral("org.example.Logind"),
+                            QStringLiteral("/fake/session"));
+        QCOMPARE(host.deviceCount(), 1);
+        BrightnessDevice* dev = host.deviceAt(0);
+        QCOMPARE(dev->brightness(), 1);
+        // The kernel changes the value with no event on its file.
+        QVERIFY(QFile::remove(path));
+        QVERIFY(QFile::link(dir + QStringLiteral("/new"), path));
+        QTest::qWait(50);
+        QCOMPARE(dev->brightness(), 1);
+        writeTextFile(path + QStringLiteral("_hw_changed"), QByteArrayLiteral("2\n"));
+        QTRY_COMPARE(dev->brightness(), 2);
+    }
+
     void reentrantDestructionAndSyntheticLifetimeAreSafe()
     {
         // Destroy BrightnessHost inside BrightnessDevice::brightnessChanged.
