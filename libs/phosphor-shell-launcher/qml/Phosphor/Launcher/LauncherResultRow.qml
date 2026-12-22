@@ -151,5 +151,10 @@ Item {
             font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
             font.weight: Design.Metrics.weightBody
         }
+        Design.Keycap {
+            objectName: "resultKey"
+            visible: root.current
+            text: "↵"
+        }
     }
 }

@@ -387,6 +387,8 @@ TestCase {
         const row = findChild(t.launcher, "resultList").itemAtIndex(0);
         verify(row);
         compare(findChild(row, "resultTitle").text, row.title);
+        verify(findChild(row, "resultKey").visible, "the current row shows its key");
+        verify(!findChild(findChild(t.launcher, "resultList").itemAtIndex(1), "resultKey").visible);
         compare(row.kind, row.providerId === "apps" ? "" : row.providerName);
         row.providerId = "windows";
         compare(findChild(row, "resultKind").text, "Window");
