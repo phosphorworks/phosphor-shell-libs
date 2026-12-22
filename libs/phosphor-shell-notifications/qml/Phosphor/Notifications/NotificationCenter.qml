@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 
@@ -21,8 +22,10 @@ FocusScope {
     readonly property int unread: backend ? backend.unreadCount : 0
     readonly property bool available: backend ? backend.serverActive : false
     signal closeRequested
-    implicitWidth: 444
-    implicitHeight: Math.max(180, Screen.height - Appearance.barOffset - Appearance.barHeight - 40)
+    implicitWidth: 344
+    // The panel is as high as its content, up to the free height of the screen.
+    implicitHeight: Math.min(root.maximumHeight, rulesLoader.item ? rulesLoader.item.implicitHeight : inboxView.implicitHeight + Design.Metrics.space8 + Design.Metrics.pad)
+    property real maximumHeight: Math.max(180, Screen.height - Appearance.barOffset - Appearance.barHeight - 40)
     readonly property int popoutTopInset: Appearance.bottom ? 24 : Appearance.barOffset + Appearance.barHeight + 16
     focus: true
     Component.onCompleted: {
@@ -95,390 +98,219 @@ FocusScope {
     ColumnLayout {
         id: inboxView
         objectName: "notificationInboxView"
-        anchors.fill: parent
+        x: Design.Metrics.pad
+        y: Design.Metrics.space8
+        width: parent.width - 2 * x
+        height: parent.height - y - Design.Metrics.pad
         visible: !root.showingRules
-        spacing: 0
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 24
-            Layout.rightMargin: 24
-            Layout.topMargin: 33
-            Layout.bottomMargin: 21
-            ColumnLayout {
-                Layout.fillWidth: false
-                spacing: 7
-                NotificationLabel {
-                    text: qsTr("YOUR INBOX")
-                    font.pixelSize: Math.round((8) * Appearance.textScale)
-                    font.letterSpacing: 2
-                }
-                RowLayout {
-                    spacing: 13
-                    NotificationLabel {
-                        text: qsTr("Notifications")
-                        color: Appearance.text
-                        font.pixelSize: Math.round((23) * Appearance.textScale)
-                        font.weight: Font.Medium
-                        font.letterSpacing: -0.7
-                    }
-                    NotificationLabel {
-                        text: String(root.total).padStart(2, "0")
-                        color: Appearance.stops[2]
-                        font.family: Tokens.font_family
-                        font.pixelSize: Math.round((12) * Appearance.textScale)
-                        Layout.alignment: Qt.AlignBaseline
-                    }
-                }
-            }
-            Item {
-                Layout.fillWidth: true
-            }
-            ShellButton {
-                objectName: "notificationRulesButton"
-                visible: root.rulesModel !== null
-                implicitWidth: 28
-                implicitHeight: 28
-                iconName: "configure"
-                label: qsTr("Notification rules")
-                flat: true
-                foreground: Appearance.muted
-                onClicked: root.showingRules = true
-            }
-            ShellButton {
-                implicitWidth: 28
-                implicitHeight: 28
-                iconName: "window-close"
-                label: qsTr("Close notification center")
-                flat: true
-                foreground: Appearance.muted
-                onClicked: root.closeRequested()
-            }
-        }
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.leftMargin: 22
-            Layout.rightMargin: 22
-            implicitHeight: 61
-            radius: Appearance.radius * 0.65
-            color: Qt.alpha(Appearance.card, 0.45)
-            border.color: quiet.checked ? Qt.tint(Appearance.outline, Qt.alpha(Appearance.stops[2], 0.42)) : Appearance.outline
-            RowLayout {
-                anchors.fill: parent
-                anchors.margins: 14
-                spacing: 12
-                ShellIcon {
-                    source: "weather-clear-night"
-                    color: quiet.checked ? Appearance.stops[2] : Appearance.muted
-                    isMask: true
-                    Layout.preferredWidth: 25
-                    Layout.preferredHeight: 20
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 5
-                    NotificationLabel {
-                        text: qsTr("Do not disturb")
-                        color: Appearance.text
-                        font.pixelSize: Math.round((11) * Appearance.textScale)
-                        font.weight: Font.Medium
-                    }
-                    NotificationLabel {
-                        text: quiet.checked ? qsTr("On · quietly saving incoming notifications") : qsTr("Off · showing incoming notifications")
-                        font.pixelSize: Math.round((9) * Appearance.textScale)
-                        Layout.fillWidth: true
-                    }
-                }
-                Switch {
-                    id: quiet
-                    objectName: "notificationDnd"
-                    implicitWidth: 33
-                    implicitHeight: 20
-                    padding: 0
-                    checked: root.backend ? root.backend.doNotDisturb : false
-                    enabled: root.available
-                    Accessible.name: qsTr("Do not disturb")
-                    onToggled: if (root.backend)
-                        root.backend.doNotDisturb = checked
-                    indicator: Rectangle {
-                        width: 33
-                        height: 20
-                        radius: 12
-                        color: quiet.checked ? Appearance.stops[2] : Appearance.recess
-                        border.color: Appearance.outline
-                        FocusRing {
-                            controlRadius: parent.radius
-                            control: quiet
-                        }
-                        Rectangle {
-                            x: quiet.checked ? 17 : 4
-                            y: 4
-                            width: 12
-                            height: 12
-                            radius: 6
-                            color: quiet.checked ? Appearance.surface : Appearance.muted
-                        }
-                    }
-                }
-            }
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 24
-            Layout.rightMargin: 24
-            Layout.topMargin: 17
-            Layout.bottomMargin: 13
-            spacing: 6
-            ShellButton {
-                text: qsTr("All  %1").arg(root.total)
-                flat: root.unreadOnly
-                implicitHeight: 30
-                onClicked: root.unreadOnly = false
-                Accessible.checkable: true
-                Accessible.checked: !root.unreadOnly
-            }
-            ShellButton {
-                objectName: "notificationUnreadFilter"
-                text: qsTr("Unread  %1").arg(root.unread)
-                flat: !root.unreadOnly
-                implicitHeight: 30
-                onClicked: root.unreadOnly = true
-                Accessible.checkable: true
-                Accessible.checked: root.unreadOnly
-            }
-            Item {
-                Layout.fillWidth: true
-            }
-            ShellButton {
-                objectName: "notificationMarkAllRead"
-                iconName: "checkmark"
-                label: qsTr("Mark all as read")
-                implicitWidth: 28
-                implicitHeight: 28
-                flat: true
-                enabled: root.unread > 0
-                foreground: Appearance.muted
-                onClicked: root.backend.markAllRead()
-            }
-        }
-        Item {
+        spacing: Design.Metrics.gap
+        ListView {
+            id: inbox
+            objectName: "notificationHistory"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            ListView {
-                id: inbox
-                objectName: "notificationHistory"
-                anchors.fill: parent
-                anchors.leftMargin: 23
-                anchors.rightMargin: 23
-                clip: true
-                spacing: 7
-                boundsBehavior: Flickable.StopAtBounds
-                model: rows
-                cacheBuffer: 1200
-                ScrollBar.vertical: ScrollBar {
-                    width: 4
-                }
-                footer: Item {
-                    height: 20
-                }
-                delegate: Loader {
-                    id: row
-                    required property string kind
-                    required property var payload
-                    width: inbox.width
-                    sourceComponent: kind === "notification" ? cardComponent : kind === "section" ? sectionComponent : kind === "group" ? groupComponent : earlierComponent
-                    Component {
-                        id: cardComponent
-                        NotificationCard {
-                            notification: row.payload
-                            showApp: !root.byApp
-                            backend: root.backend
-                            previews: root.previews
-                            width: row.width
-                            onDismissRequested: root.backend.dismiss(row.payload.id)
-                            // One holder key for every center: a shell shows
-                            // one at a time.
-                            onPauseRequested: paused => root.backend.setExpiryPaused(row.payload.id, paused, "center")
-                        }
-                    }
-                    Component {
-                        id: sectionComponent
-                        RowLayout {
-                            width: row.width
-                            height: row.payload.label === qsTr("Needs attention") ? 22 : 30
-                            spacing: 12
-                            NotificationLabel {
-                                text: row.payload.label
-                                font.pixelSize: Math.round((9) * Appearance.textScale)
-                            }
-                            Rectangle {
-                                Layout.fillWidth: true
-                                height: 1
-                                color: Appearance.outline
-                            }
-                        }
-                    }
-                    Component {
-                        id: groupComponent
-                        RowLayout {
-                            width: row.width
-                            height: 43
-                            spacing: 9
-                            Rectangle {
-                                Layout.preferredWidth: 25
-                                Layout.preferredHeight: 25
-                                radius: 8
-                                color: Qt.alpha(Appearance.stops[row.payload.colorIndex], 0.1)
-                                border.color: Qt.alpha(Appearance.stops[row.payload.colorIndex], 0.3)
-                                ShellIcon {
-                                    anchors.centerIn: parent
-                                    width: 15
-                                    height: 15
-                                    source: row.payload.appIcon || "notifications"
-                                    isMask: !row.payload.appIcon
-                                    color: Appearance.stops[row.payload.colorIndex]
-                                }
-                            }
-                            NotificationLabel {
-                                text: row.payload.appName
-                                color: Appearance.text
-                                font.pixelSize: Math.round((11) * Appearance.textScale)
-                            }
-                            NotificationLabel {
-                                text: row.payload.count
-                                font.pixelSize: Math.round((9) * Appearance.textScale)
-                            }
-                            Item {
-                                Layout.fillWidth: true
-                            }
-                            ShellButton {
-                                implicitWidth: 28
-                                implicitHeight: 28
-                                iconName: "window-close"
-                                label: qsTr("Clear notifications from %1").arg(row.payload.appName)
-                                foreground: Appearance.muted
-                                flat: true
-                                onClicked: root.backend.clearGroup(row.payload.appKey)
-                            }
-                        }
-                    }
-                    Component {
-                        id: earlierComponent
-                        Item {
-                            width: row.width
-                            height: 21
-                            ShellButton {
-                                objectName: "notificationEarlier"
-                                y: -7
-                                height: 28
-                                width: parent.width - 14
-                                x: 7
-                                text: root.expandedGroups.indexOf(row.payload.groupKey) >= 0 ? qsTr("Show fewer notifications") : String(row.payload.count - 1)
-                                Accessible.name: root.expandedGroups.indexOf(row.payload.groupKey) >= 0 ? text : qsTr("Earlier notifications: %1").arg(text)
-                                iconName: root.expandedGroups.indexOf(row.payload.groupKey) >= 0 ? "arrow-up" : "arrow-down"
-                                labelSize: 9
-                                foreground: Appearance.muted
-                                flat: true
-                                outlined: true
-                                onClicked: {
-                                    const key = row.payload.groupKey;
-                                    root.expandedGroups = root.expandedGroups.indexOf(key) >= 0 ? root.expandedGroups.filter(value => value !== key) : root.expandedGroups.concat([key]);
-                                }
-                            }
-                        }
-                    }
-                }
+            visible: rows.count > 0
+            implicitHeight: contentHeight
+            clip: true
+            spacing: Design.Metrics.gap
+            boundsBehavior: Flickable.StopAtBounds
+            model: rows
+            cacheBuffer: 1200
+            ScrollBar.vertical: ScrollBar {
+                width: 4
+                policy: inbox.contentHeight > inbox.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
             }
-            ColumnLayout {
-                visible: rows.count === 0
-                anchors.centerIn: parent
-                width: parent.width - 70
-                spacing: 13
-                Item {
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.preferredWidth: 94
-                    Layout.preferredHeight: 90
-                    Repeater {
-                        model: 3
-                        Rectangle {
-                            required property int index
-                            x: 14 + index * 9
-                            y: 15 + index * 8
-                            width: 47
-                            height: 57
-                            rotation: (index - 1) * 14
-                            radius: 10
-                            color: Qt.alpha(Appearance.card, 0.6)
-                            border.color: Qt.alpha(Appearance.stops[index], 0.35)
+            delegate: Loader {
+                id: row
+                required property string kind
+                required property var payload
+                width: inbox.width
+                sourceComponent: kind === "notification" ? cardComponent : kind === "section" ? sectionComponent : kind === "group" ? groupComponent : earlierComponent
+                Component {
+                    id: cardComponent
+                    NotificationCard {
+                        notification: row.payload
+                        backend: root.backend
+                        previews: root.previews
+                        width: row.width
+                        onDismissRequested: root.backend.dismiss(row.payload.id)
+                        // One holder key for every center: a shell shows
+                        // one at a time.
+                        onPauseRequested: paused => root.backend.setExpiryPaused(row.payload.id, paused, "center")
+                    }
+                }
+                Component {
+                    id: sectionComponent
+                    NotificationLabel {
+                        width: row.width
+                        leftPadding: Design.Metrics.space4
+                        text: row.payload.label
+                        font.pixelSize: Math.round(Design.Metrics.textCaption * Appearance.textScale)
+                    }
+                }
+                Component {
+                    id: groupComponent
+                    RowLayout {
+                        width: row.width
+                        spacing: Design.Metrics.space8
+                        ShellIcon {
+                            Layout.leftMargin: Design.Metrics.space4
+                            Layout.preferredWidth: 16
+                            Layout.preferredHeight: 16
+                            source: row.payload.appIcon || "notifications"
+                            isMask: !row.payload.appIcon
+                            fallback: "notifications"
+                            color: Design.Theme.muted
+                        }
+                        NotificationLabel {
+                            Layout.fillWidth: true
+                            text: row.payload.appName
+                        }
+                        Design.IconButton {
+                            iconName: "close"
+                            text: qsTr("Clear notifications from %1").arg(row.payload.appName)
+                            onClicked: root.backend.clearGroup(row.payload.appKey)
                         }
                     }
-                    ShellIcon {
-                        anchors.centerIn: parent
-                        width: 21
-                        height: 21
-                        source: "checkmark"
-                        color: Appearance.stops[2]
-                        isMask: true
+                }
+                Component {
+                    id: earlierComponent
+                    Item {
+                        readonly property bool open: root.expandedGroups.indexOf(row.payload.groupKey) >= 0
+                        width: row.width
+                        implicitHeight: earlier.implicitHeight
+                        Design.PushButton {
+                            id: earlier
+                            objectName: "notificationEarlier"
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            flat: true
+                            text: parent.open ? "" : String(row.payload.count - 1)
+                            contentItem: Item {
+                                implicitWidth: earlierRow.implicitWidth
+                                implicitHeight: earlierRow.implicitHeight
+                                Row {
+                                    id: earlierRow
+                                    anchors.centerIn: parent
+                                    spacing: Design.Metrics.space6
+                                    NotificationLabel {
+                                        visible: text !== ""
+                                        text: earlier.text
+                                    }
+                                    Design.Icon {
+                                        name: earlier.parent.open ? "chevronUp" : "chevronDown"
+                                        size: Design.Metrics.iconSmall
+                                        color: Design.Theme.muted
+                                    }
+                                }
+                            }
+                            Accessible.name: parent.open ? qsTr("Show fewer notifications") : qsTr("Earlier notifications: %1").arg(text)
+                            onClicked: {
+                                const key = row.payload.groupKey;
+                                root.expandedGroups = parent.open ? root.expandedGroups.filter(value => value !== key) : root.expandedGroups.concat([key]);
+                            }
+                        }
                     }
-                }
-                NotificationLabel {
-                    Layout.fillWidth: true
-                    Layout.maximumWidth: root.width - 70
-                    text: !root.available ? qsTr("Notifications are handled elsewhere") : root.unreadOnly && root.total ? qsTr("You’re all caught up.") : qsTr("A little room to focus.")
-                    color: Appearance.text
-                    font.pixelSize: Math.round((16) * Appearance.textScale)
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
-                }
-                NotificationLabel {
-                    Layout.fillWidth: true
-                    Layout.maximumWidth: root.width - 70
-                    text: !root.available ? qsTr("Another notification daemon is running in this session.") : root.unreadOnly && root.total ? qsTr("Your read notifications are still in All.") : qsTr("New notifications will find a home here. For now, enjoy the quiet.")
-                    font.pixelSize: Math.round((11) * Appearance.textScale)
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
-                    lineHeight: 1.7
                 }
             }
         }
-        Rectangle {
+        // Another program shows the notifications: the user must know.
+        Design.InlineMessage {
+            objectName: "notificationElsewhere"
+            visible: root.backend !== null && !root.available
             Layout.fillWidth: true
-            height: 1
-            color: Appearance.outline
+            text: qsTr("Another program shows the notifications.")
+        }
+        Item {
+            objectName: "notificationEmpty"
+            visible: rows.count === 0 && (root.available || root.backend === null)
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            implicitHeight: Design.Metrics.rowHeight
+            Accessible.role: Accessible.StaticText
+            Accessible.name: root.unreadOnly && root.total > 0 ? qsTr("No unread notifications") : qsTr("No notifications")
+            Design.Icon {
+                anchors.centerIn: parent
+                name: quiet.checked ? "bellOff" : "bell"
+                size: Design.Metrics.iconLarge
+                color: Design.Theme.muted
+                opacity: 0.5
+            }
         }
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: 23
-            Layout.rightMargin: 18
-            Layout.preferredHeight: 56
-            spacing: 8
-            ShellIcon {
-                source: "notifications"
-                isMask: true
-                color: Appearance.muted
-                Layout.preferredWidth: 12
-                Layout.preferredHeight: 12
+            spacing: Design.Metrics.space4
+            Design.IconButton {
+                id: quiet
+                objectName: "notificationDnd"
+                checkable: true
+                checked: root.backend ? root.backend.doNotDisturb : false
+                enabled: root.available
+                iconName: checked ? "bellOff" : "bell"
+                color: checked ? Design.Theme.accent : hovered ? Design.Theme.text : Design.Theme.muted
+                text: qsTr("Do not disturb")
+                Accessible.role: Accessible.CheckBox
+                Accessible.checkable: true
+                Accessible.checked: checked
+                onToggled: if (root.backend)
+                    root.backend.doNotDisturb = checked
+                ToolTip.text: text
+                ToolTip.visible: hovered
+                ToolTip.delay: 700
             }
-            NotificationLabel {
+            Design.IconButton {
+                objectName: "notificationRulesButton"
+                visible: root.rulesModel !== null
+                iconName: "tune"
+                text: qsTr("Notification rules")
+                onClicked: root.showingRules = true
+                ToolTip.text: text
+                ToolTip.visible: hovered
+                ToolTip.delay: 700
+            }
+            Design.IconButton {
+                id: unreadFilter
+                objectName: "notificationUnreadFilter"
+                visible: root.total > 0
+                checkable: true
+                checked: root.unreadOnly
+                iconName: "filter"
+                color: checked ? Design.Theme.accent : hovered ? Design.Theme.text : Design.Theme.muted
+                text: qsTr("Unread only")
+                Accessible.role: Accessible.CheckBox
+                Accessible.checkable: true
+                Accessible.checked: checked
+                onToggled: root.unreadOnly = checked
+                ToolTip.text: text
+                ToolTip.visible: hovered
+                ToolTip.delay: 700
+            }
+            Design.IconButton {
+                objectName: "notificationMarkAllRead"
+                visible: root.unread > 0
+                iconName: "check"
+                text: qsTr("Mark all as read")
+                onClicked: root.backend.markAllRead()
+                ToolTip.text: text
+                ToolTip.visible: hovered
+                ToolTip.delay: 700
+            }
+            Item {
                 Layout.fillWidth: true
-                text: qsTr("%1 unread · %2 total").arg(root.unread).arg(root.total)
-                font.pixelSize: Math.round((9) * Appearance.textScale)
             }
-            ShellButton {
+            Design.PushButton {
                 objectName: "notificationUndo"
                 visible: root.backend ? root.backend.canUndo : false
-                text: qsTr("Undo clear")
                 flat: true
-                foreground: Appearance.stops[2]
-                labelSize: 10
+                text: qsTr("Undo")
+                Accessible.name: qsTr("Undo clear")
                 onClicked: root.backend.undoClear()
             }
-            ShellButton {
+            Design.PushButton {
                 objectName: "notificationClearAll"
                 visible: root.total > 0
-                text: qsTr("Clear all")
-                iconName: "edit-delete"
                 flat: true
-                labelSize: 10
+                text: qsTr("Clear")
+                Accessible.name: qsTr("Clear all notifications")
                 onClicked: root.backend.clear()
             }
         }
