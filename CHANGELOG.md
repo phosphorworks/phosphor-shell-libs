@@ -236,6 +236,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-launcher: a result is one line with its kind at the end. `LauncherModel::setPinnedApps()` gives the
   start page the pinned apps first and then the windows, and `AppsProvider::setPinnedIds()` keeps a pinned app in the
   list past the maximum. The height of the launcher follows its rows, up to six.
+  The filters are one segmented row, with Apps before Windows, and a button clears the text.
+- phosphor-shell-bar: `OsdDrawerPanel` shows on and off with the color of the icon. A power profile has no second line,
+  and a track has no chip. `ToastDrawerCard` shows more of the text of a
+  notification that has buttons, up to 280 characters.
 - phosphor-shell-notifications: the height of `NotificationCenter` follows its content, up to `maximumHeight`.
 - phosphor-shell-polkit: `PolkitPrompt` is 380 px wide. The command is behind the details button.
 - phosphor-theme: `lockLayout` is `centered` by default.
@@ -243,8 +247,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - **Breaking:** phosphor-shell-dashboard: `Cheatsheet.workspaceName` is gone, because the card that showed it is gone.
 - phosphor-shell-bar: `MediaPanel` has one row for each player, the position and the visualizer, with the parts of
   Phosphor.Design. A click on the visualizer changes its style.
-- phosphor-shell-notifications: the line for the earlier notifications of a group shows only their number. A screen
-  reader gets the sentence.
+- **Breaking:** phosphor-shell-notifications: the cards of one app are a stack with a count, and a press opens it. A
+  backend of `NotificationCenter` gives the first card `groupKey` and `groupIds`, and no rows of the kinds `group` and
+  `earlier`. `clearGroup()` gets the ids of the cards. A closed card has one line of text and a small picture.
 - phosphor-shell-picker: `AppearanceLibrary::chooseWallpaper()` returns `bool`. Callers that ignore the result need
   no change.
 - phosphor-service-nightlight: `WaylandGammaBackend` binds `wl_output` up to v4, handles `name`, `description`, and

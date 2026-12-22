@@ -27,8 +27,19 @@ TestCase {
             property bool serverActive: true
             property bool canUndo: false
 
+            property var dismissed: []
+            property var cleared: []
+
             signal entriesChanged
 
+            function setExpiryPaused(id: int, paused: bool, holder: string): void {
+            }
+            function dismiss(id: int): void {
+                dismissed = dismissed.concat([id]);
+            }
+            function clearGroup(ids: var): void {
+                cleared = ids;
+            }
             function presentation(unreadOnly: bool, byApp: bool, expandedGroups: var): var {
                 return backend.rows;
             }
@@ -142,31 +153,108 @@ TestCase {
         verify(!center.unreadOnly);
     }
 
-    // The line for the earlier notifications of a group shows their
-    // number, and a screen reader gets the whole sentence.
-    function test_the_earlier_line_shows_a_number() {
+    // The cards of one app are a stack. A press opens it, and the dismiss
+    // button of a closed stack clears each of its cards.
+    function test_a_press_opens_a_stack() {
         const backend = createTemporaryObject(backendComp, testCase, {
             "count": 4,
-            "rows": [
-                {
-                    "kind": "earlier",
-                    "key": "earlier:builder",
-                    "payload": {
-                        "groupKey": "builder",
-                        "count": 4
-                    }
-                }
-            ]
+            "rows": [card(4, {
+                    "groupKey": "today/builder",
+                    "groupIds": [4, 3, 2, 1]
+                })]
         });
         const center = createTemporaryObject(centerComp, testCase, {
             "backend": backend
         });
         tryVerify(() => findChild(center, "notificationEarlier") !== null);
+        verify(waitForRendering(center));
         const button = findChild(center, "notificationEarlier");
-        compare(button.text, "3");
-        compare(button.Accessible.name, "Earlier notifications: 3");
-        mouseClick(button);
-        compare(center.expandedGroups, ["builder"]);
-        compare(button.Accessible.name, "Show fewer notifications");
+        verify(findChild(center, "notificationTally").visible);
+        compare(button.text, "Earlier notifications: 3");
+        mouseClick(findChild(center, "notificationTitle"));
+        compare(center.expandedGroups, ["today/builder"]);
+        compare(button.text, "Show fewer notifications");
+        findChild(center, "dismissNotification").clicked();
+        compare(backend.dismissed, [4], "an open stack loses one card");
+        button.clicked();
+        compare(center.expandedGroups, []);
+        findChild(center, "dismissNotification").clicked();
+        compare(backend.cleared, [4, 3, 2, 1]);
+    }
+
+    // A closed card has one line of text and a small picture.
+    function test_a_press_opens_a_card() {
+        const backend = createTemporaryObject(backendComp, testCase, {
+            "count": 1,
+            "rows": [card(1, {
+                    "body": "Archive drive disconnected. Reconnect it to finish the backup that started at 14:02. ".repeat(2),
+                    "actions": [
+                        {
+                            "key": "retry",
+                            "label": "Try again"
+                        }
+                    ]
+                })]
+        });
+        const center = createTemporaryObject(centerComp, testCase, {
+            "backend": backend
+        });
+        tryVerify(() => findChild(center, "notificationMessage") !== null);
+        verify(waitForRendering(center));
+        const message = findChild(center, "notificationMessage");
+        const action = findChild(center, "notificationAction");
+        compare(message.lineCount, 1);
+        verify(!action.visible);
+        mouseClick(message);
+        tryVerify(() => message.lineCount > 1);
+        verify(action.visible);
+        mouseClick(message);
+        tryCompare(message, "lineCount", 1);
+    }
+
+    // A long title is also a reason to open a card, and a finger on the time
+    // opens it as the pointer does.
+    function test_a_tap_on_the_time_opens_a_card_with_a_long_title() {
+        const backend = createTemporaryObject(backendComp, testCase, {
+            "count": 1,
+            "rows": [card(1, {
+                    "summary": "The build of the branch with the long name is ready for you. ".repeat(3),
+                    "body": ""
+                })]
+        });
+        const center = createTemporaryObject(centerComp, testCase, {
+            "backend": backend
+        });
+        tryVerify(() => findChild(center, "notificationTitle") !== null);
+        verify(waitForRendering(center));
+        const title = findChild(center, "notificationTitle");
+        compare(title.lineCount, 1);
+        const button = findChild(center, "dismissNotification");
+        const touch = touchEvent(button);
+        touch.press(1, button).commit();
+        touch.release(1, button).commit();
+        tryVerify(() => title.lineCount > 1);
+        compare(backend.dismissed, []);
+    }
+
+    // A critical card shows its buttons at once.
+    function test_a_critical_card_shows_its_buttons() {
+        const backend = createTemporaryObject(backendComp, testCase, {
+            "count": 1,
+            "rows": [card(1, {
+                    "urgency": 2,
+                    "actions": [
+                        {
+                            "key": "saver",
+                            "label": "Use Power saver"
+                        }
+                    ]
+                })]
+        });
+        const center = createTemporaryObject(centerComp, testCase, {
+            "backend": backend
+        });
+        tryVerify(() => findChild(center, "notificationAction") !== null);
+        verify(findChild(center, "notificationAction").visible);
     }
 }
