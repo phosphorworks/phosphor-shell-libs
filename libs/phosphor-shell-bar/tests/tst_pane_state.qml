@@ -35,6 +35,10 @@ TestCase {
             property int overflowLeft: 0
             property int overflowRight: 0
             property int mode: 0
+            // The navigator of the map pane reads the cells and the current
+            // desktop.
+            property var cells: []
+            property int currentDesktop: 0
 
             // PlacementMapScreen emits this whenever its cells move; BarHost
             // has a Connections block on it, which warns if the target does
@@ -43,6 +47,11 @@ TestCase {
 
             function focusedCellId() {
                 return focused;
+            }
+
+            // An external pane opens over the rect of its cell.
+            function cellRect(id) {
+                return Qt.rect(0, 0, 100, 30);
             }
 
             // The map pane asks for the menu when it opens.

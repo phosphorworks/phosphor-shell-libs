@@ -68,26 +68,63 @@ Item {
         return Math.round(100 * root._fraction) + "%";
     }
 
-    Accessible.role: Accessible.Slider
+    // A group for a screen reader. The slider inside is the one slider.
+    Accessible.role: Accessible.Grouping
     Accessible.name: root.label
-    Accessible.description: root._readout
 
-    activeFocusOnTab: root.available
-    Keys.onLeftPressed: root._step(-1)
-    Keys.onRightPressed: root._step(1)
+    // The mute button, the slider and the details button are the Tab stops,
+    // each with its ring. The arrow keys step the slider by a twentieth of
+    // the range, as the wheel and the increase and decrease actions of a
+    // screen reader do. keyboardFocusItem is the part that has the keyboard
+    // focus, or null. The control center gives the focus back to it when a
+    // detail view closes.
+    readonly property Item keyboardFocusItem: [muteButton, slider, detailButton].find(item => item.visualFocus) ?? null
 
+    // How far a value from the host can be from a value that the tile sent
+    // and still be its echo. The default, a two-hundredth of the range,
+    // covers a host that reports whole percent of a range of 100, as the
+    // audio and brightness tiles do. A host with a coarser resolution sets
+    // half of its resolution here.
+    property real echoTolerance: Math.abs(root.to - root.from) * 0.005
+
+    // The values that the tile sent and the host did not echo yet, oldest
+    // first. A step adds to the newest. Thus a host that echoes late does not
+    // stall the level, and a key after a drag starts from the drag.
+    property list<real> _pending: []
+
+    function _matches(a: real, b: real): bool {
+        return Math.abs(a - b) <= root.echoTolerance;
+    }
+
+    // A value that matches the level of the host gets no echo, because the
+    // level does not change. It replaces the values on their way.
+    function _send(value: real): void {
+        if (root._matches(value, root.value)) {
+            root._pending = [];
+        } else {
+            const pending = root._pending.slice(-63);
+            pending.push(value);
+            root._pending = pending;
+        }
+        root.moved(value);
+    }
+
+    // A step that gives no new value, at an end of the range, sends nothing.
     function _step(direction: int): void {
         if (!root.available)
             return;
         const span = root.to - root.from;
-        root.moved(Math.max(root.from, Math.min(root.to, root.value + direction * span / 20)));
+        const base = root._pending.length > 0 ? root._pending[root._pending.length - 1] : root.value;
+        const next = Math.max(root.from, Math.min(root.to, base + direction * span / 20));
+        if (next !== base)
+            root._send(next);
     }
 
-    function _moveTo(x: real): void {
-        if (!root.available || root.width <= 0)
-            return;
-        const f = Math.max(0, Math.min(1, x / root.width));
-        root.moved(root.from + f * (root.to - root.from));
+    // An echo removes its value and the older values. A value that the tile
+    // did not send comes from the host, and the next step adds to it.
+    onValueChanged: {
+        const echo = root._pending.findIndex(sent => root._matches(sent, root.value));
+        root._pending = echo >= 0 ? root._pending.slice(echo + 1) : [];
     }
 
     RowLayout {
@@ -97,11 +134,21 @@ Item {
         height: 18
         spacing: 8
         AbstractButton {
+            id: muteButton
+            objectName: "sliderTileMute"
             implicitWidth: 15
             implicitHeight: 18
             enabled: root.available && root.hasIconAction
             Accessible.name: root.muted ? qsTr("Unmute") : qsTr("Mute")
             onClicked: root._activateIcon()
+            background: Rectangle {
+                color: "transparent"
+                radius: Tokens.radius_s
+                FocusRing {
+                    control: muteButton
+                    controlRadius: parent.radius
+                }
+            }
             contentItem: ShellIcon {
                 source: root.iconName
                 isMask: true
@@ -135,7 +182,31 @@ Item {
         value: root.value
         enabled: root.available
         Accessible.name: root.label
-        onMoved: root.moved(value)
+        Accessible.description: root._readout
+        onMoved: root._send(value)
+        // A screen reader can set the value through the value interface,
+        // with no moved signal. Send such a value to the host. A drag sends
+        // with moved, and a value equal to the clamped level of the host
+        // comes from the binding.
+        onValueChanged: {
+            if (slider.pressed)
+                return;
+            if (!root._matches(slider.value, Math.max(slider.from, Math.min(slider.to, root.value))))
+                root._send(slider.value);
+        }
+        // No stepSize: it would also round a drag to the step. The arrow keys
+        // step here instead, and Right moves toward the end of the layout.
+        // Increase gives a higher value in each layout direction.
+        Accessible.onIncreaseAction: root._step(1)
+        Accessible.onDecreaseAction: root._step(-1)
+        Keys.onLeftPressed: event => {
+            root._step(slider.mirrored ? 1 : -1);
+            event.accepted = true;
+        }
+        Keys.onRightPressed: event => {
+            root._step(slider.mirrored ? -1 : 1);
+            event.accepted = true;
+        }
         background: Rectangle {
             y: (slider.height - height) / 2
             width: slider.width
@@ -172,22 +243,52 @@ Item {
                 controlRadius: parent.radius
             }
         }
+        // The wheel steps once for each 120 units, a notch of a common
+        // wheel. Smaller events from a touchpad or a high-resolution wheel
+        // add up, and a change of direction starts a new sum.
         WheelHandler {
+            id: wheel
+
+            property real _sum: 0
+
             enabled: root.available
             onWheel: event => {
-                const delta = event.angleDelta.x || event.angleDelta.y;
-                if (delta !== 0)
-                    root._step(delta > 0 ? 1 : -1);
+                // As Slider does: the larger axis, and a natural scroll turns
+                // the vertical axis.
+                const x = event.angleDelta.x;
+                const y = event.angleDelta.y;
+                const delta = Math.abs(y) < Math.abs(x) ? x : (event.inverted ? -y : y);
+                if (delta === 0)
+                    return;
+                if (wheel._sum * delta < 0)
+                    wheel._sum = 0;
+                wheel._sum += delta;
+                while (Math.abs(wheel._sum) >= 120) {
+                    const direction = wheel._sum > 0 ? 1 : -1;
+                    wheel._sum -= direction * 120;
+                    root._step(direction);
+                }
             }
         }
     }
     AbstractButton {
+        id: detailButton
+        objectName: "sliderTileDetails"
         y: 70
         width: parent.width
         height: 28
         visible: root.hasDetail
         Accessible.name: qsTr("Change output")
         onClicked: root.detailRequested()
+        background: Rectangle {
+            color: "transparent"
+            radius: Tokens.radius_s
+            FocusRing {
+                objectName: "slider-tile-details-focus-ring"
+                control: detailButton
+                controlRadius: parent.radius
+            }
+        }
         contentItem: RowLayout {
             Text {
                 Layout.fillWidth: true

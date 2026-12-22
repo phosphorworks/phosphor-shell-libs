@@ -34,8 +34,9 @@ endif()
 # resolves Qt6::QuickShapes here and warns at configure time without it.
 find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes)
 
-# The tiles import Phosphor.Theme (tokens) and Phosphor.Widgets
-# (PhosphorRipple, ShellIcon). The QML import scanner needs those modules
+# The tiles import Phosphor.Theme (tokens), Phosphor.Widgets
+# (PhosphorRipple, ShellIcon) and Phosphor.Design (the room of a focus
+# ring). The QML import scanner needs those modules
 # visible at build time, and consumers need their runtime plugins linked.
 # In-tree builds always have the sibling targets; fall back to installed packages.
 if(NOT TARGET PhosphorTheme::PhosphorThemeQml)
@@ -43,6 +44,9 @@ if(NOT TARGET PhosphorTheme::PhosphorThemeQml)
 endif()
 if(NOT TARGET PhosphorShellWidgets::PhosphorShellWidgetsQml)
     find_package(PhosphorShellWidgets CONFIG QUIET)
+endif()
+if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
+    find_package(PhosphorDesign CONFIG QUIET)
 endif()
 
 qt_policy(SET QTP0001 NEW)
@@ -81,16 +85,23 @@ endforeach()
 # qt_add_qml_module generates here.
 set_property(DIRECTORY APPEND PROPERTY COMPILE_OPTIONS "-Wno-missing-include-dirs")
 
+set(_phosphor_control_center_import_paths)
+if(PhosphorDesign_STATIC_QML_IMPORT_PATH)
+    list(APPEND _phosphor_control_center_import_paths IMPORT_PATH "${PhosphorDesign_STATIC_QML_IMPORT_PATH}")
+endif()
+
 qt_add_qml_module(PhosphorShellControlCenterQml
     URI Phosphor.ControlCenter
     VERSION 1.0
     STATIC
+    ${_phosphor_control_center_import_paths}
     # DEPENDENCIES, never IMPORTS. IMPORTS emits a qmldir `import` line,
     # which injects the named module's UNQUALIFIED type names into every
     # file of this module, last entry winning, which can shadow the
     # Phosphor.Theme `Theme` singleton. DEPENDENCIES satisfies the import
     # scanner without injecting anything.
     DEPENDENCIES
+        Phosphor.Design
         Phosphor.Theme
         Phosphor.Widgets
         QtQuick.Layouts
@@ -124,6 +135,12 @@ endif()
 if(TARGET PhosphorTheme::PhosphorThemeQml)
     target_link_libraries(PhosphorShellControlCenterQml PUBLIC PhosphorTheme::PhosphorThemeQml)
 endif()
+if(TARGET PhosphorDesign::PhosphorDesignQml)
+    target_link_libraries(PhosphorShellControlCenterQml PUBLIC PhosphorDesign::PhosphorDesignQml)
+endif()
+if(TARGET PhosphorDesignQmlplugin)
+    target_link_libraries(PhosphorShellControlCenterQml PUBLIC PhosphorDesignQmlplugin)
+endif()
 if(TARGET PhosphorThemeQmlplugin)
     target_link_libraries(PhosphorShellControlCenterQml PUBLIC PhosphorThemeQmlplugin)
 endif()
@@ -141,7 +158,7 @@ phosphor_shell_libs_install_qml_package(PhosphorShellControlCenterQml
     PACKAGE PhosphorShellControlCenter
     VERSION ${PHOSPHORSHELLCONTROLCENTER_VERSION}
     QT_COMPONENTS Core Gui Qml Quick
-    PACKAGES PhosphorTheme PhosphorShellWidgets
+    PACKAGES PhosphorDesign PhosphorTheme PhosphorShellWidgets
 )
 
 # ═══════════════════════════════════════════════════════════════════════════════

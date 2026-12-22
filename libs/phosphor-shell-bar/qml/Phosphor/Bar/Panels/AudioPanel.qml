@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtQuick.Layouts
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 import Phosphor.Service.PipeWire
@@ -215,7 +216,7 @@ QuickDetailFrame {
     Rectangle {
         visible: root.serviceHost.connected
         width: parent.width
-        height: tabLayout.implicitHeight + 8
+        height: tabLayout.implicitHeight + 2 * Design.Metrics.focusOffset
         radius: 10
         color: Qt.alpha(Appearance.recess, 0.55)
         border.width: 1
@@ -224,9 +225,10 @@ QuickDetailFrame {
         Accessible.name: qsTr("Audio controls")
         RowLayout {
             id: tabLayout
-            x: 4
-            y: 4
-            width: parent.width - 8
+            // The room of a focus ring around the tabs.
+            x: Design.Metrics.focusOffset
+            y: Design.Metrics.focusOffset
+            width: parent.width - 2 * Design.Metrics.focusOffset
             spacing: 3
             Repeater {
                 id: tabs
@@ -242,6 +244,9 @@ QuickDetailFrame {
                     flat: root.tab !== ["output", "input", "apps"][index]
                     highlighted: !flat
                     activeFocusOnTab: !flat
+                    // The focus ring reaches past the gap to the next tab. It
+                    // draws over its neighbors.
+                    z: visualFocus ? 1 : 0
                     Accessible.role: Accessible.PageTab
                     Accessible.selected: !flat
                     onClicked: root.setTab(index)

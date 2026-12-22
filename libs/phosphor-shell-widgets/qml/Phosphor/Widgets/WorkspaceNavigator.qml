@@ -6,7 +6,8 @@ import QtQuick.Layouts
 import Phosphor.Theme
 import Phosphor.Design as Design
 
-FocusScope {
+// A Control, not a FocusScope: the focus reason tells Tab from a click.
+Control {
     id: root
     property var map: null
     property bool selectOnly: false
@@ -30,14 +31,27 @@ FocusScope {
     signal activated(string windowId)
     implicitWidth: 654
     implicitHeight: (wide ? 222 : 456) + (scrolling ? 44 : 0)
+    // One Tab stop: Tab and Backtab reach the navigator. A click gives it
+    // no focus and shows no ring.
+    focusPolicy: Qt.TabFocus
+    // The Tab stop is a list of windows for a screen reader. The description
+    // tells the title of the selected window.
+    Accessible.role: Accessible.List
+    Accessible.name: qsTr("Windows")
+    Accessible.description: selectedWindow ? (selectedWindow.title || "") : ""
 
-    // True when the arrow keys, Home or End moved the selection. Then it is
-    // the cursor of the keyboard, with the focus ring. A click, the first
-    // selection, a new opening and the loss of focus make it a selection in
-    // the text role. The navigator is one Tab stop: its cards take no focus,
-    // and the ring shows only while the navigator itself has the focus.
+    // True when the keyboard put the cursor on the selection: Tab or Backtab
+    // into the navigator, or an arrow key, Home or End. Then it has the focus
+    // ring. A click, the first selection, a new opening and the loss of focus
+    // make it a selection in the text role. The navigator is one Tab stop:
+    // its cards take no focus, and the ring shows only while the navigator
+    // itself has the focus.
     property bool _keyCursor: false
     readonly property bool _cursorShown: _keyCursor && Window.activeFocusItem === root
+    onVisualFocusChanged: {
+        if (visualFocus)
+            _keyCursor = true;
+    }
     function _moveByKey(index) {
         _keyCursor = true;
         select(index);
@@ -103,12 +117,22 @@ FocusScope {
     }
     function reconcile() {
         if (selectedIndex < 0) {
-            _keyCursor = false;
+            // The window of the cursor went. While the navigator has the
+            // focus, the cursor goes to the next selection with its ring.
+            if (!activeFocus)
+                _keyCursor = false;
             select(Math.max(0, windows.findIndex(w => w.focused)));
         } else
             select(selectedIndex);
     }
-    onWindowsChanged: Qt.callLater(reconcile)
+    // A timer of the navigator, not Qt.callLater(): the timer goes with the
+    // navigator, so no call comes after the navigator is gone.
+    Timer {
+        id: reconcileLater
+        interval: 0
+        onTriggered: root.reconcile()
+    }
+    onWindowsChanged: reconcileLater.restart()
     onActiveFocusChanged: {
         if (!activeFocus)
             _keyCursor = false;
@@ -245,8 +269,8 @@ FocusScope {
                     required property int index
                     readonly property bool inViewport: root.verticalScrolling ? (stripCard.y + stripCard.height > strip.contentY && stripCard.y < strip.contentY + strip.height) : (stripCard.x + stripCard.width > strip.contentX && stripCard.x < strip.contentX + strip.width)
                     ringRoom: Design.Metrics.focusOffset
-                    // The card is 104 px (196 px tall in a row); the cell adds
-                    // the room of the ring. A vertical card ends 10 px before
+                    // The card is 104 px wide, and 196 px tall in a row. The
+                    // cell adds the room of the ring. A vertical card ends 10 px before
                     // the end of the strip, clear of its scroll bar.
                     width: root.verticalScrolling ? Math.max(104, strip.width - 10 - ringRoom) + 2 * ringRoom : 104 + 2 * ringRoom
                     focusPolicy: Qt.NoFocus
@@ -300,12 +324,12 @@ FocusScope {
                 }
                 Rectangle {
                     parent: strip.contentItem
-                    // 2 px around the cards in view; each card sits after the
+                    // 2 px around the cards in view. Each card sits after the
                     // room of its ring.
                     readonly property real room: Design.Metrics.focusOffset
                     x: (root.verticalScrolling ? 0 : root.firstVisibleWindowIndex * 112) + room - 2
                     y: (root.verticalScrolling ? root.firstVisibleWindowIndex * 112 : 0) + room - 2
-                    width: root.verticalScrolling ? Math.max(1, strip.width - 10) : root.visibleWindowCount * 112 - 4
+                    width: root.verticalScrolling ? Math.max(1, strip.width - 6 - room) : root.visibleWindowCount * 112 - 4
                     height: root.verticalScrolling ? root.visibleWindowCount * 112 - 4 : 200
                     visible: root.windows.length > 0
                     radius: 8

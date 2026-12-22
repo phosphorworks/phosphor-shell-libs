@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
+import QtQuick.Controls
 import QtTest
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Dashboard
 import "../../../tests/qml/FocusChecks.js" as FocusChecks
@@ -185,6 +187,21 @@ TestCase {
         workspaces.activeIndex = 2;
         compare(findChild(stage, "stage-workspace-0").map, first);
         compare(findChild(stage, "stage-workspace-1").map, live);
+    }
+    // The overview is the Tab stop of the window list, so a screen reader
+    // names it: a list of windows that tells the title of the selection.
+    function test_theOverviewIsANamedListForAScreenReader() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            mapFor: () => map,
+            open: true
+        });
+        waitForRendering(stage);
+        compare(stage.Accessible.role, Accessible.List);
+        compare(stage.Accessible.name, "Windows");
+        stage.select(1);
+        compare(stage.selectedId, "b");
+        compare(stage.Accessible.description, "Browser");
     }
     function test_selectionIsSeparateFromActivation() {
         const map = createTemporaryObject(mapComponent, testCase);
@@ -393,6 +410,133 @@ TestCase {
         verify(!ringOf(2).visible, "the cursor ring hides when the focus is on another control");
         const shown = FocusChecks.itemsUnder(stage, node => node.objectName === "card-focus-ring" && node.visible);
         compare(shown.length, 0);
+        // The window list is one Tab stop: Tab comes back to it, and its
+        // cursor shows the ring again.
+        let steps = 0;
+        while (!stage.activeFocus && steps < 30) {
+            keyClick(Qt.Key_Tab);
+            ++steps;
+        }
+        verify(stage.activeFocus, "Tab comes back to the window list");
+        verify(ringOf(2).visible, "the cursor shows its ring after Tab");
+        compare(FocusChecks.itemsUnder(stage, node => node.objectName === "card-focus-ring" && node.visible).length, 1);
+    }
+    // The room of the rings is outside the cards of the window list: the
+    // cards keep their places, 8 px below the preview and 48 px high, and the
+    // footer stays 20 px below them.
+    function test_theCardsOfTheWindowListKeepTheirPlaces() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        map.mode = 2;
+        map.windows = [
+            {
+                windowId: "one",
+                appId: "org.kde.konsole",
+                title: "One"
+            }
+        ];
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            mapFor: () => map,
+            open: true
+        });
+        waitForRendering(stage);
+        const strip = findChild(stage, "stage-window-list");
+        tryVerify(() => strip.itemAtIndex(0) !== null);
+        const card = strip.itemAtIndex(0);
+        const p = card.background.mapToItem(stage, 0, 0);
+        fuzzyCompare(p.x, stage.previewRect.x, 0.5);
+        fuzzyCompare(p.y, stage.previewRect.y + stage.previewRect.height + 8, 0.5);
+        compare(card.background.height, 48);
+        const footer = findChild(stage, "stage-footer");
+        verify(footer.y >= p.y + 48 + 20 - 0.5 || footer.y === stage.height - 32, "the footer is below the cards");
+    }
+    // The clips of the window list and of the inspector reach one ring room
+    // past the content. Their scroll bars keep their places: the bar of the
+    // list spans the cards and ends 8 px below them, and the bar of the
+    // inspector is at the edge of its controls.
+    function test_theScrollBarsKeepTheirPlaces() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        map.mode = 2;
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            mapFor: () => map,
+            open: true
+        });
+        waitForRendering(stage);
+        const room = Design.Metrics.focusOffset;
+        const strip = findChild(stage, "stage-window-list");
+        const stripBar = strip.ScrollBar.horizontal;
+        const s = stripBar.mapToItem(stage, 0, 0);
+        fuzzyCompare(s.x, stage.previewRect.x, 0.5);
+        fuzzyCompare(stripBar.width, stage.previewRect.width, 0.5);
+        fuzzyCompare(s.y + stripBar.height, stage.previewRect.y + stage.previewRect.height + 8 + 56, 0.5);
+        const inspector = findChild(stage, "stage-inspector");
+        const inspectorBar = inspector.ScrollBar.vertical;
+        const i = inspectorBar.mapToItem(inspector, 0, 0);
+        fuzzyCompare(i.x + inspectorBar.width, inspector.width - room, 0.5);
+        fuzzyCompare(i.y, 0, 0.5);
+        fuzzyCompare(inspectorBar.height, inspector.height - room, 0.5);
+    }
+    // The controls of the inspector show their whole rings in its clip, and
+    // keep their places: 20 px in from the edge of the inspector.
+    function test_theInspectorShowsWholeRings() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        const workspaces = createTemporaryObject(workspacesComponent, testCase, {
+            activeIndex: 2
+        });
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            workspaces: workspaces,
+            mapFor: () => map,
+            open: true
+        });
+        waitForRendering(stage);
+        const clip = findChild(stage, "stage-inspector");
+        const surface = findChild(stage, "stage-inspector-surface");
+        const combo = findChild(stage, "stage-placement");
+        const move = findChild(stage, "stage-move-0");
+        verify(clip && surface && combo && move);
+        fuzzyCompare(combo.mapToItem(surface, 0, 0).x, 20, 0.5);
+        fuzzyCompare(move.mapToItem(surface, 0, 0).x, 20, 0.5);
+        for (const control of [combo, move]) {
+            control.forceActiveFocus(Qt.TabFocusReason);
+            const rings = FocusChecks.itemsUnder(control, node => node !== control && node.control === control && node.border !== undefined);
+            compare(rings.length, 1);
+            verify(rings[0].visible, "Tab shows the ring of " + control.objectName);
+            verify(FocusChecks.ringInside(rings[0], clip), "the ring of " + control.objectName + " is inside the clip");
+        }
+    }
+    // The keyboard cursor stays when its window goes while the overview has
+    // the focus: the next window takes the cursor and its ring.
+    function test_theCursorStaysWhenItsWindowGoes() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        map.mode = 2;
+        const windows = [];
+        for (let i = 0; i < 3; ++i)
+            windows.push({
+                windowId: "window-" + i,
+                appId: "org.kde.konsole",
+                title: "Window " + i,
+                focused: i === 0
+            });
+        map.windows = windows;
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            mapFor: () => map,
+            open: true
+        });
+        waitForRendering(stage);
+        const shownRings = () => FocusChecks.itemsUnder(stage, node => node.objectName === "card-focus-ring" && node.visible).length;
+        stage.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Right);
+        tryCompare(stage, "selectedId", "window-1");
+        tryVerify(() => shownRings() === 1, 2000, "the cursor shows its ring");
+        map.windows = windows.filter(w => w.windowId !== "window-1");
+        verify(stage.activeFocus);
+        tryVerify(() => shownRings() === 1, 2000, "one card shows the ring after its window goes");
+        // Every window goes, and two come back: the cursor of the keyboard
+        // stays, with its ring.
+        map.windows = [];
+        compare(stage.selectedId, "");
+        map.windows = windows.filter(w => w.windowId !== "window-0");
+        verify(stage.activeFocus);
+        tryVerify(() => shownRings() === 1, 2000, "one card shows the ring after the windows come back");
     }
     function test_scrollingSelectionPansTheLiveLensToAnOffscreenWindow() {
         const map = createTemporaryObject(mapComponent, testCase);
@@ -435,6 +579,17 @@ TestCase {
         stage.select(1);
         tryCompare(map, "scrollDelta", 695, 1000);
         compare(stage.selectedId, "offscreen");
+    }
+    // The overview checks its selection when its windows have a value, not
+    // while it is made.
+    function test_theOverviewIsMadeWithNoTypeError() {
+        failOnWarning(/TypeError/);
+        const map = createTemporaryObject(mapComponent, testCase);
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            mapFor: () => map
+        });
+        verify(stage);
+        compare(stage.selectedId, "a", "the focused window is the selection");
     }
     function test_previewBoundsStayInsideAcrossOutputShapes() {
         const map = createTemporaryObject(mapComponent, testCase);

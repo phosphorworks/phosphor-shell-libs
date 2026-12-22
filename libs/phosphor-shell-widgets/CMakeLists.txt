@@ -56,7 +56,7 @@ if(NOT TARGET PhosphorWayland::PhosphorWayland)
     find_package(PhosphorWayland CONFIG REQUIRED)
 endif()
 
-# ThemeSync binds Phosphor.Design to the appearance of the shell.
+# FocusRing, ThemeSync and WorkspaceNavigator import Phosphor.Design. ThemeSync binds it to the appearance of the shell.
 if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
     find_package(PhosphorDesign CONFIG QUIET)
 endif()
@@ -145,7 +145,7 @@ qt_add_qml_module(PhosphorShellWidgetsQml
         # linked below so the import resolves in a static build.
         org.phosphor.animation
         QtQuick.Effects
-        # ThemeSync binds the inputs of Phosphor.Design.
+        # FocusRing, ThemeSync and WorkspaceNavigator import Phosphor.Design.
         Phosphor.Design
     SOURCES
         src/phosphorshellwidgets_qml_plugin.cpp

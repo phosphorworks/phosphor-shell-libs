@@ -197,6 +197,66 @@ TestCase {
         FocusChecks.knobHasARing(testCase, findChild(item, "nightLightTemperature"));
     }
 
+    // A back request gives its reason: Tab after a key, so that the focus
+    // goes back with its ring, and Other after a click.
+    function test_aBackRequestGivesItsReason() {
+        const item = panel(nightLightComponent);
+        waitForRendering(item);
+        const back = findChild(item, "detailBack");
+        const reasons = [];
+        item.backRequested.connect(() => reasons.push(item.backReason));
+        mouseClick(back);
+        // The back button keeps the reason of its focus: move the focus away
+        // first.
+        findChild(item, "nightLightToggle").forceActiveFocus(Qt.TabFocusReason);
+        back.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Space);
+        keyClick(Qt.Key_Escape);
+        compare(reasons, [Qt.OtherFocusReason, Qt.TabFocusReason, Qt.TabFocusReason]);
+    }
+
+    // The reason of a back request comes from how the user pressed the back
+    // button, not from the reason of its focus. A page gets its focus with no
+    // key, so Space on the back button of a new page is still the keyboard.
+    // A click on a back button that Tab reached is still the pointer.
+    function test_aKeyOnTheBackButtonOfANewPageIsTheKeyboard() {
+        const item = panel(nightLightComponent);
+        waitForRendering(item);
+        const back = findChild(item, "detailBack");
+        const reasons = [];
+        item.backRequested.connect(() => reasons.push(item.backReason));
+        tryVerify(() => back.activeFocus, 1000, "the back button of a new page has the focus");
+        keyClick(Qt.Key_Space);
+        compare(reasons, [Qt.TabFocusReason], "Space on the back button is the keyboard");
+    }
+
+    // Return and Enter on the back button go back as Space does, with the
+    // reason of the keyboard.
+    function test_returnOnTheBackButtonGoesBack() {
+        const item = panel(nightLightComponent);
+        waitForRendering(item);
+        const back = findChild(item, "detailBack");
+        const reasons = [];
+        item.backRequested.connect(() => reasons.push(item.backReason));
+        tryVerify(() => back.activeFocus, 1000, "the back button of a new page has the focus");
+        keyClick(Qt.Key_Return);
+        keyClick(Qt.Key_Enter);
+        compare(reasons, [Qt.TabFocusReason, Qt.TabFocusReason]);
+    }
+
+    function test_aClickOnABackButtonThatTabReachedIsThePointer() {
+        const item = panel(nightLightComponent);
+        waitForRendering(item);
+        const back = findChild(item, "detailBack");
+        const reasons = [];
+        item.backRequested.connect(() => reasons.push(item.backReason));
+        findChild(item, "nightLightToggle").forceActiveFocus(Qt.TabFocusReason);
+        back.forceActiveFocus(Qt.TabFocusReason);
+        verify(back.visualFocus);
+        mouseClick(back);
+        compare(reasons, [Qt.OtherFocusReason], "a click on a back button that Tab reached is the pointer");
+    }
+
     function test_temperature_keyboard_uses_the_service() {
         const item = panel(nightLightComponent);
         const slider = findChild(item, "nightLightTemperature");

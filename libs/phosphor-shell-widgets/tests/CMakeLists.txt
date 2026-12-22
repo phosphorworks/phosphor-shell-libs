@@ -53,7 +53,7 @@ target_link_libraries(test_phosphor_shell_widgets
         PhosphorThemeQml
         PhosphorThemeQmlplugin
 )
-# ThemeSync binds Phosphor.Design.
+# FocusRing, ThemeSync and WorkspaceNavigator import Phosphor.Design.
 if(TARGET PhosphorDesignQmlplugin)
     target_link_libraries(test_phosphor_shell_widgets PRIVATE PhosphorDesignQmlplugin)
 endif()

@@ -55,6 +55,7 @@ FocusScope {
     }
 
     Flickable {
+        id: view
         objectName: "map-pane-view"
         anchors.fill: parent
         anchors.margins: Appearance.padding + 1
@@ -68,7 +69,15 @@ FocusScope {
         interactive: contentHeight > height
         boundsBehavior: Flickable.StopAtBounds
         clip: true
+        // Outside the Flickable, which would put the bar at the edge of the
+        // clip. The bar stays at the edge of the content.
         ScrollBar.vertical: ScrollBar {
+            objectName: "map-pane-scroll-bar"
+            parent: view.parent
+            anchors.top: view.top
+            anchors.bottom: view.bottom
+            anchors.right: view.right
+            anchors.rightMargin: Design.Metrics.focusOffset
             policy: ScrollBar.AsNeeded
         }
         ColumnLayout {
@@ -145,6 +154,7 @@ FocusScope {
             }
             WorkspaceNavigator {
                 id: navigator
+                objectName: "map-pane-navigator"
                 Layout.fillWidth: true
                 Layout.topMargin: 19
                 Layout.preferredHeight: implicitHeight
@@ -153,86 +163,142 @@ FocusScope {
                 onActivated: root.closeRequested(false)
             }
             ListView {
+                id: menuList
+                objectName: "map-pane-menu"
+                // The list reaches one ring room past its rows on each side,
+                // so the clip leaves the focus ring of a row whole. The rows
+                // keep their places.
+                readonly property real room: Design.Metrics.focusOffset
                 visible: root.menuFocused
                 Layout.fillWidth: true
-                Layout.topMargin: 19
-                Layout.preferredHeight: 222
+                Layout.leftMargin: -room
+                Layout.rightMargin: -room
+                Layout.topMargin: 19 - room
+                Layout.preferredHeight: 222 + 2 * room
+                topMargin: room
+                bottomMargin: room
                 clip: true
                 spacing: 5
                 model: root.map ? root.map.menuModel : []
-                ScrollBar.vertical: ScrollBar {}
-                delegate: ShellButton {
+                // In the content of the pane, beside the list: the list
+                // would put the bar at the edge of its clip. The bar stays at
+                // the edge of the rows.
+                ScrollBar.vertical: ScrollBar {
+                    objectName: "map-pane-menu-scroll-bar"
+                    parent: layout.parent
+                    x: layout.x + menuList.x + (mirrored ? menuList.room : menuList.width - width - menuList.room)
+                    y: layout.y + menuList.y + menuList.room
+                    height: menuList.height - 2 * menuList.room
+                    visible: menuList.visible && policy !== ScrollBar.AlwaysOff
+                }
+                // A list places its rows at x 0: each row is a cell with the
+                // room at its sides.
+                delegate: Item {
+                    id: menuCell
                     required property var modelData
-                    width: ListView.view.width
-                    text: modelData.kind === "verb" ? root.verbLabel(modelData.id) : modelData.name || modelData.id
-                    highlighted: !!modelData.current
-                    onClicked: {
-                        root.map.applyMenuChoice(modelData.kind, modelData.id);
-                        root.menuFocused = false;
+                    width: menuList.width
+                    height: menuChoice.height
+                    ShellButton {
+                        id: menuChoice
+                        objectName: "map-pane-menu-choice"
+                        x: menuList.room
+                        width: parent.width - 2 * menuList.room
+                        text: menuCell.modelData.kind === "verb" ? root.verbLabel(menuCell.modelData.id) : menuCell.modelData.name || menuCell.modelData.id
+                        highlighted: !!menuCell.modelData.current
+                        onClicked: {
+                            root.map.applyMenuChoice(menuCell.modelData.kind, menuCell.modelData.id);
+                            root.menuFocused = false;
+                        }
                     }
                 }
             }
             Rectangle {
                 Layout.fillWidth: true
-                Layout.topMargin: 20
+                Layout.topMargin: root.menuFocused ? 20 - menuList.room : 20
                 height: 1
                 color: Appearance.outline
             }
             ListView {
                 id: desktopList
+                objectName: "map-pane-desktops"
+                // The room of a focus ring around the choices, as in the
+                // menu list. The choices keep their places.
+                readonly property real room: Design.Metrics.focusOffset
                 Layout.fillWidth: true
-                Layout.topMargin: 15
-                Layout.preferredHeight: 34
+                Layout.leftMargin: -room
+                Layout.rightMargin: -room
+                Layout.topMargin: 15 - room
+                Layout.preferredHeight: 34 + 2 * room
+                // The margins give the room at the ends. A horizontal list
+                // places its rows at y 0, so each row is a cell with the
+                // room above and below its choice.
+                leftMargin: room
+                rightMargin: room
                 orientation: ListView.Horizontal
                 clip: true
                 spacing: 8
                 model: root.workspaces ? root.workspaces.model : null
-                delegate: AbstractButton {
-                    id: desktopChoice
+                delegate: Item {
+                    id: desktopCell
                     required property int index
                     required property string name
                     required property string workspaceId
                     required property bool isActive
-                    readonly property var map: root.mapFor ? root.mapFor(index) : null
-                    width: Math.max(110, (desktopList.width - 8 * Math.max(0, desktopList.count - 1)) / Math.max(1, desktopList.count))
-                    height: 34
-                    padding: 11
-                    Accessible.name: name
-                    onClicked: root.workspaces.switchTo(workspaceId)
-                    background: Rectangle {
-                        radius: 8
-                        color: desktopChoice.isActive ? Appearance.card : "transparent"
-                        border.width: 1
-                        border.color: desktopChoice.isActive ? Appearance.accent : Appearance.outline
-                    }
-                    contentItem: RowLayout {
-                        spacing: 8
-                        Text {
-                            text: String(desktopChoice.index + 1).padStart(2, "0")
-                            font.family: Tokens.font_family_mono
-                            font.pixelSize: 10
-                            color: Appearance.muted
+                    width: Math.max(110, (desktopList.width - 2 * desktopList.room - 8 * Math.max(0, desktopList.count - 1)) / Math.max(1, desktopList.count))
+                    height: desktopList.height
+                    AbstractButton {
+                        id: desktopChoice
+                        objectName: "desktop-choice"
+                        readonly property int index: desktopCell.index
+                        readonly property string name: desktopCell.name
+                        readonly property bool isActive: desktopCell.isActive
+                        readonly property var map: root.mapFor ? root.mapFor(index) : null
+                        y: desktopList.room
+                        width: parent.width
+                        height: 34
+                        padding: 11
+                        Accessible.name: name
+                        onClicked: root.workspaces.switchTo(desktopCell.workspaceId)
+                        background: Rectangle {
+                            radius: 8
+                            color: desktopChoice.isActive ? Appearance.card : "transparent"
+                            border.width: 1
+                            border.color: desktopChoice.isActive ? Appearance.accent : Appearance.outline
+                            FocusRing {
+                                objectName: "desktop-choice-focus-ring"
+                                control: desktopChoice
+                                controlRadius: parent.radius
+                            }
                         }
-                        Text {
-                            Layout.fillWidth: true
-                            text: desktopChoice.name
-                            font.family: Tokens.font_family_ui
-                            font.pixelSize: 10
-                            color: desktopChoice.isActive ? Appearance.text : Appearance.muted
-                            elide: Text.ElideRight
-                        }
-                        Text {
-                            text: desktopChoice.map ? desktopChoice.map.windows.length : ""
-                            font.family: Tokens.font_family_ui
-                            font.pixelSize: 10
-                            color: Appearance.muted
+                        contentItem: RowLayout {
+                            spacing: 8
+                            Text {
+                                text: String(desktopChoice.index + 1).padStart(2, "0")
+                                font.family: Tokens.font_family_mono
+                                font.pixelSize: 10
+                                color: Appearance.muted
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: desktopChoice.name
+                                font.family: Tokens.font_family_ui
+                                font.pixelSize: 10
+                                color: desktopChoice.isActive ? Appearance.text : Appearance.muted
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                text: desktopChoice.map ? desktopChoice.map.windows.length : ""
+                                font.family: Tokens.font_family_ui
+                                font.pixelSize: 10
+                                color: Appearance.muted
+                            }
                         }
                     }
                 }
             }
             Item {
                 Layout.fillWidth: true
-                Layout.topMargin: 16
+                Layout.topMargin: 16 - desktopList.room
                 Layout.preferredHeight: 14
                 Row {
                     anchors.verticalCenter: parent.verticalCenter

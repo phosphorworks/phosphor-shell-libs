@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
 import QtQuick.Controls.Basic as Basic
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 
@@ -153,6 +154,9 @@ FocusScope {
         property string detailTileId: ""
         property string detailPanelId: ""
         property Item returnFocus: null
+        // The reason of the focus that goes back: Tab when the keyboard had
+        // it, so that the control shows its ring again.
+        property int returnReason: Qt.OtherFocusReason
         // Rebuilds are suppressed until construction finishes. Setting
         // `provider` and `tileIds` as initial properties fires both change
         // handlers during initialization, and Component.onCompleted then
@@ -186,7 +190,17 @@ FocusScope {
         // never sees two detail views open at once.
         if (priv.detailTileId !== "" || priv.detailPanelId !== "")
             root.closeDetail();
-        priv.returnFocus = priv.tiles[tileId];
+        // The focus goes back where the keyboard had it. A tap gives a tile
+        // no focus. After a tap, the focus goes back to the control of the
+        // grid that had it, with its own reason.
+        const keyboardItem = priv.tiles[tileId].keyboardFocusItem ?? null;
+        if (keyboardItem) {
+            priv.returnFocus = keyboardItem;
+            priv.returnReason = Qt.TabFocusReason;
+        } else {
+            priv.returnFocus = root._focusInGrid();
+            priv.returnReason = root._reasonOf(priv.returnFocus);
+        }
         priv.detailTileId = tileId;
         const panelId = priv.tiles[tileId].detailPanelId ?? "";
         priv.detailPanelId = root.detailPanels[panelId] ? panelId : "";
@@ -204,27 +218,51 @@ FocusScope {
         const previous = priv.detailTileId || priv.detailPanelId;
         if (previous !== "")
             root.detailClosed(previous);
-        if (focusItem)
+        if (focusItem) {
             priv.returnFocus = focusItem;
+            priv.returnReason = root._reasonOf(focusItem);
+        }
         priv.detailTileId = "";
         priv.detailPanelId = panelId;
         root.detailOpened(panelId);
         return true;
     }
 
+    // The control of the grid that has the active focus, or null.
+    function _focusInGrid(): Item {
+        const focused = root.Window.activeFocusItem;
+        for (let item = focused; item; item = item.parent) {
+            if (item === scroller)
+                return focused;
+        }
+        return null;
+    }
+
+    // The reason that gives the focus back to `item` as it is now. Each
+    // control of the grid is a Control, which knows the reason of its focus.
+    function _reasonOf(item: Item): int {
+        return item && item.visualFocus === true ? Qt.TabFocusReason : Qt.OtherFocusReason;
+    }
+
     // Close the detail view and return to the grid. Safe to call when
-    // nothing is open.
-    function closeDetail() {
+    // nothing is open. `reason` tells how the user closed it:
+    // Qt.TabFocusReason for a key, Qt.OtherFocusReason for the pointer. The
+    // focus goes back with it, so a ring shows only after a key. Without a
+    // reason, the focus goes back as it was before the detail view opened.
+    function closeDetail(reason) {
         if (priv.detailTileId === "" && priv.detailPanelId === "")
             return;
         const closing = priv.detailTileId || priv.detailPanelId;
         const returnFocus = priv.returnFocus;
+        const returnReason = reason ?? priv.returnReason;
         priv.detailTileId = "";
         priv.detailPanelId = "";
         priv.returnFocus = null;
         root.detailClosed(closing);
+        // The control keeps the place of the keyboard after any close. It
+        // shows its ring only when the reason is a key.
         if (root.visible && returnFocus)
-            returnFocus.forceActiveFocus();
+            returnFocus.forceActiveFocus(returnReason);
     }
 
     // Rebuild every tile from the current provider + tileIds. Called
@@ -321,20 +359,35 @@ FocusScope {
 
     Flickable {
         id: scroller
+        objectName: "control-center-scroller"
         anchors.fill: parent
-        anchors.margins: Appearance.padding + 1
+        // The clip reaches one ring room past the content on each side, so
+        // the focus ring of a control at an edge shows whole. The content
+        // keeps its place.
+        anchors.margins: Appearance.padding + 1 - Design.Metrics.focusOffset
         contentWidth: width
-        contentHeight: main.implicitHeight
+        contentHeight: main.implicitHeight + 2 * Design.Metrics.focusOffset
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         interactive: contentHeight > height
         visible: priv.detailTileId === "" && priv.detailPanelId === ""
+        // Outside the Flickable, which would put the bar at the edge of the
+        // clip. The bar stays at the edge of the content.
         Basic.ScrollBar.vertical: Basic.ScrollBar {
+            parent: scroller.parent
+            anchors.top: scroller.top
+            anchors.bottom: scroller.bottom
+            anchors.right: scroller.right
+            anchors.margins: Design.Metrics.focusOffset
+            visible: scroller.visible
             active: scroller.interactive
         }
         ColumnLayout {
             id: main
-            width: Math.max(0, scroller.width - (scroller.interactive ? 8 : 0))
+            objectName: "control-center-main"
+            x: Design.Metrics.focusOffset
+            y: Design.Metrics.focusOffset
+            width: Math.max(0, scroller.width - 2 * Design.Metrics.focusOffset - (scroller.interactive ? 8 : 0))
             spacing: 0
             RowLayout {
                 Layout.fillWidth: true
@@ -368,6 +421,7 @@ FocusScope {
                     Layout.fillWidth: true
                 }
                 ShellButton {
+                    objectName: "quickSettingsClose"
                     text: "×"
                     outlined: true
                     label: qsTr("Close quick settings")
@@ -596,7 +650,7 @@ FocusScope {
         // the user has to back out of.
         title: root._detailTile ? (root._detailTile.detailTitle ?? "") : ""
         contentComponent: root._detailTile ? (root._detailTile.detailContent ?? null) : null
-        onDismissed: root.closeDetail()
+        onDismissed: reason => root.closeDetail(reason)
     }
 
     Loader {
@@ -615,7 +669,9 @@ FocusScope {
         target: detailLoader.status === Loader.Ready ? detailLoader.item : null
         ignoreUnknownSignals: true
         function onBackRequested(): void {
-            root.closeDetail();
+            // A page that gives the reason of its back request gives the
+            // focus back with it. Otherwise the focus goes back as it was.
+            root.closeDetail(detailLoader.item.backReason);
         }
         function onCloseRequested(): void {
             root.closeDetail();

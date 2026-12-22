@@ -36,12 +36,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   to Phosphor.Design's `Theme.focus` and `Theme.target`, so the focus choice reaches the shell's own focus rings.
 - phosphor-shell-widgets: `ThemeSync` holds these bindings between the appearance store and Phosphor.Design. A shell,
   a preview and each example hold one. The host gives the reduced motion of the platform in `reducedMotion`.
-  Phosphor.Widgets now depends on Phosphor.Design.
+  Phosphor.Widgets now depends on Phosphor.Design. Phosphor.ControlCenter also depends on it, for the room of a
+  focus ring.
 - phosphor-shell-widgets: `FocusRing` is the keyboard focus of a filled control: 2 px of `Appearance.focus` outside
   the control, with a 2 px gap of the ground. It shows while its `control` has visual focus. The switches, the check
   boxes, the focus swatches and every slider knob use it, so the ring shows when the fill is the focus color. A
   selection or state border, such as a chosen tile, the active workspace or a selected day, stays when its control
-  has focus, and the ring goes outside it. Lists that clip leave room for the ring.
+  has focus, and the ring goes outside it. Lists that clip leave room for the ring, and the cards and the scroll bars
+  keep their places.
+- phosphor-shell-widgets, phosphor-shell-dashboard: the workspace navigator and the stage overview are one Tab stop
+  each. Tab or Backtab into the window list shows the ring on the selection. A click shows the selection in the text
+  role. When the window of the selection goes while the list has the focus, the next selection keeps the ring. A
+  screen reader finds the window list as a list named "Windows", with the title of the selected window.
+- phosphor-shell-control-center: the mute button, the slider and the details button of a slider tile are its Tab
+  stops, each with a ring. The tile itself is no Tab stop, and a screen reader finds one slider in it. The arrow
+  keys, the wheel and the increase and decrease actions of a screen reader move the slider by a twentieth of the
+  range. The wheel steps once for each 120 units, so the small events of a touchpad add up to one step. A drag gives
+  any value, and so does a screen reader that sets the value. Each step adds to the last value that the tile sent,
+  until the host echoes it or sends a different value. Thus a host that echoes late does not stall the level. An
+  echo can differ from the sent value by `SliderTile.echoTolerance`, which covers a host that reports whole percent.
+- phosphor-shell-control-center: a detail view gives the focus back to the control that had it. A key, such as
+  Escape, gives it back with its ring. A click gives it back with no ring, and the next Tab goes on from that
+  control. `DetailPanel.dismissed` gives the reason, and so does `QuickDetailFrame.backReason` of
+  phosphor-shell-bar. The reason comes from the key or the click on the back button, not from the focus of the
+  button. The body and the details button of a tile are each a Control, so each knows the reason of its focus. The
+  back button of `DetailPanel` shows its focus with a ring outside it.
+- phosphor-shell-control-center, phosphor-shell-dashboard: the header buttons of the control center and the controls
+  of the stage inspector show their whole rings, and keep their places.
 - phosphor-theme: `AppearanceStore.contrast()` and `isLightGround()` give the checks of `ShellPalette` to QML.
 - phosphor-shell-picker: `AppearanceLibrary.notice` names the saved looks that were left out and the looks whose
   values were reset, and the copy of the file. The Appearance workspace shows the notices on their own line.

@@ -4,10 +4,16 @@
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import Phosphor.Theme
 import Phosphor.Widgets
 
-Item {
+// Two Tab stops side by side: the body of the tile and its details button.
+// Each is a Control, so it knows the reason of its focus and shows its ring
+// for the keyboard only. Neither holds the other, so Tab and Backtab move
+// between them. The focus of the tile goes to the part that had it last,
+// first the body.
+FocusScope {
     id: root
 
     property string iconName: ""
@@ -47,19 +53,9 @@ Item {
     implicitHeight: Math.max(Appearance.rowHeight, root.sublabel ? 57 : 43)
     opacity: root.available ? 1 : StateLayer.disabled_content
 
-    activeFocusOnTab: true
-    // An Item has no focus reason. A tap gives the tile no focus, so its
-    // focus comes from the keyboard: the FocusRing reads this.
-    readonly property bool visualFocus: activeFocus
-
-    Accessible.role: Accessible.Button
-    Accessible.name: root.label
-    Accessible.description: root.available ? root.sublabel : (root.sublabel.length > 0 ? qsTr("%1, unavailable").arg(root.sublabel) : qsTr("Unavailable"))
-    Accessible.onPressAction: root._activate()
-
-    Keys.onSpacePressed: event => root._activateFromKey(event)
-    Keys.onReturnPressed: event => root._activateFromKey(event)
-    Keys.onEnterPressed: event => root._activateFromKey(event)
+    // The part of the tile that has the keyboard focus, or null. The
+    // control center gives the focus back to it when a detail view closes.
+    readonly property Item keyboardFocusItem: body.visualFocus ? body : (chevron.visualFocus ? chevron : null)
 
     function _activate(): void {
         if (root.available)
@@ -75,6 +71,23 @@ Item {
         event.accepted = true;
     }
 
+    // The body of the tile: the Tab stop that toggles it. A tap gives it no
+    // focus. The focus of the scope goes to it first.
+    T.Control {
+        id: body
+        objectName: "tileBody"
+        anchors.fill: parent
+        focus: true
+        focusPolicy: Qt.TabFocus
+        Accessible.role: Accessible.Button
+        Accessible.name: root.label
+        Accessible.description: root.available ? root.sublabel : (root.sublabel.length > 0 ? qsTr("%1, unavailable").arg(root.sublabel) : qsTr("Unavailable"))
+        Accessible.onPressAction: root._activate()
+        Keys.onSpacePressed: event => root._activateFromKey(event)
+        Keys.onReturnPressed: event => root._activateFromKey(event)
+        Keys.onEnterPressed: event => root._activateFromKey(event)
+    }
+
     Rectangle {
         anchors.fill: parent
         radius: Appearance.radius * 0.6
@@ -83,7 +96,7 @@ Item {
         border.color: Appearance.outline
         FocusRing {
             objectName: "tile-focus-ring"
-            control: root
+            control: body
             controlRadius: parent.radius
         }
     }
@@ -144,15 +157,15 @@ Item {
 
     // One continuous surface with a separate, full-height details target.
     // The divider is inset; the end cap has no second rounded background.
-    Item {
+    T.Control {
         id: chevron
+        objectName: "tileChevron"
         anchors.right: parent.right
         height: parent.height
         width: 44
         visible: root.hasDetail
-        activeFocusOnTab: true
-        // As for the tile: a tap gives no focus.
-        readonly property bool visualFocus: activeFocus
+        // As for the body: a Tab stop that a tap gives no focus.
+        focusPolicy: Qt.TabFocus
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("%1 details").arg(root.label)
         Accessible.onPressAction: root.detailRequested()
@@ -196,9 +209,16 @@ Item {
             id: detailsHover
             cursorShape: Qt.PointingHandCursor
         }
-        TapHandler {
-            gesturePolicy: TapHandler.ReleaseWithinBounds
-            onTapped: root.detailRequested()
+        // In an Item of its own. A pointer handler makes its parent accept
+        // every mouse button, and a Control accepts each press that it gets.
+        // A Control parent thus takes the grab of the press from the
+        // TapHandler, and the TapHandler gets no tap.
+        Item {
+            anchors.fill: parent
+            TapHandler {
+                gesturePolicy: TapHandler.ReleaseWithinBounds
+                onTapped: root.detailRequested()
+            }
         }
     }
 }

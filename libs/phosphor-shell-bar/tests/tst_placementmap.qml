@@ -6,8 +6,10 @@
 // Enter activates the selected cell without expanding the bar pane.
 
 import QtQuick
+import QtQuick.Controls
 import QtTest
 import Phosphor.Bar
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 import "../../../tests/qml/FocusChecks.js" as FocusChecks
@@ -559,6 +561,146 @@ TestCase {
             verify(ring.visible);
             verify(FocusChecks.ringInside(ring, view), "the ring of a title row is inside the clip of a pane of " + width + " px");
         }
+    }
+
+    Component {
+        id: paneWorkspacesComponent
+        QtObject {
+            property var model: [0, 1, 2].map(i => ({
+                        "name": "Desk " + i,
+                        "workspaceId": "desk-" + i,
+                        "isActive": i === 0
+                    }))
+            property string activeName: "Desk 0"
+            function switchTo(id) {
+            }
+        }
+    }
+    // The menu rows and the desktop choices of the pane are in lists that
+    // clip. Each list reaches one ring room past its rows, so the ring of a
+    // row shows whole. The rows keep the places of the content.
+    function test_theListsOfTheMapPaneShowTheWholeRingOfARow() {
+        const map = createTemporaryObject(paneMapComponent, testCase, {
+            "menuModel": [
+                {
+                    "kind": "mode",
+                    "id": "snapping",
+                    "name": "Snapping"
+                },
+                {
+                    "kind": "mode",
+                    "id": "tiling",
+                    "name": "Tiling"
+                }
+            ]
+        });
+        const workspaces = createTemporaryObject(paneWorkspacesComponent, testCase);
+        const pane = createTemporaryObject(mapPaneComponent, testCase, {
+            "map": map,
+            "workspaces": workspaces,
+            "width": 480,
+            "height": 640
+        });
+        waitForRendering(pane);
+        const view = findChild(pane, "map-pane-view");
+        const room = Design.Metrics.focusOffset;
+        const desktops = findChild(pane, "map-pane-desktops");
+        tryVerify(() => desktops.itemAtIndex(2) !== null);
+        const choiceAt = i => findChild(desktops.itemAtIndex(i), "desktop-choice");
+        for (const i of [0, 2]) {
+            const choice = choiceAt(i);
+            choice.forceActiveFocus(Qt.TabFocusReason);
+            const ring = findChild(choice, "desktop-choice-focus-ring");
+            verify(ring !== null && ring.visible, "a desktop choice shows keyboard focus");
+            verify(FocusChecks.ringInside(ring, desktops), "the ring of desktop choice " + i + " is inside the clip");
+        }
+        fuzzyCompare(choiceAt(0).mapToItem(view, 0, 0).x, room, 0.5);
+        const last = choiceAt(2);
+        fuzzyCompare(last.mapToItem(view, 0, 0).x + last.width, view.width - room, 0.5);
+        pane.menuFocused = true;
+        const menu = findChild(pane, "map-pane-menu");
+        tryVerify(() => menu.visible && menu.itemAtIndex(1) !== null);
+        waitForRendering(pane);
+        const rowAt = i => findChild(menu.itemAtIndex(i), "map-pane-menu-choice");
+        for (const i of [0, 1]) {
+            const row = rowAt(i);
+            row.forceActiveFocus(Qt.TabFocusReason);
+            const ring = findChild(row, "shell-button-focus-ring");
+            verify(ring.visible);
+            verify(FocusChecks.ringInside(ring, menu), "the ring of menu row " + i + " is inside the clip");
+        }
+        const first = rowAt(0).mapToItem(view, 0, 0);
+        fuzzyCompare(first.x, room, 0.5);
+        fuzzyCompare(rowAt(0).width, view.width - 2 * room, 0.5);
+    }
+    // The clips of the pane and of its menu reach one ring room past the
+    // content. Their scroll bars keep their places at the edge of the
+    // content.
+    function test_theScrollBarsOfTheMapPaneKeepTheirPlaces() {
+        const map = createTemporaryObject(paneMapComponent, testCase, {
+            "menuModel": [
+                {
+                    "kind": "mode",
+                    "id": "snapping",
+                    "name": "Snapping"
+                }
+            ]
+        });
+        const workspaces = createTemporaryObject(paneWorkspacesComponent, testCase);
+        const pane = createTemporaryObject(mapPaneComponent, testCase, {
+            "map": map,
+            "workspaces": workspaces,
+            "width": 480,
+            "height": 640
+        });
+        waitForRendering(pane);
+        const room = Design.Metrics.focusOffset;
+        const view = findChild(pane, "map-pane-view");
+        const viewBar = view.ScrollBar.vertical;
+        const v = viewBar.mapToItem(view, 0, 0);
+        fuzzyCompare(v.x + viewBar.width, view.width - room, 0.5);
+        fuzzyCompare(v.y, 0, 0.5);
+        fuzzyCompare(viewBar.height, view.height, 0.5);
+        pane.menuFocused = true;
+        const menu = findChild(pane, "map-pane-menu");
+        tryVerify(() => menu.visible);
+        waitForRendering(pane);
+        const menuBar = menu.ScrollBar.vertical;
+        const m = menuBar.mapToItem(menu, 0, 0);
+        fuzzyCompare(m.x + menuBar.width, menu.width - room, 0.5);
+        fuzzyCompare(m.y, room, 0.5);
+        fuzzyCompare(menuBar.height, menu.height - 2 * room, 0.5);
+        verify(menuBar.visible);
+        pane.menuFocused = false;
+        verify(!menuBar.visible, "the bar of the menu goes with the menu");
+    }
+    // Tab leaves the navigator and comes back to it, and then its cursor
+    // shows the ring: the window list is one Tab stop, not zero.
+    function test_tabComesBackToTheNavigatorWithItsRing() {
+        const map = createTemporaryObject(paneMapComponent, testCase);
+        const workspaces = createTemporaryObject(paneWorkspacesComponent, testCase);
+        const pane = createTemporaryObject(mapPaneComponent, testCase, {
+            "map": map,
+            "workspaces": workspaces,
+            "width": 700,
+            "height": 640
+        });
+        waitForRendering(pane);
+        const navigator = findChild(pane, "map-pane-navigator");
+        tryVerify(() => navigator.activeFocus);
+        const titles = findChild(pane, "windowTitles");
+        tryVerify(() => titles.itemAtIndex(0) !== null);
+        verify(!findChild(titles.itemAtIndex(0), "card-focus-ring").visible, "no ring when the pane opens");
+        keyClick(Qt.Key_Tab);
+        verify(!navigator.activeFocus, "Tab leaves the navigator");
+        let steps = 0;
+        while (!navigator.activeFocus && steps < 30) {
+            keyClick(Qt.Key_Tab);
+            ++steps;
+        }
+        verify(navigator.activeFocus, "Tab comes back to the navigator");
+        const selected = titles.itemAtIndex(navigator.selectedIndex);
+        verify(findChild(selected, "card-focus-ring").visible, "the cursor shows its ring after Tab");
     }
 
     function test_dropProxyRegistersAcrossSnappingTilingAndScrolling() {

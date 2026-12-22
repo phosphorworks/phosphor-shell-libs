@@ -14,6 +14,7 @@
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import Phosphor.Theme
 import Phosphor.Widgets
 
@@ -29,8 +30,10 @@ FocusScope {
     property bool open: false
 
     // The user asked to go back to the grid (back button, Escape, or a
-    // click on the scrim).
-    signal dismissed
+    // click on the scrim). `reason` is Qt.TabFocusReason after a key and
+    // Qt.OtherFocusReason after the pointer. The host gives the focus back
+    // with it.
+    signal dismissed(int reason)
 
     // Content goes here, so a caller's children land inside the panel body
     // rather than on top of the header.
@@ -112,7 +115,7 @@ FocusScope {
 
     Keys.onEscapePressed: event => {
         if (root.open) {
-            root.dismissed();
+            root.dismissed(Qt.TabFocusReason);
             event.accepted = true;
         }
     }
@@ -152,17 +155,23 @@ FocusScope {
                 Layout.fillWidth: true
                 spacing: Tokens.spacing_s
 
-                Item {
+                // A Control, so that it knows the reason of its focus: the
+                // ring shows for the keyboard only.
+                T.Control {
                     id: backButton
+                    objectName: "detailPanelBack"
 
                     implicitWidth: 28
                     implicitHeight: 28
 
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Back")
-                    Accessible.onPressAction: root.dismissed()
+                    Accessible.onPressAction: root.dismissed(Qt.OtherFocusReason)
 
-                    activeFocusOnTab: root.open
+                    // A key on the button closes the panel while the button
+                    // has the focus. Qt refuses to end the Tab stop of the
+                    // focus item, so it ends when the focus goes.
+                    focusPolicy: root.open || activeFocus ? Qt.TabFocus : Qt.NoFocus
                     Keys.onSpacePressed: event => backButton._activateFromKey(event)
                     Keys.onReturnPressed: event => backButton._activateFromKey(event)
                     Keys.onEnterPressed: event => backButton._activateFromKey(event)
@@ -171,7 +180,7 @@ FocusScope {
                         if (event.isAutoRepeat)
                             return;
                         backRipple.start(width / 2, height / 2);
-                        root.dismissed();
+                        root.dismissed(Qt.TabFocusReason);
                         // Accepted, so a handled activation does not also
                         // propagate to an ancestor Keys handler and fire a
                         // second time. Tile does the same.
@@ -196,8 +205,15 @@ FocusScope {
                         anchors.fill: parent
                         radius: width / 2
                         rippleColor: Appearance.text
-                        focused: backButton.activeFocus
-                        onTapped: root.dismissed()
+                        onTapped: root.dismissed(Qt.OtherFocusReason)
+                    }
+
+                    // The keyboard focus, outside the round button. The
+                    // margins of the panel leave room for it.
+                    FocusRing {
+                        objectName: "detail-back-focus-ring"
+                        control: backButton
+                        controlRadius: backButton.width / 2
                     }
                 }
 
