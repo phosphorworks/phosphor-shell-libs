@@ -17,6 +17,7 @@
 #include <QtTest>
 
 #include <cmath>
+#include <numbers>
 
 using namespace PhosphorTheme;
 
@@ -37,8 +38,8 @@ double contrast(const QColor& a, const QColor& b)
     return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
 }
 
-// CIELAB chroma (D65).
-double chroma(const QColor& c)
+// CIELAB a and b (D65).
+std::pair<double, double> labAb(const QColor& c)
 {
     const auto f = [](double v) {
         return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
@@ -52,7 +53,27 @@ double chroma(const QColor& c)
     const double fx = lab((0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047);
     const double fy = lab(0.2126729 * r + 0.7151522 * g + 0.0721750 * b);
     const double fz = lab((0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883);
-    return std::hypot(500.0 * (fx - fy), 200.0 * (fy - fz));
+    return {500.0 * (fx - fy), 200.0 * (fy - fz)};
+}
+
+// CIELAB chroma (D65).
+double chroma(const QColor& c)
+{
+    const auto [a, b] = labAb(c);
+    return std::hypot(a, b);
+}
+
+// CIELAB hue in degrees.
+double hue(const QColor& c)
+{
+    const auto [a, b] = labAb(c);
+    return std::atan2(b, a) * 180.0 / std::numbers::pi;
+}
+
+double hueDistance(double a, double b)
+{
+    const double d = std::fmod(std::abs(a - b), 360.0);
+    return std::min(d, 360.0 - d);
 }
 
 QJsonObject palettes()
@@ -113,6 +134,67 @@ private Q_SLOTS:
         QCOMPARE(black.luminance, 0.0);
         const auto vivid = WallpaperScheme::measure(filled({QColor(Qt::red), QColor(Qt::blue)}));
         QVERIFY(vivid.colorfulness > 100);
+    }
+
+    void measureGivesChromaAndTheDarkestAndLightestParts()
+    {
+        const auto gray = WallpaperScheme::measure(filled({QColor(0x30, 0x30, 0x30), QColor(0xd0, 0xd0, 0xd0)}));
+        QVERIFY(gray.chroma < 1e-4);
+        QVERIFY(std::abs(gray.luminanceLow - luminance(QColor(0x30, 0x30, 0x30))) < 1e-6);
+        QVERIFY(std::abs(gray.luminanceHigh - luminance(QColor(0xd0, 0xd0, 0xd0))) < 1e-6);
+        // A dark navy picture has little colorfulness, but its chroma shows
+        // its color.
+        const auto navy = WallpaperScheme::measure(filled({QColor(0x14, 0x1a, 0x26), QColor(0x23, 0x2a, 0x3a)}));
+        QVERIFY2(navy.colorfulness < 33, qPrintable(QString::number(navy.colorfulness)));
+        QVERIFY2(navy.chroma > 0.02 && navy.chroma < 0.035, qPrintable(QString::number(navy.chroma)));
+        // A lamp of 1.5 % in a dark room: the 99th percentile finds it, the mean
+        // does not.
+        QImage room(100, 100, QImage::Format_ARGB32);
+        room.fill(QColor(0x10, 0x10, 0x10));
+        QPainter(&room).fillRect(0, 0, 10, 15, Qt::white);
+        const auto lamp = WallpaperScheme::measure(room);
+        QVERIFY(lamp.luminance < 0.03);
+        QCOMPARE(lamp.luminanceHigh, 1.0);
+        QVERIFY(lamp.luminanceLow < 0.01);
+    }
+
+    // The f rule: neutral only for a gray picture, content for a muted
+    // picture that is not dark, tonal-spot for the others.
+    void autoChoosesTheTypeFromTheChroma_data()
+    {
+        QTest::addColumn<QImage>("image");
+        QTest::addColumn<QString>("type");
+        QTest::newRow("pure gray") << filled({QColor(0x30, 0x30, 0x30), QColor(0xd0, 0xd0, 0xd0)})
+                                   << QStringLiteral("neutral");
+        QTest::newRow("almost gray") << filled({QColor(0x40, 0x3e, 0x3c), QColor(0xc8, 0xc4, 0xc0)})
+                                     << QStringLiteral("neutral");
+        // Content would give a dark navy picture gray grounds: its neutral
+        // chroma is the chroma of the key color divided by 8.
+        QTest::newRow("navy") << filled({QColor(0x14, 0x1a, 0x26), QColor(0x23, 0x2a, 0x3a)})
+                              << QStringLiteral("tonal-spot");
+        QTest::newRow("colorful") << filled({QColor(0xe0, 0x40, 0x30), QColor(0x20, 0x80, 0xd0)})
+                                  << QStringLiteral("tonal-spot");
+    }
+
+    void autoChoosesTheTypeFromTheChroma()
+    {
+        QFETCH(QImage, image);
+        QFETCH(QString, type);
+        const auto traits = WallpaperScheme::measure(image);
+        QCOMPARE(WallpaperScheme::resolveType(QStringLiteral("auto"), traits.colorfulness, traits.chroma), type);
+        QCOMPARE(WallpaperScheme::resolveType(QStringLiteral("vibrant"), traits.colorfulness, traits.chroma),
+                 QStringLiteral("vibrant"));
+    }
+
+    void autoChromaThresholds()
+    {
+        QCOMPARE(WallpaperScheme::resolveType(QStringLiteral("auto"), 80, 0.0149), QStringLiteral("neutral"));
+        QCOMPARE(WallpaperScheme::resolveType(QStringLiteral("auto"), 80, 0.015), QStringLiteral("tonal-spot"));
+        QCOMPARE(WallpaperScheme::resolveType(QStringLiteral("auto"), 32.9, 0.035), QStringLiteral("content"));
+        QCOMPARE(WallpaperScheme::resolveType(QStringLiteral("auto"), 32.9, 0.0349), QStringLiteral("tonal-spot"));
+        QCOMPARE(WallpaperScheme::resolveType(QStringLiteral("auto"), 33.0, 0.05), QStringLiteral("tonal-spot"));
+        // An unknown chroma chooses from the colorfulness alone.
+        QCOMPARE(WallpaperScheme::resolveType(QStringLiteral("auto"), 20, -1), QStringLiteral("content"));
     }
 
     void autoChoosesTheTypeFromTheColorfulness_data()
@@ -219,6 +301,145 @@ private Q_SLOTS:
         // An unknown level and a gray change nothing.
         QCOMPARE(WallpaperScheme::tint(ground, QStringLiteral("loud")), ground);
         QCOMPARE(WallpaperScheme::tint(QColor(0x20, 0x20, 0x20), QStringLiteral("high")), QColor(0x20, 0x20, 0x20));
+    }
+
+    // With a key color, a ground takes its hue and its chroma: 12 at least,
+    // 30 at most, up to 0.85 (medium) or 1.0 (high) of the most that sRGB has
+    // at the lightness and hue of the ground.
+    void tintTakesTheHueAndTheChromaOfTheKeyColor_data()
+    {
+        QTest::addColumn<QColor>("ground");
+        QTest::addColumn<QColor>("source");
+        QTest::addColumn<double>("lowest");
+        QTest::addColumn<double>("highest");
+        // A muted key color: the floor of 12.
+        QTest::newRow("muted key") << QColor(QStringLiteral("#1b2022")) << QColor(QStringLiteral("#5a6670")) << 11.5
+                                   << 12.5;
+        // A key color of chroma 20 keeps it on a mid ground.
+        QTest::newRow("key of 20") << QColor(QStringLiteral("#5e5e5e")) << QColor(QStringLiteral("#827090")) << 19.0
+                                   << 21.0;
+        // A vivid key color stops at 30, or at the edge of sRGB.
+        QTest::newRow("vivid key") << QColor(QStringLiteral("#5e5e5e")) << QColor(QStringLiteral("#0050ff")) << 12.0
+                                   << 30.01;
+        QTest::newRow("vivid key, dark") << QColor(QStringLiteral("#0d1013")) << QColor(QStringLiteral("#0050ff"))
+                                         << 5.0 << 30.01;
+    }
+
+    void tintTakesTheHueAndTheChromaOfTheKeyColor()
+    {
+        QFETCH(QColor, ground);
+        QFETCH(QColor, source);
+        QFETCH(double, lowest);
+        QFETCH(double, highest);
+        const QColor medium = WallpaperScheme::tint(ground, QStringLiteral("medium"), source);
+        const QColor high = WallpaperScheme::tint(ground, QStringLiteral("high"), source);
+        QVERIFY2(chroma(medium) >= lowest && chroma(medium) <= highest,
+                 qPrintable(QStringLiteral("%1: %2").arg(medium.name()).arg(chroma(medium))));
+        QVERIFY(chroma(high) >= chroma(medium) - 0.75);
+        QVERIFY(chroma(high) <= 30.75);
+        for (const QColor& tinted : {medium, high}) {
+            QVERIFY2(hueDistance(hue(tinted), hue(source)) < 8,
+                     qPrintable(QStringLiteral("%1 vs %2").arg(hue(tinted)).arg(hue(source))));
+            QVERIFY(std::abs(luminance(tinted) - luminance(ground)) <= 0.0025 + 0.01 * luminance(ground));
+        }
+        // "off" makes it gray, "low" keeps it.
+        QVERIFY(chroma(WallpaperScheme::tint(ground, QStringLiteral("off"), source)) < 1.5);
+        QCOMPARE(WallpaperScheme::tint(ground, QStringLiteral("low"), source), ground);
+        // A ground that has more chroma keeps it.
+        const QColor rich(QStringLiteral("#6a3d8f"));
+        QCOMPARE(WallpaperScheme::tint(rich, QStringLiteral("medium"), QColor(QStringLiteral("#5a6670"))), rich);
+    }
+
+    // Glass that knows the worst backdrop lets the mean backdrop show
+    // through, as far as the text and the muted text keep 4.7 to 1 over the
+    // worst.
+    void openGlassKeepsTheTextOverTheWorstBackdrop_data()
+    {
+        QTest::addColumn<QColor>("surface");
+        QTest::addColumn<QColor>("text");
+        QTest::addColumn<QColor>("muted");
+        QTest::addColumn<double>("mean");
+        QTest::addColumn<double>("worst");
+        QTest::addColumn<double>("share");
+        const QColor darkSurface(QStringLiteral("#252b2d"));
+        const QColor darkText(QStringLiteral("#dee3e6"));
+        const QColor darkMuted(QStringLiteral("#bfc8cb"));
+        const QColor lightSurface(QStringLiteral("#f5fafc"));
+        const QColor lightText(QStringLiteral("#171d1e"));
+        const QColor lightMuted(QStringLiteral("#3f484b"));
+        QTest::newRow("dark, a lamp") << darkSurface << darkText << darkMuted << 0.25 << 0.72 << 0.6;
+        QTest::newRow("dark, even") << darkSurface << darkText << darkMuted << 0.05 << 0.08 << 0.6;
+        QTest::newRow("dark, white") << darkSurface << darkText << darkMuted << 0.9 << 1.0 << 0.6;
+        QTest::newRow("light, a shadow") << lightSurface << lightText << lightMuted << 0.5 << 0.007 << 0.12;
+        QTest::newRow("light, even") << lightSurface << lightText << lightMuted << 0.85 << 0.7 << 0.12;
+        QTest::newRow("light, black") << lightSurface << lightText << lightMuted << 0.01 << 0.0 << 0.12;
+    }
+
+    void openGlassKeepsTheTextOverTheWorstBackdrop()
+    {
+        QFETCH(QColor, surface);
+        QFETCH(QColor, text);
+        QFETCH(QColor, muted);
+        QFETCH(double, mean);
+        QFETCH(double, worst);
+        QFETCH(double, share);
+        const double opacity = 0.78;
+        const auto gamma = [](double v) {
+            return v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1.0 / 2.4) - 0.055;
+        };
+        const QColor glass = WallpaperScheme::openGlassSurface(surface, opacity, mean, worst, text, muted, share);
+        QVERIFY(glass.alphaF() >= float(opacity) - 0.001f);
+        const auto shown = [&glass](double w) {
+            const double a = glass.alphaF();
+            return QColor::fromRgbF(float(a * glass.redF() + (1 - a) * w), float(a * glass.greenF() + (1 - a) * w),
+                                    float(a * glass.blueF() + (1 - a) * w));
+        };
+        const QColor overWorst = shown(gamma(worst));
+        QVERIFY2(contrast(text, overWorst) >= 4.69, qPrintable(QString::number(contrast(text, overWorst))));
+        QVERIFY2(contrast(muted, overWorst) >= 4.69, qPrintable(QString::number(contrast(muted, overWorst))));
+        // Even, the glass moves toward the mean backdrop.
+        if (QString::fromLatin1(QTest::currentDataTag()).endsWith(QLatin1String("even"))) {
+            const double opaque = luminance(surface);
+            const double seen = luminance(shown(gamma(mean)));
+            QVERIFY2(mean > opaque ? seen > opaque * 1.05 : seen < opaque * 0.995,
+                     qPrintable(QStringLiteral("%1 vs %2").arg(seen).arg(opaque)));
+        }
+        // Without the worst backdrop, it is the glass that keeps the lightness.
+        QCOMPARE(WallpaperScheme::openGlassSurface(surface, opacity, mean, -1, text, muted, share),
+                 WallpaperScheme::glassSurface(surface, opacity, mean));
+    }
+
+    // Thin glass over a dark wallpaper with a white part: no share keeps the
+    // text, so the glass becomes more opaque until it does.
+    void openGlassBecomesOpaqueWhenNoShareIsEnough()
+    {
+        const QColor surface(QStringLiteral("#252b2d"));
+        const QColor text(QStringLiteral("#dee3e6"));
+        const QColor muted(QStringLiteral("#bfc8cb"));
+        const QColor glass = WallpaperScheme::openGlassSurface(surface, 0.5, 0.02, 1.0, text, muted, 0.6);
+        QVERIFY2(glass.alphaF() > 0.5f, qPrintable(QString::number(glass.alphaF())));
+        const double a = glass.alphaF();
+        const QColor shown = QColor::fromRgbF(float(a * glass.redF() + (1 - a)), float(a * glass.greenF() + (1 - a)),
+                                              float(a * glass.blueF() + (1 - a)));
+        QVERIFY2(contrast(text, shown) >= 4.5, qPrintable(QString::number(contrast(text, shown))));
+        QVERIFY2(contrast(muted, shown) >= 4.5, qPrintable(QString::number(contrast(muted, shown))));
+    }
+
+    // A wallpaper whose mean is beyond its lightest part (99.5 % black, 0.5 %
+    // white): the glass keeps the text over the mean too.
+    void openGlassChecksTheMeanWhenItIsWorse()
+    {
+        const QColor surface(QStringLiteral("#f5fafc"));
+        const QColor text(QStringLiteral("#171d1e"));
+        const QColor muted(QStringLiteral("#3f484b"));
+        // Light mode: the darkest part is 0.3, but the mean is 0.05.
+        const QColor glass = WallpaperScheme::openGlassSurface(surface, 0.5, 0.05, 0.3, text, muted, 0.12);
+        const double a = glass.alphaF();
+        const double w = 1.055 * std::pow(0.05, 1.0 / 2.4) - 0.055;
+        const QColor shown =
+            QColor::fromRgbF(float(a * glass.redF() + (1 - a) * w), float(a * glass.greenF() + (1 - a) * w),
+                             float(a * glass.blueF() + (1 - a) * w));
+        QVERIFY2(contrast(muted, shown) >= 4.5, qPrintable(QString::number(contrast(muted, shown))));
     }
 
     // Glass over a white and over a black wallpaper shows the lightness of the

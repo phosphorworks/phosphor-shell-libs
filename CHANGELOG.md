@@ -14,15 +14,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - phosphor-theme: `AppearanceStore.roles` is the one source of the shell colors: the roles of Material and the four
   stops of the spectrum. A host gives it to Phosphor.Design's `Theme.palette`, and `Appearance` and `Theme` read the
-  same roles. `AppearanceStore.backdropLuminance` is the mean luminance of the wallpaper.
+  same roles. `AppearanceStore.backdropLuminance` is the mean luminance of the wallpaper, and
+  `backdropLuminanceLow` and `backdropLuminanceHigh` are the luminance of its darkest and its lightest part (the 1st
+  and the 99th percentile). `ThemeSync` gives the three values to Phosphor.Design's `Theme`.
 - phosphor-theme: the wallpaper palette comes from matugen. The new settings `wallpaperScheme` (default `auto`) and
   `surfaceTint` (`off`, `low`, `medium` (the default), `high`) choose the scheme type and the tint of the grounds.
-  `auto` chooses `neutral`, `content` or `tonal-spot` from the colorfulness of the wallpaper. The tint changes the
-  chroma of a ground and keeps its tone, so every contrast stays. `WallpaperScheme` has these functions.
+  `auto` chooses `neutral` only for a gray wallpaper (a mean OKLab chroma below 0.015), `content` for a muted
+  wallpaper with color (a colorfulness below 33 and a chroma of 0.035 or more), and `tonal-spot` for the others. A
+  dark wallpaper with a little color is `tonal-spot`, because `content` gives it gray grounds. The tint gives each
+  ground the hue of the key color and its chroma (12 to 30 in CIELAB), up to a share of the most that sRGB has, and
+  keeps the tone, so every contrast stays. A neutral or a monochrome scheme keeps its gray grounds. `WallpaperScheme`
+  has these functions, and `measure()` gives the chroma and the two percentiles.
 - phosphor-theme: `MatugenRunner.type` sets the scheme type, and `schemeReady` gives both modes.
 - phosphor-theme: `Appearance.glassSurface` is the color of a translucent surface. Its lightness moves for the
-  wallpaper behind it, so text keeps its contrast. `Appearance.danger`, `success` and `warning` are the status
-  colors.
+  wallpaper behind it, so text keeps its contrast. The glass of the wallpaper palette has an opacity of 0.78 and lets
+  the wallpaper show through: its gray moves toward the wallpaper, at most 0.6 of the way in the dark mode and 0.12 in
+  the light mode, while the text and the muted text keep 4.7:1 over the lightest part (dark mode) or the darkest part
+  (light mode) of the wallpaper, or over its mean when that is worse (`WallpaperScheme::openGlassSurface()`). When no
+  share passes, the glass becomes more opaque. Until the two parts are known, the opacity stays 0.95 (0.96 in the
+  light mode). `Appearance.danger`, `success` and `warning` are the status colors.
 - phosphor-shell-picker: `AppearanceLibrary` measures the wallpaper and runs matugen for the wallpaper palette. The
   Style page has the scheme type, the surface tint and a "follow the theme" focus choice.
 - phosphor-theme: `Appearance.wallpaperStops()` and `Appearance.primaryWallpaper` give the colors that the shell takes
@@ -98,7 +108,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   accent is the primary role of the palette. A settings file, a preset or a saved look with `accentIndex` upgrades
   when it loads, and the old default keeps its look.
 - phosphor-theme: `ShellPalette` is a view of the roles, with the grounds that Phosphor.Design gives them. In the
-  light mode a card is lighter than its window.
+  light mode a card is lighter than its window. In the dark mode each ground reads the role one step lighter than its
+  name: the surface is `surface_container_high`, the card `surface_container_highest` and the recess
+  `surface_container_low`. The built-in palettes and the roles that a library palette leaves out move with them, so
+  that their colors stay the same.
 - phosphor-shell-picker: `RetintController` no longer strips the brand stops. A palette without stops gets the
   stops of its own roles.
 - The surfaces show errors, attention, caps lock and battery states in `Appearance.danger`, `warning` and

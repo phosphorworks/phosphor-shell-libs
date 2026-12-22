@@ -85,6 +85,19 @@ TestCase {
         compare(c.padding, 16, "default padding 16");
     }
 
+    // A card without a tint has the window ground of the shell: in the dark
+    // mode one role lighter than surface_container, as the grounds of the
+    // shell are.
+    function test_card_ground_is_the_window_ground() {
+        const c = createTemporaryObject(cardComp, testCase, {
+            "elevation": 0
+        });
+        verify(c);
+        compare(Qt.colorEqual(c._tintedSurface, Appearance.light ? Theme.surface_container : Theme.surface_container_high), true);
+        if (!Appearance.light)
+            compare(Qt.colorEqual(c._tintedSurface, Appearance.surface), true, "the window ground of the shell");
+    }
+
     function test_slider_ratio_clamps() {
         const s = createTemporaryObject(sliderComp, testCase, {
             "from": 0,

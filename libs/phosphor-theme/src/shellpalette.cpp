@@ -133,15 +133,17 @@ QVariantMap rolesFromBase(const Base& b, bool light)
         r[QStringLiteral("surface_container_highest")] = blend(b.surface, b.text, 0.11);
         r[QStringLiteral("surface_variant")] = blend(b.surface, b.text, 0.14);
     } else {
+        // Each ground of the dark mode reads the role one step lighter
+        // than its name: the surface is surface_container_high.
         r[QStringLiteral("surface_container_lowest")] = blend(b.recess, black, 0.35);
         r[QStringLiteral("background")] = b.recess;
         r[QStringLiteral("surface")] = b.recess;
         r[QStringLiteral("surface_dim")] = b.recess;
-        r[QStringLiteral("surface_container_low")] = blend(b.recess, b.surface, 0.5);
-        r[QStringLiteral("surface_container")] = b.surface;
-        r[QStringLiteral("surface_container_high")] = b.card;
-        r[QStringLiteral("surface_container_highest")] = blend(b.card, b.text, 0.07);
-        r[QStringLiteral("surface_bright")] = blend(b.card, b.text, 0.1);
+        r[QStringLiteral("surface_container_low")] = b.recess;
+        r[QStringLiteral("surface_container")] = blend(b.recess, b.surface, 0.5);
+        r[QStringLiteral("surface_container_high")] = b.surface;
+        r[QStringLiteral("surface_container_highest")] = b.card;
+        r[QStringLiteral("surface_bright")] = blend(b.card, b.text, 0.07);
         r[QStringLiteral("surface_variant")] = blend(b.card, b.text, 0.14);
     }
     r[QStringLiteral("on_surface")] = b.text;
@@ -210,16 +212,25 @@ void completeLibraryRoles(QVariantMap& r)
                          : (light ? QColor(0x1d, 0x1b, 0x20) : QColor(0xe6, 0xe1, 0xe5)));
     const QColor text = roleColor(r, QStringLiteral("on_surface"));
     // The same steps toward the text as the grounds of a built-in palette. In
-    // the dark mode the container is the surface of the shell: it is the
-    // surface of the palette, as the user wrote it.
-    fill("surface_container", light ? blend(surface, text, 0.05) : surface);
-    fill("surface_container_high", blend(surface, text, 0.08));
-    fill("surface_container_highest", blend(surface, text, 0.11));
+    // the dark mode surface_container_high is the surface of the shell: it is
+    // the surface of the palette, as the user wrote it.
+    const QColor background = roleColor(r, QStringLiteral("background"));
+    if (light) {
+        fill("surface_container", blend(surface, text, 0.05));
+        fill("surface_container_high", blend(surface, text, 0.08));
+        fill("surface_container_highest", blend(surface, text, 0.11));
+        fill("surface_bright", surface);
+        fill("surface_container_lowest", blend(surface, QColor(Qt::white), 0.65));
+        fill("surface_container_low", blend(background, surface, 0.5));
+    } else {
+        fill("surface_container_low", background);
+        fill("surface_container", blend(background, surface, 0.5));
+        fill("surface_container_high", surface);
+        fill("surface_container_highest", blend(surface, text, 0.08));
+        fill("surface_bright", blend(surface, text, 0.11));
+        fill("surface_container_lowest", blend(surface, QColor(Qt::black), 0.35));
+    }
     fill("surface_variant", blend(surface, text, 0.14));
-    fill("surface_bright", light ? surface : blend(surface, text, 0.1));
-    fill("surface_container_lowest",
-         light ? blend(surface, QColor(Qt::white), 0.65) : blend(surface, QColor(Qt::black), 0.35));
-    fill("surface_container_low", blend(roleColor(r, QStringLiteral("background")), surface, 0.5));
     fill("surface_dim", light ? blend(surface, text, 0.04) : roleColor(r, QStringLiteral("background")));
     fill("on_surface_variant", blend(text, surface, 0.3));
     // The text of a palette stays readable on its grounds. A color that
@@ -405,18 +416,30 @@ QVariantMap ShellPalette::roles(const QVariantMap& settings)
     return r;
 }
 
+namespace {
+// The mode of the roles, as Phosphor.Design's Theme.dark reads it: the
+// "dark" key, else the luminance of the background.
+bool darkRoles(const QVariantMap& roles)
+{
+    if (roles.contains(QStringLiteral("dark"))) {
+        return roles.value(QStringLiteral("dark")).toBool();
+    }
+    const QColor background = firstRole(roles, {"background", "surface"});
+    return !background.isValid() || luminance(background) < 0.5;
+}
+} // namespace
+
 ShellPalette ShellPalette::fromRoles(const QVariantMap& roles, const QString& palette, const QString& material)
 {
     // fromRoles() knows no wallpaper: its glass is the surface at the opacity.
     ShellPalette p;
-    const QColor background = firstRole(roles, {"background", "surface"});
-    const bool dark = !background.isValid() || luminance(background) < 0.5;
+    const bool dark = darkRoles(roles);
     // The same roles as the grounds of Phosphor.Design's Theme: surface,
     // card and desktop (here the recess).
     if (dark) {
-        p.surface = firstRole(roles, {"surface_container", "surface"});
-        p.card = firstRole(roles, {"surface_container_high", "surface_container"});
-        p.recess = firstRole(roles, {"background", "surface"});
+        p.surface = firstRole(roles, {"surface_container_high", "surface_container", "surface"});
+        p.card = firstRole(roles, {"surface_container_highest", "surface_container_high", "surface_container"});
+        p.recess = firstRole(roles, {"surface_container_low", "background", "surface"});
     } else {
         p.surface = firstRole(roles, {"surface", "background"});
         p.card = firstRole(roles, {"surface_container_lowest", "surface"});
@@ -439,7 +462,9 @@ ShellPalette ShellPalette::fromRoles(const QVariantMap& roles, const QString& pa
     }
     const bool light = material == QLatin1String("light");
     if (palette == QLatin1String("wallpaper")) {
-        p.opacity = material == QLatin1String("solid") ? 1.0 : light ? 0.96 : 0.95;
+        // The glass lets the wallpaper show through: fromSettings() keeps
+        // the text readable over it.
+        p.opacity = material == QLatin1String("solid") ? 1.0 : 0.78;
     } else {
         p.opacity = light                        ? 0.93
             : material == QLatin1String("glass") ? (palette == QLatin1String("spectrum") ? 0.95 : 0.93)
@@ -459,8 +484,22 @@ ShellPalette ShellPalette::fromSettings(const QVariantMap& settings, const QVari
 {
     ShellPalette p = fromRoles(roles, settings.value(QStringLiteral("palette")).toString(),
                                settings.value(QStringLiteral("material")).toString());
-    // A translucent surface keeps its lightness over the wallpaper.
-    p.glass = WallpaperScheme::glassSurface(p.surface, p.opacity, WallpaperScheme::backdropLuminance(settings));
+    // A translucent surface keeps its lightness over the wallpaper. It
+    // moves toward the wallpaper as far as the text stays readable over the
+    // lightest (dark mode) or the darkest (light mode) part of it. The mode
+    // is the mode of the roles, as Phosphor.Design's Theme.dark reads it, so
+    // that the two give the same glass.
+    const bool light = !darkRoles(roles);
+    const double worst =
+        light ? WallpaperScheme::backdropLuminanceLow(settings) : WallpaperScheme::backdropLuminanceHigh(settings);
+    if (worst < 0 && settings.value(QStringLiteral("palette")).toString() == QLatin1String("wallpaper")
+        && p.opacity < 1) {
+        // Until the darkest and the lightest part are known, the glass of
+        // the wallpaper palette lets less of the wallpaper through.
+        p.opacity = light ? 0.96 : 0.95;
+    }
+    p.glass = WallpaperScheme::openGlassSurface(p.surface, p.opacity, WallpaperScheme::backdropLuminance(settings),
+                                                worst, p.text, p.muted, light ? 0.12 : 0.6);
     return p;
 }
 
