@@ -104,15 +104,15 @@ QVariantMap ThemePresets::lightPalette()
         // Format 2: the desktop is surface_dim, the sidebar
         // surface_container_high, the window surface_container, the card
         // surface, the field surface_container_highest and the track
-        // surface_variant. Each ground keeps the color that it had in
-        // format 1.
+        // surface_variant. Each ground in front is lighter, and the error,
+        // the success and the warning keep 4.5:1 on the window and the card.
         {TokenNames::Surface, "#FFFFFF"},
         {TokenNames::SurfaceDim, "#CBD5F0"},
         {TokenNames::SurfaceBright, "#FFFFFF"},
         {TokenNames::SurfaceContainerLowest, "#FFFFFF"},
         {TokenNames::SurfaceContainerLow, "#F7F9FF"},
         {TokenNames::SurfaceContainer, "#EEF3FF"},
-        {TokenNames::SurfaceContainerHigh, "#F2F6FF"},
+        {TokenNames::SurfaceContainerHigh, "#DCE4F8"},
         {TokenNames::SurfaceContainerHighest, "#E8EEFF"},
         {TokenNames::SurfaceVariant, "#CBD5F0"},
         {TokenNames::OnSurface, "#0B1730"},
@@ -147,7 +147,7 @@ QVariantMap ThemePresets::lightPalette()
         {TokenNames::TertiaryFixedDim, "#89CEFF"},
         {TokenNames::OnTertiaryFixed, "#001E2F"},
         {TokenNames::OnTertiaryFixedVariant, "#004C6E"},
-        {TokenNames::Error, "#E11D48"},
+        {TokenNames::Error, "#D80941"},
         {TokenNames::OnError, "#FFFFFF"},
         {TokenNames::ErrorContainer, "#FFE4E6"},
         {TokenNames::OnErrorContainer, "#881337"},
@@ -156,9 +156,9 @@ QVariantMap ThemePresets::lightPalette()
         {TokenNames::Shadow, "#000000"},
         {TokenNames::Scrim, "#000000"},
         {TokenNames::SourceColor, "#3B82F6"},
-        {TokenNames::Success, "#059669"},
+        {TokenNames::Success, "#047D57"},
         {TokenNames::SuccessBright, "#10B981"},
-        {TokenNames::Warning, "#D97706"},
+        {TokenNames::Warning, "#A75A04"},
         {TokenNames::WarningBright, "#F59E0B"},
         {TokenNames::ErrorBright, "#F43F5E"},
         {TokenNames::Info, "#0284C7"},

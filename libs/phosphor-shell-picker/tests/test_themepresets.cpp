@@ -106,11 +106,41 @@ private Q_SLOTS:
             return light.value(QString::fromLatin1(role)).value<QColor>().name();
         };
         QCOMPARE(hex(TokenNames::SurfaceDim), QStringLiteral("#cbd5f0"));
-        QCOMPARE(hex(TokenNames::SurfaceContainerHigh), QStringLiteral("#f2f6ff"));
+        QCOMPARE(hex(TokenNames::SurfaceContainerHigh), QStringLiteral("#dce4f8"));
         QCOMPARE(hex(TokenNames::SurfaceContainer), QStringLiteral("#eef3ff"));
         QCOMPARE(hex(TokenNames::Surface), QStringLiteral("#ffffff"));
         QCOMPARE(hex(TokenNames::SurfaceContainerHighest), QStringLiteral("#e8eeff"));
         QCOMPARE(hex(TokenNames::SurfaceVariant), QStringLiteral("#cbd5f0"));
+    }
+
+    // Each ground in front is lighter: desktop, sidebar, window, card.
+    void lightPaletteKeepsTheGroundOrder()
+    {
+        const QVariantMap light = ThemePresets::lightPalette();
+        const auto lum = [&light](const char* role) {
+            return PhosphorTheme::ShellPalette::contrast(light.value(QString::fromLatin1(role)).value<QColor>(),
+                                                         QColor(Qt::black));
+        };
+        QVERIFY(lum(TokenNames::SurfaceDim) < lum(TokenNames::SurfaceContainerHigh));
+        QVERIFY(lum(TokenNames::SurfaceContainerHigh) < lum(TokenNames::SurfaceContainer));
+        QVERIFY(lum(TokenNames::SurfaceContainer) < lum(TokenNames::Surface));
+    }
+
+    // Appearance shows the error, the success and the warning of a palette as they are, and a
+    // status color is text: 4.5 to 1 on the window and the card.
+    void lightPaletteStatusColorsAreReadable()
+    {
+        const QVariantMap light = ThemePresets::lightPalette();
+        const QColor window = light.value(QString::fromLatin1(TokenNames::SurfaceContainer)).value<QColor>();
+        const QColor card = light.value(QString::fromLatin1(TokenNames::Surface)).value<QColor>();
+        for (const char* role : {TokenNames::Error, TokenNames::Success, TokenNames::Warning}) {
+            const QColor color = light.value(QString::fromLatin1(role)).value<QColor>();
+            for (const QColor& ground : {window, card})
+                QVERIFY2(PhosphorTheme::ShellPalette::contrast(color, ground) >= 4.5,
+                         qPrintable(QStringLiteral("%1 on %2: %3")
+                                        .arg(QLatin1String(role), ground.name())
+                                        .arg(PhosphorTheme::ShellPalette::contrast(color, ground))));
+        }
     }
 
     // A palette file without a "format" of 2 or more has the light grounds of
