@@ -95,6 +95,10 @@ class PHOSPHORSHELL_EXPORT PlacementMapScreen : public QObject
     Q_PROPERTY(int desktopCount READ desktopCount NOTIFY desktopCountChanged)
     Q_PROPERTY(int currentDesktop READ currentDesktop NOTIFY currentDesktopChanged)
     Q_PROPERTY(bool urgent READ isUrgent NOTIFY urgentChanged)
+    /// The desktop of this map has a window. On a map of another desktop, a
+    /// floating window counts too, and `windows` does not have it. The live
+    /// map of the current desktop knows only the windows of its layout.
+    Q_PROPERTY(bool occupied READ isOccupied NOTIFY occupiedChanged)
     Q_PROPERTY(QVariantList menuModel READ menuModel NOTIFY menuModelChanged)
     Q_PROPERTY(bool layoutsAvailable READ layoutsAvailable NOTIFY layoutsAvailableChanged)
     Q_PROPERTY(int pinnedDesktop READ pinnedDesktop CONSTANT)
@@ -138,6 +142,7 @@ public:
     [[nodiscard]] int desktopCount() const;
     [[nodiscard]] int currentDesktop() const;
     [[nodiscard]] bool isUrgent() const;
+    [[nodiscard]] bool isOccupied() const;
     [[nodiscard]] QVariantList menuModel() const;
 
     /// The cell's rect in this screen's logical coordinates, origin at its
@@ -242,6 +247,7 @@ Q_SIGNALS:
     void desktopCountChanged();
     void currentDesktopChanged();
     void urgentChanged();
+    void occupiedChanged();
     void menuModelChanged();
     /// Coalesced: once per event-loop turn after any of the above.
     void changed();
@@ -365,6 +371,9 @@ private:
     int m_desktopCount = 0;
     int m_currentDesktop = -1;
     bool m_urgent = false;
+    bool m_occupied = false;
+    // A pinned desktop: whether the daemon knows a window on it, also one that floats.
+    bool m_pinnedHasWindow = false;
     QVariantList m_menu;
 
     QTimer m_coalesce;

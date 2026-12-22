@@ -99,5 +99,7 @@ set_tests_properties(test_phosphor_shell_bar PROPERTIES
     # isolation call, which only supplies its 120s default when no TIMEOUT
     # is set yet — last write wins.
     LABELS "phosphorshellbar"
-    TIMEOUT 30
+    # The suite has the tests of the whole bar and needs about 20 s on an idle
+    # machine, so the limit leaves room for a machine that is busy.
+    TIMEOUT 90
 )

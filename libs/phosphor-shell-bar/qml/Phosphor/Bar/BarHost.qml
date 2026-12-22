@@ -155,7 +155,7 @@ PanelWindow {
     // The region that hides this widget, or null.
     function _hidingRegion(id: string): BarRegion {
         for (const region of [leftSlot, centerSlot, rightSlot]) {
-            if (region.hiddenIds.indexOf(id) >= 0)
+            if (region.menuIds.includes(id))
                 return region;
         }
         return null;
@@ -250,6 +250,8 @@ PanelWindow {
         return panel.drawerId === "" || panel.drawerContent === null ? 0 : panel.drawerTransient ? 1 : 2;
     }
     readonly property bool _shellBodyOpen: panel._bodyKind !== 0
+    // Read by BarTip.
+    readonly property bool barBodyOpen: panel._bodyKind === 2
     // The bar draws the body that shows now.
     readonly property bool _bodyOpenHere: panel._bodyKind === 2 || (panel._bodyKind === 1 && !panel._apartReady)
     // The user opened the last body, so the band stays raised until it has closed.
@@ -286,6 +288,18 @@ PanelWindow {
         target: panel._cellFor("clock")?.widget ?? null
         property: "expanded"
         value: panel._activePanelId === "clock"
+        when: target !== null && target.expanded !== undefined
+    }
+    Binding {
+        target: panel._cellFor("launcher")?.widget ?? null
+        property: "expanded"
+        value: panel._activePanelId === "launcher"
+        when: target !== null && target.expanded !== undefined
+    }
+    Binding {
+        target: panel._cellFor("media")?.widget ?? null
+        property: "expanded"
+        value: panel._activePanelId === "media"
         when: target !== null && target.expanded !== undefined
     }
     Binding {
@@ -475,21 +489,13 @@ PanelWindow {
     readonly property var placementMap: panel.screen ? PlacementMap.forScreen(panel.screen.name) : null
     readonly property Item _anchorCell: panel._cellFor(panel._paneAnchorEff)
 
+    // Reads the place of an item and of each item around it, so that a binding runs again when one of
+    // them moves. The item can be deep inside a widget, such as an icon of the tray.
     function _trackCell(c: Item): void {
         void panel.width;
-        void leftSlot.x;
-        void leftSlot.width;
-        void centerSlot.x;
-        void centerSlot.width;
-        void rightSlot.x;
-        void rightSlot.width;
-        if (!c)
-            return;
-        void c.x;
-        void c.width;
-        if (c.parent) {
-            void c.parent.x;
-            void c.parent.width;
+        for (let item = c; item && item !== shellBody; item = item.parent) {
+            void item.x;
+            void item.width;
         }
     }
 
@@ -688,6 +694,8 @@ PanelWindow {
         const y = Appearance.bottom ? b.y - gap - h : b.y + b.height + gap;
         return Qt.rect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
     }
+    // An open drawer goes with its chip when the other widgets move it.
+    on_DrawerScreenRectChanged: Qt.callLater(shellBody.follow)
 
     // Input region (replaces PanelWindow's interactiveThickness band directly):
     // - Closed, or a transient panel on its own surface: only the bar band
@@ -758,6 +766,16 @@ PanelWindow {
         surfacePath: "shell.phosphor.bar"
     }
 
+    BarParts {
+        id: barParts
+
+        width: shellBody.bar.width
+        leftNeed: leftSlot.neededWidth
+        leftWidth: leftSlot.width
+        centerWidth: centerSlot.width
+        rightKept: rightSlot.keptWidth
+    }
+
     // ─── Unified ShellBody (Bar + One Drawer) ───────────────────────────
     Design.ShellBody {
         id: shellBody
@@ -778,14 +796,16 @@ PanelWindow {
                 id: leftSlot
 
                 anchors.left: parent.left
-                anchors.leftMargin: Design.Metrics.space8
+                anchors.leftMargin: barParts.margin
                 anchors.verticalCenter: parent.verticalCenter
-                maximumWidth: Math.max(0, (parent.width - centerSlot.width) / 2 - Design.Metrics.space16)
+                maximumWidth: barParts.leftRoom
                 groups: panel.leftGroups
                 registry: panel._barRegistry
+                dropIds: ["focusedapp"]
                 screenWidth: panel.width
                 screenName: panel.screen ? panel.screen.name : ""
                 narrow: panel.narrow
+                raised: panel.raised
                 overflowOpen: panel._overflowOpen && panel._overflowRegion === leftSlot
                 onMenuIdsChanged: panel._closeEmptyOverflow(leftSlot)
                 onOverflowRequested: panel._toggleOverflow(leftSlot)
@@ -793,14 +813,16 @@ PanelWindow {
             BarRegion {
                 id: centerSlot
 
-                anchors.horizontalCenter: parent.horizontalCenter
+                x: barParts.centerX
                 anchors.verticalCenter: parent.verticalCenter
                 maximumWidth: Math.max(0, parent.width * 0.34)
                 groups: panel.centerGroups
                 registry: panel._barRegistry
+                dropIds: ["focusedapp"]
                 screenWidth: panel.width
                 screenName: panel.screen ? panel.screen.name : ""
                 narrow: panel.narrow
+                raised: panel.raised
                 overflowOpen: panel._overflowOpen && panel._overflowRegion === centerSlot
                 onMenuIdsChanged: panel._closeEmptyOverflow(centerSlot)
                 onOverflowRequested: panel._toggleOverflow(centerSlot)
@@ -809,15 +831,18 @@ PanelWindow {
                 id: rightSlot
 
                 anchors.right: parent.right
-                anchors.rightMargin: Design.Metrics.space8
+                anchors.rightMargin: barParts.margin
                 anchors.verticalCenter: parent.verticalCenter
-                maximumWidth: Math.max(0, (parent.width - centerSlot.width) / 2 - Design.Metrics.space16)
+                maximumWidth: barParts.rightRoom
                 groups: panel.rightGroups
                 registry: panel._barRegistry
+                dropIds: ["focusedapp"]
                 screenWidth: panel.width
                 screenName: panel.screen ? panel.screen.name : ""
                 narrow: panel.narrow
+                raised: panel.raised
                 collapseFromStart: true
+                keepIds: ["notification", "controlcenter", "power"]
                 overflowOpen: panel._overflowOpen && panel._overflowRegion === rightSlot
                 onMenuIdsChanged: panel._closeEmptyOverflow(rightSlot)
                 onOverflowRequested: panel._toggleOverflow(rightSlot)
@@ -867,10 +892,6 @@ PanelWindow {
                         "icon": "zones",
                         "name": qsTr("Window map")
                     },
-                    "focusedapp": {
-                        "icon": "window",
-                        "name": qsTr("Focused app")
-                    },
                     "media": {
                         "icon": "music",
                         "name": qsTr("Media")
@@ -881,7 +902,7 @@ PanelWindow {
                     },
                     "systemmetrics": {
                         "icon": "chip",
-                        "name": qsTr("System stats")
+                        "name": qsTr("System numbers")
                     },
                     "controlcenter": {
                         "icon": "tune",
@@ -925,8 +946,7 @@ PanelWindow {
 
                     width: overflowList.width - 2 * Design.Metrics.space8
                     icon: meta.icon
-                    // The focused app tells its name here, and it opens nothing.
-                    text: modelData === "focusedapp" ? panel._cellFor("focusedapp")?.widget?.appName || meta.name : meta.name
+                    text: meta.name
                     onClicked: panel._activateHidden(modelData)
                 }
             }

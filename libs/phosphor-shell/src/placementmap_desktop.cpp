@@ -49,6 +49,7 @@ void PlacementMapScreen::clearPinnedSource()
 {
     m_pinnedOccupants.clear();
     m_pinnedWindowIds.clear();
+    m_pinnedHasWindow = false;
     m_pinnedRefetch.stop();
 }
 
@@ -140,8 +141,13 @@ void PlacementMapScreen::applyDesktopWindows(const PhosphorProtocol::WindowState
     QList<Occupant> occupants;
     QStringList windowIds;
     const QSet<QString>& urgent = m_map->urgentWindows();
+    m_pinnedHasWindow = false;
     for (const auto& e : states) {
-        if (!e.validationError().isEmpty() || e.isFloating) {
+        if (!e.validationError().isEmpty()) {
+            continue;
+        }
+        m_pinnedHasWindow = true;
+        if (e.isFloating) {
             continue;
         }
         QStringList zones;

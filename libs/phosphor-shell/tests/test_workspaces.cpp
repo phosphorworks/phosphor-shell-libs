@@ -181,6 +181,46 @@ private Q_SLOTS:
         QCOMPARE(count.count(), 2);
     }
 
+    /// The view of the bar reads one list. A name shows only when the user
+    /// gave one: an empty name and the names that a compositor makes are none.
+    void entriesTellAUserNameFromNone()
+    {
+        FakeBackend backend;
+        Workspaces workspaces(&backend);
+        QSignalSpy changed(&workspaces, &Workspaces::entriesChanged);
+        QVERIFY(workspaces.entries().isEmpty());
+        // A handler of an earlier signal reads the new list.
+        qsizetype seen = -1;
+        connect(&workspaces, &Workspaces::activeChanged, this, [&workspaces, &seen] {
+            seen = workspaces.entries().size();
+        });
+
+        backend.publish({entry("a", "Mail", true), entry("b", ""), entry("c", "Workspace 3"), entry("d", "4"),
+                         entry("e", "Workspace 5 b")});
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(seen, 5);
+        QStringList names;
+        const QVariantList entries = workspaces.entries();
+        for (const auto& value : entries) {
+            names.append(value.toMap().value(QStringLiteral("name")).toString());
+        }
+        QCOMPARE(names, (QStringList{QStringLiteral("Mail"), {}, {}, {}, QStringLiteral("Workspace 5 b")}));
+        QCOMPARE(entries.at(0).toMap().value(QStringLiteral("id")).toString(), QStringLiteral("a"));
+        QVERIFY(entries.at(0).toMap().value(QStringLiteral("active")).toBool());
+        QVERIFY(!entries.at(1).toMap().value(QStringLiteral("active")).toBool());
+
+        // The same list again: nothing to announce.
+        backend.publish(backend.entries);
+        QCOMPARE(changed.count(), 1);
+
+        // A window on another workspace needs attention.
+        auto next = backend.entries;
+        next[1].urgent = true;
+        backend.publish(next);
+        QCOMPARE(changed.count(), 2);
+        QVERIFY(workspaces.entries().at(1).toMap().value(QStringLiteral("urgent")).toBool());
+    }
+
     /// A switch re-styles two rows. A reset would rebuild every pager
     /// delegate and restart its transition.
     void aSwitchIsTwoDataChangesNotAReset()

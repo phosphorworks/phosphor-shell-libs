@@ -9,7 +9,7 @@
 // calls destroy(), which is why the factory hands back CppOwnership items.
 //
 // The slot reports which cell the pointer is over (`hoveredCell`) so the
-// bar can light the rail segment above it, and looks cells up by widget
+// bar can react to it, and looks cells up by widget
 // id (`cellFor`) so a pane can hang under its chip.
 //
 //   Slot {
@@ -19,8 +19,8 @@
 
 import QtQuick
 import QtQuick.Layouts
+import Phosphor.Design as Design
 import Phosphor.Theme
-import Phosphor.Widgets
 
 RowLayout {
     id: root
@@ -38,11 +38,20 @@ RowLayout {
     // property is not a reliable route to the PanelWindow's screen.
     property string screenName: ""
     property bool narrow: false
+    // True while the bar is over the full screen windows, with an open drawer.
+    property bool raised: false
     property var hiddenIds: []
     property real maximumWidth: 10000
+    // True when each widget can have its `neededWidth`.
+    property bool needsFit: false
+    // The space between two chips of a group, and at each side of the hairline
+    // between two groups.
+    readonly property real itemSpacing: Design.Metrics.space4
+    readonly property real groupSpacing: Design.Metrics.space8
 
     // The room for a widget that has a `maximumWidth`. A neighbor after it
-    // that can shrink counts with its `minimumWidth`, and each other neighbor
+    // that can shrink counts with its `minimumWidth`, or with its `neededWidth`
+    // when there is room for all of them. Each other neighbor
     // counts with its real width. A widget behind the More chip takes no room.
     // So the widgets get their room in order, and no width comes back into
     // its own binding.
@@ -59,20 +68,20 @@ RowLayout {
                     passed = true;
                     continue;
                 }
-                const width = !widget || _isHidden(widgetId) ? 0 : passed && widget.minimumWidth !== undefined ? widget.minimumWidth : widget.implicitWidth;
+                const width = !widget || _isHidden(widgetId) ? 0 : passed && widget.minimumWidth !== undefined ? (needsFit ? neededWidth(widgetId) : widget.minimumWidth) : widget.implicitWidth;
                 if (width > 0) {
                     used += width;
                     ++count;
                 }
             }
             if (count) {
-                used += Math.max(0, count - 1) * Tokens.spacing_s;
+                used += Math.max(0, count - 1) * itemSpacing;
                 if (g > 0)
-                    used += 1 + Tokens.spacing_m;
+                    used += 1 + root.groupSpacing;
                 ++populated;
             }
         }
-        return Math.max(0, maximumWidth - used - Math.max(0, populated - 1) * Tokens.spacing_m);
+        return Math.max(0, maximumWidth - used - Math.max(0, populated - 1) * groupSpacing);
     }
 
     // The cell under the pointer, or null.
@@ -97,6 +106,13 @@ RowLayout {
         return Math.max(0, widget?.minimumWidth ?? widget?.implicitWidth ?? 0);
     }
 
+    // The width that shows all of a widget that shrinks by leaving a part out. Any other widget can be
+    // as narrow as it goes. It does not depend on the room.
+    function neededWidth(id: string): real {
+        void mountedCount;
+        return Math.max(0, cellFor(id)?.widget?.neededWidth ?? narrowestWidth(id));
+    }
+
     function _isHidden(id: string): bool {
         if (!root.hiddenIds || root.hiddenIds.length === undefined)
             return false;
@@ -107,7 +123,7 @@ RowLayout {
         return false;
     }
 
-    spacing: Tokens.spacing_m
+    spacing: root.groupSpacing
 
     Repeater {
         model: root.groups
@@ -142,7 +158,7 @@ RowLayout {
             // Collapses to nothing when every widget hides, so no empty
             // group takes up room in the bar. The parent RowLayout skips
             // invisible items, which closes the spacing slot too.
-            implicitWidth: group.hasContent ? inner.implicitWidth + (group.hasHairline ? 1 + Tokens.spacing_m : 0) : 0
+            implicitWidth: group.hasContent ? inner.implicitWidth + (group.hasHairline ? 1 + root.groupSpacing : 0) : 0
             implicitHeight: inner.implicitHeight
             visible: group.hasContent
             Layout.alignment: Qt.AlignVCenter
@@ -164,9 +180,9 @@ RowLayout {
                 id: inner
 
                 anchors.left: parent.left
-                anchors.leftMargin: group.hasHairline ? 1 + Tokens.spacing_m : 0
+                anchors.leftMargin: group.hasHairline ? 1 + root.groupSpacing : 0
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: Tokens.spacing_s
+                spacing: root.itemSpacing
 
                 Repeater {
                     model: group.widgetIds
@@ -202,26 +218,6 @@ RowLayout {
                             }
                         }
 
-                        // Hover: a 1 px underline in the rail's hue at this x.
-                        // Chips never paint a hover background.
-                        SpectrumUnderline {
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.bottom: parent.bottom
-                            anchors.bottomMargin: -2
-                            height: 1
-                            length: cell.width
-                            t: cell.railT
-                            restOpacity: 0
-                            opacity: hover.hovered ? 1 : 0
-                            Behavior on opacity {
-                                NumberAnimation {
-                                    duration: hover.hovered ? Motion.duration_enter : Motion.duration_release
-                                    easing: hover.hovered ? Motion.enter : Motion.release
-                                }
-                            }
-                        }
-
                         Component.onCompleted: {
                             if (root.registry && typeof root.registry.createWidgetFor === "function")
                                 cell.widget = root.registry.createWidgetFor(cell.modelData, cell);
@@ -243,6 +239,8 @@ RowLayout {
                                     cell.widget.screenName = Qt.binding(() => root.screenName);
                                 if (cell.widget.narrow !== undefined)
                                     cell.widget.narrow = Qt.binding(() => root.narrow);
+                                if (cell.widget.raised !== undefined)
+                                    cell.widget.raised = Qt.binding(() => root.raised);
                                 if (cell.widget.maximumWidth !== undefined)
                                     cell.widget.maximumWidth = Qt.binding(() => root.roomFor(cell.modelData));
                             }

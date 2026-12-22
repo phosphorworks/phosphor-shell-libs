@@ -146,67 +146,93 @@ Item {
             verify(waitForRendering(item));
             return item;
         }
-        function test_primaryAndContextActionsKeepTheirAnchors() {
+        // BAR-07: one chip with no card. A click on any part opens quick settings
+        // from the whole chip.
+        function test_oneChipOpensQuickSettings() {
             const item = widget();
+            const chip = control(item, "statusChip");
             const wifi = control(item, "statusIcon-wifi");
-            mouseClick(wifi);
-            compare(item.activations, 1);
-            compare(item.requestedStatusPage, "");
-            compare(item.requestAnchor, wifi);
-            mouseClick(wifi, wifi.width / 2, wifi.height / 2, Qt.RightButton);
+            const battery = control(item, "statusIcon-battery");
+            for (const icon of [wifi, battery]) {
+                mouseClick(icon);
+                compare(item.requestedStatusPage, "");
+                compare(item.requestAnchor, chip);
+                // The host clears the anchor after use.
+                item.requestAnchor = null;
+            }
             compare(item.activations, 2);
-            compare(item.requestedStatusPage, "wifi");
-            compare(item.requestAnchor, wifi);
-            wifi.forceActiveFocus();
-            keyClick(Qt.Key_F10, Qt.ShiftModifier);
-            compare(item.activations, 3);
-            compare(item.requestedStatusPage, "wifi");
-            keyClick(Qt.Key_Right);
-            const audio = control(item, "statusIcon-audio");
-            tryCompare(audio, "activeFocus", true);
-            mouseClick(audio, audio.width / 2, audio.height / 2, Qt.RightButton);
-            compare(item.activations, 4);
-            compare(item.requestedStatusPage, "audio");
-            compare(item.requestAnchor, audio);
-            mouseClick(item, 1, 1, Qt.RightButton);
-            compare(item.activations, 5);
-            compare(item.requestedStatusPage, "settings");
-            compare(item.requestAnchor, item);
+            verify(!chip.active);
+            item.quickSettingsOpen = true;
+            verify(chip.active, "all the icons have the accent together");
+            item.quickSettingsOpen = false;
+            item.expandedStatusPage = "audio";
+            verify(chip.active);
         }
-        function test_overflowAndAllHiddenFallbackStayReachable() {
+        function test_theRightButtonOpensTheControlsOfAnIcon() {
             const item = widget();
-            const overflow = control(item, "statusOverflow");
-            verify(overflow.Accessible.name.includes(overflow.activationDescription));
-            compare(overflow.activationDescription, i18n("Show more status icons"));
-            mouseClick(overflow);
+            const chip = control(item, "statusChip");
+            for (const id of ["wifi", "audio", "battery"]) {
+                mouseClick(control(item, "statusIcon-" + id), 6, 6, Qt.RightButton);
+                compare(item.requestedStatusPage, id);
+                compare(item.requestAnchor, chip);
+            }
+            // More indicators are on than the chip shows.
+            verify(control(item, "statusOverflow").visible);
+            mouseClick(control(item, "statusOverflow"), 6, 6, Qt.RightButton);
             compare(item.requestedStatusPage, "overflow");
+            chip.forceActiveFocus();
+            keyClick(Qt.Key_F10, Qt.ShiftModifier);
+            compare(item.requestedStatusPage, "overflow");
+            service.overflowIcons = [];
+            tryCompare(control(item, "statusOverflow"), "visible", false);
+            keyClick(Qt.Key_F10, Qt.ShiftModifier);
+            compare(item.requestedStatusPage, "settings");
+        }
+        function test_theChipTellsEachIndicator() {
+            const item = widget();
+            const chip = control(item, "statusChip");
+            for (const entry of service.icons)
+                verify(chip.Accessible.name.includes(entry.title + ": Available"), entry.id);
+            verify(!chip.alert);
+            // Also an indicator that the chip does not show can need attention.
+            service.overflowIcons = service.overflowIcons.map(entry => entry.id === "microphone" ? Object.assign({}, entry, {
+                    attention: true
+                }) : entry);
+            verify(chip.alert);
+        }
+        // The user can show an indicator always, also when it is off.
+        function test_anIndicatorThatIsOffLooksOff() {
+            const picture = (id, off) => {
+                service.overflowIcons = [];
+                service.shownIcons = service.icons.filter(entry => entry.id === id).map(entry => Object.assign({}, entry, {
+                        off
+                    }));
+                const glyph = control(control(widget(), "statusIcon-" + id), "statusGlyph");
+                return glyph.name + " " + glyph.opacity;
+            };
+            for (const id of ["wifi", "audio", "bluetooth", "microphone", "nightlight", "focus", "airplane"])
+                verify(picture(id, true) !== picture(id, false), id);
+            compare(picture("focus", true), "bell 1", "notifications come");
+            compare(picture("focus", false), "bellOff 1");
+        }
+        function test_aChipWithNoIconStaysReachable() {
             service.shownIcons = [];
             service.overflowIcons = [];
-            const fallback = control(item, "statusFallback");
-            tryCompare(fallback, "visible", true);
-            verify(waitForRendering(item));
-            verify(fallback.x + fallback.width <= item.width);
-            mouseClick(fallback);
+            const item = widget();
+            verify(item.implicitWidth >= 28);
+            compare(control(item, "statusChip").icons, ["tune"]);
+            mouseClick(item);
+            compare(item.activations, 1);
             compare(item.requestedStatusPage, "");
-            fallback.forceActiveFocus();
-            keyClick(Qt.Key_F10, Qt.ShiftModifier);
-            compare(item.requestedStatusPage, "settings");
-            mouseClick(fallback, fallback.width / 2, fallback.height / 2, Qt.RightButton);
-            compare(item.activations, 4);
-            compare(item.requestedStatusPage, "settings");
-            verify(item.implicitWidth > 0);
         }
-        function test_batteryPercentageAndExpandedIconFollowHostState() {
-            const widget = createTemporaryObject(widgetComponent, root);
-            const battery = control(widget, "statusIcon-battery");
-            compare(battery.percentageVisible, true);
+        function test_batteryPercentageFollowsTheSetting() {
+            const item = widget();
+            const percentage = control(control(item, "statusIcon-battery"), "statusPercentage");
+            verify(percentage.visible);
+            compare(percentage.text, "82%");
+            verify(!control(control(item, "statusIcon-wifi"), "statusPercentage").visible);
             service.showBatteryPercentage = false;
-            compare(battery.percentageVisible, false);
-            widget.expandedStatusPage = "audio";
-            compare(control(widget, "statusIcon-audio").expanded, true);
-            compare(battery.expanded, false);
-            widget.quickSettingsOpen = true;
-            compare(battery.expanded, true);
+            verify(!percentage.visible);
         }
         function test_menuControlsDispatchAndKeepConfirmedState() {
             const item = panel("audio");

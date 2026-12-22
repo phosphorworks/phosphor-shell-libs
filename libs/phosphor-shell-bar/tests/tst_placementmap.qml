@@ -30,6 +30,8 @@ TestCase {
             property int mode: 0
             property real aspect: 16 / 9
             property var cells: []
+            property var windows: []
+            property rect workArea
             property var lens: null
             property int overflowLeft: 0
             property int overflowRight: 0
@@ -255,17 +257,16 @@ TestCase {
             "map": map
         });
         waitForRendering(widget);
-        const mini = Array.from(widget.children).find(child => child.selectedCellId !== undefined);
-        const drawn = () => Array.from(mini.children).filter(child => child.cellId && !child.retiring).map(child => child.cellId).sort();
-        tryVerify(() => drawn().join() === "z1,z2,z3");
+        const drawn = () => findChild(widget, "placement-picture").windows.length;
+        compare(drawn(), 2);
         map.mode = 2;
         map.cells = [];
         map.changed();
-        tryVerify(() => drawn().length === 0);
-        map.cells = sampleCells().slice(0, 2);
+        compare(drawn(), 0);
+        map.cells = sampleCells().slice(0, 1);
         map.changed();
-        tryVerify(() => drawn().join() === "z1,z2");
-        compare(widget.cells.length, 2);
+        compare(drawn(), 1);
+        compare(widget.cells.length, 1);
     }
 
     function test_focusVisualsFollowActiveFocus() {
@@ -276,42 +277,294 @@ TestCase {
             "map": map
         });
         waitForRendering(widget);
+        const picture = findChild(widget, "placement-picture");
+        const selected = () => picture.windows.map(window => window.selected ? 1 : 0).join("");
+        compare(selected(), "00", "no cell cursor when the widget is unfocused");
+        widget.forceActiveFocus();
+        compare(selected(), "010");
+        keyClick(Qt.Key_Left);
+        compare(selected(), "100");
+        verify(widget.Accessible.name.includes("Editor"), widget.Accessible.name);
+        keyClick(Qt.Key_End);
+        compare(selected(), "001", "the cursor shows on an empty zone too");
+        testCase.forceActiveFocus();
+        compare(selected(), "00");
+    }
 
-        // Find the embedded PlacementMiniature child.
-        let mini = null;
-        for (let i = 0; i < widget.children.length; ++i) {
-            if (widget.children[i].selectedCellId !== undefined) {
-                mini = widget.children[i];
-                break;
+    // BAR-02 and BAR-03: the chip is a small picture with no text. The tooltip and
+    // the accessible name have the workspace and the mode.
+    function test_theChipIsAPictureWithADescription() {
+        const map = createTemporaryObject(fakeMapComponent, testCase, {
+            "mode": 2,
+            "overflowRight": 2,
+            "cells": sampleCells()
+        });
+        const widget = createTemporaryObject(widgetComponent, testCase, {
+            "map": map
+        });
+        waitForRendering(widget);
+        const picture = findChild(widget, "placement-picture");
+        compare(picture.width, 28);
+        compare(picture.height, 18);
+        verify(widget.implicitWidth <= 48);
+        compare(widget.implicitHeight, Appearance.barHeight - 12);
+        verify(widget.description.includes("Workspace 1"), widget.description);
+        verify(widget.description.includes("Scrolling"), widget.description);
+        verify(widget.description.includes("2"), widget.description);
+        verify(widget.Accessible.name.includes(widget.description));
+
+        // An empty workspace is the outline of a screen, not its zones.
+        const empty = findChild(widget, "placement-empty");
+        verify(!empty.visible);
+        const cells = sampleCells();
+        cells[0].occupied = false;
+        map.cells = cells;
+        map.changed();
+        compare(picture.windows.length, 1);
+        map.cells = cells.map(cell => Object.assign({}, cell, {
+                "occupied": false
+            }));
+        map.changed();
+        compare(picture.windows.length, 0);
+        verify(empty.visible);
+    }
+
+    // One small window that floats is a window on a screen, not a dot alone.
+    function test_aFloatingWindowHasTheScreenAroundIt() {
+        const map = createTemporaryObject(fakeMapComponent, testCase, {
+            "mode": 0,
+            "workArea": Qt.rect(0, 0, 800, 400),
+            "cells": []
+        });
+        const live = createTemporaryObject(floatingLiveComponent, testCase);
+        const facts = createTemporaryObject(floatingFactsComponent, testCase, {
+            "live": live,
+            "mapFor": () => map,
+            "entries": [
+                {
+                    "id": "w0",
+                    "name": "",
+                    "active": true,
+                    "urgent": false
+                }
+            ]
+        });
+        const widget = createTemporaryObject(widgetComponent, testCase, {
+            "map": map,
+            "facts": facts
+        });
+        const picture = findChild(widget, "placement-picture");
+        const left = widget.Screen.virtualX, top = widget.Screen.virtualY;
+        for (const frame of [[0, 0, 10, 10], [790, 390, 10, 10], [0, 0, 800, 400]]) {
+            live.windows = [
+                {
+                    "stableId": "one",
+                    "workspace": 1,
+                    "frameX": frame[0] + left,
+                    "frameY": frame[1] + top,
+                    "frameWidth": frame[2],
+                    "frameHeight": frame[3]
+                }
+            ];
+            compare(picture.windows.length, 1);
+            verify(findChild(widget, "placement-empty").visible);
+            const shown = picture.windows[0];
+            // The outline is 1 px from the edge of the picture and 1 px wide.
+            verify(shown.x * 28 >= 2 && shown.y * 18 >= 2, JSON.stringify(shown));
+            verify((shown.x + shown.w) * 28 <= 26.001 && (shown.y + shown.h) * 18 <= 16.001, JSON.stringify(shown));
+            verify(shown.w * 28 >= 7.999 && shown.h * 18 >= 5.999, JSON.stringify(shown));
+        }
+        widget.destroy();
+        wait(0);
+    }
+
+    Component {
+        id: floatingLiveComponent
+
+        QtObject {
+            property bool connected: true
+            property var workspaces: [
+                {
+                    "number": 1,
+                    "layoutMode": "default"
+                }
+            ]
+            property var windows: []
+
+            signal windowFramesSettled
+        }
+    }
+    Component {
+        id: floatingFactsComponent
+
+        WorkspaceFacts {}
+    }
+
+    function test_thePictureHasTheWindowsThatFloat() {
+        const window = (id, x, properties) => Object.assign({
+                "stableId": id,
+                "workspace": 1,
+                "frameX": x,
+                "frameY": 150,
+                "frameWidth": 200,
+                "frameHeight": 100
+            }, properties ?? {});
+        const map = createTemporaryObject(fakeMapComponent, testCase, {
+            "mode": 0,
+            "workArea": Qt.rect(0, 50, 800, 400),
+            "windows": [
+                {
+                    "windowId": "app|below"
+                }
+            ],
+            "cells": sampleCells().slice(0, 1)
+        });
+        const live = createTemporaryObject(floatingLiveComponent, testCase, {
+            "windows": [window("front", 100, {
+                    "focused": true
+                }), window("back", 0), window("win-1", 0), window("below", 0), window("other", 0, {
+                    "output": "OTHER-1"
+                }), window("gone", 0, {
+                    "minimized": true
+                }), window("far", 0, {
+                    "workspace": 2
+                })]
+        });
+        const facts = createTemporaryObject(floatingFactsComponent, testCase, {
+            "live": live,
+            "mapFor": () => map,
+            "entries": [
+                {
+                    "id": "w0",
+                    "name": "",
+                    "active": true,
+                    "urgent": false
+                }
+            ]
+        });
+        const widget = createTemporaryObject(widgetComponent, testCase, {
+            "map": map,
+            "screenName": "TEST-1",
+            "facts": facts
+        });
+        waitForRendering(widget);
+        const picture = findChild(widget, "placement-picture");
+        compare(picture.windows.length, 3, "the window in a cell counts once");
+        compare(picture.windows.map(shown => shown.focused), [false, false, true]);
+        compare(picture.windows.map(shown => shown.floating), [false, true, true]);
+        const front = picture.windows[2];
+        const origin = widget.Screen.virtualX;
+        fuzzyCompare(front.x, (100 - origin) / 800, 0.001);
+        fuzzyCompare(front.y, (150 - 50 - widget.Screen.virtualY) / 400, 0.001);
+        fuzzyCompare(front.w, 200 / 800, 0.001);
+        fuzzyCompare(front.h, 100 / 400, 0.001);
+        // The controller changes the frame in place, and tells it at the end.
+        live.windows[0].frameX = 200;
+        live.windowFramesSettled();
+        fuzzyCompare(findChild(widget, "placement-picture").windows[2].x, (200 - origin) / 800, 0.001);
+        // A tiling layout can have windows off the screen.
+        map.mode = 1;
+        compare(picture.windows.length, 1);
+        live.windows = live.windows.map(entry => Object.assign({}, entry, {
+                "floating": entry.stableId === "back"
+            }));
+        compare(picture.windows.length, 2);
+        // The cells of a new mode can come late. The windows show until then.
+        const cells = map.cells;
+        map.cells = [];
+        map.changed();
+        compare(picture.windows.length, 4);
+        map.cells = cells;
+        map.changed();
+        compare(picture.windows.length, 2);
+        // The dots and the picture tell the mode of the compositor.
+        live.workspaces = [
+            {
+                "number": 1,
+                "layoutMode": "luau"
+            }
+        ];
+        compare(widget.mode, "custom");
+        compare(facts.labels, ["Workspace 1, Custom layout"]);
+        verify(widget.description.endsWith("Custom layout"), widget.description);
+        // The end of the test destroys the facts first, and the widget still reads them.
+        widget.destroy();
+        wait(0);
+    }
+
+    function test_theChipTellsThatPlacementIsOff() {
+        const map = createTemporaryObject(fakeMapComponent, testCase, {
+            "mode": -1
+        });
+        const widget = createTemporaryObject(widgetComponent, testCase, {
+            "map": map
+        });
+        compare(widget.mode, "off");
+        verify(widget.description.endsWith("Placement off"), widget.description);
+        verify(widget.facts.modeIcon(widget.mode) !== "tiling");
+        map.mode = 1;
+        compare(widget.mode, "tiling");
+        verify(widget.description.endsWith("Tiling"), widget.description);
+    }
+
+    SignalSpy {
+        id: expandSpy
+
+        signalName: "expandRequested"
+    }
+
+    function test_aClickOpensTheMapAndTheRightButtonItsMenu() {
+        const map = createTemporaryObject(fakeMapComponent, testCase, {
+            "cells": sampleCells()
+        });
+        const widget = createTemporaryObject(widgetComponent, testCase, {
+            "map": map,
+            "width": 48,
+            "height": 32
+        });
+        waitForRendering(widget);
+        expandSpy.target = widget;
+        expandSpy.clear();
+        mouseClick(widget);
+        compare(expandSpy.count, 1);
+        compare(expandSpy.signalArguments[0][0], false);
+        mouseClick(widget, 10, 10, Qt.RightButton);
+        compare(expandSpy.count, 2);
+        compare(expandSpy.signalArguments[1][0], true);
+    }
+
+    // The large map of the pane, with the gestures of its cells.
+    Component {
+        id: miniatureComponent
+
+        FocusScope {
+            id: miniatureHost
+
+            property var map: null
+            readonly property alias mini: miniature
+
+            width: 90
+            height: 40
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Shift)
+                    miniature.setDragShift(true);
+            }
+            Keys.onReleased: event => {
+                if (event.key === Qt.Key_Shift)
+                    miniature.setDragShift(false);
+            }
+
+            PlacementMiniature {
+                id: miniature
+
+                anchors.fill: parent
+                model: miniatureHost.map
+                interactive: true
+                ground: Appearance.recess
+                onCellMoved: (fromId, toId) => miniatureHost.map.moveCell(fromId, toId)
+                onCellTabbed: (fromId, toId) => miniatureHost.map.tabCell(fromId, toId)
             }
         }
-        verify(mini !== null);
-        compare(mini.selectedCellId, "", "no cell focus ring when the widget is unfocused");
-
-        widget.forceActiveFocus();
-        compare(mini.selectedCellId, "z2");
-        let cellZ1 = null;
-        let cellZ2 = null;
-        for (let i = 0; i < mini.children.length; ++i) {
-            if (mini.children[i].cellId === "z1")
-                cellZ1 = mini.children[i];
-            else if (mini.children[i].cellId === "z2")
-                cellZ2 = mini.children[i];
-        }
-        verify(cellZ1 !== null && cellZ2 !== null);
-        verify(cellZ2.Accessible.focused);
-        verify(!cellZ1.Accessible.focused);
-
-        keyClick(Qt.Key_Left);
-        compare(mini.selectedCellId, "z1");
-        verify(cellZ1.Accessible.focused);
-        verify(!cellZ2.Accessible.focused);
-
-        // Moving focus elsewhere clears the miniature's keyboard highlight.
-        testCase.forceActiveFocus();
-        compare(mini.selectedCellId, "");
-        verify(!cellZ1.Accessible.focused);
-        verify(!cellZ2.Accessible.focused);
     }
 
     // The focused window shows on a cell of every hue: its edge is the text
@@ -324,15 +577,10 @@ TestCase {
         const map = createTemporaryObject(fakeMapComponent, testCase, {
             "cells": []
         });
-        const widget = createTemporaryObject(widgetComponent, testCase, {
+        const widget = createTemporaryObject(miniatureComponent, testCase, {
             "map": map
         });
-        let mini = null;
-        for (let i = 0; i < widget.children.length; ++i) {
-            if (widget.children[i].selectedCellId !== undefined)
-                mini = widget.children[i];
-        }
-        verify(mini !== null);
+        const mini = widget.mini;
         // The ground of the cursor and of the urgent edge is the ground of
         // the chip.
         verify(Qt.colorEqual(mini.ground, Appearance.recess), "the ground is " + mini.ground);
@@ -511,22 +759,16 @@ TestCase {
         });
         const ring = findChild(chip, "placement-focus-ring");
         verify(ring !== null);
-        let mini = null;
-        for (let i = 0; i < chip.children.length; ++i) {
-            if (chip.children[i].selectedCellId !== undefined)
-                mini = chip.children[i];
-        }
+        const cursor = () => findChild(chip, "placement-picture").windows.some(window => window.selected);
         waitForRendering(chip);
         mouseClick(chip, chip.width - 2, chip.height / 2);
         verify(!chip.activeFocus, "a click gives the chip no focus");
         verify(!ring.visible);
-        compare(mini.selectedCellId, "");
+        verify(!cursor());
         chip.forceActiveFocus(Qt.TabFocusReason);
         verify(ring.visible);
         verify(ring.x < 0, "the ring is outside the chip");
-        verify(mini.selectedCellId !== "");
-        // The ground of the chip has no border in the focus color.
-        verify(!Qt.colorEqual(ring.parent.border.color, Appearance.focus));
+        verify(cursor());
     }
 
     Component {
@@ -853,19 +1095,12 @@ TestCase {
                 }
             ]
         });
-        const widget = createTemporaryObject(widgetComponent, testCase, {
+        const widget = createTemporaryObject(miniatureComponent, testCase, {
             "map": map
         });
         waitForRendering(widget);
 
-        let mini = null;
-        for (let i = 0; i < widget.children.length; ++i) {
-            if (widget.children[i].selectedCellId !== undefined) {
-                mini = widget.children[i];
-                break;
-            }
-        }
-        verify(mini !== null);
+        const mini = widget.mini;
         let cell1 = null;
         let cell2 = null;
         for (let i = 0; i < mini.children.length; ++i) {

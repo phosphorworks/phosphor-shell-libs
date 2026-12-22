@@ -1,0 +1,147 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+import QtQuick
+import QtTest
+import Phosphor.Bar
+import Phosphor.Theme
+
+// The default look of the chips: a picture or an icon with one short value, and
+// the rest in the accessible name.
+Item {
+    id: root
+
+    width: 700
+    height: 200
+
+    Component {
+        id: clockComp
+
+        Clock {}
+    }
+    Component {
+        id: statsComp
+
+        SystemMetrics {}
+    }
+    Component {
+        id: readoutComp
+
+        StatsReadout {}
+    }
+
+    Component {
+        id: barComp
+
+        Item {
+            property bool barBodyOpen: false
+            property alias tip: barTip
+
+            width: 100
+            height: 30
+
+            BarTip {
+                id: barTip
+
+                shown: true
+                delay: 0
+                text: "Tip"
+            }
+        }
+    }
+
+    TestCase {
+        name: "BarChips"
+        when: windowShown
+
+        // BAR-06: the time alone. The date is in the name and in the tooltip.
+        function test_theClockShowsTheTime() {
+            const clock = createTemporaryObject(clockComp, root);
+            verify(/^\d\d:\d\d$/.test(clock.label), clock.label);
+            verify(clock.dateText.includes(String(new Date().getFullYear())), clock.dateText);
+            verify(clock.Accessible.name.includes(clock.dateText));
+            verify(clock.Accessible.name.includes(clock.timeText));
+            verify(!clock.active);
+            clock.expanded = true;
+            verify(clock.active);
+        }
+
+        // BAR-05: one icon with one value, the processor.
+        function test_theStatsShowTheProcessorAlone() {
+            compare(Appearance.settings.statsStyle, "numbers");
+            compare(Array.from(Appearance.settings.statsMetrics), ["cpu"]);
+            const stats = createTemporaryObject(statsComp, root);
+            verify(findChild(stats, "stat-cpu"));
+            compare(findChild(stats, "stat-memory"), null);
+            verify(stats.implicitWidth < 90);
+            verify(stats.Accessible.name.includes("Processor"));
+        }
+
+        function test_eachStatsStyleHasASize_data() {
+            return [
+                {
+                    "tag": "numbers",
+                    "least": 30
+                },
+                {
+                    "tag": "meters",
+                    "least": 12
+                },
+                {
+                    "tag": "traces",
+                    "least": 120
+                }
+            ];
+        }
+        function test_eachStatsStyleHasASize(row) {
+            const readout = createTemporaryObject(readoutComp, root, {
+                "style": row.tag,
+                "metrics": ["cpu", "gpu", "memory"]
+            });
+            verify(waitForRendering(readout));
+            verify(readout.implicitWidth >= row.least, readout.implicitWidth);
+            verify(readout.implicitHeight <= 24);
+        }
+
+        // The widgets at the side of the value do not move when it gets a digit.
+        function test_theValueKeepsItsWidth() {
+            const readout = createTemporaryObject(readoutComp, root, {
+                "style": "numbers",
+                "metrics": ["cpu"],
+                "reading": () => "9%"
+            });
+            const oneDigit = readout.implicitWidth;
+            verify(oneDigit > 30);
+            readout.reading = () => "10%";
+            compare(readout.implicitWidth, oneDigit);
+            readout.reading = () => "—";
+            compare(readout.implicitWidth, oneDigit);
+        }
+
+        // Other programs choose the names of apps and devices. The tray and the status chip show
+        // them in this tooltip, and markup in a name shows as text.
+        function test_theTooltipShowsMarkupAsText() {
+            const bar = createTemporaryObject(barComp, root);
+            tryCompare(bar.tip, "opened", true);
+            bar.tip.text = "Files";
+            const plain = bar.tip.contentItem.implicitWidth;
+            bar.tip.text = "<b>Files</b>";
+            compare(bar.tip.contentItem.textFormat, Text.PlainText);
+            verify(bar.tip.contentItem.implicitWidth > plain * 1.5);
+        }
+
+        // The tooltip has the text that the chips do not draw. It never covers a
+        // drawer, and a long text wraps.
+        function test_theTooltip() {
+            const bar = createTemporaryObject(barComp, root);
+            tryCompare(bar.tip, "opened", true);
+            const oneLine = bar.tip.height;
+            bar.tip.text = "A long title of a track ".repeat(12);
+            tryVerify(() => bar.tip.height > oneLine);
+            verify(bar.tip.width <= 360);
+            bar.barBodyOpen = true;
+            tryCompare(bar.tip, "visible", false);
+            bar.barBodyOpen = false;
+            tryCompare(bar.tip, "opened", true);
+        }
+    }
+}

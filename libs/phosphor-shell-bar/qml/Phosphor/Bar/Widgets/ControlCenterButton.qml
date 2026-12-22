@@ -1,119 +1,131 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import Phosphor.Theme
+import Phosphor.Design as Design
+import "StatusGlyphs.js" as StatusGlyphs
 
+// The status of the system: one chip with the icons that the user chose. A click
+// opens quick settings from the whole chip. A press of the right button on an
+// icon opens the controls of that indicator.
 FocusScope {
     id: root
+
     property var controller: typeof StatusIcons !== "undefined" ? StatusIcons : null
-    property real railT: 0.93
     property string requestedStatusPage: ""
+    // A panel opens from the whole chip. The host clears it after use.
     property Item requestAnchor: null
     property string expandedStatusPage: ""
     property bool quickSettingsOpen: false
-    property string focusedIcon: ""
-    readonly property var shownIcons: controller ? controller.shownIcons : []
-    readonly property int overflowCount: controller ? controller.overflowIcons.length : 0
+    readonly property var shownIcons: controller ? Array.from(controller.shownIcons) : []
+    readonly property var overflowIcons: controller ? Array.from(controller.overflowIcons) : []
+    readonly property bool showsPercentage: controller ? controller.showBatteryPercentage === true : false
+    // What the icons tell, one line for each indicator.
+    readonly property var summaries: shownIcons.concat(overflowIcons).map(entry => entry.summary ? i18n("%1: %2").arg(entry.title).arg(entry.summary) : entry.title)
+
     signal activated
-    implicitWidth: symbols.implicitWidth + Tokens.spacing_xs * 2
-    implicitHeight: symbols.implicitHeight + Tokens.spacing_xxs * 2
-    Accessible.role: Accessible.Grouping
-    Accessible.name: i18n("System status")
-    LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
-    LayoutMirroring.childrenInherit: true
-    function request(page: string, anchor: Item): void {
+
+    implicitWidth: chip.implicitWidth
+    implicitHeight: chip.implicitHeight
+
+    function request(page: string): void {
         requestedStatusPage = page;
-        requestAnchor = anchor;
+        requestAnchor = chip;
         activated();
     }
+
+    // The panel gives the focus back to its chip.
     function focusIcon(id: string): void {
-        for (let index = 0; index < buttons.count; ++index) {
-            const button = buttons.itemAt(index);
-            if (button.entry.id === id) {
-                button.forceActiveFocus();
-                return;
+        chip.forceActiveFocus();
+    }
+
+    // The controls that a press of the right button opens at `x`: those of the
+    // icon there. Next to the icons, the list of the hidden indicators, or the
+    // choice of the icons.
+    function pageAt(x: real): string {
+        for (let index = 0; index < icons.count; ++index) {
+            const item = icons.itemAt(index);
+            const from = item.mapToItem(chip, 0, 0).x;
+            if (x >= from - Design.Metrics.iconGap / 2 && x < from + item.width + Design.Metrics.iconGap / 2)
+                return item.modelData.id;
+        }
+        return overflowIcons.length > 0 ? "overflow" : "settings";
+    }
+
+    Design.BarChip {
+        id: chip
+
+        objectName: "statusChip"
+        anchors.centerIn: parent
+        focus: true
+        text: i18n("Quick settings")
+        // Not in `text`: the name of a network with an ampersand would become a shortcut.
+        Accessible.name: root.summaries.length > 0 ? i18n("Quick settings. %1").arg(root.summaries.join(". ")) : i18n("Quick settings")
+        icons: root.shownIcons.length === 0 && root.overflowIcons.length === 0 ? ["tune"] : []
+        alert: root.shownIcons.concat(root.overflowIcons).some(entry => entry.attention === true)
+        active: root.quickSettingsOpen || root.expandedStatusPage !== ""
+        onClicked: root.request("")
+
+        Accessible.description: i18n("Right-click or press Shift+F10 for controls.")
+
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers & Qt.ShiftModifier)) {
+                root.request(root.overflowIcons.length > 0 ? "overflow" : "settings");
+                event.accepted = true;
             }
         }
-        if (overflow.visible)
-            overflow.forceActiveFocus();
-        else if (buttons.count)
-            buttons.itemAt(0).forceActiveFocus();
-        else
-            fallback.forceActiveFocus();
+
+        Repeater {
+            id: icons
+
+            model: root.shownIcons
+
+            Row {
+                id: indicator
+
+                required property var modelData
+
+                objectName: "statusIcon-" + modelData.id
+                anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+                spacing: Design.Metrics.space4
+
+                Design.Icon {
+                    objectName: "statusGlyph"
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: StatusGlyphs.glyph(indicator.modelData)
+                    color: chip.ink
+                    opacity: StatusGlyphs.dim(indicator.modelData) ? 0.4 : 1
+                }
+                Text {
+                    objectName: "statusPercentage"
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: root.showsPercentage && indicator.modelData.id === "battery" && indicator.modelData.percent >= 0
+                    text: i18n("%1%").arg(Math.round(indicator.modelData.percent))
+                    color: chip.ink
+                    font.family: Design.Metrics.fontUi
+                    font.pixelSize: Design.Metrics.textBody
+                    font.weight: Design.Metrics.weightStrong
+                }
+            }
+        }
+        // More indicators are on than the chip shows.
+        Design.Icon {
+            objectName: "statusOverflow"
+            anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+            visible: root.overflowIcons.length > 0
+            name: "more"
+            color: chip.ink
+        }
     }
-    function moveFocus(index: int, direction: int): void {
-        const count = buttons.count + (overflow.visible ? 1 : 0);
-        if (!count)
-            return;
-        const next = (index + direction + count) % count;
-        (next === buttons.count ? overflow : buttons.itemAt(next)).forceActiveFocus();
-    }
-    onShownIconsChanged: if (activeFocus)
-        Qt.callLater(() => root.focusIcon(root.focusedIcon))
-    Rectangle {
-        anchors.fill: parent
-        radius: Tokens.radius_s
-        color: Appearance.card
-    }
+
+    // On the root: a chip takes the left button only.
     TapHandler {
         acceptedButtons: Qt.RightButton
-        onTapped: eventPoint => {
-            if (!symbols.childAt(eventPoint.position.x - symbols.x, eventPoint.position.y - symbols.y))
-                root.request("settings", root);
-        }
+        onTapped: eventPoint => root.request(root.pageAt(chip.mapFromItem(root, eventPoint.position.x, 0).x))
     }
-    Row {
-        id: symbols
-        x: Tokens.spacing_xs
-        y: Tokens.spacing_xxs
-        Repeater {
-            id: buttons
-            model: root.shownIcons
-            delegate: StatusIconButton {
-                required property var modelData
-                required property int index
-                objectName: "statusIcon-" + modelData.id
-                entry: modelData
-                showPercentage: root.controller && root.controller.showBatteryPercentage
-                expanded: root.quickSettingsOpen || root.expandedStatusPage === entry.id
-                onActiveFocusChanged: if (activeFocus)
-                    root.focusedIcon = entry.id
-                onClicked: root.request("", this)
-                onContextRequested: root.request(entry.id, this)
-                Keys.onLeftPressed: root.moveFocus(index, -1)
-                Keys.onRightPressed: root.moveFocus(index, 1)
-            }
-        }
-        StatusIconButton {
-            id: overflow
-            objectName: "statusOverflow"
-            activationDescription: i18n("Show more status icons")
-            visible: root.overflowCount > 0
-            entry: ({
-                    id: "overflow",
-                    title: i18n("More status icons"),
-                    summary: i18n("%1 more indicators").arg(root.overflowCount),
-                    iconName: "view-more-symbolic"
-                })
-            expanded: root.expandedStatusPage === "overflow"
-            onClicked: root.request("overflow", this)
-            onContextRequested: root.request("settings", this)
-            Keys.onLeftPressed: root.moveFocus(buttons.count, -1)
-            Keys.onRightPressed: root.moveFocus(buttons.count, 1)
-        }
-        StatusIconButton {
-            id: fallback
-            objectName: "statusFallback"
-            visible: !buttons.count && !overflow.visible
-            entry: ({
-                    id: "settings",
-                    title: i18n("Quick settings"),
-                    summary: "",
-                    iconName: "configure"
-                })
-            expanded: root.quickSettingsOpen || root.expandedStatusPage === "settings"
-            onClicked: root.request("", this)
-            onContextRequested: root.request("settings", this)
-        }
+
+    BarTip {
+        parent: chip
+        shown: chip.hovered && !chip.active
+        text: root.summaries.length > 0 ? root.summaries.join("\n") : chip.text
     }
 }

@@ -125,6 +125,11 @@ class PHOSPHORSHELL_EXPORT Workspaces : public QObject
     /// workspace — see the class docs.
     Q_PROPERTY(int activeIndex READ activeIndex NOTIFY activeChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
+    /// Every workspace in display order, for a view that needs all of them in
+    /// one value. Each entry is a map with `id`, `name`, `active` and `urgent`.
+    /// `name` is the name that the user gave, and it is empty when there is
+    /// none. The `name` role of the model has a text for display in each case.
+    Q_PROPERTY(QVariantList entries READ entries NOTIFY entriesChanged)
     Q_PROPERTY(bool supported READ isSupported NOTIFY supportedChanged)
     Q_PROPERTY(bool canCreateWorkspace READ canCreateWorkspace NOTIFY capabilitiesChanged FINAL)
 
@@ -145,6 +150,7 @@ public:
     [[nodiscard]] QString activeName() const;
     [[nodiscard]] int activeIndex() const;
     [[nodiscard]] int count() const;
+    [[nodiscard]] QVariantList entries() const;
     [[nodiscard]] bool isSupported() const;
     [[nodiscard]] bool canCreateWorkspace() const;
     /// Whether the workspace with this identifier currently advertises the
@@ -169,6 +175,7 @@ public:
 Q_SIGNALS:
     void activeChanged();
     void countChanged();
+    void entriesChanged();
     void supportedChanged();
     /// Emitted when `canCreateWorkspace` changes.
     void capabilitiesChanged();
@@ -185,6 +192,7 @@ private:
     QString m_activeName;
     int m_activeIndex = 0;
     int m_count = 0;
+    QVariantList m_entries;
     bool m_canCreateWorkspace = false;
 };
 

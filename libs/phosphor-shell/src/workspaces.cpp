@@ -8,6 +8,7 @@
 
 #include <QCoreApplication>
 #include <QPair>
+#include <QRegularExpression>
 
 #include <utility>
 
@@ -24,6 +25,27 @@ QString fallbackWorkspaceName(int position)
 QString displayName(const PhosphorShell::WorkspaceEntry& entry, int position)
 {
     return entry.name.isEmpty() ? fallbackWorkspaceName(position) : entry.name;
+}
+
+/// The name that the user gave, or nothing. A compositor can name a workspace
+/// itself, with its number or as "Workspace 3".
+QString userName(const PhosphorShell::WorkspaceEntry& entry)
+{
+    static const QRegularExpression kGenerated(QStringLiteral("^(?:Workspace )?\\d+$"));
+    return kGenerated.match(entry.name).hasMatch() ? QString() : entry.name;
+}
+
+QVariantList toEntries(const QList<PhosphorShell::WorkspaceEntry>& workspaces)
+{
+    QVariantList out;
+    out.reserve(workspaces.size());
+    for (const auto& workspace : workspaces) {
+        out.append(QVariantMap{{QStringLiteral("id"), workspace.id},
+                               {QStringLiteral("name"), userName(workspace)},
+                               {QStringLiteral("active"), workspace.active},
+                               {QStringLiteral("urgent"), workspace.urgent}});
+    }
+    return out;
 }
 
 /// Row of the first active workspace, or -1.
@@ -188,6 +210,7 @@ Workspaces::Workspaces(WorkspaceBackend* backend, QObject* parent)
     m_activeName = activeName();
     m_activeIndex = activeIndex();
     m_count = count();
+    m_entries = toEntries(m_backend->workspaces());
     m_canCreateWorkspace = canCreateWorkspace();
     connect(m_backend.data(), &WorkspaceBackend::workspacesChanged, this, &Workspaces::sync);
     connect(m_backend.data(), &WorkspaceBackend::supportedChanged, this, &Workspaces::supportedChanged);
@@ -215,6 +238,10 @@ void Workspaces::sync()
     const QString nextId = row >= 0 ? entries.at(row).id : QString();
     const QString nextName = row >= 0 ? displayName(entries.at(row), row + 1) : QString();
     const int nextIndex = m_backend ? row + 1 : 0;
+    // Before the first signal, so that each handler reads the new list.
+    const QVariantList nextEntries = toEntries(entries);
+    const bool entriesDiffer = nextEntries != m_entries;
+    m_entries = nextEntries;
     if (nextId != m_activeId || nextName != m_activeName || nextIndex != m_activeIndex) {
         m_activeId = nextId;
         m_activeName = nextName;
@@ -225,6 +252,9 @@ void Workspaces::sync()
     if (nextCount != m_count) {
         m_count = nextCount;
         Q_EMIT countChanged();
+    }
+    if (entriesDiffer) {
+        Q_EMIT entriesChanged();
     }
 }
 
@@ -270,6 +300,11 @@ int Workspaces::activeIndex() const
 int Workspaces::count() const
 {
     return m_backend ? int(m_backend->workspaces().size()) : 0;
+}
+
+QVariantList Workspaces::entries() const
+{
+    return m_entries;
 }
 
 bool Workspaces::isSupported() const

@@ -39,7 +39,9 @@ QtObject {
     readonly property int radius: settings.radius
     readonly property int gap: settings.gap
     readonly property int padding: compact ? 16 : 22
-    readonly property int barHeight: compact ? 42 : 52
+    // The height of the bar in Phosphor.Design. This module cannot read it there: a test of the
+    // shell widgets compares the two.
+    readonly property int barHeight: compact ? 36 : 44
     readonly property int rowHeight: compact ? 43 : 52
     readonly property int panelWidth: 364
     readonly property color text: _palette.text

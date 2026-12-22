@@ -55,6 +55,8 @@ void PlacementMapScreen::fetchModeData()
         m_sourceLens = QRectF();
         m_sourceStripExtentPx = 0;
         rebuildFromSource();
+        // No layout, but the desktop can have windows.
+        fetchDesktopWindows();
         break;
     }
 }

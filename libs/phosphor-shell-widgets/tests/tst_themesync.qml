@@ -75,6 +75,19 @@ TestCase {
         verify(!Qt.colorEqual(Appearance.focus, auto), "the focus choice changes the focus of the shell");
     }
 
+    // Phosphor.Theme cannot read the measures of Phosphor.Design, so it has the
+    // height of the bar as a second number.
+    function test_theBarHasTheHeightOfTheDesign() {
+        createTemporaryObject(syncComponent, testCase);
+        const saved = Appearance.settings.density;
+        for (const density of ["comfortable", "compact"]) {
+            verify(AppearanceStore.setValue("density", density));
+            compare(Design.Metrics.density, density);
+            compare(Appearance.barHeight, Design.Metrics.barHeight);
+        }
+        AppearanceStore.setValue("density", saved);
+    }
+
     // The holder of the store is the source of the colors: the theme does
     // not follow a desktop shell while it holds one.
     function test_theHolderOfTheStoreDoesNotFollowTheDesktop() {

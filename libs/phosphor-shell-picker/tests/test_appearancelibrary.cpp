@@ -275,7 +275,7 @@ private Q_SLOTS:
         const QVariantMap preferences{{QStringLiteral("statusOrder"), order},
                                       {QStringLiteral("statusVisibility"), visibility},
                                       {QStringLiteral("statusLimit"), 2},
-                                      {QStringLiteral("statusBatteryPercent"), false}};
+                                      {QStringLiteral("statusBatteryPercent"), true}};
         for (auto it = preferences.cbegin(); it != preferences.cend(); ++it)
             QVERIFY(store.setValue(it.key(), it.value()));
         for (const auto& preset : {QStringLiteral("phosphor"), QStringLiteral("paper"), QStringLiteral("ember")}) {
@@ -366,7 +366,7 @@ private Q_SLOTS:
         const QVariantMap preferences{
             {QStringLiteral("trayIcons"), QStringLiteral("color")},
             {QStringLiteral("trayLimit"), 0},
-            {QStringLiteral("trayAttention"), false},
+            {QStringLiteral("trayAttention"), true},
             {QStringLiteral("trayOrder"), QVariantList{QStringLiteral("id:Nextcloud"), QStringLiteral("id:Steam")}},
             {QStringLiteral("trayVisibility"),
              QVariantMap{{QStringLiteral("id:Nextcloud"), QStringLiteral("pinned")},
