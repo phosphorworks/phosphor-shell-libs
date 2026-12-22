@@ -78,6 +78,14 @@ ColumnLayout {
             Accessible.name: qsTr("Maximum bar icons")
         }
     }
+    // The limit is a maximum: an automatic app does not fill the bar.
+    DetailText {
+        objectName: "trayLimitNote"
+        Layout.fillWidth: true
+        text: Appearance.settings.trayLimit === 0 ? qsTr("No app shows in the bar.") : Appearance.settings.trayAttention ? qsTr("This is a maximum. Pinned and automatic apps that need you come first, then the other pinned apps.") : qsTr("This is a maximum. Only pinned apps show in the bar.")
+        muted: true
+        size: 11
+    }
     RowLayout {
         Layout.fillWidth: true
         spacing: 16
@@ -281,12 +289,6 @@ ColumnLayout {
         text: root.query ? qsTr("No matching apps.") : qsTr("Apps will appear here when they register a tray icon.")
         muted: true
         size: 12
-    }
-    DetailText {
-        Layout.fillWidth: true
-        text: qsTr("Pinned apps fill the bar first. Automatic apps stay in overflow until they need you. Icons that don’t fit stay in overflow.")
-        muted: true
-        size: 11
     }
     function reorder(key: string, direction: int): void {
         TrayModel.step(key, direction);

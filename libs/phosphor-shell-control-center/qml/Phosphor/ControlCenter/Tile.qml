@@ -145,7 +145,8 @@ FocusScope {
             Text {
                 Accessible.ignored: true
                 Layout.fillWidth: true
-                visible: root.sublabel !== ""
+                objectName: "tileSublabel"
+                visible: root.available && root.sublabel !== ""
                 text: root.sublabel
                 color: Appearance.muted
                 font.family: Tokens.font_family_ui

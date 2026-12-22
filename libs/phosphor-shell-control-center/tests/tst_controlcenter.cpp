@@ -6,6 +6,7 @@
 // from add_test, and the offscreen QPA platform keeps the run headless.
 
 #include <PhosphorControl/LocalizedContext.h>
+#include <PhosphorServiceNetwork/QmlRegistration.h>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QtQuickTest/quicktest.h>
@@ -14,6 +15,10 @@ class Setup : public QObject
 {
     Q_OBJECT
 public Q_SLOTS:
+    void applicationAvailable()
+    {
+        PhosphorServiceNetwork::registerQmlTypes();
+    }
     void qmlEngineAvailable(QQmlEngine* engine)
     {
         auto* context = new PhosphorControl::LocalizedContext(engine);

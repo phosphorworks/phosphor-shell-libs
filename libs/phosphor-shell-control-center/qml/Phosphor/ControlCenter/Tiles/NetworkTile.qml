@@ -20,8 +20,40 @@ import Phosphor.Service.Network
 Tile {
     id: root
 
+    // A test gives a host of its own.
+    property var serviceHost: networkHost
+    readonly property var host: root.serviceHost
+
     NetworkHost {
-        id: host
+        id: networkHost
+    }
+
+    // deviceAt() is a plain function call that tracks no dependency, so the
+    // binding below reads the count and this revision, as the Bluetooth tile
+    // does.
+    property int _deviceRevision: 0
+
+    // A computer with only an Ethernet port has no Wi-Fi to turn on.
+    readonly property bool _hasAdapter: {
+        void root._deviceRevision;
+        for (let i = 0; i < root.host.deviceCount; ++i) {
+            const device = root.host.deviceAt(i);
+            if (device && device.deviceType === NetworkDevice.Wifi && device.managed)
+                return true;
+        }
+        return false;
+    }
+
+    Connections {
+        target: root.host
+
+        function onDeviceAdded(device: var): void {
+            root._deviceRevision++;
+        }
+
+        function onDeviceRemoved(device: var): void {
+            root._deviceRevision++;
+        }
     }
 
     // Reachability, not the radio switch: a machine with the radio on and
@@ -61,7 +93,7 @@ Tile {
     // Networking disabled wholesale (airplane mode, or NM stopped) leaves
     // no radio to turn on, so the tile goes inert rather than offering a
     // toggle whose write NetworkManager will refuse.
-    available: host.networkingEnabled
+    available: host.networkingEnabled && root._hasAdapter
     // No detailContent yet, so no chevron: hasDetail derives from whether
     // there is something to show. Give this tile a `detailContent`
     // Component (and a `detailTitle`) and the affordance returns.

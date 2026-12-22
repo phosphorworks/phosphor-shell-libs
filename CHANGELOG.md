@@ -316,6 +316,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   reader started and stopped the music with it, and nothing told that there is a panel.
 - phosphor-theme: the setting `barInset` moves the bar away from the edge of the screen too, and the windows, the
   toasts and the notification center follow. Before, it moved only the two ends of the bar.
+- phosphor-shell-control-center: a computer with no battery has no battery button. The host sets
+  `ControlCenter.batteryAvailable` when there is one. A tile with no service is dim and shows no text for its state
+  (`airplaneAvailable`, `powerAvailable`), and the Wi-Fi tile is dim on a computer with no Wi-Fi adapter.
+- phosphor-shell-control-center: the scroll bar has its own room and does not cover the tiles. "Focus" is now "Do not
+  disturb", as in the notifications. The second link to the power profiles at the bottom of the page is gone.
+- phosphor-shell-bar: the wallpaper page shows the default picture of the shell when the user has chosen none. The
+  host gives it in `WallpaperPanel.defaultImage`.
+- phosphor-shell-bar: the tray settings say that the number of bar icons is a maximum and which apps fill it.
 - phosphor-theme: the danger, the success and the warning of the light Phosphor palette are darker tones of the brand
   hues (`#D80941`, `#027C56`, `#B15103`). Before, the danger and the success had less than 4.5:1 on the window of the
   shell (4.19:1 and 3.36:1).
