@@ -16,6 +16,8 @@ QtObject {
     readonly property int dockIconSize: settings.dockIconSize || 40
     readonly property real dockMagnify: (settings.dockMagnify ?? 140) / 100
     readonly property string dockAutoHide: settings.dockAutoHide || "never"
+    readonly property bool dockDownloads: settings.dockDownloads
+    readonly property bool dockTrash: settings.dockTrash
     readonly property string appsScope: settings.appsScope || "all"
     readonly property string appsGrouping: settings.appsGrouping || "app"
     readonly property bool appsNames: settings.appsNames !== false

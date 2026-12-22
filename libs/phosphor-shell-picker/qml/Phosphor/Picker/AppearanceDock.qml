@@ -75,6 +75,16 @@ Column {
                 }
             ]
         }
+        LookToggle {
+            enabled: Appearance.dockEnabled
+            text: qsTr("Downloads in the dock")
+            setting: "dockDownloads"
+        }
+        LookToggle {
+            enabled: Appearance.dockEnabled
+            text: qsTr("Trash in the dock")
+            setting: "dockTrash"
+        }
     }
 
     LookCard {

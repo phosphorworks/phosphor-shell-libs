@@ -4,6 +4,7 @@ import QtQuick
 import QtTest
 import Phosphor.Bar
 import Phosphor.Shell
+import Phosphor.Theme
 
 Item {
     id: root
@@ -288,6 +289,28 @@ Item {
 
             compare(activated, ["org.example.three|", "org.example.one|w1"]);
             compare(closedCount, 0, "overflow panel lets host decide whether to close or transition");
+        }
+
+        // BAR-25: Downloads and the trash are after the apps, with a line between.
+        function test_dockPlacesOpenAndFollowTheirSettings() {
+            const opened = [];
+            const host = createTemporaryObject(dockComp, root, {
+                "openLocation": location => opened.push(String(location))
+            });
+            const ids = () => host._entries.filter(entry => entry.place).map(entry => entry.id);
+            compare(ids(), ["place:downloads", "place:trash"]);
+            verify(host._entries[host._entries.length - 3].separator);
+            verify(host._openPlace("place:trash"));
+            verify(host._openPlace("place:downloads"));
+            verify(!host._openPlace("org.example.one"), "an app is no place");
+            compare(opened[0], "trash:///");
+            verify(opened[1].startsWith("file:///"), opened[1]);
+            compare(fakeApps.calls.length, 0);
+            verify(AppearanceStore.setValue("dockDownloads", false));
+            verify(AppearanceStore.setValue("dockTrash", false));
+            compare(host._entries.length, fakeApps.items.length, "no place leaves no line");
+            AppearanceStore.setValue("dockDownloads", true);
+            AppearanceStore.setValue("dockTrash", true);
         }
 
         function test_app_strip_widget_clicks_dispatch_actions() {

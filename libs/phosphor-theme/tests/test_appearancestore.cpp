@@ -2778,6 +2778,10 @@ private Q_SLOTS:
         QVERIFY(store.setValue(QStringLiteral("dockIconSize"), 48));
         QVERIFY(store.setValue(QStringLiteral("dockMagnify"), 160));
         QVERIFY(store.setValue(QStringLiteral("dockAutoHide"), QStringLiteral("dodge")));
+        QVERIFY(store.values().value(QStringLiteral("dockDownloads")).toBool());
+        QVERIFY(store.values().value(QStringLiteral("dockTrash")).toBool());
+        QVERIFY(store.setValue(QStringLiteral("dockDownloads"), false));
+        QVERIFY(store.setValue(QStringLiteral("dockTrash"), false));
         QVERIFY(store.setValue(QStringLiteral("appsScope"), QStringLiteral("workspace")));
         QVERIFY(store.setValue(QStringLiteral("appsGrouping"), QStringLiteral("window")));
         QVERIFY(store.setValue(QStringLiteral("appsBadges"), false));
@@ -2789,6 +2793,8 @@ private Q_SLOTS:
         QCOMPARE(store.values().value(QStringLiteral("dockEnabled")).toBool(), true);
         QCOMPARE(store.values().value(QStringLiteral("dockEdge")).toString(), QStringLiteral("left"));
         QCOMPARE(store.values().value(QStringLiteral("appsScope")).toString(), QStringLiteral("workspace"));
+        QCOMPARE(store.values().value(QStringLiteral("dockDownloads")).toBool(), false);
+        QCOMPARE(store.values().value(QStringLiteral("dockTrash")).toBool(), false);
         QCOMPARE(store.values().value(QStringLiteral("pinnedApps")).toList(), pinned);
 
         AppearanceStore reloaded(path);

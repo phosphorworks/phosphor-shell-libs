@@ -56,7 +56,7 @@ QVariantMap filterScopedSettings(const QVariantMap& values, bool wallpaper, bool
     };
     static const QString kWallpapersKey = QStringLiteral("wallpapers");
     static const QString kPaletteScreenKey = QStringLiteral("paletteScreen");
-    static const std::array<QString, 33> kBarKeys{
+    static const std::array<QString, 35> kBarKeys{
         QStringLiteral("barLayout"),
         QStringLiteral("barInset"),
         QStringLiteral("drawerFused"),
@@ -65,6 +65,8 @@ QVariantMap filterScopedSettings(const QVariantMap& values, bool wallpaper, bool
         QStringLiteral("dockIconSize"),
         QStringLiteral("dockMagnify"),
         QStringLiteral("dockAutoHide"),
+        QStringLiteral("dockDownloads"),
+        QStringLiteral("dockTrash"),
         QStringLiteral("appsScope"),
         QStringLiteral("appsGrouping"),
         QStringLiteral("appsNames"),
@@ -118,7 +120,7 @@ const std::array<QVariantMap, 3>& builtInScopedSettings()
 {
     static const std::array<QVariantMap, 3> kCached = [] {
         std::array<QVariantMap, 3> out;
-        static const std::array<QString, 39> kPreservedKeys{
+        static const std::array<QString, 41> kPreservedKeys{
             QStringLiteral("barLayout"),
             QStringLiteral("statsStyle"),
             QStringLiteral("statsMetrics"),
@@ -139,6 +141,8 @@ const std::array<QVariantMap, 3>& builtInScopedSettings()
             QStringLiteral("dockEdge"),
             QStringLiteral("dockIconSize"),
             QStringLiteral("dockMagnify"),
+            QStringLiteral("dockDownloads"),
+            QStringLiteral("dockTrash"),
             QStringLiteral("dockAutoHide"),
             QStringLiteral("appsScope"),
             QStringLiteral("appsGrouping"),
