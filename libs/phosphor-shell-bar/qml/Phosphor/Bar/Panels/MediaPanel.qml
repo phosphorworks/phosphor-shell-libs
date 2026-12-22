@@ -42,6 +42,11 @@ Item {
     readonly property bool _analyzing: root.playing && picture.visible && Appearance.motion
     property var _registeredSpectrum: null
 
+    // Keep the player that the user operates. A pause must not show another player.
+    function _keepPlayer(): void {
+        root.selectedPlayer = root.player;
+    }
+
     // The time as minutes and seconds, for a screen reader.
     function _time(seconds: real): string {
         const whole = Math.max(0, Math.floor(seconds));
@@ -201,6 +206,7 @@ Item {
             readonly property real _at: root.player ? root.player.position : 0
 
             function _send(): void {
+                root._keepPlayer();
                 _asked = value;
                 settle.restart();
                 root.player.setPosition(value);
@@ -219,6 +225,9 @@ Item {
                 _send()
             onPressedChanged: if (!pressed && root.player && value !== _at)
                 _send()
+            // The old length can limit the position of a new player.
+            onToChanged: if (!pressed)
+                value = _asked >= 0 ? _asked : _at
             on_AtChanged: if (!settle.running)
                 _asked = -1
 
@@ -289,7 +298,10 @@ Item {
                 text: qsTr("Previous")
                 enabled: root._controllable && root.player.canGoPrevious
                 opacity: enabled ? 1 : Design.Theme.disabled
-                onClicked: root.player.previous()
+                onClicked: {
+                    root._keepPlayer();
+                    root.player.previous();
+                }
             }
 
             // The button is a circle while the track plays, and a rounded square
@@ -304,7 +316,10 @@ Item {
                 text: root.playing ? qsTr("Pause") : qsTr("Play")
                 enabled: root._controllable && (root.playing ? root.player.canPause : root.player.canPlay)
                 opacity: enabled ? 1 : Design.Theme.disabled
-                onClicked: root.player.togglePlaying()
+                onClicked: {
+                    root._keepPlayer();
+                    root.player.togglePlaying();
+                }
 
                 Accessible.role: Accessible.Button
                 Accessible.name: text
@@ -345,7 +360,10 @@ Item {
                 text: qsTr("Next")
                 enabled: root._controllable && root.player.canGoNext
                 opacity: enabled ? 1 : Design.Theme.disabled
-                onClicked: root.player.next()
+                onClicked: {
+                    root._keepPlayer();
+                    root.player.next();
+                }
             }
         }
 
