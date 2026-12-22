@@ -263,6 +263,9 @@ TestCase {
 
         mouseClick(pills.children[0]);
         compare(t.results.providerFilter, "", "All clears it again");
+
+        t.results.providerFilter = "clipboard";
+        compare(pills.current, null, "a filter with no pill marks none");
     }
 
     // A provider pill has a background of its own, and keeps the focus ring
@@ -277,6 +280,19 @@ TestCase {
         pill.forceActiveFocus(Qt.TabFocusReason);
         verify(ring.visible, "Tab shows the ring");
         verify(ring.x < 0, "the ring is outside the pill");
+    }
+
+    function test_the_clear_button_removes_the_text() {
+        const t = makeLauncher();
+        const clear = findChild(t.launcher, "launcherClear");
+        verify(!clear.visible, "an empty field has no button");
+        keyClick(Qt.Key_F);
+        compare(t.launcher.queryText, "f");
+        verify(clear.visible);
+        mouseClick(clear);
+        compare(t.launcher.queryText, "");
+        keyClick(Qt.Key_G);
+        compare(t.launcher.queryText, "g", "the field keeps the focus");
     }
 
     function test_escape_dismisses() {
@@ -347,7 +363,7 @@ TestCase {
         keyClick(Qt.Key_Return);
         compare(catalog.launched, "kate");
         keyClick(Qt.Key_Tab);
-        compare(t.results.providerFilter, "windows");
+        compare(t.results.providerFilter, "apps");
         compare(t.launcher.stageHome, false);
     }
 

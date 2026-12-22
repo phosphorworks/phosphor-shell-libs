@@ -128,7 +128,7 @@ FocusScope {
                 field.text = field.text.trim().replace(/^:+/, "").trim();
             return;
         }
-        const filters = emojiProvider !== null ? ["", "windows", "apps", "actions", "emoji"] : ["", "windows", "apps", "actions"];
+        const filters = emojiProvider !== null ? ["", "apps", "windows", "actions", "emoji"] : ["", "apps", "windows", "actions"];
         const current = emojiMode ? "emoji" : results.providerFilter;
         filter(filters[(filters.indexOf(current) + delta + filters.length) % filters.length]);
     }
@@ -262,49 +262,81 @@ FocusScope {
                             event.accepted = true;
                         }
                     }
+                    Design.IconButton {
+                        objectName: "launcherClear"
+                        Layout.rightMargin: -Design.Metrics.space6
+                        visible: field.length > 0
+                        focusPolicy: Qt.NoFocus
+                        iconName: "close"
+                        text: qsTr("Clear")
+                        onClicked: {
+                            field.clear();
+                            field.forceActiveFocus();
+                        }
+                    }
                 }
             }
-            Flow {
-                id: pills
-                objectName: "providerPills"
+            Item {
                 Layout.fillWidth: true
-                spacing: Design.Metrics.space4
-                ProviderLabel {
-                    text: qsTr("All")
-                    selected: !root.emojiMode && root.results.providerFilter === ""
-                    onClicked: root.filter("")
+                Layout.preferredHeight: Design.Metrics.controlHeight
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Design.Metrics.radiusControl
+                    color: Design.Theme.track
                 }
-                Repeater {
-                    model: {
-                        if (!root.catalog)
-                            return root.results.providers;
-                        const items = [
-                            {
-                                id: "windows",
-                                name: qsTr("Windows")
-                            },
-                            {
-                                id: "apps",
-                                name: qsTr("Apps")
-                            },
-                            {
-                                id: "actions",
-                                name: qsTr("Actions")
-                            }
-                        ];
-                        if (root.emojiProvider !== null) {
-                            items.push({
-                                id: "emoji",
-                                name: qsTr("Emoji")
-                            });
-                        }
-                        return items;
-                    }
+                Design.StretchIndicator {
+                    anchors.fill: parent
+                    inset: Design.Metrics.space2
+                    radius: Math.max(0, Design.Metrics.radiusControl - Design.Metrics.space2)
+                    target: pills.current
+                }
+                Row {
+                    id: pills
+                    objectName: "providerPills"
+                    property Item current: null
+                    readonly property real pillWidth: width / (filters.count + 1)
+                    x: Design.Metrics.space2
+                    y: Design.Metrics.space2
+                    width: parent.width - 2 * Design.Metrics.space2
+                    height: parent.height - 2 * Design.Metrics.space2
                     ProviderLabel {
-                        required property var modelData
-                        text: modelData.name
-                        selected: root.emojiMode ? modelData.id === "emoji" : root.results.providerFilter === modelData.id
-                        onClicked: root.filter(modelData.id)
+                        text: qsTr("All")
+                        selected: !root.emojiMode && root.results.providerFilter === ""
+                        onClicked: root.filter("")
+                    }
+                    Repeater {
+                        id: filters
+                        model: {
+                            if (!root.catalog)
+                                return root.results.providers;
+                            const items = [
+                                {
+                                    id: "apps",
+                                    name: qsTr("Apps")
+                                },
+                                {
+                                    id: "windows",
+                                    name: qsTr("Windows")
+                                },
+                                {
+                                    id: "actions",
+                                    name: qsTr("Actions")
+                                }
+                            ];
+                            if (root.emojiProvider !== null) {
+                                items.push({
+                                    id: "emoji",
+                                    name: qsTr("Emoji")
+                                });
+                            }
+                            return items;
+                        }
+                        ProviderLabel {
+                            required property var modelData
+                            text: modelData.name
+                            selected: root.emojiMode ? modelData.id === "emoji" : root.results.providerFilter === modelData.id
+                            onClicked: root.filter(modelData.id)
+                        }
                     }
                 }
             }
@@ -522,29 +554,36 @@ FocusScope {
     component ProviderLabel: ShellButton {
         id: providerLabel
         property bool selected: false
-        implicitHeight: 28
-        implicitWidth: label.implicitWidth + 22
+        implicitHeight: pills.height
+        implicitWidth: pills.pillWidth
         highlighted: selected
-        background: Rectangle {
-            radius: Design.Metrics.radiusControl - 2
-            color: parent.highlighted ? Design.Theme.selected : parent.hovered ? Design.Theme.hover : "transparent"
+        Accessible.selected: selected
+        onSelectedChanged: {
+            if (selected)
+                pills.current = providerLabel;
+            else if (pills.current === providerLabel)
+                pills.current = null;
+        }
+        Component.onCompleted: if (selected)
+            pills.current = providerLabel
+        background: Item {
             // This background replaces the one of ShellButton: it takes its
             // focus ring along.
             FocusRing {
                 objectName: "provider-focus-ring"
                 control: providerLabel
-                controlRadius: parent.radius
+                controlRadius: Design.Metrics.radiusInner
             }
         }
         contentItem: Text {
-            id: label
-            text: parent.text
-            color: parent.highlighted ? Design.Theme.text : Design.Theme.muted
+            text: providerLabel.text
+            color: providerLabel.selected ? Design.Theme.ink : providerLabel.hovered ? Design.Theme.text : Design.Theme.muted
             font.family: Design.Metrics.fontUi
             font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
             font.weight: Design.Metrics.weightStrong
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
         }
     }
     component Eyebrow: Text {
