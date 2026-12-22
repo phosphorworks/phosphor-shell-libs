@@ -470,6 +470,18 @@ private Q_SLOTS:
                  (QStringList{QStringLiteral("Meta"), QStringLiteral("+")}));
     }
 
+    void mediaKeysHaveReadableLabels()
+    {
+        ShortcutReferenceModel model;
+        QCOMPARE(model.keyPartsForTrigger(QStringLiteral("XF86AudioRaiseVolume")),
+                 QStringList{QStringLiteral("Volume up")});
+        QCOMPARE(model.keyPartsForTrigger(QStringLiteral("Shift+XF86MonBrightnessDown")),
+                 (QStringList{QStringLiteral("Shift"), QStringLiteral("Brightness down")}));
+        // A key that has no label keeps its words.
+        QCOMPARE(model.keyPartsForTrigger(QStringLiteral("XF86TouchpadToggle")),
+                 QStringList{QStringLiteral("Touchpad toggle")});
+    }
+
     void scrollingUsesTemplatesExplanation()
     {
         ShortcutReferenceModel model;

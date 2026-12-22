@@ -559,6 +559,53 @@ std::optional<ShortcutScope> ShortcutReferenceStore::parseScope(const QString& s
     return std::nullopt;
 }
 
+namespace {
+struct MediaKey
+{
+    const char* name;
+    const char* label;
+};
+
+// The names after the "XF86" prefix.
+constexpr std::array kMediaKeys{
+    MediaKey{"AudioRaiseVolume", QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Volume up")},
+    MediaKey{"AudioLowerVolume", QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Volume down")},
+    MediaKey{"AudioMute", QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Mute")},
+    MediaKey{"AudioMicMute", QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Mic mute")},
+    MediaKey{"AudioPlay", QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Play")},
+    MediaKey{"AudioPause", QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Pause")},
+    MediaKey{"AudioStop", QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Stop")},
+    MediaKey{"AudioNext", QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Next")},
+    MediaKey{"AudioPrev", QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Previous")},
+    MediaKey{"MonBrightnessUp", QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Brightness up")},
+    MediaKey{"MonBrightnessDown", QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Brightness down")},
+    MediaKey{"KbdBrightnessUp", QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Keyboard light up")},
+    MediaKey{"KbdBrightnessDown", QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Keyboard light down")},
+    MediaKey{"KbdLightOnOff", QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Keyboard light")},
+};
+
+// The words of an "XF86" key name: "Volume up" for XF86AudioRaiseVolume. A key
+// that is not in the table keeps its own name, split into words.
+QString mediaKeyLabel(QStringView name)
+{
+    for (const MediaKey& key : kMediaKeys) {
+        if (name == QLatin1StringView(key.name)) {
+            return translated(key.label);
+        }
+    }
+    QString out;
+    for (qsizetype i = 0; i < name.size(); ++i) {
+        const QChar ch = name[i];
+        const bool word = i > 0 && ch.isUpper() && name[i - 1].isLower();
+        if (word) {
+            out += u' ';
+        }
+        out += word ? ch.toLower() : ch;
+    }
+    return out;
+}
+} // namespace
+
 QStringList ShortcutReferenceStore::keyPartsForTrigger(const QString& trigger)
 {
     auto result = splitTriggerParts(trigger);
@@ -587,6 +634,8 @@ QStringList ShortcutReferenceStore::keyPartsForTrigger(const QString& trigger)
             part = translated(QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Alt"));
         } else if (part == QLatin1String("Shift")) {
             part = translated(QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Shift"));
+        } else if (part.size() > 4 && part.startsWith(QLatin1String("XF86"))) {
+            part = mediaKeyLabel(QStringView(part).sliced(4));
         }
     }
     return result;

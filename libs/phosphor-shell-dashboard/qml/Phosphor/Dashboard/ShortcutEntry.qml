@@ -27,7 +27,7 @@ Column {
         topPadding: 7
         bottomPadding: 7
         Accessible.name: root.entry.label
-        Accessible.description: (root.entry.triggers || []).join(qsTr(" or ")) || (root.familyHeader ? qsTr("Expand to see bindings") : root.entry.external ? qsTr("Set in compositor") : qsTr("Unassigned"))
+        Accessible.description: (root.entry.bindings || []).map(parts => parts.join("+")).join(qsTr(" or ")) || (root.familyHeader ? qsTr("Expand to see bindings") : root.entry.external ? qsTr("Set in compositor") : qsTr("Unassigned"))
         Accessible.role: Accessible.Button
         checkable: true
         checked: root.expanded
