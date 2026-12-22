@@ -16,6 +16,13 @@ FocusScope {
     property bool previews: Appearance.notificationPreviews
     property bool expanded: false
     property bool replying: false
+    // Above 1, the card is the top of the stack of its app.
+    property int stackCount: 1
+    property bool stackOpen: false
+    readonly property bool stacked: stackCount > 1 && !stackOpen
+    // A closed card has one line of text. An arrival and a critical card show more.
+    readonly property bool _full: arrival || critical || expanded || replying
+    readonly property bool _hasImage: previews && String(notification.imageSource || "").length > 0
     readonly property bool critical: Number(notification.urgency ?? 1) >= 2
     readonly property color appColor: critical ? Design.Theme.danger : Design.Theme.accent
     readonly property bool unread: !!notification.unread
@@ -32,7 +39,7 @@ FocusScope {
         return result;
     }
     // Not the visibility of the button: the button is in the row that this shows.
-    readonly property bool expandable: previews && (message.truncated || expanded)
+    readonly property bool expandable: previews && (title.truncated || message.truncated || expanded || (!arrival && !critical && (_hasImage || actions.length > 0)))
     // A finger gives no hover, so a tap on the card shows its buttons.
     property bool touched: false
     property double now: Date.now()
@@ -49,10 +56,20 @@ FocusScope {
         onTriggered: root.now = Date.now()
     }
     signal dismissRequested
+    signal stackToggled
     signal pauseRequested(bool paused)
-    implicitHeight: content.implicitHeight + 2 * Design.Metrics.space10
+    implicitHeight: plate.height + (stacked ? Design.Metrics.space8 : 0)
     implicitWidth: 320
     onHeldChanged: pauseRequested(held)
+    // A press opens the stack or the card, and the next press closes it.
+    function _press(): void {
+        if (arrival)
+            return;
+        if (stackCount > 1 && !expanded)
+            stackToggled();
+        else if (expandable)
+            expanded = !expanded;
+    }
     onPreviewsChanged: if (!previews) {
         replying = false;
         replyInput.clear();
@@ -60,6 +77,7 @@ FocusScope {
     Component.onDestruction: if (held)
         pauseRequested(false)
     Accessible.role: Accessible.Notification
+    Accessible.description: stacked ? qsTr("Earlier notifications: %1").arg(stackCount - 1) : ""
     Accessible.name: previews ? [notification.appName || "", notification.summary || "", notification.body || ""].join(", ") : qsTr("%1 notification. Preview hidden.").arg(notification.appName || "")
     HoverHandler {
         id: hover
@@ -68,13 +86,36 @@ FocusScope {
     }
     TapHandler {
         acceptedDevices: PointerDevice.TouchScreen
-        onTapped: root.touched = true
+        onTapped: {
+            root.touched = true;
+            root._press();
+        }
+    }
+    TapHandler {
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad | PointerDevice.Stylus
+        onTapped: root._press()
+    }
+    // The cards below the top of a stack, as two thin bands.
+    Repeater {
+        model: root.stacked ? 2 : 0
+        Rectangle {
+            required property int index
+            x: Design.Metrics.space8 * (index + 1)
+            y: plate.height - height + Design.Metrics.space4 * (index + 1)
+            z: -1 - index
+            width: root.width - 2 * x
+            height: 20
+            radius: Design.Metrics.radiusCard
+            color: Design.Theme.card
+            opacity: index === 0 ? 0.7 : 0.4
+        }
     }
     Rectangle {
-        anchors.fill: parent
-        visible: !root.arrival
+        id: plate
+        width: parent.width
+        height: content.implicitHeight + 2 * Design.Metrics.space10
+        color: root.arrival ? "transparent" : Design.Theme.card
         radius: Design.Metrics.radiusCard
-        color: Design.Theme.card
     }
     ColumnLayout {
         id: content
@@ -118,13 +159,14 @@ FocusScope {
                 Layout.alignment: Qt.AlignVCenter
                 spacing: 0
                 NotificationLabel {
+                    id: title
                     objectName: "notificationTitle"
                     Layout.fillWidth: true
                     text: root.previews && root.notification.summary ? root.notification.summary : root.notification.appName || qsTr("Notification")
                     color: Design.Theme.text
                     font.weight: Design.Metrics.weightStrong
                     wrapMode: Text.Wrap
-                    maximumLineCount: root.expanded ? 10000 : 2
+                    maximumLineCount: root.expanded ? 10000 : root._full ? 2 : 1
                 }
                 NotificationLabel {
                     id: message
@@ -133,28 +175,80 @@ FocusScope {
                     visible: root.previews && text.length > 0
                     text: root.previews ? root.notification.body || "" : ""
                     wrapMode: Text.Wrap
-                    maximumLineCount: root.expanded ? 100000 : 3
+                    maximumLineCount: root.expanded ? 100000 : root._full ? 3 : 1
                 }
+            }
+            Design.Artwork {
+                objectName: "notificationThumbnail"
+                Layout.alignment: Qt.AlignTop
+                visible: root._hasImage && !root._full
+                size: 40
+                radius: Design.Metrics.radiusInner + 2
+                source: visible ? root.notification.imageSource : ""
+                icon: "image"
+                tone: root.appColor
             }
             // The buttons take the place of the time while the pointer or the
             // keyboard is on the card.
             Item {
                 Layout.alignment: Qt.AlignTop
-                Layout.preferredWidth: Math.max(buttons.implicitWidth, stamp.implicitWidth)
+                // An open card keeps its width, so that its lines do not wrap again
+                // under the pointer.
+                Layout.preferredWidth: shown || root._full ? buttons.implicitWidth : root.stacked ? tally.width : stamp.implicitWidth
                 Layout.preferredHeight: buttons.implicitHeight
-                readonly property bool shown: hover.hovered || root.touched || markRead.visualFocus || dismiss.visualFocus
+                Layout.topMargin: -Design.Metrics.space4
+                readonly property bool shown: hover.hovered || root.touched || stack.visualFocus || open.visualFocus || markRead.visualFocus || dismiss.visualFocus
                 NotificationLabel {
                     id: stamp
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: !parent.shown
+                    visible: !parent.shown && !root.stacked
                     text: root.receivedTime
                     font.pixelSize: Math.round(Design.Metrics.textCaption * Appearance.textScale)
+                }
+                Rectangle {
+                    id: tally
+                    objectName: "notificationTally"
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !parent.shown && root.stacked
+                    width: Math.max(20, tallyText.implicitWidth + Design.Metrics.space12)
+                    height: Math.max(18, tallyText.implicitHeight)
+                    radius: height / 2
+                    color: Design.Theme.track
+                    NotificationLabel {
+                        id: tallyText
+                        anchors.centerIn: parent
+                        text: root.stackCount
+                        color: Design.Theme.text
+                        font.pixelSize: Math.round(Design.Metrics.textCaption * Appearance.textScale)
+                        font.weight: Design.Metrics.weightStrong
+                    }
                 }
                 Row {
                     id: buttons
                     anchors.right: parent.right
                     opacity: parent.shown ? 1 : 0
+                    Design.IconButton {
+                        id: stack
+                        objectName: "notificationEarlier"
+                        visible: root.stackCount > 1
+                        width: 24
+                        height: 24
+                        iconName: root.stackOpen ? "chevronUp" : "chevronDown"
+                        text: root.stackOpen ? qsTr("Show fewer notifications") : qsTr("Earlier notifications: %1").arg(root.stackCount - 1)
+                        onClicked: root.stackToggled()
+                    }
+                    Design.IconButton {
+                        id: open
+                        objectName: "openNotification"
+                        visible: root.expandable && !root.arrival && !root.stacked
+                        width: 24
+                        height: 24
+                        iconName: root.expanded ? "chevronUp" : "chevronDown"
+                        text: root.expanded ? qsTr("Show less") : qsTr("Read full message")
+                        onClicked: root.expanded = !root.expanded
+                    }
                     Design.IconButton {
                         id: markRead
                         objectName: "notificationMarkRead"
@@ -172,7 +266,7 @@ FocusScope {
                         width: 24
                         height: 24
                         iconName: "close"
-                        text: qsTr("Dismiss notification")
+                        text: root.stacked ? qsTr("Clear notifications from %1").arg(root.notification.appName || "") : qsTr("Dismiss notification")
                         onClicked: root.dismissRequested()
                     }
                 }
@@ -181,12 +275,15 @@ FocusScope {
                     anchors.fill: buttons
                     enabled: !parent.shown
                     visible: enabled
-                    onClicked: root.touched = true
+                    onClicked: {
+                        root.touched = true;
+                        root._press();
+                    }
                 }
             }
         }
         Item {
-            visible: root.previews && String(root.notification.imageSource || "").length > 0
+            visible: root._hasImage && root._full
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(240, Math.max(1, attachment.sourceSize.height) / Math.max(1, attachment.sourceSize.width) * width)
             Rectangle {
@@ -217,7 +314,7 @@ FocusScope {
         Flow {
             Layout.fillWidth: true
             Layout.preferredHeight: implicitHeight
-            visible: root.previews && (root.actions.length > 0 || root.expandable)
+            visible: root.previews && root._full && (root.actions.length > 0 || expand.offered)
             spacing: Design.Metrics.space6
             Repeater {
                 model: root.previews ? root.actions : []
@@ -243,7 +340,8 @@ FocusScope {
             Design.IconButton {
                 id: expand
                 objectName: "expandNotification"
-                visible: root.expandable
+                readonly property bool offered: root.arrival && root.expandable
+                visible: offered
                 width: Design.Metrics.controlHeight
                 height: Design.Metrics.controlHeight
                 iconName: root.expanded ? "chevronUp" : "chevronDown"

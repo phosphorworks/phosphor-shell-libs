@@ -125,7 +125,7 @@ FocusScope {
                 required property string kind
                 required property var payload
                 width: inbox.width
-                sourceComponent: kind === "notification" ? cardComponent : kind === "section" ? sectionComponent : kind === "group" ? groupComponent : earlierComponent
+                sourceComponent: kind === "section" ? sectionComponent : cardComponent
                 Component {
                     id: cardComponent
                     NotificationCard {
@@ -133,7 +133,13 @@ FocusScope {
                         backend: root.backend
                         previews: root.previews
                         width: row.width
-                        onDismissRequested: root.backend.dismiss(row.payload.id)
+                        stackCount: row.payload.groupIds ? row.payload.groupIds.length : 1
+                        stackOpen: root.expandedGroups.includes(row.payload.groupKey)
+                        onStackToggled: {
+                            const key = row.payload.groupKey;
+                            root.expandedGroups = stackOpen ? root.expandedGroups.filter(value => value !== key) : root.expandedGroups.concat([key]);
+                        }
+                        onDismissRequested: stacked ? root.backend.clearGroup(row.payload.groupIds) : root.backend.dismiss(row.payload.id)
                         // One holder key for every center: a shell shows
                         // one at a time.
                         onPauseRequested: paused => root.backend.setExpiryPaused(row.payload.id, paused, "center")
@@ -146,69 +152,6 @@ FocusScope {
                         leftPadding: Design.Metrics.space4
                         text: row.payload.label
                         font.pixelSize: Math.round(Design.Metrics.textCaption * Appearance.textScale)
-                    }
-                }
-                Component {
-                    id: groupComponent
-                    RowLayout {
-                        width: row.width
-                        spacing: Design.Metrics.space8
-                        ShellIcon {
-                            Layout.leftMargin: Design.Metrics.space4
-                            Layout.preferredWidth: 16
-                            Layout.preferredHeight: 16
-                            source: row.payload.appIcon || "notifications"
-                            isMask: !row.payload.appIcon
-                            fallback: "notifications"
-                            color: Design.Theme.muted
-                        }
-                        NotificationLabel {
-                            Layout.fillWidth: true
-                            text: row.payload.appName
-                        }
-                        Design.IconButton {
-                            iconName: "close"
-                            text: qsTr("Clear notifications from %1").arg(row.payload.appName)
-                            onClicked: root.backend.clearGroup(row.payload.appKey)
-                        }
-                    }
-                }
-                Component {
-                    id: earlierComponent
-                    Item {
-                        readonly property bool open: root.expandedGroups.indexOf(row.payload.groupKey) >= 0
-                        width: row.width
-                        implicitHeight: earlier.implicitHeight
-                        Design.PushButton {
-                            id: earlier
-                            objectName: "notificationEarlier"
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            flat: true
-                            text: parent.open ? "" : String(row.payload.count - 1)
-                            contentItem: Item {
-                                implicitWidth: earlierRow.implicitWidth
-                                implicitHeight: earlierRow.implicitHeight
-                                Row {
-                                    id: earlierRow
-                                    anchors.centerIn: parent
-                                    spacing: Design.Metrics.space6
-                                    NotificationLabel {
-                                        visible: text !== ""
-                                        text: earlier.text
-                                    }
-                                    Design.Icon {
-                                        name: earlier.parent.open ? "chevronUp" : "chevronDown"
-                                        size: Design.Metrics.iconSmall
-                                        color: Design.Theme.muted
-                                    }
-                                }
-                            }
-                            Accessible.name: parent.open ? qsTr("Show fewer notifications") : qsTr("Earlier notifications: %1").arg(text)
-                            onClicked: {
-                                const key = row.payload.groupKey;
-                                root.expandedGroups = parent.open ? root.expandedGroups.filter(value => value !== key) : root.expandedGroups.concat([key]);
-                            }
-                        }
                     }
                 }
             }
