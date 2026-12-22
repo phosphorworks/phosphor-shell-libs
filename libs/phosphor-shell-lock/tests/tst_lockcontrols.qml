@@ -16,15 +16,20 @@ TestCase {
         id: sessionComponent
         QtObject {
             property int canSuspend: 1
+            property int canHibernate: 1
             property int canReboot: 1
             property int canPowerOff: 1
             property int sleeps: 0
+            property int hibernations: 0
             property int reboots: 0
             property int shutdowns: 0
             function refreshCapabilities() {
             }
             function suspend() {
                 ++sleeps;
+            }
+            function hibernate() {
+                ++hibernations;
             }
             function reboot() {
                 ++reboots;
@@ -109,9 +114,29 @@ TestCase {
         compare(session.shutdowns, 0);
         verify(!power.open);
     }
+    function test_hibernateShowsOnlyWhenTheComputerCanDoIt() {
+        const session = createTemporaryObject(sessionComponent, testCase);
+        const power = createTemporaryObject(powerComponent, testCase, {
+            session: session
+        });
+        mouseClick(findChild(power, "lockPowerButton"));
+        verify(findChild(power, "lockAction-hibernate").visible);
+        // Hibernate that needs an authorization cannot run on a locked screen.
+        for (const answer of [0, 2, 3, 4]) {
+            session.canHibernate = answer;
+            verify(!findChild(power, "lockAction-hibernate").visible, "the answer is " + answer);
+        }
+        session.canHibernate = 1;
+        waitForPolish(power);
+        mouseClick(findChild(power, "lockAction-hibernate"));
+        compare(session.hibernations, 1);
+        compare(session.sleeps, 0);
+        verify(!power.open);
+    }
     function test_lockedMenuOmitsActionsNeedingExternalAuthorization() {
         const session = createTemporaryObject(sessionComponent, testCase, {
             canSuspend: 4,
+            canHibernate: 0,
             canReboot: 0,
             canPowerOff: 3
         });

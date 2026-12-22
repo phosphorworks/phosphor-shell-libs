@@ -18,6 +18,12 @@ Item {
             capability: "canSuspend"
         },
         {
+            id: "hibernate",
+            label: qsTr("Hibernate"),
+            icon: "drive-harddisk",
+            capability: "canHibernate"
+        },
+        {
             id: "reboot",
             label: qsTr("Restart"),
             icon: "system-reboot",
@@ -43,7 +49,8 @@ Item {
     function invoke(action, confirmed) {
         if (!available(action))
             return;
-        if (action.id !== "suspend" && !confirmed) {
+        // Sleep and hibernate keep the work of the user. The other two stop it.
+        if ((action.id === "reboot" || action.id === "powerOff") && !confirmed) {
             pending = action.id;
             cancel.forceActiveFocus();
             return;
