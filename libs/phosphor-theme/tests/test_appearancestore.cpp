@@ -170,6 +170,52 @@ class TestAppearanceStore : public QObject
 {
     Q_OBJECT
 private Q_SLOTS:
+    // A settings file or a preset of an earlier version can have settings
+    // that no longer exist. They go without a message, and the others stay.
+    void removedSettingsOfAnEarlierVersionGo()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("appearance.json"));
+        const QByteArray old =
+            "{\"version\":1,\"settings\":{\"radius\":20,\"surfaceEffect\":\"glass\",\"surfacePacks\":true,"
+            "\"desktopStyle\":false}}";
+        writeFile(path, old);
+        AppearanceStore store(path);
+        QVERIFY2(store.error().isEmpty(), qPrintable(store.error()));
+        QVERIFY2(store.notice().isEmpty(), qPrintable(store.notice()));
+        QCOMPARE(store.values().value(QStringLiteral("radius")).toInt(), 20);
+        for (const auto& key :
+             {QStringLiteral("surfaceEffect"), QStringLiteral("surfacePacks"), QStringLiteral("desktopStyle")})
+            QVERIFY(!store.values().contains(key));
+        const QString preset = dir.filePath(QStringLiteral("preset.json"));
+        writeFile(preset, old);
+        QVERIFY(store.setValue(QStringLiteral("radius"), 12));
+        QVERIFY2(store.importPreset(QUrl::fromLocalFile(preset)), qPrintable(store.error()));
+        QCOMPARE(store.values().value(QStringLiteral("radius")).toInt(), 20);
+    }
+    // The gap between windows is a value of the desktop, not of a look: it
+    // takes each value of the compositor, and a preset keeps it.
+    void theWindowGapIsNoPartOfAPreset()
+    {
+        AppearanceStore store{QString()};
+        QCOMPARE(store.values().value(QStringLiteral("gap")).toInt(), 8);
+        QVERIFY(store.setValue(QStringLiteral("gap"), 0));
+        QVERIFY(!store.setValue(QStringLiteral("gap"), -1));
+        QVERIFY(!store.setValue(QStringLiteral("gap"), 201));
+        QVERIFY(store.setValue(QStringLiteral("gap"), 200));
+        QVERIFY(store.setValue(QStringLiteral("gap"), 13));
+        for (const auto& preset : {QStringLiteral("phosphor"), QStringLiteral("paper"), QStringLiteral("ember")}) {
+            QVERIFY(store.applyPreset(preset));
+            QCOMPARE(store.values().value(QStringLiteral("gap")).toInt(), 13);
+            QCOMPARE(store.currentPreset(), preset);
+        }
+        QTemporaryDir dir;
+        const QString preset = dir.filePath(QStringLiteral("preset.json"));
+        writeFile(preset, "{\"version\":1,\"settings\":{\"radius\":20,\"gap\":22}}");
+        QVERIFY2(store.importPreset(QUrl::fromLocalFile(preset)), qPrintable(store.error()));
+        QCOMPARE(store.values().value(QStringLiteral("radius")).toInt(), 20);
+        QCOMPARE(store.values().value(QStringLiteral("gap")).toInt(), 13);
+    }
     void libraryPaletteTakesTheFullTokenSet()
     {
         QTemporaryDir dir;
@@ -2220,6 +2266,10 @@ private Q_SLOTS:
         QCOMPARE(layout.count(), 0);
         QVERIFY(store.setValue(QStringLiteral("radius"), 12));
         QCOMPARE(changed.count(), 1);
+        // The compositor moves its windows for a new gap. The shell has no
+        // surface to build again.
+        QVERIFY(store.setValue(QStringLiteral("gap"), 12));
+        QCOMPARE(layout.count(), 0);
         QVERIFY(store.setValue(QStringLiteral("density"), QStringLiteral("compact")));
         QCOMPARE(layout.count(), 1);
     }

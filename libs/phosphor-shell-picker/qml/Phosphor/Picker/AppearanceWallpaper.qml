@@ -11,6 +11,7 @@ import Phosphor.Widgets
 Item {
     id: root
     required property var controller
+    property Component fallbackWallpaper: null
     property string filter: "All"
     property string query: ""
     readonly property var assignments: Appearance.settings.wallpapers
@@ -42,6 +43,7 @@ Item {
             LookScene {
                 Layout.fillWidth: true
                 wallpaper: root.wallpaper
+                fallback: root.fallbackWallpaper
                 fit: root.assignment.fit || "fill"
                 onPreviewRequested: root.controller.desktopPreview = true
             }

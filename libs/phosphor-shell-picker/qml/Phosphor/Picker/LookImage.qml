@@ -8,6 +8,8 @@ Rectangle {
     id: root
     property string path: ""
     property string fit: "fill"
+    // The picture to draw when there is no path.
+    property Component fallback: null
     property int decodeWidth: 1440
     radius: Math.max(6, Appearance.radius * 0.7)
     color: Appearance.recess
@@ -19,6 +21,16 @@ Rectangle {
         asynchronous: true
         sourceSize.width: root.fit === "center" ? 0 : root.decodeWidth
         fillMode: root.fit === "fit" ? Image.PreserveAspectFit : root.fit === "stretch" ? Image.Stretch : root.fit === "center" ? Image.Pad : Image.PreserveAspectCrop
+        layer.enabled: true
+        layer.effect: MultiEffect {
+            maskEnabled: true
+            maskSource: mask
+        }
+    }
+    Loader {
+        anchors.fill: parent
+        active: root.path === "" && root.fallback !== null
+        sourceComponent: root.fallback
         layer.enabled: true
         layer.effect: MultiEffect {
             maskEnabled: true

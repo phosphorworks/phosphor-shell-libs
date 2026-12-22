@@ -105,6 +105,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-theme: the setting `gap` is a copy of the gap between windows of the compositor, which the host keeps the
+  same. Its default is 8 px and its range is 0 to 200 px. A preset, a saved look and an imported look no longer
+  change it, and a change of it does not emit `geometryChanged`.
+- phosphor-shell-picker: the Style page shows "Gap between windows" only when the host sets
+  `AppearanceWorkspace.windowGapAvailable`. `AppearanceWorkspace.fallbackWallpaper` is the picture that the previews
+  show while the user chose no wallpaper.
 - phosphor-shell-picker: `AppearanceLibrary::chooseWallpaper()` returns `bool`. Callers that ignore the result need
   no change.
 - phosphor-service-nightlight: `WaylandGammaBackend` binds `wl_output` up to v4, handles `name`, `description`, and
@@ -187,6 +193,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
+- phosphor-theme, phosphor-shell-picker: the settings `surfaceEffect`, `surfacePacks` and `desktopStyle`, their
+  controls on the Style page and `Appearance.surfacePacks`. They had no effect. A settings file, a saved look or a
+  preset that has them still loads, without a message.
 - **Breaking:** phosphor-shell-bar: unused pre-redesign QML components `PanelRow`, `PanelToggle`, `ValueRow`, and
   `PaneTether`.
 - **Breaking:** phosphor-shell-dashboard: unused pre-redesign QML component `ChordPill`.
@@ -199,6 +208,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-picker: a scan of the library no longer saves its first picture as the wallpaper of a user who chose
+  none. To open Appearance changed the desktop.
 - phosphor-theme: the danger, the success and the warning of the light Phosphor palette are darker tones of the brand
   hues (`#D80941`, `#027C56`, `#B15103`). Before, the danger and the success had less than 4.5:1 on the window of the
   shell (4.19:1 and 3.36:1).

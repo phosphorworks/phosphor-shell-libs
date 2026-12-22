@@ -39,18 +39,16 @@ constexpr std::array<BuiltInPresetSpec, 3> kBuiltInPresets{{
 
 QVariantMap filterScopedSettings(const QVariantMap& values, bool wallpaper, bool bar)
 {
-    static const std::array<QString, 21> kBaseKeys{
-        QStringLiteral("palette"),        QStringLiteral("libraryPaletteName"),
-        QStringLiteral("libraryPalette"), QStringLiteral("libraryPaletteFormat"),
-        QStringLiteral("material"),       QStringLiteral("followSystemColorScheme"),
-        QStringLiteral("darkMaterial"),   QStringLiteral("density"),
-        QStringLiteral("radius"),         QStringLiteral("gap"),
-        QStringLiteral("glow"),           QStringLiteral("uiFont"),
-        QStringLiteral("monoFont"),       QStringLiteral("textScale"),
-        QStringLiteral("focusStop"),      QStringLiteral("wallpaperScheme"),
-        QStringLiteral("surfaceTint"),    QStringLiteral("wallpaperColors"),
-        QStringLiteral("surfacePacks"),   QStringLiteral("surfaceEffect"),
-        QStringLiteral("desktopStyle"),
+    static const std::array<QString, 17> kBaseKeys{
+        QStringLiteral("palette"),         QStringLiteral("libraryPaletteName"),
+        QStringLiteral("libraryPalette"),  QStringLiteral("libraryPaletteFormat"),
+        QStringLiteral("material"),        QStringLiteral("followSystemColorScheme"),
+        QStringLiteral("darkMaterial"),    QStringLiteral("density"),
+        QStringLiteral("radius"),          QStringLiteral("glow"),
+        QStringLiteral("uiFont"),          QStringLiteral("monoFont"),
+        QStringLiteral("textScale"),       QStringLiteral("focusStop"),
+        QStringLiteral("wallpaperScheme"), QStringLiteral("surfaceTint"),
+        QStringLiteral("wallpaperColors"),
     };
     static const QString kWallpapersKey = QStringLiteral("wallpapers");
     static const std::array<QString, 33> kBarKeys{
@@ -114,25 +112,40 @@ const std::array<QVariantMap, 3>& builtInScopedSettings()
 {
     static const std::array<QVariantMap, 3> kCached = [] {
         std::array<QVariantMap, 3> out;
-        static const std::array<QString, 36> kPreservedKeys{
-            QStringLiteral("uiFont"),          QStringLiteral("wallpaperScheme"),
-            QStringLiteral("surfaceTint"),     QStringLiteral("monoFont"),
-            QStringLiteral("textScale"),       QStringLiteral("libraryPaletteName"),
-            QStringLiteral("libraryPalette"),  QStringLiteral("libraryPaletteFormat"),
-            QStringLiteral("wallpaperColors"), QStringLiteral("surfacePacks"),
-            QStringLiteral("surfaceEffect"),   QStringLiteral("desktopStyle"),
-            QStringLiteral("drawerFused"),     QStringLiteral("dockEnabled"),
-            QStringLiteral("dockEdge"),        QStringLiteral("dockIconSize"),
-            QStringLiteral("dockMagnify"),     QStringLiteral("dockAutoHide"),
-            QStringLiteral("appsScope"),       QStringLiteral("appsGrouping"),
-            QStringLiteral("appsNames"),       QStringLiteral("appsIndicators"),
-            QStringLiteral("appsFocusPill"),   QStringLiteral("appsBadges"),
-            QStringLiteral("appsCounts"),      QStringLiteral("appsLively"),
-            QStringLiteral("appsLines"),       QStringLiteral("trayIcons"),
-            QStringLiteral("trayLimit"),       QStringLiteral("trayAttention"),
-            QStringLiteral("trayOrder"),       QStringLiteral("trayVisibility"),
-            QStringLiteral("statusOrder"),     QStringLiteral("statusVisibility"),
-            QStringLiteral("statusLimit"),     QStringLiteral("statusBatteryPercent"),
+        static const std::array<QString, 33> kPreservedKeys{
+            QStringLiteral("uiFont"),
+            QStringLiteral("wallpaperScheme"),
+            QStringLiteral("surfaceTint"),
+            QStringLiteral("monoFont"),
+            QStringLiteral("textScale"),
+            QStringLiteral("libraryPaletteName"),
+            QStringLiteral("libraryPalette"),
+            QStringLiteral("libraryPaletteFormat"),
+            QStringLiteral("wallpaperColors"),
+            QStringLiteral("drawerFused"),
+            QStringLiteral("dockEnabled"),
+            QStringLiteral("dockEdge"),
+            QStringLiteral("dockIconSize"),
+            QStringLiteral("dockMagnify"),
+            QStringLiteral("dockAutoHide"),
+            QStringLiteral("appsScope"),
+            QStringLiteral("appsGrouping"),
+            QStringLiteral("appsNames"),
+            QStringLiteral("appsIndicators"),
+            QStringLiteral("appsFocusPill"),
+            QStringLiteral("appsBadges"),
+            QStringLiteral("appsCounts"),
+            QStringLiteral("appsLively"),
+            QStringLiteral("appsLines"),
+            QStringLiteral("trayIcons"),
+            QStringLiteral("trayLimit"),
+            QStringLiteral("trayAttention"),
+            QStringLiteral("trayOrder"),
+            QStringLiteral("trayVisibility"),
+            QStringLiteral("statusOrder"),
+            QStringLiteral("statusVisibility"),
+            QStringLiteral("statusLimit"),
+            QStringLiteral("statusBatteryPercent"),
         };
 
         for (std::size_t i = 0; i < kBuiltInPresets.size(); ++i) {
@@ -141,20 +154,18 @@ const std::array<QVariantMap, 3>& builtInScopedSettings()
                 settings[QStringLiteral("palette")] = QStringLiteral("wallpaper");
                 settings[QStringLiteral("material")] = QStringLiteral("light");
                 settings[QStringLiteral("radius")] = 24;
-                settings[QStringLiteral("gap")] = 22;
                 settings[QStringLiteral("glow")] = false;
             } else if (i == 2) {
                 settings[QStringLiteral("palette")] = QStringLiteral("ember");
                 settings[QStringLiteral("material")] = QStringLiteral("solid");
                 settings[QStringLiteral("density")] = QStringLiteral("compact");
                 settings[QStringLiteral("radius")] = 8;
-                settings[QStringLiteral("gap")] = 10;
                 settings[QStringLiteral("glow")] = false;
                 settings[QStringLiteral("edge")] = QStringLiteral("bottom");
                 settings[QStringLiteral("media")] = false;
             }
             auto scoped = filterScopedSettings(settings, false, true);
-            // Built-in styles preserve app visibility choices as well as user fonts, effects and wallpaper colors.
+            // Built-in styles preserve app visibility choices as well as user fonts and wallpaper colors.
             for (const auto& key : kPreservedKeys) {
                 scoped.remove(key);
             }
