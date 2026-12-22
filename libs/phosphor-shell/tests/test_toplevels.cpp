@@ -86,6 +86,40 @@ private Q_SLOTS:
         auto* model = toplevels.model();
         QVERIFY(model);
         QCOMPARE(model->rowCount(), 0);
+        QCOMPARE(toplevels.fullscreenOutputs(), QStringList{});
+    }
+
+    /// Which outputs show a fullscreen window, from the state of the windows.
+    void outputsWithFullscreen_data()
+    {
+        using Windows = QList<Toplevels::WindowPlace>;
+        const QString a = QStringLiteral("DP-1");
+        const QString b = QStringLiteral("DP-2");
+        QTest::addColumn<Windows>("windows");
+        QTest::addColumn<QStringList>("expected");
+
+        QTest::newRow("no window") << Windows{} << QStringList{};
+        QTest::newRow("an active window that is not fullscreen") << Windows{{{a}, false, true, false}} << QStringList{};
+        QTest::newRow("the active window") << Windows{{{a}, true, true, false}} << QStringList{a};
+        QTest::newRow("a video on the other output")
+            << Windows{{{a}, false, true, false}, {{b}, true, false, false}} << QStringList{b};
+        QTest::newRow("another window is active on the output")
+            << Windows{{{a}, true, false, false}, {{a}, false, true, false}} << QStringList{};
+        QTest::newRow("no window is active") << Windows{{{a}, true, false, false}} << QStringList{a};
+        QTest::newRow("minimized") << Windows{{{a}, true, false, true}} << QStringList{};
+        QTest::newRow("its dialog is active")
+            << Windows{{{a}, true, false, false}, {{a}, false, true, false, 0}} << QStringList{a};
+        QTest::newRow("a loop of parents")
+            << Windows{{{a}, true, false, false, 1}, {{a}, false, true, false, 0}} << QStringList{a};
+        QTest::newRow("on both outputs, sorted, each one time")
+            << Windows{{{b, a}, true, true, false}, {{a}, true, true, false}} << QStringList{a, b};
+    }
+
+    void outputsWithFullscreen()
+    {
+        QFETCH(const QList<Toplevels::WindowPlace>, windows);
+        QFETCH(const QStringList, expected);
+        QCOMPARE(Toplevels::outputsWithFullscreen(windows), expected);
     }
 };
 

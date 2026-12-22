@@ -117,8 +117,8 @@ class PHOSPHORSHELL_EXPORT PanelWindow : public QQuickItem
     /// `panelLayer` is the layer the panel rests on, and it decides the
     /// exclusive zone. While `raised` is true, the surface moves to the
     /// Overlay layer, above fullscreen windows, and keeps that zone, so no
-    /// window moves. A bar raises itself while it shows a drawer, an OSD or a
-    /// toast, which a fullscreen window must not cover. The change applies at
+    /// window moves. A bar raises itself while it shows a drawer that the user
+    /// opened, which a fullscreen window must not cover. The change applies at
     /// once on a materialized panel, through the layer-shell `set_layer`
     /// request. A panel that already rests on the Overlay layer ignores it.
     Q_PROPERTY(bool raised READ raised WRITE setRaised NOTIFY raisedChanged)
