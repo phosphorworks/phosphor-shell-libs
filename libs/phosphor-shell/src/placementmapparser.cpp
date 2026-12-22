@@ -13,6 +13,7 @@
 #include <QSet>
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace PhosphorShell::PlacementMapParser {
@@ -71,7 +72,7 @@ QRectF clampUnit(const QRectF& r)
 
 bool usable(const QRectF& r)
 {
-    return r.isValid() && r.width() > 0.0 && r.height() > 0.0;
+    return r.isValid() && isValidFrameGeometry(r);
 }
 
 Cell makeCell(const QString& id, const QRectF& rect)
@@ -84,6 +85,13 @@ Cell makeCell(const QString& id, const QRectF& rect)
 }
 
 } // namespace
+
+bool isValidFrameGeometry(const QRectF& rect)
+{
+    return std::isfinite(rect.x()) && std::isfinite(rect.y()) && std::isfinite(rect.width())
+        && std::isfinite(rect.height()) && std::isfinite(rect.right()) && std::isfinite(rect.bottom())
+        && rect.width() > 0.0 && rect.height() > 0.0 && rect.right() > rect.left() && rect.bottom() > rect.top();
+}
 
 qreal hueFor(const QRectF& rect)
 {
@@ -373,6 +381,76 @@ QList<Cell> stackedColumns(const QStringList& windowIds)
         cells.append(c);
     }
     return cells;
+}
+
+DesktopGeometryParse parseDesktopWindows(const QStringList& windowIds, const QHash<QString, WindowMeta>& meta,
+                                         const QRect& workArea)
+{
+    QStringList ids;
+    ids.reserve(windowIds.size());
+    for (const QString& id : windowIds) {
+        if (!id.isEmpty()) {
+            ids.append(id);
+        }
+    }
+    if (ids.isEmpty()) {
+        return {};
+    }
+    if (workArea.width() <= 0 || workArea.height() <= 0) {
+        DesktopGeometryParse fallback;
+        fallback.cells = stackedColumns(ids);
+        fallback.windows = fallback.cells;
+        return fallback;
+    }
+
+    DesktopGeometryParse parse;
+    parse.cells.reserve(ids.size());
+    parse.windows.reserve(ids.size());
+    const qreal w = workArea.width();
+    const qreal h = workArea.height();
+    for (const QString& id : std::as_const(ids)) {
+        const auto it = meta.constFind(id);
+        if (it != meta.cend() && isValidFrameGeometry(it->frameGeometry)) {
+            const QRectF& frame = it->frameGeometry;
+            const QRectF rel((frame.x() - workArea.x()) / w, (frame.y() - workArea.y()) / h, frame.width() / w,
+                             frame.height() / h);
+            if (isValidFrameGeometry(rel)) {
+                const QRectF clamped = clampUnit(rel);
+                if (usable(clamped)) {
+                    Cell cell = makeCell(id, clamped);
+                    cell.windowId = id;
+                    cell.occupied = true;
+                    parse.cells.append(cell);
+                    parse.windows.append(std::move(cell));
+                    continue;
+                }
+                Cell nav = makeCell(id, rel);
+                nav.windowId = id;
+                nav.occupied = true;
+                nav.offscreen = true;
+                parse.windows.append(std::move(nav));
+                if (rel.right() <= 0.0) {
+                    ++parse.overflowLeft;
+                } else if (rel.left() >= 1.0) {
+                    ++parse.overflowRight;
+                }
+                continue;
+            }
+        }
+        Cell nav;
+        nav.id = id;
+        nav.windowId = id;
+        nav.occupied = true;
+        parse.windows.append(std::move(nav));
+    }
+    if (parse.cells.isEmpty()) {
+        DesktopGeometryParse fallback;
+        fallback.cells = stackedColumns(ids);
+        fallback.windows = fallback.cells;
+        return fallback;
+    }
+    parse.usedFrameGeometry = true;
+    return parse;
 }
 
 QList<Cell> parseCurrentTiles(const QString& tilesJson, const QString& screenId, const QRect& workArea)

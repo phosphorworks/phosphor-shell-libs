@@ -1,16 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// PlacementMapScreen pinned to a desktop: the dashboard draws
-// every desktop's placement map at once, so a screen needs a view of a
-// desktop that is not current. The daemon resolves mode and snapping
-// layout per (screen, desktop), and WindowTracking.getWindowStatesForDesktop
-// supplies snapping occupancy. Native window snapshots supply inactive
-// tiling geometry and scrolling window counts; neither engine replays the
-// tiles or strip of a desktop it is not showing. The live screen (forScreen) stays
-// the current desktop's view and the singleton hands it back for the
-// current index, so a dashboard cell never draws a stale copy of the
-// desktop the user is on.
+// PlacementMapScreen pinned to a desktop: the dashboard draws every
+// desktop's placement map at once, so a screen needs a view of an inactive
+// desktop. The daemon resolves mode and snapping layout per (screen,
+// desktop), and WindowTracking.getWindowStatesForDesktop supplies snapping
+// occupancy and window lists. For inactive tiling and scrolling desktops,
+// shell-supplied frame geometry projects real window rects onto the work
+// area. Equal columns stand in when no usable frame geometry exists. The
+// live screen (forScreen) stays the current desktop's view, and the
+// singleton returns it for the current index so a dashboard cell never
+// draws a stale copy of the active desktop.
 
 #include <PhosphorShell/PlacementMap.h>
 
@@ -33,6 +33,16 @@ int PlacementMapScreen::pinnedDesktop() const
 bool PlacementMapScreen::isPinned() const
 {
     return m_pinnedDesktop >= 0;
+}
+
+bool PlacementMapScreen::usesPinnedFrameGeometry() const
+{
+    return isPinned() && (m_mode == Tiling || m_mode == Scrolling);
+}
+
+bool PlacementMapScreen::hasPinnedWindow(const QString& windowId) const
+{
+    return m_pinnedWindowIds.contains(windowId);
 }
 
 void PlacementMapScreen::clearPinnedSource()
@@ -148,16 +158,19 @@ void PlacementMapScreen::applyDesktopWindows(const PhosphorProtocol::WindowState
     }
     m_pinnedOccupants = occupants;
     m_pinnedWindowIds = windowIds;
-    if (m_mode == Tiling || m_mode == Scrolling) {
-        // The engine holds no batch or strip for a desktop it is not
-        // showing, and there is no replay for one. The window count
-        // stands in, drawn as equal columns: the right number of cells
-        // in the right order, without claiming their real geometry.
-        m_source = stackedColumns(m_pinnedWindowIds);
-        m_sourceLens = QRectF();
-        m_sourceStripExtentPx = 0;
-    }
     rebuildFromSource();
+}
+
+void PlacementMapScreen::rebuildPinnedSource()
+{
+    const QRect ref = !m_workArea.isEmpty() ? m_workArea : m_screenGeometry;
+    const DesktopGeometryParse parse = parseDesktopWindows(m_pinnedWindowIds, m_map->windowMetadata(), ref);
+    m_source = parse.cells;
+    m_sourceWindows = parse.windows;
+    m_sourceLens = QRectF();
+    m_sourceOverflowLeft = m_mode == Scrolling ? parse.overflowLeft : 0;
+    m_sourceOverflowRight = m_mode == Scrolling ? parse.overflowRight : 0;
+    m_sourceStripExtentPx = 0;
 }
 
 void PlacementMapScreen::windowStatesChanged()

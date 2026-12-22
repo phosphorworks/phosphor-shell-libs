@@ -77,12 +77,14 @@ struct PHOSPHORSHELL_EXPORT Occupant
     bool urgent = false;
 };
 
-/// `WindowTracking.getWindowMetadata`, reduced to what a label needs.
+/// `WindowTracking.getWindowMetadata` plus optional shell-supplied overrides.
 struct PHOSPHORSHELL_EXPORT WindowMeta
 {
     QString appId;
     QString title;
     QString iconName = {};
+    /// Window frame geometry in global logical coordinates, or null when unknown.
+    QRectF frameGeometry = {};
 };
 
 /// One screen's row of `LayoutRegistry.getScreenStates`.
@@ -199,16 +201,54 @@ PHOSPHORSHELL_EXPORT StripParse parseStripModel(const QString& modelJson);
  */
 PHOSPHORSHELL_EXPORT QList<TileRect> tileRectsFromJson(const QString& tilesJson);
 
+/// Check that `rect` has finite coordinates, positive size, and non-zero
+/// extent after floating-point rounding (`right() > left()` and
+/// `bottom() > top()`).
+PHOSPHORSHELL_EXPORT bool isValidFrameGeometry(const QRectF& rect);
+
+/// Projection of an inactive desktop's windows onto its work area.
+struct PHOSPHORSHELL_EXPORT DesktopGeometryParse
+{
+    /// Visible viewport cells in normalized 0..1 work-area coordinates.
+    QList<Cell> cells;
+    /// Complete window list for the desktop, including offscreen or
+    /// unmeasured windows.
+    QList<Cell> windows;
+    int overflowLeft = 0;
+    int overflowRight = 0;
+    /// True when real frame geometry drives the cells, and false when
+    /// `stackedColumns()` stands in as the fallback.
+    bool usedFrameGeometry = false;
+};
+
 /**
- * @brief Equal columns for a desktop whose tiles cannot be replayed.
+ * @brief Equal columns for a desktop whose window geometry is unknown.
  *
- * A tiling or scrolling desktop that is not current has no engine batch
- * or strip to read, so its map shows what IS known: the desktop's window
- * count, as `windowIds.size()` equal columns across the work area, each
- * occupied, keyed by its window id and hued at its center. Empty ids are
- * dropped. An empty list is an empty map.
+ * Inactive tiling and scrolling desktops use this fallback when no usable
+ * frame geometry exists. It splits the work area into `windowIds.size()`
+ * equal occupied columns, keyed by window id and hued at each center. It
+ * drops empty ids and returns an empty map for an empty list.
  */
 PHOSPHORSHELL_EXPORT QList<Cell> stackedColumns(const QStringList& windowIds);
+
+/**
+ * @brief Project an inactive desktop's windows onto the work area.
+ *
+ * For each non-empty id in `windowIds`, this function looks up a valid
+ * finite `WindowMeta::frameGeometry` in `meta` and normalizes it against
+ * `workArea`, matching `parseTileBatch()`. It omits windows wholly outside
+ * `workArea` from `cells`, keeps them in `windows` with `offscreen` set,
+ * and counts them in `overflowLeft` or `overflowRight`. Windows without
+ * valid frame geometry stay in `windows` without adding synthetic rects
+ * to `cells`.
+ *
+ * When `workArea` is empty or no window yields a visible cell, this
+ * function falls back to `stackedColumns(windowIds)` with
+ * `usedFrameGeometry` set to false.
+ */
+PHOSPHORSHELL_EXPORT DesktopGeometryParse parseDesktopWindows(const QStringList& windowIds,
+                                                              const QHash<QString, WindowMeta>& meta,
+                                                              const QRect& workArea);
 
 /// `parseTileBatch(tileRectsFromJson(tilesJson), screenId, workArea)`.
 PHOSPHORSHELL_EXPORT QList<Cell> parseCurrentTiles(const QString& tilesJson, const QString& screenId,

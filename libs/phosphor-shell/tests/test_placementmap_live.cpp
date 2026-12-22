@@ -21,6 +21,8 @@
 #include <QSignalSpy>
 #include <QTest>
 
+#include <limits>
+
 using namespace PhosphorProtocol::Service;
 using namespace PhosphorShell;
 
@@ -103,6 +105,25 @@ public:
     {
         if (message.interface() == Interface::Screen && message.member() == QLatin1String("getScreenId")) {
             connection.send(message.createReply(QVariantList{message.arguments().value(0).toString()}));
+        } else if (message.interface() == Interface::Screen && message.member() == QLatin1String("getScreenGeometry")) {
+            const QString id = message.arguments().value(0).toString();
+            const auto it = screenGeometries.constFind(id);
+            if (it != screenGeometries.cend()) {
+                connection.send(message.createReply(QVariantList{*it}));
+            } else {
+                connection.send(
+                    message.createErrorReply(QDBusError::UnknownMethod, QStringLiteral("Not used by this fixture")));
+            }
+        } else if (message.interface() == Interface::Screen
+                   && message.member() == QLatin1String("getAvailableGeometry")) {
+            const QString id = message.arguments().value(0).toString();
+            const auto it = availableGeometries.constFind(id);
+            if (it != availableGeometries.cend()) {
+                connection.send(message.createReply(QVariantList{*it}));
+            } else {
+                connection.send(
+                    message.createErrorReply(QDBusError::UnknownMethod, QStringLiteral("Not used by this fixture")));
+            }
         } else if (message.interface() == Interface::LayoutRegistry
                    && message.member() == QLatin1String("getScreenStates")) {
             QJsonArray states;
@@ -119,13 +140,36 @@ public:
         } else if (message.interface() == Interface::LayoutRegistry
                    && message.member() == QLatin1String("getLayoutForScreen")) {
             connection.send(message.createReply(QVariantList{QStringLiteral("layout-1")}));
+        } else if (message.interface() == Interface::LayoutRegistry
+                   && message.member() == QLatin1String("getLayoutForScreenDesktop")) {
+            connection.send(message.createReply(QVariantList{QStringLiteral("layout-1")}));
         } else if (message.interface() == Interface::LayoutRegistry && message.member() == QLatin1String("getLayout")) {
             connection.send(message.createReply(QVariantList{snappingLayoutJson}));
+        } else if (message.interface() == Interface::Tiling && message.member() == QLatin1String("currentTilesJson")) {
+            const QString id = message.arguments().value(0).toString();
+            const auto it = currentTilesByScreen.constFind(id);
+            if (it != currentTilesByScreen.cend()) {
+                connection.send(message.createReply(QVariantList{*it}));
+            } else {
+                connection.send(
+                    message.createErrorReply(QDBusError::UnknownMethod, QStringLiteral("Not used by this fixture")));
+            }
         } else if (message.interface() == Interface::Scrolling && message.member() == QLatin1String("stripModelJson")) {
             connection.send(message.createReply(QVariantList{stripModelJson}));
         } else if (message.interface() == Interface::WindowTracking
                    && message.member() == QLatin1String("getAllWindowStates")) {
             connection.send(message.createReply(QVariantList{QVariant::fromValue(windowStates)}));
+        } else if (message.interface() == Interface::WindowTracking
+                   && message.member() == QLatin1String("getWindowStatesForDesktop")) {
+            const QString id = message.arguments().value(0).toString();
+            const int desktop = message.arguments().value(1).toInt();
+            const auto it = desktopWindowStates.constFind({id, desktop});
+            if (it != desktopWindowStates.cend()) {
+                connection.send(message.createReply(QVariantList{QVariant::fromValue(*it)}));
+            } else {
+                connection.send(
+                    message.createErrorReply(QDBusError::UnknownMethod, QStringLiteral("Not used by this fixture")));
+            }
         } else if (message.interface() == Interface::WindowTracking
                    && message.member() == QLatin1String("moveWindowToDesktop")) {
             movedWindows.append({message.arguments().value(0).toString(), message.arguments().value(1).toInt()});
@@ -171,7 +215,11 @@ public:
             }
         } else if (message.interface() == Interface::LayoutRegistry
                    && message.member() == QLatin1String("getModeForScreenDesktop")) {
-            connection.send(message.createReply(QVariantList{dp1Mode}));
+            const QString id = message.arguments().value(0).toString();
+            const int desktop = message.arguments().value(1).toInt();
+            const auto it = desktopModes.constFind({id, desktop});
+            const int mode = it != desktopModes.cend() ? *it : (id == QLatin1String("DP-2") ? dp2Mode : dp1Mode);
+            connection.send(message.createReply(QVariantList{mode}));
         } else {
             connection.send(
                 message.createErrorReply(QDBusError::UnknownMethod, QStringLiteral("Not used by this fixture")));
@@ -204,6 +252,11 @@ public:
     QList<TabCall> tabbedWindows;
     QHash<QString, QVariantList> metadataReplies;
     QList<QDBusMessage> deferredMetadataCalls;
+    QHash<QString, QRect> screenGeometries;
+    QHash<QString, QRect> availableGeometries;
+    QHash<QString, QString> currentTilesByScreen;
+    QHash<QPair<QString, int>, int> desktopModes;
+    QHash<QPair<QString, int>, PhosphorProtocol::WindowStateList> desktopWindowStates;
 
 private:
     QDBusConnection bus;
@@ -644,6 +697,344 @@ private Q_SLOTS:
         service.flushDeferredMetadataReplies();
         QTest::qWait(40);
         QVERIFY(!map.windowMetadata().contains(QStringLiteral("org.example.editor|view-3")));
+    }
+
+    void inactiveTilingAndScrollingDesktopsUseRealFrameGeometryAndFallbackCleanly()
+    {
+        const auto bus = QDBusConnection::sessionBus();
+        QVERIFY(bus.isConnected());
+        if (bus.interface()->isServiceRegistered(Name))
+            QSKIP("Requires the isolated test bus; never replace a running daemon");
+
+        PlacementService service;
+        service.dp1Mode = PlacementMapScreen::Tiling;
+        service.dp2Mode = PlacementMapScreen::Scrolling;
+        service.virtualDesktop = 1;
+        service.screenGeometries.insert(QStringLiteral("DP-1"), QRect(0, 0, 1920, 1080));
+        service.availableGeometries.insert(QStringLiteral("DP-1"), QRect(0, 36, 1920, 1044));
+        // Secondary monitor with non-zero origin.
+        service.screenGeometries.insert(QStringLiteral("DP-2"), QRect(1920, 0, 2560, 1440));
+        service.availableGeometries.insert(QStringLiteral("DP-2"), QRect(1920, 40, 2560, 1400));
+        service.desktopModes.insert({QStringLiteral("DP-1"), 2}, PlacementMapScreen::Tiling);
+        service.desktopModes.insert({QStringLiteral("DP-2"), 2}, PlacementMapScreen::Scrolling);
+
+        auto makeState = [](const QString& winId, const QString& screenId) {
+            PhosphorProtocol::WindowStateEntry e;
+            e.windowId = winId;
+            e.screenId = screenId;
+            return e;
+        };
+        service.desktopWindowStates.insert({QStringLiteral("DP-1"), 2},
+                                           {makeState(QStringLiteral("tile-master"), QStringLiteral("DP-1")),
+                                            makeState(QStringLiteral("tile-stack-top"), QStringLiteral("DP-1")),
+                                            makeState(QStringLiteral("tile-stack-bot"), QStringLiteral("DP-1"))});
+        service.desktopWindowStates.insert({QStringLiteral("DP-2"), 2},
+                                           {makeState(QStringLiteral("scroll-vis-1"), QStringLiteral("DP-2")),
+                                            makeState(QStringLiteral("scroll-vis-2"), QStringLiteral("DP-2")),
+                                            makeState(QStringLiteral("scroll-off-r"), QStringLiteral("DP-2"))});
+        QVERIFY(service.publish());
+
+        FakeWorkspaceBackend backend;
+        backend.entries = {
+            WorkspaceEntry{QStringLiteral("d1"), QStringLiteral("One"), true, false},
+            WorkspaceEntry{QStringLiteral("d2"), QStringLiteral("Two"), false, false},
+        };
+        Workspaces workspaces(&backend);
+        PlacementMap map(&workspaces, nullptr);
+
+        auto* inactiveTiling = map.forScreenDesktop(QStringLiteral("DP-1"), 1);
+        auto* inactiveScrolling = map.forScreenDesktop(QStringLiteral("DP-2"), 1);
+        QVERIFY(inactiveTiling->isPinned());
+        QVERIFY(inactiveScrolling->isPinned());
+
+        // Without supplied frame geometry, both fall back to equal stackedColumns.
+        QTRY_COMPARE(inactiveTiling->cells().size(), 3);
+        QTRY_COMPARE(inactiveScrolling->cells().size(), 3);
+        QTRY_COMPARE(inactiveTiling->workArea(), QRect(0, 36, 1920, 1044));
+        QTRY_COMPARE(inactiveScrolling->workArea(), QRect(0, 40, 2560, 1400));
+        QVERIFY(qFuzzyCompare(inactiveTiling->cells()[0].toMap().value(QStringLiteral("w")).toDouble(), 1.0 / 3.0));
+        QVERIFY(qFuzzyCompare(inactiveTiling->cells()[0].toMap().value(QStringLiteral("h")).toDouble(), 1.0));
+        QCOMPARE(inactiveScrolling->overflowRight(), 0);
+
+        // Supply real compositor frame geometry via setWindowMetadataSnapshot.
+        QSignalSpy tilingCellsSpy(inactiveTiling, &PlacementMapScreen::cellsChanged);
+        QSignalSpy scrollCellsSpy(inactiveScrolling, &PlacementMapScreen::cellsChanged);
+        QSignalSpy scrollOverflowSpy(inactiveScrolling, &PlacementMapScreen::overflowChanged);
+        QVariantList snapshot = {
+            QVariantMap{{QStringLiteral("windowId"), QStringLiteral("tile-master")},
+                        {QStringLiteral("appId"), QStringLiteral("org.example.term")},
+                        {QStringLiteral("title"), QStringLiteral("Terminal")},
+                        {QStringLiteral("frameX"), 0},
+                        {QStringLiteral("frameY"), 36},
+                        {QStringLiteral("frameWidth"), 1152},
+                        {QStringLiteral("frameHeight"), 1044}},
+            QVariantMap{{QStringLiteral("windowId"), QStringLiteral("tile-stack-top")},
+                        {QStringLiteral("frameX"), 1152},
+                        {QStringLiteral("frameY"), 36},
+                        {QStringLiteral("frameWidth"), 768},
+                        {QStringLiteral("frameHeight"), 522}},
+            QVariantMap{{QStringLiteral("windowId"), QStringLiteral("tile-stack-bot")},
+                        {QStringLiteral("frameX"), 1152},
+                        {QStringLiteral("frameY"), 558},
+                        {QStringLiteral("frameWidth"), 768},
+                        {QStringLiteral("frameHeight"), 522}},
+            QVariantMap{{QStringLiteral("windowId"), QStringLiteral("scroll-vis-1")},
+                        {QStringLiteral("frameX"), 1920},
+                        {QStringLiteral("frameY"), 40},
+                        {QStringLiteral("frameWidth"), 1536},
+                        {QStringLiteral("frameHeight"), 1400}},
+            QVariantMap{{QStringLiteral("windowId"), QStringLiteral("scroll-vis-2")},
+                        {QStringLiteral("frameX"), 3456},
+                        {QStringLiteral("frameY"), 40},
+                        {QStringLiteral("frameWidth"), 1024},
+                        {QStringLiteral("frameHeight"), 1400}},
+            QVariantMap{{QStringLiteral("windowId"), QStringLiteral("scroll-off-r")},
+                        {QStringLiteral("frameX"), 4480},
+                        {QStringLiteral("frameY"), 40},
+                        {QStringLiteral("frameWidth"), 1280},
+                        {QStringLiteral("frameHeight"), 1400}},
+        };
+        map.setWindowMetadataSnapshot(snapshot);
+
+        // Master-stack proportions (0.6 / 0.4 x 0.5) on DP-1.
+        QTRY_VERIFY(qFuzzyCompare(inactiveTiling->cells()[0].toMap().value(QStringLiteral("w")).toDouble(), 0.6));
+        QCOMPARE(tilingCellsSpy.count(), 1);
+        const QVariantMap master = inactiveTiling->cells()[0].toMap();
+        const QVariantMap stackTop = inactiveTiling->cells()[1].toMap();
+        const QVariantMap stackBot = inactiveTiling->cells()[2].toMap();
+        QVERIFY(qFuzzyIsNull(master.value(QStringLiteral("x")).toDouble()));
+        QVERIFY(qFuzzyIsNull(master.value(QStringLiteral("y")).toDouble()));
+        QVERIFY(qFuzzyCompare(master.value(QStringLiteral("h")).toDouble(), 1.0));
+        QCOMPARE(master.value(QStringLiteral("title")).toString(), QStringLiteral("Terminal"));
+        QVERIFY(qFuzzyCompare(stackTop.value(QStringLiteral("x")).toDouble(), 0.6));
+        QVERIFY(qFuzzyCompare(stackTop.value(QStringLiteral("w")).toDouble(), 0.4));
+        QVERIFY(qFuzzyCompare(stackTop.value(QStringLiteral("h")).toDouble(), 0.5));
+        QVERIFY(qFuzzyCompare(stackBot.value(QStringLiteral("y")).toDouble(), 0.5));
+        QVERIFY(qFuzzyCompare(stackBot.value(QStringLiteral("h")).toDouble(), 0.5));
+
+        // Scrolling desktop on multi-monitor DP-2: 2 visible columns + 1 offscreen right.
+        QTRY_COMPARE(inactiveScrolling->cells().size(), 2);
+        QCOMPARE(inactiveScrolling->windows().size(), 3);
+        QCOMPARE(inactiveScrolling->overflowLeft(), 0);
+        QCOMPARE(inactiveScrolling->overflowRight(), 1);
+        QCOMPARE(scrollCellsSpy.count(), 1);
+        QCOMPARE(scrollOverflowSpy.count(), 1);
+        QVERIFY(qFuzzyCompare(inactiveScrolling->cells()[0].toMap().value(QStringLiteral("w")).toDouble(), 0.6));
+        QVERIFY(qFuzzyCompare(inactiveScrolling->cells()[1].toMap().value(QStringLiteral("x")).toDouble(), 0.6));
+        QVERIFY(qFuzzyCompare(inactiveScrolling->cells()[1].toMap().value(QStringLiteral("w")).toDouble(), 0.4));
+        QVERIFY(inactiveScrolling->windows()[2].toMap().value(QStringLiteral("offscreen")).toBool());
+        // cellRect returns a valid rect for visible cells and a null rect for offscreen windows.
+        QCOMPARE(inactiveScrolling->cellRect(QStringLiteral("scroll-vis-1")), QRect(0, 40, 1536, 1400));
+        QVERIFY(inactiveScrolling->cellRect(QStringLiteral("scroll-off-r")).isNull());
+
+        // Re-sending identical snapshot emits no spurious cellsChanged.
+        map.setWindowMetadataSnapshot(snapshot);
+        QTest::qWait(30);
+        QCOMPARE(tilingCellsSpy.count(), 1);
+        QCOMPARE(scrollCellsSpy.count(), 1);
+
+        // Live geometry update moves cell smoothly.
+        map.setWindowFrameGeometry(QStringLiteral("tile-master"), QRectF(0, 36, 960, 1044));
+        QTRY_VERIFY(qFuzzyCompare(inactiveTiling->cells()[0].toMap().value(QStringLiteral("w")).toDouble(), 0.5));
+        QCOMPARE(tilingCellsSpy.count(), 2);
+
+        // Compositor disconnect clears snapshot -> deterministic fallback to stackedColumns with zero stale rects.
+        map.setWindowMetadataSnapshot({});
+        QTRY_VERIFY(qFuzzyCompare(inactiveTiling->cells()[0].toMap().value(QStringLiteral("w")).toDouble(), 1.0 / 3.0));
+        QTRY_COMPARE(inactiveScrolling->cells().size(), 3);
+        QCOMPARE(inactiveScrolling->overflowRight(), 0);
+        QVERIFY(qFuzzyCompare(inactiveScrolling->cells()[0].toMap().value(QStringLiteral("w")).toDouble(), 1.0 / 3.0));
+    }
+
+    void inactiveDesktopPartialCoverageAndActiveAndSnappingUnaffected()
+    {
+        const auto bus = QDBusConnection::sessionBus();
+        QVERIFY(bus.isConnected());
+        if (bus.interface()->isServiceRegistered(Name))
+            QSKIP("Requires the isolated test bus; never replace a running daemon");
+
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        PlacementService service;
+        service.dp1Mode = PlacementMapScreen::Tiling;
+        service.virtualDesktop = 1;
+        service.screenGeometries.insert(QStringLiteral("DP-1"), QRect(0, 0, 1000, 500));
+        service.availableGeometries.insert(QStringLiteral("DP-1"), QRect(0, 0, 1000, 500));
+        service.currentTilesByScreen.insert(
+            QStringLiteral("DP-1"),
+            QStringLiteral(R"([{"windowId":"active-w","x":0,"y":0,"width":250,"height":500,"screenId":"DP-1",)"
+                           R"("monocle":false,"floating":false,"zoneId":""}])"));
+        service.snappingLayoutJson = QStringLiteral(R"({"zones":[
+            {"id":"zone-1","zoneNumber":1,"name":"Left","relativeGeometry":{"x":0,"y":0,"width":0.5,"height":1}},
+            {"id":"zone-2","zoneNumber":2,"name":"Right","relativeGeometry":{"x":0.5,"y":0,"width":0.5,"height":1}}
+        ]})");
+        service.desktopModes.insert({QStringLiteral("DP-1"), 2}, PlacementMapScreen::Tiling);
+        service.desktopModes.insert({QStringLiteral("DP-1"), 3}, PlacementMapScreen::Snapping);
+
+        PhosphorProtocol::WindowStateEntry p1;
+        p1.windowId = QStringLiteral("partial-valid");
+        p1.screenId = QStringLiteral("DP-1");
+        PhosphorProtocol::WindowStateEntry p2;
+        p2.windowId = QStringLiteral("partial-zero");
+        p2.screenId = QStringLiteral("DP-1");
+        PhosphorProtocol::WindowStateEntry p3;
+        p3.windowId = QStringLiteral("partial-missing");
+        p3.screenId = QStringLiteral("DP-1");
+        service.desktopWindowStates.insert({QStringLiteral("DP-1"), 2}, {p1, p2, p3});
+
+        PhosphorProtocol::WindowStateEntry snapWin;
+        snapWin.windowId = QStringLiteral("snap-w");
+        snapWin.screenId = QStringLiteral("DP-1");
+        snapWin.zoneId = QStringLiteral("zone-1");
+        service.desktopWindowStates.insert({QStringLiteral("DP-1"), 3}, {snapWin});
+        QVERIFY(service.publish());
+
+        FakeWorkspaceBackend backend;
+        backend.entries = {
+            WorkspaceEntry{QStringLiteral("d1"), QStringLiteral("One"), true, false},
+            WorkspaceEntry{QStringLiteral("d2"), QStringLiteral("Two"), false, false},
+            WorkspaceEntry{QStringLiteral("d3"), QStringLiteral("Three"), false, false},
+        };
+        Workspaces workspaces(&backend);
+        PlacementMap map(&workspaces, nullptr);
+
+        auto* active = map.forScreen(QStringLiteral("DP-1"));
+        auto* inactivePartial = map.forScreenDesktop(QStringLiteral("DP-1"), 1);
+        auto* inactiveSnapping = map.forScreenDesktop(QStringLiteral("DP-1"), 2);
+
+        QTRY_COMPARE(active->cells().size(), 1);
+        QTRY_VERIFY(qFuzzyCompare(active->cells()[0].toMap().value(QStringLiteral("w")).toDouble(), 0.25));
+        QTRY_COMPARE(active->workArea(), QRect(0, 0, 1000, 500));
+        QTRY_COMPARE(inactivePartial->cells().size(), 3);
+        QTRY_COMPARE(inactivePartial->workArea(), QRect(0, 0, 1000, 500));
+        QTRY_COMPARE(inactiveSnapping->cells().size(), 2);
+        QTRY_COMPARE(inactiveSnapping->workArea(), QRect(0, 0, 1000, 500));
+        QTRY_COMPARE(inactiveSnapping->cells()[0].toMap().value(QStringLiteral("windowId")).toString(),
+                     QStringLiteral("snap-w"));
+
+        // Unaffected live and pinned snapping screens must emit zero changed() signals
+        // when frameGeometry updates land.
+        QSignalSpy activeChangedSpy(active, &PlacementMapScreen::changed);
+        QSignalSpy snappingChangedSpy(inactiveSnapping, &PlacementMapScreen::changed);
+
+        // Supply partial geometry (one valid, one zero-sized, one NaN/missing) and also
+        // supply frame geometry for active-w and snap-w to verify they remain unaffected.
+        map.setWindowFrameGeometry(QStringLiteral("partial-valid"), QRectF(0, 0, 700, 500));
+        map.setWindowFrameGeometry(QStringLiteral("partial-zero"), QRectF(0, 0, 0, 500));
+        map.setWindowFrameGeometry(QStringLiteral("partial-missing"), QRectF(nan, 0, 100, 500));
+        map.setWindowFrameGeometry(QStringLiteral("active-w"), QRectF(0, 0, 900, 500));
+        map.setWindowFrameGeometry(QStringLiteral("snap-w"), QRectF(0, 0, 900, 500));
+
+        // Partial desktop renders the valid cell at real geometry and preserves all 3 in windows().
+        QTRY_COMPARE(inactivePartial->cells().size(), 1);
+        QCOMPARE(inactivePartial->cells()[0].toMap().value(QStringLiteral("id")).toString(),
+                 QStringLiteral("partial-valid"));
+        QVERIFY(qFuzzyCompare(inactivePartial->cells()[0].toMap().value(QStringLiteral("w")).toDouble(), 0.7));
+        QCOMPARE(inactivePartial->windows().size(), 3);
+        // cellRect returns a valid rect for the measured cell and null for unmeasured windows.
+        QCOMPARE(inactivePartial->cellRect(QStringLiteral("partial-valid")), QRect(0, 0, 700, 500));
+        QVERIFY(inactivePartial->cellRect(QStringLiteral("partial-missing")).isNull());
+
+        // Active tiling desktop still uses engine currentTilesJson (0.25, not 0.9), with 0 changed() churn.
+        QTest::qWait(30);
+        QCOMPARE(active->cells().size(), 1);
+        QVERIFY(qFuzzyCompare(active->cells()[0].toMap().value(QStringLiteral("w")).toDouble(), 0.25));
+        QCOMPARE(activeChangedSpy.count(), 0);
+
+        // Inactive snapping desktop still uses its snapping zone layout (0.5, not 0.9), with 0 changed() churn.
+        QCOMPARE(inactiveSnapping->cells().size(), 2);
+        QVERIFY(qFuzzyCompare(inactiveSnapping->cells()[0].toMap().value(QStringLiteral("w")).toDouble(), 0.5));
+        QCOMPARE(snappingChangedSpy.count(), 0);
+
+        // Geometry-only snapshot update also produces zero changed() churn on unaffected screens.
+        map.setWindowMetadataSnapshot({
+            QVariantMap{{QStringLiteral("windowId"), QStringLiteral("partial-valid")},
+                        {QStringLiteral("frameGeometry"), QRectF(0, 0, 600, 500)}},
+            QVariantMap{{QStringLiteral("windowId"), QStringLiteral("active-w")},
+                        {QStringLiteral("frameGeometry"), QRectF(0, 0, 800, 500)}},
+        });
+        QTRY_VERIFY(qFuzzyCompare(inactivePartial->cells()[0].toMap().value(QStringLiteral("w")).toDouble(), 0.6));
+        QTest::qWait(30);
+        QCOMPARE(activeChangedSpy.count(), 0);
+        QCOMPARE(snappingChangedSpy.count(), 0);
+
+        // Clearing frame geometries reverts partial desktop cleanly to 3 equal stackedColumns,
+        // still with zero changed() churn on unaffected screens.
+        map.clearWindowFrameGeometries();
+        QTRY_COMPARE(inactivePartial->cells().size(), 3);
+        QVERIFY(qFuzzyCompare(inactivePartial->cells()[0].toMap().value(QStringLiteral("w")).toDouble(), 1.0 / 3.0));
+        QTest::qWait(30);
+        QCOMPARE(activeChangedSpy.count(), 0);
+        QCOMPARE(snappingChangedSpy.count(), 0);
+    }
+
+    void inactiveDesktopFallsBackToScreenGeometryAndPreservesFrameAcrossDbusMetadataAndGeometryRefresh()
+    {
+        const auto bus = QDBusConnection::sessionBus();
+        QVERIFY(bus.isConnected());
+        if (bus.interface()->isServiceRegistered(Name))
+            QSKIP("Requires the isolated test bus; never replace a running daemon");
+
+        PlacementService service;
+        service.dp1Mode = PlacementMapScreen::Tiling;
+        service.virtualDesktop = 1;
+        service.screenGeometries.insert(QStringLiteral("DP-1"), QRect(-1920, 0, 1920, 1080));
+        service.desktopModes.insert({QStringLiteral("DP-1"), 2}, PlacementMapScreen::Tiling);
+        service.metadataReplies.insert(QStringLiteral("neg-w"),
+                                       {QStringLiteral("org.example.app"), QStringLiteral("Initial D-Bus Title")});
+        PhosphorProtocol::WindowStateEntry w;
+        w.windowId = QStringLiteral("neg-w");
+        w.screenId = QStringLiteral("DP-1");
+        service.desktopWindowStates.insert({QStringLiteral("DP-1"), 2}, {w});
+        QVERIFY(service.publish());
+
+        FakeWorkspaceBackend backend;
+        backend.entries = {
+            WorkspaceEntry{QStringLiteral("d1"), QStringLiteral("One"), true, false},
+            WorkspaceEntry{QStringLiteral("d2"), QStringLiteral("Two"), false, false},
+        };
+        Workspaces workspaces(&backend);
+        PlacementMap map(&workspaces, nullptr);
+        map.setWindowFrameGeometry(QStringLiteral("neg-w"), QRectF(-1440, 270, 960, 540));
+
+        auto* inactive = map.forScreenDesktop(QStringLiteral("DP-1"), 1);
+        QSignalSpy workAreaSpy(inactive, &PlacementMapScreen::workAreaChanged);
+        QTRY_COMPARE(inactive->cells().size(), 1);
+        QTRY_VERIFY(qFuzzyCompare(inactive->cells()[0].toMap().value(QStringLiteral("x")).toDouble(), 0.25));
+        QVERIFY(qFuzzyCompare(inactive->cells()[0].toMap().value(QStringLiteral("y")).toDouble(), 0.25));
+        QVERIFY(qFuzzyCompare(inactive->cells()[0].toMap().value(QStringLiteral("w")).toDouble(), 0.5));
+        QVERIFY(qFuzzyCompare(inactive->cells()[0].toMap().value(QStringLiteral("h")).toDouble(), 0.5));
+        // Absent availableGeometry with non-zero screenGeometry origin keeps workArea() null.
+        QVERIFY(inactive->workArea().isNull());
+        QCOMPARE(workAreaSpy.count(), 0);
+
+        // D-Bus getWindowMetadata reply and live windowMetadataChanged signal preserve frameGeometry.
+        QTRY_COMPARE(inactive->cells()[0].toMap().value(QStringLiteral("title")).toString(),
+                     QStringLiteral("Initial D-Bus Title"));
+        QVERIFY(qFuzzyCompare(inactive->cells()[0].toMap().value(QStringLiteral("w")).toDouble(), 0.5));
+        QVERIFY(service.emitWindowMetadataChanged(QStringLiteral("neg-w"), QStringLiteral("org.example.app"),
+                                                  QStringLiteral("Updated D-Bus Title")));
+        QTRY_COMPARE(inactive->cells()[0].toMap().value(QStringLiteral("title")).toString(),
+                     QStringLiteral("Updated D-Bus Title"));
+        QVERIFY(qFuzzyCompare(inactive->cells()[0].toMap().value(QStringLiteral("x")).toDouble(), 0.25));
+        QVERIFY(qFuzzyCompare(inactive->cells()[0].toMap().value(QStringLiteral("w")).toDouble(), 0.5));
+
+        // Updating screenGeometry and calling refreshGeometry() re-normalizes against the new screen rect.
+        service.screenGeometries.insert(QStringLiteral("DP-1"), QRect(-1920, 0, 960, 1080));
+        inactive->refreshGeometry();
+        QTRY_VERIFY(qFuzzyCompare(inactive->cells()[0].toMap().value(QStringLiteral("x")).toDouble(), 0.5));
+        QVERIFY(qFuzzyCompare(inactive->cells()[0].toMap().value(QStringLiteral("w")).toDouble(), 0.5));
+        QVERIFY(inactive->workArea().isNull());
+
+        // Once availableGeometry becomes present, refreshGeometry() switches to workArea normalization.
+        service.screenGeometries.insert(QStringLiteral("DP-1"), QRect(-1920, 0, 1920, 1080));
+        service.availableGeometries.insert(QStringLiteral("DP-1"), QRect(-1920, 40, 1920, 1040));
+        map.setWindowFrameGeometry(QStringLiteral("neg-w"), QRectF(-1920, 40, 960, 520));
+        inactive->refreshGeometry();
+        QTRY_COMPARE(inactive->workArea(), QRect(0, 40, 1920, 1040));
+        QTRY_VERIFY(qFuzzyIsNull(inactive->cells()[0].toMap().value(QStringLiteral("x")).toDouble()));
+        QVERIFY(qFuzzyIsNull(inactive->cells()[0].toMap().value(QStringLiteral("y")).toDouble()));
+        QVERIFY(qFuzzyCompare(inactive->cells()[0].toMap().value(QStringLiteral("w")).toDouble(), 0.5));
+        QVERIFY(qFuzzyCompare(inactive->cells()[0].toMap().value(QStringLiteral("h")).toDouble(), 0.5));
     }
 };
 
