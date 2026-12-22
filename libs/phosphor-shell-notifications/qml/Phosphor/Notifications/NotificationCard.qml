@@ -70,6 +70,9 @@ FocusScope {
         else if (expandable)
             expanded = !expanded;
     }
+    // A closed stack shows a closed card.
+    onStackedChanged: if (stacked)
+        expanded = false
     onPreviewsChanged: if (!previews) {
         replying = false;
         replyInput.clear();
@@ -194,7 +197,7 @@ FocusScope {
                 Layout.alignment: Qt.AlignTop
                 // An open card keeps its width, so that its lines do not wrap again
                 // under the pointer.
-                Layout.preferredWidth: shown || root._full ? buttons.implicitWidth : root.stacked ? tally.width : stamp.implicitWidth
+                Layout.preferredWidth: root._full ? Math.max(buttons.implicitWidth, stamp.implicitWidth) : shown ? buttons.implicitWidth : root.stacked ? tally.width : stamp.implicitWidth
                 Layout.preferredHeight: buttons.implicitHeight
                 Layout.topMargin: -Design.Metrics.space4
                 readonly property bool shown: hover.hovered || root.touched || stack.visualFocus || open.visualFocus || markRead.visualFocus || dismiss.visualFocus
