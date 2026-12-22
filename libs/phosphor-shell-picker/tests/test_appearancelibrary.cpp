@@ -98,7 +98,7 @@ void writeFile(const QString& path, const QByteArray& bytes)
 // A looks file with one bad value in a good look, for the copy at the first
 // write.
 const QByteArray kLooksWithATypo =
-    R"({"version":1,"presets":[{"id":"{6f1c2a3e-1d2b-4c5d-9e8f-0a1b2c3d4e5f}","name":"Typo","settings":{"radius":99,"gap":10}}]})";
+    R"({"version":1,"presets":[{"id":"{6f1c2a3e-1d2b-4c5d-9e8f-0a1b2c3d4e5f}","name":"Typo","settings":{"radius":99,"density":"compact"}}]})";
 QStringList loggedTypes(const QTemporaryDir& dir, const QString& name = QStringLiteral("types"))
 {
     QFile f(dir.filePath(name));
@@ -412,15 +412,11 @@ private Q_SLOTS:
         AppearanceLibrary library(&store, dir.filePath(QStringLiteral("library")));
         library.rescan();
         QVERIFY(library.wallpapers().size() >= 8);
-        // The library measures the first wallpaper in the background.
-        QTRY_VERIFY(store.backdropLuminance() >= 0);
         const auto moss = library.wallpapers()[5].toMap();
         const auto image = moss.value(QStringLiteral("path")).toString();
         QVERIFY(QFileInfo::exists(image));
         QVERIFY(!AppearanceLibrary::inspectImage(image).isEmpty());
         const auto initial = store.values();
-        QCOMPARE(initial.value(QStringLiteral("wallpaperColors")),
-                 library.wallpapers().first().toMap().value(QStringLiteral("colors")));
         store.beginPreview();
         library.chooseWallpaper(image, QStringLiteral("DP-1"), QStringLiteral("fit"));
         QTRY_VERIFY(!library.busy());
@@ -442,10 +438,32 @@ private Q_SLOTS:
         QTest::qWait(100);
         QCOMPARE(store.values(), initial);
     }
-    // The first wallpaper is no change of the user. While the store could not
-    // read its file, the library does not write it, and the user gets no
-    // message to make a change again.
-    void theFirstWallpaperWaitsWhileTheFileIsUnreadable()
+    // A scan of the library is no change of the user: on a new system the
+    // desktop keeps the wallpaper that the shell draws itself, and no settings
+    // file appears.
+    void aScanDoesNotChangeTheSettings()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("appearance.json"));
+        AppearanceStore store(path);
+        QSignalSpy changed(&store, &AppearanceStore::changed);
+        AppearanceLibrary library(&store, dir.filePath(QStringLiteral("library")));
+        library.rescan();
+        QVERIFY(!library.wallpapers().isEmpty());
+        QCOMPARE(store.values(), AppearanceStore::defaults());
+        QCOMPARE(changed.count(), 0);
+        QVERIFY(!QFileInfo::exists(path));
+        // Also when a preview starts and ends with no change.
+        QVERIFY(store.beginPreview());
+        library.rescan();
+        QVERIFY(!store.dirty());
+        store.endPreview();
+        library.rescan();
+        QCOMPARE(store.values(), AppearanceStore::defaults());
+        QVERIFY(!QFileInfo::exists(path));
+    }
+    // A file that the store cannot read stays as it is during a scan.
+    void aScanLeavesAnUnreadableFile()
     {
         QTemporaryDir dir;
         const QString path = dir.filePath(QStringLiteral("appearance.json"));
@@ -453,27 +471,13 @@ private Q_SLOTS:
         AppearanceStore store(path);
         const QString unreadable = store.error();
         QVERIFY(!unreadable.isEmpty());
-        // The user fixes the file, and then the picker opens.
-        writeFile(path, R"({"version":1,"settings":{"radius":30}})");
         AppearanceLibrary library(&store, dir.filePath(QStringLiteral("library")));
         library.rescan();
         QVERIFY(!library.wallpapers().isEmpty());
         QCOMPARE(store.error(), unreadable);
         QFile file(path);
         QVERIFY(file.open(QIODevice::ReadOnly));
-        QCOMPARE(file.readAll(), QByteArray(R"({"version":1,"settings":{"radius":30}})"));
-    }
-    // An error of another kind, such as a bad image, is no reason to wait:
-    // the values are the values of the file.
-    void theFirstWallpaperComesAfterAnotherError()
-    {
-        QTemporaryDir dir;
-        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
-        QVERIFY(!store.setWallpaper(dir.filePath(QStringLiteral("missing.png")), QString(), QStringLiteral("fill")));
-        QVERIFY(!store.error().isEmpty());
-        AppearanceLibrary library(&store, dir.filePath(QStringLiteral("library")));
-        library.rescan();
-        QVERIFY(!store.values().value(QStringLiteral("wallpapers")).toMap().isEmpty());
+        QCOMPARE(file.readAll(), QByteArray("{ not json"));
     }
     void importedImageIsDurableAndMalformedImagesAreRejected()
     {
@@ -505,8 +509,6 @@ private Q_SLOTS:
         bad.write("not an image");
         bad.close();
         QVERIFY(AppearanceLibrary::inspectImage(path).isEmpty());
-        // The library measures the first wallpaper in the background.
-        QTRY_VERIFY(store.backdropLuminance() >= 0);
         store.beginPreview();
         const auto before = store.values();
         library.chooseWallpaper(path, QString(), QStringLiteral("fill"));
@@ -1112,7 +1114,7 @@ private Q_SLOTS:
         QVERIFY(QDir().mkpath(directory));
         const QByteArray bytes = R"({"version":1,"presets":[
             {"id":"{6f1c2a3e-1d2b-4c5d-9e8f-0a1b2c3d4e5f}","name":"Good","settings":{"radius":12}},
-            {"id":"{7f1c2a3e-1d2b-4c5d-9e8f-0a1b2c3d4e5f}","name":"Typo","settings":{"radius":99,"gap":10}},
+            {"id":"{7f1c2a3e-1d2b-4c5d-9e8f-0a1b2c3d4e5f}","name":"Typo","settings":{"radius":99,"density":"compact"}},
             {"id":"not an id","name":"Broken","settings":{"radius":12}}]})";
         {
             QFile file(directory + QStringLiteral("/presets.json"));
@@ -1136,7 +1138,7 @@ private Q_SLOTS:
                 typo = look.value(QStringLiteral("settings")).toMap();
         }
         QCOMPARE(names, (QStringList{QStringLiteral("Good"), QStringLiteral("Typo")}));
-        QCOMPARE(typo, (QVariantMap{{QStringLiteral("gap"), 10}}));
+        QCOMPARE(typo, (QVariantMap{{QStringLiteral("density"), QStringLiteral("compact")}}));
         QSignalSpy notice(&library, &AppearanceLibrary::noticeChanged);
         QVERIFY(library.savePreset(QStringLiteral("New"), false, false));
         QCOMPARE(notice.count(), 1);
@@ -1219,7 +1221,7 @@ private Q_SLOTS:
             QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
             f.write(bytes);
         };
-        write(R"({"version":1,"settings":{"radius":99,"gap":10}})");
+        write(R"({"version":1,"settings":{"radius":99,"density":"compact"}})");
         QVERIFY(!library.inspectImport(QUrl::fromLocalFile(file)));
         QVERIFY(library.error().contains(QStringLiteral("radius")));
         // The message names the setting, not its key.

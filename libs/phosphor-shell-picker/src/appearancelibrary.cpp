@@ -407,20 +407,6 @@ void AppearanceLibrary::rescan()
         }
         next.append(std::move(candidate));
     }
-    // A fresh shell draws its bundled fallback without a configured path.
-    // Give the Appearance workspace the same durable starting point before
-    // beginning a transaction, while preserving migrated per-display choices.
-    // Not while the store cannot read its file: its values are the defaults,
-    // and the seed is no change of the user.
-    if (!next.isEmpty() && !m_store->editing() && !m_store->unreadable()
-        && m_store->values().value(QStringLiteral("wallpapers")).toMap().isEmpty()) {
-        const auto first = next.first().toMap();
-        auto initial = m_store->values();
-        initial[QStringLiteral("wallpapers")] = QVariantMap{
-            {QString(), QVariantMap{{Path, first.value(Path)}, {QStringLiteral("fit"), QStringLiteral("fill")}}}};
-        initial[QStringLiteral("wallpaperColors")] = first.value(Colors);
-        m_store->setValues(initial);
-    }
     if (next != m_wallpapers) {
         m_wallpapers = next;
         Q_EMIT wallpapersChanged();
