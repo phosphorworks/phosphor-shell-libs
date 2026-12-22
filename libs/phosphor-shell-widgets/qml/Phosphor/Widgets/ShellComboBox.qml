@@ -7,6 +7,8 @@ import Phosphor.Theme
 Basic.ComboBox {
     id: root
     property int labelSize: 11
+    // The width of the list, for a box that shows only a picture.
+    property real popupWidth: width
     implicitHeight: 30
     implicitWidth: Math.max(90, contentItem.implicitWidth + 38)
     leftPadding: 10
@@ -40,7 +42,7 @@ Basic.ComboBox {
     delegate: Basic.ItemDelegate {
         required property int index
         required property var modelData
-        width: root.width
+        width: ListView.view ? ListView.view.width : root.popupWidth
         implicitHeight: 32
         highlighted: root.highlightedIndex === index
         contentItem: Text {
@@ -57,7 +59,7 @@ Basic.ComboBox {
     }
     popup: Basic.Popup {
         y: root.height + 4
-        width: root.width
+        width: root.popupWidth
         padding: 4
         implicitHeight: Math.min(contentItem.implicitHeight + 8, 260)
         contentItem: ListView {

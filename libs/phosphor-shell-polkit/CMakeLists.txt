@@ -29,6 +29,9 @@ endif()
 if(NOT TARGET PhosphorShellWidgets::PhosphorShellWidgetsQml)
     find_package(PhosphorShellWidgets CONFIG QUIET)
 endif()
+if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
+    find_package(PhosphorDesign CONFIG QUIET)
+endif()
 
 qt_policy(SET QTP0001 NEW)
 
@@ -60,11 +63,18 @@ endforeach()
 # qt_add_qml_module generates here.
 set_property(DIRECTORY APPEND PROPERTY COMPILE_OPTIONS "-Wno-missing-include-dirs")
 
+set(_phosphor_polkit_import_paths)
+if(PhosphorDesign_STATIC_QML_IMPORT_PATH)
+    list(APPEND _phosphor_polkit_import_paths IMPORT_PATH "${PhosphorDesign_STATIC_QML_IMPORT_PATH}")
+endif()
+
 qt_add_qml_module(PhosphorShellPolkitQml
     URI Phosphor.Polkit
     VERSION 1.0
     STATIC
+    ${_phosphor_polkit_import_paths}
     DEPENDENCIES
+        Phosphor.Design
         Phosphor.Theme
         Phosphor.Widgets
         QtQuick.Layouts
@@ -100,6 +110,12 @@ endif()
 if(TARGET PhosphorThemeQmlplugin)
     target_link_libraries(PhosphorShellPolkitQml PUBLIC PhosphorThemeQmlplugin)
 endif()
+if(TARGET PhosphorDesign::PhosphorDesignQml)
+    target_link_libraries(PhosphorShellPolkitQml PUBLIC PhosphorDesign::PhosphorDesignQml)
+endif()
+if(TARGET PhosphorDesignQmlplugin)
+    target_link_libraries(PhosphorShellPolkitQml PUBLIC PhosphorDesignQmlplugin)
+endif()
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Install
@@ -114,7 +130,7 @@ phosphor_shell_libs_install_qml_package(PhosphorShellPolkitQml
     PACKAGE PhosphorShellPolkit
     VERSION ${PHOSPHORSHELLPOLKIT_VERSION}
     QT_COMPONENTS Core Gui Qml Quick QuickControls2
-    PACKAGES PhosphorTheme PhosphorShellWidgets
+    PACKAGES PhosphorDesign PhosphorTheme PhosphorShellWidgets
 )
 
 # ═══════════════════════════════════════════════════════════════════════════════

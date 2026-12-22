@@ -38,7 +38,7 @@ FocusScope {
     }
     PolkitPrompt {
         id: prompt
-        width: Math.max(0, Math.min(460, root.width - 48))
+        width: Math.max(0, Math.min(prompt.implicitWidth, root.width - 48))
         height: Math.max(0, Math.min(implicitHeight, root.height - 48))
         x: (root.width - width) / 2
         y: Math.max(24, Math.min(root.height - height - 24, root.height * (root.height <= 650 ? .5 : .45) - height / 2))
