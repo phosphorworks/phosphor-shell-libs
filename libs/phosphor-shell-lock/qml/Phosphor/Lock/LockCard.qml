@@ -1,187 +1,60 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import QtQuick.Layouts
+import Phosphor.Design as Design
 import Phosphor.Theme
-import Phosphor.Widgets
 
+// The account and its password: the avatar, the field, and the reason of the
+// last failure below them.
 FocusScope {
     id: root
     property var controller: null
     property Component decoration: null
     property string userName: ""
     property var keyboard: null
-    readonly property int inset: Appearance.compact ? 26 : 32
     readonly property string phase: controller ? controller.phase : "idle"
-    implicitWidth: 382
-    implicitHeight: content.implicitHeight + inset * 2
+    implicitWidth: Design.Metrics.fieldHeight + Design.Metrics.gap + 260
+    implicitHeight: field.height + message.height
     function focusPassword() {
         field.forceActiveFocus();
     }
-    ShellSurface {
-        id: cardSurface
-        property bool shaderAnchor: true
-        anchors.fill: parent
-        accented: true
+    Design.Avatar {
+        id: avatar
+        width: Design.Metrics.fieldHeight
+        height: width
+        size: width
+        name: root.userName
+        icon: root.userName === "" ? "user" : ""
     }
-    DecorationSlot {
-        anchors.fill: parent
-        component: root.decoration
-        contentItem: cardSurface
-        surfacePath: "shell.phosphor.lock"
+    LockAuthField {
+        id: field
+        objectName: "lockPassword"
+        anchors.left: avatar.right
+        anchors.leftMargin: Design.Metrics.gap
+        anchors.right: parent.right
+        controller: root.controller
+        decoration: root.decoration
+        userName: root.userName
+        capsLock: !!root.keyboard && root.keyboard.capsLock
+        focus: true
     }
-    ColumnLayout {
-        id: content
-        x: root.inset
-        y: root.inset
-        width: parent.width - root.inset * 2
-        spacing: 0
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.bottomMargin: Appearance.compact ? 24 : 32
-            spacing: 16
-            Rectangle {
-                Layout.preferredWidth: 56
-                Layout.preferredHeight: 56
-                radius: Appearance.radius * .9
-                border.width: 1
-                border.color: Qt.alpha(Appearance.stops[2], .35)
-                gradient: Gradient {
-                    GradientStop {
-                        position: 0
-                        color: Qt.tint(Appearance.recess, Qt.alpha(Appearance.stops[1], .25))
-                    }
-                    GradientStop {
-                        position: 1
-                        color: Qt.tint(Appearance.recess, Qt.alpha(Appearance.stops[3], .16))
-                    }
-                }
-                Text {
-                    anchors.centerIn: parent
-                    visible: !!root.userName
-                    text: root.userName ? Array.from(root.userName)[0] : ""
-                    color: Appearance.text
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: Math.round((26) * Appearance.textScale)
-                }
-                PhosphorMark {
-                    anchors.centerIn: parent
-                    visible: !root.userName
-                    width: 36
-                    height: 36
-                    color: Appearance.text
-                }
-                Rectangle {
-                    anchors.right: parent.right
-                    anchors.rightMargin: -5
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 2
-                    width: 13
-                    height: 13
-                    radius: 7
-                    border.width: 3
-                    border.color: Appearance.surface
-                    color: Appearance.stops[0]
-                }
-            }
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 6
-                Text {
-                    text: qsTr("WELCOME BACK")
-                    color: Appearance.muted
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: Math.round((8) * Appearance.textScale)
-                    font.letterSpacing: 1.6
-                }
-                Text {
-                    Layout.fillWidth: true
-                    text: root.userName
-                    textFormat: Text.PlainText
-                    color: Appearance.text
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: Math.round((21) * Appearance.textScale)
-                    font.weight: Font.Medium
-                    font.letterSpacing: -.4
-                    elide: Text.ElideRight
-                }
-            }
-            ShellIcon {
-                Layout.preferredWidth: 17
-                Layout.preferredHeight: 17
-                source: root.phase === "dismissing" ? "object-unlocked" : "object-locked"
-                color: root.phase === "dismissing" ? Appearance.stops[0] : Appearance.muted
-            }
-        }
-        Text {
-            Layout.bottomMargin: 10
-            text: qsTr("Password")
-            color: Appearance.muted
-            font.family: Tokens.font_family_ui
-            font.pixelSize: Math.round((11) * Appearance.textScale)
-        }
-        LockAuthField {
-            id: field
-            objectName: "lockPassword"
-            Layout.fillWidth: true
-            controller: root.controller
-            focus: true
-        }
-        Text {
-            objectName: "lockMessage"
-            Layout.fillWidth: true
-            Layout.minimumHeight: 37
-            topPadding: 5
-            text: root.phase === "authenticating" ? qsTr("Unlocking your session…") : root.phase === "error" ? root.controller.errorText : ""
-            textFormat: Text.PlainText
-            color: root.phase === "error" ? field.edgeColor : Appearance.muted
-            font.family: Tokens.font_family_ui
-            font.pixelSize: Math.round((10) * Appearance.textScale)
-            verticalAlignment: Text.AlignVCenter
-            wrapMode: Text.WordWrap
-        }
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.topMargin: Appearance.compact ? 3 : 8
-            height: 1
-            color: Appearance.outline
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: Appearance.compact ? 12 : 17
-            spacing: 8
-            // The active layout, read only: Wayland has no standard request
-            // to switch it.
-            RowLayout {
-                Layout.minimumHeight: 26
-                spacing: 6
-                visible: !!root.keyboard && root.keyboard.layoutName !== ""
-                ShellIcon {
-                    source: "input-keyboard"
-                    color: Appearance.muted
-                    Layout.preferredWidth: 13
-                    Layout.preferredHeight: 13
-                }
-                Text {
-                    objectName: "lockKeyboard"
-                    text: root.keyboard ? root.keyboard.layoutName : ""
-                    color: Appearance.muted
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: Math.round((10) * Appearance.textScale)
-                    Accessible.name: qsTr("Keyboard layout") + ": " + text
-                }
-            }
-            Item {
-                Layout.fillWidth: true
-            }
-            Text {
-                objectName: "lockCaps"
-                readonly property bool caps: !!root.keyboard && root.keyboard.capsLock
-                text: caps ? qsTr("⇪ Caps Lock") : qsTr("Esc to clear")
-                color: caps ? Appearance.warning : Appearance.muted
-                font.family: Tokens.font_family_ui
-                font.pixelSize: Math.round((10) * Appearance.textScale)
-            }
-        }
+    // The line keeps its height, so nothing moves when a reason shows.
+    Text {
+        id: message
+        objectName: "lockMessage"
+        anchors.top: field.bottom
+        anchors.left: field.left
+        anchors.right: parent.right
+        height: Math.max(implicitHeight, 2 * Design.Metrics.lineBody + topPadding)
+        topPadding: Design.Metrics.space8
+        text: root.phase === "error" ? root.controller.errorText : ""
+        textFormat: Text.PlainText
+        color: Design.Theme.danger
+        font.family: Design.Metrics.fontUi
+        font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
+        font.weight: Design.Metrics.weightBody
+        wrapMode: Text.WordWrap
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: text
     }
 }
