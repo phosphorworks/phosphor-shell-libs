@@ -14,6 +14,7 @@
 import QtQuick
 import QtTest
 import Phosphor.ControlCenter
+import Phosphor.Theme
 
 TestCase {
     id: testCase
@@ -177,6 +178,23 @@ TestCase {
         loader.item.backRequested();
         compare(cc.detailPanelId, "");
         compare(loader.active, false, "leaving details releases the service UI");
+    }
+
+    // A quick setting is a group on the drawer: it stands on the card, which is
+    // lighter than the surface of the drawer, as the tiles do.
+    function test_quick_settings_stand_on_the_card() {
+        const cc = createTemporaryObject(controlCenterComp, testCase.parent, {
+            width: 410,
+            height: 700
+        });
+        // The card is lighter than the recess that the buttons stood on before.
+        verify(!Qt.colorEqual(Appearance.card, Appearance.recess));
+        verify(Appearance.card.hslLightness > Appearance.recess.hslLightness);
+        for (const id of ["focus", "nightlight", "wallpaper"]) {
+            const button = findChild(cc, "quickSettings-" + id);
+            verify(button, id);
+            compare(Qt.colorEqual(button.background.color, Appearance.card), true, id + ": " + button.background.color);
+        }
     }
 
     function test_service_navigation_restores_the_original_overview_control() {

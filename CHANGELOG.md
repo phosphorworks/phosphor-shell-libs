@@ -106,6 +106,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   name: the surface is `surface_container_high`, the card `surface_container_highest` and the recess
   `surface_container_low`. The built-in palettes and the roles that a library palette leaves out move with them, so
   that their colors stay the same.
+- phosphor-shell-control-center: the quick settings (focus, night light and the others) stand on the card, as the
+  tiles do. Before, they were on the recess, darker than the drawer.
 - phosphor-shell-picker: `RetintController` no longer strips the brand stops. A palette without stops gets the
   stops of its own roles.
 - The surfaces show errors, attention, caps lock and battery states in `Appearance.danger`, `warning` and
