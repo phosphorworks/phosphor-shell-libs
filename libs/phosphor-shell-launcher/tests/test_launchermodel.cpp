@@ -116,6 +116,7 @@ private Q_SLOTS:
     void aDestroyedProviderDropsOut();
     void aFilterOnAnEmptyProviderStays();
     void theActionsFilterHasNoClips();
+    void theStartPageHasThePinnedApps();
     void countAndProvidersNotifyOnRealChangesOnly();
     void aProviderAddedAfterAQueryIsGivenIt();
     void addingTheSameProviderTwiceIsRefused();
@@ -229,6 +230,33 @@ void TestLauncherModel::theActionsFilterHasNoClips()
     model.addProvider(actions);
     model.setProviderFilter(QStringLiteral("actions"));
     QCOMPARE(titles(model), QStringList{QStringLiteral("lock")});
+}
+
+void TestLauncherModel::theStartPageHasThePinnedApps()
+{
+    LauncherModel model;
+    auto* apps = new FakeProvider(QStringLiteral("apps"), true, &model);
+    auto* windows = new FakeProvider(QStringLiteral("windows"), true, &model);
+    apps->rows = {FakeProvider::row(QStringLiteral("a1"), -100), FakeProvider::row(QStringLiteral("a2"), -100),
+                  FakeProvider::row(QStringLiteral("a3"), -100)};
+    windows->rows = {FakeProvider::row(QStringLiteral("w1"), 0)};
+    model.addProvider(apps);
+    model.addProvider(windows);
+    QCOMPARE(model.rowCount(), 4);
+
+    const QString first = apps->rows.at(2).id;
+    const QString second = apps->rows.at(0).id;
+    model.setPinnedApps({first, QStringLiteral("gone"), second});
+    QCOMPARE(titles(model), (QStringList{QStringLiteral("a3"), QStringLiteral("a1"), QStringLiteral("w1")}));
+    // The apps filter lists every app, and a query finds every app.
+    model.setProviderFilter(QStringLiteral("apps"));
+    QCOMPARE(model.rowCount(), 3);
+    model.setProviderFilter(QString());
+    model.setQuery(QStringLiteral("a"));
+    QCOMPARE(model.rowCount(), 4);
+    model.setQuery(QString());
+    model.setPinnedApps({});
+    QCOMPARE(titles(model), QStringList{QStringLiteral("w1")});
 }
 
 // A caller can open the launcher on the windows while no window is open. The

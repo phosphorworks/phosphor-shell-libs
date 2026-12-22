@@ -198,6 +198,15 @@ void LauncherModel::setProviderFilter(const QString& providerId)
     rebuild();
 }
 
+void LauncherModel::setPinnedApps(const QStringList& ids)
+{
+    if (m_pinnedApps == ids) {
+        return;
+    }
+    m_pinnedApps = ids;
+    rebuild();
+}
+
 void LauncherModel::cycleProviderFilter(int direction)
 {
     // The cycle is "all", then each live provider that currently has rows or is
@@ -362,6 +371,27 @@ void LauncherModel::rebuild(bool force, bool forceProvidersChanged)
         }
 
         const bool effectiveFilterEmpty = filterCleared || m_providerFilter.isEmpty();
+        // The start page has the pinned apps first. The provider has every app,
+        // so that the apps filter lists them all.
+        if (emptyQuery && effectiveFilterEmpty && m_pinnedApps) {
+            const auto apps = std::find_if(groups.begin(), groups.end(), [&staged](const Group& group) {
+                return staged[group.newProviderIndex].id == QLatin1String("apps");
+            });
+            if (apps != groups.end()) {
+                QList<LauncherResult> pinned;
+                for (const QString& id : *m_pinnedApps) {
+                    const auto it =
+                        std::find_if(apps->results.begin(), apps->results.end(), [&id](const LauncherResult& r) {
+                            return r.id.compare(id, Qt::CaseInsensitive) == 0;
+                        });
+                    if (it != apps->results.end()) {
+                        pinned.append(*it);
+                    }
+                }
+                apps->results = std::move(pinned);
+                std::rotate(groups.begin(), apps, std::next(apps));
+            }
+        }
         qsizetype totalRows = 0;
         for (const Group& group : groups) {
             const StagedProvider& p = staged[group.newProviderIndex];

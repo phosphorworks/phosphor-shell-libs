@@ -288,6 +288,12 @@ void TestAppsProvider::hostsCanEnableAnApplicationGrid()
     QVERIFY(provider.results().isEmpty());
     provider.setQuery(QString());
     QVERIFY(!provider.results().isEmpty());
+    // A pinned app is in the list, also past the maximum.
+    const QString last = provider.results().last().id;
+    provider.setMaximumResults(1);
+    provider.setPinnedIds({last});
+    QCOMPARE(provider.results().size(), 2);
+    QCOMPARE(provider.results().last().id, last);
     provider.setListOnEmptyQuery(false);
     QVERIFY(provider.results().isEmpty());
 }

@@ -366,6 +366,31 @@ TestCase {
         }
     }
 
+    function test_a_row_is_one_line_with_its_kind() {
+        const t = makeLauncher();
+        const row = findChild(t.launcher, "resultList").itemAtIndex(0);
+        verify(row);
+        compare(findChild(row, "resultTitle").text, row.title);
+        compare(row.kind, row.providerId === "apps" ? "" : row.providerName);
+        row.providerId = "windows";
+        compare(findChild(row, "resultKind").text, "Window");
+        row.providerId = "shell-actions";
+        compare(findChild(row, "resultKind").text, "Action");
+        verify(row.height < 50, "the height is " + row.height);
+    }
+
+    function test_no_match_shows_one_dim_icon() {
+        const t = makeLauncher();
+        const mark = findChild(t.launcher, "launcherNoMatch");
+        verify(!mark.visible);
+        const full = t.launcher.implicitHeight;
+        t.results.clear();
+        verify(!mark.visible);
+        keyClick(Qt.Key_Z);
+        verify(mark.visible);
+        verify(t.launcher.implicitHeight <= full);
+    }
+
     Component {
         id: fakeEmojiProvider
 

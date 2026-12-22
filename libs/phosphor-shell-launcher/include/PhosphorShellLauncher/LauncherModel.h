@@ -13,6 +13,7 @@
 #include <QVariantList>
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace PhosphorShellLauncher {
@@ -96,6 +97,12 @@ public:
     // +1 forward, -1 back. Tab and Shift+Tab.
     Q_INVOKABLE void cycleProviderFilter(int direction);
 
+    // The apps of the start page, which is the list with no query and no
+    // filter. The page has these results of the "apps" provider in this order,
+    // and then the other providers that list on an empty query. Without a call
+    // the page has every result.
+    void setPinnedApps(const QStringList& ids);
+
     [[nodiscard]] QVariantList providers() const;
     [[nodiscard]] QObject* emojiProvider() const;
 
@@ -158,6 +165,7 @@ private:
     bool m_pendingForce = false;
     bool m_pendingProvidersChanged = false;
     QString m_providerFilter;
+    std::optional<QStringList> m_pinnedApps;
     QList<Row> m_rows;
 };
 
