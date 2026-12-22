@@ -140,6 +140,7 @@ set(phosphorshell_SRCS
     src/panelwindow.cpp
     src/perscreenpanels.cpp
     src/popupwindow.cpp
+    src/popupwindow_p.h
     src/screenmodel.cpp
     src/shellglobal.cpp
     src/variants.cpp

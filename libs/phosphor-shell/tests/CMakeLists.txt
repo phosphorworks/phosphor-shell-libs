@@ -362,6 +362,20 @@ add_test(NAME test_phosphorshell_procparser COMMAND test_phosphorshell_procparse
 phosphorshell_isolate_test(test_phosphorshell_procparser "QT_QPA_PLATFORM=offscreen")
 set_tests_properties(test_phosphorshell_procparser PROPERTIES LABELS "phosphorshell" TIMEOUT 30)
 
+add_executable(test_phosphorshell_popupwindow test_popupwindow.cpp)
+target_include_directories(test_phosphorshell_popupwindow PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+target_link_libraries(test_phosphorshell_popupwindow
+    PRIVATE
+        Qt6::Test
+        Qt6::Quick
+        Qt6::WaylandClient
+        Qt6::WaylandClientPrivate
+        PhosphorShell::PhosphorShell
+)
+add_test(NAME test_phosphorshell_popupwindow COMMAND test_phosphorshell_popupwindow)
+phosphorshell_isolate_test(test_phosphorshell_popupwindow "QT_QPA_PLATFORM=offscreen")
+set_tests_properties(test_phosphorshell_popupwindow PROPERTIES LABELS "phosphorshell" TIMEOUT 30)
+
 # The mock layer-shell transport lives in phosphor-layer's own test tree, which
 # is not an exported interface. Name the directory explicitly so the include
 # reads `mocks/mocktransport.h`, the same spelling phosphor-layer's tests use.

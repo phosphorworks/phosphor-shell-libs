@@ -85,6 +85,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-service-nightlight: `WaylandGammaBackend` binds `wl_output` up to v4, handles `name`, `description`, and
+  `done` events, and sends `wl_output_release` on v3+ teardown with v1/v2 `wl_output_destroy` fallback.
+  ([workspace#170](https://github.com/phosphorworks/workspace/issues/170))
+- phosphor-shell: `PopupWindow` upgrades its `xdg_wm_base` binding target from v6 to v7, clamped to Qt's compiled
+  interface version for compatibility with older Qt Wayland builds.
+  ([workspace#170](https://github.com/phosphorworks/workspace/issues/170))
 - **Breaking:** phosphor-service-sni: `SniItemHot` adds `windowId`, and activation slots add a default `QWindow*`
   parameter. Consumers that link `PhosphorServiceSni` must rebuild.
 - phosphor-shell-bar: tray item clicks pass the source `QWindow` to `StatusNotifierItem` for `xdg-activation-v1`.
