@@ -4,8 +4,8 @@
 // cooperative popouts open while this is up are rejected by the
 // controller.
 
-import Phosphor.PopoutDemo
 import Phosphor.Theme
+import Phosphor.Widgets
 import QtQuick
 import QtQuick.Layouts
 
@@ -50,19 +50,12 @@ Rectangle {
             horizontalAlignment: Text.AlignHCenter
         }
 
-        PhosphorButton {
+        ShellButton {
             Layout.alignment: Qt.AlignHCenter
             text: qsTr("Dismiss")
-            // accented, or the two colors below are read by nothing:
-            // PhosphorButton gates _fill, _borderColor and _label on it, so
-            // without it this renders as a plain tonal button and the modal's
-            // destructive action loses its error styling. Every other call
-            // site that passes an accentColor sets it too; Main.qml's
-            // "Close all" deliberately sets none of the three and takes the
-            // plain tonal path PhosphorButton documents.
-            accented: true
-            accentColor: Theme.error
-            labelColor: Theme.on_error
+            flat: true
+            outlined: true
+            foreground: Appearance.danger
             onClicked: {
                 if (root._popoutHost)
                     root._popoutHost.dismiss();

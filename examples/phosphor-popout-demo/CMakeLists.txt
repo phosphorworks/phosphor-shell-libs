@@ -8,7 +8,10 @@
 # libs/phosphor-popout. The real shell will swap in a layer-shell
 # transport without changing the controller.
 
-find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2)
+# QuickShapes has to be found in THIS directory scope so the static
+# Phosphor.Widgets plugin's dependency walk resolves Qt6::QuickShapes without
+# a configure warning.
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 QuickShapes)
 
 qt_policy(SET QTP0001 NEW)
 
@@ -31,12 +34,17 @@ qt_add_qml_module(phosphor_popout_demo_qml
     STATIC
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Phosphor/PopoutDemo
+    DEPENDENCIES
+        Phosphor.Popout
+        Phosphor.Theme
+        Phosphor.Widgets
+        QtQuick.Controls
+        QtQuick.Layouts
     QML_FILES
         Main.qml
         CalendarPopout.qml
         NotePopout.qml
         AlertPopout.qml
-        PhosphorButton.qml
     SOURCES
         DemoController.h
         democontroller.cpp
@@ -48,6 +56,7 @@ target_link_libraries(phosphor_popout_demo_qml
     PRIVATE
         PhosphorPopout::PhosphorPopout
         PhosphorPopout::PhosphorPopoutQml
+        PhosphorShellWidgets::PhosphorShellWidgetsQml
         Qt6::Quick
 )
 
@@ -76,6 +85,8 @@ target_link_libraries(phosphor-popout-demo
         PhosphorPopout::PhosphorPopout
         PhosphorPopout::PhosphorPopoutQml
         PhosphorPopoutQmlplugin
+        PhosphorShellWidgets::PhosphorShellWidgetsQml
+        PhosphorShellWidgetsQmlplugin
         PhosphorTheme::PhosphorTheme
         PhosphorThemeQml
         PhosphorThemeQmlplugin

@@ -124,9 +124,6 @@ set(_phosphor_bar_qml_files
     # do. Registered as flat types in Phosphor.Bar by the alias loop below,
     # so shell.qml instantiates them by bare name.
     qml/Phosphor/Bar/Panels/PanelFrame.qml
-    qml/Phosphor/Bar/Panels/PanelRow.qml
-    qml/Phosphor/Bar/Panels/PanelToggle.qml
-    qml/Phosphor/Bar/Panels/ValueRow.qml
     qml/Phosphor/Bar/Panels/QuickDetailFrame.qml
     qml/Phosphor/Bar/Panels/DetailText.qml
     qml/Phosphor/Bar/Panels/DetailList.qml
@@ -152,9 +149,6 @@ set(_phosphor_bar_qml_files
     qml/Phosphor/Bar/Panels/AppWindowsPanel.qml
     qml/Phosphor/Bar/Panels/AppOverflowPanel.qml
     qml/Phosphor/Bar/BarRegion.qml
-    # The wire from a chip to its engine-placed pane: pure
-    # routing math plus the two segments it draws.
-    qml/Phosphor/Bar/PaneTether.qml
 )
 
 # Pin each QML file's resource alias to its basename so import resolution
