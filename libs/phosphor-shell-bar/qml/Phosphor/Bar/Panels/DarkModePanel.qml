@@ -64,7 +64,9 @@ QuickDetailFrame {
                 grouped: true
                 radio: true
                 title: modelData.title
-                subtitle: modelData.mode !== "system" ? modelData.description : !root.controller.systemAvailable ? i18n("The system preference is unavailable.") : root.controller.systemDark ? i18n("Dark when following system.") : i18n("Light when following system.")
+                // The panel shows the mode of the system only while the controller knows it. While the
+                // shell has a mode of its own, the controller can read the mode of the shell.
+                subtitle: modelData.mode !== "system" ? modelData.description : !root.controller.systemAvailable ? i18n("The system preference is unavailable.") : !root.controller.systemKnown ? modelData.description : root.controller.systemDark ? i18n("Dark when following system.") : i18n("Light when following system.")
                 iconName: modelData.icon
                 selected: root.controller.mode === modelData.mode
                 enabled: modelData.mode !== "system" || root.controller.systemAvailable

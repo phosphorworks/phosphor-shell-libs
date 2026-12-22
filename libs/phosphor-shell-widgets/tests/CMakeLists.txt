@@ -25,8 +25,13 @@ else()
     # QT_QPA_PLATFORM=offscreen that the tests need to pass at all — a no-op
     # there would break them rather than merely un-isolate them. The isolation
     # helper degrades to nothing: its private D-Bus session and XDG sandbox need
-    # module-level state that does not exist without the module.
+    # module-level state that does not exist without the module. The tests
+    # load Phosphor.Design. Each test still gets an appearance socket where
+    # nothing listens, so the theme never follows the desktop shell of the
+    # machine.
     function(phosphor_apply_test_isolation _target)
+        set_property(TEST ${_target} APPEND PROPERTY ENVIRONMENT
+            "PHOSPHOR_APPEARANCE_SOCKET=${CMAKE_CURRENT_BINARY_DIR}/${_target}-appearance.sock")
     endfunction()
     function(phosphor_append_test_environment _test_name)
         set_property(TEST ${_test_name} APPEND PROPERTY ENVIRONMENT ${ARGN})

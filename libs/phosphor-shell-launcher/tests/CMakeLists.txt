@@ -112,5 +112,9 @@ if(COMMAND phosphor_apply_test_isolation)
     phosphor_apply_test_isolation(test_phosphor_shell_launcher_qml)
     phosphor_append_test_environment(test_phosphor_shell_launcher_qml "QT_QPA_PLATFORM=offscreen")
 else()
-    set_property(TEST test_phosphor_shell_launcher_qml APPEND PROPERTY ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    # The test loads Phosphor.Design. It gets an appearance socket
+    # where nothing listens, so the theme never follows the desktop shell of
+    # the machine.
+    set_property(TEST test_phosphor_shell_launcher_qml APPEND PROPERTY ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        "PHOSPHOR_APPEARANCE_SOCKET=${CMAKE_CURRENT_BINARY_DIR}/test_phosphor_shell_launcher_qml-appearance.sock")
 endif()
