@@ -13,6 +13,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -118,6 +119,12 @@ std::array<double, 3> oklab(const QColor& c)
     return {0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
             1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
             0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s};
+}
+// The hue of a color in OKLab, in degrees.
+double oklabHue(const QColor& c)
+{
+    const auto lab = oklab(c);
+    return std::atan2(lab[2], lab[1]) * 180.0 / std::numbers::pi;
 }
 double oklabDistance(const QColor& x, const QColor& y)
 {
@@ -353,6 +360,31 @@ private Q_SLOTS:
         QCOMPARE(older.value(QStringLiteral("libraryPaletteFormat")).toInt(), 2);
         QCOMPARE(older.value(QStringLiteral("libraryPalette")).toMap().value(QStringLiteral("surface_container")),
                  QVariant(QStringLiteral("#f5f1e8")));
+    }
+
+    // The status colors of the brand keep 4.5 to 1 on the light grounds of the
+    // shell, with the hues of the brand.
+    void theBrandLightStatusColorsAreReadable()
+    {
+        auto settings = AppearanceStore::defaults();
+        settings[QStringLiteral("material")] = QStringLiteral("light");
+        const QVariantMap roles = PhosphorTheme::ShellPalette::roles(settings);
+        const auto shell =
+            PhosphorTheme::ShellPalette::fromRoles(roles, QStringLiteral("spectrum"), QStringLiteral("light"));
+        const struct
+        {
+            const char* role;
+            const char* brand;
+        } statuses[] = {{"danger", "#e11d48"}, {"success", "#059669"}, {"warning", "#b45309"}};
+        for (const auto& status : statuses) {
+            const QColor color = roles.value(QString::fromLatin1(status.role)).value<QColor>();
+            for (const QColor& ground : {shell.surface, shell.card})
+                QVERIFY2(PhosphorTheme::ShellPalette::contrast(color, ground) >= 4.5,
+                         qPrintable(QStringLiteral("%1 %2 on %3: %4")
+                                        .arg(QLatin1String(status.role), color.name(), ground.name())
+                                        .arg(PhosphorTheme::ShellPalette::contrast(color, ground))));
+            QVERIFY2(std::abs(oklabHue(color) - oklabHue(QColor(QLatin1String(status.brand)))) <= 1.0, status.role);
+        }
     }
 
     // A library palette needs only a surface and a primary color. The shell

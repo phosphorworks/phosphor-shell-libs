@@ -82,9 +82,9 @@ QtObject {
     // which turn toward the palette and keep their contrast. Without that binding, they are the
     // roles of the palette, else the brand colors of the mode.
     readonly property var _roles: AppearanceStore.roles
-    property color danger: _roles.danger ?? _roles.error ?? (light ? "#E11D48" : "#F43F5E")
-    property color success: _roles.success ?? (light ? "#059669" : "#34D399")
-    property color warning: _roles.warning ?? (light ? "#B45309" : "#FBBF24")
+    property color danger: _roles.danger ?? _roles.error ?? (light ? "#D80941" : "#F43F5E")
+    property color success: _roles.success ?? (light ? "#027C56" : "#34D399")
+    property color warning: _roles.warning ?? (light ? "#B15103" : "#FBBF24")
     // The focus ring and the drop target. A host that loads Phosphor.Design binds them to
     // Design.Theme's focus and target, which follow the focus choice and keep 3:1 on the grounds.
     // Without that binding, they are the roles of the palette: its secondary and tertiary.
