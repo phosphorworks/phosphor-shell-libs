@@ -164,6 +164,39 @@ TestCase {
         verify(!selector.visible);
     }
 
+    function test_a_pause_keeps_the_player() {
+        const one = player({
+            "trackTitle": "First"
+        });
+        const two = player({
+            "trackTitle": "Second",
+            "isPlaying": true
+        });
+        const item = panel([one, two]);
+        mouseClick(findChild(item, "mediaPlay"));
+        two.isPlaying = false;
+        compare(findChild(item, "mediaTitle").text, "Second");
+        mouseClick(findChild(item, "mediaPlay"));
+        compare(two.calls, ["toggle", "toggle"]);
+        compare(one.calls, []);
+    }
+
+    function test_a_longer_player_shows_its_position() {
+        const one = player({
+            "isPlaying": true
+        });
+        const two = player({
+            "position": 200,
+            "length": 300
+        });
+        const item = panel([one, two]);
+        const slider = findChild(item, "mediaPosition");
+        compare(slider.value, 30);
+        item.selectedPlayer = two;
+        compare(slider.to, 300);
+        compare(slider.value, 200);
+    }
+
     function test_no_player_shows_the_dim_icon() {
         const item = panel([]);
         verify(findChild(item, "mediaEmpty").visible);
