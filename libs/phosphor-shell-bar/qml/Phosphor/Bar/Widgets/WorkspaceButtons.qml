@@ -1,57 +1,79 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import QtQuick.Controls
-import Phosphor.Theme
+import Phosphor.Design as Design
 import Phosphor.Shell
 
-Row {
+// The workspaces, one dot for each. The tooltip and the accessible name of a dot
+// have the number, the name that the user gave and the layout mode.
+Item {
     id: root
 
+    property string screenName: ""
     property real maximumWidth: 10000
-    readonly property int count: Workspaces.count
-    readonly property int current: Workspaces.activeIndex - 1
-    readonly property real _step: 24 + spacing
-    readonly property real minimumWidth: count > 0 ? 24 : 0
-    // With no room for all of them, the row shows the workspaces around the
-    // current one. The map pane and the overview have all of them.
-    readonly property int shownCount: Math.max(1, Math.min(count, Math.floor((maximumWidth + spacing) / _step)))
-    readonly property int firstShown: Math.max(0, Math.min(count - shownCount, current - Math.floor(shownCount / 2)))
+    readonly property real minimumWidth: facts.count > 0 ? Design.Metrics.targetMin : 0
+    // All the dots.
+    readonly property real neededWidth: facts.count * Design.Metrics.targetMin
+    // With no room for all of them, the strip shows the workspaces around the
+    // current one. The wheel, the map pane and the overview reach the others.
+    readonly property int shownCount: Math.max(1, Math.min(facts.count, Math.floor(maximumWidth / Design.Metrics.targetMin)))
+    readonly property int firstShown: Math.max(0, Math.min(facts.count - shownCount, facts.current - Math.floor(shownCount / 2)))
+    property WorkspaceFacts facts: WorkspaceFacts {
+        screenName: root.screenName
+    }
 
-    spacing: 4
+    signal picked(int index)
 
-    Repeater {
-        model: Workspaces.model
-        AbstractButton {
-            required property string workspaceId
-            required property string name
-            required property bool isActive
-            required property int index
-            visible: index >= root.firstShown && index < root.firstShown + root.shownCount
-            width: 24
-            height: 25
-            Accessible.name: qsTr("Switch to %1").arg(name)
-            onClicked: Workspaces.switchTo(workspaceId)
-            contentItem: Text {
-                text: String(parent.index + 1).padStart(2, "0")
-                color: parent.isActive ? Appearance.text : Appearance.muted
-                font.family: Tokens.font_family_mono
-                font.pixelSize: Math.round((10) * Appearance.textScale)
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-            }
-            background: Rectangle {
-                radius: 5
-                color: parent.isActive ? Appearance.card : "transparent"
-                Rectangle {
-                    anchors.bottom: parent.bottom
-                    width: parent.width
-                    height: 2
-                    radius: 1
-                    color: Appearance.stops[1]
-                    visible: parent.parent.isActive
-                }
-            }
+    onPicked: index => {
+        const entry = facts.entries[index];
+        if (entry && !entry.active)
+            Workspaces.switchTo(entry.id);
+    }
+
+    implicitWidth: facts.count > 0 ? strip.implicitWidth : 0
+    implicitHeight: strip.implicitHeight
+
+    Design.WorkspaceStrip {
+        id: strip
+
+        objectName: "workspaceStrip"
+        anchors.centerIn: parent
+        count: root.facts.count > 0 ? root.shownCount : 0
+        first: root.firstShown
+        current: root.facts.current
+        occupied: root.facts.occupied
+        urgent: root.facts.urgent
+        labels: root.facts.labels
+        onPicked: index => root.picked(index)
+        onHoveredItemChanged: {
+            if (hoveredItem)
+                root._tipDot = hoveredItem;
+        }
+    }
+
+    // The last dot below the pointer: the tooltip keeps it while it fades.
+    property Item _tipDot: null
+
+    BarTip {
+        objectName: "workspaceTip"
+        parent: root._tipDot ?? strip
+        shown: strip.hovered >= 0
+        text: root._tipDot ? root._tipDot.Accessible.name : ""
+    }
+
+    WheelHandler {
+        // A touchpad sends small steps. One workspace is one notch of a wheel.
+        property real travel: 0
+
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        onWheel: event => {
+            travel += event.angleDelta.y;
+            if (Math.abs(travel) < 120)
+                return;
+            const next = root.facts.current + (travel > 0 ? -1 : 1);
+            travel = 0;
+            if (next >= 0 && next < root.facts.count)
+                root.picked(next);
         }
     }
 }

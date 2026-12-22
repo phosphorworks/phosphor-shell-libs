@@ -3,12 +3,15 @@
 // Phosphor.Bar.Media, now-playing from MPRIS.
 //
 // Self-contained: owns an MprisHost and follows the first player (MPRIS
-// exposes no "active player", so player 0 is used). Shows a note icon, the
-// title and a small visualizer. A click with either button opens the media
-// panel, which has the transport of each player. Collapses to zero width when
-// no player is present or it has no track metadata.
+// exposes no "active player", so player 0 is used). Shows the artwork and a
+// small visualizer. The tooltip and the accessible name have the track. A click
+// with either button opens the media panel, which has the transport of each
+// player. Collapses to zero width when no player is present or it has no track
+// metadata.
 
 import QtQuick
+import Phosphor.Design as Design
+import Phosphor.Shell
 import Phosphor.Theme
 import Phosphor.Widgets
 import Phosphor.Service.Mpris
@@ -21,8 +24,43 @@ BarWidget {
     /// BarWidget.
     signal activated
 
-    property bool narrow: false
-    readonly property int maxTitleWidth: 135
+    property bool expanded: false
+    // With little room, the chip shows the artwork alone.
+    property real maximumWidth: 10000
+    readonly property real minimumWidth: available ? artwork.width + 2 * Design.Metrics.space10 : 0
+    readonly property bool _visualizerFits: maximumWidth >= minimumWidth + Design.Metrics.iconGap + bars.width
+
+    // The spectrum of the sound. It is captured only while the bars show a track that plays.
+    property var spectrum: AudioSpectrum
+    property var _registeredSpectrum: null
+    // The name of the screen of the bar, and true while the bar is over the full screen windows. The
+    // slot sets them.
+    property string screenName: ""
+    property bool raised: false
+    // The screens where a full screen window covers the bar. The overview shows the bar.
+    property var fullscreenOutputs: {
+        if (live?.overviewActive)
+            return [];
+        return live?.fullscreenOutputsKnown ? live.fullscreenOutputs : Toplevels.fullscreenOutputs;
+    }
+    // The live state of the compositor, when the program has it.
+    property QtObject live: typeof CompositorLive !== "undefined" ? CompositorLive : null
+    // The bars move only while the user can see them.
+    readonly property bool _moves: Appearance.motion && bars.visible && (raised || !fullscreenOutputs.includes(screenName)) && Window.window !== null && Window.window.visible
+    readonly property bool _analyzing: isPlaying && _moves
+
+    function _updateAnalyzer(): void {
+        if (_registeredSpectrum && _registeredSpectrum !== spectrum)
+            _registeredSpectrum.setActive(root, false);
+        _registeredSpectrum = spectrum;
+        if (spectrum)
+            spectrum.setActive(root, _analyzing);
+    }
+    onSpectrumChanged: _updateAnalyzer()
+    on_AnalyzingChanged: _updateAnalyzer()
+    Component.onCompleted: _updateAnalyzer()
+    Component.onDestruction: if (_registeredSpectrum)
+        _registeredSpectrum.setActive(root, false)
 
     MprisHost {
         id: host
@@ -36,9 +74,9 @@ BarWidget {
     // individually, so even an ownership transfer (remove+add, count
     // N->N-1->N) notifies twice and this binding re-resolves each time.
     readonly property MprisPlayer player: host.playerCount > 0 ? host.playerAt(0) : null
-    readonly property string trackTitle: root.player ? root.player.trackTitle : ""
-    readonly property string trackArtist: root.player ? root.player.trackArtist : ""
-    readonly property bool isPlaying: root.player ? root.player.isPlaying : false
+    property string trackTitle: root.player ? root.player.trackTitle : ""
+    property string trackArtist: root.player ? root.player.trackArtist : ""
+    property bool isPlaying: root.player ? root.player.isPlaying : false
 
     // Artist and title joined the same way the visible label joins them, so
     // a track with no artist does not announce a doubled space.
@@ -62,65 +100,54 @@ BarWidget {
     }
 
     available: Appearance.media && root.player !== null && (root.trackTitle.length > 0 || root.trackArtist.length > 0)
-    contentWidth: row.implicitWidth
-    contentHeight: row.implicitHeight
+    contentWidth: chip.implicitWidth
+    contentHeight: chip.implicitHeight
 
-    Accessible.role: Accessible.Indicator
-    Accessible.name: root._label.length > 0 ? root._stateWord + " " + root._label : root._stateWord
+    Design.BarChip {
+        id: chip
 
-    Row {
-        id: row
+        objectName: "mediaButton"
+        anchors.centerIn: parent
+        text: qsTr("Media")
+        // Not in `text`: a title with an ampersand would become a shortcut.
+        Accessible.name: root._label === "" ? qsTr("Media") : qsTr("Media, %1: %2", "state of the player: track").arg(root._stateWord).arg(root._label)
+        active: root.expanded
+        onClicked: root.activated()
 
-        spacing: Tokens.spacing_xs
+        Design.Artwork {
+            id: artwork
 
-        ShellIcon {
-            width: 14
-            height: 14
-            source: "audio-x-generic"
-            isMask: true
-            color: Appearance.muted
-            anchors.verticalCenter: parent.verticalCenter
-        }
-
-        Text {
-            // Folded into the root's Accessible.name already; QQuickText
-            // exposes itself as its own StaticText node, so without this
-            // assistive tech reads the composed name and then re-reads
-            // this fragment.
+            anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+            size: 20
+            radius: Design.Metrics.radiusInner
+            source: root.player ? root.player.trackArtUrl : ""
             Accessible.ignored: true
-            visible: !root.narrow
-            text: root.trackTitle
-            color: Appearance.muted
-            font.pixelSize: Math.round((10) * Appearance.textScale)
-            font.family: Tokens.font_family_ui
-            elide: Text.ElideRight
-            // Setting width below the natural implicitWidth triggers the
-            // elide; implicitWidth is intrinsic so there is no binding loop.
-            width: Math.min(implicitWidth, root.maxTitleWidth)
-            anchors.verticalCenter: parent.verticalCenter
         }
-        SpectrumVisualizer {
-            width: 32
-            height: 18
-            anchors.verticalCenter: parent.verticalCenter
-            style: "bars"
-            visible: Appearance.visualizer !== "off"
-            playing: root.isPlaying
+        Design.Visualizer {
+            id: bars
+
+            objectName: "mediaSpectrum"
+            anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+            width: 44
+            height: 16
+            count: 10
+            visible: Appearance.visualizer !== "off" && root._visualizerFits
+            running: root.isPlaying
+            animated: root._moves
+            // With no level, the item shows a signal of its own. So a track that plays has bars
+            // also where the sound cannot be captured, and a paused track is a low row of dots.
+            // Another bar can keep the capture on, so bars out of view do not read the samples.
+            levels: !root.isPlaying ? [0] : root._moves ? root.spectrum?.samples ?? [] : []
+            Accessible.ignored: true
         }
     }
-
-    MouseArea {
-        objectName: "mediaButton"
-        anchors.fill: parent
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
-        cursorShape: Qt.PointingHandCursor
-
-        // The root tells the track and its state. This area is the control:
-        // its press action opens the panel, as a click does.
-        Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Media")
-        Accessible.onPressAction: root.activated()
-
-        onClicked: root.activated()
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: root.activated()
+    }
+    BarTip {
+        parent: chip
+        shown: chip.hovered && !root.expanded
+        text: root._label
     }
 }

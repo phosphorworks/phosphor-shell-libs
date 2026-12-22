@@ -372,6 +372,7 @@ TestCase {
 
         Item {
             property int activations: 0
+            property bool raised: false
 
             signal activated
 
@@ -401,25 +402,45 @@ TestCase {
             "centerGroups": [["clock"]],
             "rightGroups": [["media", "tray", "systemmetrics", "controlcenter", "notification", "power"]]
         });
-        host.width = 1024;
+        host.width = 840;
         host.height = 720;
-        tryVerify(() => host._hidingRegion("focusedapp") !== null);
-        const left = host._hidingRegion("focusedapp");
+        tryVerify(() => host._hidingRegion("placementmap") !== null);
+        compare(host._hidingRegion("focusedapp"), null, "the focused app goes away with no row in a menu");
+        const left = host._hidingRegion("placementmap");
         const right = host._hidingRegion("media");
         verify(left && right && left !== right);
         verify(!left.hiddenIds.includes("launcher"), "the left part keeps its first widgets");
         verify(!right.hiddenIds.includes("power"), "the right part keeps its last widgets");
-        compare(host._sourceFor("focusedapp"), left.moreChip);
+        compare(right.keepIds, ["notification", "controlcenter", "power"], "the bell folds before the status");
+        verify(left.hiddenIds.includes("focusedapp"));
+        compare(host._sourceFor("placementmap"), left.moreChip);
         compare(host._sourceFor("media"), right.moreChip);
 
+        const shown = ["launcher", "clock", "power"].map(id => host._cellFor(id).widget);
+        verify(shown.every(widget => !widget.raised));
         left.overflowRequested();
         verify(host._overflowOpen);
+        verify(shown.every(widget => widget.raised), "each region tells its widgets that the bar is raised");
         compare(host._drawerSourceItem, left.moreChip);
         verify(left.overflowOpen && !right.overflowOpen);
         right.overflowRequested();
         verify(host._overflowOpen, "the other chip switches the menu and does not close it");
         compare(host._drawerSourceItem, right.moreChip);
         right.overflowRequested();
+        verify(!host._overflowOpen);
+
+        // The drawer goes with its chip when a widget before the chip grows.
+        left.overflowRequested();
+        const body = findChild(host, "shellBody");
+        verify(body);
+        tryVerify(() => Math.abs(body._x - host._drawerScreenRect.x) < 1);
+        const before = host._drawerScreenRect.x;
+        const hidden = left.hiddenIds;
+        left.cellFor("launcher").widget.implicitWidth = 150;
+        compare(left.hiddenIds, hidden, "the chip moves only while no other widget folds");
+        tryVerify(() => host._drawerScreenRect.x > before + 20);
+        tryVerify(() => Math.abs(body._x - host._drawerScreenRect.x) < 1);
+        left.overflowRequested();
         verify(!host._overflowOpen);
 
         // A row of the menu opens the widget of this bar.
@@ -437,6 +458,104 @@ TestCase {
         host.width = 3000;
         tryVerify(() => left.hiddenIds.length === 0);
         verify(!host._overflowOpen);
+    }
+
+    // A widget that opens its panel from an icon inside it, as the tray does.
+    Component {
+        id: iconWidgetComp
+
+        Item {
+            readonly property Item requestAnchor: icon
+
+            implicitWidth: 60
+            implicitHeight: 20
+
+            Row {
+                Item {
+                    width: 20
+                    height: 20
+                }
+                Item {
+                    id: icon
+
+                    width: 20
+                    height: 20
+                }
+            }
+        }
+    }
+    // Takes the room that is left, so its region always has the same width.
+    Component {
+        id: fillingWidgetComp
+
+        Item {
+            property real maximumWidth: 0
+            readonly property real minimumWidth: 20
+
+            implicitWidth: Math.max(minimumWidth, maximumWidth)
+            implicitHeight: 20
+        }
+    }
+    QtObject {
+        id: iconRegistry
+
+        readonly property string openPanelId: ""
+        readonly property real openPanelAnchorX: -1
+        readonly property string openPanelScreen: ""
+
+        function createWidgetFor(id, parent) {
+            return (id === "tray" ? iconWidgetComp : id === "focusedapp" ? fillingWidgetComp : wideWidgetComp).createObject(parent);
+        }
+    }
+    Component {
+        id: stageComp
+
+        Item {
+            width: 1600
+            height: 720
+        }
+    }
+    function test_the_drawer_follows_an_icon_inside_a_widget() {
+        const host = createTemporaryObject(hostComp, testCase, {
+            "_barRegistry": iconRegistry,
+            "leftGroups": [["launcher", "tray", "focusedapp"]],
+            "centerGroups": [["clock"]],
+            "rightGroups": [["power"]]
+        });
+        host.width = 1600;
+        host.height = 720;
+        // The window of the host does not show, and a layout gives its items a size only in a
+        // window that shows. So the body goes into the window of the test.
+        const body = findChild(host, "shellBody");
+        const stage = createTemporaryObject(stageComp, testCase);
+        stage.parent = testCase.Window.window.contentItem;
+        const home = body.parent;
+        body.parent = stage;
+        tryVerify(() => host._cellFor("tray").width > 0);
+        host.drawerSpec = {
+            "id": "tray",
+            "anchor": "tray",
+            "content": sampleDrawerComp,
+            "props": {
+                "tag": "open"
+            },
+            "interactive": true,
+            "keyboard": true,
+            "dismissOnOutsideClick": true,
+            "revision": 1
+        };
+        const icon = host._cellFor("tray").widget.requestAnchor;
+        tryCompare(host, "_drawerSourceItem", icon);
+        const off = () => Math.abs(icon.mapToItem(body, icon.width / 2, 0).x - host._drawerScreenRect.x - host._drawerScreenRect.width / 2);
+        tryVerify(() => off() <= 1);
+        const before = host._drawerScreenRect.x;
+        for (const width of [160, 200, 140]) {
+            host._cellFor("launcher").widget.implicitWidth = width;
+            tryVerify(() => Math.abs(host._drawerScreenRect.x - before - width + 120) <= 1, 5000, "the launcher is " + width + " px wide");
+            tryVerify(() => off() <= 1);
+            tryVerify(() => Math.abs(body._x - host._drawerScreenRect.x) < 1);
+        }
+        body.parent = home;
     }
 
     // BAR-20: the distance from the edge is the space on all the outer sides.

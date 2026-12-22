@@ -862,7 +862,7 @@ private Q_SLOTS:
         QCOMPARE(defaults.value(QStringLiteral("statusOrder")).toList(), order);
         QCOMPARE(defaults.value(QStringLiteral("statusVisibility")).toMap(), visibility);
         QCOMPARE(defaults.value(QStringLiteral("statusLimit")).toInt(), 4);
-        QVERIFY(defaults.value(QStringLiteral("statusBatteryPercent")).toBool());
+        QVERIFY(!defaults.value(QStringLiteral("statusBatteryPercent")).toBool());
         QVariantMap normalized;
         QVERIFY(AppearanceStore::validate(
             {{QStringLiteral("statusVisibility"), QVariantMap{{QStringLiteral("wifi"), QStringLiteral("hidden")}}},
@@ -891,7 +891,7 @@ private Q_SLOTS:
         next[QStringLiteral("statusOrder")] = order;
         next[QStringLiteral("statusVisibility")] = visibility;
         next[QStringLiteral("statusLimit")] = 6;
-        next[QStringLiteral("statusBatteryPercent")] = false;
+        next[QStringLiteral("statusBatteryPercent")] = true;
         QSignalSpy changed(&store, &AppearanceStore::changed);
         QSignalSpy geometry(&store, &AppearanceStore::geometryChanged);
         QVERIFY(store.setValues(next));
@@ -915,7 +915,7 @@ private Q_SLOTS:
         QCOMPARE(imported.values(), saved);
         QVERIFY(store.beginPreview());
         QVERIFY(store.setValue(QStringLiteral("statusLimit"), 2));
-        QVERIFY(store.setValue(QStringLiteral("statusBatteryPercent"), true));
+        QVERIFY(store.setValue(QStringLiteral("statusBatteryPercent"), false));
         QCOMPARE(AppearanceStore(path).values(), saved);
         QVERIFY(store.dirty());
         store.revertPreview();
@@ -1036,14 +1036,14 @@ private Q_SLOTS:
         AppearanceStore store(path);
         QCOMPARE(store.values().value(QStringLiteral("trayIcons")).toString(), QStringLiteral("symbolic"));
         QCOMPARE(store.values().value(QStringLiteral("trayLimit")).toInt(), 2);
-        QVERIFY(store.values().value(QStringLiteral("trayAttention")).toBool());
+        QVERIFY(!store.values().value(QStringLiteral("trayAttention")).toBool());
         QVERIFY(store.values().value(QStringLiteral("trayOrder")).toList().isEmpty());
         QVERIFY(store.values().value(QStringLiteral("trayVisibility")).toMap().isEmpty());
         const auto cloud = QStringLiteral("id:Nextcloud"),
                    fallback = QStringLiteral("fallback:música 🎵|/StatusNotifierItem");
         const QVariantMap preferences{{QStringLiteral("trayIcons"), QStringLiteral("color")},
                                       {QStringLiteral("trayLimit"), 4},
-                                      {QStringLiteral("trayAttention"), false},
+                                      {QStringLiteral("trayAttention"), true},
                                       {QStringLiteral("trayOrder"), QVariantList{fallback, cloud}},
                                       {QStringLiteral("trayVisibility"),
                                        QVariantMap{{cloud, QStringLiteral("hidden")},
@@ -1154,6 +1154,15 @@ private Q_SLOTS:
         visibility[extra] = QStringLiteral("hidden");
         QVERIFY(!AppearanceStore::validate({{QStringLiteral("trayOrder"), order}}, result));
         QVERIFY(!AppearanceStore::validate({{QStringLiteral("trayVisibility"), visibility}}, result));
+    }
+    // The system numbers of the bar are one value, and the bar has the distances
+    // of the shell body of Phosphor.Design.
+    void theBarIsQuietByDefault()
+    {
+        const auto defaults = AppearanceStore::defaults();
+        QCOMPARE(defaults.value(QStringLiteral("statsStyle")).toString(), QStringLiteral("numbers"));
+        QCOMPARE(defaults.value(QStringLiteral("statsMetrics")).toList(), QVariantList{QStringLiteral("cpu")});
+        QCOMPARE(defaults.value(QStringLiteral("barInset")).toInt(), 12);
     }
     // The bar always draws bars, so bars are also the default of the media panel.
     void theVisualizerIsBarsByDefault()

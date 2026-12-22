@@ -55,7 +55,7 @@ QtObject {
         Object.assign(values, {
             trayIcons: "symbolic",
             trayLimit: 2,
-            trayAttention: true,
+            trayAttention: false,
             trayOrder: [],
             trayVisibility: {}
         });

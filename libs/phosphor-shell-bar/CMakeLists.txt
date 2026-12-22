@@ -81,6 +81,9 @@ set(_phosphor_bar_qml_files
     qml/Phosphor/Bar/Widgets/DropProxyGeometry.js
     qml/Phosphor/Bar/MapPane.qml
     qml/Phosphor/Bar/Widgets/SystemMetrics.qml
+    qml/Phosphor/Bar/Widgets/BarTip.qml
+    qml/Phosphor/Bar/Widgets/WorkspaceFacts.qml
+    qml/Phosphor/Bar/Widgets/StatusGlyphs.js
     qml/Phosphor/Bar/Stats/StatsModel.qml
     qml/Phosphor/Bar/Stats/StatsChart.qml
     qml/Phosphor/Bar/Stats/StatsReadout.qml
@@ -109,7 +112,6 @@ set(_phosphor_bar_qml_files
     qml/Phosphor/Bar/Widgets/Media.qml
     qml/Phosphor/Bar/Widgets/ControlCenterButton.qml
     qml/Phosphor/Bar/Status/StatusIcon.qml
-    qml/Phosphor/Bar/Status/StatusIconButton.qml
     qml/Phosphor/Bar/Status/StatusMenuItem.qml
     qml/Phosphor/Bar/Status/StatusIconMenu.qml
     qml/Phosphor/Bar/Status/StatusIconsSettings.qml
@@ -149,6 +151,7 @@ set(_phosphor_bar_qml_files
     qml/Phosphor/Bar/Panels/CalendarPanel.qml
     qml/Phosphor/Bar/Panels/AppWindowsPanel.qml
     qml/Phosphor/Bar/Panels/AppOverflowPanel.qml
+    qml/Phosphor/Bar/BarParts.qml
     qml/Phosphor/Bar/BarRegion.qml
 )
 

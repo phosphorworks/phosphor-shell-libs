@@ -200,6 +200,11 @@ bool PlacementMapScreen::isUrgent() const
 {
     return m_urgent;
 }
+
+bool PlacementMapScreen::isOccupied() const
+{
+    return m_occupied;
+}
 QVariantList PlacementMapScreen::menuModel() const
 {
     return m_menu;
@@ -610,6 +615,12 @@ void PlacementMapScreen::publish()
     if (urgent != m_urgent) {
         m_urgent = urgent;
         Q_EMIT urgentChanged();
+        anyChanged = true;
+    }
+    const bool occupied = m_pinnedHasWindow || !m_resolvedWindows.isEmpty();
+    if (occupied != m_occupied) {
+        m_occupied = occupied;
+        Q_EMIT occupiedChanged();
         anyChanged = true;
     }
     if (anyChanged) {

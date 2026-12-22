@@ -68,6 +68,13 @@ Item {
         }
     }
 
+    // No room for an icon, so each app is in the panel only.
+    Component {
+        id: trayChipComponent
+        Tray {
+            maximumWidth: 40
+        }
+    }
     TestCase {
         id: tests
         name: "TrayInteractions"
@@ -235,7 +242,7 @@ Item {
             tryVerify(() => settings.shownItems.length === 1, busTimeout);
             const originalGroups = host.rightGroups;
 
-            for (const change of [["trayIcons", "color"], ["trayAttention", false], ["trayLimit", 3]]) {
+            for (const change of [["trayIcons", "color"], ["trayAttention", true], ["trayLimit", 3]]) {
                 verify(AppearanceStore.setValue(change[0], change[1]));
                 tryVerify(() => Appearance.settings[change[0]] === change[1], busTimeout);
                 compare(host.rightGroups, originalGroups);
@@ -266,7 +273,7 @@ Item {
             const attention = control(panel, "trayAttention");
             rendered(attention);
             mouseClick(attention);
-            tryVerify(() => Appearance.settings.trayAttention === false, busTimeout);
+            tryVerify(() => Appearance.settings.trayAttention === true, busTimeout);
             const limit = control(panel, "trayLimit");
             limit.forceActiveFocus();
             keyClick(Qt.Key_End);
@@ -384,15 +391,23 @@ Item {
             TrayModel.setVisibility(nextcloud, "hidden");
             const drawer = createTemporaryObject(drawerComponent, root);
             verify(!!drawer, "Component exists");
+            const chip = createTemporaryObject(trayChipComponent, root);
             verify(trayFixture.call("SetStatus", ["nextcloud", "NeedsAttention"]));
             tryVerify(() => entry("nextcloud").attention, busTimeout);
             compare(TrayModel.barItems.some(item => item.itemId === "nextcloud"), false);
             compare(drawer.entries.some(item => item.itemId === "nextcloud"), false);
             compare(!!drawer.attention, false);
+            compare(chip.hiddenAttention, false);
             compare(findChild(drawer, "trayApp-" + nextcloud), null);
             TrayModel.setVisibility(nextcloud, "auto");
+            // BAR-09: the one chip has a mark. The setting gives the app an icon
+            // of its own.
+            tryCompare(chip, "hiddenAttention", true, busTimeout);
+            compare(TrayModel.barItems.some(item => item.itemId === "nextcloud"), false);
+            verify(AppearanceStore.setValue("trayAttention", true));
             tryVerify(() => TrayModel.barItems.some(item => item.itemId === "nextcloud"), busTimeout);
             tryVerify(() => drawer.attention && drawer.attention.itemId === "nextcloud", busTimeout);
+            verify(chip.hiddenAttention);
             TrayModel.setVisibility(nextcloud, "hidden");
             tryVerify(() => !drawer.attention, busTimeout);
             compare(TrayModel.barItems.some(item => item.itemId === "nextcloud"), false);

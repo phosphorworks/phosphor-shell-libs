@@ -257,8 +257,8 @@ Column {
         foreground: Appearance.muted
         onClicked: {
             const next = Object.assign({}, Appearance.settings, {
-                statsStyle: "traces",
-                statsMetrics: ["cpu", "gpu", "memory"],
+                statsStyle: "numbers",
+                statsMetrics: ["cpu"],
                 statsMemoryUnit: "percent",
                 statsInterval: 2,
                 statsGpuId: ""

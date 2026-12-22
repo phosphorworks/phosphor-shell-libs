@@ -1036,6 +1036,50 @@ private Q_SLOTS:
         QVERIFY(qFuzzyCompare(inactive->cells()[0].toMap().value(QStringLiteral("w")).toDouble(), 0.5));
         QVERIFY(qFuzzyCompare(inactive->cells()[0].toMap().value(QStringLiteral("h")).toDouble(), 0.5));
     }
+
+    /// A floating window is on no zone, so `windows` does not have it. Its
+    /// workspace is still not empty: the dot of the workspace in the bar must
+    /// tell so.
+    void aFloatingWindowOccupiesItsDesktop()
+    {
+        const auto bus = QDBusConnection::sessionBus();
+        QVERIFY(bus.isConnected());
+        if (bus.interface()->isServiceRegistered(Name))
+            QSKIP("Requires the isolated test bus; never replace a running daemon");
+
+        PlacementService service;
+        service.dp1Mode = PlacementMapScreen::Snapping;
+        service.virtualDesktop = 1;
+        service.screenGeometries.insert(QStringLiteral("DP-1"), QRect(0, 0, 1920, 1080));
+        service.desktopModes.insert({QStringLiteral("DP-1"), 2}, PlacementMapScreen::Snapping);
+        PhosphorProtocol::WindowStateEntry floating;
+        floating.windowId = QStringLiteral("floating-w");
+        floating.screenId = QStringLiteral("DP-1");
+        floating.isFloating = true;
+        service.desktopWindowStates.insert({QStringLiteral("DP-1"), 2}, {floating});
+        // Desktop 4 has a window and no layout mode.
+        service.desktopModes.insert({QStringLiteral("DP-1"), 4}, PlacementMapScreen::None);
+        service.desktopWindowStates.insert({QStringLiteral("DP-1"), 4}, {floating});
+        QVERIFY(service.publish());
+
+        FakeWorkspaceBackend backend;
+        backend.entries = {
+            WorkspaceEntry{QStringLiteral("d1"), QString(), true, false},
+            WorkspaceEntry{QStringLiteral("d2"), QString(), false, false},
+            WorkspaceEntry{QStringLiteral("d3"), QString(), false, false},
+            WorkspaceEntry{QStringLiteral("d4"), QString(), false, false},
+        };
+        Workspaces workspaces(&backend);
+        PlacementMap map(&workspaces, nullptr);
+        auto* fourth = map.forScreenDesktop(QStringLiteral("DP-1"), 3);
+        QTRY_VERIFY(fourth->isOccupied());
+        QCOMPARE(fourth->mode(), PlacementMapScreen::None);
+        auto* second = map.forScreenDesktop(QStringLiteral("DP-1"), 1);
+        auto* third = map.forScreenDesktop(QStringLiteral("DP-1"), 2);
+        QTRY_VERIFY(second->isOccupied());
+        QVERIFY(second->windows().isEmpty());
+        QVERIFY(!third->isOccupied());
+    }
 };
 
 QTEST_MAIN(TestPlacementMapLive)

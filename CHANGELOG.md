@@ -169,6 +169,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `ShellPalette::followsWallpaper()` tells which palettes follow.
 - phosphor-theme: `Appearance.spectrum` is the spectrum of the design, for an edge and the visualizer.
   `Appearance.stops` are the colors of a mark. The two differ only in the light mode of the default palette.
+- phosphor-shell-bar: the chips are as the design draws them. Text that a picture can replace is in the tooltip and
+  the accessible name.
+  - The workspaces are dots. A dot tells its number, the name that the user gave, the layout mode, and that a window
+    needs attention.
+  - The window map is one small picture. It has the windows that float too, inside the outline of
+    the screen, and an empty workspace is the outline alone. Drag a window or a column in the pane of the map, which
+    a click opens.
+  - The clock shows the time only. The media chip has the artwork and the visualizer of the design.
+    The system chip has one icon and one value for each metric. The tray is one chip, and no app shows no chip.
+  - The status icons are one chip that opens the quick settings. A press of the right button on an icon opens its page.
+  - The three parts of the bar keep 12 px between them. The clock moves to the right before the dots of the workspaces
+    are cut. The chip of the focused app goes away before a dot is cut, and the bell, the status
+    and the power chip go behind the More chip last.
+  - The system chip has the name System numbers.
+  - The chip of the compositor has a chip for each active tag and a count of the tab groups and of the portals. With
+    none of them, it does not show. The layout mode is in its tooltip by name, such as Tiling.
+- phosphor-theme: `barHeight` is 44, and 36 when compact. New defaults: `barInset` 12, `statsStyle` `numbers`,
+  `statsMetrics` with the processor only, and `statusBatteryPercent` and `trayAttention` off. An app that needs
+  attention then puts a mark on the tray chip. A saved setting keeps its value.
 - phosphor-theme: the setting `visualizer` is `bars` by default.
 - phosphor-shell-picker: `AppearanceLibrary::chooseWallpaper()` returns `bool`. Callers that ignore the result need
   no change.

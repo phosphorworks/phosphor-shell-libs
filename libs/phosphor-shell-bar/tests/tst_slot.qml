@@ -13,6 +13,7 @@
 import QtQuick
 import QtTest
 import Phosphor.Bar
+import Phosphor.Design as Design
 import Phosphor.Theme
 
 TestCase {
@@ -268,6 +269,202 @@ TestCase {
         verify(region.width < 600);
     }
 
+    Component {
+        id: partsComp
+
+        BarParts {}
+    }
+
+    // The center is in the middle, and it moves before the left region is cut.
+    function test_theCenterMovesForTheLeftRegion_data() {
+        return [
+            {
+                "tag": "all fit",
+                "width": 1000,
+                "need": 300,
+                "leftRoom": 455,
+                "centerX": 475,
+                "rightRoom": 455
+            },
+            {
+                "tag": "the center moves",
+                "width": 600,
+                "need": 300,
+                "leftRoom": 300,
+                "centerX": 320,
+                "rightRoom": 210
+            },
+            {
+                "tag": "the right region keeps its widgets",
+                "width": 600,
+                "need": 450,
+                "leftRoom": 410,
+                "centerX": 430,
+                "rightRoom": 100
+            },
+            {
+                "tag": "no room",
+                "width": 60,
+                "need": 450,
+                "leftRoom": 0,
+                "centerX": 20,
+                "rightRoom": 0
+            }
+        ];
+    }
+    function test_theCenterMovesForTheLeftRegion(row) {
+        const parts = createTemporaryObject(partsComp, testCase, {
+            "width": row.width,
+            "leftNeed": row.need,
+            "centerWidth": 50,
+            "rightKept": 100
+        });
+        compare(parts.leftRoom, row.leftRoom);
+        parts.leftWidth = Math.min(row.need, parts.leftRoom);
+        compare(parts.centerX, row.centerX);
+        compare(parts.rightRoom, row.rightRoom);
+        compare(parts.leftRoom, row.leftRoom, "the width of the region does not change its own room");
+    }
+
+    // A bar with a width that is not even: the center is on a whole pixel.
+    function test_theCenterIsOnAWholePixel() {
+        const parts = createTemporaryObject(partsComp, testCase, {
+            "width": 1000,
+            "centerWidth": 57
+        });
+        compare(parts.centerX, 472);
+        parts.leftWidth = 500.4;
+        compare(parts.centerX, 521);
+        // The widgets that always stay do not lose a part of a pixel.
+        parts.leftNeed = 2000;
+        parts.rightKept = 100.6;
+        parts.leftWidth = parts.leftRoom;
+        verify(parts.rightRoom >= parts.rightKept, parts.rightRoom);
+    }
+
+    Component {
+        id: dotsWidget
+
+        Item {
+            property real maximumWidth: 10000
+            readonly property real minimumWidth: 28
+            readonly property real neededWidth: 140
+
+            implicitWidth: Math.max(minimumWidth, Math.min(neededWidth, maximumWidth))
+            implicitHeight: 20
+        }
+    }
+    QtObject {
+        id: dotsRegistry
+
+        function createWidgetFor(id, parent) {
+            return (id === "dots" ? dotsWidget : adaptiveWidget).createObject(parent, {});
+        }
+    }
+
+    // A widget before the dots shrinks first, while there is room for all the dots.
+    function test_theDotsKeepTheirRoom() {
+        const region = createTemporaryObject(regionComp, testCase, {
+            registry: dotsRegistry,
+            groups: [["adaptive1", "dots"]],
+            maximumWidth: 200
+        });
+        tryCompare(region, "mountedCount", 2);
+        compare(region.cellFor("dots").widget.implicitWidth, 140);
+        compare(region.cellFor("adaptive1").widget.implicitWidth, 200 - 140 - Design.Metrics.space4);
+        region.maximumWidth = 100;
+        verify(region.cellFor("dots").widget.implicitWidth >= 28);
+        verify(region.cellFor("dots").widget.implicitWidth < 140);
+    }
+
+    // The focused app goes away first, with no chip in its place.
+    function test_aDroppedWidgetNeedsNoChip() {
+        const region = createTemporaryObject(regionComp, testCase, {
+            groups: [["a", "b", "app"]],
+            dropIds: ["app"],
+            maximumWidth: 3 * 30 + 2 * Design.Metrics.space4
+        });
+        tryCompare(region, "mountedCount", 3);
+        compare(region.hiddenIds, []);
+        region.maximumWidth -= 1;
+        compare(region.hiddenIds, ["app"]);
+        compare(region.menuIds, []);
+        verify(!region.overflowing);
+        compare(region.cellFor("app").implicitWidth, 0);
+        region.maximumWidth = 2 * 30 + Design.Metrics.space4 - 1;
+        verify(region.overflowing);
+        verify(!region.menuIds.includes("app"));
+    }
+
+    Component {
+        id: raisedWidget
+
+        Item {
+            property bool raised: false
+
+            implicitWidth: 20
+            implicitHeight: 20
+        }
+    }
+    QtObject {
+        id: raisedRegistry
+
+        function createWidgetFor(id, parent) {
+            return raisedWidget.createObject(parent, {});
+        }
+    }
+
+    // A widget knows when an open drawer brings its bar over a full screen window.
+    function test_aWidgetKnowsThatItsBarIsRaised() {
+        const region = createTemporaryObject(regionComp, testCase, {
+            registry: raisedRegistry,
+            groups: [["a"]]
+        });
+        tryCompare(region, "mountedCount", 1);
+        const widget = region.cellFor("a").widget;
+        verify(!widget.raised);
+        region.raised = true;
+        verify(widget.raised);
+    }
+
+    // Without the dropped app, the dots have their room again.
+    function test_aDroppedWidgetGivesItsRoomToTheDots() {
+        const gap = Design.Metrics.space4;
+        const region = createTemporaryObject(regionComp, testCase, {
+            registry: dotsRegistry,
+            groups: [["adaptive1", "dots", "app"]],
+            dropIds: ["app"],
+            maximumWidth: 20 + 140 + 20 + 2 * gap
+        });
+        tryCompare(region, "mountedCount", 3);
+        compare(region.hiddenIds, []);
+        region.maximumWidth = 20 + 140 + gap + 6;
+        compare(region.hiddenIds, ["app"]);
+        compare(region.cellFor("dots").widget.implicitWidth, 140);
+        compare(region.cellFor("adaptive1").widget.implicitWidth, 26);
+    }
+
+    // The widgets of `keepIds` go behind the chip after the others.
+    function test_theKeptWidgetsFoldLast() {
+        const region = createTemporaryObject(regionComp, testCase, {
+            groups: [["a", "keep", "b", "last"]],
+            keepIds: ["keep", "last"],
+            collapseFromStart: true,
+            maximumWidth: 1000
+        });
+        tryCompare(region, "mountedCount", 4);
+        const chip = region.moreChip.implicitWidth + Design.Metrics.space4;
+        compare(region.neededWidth, 4 * 30 + 3 * Design.Metrics.space4);
+        compare(region.keptWidth, Math.min(region.neededWidth, 2 * 30 + Design.Metrics.space4 + chip));
+        region.maximumWidth = 2 * 30 + Design.Metrics.space4 + chip;
+        compare(region.hiddenIds, ["a", "b"]);
+        region.maximumWidth = 30 + chip;
+        compare(region.hiddenIds, ["a", "keep", "b"]);
+        // The order of `keepIds` counts, not the order in the bar.
+        region.keepIds = ["last", "keep"];
+        compare(region.hiddenIds, ["a", "b", "last"]);
+    }
+
     // BAR-14: a widget that does not fit goes behind the More chip as a whole.
     // The region cut it in half before, between two scroll arrows.
     function test_noWidgetIsCut_data() {
@@ -353,18 +550,18 @@ TestCase {
         tryCompare(region, "mountedCount", 5);
         verify(region.hiddenIds.length > 0);
         const shown = ["b", "c", "d", "e"].filter(id => !region.hiddenIds.includes(id));
-        const others = shown.length * (30 + Tokens.spacing_s);
-        const chip = region.moreChip.implicitWidth + Tokens.spacing_s;
+        const others = shown.length * (30 + Design.Metrics.space4);
+        const chip = region.moreChip.implicitWidth + Design.Metrics.space4;
         compare(region.cellFor("adaptive1").widget.implicitWidth, 150 - others - chip);
     }
 
     function test_aSpacerNeedsNoChip() {
         const region = createTemporaryObject(regionComp, testCase, {
             groups: [["a", "b", "spacer"]],
-            maximumWidth: 2 * 30 + Tokens.spacing_s + 45
+            maximumWidth: 2 * 30 + Design.Metrics.space4 + 45
         });
         tryCompare(region, "mountedCount", 3);
-        region.maximumWidth = 2 * 30 + Tokens.spacing_s + 10;
+        region.maximumWidth = 2 * 30 + Design.Metrics.space4 + 10;
         verify(region.hiddenIds.includes("spacer"));
         compare(region.menuIds.includes("spacer"), false);
     }
@@ -416,7 +613,7 @@ TestCase {
         tryCompare(region, "mountedCount", 3);
         verify(region.cellFor("appstrip").widget.minimumWidth > row.left);
         compare(region.hiddenIds, []);
-        region.maximumWidth = 2 * (30 + Tokens.spacing_s) + row.left;
+        region.maximumWidth = 2 * (30 + Design.Metrics.space4) + row.left;
         verify(region.hiddenIds.includes("appstrip"), String(region.hiddenIds));
         verify(region.overflowing);
     }

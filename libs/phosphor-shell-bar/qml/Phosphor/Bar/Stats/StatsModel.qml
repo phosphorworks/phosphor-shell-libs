@@ -104,6 +104,21 @@ QtObject {
             return "";
         }
     }
+    // The icon of the set, for the chip in the bar.
+    function chipIcon(metric: string): string {
+        switch (metric) {
+        case "gpu":
+            return "gpu";
+        case "memory":
+            return "memory";
+        case "network":
+            return "network";
+        case "storage":
+            return "disk";
+        default:
+            return "chip";
+        }
+    }
     function icon(metric: string): string {
         switch (metric) {
         case "cpu":
