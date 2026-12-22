@@ -230,6 +230,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   switch that puts the app in the bar. `popoutBlurRect` and `popoutSecondaryBlurRect` of the panel are gone.
 - phosphor-shell-bar: `StatusIconsPanel` and the settings of the status icons, the tray and the system numbers are built on
   Phosphor.Design, with short names in place of sentences.
+- The notification center, the launcher, the list of shortcuts, the calendar, the lock screen and the authentication
+  dialog have the look of Phosphor.Design. Titles, hints and sentences that report nothing are gone from the screen.
+  An empty state is one dim icon with its text as the accessible name. An error keeps its text.
+- phosphor-shell-launcher: a result is one line with its kind at the end. `LauncherModel::setPinnedApps()` gives the
+  start page the pinned apps first and then the windows, and `AppsProvider::setPinnedIds()` keeps a pinned app in the
+  list past the maximum. The height of the launcher follows its rows, up to six.
+- phosphor-shell-notifications: the height of `NotificationCenter` follows its content, up to `maximumHeight`.
+- phosphor-shell-polkit: `PolkitPrompt` is 380 px wide. The command is behind the details button.
+- phosphor-theme: `lockLayout` is `centered` by default.
+- **Breaking:** phosphor-shell-lock: `LockScreen.spectrum` is gone, because the lock screen has no visualizer.
+- **Breaking:** phosphor-shell-dashboard: `Cheatsheet.workspaceName` is gone, because the card that showed it is gone.
 - phosphor-shell-bar: `MediaPanel` has one row for each player, the position and the visualizer, with the parts of
   Phosphor.Design. A click on the visualizer changes its style.
 - phosphor-shell-notifications: the line for the earlier notifications of a group shows only their number. A screen
