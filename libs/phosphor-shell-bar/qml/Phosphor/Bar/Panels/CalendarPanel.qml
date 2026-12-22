@@ -29,7 +29,8 @@ FocusScope {
     property real railT: 0.5
     property bool inDrawer: false
     readonly property bool _onToday: displayedMonth.getFullYear() === today.getFullYear() && displayedMonth.getMonth() === today.getMonth() && sameDay(selectedDate, today)
-    implicitWidth: 320
+    // Seven days of 34 px, and the room of the focus rings between and around them.
+    implicitWidth: 7 * 34 + 8 * Design.Metrics.focusOffset + 2 * Design.Metrics.pad
     implicitHeight: layout.implicitHeight + Design.Metrics.pad * 2 + 2 * Design.Metrics.focusOffset
     SystemClock {
         id: systemClock
@@ -176,7 +177,7 @@ FocusScope {
                         // a day keeps the focus.
                         visible: index < root.weeks * 7
                         width: (parent.width - 6 * Design.Metrics.focusOffset) / 7
-                        height: Appearance.compact ? 31 : 36
+                        height: Appearance.compact ? 31 : 34
                         Accessible.name: Qt.formatDate(dateValue, Qt.locale().dateFormat(Locale.LongFormat))
                         Accessible.description: isToday ? qsTr("Today") : ""
                         Accessible.role: Accessible.Button
@@ -284,12 +285,13 @@ FocusScope {
                         }
                     }
                 }
-                Design.ListRow {
+                Design.PushButton {
                     objectName: "calendarAddAccount"
                     visible: !root.agenda
-                    width: parent.width
-                    icon: "plus"
+                    width: Math.min(implicitWidth, parent.width)
+                    flat: true
                     text: qsTr("Add a calendar")
+                    font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
                     onClicked: root.addCalendarRequested()
                 }
             }

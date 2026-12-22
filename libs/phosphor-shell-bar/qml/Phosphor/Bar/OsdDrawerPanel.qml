@@ -3,8 +3,8 @@
 // Chip-anchored OSD content inside the bar drawer.
 //
 // Level kinds (volume, brightness, keyboard) show an icon, a meter and a number.
-// Stateful kinds (mic, caps) show an icon, a name and an On/Off chip.
-// A power profile shows its name (`text`) in the chip, and `subtext` is the power source.
+// Stateful kinds (mic, caps) show an icon and a name. The color of the icon shows on and off.
+// A power profile shows its name (`text`) in a chip.
 // A track that starts shows its title (`text`) and its artist (`subtext`).
 
 import QtQuick
@@ -44,11 +44,16 @@ Item {
         return value < 50 ? "volumeLow" : "volume";
     }
     readonly property string _name: kind === "mic" ? qsTr("Microphone") : kind === "caps" ? qsTr("Caps Lock") : kind === "profile" ? qsTr("Power profile") : text
-    readonly property string _chipText: kind === "profile" ? text : kind === "track" ? qsTr("Playing") : active ? qsTr("On") : qsTr("Off")
-    readonly property string _chipTone: {
+    readonly property bool _stateful: kind === "mic" || kind === "caps"
+    readonly property string _chipTone: profile === "power-saver" ? "success" : profile === "performance" ? "accent" : "neutral"
+    readonly property color _iconColor: {
+        if (kind === "caps")
+            return active ? Design.Theme.warning : Design.Theme.muted;
+        if (kind === "mic")
+            return active ? Design.Theme.accent : Design.Theme.muted;
         if (kind === "profile")
-            return profile === "power-saver" ? "success" : profile === "performance" ? "accent" : "neutral";
-        return kind === "track" || active ? "accent" : "neutral";
+            return profile === "power-saver" ? Design.Theme.success : Design.Theme.accent;
+        return kind === "track" ? Design.Theme.accent : Design.Theme.text;
     }
 
     width: _wide ? 280 : 240
@@ -69,16 +74,19 @@ Item {
 
             anchors.verticalCenter: parent.verticalCenter
             name: root._iconName
+            color: root._iconColor
+            objectName: "osdIcon"
         }
 
         Column {
             anchors.verticalCenter: parent.verticalCenter
             visible: root._named
-            width: Math.max(0, row.width - 2 * Design.Metrics.pad - glyph.width - stateChip.width - 2 * row.spacing)
+            width: Math.max(0, row.width - 2 * Design.Metrics.pad - glyph.width - row.spacing - (stateChip.visible ? stateChip.width + row.spacing : 0))
             spacing: Design.Metrics.space2
 
             Text {
                 objectName: "osdName"
+                Accessible.name: !root._stateful ? text : root.active ? qsTr("%1, on").arg(text) : qsTr("%1, off").arg(text)
                 width: parent.width
                 text: root._name
                 textFormat: Text.PlainText
@@ -92,7 +100,7 @@ Item {
             Text {
                 objectName: "osdSubtext"
                 width: parent.width
-                visible: root._wide && root.subtext !== ""
+                visible: root.kind === "track" && root.subtext !== ""
                 text: root.subtext
                 textFormat: Text.PlainText
                 color: Design.Theme.muted
@@ -108,8 +116,8 @@ Item {
 
             anchors.verticalCenter: parent.verticalCenter
             objectName: "osdChip"
-            visible: root._named
-            text: root._chipText
+            visible: root.kind === "profile"
+            text: root.text
             tone: root._chipTone
         }
 

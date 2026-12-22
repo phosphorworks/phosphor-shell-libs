@@ -154,9 +154,11 @@ TestCase {
         const height = item.implicitHeight;
         item.timeoutProgress = 0.5;
         fuzzyCompare(line.width, full / 2, 0.5);
-        verify(!findChild(item, "toastPaused").visible);
+        const color = String(line.color);
+        const name = findChild(item, "toastTime").Accessible.name;
         item.paused = true;
-        verify(findChild(item, "toastPaused").visible);
+        verify(String(line.color) !== color, "the color shows that the time stops");
+        verify(findChild(item, "toastTime").Accessible.name !== name, "a screen reader gets it too");
         compare(item.implicitHeight, height);
         item.timeoutProgress = -1;
         verify(!findChild(item, "toastTime").visible);
@@ -205,12 +207,11 @@ TestCase {
                 "props": {
                     "kind": "profile",
                     "profile": "performance",
-                    "text": "Performance",
-                    "subtext": "Plugged in"
+                    "text": "Performance"
                 },
                 "level": false,
                 "chip": "Performance",
-                "subtext": "Plugged in"
+                "width": 280
             },
             {
                 "tag": "track",
@@ -220,9 +221,28 @@ TestCase {
                     "subtext": "Orbital"
                 },
                 "level": false,
-                "chip": "Playing",
                 "name": "Halcyon",
-                "subtext": "Orbital"
+                "subtext": "Orbital",
+                "width": 280
+            },
+            {
+                "tag": "microphone on",
+                "props": {
+                    "kind": "mic",
+                    "active": true
+                },
+                "level": false,
+                "accessible": "Microphone, on",
+                "width": 240
+            },
+            {
+                "tag": "microphone off",
+                "props": {
+                    "kind": "mic"
+                },
+                "level": false,
+                "accessible": "Microphone, off",
+                "width": 240
             }
         ];
     }
@@ -231,14 +251,52 @@ TestCase {
         const item = createTemporaryObject(osdComponent, testCase, data.props);
         verify(item);
         compare(findChild(item, "osdMeter").visible, data.level);
-        compare(findChild(item, "osdChip").visible, !data.level);
+        compare(findChild(item, "osdChip").visible, data.chip !== undefined);
         if (data.level)
             return;
-        compare(findChild(item, "osdChip").text, data.chip);
+        if (data.chip)
+            compare(findChild(item, "osdChip").text, data.chip);
         if (data.name)
             compare(findChild(item, "osdName").text, data.name);
-        compare(findChild(item, "osdSubtext").text, data.subtext);
-        verify(findChild(item, "osdSubtext").visible);
-        compare(item.implicitWidth, 280);
+        if (data.accessible)
+            compare(findChild(item, "osdName").Accessible.name, data.accessible);
+        compare(findChild(item, "osdSubtext").visible, data.subtext !== undefined);
+        compare(item.implicitWidth, data.width);
+    }
+
+    function test_a_very_long_text_keeps_the_buttons() {
+        const item = toast({
+            "body": "An error dump with many words. ".repeat(200),
+            "actions": [testCase._view]
+        });
+        verify(item.implicitHeight < 300, "the card is " + item.implicitHeight + " px high");
+        const lines = toast({
+            "body": "line\n".repeat(200),
+            "actions": [testCase._view]
+        });
+        verify(lines.implicitHeight < 300, "the card is " + lines.implicitHeight + " px high");
+    }
+
+    // No word tells on and off, so the color of the icon must.
+    function test_the_icon_shows_on_and_off() {
+        const item = createTemporaryObject(osdComponent, testCase, {
+            "kind": "mic"
+        });
+        const off = String(findChild(item, "osdIcon").color);
+        item.active = true;
+        verify(String(findChild(item, "osdIcon").color) !== off);
+    }
+
+    function test_a_card_with_buttons_shows_the_full_text() {
+        const body = "Connect a charger or switch to the profile that uses less power.";
+        const plain = toast({
+            "body": body
+        });
+        const decision = toast({
+            "body": body,
+            "actions": [testCase._view]
+        });
+        const actions = findChild(decision, "toastActions");
+        verify(decision.implicitHeight - actions.height > plain.implicitHeight + 10, "the text has more than one line");
     }
 }
