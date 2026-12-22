@@ -69,7 +69,6 @@ set(_phosphor_dashboard_qml_files
     qml/Phosphor/Dashboard/ShortcutEntry.qml
     qml/Phosphor/Dashboard/ShortcutGroup.qml
     qml/Phosphor/Dashboard/ShortcutSidebar.qml
-    qml/Phosphor/Dashboard/ChordPill.qml
 )
 set(_phosphor_dashboard_js_files
     qml/Phosphor/Dashboard/ChordLayout.js

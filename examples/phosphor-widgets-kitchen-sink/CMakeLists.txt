@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# phosphor-widgets-kitchen-sink, the demo for the
-# Phosphor.Widgets atom library. One scrollable window listing every atom
-# in its enabled / disabled states with a live accent-cycle header. This
-# is the acceptance test for libs/phosphor-shell-widgets.
+# phosphor-widgets-kitchen-sink, the showcase for the redesigned
+# Phosphor.Widgets library. One scrollable window exercising every active
+# widget with live polarity, palette, and focus controls. This is the visual
+# acceptance harness for libs/phosphor-shell-widgets.
 
 # QuickShapes has to be found in THIS directory scope, not merely inherited
 # from a parent: the atoms on display include PhosphorRipple and the
@@ -30,9 +30,11 @@ qt_add_qml_module(phosphor_widgets_kitchen_sink_qml
     STATIC
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Phosphor/WidgetsKitchenSink
-    IMPORTS
+    DEPENDENCIES
         Phosphor.Theme
         Phosphor.Widgets
+        QtQuick.Controls
+        QtQuick.Layouts
     QML_FILES
         Main.qml
 )

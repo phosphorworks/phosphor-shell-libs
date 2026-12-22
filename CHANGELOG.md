@@ -122,9 +122,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   a full disk, runs again on the next change.
 - phosphor-shell-launcher: `tools/generate_emoji_data.py` requires an explicit `--input` path instead of assuming a
   Plasma emoji dictionary path.
+- examples: `phosphor-popout-demo` uses `ShellButton` and `ThemeSync` from `Phosphor.Widgets` and removes its local
+  `PhosphorButton.qml` copy.
+- examples: `phosphor-widgets-kitchen-sink` showcases the active `Phosphor.Widgets` components with live polarity,
+  palette, and focus controls.
 
 ### Removed
 
+- **Breaking:** phosphor-shell-bar: unused pre-redesign QML components `PanelRow`, `PanelToggle`, `ValueRow`, and
+  `PaneTether`.
+- **Breaking:** phosphor-shell-dashboard: unused pre-redesign QML component `ChordPill`.
 - **Breaking:** phosphor-shell: `WallpaperService` no longer seeds its store from another desktop through
   `PhosphorShaders::IWallpaperProvider` and drops its `PhosphorShaders` dependency.
 - **Breaking:** phosphor-shell-picker: `WallpaperCandidates` scans plain image files only and removes Plasma wallpaper

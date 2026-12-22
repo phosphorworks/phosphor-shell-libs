@@ -7,8 +7,8 @@
 // arbitration entirely and stay open across modal cycles.
 
 import Phosphor.Popout
-import Phosphor.PopoutDemo
 import Phosphor.Theme
+import Phosphor.Widgets
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -16,20 +16,11 @@ import QtQuick.Layouts
 ApplicationWindow {
     id: window
 
-    // Single source of truth for which popoutIds are open. Each
-    // cooperative/detached button's accent binding reads one field
-    // off this object, keeping the per-button bindings short and the
-    // openPopoutIds-shape detail centralized. The Modal button binds
-    // demoController.modalActive directly, so it isn't represented
-    // here.
-    readonly property var openSet: {
-        const ids = demoController.openPopoutIds;
-        return {
-            "calendar": ids.indexOf("calendar") !== -1,
-            "quick-note": ids.indexOf("quick-note") !== -1,
-            "pinned-note": ids.indexOf("pinned-note") !== -1
-        };
-    }
+    readonly property bool calendarOpen: demoController.openPopoutIds.indexOf("calendar") !== -1
+    readonly property bool quickNoteOpen: demoController.openPopoutIds.indexOf("quick-note") !== -1
+    readonly property bool pinnedNoteOpen: demoController.openPopoutIds.indexOf("pinned-note") !== -1
+
+    ThemeSync {}
 
     width: 960
     height: 640
@@ -78,40 +69,34 @@ ApplicationWindow {
         RowLayout {
             spacing: Tokens.spacing_m
 
-            PhosphorButton {
+            ShellButton {
                 text: qsTr("Cooperative A (Calendar)")
-                accented: window.openSet["calendar"]
-                accentColor: Theme.primary
-                labelColor: Theme.on_primary
+                highlighted: window.calendarOpen
                 onClicked: demoController.toggleCooperativeA()
             }
 
-            PhosphorButton {
+            ShellButton {
                 text: qsTr("Cooperative B (Note)")
-                accented: window.openSet["quick-note"]
-                accentColor: Theme.primary
-                labelColor: Theme.on_primary
+                highlighted: window.quickNoteOpen
                 onClicked: demoController.toggleCooperativeB()
             }
 
-            PhosphorButton {
+            ShellButton {
                 text: qsTr("Modal (Alert)")
-                accented: demoController.modalActive
-                accentColor: Theme.error
-                labelColor: Theme.on_error
+                highlighted: demoController.modalActive
                 onClicked: demoController.toggleModal()
             }
 
-            PhosphorButton {
+            ShellButton {
                 text: qsTr("Detached (Pinned)")
-                accented: window.openSet["pinned-note"]
-                accentColor: Theme.tertiary
-                labelColor: Theme.on_tertiary
+                highlighted: window.pinnedNoteOpen
                 onClicked: demoController.toggleDetached()
             }
 
-            PhosphorButton {
+            ShellButton {
                 text: qsTr("Close all")
+                flat: true
+                outlined: true
                 onClicked: demoController.closeAll()
             }
         }
