@@ -29,7 +29,6 @@ QtObject {
     readonly property list<string> pinnedApps: settings.pinnedApps || []
     readonly property bool glass: settings.material === "glass"
     readonly property bool glow: settings.glow
-    readonly property bool surfacePacks: settings.surfacePacks
     readonly property bool motion: settings.motion && !Motion.reducedMotion
     readonly property string notificationGrouping: settings.notificationGrouping
     readonly property bool notificationPreviews: settings.notificationPreviews

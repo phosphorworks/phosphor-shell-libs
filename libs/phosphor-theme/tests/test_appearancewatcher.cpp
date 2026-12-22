@@ -42,9 +42,9 @@ private Q_SLOTS:
         QCOMPARE(watcher.values().value(QStringLiteral("radius")).toInt(), 22);
         QVERIFY(store.beginPreview());
         QVERIFY(store.setValue(QStringLiteral("radius"), 26));
-        QVERIFY(store.setValue(QStringLiteral("desktopStyle"), false));
+        QVERIFY(store.setValue(QStringLiteral("glow"), false));
         QTRY_COMPARE(watcher.values().value(QStringLiteral("radius")).toInt(), 26);
-        QTRY_VERIFY(!watcher.values().value(QStringLiteral("desktopStyle")).toBool());
+        QTRY_VERIFY(!watcher.values().value(QStringLiteral("glow")).toBool());
         QCOMPARE(AppearanceStore(path).values().value(QStringLiteral("radius")).toInt(), 22);
         store.revertPreview();
         QTRY_COMPARE(watcher.values().value(QStringLiteral("radius")).toInt(), 22);

@@ -10,6 +10,8 @@ import Phosphor.Widgets
 GridLayout {
     id: root
     required property var controller
+    // The compositor takes the gap between windows. Without that, the control does not show.
+    property bool windowGapAvailable: false
     readonly property var _schemeLabels: ({
             "auto": qsTr("Automatic"),
             "tonal-spot": qsTr("Tonal spot"),
@@ -502,8 +504,11 @@ GridLayout {
         }
         LookRange {
             Layout.fillWidth: true
+            visible: root.windowGapAvailable
             setting: "gap"
-            label: qsTr("Window gaps")
+            label: qsTr("Gap between windows")
+            minimum: 0
+            maximum: Math.max(48, Appearance.gap)
         }
     }
     LookCard {
@@ -646,55 +651,6 @@ GridLayout {
                     label: qsTr("Lock screen notification count")
                     description: qsTr("Keep message content private.")
                 }
-            }
-        }
-    }
-    LookCard {
-        Layout.columnSpan: root.columns
-        Layout.fillWidth: true
-        Heading {
-            title: qsTr("Surface effects")
-            subtitle: qsTr("Optional details for a more expressive desktop.")
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 24
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1
-                LookField {
-                    Layout.fillWidth: true
-                    setting: "surfaceEffect"
-                    label: qsTr("Effect pack")
-                    choices: [
-                        {
-                            value: "none",
-                            label: qsTr("None · clean surfaces")
-                        },
-                        {
-                            value: "glass",
-                            label: qsTr("Phosphor Glass · soft sweep")
-                        },
-                        {
-                            value: "motes",
-                            label: qsTr("Phosphor Motes · drifting light")
-                        }
-                    ]
-                    onChosen: value => AppearanceStore.setValue("surfacePacks", value !== "none")
-                }
-                LookText {
-                    text: qsTr("Default effects follow your palette. A decoration chosen for a single surface takes priority.")
-                    size: 9
-                    muted: true
-                    Layout.fillWidth: true
-                }
-            }
-            LookToggle {
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1
-                setting: "desktopStyle"
-                label: qsTr("Match desktop windows")
-                description: qsTr("Use the shell’s frame colors and corners.")
             }
         }
     }

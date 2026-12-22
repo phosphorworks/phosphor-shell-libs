@@ -43,7 +43,6 @@ const QHash<QString, QStringList>& enumSchema()
         {QStringLiteral("trayIcons"), {QStringLiteral("symbolic"), QStringLiteral("color")}},
         {QStringLiteral("statsStyle"), {QStringLiteral("traces"), QStringLiteral("meters"), QStringLiteral("numbers")}},
         {QStringLiteral("statsMemoryUnit"), {QStringLiteral("percent"), QStringLiteral("used")}},
-        {QStringLiteral("surfaceEffect"), {QStringLiteral("none"), QStringLiteral("glass"), QStringLiteral("motes")}},
         {QStringLiteral("presentation"), {QStringLiteral("navigator"), QStringLiteral("stage")}},
         {QStringLiteral("palette"),
          {QStringLiteral("spectrum"), QStringLiteral("wallpaper"), QStringLiteral("ember"), QStringLiteral("library")}},
@@ -140,7 +139,6 @@ struct PresetSignature
     QLatin1StringView material;
     QLatin1StringView density;
     int radius;
-    int gap;
     bool glow;
     bool media;
     QLatin1StringView edge;
@@ -148,11 +146,11 @@ struct PresetSignature
 
 constexpr std::array<PresetSignature, 3> kPresetSignatures{{
     {QLatin1StringView("phosphor"), QLatin1StringView("spectrum"), QLatin1StringView("glass"),
-     QLatin1StringView("comfortable"), 18, 16, true, true, QLatin1StringView("top")},
+     QLatin1StringView("comfortable"), 18, true, true, QLatin1StringView("top")},
     {QLatin1StringView("paper"), QLatin1StringView("wallpaper"), QLatin1StringView("light"),
-     QLatin1StringView("comfortable"), 24, 22, false, true, QLatin1StringView("top")},
+     QLatin1StringView("comfortable"), 24, false, true, QLatin1StringView("top")},
     {QLatin1StringView("ember"), QLatin1StringView("ember"), QLatin1StringView("solid"), QLatin1StringView("compact"),
-     8, 10, false, false, QLatin1StringView("bottom")},
+     8, false, false, QLatin1StringView("bottom")},
 }};
 
 QVariantMap buildPresetMap(const PresetSignature& sig, const QVariantMap& base)
@@ -162,7 +160,6 @@ QVariantMap buildPresetMap(const PresetSignature& sig, const QVariantMap& base)
     next[QStringLiteral("material")] = QString(sig.material);
     next[QStringLiteral("density")] = QString(sig.density);
     next[QStringLiteral("radius")] = sig.radius;
-    next[QStringLiteral("gap")] = sig.gap;
     next[QStringLiteral("glow")] = sig.glow;
     next[QStringLiteral("media")] = sig.media;
     next[QStringLiteral("edge")] = QString(sig.edge);
@@ -209,7 +206,6 @@ QVariantMap AppearanceStore::defaults()
         {QStringLiteral("focusStop"), -1},
         {QStringLiteral("textScale"), 100},
         {QStringLiteral("barInset"), 16},
-        {QStringLiteral("surfaceEffect"), QStringLiteral("none")},
         {QStringLiteral("palette"), QStringLiteral("spectrum")},
         {QStringLiteral("libraryPaletteName"), QString()},
         {QStringLiteral("libraryPalette"), QVariantMap{}},
@@ -240,11 +236,11 @@ QVariantMap AppearanceStore::defaults()
         {QStringLiteral("pinnedApps"), QVariantList{}},
         {QStringLiteral("density"), QStringLiteral("comfortable")},
         {QStringLiteral("radius"), 18},
-        {QStringLiteral("gap"), 16},
+        // The gap between windows: a copy of the value of the compositor,
+        // which the host keeps the same. It is no part of a look.
+        {QStringLiteral("gap"), 8},
         {QStringLiteral("glow"), true},
         {QStringLiteral("motion"), true},
-        {QStringLiteral("surfacePacks"), false},
-        {QStringLiteral("desktopStyle"), true},
         {QStringLiteral("media"), true},
         {QStringLiteral("notificationGrouping"), QStringLiteral("app")},
         {QStringLiteral("notificationPreviews"), true},
@@ -638,9 +634,11 @@ bool AppearanceStore::validate(const QVariantMap& values, QVariantMap& result)
             const int minimum = it.key() == QLatin1String("focusStop") ? -1
                 : it.key() == QLatin1String("textScale")               ? 90
                 : it.key() == QLatin1String("radius")                  ? 4
+                : it.key() == QLatin1String("gap")                     ? 0
                                                                        : 6;
             const int maximum = it.key() == QLatin1String("focusStop") ? 3
                 : it.key() == QLatin1String("textScale")               ? 115
+                : it.key() == QLatin1String("gap")                     ? 200
                                                                        : 30;
             if (!std::isfinite(number) || std::floor(number) != number || number < minimum || number > maximum)
                 return false;
@@ -955,10 +953,10 @@ void AppearanceStore::publish(const QVariantMap& values)
 {
     if (m_values == values)
         return;
-    static const std::array<QString, 9> kGeometryKeys{
+    static const std::array<QString, 8> kGeometryKeys{
         QStringLiteral("presentation"), QStringLiteral("edge"),         QStringLiteral("density"),
-        QStringLiteral("gap"),          QStringLiteral("barInset"),     QStringLiteral("dockEnabled"),
-        QStringLiteral("dockEdge"),     QStringLiteral("dockIconSize"), QStringLiteral("dockAutoHide"),
+        QStringLiteral("barInset"),     QStringLiteral("dockEnabled"),  QStringLiteral("dockEdge"),
+        QStringLiteral("dockIconSize"), QStringLiteral("dockAutoHide"),
     };
     bool geometry = false;
     for (const QString& key : kGeometryKeys)
@@ -1328,7 +1326,7 @@ bool AppearanceStore::applyPreset(const QString& preset)
     if (next.isEmpty()) {
         return fail(tr("Unknown appearance preset."));
     }
-    static const std::array<QString, 51> kPreservedKeys{
+    static const std::array<QString, 49> kPreservedKeys{
         QStringLiteral("wallpapers"),
         QStringLiteral("wallpaperColors"),
         QStringLiteral("wallpaperPalette"),
@@ -1358,9 +1356,7 @@ bool AppearanceStore::applyPreset(const QString& preset)
         QStringLiteral("motion"),
         QStringLiteral("visualizer"),
         QStringLiteral("textScale"),
-        QStringLiteral("surfaceEffect"),
-        QStringLiteral("surfacePacks"),
-        QStringLiteral("desktopStyle"),
+        QStringLiteral("gap"),
         QStringLiteral("lockLayout"),
         QStringLiteral("lockMedia"),
         QStringLiteral("lockNotifications"),
@@ -1438,6 +1434,11 @@ QVariantMap AppearanceStore::upgrade(QVariantMap settings)
     // (1), and the choice marks the focus: focusStop. The default becomes
     // "follow the theme" (-1), so a file that kept the default keeps its look.
     static const QString kOld = QStringLiteral("accentIndex");
+    // Settings that had no effect and that no longer exist. They go without
+    // a message, because no choice of the user is lost.
+    for (const auto& key :
+         {QStringLiteral("surfaceEffect"), QStringLiteral("surfacePacks"), QStringLiteral("desktopStyle")})
+        settings.remove(key);
     // The scheme types and tint levels are lowercase, without the "scheme-"
     // of matugen's own spelling. A hand edit in that spelling still counts.
     for (const QString& key : {QStringLiteral("wallpaperScheme"), QStringLiteral("surfaceTint")}) {
@@ -1489,7 +1490,6 @@ QString AppearanceStore::currentPreset() const
     static const QString kMaterialKey = QStringLiteral("material");
     static const QString kDensityKey = QStringLiteral("density");
     static const QString kRadiusKey = QStringLiteral("radius");
-    static const QString kGapKey = QStringLiteral("gap");
     static const QString kGlowKey = QStringLiteral("glow");
     static const QString kMediaKey = QStringLiteral("media");
     static const QString kEdgeKey = QStringLiteral("edge");
@@ -1498,15 +1498,13 @@ QString AppearanceStore::currentPreset() const
     const QString materialVal = m_values.value(kMaterialKey).toString();
     const QString densityVal = m_values.value(kDensityKey).toString();
     const QVariant radiusVal = m_values.value(kRadiusKey);
-    const QVariant gapVal = m_values.value(kGapKey);
     const QVariant glowVal = m_values.value(kGlowKey);
     const QVariant mediaVal = m_values.value(kMediaKey);
     const QString edgeVal = m_values.value(kEdgeKey).toString();
 
     for (const PresetSignature& sig : kPresetSignatures) {
         if (paletteVal == sig.palette && materialVal == sig.material && densityVal == sig.density
-            && radiusVal == sig.radius && gapVal == sig.gap && glowVal == sig.glow && mediaVal == sig.media
-            && edgeVal == sig.edge) {
+            && radiusVal == sig.radius && glowVal == sig.glow && mediaVal == sig.media && edgeVal == sig.edge) {
             return QString(sig.name);
         }
     }
@@ -1528,7 +1526,10 @@ bool AppearanceStore::importPreset(const QUrl& url)
     const auto root = QJsonDocument::fromJson(file.readAll()).object();
     if (root.value(QStringLiteral("version")).toInt() != 1 || !root.value(QStringLiteral("settings")).isObject())
         return fail(tr("Invalid appearance preset."));
-    return commit(upgrade(root.value(QStringLiteral("settings")).toObject().toVariantMap()));
+    auto settings = upgrade(root.value(QStringLiteral("settings")).toObject().toVariantMap());
+    // The gap between windows belongs to the desktop, not to a look.
+    settings[QStringLiteral("gap")] = m_values.value(QStringLiteral("gap"));
+    return commit(settings);
 }
 bool AppearanceStore::exportPreset(const QUrl& url)
 {

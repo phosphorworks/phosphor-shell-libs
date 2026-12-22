@@ -14,6 +14,10 @@ FocusScope {
     required property var controller
     property var availableWidgets: []
     property Component decoration: null
+    // The picture that the shell draws while the user chose no wallpaper, for the previews.
+    property Component fallbackWallpaper: null
+    // The host keeps the setting "gap" and the gap between windows of the compositor the same.
+    property bool windowGapAvailable: false
     readonly property bool compact: width < 980
     readonly property int sidebarWidth: compact ? 72 : 178
     readonly property var pages: [
@@ -373,12 +377,14 @@ FocusScope {
         id: wallpaperPage
         AppearanceWallpaper {
             controller: root.controller
+            fallbackWallpaper: root.fallbackWallpaper
         }
     }
     Component {
         id: stylePage
         AppearanceStyle {
             controller: root.controller
+            windowGapAvailable: root.windowGapAvailable
         }
     }
     Component {
