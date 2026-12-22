@@ -13,6 +13,7 @@
 #include <memory>
 
 class QProcess;
+class QTemporaryFile;
 
 namespace PhosphorTheme {
 
@@ -86,7 +87,11 @@ public:
 
     // Spawn matugen on `wallpaperPath`. Emits `paletteReady` on success,
     // `failed` on any error path. A second `run` while one is already in
-    // flight cancels the previous run before starting.
+    // flight cancels the previous run before starting. matugen reads only
+    // raster formats, by the suffix of the path: another image that Qt
+    // decodes at a small size, such as an SVG, goes to matugen as a PNG copy
+    // of at most 512 px, and the signals name `wallpaperPath`. Any other
+    // image fails at once.
     Q_INVOKABLE void run(const QString& wallpaperPath);
 
     // QUrl overload for QML callers (e.g. FileDialog.selectedFile is a
@@ -140,6 +145,9 @@ private:
     QString m_prefer;
     QString m_type;
     QString m_pendingWallpaper;
+    // The PNG copy of the image of the run in flight, when matugen cannot
+    // read the image.
+    std::unique_ptr<QTemporaryFile> m_rasterCopy;
     std::unique_ptr<QProcess> m_process;
     // Last value we actually emitted via runningChanged. The signal
     // contract is "edge-triggered on real transitions". Sampling

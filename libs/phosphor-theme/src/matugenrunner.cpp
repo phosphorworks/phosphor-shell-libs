@@ -5,13 +5,17 @@
 #include <PhosphorTheme/WallpaperScheme.h>
 
 #include <QColor>
+#include <QDir>
 #include <QFileInfo>
+#include <QImage>
+#include <QImageReader>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QLatin1String>
 #include <QProcess>
 #include <QString>
+#include <QTemporaryFile>
 #include <QTimer>
 
 // Token-mapping policy. Matugen emits Material 3 token names, and
@@ -28,6 +32,40 @@
 namespace PhosphorTheme {
 
 namespace {
+
+// matugen decodes an image by the suffix of its path, and only these
+// raster formats (matugen 4.2 refuses SVG and AVIF).
+bool matugenReads(const QString& path)
+{
+    static const QStringList suffixes{QStringLiteral("png"),  QStringLiteral("jpg"), QStringLiteral("jpeg"),
+                                      QStringLiteral("webp"), QStringLiteral("gif"), QStringLiteral("bmp"),
+                                      QStringLiteral("tif"),  QStringLiteral("tiff")};
+    return suffixes.contains(QFileInfo(path).suffix().toLower());
+}
+
+// A PNG copy of `path` for matugen, at most 512 px on its longer side:
+// matugen samples a small copy of the image itself. The copy is made on the
+// calling thread, so only a format that Qt decodes at the small size (an
+// SVG, for example) is copied: a full decode of a large image would stop
+// the GUI. Null when Qt cannot read the image that way, or when the copy
+// cannot be written.
+std::unique_ptr<QTemporaryFile> rasterCopy(const QString& path)
+{
+    QImageReader reader(path);
+    const QSize size = reader.size();
+    if (!size.isValid() || size.isEmpty() || !reader.supportsOption(QImageIOHandler::ScaledSize))
+        return nullptr;
+    reader.setAutoTransform(true);
+    reader.setScaledSize(size.width() > 512 || size.height() > 512 ? size.scaled(512, 512, Qt::KeepAspectRatio) : size);
+    const QImage image = reader.read();
+    if (image.isNull())
+        return nullptr;
+    auto copy = std::make_unique<QTemporaryFile>(QDir::tempPath() + QStringLiteral("/phosphor-matugen-XXXXXX.png"));
+    if (!copy->open() || !image.save(copy.get(), "PNG") || !copy->flush())
+        return nullptr;
+    copy->close();
+    return copy;
+}
 
 // Human-readable mapping for QProcess error codes. The raw enum integer
 // is opaque to end users ("matugen process error: 0" is meaningless);
@@ -245,6 +283,18 @@ void MatugenRunner::run(const QString& wallpaperPath)
         cancelInflight();
     }
 
+    QString source = absolutePath;
+    if (!matugenReads(absolutePath)) {
+        m_rasterCopy = rasterCopy(absolutePath);
+        if (!m_rasterCopy) {
+            Q_EMIT failed(absolutePath,
+                          QStringLiteral("matugen cannot read this image, and Qt cannot make a small copy of it"));
+            emitRunningChangedIfTransitioned();
+            return;
+        }
+        source = m_rasterCopy->fileName();
+    }
+
     m_pendingWallpaper = absolutePath;
     m_process = std::make_unique<QProcess>(this);
 
@@ -261,7 +311,7 @@ void MatugenRunner::run(const QString& wallpaperPath)
     // `--dry-run` keeps matugen to the JSON: without it, matugen also
     // renders the templates of the user's own matugen config, sets the
     // wallpaper and runs its hooks, for a wallpaper that is only a preview.
-    args << QStringLiteral("image") << absolutePath << QStringLiteral("--json") << QStringLiteral("hex")
+    args << QStringLiteral("image") << source << QStringLiteral("--json") << QStringLiteral("hex")
          << QStringLiteral("--dry-run");
     if (!m_prefer.isEmpty()) {
         args << QStringLiteral("--prefer") << m_prefer;
@@ -495,6 +545,9 @@ void MatugenRunner::disposeProcess()
     // QProcess parented to `this`, ~MatugenRunner reclaims it as a
     // QObject child and deletes it directly. That brings back the
     // exact warn-and-block we orphaned the process to avoid.
+    // The copy of the image is of no more use. A process that was told to
+    // end and still reads it keeps the open file after its name goes.
+    m_rasterCopy.reset();
     QProcess* released = m_process.release();
     released->setParent(nullptr);
     released->disconnect(this);

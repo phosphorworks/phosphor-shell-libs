@@ -30,6 +30,23 @@
 
 namespace PhosphorShellPicker {
 namespace {
+// Whether `path` is an image that the library takes: a readable file of up
+// to 64 MB and 16384 × 16384 pixels. A raster format reads only its header.
+// An SVG is parsed whole for its size: the file limit bounds that work.
+bool acceptedImage(const QString& path)
+{
+    const QFileInfo file(path);
+    if (!file.isFile() || !file.isReadable() || file.size() > 64 * 1024 * 1024)
+        return false;
+    QImageReader reader(path);
+    const QSize size = reader.size();
+    return reader.canRead() && size.isValid() && qint64(size.width()) * size.height() <= qint64(16384) * 16384;
+}
+QString unreadableImageMessage()
+{
+    return AppearanceLibrary::tr(
+        "This image could not be opened. Choose an image up to 64 MB and 16384 × 16384 pixels.");
+}
 const QString Path = QStringLiteral("path"), Colors = QStringLiteral("colors"), Name = QStringLiteral("name");
 QString& singletonDirectoryStorage()
 {
@@ -81,15 +98,21 @@ AppearanceLibrary::AppearanceLibrary(PhosphorTheme::AppearanceStore* store, cons
     m_userSettings = userSettings(m_store->values());
     m_userEditing = m_store->editing();
     connect(m_store, &PhosphorTheme::AppearanceStore::changed, this, [this] {
-        // A change of the user, or the end of a preview, ends a wallpaper
-        // choice or an import in flight. A cache that the app writes in the
-        // background does not.
+        // Outside a preview, a new wallpaper of the user, or the end of a
+        // preview, ends a wallpaper choice in flight: its result would undo
+        // that change. Another setting, such as the palette, does not: the
+        // result of the choice keeps it. A cache that the app writes in the
+        // background does not either. An import writes no setting, so it
+        // continues.
         auto settings = userSettings(m_store->values());
         const bool editing = m_store->editing();
         if (settings != m_userSettings || editing != m_userEditing) {
+            const bool newWallpaper =
+                settings.value(QStringLiteral("wallpapers")) != m_userSettings.value(QStringLiteral("wallpapers"));
+            const bool previewEdge = editing != m_userEditing;
             m_userSettings = std::move(settings);
             m_userEditing = editing;
-            if (!editing)
+            if (!editing && (newWallpaper || previewEdge))
                 cancel();
         }
         refreshWallpaperScheme();
@@ -245,17 +268,18 @@ bool AppearanceLibrary::fail(const QString& error)
     }
     return false;
 }
-void AppearanceLibrary::setBusy(bool busy)
+void AppearanceLibrary::setWork(bool choosing, bool importing)
 {
-    if (m_busy == busy)
-        return;
-    m_busy = busy;
-    Q_EMIT busyChanged();
+    const bool wasBusy = busy();
+    m_choosing = choosing;
+    m_importing = importing;
+    if (busy() != wasBusy)
+        Q_EMIT busyChanged();
 }
 void AppearanceLibrary::cancel()
 {
-    ++m_generation;
-    setBusy(false);
+    ++m_choiceGeneration;
+    setWork(false, m_importing);
 }
 void AppearanceLibrary::rescan()
 {
@@ -415,13 +439,10 @@ QVariantMap AppearanceLibrary::wallpaper(const QString& path) const
 }
 QVariantMap AppearanceLibrary::inspectImage(const QString& path)
 {
-    const QFileInfo file(path);
-    if (!file.isFile() || !file.isReadable() || file.size() > 64 * 1024 * 1024)
+    if (!acceptedImage(path))
         return {};
     QImageReader reader(path);
     const QSize size = reader.size();
-    if (!reader.canRead() || !size.isValid() || qint64(size.width()) * size.height() > qint64(16384) * 16384)
-        return {};
     reader.setAutoTransform(true);
     reader.setScaledSize(size.scaled(64, 64, Qt::KeepAspectRatio));
     const auto image = reader.read().convertToFormat(QImage::Format_ARGB32);
@@ -443,11 +464,18 @@ QVariantMap AppearanceLibrary::inspectImage(const QString& path)
             {QStringLiteral("luminanceLow"), traits.luminanceLow},
             {QStringLiteral("luminanceHigh"), traits.luminanceHigh}};
 }
-void AppearanceLibrary::chooseWallpaper(const QString& path, const QString& screen, const QString& fit)
+bool AppearanceLibrary::chooseWallpaper(const QString& wallpaperPath, const QString& screen, const QString& fit)
 {
-    const auto generation = ++m_generation;
+    // The library and the store compare paths as text: one file has one path.
+    const QString path =
+        wallpaperPath.isEmpty() ? QString() : QDir::cleanPath(QFileInfo(wallpaperPath).absoluteFilePath());
+    if (!acceptedImage(path)) {
+        fail(unreadableImageMessage());
+        return false;
+    }
+    const auto generation = ++m_choiceGeneration;
     fail(QString());
-    setBusy(true);
+    setWork(true, m_importing);
     const auto known = wallpaper(path);
     QPointer<AppearanceLibrary> guard(this);
     QThreadPool::globalInstance()->start([guard, generation, path, screen, fit, known] {
@@ -457,12 +485,11 @@ void AppearanceLibrary::chooseWallpaper(const QString& path, const QString& scre
         QMetaObject::invokeMethod(
             qApp,
             [guard, generation, path, screen, fit, details] {
-                if (!guard || generation != guard->m_generation)
+                if (!guard || generation != guard->m_choiceGeneration)
                     return;
-                guard->setBusy(false);
+                guard->setWork(false, guard->m_importing);
                 if (details.isEmpty()) {
-                    guard->fail(
-                        tr("This image could not be opened. Choose an image up to 64 MB and 16384 × 16384 pixels."));
+                    guard->fail(unreadableImageMessage());
                     return;
                 }
                 auto next = guard->m_store->values();
@@ -493,6 +520,7 @@ void AppearanceLibrary::chooseWallpaper(const QString& path, const QString& scre
             },
             Qt::QueuedConnection);
     });
+    return true;
 }
 void AppearanceLibrary::importImages(const QList<QUrl>& urls)
 {
@@ -507,8 +535,8 @@ void AppearanceLibrary::importImages(const QList<QUrl>& urls)
         fail(tr("Cannot create the wallpaper library."));
         return;
     }
-    const auto generation = ++m_generation;
-    setBusy(true);
+    const auto generation = ++m_importGeneration;
+    setWork(m_choosing, true);
     fail(QString());
     QPointer<AppearanceLibrary> guard(this);
     QThreadPool::globalInstance()->start([guard, generation, directory, urls] {
@@ -538,11 +566,14 @@ void AppearanceLibrary::importImages(const QList<QUrl>& urls)
         QMetaObject::invokeMethod(
             qApp,
             [guard, generation, errors] {
-                if (!guard || generation != guard->m_generation)
+                if (!guard || generation != guard->m_importGeneration)
                     return;
-                guard->setBusy(false);
+                guard->setWork(guard->m_choosing, false);
                 guard->rescan();
-                guard->fail(errors.join(u'\n'));
+                // An import with no errors keeps the error of a wallpaper
+                // choice that ran beside it.
+                if (!errors.isEmpty())
+                    guard->fail(errors.join(u'\n'));
             },
             Qt::QueuedConnection);
     });

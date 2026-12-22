@@ -95,6 +95,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-shell-picker: `AppearanceLibrary::chooseWallpaper()` returns `bool`. Callers that ignore the result need
+  no change.
 - phosphor-service-nightlight: `WaylandGammaBackend` binds `wl_output` up to v4, handles `name`, `description`, and
   `done` events, and sends `wl_output_release` on v3+ teardown with v1/v2 `wl_output_destroy` fallback.
   ([workspace#170](https://github.com/phosphorworks/workspace/issues/170))
@@ -168,6 +170,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-theme: `MatugenRunner` gives matugen a PNG copy of an image that matugen cannot read, such as an SVG. The
+  copy is at most 512 px on its longer side. Before, matugen failed on seven of the eight bundled wallpapers of the
+  picker, which are SVG files, so the wallpaper palette was always the ramp of the wallpaper colors.
+- phosphor-shell-picker: `AppearanceLibrary::chooseWallpaper()` returns false and sets `error` at once when the path
+  is not an image that the library takes. A caller such as an IPC command can answer with the error. Before, such a
+  caller set only the path with `AppearanceStore::setWallpaper()`, and the colors of the old wallpaper stayed.
+- phosphor-shell-picker: a change of a setting other than the wallpaper no longer ends a wallpaper choice in flight.
+  Before, "set the wallpaper, then the palette" lost the wallpaper with no error. `chooseWallpaper()` saves the clean
+  absolute path, so one file has one path.
+- phosphor-shell-picker: a wallpaper choice and an import of images run apart. Before, a choice, or a new wallpaper of
+  the user, or Revert, dropped an import in flight: the images were copied but not listed until the next rescan.
+  `cancel()` ends only the wallpaper choice, and `busy` is true while either runs.
 - phosphor-theme: `MatugenRunner` runs matugen with `--dry-run`, so matugen does not render the templates of the
   user's matugen config, set the wallpaper or run its hooks.
 - phosphor-shell-picker: a change of the wallpaper or of the scheme setting ends the matugen run in flight, so an old

@@ -5,6 +5,9 @@
 
 #include <QColor>
 #include <QFile>
+#include <QFileInfo>
+#include <QImage>
+#include <QImageReader>
 #include <QPointer>
 #include <QProcess>
 #include <QSignalSpy>
@@ -43,6 +46,9 @@ private Q_SLOTS:
     void run_rejectsAnUnknownType();
     void modes_needDataOfEachMode();
     void destroyingARunnerInFlightEmitsNothing();
+    void run_givesAnImageThatMatugenCannotReadAsAPng();
+    void run_failsAtOnceOnAnImageThatQtCannotCopy();
+    void cancel_dropsTheCopyOfTheImage();
 };
 
 void TestMatugenRunner::parse_handlesWrappedDarkLight()
@@ -432,6 +438,132 @@ void TestMatugenRunner::run_rejectsAnUnknownType()
     QCOMPARE(failedSpy.count(), 2);
     QVERIFY(failedSpy.first().at(1).toString().contains(QStringLiteral("unknown scheme type")));
     QCOMPARE(runSpy.count(), 0);
+}
+
+// matugen 4.2 refuses an SVG ("The file extension svg was not recognized
+// as an image format"). The runner gives it a small PNG copy, and the
+// signals name the SVG.
+void TestMatugenRunner::run_givesAnImageThatMatugenCannotReadAsAPng()
+{
+    if (!QImageReader::supportedImageFormats().contains("svg"))
+        QSKIP("Qt has no SVG image plugin here");
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString wallpaper = tmp.filePath(QStringLiteral("w.svg"));
+    {
+        QFile f(wallpaper);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='2880' height='1800'>"
+            "<rect width='2880' height='1800' fill='#9cafdc'/></svg>");
+    }
+    const QString imageFile = tmp.filePath(QStringLiteral("image"));
+    const QString seen = tmp.filePath(QStringLiteral("seen.png"));
+    const QString binary = tmp.filePath(QStringLiteral("matugen"));
+    {
+        // Like matugen, the script fails on a suffix that is not a raster
+        // format. It keeps a copy of the image that it got.
+        QFile f(binary);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QStringLiteral("#!/bin/sh\nprintf '%s' \"$2\" > '%1'\n"
+                               "case \"$2\" in *.png) cp \"$2\" '%2' ;; *) exit 1 ;; esac\n"
+                               "echo '{\"colors\":{\"primary\":{\"dark\":{\"color\":\"#85d2e7\"},"
+                               "\"light\":{\"color\":\"#00687a\"}}}}'\n")
+                    .arg(imageFile, seen)
+                    .toUtf8());
+    }
+    QVERIFY(QFile::setPermissions(binary, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+
+    MatugenRunner r;
+    r.setMatugenBinary(binary);
+    QSignalSpy schemeSpy(&r, &MatugenRunner::schemeReady);
+    QSignalSpy failedSpy(&r, &MatugenRunner::failed);
+    r.run(wallpaper);
+    QVERIFY(schemeSpy.wait(5000));
+    QCOMPARE(failedSpy.count(), 0);
+    QCOMPARE(schemeSpy.first().at(1).toString(), wallpaper);
+
+    const QImage copy(seen);
+    QVERIFY(!copy.isNull());
+    QCOMPARE(copy.size(), QSize(512, 320));
+    QCOMPARE(copy.pixelColor(256, 160), QColor(QStringLiteral("#9cafdc")));
+    // The copy goes with the run that read it.
+    QFile image(imageFile);
+    QVERIFY(image.open(QIODevice::ReadOnly));
+    const QString copyPath = QString::fromUtf8(image.readAll());
+    QVERIFY(copyPath.endsWith(QLatin1String(".png")));
+    QVERIFY(!QFileInfo::exists(copyPath));
+}
+
+// An image that Qt cannot decode at a small size fails at once: no matugen
+// starts, and `running` does not change.
+void TestMatugenRunner::run_failsAtOnceOnAnImageThatQtCannotCopy()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString wallpaper = tmp.filePath(QStringLiteral("w.svg"));
+    {
+        QFile f(wallpaper);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("not an image");
+    }
+    const QString started = tmp.filePath(QStringLiteral("started"));
+    const QString binary = tmp.filePath(QStringLiteral("matugen"));
+    {
+        QFile f(binary);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QStringLiteral("#!/bin/sh\ntouch '%1'\n").arg(started).toUtf8());
+    }
+    QVERIFY(QFile::setPermissions(binary, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+
+    MatugenRunner r;
+    r.setMatugenBinary(binary);
+    QSignalSpy failedSpy(&r, &MatugenRunner::failed);
+    QSignalSpy runningSpy(&r, &MatugenRunner::runningChanged);
+    r.run(wallpaper);
+    QCOMPARE(failedSpy.count(), 1);
+    QCOMPARE(failedSpy.first().first().toString(), wallpaper);
+    QCOMPARE(runningSpy.count(), 0);
+    QVERIFY(!r.isRunning());
+    QTest::qWait(100);
+    QVERIFY(!QFileInfo::exists(started));
+}
+
+// A cancelled run drops the copy of its image.
+void TestMatugenRunner::cancel_dropsTheCopyOfTheImage()
+{
+    if (!QImageReader::supportedImageFormats().contains("svg"))
+        QSKIP("Qt has no SVG image plugin here");
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString wallpaper = tmp.filePath(QStringLiteral("w.svg"));
+    {
+        QFile f(wallpaper);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64'>"
+            "<rect width='64' height='64' fill='#9cafdc'/></svg>");
+    }
+    const QString imageFile = tmp.filePath(QStringLiteral("image"));
+    const QString binary = tmp.filePath(QStringLiteral("matugen"));
+    {
+        QFile f(binary);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QStringLiteral("#!/bin/sh\nprintf '%s' \"$2\" > '%1'\nexec sleep 5\n").arg(imageFile).toUtf8());
+    }
+    QVERIFY(QFile::setPermissions(binary, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+
+    MatugenRunner r;
+    r.setMatugenBinary(binary);
+    r.run(wallpaper);
+    QTRY_VERIFY(QFileInfo(imageFile).size() > 0);
+    QFile image(imageFile);
+    QVERIFY(image.open(QIODevice::ReadOnly));
+    const QString copyPath = QString::fromUtf8(image.readAll());
+    QVERIFY(QFileInfo::exists(copyPath));
+    r.cancel();
+    QVERIFY(!r.isRunning());
+    QVERIFY(!QFileInfo::exists(copyPath));
 }
 
 QTEST_MAIN(TestMatugenRunner)

@@ -59,13 +59,22 @@ public:
     }
     bool busy() const
     {
-        return m_busy;
+        return m_choosing || m_importing;
     }
     QStringList fonts() const;
     Q_INVOKABLE void rescan();
     Q_INVOKABLE QVariantMap wallpaper(const QString& path) const;
-    Q_INVOKABLE void chooseWallpaper(const QString& path, const QString& screen, const QString& fit);
+    // Sets the wallpaper of `screen` (all screens when empty) with the colors
+    // and the traits of the image, which are read in the background. False,
+    // with `error` set, when `path` is not an image that the library takes.
+    // The image is read again in the background, so a file that changes
+    // meanwhile can still fail later, through `error`. Another wallpaper of
+    // the user, or the end of a preview, ends the choice before it lands. A
+    // change of another setting does not, and neither does an import.
+    Q_INVOKABLE bool chooseWallpaper(const QString& path, const QString& screen, const QString& fit);
     Q_INVOKABLE void importImages(const QList<QUrl>& urls);
+    // Ends the wallpaper choice in flight: its result is dropped. An import
+    // writes no setting, so it continues and lists its images.
     Q_INVOKABLE void cancel();
     Q_INVOKABLE bool savePreset(const QString& name, bool wallpaper, bool bar);
     Q_INVOKABLE bool removePreset(const QString& id);
@@ -93,7 +102,8 @@ Q_SIGNALS:
 private:
     explicit AppearanceLibrary(QObject* parent = nullptr);
     bool fail(const QString& error);
-    void setBusy(bool busy);
+    // Sets the work in flight. `busy` is true while either runs.
+    void setWork(bool choosing, bool importing);
     bool writePresets(const QVariantList& presets);
     QVariantMap recipe(const QString& id) const;
     // The recipe with its name and the settings of the keys that a look
@@ -135,8 +145,12 @@ private:
     QVariantMap m_userSettings;
     bool m_userEditing = false;
     QString m_error;
-    bool m_busy = false;
-    quint64 m_generation = 0;
+    // A wallpaper choice and an import run apart: each has its own count, so
+    // the end of one does not drop the other.
+    bool m_choosing = false;
+    bool m_importing = false;
+    quint64 m_choiceGeneration = 0;
+    quint64 m_importGeneration = 0;
     std::unique_ptr<PhosphorTheme::MatugenRunner> m_matugen;
     // The wallpaper and the scheme setting of the work in flight, or of the
     // last work that failed, so a failure does not run again on each change.
