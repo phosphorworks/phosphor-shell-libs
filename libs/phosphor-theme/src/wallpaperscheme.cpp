@@ -221,7 +221,7 @@ QColor tint(const QColor& color, const QString& level)
     const auto at = [&lab](double s) {
         return linearRgb({lab.l, lab.a * s, lab.b * s});
     };
-    // Only the lightness of a gray is sure to be in gamut; find the largest
+    // Only the lightness of a gray is sure to be in gamut. Find the largest
     // scale up to the wanted one that is.
     if (!inGamut(at(scale))) {
         double low = 0;

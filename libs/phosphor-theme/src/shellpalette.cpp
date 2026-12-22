@@ -185,9 +185,84 @@ QColor firstRole(const QVariantMap& roles, std::initializer_list<const char*> na
     return {};
 }
 
+// The roles that a library palette can leave out, made from the roles that
+// it has. A palette needs only a surface and a primary color. The shell and
+// Theme then read the same complete set of roles, and the text keeps its
+// contrast on every ground.
+void completeLibraryRoles(QVariantMap& r)
+{
+    const QColor surface = roleColor(r, QStringLiteral("surface"));
+    if (!surface.isValid()) {
+        return;
+    }
+    // The mode comes from the same role as in fromRoles(): the background,
+    // else the surface.
+    const bool light = ShellPalette::isLightGround(firstRole(r, {"background", "surface"}));
+    const bool hadOnBackground = roleColor(r, QStringLiteral("on_background")).isValid();
+    const auto fill = [&r](const char* name, const QColor& color) {
+        const QString key = QString::fromLatin1(name);
+        if (!roleColor(r, key).isValid()) {
+            r[key] = color;
+        }
+    };
+    fill("on_surface",
+         hadOnBackground ? roleColor(r, QStringLiteral("on_background"))
+                         : (light ? QColor(0x1d, 0x1b, 0x20) : QColor(0xe6, 0xe1, 0xe5)));
+    const QColor text = roleColor(r, QStringLiteral("on_surface"));
+    // The same steps toward the text as the grounds of a built-in palette. In
+    // the dark mode the container is the surface of the shell: it is the
+    // surface of the palette, as the user wrote it.
+    fill("surface_container", light ? blend(surface, text, 0.05) : surface);
+    fill("surface_container_high", blend(surface, text, 0.08));
+    fill("surface_container_highest", blend(surface, text, 0.11));
+    fill("surface_variant", blend(surface, text, 0.14));
+    fill("surface_bright", light ? surface : blend(surface, text, 0.1));
+    fill("surface_container_lowest",
+         light ? blend(surface, QColor(Qt::white), 0.65) : blend(surface, QColor(Qt::black), 0.35));
+    fill("surface_container_low", blend(roleColor(r, QStringLiteral("background")), surface, 0.5));
+    fill("surface_dim", light ? blend(surface, text, 0.04) : roleColor(r, QStringLiteral("background")));
+    fill("on_surface_variant", blend(text, surface, 0.3));
+    // The text of a palette stays readable on its grounds. A color that
+    // already has 4.5:1 on each ground stays as the user wrote it. Else it
+    // moves toward black or white, whichever passes on all three grounds.
+    const ShellPalette view = ShellPalette::fromRoles(r, QStringLiteral("library"), {});
+    const std::array<QColor, 3> grounds{view.surface, view.card, view.recess};
+    const double lum[3]{luminance(view.surface), luminance(view.card), luminance(view.recess)};
+    const double darkest = std::min({lum[0], lum[1], lum[2]});
+    const double lightest = std::max({lum[0], lum[1], lum[2]});
+    const bool darkText = (darkest + 0.05) / 0.05 >= 1.05 / (lightest + 0.05);
+    const auto readable = [&](const char* name) {
+        const QString key = QString::fromLatin1(name);
+        const QColor color = roleColor(r, key);
+        const bool passes = std::all_of(grounds.cbegin(), grounds.cend(), [&color](const QColor& ground) {
+            return ShellPalette::contrast(color, ground) >= 4.5;
+        });
+        if (!passes) {
+            r[key] = readableColor(color, lum, darkText);
+        }
+    };
+    readable("on_surface");
+    readable("on_surface_variant");
+    if (hadOnBackground) {
+        readable("on_background");
+    } else {
+        r[QStringLiteral("on_background")] = r.value(QStringLiteral("on_surface"));
+    }
+    // The outline and the text on the primary come from the readable text.
+    const QColor readableText = roleColor(r, QStringLiteral("on_surface"));
+    fill("outline", blend(readableText, surface, 0.5));
+    // The text on the primary: the text or the surface, whichever stands out.
+    const QColor primary = roleColor(r, QStringLiteral("primary"));
+    if (primary.isValid()) {
+        fill("on_primary",
+             ShellPalette::contrast(surface, primary) >= ShellPalette::contrast(readableText, primary) ? surface
+                                                                                                       : readableText);
+    }
+}
+
 // The roles of a palette that has the names of Material: a library palette,
 // or the palette that matugen gives for the wallpaper.
-QVariantMap tokenRoles(const QVariantMap& tokens)
+QVariantMap tokenRoles(const QVariantMap& tokens, bool library = false)
 {
     QVariantMap r;
     for (auto it = tokens.cbegin(); it != tokens.cend(); ++it) {
@@ -199,6 +274,9 @@ QVariantMap tokenRoles(const QVariantMap& tokens)
     }
     if (!r.contains(QStringLiteral("background")) && r.contains(QStringLiteral("surface"))) {
         r[QStringLiteral("background")] = r.value(QStringLiteral("surface"));
+    }
+    if (library) {
+        completeLibraryRoles(r);
     }
     return ShellPalette::withSpectrum(r);
 }
@@ -272,7 +350,7 @@ QVariantMap colorRoles(const QVariantMap& settings)
 {
     const QString palette = settings.value(QStringLiteral("palette")).toString();
     if (palette == QLatin1String("library")) {
-        return tokenRoles(settings.value(QStringLiteral("libraryPalette")).toMap());
+        return tokenRoles(settings.value(QStringLiteral("libraryPalette")).toMap(), true);
     }
     const bool light = settings.value(QStringLiteral("material")).toString() == QLatin1String("light");
     if (palette == QLatin1String("wallpaper")) {
@@ -374,7 +452,12 @@ ShellPalette ShellPalette::fromRoles(const QVariantMap& roles, const QString& pa
 
 ShellPalette ShellPalette::fromSettings(const QVariantMap& settings)
 {
-    ShellPalette p = fromRoles(roles(settings), settings.value(QStringLiteral("palette")).toString(),
+    return fromSettings(settings, roles(settings));
+}
+
+ShellPalette ShellPalette::fromSettings(const QVariantMap& settings, const QVariantMap& roles)
+{
+    ShellPalette p = fromRoles(roles, settings.value(QStringLiteral("palette")).toString(),
                                settings.value(QStringLiteral("material")).toString());
     // A translucent surface keeps its lightness over the wallpaper.
     p.glass = WallpaperScheme::glassSurface(p.surface, p.opacity, WallpaperScheme::backdropLuminance(settings));

@@ -826,7 +826,11 @@ QString AppearanceStore::keepCopy(const QString& path, const QByteArray& bytes, 
     // prune removed a lower one: a new copy never sorts before an older one.
     const QString prefix = QFileInfo(stamp).fileName();
     int n = 0;
-    for (const QString& name : info.absoluteDir().entryList({prefix + QStringLiteral("*.bak")}, QDir::Files)) {
+    // Every copy, filtered by name: the name of the file is no glob, and can
+    // have the characters of one ([, * or ?).
+    for (const QString& name : info.absoluteDir().entryList({QStringLiteral("*.bak")}, QDir::Files)) {
+        if (!name.startsWith(prefix))
+            continue;
         bool ok = false;
         const int used = QStringView(name).sliced(prefix.size(), name.size() - prefix.size() - 4).toInt(&ok);
         if (ok)
@@ -848,7 +852,7 @@ QString AppearanceStore::keepCopy(const QString& path, const QByteArray& bytes, 
     QDir directory = info.absoluteDir();
     QStringList older;
     for (const QString& name :
-         directory.entryList({info.fileName() + QStringLiteral(".*.bak")}, QDir::Files, QDir::Name | QDir::Reversed)) {
+         directory.entryList({QStringLiteral("*.bak")}, QDir::Files, QDir::Name | QDir::Reversed)) {
         if (name != copyName && ours.match(name).hasMatch())
             older.append(name);
     }
@@ -950,8 +954,8 @@ void AppearanceStore::refreshDerived()
 {
     // Every derived value is up to date before the first signal, so a
     // handler of one reads the others new.
-    auto palette = ShellPalette::fromSettings(m_values).toVariant();
     auto roles = ShellPalette::roles(m_values);
+    auto palette = ShellPalette::fromSettings(m_values, roles).toVariant();
     const double luminance = WallpaperScheme::backdropLuminance(m_values);
     QString wallpaper = WallpaperScheme::primaryWallpaper(m_values);
     const bool tint = ShellPalette::surfaceTintApplies(m_values);
@@ -1043,6 +1047,8 @@ bool AppearanceStore::beginPreview()
 }
 bool AppearanceStore::applyPreview()
 {
+    if (!m_editing)
+        return fail(tr("No preview is open."));
     const QString before = notice();
     // The first write after a cleaned load keeps the copy, and the notice
     // names it. A later apply, after the user saw that, clears the notice.
@@ -1051,6 +1057,8 @@ bool AppearanceStore::applyPreview()
         noticeIfChanged(before);
         return false;
     }
+    // The file now holds the values that a revert carried.
+    m_derivedUnwritten = false;
     if (!copyPending && !m_dropped.isEmpty()) {
         m_dropped.clear();
         m_backup.clear();
@@ -1062,24 +1070,59 @@ bool AppearanceStore::applyPreview()
     noticeIfChanged(before);
     return true;
 }
+void AppearanceStore::keepDerivedForSaved()
+{
+    // The palette of matugen and the traits that came for the saved
+    // wallpaper during the preview stay: else the end of the preview drops
+    // them, and the work runs again.
+    const QString path = WallpaperScheme::primaryWallpaper(m_saved);
+    if (path.isEmpty())
+        return;
+    const auto keep = [this](const QString& key, const QVariantMap& value) {
+        if (m_saved.value(key).toMap() != value) {
+            m_saved[key] = value;
+            m_derivedUnwritten = true;
+        }
+    };
+    const auto palette = m_values.value(QStringLiteral("wallpaperPalette")).toMap();
+    if (palette.value(QStringLiteral("path")).toString() == path
+        && palette.value(QStringLiteral("scheme")).toString()
+            == m_saved.value(QStringLiteral("wallpaperScheme")).toString())
+        keep(QStringLiteral("wallpaperPalette"), palette);
+    const auto traits = m_values.value(QStringLiteral("wallpaperTraits")).toMap();
+    if (traits.value(QStringLiteral("path")).toString() == path)
+        keep(QStringLiteral("wallpaperTraits"), traits);
+}
 void AppearanceStore::revertPreview()
 {
     if (!m_editing)
         return;
+    keepDerivedForSaved();
     commit(m_saved);
 }
 void AppearanceStore::endPreview()
 {
     if (!m_editing)
         return;
+    keepDerivedForSaved();
     if (m_previewLock) {
         QFile::remove(m_path + QStringLiteral(".preview"));
         m_previewLock->unlock();
     }
+    // The file holds the carried values too, as after a change outside a
+    // preview: else the next start does the work again. A failed write
+    // keeps them in memory, and the next save writes them. As an apply does,
+    // the write puts the values of this store over the file: a write of
+    // another process during the preview goes.
+    const QString before = notice();
+    if (std::exchange(m_derivedUnwritten, false))
+        write(m_saved);
     publish(m_saved);
     m_editing = false;
     m_saved.clear();
     Q_EMIT changed();
+    // The write can keep the copy of a cleaned load, and the notice names it.
+    noticeIfChanged(before);
 }
 bool AppearanceStore::setValues(const QVariantMap& values)
 {

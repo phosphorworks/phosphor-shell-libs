@@ -34,6 +34,9 @@ struct PHOSPHORTHEME_EXPORT ShellPalette
     static bool surfaceTintApplies(const QVariantMap& settings);
     static ShellPalette fromRoles(const QVariantMap& roles, const QString& palette, const QString& material);
     static ShellPalette fromSettings(const QVariantMap& settings);
+    // The same, from the roles that roles(settings) gave: a caller that has
+    // them does not compute them again.
+    static ShellPalette fromSettings(const QVariantMap& settings, const QVariantMap& roles);
     static QString brandStopName(int index);
     // True when text on `ground` is dark: its WCAG luminance is 0.5 or more.
     // Phosphor.Design's Theme decides `dark` from the background role with
