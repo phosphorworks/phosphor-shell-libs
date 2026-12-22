@@ -367,11 +367,13 @@ FocusScope {
                             width: row.width
                             height: 21
                             ShellButton {
+                                objectName: "notificationEarlier"
                                 y: -7
                                 height: 28
                                 width: parent.width - 14
                                 x: 7
-                                text: root.expandedGroups.indexOf(row.payload.groupKey) >= 0 ? qsTr("Show fewer notifications") : qsTr("%1 earlier notifications").arg(row.payload.count - 1)
+                                text: root.expandedGroups.indexOf(row.payload.groupKey) >= 0 ? qsTr("Show fewer notifications") : String(row.payload.count - 1)
+                                Accessible.name: root.expandedGroups.indexOf(row.payload.groupKey) >= 0 ? text : qsTr("Earlier notifications: %1").arg(text)
                                 iconName: root.expandedGroups.indexOf(row.payload.groupKey) >= 0 ? "arrow-up" : "arrow-down"
                                 labelSize: 9
                                 foreground: Appearance.muted
