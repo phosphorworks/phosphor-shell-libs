@@ -64,7 +64,7 @@ Item {
                 message: qsTr("Authentication is required to change the system time."),
                 actionId: "org.freedesktop.timedate1.set-time",
                 program: "/usr/bin/systemsettings",
-                identities: ["nlavender", "root"]
+                identities: ["maya", "root"]
             },
             code: {
                 requester: "Kate",
@@ -88,7 +88,7 @@ Item {
                 message: qsTr("Administrator permission is required to change the connection used by everyone on this computer. This includes the network address, routing, and DNS settings for the shared Ethernet connection. Existing connections may be interrupted while these settings are applied. Review the connection settings before continuing."),
                 actionId: "org.freedesktop.NetworkManager.settings.modify.system",
                 program: "/usr/bin/systemsettings",
-                identities: ["nlavender", "Network administrator", "root"]
+                identities: ["maya", "Network administrator", "root"]
             }
         };
         if (!examples[name] || !validState(state))
@@ -110,7 +110,7 @@ Item {
             details: data.program ? {
                 "program": data.program
             } : {},
-            identities: data.identities || ["nlavender"],
+            identities: data.identities || ["maya"],
             prompt: data.prompt || qsTr("Password:"),
             echo: data.echo || false
         });
