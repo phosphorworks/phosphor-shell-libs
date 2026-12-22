@@ -3,8 +3,9 @@
 import QtQuick
 import Phosphor.Design as Design
 import Phosphor.Theme
-import Phosphor.Widgets
 
+// One region of the bar: a Slot and a More chip. Widgets that do not fit in `maximumWidth` go
+// behind the chip, one whole widget at a time, so the bar never cuts a widget.
 Item {
     id: root
 
@@ -16,14 +17,16 @@ Item {
     readonly property int mountedCount: slot.mountedCount
     readonly property Item hoveredCell: slot.hoveredCell
     property real maximumWidth: 10000
-    // When enabled, widgets that exceed maximumWidth collapse behind a single
-    // overflow BarChip instead of horizontal scroll arrows.
-    property bool overflowChipEnabled: false
+    // The end that gives up its widgets first. The region at the right keeps
+    // its last widgets (status and power), the others keep their first ones.
+    property bool collapseFromStart: false
     property bool overflowOpen: false
     readonly property Item moreChip: overflowChip
     readonly property var hiddenIds: root._computeHiddenIds()
-    readonly property bool overflowing: root.overflowChipEnabled ? root.hiddenIds.length > 0 : slot.implicitWidth > root.maximumWidth
-    readonly property real scrollOffset: root.overflowChipEnabled ? 0 : viewport.contentX
+    // The hidden widgets that the menu of the chip shows. A spacer has nothing to show.
+    readonly property var menuIds: root.hiddenIds.filter(id => id !== "spacer")
+    readonly property bool overflowing: root.menuIds.length > 0
+    readonly property real _chipRoom: Math.max(36, overflowChip.implicitWidth) + Tokens.spacing_s
 
     signal overflowRequested
 
@@ -44,7 +47,7 @@ Item {
                 const id = String(ids[i]);
                 if (hiddenSet[id])
                     continue;
-                const w = slot.widgetImplicitWidth(id);
+                const w = slot.narrowestWidth(id);
                 if (w > 0) {
                     if (visibleInGroup > 0)
                         groupWidth += Tokens.spacing_s;
@@ -80,8 +83,6 @@ Item {
     }
 
     function _computeHiddenIds(): var {
-        if (!root.overflowChipEnabled)
-            return [];
         void slot.mountedCount;
         const ids = root._allIds();
         if (ids.length === 0)
@@ -89,45 +90,25 @@ Item {
         const hiddenSet = {};
         if (root._measureSlotWidth(hiddenSet) <= root.maximumWidth)
             return [];
-        const chipReserve = Math.max(36, overflowChip.implicitWidth) + Tokens.spacing_s;
-        const budget = Math.max(0, root.maximumWidth - chipReserve);
-        // Keep trailing status/power widgets visible while collapsing leading
-        // widgets (such as media, tray, stats) into the overflow chip first.
-        const hidden = [];
-        for (let i = 0; i < ids.length && root._measureSlotWidth(hiddenSet) > budget; ++i) {
-            if (slot.widgetImplicitWidth(ids[i]) <= 0)
-                continue;
-            hiddenSet[ids[i]] = true;
-            hidden.push(ids[i]);
+        const budget = Math.max(0, root.maximumWidth - root._chipRoom);
+        const order = root.collapseFromStart ? ids : ids.slice().reverse();
+        for (let i = 0; i < order.length && root._measureSlotWidth(hiddenSet) > budget; ++i) {
+            if (slot.narrowestWidth(order[i]) > 0)
+                hiddenSet[order[i]] = true;
         }
-        return hidden;
+        // In the order of the bar.
+        return ids.filter(id => hiddenSet[id]);
     }
 
-    implicitWidth: root.overflowChipEnabled ? Math.max(0, Math.min(slot.implicitWidth + (root.hiddenIds.length > 0 ? Tokens.spacing_s + overflowChip.implicitWidth : 0), root.maximumWidth)) : Math.max(0, Math.min(slot.implicitWidth, root.maximumWidth))
+    implicitWidth: Math.max(0, Math.min(slot.implicitWidth + (root.overflowing ? Tokens.spacing_s + overflowChip.implicitWidth : 0), root.maximumWidth))
     implicitHeight: Math.max(slot.implicitHeight, Design.Metrics.barHeight - Design.Metrics.space12)
 
-    Flickable {
-        id: viewport
+    Slot {
+        id: slot
 
-        x: !root.overflowChipEnabled && root.overflowing ? 20 : 0
-        width: Math.max(0, root.width - (root.overflowChipEnabled && root.hiddenIds.length > 0 ? overflowChip.implicitWidth + Tokens.spacing_s : x * 2))
-        height: root.height
-        contentWidth: slot.implicitWidth
-        contentHeight: height
-        clip: !root.overflowChipEnabled && root.overflowing
-        interactive: !root.overflowChipEnabled
-        flickableDirection: Flickable.HorizontalFlick
-        boundsBehavior: Flickable.StopAtBounds
-        onContentWidthChanged: contentX = Math.max(0, Math.min(contentX, Math.max(0, contentWidth - width)))
-        onWidthChanged: contentX = Math.max(0, Math.min(contentX, Math.max(0, contentWidth - width)))
-
-        Slot {
-            id: slot
-
-            maximumWidth: root.maximumWidth
-            hiddenIds: root.overflowChipEnabled ? root.hiddenIds : []
-            y: (viewport.height - height) / 2
-        }
+        anchors.verticalCenter: parent.verticalCenter
+        maximumWidth: Math.max(0, root.maximumWidth - (root.overflowing ? root._chipRoom : 0))
+        hiddenIds: root.hiddenIds
     }
 
     Design.BarChip {
@@ -136,30 +117,10 @@ Item {
         objectName: "barOverflowChip"
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        visible: root.overflowChipEnabled && root.hiddenIds.length > 0
+        visible: root.overflowing
         text: qsTr("More widgets")
         icons: ["more"]
         active: root.overflowOpen
         onClicked: root.overflowRequested()
-    }
-
-    Repeater {
-        model: !root.overflowChipEnabled && root.overflowing ? 2 : 0
-
-        ShellButton {
-            required property int index
-
-            x: index === 0 ? 0 : root.width - width
-            anchors.verticalCenter: parent.verticalCenter
-            width: 18
-            height: 28
-            leftPadding: 0
-            rightPadding: 0
-            text: index === 0 ? "‹" : "›"
-            flat: true
-            enabled: index === 0 ? viewport.contentX > 0 : viewport.contentX < viewport.contentWidth - viewport.width
-            Accessible.name: index === 0 ? qsTr("Previous bar widgets") : qsTr("Next bar widgets")
-            onClicked: viewport.contentX = Math.max(0, Math.min(viewport.contentWidth - viewport.width, viewport.contentX + (index === 0 ? -1 : 1) * Math.max(100, viewport.width * 0.7)))
-        }
     }
 }

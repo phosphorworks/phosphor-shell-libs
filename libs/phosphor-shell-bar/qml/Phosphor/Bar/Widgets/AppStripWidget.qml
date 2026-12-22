@@ -15,6 +15,8 @@ Item {
     property QtObject appsModel: typeof AppRegistry !== "undefined" ? AppRegistry : null
     property real maxWidth: narrow ? 150 : 360
     property real maximumWidth: 10000
+    // One app and the button of the others.
+    readonly property real minimumWidth: _hasApps ? Math.min(strip.implicitWidth, 2 * Design.Metrics.barHeight) : 0
     property string openAppId: ""
     property bool moreOpen: false
 
@@ -54,7 +56,7 @@ Item {
 
     readonly property bool _hasApps: _entries.length > 0
     visible: _hasApps
-    implicitWidth: _hasApps ? Math.min(maxWidth, maximumWidth, strip.implicitWidth) : 0
+    implicitWidth: _hasApps ? Math.max(minimumWidth, Math.min(maxWidth, maximumWidth, strip.implicitWidth)) : 0
     implicitHeight: _hasApps ? strip.implicitHeight : 0
 
     Component {

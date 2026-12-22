@@ -8,6 +8,7 @@
 import QtQuick
 import QtTest
 import Phosphor.Notifications
+import Phosphor.Theme
 
 TestCase {
     id: testCase
@@ -259,6 +260,21 @@ TestCase {
         h.topInset = 24;
         h.bottomInset = 70;
         compare(stack.y + stack.height, 830);
+    }
+    // BAR-20: the bar can be farther from the edge of the screen. The cards stay
+    // below it.
+    function test_cards_follow_the_distance_of_the_bar() {
+        const h = createTemporaryObject(hostComp, testCase);
+        const saved = Appearance.settings.barInset;
+        try {
+            for (const inset of [6, 30]) {
+                AppearanceStore.setValue("barInset", inset);
+                compare(h.topInset, Appearance.barOffset + Appearance.barHeight + 16);
+                verify(Appearance.barOffset >= inset - 2);
+            }
+        } finally {
+            AppearanceStore.setValue("barInset", saved);
+        }
     }
     function test_closed_queued_entry_never_reappears() {
         const h = createTemporaryObject(hostComp, testCase, {

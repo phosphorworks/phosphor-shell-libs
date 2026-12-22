@@ -11,6 +11,8 @@ BarWidget {
     property real railT: 0.8
     property bool expanded: false
     property real maximumWidth: 10000
+    // The button of the panel, with no icon beside it.
+    readonly property real minimumWidth: available ? 41 : 0
     property string requestedMenuKey: ""
     property Item requestAnchor: null
     readonly property int capacity: Math.max(0, Math.min(Appearance.settings.trayLimit, Math.floor((maximumWidth - 44) / 31)))

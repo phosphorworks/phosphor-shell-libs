@@ -244,6 +244,30 @@ TestCase {
         compare(map.activatedCells.length, 0);
     }
 
+    // BAR-13: a change of the mode can come before its cells. The picture draws
+    // the cells when they arrive, with no other event.
+    function test_theCellsOfANewModeCanComeLate() {
+        const map = createTemporaryObject(fakeMapComponent, testCase, {
+            "mode": 1,
+            "cells": sampleCells()
+        });
+        const widget = createTemporaryObject(widgetComponent, testCase, {
+            "map": map
+        });
+        waitForRendering(widget);
+        const mini = Array.from(widget.children).find(child => child.selectedCellId !== undefined);
+        const drawn = () => Array.from(mini.children).filter(child => child.cellId && !child.retiring).map(child => child.cellId).sort();
+        tryVerify(() => drawn().join() === "z1,z2,z3");
+        map.mode = 2;
+        map.cells = [];
+        map.changed();
+        tryVerify(() => drawn().length === 0);
+        map.cells = sampleCells().slice(0, 2);
+        map.changed();
+        tryVerify(() => drawn().join() === "z1,z2");
+        compare(widget.cells.length, 2);
+    }
+
     function test_focusVisualsFollowActiveFocus() {
         const map = createTemporaryObject(fakeMapComponent, testCase, {
             "cells": sampleCells()

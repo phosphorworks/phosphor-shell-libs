@@ -11,6 +11,9 @@ Item {
     property real railT: 0.15
     property bool narrow: false
     property string screenName: ""
+    property real maximumWidth: 10000
+    // The icon alone. The name goes when there is no room for it.
+    readonly property real minimumWidth: shown ? Design.Metrics.iconSize + 2 * Design.Metrics.space10 : 0
     property QtObject appsModel: typeof AppRegistry !== "undefined" ? AppRegistry : null
 
     readonly property string _resolvedScreen: screenName !== "" ? screenName : (Screen.name || "")
@@ -55,6 +58,7 @@ Item {
 
     visible: shown
     implicitWidth: shown ? Math.min(200, row.implicitWidth + 2 * Design.Metrics.space10) : 0
+    readonly property real _nameRoom: Math.min(200, maximumWidth) - minimumWidth - Design.Metrics.iconGap
     implicitHeight: shown ? Design.Metrics.barHeight - Design.Metrics.space12 : 0
 
     Accessible.role: Accessible.Indicator
@@ -101,8 +105,10 @@ Item {
 
         Text {
             anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-            visible: !root.narrow && root.appName !== ""
-            width: Math.min(implicitWidth, Math.max(0, 200 - 2 * Design.Metrics.space10 - glyph.width - Design.Metrics.iconGap))
+            objectName: "focusedAppName"
+            // A name of less than three or four letters says nothing.
+            visible: !root.narrow && root.appName !== "" && root._nameRoom >= Math.min(implicitWidth, 32)
+            width: Math.min(implicitWidth, Math.max(0, root._nameRoom))
             text: root.appName
             textFormat: Text.PlainText
             elide: Text.ElideRight

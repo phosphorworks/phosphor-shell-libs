@@ -121,7 +121,9 @@ QtObject {
     // A colored hairline on a bright field needs more ink.
     readonly property real stroke_resting_light: 0.55
     readonly property real stroke_active: 1.0
-    readonly property int bar_thickness: Appearance.barHeight + 2 * Appearance.barOffset
+    // The space that the bar reserves: the space at the edge of the screen,
+    // the bar, and a constant space to the windows.
+    readonly property int bar_thickness: Appearance.barOffset + Appearance.barHeight + 12
     readonly property int rail_thickness: 2
 
     // ─── Shell surface dimensions ────────────────────────────────────────

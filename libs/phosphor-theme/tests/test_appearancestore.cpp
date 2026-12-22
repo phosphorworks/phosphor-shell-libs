@@ -1155,6 +1155,11 @@ private Q_SLOTS:
         QVERIFY(!AppearanceStore::validate({{QStringLiteral("trayOrder"), order}}, result));
         QVERIFY(!AppearanceStore::validate({{QStringLiteral("trayVisibility"), visibility}}, result));
     }
+    // The bar always draws bars, so bars are also the default of the media panel.
+    void theVisualizerIsBarsByDefault()
+    {
+        QCOMPARE(AppearanceStore::defaults().value(QStringLiteral("visualizer")).toString(), QStringLiteral("bars"));
+    }
     void statsPreferencesValidateAndPersist()
     {
         QTemporaryDir dir;

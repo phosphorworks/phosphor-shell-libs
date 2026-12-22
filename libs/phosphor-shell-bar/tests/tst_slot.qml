@@ -260,11 +260,164 @@ TestCase {
         verify(region !== null);
         tryCompare(region, "mountedCount", 6);
         tryCompare(region, "overflowing", true);
-        compare(region.width, 100);
+        verify(region.width <= 100);
         verify(region.cellFor("f") !== null);
         region.maximumWidth = 600;
         tryCompare(region, "overflowing", false);
         compare(region.mountedCount, 6);
         verify(region.width < 600);
+    }
+
+    // BAR-14: a widget that does not fit goes behind the More chip as a whole.
+    // The region cut it in half before, between two scroll arrows.
+    function test_noWidgetIsCut_data() {
+        return [
+            {
+                "tag": "the first widgets stay",
+                "fromStart": false,
+                "first": "a",
+                "last": "f"
+            },
+            {
+                "tag": "the last widgets stay",
+                "fromStart": true,
+                "first": "f",
+                "last": "a"
+            }
+        ];
+    }
+    function test_noWidgetIsCut(row) {
+        const region = createTemporaryObject(regionComp, testCase, {
+            groups: [["a", "b", "c", "d", "e", "f"]],
+            collapseFromStart: row.fromStart,
+            maximumWidth: 160
+        });
+        tryCompare(region, "mountedCount", 6);
+        tryVerify(() => region.hiddenIds.length > 0);
+        verify(region.moreChip.width > 0);
+        verify(region.hiddenIds.includes(row.last));
+        verify(!region.hiddenIds.includes(row.first));
+        // The layout sets its positions on the next polish.
+        region.cellFor(row.first).parent.forceLayout?.();
+        for (const id of ["a", "b", "c", "d", "e", "f"]) {
+            const cell = region.cellFor(id);
+            if (region.hiddenIds.includes(id))
+                continue;
+            const right = cell.mapToItem(region, cell.width, 0).x;
+            verify(cell.width >= 30, id + " has its whole width");
+            verify(right <= region.moreChip.x, id + " ends before the More chip");
+        }
+    }
+
+    // Two widgets that can shrink get their room in order.
+    Component {
+        id: adaptiveWidget
+
+        Item {
+            property real maximumWidth: 10000
+            property real minimumWidth: 20
+
+            implicitWidth: Math.max(minimumWidth, Math.min(200, maximumWidth))
+            implicitHeight: 20
+        }
+    }
+    QtObject {
+        id: adaptiveRegistry
+
+        function createWidgetFor(id, parent) {
+            return (id.startsWith("adaptive") ? adaptiveWidget : fakeWidget).createObject(parent, {});
+        }
+    }
+    function test_adaptiveWidgetsShrinkBeforeOneIsHidden() {
+        const region = createTemporaryObject(regionComp, testCase, {
+            registry: adaptiveRegistry,
+            groups: [["a", "adaptive1", "adaptive2"]],
+            maximumWidth: 150
+        });
+        tryCompare(region, "mountedCount", 3);
+        compare(region.hiddenIds, []);
+        compare(region.cellFor("adaptive2").widget.implicitWidth, 20);
+        verify(region.cellFor("adaptive1").widget.implicitWidth > 60);
+        region.maximumWidth = 600;
+        compare(region.cellFor("adaptive1").widget.implicitWidth, 200);
+        compare(region.cellFor("adaptive2").widget.implicitWidth, 200);
+    }
+
+    // The room of a folded widget goes to the widgets that stay.
+    function test_aFoldedWidgetGivesItsRoom() {
+        const region = createTemporaryObject(regionComp, testCase, {
+            registry: adaptiveRegistry,
+            groups: [["adaptive1", "b", "c", "d", "e"]],
+            maximumWidth: 150
+        });
+        tryCompare(region, "mountedCount", 5);
+        verify(region.hiddenIds.length > 0);
+        const shown = ["b", "c", "d", "e"].filter(id => !region.hiddenIds.includes(id));
+        const others = shown.length * (30 + Tokens.spacing_s);
+        const chip = region.moreChip.implicitWidth + Tokens.spacing_s;
+        compare(region.cellFor("adaptive1").widget.implicitWidth, 150 - others - chip);
+    }
+
+    function test_aSpacerNeedsNoChip() {
+        const region = createTemporaryObject(regionComp, testCase, {
+            groups: [["a", "b", "spacer"]],
+            maximumWidth: 2 * 30 + Tokens.spacing_s + 45
+        });
+        tryCompare(region, "mountedCount", 3);
+        region.maximumWidth = 2 * 30 + Tokens.spacing_s + 10;
+        verify(region.hiddenIds.includes("spacer"));
+        compare(region.menuIds.includes("spacer"), false);
+    }
+
+    // The real strip: it draws an app and a button at least, so it does not
+    // become narrower than these two.
+    QtObject {
+        id: threeApps
+
+        property var items: ["one", "two", "three"].map(id => ({
+                    "id": id,
+                    "name": id,
+                    "running": true,
+                    "windows": 1
+                }))
+    }
+    Component {
+        id: stripWidget
+
+        AppStripWidget {
+            appsModel: threeApps
+        }
+    }
+    QtObject {
+        id: stripRegistry
+
+        function createWidgetFor(id, parent) {
+            return (id === "appstrip" ? stripWidget : fakeWidget).createObject(parent, {});
+        }
+    }
+    function test_theAppStripFoldsAsAWhole_data() {
+        return [
+            {
+                "tag": "some room",
+                "left": 48
+            },
+            {
+                "tag": "no room",
+                "left": 0
+            }
+        ];
+    }
+    function test_theAppStripFoldsAsAWhole(row) {
+        const region = createTemporaryObject(regionComp, testCase, {
+            registry: stripRegistry,
+            groups: [["a", "b", "appstrip"]],
+            maximumWidth: 600
+        });
+        tryCompare(region, "mountedCount", 3);
+        verify(region.cellFor("appstrip").widget.minimumWidth > row.left);
+        compare(region.hiddenIds, []);
+        region.maximumWidth = 2 * (30 + Tokens.spacing_s) + row.left;
+        verify(region.hiddenIds.includes("appstrip"), String(region.hiddenIds));
+        verify(region.overflowing);
     }
 }

@@ -22,8 +22,8 @@ FocusScope {
     readonly property bool available: backend ? backend.serverActive : false
     signal closeRequested
     implicitWidth: 444
-    implicitHeight: Math.max(180, Screen.height - Appearance.barHeight - 52)
-    readonly property int popoutTopInset: Appearance.bottom ? 24 : Appearance.barHeight + 28
+    implicitHeight: Math.max(180, Screen.height - Appearance.barOffset - Appearance.barHeight - 40)
+    readonly property int popoutTopInset: Appearance.bottom ? 24 : Appearance.barOffset + Appearance.barHeight + 16
     focus: true
     Component.onCompleted: {
         sync();

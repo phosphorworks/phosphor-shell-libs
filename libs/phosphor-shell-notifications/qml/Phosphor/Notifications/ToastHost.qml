@@ -10,8 +10,8 @@ Item {
     property int defaultTimeout: 5000
     property real spacing: 12
     property real margins: 22
-    property real topInset: Appearance.bottom ? 24 : Appearance.barHeight + 28
-    property real bottomInset: Appearance.bottom ? Appearance.barHeight + 28 : 24
+    property real topInset: Appearance.bottom ? 24 : Appearance.barOffset + Appearance.barHeight + 16
+    property real bottomInset: Appearance.bottom ? Appearance.barOffset + Appearance.barHeight + 16 : 24
     property bool bottomEdge: Appearance.bottom
     property bool previews: Appearance.notificationPreviews
     property var backend: null

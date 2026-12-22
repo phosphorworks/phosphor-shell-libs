@@ -41,11 +41,14 @@ RowLayout {
     property var hiddenIds: []
     property real maximumWidth: 10000
 
-    // Budget adaptive widgets from their neighbors, without feeding their
-    // own width back into the size binding.
+    // The room for a widget that has a `maximumWidth`. A neighbor after it
+    // that can shrink counts with its `minimumWidth`, and each other neighbor
+    // counts with its real width. A widget behind the More chip takes no room.
+    // So the widgets get their room in order, and no width comes back into
+    // its own binding.
     function roomFor(id: string): real {
         void mountedCount;
-        let used = 0, populated = 0;
+        let used = 0, populated = 0, passed = false;
         for (let g = 0; g < groups.length; ++g) {
             const ids = typeof groups[g] === "string" ? [groups[g]] : groups[g];
             let count = 0;
@@ -53,10 +56,12 @@ RowLayout {
                 const widget = cellFor(widgetId)?.widget;
                 if (widgetId === id) {
                     ++count;
+                    passed = true;
                     continue;
                 }
-                if (widget && widget.implicitWidth > 0) {
-                    used += widget.implicitWidth;
+                const width = !widget || _isHidden(widgetId) ? 0 : passed && widget.minimumWidth !== undefined ? widget.minimumWidth : widget.implicitWidth;
+                if (width > 0) {
+                    used += width;
                     ++count;
                 }
             }
@@ -84,12 +89,12 @@ RowLayout {
         return c ? c : null;
     }
 
-    function widgetImplicitWidth(id: string): real {
+    // The narrowest that a widget can be. It does not depend on the room, so
+    // `hiddenIds` can come from it.
+    function narrowestWidth(id: string): real {
         void mountedCount;
-        const c = root._cells[id];
-        if (!c || !c.widget)
-            return 0;
-        return c.widget.implicitWidth > 0 ? c.widget.implicitWidth : 0;
+        const widget = cellFor(id)?.widget;
+        return Math.max(0, widget?.minimumWidth ?? widget?.implicitWidth ?? 0);
     }
 
     function _isHidden(id: string): bool {

@@ -65,6 +65,7 @@ target_link_libraries(test_phosphor_shell_bar
         # registerQmlTypes() lives in the C++ library, not the QML module.
         PhosphorShell::PhosphorShell
         PhosphorServiceSni::PhosphorServiceSni
+        PhosphorServiceMpris::PhosphorServiceMpris
         PhosphorServiceIconTheme::PhosphorServiceIconTheme
         PhosphorShellWidgetsQml
         PhosphorShellWidgetsQmlplugin

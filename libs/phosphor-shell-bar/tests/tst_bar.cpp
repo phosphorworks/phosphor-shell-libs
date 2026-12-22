@@ -10,6 +10,7 @@
 
 #include <PhosphorControl/LocalizedContext.h>
 #include <PhosphorServiceBluetooth/QmlRegistration.h>
+#include <PhosphorServiceMpris/QmlRegistration.h>
 #include <PhosphorServiceNetwork/QmlRegistration.h>
 #include <PhosphorServiceUPower/QmlRegistration.h>
 #include <PhosphorServiceIconTheme/QmlRegistration.h>
@@ -132,6 +133,7 @@ public Q_SLOTS:
         PhosphorServiceUPower::registerQmlTypes();
         PhosphorShell::registerQmlTypes();
         PhosphorServiceSni::registerQmlTypes();
+        PhosphorServiceMpris::registerQmlTypes();
         PhosphorServiceIconTheme::registerQmlTypes();
         PhosphorServiceIconTheme::installImageProvider(engine);
         engine->rootContext()->setContextProperty(QStringLiteral("trayFixture"), &m_trayFixture);

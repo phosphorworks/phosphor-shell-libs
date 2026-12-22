@@ -251,6 +251,10 @@ Item {
             tryCompare(source, "capacity", 3, busTimeout);
             tryVerify(() => panel.shownItems.length === 3 && panel.overflowItems.length === 5, busTimeout);
             tryVerify(() => settings.shownItems.length === 3, busTimeout);
+            // The width that a neighbor counts with is the width with no icon.
+            region.maximumWidth = 45;
+            tryCompare(source, "capacity", 0, busTimeout);
+            tryCompare(source, "implicitWidth", source.minimumWidth, busTimeout);
             compare(region.cellFor("tray").widget, source);
         }
 
