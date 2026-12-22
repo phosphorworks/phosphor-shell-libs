@@ -130,12 +130,12 @@ public Q_SLOTS:
         localized->setTranslationContext(QStringLiteral("phosphorshell"));
         engine->rootContext()->setContextObject(localized);
         PhosphorServiceBluetooth::registerQmlTypes();
+        PhosphorServiceMpris::registerQmlTypes();
         PhosphorServiceNetwork::registerQmlTypes();
         PhosphorServicePipeWire::registerQmlTypes();
         PhosphorServiceUPower::registerQmlTypes();
         PhosphorShell::registerQmlTypes();
         PhosphorServiceSni::registerQmlTypes();
-        PhosphorServiceMpris::registerQmlTypes();
         PhosphorServiceIconTheme::registerQmlTypes();
         PhosphorServiceIconTheme::installImageProvider(engine);
         engine->rootContext()->setContextProperty(QStringLiteral("trayFixture"), &m_trayFixture);
