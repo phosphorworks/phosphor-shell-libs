@@ -316,7 +316,7 @@ class AppMenu(PropertyObject):
 
 class TrayItem(PropertyObject):
     interface = SNI
-    property_types = {"Category": "s", "Id": "s", "Title": "s", "Status": "s", "WindowId": "u",
+    property_types = {"Category": "s", "Id": "s", "Title": "s", "Status": "s", "WindowId": "i",
                       "IconThemePath": "s", "IconName": "s", "IconPixmap": "a(iiay)",
                       "OverlayIconName": "s", "OverlayIconPixmap": "a(iiay)", "AttentionIconName": "s",
                       "AttentionIconPixmap": "a(iiay)", "AttentionMovieName": "s", "ToolTip": "(sa(iiay)ss)",
@@ -356,7 +356,7 @@ class TrayItem(PropertyObject):
     def properties(self):
         icon_name = ("obs-tray-active" if self.recording else self.icon) if self.icon_mode == "theme" else ""
         return {"Category": "ApplicationStatus", "Id": self.id, "Title": self.title, "Status": self.status,
-                "WindowId": dbus.UInt32(0), "IconThemePath": "", "IconName": icon_name, "IconPixmap": self.images,
+                "WindowId": dbus.Int32(0), "IconThemePath": "", "IconName": icon_name, "IconPixmap": self.images,
                 "OverlayIconName": "media-record" if self.recording else "",
                 "OverlayIconPixmap": self.attention_images if self.recording else dbus.Array([], signature="(iiay)"),
                 "AttentionIconName": "dialog-warning" if self.icon_mode == "theme" else "",

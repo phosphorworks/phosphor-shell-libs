@@ -69,7 +69,7 @@ BarWidget {
                     if (modelData.itemIsMenu)
                         root.menu(modelData, appButton);
                     else
-                        TrayModel.primary(modelData, mapToGlobal(width / 2, height / 2));
+                        TrayModel.primary(modelData, mapToGlobal(width / 2, height / 2), appButton.Window.window);
                 }
                 TapHandler {
                     acceptedButtons: Qt.RightButton
@@ -77,7 +77,7 @@ BarWidget {
                 }
                 TapHandler {
                     acceptedButtons: Qt.MiddleButton
-                    onTapped: TrayModel.secondary(appButton.modelData, appButton.mapToGlobal(appButton.width / 2, appButton.height / 2))
+                    onTapped: TrayModel.secondary(appButton.modelData, appButton.mapToGlobal(appButton.width / 2, appButton.height / 2), appButton.Window.window)
                 }
                 WheelHandler {
                     onWheel: event => {

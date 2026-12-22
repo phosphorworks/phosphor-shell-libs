@@ -79,9 +79,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `clearWindowFrameGeometries()`, and `setWindowMetadataSnapshot()`. `PlacementMapParser::parseDesktopWindows()`
   projects supplied frame geometry onto the work area for inactive tiling and scrolling desktops. It falls back to
   `stackedColumns()` when no usable frame geometry exists.
+- phosphor-service-sni: `StatusNotifierItem` requests a Wayland `xdg-activation-v1` token through
+  `PhosphorWayland::XdgActivation` and sends `ProvideXdgActivationToken` before `Activate`, `SecondaryActivate`, and
+  `ContextMenu`. It handles the `NewMenu` signal to refresh `Menu` and `ItemIsMenu` and exposes `windowId` (`WindowIdRole`).
 
 ### Changed
 
+- **Breaking:** phosphor-service-sni: `SniItemHot` adds `windowId`, and activation slots add a default `QWindow*`
+  parameter. Consumers that link `PhosphorServiceSni` must rebuild.
+- phosphor-shell-bar: tray item clicks pass the source `QWindow` to `StatusNotifierItem` for `xdg-activation-v1`.
 - phosphor-theme: the focus choice `accentIndex` is now `focusStop`, with -1 (follow the theme) as the default. The
   accent is the primary role of the palette. A settings file, a preset or a saved look with `accentIndex` upgrades
   when it loads, and the old default keeps its look.
@@ -168,6 +174,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   bus sets the hint, and consumers pass it on.
 - phosphor-shell-bar: `FocusedApp` resolves full-color desktop app icons through `AppRegistry` and `ThemeIcon` with
   a `Design.Icon` fallback.
+- phosphor-service-sni: `WindowId` uses the StatusNotifierItem signed 32-bit integer type (`i`) instead of unsigned
+  `u`, while tolerating legacy unsigned values up to `INT32_MAX`.
 - phosphor-shell-launcher: `Launcher` and `LauncherResultRow` render app, pinned tile, and window icons without
   monochrome accent masking, and `WindowsProvider::setAppsProvider()` resolves running window icons from scanned desktop
   entries.

@@ -47,6 +47,9 @@ public:
     [[nodiscard]] int itemCount() const;
     [[nodiscard]] StatusNotifierItem* itemAt(int index) const;
 
+    /// Optional override for tests or custom Wayland xdg-activation token providers.
+    void setActivationTokenSource(StatusNotifierItem::ActivationTokenSource source);
+
 Q_SIGNALS:
     void itemAdded(StatusNotifierItem* item);
     void itemRemoved(StatusNotifierItem* item);

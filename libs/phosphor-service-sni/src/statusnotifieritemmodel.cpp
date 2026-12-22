@@ -412,6 +412,8 @@ QVariant StatusNotifierItemModel::data(const QModelIndex& index, int role) const
         return cold->dbusPath;
     case ItemObjectRole:
         return QVariant::fromValue<QObject*>(resolveItem());
+    case WindowIdRole:
+        return hot->windowId;
     default:
         return {};
     }
@@ -437,28 +439,29 @@ QHash<int, QByteArray> StatusNotifierItemModel::roleNames() const
         {DBusServiceRole, QByteArrayLiteral("dbusService")},
         {DBusPathRole, QByteArrayLiteral("dbusPath")},
         {ItemObjectRole, QByteArrayLiteral("item")},
+        {WindowIdRole, QByteArrayLiteral("windowId")},
     };
     return kRoles;
 }
 
-void StatusNotifierItemModel::activate(int row, int x, int y)
+void StatusNotifierItemModel::activate(int row, int x, int y, QWindow* window)
 {
     if (auto* item = itemAt(row)) {
-        item->activate(x, y);
+        item->activate(x, y, window);
     }
 }
 
-void StatusNotifierItemModel::secondaryActivate(int row, int x, int y)
+void StatusNotifierItemModel::secondaryActivate(int row, int x, int y, QWindow* window)
 {
     if (auto* item = itemAt(row)) {
-        item->secondaryActivate(x, y);
+        item->secondaryActivate(x, y, window);
     }
 }
 
-void StatusNotifierItemModel::contextMenu(int row, int x, int y)
+void StatusNotifierItemModel::contextMenu(int row, int x, int y, QWindow* window)
 {
     if (auto* item = itemAt(row)) {
-        item->contextMenu(x, y);
+        item->contextMenu(x, y, window);
     }
 }
 
@@ -588,6 +591,9 @@ void ItemModelObserverAccess::onItemChanged(StatusNotifierItemModel* model, Stat
     if (mask.has(SniItemChangeMask::MenuPath)) {
         roles.append(StatusNotifierItemModel::MenuPathRole);
         roles.append(StatusNotifierItemModel::ItemIsMenuRole);
+    }
+    if (mask.has(SniItemChangeMask::WindowId)) {
+        roles.append(StatusNotifierItemModel::WindowIdRole);
     }
     if (mask.has(SniItemChangeMask::Icon)) {
         const std::size_t idx = static_cast<std::size_t>(row);

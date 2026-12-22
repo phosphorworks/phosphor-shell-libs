@@ -5,10 +5,14 @@
 
 #include <PhosphorServiceSni/phosphorservicesni_export.h>
 
+#include <QFuture>
 #include <QImage>
 #include <QObject>
 #include <QString>
+#include <QWindow>
 
+#include <chrono>
+#include <functional>
 #include <memory>
 
 namespace PhosphorServiceSni {
@@ -36,6 +40,7 @@ class PHOSPHORSERVICESNI_EXPORT StatusNotifierItem : public QObject
     Q_PROPERTY(QString toolTipBody READ toolTipBody NOTIFY toolTipChanged)
     Q_PROPERTY(QString menuPath READ menuPath NOTIFY menuPathChanged)
     Q_PROPERTY(bool itemIsMenu READ itemIsMenu NOTIFY menuPathChanged)
+    Q_PROPERTY(int windowId READ windowId NOTIFY windowIdChanged)
     Q_PROPERTY(QString dbusService READ dbusService CONSTANT)
     Q_PROPERTY(QString dbusPath READ dbusPath CONSTANT)
     Q_PROPERTY(bool isValid READ isValid NOTIFY validChanged)
@@ -48,6 +53,13 @@ public:
         NeedsAttention ///< Use the attention icon + maybe animate.
     };
     Q_ENUM(Status)
+
+    /// Requests a Wayland xdg-activation-v1 token for the tray item action.
+    /// The future finishes with the token, or with an empty string when unavailable.
+    using ActivationTokenSource = std::function<QFuture<QString>(QWindow* window, const QString& appId)>;
+
+    /// Default timeout while waiting for an xdg-activation token before dispatching without one.
+    static constexpr std::chrono::milliseconds kActivationTimeout{1500};
 
     /// `dbusService` is the unique bus name, `dbusPath` the object
     /// path. Watchers produce the canonical "uniqueName/object/path"
@@ -67,6 +79,7 @@ public:
     [[nodiscard]] QString toolTipBody() const;
     [[nodiscard]] QString menuPath() const;
     [[nodiscard]] bool itemIsMenu() const;
+    [[nodiscard]] qint32 windowId() const;
     [[nodiscard]] QString dbusService() const;
     [[nodiscard]] QString dbusPath() const;
     [[nodiscard]] bool isValid() const;
@@ -80,10 +93,21 @@ public:
     Q_INVOKABLE void setPreferredIconSize(int size);
     [[nodiscard]] int preferredIconSize() const;
 
+    /// Optional override for tests or custom token providers. Pass an empty
+    /// function to restore the default host / Wayland activation provider.
+    void setActivationTokenSource(ActivationTokenSource source);
+
+    /// Override how long an action waits for a Wayland activation token before
+    /// falling back to dispatching without one.
+    void setActivationTimeout(std::chrono::milliseconds timeout);
+
 public Q_SLOTS:
-    void activate(int x, int y);
-    void secondaryActivate(int x, int y);
-    void contextMenu(int x, int y);
+    void activate(int x, int y, QWindow* window = nullptr);
+    void secondaryActivate(int x, int y, QWindow* window = nullptr);
+    void contextMenu(int x, int y, QWindow* window = nullptr);
+    void activateWithToken(int x, int y, const QString& activationToken);
+    void secondaryActivateWithToken(int x, int y, const QString& activationToken);
+    void contextMenuWithToken(int x, int y, const QString& activationToken);
     void scroll(int delta, const QString& orientation);
 
 Q_SIGNALS:
@@ -94,6 +118,7 @@ Q_SIGNALS:
     void iconChanged();
     void toolTipChanged();
     void menuPathChanged();
+    void windowIdChanged();
     void validChanged();
 
 private:

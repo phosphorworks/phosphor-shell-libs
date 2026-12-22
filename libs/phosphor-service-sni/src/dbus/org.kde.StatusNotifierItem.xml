@@ -21,7 +21,7 @@ statusnotifieritem.cpp before any proxy is constructed.
         <property name="Id" type="s" access="read"/>
         <property name="Title" type="s" access="read"/>
         <property name="Status" type="s" access="read"/>
-        <property name="WindowId" type="u" access="read"/>
+        <property name="WindowId" type="i" access="read"/>
 
         <!-- Icon properties: IconName is XDG-themed; IconPixmap is raw
              ARGB32 byte data. IconThemePath overrides the system theme
@@ -55,6 +55,9 @@ statusnotifieritem.cpp before any proxy is constructed.
         <property name="ItemIsMenu" type="b" access="read"/>
 
         <!-- Activation methods -->
+        <method name="ProvideXdgActivationToken">
+            <arg name="token" type="s" direction="in"/>
+        </method>
         <method name="ContextMenu">
             <arg name="x" type="i" direction="in"/>
             <arg name="y" type="i" direction="in"/>
@@ -84,5 +87,6 @@ statusnotifieritem.cpp before any proxy is constructed.
         <signal name="NewStatus">
             <arg name="status" type="s"/>
         </signal>
+        <signal name="NewMenu"/>
     </interface>
 </node>

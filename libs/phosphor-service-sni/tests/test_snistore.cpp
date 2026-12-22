@@ -166,7 +166,7 @@ void TestSniStore::itemStoreLifecycleAndGenerationalHandles()
     const SniItemChangeMask mask =
         store.setMetadata(h1, QStringLiteral("mail"), QStringLiteral("Mail"), QStringLiteral("Communications"),
                           StatusNotifierItem::Status::Active, QStringLiteral("Inbox"), QStringLiteral("3 unread"),
-                          QStringLiteral("/Menu"), false, true);
+                          QStringLiteral("/Menu"), false, true, -42);
     QVERIFY(mask.has(SniItemChangeMask::Id));
     QVERIFY(mask.has(SniItemChangeMask::Title));
     QVERIFY(mask.has(SniItemChangeMask::Category));
@@ -174,13 +174,35 @@ void TestSniStore::itemStoreLifecycleAndGenerationalHandles()
     QVERIFY(mask.has(SniItemChangeMask::ToolTip));
     QVERIFY(mask.has(SniItemChangeMask::MenuPath));
     QVERIFY(mask.has(SniItemChangeMask::Valid));
+    QVERIFY(mask.has(SniItemChangeMask::WindowId));
+    QCOMPARE(store.hot(h1)->windowId, int32_t{-42});
 
     // Repeating identical metadata reports no change.
     const SniItemChangeMask repeat =
         store.setMetadata(h1, QStringLiteral("mail"), QStringLiteral("Mail"), QStringLiteral("Communications"),
                           StatusNotifierItem::Status::Active, QStringLiteral("Inbox"), QStringLiteral("3 unread"),
-                          QStringLiteral("/Menu"), false, true);
+                          QStringLiteral("/Menu"), false, true, -42);
     QVERIFY(!repeat.any());
+
+    // setMenu updates menuPath / itemIsMenu and deduplicates identical values.
+    const SniItemChangeMask menuMask = store.setMenu(h1, QStringLiteral("/Menu2"), true);
+    QVERIFY(menuMask.has(SniItemChangeMask::MenuPath));
+    QCOMPARE(store.cold(h1)->menuPath, QStringLiteral("/Menu2"));
+    QCOMPARE(store.hot(h1)->itemIsMenu, true);
+    QVERIFY(!store.setMenu(h1, QStringLiteral("/Menu2"), true).any());
+
+    // windowIdFromVariant handles signed int32 natively and legacy uint32 safely without overflow.
+    bool ok = false;
+    QCOMPARE(SniItemStore::windowIdFromVariant(QVariant::fromValue<qint32>(-123), &ok), int32_t{-123});
+    QVERIFY(ok);
+    QCOMPARE(SniItemStore::windowIdFromVariant(QVariant::fromValue<qint32>(0), &ok), int32_t{0});
+    QVERIFY(ok);
+    QCOMPARE(SniItemStore::windowIdFromVariant(QVariant::fromValue<qint32>(987654), &ok), int32_t{987654});
+    QVERIFY(ok);
+    QCOMPARE(SniItemStore::windowIdFromVariant(QVariant::fromValue<quint32>(42u), &ok), int32_t{42});
+    QVERIFY(ok);
+    QCOMPARE(SniItemStore::windowIdFromVariant(QVariant::fromValue<quint32>(0x80000000u), &ok), int32_t{0});
+    QVERIFY(!ok);
 
     QVERIFY(store.removeItem(h1));
     QVERIFY(!store.isValid(h1));

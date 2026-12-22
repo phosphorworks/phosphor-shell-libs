@@ -61,16 +61,16 @@ QtObject {
         });
         AppearanceStore.setValues(values);
     }
-    function primary(entry, point): void {
+    function primary(entry, point, window): void {
         if (entry.item)
-            entry.item.activate(Math.round(point.x), Math.round(point.y));
+            entry.item.activate(Math.round(point.x), Math.round(point.y), window || null);
     }
-    function secondary(entry, point): void {
+    function secondary(entry, point, window): void {
         if (entry.item)
-            entry.item.secondaryActivate(Math.round(point.x), Math.round(point.y));
+            entry.item.secondaryActivate(Math.round(point.x), Math.round(point.y), window || null);
     }
-    function context(entry, point): void {
+    function context(entry, point, window): void {
         if (entry.item)
-            entry.item.contextMenu(Math.round(point.x), Math.round(point.y));
+            entry.item.contextMenu(Math.round(point.x), Math.round(point.y), window || null);
     }
 }

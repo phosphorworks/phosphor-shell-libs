@@ -8,7 +8,11 @@
 #include <PhosphorServiceSni/StatusNotifierItem.h>
 #include <PhosphorServiceSni/StatusNotifierItemModel.h>
 
+#include <QFuture>
 #include <QPointer>
+#include <QWindow>
+
+#include <optional>
 
 namespace PhosphorServiceSni {
 
@@ -34,12 +38,15 @@ public:
     static void syncItemMetadata(StatusNotifierHost* host, SniItemHandle handle, const QString& id,
                                  const QString& title, const QString& category, StatusNotifierItem::Status status,
                                  const QString& toolTipTitle, const QString& toolTipBody, const QString& menuPath,
-                                 bool itemIsMenu, bool valid, bool iconChanged);
+                                 bool itemIsMenu, bool valid, int32_t windowId, bool iconChanged);
     static void syncItemTitle(StatusNotifierHost* host, SniItemHandle handle, const QString& title);
     static void syncItemStatus(StatusNotifierHost* host, SniItemHandle handle, StatusNotifierItem::Status status);
     static void syncItemToolTip(StatusNotifierHost* host, SniItemHandle handle, const QString& title,
                                 const QString& body);
+    static void syncItemMenu(StatusNotifierHost* host, SniItemHandle handle, const QString& menuPath, bool itemIsMenu);
     static void syncItemIcon(StatusNotifierHost* host, SniItemHandle handle, int32_t preferredIconSize);
+    static std::optional<QFuture<QString>> requestActivationToken(StatusNotifierHost* host, QWindow* window,
+                                                                  const QString& appId);
 };
 
 class ItemAccess

@@ -56,6 +56,10 @@ if(NOT TARGET PhosphorServiceIconTheme::PhosphorServiceIconTheme)
         "find_package.")
 endif()
 
+if(NOT TARGET PhosphorWayland::PhosphorWayland)
+    find_package(PhosphorWayland REQUIRED)
+endif()
+
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -188,6 +192,8 @@ target_link_libraries(PhosphorServiceSni
         Qt6::Qml
         Qt6::DBus
         PhosphorServiceIconTheme::PhosphorServiceIconTheme
+    PRIVATE
+        PhosphorWayland::PhosphorWayland
 )
 
 set_target_properties(PhosphorServiceSni PROPERTIES

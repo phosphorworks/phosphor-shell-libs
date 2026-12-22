@@ -60,8 +60,9 @@ FocusScope {
         menuOffset = Math.max(0, Math.min(maximumHeight - 300, anchor.mapToItem(drawer, 0, 0).y));
     }
     function openNativeMenu(entry, point): void {
+        const win = root.Window.window;
         closeRequested();
-        Qt.callLater(() => TrayModel.context(entry, point));
+        Qt.callLater(() => TrayModel.context(entry, point, win));
     }
     Keys.onEscapePressed: event => {
         if (hasMenu && menuLoader.item && menuLoader.item.canGoBack)

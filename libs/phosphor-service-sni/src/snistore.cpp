@@ -108,6 +108,56 @@ bool SniItemStore::splitCanonical(const QString& canonical, QString& serviceOut,
     return true;
 }
 
+int32_t SniItemStore::windowIdFromVariant(const QVariant& value, bool* ok) noexcept
+{
+    if (ok) {
+        *ok = false;
+    }
+    if (!value.isValid()) {
+        return 0;
+    }
+    switch (value.typeId()) {
+    case QMetaType::Int:
+        if (ok) {
+            *ok = true;
+        }
+        return value.value<qint32>();
+    case QMetaType::UInt: {
+        const quint32 raw = value.value<quint32>();
+        if (raw > static_cast<quint32>(std::numeric_limits<int32_t>::max())) {
+            return 0;
+        }
+        if (ok) {
+            *ok = true;
+        }
+        return static_cast<int32_t>(raw);
+    }
+    case QMetaType::LongLong: {
+        const qint64 raw = value.value<qint64>();
+        if (raw < static_cast<qint64>(std::numeric_limits<int32_t>::min())
+            || raw > static_cast<qint64>(std::numeric_limits<int32_t>::max())) {
+            return 0;
+        }
+        if (ok) {
+            *ok = true;
+        }
+        return static_cast<int32_t>(raw);
+    }
+    case QMetaType::ULongLong: {
+        const quint64 raw = value.value<quint64>();
+        if (raw > static_cast<quint64>(std::numeric_limits<int32_t>::max())) {
+            return 0;
+        }
+        if (ok) {
+            *ok = true;
+        }
+        return static_cast<int32_t>(raw);
+    }
+    default:
+        return 0;
+    }
+}
+
 void SniItemStore::reserve(std::size_t capacity)
 {
     m_slots.reserve(capacity);
@@ -271,7 +321,7 @@ std::span<const SniItemHandle> SniItemStore::handles() const noexcept
 SniItemChangeMask SniItemStore::setMetadata(SniItemHandle handle, const QString& id, const QString& title,
                                             const QString& category, StatusNotifierItem::Status status,
                                             const QString& toolTipTitle, const QString& toolTipBody,
-                                            const QString& menuPath, bool itemIsMenu, bool valid)
+                                            const QString& menuPath, bool itemIsMenu, bool valid, int32_t windowId)
 {
     if (!isValid(handle)) {
         return {};
@@ -310,6 +360,10 @@ SniItemChangeMask SniItemStore::setMetadata(SniItemHandle handle, const QString&
     if (h.valid != valid) {
         h.valid = valid;
         mask.bits |= SniItemChangeMask::Valid;
+    }
+    if (h.windowId != windowId) {
+        h.windowId = windowId;
+        mask.bits |= SniItemChangeMask::WindowId;
     }
     return mask;
 }
@@ -352,6 +406,35 @@ SniItemChangeMask SniItemStore::setToolTip(SniItemHandle handle, const QString& 
     c.toolTipTitle = title;
     c.toolTipBody = body;
     return {SniItemChangeMask::ToolTip};
+}
+
+SniItemChangeMask SniItemStore::setMenu(SniItemHandle handle, const QString& menuPath, bool itemIsMenu)
+{
+    if (!isValid(handle)) {
+        return {};
+    }
+    const uint32_t idx = m_slots[handle.index].denseIndex;
+    SniItemHot& h = m_hot[idx];
+    SniItemCold& c = m_cold[idx];
+    if (c.menuPath == menuPath && h.itemIsMenu == itemIsMenu) {
+        return {};
+    }
+    c.menuPath = menuPath;
+    h.itemIsMenu = itemIsMenu;
+    return {SniItemChangeMask::MenuPath};
+}
+
+SniItemChangeMask SniItemStore::setWindowId(SniItemHandle handle, int32_t windowId) noexcept
+{
+    if (!isValid(handle)) {
+        return {};
+    }
+    SniItemHot& h = m_hot[m_slots[handle.index].denseIndex];
+    if (h.windowId == windowId) {
+        return {};
+    }
+    h.windowId = windowId;
+    return {SniItemChangeMask::WindowId};
 }
 
 bool SniItemStore::setPreferredIconSize(SniItemHandle handle, int32_t size) noexcept
