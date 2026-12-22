@@ -114,7 +114,7 @@ private Q_SLOTS:
     void activateRoutesToTheOwningProviderAndRefusesMissingAlternate();
     void providersPropertyReportsUnfilteredCounts();
     void aDestroyedProviderDropsOut();
-    void aFilterOnAProviderThatGoesEmptyIsCleared();
+    void aFilterOnAnEmptyProviderStays();
     void countAndProvidersNotifyOnRealChangesOnly();
     void aProviderAddedAfterAQueryIsGivenIt();
     void addingTheSameProviderTwiceIsRefused();
@@ -217,10 +217,9 @@ void TestLauncherModel::everyRebuildKeepsTheModelSignalsWellFormed()
     model.setQuery(QStringLiteral("y"));
 }
 
-// A filter is the only piece of model state the user cannot see the cause of
-// when it goes wrong: the pill for an empty provider hides, so a stale filter
-// shows an empty list with nothing explaining it and no way to recover.
-void TestLauncherModel::aFilterOnAProviderThatGoesEmptyIsCleared()
+// A caller can open the launcher on the windows while no window is open. The
+// filter stays, and the list is empty. Only a provider that is gone clears it.
+void TestLauncherModel::aFilterOnAnEmptyProviderStays()
 {
     LauncherModel model;
     auto* a = new FakeProvider(QStringLiteral("a"), false, &model);
@@ -237,7 +236,18 @@ void TestLauncherModel::aFilterOnAProviderThatGoesEmptyIsCleared()
     // The next keystroke eliminates b's only row.
     b->rows.clear();
     model.setQuery(QStringLiteral("xy"));
+    QCOMPARE(model.providerFilter(), QStringLiteral("b"));
+    QCOMPARE(filterSpy.count(), 0);
+    QCOMPARE(model.rowCount(), 0);
 
+    // A filter that is set while its provider has no rows also stays.
+    model.setProviderFilter(QString());
+    model.setProviderFilter(QStringLiteral("b"));
+    QCOMPARE(model.providerFilter(), QStringLiteral("b"));
+    QCOMPARE(model.rowCount(), 0);
+
+    filterSpy.clear();
+    delete b;
     QCOMPARE(model.providerFilter(), QString());
     QCOMPARE(filterSpy.count(), 1);
     QCOMPARE(titles(model), QStringList{QStringLiteral("a1")});

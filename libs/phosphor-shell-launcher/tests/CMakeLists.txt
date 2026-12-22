@@ -48,6 +48,7 @@ phosphorshelllauncher_add_test(test_appstripmodel)
 phosphorshelllauncher_add_test(test_desktopentry)
 phosphorshelllauncher_add_test(test_calculatorprovider)
 phosphorshelllauncher_add_test(test_commandprovider)
+phosphorshelllauncher_add_test(test_actionsprovider)
 phosphorshelllauncher_add_test(test_appsprovider)
 phosphorshelllauncher_add_test(test_launchermodel)
 # ClipboardProvider, against a fake service. The provider talks to its

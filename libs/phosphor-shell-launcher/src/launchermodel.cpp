@@ -297,6 +297,9 @@ void LauncherModel::rebuild(bool force, bool forceProvidersChanged)
         };
 
         const bool emptyQuery = m_query.isEmpty();
+        // The "actions" filter shows the actions before the user types. The
+        // unfiltered list shows only the providers that list on an empty query.
+        const bool filterIsActions = (m_providerFilter == QLatin1String("actions"));
         bool hasPendingRemovals = false;
         bool providersDidChange = forceProvidersChanged;
         for (std::size_t i = 0; i < rawProviderCount; ++i) {
@@ -319,7 +322,7 @@ void LauncherModel::rebuild(bool force, bool forceProvidersChanged)
             }
 
             int resultCount = 0;
-            if (!emptyQuery || entry.provider->listsOnEmptyQuery()) {
+            if (!emptyQuery || (filterIsActions && !excluded) || entry.provider->listsOnEmptyQuery()) {
                 QList<LauncherResult> results = entry.provider->results();
                 resultCount = static_cast<int>(results.size());
                 if (!results.isEmpty()) {
@@ -344,27 +347,15 @@ void LauncherModel::rebuild(bool force, bool forceProvidersChanged)
             return a.newProviderIndex < b.newProviderIndex;
         });
 
-        // Drop a filter pinned to a provider that no longer has rows so the
-        // surface falls back to "all". Keep "emoji" pinned while an emoji
-        // provider is live so its browse grid and no-match state stay open.
-        // Apply the clear inside beginResetModel so modelAboutToBeReset
-        // observers still see pre-reset state.
+        // Keep the filter of a live provider that has no rows: the caller or
+        // the user asked for it, and the list is empty. Drop the filter only
+        // when its provider is gone, so the surface falls back to "all". Apply the clear inside beginResetModel so
+        // modelAboutToBeReset observers still see pre-reset state.
         bool filterCleared = false;
-        const bool filterIsActions = (m_providerFilter == QLatin1String("actions"));
-        const bool filterIsEmoji = (m_providerFilter == QLatin1String("emoji"));
         if (!m_providerFilter.isEmpty() && !filterIsActions) {
-            bool providerLive = false;
-            int matchedCount = 0;
-            for (const StagedProvider& p : staged) {
-                if (p.id == m_providerFilter) {
-                    providerLive = true;
-                    matchedCount = p.count;
-                    break;
-                }
-            }
-            if (!providerLive || (!filterIsEmoji && matchedCount == 0)) {
-                filterCleared = true;
-            }
+            filterCleared = std::none_of(staged.cbegin(), staged.cend(), [this](const StagedProvider& p) {
+                return p.id == m_providerFilter;
+            });
         }
 
         const bool effectiveFilterEmpty = filterCleared || m_providerFilter.isEmpty();

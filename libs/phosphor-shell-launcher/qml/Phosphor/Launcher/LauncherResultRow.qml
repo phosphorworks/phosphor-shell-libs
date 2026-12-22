@@ -127,15 +127,16 @@ Item {
                 elide: Text.ElideRight
             }
         }
-        RowLayout {
+        // The name takes the width that it needs, and the short code the rest.
+        Item {
             visible: root.isEmoji
             Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            spacing: Tokens.spacing_s
+            Layout.preferredHeight: Math.max(emojiName.implicitHeight, emojiCode.implicitHeight)
             Text {
-                Layout.fillWidth: true
-                Layout.maximumWidth: implicitWidth
-                Layout.minimumWidth: 0
+                id: emojiName
+                objectName: "emojiName"
+                width: Math.min(implicitWidth, parent.width)
+                anchors.verticalCenter: parent.verticalCenter
                 text: root.title
                 textFormat: Text.PlainText
                 color: Appearance.text
@@ -145,8 +146,11 @@ Item {
                 elide: Text.ElideRight
             }
             Text {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
+                id: emojiCode
+                anchors.left: emojiName.right
+                anchors.leftMargin: Tokens.spacing_s
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
                 visible: root.subtitle.length > 0
                 text: root.subtitle
                 textFormat: Text.PlainText
