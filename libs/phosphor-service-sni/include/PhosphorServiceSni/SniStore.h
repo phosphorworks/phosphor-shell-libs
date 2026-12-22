@@ -69,6 +69,7 @@ struct PHOSPHORSERVICESNI_EXPORT SniItemHot
 {
     StatusNotifierItem::Status status = StatusNotifierItem::Status::Passive;
     int32_t preferredIconSize = 22;
+    int32_t windowId = 0;
     uint64_t registrationSeq = 0;
     bool itemIsMenu = false;
     bool valid = false;
@@ -98,6 +99,7 @@ struct PHOSPHORSERVICESNI_EXPORT SniItemChangeMask
     static constexpr uint32_t ToolTip = 1u << 5;
     static constexpr uint32_t MenuPath = 1u << 6;
     static constexpr uint32_t Valid = 1u << 7;
+    static constexpr uint32_t WindowId = 1u << 8;
 
     uint32_t bits = None;
 
@@ -124,6 +126,10 @@ public:
 
     [[nodiscard]] static StatusNotifierItem::Status statusFromString(const QString& status) noexcept;
     [[nodiscard]] static bool splitCanonical(const QString& canonical, QString& serviceOut, QString& pathOut);
+    /// Convert a D-Bus WindowId variant to signed 32-bit int. Handles the
+    /// spec-compliant `i` (`int32`) natively and tolerates legacy `u` (`uint32`)
+    /// values up to INT32_MAX without overflow (out-of-range values return 0).
+    [[nodiscard]] static int32_t windowIdFromVariant(const QVariant& value, bool* ok = nullptr) noexcept;
 
     void reserve(std::size_t capacity);
     SniItemHandle insertItem(const QString& canonical, const QString& dbusService, const QString& dbusPath,
@@ -142,10 +148,13 @@ public:
     [[nodiscard]] SniItemChangeMask setMetadata(SniItemHandle handle, const QString& id, const QString& title,
                                                 const QString& category, StatusNotifierItem::Status status,
                                                 const QString& toolTipTitle, const QString& toolTipBody,
-                                                const QString& menuPath, bool itemIsMenu, bool valid);
+                                                const QString& menuPath, bool itemIsMenu, bool valid,
+                                                int32_t windowId = 0);
     [[nodiscard]] SniItemChangeMask setTitle(SniItemHandle handle, const QString& title);
     [[nodiscard]] SniItemChangeMask setStatus(SniItemHandle handle, StatusNotifierItem::Status status) noexcept;
     [[nodiscard]] SniItemChangeMask setToolTip(SniItemHandle handle, const QString& title, const QString& body);
+    [[nodiscard]] SniItemChangeMask setMenu(SniItemHandle handle, const QString& menuPath, bool itemIsMenu);
+    [[nodiscard]] SniItemChangeMask setWindowId(SniItemHandle handle, int32_t windowId) noexcept;
     bool setPreferredIconSize(SniItemHandle handle, int32_t size) noexcept;
 
     void collectHandlesByService(const QString& service, std::pmr::vector<SniItemHandle>& out) const;

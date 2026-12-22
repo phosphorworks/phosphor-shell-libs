@@ -152,6 +152,7 @@ private Q_SLOTS:
         QCOMPARE(roles[StatusNotifierItemModel::DBusServiceRole], QByteArrayLiteral("dbusService"));
         QCOMPARE(roles[StatusNotifierItemModel::DBusPathRole], QByteArrayLiteral("dbusPath"));
         QCOMPARE(roles[StatusNotifierItemModel::ItemObjectRole], QByteArrayLiteral("item"));
+        QCOMPARE(roles[StatusNotifierItemModel::WindowIdRole], QByteArrayLiteral("windowId"));
     }
 
     void hostChangeFiresSignal()

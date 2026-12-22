@@ -5,6 +5,7 @@
 
 #include <PhosphorServiceSni/SniStore.h>
 #include <PhosphorServiceSni/StatusNotifierItem.h>
+#include <PhosphorWayland/XdgActivation.h>
 
 #include "dbustypes.h"
 #include "sniinternal_p.h"
@@ -82,6 +83,8 @@ public:
     QHash<QString, QSet<QString>> itemsByService;
     quint64 nextRegistration = 0;
     quint64 nextSeed = 0;
+    std::unique_ptr<PhosphorWayland::XdgActivation> activation;
+    StatusNotifierItem::ActivationTokenSource tokenSource;
 
     template<typename Fn>
     void dispatchItemModels(Fn&& fn)
@@ -464,6 +467,7 @@ StatusNotifierHost::StatusNotifierHost(QObject* parent)
     , d(std::make_unique<Private>(this))
 {
     registerDBusTypes();
+    d->activation = std::make_unique<PhosphorWayland::XdgActivation>(this);
     d->connectToWatcher();
 
     d->nameWatcher = new QDBusServiceWatcher(watcherService(), QDBusConnection::sessionBus(),
@@ -535,6 +539,11 @@ StatusNotifierItem* StatusNotifierHost::itemAt(int index) const
     return d->findItemObject(handles[static_cast<std::size_t>(index)]);
 }
 
+void StatusNotifierHost::setActivationTokenSource(StatusNotifierItem::ActivationTokenSource source)
+{
+    d->tokenSource = std::move(source);
+}
+
 void StatusNotifierHost::_q_remoteItemRegistered(const QString& canonical)
 {
     d->onItemRegistered(canonical);
@@ -601,13 +610,13 @@ const RemovingSniItemEntry* HostAccess::findRemovingItem(const StatusNotifierHos
 void HostAccess::syncItemMetadata(StatusNotifierHost* host, SniItemHandle handle, const QString& id,
                                   const QString& title, const QString& category, StatusNotifierItem::Status status,
                                   const QString& toolTipTitle, const QString& toolTipBody, const QString& menuPath,
-                                  bool itemIsMenu, bool valid, bool iconChanged)
+                                  bool itemIsMenu, bool valid, int32_t windowId, bool iconChanged)
 {
     if (!host || !host->d->store.isValid(handle)) {
         return;
     }
     SniItemChangeMask mask = host->d->store.setMetadata(handle, id, title, category, status, toolTipTitle, toolTipBody,
-                                                        menuPath, itemIsMenu, valid);
+                                                        menuPath, itemIsMenu, valid, windowId);
     if (iconChanged) {
         mask.bits |= SniItemChangeMask::Icon;
     }
@@ -639,6 +648,14 @@ void HostAccess::syncItemToolTip(StatusNotifierHost* host, SniItemHandle handle,
     host->d->notifyModelsItemChanged(handle, host->d->store.setToolTip(handle, title, body));
 }
 
+void HostAccess::syncItemMenu(StatusNotifierHost* host, SniItemHandle handle, const QString& menuPath, bool itemIsMenu)
+{
+    if (!host) {
+        return;
+    }
+    host->d->notifyModelsItemChanged(handle, host->d->store.setMenu(handle, menuPath, itemIsMenu));
+}
+
 void HostAccess::syncItemIcon(StatusNotifierHost* host, SniItemHandle handle, int32_t preferredIconSize)
 {
     if (!host || !host->d->store.isValid(handle)) {
@@ -646,6 +663,21 @@ void HostAccess::syncItemIcon(StatusNotifierHost* host, SniItemHandle handle, in
     }
     host->d->store.setPreferredIconSize(handle, preferredIconSize);
     host->d->notifyModelsItemChanged(handle, {SniItemChangeMask::Icon});
+}
+
+std::optional<QFuture<QString>> HostAccess::requestActivationToken(StatusNotifierHost* host, QWindow* window,
+                                                                   const QString& appId)
+{
+    if (!host) {
+        return std::nullopt;
+    }
+    if (host->d->tokenSource) {
+        return host->d->tokenSource(window, appId);
+    }
+    if (host->d->activation && host->d->activation->isSupported()) {
+        return host->d->activation->requestToken(window, appId);
+    }
+    return std::nullopt;
 }
 
 } // namespace Detail

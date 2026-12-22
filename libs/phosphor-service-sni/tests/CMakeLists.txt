@@ -59,4 +59,5 @@ _phosphorservicesni_test(test_phosphorservicesni_watcherlifecycle test_watcherli
 # fixture menu app, which is its own follow-up.
 _phosphorservicesni_test(test_phosphorservicesni_dbusmenumodel test_dbusmenumodel.cpp)
 _phosphorservicesni_test(test_phosphorservicesni_store test_snistore.cpp)
+_phosphorservicesni_test(test_phosphorservicesni_protocol test_sni_protocol.cpp)
 _phosphorservicesni_test(test_phosphorservicesni_benchmark test_sni_benchmark.cpp)

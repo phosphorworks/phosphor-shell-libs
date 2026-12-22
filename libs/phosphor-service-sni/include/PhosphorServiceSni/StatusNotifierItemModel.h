@@ -13,6 +13,7 @@
 #include <PhosphorServiceSni/StatusNotifierItem.h>
 
 #include <QAbstractListModel>
+#include <QWindow>
 
 #include <memory>
 
@@ -67,6 +68,7 @@ public:
         DBusServiceRole,
         DBusPathRole,
         ItemObjectRole, ///< the raw StatusNotifierItem* for Q_INVOKABLE methods
+        WindowIdRole,
     };
     Q_ENUM(Roles)
 
@@ -84,9 +86,9 @@ public:
     /// dispatches. coords are in screen-logical pixels; the item's
     /// process uses them to position any popup it wants to render
     /// (some menus position relative to these).
-    Q_INVOKABLE void activate(int row, int x, int y);
-    Q_INVOKABLE void secondaryActivate(int row, int x, int y);
-    Q_INVOKABLE void contextMenu(int row, int x, int y);
+    Q_INVOKABLE void activate(int row, int x, int y, QWindow* window = nullptr);
+    Q_INVOKABLE void secondaryActivate(int row, int x, int y, QWindow* window = nullptr);
+    Q_INVOKABLE void contextMenu(int row, int x, int y, QWindow* window = nullptr);
     Q_INVOKABLE void scroll(int row, int delta, const QString& orientation);
     Q_INVOKABLE PhosphorServiceSni::StatusNotifierItem* itemAt(int row) const;
 

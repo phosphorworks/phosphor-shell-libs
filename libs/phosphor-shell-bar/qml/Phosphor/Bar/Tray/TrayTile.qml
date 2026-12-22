@@ -64,8 +64,9 @@ Item {
             else {
                 const entry = root.entry;
                 const point = root.mapToGlobal(width / 2, height / 2);
+                const win = root.Window.window;
                 root.activated();
-                Qt.callLater(() => TrayModel.primary(entry, point));
+                Qt.callLater(() => TrayModel.primary(entry, point, win));
             }
         }
         TapHandler {
@@ -74,7 +75,7 @@ Item {
         }
         TapHandler {
             acceptedButtons: Qt.MiddleButton
-            onTapped: TrayModel.secondary(root.entry, root.mapToGlobal(root.width / 2, root.height / 2))
+            onTapped: TrayModel.secondary(root.entry, root.mapToGlobal(root.width / 2, root.height / 2), root.Window.window)
         }
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Menu || event.key === Qt.Key_F10 && event.modifiers & Qt.ShiftModifier) {

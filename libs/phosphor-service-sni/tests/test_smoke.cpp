@@ -44,6 +44,7 @@ private Q_SLOTS:
         QCOMPARE(static_cast<int>(Model::DBusServiceRole), int(Qt::UserRole) + 15);
         QCOMPARE(static_cast<int>(Model::DBusPathRole), int(Qt::UserRole) + 16);
         QCOMPARE(static_cast<int>(Model::ItemObjectRole), int(Qt::UserRole) + 17);
+        QCOMPARE(static_cast<int>(Model::WindowIdRole), int(Qt::UserRole) + 18);
 
         // Pin the byte-string names mapped to each role enum. QML
         // delegates bind against these literals; renaming a role
@@ -65,6 +66,7 @@ private Q_SLOTS:
         QCOMPARE(roles[Model::DBusServiceRole], QByteArrayLiteral("dbusService"));
         QCOMPARE(roles[Model::DBusPathRole], QByteArrayLiteral("dbusPath"));
         QCOMPARE(roles[Model::ItemObjectRole], QByteArrayLiteral("item"));
+        QCOMPARE(roles[Model::WindowIdRole], QByteArrayLiteral("windowId"));
     }
 };
 

@@ -105,4 +105,5 @@ Repeater {
 
 - Qt6 ≥ 6.6 (Core, Gui, Qml, DBus)
 - `phosphor-service-icontheme` (XDG icon-theme resolver and Qt image provider)
+- `phosphor-wayland` (private link: the `XdgActivation` client for `xdg-activation-v1` tokens)
 - A running session bus
