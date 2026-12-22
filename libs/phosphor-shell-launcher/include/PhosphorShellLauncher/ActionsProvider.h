@@ -52,6 +52,8 @@ private:
 
     QList<Action> m_actions;
     QString m_query;
+    // The query has only spaces. It matches no action.
+    bool m_blankQuery = false;
     QList<PhosphorRegistry::LauncherResult> m_results;
 };
 
