@@ -555,6 +555,102 @@ private Q_SLOTS:
         QVERIFY(!library.inspectImport(QUrl::fromLocalFile(file.fileName())));
     }
 
+    // A path that is no image fails at once, so a caller such as an IPC
+    // command can answer with the error. It does not end a choice in flight.
+    void aWallpaperThatIsNoImageFailsAtOnce()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, QString());
+        const auto red = sampleImage(dir, QStringLiteral("red.png"), QColor(0xc0, 0x30, 0x30));
+        QVERIFY(!red.isEmpty());
+        const auto notAnImage = dir.filePath(QStringLiteral("notes.png"));
+        writeFile(notAnImage, "not an image");
+        const auto before = store.values();
+        QVERIFY(
+            !library.chooseWallpaper(dir.filePath(QStringLiteral("missing.png")), QString(), QStringLiteral("fill")));
+        QVERIFY(!library.error().isEmpty());
+        QVERIFY(!library.busy());
+        QVERIFY(library.chooseWallpaper(red, QString(), QStringLiteral("fill")));
+        QVERIFY(library.error().isEmpty());
+        QVERIFY(!library.chooseWallpaper(notAnImage, QString(), QStringLiteral("fill")));
+        QVERIFY(!library.error().isEmpty());
+        QVERIFY(library.busy());
+        QCOMPARE(store.values(), before);
+        // The choice of the red image still lands, with its colors.
+        QTRY_COMPARE(store.values().value(QStringLiteral("wallpapers")).toMap(), wallpaperOf(red));
+        QVERIFY(!library.busy());
+        const auto colors = store.values().value(QStringLiteral("wallpaperColors")).toList();
+        QCOMPARE(colors.size(), 4);
+        QCOMPARE(QColor(colors.first().toString()).hue(), QColor(0xc0, 0x30, 0x30).hue());
+    }
+
+    // A command such as "wallpaper X, then the wallpaper palette" keeps
+    // both: a change of another setting does not end the choice in flight,
+    // and a path with "." and "//" parts is saved as one path.
+    void aChoiceLandsAfterAChangeOfAnotherSetting()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, QString());
+        const auto red = sampleImage(dir, QStringLiteral("red.png"), QColor(0xc0, 0x30, 0x30));
+        QVERIFY(!red.isEmpty());
+        const QString spelled = dir.path() + QStringLiteral("/./") + QStringLiteral("/red.png");
+        QVERIFY(library.chooseWallpaper(spelled, QString(), QStringLiteral("fill")));
+        QVERIFY(store.setValue(QStringLiteral("radius"), 12));
+        QTRY_COMPARE(store.values().value(QStringLiteral("wallpapers")).toMap(), wallpaperOf(red));
+        QCOMPARE(store.values().value(QStringLiteral("radius")).toInt(), 12);
+        // Another wallpaper of the user ends the choice: its result would
+        // undo that wallpaper.
+        const auto blue = sampleImage(dir, QStringLiteral("blue.png"), QColor(0x30, 0x40, 0xc0));
+        QVERIFY(library.chooseWallpaper(red, QString(), QStringLiteral("fill")));
+        QVERIFY(store.setValue(QStringLiteral("wallpapers"), wallpaperOf(blue)));
+        QTRY_VERIFY(!library.busy());
+        QTest::qWait(100);
+        QCOMPARE(store.values().value(QStringLiteral("wallpapers")).toMap(), wallpaperOf(blue));
+    }
+
+    // A wallpaper choice and an import run apart: a choice, or a new
+    // wallpaper of the user, does not drop the import, which still lists its
+    // image. Before, they shared one count and the import was lost.
+    void aChoiceDoesNotEndAnImport()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, dir.filePath(QStringLiteral("library")));
+        const auto green = sampleImage(dir, QStringLiteral("green.png"), QColor(0x28, 0x5e, 0x31));
+        const auto red = sampleImage(dir, QStringLiteral("red.png"), QColor(0xc0, 0x30, 0x30));
+        const auto blue = sampleImage(dir, QStringLiteral("blue.png"), QColor(0x30, 0x40, 0xc0));
+        library.importImages({QUrl::fromLocalFile(green)});
+        QVERIFY(library.chooseWallpaper(red, QString(), QStringLiteral("fill")));
+        QVERIFY(store.setValue(QStringLiteral("wallpapers"), wallpaperOf(blue)));
+        QVERIFY(library.busy());
+        QTRY_VERIFY(!library.busy());
+        QVERIFY2(library.error().isEmpty(), qPrintable(library.error()));
+        bool listed = false;
+        for (const auto& wallpaper : library.wallpapers())
+            listed |= wallpaper.toMap()
+                          .value(QStringLiteral("path"))
+                          .toString()
+                          .startsWith(dir.filePath(QStringLiteral("library/images/")));
+        QVERIFY(listed);
+        // The choice of the red image ended at the new wallpaper.
+        QTest::qWait(100);
+        QCOMPARE(store.values().value(QStringLiteral("wallpapers")).toMap(), wallpaperOf(blue));
+
+        // Revert (cancel) ends a choice, and not an import.
+        const auto copied = library.wallpapers().size();
+        const auto yellow = sampleImage(dir, QStringLiteral("yellow.png"), QColor(0xd0, 0xc0, 0x30));
+        library.importImages({QUrl::fromLocalFile(yellow)});
+        QVERIFY(library.chooseWallpaper(red, QString(), QStringLiteral("fill")));
+        library.cancel();
+        QVERIFY(library.busy());
+        QTRY_VERIFY(!library.busy());
+        QCOMPARE(library.wallpapers().size(), copied + 1);
+        QTest::qWait(100);
+        QCOMPARE(store.values().value(QStringLiteral("wallpapers")).toMap(), wallpaperOf(blue));
+    }
+
     // The wallpaper palette comes from matugen, in the scheme type that the
     // setting names. "auto" chooses it from the colorfulness of the picture.
     void wallpaperPaletteRunsMatugenInTheChosenType()
@@ -763,13 +859,15 @@ private Q_SLOTS:
                                            {QStringLiteral("luminance"), 0.5}}));
         QVERIFY(library.busy());
         QTRY_COMPARE(store.primaryWallpaper(), image);
-        // A change of the user ends it.
+        // A new wallpaper of the user ends it. A change of another setting
+        // does not (aChoiceLandsAfterAChangeOfAnotherSetting).
         const auto second = sampleImage(dir, QStringLiteral("b.png"), QColor(0x30, 0x60, 0xe0));
+        const auto third = sampleImage(dir, QStringLiteral("c.png"), QColor(0x30, 0xc0, 0x60));
         library.chooseWallpaper(second, QString(), QStringLiteral("fill"));
-        QVERIFY(store.setValue(QStringLiteral("radius"), 12));
+        QVERIFY(store.setValue(QStringLiteral("wallpapers"), wallpaperOf(third)));
         QVERIFY(!library.busy());
         QTest::qWait(150);
-        QCOMPARE(store.primaryWallpaper(), image);
+        QCOMPARE(store.primaryWallpaper(), third);
     }
     // A scheme that the store cannot write (a full disk, a read-only folder)
     // runs again on the next change. Only a result that is not valid keeps
