@@ -99,8 +99,8 @@ public:
 
     // The apps of the start page, which is the list with no query and no
     // filter. The page has these results of the "apps" provider in this order,
-    // and then the other providers that list on an empty query. Without a call
-    // the page has every result.
+    // and then the results of the "windows" provider. Without a call the page
+    // has every result.
     void setPinnedApps(const QStringList& ids);
 
     [[nodiscard]] QVariantList providers() const;

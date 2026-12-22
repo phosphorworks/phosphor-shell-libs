@@ -240,9 +240,12 @@ void TestLauncherModel::theStartPageHasThePinnedApps()
     apps->rows = {FakeProvider::row(QStringLiteral("a1"), -100), FakeProvider::row(QStringLiteral("a2"), -100),
                   FakeProvider::row(QStringLiteral("a3"), -100)};
     windows->rows = {FakeProvider::row(QStringLiteral("w1"), 0)};
+    auto* clips = new FakeProvider(QStringLiteral("clipboard"), true, &model);
+    clips->rows = {FakeProvider::row(QStringLiteral("clip"), 0)};
     model.addProvider(apps);
     model.addProvider(windows);
-    QCOMPARE(model.rowCount(), 4);
+    model.addProvider(clips);
+    QCOMPARE(model.rowCount(), 5);
 
     const QString first = apps->rows.at(2).id;
     const QString second = apps->rows.at(0).id;
@@ -251,9 +254,11 @@ void TestLauncherModel::theStartPageHasThePinnedApps()
     // The apps filter lists every app, and a query finds every app.
     model.setProviderFilter(QStringLiteral("apps"));
     QCOMPARE(model.rowCount(), 3);
+    model.setProviderFilter(QStringLiteral("clipboard"));
+    QCOMPARE(titles(model), QStringList{QStringLiteral("clip")});
     model.setProviderFilter(QString());
     model.setQuery(QStringLiteral("a"));
-    QCOMPARE(model.rowCount(), 4);
+    QCOMPARE(model.rowCount(), 5);
     model.setQuery(QString());
     model.setPinnedApps({});
     QCOMPARE(titles(model), QStringList{QStringLiteral("w1")});

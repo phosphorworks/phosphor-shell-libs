@@ -371,9 +371,13 @@ void LauncherModel::rebuild(bool force, bool forceProvidersChanged)
         }
 
         const bool effectiveFilterEmpty = filterCleared || m_providerFilter.isEmpty();
-        // The start page has the pinned apps first. The provider has every app,
-        // so that the apps filter lists them all.
+        // The start page has the pinned apps and then the windows. The provider
+        // gives every app to the apps filter.
         if (emptyQuery && effectiveFilterEmpty && m_pinnedApps) {
+            std::erase_if(groups, [&staged](const Group& group) {
+                const QString& id = staged[group.newProviderIndex].id;
+                return id != QLatin1String("apps") && id != QLatin1String("windows");
+            });
             const auto apps = std::find_if(groups.begin(), groups.end(), [&staged](const Group& group) {
                 return staged[group.newProviderIndex].id == QLatin1String("apps");
             });
