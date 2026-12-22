@@ -351,6 +351,21 @@ TestCase {
         compare(t.launcher.stageHome, false);
     }
 
+    function test_the_home_page_does_not_lay_out_twice() {
+        failOnWarning(/recursive rearrange/);
+        const catalog = createTemporaryObject(fakeCatalog, testCase);
+        const map = createTemporaryObject(fakeWorkspace, testCase);
+        const t = makeLauncher();
+        t.launcher.wide = true;
+        t.launcher.catalog = catalog;
+        t.launcher.map = map;
+        tryCompare(t.launcher, "stageHome", true);
+        for (const width of [640, 900, 520]) {
+            t.launcher.width = width;
+            waitForRendering(t.launcher);
+        }
+    }
+
     Component {
         id: fakeEmojiProvider
 
@@ -591,6 +606,29 @@ TestCase {
         compare(t.results.activations.length, 1, "inline emoji row activated");
         compare(t.results.activations[0].row, 2, "activated the inline emoji row");
         compare(activated.count, 1, "surface closes after inline activation");
+    }
+
+    function test_the_name_of_an_emoji_uses_the_free_width() {
+        const t = makeLauncher();
+        t.results.append({
+            "title": "Firecracker",
+            "subtitle": ":firecracker:",
+            "iconName": "🧨",
+            "providerId": "emoji",
+            "providerName": "Emoji",
+            "providerIcon": "face-smile",
+            "resultId": ":firecracker:",
+            "primaryActionLabel": "Copy",
+            "alternateActionLabel": "",
+            "hasAlternateAction": false,
+            "score": 114
+        });
+        const list = findChild(t.launcher, "resultList");
+        tryVerify(() => list.itemAtIndex(2) !== null);
+        waitForRendering(t.launcher);
+        const name = findChild(list.itemAtIndex(2), "emojiName");
+        verify(name.width > 0);
+        verify(!name.truncated, "the name is " + name.width + " px wide and needs " + name.implicitWidth);
     }
 
     function test_emoji_recent_copy_keeps_selection_pinned() {

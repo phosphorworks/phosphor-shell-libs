@@ -65,6 +65,7 @@ set(phosphorshelllauncher_public_HDRS
     include/PhosphorShellLauncher/DesktopEntry.h
     include/PhosphorShellLauncher/LauncherModel.h
     # The built-in ILauncherProvider implementations.
+    include/PhosphorShellLauncher/ActionsProvider.h
     include/PhosphorShellLauncher/AppsProvider.h
     include/PhosphorShellLauncher/CalculatorProvider.h
     include/PhosphorShellLauncher/CommandProvider.h
@@ -80,6 +81,7 @@ set(phosphorshelllauncher_SRCS
     src/fuzzyinternal_p.h
     src/desktopentry.cpp
     src/launchermodel.cpp
+    src/actionsprovider.cpp
     src/appsprovider.cpp
     src/calculatorprovider.cpp
     src/commandprovider.cpp

@@ -324,9 +324,10 @@ FocusScope {
             Layout.topMargin: 24
             spacing: 32
             ColumnLayout {
-                Layout.fillWidth: false
+                Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                Layout.preferredWidth: (homeColumns.width - 32) * 0.6
+                Layout.preferredWidth: 1
+                Layout.horizontalStretchFactor: 3
                 Layout.alignment: Qt.AlignTop
                 spacing: 16
                 Eyebrow {
@@ -426,7 +427,9 @@ FocusScope {
             }
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 Layout.preferredWidth: 1
+                Layout.horizontalStretchFactor: 2
                 Layout.leftMargin: -6
                 spacing: 16
                 Eyebrow {
