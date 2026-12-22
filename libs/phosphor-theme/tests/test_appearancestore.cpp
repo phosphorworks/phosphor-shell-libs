@@ -2619,11 +2619,12 @@ private Q_SLOTS:
         AppearanceStore store(path);
         QCOMPARE(store.values().value(QStringLiteral("lockMedia")).toBool(), false);
         QCOMPARE(store.values().value(QStringLiteral("lockNotifications")).toBool(), true);
-        QVERIFY(store.setValue(QStringLiteral("lockLayout"), QStringLiteral("centered")));
+        QCOMPARE(store.values().value(QStringLiteral("lockLayout")).toString(), QStringLiteral("centered"));
+        QVERIFY(store.setValue(QStringLiteral("lockLayout"), QStringLiteral("split")));
         QVERIFY(store.setValue(QStringLiteral("lockMedia"), true));
         QVERIFY(store.setValue(QStringLiteral("lockNotifications"), false));
         QVERIFY(store.applyPreset(QStringLiteral("paper")));
-        QCOMPARE(store.values().value(QStringLiteral("lockLayout")).toString(), QStringLiteral("centered"));
+        QCOMPARE(store.values().value(QStringLiteral("lockLayout")).toString(), QStringLiteral("split"));
         QCOMPARE(store.values().value(QStringLiteral("lockMedia")).toBool(), true);
         QCOMPARE(store.values().value(QStringLiteral("lockNotifications")).toBool(), false);
         AppearanceStore restored(path);
