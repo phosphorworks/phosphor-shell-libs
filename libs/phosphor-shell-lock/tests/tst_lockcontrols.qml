@@ -94,13 +94,17 @@ TestCase {
         });
         mouseClick(findChild(power, "lockPowerButton"));
         verify(power.open);
+        verify(waitForRendering(power));
         mouseClick(findChild(power, "lockAction-reboot"));
+        verify(waitForRendering(power));
         compare(session.reboots, 0);
         mouseClick(findChild(power, "lockPowerCancel"));
         verify(!power.open);
         compare(session.reboots, 0);
         mouseClick(findChild(power, "lockPowerButton"));
+        verify(waitForRendering(power));
         mouseClick(findChild(power, "lockAction-reboot"));
+        verify(waitForRendering(power));
         session.canReboot = 2;
         mouseClick(findChild(power, "lockPowerConfirm"));
         compare(session.reboots, 0);
@@ -109,6 +113,7 @@ TestCase {
         compare(session.reboots, 1);
         verify(!power.open);
         mouseClick(findChild(power, "lockPowerButton"));
+        verify(waitForRendering(power));
         mouseClick(findChild(power, "lockAction-suspend"));
         compare(session.sleeps, 1);
         compare(session.shutdowns, 0);
@@ -127,7 +132,7 @@ TestCase {
             verify(!findChild(power, "lockAction-hibernate").visible, "the answer is " + answer);
         }
         session.canHibernate = 1;
-        waitForPolish(power);
+        verify(waitForRendering(power));
         mouseClick(findChild(power, "lockAction-hibernate"));
         compare(session.hibernations, 1);
         compare(session.sleeps, 0);
