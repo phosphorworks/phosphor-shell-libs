@@ -64,6 +64,13 @@ public:
     {
         return m_error;
     }
+    // True while the last read of the file failed: the values are the
+    // defaults, and no write replaces the file of the user. A change loads
+    // the file again when it is readable again.
+    bool unreadable() const
+    {
+        return m_unreadable;
+    }
     QString notice() const;
     // The file the process-wide instance create() returns reads and writes,
     // such as `<config>/<app>/appearance.json`. Set it once at startup,
@@ -160,6 +167,9 @@ Q_SIGNALS:
 
 private:
     explicit AppearanceStore(QObject* parent = nullptr);
+    // Carries the wallpaper palette and traits that came for the saved
+    // wallpaper during a preview into the saved values.
+    void keepDerivedForSaved();
     static QVariantMap presetValues(const QString& preset);
     // Reads a settings document into `result` with sanitize(). False when
     // the document is not a settings document.
@@ -205,6 +215,8 @@ private:
     QString m_primaryWallpaper;
     bool m_surfaceTintApplies = false;
     bool m_editing = false;
+    // keepDerivedForSaved() carried a value that the file does not hold.
+    bool m_derivedUnwritten = false;
     // The file exists but is not a settings document: it is not overwritten.
     bool m_unreadable = false;
     // The keys that took their defaults at load, and the bytes of that file

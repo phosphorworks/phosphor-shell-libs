@@ -63,6 +63,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   back button of `DetailPanel` shows its focus with a ring outside it.
 - phosphor-shell-control-center, phosphor-shell-dashboard: the header buttons of the control center and the controls
   of the stage inspector show their whole rings, and keep their places.
+- phosphor-theme: a library palette needs only a surface and a primary color. The roles that it leaves out come from
+  the ones that it has, and its text keeps its contrast. `AppearanceStore::applyPreview()` fails with an error outside
+  a preview. The wallpaper palette and traits that come for the saved wallpaper during a preview stay after it, also
+  in the file. `AppearanceStore::unreadable()` tells when the last read of the file failed, and
+  `ShellPalette::fromSettings(settings, roles)` takes roles that the caller computed.
 - phosphor-theme: `AppearanceStore.contrast()` and `isLightGround()` give the checks of `ShellPalette` to QML.
 - phosphor-shell-picker: `AppearanceLibrary.notice` names the saved looks that were left out and the looks whose
   values were reset, and the copy of the file. The Appearance workspace shows the notices on their own line.

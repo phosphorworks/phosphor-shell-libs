@@ -88,6 +88,63 @@ private Q_SLOTS:
         QVERIFY(!store.setLibraryPalette(QStringLiteral("Phosphor"), tooMany));
         QCOMPARE(store.values(), saved);
     }
+    // A library palette needs only a surface and a primary color. The shell
+    // still gets a valid color for each field, in both modes, and its text
+    // keeps 4.5:1 on the surface.
+    void aLibraryPaletteWithFewColorsGivesEveryColor()
+    {
+        // Dark, light, and two mid-grays near the point where white text
+        // stops to pass.
+        for (const QString& surface : {QStringLiteral("#202028"), QStringLiteral("#f4f1ec"), QStringLiteral("#808080"),
+                                       QStringLiteral("#a0a0a0")}) {
+            const QVariantMap settings{
+                {QStringLiteral("palette"), QStringLiteral("library")},
+                {QStringLiteral("libraryPalette"),
+                 QVariantMap{{QStringLiteral("surface"), surface},
+                             {QStringLiteral("primary"), QStringLiteral("#ff6633")}}},
+            };
+            const auto palette = PhosphorTheme::ShellPalette::fromSettings(settings);
+            for (const QColor& color : {palette.surface, palette.card, palette.recess, palette.text, palette.muted,
+                                        palette.outline, palette.accent}) {
+                QVERIFY2(color.isValid(), qPrintable(surface));
+            }
+            for (const QColor& ground : {palette.surface, palette.card, palette.recess}) {
+                QVERIFY2(PhosphorTheme::ShellPalette::contrast(palette.text, ground) >= 4.5, qPrintable(surface));
+                QVERIFY2(PhosphorTheme::ShellPalette::contrast(palette.muted, ground) >= 4.5, qPrintable(surface));
+            }
+            QVERIFY(palette.card != palette.surface);
+            // The surface of the shell is the surface of the palette.
+            QCOMPARE(palette.surface, QColor(surface));
+            const auto roles = PhosphorTheme::ShellPalette::roles(settings);
+            for (const char* name :
+                 {"on_surface", "on_surface_variant", "on_background", "on_primary", "outline", "surface_container",
+                  "surface_container_high", "surface_container_highest", "surface_variant", "surface_bright"}) {
+                QVERIFY2(roles.value(QString::fromLatin1(name)).value<QColor>().isValid(), name);
+            }
+            // The two text roles agree.
+            QCOMPARE(roles.value(QStringLiteral("on_background")), roles.value(QStringLiteral("on_surface")));
+            const QColor primary(QStringLiteral("#ff6633"));
+            const QColor onPrimary = roles.value(QStringLiteral("on_primary")).value<QColor>();
+            // The text on the primary is the better of the surface and the
+            // readable text.
+            const QColor onSurface = roles.value(QStringLiteral("on_surface")).value<QColor>();
+            QVERIFY2(PhosphorTheme::ShellPalette::contrast(onPrimary, primary)
+                         >= std::max(PhosphorTheme::ShellPalette::contrast(palette.surface, primary),
+                                     PhosphorTheme::ShellPalette::contrast(onSurface, primary)),
+                     qPrintable(surface));
+        }
+        // A text color that already passes stays as the user wrote it.
+        const QVariantMap written{
+            {QStringLiteral("palette"), QStringLiteral("library")},
+            {QStringLiteral("libraryPalette"),
+             QVariantMap{{QStringLiteral("surface"), QStringLiteral("#ffffff")},
+                         {QStringLiteral("primary"), QStringLiteral("#3355aa")},
+                         {QStringLiteral("on_surface"), QStringLiteral("#444444")}}},
+        };
+        QCOMPARE(PhosphorTheme::ShellPalette::roles(written).value(QStringLiteral("on_surface")).value<QColor>(),
+                 QColor(QStringLiteral("#444444")));
+    }
+
     void libraryPalettePreviewsPersistsAndValidates()
     {
         QTemporaryDir dir;
@@ -1116,6 +1173,97 @@ private Q_SLOTS:
         store.endPreview();
         // A cross-process reader cleans the file the same way.
         QCOMPARE(AppearanceStore::effectiveValues(path).value(QStringLiteral("gap")).toInt(), 14);
+    }
+    // A file name with the characters of a glob: the copies still count up
+    // and the oldest go.
+    void theCopiesOfAFileWithAGlobInItsNameCountAndGo()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("look[1].json"));
+        QStringList made;
+        for (int i = 0; i < 5; ++i) {
+            made.append(AppearanceStore::keepCopy(path, QByteArray::number(i)));
+            QVERIFY(QFile::exists(made.last()));
+        }
+        // Each copy has its own name, and the three newest stay.
+        QCOMPARE(QSet<QString>(made.cbegin(), made.cend()).size(), 5);
+        const QStringList left = QDir(dir.path()).entryList({QStringLiteral("*.bak")}, QDir::Files);
+        QCOMPARE(left.size(), 3);
+        for (int i = 2; i < 5; ++i)
+            QVERIFY2(QFile::exists(made.at(i)), qPrintable(made.at(i)));
+    }
+    // Apply outside a preview fails with an error: it writes no file and
+    // leaves the notice.
+    void applyOutsideAPreviewFails()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        writeFile(path, R"({"version":1,"settings":{"radius":20,"edge":"botom"}})");
+        AppearanceStore store(path);
+        const QString notice = store.notice();
+        QVERIFY(!notice.isEmpty());
+        QVERIFY(!store.applyPreview());
+        QVERIFY(!store.error().isEmpty());
+        QCOMPARE(store.notice(), notice);
+        QVERIFY(QDir(dir.path()).entryList({QStringLiteral("*.bak")}, QDir::Files).isEmpty());
+    }
+    // The end of a preview that writes the carried values keeps the copy of
+    // a cleaned load, and the notice names it at once.
+    void theEndOfAPreviewThatWritesShowsTheCopy()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        const QString wallpaper = dir.filePath(QStringLiteral("w.png"));
+        writeFile(
+            path,
+            QStringLiteral(R"({"version":1,"settings":{"edge":"botom","wallpapers":{"":{"path":"%1","fit":"fill"}}}})")
+                .arg(wallpaper)
+                .toUtf8());
+        AppearanceStore store(path);
+        QSignalSpy notice(&store, &AppearanceStore::noticeChanged);
+        QVERIFY(store.beginPreview());
+        QVERIFY(store.setValue(QStringLiteral("wallpaperTraits"),
+                               QVariantMap{{QStringLiteral("path"), wallpaper}, {QStringLiteral("luminance"), 0.25}}));
+        store.endPreview();
+        const auto copies = QDir(dir.path()).entryList({QStringLiteral("appearance.json.*.bak")});
+        QCOMPARE(copies.size(), 1);
+        QCOMPARE(notice.count(), 1);
+        QVERIFY2(store.notice().contains(dir.filePath(copies.first())), qPrintable(store.notice()));
+    }
+    // The palette and the traits that came for the saved wallpaper while a
+    // preview was open stay when the preview ends or reverts.
+    void theDerivedValuesOfTheSavedWallpaperStayAfterThePreview()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        const QString wallpaper = dir.filePath(QStringLiteral("w.png"));
+        QVERIFY(store.setValue(QStringLiteral("wallpapers"),
+                               QVariantMap{{QString(),
+                                            QVariantMap{{QStringLiteral("path"), wallpaper},
+                                                        {QStringLiteral("fit"), QStringLiteral("fill")}}}}));
+        const QVariantMap traits{{QStringLiteral("path"), wallpaper}, {QStringLiteral("luminance"), 0.25}};
+        for (const bool revert : {false, true}) {
+            QVERIFY(store.setValue(QStringLiteral("wallpaperTraits"), QVariantMap{}));
+            QVERIFY(store.beginPreview());
+            QVERIFY(store.setValue(QStringLiteral("wallpaperTraits"), traits));
+            if (revert)
+                store.revertPreview();
+            else
+                store.endPreview();
+            QCOMPARE(store.values().value(QStringLiteral("wallpaperTraits")).toMap(), traits);
+            store.endPreview();
+            // The file holds them too, so the next start does not do the
+            // work again.
+            const AppearanceStore next(dir.filePath(QStringLiteral("appearance.json")));
+            QCOMPARE(next.values().value(QStringLiteral("wallpaperTraits")).toMap(), traits);
+        }
+        // Traits of another wallpaper go with the preview.
+        QVERIFY(store.beginPreview());
+        QVERIFY(store.setValue(QStringLiteral("wallpaperTraits"),
+                               QVariantMap{{QStringLiteral("path"), dir.filePath(QStringLiteral("other.png"))},
+                                           {QStringLiteral("luminance"), 0.5}}));
+        store.endPreview();
+        QCOMPARE(store.values().value(QStringLiteral("wallpaperTraits")).toMap(), traits);
     }
     // In the Appearance window the first write is an apply. The notice then
     // names the copy, and the next apply clears it.

@@ -385,6 +385,39 @@ private Q_SLOTS:
         QTest::qWait(100);
         QCOMPARE(store.values(), initial);
     }
+    // The first wallpaper is no change of the user. While the store could not
+    // read its file, the library does not write it, and the user gets no
+    // message to make a change again.
+    void theFirstWallpaperWaitsWhileTheFileIsUnreadable()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("appearance.json"));
+        writeFile(path, "{ not json");
+        AppearanceStore store(path);
+        const QString unreadable = store.error();
+        QVERIFY(!unreadable.isEmpty());
+        // The user fixes the file, and then the picker opens.
+        writeFile(path, R"({"version":1,"settings":{"radius":30}})");
+        AppearanceLibrary library(&store, dir.filePath(QStringLiteral("library")));
+        library.rescan();
+        QVERIFY(!library.wallpapers().isEmpty());
+        QCOMPARE(store.error(), unreadable);
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray(R"({"version":1,"settings":{"radius":30}})"));
+    }
+    // An error of another kind, such as a bad image, is no reason to wait:
+    // the values are the values of the file.
+    void theFirstWallpaperComesAfterAnotherError()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        QVERIFY(!store.setWallpaper(dir.filePath(QStringLiteral("missing.png")), QString(), QStringLiteral("fill")));
+        QVERIFY(!store.error().isEmpty());
+        AppearanceLibrary library(&store, dir.filePath(QStringLiteral("library")));
+        library.rescan();
+        QVERIFY(!store.values().value(QStringLiteral("wallpapers")).toMap().isEmpty());
+    }
     void importedImageIsDurableAndMalformedImagesAreRejected()
     {
         QTemporaryDir dir;
@@ -523,7 +556,7 @@ private Q_SLOTS:
     }
 
     // The wallpaper palette comes from matugen, in the scheme type that the
-    // setting names; "auto" chooses it from the colorfulness of the picture.
+    // setting names. "auto" chooses it from the colorfulness of the picture.
     void wallpaperPaletteRunsMatugenInTheChosenType()
     {
         QTemporaryDir dir;
@@ -541,7 +574,7 @@ private Q_SLOTS:
                                QVariantMap{{QString(),
                                             QVariantMap{{QStringLiteral("path"), image},
                                                         {QStringLiteral("fit"), QStringLiteral("fill")}}}}));
-        // The traits are measured for every palette; matugen runs only for the
+        // The traits are measured for every palette. matugen runs only for the
         // wallpaper palette.
         QTRY_VERIFY(store.backdropLuminance() >= 0);
         QVERIFY(std::abs(store.backdropLuminance() - 0.103) < 0.01);
