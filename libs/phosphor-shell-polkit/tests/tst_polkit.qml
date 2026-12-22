@@ -296,6 +296,18 @@ Item {
             tryCompare(s.item, "password", "");
             tryCompare(field, "echoMode", TextInput.Password);
         }
+        function test_aPromptThatIsNoPasswordStaysOnTheScreen() {
+            const s = scene();
+            verify(!child(s.item, "polkitPromptText").visible);
+            const question = "Challenge 493 201 776, enter the response from your token";
+            s.agent.issuePrompt(question + ":", true);
+            const text = child(s.item, "polkitPromptText");
+            tryCompare(text, "visible", true);
+            compare(text.text, question);
+            s.item.password = "1";
+            verify(text.visible);
+            verify(!text.truncated);
+        }
         function test_repeatedPamPromptClearsSecretAndReveal() {
             const s = scene();
             const field = focusField(s.item);
@@ -496,6 +508,7 @@ Item {
             verify(submitY >= 0 && submitY + submit.height <= s.item.height);
             content.contentY = content.contentHeight - content.height;
             const oldContentHeight = content.contentHeight;
+            content.contentY = 0;
             mouseClick(child(card, "polkitDetails"));
             tryVerify(() => content.contentHeight > oldContentHeight);
             fuzzyCompare(cancel.mapToItem(s.item, 0, 0).y, cancelY, 1);

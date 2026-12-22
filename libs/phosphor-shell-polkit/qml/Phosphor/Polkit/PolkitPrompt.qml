@@ -346,6 +346,15 @@ FocusScope {
                         }
                     }
                 }
+                // A question of the module, such as a code to answer, stays on the
+                // screen while the user types. The field names a password itself.
+                AuthText {
+                    objectName: "polkitPromptText"
+                    visible: root.fieldPrompt.toLowerCase() !== "password" && root.fieldPrompt !== qsTr("Password")
+                    text: root.fieldPrompt
+                    color: Design.Theme.text
+                    Layout.fillWidth: true
+                }
                 PolkitPasswordField {
                     id: passwordField
                     Layout.fillWidth: true
