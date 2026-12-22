@@ -132,8 +132,8 @@ FocusScope {
         // Theme.depth, not opacity: a pack drops the anchor's own opacity, so
         // the material alpha lives in the color and only the transition fade
         // below rides the opacity (forwarded to the pack as surfaceOpacity).
-        // The window ground of the shell: in the dark mode it is one role
-        // lighter than its name, as Appearance.surface is.
+        // The window ground of the shell: one role higher than its name in
+        // both modes, as Appearance.surface is.
         color: Theme.depth(Appearance.light ? Theme.surface_container : Theme.surface_container_high, 0.96)
         // Fades with the rest of the pane, and NOT painted flat from the
         // instant the toplevel maps.

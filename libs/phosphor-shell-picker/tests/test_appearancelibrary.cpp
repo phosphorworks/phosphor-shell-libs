@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QQmlEngine>
 #include <QImage>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
@@ -129,6 +130,62 @@ private Q_SLOTS:
         QCOMPARE(store.values().value(QStringLiteral("palette")).toString(), QStringLiteral("library"));
         QCOMPARE(store.values().value(QStringLiteral("libraryPaletteName")).toString(), QStringLiteral("Evening"));
         QCOMPARE(store.palette().value(QStringLiteral("surface")).value<QColor>(), QColor(QStringLiteral("#181b29")));
+    }
+
+    // A look that an earlier version saved with a light library palette of
+    // format 1 moves the palette once: the look and its export hold format 2,
+    // and each light ground shows the color of format 1.
+    void aSavedLookMovesItsLightPaletteOnce()
+    {
+        QTemporaryDir dir;
+        const QString directory = dir.filePath(QStringLiteral("library"));
+        QVERIFY(QDir().mkpath(directory));
+        // moc reads raw string literals badly, so the file is built from JSON objects.
+        const QJsonObject palette{{QStringLiteral("background"), QStringLiteral("#ece6da")},
+                                  {QStringLiteral("surface"), QStringLiteral("#f5f1e8")},
+                                  {QStringLiteral("on_surface"), QStringLiteral("#2b2118")},
+                                  {QStringLiteral("primary"), QStringLiteral("#8a5a2b")}};
+        const QJsonObject saved{{QStringLiteral("id"), QStringLiteral("{8f1c2a3e-1d2b-4c5d-9e8f-0a1b2c3d4e5f}")},
+                                {QStringLiteral("name"), QStringLiteral("Paper look")},
+                                {QStringLiteral("settings"),
+                                 QJsonObject{{QStringLiteral("palette"), QStringLiteral("library")},
+                                             {QStringLiteral("material"), QStringLiteral("light")},
+                                             {QStringLiteral("libraryPaletteName"), QStringLiteral("Paper")},
+                                             {QStringLiteral("libraryPalette"), palette}}}};
+        writeFile(
+            directory + QStringLiteral("/presets.json"),
+            QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("presets"), QJsonArray{saved}}})
+                .toJson());
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, directory);
+        const auto look = library.presets().last().toMap();
+        const auto settings = look.value(QStringLiteral("settings")).toMap();
+        QCOMPARE(settings.value(QStringLiteral("libraryPaletteFormat")).toInt(), 2);
+        const auto tokens = settings.value(QStringLiteral("libraryPalette")).toMap();
+        QCOMPARE(QColor(tokens.value(QStringLiteral("surface_container")).toString()),
+                 QColor(QStringLiteral("#f5f1e8")));
+        QCOMPARE(QColor(tokens.value(QStringLiteral("surface_container_high")).toString()),
+                 QColor(QStringLiteral("#f1ece1")));
+        QCOMPARE(QColor(tokens.value(QStringLiteral("surface")).toString()), QColor(QStringLiteral("#fcfaf7")));
+        const auto id = look.value(QStringLiteral("id")).toString();
+        QVERIFY(library.previewPreset(id, false, false));
+        QCOMPARE(store.palette().value(QStringLiteral("surface")).value<QColor>(), QColor(QStringLiteral("#f5f1e8")));
+        QCOMPARE(store.palette().value(QStringLiteral("card")).value<QColor>(), QColor(QStringLiteral("#fcfaf7")));
+        // The export holds format 2, so an import does not move it again.
+        const auto exported = QUrl::fromLocalFile(dir.filePath(QStringLiteral("paper.json")));
+        QVERIFY(library.exportPreset(id, exported));
+        QVERIFY(library.inspectImport(exported));
+        QVERIFY(library.previewPreset(QStringLiteral("imported"), false, false));
+        QCOMPARE(store.values().value(QStringLiteral("libraryPalette")).toMap(), tokens);
+        // A new library on the same folder reads the same look.
+        AppearanceLibrary reloaded(&store, directory);
+        QCOMPARE(reloaded.presets()
+                     .last()
+                     .toMap()
+                     .value(QStringLiteral("settings"))
+                     .toMap()
+                     .value(QStringLiteral("libraryPalette")),
+                 QVariant(tokens));
     }
 
     void statusPreferencesTravelOnlyWithTheBarPreset()

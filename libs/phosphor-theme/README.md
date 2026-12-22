@@ -89,6 +89,17 @@ for each mode, so that each ground in front is lighter. It makes the focus from 
 are. When a palette has no stops, `ShellPalette::withSpectrum()` makes them from `primary`, `secondary`,
 `tertiary` and `source_color`.
 
+In both modes each ground reads the role one step higher than its name. In the light mode the desktop is
+`surface_dim`, the sidebar `surface_container_high`, the window `surface_container`, the card `surface`, the field
+`surface_container_highest`. Phosphor.Design shows the track as `surface_variant`, or as `surface_dim` when
+`surface_variant` is almost the color of the field.
+
+A library palette has a format. Format 2 (`ShellPalette::LibraryPaletteFormat`) has the light grounds above. The
+setting `libraryPaletteFormat` gives the format of `libraryPalette`, and a palette file gives it in a top-level
+`"format"` key. A palette without the key is format 1. `ShellPalette::migrateLightLadder()` moves its light grounds
+to the roles of format 2, with the same colors, when the store or the picker reads it. A palette file of another
+program must add `"format": 2`, or the picker moves its light grounds.
+
 `Theme.dark` of Phosphor.Design follows the `dark` key, so that a mid-gray ground keeps the role names of its mode.
 `AppearanceStore.light` is the opposite of the key. The map changes, and `rolesChanged` comes, only when a role
 changes. The roles of matugen count only for the wallpaper (`primaryWallpaper`) and the scheme setting that made

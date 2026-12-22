@@ -49,6 +49,21 @@ struct PHOSPHORTHEME_EXPORT ShellPalette
     // secondary, tertiary and source_color, readable on its grounds. The
     // spectrum of a palette is a part of the palette.
     static QVariantMap withSpectrum(const QVariantMap& tokens);
+    // The format of a library palette. Format 2 reads the light grounds one
+    // step higher: the window is surface_container, the sidebar
+    // surface_container_high, the card surface and the field
+    // surface_container_highest.
+    static constexpr int LibraryPaletteFormat = 2;
+    // True when `format` (a stored setting or the "format" of a palette file)
+    // is a number of the current format or later. A missing or other value is
+    // format 1.
+    static bool isCurrentLibraryFormat(const QVariant& format);
+    // A light palette of format 1 rewritten as format 2: each ground keeps
+    // the color that it showed, and so do the text roles that format 1 made
+    // from them. A dark palette stays as it is. The result has at most
+    // MaxPaletteTokens tokens. It is not idempotent: call it only for a
+    // palette of format 1.
+    [[nodiscard]] static QVariantMap migrateLightLadder(QVariantMap tokens);
     QVariantMap toVariant() const;
     QColor windowColor(int index) const;
 };

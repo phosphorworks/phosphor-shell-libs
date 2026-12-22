@@ -9,6 +9,7 @@
 
 #include <PhosphorTheme/IThemeService.h>
 #include <PhosphorTheme/PaletteStore.h>
+#include <PhosphorTheme/ShellPalette.h>
 
 #include <QColor>
 #include <QDir>
@@ -100,14 +101,19 @@ QVariantMap ThemePresets::lightPalette()
     static const QVariantMap kLightPalette = buildPalette({
         {TokenNames::Background, "#F6F9FF"},
         {TokenNames::OnBackground, "#0B1730"},
-        {TokenNames::Surface, "#EEF3FF"},
+        // Format 2: the desktop is surface_dim, the sidebar
+        // surface_container_high, the window surface_container, the card
+        // surface, the field surface_container_highest and the track
+        // surface_variant. Each ground keeps the color that it had in
+        // format 1.
+        {TokenNames::Surface, "#FFFFFF"},
         {TokenNames::SurfaceDim, "#CBD5F0"},
         {TokenNames::SurfaceBright, "#FFFFFF"},
         {TokenNames::SurfaceContainerLowest, "#FFFFFF"},
-        {TokenNames::SurfaceContainerLow, "#F2F6FF"},
-        {TokenNames::SurfaceContainer, "#E8EEFF"},
-        {TokenNames::SurfaceContainerHigh, "#DCE5FB"},
-        {TokenNames::SurfaceContainerHighest, "#D0DAF4"},
+        {TokenNames::SurfaceContainerLow, "#F7F9FF"},
+        {TokenNames::SurfaceContainer, "#EEF3FF"},
+        {TokenNames::SurfaceContainerHigh, "#F2F6FF"},
+        {TokenNames::SurfaceContainerHighest, "#E8EEFF"},
         {TokenNames::SurfaceVariant, "#CBD5F0"},
         {TokenNames::OnSurface, "#0B1730"},
         {TokenNames::OnSurfaceVariant, "#475569"},
@@ -251,6 +257,10 @@ QVariantMap ThemePresets::readPaletteFile(const QString& path)
         return {};
     }
     QJsonObject object = doc.object();
+    // A file without a number "format" of 2 or more has the light grounds of
+    // format 1. The migration keeps the palette within MaxPaletteTokens.
+    const bool format1 =
+        !PhosphorTheme::ShellPalette::isCurrentLibraryFormat(object.value(QLatin1String("format")).toVariant());
     if (object.contains(QLatin1String("tokens"))) {
         if (!object.value(QLatin1String("tokens")).isObject()) {
             return {};
@@ -273,7 +283,7 @@ QVariantMap ThemePresets::readPaletteFile(const QString& path)
         || !tokens.contains(kPrimaryKey)) {
         return {};
     }
-    return tokens;
+    return format1 ? PhosphorTheme::ShellPalette::migrateLightLadder(tokens) : tokens;
 }
 
 void ThemePresets::rescan()

@@ -259,6 +259,8 @@ private Q_SLOTS:
         const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
         const QJsonObject tokens = root.value(QLatin1String("tokens")).toObject();
         QCOMPARE(tokens.value(QLatin1String(TokenNames::Primary)).toString(), QStringLiteral("#abcdef"));
+        // The roles of matugen have the light grounds of the current format.
+        QCOMPARE(root.value(QLatin1String("format")).toInt(), 2);
         // The written file round-trips through the store's own loader.
         PaletteStore reader;
         QVERIFY(reader.loadFromFile(path));

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+#include <PhosphorTheme/IThemeService.h>
 #include <PhosphorTheme/ShellPalette.h>
 #include <PhosphorTheme/WallpaperScheme.h>
 
@@ -122,15 +123,21 @@ QVariantMap rolesFromBase(const Base& b, bool light)
     const QColor white(Qt::white);
     QVariantMap r;
     if (light) {
+        // Each ground of the light mode keeps its color at the role that
+        // Theme reads for it now: the window is surface_container, the
+        // sidebar surface_container_high, the card surface and the field
+        // surface_container_highest. The desktop is surface_dim and the
+        // track surface_variant.
+        const QColor card = blend(b.surface, white, 0.65);
         r[QStringLiteral("surface_dim")] = b.recess;
-        r[QStringLiteral("surface_container_low")] = blend(b.recess, b.surface, 0.5);
-        r[QStringLiteral("surface")] = b.surface;
+        r[QStringLiteral("surface_container_high")] = blend(b.recess, b.surface, 0.5);
+        r[QStringLiteral("surface_container")] = b.surface;
         r[QStringLiteral("background")] = b.surface;
-        r[QStringLiteral("surface_bright")] = b.surface;
-        r[QStringLiteral("surface_container_lowest")] = blend(b.surface, white, 0.65);
-        r[QStringLiteral("surface_container")] = blend(b.surface, b.text, 0.05);
-        r[QStringLiteral("surface_container_high")] = blend(b.surface, b.text, 0.08);
-        r[QStringLiteral("surface_container_highest")] = blend(b.surface, b.text, 0.11);
+        r[QStringLiteral("surface")] = card;
+        r[QStringLiteral("surface_bright")] = card;
+        r[QStringLiteral("surface_container_low")] = blend(b.surface, card, 0.5);
+        r[QStringLiteral("surface_container_lowest")] = blend(card, white, 0.5);
+        r[QStringLiteral("surface_container_highest")] = blend(b.surface, b.text, 0.05);
         r[QStringLiteral("surface_variant")] = blend(b.surface, b.text, 0.14);
     } else {
         // Each ground of the dark mode reads the role one step lighter
@@ -187,6 +194,23 @@ QColor firstRole(const QVariantMap& roles, std::initializer_list<const char*> na
     return {};
 }
 
+// `color` when it has 4.5:1 on each of the three grounds (window, card and
+// recess). Else it moves toward black or white, whichever passes on all three.
+QColor readableOnGrounds(const QColor& color, const std::array<QColor, 3>& grounds)
+{
+    const bool passes = std::all_of(grounds.cbegin(), grounds.cend(), [&color](const QColor& ground) {
+        return ShellPalette::contrast(color, ground) >= 4.5;
+    });
+    if (passes) {
+        return color;
+    }
+    const double lum[3]{luminance(grounds[0]), luminance(grounds[1]), luminance(grounds[2])};
+    const double darkest = std::min({lum[0], lum[1], lum[2]});
+    const double lightest = std::max({lum[0], lum[1], lum[2]});
+    const bool darkText = (darkest + 0.05) / 0.05 >= 1.05 / (lightest + 0.05);
+    return readableColor(color, lum, darkText);
+}
+
 // The roles that a library palette can leave out, made from the roles that
 // it has. A palette needs only a surface and a primary color. The shell and
 // Theme then read the same complete set of roles, and the text keeps its
@@ -216,9 +240,14 @@ void completeLibraryRoles(QVariantMap& r)
     // the surface of the palette, as the user wrote it.
     const QColor background = roleColor(r, QStringLiteral("background"));
     if (light) {
+        // Format 2: the surface is the card. The window, the sidebar, the
+        // field and the desktop are steps toward the text, and the track
+        // stands apart from the field.
         fill("surface_container", blend(surface, text, 0.05));
         fill("surface_container_high", blend(surface, text, 0.08));
         fill("surface_container_highest", blend(surface, text, 0.11));
+        fill("surface_dim", blend(surface, text, 0.14));
+        fill("surface_variant", blend(surface, text, 0.2));
         fill("surface_bright", surface);
         fill("surface_container_lowest", blend(surface, QColor(Qt::white), 0.65));
         fill("surface_container_low", blend(background, surface, 0.5));
@@ -231,26 +260,16 @@ void completeLibraryRoles(QVariantMap& r)
         fill("surface_container_lowest", blend(surface, QColor(Qt::black), 0.35));
     }
     fill("surface_variant", blend(surface, text, 0.14));
-    fill("surface_dim", light ? blend(surface, text, 0.04) : roleColor(r, QStringLiteral("background")));
+    fill("surface_dim", roleColor(r, QStringLiteral("background")));
     fill("on_surface_variant", blend(text, surface, 0.3));
     // The text of a palette stays readable on its grounds. A color that
     // already has 4.5:1 on each ground stays as the user wrote it. Else it
     // moves toward black or white, whichever passes on all three grounds.
     const ShellPalette view = ShellPalette::fromRoles(r, QStringLiteral("library"), {});
     const std::array<QColor, 3> grounds{view.surface, view.card, view.recess};
-    const double lum[3]{luminance(view.surface), luminance(view.card), luminance(view.recess)};
-    const double darkest = std::min({lum[0], lum[1], lum[2]});
-    const double lightest = std::max({lum[0], lum[1], lum[2]});
-    const bool darkText = (darkest + 0.05) / 0.05 >= 1.05 / (lightest + 0.05);
     const auto readable = [&](const char* name) {
         const QString key = QString::fromLatin1(name);
-        const QColor color = roleColor(r, key);
-        const bool passes = std::all_of(grounds.cbegin(), grounds.cend(), [&color](const QColor& ground) {
-            return ShellPalette::contrast(color, ground) >= 4.5;
-        });
-        if (!passes) {
-            r[key] = readableColor(color, lum, darkText);
-        }
+        r[key] = readableOnGrounds(roleColor(r, key), grounds);
     };
     readable("on_surface");
     readable("on_surface_variant");
@@ -293,6 +312,96 @@ QVariantMap tokenRoles(const QVariantMap& tokens, bool library = false)
 }
 
 } // namespace
+
+bool ShellPalette::isCurrentLibraryFormat(const QVariant& format)
+{
+    const auto type = format.metaType().id();
+    return (type == QMetaType::Int || type == QMetaType::LongLong || type == QMetaType::Double)
+        && format.toDouble() >= LibraryPaletteFormat;
+}
+
+QVariantMap ShellPalette::migrateLightLadder(QVariantMap r)
+{
+    const QColor surface = roleColor(r, QStringLiteral("surface"));
+    if (!surface.isValid() || !isLightGround(firstRole(r, {"background", "surface"}))) {
+        return r;
+    }
+    // The grounds of format 1, as completeLibraryRoles() of format 1 filled
+    // the roles that the palette left out.
+    const QColor text = firstRole(r, {"on_surface", "on_background"}).isValid()
+        ? firstRole(r, {"on_surface", "on_background"})
+        : QColor(0x1d, 0x1b, 0x20);
+    const QColor background = firstRole(r, {"background", "surface"});
+    const auto old = [&r](const char* name, const QColor& fallback) {
+        const QColor c = roleColor(r, QString::fromLatin1(name));
+        return c.isValid() ? c : fallback;
+    };
+    const QColor sidebar = old("surface_container_low", blend(background, surface, 0.5));
+    const QColor card = old("surface_container_lowest", blend(surface, QColor(Qt::white), 0.65));
+    const QColor field = old("surface_container", blend(surface, text, 0.05));
+    const QColor desktop = old("surface_dim", blend(surface, text, 0.04));
+    const QColor track = old("surface_variant", blend(surface, text, 0.14));
+    const auto keep = [&r](const char* name, const QColor& color) {
+        const QString key = QString::fromLatin1(name);
+        if (!roleColor(r, key).isValid()) {
+            r[key] = color;
+        }
+    };
+    // The roles that format 1 made from the surface keep the old surface. The
+    // outline and the text on the primary came from the text that format 1
+    // made readable on its window, card and desktop.
+    keep("background", surface);
+    const std::array<QColor, 3> grounds{surface, card, desktop};
+    keep("on_surface_variant", readableOnGrounds(blend(text, surface, 0.3), grounds));
+    const QColor readableText = readableOnGrounds(text, grounds);
+    keep("outline", blend(readableText, surface, 0.5));
+    const QColor primary = roleColor(r, QStringLiteral("primary"));
+    if (primary.isValid()) {
+        keep("on_primary", contrast(surface, primary) >= contrast(readableText, primary) ? surface : readableText);
+    }
+    r[QStringLiteral("surface_dim")] = desktop;
+    r[QStringLiteral("surface_variant")] = track;
+    r[QStringLiteral("surface_container_high")] = sidebar;
+    r[QStringLiteral("surface_container")] = surface;
+    r[QStringLiteral("surface")] = card;
+    r[QStringLiteral("surface_bright")] = card;
+    r[QStringLiteral("surface_container_low")] = blend(surface, card, 0.5);
+    r[QStringLiteral("surface_container_lowest")] = blend(card, QColor(Qt::white), 0.5);
+    r[QStringLiteral("surface_container_highest")] = field;
+    // The new roles can take a palette past MaxPaletteTokens. It then drops
+    // the tokens that the shell does not name (not a Material role, a status
+    // color or a brand stop), last name first.
+    if (r.size() > MaxPaletteTokens) {
+        static constexpr std::array<const char*, 14> kShellNames{TokenNames::Success,
+                                                                 TokenNames::SuccessBright,
+                                                                 TokenNames::Warning,
+                                                                 TokenNames::WarningBright,
+                                                                 TokenNames::ErrorBright,
+                                                                 TokenNames::Info,
+                                                                 TokenNames::InfoBright,
+                                                                 TokenNames::BrandStop0,
+                                                                 TokenNames::BrandStop1,
+                                                                 TokenNames::BrandStop2,
+                                                                 TokenNames::BrandStop3,
+                                                                 "danger",
+                                                                 "focus",
+                                                                 "target"};
+        const auto named = [](const QString& key) {
+            const auto is = [&key](const char* name) {
+                return key == QLatin1String(name);
+            };
+            return std::any_of(TokenNames::MaterialRoles.cbegin(), TokenNames::MaterialRoles.cend(), is)
+                || std::any_of(kShellNames.cbegin(), kShellNames.cend(), is);
+        };
+        const QStringList keys = r.keys();
+        for (auto it = keys.crbegin(); it != keys.crend() && r.size() > MaxPaletteTokens; ++it) {
+            if (!named(*it)) {
+                r.remove(*it);
+            }
+        }
+    }
+    return r;
+}
 
 bool ShellPalette::isLightGround(const QColor& ground)
 {
@@ -456,8 +565,8 @@ ShellPalette ShellPalette::fromRoles(const QVariantMap& roles, const QString& pa
         p.card = firstRole(roles, {"surface_container_highest", "surface_container_high", "surface_container"});
         p.recess = firstRole(roles, {"surface_container_low", "background", "surface"});
     } else {
-        p.surface = firstRole(roles, {"surface", "background"});
-        p.card = firstRole(roles, {"surface_container_lowest", "surface"});
+        p.surface = firstRole(roles, {"surface_container", "surface", "background"});
+        p.card = firstRole(roles, {"surface", "surface_container_lowest"});
         p.recess = firstRole(roles, {"surface_dim", "background"});
     }
     p.text = roleColor(roles, QStringLiteral("on_surface"));

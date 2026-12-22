@@ -114,6 +114,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   name: the surface is `surface_container_high`, the card `surface_container_highest` and the recess
   `surface_container_low`. The built-in palettes and the roles that a library palette leaves out move with them, so
   that their colors stay the same.
+- **Breaking:** phosphor-theme: the light grounds also read one role higher. The window is `surface_container`, the
+  sidebar `surface_container_high`, the card `surface` and the field `surface_container_highest`. The desktop stays
+  `surface_dim`. Phosphor.Design's Theme shows the track as `surface_variant`, or as `surface_dim` when
+  `surface_variant` is almost the field. The built-in light palettes move their colors to these roles, so that each
+  ground keeps its color. A library palette has a format: the new setting `libraryPaletteFormat` is 2. A settings file,
+  a preset or a saved look can hold a palette of format 1 (no key). It moves its light grounds and their text roles when
+  it loads. A palette file without `"format": 2` moves them when the picker reads it, so a palette file of another
+  program must add `"format": 2`. `RetintController` writes `"format": 2`. `phosphor-theme-cli` writes it for the roles
+  of matugen and the built-in palette, and a copy of a palette file keeps the tokens and the format of the file. In a
+  palette of format 2 the light `surface` is the card. An earlier version reports `libraryPaletteFormat` as not known,
+  keeps a copy of the file at the next change and drops the key. The palette then moves again at the next load of this
+  version. `PaletteStore` reads the roles of matugen without a format.
+- phosphor-theme: a light library palette with few colors gets a desktop and a track darker than its field
+  (`surface_dim` and `surface_variant` are 14% and 20% toward the text). Before, the desktop was lighter than the
+  window.
+- phosphor-popout, phosphor-shell-widgets: in the light mode a pane of `PaneHost` and a `PhosphorCard` show the window
+  ground, as in the dark mode. Before, they showed the color of a field.
 - phosphor-shell-control-center: the quick settings (focus, night light and the others) stand on the card, as the
   tiles do. Before, they were on the recess, darker than the drawer.
 - phosphor-shell-picker: `RetintController` no longer strips the brand stops. A palette without stops gets the

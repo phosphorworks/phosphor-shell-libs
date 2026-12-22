@@ -68,8 +68,8 @@ Item {
     // accent (M3 default) but honors an explicit surface_tint palette
     // token when present.
     //
-    // The ground is the window ground of the shell: surface_container, and in
-    // the dark mode one role lighter, as Appearance.surface is.
+    // The ground is the window ground of the shell: one role higher than its
+    // name in both modes, as Appearance.surface is.
     //
     // The binding reads the ground and Theme.surface_tint as
     // property reads (not via a Theme function), so it stays tracked and

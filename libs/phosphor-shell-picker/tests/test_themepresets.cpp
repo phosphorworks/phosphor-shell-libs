@@ -9,6 +9,7 @@
 #include <PhosphorPaths/SuiteDirectories.h>
 
 #include <PhosphorTheme/IThemeService.h>
+#include <PhosphorTheme/ShellPalette.h>
 
 #include <QColor>
 #include <QDir>
@@ -93,6 +94,71 @@ private Q_SLOTS:
         QVERIFY(light.contains(QString::fromLatin1(TokenNames::Background)));
         // The dark palette is the store's own.
         QVERIFY(ThemePresets::darkPalette().contains(QString::fromLatin1(TokenNames::BrandStop0)));
+    }
+
+    // The light grounds of the preset in format 2: the desktop surface_dim,
+    // the sidebar surface_container_high, the window surface_container, the
+    // card surface and the field surface_container_highest.
+    void lightPaletteHasTheGroundsOfFormatTwo()
+    {
+        const QVariantMap light = ThemePresets::lightPalette();
+        const auto hex = [&light](const char* role) {
+            return light.value(QString::fromLatin1(role)).value<QColor>().name();
+        };
+        QCOMPARE(hex(TokenNames::SurfaceDim), QStringLiteral("#cbd5f0"));
+        QCOMPARE(hex(TokenNames::SurfaceContainerHigh), QStringLiteral("#f2f6ff"));
+        QCOMPARE(hex(TokenNames::SurfaceContainer), QStringLiteral("#eef3ff"));
+        QCOMPARE(hex(TokenNames::Surface), QStringLiteral("#ffffff"));
+        QCOMPARE(hex(TokenNames::SurfaceContainerHighest), QStringLiteral("#e8eeff"));
+        QCOMPARE(hex(TokenNames::SurfaceVariant), QStringLiteral("#cbd5f0"));
+    }
+
+    // A palette file without a "format" of 2 or more has the light grounds of
+    // format 1: each moves to the role that the theme reads for it now. A dark
+    // file and a file of format 2 stay as they are.
+    void aPaletteFileOfFormatOneMovesItsLightGrounds()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QJsonObject light{{QStringLiteral("background"), QStringLiteral("#ece6da")},
+                                {QStringLiteral("surface"), QStringLiteral("#f5f1e8")},
+                                {QStringLiteral("surface_container_low"), QStringLiteral("#f1ece1")},
+                                {QStringLiteral("surface_container_lowest"), QStringLiteral("#fcfaf7")},
+                                {QStringLiteral("surface_container"), QStringLiteral("#ebe7de")},
+                                {QStringLiteral("surface_dim"), QStringLiteral("#ede9e0")},
+                                {QStringLiteral("surface_variant"), QStringLiteral("#d9d4cb")},
+                                {QStringLiteral("on_surface"), QStringLiteral("#2b2118")},
+                                {QStringLiteral("primary"), QStringLiteral("#8a5a2b")}};
+        const auto write = [&dir](const QString& name, const QJsonObject& root) {
+            QFile file(dir.filePath(name));
+            if (file.open(QIODevice::WriteOnly))
+                file.write(QJsonDocument(root).toJson());
+            return dir.filePath(name);
+        };
+        const auto hex = [](const QVariantMap& tokens, const char* role) {
+            return tokens.value(QString::fromLatin1(role)).value<QColor>().name();
+        };
+        for (const QJsonObject& root :
+             {light, QJsonObject{{QStringLiteral("tokens"), light}},
+              QJsonObject{{QStringLiteral("format"), 1}, {QStringLiteral("tokens"), light}}}) {
+            const QVariantMap tokens = ThemePresets::readPaletteFile(write(QStringLiteral("old.json"), root));
+            QCOMPARE(hex(tokens, "surface_dim"), QStringLiteral("#ede9e0"));
+            QCOMPARE(hex(tokens, "surface_container_high"), QStringLiteral("#f1ece1"));
+            QCOMPARE(hex(tokens, "surface_container"), QStringLiteral("#f5f1e8"));
+            QCOMPARE(hex(tokens, "surface"), QStringLiteral("#fcfaf7"));
+            QCOMPARE(hex(tokens, "surface_container_highest"), QStringLiteral("#ebe7de"));
+            QCOMPARE(hex(tokens, "surface_variant"), QStringLiteral("#d9d4cb"));
+        }
+        const QVariantMap current = ThemePresets::readPaletteFile(write(
+            QStringLiteral("new.json"), QJsonObject{{QStringLiteral("format"), 2}, {QStringLiteral("tokens"), light}}));
+        QCOMPARE(hex(current, "surface"), QStringLiteral("#f5f1e8"));
+        QCOMPARE(hex(current, "surface_container"), QStringLiteral("#ebe7de"));
+        const QJsonObject dark{{QStringLiteral("surface"), QStringLiteral("#181c20")},
+                               {QStringLiteral("surface_container"), QStringLiteral("#1c2024")},
+                               {QStringLiteral("primary"), QStringLiteral("#8ab4f8")}};
+        const QVariantMap darkTokens = ThemePresets::readPaletteFile(write(QStringLiteral("dark.json"), dark));
+        QCOMPARE(darkTokens.size(), 3);
+        QCOMPARE(hex(darkTokens, "surface"), QStringLiteral("#181c20"));
     }
 
     void builtInsSetEveryMaterialRole()

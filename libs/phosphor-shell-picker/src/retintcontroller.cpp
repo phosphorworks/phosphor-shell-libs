@@ -160,7 +160,10 @@ bool RetintController::writePalette(const QString& path, const QVariantMap& toke
         }
         tokenObject.insert(it.key(), color.name(color.alpha() == 255 ? QColor::HexRgb : QColor::HexArgb));
     }
-    const QJsonObject root{{QLatin1String("tokens"), tokenObject}};
+    // The palette store holds roles of the current format: the roles of
+    // matugen, or a tile that ThemePresets read and moved to that format.
+    const QJsonObject root{{QLatin1String("format"), PhosphorTheme::ShellPalette::LibraryPaletteFormat},
+                           {QLatin1String("tokens"), tokenObject}};
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         qCWarning(lcRetint) << "cannot open" << path << "for writing:" << file.errorString();
