@@ -23,8 +23,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   wallpaper with color (a colorfulness below 33 and a chroma of 0.035 or more), and `tonal-spot` for the others. A
   dark wallpaper with a little color is `tonal-spot`, because `content` gives it gray grounds. The tint gives each
   ground the hue of the key color and its chroma (12 to 30 in CIELAB), up to a share of the most that sRGB has, and
-  keeps the tone, so every contrast stays. A neutral or a monochrome scheme keeps its gray grounds. `WallpaperScheme`
-  has these functions, and `measure()` gives the chroma and the two percentiles.
+  keeps the tone, so every contrast stays. A neutral or a monochrome scheme keeps its gray grounds and gets a gray key
+  color. `WallpaperScheme` has these functions, and `measure()` gives the chroma and the two percentiles.
 - phosphor-theme: `MatugenRunner.type` sets the scheme type, and `schemeReady` gives both modes.
 - phosphor-theme: `Appearance.glassSurface` is the color of a translucent surface. Its lightness moves for the
   wallpaper behind it, so text keeps its contrast. The glass of the wallpaper palette has an opacity of 0.78 and lets

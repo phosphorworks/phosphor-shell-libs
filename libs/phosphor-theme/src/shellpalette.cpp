@@ -357,6 +357,20 @@ bool grayType(const QVariantMap& modes)
     const QString type = modes.value(QStringLiteral("type")).toString();
     return type == QLatin1String("neutral") || type == QLatin1String("monochrome");
 }
+// The tokens of a gray scheme with a gray key color of the same tone. The
+// key color of a gray scheme is gray too: for a picture with no color at
+// all, matugen gives its fallback blue, which would be a stop of the
+// spectrum that the picture does not have.
+QVariantMap grayKey(QVariantMap tokens)
+{
+    const auto it = tokens.find(QStringLiteral("source_color"));
+    if (it != tokens.end()) {
+        const QColor key =
+            it.value().typeId() == QMetaType::QColor ? it.value().value<QColor>() : QColor(it.value().toString());
+        it.value() = WallpaperScheme::tint(key, QStringLiteral("off"));
+    }
+    return tokens;
+}
 QVariantMap colorRoles(const QVariantMap& settings)
 {
     const QString palette = settings.value(QStringLiteral("palette")).toString();
@@ -367,15 +381,16 @@ QVariantMap colorRoles(const QVariantMap& settings)
     if (palette == QLatin1String("wallpaper")) {
         // The roles that matugen gave for the wallpaper, in the mode of the
         // material, with the surface tint of the setting. A neutral or a
-        // monochrome scheme keeps its gray grounds: the tint would only add
-        // a hue that the picture does not have. The roles count only for
+        // monochrome scheme keeps its gray grounds and gets a gray key
+        // color: the tint would only add a hue that the picture does not
+        // have. The roles count only for
         // the wallpaper that is shown and the scheme setting that made them:
         // while matugen runs for another wallpaper or setting, or when it
         // cannot, the shell uses its own ramp of the wallpaper colors.
         const auto modes = currentWallpaperModes(settings);
         const auto tokens = modes.value(light ? QStringLiteral("light") : QStringLiteral("dark")).toMap();
         if (!tokens.isEmpty()) {
-            return tokenRoles(grayType(modes) ? tokens
+            return tokenRoles(grayType(modes) ? grayKey(tokens)
                                               : WallpaperScheme::tintGrounds(
                                                     tokens, settings.value(QStringLiteral("surfaceTint")).toString()));
         }

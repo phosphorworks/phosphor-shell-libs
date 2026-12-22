@@ -798,6 +798,14 @@ private Q_SLOTS:
         QVERIFY(store.setValue(QStringLiteral("wallpaperPalette"), neutral));
         QCOMPARE(store.roles().value(QStringLiteral("surface_container")).value<QColor>(),
                  QColor(QStringLiteral("#1b2022")));
+        // Its key color is a gray of the same tone. For a gray picture,
+        // matugen gives its fallback blue, a color that the picture does not
+        // have.
+        for (const char* name : {"source_color", "brand_stop_3"}) {
+            const QColor key = store.roles().value(QString::fromLatin1(name)).value<QColor>();
+            QVERIFY2(key.isValid() && key.hsvSaturationF() < 0.02f, qPrintable(key.name()));
+        }
+        QVERIFY(PhosphorTheme::ShellPalette::fromSettings(store.values()).stops[3].hsvSaturationF() < 0.02f);
 
         // The roles count only for the wallpaper and the scheme setting that
         // made them: for another wallpaper (a new one while matugen runs, or
