@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QFile>
 #include <QImage>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <QSignalSpy>
@@ -64,7 +65,100 @@ void writeFile(const QString& path, const QByteArray& bytes)
     if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
         file.write(bytes);
 }
+// The six light grounds that Phosphor.Design's Theme shows for roles of a
+// format: desktop, sidebar, window, card, field and track.
+using Layers = std::array<QString, 6>;
+QString hex(const QVariantMap& roles, std::initializer_list<const char*> names)
+{
+    for (const char* name : names) {
+        const QVariant value = roles.value(QString::fromLatin1(name));
+        const QColor color = value.typeId() == QMetaType::QColor ? value.value<QColor>() : QColor(value.toString());
+        if (color.isValid())
+            return color.name(QColor::HexRgb);
+    }
+    return {};
 }
+double oklabDistance(const QColor& x, const QColor& y);
+// Format 2, as Phosphor.Design's Theme reads it. The track is surface_variant,
+// or surface_dim when surface_variant is less than 0.025 from the field and
+// surface_dim is farther from it.
+Layers lightLayers(const QVariantMap& roles)
+{
+    const QString field = hex(roles, {"surface_container_highest", "surface_container"});
+    const QString variant = hex(roles, {"surface_variant"});
+    const QString dim = hex(roles, {"surface_dim"});
+    const double apart = variant.isEmpty() ? 0 : oklabDistance(QColor(variant), QColor(field));
+    const QString track =
+        !variant.isEmpty() && !dim.isEmpty() && apart < 0.025 && oklabDistance(QColor(dim), QColor(field)) > apart
+        ? dim
+        : variant;
+    return {hex(roles, {"surface_dim", "background"}),
+            hex(roles, {"surface_container_high", "surface_container_low"}),
+            hex(roles, {"surface_container", "surface", "background"}),
+            hex(roles, {"surface", "surface_container_lowest"}),
+            field,
+            track.isEmpty() ? dim : track};
+}
+Layers layers(const char* desktop, const char* sidebar, const char* window, const char* card, const char* field,
+              const char* track)
+{
+    return {QString::fromLatin1(desktop), QString::fromLatin1(sidebar), QString::fromLatin1(window),
+            QString::fromLatin1(card),    QString::fromLatin1(field),   QString::fromLatin1(track)};
+}
+// A color in OKLab.
+std::array<double, 3> oklab(const QColor& c)
+{
+    const auto linear = [](double v) {
+        return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+    };
+    const double r = linear(c.redF()), g = linear(c.greenF()), b = linear(c.blueF());
+    const double l = std::cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const double m = std::cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const double s = std::cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return {0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+            1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s};
+}
+double oklabDistance(const QColor& x, const QColor& y)
+{
+    const auto a = oklab(x);
+    const auto b = oklab(y);
+    return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+QString describe(const Layers& l)
+{
+    return QStringList(l.cbegin(), l.cend()).join(QLatin1Char(' '));
+}
+// A light library palette that the shell saved in format 1: a warm paper
+// theme with few roles, which the shell completed.
+QVariantMap paperFormat1()
+{
+    return {{QStringLiteral("background"), QStringLiteral("#ece6da")},
+            {QStringLiteral("surface"), QStringLiteral("#f5f1e8")},
+            {QStringLiteral("on_surface"), QStringLiteral("#2b2118")},
+            {QStringLiteral("primary"), QStringLiteral("#8a5a2b")},
+            {QStringLiteral("secondary"), QStringLiteral("#5e6b3a")},
+            {QStringLiteral("tertiary"), QStringLiteral("#7a4e6e")},
+            {QStringLiteral("error"), QStringLiteral("#b3261e")}};
+}
+// The picker preset "Light" as the shell saved it in format 1.
+QVariantMap pickerLightFormat1()
+{
+    return {{QStringLiteral("background"), QStringLiteral("#f6f9ff")},
+            {QStringLiteral("surface"), QStringLiteral("#eef3ff")},
+            {QStringLiteral("surface_dim"), QStringLiteral("#cbd5f0")},
+            {QStringLiteral("surface_bright"), QStringLiteral("#ffffff")},
+            {QStringLiteral("surface_container_lowest"), QStringLiteral("#ffffff")},
+            {QStringLiteral("surface_container_low"), QStringLiteral("#f2f6ff")},
+            {QStringLiteral("surface_container"), QStringLiteral("#e8eeff")},
+            {QStringLiteral("surface_container_high"), QStringLiteral("#dce5fb")},
+            {QStringLiteral("surface_container_highest"), QStringLiteral("#d0daf4")},
+            {QStringLiteral("surface_variant"), QStringLiteral("#cbd5f0")},
+            {QStringLiteral("on_surface"), QStringLiteral("#0b1730")},
+            {QStringLiteral("primary"), QStringLiteral("#3b82f6")}};
+}
+}
+Q_DECLARE_METATYPE(Layers)
 class TestAppearanceStore : public QObject
 {
     Q_OBJECT
@@ -88,6 +182,179 @@ private Q_SLOTS:
         QVERIFY(!store.setLibraryPalette(QStringLiteral("Phosphor"), tooMany));
         QCOMPARE(store.values(), saved);
     }
+    // The light grounds of format 2 read one role higher. Each built-in light
+    // palette moved its colors with them: each layer shows the color that it
+    // showed in format 1.
+    void builtInLightPalettesKeepTheirLayers_data()
+    {
+        QTest::addColumn<QString>("palette");
+        QTest::addColumn<Layers>("format1");
+        const Layers brand = layers("#e1e8f4", "#e8edf7", "#eef2fa", "#f9fafd", "#e3e8f1", "#d0d6e0");
+        QTest::newRow("spectrum") << QStringLiteral("spectrum") << brand;
+        QTest::newRow("ember") << QStringLiteral("ember") << brand;
+        // The ramp of the wallpaper colors, before matugen gives its roles.
+        QTest::newRow("wallpaper") << QStringLiteral("wallpaper")
+                                   << layers("#e3e6f0", "#e9ebf4", "#eef0f7", "#f9fafc", "#e4e6ed", "#d1d3db");
+    }
+    void builtInLightPalettesKeepTheirLayers()
+    {
+        QFETCH(QString, palette);
+        QFETCH(Layers, format1);
+        auto settings = AppearanceStore::defaults();
+        settings[QStringLiteral("palette")] = palette;
+        settings[QStringLiteral("material")] = QStringLiteral("light");
+        const QVariantMap roles = PhosphorTheme::ShellPalette::roles(settings);
+        const Layers now = lightLayers(roles);
+        QVERIFY2(now == format1, qPrintable(describe(now)));
+        // The shell reads the same window, card and desktop.
+        const auto shell = PhosphorTheme::ShellPalette::fromRoles(roles, palette, QStringLiteral("light"));
+        QCOMPARE(shell.surface.name(), format1[2]);
+        QCOMPARE(shell.card.name(), format1[3]);
+        QCOMPARE(shell.recess.name(), format1[0]);
+    }
+
+    // A library palette that the shell saved in format 1 loads as format 2,
+    // and each layer keeps its color. A dark palette stays as it is.
+    void aFormatOneLibraryPaletteKeepsItsLayers_data()
+    {
+        QTest::addColumn<QVariantMap>("tokens");
+        QTest::addColumn<Layers>("format1");
+        QTest::addColumn<QVariantMap>("text1");
+        const auto text = [](const char* surface, const char* variant, const char* outline, const char* onPrimary) {
+            return QVariantMap{{QStringLiteral("on_surface"), QString::fromLatin1(surface)},
+                               {QStringLiteral("on_surface_variant"), QString::fromLatin1(variant)},
+                               {QStringLiteral("outline"), QString::fromLatin1(outline)},
+                               {QStringLiteral("on_primary"), QString::fromLatin1(onPrimary)}};
+        };
+        QTest::newRow("paper") << paperFormat1()
+                               << layers("#ede9e0", "#f1ece1", "#f5f1e8", "#fcfaf7", "#ebe7de", "#d9d4cb")
+                               << text("#2b2118", "#685f56", "#908980", "#f5f1e8");
+        QTest::newRow("picker light") << pickerLightFormat1()
+                                      << layers("#cbd5f0", "#f2f6ff", "#eef3ff", "#ffffff", "#e8eeff", "#cbd5f0")
+                                      << text("#0b1730", "#4f596e", "#7d8598", "#0b1730");
+        // The light roles of matugen (teal, tonal spot) that a palette file or a
+        // look of format 1 held: the field was surface_container (tone 94), the
+        // track surface_variant (90).
+        const QVariantMap matugen{{QStringLiteral("background"), QStringLiteral("#f5fafc")},
+                                  {QStringLiteral("surface"), QStringLiteral("#f5fafc")},
+                                  {QStringLiteral("surface_dim"), QStringLiteral("#d5dbdd")},
+                                  {QStringLiteral("surface_bright"), QStringLiteral("#f5fafc")},
+                                  {QStringLiteral("surface_container_lowest"), QStringLiteral("#ffffff")},
+                                  {QStringLiteral("surface_container_low"), QStringLiteral("#eff4f7")},
+                                  {QStringLiteral("surface_container"), QStringLiteral("#e9eff1")},
+                                  {QStringLiteral("surface_container_high"), QStringLiteral("#e3e9eb")},
+                                  {QStringLiteral("surface_container_highest"), QStringLiteral("#dee3e5")},
+                                  {QStringLiteral("surface_variant"), QStringLiteral("#dbe4e7")},
+                                  {QStringLiteral("on_surface"), QStringLiteral("#171d1e")},
+                                  {QStringLiteral("on_surface_variant"), QStringLiteral("#3f484b")},
+                                  {QStringLiteral("outline"), QStringLiteral("#6f797b")},
+                                  {QStringLiteral("primary"), QStringLiteral("#00687b")},
+                                  {QStringLiteral("on_primary"), QStringLiteral("#ffffff")}};
+        QTest::newRow("matugen") << matugen << layers("#d5dbdd", "#eff4f7", "#f5fafc", "#ffffff", "#e9eff1", "#dbe4e7")
+                                 << text("#171d1e", "#3f484b", "#6f797b", "#ffffff");
+        // Text that fails 4.5:1: format 1 made a readable text, and the outline
+        // and the text on the primary came from it.
+        QTest::newRow("faint text") << QVariantMap{{QStringLiteral("surface"), QStringLiteral("#f4f1ec")},
+                                                   {QStringLiteral("primary"), QStringLiteral("#ff6633")},
+                                                   {QStringLiteral("on_surface"), QStringLiteral("#c0b8b0")}}
+                                    << layers("#f2efea", "#f4f1ec", "#f4f1ec", "#fbfaf8", "#f1eee9", "#ede9e4")
+                                    << text("#6c6156", "#6d6155", "#b0a9a1", "#f4f1ec");
+    }
+    void aFormatOneLibraryPaletteKeepsItsLayers()
+    {
+        QFETCH(QVariantMap, tokens);
+        QFETCH(Layers, format1);
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        const QJsonObject settings{{QStringLiteral("palette"), QStringLiteral("library")},
+                                   {QStringLiteral("material"), QStringLiteral("light")},
+                                   {QStringLiteral("libraryPaletteName"), QStringLiteral("Saved")},
+                                   {QStringLiteral("libraryPalette"), QJsonObject::fromVariantMap(tokens)}};
+        writeFile(path,
+                  QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("settings"), settings}})
+                      .toJson());
+        AppearanceStore store(path);
+        QVERIFY2(store.error().isEmpty(), qPrintable(store.error()));
+        QCOMPARE(store.values().value(QStringLiteral("libraryPaletteFormat")).toInt(),
+                 PhosphorTheme::ShellPalette::LibraryPaletteFormat);
+        const Layers now = lightLayers(PhosphorTheme::ShellPalette::roles(store.values()));
+        QVERIFY2(now == format1, qPrintable(describe(now)));
+        // Format 2 does not move again: not in memory, and not after a save and a new read.
+        QCOMPARE(AppearanceStore::upgrade(store.values()), store.values());
+        QVERIFY(store.setValue(QStringLiteral("radius"), 12));
+        QCOMPARE(AppearanceStore(path).values(), store.values());
+        // A preset that an earlier version exported moves the same way.
+        AppearanceStore imported(dir.filePath(QStringLiteral("other.json")));
+        writeFile(dir.filePath(QStringLiteral("old.json")),
+                  QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("settings"), settings}})
+                      .toJson());
+        QVERIFY(imported.importPreset(QUrl::fromLocalFile(dir.filePath(QStringLiteral("old.json")))));
+        QCOMPARE(imported.values().value(QStringLiteral("libraryPalette")),
+                 store.values().value(QStringLiteral("libraryPalette")));
+        // The text roles keep the colors that format 1 made from the grounds.
+        const QVariantMap roles = PhosphorTheme::ShellPalette::roles(store.values());
+        QFETCH(QVariantMap, text1);
+        for (auto it = text1.cbegin(); it != text1.cend(); ++it)
+            QCOMPARE(roles.value(it.key()).value<QColor>().name(), QColor(it.value().toString()).name());
+    }
+
+    void aFormatOneDarkPaletteStaysAsItIs()
+    {
+        const QVariantMap dark{{QStringLiteral("background"), QStringLiteral("#101418")},
+                               {QStringLiteral("surface"), QStringLiteral("#181c20")},
+                               {QStringLiteral("surface_container"), QStringLiteral("#1c2024")},
+                               {QStringLiteral("primary"), QStringLiteral("#8ab4f8")}};
+        const QVariantMap upgraded = AppearanceStore::upgrade({{QStringLiteral("libraryPalette"), dark}});
+        QCOMPARE(upgraded.value(QStringLiteral("libraryPalette")).toMap(), dark);
+        QCOMPARE(upgraded.value(QStringLiteral("libraryPaletteFormat")).toInt(),
+                 PhosphorTheme::ShellPalette::LibraryPaletteFormat);
+        // Settings without a library palette get no format.
+        QVERIFY(!AppearanceStore::upgrade({{QStringLiteral("radius"), 12}})
+                     .contains(QStringLiteral("libraryPaletteFormat")));
+    }
+
+    // The migration keeps a palette within MaxPaletteTokens: the tokens that
+    // are not Material roles go first.
+    void aMovedPaletteKeepsTheTokenLimit()
+    {
+        QVariantMap tokens = paperFormat1();
+        // The status colors and the brand stops sort after most names, and stay.
+        for (const char* name : {"success", "warning", "warning_bright", "brand_stop_3"})
+            tokens[QString::fromLatin1(name)] = QStringLiteral("#3a7a3a");
+        for (int i = 0; tokens.size() < PhosphorTheme::MaxPaletteTokens; ++i)
+            tokens[QStringLiteral("extra_%1").arg(i, 2, 10, QLatin1Char('0'))] = QStringLiteral("#123456");
+        const QVariantMap moved = PhosphorTheme::ShellPalette::migrateLightLadder(tokens);
+        QVERIFY(moved.size() <= PhosphorTheme::MaxPaletteTokens);
+        QCOMPARE(QColor(moved.value(QStringLiteral("surface_container")).toString()),
+                 QColor(QStringLiteral("#f5f1e8")));
+        QVERIFY(moved.contains(QStringLiteral("extra_00")));
+        for (const char* name : {"success", "warning", "warning_bright", "brand_stop_3"})
+            QVERIFY2(moved.contains(QString::fromLatin1(name)), name);
+        QVERIFY(!moved.contains(QStringLiteral("extra_%1").arg(PhosphorTheme::MaxPaletteTokens - 8)));
+        const QVariantMap upgraded = AppearanceStore::upgrade(
+            {{QStringLiteral("palette"), QStringLiteral("library")}, {QStringLiteral("libraryPalette"), tokens}});
+        QVERIFY(upgraded.value(QStringLiteral("libraryPalette")).toMap().size() <= PhosphorTheme::MaxPaletteTokens);
+    }
+
+    // Only the current format is a valid value. A file with an older format
+    // number moves its palette as a file without one.
+    void theLibraryPaletteFormatIsChecked()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        AppearanceStore store(path);
+        QCOMPARE(store.values().value(QStringLiteral("libraryPaletteFormat")).toInt(), 2);
+        QVERIFY(store.setValue(QStringLiteral("libraryPaletteFormat"), 2));
+        for (const QVariant& bad : {QVariant(1), QVariant(3), QVariant(2.5), QVariant(QStringLiteral("2")), QVariant()})
+            QVERIFY2(!store.setValue(QStringLiteral("libraryPaletteFormat"), bad), qPrintable(bad.toString()));
+        QVariantMap older{{QStringLiteral("libraryPalette"), paperFormat1()},
+                          {QStringLiteral("libraryPaletteFormat"), 1}};
+        older = AppearanceStore::upgrade(older);
+        QCOMPARE(older.value(QStringLiteral("libraryPaletteFormat")).toInt(), 2);
+        QCOMPARE(older.value(QStringLiteral("libraryPalette")).toMap().value(QStringLiteral("surface_container")),
+                 QVariant(QStringLiteral("#f5f1e8")));
+    }
+
     // A library palette needs only a surface and a primary color. The shell
     // still gets a valid color for each field, in both modes, and its text
     // keeps 4.5:1 on the surface.
@@ -113,8 +380,22 @@ private Q_SLOTS:
                 QVERIFY2(PhosphorTheme::ShellPalette::contrast(palette.muted, ground) >= 4.5, qPrintable(surface));
             }
             QVERIFY(palette.card != palette.surface);
-            // The surface of the shell is the surface of the palette.
-            QCOMPARE(palette.surface, QColor(surface));
+            // The surface of the palette is the window of the shell in the
+            // dark mode, and its card in the light mode.
+            if (PhosphorTheme::ShellPalette::isLightGround(QColor(surface))) {
+                QCOMPARE(palette.card, QColor(surface));
+                // Each ground in front is lighter, and the track stands apart.
+                const Layers light = lightLayers(PhosphorTheme::ShellPalette::roles(settings));
+                const auto lum = [](const QString& c) {
+                    return PhosphorTheme::ShellPalette::contrast(QColor(c), QColor(Qt::black));
+                };
+                QVERIFY2(lum(light[0]) < lum(light[1]) && lum(light[1]) < lum(light[2])
+                             && lum(light[2]) < lum(light[3]),
+                         qPrintable(describe(light)));
+                QVERIFY2(light[5] != light[4] && light[5] != light[0], qPrintable(describe(light)));
+            } else {
+                QCOMPARE(palette.surface, QColor(surface));
+            }
             const auto roles = PhosphorTheme::ShellPalette::roles(settings);
             for (const char* name :
                  {"on_surface", "on_surface_variant", "on_background", "on_primary", "outline", "surface_container",
@@ -151,9 +432,9 @@ private Q_SLOTS:
         const auto path = dir.filePath(QStringLiteral("appearance.json"));
         AppearanceStore store(path);
         const auto original = store.values();
-        const QVariantMap colors{{QStringLiteral("surface"), QColor(QStringLiteral("#f5f1e8"))},
+        const QVariantMap colors{{QStringLiteral("surface_container"), QColor(QStringLiteral("#f5f1e8"))},
                                  {QStringLiteral("surface_container_high"), QColor(QStringLiteral("#e5dccd"))},
-                                 {QStringLiteral("surface_container_lowest"), QColor(QStringLiteral("#fffdf8"))},
+                                 {QStringLiteral("surface"), QColor(QStringLiteral("#fffdf8"))},
                                  {QStringLiteral("on_surface"), QColor(QStringLiteral("#252015"))},
                                  {QStringLiteral("primary"), QColor(QStringLiteral("#765432"))},
                                  {QStringLiteral("secondary"), QColor(QStringLiteral("#674d8c"))}};
@@ -161,6 +442,7 @@ private Q_SLOTS:
         QVERIFY(store.setLibraryPalette(QStringLiteral("Sand"), colors));
         QCOMPARE(store.values().value(QStringLiteral("palette")).toString(), QStringLiteral("library"));
         QCOMPARE(store.values().value(QStringLiteral("material")).toString(), QStringLiteral("light"));
+        QCOMPARE(store.values().value(QStringLiteral("libraryPaletteFormat")).toInt(), 2);
         QCOMPARE(store.palette().value(QStringLiteral("surface")).value<QColor>(), QColor(QStringLiteral("#f5f1e8")));
         // In the light mode, a card is lighter than its window.
         QCOMPARE(store.palette().value(QStringLiteral("card")).value<QColor>(), QColor(QStringLiteral("#fffdf8")));

@@ -10,6 +10,7 @@
 #include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorTheme/MatugenRunner.h>
 #include <PhosphorTheme/PaletteStore.h>
+#include <PhosphorTheme/ShellPalette.h>
 #include <PhosphorTheme/TemplateEngine.h>
 
 #include <QCommandLineOption>
@@ -18,6 +19,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QColor>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLatin1String>
@@ -26,6 +28,7 @@
 #include <QTimer>
 
 #include <iostream>
+#include <optional>
 
 namespace {
 
@@ -45,7 +48,7 @@ QString defaultPalettePath()
 // without breaking the parser. Tokens with non-opaque alpha serialize
 // in `#AARRGGBB` form so round-trip preserves transparency. Opaque
 // tokens stay in the shorter `#RRGGBB` form for readability.
-QByteArray serialisePalette(const QVariantMap& tokens)
+QByteArray serialisePalette(const QVariantMap& tokens, const QJsonValue& format)
 {
     QJsonObject jtokens;
     for (auto it = tokens.constBegin(); it != tokens.constEnd(); ++it) {
@@ -59,8 +62,54 @@ QByteArray serialisePalette(const QVariantMap& tokens)
         jtokens.insert(it.key(), hex);
     }
     QJsonObject root;
+    // The palette format: the roles of matugen and the built-in palette have
+    // the current format, and a copy keeps the format of its source. A file
+    // without the key is format 1, which the picker moves when it reads it.
+    if (!format.isUndefined()) {
+        root.insert(QLatin1String("format"), format);
+    }
     root.insert(QLatin1String("tokens"), jtokens);
     return QJsonDocument(root).toJson(QJsonDocument::Indented);
+}
+
+// The tokens of a palette file as the file has them (wrapped in "tokens" or
+// flat), and its top-level "format", undefined when it has none. A copy of
+// the file then holds the same tokens and the same format, not the merge of
+// the file over the built-in palette. As PaletteStore does, it skips a value
+// that is not a color. Nothing when the file cannot be read, is not a JSON
+// object or has no color.
+struct SourcePalette
+{
+    QVariantMap tokens;
+    QJsonValue format;
+};
+std::optional<SourcePalette> readSourcePalette(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return std::nullopt;
+    }
+    const QJsonDocument document = QJsonDocument::fromJson(file.readAll());
+    if (!document.isObject()) {
+        return std::nullopt;
+    }
+    const QJsonObject root = document.object();
+    const QJsonValue wrapped = root.value(QLatin1String("tokens"));
+    const QJsonObject tokens = wrapped.isObject() ? wrapped.toObject() : root;
+    QVariantMap colors;
+    for (auto it = tokens.constBegin(); it != tokens.constEnd(); ++it) {
+        if (!it.value().isString()) {
+            continue;
+        }
+        const QColor color(it.value().toString());
+        if (color.isValid()) {
+            colors.insert(it.key(), color);
+        }
+    }
+    if (colors.isEmpty()) {
+        return std::nullopt;
+    }
+    return SourcePalette{colors, root.value(QLatin1String("format"))};
 }
 
 bool writeAtomic(const QString& path, const QByteArray& data)
@@ -130,7 +179,7 @@ int runSetWallpaper(const QStringList& args)
     int exitCode = 0;
     QObject::connect(&runner, &PhosphorTheme::MatugenRunner::paletteReady,
                      [&](const QVariantMap& tokens, const QString& wp) {
-                         const auto json = serialisePalette(tokens);
+                         const auto json = serialisePalette(tokens, PhosphorTheme::ShellPalette::LibraryPaletteFormat);
                          if (p.isSet(outOpt)) {
                              if (!writeAtomic(p.value(outOpt), json)) {
                                  exitCode = 1;
@@ -174,16 +223,21 @@ int runDump(const QStringList& args)
         std::cerr << "phosphor-theme-cli: failed to load " << path.toStdString() << ", " << reason.toStdString()
                   << '\n';
     });
+    // The built-in palette has the current format. A palette file keeps its
+    // own tokens and format.
+    SourcePalette source{store.palette(), QJsonValue(PhosphorTheme::ShellPalette::LibraryPaletteFormat)};
     if (p.isSet(srcOpt)) {
-        if (!store.loadFromFile(p.value(srcOpt))) {
+        const auto file = store.loadFromFile(p.value(srcOpt)) ? readSourcePalette(p.value(srcOpt)) : std::nullopt;
+        if (!file) {
             return 1;
         }
-    } else if (QFile::exists(defaultPalettePath())) {
-        store.loadFromFile(defaultPalettePath());
+        source = *file;
+    } else if (QFile::exists(defaultPalettePath()) && store.loadFromFile(defaultPalettePath())) {
+        // The file can change after the load. The built-in palette then stays.
+        source = readSourcePalette(defaultPalettePath()).value_or(source);
     }
-    // else: built-in defaults are already loaded.
 
-    const auto json = serialisePalette(store.palette());
+    const auto json = serialisePalette(source.tokens, source.format);
     std::cout.write(json.constData(), json.size());
     std::cout.put('\n');
     return 0;
@@ -304,14 +358,16 @@ int runCycle(const QStringList& args)
         // logs an error and skips to the next tick rather than crashing
         // the cycle.
         PhosphorTheme::PaletteStore store;
-        if (!store.loadFromFile(entry.absoluteFilePath())) {
+        const auto file =
+            store.loadFromFile(entry.absoluteFilePath()) ? readSourcePalette(entry.absoluteFilePath()) : std::nullopt;
+        if (!file) {
             std::cerr << "phosphor-theme-cli: skipping " << entry.fileName().toStdString()
                       << " (not a valid palette JSON)\n";
         } else {
             std::cerr << "phosphor-theme-cli: applying " << entry.fileName().toStdString() << " ("
                       << store.palette().size() << " tokens)\n";
             if (!outPath.isEmpty()) {
-                if (!writeAtomic(outPath, serialisePalette(store.palette()))) {
+                if (!writeAtomic(outPath, serialisePalette(file->tokens, file->format))) {
                     std::cerr << "phosphor-theme-cli: write failed; aborting cycle\n";
                     loopTimer.stop();
                     QCoreApplication::exit(1);
@@ -358,8 +414,9 @@ void printUsage()
               << "--out it just logs each file. Pair it with --apply (or --out <path>) to\n"
               << "drive a running phosphor-theme-demo and watch the whole window retint\n"
               << "every <interval> ms.\n\n"
-              << "dump and render-template default to the canonical built-in palette\n"
-              << "(plus any active current.json under " << palettePathHint.toStdString() << ").\n";
+              << "dump prints current.json under " << palettePathHint.toStdString() << " as the file has it,\n"
+              << "else the built-in palette. render-template uses the built-in palette\n"
+              << "with any current.json over it.\n";
 }
 
 } // namespace

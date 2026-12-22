@@ -213,6 +213,7 @@ QVariantMap AppearanceStore::defaults()
         {QStringLiteral("palette"), QStringLiteral("spectrum")},
         {QStringLiteral("libraryPaletteName"), QString()},
         {QStringLiteral("libraryPalette"), QVariantMap{}},
+        {QStringLiteral("libraryPaletteFormat"), ShellPalette::LibraryPaletteFormat},
         {QStringLiteral("wallpaperScheme"), QStringLiteral("auto")},
         {QStringLiteral("surfaceTint"), QStringLiteral("medium")},
         {QStringLiteral("wallpaperPalette"), QVariantMap{}},
@@ -365,6 +366,12 @@ bool AppearanceStore::validate(const QVariantMap& values, QVariantMap& result)
                 return false;
         } else if (it.key() == QLatin1String("libraryPalette")) {
             if (!validTokens(it.value(), variableJsonUpperBound))
+                return false;
+        } else if (it.key() == QLatin1String("libraryPaletteFormat")) {
+            // upgrade() rewrites an older format, so only the current one stays.
+            const auto type = it.value().metaType().id();
+            if ((type != QMetaType::Int && type != QMetaType::LongLong && type != QMetaType::Double)
+                || it.value().toDouble() != ShellPalette::LibraryPaletteFormat)
                 return false;
         } else if (it.key() == QLatin1String("wallpaperPalette")) {
             // The roles that matugen gave for a wallpaper: an empty map, or a
@@ -1211,6 +1218,7 @@ bool AppearanceStore::setLibraryPalette(const QString& name, const QVariantMap& 
     next[QStringLiteral("palette")] = QStringLiteral("library");
     next[QStringLiteral("libraryPaletteName")] = name.trimmed();
     next[QStringLiteral("libraryPalette")] = colors;
+    next[QStringLiteral("libraryPaletteFormat")] = ShellPalette::LibraryPaletteFormat;
     next[QStringLiteral("followSystemColorScheme")] = false;
     const QColor ground(colors.value(QStringLiteral("background"), colors.value(QStringLiteral("surface"))).toString());
     next[QStringLiteral("material")] =
@@ -1440,6 +1448,23 @@ QVariantMap AppearanceStore::upgrade(QVariantMap settings)
         if (text.startsWith(QLatin1String("scheme-")))
             text = text.mid(7);
         settings[key] = text;
+    }
+    // A library palette of an older format (a file without the key is
+    // format 1) moves its light grounds to the roles that Theme reads for
+    // them now, with the same colors. A palette of the current format stays.
+    static const QString kFormat = QStringLiteral("libraryPaletteFormat");
+    static const QString kPalette = QStringLiteral("libraryPalette");
+    if (!ShellPalette::isCurrentLibraryFormat(settings.value(kFormat))) {
+        if (settings.value(kPalette).metaType().id() == QMetaType::QVariantMap) {
+            QVariantMap tokens = ShellPalette::migrateLightLadder(settings.value(kPalette).toMap());
+            for (auto token = tokens.begin(); token != tokens.end(); ++token) {
+                if (token.value().metaType().id() == QMetaType::QColor)
+                    token.value() = token.value().value<QColor>().name(QColor::HexRgb);
+            }
+            settings[kPalette] = tokens;
+        }
+        if (settings.contains(kPalette) || settings.contains(kFormat))
+            settings[kFormat] = ShellPalette::LibraryPaletteFormat;
     }
     const auto it = settings.constFind(kOld);
     if (it == settings.constEnd())

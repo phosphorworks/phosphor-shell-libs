@@ -110,7 +110,10 @@ public:
     /// Settings that an earlier version saved, in the current keys. The
     /// accent choice `accentIndex` became the focus choice `focusStop`. The
     /// wallpaperScheme and surfaceTint values become lowercase, without the
-    /// "scheme-" prefix of matugen's spelling.
+    /// "scheme-" prefix of matugen's spelling. A library palette of an older
+    /// format moves its light grounds to the roles of the current format
+    /// (ShellPalette::migrateLightLadder), and libraryPaletteFormat becomes
+    /// the current format.
     static QVariantMap upgrade(QVariantMap settings);
     // Cross-process decoration readers use a draft only while its producer
     // holds the preview lock. A crashed editor cannot leave a saved-looking draft.
