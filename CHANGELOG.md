@@ -34,6 +34,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   "Panels join the bar". A host gives `AppearanceWorkspace.colorMode` and `AppearanceWorkspace.barPreview`.
 - phosphor-shell-picker: `AppearanceLibrary::clearWallpaper()` goes back to the picture that the shell draws. The
   Wallpaper page has a "Default" picture for it.
+- phosphor-shell-bar: the dock shows Downloads and the trash after the apps. A press opens the place in the file
+  manager. The settings `dockDownloads` and `dockTrash` hide them.
+- phosphor-shell: `Workspaces.entries` is the list of the workspaces. The `name` of an entry is empty when the user
+  gave none, also for a compositor that sends "Workspace 2" or a number.
+- phosphor-shell: `PlacementMapScreen.occupied` tells that the desktop has a window. On a map of another desktop, a
+  floating window counts too.
 - phosphor-shell: `PanelWindow.raised` moves the surface of a panel to the Overlay layer, above fullscreen windows,
   and keeps the exclusive zone of the layer it rests on. The engine sends it at once through `set_layer`.
 - phosphor-shell-bar: `BarHost` raises itself while it shows a drawer that the user opened, the overflow menu or the

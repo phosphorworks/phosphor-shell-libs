@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
+import QtCore
 import QtQuick
 import QtQuick.Window
 import Phosphor.Design as Design
@@ -33,7 +34,51 @@ PanelWindow {
         return false;
     }
 
-    readonly property var _entries: appsModel ? (appsModel.items || []) : []
+    // The folders after the apps. A press opens one in the file manager.
+    readonly property var _places: {
+        const places = [];
+        if (Appearance.dockDownloads)
+            places.push({
+                "id": "place:downloads",
+                "place": true,
+                "name": qsTr("Downloads"),
+                "desktopIcon": "folder-download",
+                "iconName": "download",
+                "url": StandardPaths.writableLocation(StandardPaths.DownloadLocation)
+            });
+        if (Appearance.dockTrash)
+            places.push({
+                "id": "place:trash",
+                "place": true,
+                "name": qsTr("Trash"),
+                "desktopIcon": "user-trash",
+                "iconName": "trash",
+                "url": "trash:///"
+            });
+        return places;
+    }
+    readonly property var _entries: {
+        const apps = appsModel ? Array.from(appsModel.items || []) : [];
+        const line = panel._places.length > 0 && apps.length > 0 && apps[apps.length - 1].separator !== true;
+        return apps.concat(line ? [
+            {
+                "separator": true
+            }
+        ] : [], panel._places);
+    }
+
+    // Opens a place in the program of the user for its address.
+    property var openLocation: location => Qt.openUrlExternally(location)
+
+    // Opens the place with this id. An app is no place.
+    function _openPlace(id: string): bool {
+        const place = panel._places.find(entry => entry.id === id);
+        if (!place)
+            return false;
+        panel.closePanel();
+        panel.openLocation(place.url);
+        return true;
+    }
     readonly property int _openIndex: {
         void _entries;
         if (!openAppId)
@@ -205,10 +250,10 @@ PanelWindow {
 
         onActivated: index => {
             const entry = panel._entries[index];
-            if (!entry || entry.separator === true || !panel.appsModel)
+            if (!entry || entry.separator === true)
                 return;
             const id = String(entry.id || "");
-            if (!id)
+            if (!id || panel._openPlace(id) || !panel.appsModel)
                 return;
             if (!entry.running) {
                 panel.closePanel();
@@ -235,7 +280,8 @@ PanelWindow {
 
         onMenuRequested: index => {
             const entry = panel._entries[index];
-            if (!entry || entry.separator === true)
+            // A place has no windows and no menu.
+            if (!entry || entry.separator === true || entry.place === true)
                 return;
             const id = String(entry.id || "");
             if (!id)
@@ -302,7 +348,7 @@ PanelWindow {
             inDrawer: true
             hiddenApps: dock.strip.hidden
             onAppActivated: (appId, windowId) => {
-                if (!panel.appsModel)
+                if (panel._openPlace(appId) || !panel.appsModel)
                     return;
                 if (windowId !== "") {
                     panel.closePanel();
@@ -322,6 +368,8 @@ PanelWindow {
                 }
             }
             onAppMenuRequested: appId => {
+                if (panel._places.some(place => place.id === appId))
+                    return;
                 panel.moreOpen = false;
                 panel.openAppId = appId;
             }

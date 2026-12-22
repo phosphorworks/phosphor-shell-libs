@@ -234,6 +234,8 @@ QVariantMap AppearanceStore::defaults()
         {QStringLiteral("dockIconSize"), 40},
         {QStringLiteral("dockMagnify"), 140},
         {QStringLiteral("dockAutoHide"), QStringLiteral("never")},
+        {QStringLiteral("dockDownloads"), true},
+        {QStringLiteral("dockTrash"), true},
         {QStringLiteral("appsScope"), QStringLiteral("all")},
         {QStringLiteral("appsGrouping"), QStringLiteral("app")},
         {QStringLiteral("appsNames"), true},
@@ -1410,7 +1412,7 @@ bool AppearanceStore::applyPreset(const QString& preset)
     if (next.isEmpty()) {
         return fail(tr("Unknown appearance preset."));
     }
-    static const std::array<QString, 54> kPreservedKeys{
+    static const std::array<QString, 56> kPreservedKeys{
         QStringLiteral("includedPalette"),
         QStringLiteral("paletteBeforeWallpaper"),
         QStringLiteral("libraryPalette"),
@@ -1430,6 +1432,8 @@ bool AppearanceStore::applyPreset(const QString& preset)
         QStringLiteral("dockIconSize"),
         QStringLiteral("dockMagnify"),
         QStringLiteral("dockAutoHide"),
+        QStringLiteral("dockDownloads"),
+        QStringLiteral("dockTrash"),
         QStringLiteral("appsScope"),
         QStringLiteral("appsGrouping"),
         QStringLiteral("appsNames"),
