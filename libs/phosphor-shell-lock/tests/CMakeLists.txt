@@ -44,7 +44,12 @@ function(phosphorshelllock_isolate_test name)
         # phosphor_apply_test_isolation, but this standalone-configure branch
         # would otherwise leave both lock tests with no hang guard at all. The
         # three sibling wrappers (popout, bar, power) all use 30.
-        set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
+        # The tests load Phosphor.Design. Each gets an appearance socket
+        # where nothing listens, so the theme never follows the desktop shell of
+        # the machine.
+        set_tests_properties(${name} PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;PHOSPHOR_APPEARANCE_SOCKET=${CMAKE_CURRENT_BINARY_DIR}/${name}-appearance.sock"
+            TIMEOUT 30)
     endif()
     set_property(TEST ${name} APPEND PROPERTY LABELS "phosphorshelllock")
 endfunction()

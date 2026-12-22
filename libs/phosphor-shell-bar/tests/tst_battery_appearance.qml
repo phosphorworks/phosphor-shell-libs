@@ -41,6 +41,8 @@ TestCase {
         property string powerError: ""
         property string mode: "dark"
         property bool systemAvailable: true
+        // As the controller: known only while the mode is "system".
+        property bool systemKnown: false
         property bool systemDark: false
         property bool effectiveDark: true
         property bool previewActive: false
@@ -104,6 +106,8 @@ TestCase {
         mockController.powerProfiles = ["balanced", "power-saver"];
         mockController.mode = "dark";
         mockController.systemAvailable = true;
+        mockController.systemKnown = false;
+        mockController.systemDark = false;
         mockController.lastAction = "";
     }
     function test_battery_service_and_desktop_states_are_distinct() {
@@ -174,6 +178,27 @@ TestCase {
         dark.forceActiveFocus();
         keyClick(Qt.Key_Down);
         compare(mockController.lastAction, "light");
+    }
+    function test_dark_mode_claims_no_system_mode_that_it_does_not_know() {
+        const item = panel(darkComponent);
+        const system = findChild(item, "colorMode_system");
+        // A mode of its own: the value that the controller holds can be the shell's own, so no
+        // mode is claimed, and the choice stays open.
+        compare(mockController.mode, "dark");
+        compare(system.subtitle, "Use the system color preference.");
+        verify(system.enabled);
+        // Following, with the mode of the system known.
+        mockController.mode = "system";
+        mockController.systemKnown = true;
+        compare(system.subtitle, "Light when following system.");
+        mockController.systemDark = true;
+        compare(system.subtitle, "Dark when following system.");
+        // Following while the read waits: no mode is claimed.
+        mockController.systemKnown = false;
+        compare(system.subtitle, "Use the system color preference.");
+        verify(system.enabled);
+        mockController.systemAvailable = false;
+        compare(system.subtitle, "The system preference is unavailable.");
     }
     function test_wallpaper_reads_current_output_and_opens_shared_workspace() {
         const before = AppearanceStore.values;

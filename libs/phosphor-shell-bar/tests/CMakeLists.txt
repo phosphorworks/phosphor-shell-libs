@@ -84,8 +84,11 @@ if(_phosphorshellbar_have_isolation)
     # isolation call just installed.
     phosphor_append_test_environment(test_phosphor_shell_bar "QT_QPA_PLATFORM=offscreen")
 else()
+    # The bar loads Phosphor.Design. It gets an appearance socket
+    # where nothing listens, so the theme never follows the desktop shell of
+    # the machine.
     set_tests_properties(test_phosphor_shell_bar PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;PHOSPHOR_APPEARANCE_SOCKET=${CMAKE_CURRENT_BINARY_DIR}/test_phosphor_shell_bar-appearance.sock"
     )
 endif()
 set_tests_properties(test_phosphor_shell_bar PROPERTIES

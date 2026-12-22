@@ -40,6 +40,12 @@ function(phosphorshellpicker_add_test name)
     set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT "LC_ALL=C.UTF-8")
     if(COMMAND phosphor_apply_test_isolation)
         phosphor_apply_test_isolation(${name})
+    else()
+        # Some tests load Phosphor.Design. Each test gets an appearance
+        # socket where nothing listens, so the theme never follows the
+        # desktop shell of the machine.
+        set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT
+            "PHOSPHOR_APPEARANCE_SOCKET=${CMAKE_CURRENT_BINARY_DIR}/${name}-appearance.sock")
     endif()
     if(COMMAND phosphor_append_test_environment)
         phosphor_append_test_environment(${name} "QT_QPA_PLATFORM=offscreen")

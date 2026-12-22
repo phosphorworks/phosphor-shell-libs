@@ -53,6 +53,14 @@ Item {
         property: "palette"
         value: AppearanceStore.roles
     }
+    // The holder of the appearance store is the source of the colors, so
+    // it does not follow the appearance that a desktop shell publishes. A
+    // shell publishes only what it saved, and its preview must stay live.
+    Binding {
+        target: Design.Theme
+        property: "followDesktop"
+        value: false
+    }
     Binding {
         target: Design.Theme
         property: "focusStop"

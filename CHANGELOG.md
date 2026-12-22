@@ -35,7 +35,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-theme: `Appearance.focus` and `Appearance.target` are the focus ring and the drop target. A host binds them
   to Phosphor.Design's `Theme.focus` and `Theme.target`, so the focus choice reaches the shell's own focus rings.
 - phosphor-shell-widgets: `ThemeSync` holds these bindings between the appearance store and Phosphor.Design. A shell,
-  a preview and each example hold one. The host gives the reduced motion of the platform in `reducedMotion`.
+  a preview and each example hold one. The host gives the reduced motion of the platform in `reducedMotion`. The
+  holder is the source of the colors, so `ThemeSync` turns off `Theme.followDesktop`.
   Phosphor.Widgets now depends on Phosphor.Design. Phosphor.ControlCenter also depends on it, for the room of a
   focus ring.
 - phosphor-shell-widgets: `FocusRing` is the keyboard focus of a filled control: 2 px of `Appearance.focus` outside
@@ -125,6 +126,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   longer handles a signal of the runner while it is destroyed.
 - phosphor-theme: the roles of matugen count only for the wallpaper and the scheme setting that made them. A light
   mode is no longer made from dark tokens. The wallpaper palette and traits no longer make a preview dirty.
+- Tests: the tests that load `Phosphor.Design` never follow the desktop shell of the machine. Some trees build without the
+  test isolation of phosphor-libs. There, each test that loads `Phosphor.Design` still gets an appearance socket where
+  nothing listens. The static install test gets one too.
 - phosphor-shell: `ShellEngine` no longer rebuilds the QML engine when a screen changes. Each mode change, scale
   change and hotplug tore the whole shell down and built it again, which dropped every open surface and left the
   process larger each time. The engine now syncs the panels with the screens and emits `screensSynced()`: a panel
@@ -172,7 +176,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-launcher: `WindowsProvider` accepts an optional `iconName` field on native windows and toplevel rows.
 - phosphor-shell-dashboard: `ShortcutReferenceModel` and `Cheatsheet` accept compositor-provided `shellBindings` to
   display keycaps and support filtering on shell actions.
-
+- phosphor-theme: `AppearanceStore::matchesSaved()` is true when the values are the saved ones, every key included:
+  also the wallpaper palette and traits that the app derives in the background. A reader that publishes only what is
+  saved uses it. Apply and "Previewing changes" keep `dirty()`, which ignores those derived values.
 - phosphor-shell: `PanelWindow.mapped`. A panel that starts with `mapped: false` gets no layer surface and no
   buffers until the property becomes true. After that, false hides the surface and true shows it. Use it for a
   full-screen overlay that is open only at times.
@@ -300,6 +306,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - phosphor-shell-libs: all shell surfaces now render theme and app icons through `ThemeIcon` instead of
   `KF6::Kirigami`.
+- phosphor-shell-bar: the controller of `DarkModePanel` needs a `systemKnown` property. The panel claims a mode of the
+  system only while it is true. While the shell has a mode of its own, the value that the controller reads can be the
+  shell's own. A controller without the property shows no mode of the system.
 - phosphor-service-notifications: `NotificationServer::setExpiryPaused()` takes a holder key, with no default. Each
   holder pauses and resumes the expiry on its own, and the expiry stays paused while any holder holds it.
   `pauseHolderCount()` reports the holders of a notification. `ToastHost` and `NotificationCenter` pause as the `toast`

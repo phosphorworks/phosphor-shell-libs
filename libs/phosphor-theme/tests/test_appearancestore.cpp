@@ -549,6 +549,36 @@ private Q_SLOTS:
         QCOMPARE(AppearanceStore::effectiveValues(path, &active), store.values());
         QVERIFY(!active);
     }
+    // matchesSaved() is what a reader uses that must show only what is
+    // saved: every key counts, and outside a preview it is always true.
+    void matchesSavedComparesEveryKeyOfThePreview()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        QVERIFY(store.matchesSaved());
+        QVERIFY(store.setValue(QStringLiteral("textScale"), 110));
+        QVERIFY(store.matchesSaved());
+        QVERIFY(store.beginPreview());
+        QVERIFY(store.matchesSaved());
+        QVERIFY(store.setValue(QStringLiteral("textScale"), 105));
+        QVERIFY(!store.matchesSaved());
+        QVERIFY(store.applyPreview());
+        QVERIFY(store.matchesSaved());
+        QVERIFY(store.setValue(QStringLiteral("textScale"), 100));
+        QVERIFY(!store.matchesSaved());
+        store.revertPreview();
+        QVERIFY(store.matchesSaved());
+        // A value that the app derives is no change of the user, but it is
+        // not saved either.
+        QVERIFY(store.setValue(
+            QStringLiteral("wallpaperTraits"),
+            QVariantMap{{QStringLiteral("path"), QStringLiteral("/w/a.png")}, {QStringLiteral("luminance"), 0.25}}));
+        QVERIFY(!store.dirty());
+        QVERIFY(!store.matchesSaved());
+        QVERIFY(store.setValue(QStringLiteral("textScale"), 95));
+        store.endPreview();
+        QVERIFY(store.matchesSaved());
+    }
     void previewIsOneAtomicLook()
     {
         QTemporaryDir dir;

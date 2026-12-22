@@ -112,6 +112,18 @@ public:
     // The file is read with sanitize(), as the store reads it, and a file
     // that cannot be read gives the defaults.
     static QVariantMap effectiveValues(const QString& path, bool* previewActive = nullptr);
+    // True when the values are the saved ones, every key included. Always
+    // true outside a preview. dirty() covers only the changes of the user,
+    // so Apply uses it. matchesSaved() also covers the wallpaper palette and
+    // traits that the app derives in the background, so a reader that must
+    // publish only what is saved (the appearance that other programs
+    // follow) uses it. It is for publishing only: never use it for Apply or
+    // for "Previewing changes", which a new wallpaper palette alone must not
+    // turn on.
+    bool matchesSaved() const
+    {
+        return !m_editing || m_values == m_saved;
+    }
     bool editing() const
     {
         return m_editing;

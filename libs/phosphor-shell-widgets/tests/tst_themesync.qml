@@ -33,6 +33,16 @@ TestCase {
         verify(!Qt.colorEqual(Appearance.focus, auto), "the focus choice changes the focus of the shell");
     }
 
+    // The holder of the store is the source of the colors: the theme does
+    // not follow a desktop shell while it holds one.
+    function test_theHolderOfTheStoreDoesNotFollowTheDesktop() {
+        // The default of a host with no ThemeSync. A ThemeSync of an earlier
+        // test keeps its values after it goes, as a Binding does.
+        Design.Theme.followDesktop = true;
+        createTemporaryObject(syncComponent, testCase);
+        verify(!Design.Theme.followDesktop);
+    }
+
     // The reduced motion of the host reaches both motion singletons.
     function test_theReducedMotionOfTheHostReachesBothThemes() {
         verify(AppearanceStore.setValue("motion", true));

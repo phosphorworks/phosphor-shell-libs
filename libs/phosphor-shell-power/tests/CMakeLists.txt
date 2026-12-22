@@ -28,7 +28,11 @@ function(phosphorshellpower_isolate_test name)
         phosphor_apply_test_isolation(${name})
         phosphor_append_test_environment(${name} "QT_QPA_PLATFORM=offscreen")
     else()
-        set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        # The menu loads Phosphor.Design. It gets an appearance socket
+        # where nothing listens, so the theme never follows the desktop shell of
+        # the machine.
+        set_tests_properties(${name} PROPERTIES ENVIRONMENT
+            "QT_QPA_PLATFORM=offscreen;PHOSPHOR_APPEARANCE_SOCKET=${CMAKE_CURRENT_BINARY_DIR}/${name}-appearance.sock")
     endif()
     # TIMEOUT set AFTER the isolation call, which only supplies its 120s
     # default when no TIMEOUT is set yet — last write wins.
