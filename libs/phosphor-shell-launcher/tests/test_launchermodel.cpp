@@ -218,8 +218,6 @@ void TestLauncherModel::everyRebuildKeepsTheModelSignalsWellFormed()
     model.setQuery(QStringLiteral("y"));
 }
 
-// A caller can open the launcher on the windows while no window is open. The
-// filter stays, and the list is empty. Only a provider that is gone clears it.
 void TestLauncherModel::theActionsFilterHasNoClips()
 {
     LauncherModel model;
@@ -233,6 +231,8 @@ void TestLauncherModel::theActionsFilterHasNoClips()
     QCOMPARE(titles(model), QStringList{QStringLiteral("lock")});
 }
 
+// A caller can open the launcher on the windows while no window is open. The
+// filter stays, and the list is empty. Only a provider that is gone clears it.
 void TestLauncherModel::aFilterOnAnEmptyProviderStays()
 {
     LauncherModel model;
