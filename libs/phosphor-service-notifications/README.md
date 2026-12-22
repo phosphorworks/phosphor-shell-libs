@@ -107,8 +107,8 @@ Five test binaries cover the store and the D-Bus contract over a private peer bu
   only when a consumer connects to `notificationAdded`, calls `notifications()`, or reads `NotificationModel::NotificationRole`.
 - **Explicit adaptor, not direct export.** `NotificationsAdaptor` exports the four `org.freedesktop.Notifications`
   methods and records the D-Bus sender for targeted inline replies. All four methods reply synchronously.
-- **Name conflict is inert, with opt-in takeover.** Only one process can own the name. When another daemon (dunst /
-  mako / Plasma) holds it, the server reports `nameAcquired() == false` and stays inert. `acquireName(true)` (the
+- **Name conflict is inert, with opt-in takeover.** Only one process can own the name. When another daemon (such as
+  dunst or mako) holds it, the server reports `nameAcquired() == false` and stays inert. `acquireName(true)` (the
   `--replace` of the CLI) takes over an owner that allows replacement. It is never a forced default.
 - **Image decode, once.** The `image-data` `(iiibiiay)` hint is demarshalled inline (`QDBusArgument`) into a
   deep-copied `QImage`. If there is no `image-data`, `image-path` loads a file or names an icon-theme icon. This is

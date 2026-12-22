@@ -370,7 +370,7 @@ bool PaletteStore::loadFromFile(const QString& path)
     // paths against CWD at watch-time, but reloadFromCurrentPath would
     // resolve m_sourcePath against CWD at reload-time. Any CWD change
     // between the load and a later reload (Qt FileDialogs, plugins,
-    // KDE-service-launched daemons) would make the two resolve to
+    // or service-launched daemons) would make the two resolve to
     // different files. Storing the absolute path closes that gap.
     //
     // canonicalFilePath also resolves symlinks (e.g. a desktop-theme

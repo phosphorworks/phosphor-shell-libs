@@ -3,8 +3,6 @@
 
 #include <PhosphorShell/WallpaperService.h>
 
-#include <PhosphorShaders/IWallpaperProvider.h>
-
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -42,7 +40,7 @@ QString wallpapersKey()
 }
 
 // The absolute path of `path` when it is a readable image, else empty.
-// Both writers (setPath, setPreview) and the seed go through this so a
+// Both writers (setPath, setPreview) go through this so a
 // surface never gets handed a path it cannot draw.
 QString readableImagePath(const QString& path)
 {
@@ -72,24 +70,10 @@ QString resolve(const QHash<QString, QString>& map, const QString& screenName)
 } // namespace
 
 WallpaperService::WallpaperService(const QString& storePath, QObject* parent)
-    : WallpaperService(storePath, PhosphorShaders::createWallpaperProvider(), parent)
-{
-}
-
-WallpaperService::WallpaperService(const QString& storePath,
-                                   std::unique_ptr<PhosphorShaders::IWallpaperProvider> seedProvider, QObject* parent)
     : QObject(parent)
     , m_storePath(storePath)
-    , m_seedProvider(std::move(seedProvider))
 {
     load();
-    if (m_configured.isEmpty()) {
-        seedFromDesktop();
-    }
-    // The seed source has done its one job. Dropping it here is what
-    // makes "never read the other desktop again" structural rather than
-    // a convention.
-    m_seedProvider.reset();
     const QString initial = path();
     if (!initial.isEmpty()) {
         scheduleLoad(initial);
@@ -161,11 +145,23 @@ void WallpaperService::setAppearance(const QVariantMap& wallpapers)
 {
     if (wallpapers == m_appearance)
         return;
-    const auto previous = path();
+    const QString previous = path();
     m_appearance = wallpapers;
-    if (previous != path()) {
+    const QString nextPath = path();
+    if (previous != nextPath) {
+        bool hadImage = false;
+        if (nextPath.isEmpty()) {
+            ++m_loadGeneration;
+            hadImage = !m_image.isNull();
+            m_image = QImage();
+            m_imagePath.clear();
+        } else {
+            scheduleLoad(nextPath);
+        }
         Q_EMIT pathChanged();
-        scheduleLoad(path());
+        if (hadImage) {
+            Q_EMIT imageChanged();
+        }
     }
     Q_EMIT effectivePathChanged(QString());
 }
@@ -306,8 +302,7 @@ void WallpaperService::save() const
     root.insert(versionKey(), kStoreVersion);
     root.insert(wallpapersKey(), wallpapers);
 
-    // Atomic: a crash mid-write must not leave a half file that the next
-    // start parses as an empty store and re-seeds over.
+    // Atomic: a crash mid-write must not leave a truncated file on disk.
     QSaveFile file(target);
     if (!file.open(QIODevice::WriteOnly)) {
         qCWarning(lcWallpaperService) << "Cannot write the wallpaper store" << target << file.errorString();
@@ -317,25 +312,6 @@ void WallpaperService::save() const
     if (!file.commit()) {
         qCWarning(lcWallpaperService) << "Cannot commit the wallpaper store" << target << file.errorString();
     }
-}
-
-void WallpaperService::seedFromDesktop()
-{
-    if (!m_seedProvider) {
-        return;
-    }
-    const QString found = m_seedProvider->wallpaperPath();
-    if (found.isEmpty()) {
-        qCDebug(lcWallpaperService) << "No wallpaper to seed the store from";
-        return;
-    }
-    const QString absolute = readableImagePath(found);
-    if (absolute.isEmpty()) {
-        return;
-    }
-    qCDebug(lcWallpaperService) << "Seeding the wallpaper store from the previous desktop:" << absolute;
-    m_configured.insert(QString(), absolute);
-    save();
 }
 
 void WallpaperService::scheduleLoad(const QString& path)

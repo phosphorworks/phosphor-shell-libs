@@ -158,7 +158,7 @@ option(PHOSPHOR_LIBS_INSTALLED
 set(PHOSPHOR_SHELL_LIBS_PHOSPHOR_PACKAGES
     PhosphorAnimation PhosphorAudio PhosphorControl PhosphorDBus PhosphorIdentity PhosphorIpc PhosphorLayer
     PhosphorLayoutApi PhosphorPaths PhosphorProtocol PhosphorRegistry PhosphorRendering PhosphorServiceIdle
-    PhosphorShaders PhosphorWayland)
+    PhosphorWayland)
 
 # phosphor_shell_libs_add_phosphor_libs()
 #

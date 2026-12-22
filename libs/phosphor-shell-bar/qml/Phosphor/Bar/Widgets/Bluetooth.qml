@@ -45,9 +45,8 @@ BarWidget {
         anchors.centerIn: parent
         width: root.iconSize
         height: root.iconSize
-        // breeze ships no bare bluetooth-* names; these are the ones it
-        // actually carries, so both states draw a real glyph rather than the
-        // unknown-icon fallback.
+        // Standard icon themes use network-bluetooth-* names rather than bare
+        // bluetooth-* names, so both states resolve to a real glyph.
         source: root.powered ? "network-bluetooth-activated" : "network-bluetooth"
         isMask: true
         color: root.powered ? Theme.primary : Appearance.muted

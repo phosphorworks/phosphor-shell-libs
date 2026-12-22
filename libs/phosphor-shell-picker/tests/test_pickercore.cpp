@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // Unit tests for QObject-free PickerCore routines. Covers stack-allocated
-// ARGB32 color quantization, image suffix matching, resolution parsing,
-// palette token validation, content-hash stripping, and zero heap allocations.
+// ARGB32 color quantization, image suffix matching, palette token validation,
+// content-hash stripping, and zero heap allocations.
 
 #include "../src/pickercore.h"
 
@@ -221,7 +221,7 @@ private Q_SLOTS:
         QCOMPARE(overflowWidth[0], 0xff888888u);
     }
 
-    void classifiesImageFileNamesAndResolutions()
+    void classifiesImageFileNames()
     {
         QVERIFY(PickerCore::isImageFileName(u"wall.png"));
         QVERIFY(PickerCore::isImageFileName(u"/dir/sub/PHOTO.JPG"));
@@ -231,13 +231,6 @@ private Q_SLOTS:
         QVERIFY(!PickerCore::isImageFileName(u"dir.png/noext"));
         QVERIFY(!PickerCore::isImageFileName(u"trailing."));
         QVERIFY(!PickerCore::isImageFileName(u""));
-
-        QCOMPARE(PickerCore::parseResolutionArea(u"3840x2160"), int64_t{3840} * 2160);
-        QCOMPARE(PickerCore::parseResolutionArea(u"prefix_1920x1080_dark"), int64_t{1920} * 1080);
-        QCOMPARE(PickerCore::parseResolutionArea(u"unnamed"), int64_t{0});
-        QCOMPARE(PickerCore::parseResolutionArea(u"1920x"), int64_t{0});
-        QCOMPARE(PickerCore::parseResolutionArea(u"99999999999999999999x2"), int64_t{0});
-        QCOMPARE(PickerCore::parseResolutionArea(u"4000000000x4000000000"), int64_t{0});
     }
 
     void validatesTokenNamesAndStripsHashPrefix()
@@ -291,7 +284,6 @@ private Q_SLOTS:
                                                                static_cast<int>(img.bytesPerLine()));
                 sink += colors[0];
                 sink += PickerCore::isImageFileName(u"3840x2160.PNG") ? 1u : 0u;
-                sink += static_cast<uint64_t>(PickerCore::parseResolutionArea(u"3840x2160"));
                 sink += PickerCore::isValidPaletteTokenName(u"surface_container_high") ? 2u : 0u;
                 sink += static_cast<uint64_t>(PickerCore::stripContentHashPrefix(u"abcdef012345-view").size());
             }

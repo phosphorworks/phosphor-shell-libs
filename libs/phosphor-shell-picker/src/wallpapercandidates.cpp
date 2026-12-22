@@ -6,14 +6,10 @@
 #include "pickercore.h"
 
 #include <QDir>
-#include <QFile>
 #include <QFileInfo>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QLoggingCategory>
 #include <QSet>
 #include <QStandardPaths>
-#include <QTextStream>
 #include <QVariantMap>
 
 #include <utility>
@@ -122,58 +118,6 @@ bool WallpaperCandidates::isUsableImage(const QFileInfo& entry)
     return entry.isFile() && PickerCore::isImageFileName(entry.fileName());
 }
 
-QString WallpaperCandidates::packageImage(const QString& packageDir)
-{
-    const QDir images(QDir(packageDir).filePath(QStringLiteral("contents/images")));
-    if (!images.exists()) {
-        return {};
-    }
-    const QFileInfoList entries = images.entryInfoList(QDir::Files | QDir::Readable, QDir::Name | QDir::IgnoreCase);
-    QString best;
-    qint64 bestArea = -1;
-    for (const QFileInfo& entry : entries) {
-        if (!PickerCore::isImageFileName(entry.fileName())) {
-            continue;
-        }
-        // Plasma packages name each rendition by its resolution
-        // ("3840x2160.png"); a file without one still counts, at area 0,
-        // so a package with a single unnamed image is not skipped.
-        const qint64 area = PickerCore::parseResolutionArea(entry.completeBaseName());
-        if (area > bestArea) {
-            bestArea = area;
-            best = entry.absoluteFilePath();
-        }
-    }
-    return best;
-}
-
-QString WallpaperCandidates::packageName(const QString& packageDir)
-{
-    const QDir dir(packageDir);
-    QFile json(dir.filePath(QStringLiteral("metadata.json")));
-    if (json.open(QIODevice::ReadOnly)) {
-        const QJsonObject root = QJsonDocument::fromJson(json.readAll()).object();
-        const QString name = root.value(QLatin1String("KPlugin")).toObject().value(QLatin1String("Name")).toString();
-        if (!name.isEmpty()) {
-            return name;
-        }
-    }
-    QFile desktop(dir.filePath(QStringLiteral("metadata.desktop")));
-    if (desktop.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        QTextStream in(&desktop);
-        while (!in.atEnd()) {
-            const QString line = in.readLine().trimmed();
-            if (line.startsWith(QLatin1String("Name="))) {
-                const QString name = line.mid(5).trimmed();
-                if (!name.isEmpty()) {
-                    return name;
-                }
-            }
-        }
-    }
-    return dir.dirName();
-}
-
 QList<Candidate> WallpaperCandidates::scanDirectory(const QString& directory)
 {
     QList<Candidate> result;
@@ -181,28 +125,21 @@ QList<Candidate> WallpaperCandidates::scanDirectory(const QString& directory)
     if (!dir.exists()) {
         return result;
     }
-    const QFileInfoList entries = dir.entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Readable,
-                                                    QDir::Name | QDir::IgnoreCase);
-    QList<Candidate> packages;
+    const QFileInfoList entries = dir.entryInfoList(QDir::Files | QDir::Readable, QDir::Name | QDir::IgnoreCase);
     for (const QFileInfo& entry : entries) {
-        if (entry.isDir()) {
-            const QString image = packageImage(entry.absoluteFilePath());
-            if (!image.isEmpty()) {
-                packages.append({image, packageName(entry.absoluteFilePath()), QStringLiteral("package")});
-            }
-        } else if (isUsableImage(entry)) {
-            result.append({entry.absoluteFilePath(), entry.completeBaseName(), QStringLiteral("file")});
+        if (!isUsableImage(entry)) {
+            continue;
         }
+        result.append({entry.absoluteFilePath(), entry.completeBaseName(), QStringLiteral("file")});
         // The scan is synchronous and on the GUI thread, and every candidate
         // becomes a QVariantMap the strip reads. A picture folder configured
         // as a wallpaper root would otherwise stall the shell on open.
-        if (result.size() + packages.size() >= MaxCandidatesPerDirectory) {
+        if (result.size() >= MaxCandidatesPerDirectory) {
             qCWarning(lcCandidates) << "wallpaper scan of" << directory << "stopped at" << MaxCandidatesPerDirectory
                                     << "entries";
             break;
         }
     }
-    result.append(packages);
     return result;
 }
 

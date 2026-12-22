@@ -9,7 +9,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
-#include <limits>
 
 namespace PhosphorShellPicker::PickerCore {
 namespace {
@@ -183,50 +182,6 @@ bool isImageFileName(QStringView fileName) noexcept
         }
     }
     return false;
-}
-
-int64_t parseResolutionArea(QStringView baseName) noexcept
-{
-    const qsizetype n = baseName.size();
-    qsizetype i = 0;
-    while (i < n) {
-        if (baseName[i] < u'0' || baseName[i] > u'9') {
-            ++i;
-            continue;
-        }
-        int64_t w = 0;
-        bool overflow = false;
-        while (i < n && baseName[i] >= u'0' && baseName[i] <= u'9') {
-            const int digit = baseName[i].unicode() - u'0';
-            if (w > ((std::numeric_limits<int64_t>::max)() - digit) / 10) {
-                overflow = true;
-            } else {
-                w = w * 10 + digit;
-            }
-            ++i;
-        }
-        if (i < n && baseName[i] == u'x' && i + 1 < n && baseName[i + 1] >= u'0' && baseName[i + 1] <= u'9') {
-            ++i;
-            int64_t h = 0;
-            while (i < n && baseName[i] >= u'0' && baseName[i] <= u'9') {
-                const int digit = baseName[i].unicode() - u'0';
-                if (h > ((std::numeric_limits<int64_t>::max)() - digit) / 10) {
-                    overflow = true;
-                } else {
-                    h = h * 10 + digit;
-                }
-                ++i;
-            }
-            if (overflow || w <= 0 || h <= 0) {
-                return 0;
-            }
-            if (w > (std::numeric_limits<int64_t>::max)() / h) {
-                return 0;
-            }
-            return w * h;
-        }
-    }
-    return 0;
 }
 
 bool isValidPaletteTokenName(QStringView name) noexcept

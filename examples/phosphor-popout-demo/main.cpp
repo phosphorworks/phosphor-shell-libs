@@ -23,8 +23,8 @@ int main(int argc, char* argv[])
     QCoreApplication::setOrganizationName(QStringLiteral("Phosphor"));
     QCoreApplication::setApplicationName(QStringLiteral("phosphor-popout-demo"));
 
-    // Same Breeze workaround the phosphor-theme-demo uses. Basic style
-    // keeps the controls out of our token-driven retint path.
+    // Pin QtQuick.Controls to the Basic style. Basic keeps system widget
+    // chrome out of the token-driven retint path.
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     // demoController is declared BEFORE the engine so C++ reverse-order

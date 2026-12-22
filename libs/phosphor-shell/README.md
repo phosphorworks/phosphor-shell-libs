@@ -99,7 +99,7 @@ QML needs only one import:
 
 - `Qt6::Core`, `Qt6::Gui`, `Qt6::Quick`, `Qt6::Qml`
 - [`phosphor-paths`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-paths/README.md): the location of the app's shell tree and wallpaper store
-- [`phosphor-layer`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-layer/README.md), [`phosphor-rendering`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-rendering/README.md), [`phosphor-shaders`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-shaders/README.md), [`phosphor-wayland`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-wayland/README.md)
+- [`phosphor-layer`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-layer/README.md), [`phosphor-rendering`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-rendering/README.md), [`phosphor-wayland`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-wayland/README.md)
 
 An app names its folder with `PhosphorPaths::setAppDirectoryName()` at the top of `main()`. `ShellLoader` and the
 wallpaper store read that name. The app names its surfaces with `ShellEngine::Deps::shellName`. Nothing here

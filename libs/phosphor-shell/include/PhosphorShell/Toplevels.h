@@ -101,9 +101,8 @@ private:
  * The `supported` property is `false` on compositors that don't advertise
  * `zwlr_foreign_toplevel_manager_v1`; shells should hide their taskbar UI in
  * that case rather than showing an empty placeholder. The wlroots family
- * (sway, Hyprland, Niri, river, labwc) supports it. Mutter does not, and
- * neither does KWin (6.8 offers org_kde_plasma_window_management instead),
- * so on both `supported` stays false.
+ * (sway, Hyprland, Niri, river, labwc) supports it. Compositors that omit
+ * this protocol leave `supported` false.
  */
 // Registered as a QML singleton imperatively in ShellEngine::load() via
 // `qmlRegisterSingletonType<Toplevels>(..., &Toplevels::create)`. The

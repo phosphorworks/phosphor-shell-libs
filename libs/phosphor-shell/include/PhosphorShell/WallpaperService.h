@@ -11,12 +11,6 @@
 #include <QString>
 #include <QVariantMap>
 
-#include <memory>
-
-namespace PhosphorShaders {
-class IWallpaperProvider;
-}
-
 namespace PhosphorShell {
 
 /**
@@ -44,13 +38,6 @@ namespace PhosphorShell {
  * otherwise the configured path (for that screen, else for all screens).
  * `effectivePathChanged(screen)` fires whenever that answer may have
  * changed for `screen`, with the empty name meaning every output.
- *
- * First run: when the store is empty the service seeds it ONCE from the
- * desktop the user is coming from (through `PhosphorShaders::
- * createWallpaperProvider()`, which reads Plasma / Hyprland / sway / GNOME
- * configuration), so an existing session does not go black. After that
- * seed the store is authoritative and the other desktop's configuration
- * is never consulted again.
  *
  * `image` is the decoded `path` (the shell-wide wallpaper), decoded on a
  * worker thread via QThreadPool because a 4 K PNG decode would visibly
@@ -80,12 +67,6 @@ public:
     /// `storePath` is the JSON file the configured map is read from and
     /// saved to. Empty keeps the map in memory only.
     explicit WallpaperService(const QString& storePath, QObject* parent = nullptr);
-    /// Same, with the first-run seed source injected. Tests hand in a
-    /// fake so the seed can be asserted without a desktop; the other
-    /// constructor uses `PhosphorShaders::createWallpaperProvider()`.
-    /// Null means no seed source.
-    WallpaperService(const QString& storePath, std::unique_ptr<PhosphorShaders::IWallpaperProvider> seedProvider,
-                     QObject* parent = nullptr);
     ~WallpaperService() override;
 
     /// Where the store lives, as the constructor was given it.
@@ -139,7 +120,6 @@ Q_SIGNALS:
 private:
     void load();
     void save() const;
-    void seedFromDesktop();
     void scheduleLoad(const QString& path);
     void installImage(QImage image, const QString& path);
 
@@ -152,7 +132,6 @@ private:
     static constexpr qint64 kMaxPixelCount = qint64(16384) * 16384;
 
     const QString m_storePath;
-    std::unique_ptr<PhosphorShaders::IWallpaperProvider> m_seedProvider;
     // Output name → absolute path. The empty key is the all-screens entry.
     QHash<QString, QString> m_configured;
     QHash<QString, QString> m_preview;

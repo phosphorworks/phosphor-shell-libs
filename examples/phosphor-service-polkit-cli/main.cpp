@@ -16,9 +16,9 @@
 //                     the secret in a secure dialog. Without it, prompts are read
 //                     from stdin (terminal echo suppressed for secret prompts).
 //
-// Exactly one agent serves a session. If your desktop already runs one (KDE /
-// GNOME), registration fails and the demo prints guidance; stop that agent first
-// to test.
+// Exactly one agent serves a session. If another desktop agent already holds
+// the session, registration fails and the demo prints guidance. Stop that
+// agent first to test.
 
 #include <PhosphorServicePolkit/AuthRequest.h>
 #include <PhosphorServicePolkit/PolkitAgent.h>
@@ -60,8 +60,8 @@ int usage()
           << "  --password <pw>   DEMO ONLY: auto-answer every prompt with <pw> (visible in\n"
           << "                    the process list). Without it, prompts are read from stdin\n"
           << "                    (terminal echo suppressed for secret prompts).\n\n"
-          << "  Exactly one agent serves a session; if your desktop already runs one\n"
-          << "  (KDE / GNOME) registration fails. Stop it first to test this demo.\n";
+          << "  Exactly one agent serves a session. If another desktop agent already\n"
+          << "  holds it, registration fails. Stop that agent first to test this demo.\n";
     err().flush();
     return kUsage;
 }

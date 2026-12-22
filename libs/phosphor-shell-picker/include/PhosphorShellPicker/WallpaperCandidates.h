@@ -17,9 +17,9 @@ struct Candidate
 {
     /// Absolute path of the image file.
     QString path;
-    /// Display name: the file's base name, or a Plasma package's name.
+    /// Display name: the file's base name.
     QString name;
-    /// Where it came from: "current", "file" or "package".
+    /// Where it came from: "current" or "file".
     QString source;
 
     bool operator==(const Candidate& other) const = default;
@@ -29,14 +29,7 @@ struct Candidate
  * @brief The wallpaper candidates the picker strip scrolls through.
  *
  * Scans the user's wallpaper directories (`~/.local/share/wallpapers` and
- * every `wallpapers` directory under `$XDG_DATA_DIRS`, so the Plasma
- * packages in `/usr/share/wallpapers` are included) for two shapes:
- *
- *  - plain image files directly in a directory, and
- *  - Plasma wallpaper packages, a directory with `contents/images/`, for
- *    which the largest image by the `WxH` in its file name is the
- *    candidate and the package's `metadata.json` (or `metadata.desktop`)
- *    supplies the name.
+ * every `wallpapers` directory under `$XDG_DATA_DIRS`) for plain image files.
  *
  * The current wallpaper, when set, leads the list; every other candidate
  * follows in directory order, then name order, with duplicates (the same
@@ -74,17 +67,9 @@ public:
     /// existing `wallpapers` directory on the XDG data path.
     [[nodiscard]] static QStringList defaultDirectories();
 
-    /// Scan one directory: its image files and its Plasma packages, sorted
-    /// by name within each shape (files first). Pure, for the tests.
+    /// Scan one directory for plain image files, sorted by name.
+    /// Pure, for the tests.
     [[nodiscard]] static QList<Candidate> scanDirectory(const QString& directory);
-
-    /// The image a Plasma wallpaper package offers: the largest under
-    /// `contents/images/` by the WxH in its name, or empty when the
-    /// directory is not a package.
-    [[nodiscard]] static QString packageImage(const QString& packageDir);
-
-    /// A package's display name from its metadata, or the directory name.
-    [[nodiscard]] static QString packageName(const QString& packageDir);
 
     /// Whether a file name carries a raster image suffix the picker offers.
     [[nodiscard]] static bool isImageFile(const QString& fileName);

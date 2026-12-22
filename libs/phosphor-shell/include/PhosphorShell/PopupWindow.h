@@ -100,8 +100,8 @@ private:
     /// which is a protocol error that drops the wl_display connection.
     [[nodiscard]] QRect resolvedAnchorRect() const;
     /// Re-apply the xdg-positioner / size when a live property change
-    /// requires re-showing the popup. With xdg-shell ≥ v3 (KWin, Mutter,
-    /// wlroots all support this) we issue xdg_popup.reposition on the
+    /// requires re-showing the popup. With xdg-shell >= v3 (supported by
+    /// modern Wayland compositors) we issue xdg_popup.reposition on the
     /// existing popup proxy instead of destroying and recreating it,
     /// which preserves the grab and avoids the popup-switching race.
     /// Falls back to hide+show on older compositors.

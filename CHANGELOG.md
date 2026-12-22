@@ -116,6 +116,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   import in flight. A failed matugen run keeps the wallpaper palette of another wallpaper, and the custom colors of
   a user's matugen config are left out of the roles. A matugen result that the store cannot write, for example on
   a full disk, runs again on the next change.
+- phosphor-shell-launcher: `tools/generate_emoji_data.py` requires an explicit `--input` path instead of assuming a
+  Plasma emoji dictionary path.
+
+### Removed
+
+- **Breaking:** phosphor-shell: `WallpaperService` no longer seeds its store from another desktop through
+  `PhosphorShaders::IWallpaperProvider` and drops its `PhosphorShaders` dependency.
+- **Breaking:** phosphor-shell-picker: `WallpaperCandidates` scans plain image files only and removes Plasma wallpaper
+  package scanning (`packageImage()` and `packageName()`).
+- phosphor-shell-widgets: `XdgIconLookup` no longer hardcodes `breeze` or `breeze-dark` in its fallback icon theme
+  chain.
 
 ### Fixed
 

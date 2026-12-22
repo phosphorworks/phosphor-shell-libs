@@ -11,7 +11,7 @@
 // disables it, waits for the fade back to neutral and exits; the compositor
 // restores the original ramps when the gamma controls are released. Prints what
 // the library reports along the way. Exits 1 when the compositor offers no
-// usable gamma control (KWin, or another program holding the outputs).
+// usable gamma control (missing protocol, or another program holding the outputs).
 //
 // Run it inside the compositor to test, never against a session whose screen
 // you depend on: it does change the screen's color for those seconds.

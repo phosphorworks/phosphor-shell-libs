@@ -3,9 +3,8 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """Generate the packed CLDR RGI emoji table for PhosphorShellLauncher.
 
-Reads a Unicode CLDR English emoji dictionary (such as the installed KDE
-CLDR emoji dictionary `/usr/share/plasma/emoji/en.dict`) and emits
-`src/emojidata_p.cpp` with:
+Reads a compressed Unicode CLDR English emoji dictionary (passed via `--input`)
+and emits `src/emojidata_p.cpp` with:
   - A single packed UTF-8 string pool (zero dynamic relocations in the .so)
   - A compact RawEmojiEntry array covering every base RGI emoji across the
     8 launcher categories (Smileys, People, Nature, Food, Travel, Activities,
@@ -444,8 +443,8 @@ def main() -> int:
     parser.add_argument(
         "--input",
         type=Path,
-        default=Path("/usr/share/plasma/emoji/en.dict"),
-        help="Path to compressed CLDR emoji dictionary (default: /usr/share/plasma/emoji/en.dict)",
+        required=True,
+        help="Path to compressed CLDR emoji dictionary",
     )
     parser.add_argument(
         "--output",
