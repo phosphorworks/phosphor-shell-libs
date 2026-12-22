@@ -365,6 +365,105 @@ TestCase {
         verify(host.narrow, "bar below 760 px is narrow");
     }
 
+    // Widgets of a fixed width for each id of the bar layout. A widget with
+    // `activated` relays it, as the registry of a shell does.
+    Component {
+        id: wideWidgetComp
+
+        Item {
+            property int activations: 0
+
+            signal activated
+
+            implicitWidth: 120
+            implicitHeight: 20
+            onActivated: ++activations
+        }
+    }
+    QtObject {
+        id: wideRegistry
+
+        readonly property string openPanelId: ""
+        readonly property real openPanelAnchorX: -1
+        readonly property string openPanelScreen: ""
+
+        function createWidgetFor(id, parent) {
+            return wideWidgetComp.createObject(parent);
+        }
+    }
+
+    // BAR-14: each region has its own More chip, and a panel of a hidden widget
+    // opens from the chip of its region.
+    function test_each_region_folds_into_its_own_chip() {
+        const host = createTemporaryObject(hostComp, testCase, {
+            "_barRegistry": wideRegistry,
+            "leftGroups": [["launcher", "workspaces", "placementmap", "focusedapp"]],
+            "centerGroups": [["clock"]],
+            "rightGroups": [["media", "tray", "systemmetrics", "controlcenter", "notification", "power"]]
+        });
+        host.width = 1024;
+        host.height = 720;
+        tryVerify(() => host._hidingRegion("focusedapp") !== null);
+        const left = host._hidingRegion("focusedapp");
+        const right = host._hidingRegion("media");
+        verify(left && right && left !== right);
+        verify(!left.hiddenIds.includes("launcher"), "the left part keeps its first widgets");
+        verify(!right.hiddenIds.includes("power"), "the right part keeps its last widgets");
+        compare(host._sourceFor("focusedapp"), left.moreChip);
+        compare(host._sourceFor("media"), right.moreChip);
+
+        left.overflowRequested();
+        verify(host._overflowOpen);
+        compare(host._drawerSourceItem, left.moreChip);
+        verify(left.overflowOpen && !right.overflowOpen);
+        right.overflowRequested();
+        verify(host._overflowOpen, "the other chip switches the menu and does not close it");
+        compare(host._drawerSourceItem, right.moreChip);
+        right.overflowRequested();
+        verify(!host._overflowOpen);
+
+        // A row of the menu opens the widget of this bar.
+        right.overflowRequested();
+        host._activateHidden("media");
+        verify(!host._overflowOpen);
+        compare(host._cellFor("media").widget.activations, 1);
+        left.overflowRequested();
+        host._activateHidden("workspaces");
+        verify(host.mapPaneOpen, "the map pane has the workspaces");
+        host.mapPaneOpen = false;
+
+        // The menu closes when all the widgets fit again.
+        left.overflowRequested();
+        host.width = 3000;
+        tryVerify(() => left.hiddenIds.length === 0);
+        verify(!host._overflowOpen);
+    }
+
+    // BAR-20: the distance from the edge is the space on all the outer sides.
+    function test_the_inset_moves_every_outer_side() {
+        const host = makeHost().host;
+        host.width = 1280;
+        host.height = 720;
+        const saved = Appearance.settings.barInset;
+        const edge = Appearance.settings.edge;
+        try {
+            for (const side of ["top", "bottom"]) {
+                AppearanceStore.setValue("edge", side);
+                // Numbers: a rect that is read from a property follows the property.
+                const outer = () => side === "top" ? host.bandRect.y : host.height - host.bandRect.y - host.bandRect.height;
+                AppearanceStore.setValue("barInset", 6);
+                const near = [host.bandRect.x, outer(), host.thickness];
+                AppearanceStore.setValue("barInset", 26);
+                compare(host.bandRect.x - near[0], 20);
+                compare(outer() - near[1], 20, side + ": the space at the screen edge follows");
+                compare(host.thickness - near[2], 20, side + ": the windows keep their distance");
+            }
+        } finally {
+            AppearanceStore.setValue("barInset", saved);
+            AppearanceStore.setValue("edge", edge);
+        }
+    }
+
     function test_the_latch_is_empty_without_a_map() {
         const host = createTemporaryObject(hostComp, testCase);
         verify(host);

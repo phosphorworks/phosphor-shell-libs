@@ -169,6 +169,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `ShellPalette::followsWallpaper()` tells which palettes follow.
 - phosphor-theme: `Appearance.spectrum` is the spectrum of the design, for an edge and the visualizer.
   `Appearance.stops` are the colors of a mark. The two differ only in the light mode of the default palette.
+- phosphor-theme: the setting `visualizer` is `bars` by default.
 - phosphor-shell-picker: `AppearanceLibrary::chooseWallpaper()` returns `bool`. Callers that ignore the result need
   no change.
 - phosphor-service-nightlight: `WaylandGammaBackend` binds `wl_output` up to v4, handles `name`, `description`, and
@@ -283,6 +284,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   hung stopped the shell at its end and at each reload.
 - phosphor-shell-picker: a scan of the library no longer saves its first picture as the wallpaper of a user who chose
   none. To open Appearance changed the desktop.
+- phosphor-shell-bar: the bar never cuts a widget. In each region, the widgets that do not fit go behind a More chip,
+  one whole widget at a time, and the menu of the chip opens them. The focused app, the workspaces and the apps shrink
+  before a widget goes. Before, the left region cut a widget between two scroll arrows.
+- phosphor-shell-bar: the media chip has the name Media, and its press action opens the media panel. Before, a screen
+  reader started and stopped the music with it, and nothing told that there is a panel.
+- phosphor-theme: the setting `barInset` moves the bar away from the edge of the screen too, and the windows, the
+  toasts and the notification center follow. Before, it moved only the two ends of the bar.
 - phosphor-theme: the danger, the success and the warning of the light Phosphor palette are darker tones of the brand
   hues (`#D80941`, `#027C56`, `#B15103`). Before, the danger and the success had less than 4.5:1 on the window of the
   shell (4.19:1 and 3.36:1).

@@ -46,7 +46,9 @@ QtObject {
     readonly property color muted: _palette.muted
     readonly property int barInset: settings.barInset
     readonly property real textScale: settings.textScale / 100
-    readonly property int barOffset: 12
+    // The space between the bar and the edge of the screen that it is on. The sides are 2 px wider,
+    // as in the shell body of Phosphor.Design, so that the space looks equal at the corners.
+    readonly property int barOffset: Math.max(0, barInset - 2)
     readonly property real surfaceOpacity: _palette.opacity
     // The color of a translucent surface: the surface at surfaceOpacity. Only with the wallpaper
     // palette, its lightness moves for the wallpaper behind it so that text keeps its contrast.

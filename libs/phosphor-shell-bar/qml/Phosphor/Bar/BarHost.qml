@@ -124,6 +124,71 @@ PanelWindow {
     }
 
     property bool _overflowOpen: false
+    // The region whose hidden widgets the overflow menu shows.
+    property BarRegion _overflowRegion: rightSlot
+
+    function _toggleOverflow(region: BarRegion): void {
+        if (panel._overflowOpen && panel._overflowRegion === region) {
+            panel._overflowOpen = false;
+            return;
+        }
+        if (panel._effDrawerId !== "")
+            panel.drawerCloseRequested();
+        if (panel.mapPaneOpen)
+            panel.mapPaneOpen = false;
+        panel._overflowRegion = region;
+        panel._overflowOpen = true;
+    }
+
+    function _closeEmptyOverflow(region: BarRegion): void {
+        if (panel._overflowRegion === region && region.menuIds.length === 0)
+            panel._overflowOpen = false;
+    }
+
+    // The chip that a drawer of a widget opens from: the cell of the widget, or
+    // the More chip of its region while the widget does not fit.
+    function _sourceFor(id: string): Item {
+        const region = panel._hidingRegion(id);
+        return region ? region.moreChip : panel._cellFor(id);
+    }
+
+    // The region that hides this widget, or null.
+    function _hidingRegion(id: string): BarRegion {
+        for (const region of [leftSlot, centerSlot, rightSlot]) {
+            if (region.hiddenIds.indexOf(id) >= 0)
+                return region;
+        }
+        return null;
+    }
+
+    function _activateHidden(id: string): void {
+        panel._overflowOpen = false;
+        panel.hiddenWidgetActivated(id);
+        // The map pane has the workspaces too.
+        if (id === "placementmap" || id === "workspaces") {
+            panel._openMap(false);
+            return;
+        }
+        // The widget of this bar, not the first one with this id: another
+        // screen can have the same widget.
+        const widget = panel._cellFor(id)?.widget;
+        if (typeof widget?.activated === "function")
+            widget.activated();
+    }
+
+    function _openMap(menu: bool): void {
+        if (panel.paneOpen)
+            return;
+        if (panel.mapPaneOpen && !menu) {
+            panel.closeMapPane(true);
+            return;
+        }
+        if (panel._effDrawerId !== "")
+            panel.drawerCloseRequested();
+        panel._overflowOpen = false;
+        panel.mapPaneMenuFocused = menu;
+        panel.mapPaneOpen = true;
+    }
 
     function closeAnyDrawer(): void {
         if (panel._overflowOpen)
@@ -214,7 +279,7 @@ PanelWindow {
         panel.overviewRequested();
     }
 
-    readonly property QtObject _barRegistry: typeof BarRegistry !== "undefined" ? BarRegistry : null
+    property QtObject _barRegistry: typeof BarRegistry !== "undefined" ? BarRegistry : null
     readonly property string _activePanelId: panel._hasDrawer ? panel._effDrawerId : (panel._panelOpenHere && panel._barRegistry ? panel._barRegistry.openPanelId : "")
 
     Binding {
@@ -270,17 +335,7 @@ PanelWindow {
         target: panel._mapWidget
 
         function onExpandRequested(menu: bool): void {
-            if (panel.paneOpen)
-                return;
-            if (panel.mapPaneOpen && !menu) {
-                panel.closeMapPane(true);
-                return;
-            }
-            if (panel._effDrawerId !== "")
-                panel.drawerCloseRequested();
-            panel._overflowOpen = false;
-            panel.mapPaneMenuFocused = menu;
-            panel.mapPaneOpen = true;
+            panel._openMap(menu);
         }
     }
 
@@ -407,8 +462,9 @@ PanelWindow {
 
     shadowSize: panel.paneReserve
 
-    // Keep all configured widgets mounted so BarRegion can fold overflow into
-    // a single overflow chip and narrow mode hides only text labels.
+    // Keep all configured widgets mounted so each BarRegion can fold the
+    // widgets that do not fit into its More chip. Narrow mode hides only
+    // text labels.
     readonly property string _leftGroupsJson: JSON.stringify(Appearance.settings.barLayout.left.filter(group => group.length))
     readonly property string _centerGroupsJson: JSON.stringify(Appearance.settings.barLayout.center.filter(group => group.length))
     readonly property string _rightGroupsJson: JSON.stringify(Appearance.settings.barLayout.right.filter(group => group.length))
@@ -421,9 +477,6 @@ PanelWindow {
 
     function _trackCell(c: Item): void {
         void panel.width;
-        void leftSlot.scrollOffset;
-        void centerSlot.scrollOffset;
-        void rightSlot.scrollOffset;
         void leftSlot.x;
         void leftSlot.width;
         void centerSlot.x;
@@ -454,24 +507,22 @@ PanelWindow {
     // Source chip for ShellBody: switches smoothly when active chip changes.
     readonly property Item _drawerSourceItem: {
         if (panel._overflowOpen)
-            return rightSlot.moreChip;
+            return panel._overflowRegion.moreChip;
         if (panel.mapPaneOpen)
-            return panel._cellFor("placementmap") || bandAnchor;
+            return panel._sourceFor("placementmap") || bandAnchor;
         if (panel._hasDrawer) {
             const targetId = panel._effDrawerAnchor !== "" ? panel._effDrawerAnchor : panel._effDrawerId;
-            if (rightSlot.hiddenIds.indexOf(targetId) >= 0)
-                return rightSlot.moreChip;
-            const c = panel._cellFor(targetId);
+            const c = panel._sourceFor(targetId);
             if (c && c.visible && c.width > 0) {
-                if (c.widget && c.widget.requestAnchor && c.widget.requestAnchor.visible)
+                if (c.widget?.requestAnchor?.visible)
                     return c.widget.requestAnchor;
                 return c;
             }
-            return panel._cellFor("controlcenter") || bandAnchor;
+            return panel._sourceFor("controlcenter") || bandAnchor;
         }
         if (panel._inlinePaneOpen)
-            return panel._cellFor(panel._paneAnchorEff) || bandAnchor;
-        return panel._lastDrawerSource || panel._cellFor("controlcenter") || bandAnchor;
+            return panel._sourceFor(panel._paneAnchorEff) || bandAnchor;
+        return panel._lastDrawerSource || panel._sourceFor("controlcenter") || bandAnchor;
     }
     property Item _lastDrawerSource: null
     on_DrawerSourceItemChanged: {
@@ -735,6 +786,9 @@ PanelWindow {
                 screenWidth: panel.width
                 screenName: panel.screen ? panel.screen.name : ""
                 narrow: panel.narrow
+                overflowOpen: panel._overflowOpen && panel._overflowRegion === leftSlot
+                onMenuIdsChanged: panel._closeEmptyOverflow(leftSlot)
+                onOverflowRequested: panel._toggleOverflow(leftSlot)
             },
             BarRegion {
                 id: centerSlot
@@ -747,6 +801,9 @@ PanelWindow {
                 screenWidth: panel.width
                 screenName: panel.screen ? panel.screen.name : ""
                 narrow: panel.narrow
+                overflowOpen: panel._overflowOpen && panel._overflowRegion === centerSlot
+                onMenuIdsChanged: panel._closeEmptyOverflow(centerSlot)
+                onOverflowRequested: panel._toggleOverflow(centerSlot)
             },
             BarRegion {
                 id: rightSlot
@@ -760,23 +817,10 @@ PanelWindow {
                 screenWidth: panel.width
                 screenName: panel.screen ? panel.screen.name : ""
                 narrow: panel.narrow
-                overflowChipEnabled: true
-                overflowOpen: panel._overflowOpen
-                onHiddenIdsChanged: {
-                    if (hiddenIds.length === 0 && panel._overflowOpen)
-                        panel._overflowOpen = false;
-                }
-                onOverflowRequested: {
-                    if (panel._overflowOpen) {
-                        panel._overflowOpen = false;
-                    } else {
-                        if (panel._effDrawerId !== "")
-                            panel.drawerCloseRequested();
-                        if (panel.mapPaneOpen)
-                            panel.mapPaneOpen = false;
-                        panel._overflowOpen = true;
-                    }
-                }
+                collapseFromStart: true
+                overflowOpen: panel._overflowOpen && panel._overflowRegion === rightSlot
+                onMenuIdsChanged: panel._closeEmptyOverflow(rightSlot)
+                onOverflowRequested: panel._toggleOverflow(rightSlot)
             }
         ]
 
@@ -802,7 +846,7 @@ PanelWindow {
             }
         }
 
-        // 2. Overflow widget menu when right-slot widgets exceed bar width.
+        // 2. The widgets of a region that do not fit in the bar.
         Column {
             id: overflowList
 
@@ -811,6 +855,22 @@ PanelWindow {
             padding: Design.Metrics.space8
 
             readonly property var _widgetMeta: ({
+                    "launcher": {
+                        "icon": "phosphor",
+                        "name": qsTr("Launcher")
+                    },
+                    "workspaces": {
+                        "icon": "layers",
+                        "name": qsTr("Workspaces")
+                    },
+                    "placementmap": {
+                        "icon": "zones",
+                        "name": qsTr("Window map")
+                    },
+                    "focusedapp": {
+                        "icon": "window",
+                        "name": qsTr("Focused app")
+                    },
                     "media": {
                         "icon": "music",
                         "name": qsTr("Media")
@@ -846,11 +906,15 @@ PanelWindow {
                     "appstrip": {
                         "icon": "grid",
                         "name": qsTr("Apps")
+                    },
+                    "appearance": {
+                        "icon": "palette",
+                        "name": qsTr("Appearance")
                     }
                 })
 
             Repeater {
-                model: rightSlot.hiddenIds
+                model: panel._overflowRegion.menuIds
 
                 Design.ListRow {
                     required property string modelData
@@ -861,13 +925,9 @@ PanelWindow {
 
                     width: overflowList.width - 2 * Design.Metrics.space8
                     icon: meta.icon
-                    text: meta.name
-                    onClicked: {
-                        panel._overflowOpen = false;
-                        panel.hiddenWidgetActivated(modelData);
-                        if (panel._barRegistry && typeof panel._barRegistry.activateWidget === "function")
-                            panel._barRegistry.activateWidget(modelData);
-                    }
+                    // The focused app tells its name here, and it opens nothing.
+                    text: modelData === "focusedapp" ? panel._cellFor("focusedapp")?.widget?.appName || meta.name : meta.name
+                    onClicked: panel._activateHidden(modelData)
                 }
             }
         }

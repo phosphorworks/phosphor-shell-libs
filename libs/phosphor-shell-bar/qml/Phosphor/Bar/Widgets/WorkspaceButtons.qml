@@ -6,7 +6,20 @@ import Phosphor.Theme
 import Phosphor.Shell
 
 Row {
+    id: root
+
+    property real maximumWidth: 10000
+    readonly property int count: Workspaces.count
+    readonly property int current: Workspaces.activeIndex - 1
+    readonly property real _step: 24 + spacing
+    readonly property real minimumWidth: count > 0 ? 24 : 0
+    // With no room for all of them, the row shows the workspaces around the
+    // current one. The map pane and the overview have all of them.
+    readonly property int shownCount: Math.max(1, Math.min(count, Math.floor((maximumWidth + spacing) / _step)))
+    readonly property int firstShown: Math.max(0, Math.min(count - shownCount, current - Math.floor(shownCount / 2)))
+
     spacing: 4
+
     Repeater {
         model: Workspaces.model
         AbstractButton {
@@ -14,6 +27,7 @@ Row {
             required property string name
             required property bool isActive
             required property int index
+            visible: index >= root.firstShown && index < root.firstShown + root.shownCount
             width: 24
             height: 25
             Accessible.name: qsTr("Switch to %1").arg(name)
