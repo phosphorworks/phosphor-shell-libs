@@ -4,13 +4,14 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 
 Column {
     id: root
     required property var entry
-    property color accent: Appearance.stops[1]
+    property color accent: Design.Theme.accent
     property bool expanded: false
     property bool familyHeader: false
     signal expansionToggled
@@ -33,9 +34,8 @@ Column {
         checked: root.expanded
         onClicked: root.expansionToggled()
         background: Rectangle {
-            radius: 5
-            color: summary.hovered || root.expanded && !root.familyHeader ? Qt.alpha(Appearance.card, .6) : "transparent"
-            border.width: 0
+            radius: Design.Metrics.radiusControl
+            color: summary.hovered || root.expanded && !root.familyHeader ? Design.Theme.hover : "transparent"
             FocusRing {
                 control: summary
                 controlRadius: parent.radius
@@ -47,13 +47,14 @@ Column {
             ShortcutText {
                 Layout.fillWidth: true
                 text: root.entry.label
+                font.weight: Design.Metrics.weightStrong
             }
             ShellIcon {
                 visible: root.familyHeader
                 Layout.preferredWidth: visible ? 12 : 0
                 Layout.preferredHeight: 12
                 source: root.expanded ? "go-down" : "go-next"
-                color: Appearance.muted
+                color: Design.Theme.muted
             }
             ShortcutKeys {
                 id: keys
@@ -63,14 +64,14 @@ Column {
                 visible: bindings.length > 0
                 Layout.preferredWidth: visible ? Math.min(naturalWidth, root.width * .62) : 0
                 Layout.preferredHeight: implicitHeight
-                keyColor: root.familyHeader ? root.accent : Appearance.text
+                keyColor: Design.Theme.text
             }
             ShortcutText {
                 visible: !keys.visible
                 Layout.maximumWidth: root.width * .4
                 horizontalAlignment: Text.AlignRight
                 muted: true
-                size: 10
+                size: Design.Metrics.textLabel
                 text: root.familyHeader ? ((root.entry.children || []).some(row => row.assigned) ? qsTr("%1 bindings").arg(root.entry.children.length) : qsTr("Unassigned")) : root.entry.external ? qsTr("Set in compositor") : qsTr("Unassigned")
             }
         }
@@ -83,9 +84,8 @@ Column {
         visible: active
         sourceComponent: Rectangle {
             implicitHeight: detail.implicitHeight + 20
-            radius: 5
-            color: Qt.alpha(Appearance.recess, .65)
-            border.color: Appearance.outline
+            radius: Design.Metrics.radiusInner
+            color: Design.Theme.hover
             Column {
                 id: detail
                 x: 11
@@ -94,23 +94,24 @@ Column {
                 spacing: 7
                 ShortcutText {
                     width: parent.width
-                    text: root.entry.description || qsTr("Use this shortcut to %1.").arg(root.entry.label.toLocaleLowerCase())
+                    visible: text !== ""
+                    text: root.entry.description || ""
                     muted: true
-                    size: 10
+                    size: Design.Metrics.textLabel
                 }
                 ShortcutText {
                     width: parent.width
                     text: root.entry.id
-                    font.family: Tokens.font_family_mono
+                    font.family: Design.Metrics.fontMono
                     muted: true
-                    size: 9
+                    size: Design.Metrics.textCaption
                 }
                 ShortcutText {
                     width: parent.width
                     visible: !root.entry.assigned
                     text: root.entry.external ? qsTr("Assign this action in your compositor’s shortcut configuration.") : qsTr("Assign a shortcut in Phosphor settings.")
                     muted: true
-                    size: 10
+                    size: Design.Metrics.textLabel
                 }
             }
         }

@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 
@@ -18,7 +19,6 @@ FocusScope {
     property bool catalogLoading: false
     property string catalogError: ""
     property bool layoutsAvailable: true
-    property string workspaceName: ""
     property Component decoration: null
     property var surfaceEffects: null
     readonly property rect materialRect: Qt.rect(sheet.x, sheet.y, sheet.width, sheet.height)
@@ -48,7 +48,6 @@ FocusScope {
     readonly property int currentDesktop: map ? map.currentDesktop : -1
     readonly property string currentScope: mode === 0 ? "snapping" : mode === 1 ? "tiling" : mode === 2 ? "scrolling" : "general"
     readonly property bool placementScope: ["tiling", "snapping", "scrolling"].includes(scope)
-    readonly property color accent: Appearance.stops[scope === "snapping" ? 0 : scope === "scrolling" ? 2 : scope === "shell" ? 3 : 1]
     readonly property bool unavailable: !catalogAvailable || catalogError.length > 0
     readonly property bool fullScreen: true
     readonly property int actionCount: reference.count
@@ -216,22 +215,12 @@ FocusScope {
             y: 1
             width: sheet.narrow ? sheet.width - 2 : sheet.sidebarWidth
             height: sheet.narrow ? 61 : sheet.height - 2
+            // One shape. A second one over it would make a darker band.
+            objectName: "shortcutSidebarGround"
             color: Qt.alpha(Appearance.recess, .3)
-            radius: Appearance.radius
-            Rectangle {
-                visible: !sheet.narrow
-                anchors.right: parent.right
-                width: parent.radius
-                height: parent.height
-                color: parent.color
-            }
-        }
-        Rectangle {
-            x: sheet.narrow ? 0 : sheet.sidebarWidth
-            y: sheet.narrow ? 62 : 0
-            width: sheet.narrow ? sheet.width : 1
-            height: sheet.narrow ? 1 : sheet.height
-            color: Appearance.outline
+            topLeftRadius: sheet.radius - 1
+            topRightRadius: sheet.narrow ? sheet.radius - 1 : 0
+            bottomLeftRadius: sheet.narrow ? 0 : sheet.radius - 1
         }
         ShortcutSidebar {
             id: sidebar
@@ -239,7 +228,6 @@ FocusScope {
             height: sheet.narrow ? 62 : sheet.height
             scope: root.scope
             currentMode: root.currentScope
-            workspaceName: root.workspaceName.length ? root.workspaceName : root.currentDesktop >= 0 ? qsTr("Workspace %1").arg(root.currentDesktop + 1) : ""
             horizontal: sheet.narrow
             onChosen: scope => root.selectScope(scope)
         }
@@ -254,112 +242,72 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.leftMargin: sheet.inset
                 Layout.rightMargin: sheet.inset
-                Layout.topMargin: sheet.shortScreen ? 14 : Appearance.compact ? 20 : 25
-                Layout.bottomMargin: sheet.shortScreen ? 10 : 17
-                spacing: 20
-                ColumnLayout {
+                Layout.topMargin: sheet.shortScreen ? 14 : sheet.inset
+                spacing: Design.Metrics.space8
+                Rectangle {
                     Layout.fillWidth: true
-                    spacing: 5
-                    ShortcutText {
-                        Layout.fillWidth: true
-                        text: qsTr("Keyboard shortcuts")
-                        size: sheet.shortScreen ? 21 : 24.5
-                        font.weight: Font.Medium
-                        font.letterSpacing: -.65
-                    }
-                    ShortcutText {
-                        visible: !sheet.shortScreen
-                        Layout.fillWidth: true
-                        text: qsTr("Find your next move.")
-                        muted: true
+                    implicitHeight: Math.max(Design.Metrics.fieldHeight, search.implicitHeight + 8)
+                    color: Design.Theme.field
+                    border.width: search.activeFocus ? 2 : 0
+                    border.color: Design.Theme.accent
+                    radius: Design.Metrics.radiusControl + 2
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 10
+                        spacing: 10
+                        Design.Icon {
+                            name: "search"
+                            color: search.activeFocus ? Design.Theme.text : Design.Theme.muted
+                        }
+                        Basic.TextField {
+                            id: search
+                            objectName: "shortcutSearch"
+                            Layout.fillWidth: true
+                            text: root.filter
+                            onTextEdited: {
+                                root.filter = text;
+                                viewport.contentY = 0;
+                            }
+                            placeholderText: qsTr("Search")
+                            placeholderTextColor: Design.Theme.muted
+                            color: Design.Theme.text
+                            font.family: Design.Metrics.fontUi
+                            font.pixelSize: Design.Metrics.textRow * Appearance.textScale
+                            background: null
+                            selectByMouse: true
+                            Accessible.name: qsTr("Search shortcuts")
+                            Keys.onEscapePressed: root.handleEscape()
+                        }
+                        Design.IconButton {
+                            visible: root.filter.length > 0
+                            objectName: "shortcutClearSearch"
+                            iconName: "close"
+                            text: qsTr("Clear shortcut search")
+                            onClicked: {
+                                root.filter = "";
+                                root.focusSearch();
+                            }
+                        }
                     }
                 }
-                ShellButton {
+                Design.IconButton {
                     objectName: "shortcutClose"
-                    iconName: "window-close"
-                    label: qsTr("Close shortcut reference")
-                    outlined: true
-                    flat: true
-                    implicitWidth: 32
-                    implicitHeight: 32
+                    iconName: "close"
+                    text: qsTr("Close shortcut reference")
                     onClicked: root.closeRequested()
                 }
             }
-            Rectangle {
+            Item {
                 Layout.fillWidth: true
+                implicitHeight: assigned.implicitHeight
                 Layout.leftMargin: sheet.inset
                 Layout.rightMargin: sheet.inset
-                implicitHeight: Math.max(43, search.implicitHeight + 8)
-                color: Qt.alpha(Appearance.recess, .78)
-                border.color: search.activeFocus ? Appearance.focus : Appearance.outline
-                radius: Appearance.radius * .5
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 12
-                    anchors.rightMargin: 10
-                    spacing: 10
-                    ShellIcon {
-                        Layout.preferredWidth: 17
-                        Layout.preferredHeight: 17
-                        source: "edit-find"
-                        color: Appearance.muted
-                    }
-                    Basic.TextField {
-                        id: search
-                        objectName: "shortcutSearch"
-                        Layout.fillWidth: true
-                        text: root.filter
-                        onTextEdited: {
-                            root.filter = text;
-                            viewport.contentY = 0;
-                        }
-                        placeholderText: qsTr("Find an action or key…")
-                        placeholderTextColor: Appearance.muted
-                        color: Appearance.text
-                        font.family: Tokens.font_family_ui
-                        font.pixelSize: 12 * Appearance.textScale
-                        background: null
-                        selectByMouse: true
-                        Accessible.name: qsTr("Search shortcuts")
-                        Keys.onEscapePressed: root.handleEscape()
-                    }
-                    ShortcutKeys {
-                        visible: !root.filter.length
-                        bindings: [["Ctrl", "F"]]
-                        Layout.preferredWidth: visible ? implicitWidth : 0
-                    }
-                    ShellButton {
-                        visible: root.filter.length > 0
-                        objectName: "shortcutClearSearch"
-                        iconName: "edit-clear"
-                        label: qsTr("Clear shortcut search")
-                        implicitWidth: 26
-                        implicitHeight: 26
-                        flat: true
-                        onClicked: {
-                            root.filter = "";
-                            root.focusSearch();
-                        }
-                    }
-                }
-            }
-            Flow {
-                Layout.fillWidth: true
-                Layout.leftMargin: sheet.inset
-                Layout.rightMargin: sheet.inset
-                Layout.topMargin: 8
-                Layout.bottomMargin: 10
-                spacing: 10
-                ShortcutText {
-                    width: Math.max(100, parent.width - assigned.implicitWidth - 10)
-                    height: Math.max(30, implicitHeight)
-                    verticalAlignment: Text.AlignVCenter
-                    text: root.catalogLoading ? qsTr("Loading shortcuts…") : root.unavailable ? qsTr("Catalog unavailable") : root.placementScope ? qsTr("%1 actions · includes shared shortcuts").arg(reference.count) : qsTr("%1 actions").arg(reference.count)
-                    muted: true
-                    size: 10
-                }
+                Layout.topMargin: Design.Metrics.space8
+                Layout.bottomMargin: Design.Metrics.space8
                 Basic.CheckBox {
                     id: assigned
+                    anchors.right: parent.right
                     objectName: "shortcutAssignedOnly"
                     text: qsTr("Assigned only")
                     checked: root.assignedOnly
@@ -367,16 +315,15 @@ FocusScope {
                     font.family: Tokens.font_family_ui
                     font.pixelSize: 10 * Appearance.textScale
                     palette.windowText: Appearance.muted
-                    palette.highlight: root.accent
+                    palette.highlight: Design.Theme.accent
                     implicitHeight: Math.max(30, contentItem.implicitHeight + 8)
                     indicator: Rectangle {
                         x: assigned.leftPadding
                         y: (assigned.height - height) / 2
                         implicitWidth: 13 * Appearance.textScale
                         implicitHeight: implicitWidth
-                        radius: 2
-                        color: assigned.checked ? root.accent : Appearance.recess
-                        border.color: Appearance.outline
+                        radius: 4
+                        color: assigned.checked ? Design.Theme.accent : Design.Theme.field
                         FocusRing {
                             controlRadius: parent.radius
                             control: assigned
@@ -385,7 +332,7 @@ FocusScope {
                             anchors.fill: parent
                             anchors.margins: 1
                             source: "checkmark"
-                            color: Appearance.recess
+                            color: Design.Theme.ink
                             visible: assigned.checked
                         }
                     }
@@ -406,7 +353,7 @@ FocusScope {
                 Layout.leftMargin: sheet.inset
                 Layout.rightMargin: sheet.inset
                 contentWidth: width
-                contentHeight: content.implicitHeight + 24
+                contentHeight: content.implicitHeight + sheet.inset
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 Basic.ScrollBar.vertical: Basic.ScrollBar {
@@ -416,12 +363,6 @@ FocusScope {
                     id: content
                     width: viewport.width
                     spacing: 23
-                    ShortcutText {
-                        visible: root.scope === "shell" && !root.unavailable && !root.catalogLoading
-                        width: parent.width
-                        text: qsTr("Shell actions use compositor shortcuts. A missing binding means it hasn’t been provided here.")
-                        muted: true
-                    }
                     GridLayout {
                         id: grid
                         width: parent.width
@@ -437,7 +378,6 @@ FocusScope {
                                 Layout.preferredWidth: (grid.width - (grid.columns - 1) * grid.columnSpacing) / grid.columns
                                 Layout.alignment: Qt.AlignTop
                                 group: modelData
-                                accent: root.accent
                                 expandedRows: root.expandedRows
                                 onExpansionToggled: id => root.toggleRow(id)
                             }
@@ -448,17 +388,32 @@ FocusScope {
                         width: parent.width
                         spacing: 16
                         topPadding: 28
-                        ShellIcon {
+                        Design.Spinner {
+                            objectName: "shortcutLoading"
                             anchors.horizontalCenter: parent.horizontalCenter
-                            width: 30
-                            height: 30
-                            source: root.unavailable || root.catalogLoading ? "input-keyboard" : "edit-find"
-                            color: root.accent
+                            visible: root.catalogLoading
+                            size: Design.Metrics.iconLarge
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: emptyTitle.text
+                        }
+                        Design.Icon {
+                            objectName: "shortcutEmpty"
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            visible: !root.catalogLoading
+                            name: root.unavailable ? "keyboard" : "search"
+                            size: Design.Metrics.iconLarge
+                            color: Design.Theme.muted
+                            opacity: 0.5
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: emptyTitle.text
                         }
                         ShortcutText {
+                            // Only an error needs the words on the screen.
+                            id: emptyTitle
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
-                            size: 16
+                            size: Design.Metrics.textRow
+                            visible: root.unavailable && !root.catalogLoading
                             objectName: "shortcutEmptyTitle"
                             text: root.catalogLoading ? qsTr("Loading your shortcuts…") : root.unavailable ? qsTr("Shortcuts aren’t available yet.") : root.filter.length ? qsTr("No matching shortcuts.") : root.assignedOnly ? qsTr("No assigned shortcuts here.") : qsTr("No shortcuts in this section.")
                         }
@@ -466,8 +421,9 @@ FocusScope {
                             width: Math.min(parent.width, 360)
                             anchors.horizontalCenter: parent.horizontalCenter
                             horizontalAlignment: Text.AlignHCenter
+                            visible: root.unavailable && !root.catalogLoading
                             muted: true
-                            text: root.catalogLoading ? qsTr("Reading your configured bindings.") : root.unavailable ? qsTr("The shortcut service couldn’t be reached. Try reconnecting to load your bindings.") : root.filter.length ? qsTr("Try an action, a key, or another section.") : root.assignedOnly ? qsTr("Turn off Assigned only to see actions you can bind.") : qsTr("Choose another section to browse the available actions.")
+                            text: qsTr("The shortcut service couldn’t be reached. Try reconnecting to load your bindings.")
                         }
                         ShellButton {
                             objectName: "shortcutRecover"
@@ -494,38 +450,6 @@ FocusScope {
                             onClicked: root.selectScope("all")
                         }
                     }
-                }
-            }
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: 1
-                color: Appearance.outline
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.margins: sheet.shortScreen ? 10 : 14
-                Layout.leftMargin: sheet.inset
-                Layout.rightMargin: sheet.inset
-                spacing: 7
-                ShellIcon {
-                    Layout.preferredWidth: 14
-                    Layout.preferredHeight: 14
-                    source: "input-keyboard"
-                    color: Appearance.muted
-                }
-                ShortcutText {
-                    Layout.fillWidth: true
-                    text: qsTr("Meta is the Super / Windows key")
-                    size: 10
-                    muted: true
-                }
-                ShortcutKeys {
-                    bindings: [[qsTr("Esc")]]
-                }
-                ShortcutText {
-                    text: root.filter.length ? qsTr("Clear search") : qsTr("Close reference")
-                    size: 10
-                    muted: true
                 }
             }
         }
