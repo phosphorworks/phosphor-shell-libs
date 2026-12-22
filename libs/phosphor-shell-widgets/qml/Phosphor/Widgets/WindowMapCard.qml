@@ -66,7 +66,6 @@ AbstractButton {
     background: Rectangle {
         id: bg
         radius: root.row ? 8 : Appearance.radius * 0.45
-        clip: true
         color: root.tabDropTarget ? Qt.tint(root.row ? Appearance.card : Appearance.recess, Qt.alpha(Appearance.accent, StateLayer.dragged)) : root.row ? (root.selected || root.cursor || root.hovered ? Appearance.card : "transparent") : Qt.tint(Appearance.recess, Qt.alpha(root.hue, root.selected || root.cursor ? 0.22 : root.hovered ? 0.2 : 0.12))
         // A selection that is not the cursor is a state of the window: a 2 px
         // edge and a top bar in the text role. The cursor and the visual
@@ -86,6 +85,9 @@ AbstractButton {
             id: previewLayer
             anchors.fill: parent
             anchors.margins: bg.border.width
+            // The preview clips here, not on the card: the focus ring of the
+            // card stands outside it.
+            clip: true
             layer.enabled: root.hasLiveFrame
             layer.effect: MultiEffect {
                 maskEnabled: true
