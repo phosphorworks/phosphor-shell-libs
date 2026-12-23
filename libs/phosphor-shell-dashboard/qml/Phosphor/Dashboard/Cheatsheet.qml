@@ -205,7 +205,10 @@ FocusScope {
         y: Math.round((root.height - maximumHeight) / 2)
         ShellSurface {
             id: ground
+            objectName: "shortcutGround"
             property bool shaderAnchor: true
+            // The shade separates the sheet from the desktop. The light shadow would glow on a dark window.
+            shadowed: false
             anchors.fill: parent
         }
         DecorationSlot {

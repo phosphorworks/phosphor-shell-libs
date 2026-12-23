@@ -402,6 +402,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - The shortcut list, the password dialog, the questions of the Appearance window and each modal popout have
   `Theme.shade` of Phosphor.Design behind them. Before, each one had a color of its own, and the shortcut list made the
   desktop lighter in the light mode. `PopoutHost` has the property `modal`, which a transport sets.
+- The shortcut list has no drop shadow, as in the design. In the light mode, the shadow was a pale glow on a dark window.
 - The pictures of the Appearance window, the open picture of a notification, the cover of `MediaCard` and the live
   previews of the window map and the overview have the full corner radius with a smooth edge. Before, the mask filled
   each pixel that a corner touches, so the edge had steps and covered its border line.
