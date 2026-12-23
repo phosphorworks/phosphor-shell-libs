@@ -4,6 +4,7 @@ import QtQuick
 import QtTest
 import Phosphor.Service.UPower
 import Phosphor.Bar
+import Phosphor.Design as Design
 import Phosphor.Service.Network
 
 TestCase {
@@ -292,6 +293,21 @@ TestCase {
         compare(findChild(item, "powerBatteryLevel").value, 0.82);
         compare(details.value, "82 %");
         const reading = mockBattery.displayDevice;
+        mockBattery.displayDevice = Object.assign({}, reading, {
+            state: UPowerDevice.Charging,
+            timeToFull: 2400
+        });
+        compare(line.Accessible.name, "Battery charge 82 percent, Full in 40 min");
+        compare(findChild(item, "powerBatteryLevel").color, Design.Theme.success);
+        mockBattery.displayDevice = Object.assign({}, reading, {
+            percentage: 9,
+            timeToEmpty: 0
+        });
+        compare(line.Accessible.name, "Battery charge 9 percent");
+        compare(findChild(item, "powerBatteryLevel").color, Design.Theme.warning);
+        mockBattery.available = false;
+        verify(!line.visible, "no service, no line");
+        mockBattery.available = true;
         mockBattery.displayDevice = Object.assign({}, reading, {
             isPresent: false
         });
@@ -1279,13 +1295,49 @@ TestCase {
         verify(!findChild(app, "audioAppOutputGone").shown);
         player.targetName = "gone";
         verify(findChild(app, "audioAppOutputGone").shown);
-        player.targetName = "";
-        // With one output there is no choice.
+        route.clicked();
+        compare(route.text, "Output of Player, disconnected");
+        compare(route.iconName, "warning");
+        route.clicked();
+        const first = findChild(app, "audioAppOutput-0");
+        first.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Up);
+        verify(findChild(app, "audioAppOutput-2").activeFocus);
+        keyClick(Qt.Key_Down);
+        verify(first.activeFocus);
+        player.canMove = false;
+        verify(!first.enabled);
+        player.canMove = true;
+
+        // A second app that starts leaves the open outputs and the focus.
+        first.forceActiveFocus(Qt.TabFocusReason);
+        const alert = createTemporaryObject(nodeComponent, testCase, {
+            name: "alert",
+            applicationName: "Alert",
+            mediaClass: "Stream/Output/Audio"
+        });
+        item.streamModel = createTemporaryObject(listComponent, testCase, {
+            list: [alert, player]
+        });
+        verify(findChild(item, "audioApp-Alert") !== null);
+        compare(findChild(item, "audioApp-Player"), app);
+        verify(outputs.visible && first.activeFocus);
+        verify(findChild(item, "audioApp-Alert").y < app.y, "the rows have the order of the service");
+        item.streamModel = createTemporaryObject(listComponent, testCase, {
+            list: [player]
+        });
+        compare(findChild(item, "audioApp-Alert"), null);
+        verify(outputs.visible && first.activeFocus);
+
+        // With one output there is a choice only while the output of the app is gone.
         item.sinkModel = createTemporaryObject(listComponent, testCase, {
             list: [speakers]
         });
-        verify(!findChild(item, "audioAppRoute").visible);
-        verify(!findChild(item, "audioAppOutputs").visible);
+        verify(route.visible && outputs.visible);
+        findChild(app, "audioAppOutput-0").forceActiveFocus(Qt.TabFocusReason);
+        player.targetName = "";
+        verify(!route.visible && !outputs.visible && !app.open);
+        verify(findChild(app, "detailVolumeSlider").activeFocus, "the slider has the focus");
 
         host.connected = false;
         const message = findChild(item, "audioUnavailable");

@@ -13,7 +13,7 @@
 // spends width to answer a question the OSD already answers on every
 // change.
 //
-// Scroll adjusts the linear amplitude in 5% steps, left-click opens
+// Scroll adjusts the volume in 5% steps, left-click opens
 // AudioPanel and MIDDLE-click toggles mute. Volume writes are
 // asynchronous, so the readout updates when PipeWire echoes the new value.
 //

@@ -14,6 +14,7 @@ Item {
     property string label: ""
     property string icon: "volume"
     property string mutedIcon: "volumeMute"
+    readonly property Item control: slider
     default property alias buttons: trailing.data
     readonly property real volume: node ? Math.max(0, Math.min(1, node.volumeLevel)) : 0
     readonly property bool muted: node ? node.muted : false
