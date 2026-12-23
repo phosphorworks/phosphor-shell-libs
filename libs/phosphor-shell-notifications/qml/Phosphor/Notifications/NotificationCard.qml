@@ -142,8 +142,9 @@ FocusScope {
                 color: Design.Theme.tint(root.appColor, 0.18)
                 ShellIcon {
                     anchors.centerIn: parent
-                    width: 20
-                    height: 20
+                    objectName: "notificationIcon"
+                    width: Design.Metrics.iconSize
+                    height: width
                     source: root.notification.appIcon || (root.critical ? "dialog-warning" : "notifications")
                     isMask: !root.notification.appIcon
                     fallback: "notifications"
@@ -191,6 +192,8 @@ FocusScope {
                 Layout.alignment: Qt.AlignTop
                 visible: root._hasImage && !root._full
                 size: 40
+                // The picture goes into the edge below it, so the card is as high as one with no picture.
+                Layout.bottomMargin: -Design.Metrics.space8
                 radius: Design.Metrics.radiusInner + 2
                 source: visible ? root.notification.imageSource : ""
                 icon: "image"

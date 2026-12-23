@@ -197,6 +197,30 @@ TestCase {
         compare(backend.cleared, [4, 3, 2, 1]);
     }
 
+    // The cards of an open stack are 6 px apart, and two stacks are 8 px apart.
+    function test_theCardsOfAnOpenStackAreCloserTogether() {
+        const backend = createTemporaryObject(backendComp, testCase, {
+            "count": 4,
+            "rows": [card(4, {
+                    "groupKey": "today/builder",
+                    "groupIds": [4, 3]
+                }), card(3, {}), card(2, {})]
+        });
+        const center = createTemporaryObject(centerComp, testCase, {
+            "backend": backend,
+            "expandedGroups": ["today/builder"]
+        });
+        const list = findChild(center, "notificationHistory");
+        tryCompare(list, "count", 3);
+        tryVerify(() => list.itemAtIndex(2) !== null);
+        compare([0, 1, 2].map(index => list.itemAtIndex(index).gapAbove), [0, 6, 8]);
+        const cards = [0, 1, 2].map(index => findChild(list.itemAtIndex(index), "notificationTitle"));
+        const place = index => cards[index].mapToItem(list.contentItem, 0, 0).y;
+        const high = list.itemAtIndex(0).height;
+        fuzzyCompare(place(1) - place(0), high + 6, 0.5);
+        fuzzyCompare(place(2) - place(1), high + 8, 0.5);
+    }
+
     // The next card gets the stack when the first one goes. The user can read it.
     function test_an_open_card_stays_open_when_it_becomes_the_first() {
         const group = ids => ({

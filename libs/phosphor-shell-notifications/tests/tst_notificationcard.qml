@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtTest
+import Phosphor.Design as Design
 import Phosphor.Notifications
 
 TestCase {
@@ -48,6 +49,48 @@ TestCase {
             ]
         };
     }
+    // A picture does not make the card higher, and the icon has the size of the design.
+    function test_aPictureKeepsTheHeightOfTheCard_data() {
+        return [
+            {
+                tag: "two lines",
+                body: "Saved to Pictures"
+            },
+            {
+                tag: "one line",
+                body: ""
+            }
+        ];
+    }
+    function test_aPictureKeepsTheHeightOfTheCard(data) {
+        const notification = {
+            "id": 1,
+            "appName": "Screenshot",
+            "summary": "Screenshot",
+            "body": data.body
+        };
+        const plain = createTemporaryObject(cardComponent, testCase, {
+            "arrival": false,
+            "previews": true,
+            "notification": notification
+        });
+        const pictured = createTemporaryObject(cardComponent, testCase, {
+            "arrival": false,
+            "previews": true,
+            "notification": Object.assign({
+                "imageSource": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+            }, notification)
+        });
+        const picture = findChild(pictured, "notificationThumbnail");
+        tryCompare(picture, "visible", true);
+        verify(waitForRendering(pictured));
+        compare(picture.height, 40);
+        compare(pictured.implicitHeight, plain.implicitHeight);
+        // The picture stays on the card.
+        verify(picture.mapToItem(pictured, 0, picture.height).y <= pictured.height);
+        compare(findChild(plain, "notificationIcon").width, Design.Metrics.iconSize);
+    }
+
     function test_long_message_expands_without_losing_content() {
         const card = createTemporaryObject(cardComponent, testCase, {
             notification: payload()
