@@ -703,6 +703,24 @@ TestCase {
         verify(findChild(selected, "card-focus-ring").visible, "the cursor shows its ring after Tab");
     }
 
+    // A map in a picture of the bar leaves the drop area of the real bar alone.
+    function test_aPreviewRegistersNoDropProxy() {
+        const map = createTemporaryObject(fakeMapComponent, testCase, {
+            "mode": 0,
+            "cells": sampleCells()
+        });
+        const widget = widgetComponent.createObject(testCase, {
+            "map": map,
+            "preview": true
+        });
+        waitForRendering(widget);
+        wait(300);
+        widget.destroy();
+        wait(50);
+        compare(map.dropProxyRegistrations.length, 0);
+        compare(map.dropProxyUnregisters, 0);
+    }
+
     function test_dropProxyRegistersAcrossSnappingTilingAndScrolling() {
         const map = createTemporaryObject(fakeMapComponent, testCase, {
             "mode": 0,

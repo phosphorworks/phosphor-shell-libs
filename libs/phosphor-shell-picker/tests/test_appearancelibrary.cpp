@@ -329,8 +329,10 @@ private Q_SLOTS:
         QCOMPARE(store.values().value(QStringLiteral("material")).toString(), QStringLiteral("glass"));
         QVERIFY(library.previewPreset(id, false, false));
         QVERIFY(store.values().value(QStringLiteral("followSystemColorScheme")).toBool());
-        QCOMPARE(store.values().value(QStringLiteral("darkMaterial")).toString(), QStringLiteral("solid"));
+        QCOMPARE(store.values().value(QStringLiteral("material")).toString(), QStringLiteral("solid"));
+        QCOMPARE(store.values().value(QStringLiteral("colorMode")).toString(), QStringLiteral("light"));
         QVERIFY(store.updateSystemColorScheme(true));
+        QCOMPARE(store.values().value(QStringLiteral("colorMode")).toString(), QStringLiteral("dark"));
         QCOMPARE(store.values().value(QStringLiteral("material")).toString(), QStringLiteral("solid"));
     }
     void trayPreferencesTravelOnlyWithTheBarPreset()
@@ -489,6 +491,134 @@ private Q_SLOTS:
         store.endPreview();
         QTest::qWait(100);
         QCOMPARE(store.values(), initial);
+    }
+    // The user can go back to the picture of the shell, for one display or for
+    // all. The colors of the old picture go with the last wallpaper.
+    void aWallpaperCanGoAway()
+    {
+        AppearanceStore store{QString()};
+        AppearanceLibrary library(&store, QString());
+        const auto wall = [](const char* path) {
+            return QVariantMap{{QStringLiteral("path"), QString::fromLatin1(path)},
+                               {QStringLiteral("fit"), QStringLiteral("fill")}};
+        };
+        const QStringList screens{QStringLiteral("DP-1"), QStringLiteral("DP-2")};
+        const auto key = QStringLiteral("wallpapers"), colors = QStringLiteral("wallpaperColors");
+        const QVariantList gray{QStringLiteral("#777777"), QStringLiteral("#777777"), QStringLiteral("#777777"),
+                                QStringLiteral("#777777")};
+        QVERIFY(store.setValue(
+            key, QVariantMap{{QString(), wall("/w/all.png")}, {QStringLiteral("DP-0"), wall("/w/9.png")}}));
+        QVERIFY(store.setValue(colors, gray));
+        // The other display keeps the picture, and so does one that is not connected.
+        QVERIFY(library.clearWallpaper(QStringLiteral("DP-1"), screens));
+        QCOMPARE(
+            store.values().value(key).toMap(),
+            (QVariantMap{{QStringLiteral("DP-2"), wall("/w/all.png")}, {QStringLiteral("DP-0"), wall("/w/9.png")}}));
+        QCOMPARE(store.values().value(colors).toList(), gray);
+        QCOMPARE(store.primaryWallpaper(), QStringLiteral("/w/all.png"));
+        // No connected display has a picture: the palette follows none.
+        QVERIFY(library.clearWallpaper(QStringLiteral("DP-2"), screens));
+        QCOMPARE(store.values().value(key).toMap(), (QVariantMap{{QStringLiteral("DP-0"), wall("/w/9.png")}}));
+        QCOMPARE(store.values().value(colors), AppearanceStore::defaults().value(colors));
+        QVERIFY(store.primaryWallpaper().isEmpty());
+        QVERIFY(library.clearWallpaper(QString(), screens));
+        QCOMPARE(store.values(), AppearanceStore::defaults());
+    }
+    // The palette follows a picture that a connected display shows, and a
+    // display that is not connected keeps its own picture.
+    void aNewPictureIsTheOneOfThePalette()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store{QString()};
+        AppearanceLibrary library(&store, dir.filePath(QStringLiteral("library")));
+        library.rescan();
+        const auto pathOf = [&library](int index) {
+            return library.wallpapers().at(index).toMap().value(QStringLiteral("path")).toString();
+        };
+        const auto key = QStringLiteral("wallpapers"), fill = QStringLiteral("fill"), edp = QStringLiteral("eDP-1");
+        const auto entry = [&](int index) {
+            return QVariantMap{{QStringLiteral("path"), pathOf(index)}, {QStringLiteral("fit"), fill}};
+        };
+        for (const auto& old : {QString(), QStringLiteral("DP-3")}) {
+            QVERIFY(store.setValue(key, QVariantMap{{old, entry(1)}}));
+            QVERIFY(library.chooseWallpaper(pathOf(2), edp, fill));
+            QTRY_VERIFY(!library.busy());
+            const auto next = store.values().value(key).toMap();
+            QCOMPARE(next.value(edp).toMap(), entry(2));
+            QCOMPARE(store.primaryWallpaper(), pathOf(2));
+            QCOMPARE(next.value(old).toMap(), entry(1));
+        }
+    }
+    // A look with wallpapers has the screen that its palette follows. A look
+    // of an earlier version has none, and takes no screen of another look.
+    void aLookKeepsTheScreenOfItsPalette()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store{QString()};
+        AppearanceLibrary library(&store, dir.filePath(QStringLiteral("library")));
+        library.rescan();
+        const auto wall = [&library](int index) {
+            return QVariantMap{
+                {QStringLiteral("path"), library.wallpapers().at(index).toMap().value(QStringLiteral("path"))},
+                {QStringLiteral("fit"), QStringLiteral("fill")}};
+        };
+        const auto pathOf = [&wall](int index) {
+            return wall(index).value(QStringLiteral("path")).toString();
+        };
+        const auto key = QStringLiteral("wallpapers"), screen = QStringLiteral("paletteScreen");
+        const auto one = QStringLiteral("DP-1"), two = QStringLiteral("DP-2");
+        QVERIFY(store.setValue(key, QVariantMap{{one, wall(1)}, {two, wall(2)}}));
+        QVERIFY(store.setValue(screen, two));
+        QVERIFY(library.savePreset(QStringLiteral("Two"), true, false));
+        const auto id = library.presets().last().toMap().value(QStringLiteral("id")).toString();
+        QVERIFY(store.setValue(screen, one));
+        QVERIFY(library.previewPreset(id, true, false));
+        QCOMPARE(store.primaryWallpaper(), pathOf(2));
+        // Without its wallpapers, a look keeps the screen.
+        QVERIFY(store.setValue(screen, one));
+        QVERIFY(library.previewPreset(id, false, false));
+        QCOMPARE(store.primaryWallpaper(), pathOf(1));
+        const auto exported = dir.filePath(QStringLiteral("old.json"));
+        QVERIFY(library.exportPreset(id, QUrl::fromLocalFile(exported)));
+        QFile file(exported);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        auto root = QJsonDocument::fromJson(file.readAll()).object();
+        file.close();
+        auto settings = root.value(QLatin1String("settings")).toObject();
+        QVERIFY(settings.contains(screen));
+        settings.remove(screen);
+        root[QLatin1String("settings")] = settings;
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(QJsonDocument(root).toJson());
+        file.close();
+        QVERIFY(store.setValue(screen, QStringLiteral("DP-7")));
+        QVERIFY(library.inspectImport(QUrl::fromLocalFile(exported)));
+        QVERIFY(library.previewPreset(QStringLiteral("imported"), true, false));
+        QCOMPARE(store.primaryWallpaper(), pathOf(1));
+    }
+    // The palette takes the colors of the picture that stays.
+    void theColorsOfAPictureThatGoesGoWithIt()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store{QString()};
+        AppearanceLibrary library(&store, dir.filePath(QStringLiteral("library")));
+        library.rescan();
+        const auto first = library.wallpapers().at(1).toMap();
+        const auto second = library.wallpapers().at(2).toMap();
+        const auto colors = QStringLiteral("colors");
+        QVERIFY(first.value(colors) != second.value(colors));
+        QVERIFY(library.chooseWallpaper(second.value(QStringLiteral("path")).toString(), QStringLiteral("DP-2"),
+                                        QStringLiteral("fill")));
+        QTRY_VERIFY(!library.busy());
+        QVERIFY(library.chooseWallpaper(first.value(QStringLiteral("path")).toString(), QStringLiteral("DP-1"),
+                                        QStringLiteral("fill")));
+        QTRY_VERIFY(!library.busy());
+        const auto shown = [&store] {
+            return store.values().value(QStringLiteral("wallpaperColors")).toList();
+        };
+        QCOMPARE(shown(), first.value(colors).toList());
+        QVERIFY(library.clearWallpaper(QStringLiteral("DP-1"), {QStringLiteral("DP-1"), QStringLiteral("DP-2")}));
+        QTRY_COMPARE(shown(), second.value(colors).toList());
     }
     // A scan of the library is no change of the user: on a new system the
     // desktop keeps the wallpaper that the shell draws itself, and no settings

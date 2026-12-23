@@ -97,7 +97,7 @@ private Q_SLOTS:
                                             QStringLiteral("#22d3ee"), QStringLiteral("#f43f5e")});
 
         m_wallpaperLight = m_wallpaperDark;
-        m_wallpaperLight.insert(QStringLiteral("material"), QStringLiteral("light"));
+        m_wallpaperLight.insert(QStringLiteral("colorMode"), QStringLiteral("light"));
     }
 
     void templateEngineRender()

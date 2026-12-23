@@ -23,7 +23,7 @@ fit each prompt.
 The Phosphor shell libraries: Qt 6, C++20 and QML. The theme and popout foundation, the `Phosphor.*` QML surfaces
 (bar, control center, launcher, OSD, notifications, lock, picker, dashboard, polkit, power) and the
 `phosphor-service-*` system service libraries a Wayland desktop shell is built from. A shell app consumes them. The
-tree builds on phosphor-libs and phosphor-components (`Phosphor.Design`).
+tree builds on phosphor-libs and phosphor-components (`Phosphor.Design` and `Phosphor.Style`).
 
 ## Layout
 
@@ -71,7 +71,7 @@ shared C++ CI of the workspace repository (`cpp-ci.yml`): the `dev` preset on Ar
 
 ### Layers
 
-- Suite dependencies are phosphor-libs and phosphor-components (`Phosphor.Design` for `phosphor-shell-*` surfaces).
+- Suite dependencies are phosphor-libs and phosphor-components (`Phosphor.Design` and `Phosphor.Style` for `phosphor-shell-*` surfaces).
   Nothing here links phosphor-engine-libs or an app, and no tracked file names an app. A setting or path that belongs
   to the app comes in from the app (`phosphor-service-nightlight` takes its settings through setters).
 - Foundation: `phosphor-theme`, then `phosphor-popout`, then `phosphor-shell`, then `phosphor-shell-widgets`.

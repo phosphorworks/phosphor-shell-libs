@@ -178,20 +178,63 @@ private Q_SLOTS:
         const QString path = dir.filePath(QStringLiteral("appearance.json"));
         const QByteArray old =
             "{\"version\":1,\"settings\":{\"radius\":20,\"surfaceEffect\":\"glass\",\"surfacePacks\":true,"
-            "\"desktopStyle\":false}}";
+            "\"desktopStyle\":false,\"presentation\":\"stage\"}}";
         writeFile(path, old);
         AppearanceStore store(path);
         QVERIFY2(store.error().isEmpty(), qPrintable(store.error()));
         QVERIFY2(store.notice().isEmpty(), qPrintable(store.notice()));
         QCOMPARE(store.values().value(QStringLiteral("radius")).toInt(), 20);
-        for (const auto& key :
-             {QStringLiteral("surfaceEffect"), QStringLiteral("surfacePacks"), QStringLiteral("desktopStyle")})
+        for (const auto& key : {QStringLiteral("surfaceEffect"), QStringLiteral("surfacePacks"),
+                                QStringLiteral("desktopStyle"), QStringLiteral("presentation")})
             QVERIFY(!store.values().contains(key));
         const QString preset = dir.filePath(QStringLiteral("preset.json"));
         writeFile(preset, old);
         QVERIFY(store.setValue(QStringLiteral("radius"), 12));
         QVERIFY2(store.importPreset(QUrl::fromLocalFile(preset)), qPrintable(store.error()));
         QCOMPARE(store.values().value(QStringLiteral("radius")).toInt(), 20);
+    }
+    // The light mode was a material. A file or a preset of an earlier version
+    // keeps its mode and its look: the bar was opaque in the light mode, and the
+    // material of the dark mode comes back only where the user did not choose
+    // the light mode.
+    void theLightMaterialBecomesTheLightMode_data()
+    {
+        QTest::addColumn<QVariantMap>("old");
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<QString>("material");
+        const QString material = QStringLiteral("material"), dark = QStringLiteral("darkMaterial"),
+                      follow = QStringLiteral("followSystemColorScheme");
+        const QString glass = QStringLiteral("glass"), solid = QStringLiteral("solid"), light = QStringLiteral("light");
+        QTest::newRow("light") << QVariantMap{{material, light}} << light << solid;
+        QTest::newRow("light, glass before") << QVariantMap{{material, light}, {dark, glass}} << light << solid;
+        QTest::newRow("light of the system")
+            << QVariantMap{{material, light}, {dark, glass}, {follow, true}} << light << glass;
+        QTest::newRow("bad material") << QVariantMap{{material, QStringLiteral("glas")}, {dark, solid}}
+                                      << QStringLiteral("dark") << solid;
+        QTest::newRow("solid") << QVariantMap{{material, solid}, {dark, solid}} << QStringLiteral("dark") << solid;
+        QTest::newRow("glass") << QVariantMap{{material, glass}, {dark, glass}} << QStringLiteral("dark") << glass;
+        QTest::newRow("no material") << QVariantMap{{dark, solid}} << QStringLiteral("dark") << glass;
+    }
+    void theLightMaterialBecomesTheLightMode()
+    {
+        QFETCH(QVariantMap, old);
+        QFETCH(QString, mode);
+        QFETCH(QString, material);
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("appearance.json"));
+        writeFile(path,
+                  QJsonDocument(QJsonObject{{QStringLiteral("version"), 1},
+                                            {QStringLiteral("settings"), QJsonObject::fromVariantMap(old)}})
+                      .toJson());
+        AppearanceStore store(path);
+        QVERIFY2(store.error().isEmpty(), qPrintable(store.error()));
+        QVERIFY2(store.notice().isEmpty(), qPrintable(store.notice()));
+        QCOMPARE(store.values().value(QStringLiteral("colorMode")).toString(), mode);
+        QCOMPARE(store.values().value(QStringLiteral("material")).toString(), material);
+        QVERIFY(!store.values().contains(QStringLiteral("darkMaterial")));
+        QCOMPARE(store.light(), mode == QLatin1String("light"));
+        // The upgraded settings do not change again.
+        QCOMPARE(AppearanceStore::upgrade(store.values()), store.values());
     }
     // The gap between windows is a value of the desktop, not of a look: it
     // takes each value of the compositor, and a preset keeps it.
@@ -240,15 +283,15 @@ private Q_SLOTS:
     // the accent or in a stop.
     void theDefaultPaletteKeepsItsContrast_data()
     {
-        QTest::addColumn<QString>("material");
-        QTest::newRow("dark") << QStringLiteral("glass");
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("dark") << QStringLiteral("dark");
         QTest::newRow("light") << QStringLiteral("light");
     }
     void theDefaultPaletteKeepsItsContrast()
     {
-        QFETCH(QString, material);
+        QFETCH(QString, mode);
         auto settings = AppearanceStore::defaults();
-        settings[QStringLiteral("material")] = material;
+        settings[QStringLiteral("colorMode")] = mode;
         const auto shell = PhosphorTheme::ShellPalette::fromSettings(settings);
         const auto contrast = &PhosphorTheme::ShellPalette::contrast;
         for (const QColor& ground : {shell.surface, shell.card, shell.recess}) {
@@ -284,12 +327,12 @@ private Q_SLOTS:
         QFETCH(Layers, format1);
         auto settings = AppearanceStore::defaults();
         settings[QStringLiteral("palette")] = palette;
-        settings[QStringLiteral("material")] = QStringLiteral("light");
+        settings[QStringLiteral("colorMode")] = QStringLiteral("light");
         const QVariantMap roles = PhosphorTheme::ShellPalette::roles(settings);
         const Layers now = lightLayers(roles);
         QVERIFY2(now == format1, qPrintable(describe(now)));
         // The shell reads the same window, card and desktop.
-        const auto shell = PhosphorTheme::ShellPalette::fromRoles(roles, palette, QStringLiteral("light"));
+        const auto shell = PhosphorTheme::ShellPalette::fromRoles(roles, palette, QStringLiteral("glass"));
         QCOMPARE(shell.surface.name(), format1[2]);
         QCOMPARE(shell.card.name(), format1[3]);
         QCOMPARE(shell.recess.name(), format1[0]);
@@ -442,10 +485,10 @@ private Q_SLOTS:
     void theBrandLightStatusColorsAreReadable()
     {
         auto settings = AppearanceStore::defaults();
-        settings[QStringLiteral("material")] = QStringLiteral("light");
+        settings[QStringLiteral("colorMode")] = QStringLiteral("light");
         const QVariantMap roles = PhosphorTheme::ShellPalette::roles(settings);
         const auto shell =
-            PhosphorTheme::ShellPalette::fromRoles(roles, QStringLiteral("spectrum"), QStringLiteral("light"));
+            PhosphorTheme::ShellPalette::fromRoles(roles, QStringLiteral("spectrum"), QStringLiteral("glass"));
         const struct
         {
             const char* role;
@@ -548,7 +591,7 @@ private Q_SLOTS:
         QVERIFY(store.beginPreview());
         QVERIFY(store.setLibraryPalette(QStringLiteral("Sand"), colors));
         QCOMPARE(store.values().value(QStringLiteral("palette")).toString(), QStringLiteral("library"));
-        QCOMPARE(store.values().value(QStringLiteral("material")).toString(), QStringLiteral("light"));
+        QCOMPARE(store.values().value(QStringLiteral("colorMode")).toString(), QStringLiteral("light"));
         QCOMPARE(store.values().value(QStringLiteral("libraryPaletteFormat")).toInt(), 2);
         QCOMPARE(store.palette().value(QStringLiteral("surface")).value<QColor>(), QColor(QStringLiteral("#f5f1e8")));
         // In the light mode, a card is lighter than its window.
@@ -725,7 +768,8 @@ private Q_SLOTS:
         AppearanceStore store(path);
         QVERIFY(store.setValue(QStringLiteral("material"), QStringLiteral("solid")));
         QVERIFY(store.setColorMode(QStringLiteral("light"), false));
-        QCOMPARE(store.values().value(QStringLiteral("darkMaterial")).toString(), QStringLiteral("solid"));
+        QCOMPARE(store.values().value(QStringLiteral("material")).toString(), QStringLiteral("solid"));
+        QCOMPARE(store.values().value(QStringLiteral("colorMode")).toString(), QStringLiteral("light"));
         QVERIFY(store.setColorMode(QStringLiteral("system"), true));
         QCOMPARE(store.values().value(QStringLiteral("material")).toString(), QStringLiteral("solid"));
         const auto saved = store.values();
@@ -737,12 +781,20 @@ private Q_SLOTS:
         store.endPreview();
         QCOMPARE(store.values(), saved);
         QVERIFY(store.updateSystemColorScheme(false));
-        QCOMPARE(store.values().value(QStringLiteral("material")).toString(), QStringLiteral("light"));
+        QCOMPARE(store.values().value(QStringLiteral("colorMode")).toString(), QStringLiteral("light"));
+        // The material is no part of the mode, and a choice of it keeps the
+        // shell with the system.
+        QCOMPARE(store.values().value(QStringLiteral("material")).toString(), QStringLiteral("solid"));
         QVERIFY(store.setValue(QStringLiteral("material"), QStringLiteral("glass")));
+        QVERIFY(store.values().value(QStringLiteral("followSystemColorScheme")).toBool());
+        QCOMPARE(store.values().value(QStringLiteral("colorMode")).toString(), QStringLiteral("light"));
+        // A choice of the mode ends that.
+        QVERIFY(store.setValue(QStringLiteral("colorMode"), QStringLiteral("dark")));
         QVERIFY(!store.values().value(QStringLiteral("followSystemColorScheme")).toBool());
         QVERIFY(store.updateSystemColorScheme(false));
-        QCOMPARE(store.values().value(QStringLiteral("material")).toString(), QStringLiteral("glass"));
-        QVERIFY(!store.setValue(QStringLiteral("darkMaterial"), QStringLiteral("light")));
+        QCOMPARE(store.values().value(QStringLiteral("colorMode")).toString(), QStringLiteral("dark"));
+        QVERIFY(!store.setValue(QStringLiteral("material"), QStringLiteral("light")));
+        QVERIFY(!store.setValue(QStringLiteral("colorMode"), QStringLiteral("system")));
         QVERIFY(!store.setValue(QStringLiteral("followSystemColorScheme"), QStringLiteral("true")));
         QVERIFY(!store.setColorMode(QStringLiteral("invalid"), false));
     }
@@ -1022,10 +1074,10 @@ private Q_SLOTS:
             };
             return .2126 * c(color.redF()) + .7152 * c(color.greenF()) + .0722 * c(color.blueF());
         };
-        for (const auto& material : {QStringLiteral("glass"), QStringLiteral("solid"), QStringLiteral("light")}) {
+        for (const auto& mode : {QStringLiteral("dark"), QStringLiteral("light")}) {
             auto values = AppearanceStore::defaults();
             values[QStringLiteral("palette")] = QStringLiteral("wallpaper");
-            values[QStringLiteral("material")] = material;
+            values[QStringLiteral("colorMode")] = mode;
             const auto purple = PhosphorTheme::ShellPalette::fromSettings(values);
             for (const auto& seed : {QStringLiteral("#9bb897"), QStringLiteral("#d3906c"), QStringLiteral("#000000"),
                                      QStringLiteral("#ffffff"), QStringLiteral("#00ff00")}) {
@@ -1208,10 +1260,10 @@ private Q_SLOTS:
         QVERIFY(store.roles().value(QStringLiteral("primary")).value<QColor>() != QColor(QStringLiteral("#85d2e7")));
         QVERIFY(store.setValue(QStringLiteral("wallpaperScheme"), QStringLiteral("auto")));
 
-        // The light material reads the light mode.
+        // The light mode reads the light roles.
         QVERIFY(!store.light());
         QCOMPARE(store.roles().value(QStringLiteral("dark")), QVariant(true));
-        QVERIFY(store.setValue(QStringLiteral("material"), QStringLiteral("light")));
+        QVERIFY(store.setValue(QStringLiteral("colorMode"), QStringLiteral("light")));
         QVERIFY(store.light());
         QCOMPARE(store.roles().value(QStringLiteral("dark")), QVariant(false));
         QCOMPARE(store.roles().value(QStringLiteral("primary")).value<QColor>(), QColor(QStringLiteral("#00687a")));
@@ -1338,7 +1390,7 @@ private Q_SLOTS:
         QVERIFY(store.error().contains(path));
         QVERIFY(!store.setValue(QStringLiteral("gap"), 10));
         // The fixed file has values that are not the defaults: a light
-        // material, the system mode, a wallpaper of DP-1 and a bar layout.
+        // mode as an earlier version saved it, the system mode, a wallpaper of DP-1 and a bar layout.
         auto layout = AppearanceStore::defaults().value(QStringLiteral("barLayout")).toMap();
         auto left = layout.value(QStringLiteral("left")).toList();
         left.removeFirst();
@@ -1358,7 +1410,7 @@ private Q_SLOTS:
                   .toJson());
         bool done = false;
         if (change == QLatin1String("setValue"))
-            done = store.setValue(QStringLiteral("material"), QStringLiteral("glass"));
+            done = store.setValue(QStringLiteral("colorMode"), QStringLiteral("dark"));
         else if (change == QLatin1String("setColorMode"))
             done = store.setColorMode(QStringLiteral("dark"), false);
         else if (change == QLatin1String("applyPreset"))
@@ -1399,18 +1451,18 @@ private Q_SLOTS:
         if (change != QLatin1String("applyPreset") && change != QLatin1String("importPreset"))
             QCOMPARE(value("radius").toInt(), 20);
         if (change == QLatin1String("setValue")) {
-            QCOMPARE(value("material").toString(), QStringLiteral("glass"));
+            QCOMPARE(value("colorMode").toString(), QStringLiteral("dark"));
             QCOMPARE(value("followSystemColorScheme").toBool(), false);
         } else if (change == QLatin1String("setColorMode")) {
-            QCOMPARE(value("material").toString(), QStringLiteral("glass"));
+            QCOMPARE(value("colorMode").toString(), QStringLiteral("dark"));
             QCOMPARE(value("followSystemColorScheme").toBool(), false);
         } else if (change == QLatin1String("applyPreset")) {
             // The Phosphor look has 18 px corners.
             QCOMPARE(value("radius").toInt(), 18);
-            QCOMPARE(value("material").toString(), QStringLiteral("glass"));
+            QCOMPARE(value("colorMode").toString(), QStringLiteral("dark"));
         } else if (change == QLatin1String("resetBarLayout")) {
             QCOMPARE(value("barLayout"), AppearanceStore::defaults().value(QStringLiteral("barLayout")));
-            QCOMPARE(value("material").toString(), QStringLiteral("light"));
+            QCOMPARE(value("colorMode").toString(), QStringLiteral("light"));
         } else if (change == QLatin1String("setWallpaper")) {
             const auto wallpapers = value("wallpapers").toMap();
             QCOMPARE(wallpapers.size(), 2);
@@ -1420,18 +1472,18 @@ private Q_SLOTS:
             const auto left = value("barLayout").toMap().value(QStringLiteral("left")).toList();
             QCOMPARE(left.size(), layout.value(QStringLiteral("left")).toList().size());
         } else if (change == QLatin1String("updateSystemColorScheme")) {
-            QCOMPARE(value("material").toString(), QStringLiteral("glass"));
+            QCOMPARE(value("colorMode").toString(), QStringLiteral("dark"));
             QCOMPARE(value("followSystemColorScheme").toBool(), true);
         } else if (change == QLatin1String("setLibraryPalette")) {
             QCOMPARE(value("palette").toString(), QStringLiteral("library"));
             QCOMPARE(value("wallpapers").toMap().size(), 1);
         } else if (change == QLatin1String("setValues")) {
             QCOMPARE(value("gap").toInt(), 10);
-            QCOMPARE(value("material").toString(), QStringLiteral("light"));
+            QCOMPARE(value("colorMode").toString(), QStringLiteral("light"));
             QCOMPARE(value("wallpapers").toMap().size(), 1);
         } else if (change == QLatin1String("importPreset")) {
             QCOMPARE(value("radius").toInt(), 16);
-            QCOMPARE(value("material").toString(), QStringLiteral("glass"));
+            QCOMPARE(value("colorMode").toString(), QStringLiteral("dark"));
         }
     }
     // A change that fails after the file was read again does not leave the
@@ -1771,7 +1823,7 @@ private Q_SLOTS:
         QCOMPARE(saved.value(QStringLiteral("radius")).toInt(), 20);
         QCOMPARE(saved.value(QStringLiteral("gap")).toInt(), 10);
         // The handler wrote on the values of the file.
-        QCOMPARE(saved.value(QStringLiteral("material")).toString(), QStringLiteral("light"));
+        QCOMPARE(saved.value(QStringLiteral("colorMode")).toString(), QStringLiteral("light"));
     }
     // A handler of errorChanged at the read of a fixed file builds on the
     // values of the file, not on the defaults of the failed load.
@@ -1942,20 +1994,16 @@ private Q_SLOTS:
         QVERIFY(!store.notice().contains(QString(41, u'z')));
     }
     // The values are checked in an order that keeps the choices of the user:
-    // a bad material takes the dark material, a tray order over the limit
-    // does not cost the tray visibility, and the size limit drops a cache
+    // a tray order over the limit does not cost the tray visibility, and the size limit drops a cache
     // before a wallpaper.
     void cleaningKeepsTheChoicesOfTheUser()
     {
         QVariantMap settings{{QStringLiteral("material"), QStringLiteral("glas")},
-                             {QStringLiteral("darkMaterial"), QStringLiteral("solid")}};
+                             {QStringLiteral("colorMode"), QStringLiteral("light")}};
         QStringList dropped;
         auto clean = AppearanceStore::sanitize(settings, &dropped);
         QCOMPARE(dropped, QStringList{QStringLiteral("material")});
-        QCOMPARE(clean.value(QStringLiteral("material")).toString(), QStringLiteral("solid"));
-        // Without a material in the file, the default stays.
-        settings = {{QStringLiteral("radius"), 99}, {QStringLiteral("darkMaterial"), QStringLiteral("solid")}};
-        clean = AppearanceStore::sanitize(settings);
+        QCOMPARE(clean.value(QStringLiteral("colorMode")).toString(), QStringLiteral("light"));
         QCOMPARE(clean.value(QStringLiteral("material")),
                  AppearanceStore::defaults().value(QStringLiteral("material")));
 
@@ -2018,7 +2066,7 @@ private Q_SLOTS:
         QSignalSpy palette(&store, &AppearanceStore::paletteChanged);
         QVERIFY(store.setValue(QStringLiteral("radius"), 12));
         QCOMPARE(palette.count(), 0);
-        QVERIFY(store.setValue(QStringLiteral("material"), QStringLiteral("light")));
+        QVERIFY(store.setValue(QStringLiteral("colorMode"), QStringLiteral("light")));
         QCOMPARE(palette.count(), 1);
         QCOMPARE(store.palette(), PhosphorTheme::ShellPalette::fromSettings(store.values()).toVariant());
     }
@@ -2033,7 +2081,7 @@ private Q_SLOTS:
         QVERIFY(store.setValue(QStringLiteral("radius"), 12));
         QVERIFY(store.setValue(QStringLiteral("edge"), QStringLiteral("bottom")));
         QCOMPARE(roles.count(), 0);
-        QVERIFY(store.setValue(QStringLiteral("material"), QStringLiteral("light")));
+        QVERIFY(store.setValue(QStringLiteral("colorMode"), QStringLiteral("light")));
         QCOMPARE(roles.count(), 1);
         QCOMPARE(store.roles(), PhosphorTheme::ShellPalette::roles(store.values()));
         QCOMPARE(backdrop.count(), 0);
@@ -2172,7 +2220,7 @@ private Q_SLOTS:
 
         // The mode of the glass is the mode of the roles, as Theme.dark reads
         // it: light roles check the darkest part with the light share.
-        QVERIFY(store.setValue(QStringLiteral("material"), QStringLiteral("light")));
+        QVERIFY(store.setValue(QStringLiteral("colorMode"), QStringLiteral("light")));
         const auto lightRoles = store.roles();
         QCOMPARE(lightRoles.value(QStringLiteral("dark")), QVariant(false));
         auto glassSettings = store.values();
@@ -2188,18 +2236,17 @@ private Q_SLOTS:
     void theOtherPalettesDoNotFollowTheWallpaper_data()
     {
         QTest::addColumn<QString>("palette");
-        QTest::addColumn<QString>("material");
+        QTest::addColumn<QString>("mode");
         for (const char* palette : {"spectrum", "ember", "library"}) {
-            for (const char* material : {"glass", "light"}) {
-                QTest::addRow("%s %s", palette, material)
-                    << QString::fromLatin1(palette) << QString::fromLatin1(material);
+            for (const char* mode : {"dark", "light"}) {
+                QTest::addRow("%s %s", palette, mode) << QString::fromLatin1(palette) << QString::fromLatin1(mode);
             }
         }
     }
     void theOtherPalettesDoNotFollowTheWallpaper()
     {
         QFETCH(QString, palette);
-        QFETCH(QString, material);
+        QFETCH(QString, mode);
         QTemporaryDir dir;
         AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
         if (palette == QLatin1String("library"))
@@ -2208,7 +2255,7 @@ private Q_SLOTS:
                                              {QStringLiteral("primary"), QStringLiteral("#e6a361")}}));
         else
             QVERIFY(store.setValue(QStringLiteral("palette"), palette));
-        QVERIFY(store.setValue(QStringLiteral("material"), material));
+        QVERIFY(store.setValue(QStringLiteral("colorMode"), mode));
         const auto colors = store.palette();
         const auto roles = store.roles();
         const auto glass = colors.value(QStringLiteral("glass")).value<QColor>();
@@ -2283,7 +2330,7 @@ private Q_SLOTS:
         for (const auto& preset : {QStringLiteral("phosphor"), QStringLiteral("paper"), QStringLiteral("ember")}) {
             QVERIFY(store.applyPreset(preset));
             QCOMPARE(store.currentPreset(), preset);
-            QVERIFY(store.setValue(QStringLiteral("presentation"), QStringLiteral("stage")));
+            QVERIFY(store.setValue(QStringLiteral("drawerFused"), false));
             QCOMPARE(store.currentPreset(), preset);
             QVERIFY(store.setValue(QStringLiteral("radius"), 29));
             QCOMPARE(store.currentPreset(), QStringLiteral("custom"));
@@ -2370,12 +2417,12 @@ private Q_SLOTS:
         QVERIFY(store.moveWidget(QStringLiteral("power"), QString()));
         QVERIFY(store.setValue(QStringLiteral("uiFont"), QStringLiteral("Noto Sans")));
         QVERIFY(store.setValue(QStringLiteral("monoFont"), QStringLiteral("monospace")));
-        QVERIFY(store.setValue(QStringLiteral("presentation"), QStringLiteral("stage")));
+        QVERIFY(store.setValue(QStringLiteral("drawerFused"), false));
         const auto layout = store.values().value(QStringLiteral("barLayout"));
         QVERIFY(store.applyPreset(QStringLiteral("ember")));
         QCOMPARE(store.values().value(QStringLiteral("barLayout")), layout);
         QCOMPARE(store.values().value(QStringLiteral("uiFont")).toString(), QStringLiteral("Noto Sans"));
-        QCOMPARE(store.values().value(QStringLiteral("presentation")).toString(), QStringLiteral("stage"));
+        QCOMPARE(store.values().value(QStringLiteral("drawerFused")).toBool(), false);
         const auto url = QUrl::fromLocalFile(dir.filePath(QStringLiteral("preset.json")));
         QVERIFY(store.exportPreset(url));
         AppearanceStore restored(dir.filePath(QStringLiteral("second.json")));

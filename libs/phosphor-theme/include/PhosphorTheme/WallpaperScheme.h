@@ -32,8 +32,9 @@ struct Traits
 };
 PHOSPHORTHEME_EXPORT Traits measure(const QImage& image);
 
-// The wallpaper that the palette follows: the one for every screen, else the
-// first one that a screen has. Empty when there is none.
+// The wallpaper that the palette follows: the one that the screen
+// `paletteScreen` shows, or empty when that screen shows none. Without that
+// setting, the one for every screen, else the first one that a screen has.
 PHOSPHORTHEME_EXPORT QString primaryWallpaper(const QVariantMap& settings);
 // The mean luminance of primaryWallpaper() that `wallpaperTraits` holds, or
 // -1 when the traits are of another wallpaper or missing.

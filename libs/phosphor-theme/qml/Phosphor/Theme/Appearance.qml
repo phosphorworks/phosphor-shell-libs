@@ -6,7 +6,6 @@ import QtQuick
 QtObject {
     readonly property var settings: AppearanceStore.values
     readonly property var _palette: AppearanceStore.palette
-    readonly property bool stage: settings.presentation === "stage"
     // The mode of the roles, with the same test as Phosphor.Design's Theme.dark.
     readonly property bool light: AppearanceStore.light
     readonly property bool compact: settings.density === "compact"

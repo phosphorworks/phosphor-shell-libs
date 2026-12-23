@@ -72,7 +72,12 @@ public:
     // meanwhile can still fail later, through `error`. Another wallpaper of
     // the user, or the end of a preview, ends the choice before it lands. A
     // change of another setting does not, and neither does an import.
+    // The palette follows the new picture.
     Q_INVOKABLE bool chooseWallpaper(const QString& path, const QString& screen, const QString& fit);
+    // Goes back to the picture that the shell draws while the user chose none,
+    // for `screen`, or for all the displays when it is empty. The wallpaper
+    // of all the displays stays on the others of `screens`.
+    Q_INVOKABLE bool clearWallpaper(const QString& screen, const QStringList& screens);
     Q_INVOKABLE void importImages(const QList<QUrl>& urls);
     // Ends the wallpaper choice in flight: its result is dropped. An import
     // writes no setting, so it continues and lists its images.

@@ -925,7 +925,6 @@ TestCase {
     }
 
     function test_shelfReflowsWithoutRecreatingControls() {
-        AppearanceStore.setValue("presentation", "stage");
         const cc = createTemporaryObject(controlCenterComp, testCase, {
             provider: provider,
             tileIds: ["toggle", "slider"],
@@ -943,23 +942,12 @@ TestCase {
         compare(slider.value, 57);
         cc.width = 1000;
         compare(slider.parent.objectName, "levelsGrid");
-        AppearanceStore.setValue("presentation", "navigator");
     }
 
-    function test_overview_style_keeps_the_default_panel_compact() {
-        const previous = Appearance.settings.presentation;
-        try {
-            AppearanceStore.setValue("presentation", "navigator");
-            const cc = createTemporaryObject(controlCenterComp, testCase);
-            compare(cc.panelWidth, 364);
-            compare(cc.shelf, false);
-            AppearanceStore.setValue("presentation", "stage");
-            wait(0);
-            compare(cc.panelWidth, 364);
-            compare(cc.shelf, false);
-        } finally {
-            AppearanceStore.setValue("presentation", previous);
-        }
+    function test_the_default_panel_is_compact() {
+        const cc = createTemporaryObject(controlCenterComp, testCase);
+        compare(cc.panelWidth, 364);
+        compare(cc.shelf, false);
     }
 
     function test_split_action_does_not_toggle_when_opening_details() {

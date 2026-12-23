@@ -1,37 +1,35 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import QtQuick.Layouts
 import Phosphor.Theme
-import Phosphor.Widgets
+import Phosphor.Design as Design
+import Phosphor.Style as Style
 
-ColumnLayout {
+// A setting with too many options for a segmented control. The options are in a list.
+Design.SettingRow {
     id: root
-    property string label
     property string setting: ""
-    property var choices: []
+    // Each option is { value, text }.
+    property var options: []
     property string value: setting ? String(Appearance.settings[setting]) : ""
-    signal chosen(string value)
-    spacing: 8
-    LookText {
-        text: root.label
-        muted: true
-        size: 10
-    }
-    ShellComboBox {
+    signal picked(string value)
+    readonly property int _index: options.findIndex(option => String(option.value) === value)
+
+    Style.ComboBox {
         id: input
-        Layout.fillWidth: true
-        implicitHeight: 35
-        model: root.choices
-        textRole: "label"
+        width: 230
+        model: root.options
+        textRole: "text"
         valueRole: "value"
-        currentIndex: Math.max(0, root.choices.findIndex(c => String(c.value) === root.value))
-        Accessible.name: root.label
-        onActivated: {
-            const selected = root.choices[currentIndex].value;
+        currentIndex: root._index
+        Accessible.name: root.text
+        onActivated: index => {
+            const next = root.options[index].value;
+            // The press replaced the binding, and the store can refuse the change.
+            currentIndex = Qt.binding(() => root._index);
             if (root.setting)
-                AppearanceStore.setValue(root.setting, selected);
-            root.chosen(String(selected));
+                AppearanceStore.setValue(root.setting, next);
+            root.picked(String(next));
         }
     }
 }

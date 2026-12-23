@@ -2,18 +2,23 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic as Basic
-import QtQuick.Layouts
+import QtQuick.Templates as T
 import Phosphor.Theme
 import Phosphor.Design as Design
-import Phosphor.Widgets
+import Phosphor.Style as Style
 
-Item {
+// The wallpaper. The map of the screens is at the top: the user selects a screen, and the pictures
+// below are for that screen.
+Column {
     id: root
     required property var controller
+    // The picture that the shell draws while the user chose none.
     property Component fallbackWallpaper: null
+    signal imagesRequested
     property string filter: "All"
     property string query: ""
+    readonly property var screens: controller.screens
+    readonly property bool several: screens.length > 1
     readonly property var assignments: Appearance.settings.wallpapers
     readonly property var assignment: assignments[controller.selectedScreen] || assignments[""] || ({})
     readonly property var library: AppearanceLibrary.wallpapers
@@ -23,316 +28,230 @@ Item {
     }
     // The colors that the shell takes from this wallpaper.
     readonly property var colors: Appearance.wallpaperStops(assignment.path || "") || wallpaper.colors || Appearance.settings.wallpaperColors
-    readonly property var filtered: library.filter(w => (filter === "All" || w.collection === filter) && w.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
-    implicitHeight: pageLayout.implicitHeight
-    function choose(path, fit) {
+    // The first entry is the picture of the shell, which has no path.
+    readonly property var filtered: (fallbackWallpaper && filter === "All" ? [
+            {
+                path: "",
+                name: qsTr("Default")
+            }
+        ] : []).concat(library.filter(wall => filter === "All" || wall.collection === filter)).filter(wall => wall.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
+    spacing: Design.Metrics.gapSection
+
+    function choose(path: string, fit: string): void {
+        if (path === "") {
+            AppearanceLibrary.clearWallpaper(controller.linked ? "" : controller.selectedScreen, screens.map(screen => screen.value));
+            return;
+        }
         AppearanceLibrary.chooseWallpaper(path, controller.linked ? "" : controller.selectedScreen, fit || assignment.fit || "fill");
     }
-    GridLayout {
-        id: pageLayout
-        columns: root.width < 740 ? 1 : 2
-        anchors.left: parent.left
-        anchors.right: parent.right
-        columnSpacing: 24
-        rowSpacing: 24
-        ColumnLayout {
-            id: browser
-            Layout.fillWidth: true
-            Layout.alignment: Qt.AlignTop
-            spacing: 18
-            LookScene {
-                Layout.fillWidth: true
-                wallpaper: root.wallpaper
-                fallback: root.fallbackWallpaper
-                fit: root.assignment.fit || "fill"
-                onPreviewRequested: root.controller.desktopPreview = true
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 3
-                Repeater {
-                    model: [
-                        {
-                            value: "All",
-                            label: qsTr("All")
-                        },
-                        {
-                            value: "Abstract",
-                            label: qsTr("Abstract")
-                        },
-                        {
-                            value: "Nature",
-                            label: qsTr("Nature")
-                        },
-                        {
-                            value: "Added",
-                            label: qsTr("Added")
-                        }
-                    ]
-                    ShellButton {
-                        required property var modelData
-                        text: modelData.label
-                        labelSize: 10
-                        flat: root.filter !== modelData.value
-                        highlighted: root.filter === modelData.value
-                        onClicked: root.filter = modelData.value
+
+    Design.ScreenMap {
+        id: map
+        objectName: "screenMap"
+        width: parent.width
+        height: 150
+        visible: root.several
+        label: qsTr("Screen")
+        screens: root.screens.map(screen => ({
+                    name: screen.value,
+                    x: screen.x,
+                    y: screen.y,
+                    width: screen.width,
+                    height: screen.height
+                }))
+        current: root.controller.linked ? "" : root.controller.selectedScreen
+        onPicked: name => {
+            current = Qt.binding(() => root.controller.linked ? "" : root.controller.selectedScreen);
+            root.controller.linked = false;
+            root.controller.selectedScreen = name;
+        }
+    }
+
+    Column {
+        width: parent.width
+        spacing: Design.Metrics.gapLoose
+        Row {
+            width: parent.width
+            spacing: Design.Metrics.gap
+            LookSegmented {
+                id: kinds
+                anchors.verticalCenter: parent.verticalCenter
+                label: qsTr("Pictures to show")
+                options: [
+                    {
+                        value: "All",
+                        text: qsTr("All")
+                    },
+                    {
+                        value: "Abstract",
+                        text: qsTr("Abstract")
+                    },
+                    {
+                        value: "Nature",
+                        text: qsTr("Nature")
+                    },
+                    {
+                        value: "Added",
+                        text: qsTr("Added")
                     }
-                }
-                Item {
-                    Layout.fillWidth: true
-                }
-                Basic.TextField {
-                    Layout.preferredWidth: 140
-                    Layout.minimumWidth: 90
-                    implicitHeight: 30
-                    padding: 10
-                    placeholderText: qsTr("Search")
-                    Accessible.name: qsTr("Search wallpapers")
-                    color: Appearance.text
-                    placeholderTextColor: Appearance.muted
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: Math.round((10) * Appearance.textScale)
-                    selectByMouse: true
-                    onTextChanged: root.query = text
-                    background: Rectangle {
-                        radius: 7
-                        color: Qt.alpha(Appearance.card, .2)
-                        border.color: parent.activeFocus ? Appearance.focus : Appearance.outline
-                    }
-                }
+                ]
+                current: root.filter
+                onChosen: kind => root.filter = kind
             }
-            GridView {
-                id: gallery
-                Layout.fillWidth: true
-                implicitHeight: Math.min(248, Math.max(124, Math.ceil(count / 4) * 124)) + topMargin + bottomMargin
-                cellWidth: (width - leftMargin - rightMargin) / 4
-                cellHeight: 124
-                clip: true
-                // Room for the focus ring of a tile inside the clip.
-                leftMargin: Design.Metrics.focusOffset
-                rightMargin: Design.Metrics.focusOffset
-                topMargin: Design.Metrics.focusOffset
-                bottomMargin: Design.Metrics.focusOffset
-                boundsBehavior: Flickable.StopAtBounds
+            Design.SearchField {
+                id: search
+                width: Math.max(140, parent.width - kinds.width - parent.spacing)
+                placeholderText: qsTr("Search wallpapers")
+                onTextChanged: root.query = text
+            }
+        }
+        Grid {
+            id: gallery
+            width: parent.width
+            visible: root.filtered.length > 0
+            columns: Math.max(2, Math.min(5, Math.floor(width / 150)))
+            columnSpacing: Design.Metrics.gapLoose
+            rowSpacing: Design.Metrics.gapLoose
+            Repeater {
                 model: root.filtered
-                Basic.ScrollBar.vertical: Basic.ScrollBar {
-                    width: 5
-                }
-                delegate: Basic.AbstractButton {
+                T.AbstractButton {
                     id: tile
                     required property var modelData
-                    width: gallery.cellWidth - 10
-                    height: 116
+                    readonly property bool chosen: (root.assignment.path || "") === modelData.path
+                    width: Math.floor((gallery.width - (gallery.columns - 1) * gallery.columnSpacing) / gallery.columns)
+                    height: picture.height + Design.Metrics.space6 + label.height
                     Accessible.name: modelData.name
-                    Accessible.selected: root.assignment.path === modelData.path
-                    onClicked: root.choose(modelData.path)
-                    background: Rectangle {
-                        radius: 9
-                        color: tile.hovered ? Qt.alpha(Appearance.text, .1) : Qt.alpha(Appearance.card, .4)
-                        border.color: root.assignment.path === tile.modelData.path ? Appearance.accent : "transparent"
-                        // The state border stays, and keyboard focus is the ring outside it.
-                        FocusRing {
-                            control: tile
-                            controlRadius: parent.radius
-                        }
-                    }
+                    Accessible.selected: chosen
+                    Accessible.description: chosen ? qsTr("Selected") : ""
+                    onClicked: root.choose(modelData.path, "")
                     contentItem: Item {
                         LookImage {
-                            x: 5
-                            y: 5
-                            width: parent.width - 10
-                            height: 78
-                            radius: 5
+                            id: picture
+                            width: parent.width
+                            height: Math.round(width * 9 / 16)
+                            radius: Design.Metrics.radiusControl
                             path: tile.modelData.path
+                            fallback: root.fallbackWallpaper
                             decodeWidth: 360
                         }
+                        // The state border stays, and the keyboard focus is the ring outside it.
+                        Rectangle {
+                            anchors.fill: picture
+                            radius: picture.radius
+                            color: "transparent"
+                            border.width: tile.chosen ? Design.Metrics.focusWidth : Design.Metrics.lineWidth
+                            border.color: tile.chosen ? Design.Theme.accent : tile.hovered ? Design.Theme.muted : Design.Theme.line
+                            Design.FocusRing {
+                                target: tile
+                                around: parent.radius
+                            }
+                        }
                         LookText {
-                            x: 10
-                            y: 92
-                            width: parent.width - 58
-                            size: 10
+                            id: label
+                            anchors.top: picture.bottom
+                            anchors.topMargin: Design.Metrics.space6
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
                             text: tile.modelData.name
-                            maximumLineCount: 1
+                            size: Design.Metrics.textLabel
+                            muted: !tile.chosen
+                            wrapMode: Text.NoWrap
                             elide: Text.ElideRight
                         }
-                        LookText {
-                            anchors.right: parent.right
-                            anchors.rightMargin: 10
-                            y: 94
-                            size: 8
-                            muted: true
-                            text: root.assignment.path === tile.modelData.path ? "✓" : tile.modelData.collection === "Nature" ? qsTr("Nature") : tile.modelData.collection === "Abstract" ? qsTr("Abstract") : ""
-                        }
                     }
-                }
-                LookText {
-                    anchors.centerIn: parent
-                    visible: gallery.count === 0
-                    text: qsTr("No wallpapers match your search.")
-                    muted: true
                 }
             }
         }
-        LookCard {
-            id: inspector
-            body.spacing: 10
-            Layout.preferredWidth: pageLayout.columns === 1 ? -1 : 236
-            Layout.fillWidth: pageLayout.columns === 1
-            Layout.alignment: Qt.AlignTop
-            RowLayout {
-                Layout.alignment: Qt.AlignHCenter
-                spacing: 9
-                Repeater {
-                    model: root.controller.screens
-                    ShellButton {
-                        required property var modelData
-                        required property int index
-                        text: String(index + 1)
-                        implicitWidth: 55
-                        implicitHeight: 34
-                        highlighted: root.controller.selectedScreen === modelData.value
-                        outlined: true
-                        Accessible.name: modelData.label
-                        onClicked: root.controller.selectedScreen = modelData.value
-                    }
+        Design.EmptyState {
+            width: parent.width
+            visible: root.filtered.length === 0
+            iconName: "image"
+            text: root.query === "" ? qsTr("No pictures here") : qsTr("No matching wallpapers")
+            Design.PushButton {
+                text: qsTr("Show all wallpapers")
+                onClicked: {
+                    search.clear();
+                    root.filter = "All";
                 }
             }
-            ColumnLayout {
-                spacing: 5
-                LookText {
-                    text: qsTr("Make it fit")
-                    size: 14
-                }
-                LookText {
-                    text: qsTr("Wallpaper is set per display.")
-                    size: 10
-                    muted: true
-                }
+        }
+    }
+
+    Design.SettingGroup {
+        width: parent.width
+        Design.SettingRow {
+            text: qsTr("A picture from a file")
+            Design.PushButton {
+                enabled: !AppearanceLibrary.busy
+                text: qsTr("Select")
+                Accessible.name: qsTr("Select a picture from a file")
+                onClicked: root.imagesRequested()
             }
-            LookField {
-                Layout.fillWidth: true
-                label: qsTr("Display")
-                choices: root.controller.screens
-                value: root.controller.selectedScreen
-                onChosen: value => root.controller.selectedScreen = value
-            }
-            LookToggle {
-                Layout.fillWidth: true
-                visible: root.controller.screens.length > 1
-                label: qsTr("Use on all displays")
-                description: qsTr("Keep the same wallpaper and fit.")
-                checked: root.controller.linked
-                onToggled: checked => {
-                    root.controller.linked = checked;
-                    if (checked && root.assignment.path)
-                        root.choose(root.assignment.path);
+        }
+        LookChoice {
+            text: qsTr("Position")
+            enabled: !!root.assignment.path
+            options: [
+                {
+                    value: "fill",
+                    text: qsTr("Fill")
+                },
+                {
+                    value: "fit",
+                    text: qsTr("Fit")
+                },
+                {
+                    value: "stretch",
+                    text: qsTr("Stretch")
+                },
+                {
+                    value: "center",
+                    text: qsTr("Center")
                 }
+            ]
+            value: root.assignment.fit || "fill"
+            onPicked: fit => root.choose(root.assignment.path, fit)
+        }
+        LookToggle {
+            visible: root.several
+            text: qsTr("The same picture on each screen")
+            checked: root.controller.linked
+            onToggled: linked => {
+                root.controller.linked = linked;
+                if (linked)
+                    root.choose(root.assignment.path || "", "");
             }
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: 1
-                color: Appearance.outline
-            }
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 7
-                LookText {
-                    text: qsTr("SELECTED WALLPAPER")
-                    kicker: true
-                }
-                LookText {
-                    text: root.wallpaper.name || qsTr("Current desktop")
-                    size: 15
-                    Layout.fillWidth: true
-                }
-                LookText {
-                    text: root.wallpaper.size || qsTr("Choose an image to get started.")
-                    muted: true
-                    size: 9
-                    Layout.fillWidth: true
-                }
-            }
-            LookField {
-                Layout.fillWidth: true
-                label: qsTr("Image placement")
-                value: root.assignment.fit || "fill"
-                choices: [
-                    {
-                        value: "fill",
-                        label: qsTr("Fill screen")
-                    },
-                    {
-                        value: "fit",
-                        label: qsTr("Fit image")
-                    },
-                    {
-                        value: "stretch",
-                        label: qsTr("Stretch")
-                    },
-                    {
-                        value: "center",
-                        label: qsTr("Center")
-                    }
-                ]
-                onChosen: value => {
-                    if (root.assignment.path)
-                        root.choose(root.assignment.path, value);
-                }
-            }
-            LookImage {
-                Layout.alignment: Qt.AlignHCenter
-                implicitWidth: 63
-                implicitHeight: 36
-                path: root.assignment.path || ""
-                fallback: root.fallbackWallpaper
-                fit: root.assignment.fit || "fill"
-                decodeWidth: 126
-                radius: 3
-            }
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: 1
-                color: Appearance.outline
-            }
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                LookText {
-                    text: qsTr("Colors from this wallpaper")
-                    muted: true
-                    size: 9
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 5
+        }
+        Design.SettingRow {
+            text: qsTr("Colors from the picture")
+            Row {
+                spacing: Design.Metrics.gapLoose
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Design.Metrics.space4
                     Repeater {
+                        objectName: "wallpaperColors"
                         model: root.colors
                         Rectangle {
-                            required property var modelData
-                            Layout.fillWidth: true
-                            implicitHeight: 21
-                            radius: 4
+                            required property color modelData
+                            width: 16
+                            height: 16
+                            radius: Design.Metrics.radiusInner
                             color: modelData
                         }
                     }
                 }
-            }
-            LookToggle {
-                Layout.fillWidth: true
-                label: qsTr("Follow wallpaper")
-                description: qsTr("Retint the shell when it changes.")
-                checked: Appearance.settings.palette === "wallpaper"
-                onToggled: checked => {
-                    AppearanceStore.setValue("palette", checked ? "wallpaper" : "spectrum");
-                    if (checked && root.assignment.path)
-                        root.choose(root.assignment.path);
+                Style.Switch {
+                    checked: Appearance.settings.palette === "wallpaper"
+                    Accessible.name: qsTr("Colors from the picture")
+                    onToggled: {
+                        const on = checked;
+                        checked = Qt.binding(() => Appearance.settings.palette === "wallpaper");
+                        AppearanceStore.setValue("palette", on ? "wallpaper" : "spectrum");
+                        if (on && root.assignment.path)
+                            root.choose(root.assignment.path, "");
+                    }
                 }
-            }
-            ShellButton {
-                text: qsTr("Fine-tune colors  →")
-                flat: true
-                labelSize: 10
-                onClicked: root.controller.page = "style"
             }
         }
     }

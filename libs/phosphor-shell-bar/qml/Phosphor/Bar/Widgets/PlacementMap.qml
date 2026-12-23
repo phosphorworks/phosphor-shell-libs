@@ -36,6 +36,9 @@ BarWidget {
     // The bar's screen name, bound by the slot that mounts this widget.
     property string screenName: ""
     property var map: root.screenName.length > 0 ? Shell.PlacementMap.forScreen(root.screenName) : null
+    // The widget is part of a picture of the bar. It then registers no drop area, because the map of
+    // a screen has one, which is the one of the real bar. The host sets it right after it makes the widget.
+    property bool preview: false
     // True while the bar shows the expanded map pane for this widget.
     property bool expanded: false
     // Any cell on this screen demands attention: the rail thickens over
@@ -333,7 +336,7 @@ BarWidget {
     // and a real drag over it commits to a stale cell.
     property var _registeredMap: null
     onMapChanged: {
-        if (root._registeredMap && root._registeredMap !== root.map && typeof root._registeredMap.unregisterDropProxy === "function")
+        if (!root.preview && root._registeredMap && root._registeredMap !== root.map && typeof root._registeredMap.unregisterDropProxy === "function")
             root._registeredMap.unregisterDropProxy();
         root._registeredMap = root.map;
         proxy.restart();
@@ -349,12 +352,12 @@ BarWidget {
         root.reconcile();
     }
     Component.onDestruction: {
-        if (root._registeredMap && typeof root._registeredMap.unregisterDropProxy === "function")
+        if (!root.preview && root._registeredMap && typeof root._registeredMap.unregisterDropProxy === "function")
             root._registeredMap.unregisterDropProxy();
     }
 
     function _registerProxy() {
-        if (!root.map)
+        if (!root.map || root.preview)
             return;
         if (!root.visible || !root.Window.window || mini.width <= 0 || mini.height <= 0) {
             if (typeof root.map.unregisterDropProxy === "function")

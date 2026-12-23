@@ -102,8 +102,14 @@ public:
 
     // Appearance owns the complete, atomically saved look. This live layer
     // also receives drafts, without writing the old standalone wallpaper file.
-    Q_INVOKABLE void setAppearance(const QVariantMap& wallpapers);
+    /// `source` is the screen whose wallpaper is `path`. When it is empty, that
+    /// is the wallpaper of every screen, else the first one by name.
+    Q_INVOKABLE void setAppearance(const QVariantMap& wallpapers, const QString& source = QString());
     Q_INVOKABLE QVariantMap appearanceSeed() const;
+    /// Drop the wallpapers of the old standalone file, also in the file. A host
+    /// calls it after the appearance has them, so that a user who then removes
+    /// a wallpaper does not get the old one.
+    Q_INVOKABLE void dropAppearanceSeed();
     Q_INVOKABLE QString effectiveFit(const QString& screenName = QString()) const;
 
     /// Re-decode `path` into `image`, for a consumer that knows the file
@@ -119,7 +125,7 @@ Q_SIGNALS:
 
 private:
     void load();
-    void save() const;
+    bool save() const;
     void scheduleLoad(const QString& path);
     void installImage(QImage image, const QString& path);
 
@@ -136,6 +142,9 @@ private:
     QHash<QString, QString> m_configured;
     QHash<QString, QString> m_preview;
     QVariantMap m_appearance;
+    QString m_appearanceSource;
+    // The old file still has the wallpapers that dropAppearanceSeed() removed.
+    bool m_seedUnwritten = false;
     // The path `m_image` was decoded from.
     QString m_imagePath;
     QImage m_image;

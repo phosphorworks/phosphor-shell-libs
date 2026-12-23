@@ -44,6 +44,50 @@ private Q_SLOTS:
         QCOMPARE(service->effectivePath(QStringLiteral("DP-1")), m_alpha);
         QCOMPARE(service->effectiveFit(QStringLiteral("DP-1")), QStringLiteral("fill"));
     }
+    // The old file gives its wallpapers to the appearance one time only.
+    void aDroppedSeedDoesNotComeBack()
+    {
+        auto service = make(m_alpha);
+        service->setAppearance(service->appearanceSeed());
+        service->dropAppearanceSeed();
+        QCOMPARE(service->effectivePath(QStringLiteral("DP-1")), m_alpha);
+        QVERIFY(storedWallpapers().isEmpty());
+        service->setAppearance({});
+        QVERIFY(service->effectivePath(QStringLiteral("DP-1")).isEmpty());
+        QVERIFY(service->path().isEmpty());
+        QVERIFY(make()->appearanceSeed().isEmpty());
+    }
+    // A write that failed is made again, so the next start has no seed.
+    void aSeedThatStaysInTheFileGoesLater()
+    {
+        auto service = make(m_alpha);
+        const QString store = service->storePath(), kept = store + QStringLiteral(".kept");
+        const auto seed = service->appearanceSeed();
+        service->setAppearance(seed);
+        QVERIFY(QFile::rename(store, kept));
+        QVERIFY(QDir().mkpath(store));
+        service->dropAppearanceSeed();
+        QVERIFY(QDir().rmdir(store));
+        QVERIFY(QFile::rename(kept, store));
+        QVERIFY(!storedWallpapers().isEmpty());
+        service->setAppearance({});
+        QVERIFY(storedWallpapers().isEmpty());
+    }
+    // `path` follows the screen that the appearance names.
+    void thePathIsTheOneOfTheSource()
+    {
+        auto service = make();
+        const auto wall = [](const QString& path) {
+            return QVariantMap{{QStringLiteral("path"), path}, {QStringLiteral("fit"), QStringLiteral("fill")}};
+        };
+        const QVariantMap look{{QStringLiteral("DP-1"), wall(m_alpha)}, {QStringLiteral("DP-2"), wall(m_beta)}};
+        service->setAppearance(look);
+        QCOMPARE(service->path(), m_alpha);
+        service->setAppearance(look, QStringLiteral("DP-2"));
+        QCOMPARE(service->path(), m_beta);
+        service->setAppearance(look, QStringLiteral("DP-3"));
+        QVERIFY(service->path().isEmpty());
+    }
     void init();
     void startsEmptyAndReloadsPersistedStore();
     void setPathPerScreenAndForAll();

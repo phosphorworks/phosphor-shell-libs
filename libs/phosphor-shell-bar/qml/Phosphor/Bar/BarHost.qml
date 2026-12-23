@@ -270,10 +270,6 @@ PanelWindow {
         target: panel._mapWidget
 
         function onExpandRequested(menu: bool): void {
-            if (Appearance.stage && !menu) {
-                panel.requestOverview();
-                return;
-            }
             if (panel.paneOpen)
                 return;
             if (panel.mapPaneOpen && !menu) {

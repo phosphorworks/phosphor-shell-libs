@@ -25,6 +25,7 @@
 #include <QSet>
 #include <QThreadPool>
 
+#include <algorithm>
 #include <array>
 #include <utility>
 
@@ -318,27 +319,18 @@ void AppearanceLibrary::rescan()
     {
         const char* id;
         const char* name;
-        const char* description;
         const char* colors;
         bool nature;
     };
     static constexpr std::array<Artwork, 8> kArt{{
-        {"spectrum", QT_TR_NOOP("Soft orbit"), QT_TR_NOOP("A quiet horizon, a little light."),
-         "#41d4e8,#6e9cfd,#b68aee,#f390b3", false},
-        {"alpine", QT_TR_NOOP("Violet horizon"), QT_TR_NOOP("The last light of the evening."),
-         "#919dcc,#aca0d7,#c0a5bd,#d4b8b5", false},
-        {"iris", QT_TR_NOOP("After hours"), QT_TR_NOOP("Iris and peach, after the sun."),
-         "#9cafdc,#ada0df,#d998bb,#ebbc9c", false},
-        {"dunes", QT_TR_NOOP("Sundown"), QT_TR_NOOP("Warm curves and long shadows."), "#e8c988,#d4b08a,#d3906c,#d27b83",
-         false},
-        {"tide", QT_TR_NOOP("Low tide"), QT_TR_NOOP("The space between sea and sky."),
-         "#79c7c4,#78a6c4,#9eadd1,#d4c0b1", true},
-        {"moss", QT_TR_NOOP("Understory"), QT_TR_NOOP("A softer kind of green."), "#9bb897,#bcc394,#93b5af,#d2bc9b",
-         true},
-        {"graphite", QT_TR_NOOP("Fold"), QT_TR_NOOP("Light on a folded surface."), "#a6b8c4,#a9abc0,#bba9bf,#ccb8b1",
-         false},
-        {"linen", QT_TR_NOOP("First light"), QT_TR_NOOP("A pale canvas for your day."),
-         "#96afa9,#9eaec4,#c2a6b0,#d4bb98", false},
+        {"spectrum", QT_TR_NOOP("Soft orbit"), "#41d4e8,#6e9cfd,#b68aee,#f390b3", false},
+        {"alpine", QT_TR_NOOP("Violet horizon"), "#919dcc,#aca0d7,#c0a5bd,#d4b8b5", false},
+        {"iris", QT_TR_NOOP("After hours"), "#9cafdc,#ada0df,#d998bb,#ebbc9c", false},
+        {"dunes", QT_TR_NOOP("Sundown"), "#e8c988,#d4b08a,#d3906c,#d27b83", false},
+        {"tide", QT_TR_NOOP("Low tide"), "#79c7c4,#78a6c4,#9eadd1,#d4c0b1", true},
+        {"moss", QT_TR_NOOP("Understory"), "#9bb897,#bcc394,#93b5af,#d2bc9b", true},
+        {"graphite", QT_TR_NOOP("Fold"), "#a6b8c4,#a9abc0,#bba9bf,#ccb8b1", false},
+        {"linen", QT_TR_NOOP("First light"), "#96afa9,#9eaec4,#c2a6b0,#d4bb98", false},
     }};
     QSet<QString> seen;
     // The bundled artwork is copied into the library folder, so the store
@@ -364,7 +356,6 @@ void AppearanceLibrary::rescan()
             next.append(QVariantMap{
                 {Path, path},
                 {Name, tr(entry.name)},
-                {QStringLiteral("description"), tr(entry.description)},
                 {QStringLiteral("collection"), entry.nature ? QStringLiteral("Nature") : QStringLiteral("Abstract")},
                 {QStringLiteral("size"), qstrcmp(entry.id, "alpine") == 0 ? tr("2880 × 1800") : tr("Scalable artwork")},
                 {Colors, std::move(colors)}});
@@ -396,7 +387,6 @@ void AppearanceLibrary::rescan()
     const QString managedImagesDir =
         m_directory.isEmpty() ? QString() : QDir(m_directory).absoluteFilePath(QStringLiteral("images"));
     const QString addedCollection = QStringLiteral("Added");
-    const QString addedDescription = tr("Your own view.");
     const QString localSize = tr("Local image");
     next.reserve(next.size() + discovered.size());
     seen.reserve(seen.size() + discovered.size());
@@ -419,7 +409,6 @@ void AppearanceLibrary::rescan()
             candidate[Name] = PickerCore::stripContentHashPrefix(baseName).toString();
         }
         candidate[QStringLiteral("collection")] = addedCollection;
-        candidate[QStringLiteral("description")] = addedDescription;
         candidate[QStringLiteral("size")] = localSize;
         const auto prevIt = previousByPath.constFind(file.absoluteFilePath());
         if (prevIt != previousByPath.constEnd()) {
@@ -445,7 +434,6 @@ QVariantMap AppearanceLibrary::wallpaper(const QString& path) const
     }
     return {{Path, path},
             {Name, QFileInfo(path).completeBaseName()},
-            {QStringLiteral("description"), tr("Your own view.")},
             {QStringLiteral("collection"), QStringLiteral("Added")}};
 }
 QVariantMap AppearanceLibrary::inspectImage(const QString& path)
@@ -474,6 +462,54 @@ QVariantMap AppearanceLibrary::inspectImage(const QString& path)
             {QStringLiteral("luminance"), traits.luminance},
             {QStringLiteral("luminanceLow"), traits.luminanceLow},
             {QStringLiteral("luminanceHigh"), traits.luminanceHigh}};
+}
+bool AppearanceLibrary::clearWallpaper(const QString& screen, const QStringList& screens)
+{
+    cancel();
+    fail(QString());
+    auto next = m_store->values();
+    const auto current = next.value(QStringLiteral("wallpapers")).toMap();
+    QVariantMap kept;
+    if (!screen.isEmpty()) {
+        // The wallpaper of all the displays stays on the others.
+        kept = current;
+        for (const auto& other : screens) {
+            const auto wallpaper = current.value(other, current.value(QString()));
+            if (wallpaper.isValid())
+                kept[other] = wallpaper;
+        }
+        kept.remove(QString());
+        kept.remove(screen);
+    }
+    next[QStringLiteral("wallpapers")] = kept;
+    // The palette follows a display that still has a picture. A display that is
+    // not connected keeps its picture, but the palette does not follow it.
+    const auto shows = [&](const QString& name) {
+        return screens.contains(name) && kept.contains(name);
+    };
+    QString source = next.value(QStringLiteral("paletteScreen")).toString();
+    if (!shows(source)) {
+        const auto other = std::find_if(screens.cbegin(), screens.cend(), shows);
+        source = other == screens.cend() ? (kept.isEmpty() ? QString() : screen) : *other;
+    }
+    next[QStringLiteral("paletteScreen")] = source;
+    if (!kept.contains(source)) {
+        next[QStringLiteral("wallpaperColors")] =
+            PhosphorTheme::AppearanceStore::defaults().value(QStringLiteral("wallpaperColors"));
+        return m_store->setValues(next);
+    }
+    // The colors can be the ones of the picture that went.
+    const QString left = PhosphorTheme::WallpaperScheme::primaryWallpaper(next);
+    const auto colors = wallpaper(left).value(Colors).toList();
+    if (!colors.isEmpty())
+        next[QStringLiteral("wallpaperColors")] = colors;
+    if (!m_store->setValues(next))
+        return false;
+    // The library did not measure that picture: choose it again, which does.
+    if (colors.isEmpty() && acceptedImage(left)) {
+        chooseWallpaper(left, source, kept.value(source).toMap().value(QStringLiteral("fit")).toString());
+    }
+    return true;
 }
 bool AppearanceLibrary::chooseWallpaper(const QString& wallpaperPath, const QString& screen, const QString& fit)
 {
@@ -509,6 +545,7 @@ bool AppearanceLibrary::chooseWallpaper(const QString& wallpaperPath, const QStr
                     wallpapers.clear();
                 wallpapers[screen] = QVariantMap{{Path, path}, {QStringLiteral("fit"), fit}};
                 next[QStringLiteral("wallpapers")] = wallpapers;
+                next[QStringLiteral("paletteScreen")] = screen;
                 next[QStringLiteral("wallpaperColors")] = details.value(Colors);
                 if (PhosphorTheme::WallpaperScheme::primaryWallpaper(next) == path)
                     next[QStringLiteral("wallpaperTraits")] =

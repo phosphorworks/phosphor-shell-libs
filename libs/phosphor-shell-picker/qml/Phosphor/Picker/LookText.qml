@@ -2,15 +2,17 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import Phosphor.Theme
+import Phosphor.Design as Design
 
+// Text of an Appearance page: a name, a value or a message. The smallest size is the caption.
 Text {
-    property real size: 11
+    property int size: Design.Metrics.textBody
     property bool muted: false
-    property bool kicker: false
-    color: muted || kicker ? Appearance.muted : Appearance.text
-    font.family: kicker ? Tokens.font_family_mono : Tokens.font_family_ui
-    font.pixelSize: (kicker ? 8 : size) * Appearance.settings.textScale / 100
-    font.letterSpacing: kicker ? 1.6 : 0
+    property bool strong: false
+    color: muted ? Design.Theme.muted : Design.Theme.text
+    font.family: Tokens.font_family_ui
+    font.pixelSize: Math.max(Design.Metrics.textCaption, Math.round(size * Appearance.textScale))
+    font.weight: strong ? Design.Metrics.weightStrong : Design.Metrics.weightBody
     textFormat: Text.PlainText
     wrapMode: Text.WordWrap
 }

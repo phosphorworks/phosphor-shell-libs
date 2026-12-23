@@ -173,6 +173,9 @@ Traits measure(const QImage& source)
 QString primaryWallpaper(const QVariantMap& settings)
 {
     const auto wallpapers = settings.value(QStringLiteral("wallpapers")).toMap();
+    const QString screen = settings.value(QStringLiteral("paletteScreen")).toString();
+    if (!screen.isEmpty())
+        return wallpapers.value(screen, wallpapers.value(QString())).toMap().value(QStringLiteral("path")).toString();
     const auto all = wallpapers.constFind(QString());
     const auto chosen = all != wallpapers.constEnd() ? all : wallpapers.constBegin();
     return chosen == wallpapers.constEnd() ? QString()

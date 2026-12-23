@@ -14,6 +14,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - phosphor-shell: `SystemStats` has a constructor that takes the proc and the sys directory, as `SystemStatsReader`
   has.
+- phosphor-theme: the setting `paletteScreen` names the screen whose wallpaper the palette follows. Before, the palette
+  could follow the wallpaper of a screen that is not connected. `WallpaperService::setAppearance()` takes that screen as
+  its second argument.
+- phosphor-shell: `WallpaperService::dropAppearanceSeed()` removes the wallpapers of the old standalone file after the
+  appearance has them.
+- phosphor-theme: the setting `colorMode` (`dark` or `light`) is the mode of the shell. `material` is `glass` or
+  `solid`, and has no mode.
+- phosphor-shell-picker: the pages of Appearance have a control for the color mode, for the dock and the apps, and for
+  "Panels join the bar". A host gives `AppearanceWorkspace.colorMode` and `AppearanceWorkspace.barPreview`.
+- phosphor-shell-picker: `AppearanceLibrary::clearWallpaper()` goes back to the picture that the shell draws. The
+  Wallpaper page has a "Default" picture for it.
 - phosphor-shell: `PanelWindow.raised` moves the surface of a panel to the Overlay layer, above fullscreen windows,
   and keeps the exclusive zone of the layer it rests on. The engine sends it at once through `set_layer`.
 - phosphor-shell-bar: `BarHost` raises itself while it shows a drawer that the user opened, the overflow menu or the
@@ -121,6 +132,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `PaletteGenerator` instead of spawning `matugen`. `AppearanceLibrary::paletteGenerator()` replaces
   `AppearanceLibrary::matugen()`, and `RetintController` adds `templateManifestPath` and
   `defaultTemplateManifestPath`.
+- **Breaking:** phosphor-theme: the material `light` is now the mode `light` with the material `solid`, and the setting
+  `darkMaterial` is gone. The store moves an old settings file, a saved look and a preset. The bar and its panels keep
+  their look. The Appearance window, which was translucent in the light mode, is now opaque there.
+- **Breaking:** phosphor-shell-picker: the pages follow the design language. They use the rows of `Phosphor.Design` and
+  the controls of `Phosphor.Style`, have no slogans, and show Apply and Revert only during a preview. The picker links
+  `Phosphor.Style` of phosphor-components.
 - **Breaking:** phosphor-theme: the setting `gap` is a copy of the gap between windows of the compositor, which the host keeps the
   same. Its default is 8 px and its range is 0 to 200 px. A preset, a saved look and an imported look no longer
   change it, and a change of it does not emit `geometryChanged`.
@@ -219,6 +236,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
+- **Breaking:** phosphor-theme, phosphor-shell-bar: the setting `presentation` and `Appearance.stage`. The design has one
+  overview, and a click on the map of the windows opens its pane.
+- phosphor-shell-picker: the types `LookCard` and `LookScene`, and the descriptions of the wallpapers and the presets.
 - **Breaking:** phosphor-theme, phosphor-shell-picker: the settings `surfaceEffect`, `surfacePacks` and `desktopStyle`, their
   controls on the Style page and `Appearance.surfacePacks`. They had no effect. A settings file, a saved look or a
   preset that has them still loads, without a message.

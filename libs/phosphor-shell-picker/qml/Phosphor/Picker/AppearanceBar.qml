@@ -2,506 +2,301 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic as Basic
-import QtQuick.Layouts
 import Phosphor.Theme
-import Phosphor.Widgets
+import Phosphor.Design as Design
 
-Item {
+// The bar. The picture at the top is the bar itself, which the host draws. The user selects a part,
+// and the list below has the widgets of that part in their order.
+Column {
     id: root
     required property var controller
     property var availableWidgets: []
-    property Component fallbackWallpaper: null
-    property string chosen: controller.chosenWidget
-    onChosenChanged: controller.chosenWidget = chosen
-    property string dragged: ""
+    // The bar with its widgets, which the page gives its size. The item can have a property `part`, the
+    // part that the list shows.
+    property Component barPreview: null
+    property string part: "left"
     readonly property var layout: Appearance.settings.barLayout
-    readonly property var regions: ["left", "center", "right"]
-    readonly property var used: regions.reduce((result, region) => result.concat(flattened(region)), [])
-    readonly property string region: regions.find(r => flattened(r).includes(chosen)) || ""
-    readonly property int chosenIndex: region ? flattened(region).indexOf(chosen) : -1
+    readonly property var parts: ["left", "center", "right"]
+    readonly property var used: parts.reduce((result, part) => result.concat(widgetsOf(part)), [])
+    readonly property var hiddenWidgets: availableWidgets.filter(id => !used.includes(id))
     readonly property var names: ({
             launcher: qsTr("Launcher"),
             appstrip: qsTr("Apps"),
-            focusedapp: qsTr("Focused app"),
+            focusedapp: qsTr("App that has the focus"),
             media: qsTr("Media"),
-            placementmap: qsTr("Workspace map"),
+            placementmap: qsTr("Map of the windows"),
             workspaces: qsTr("Workspaces"),
-            clock: qsTr("Date & time"),
-            compositor: qsTr("Compositor layout"),
+            clock: qsTr("Clock"),
+            compositor: qsTr("Layout of the windows"),
             notification: qsTr("Notifications"),
-            tray: qsTr("System tray"),
-            controlcenter: qsTr("Quick settings"),
+            tray: qsTr("Tray"),
+            controlcenter: qsTr("Status"),
             appearance: qsTr("Appearance"),
             power: qsTr("Power"),
-            systemmetrics: qsTr("System stats"),
-            spacer: qsTr("Spacer")
+            systemmetrics: qsTr("System numbers"),
+            spacer: qsTr("Space")
         })
     readonly property var icons: ({
-            launcher: "view-grid",
-            appstrip: "view-grid",
-            focusedapp: "utilities-terminal",
-            media: "audio-x-generic",
-            placementmap: "view-grid",
-            workspaces: "view-grid",
-            clock: "view-calendar",
-            compositor: "view-grid",
-            notification: "notifications",
-            tray: "view-more-symbolic",
-            controlcenter: "preferences-system",
-            appearance: "preferences-desktop-theme",
-            power: "system-shutdown",
-            systemmetrics: "utilities-system-monitor",
-            spacer: "view-split-left-right"
+            launcher: "phosphor",
+            appstrip: "more",
+            focusedapp: "window",
+            media: "music",
+            placementmap: "tiling",
+            workspaces: "layers",
+            clock: "clock",
+            compositor: "tiling",
+            notification: "bell",
+            tray: "tray",
+            controlcenter: "wifi",
+            appearance: "palette",
+            power: "power",
+            systemmetrics: "chip",
+            spacer: "minus"
         })
-    readonly property var hiddenWidgets: availableWidgets.filter(id => !used.includes(id))
-    implicitHeight: pageLayout.implicitHeight
-    function flattened(region) {
-        const result = [];
-        const groups = layout[region] || [];
-        for (let i = 0; i < groups.length; ++i)
-            for (let j = 0; j < groups[i].length; ++j)
-                result.push(String(groups[i][j]));
-        return result;
+    spacing: Design.Metrics.gapSection
+    Component.onCompleted: part = _partOf(controller.chosenWidget) || "left"
+
+    function widgetsOf(part: string): var {
+        return Array.from(layout[part] || []).reduce((result, group) => result.concat(Array.from(group).map(String)), []);
     }
-    function move(region, index) {
-        AppearanceStore.moveWidget(chosen, region, index);
+    function nameOf(id: string): string {
+        return names[id] || id;
     }
-    GridLayout {
-        id: pageLayout
-        columns: root.width < 740 ? 1 : 2
-        anchors.left: parent.left
-        anchors.right: parent.right
-        columnSpacing: 24
-        rowSpacing: 24
-        ColumnLayout {
-            id: editor
-            Layout.fillWidth: true
-            Layout.alignment: Qt.AlignTop
-            spacing: 20
-            LookImage {
-                Layout.fillWidth: true
-                implicitHeight: 180
-                fallback: root.fallbackWallpaper
-                path: {
-                    const walls = Appearance.settings.wallpapers;
-                    return (walls[root.controller.selectedScreen] || walls[""] || {}).path || "";
-                }
-                Rectangle {
-                    anchors.fill: parent
-                    radius: parent.radius
-                    color: Qt.alpha(Appearance.recess, .4)
-                }
-                LookText {
-                    x: 18
-                    y: 15
-                    text: qsTr("YOUR BAR, IN PLACE")
-                    kicker: true
-                }
-                Rectangle {
-                    x: Appearance.settings.barInset
-                    width: parent.width - x * 2
-                    y: Appearance.bottom ? 111 : 46
-                    height: 39
-                    radius: Math.min(12, Appearance.radius)
-                    color: Qt.alpha(Appearance.surface, .95)
-                    border.color: Appearance.outline
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.margins: 10
-                        spacing: 16
-                        Repeater {
-                            model: root.regions
-                            RowLayout {
-                                required property string modelData
-                                Layout.fillWidth: true
-                                Layout.preferredWidth: 1
-                                Layout.alignment: modelData === "left" ? Qt.AlignLeft : modelData === "right" ? Qt.AlignRight : Qt.AlignHCenter
-                                spacing: 6
-                                Item {
-                                    visible: parent.modelData !== "left"
-                                    Layout.fillWidth: true
-                                }
-                                Repeater {
-                                    model: root.flattened(parent.modelData)
-                                    ShellIcon {
-                                        required property string modelData
-                                        implicitWidth: 12
-                                        implicitHeight: 12
-                                        source: root.icons[modelData] || "applications-system"
-                                        color: Appearance.text
-                                    }
-                                }
-                                Item {
-                                    visible: parent.modelData !== "right"
-                                    Layout.fillWidth: true
-                                }
-                            }
-                        }
-                    }
-                }
-                LookText {
-                    x: 18
-                    y: Appearance.bottom ? 67 : 139
-                    text: qsTr("Drag widgets between regions. Select one for more controls.")
-                    size: 9
-                    muted: true
-                }
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-                Repeater {
-                    model: root.regions
-                    LookCard {
-                        id: regionCard
-                        required property string modelData
-                        readonly property var widgets: root.flattened(modelData)
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 1
-                        Layout.fillHeight: true
-                        implicitHeight: Math.max(250, body.implicitHeight + 32)
-                        color: regionDrop.containsDrag ? Qt.alpha(Appearance.accent, .15) : Qt.alpha(Appearance.card, .22)
-                        RowLayout {
-                            Layout.fillWidth: true
-                            LookText {
-                                text: regionCard.modelData === "left" ? qsTr("Left") : regionCard.modelData === "center" ? qsTr("Center") : qsTr("Right")
-                                size: 12
-                                Layout.fillWidth: true
-                            }
-                            LookText {
-                                text: String(regionCard.widgets.length)
-                                muted: true
-                                size: 9
-                            }
-                        }
-                        Repeater {
-                            model: regionCard.widgets
-                            Basic.AbstractButton {
-                                id: chip
-                                required property string modelData
-                                required property int index
-                                Layout.fillWidth: true
-                                implicitHeight: 34
-                                Accessible.name: root.names[modelData] || modelData
-                                onClicked: root.chosen = modelData
-                                onPressed: root.chosen = modelData
-                                background: Rectangle {
-                                    radius: 7
-                                    color: root.chosen === chip.modelData ? Qt.alpha(Appearance.accent, .14) : Qt.alpha(Appearance.card, .4)
-                                    border.color: root.chosen === chip.modelData ? Appearance.accent : Appearance.outline
-                                    // The state border stays, and keyboard focus is the ring outside it.
-                                    FocusRing {
-                                        control: chip
-                                        controlRadius: parent.radius
-                                    }
-                                }
-                                contentItem: RowLayout {
-                                    spacing: 6
-                                    LookText {
-                                        text: "⠿"
-                                        muted: true
-                                        Layout.leftMargin: 6
-                                    }
-                                    ShellIcon {
-                                        source: root.icons[chip.modelData] || "applications-system"
-                                        implicitWidth: 13
-                                        implicitHeight: 13
-                                        color: Appearance.muted
-                                    }
-                                    LookText {
-                                        text: root.names[chip.modelData] || chip.modelData
-                                        size: 9
-                                        Layout.fillWidth: true
-                                        maximumLineCount: 1
-                                        elide: Text.ElideRight
-                                    }
-                                }
-                                DragHandler {
-                                    id: drag
-                                    target: null
-                                    onActiveChanged: {
-                                        if (active)
-                                            root.dragged = chip.modelData;
-                                        else {
-                                            ghost.Drag.drop();
-                                            root.dragged = "";
-                                        }
-                                    }
-                                }
-                                Item {
-                                    id: ghost
-                                    x: drag.centroid.position.x
-                                    y: drag.centroid.position.y
-                                    width: 1
-                                    height: 1
-                                    Drag.active: drag.active
-                                    Drag.source: chip
-                                    Drag.keys: ["appearance-widget"]
-                                }
-                                DropArea {
-                                    anchors.fill: parent
-                                    keys: ["appearance-widget"]
-                                    onDropped: drop => {
-                                        if (root.dragged && root.dragged !== chip.modelData)
-                                            AppearanceStore.moveWidget(root.dragged, regionCard.modelData, chip.index);
-                                        drop.acceptProposedAction();
-                                    }
-                                }
-                            }
-                        }
-                        LookText {
-                            visible: !regionCard.widgets.length
-                            text: qsTr("Drop a widget here")
-                            muted: true
-                            size: 9
-                            Layout.fillWidth: true
-                        }
-                        DropArea {
-                            id: regionDrop
-                            parent: regionCard
-                            anchors.fill: parent
-                            z: -1
-                            keys: ["appearance-widget"]
-                            onDropped: drop => {
-                                if (root.dragged)
-                                    AppearanceStore.moveWidget(root.dragged, regionCard.modelData);
-                                drop.acceptProposedAction();
-                            }
-                        }
-                    }
-                }
-            }
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 10
-                LookText {
-                    text: qsTr("Available widgets")
-                    size: 13
-                }
-                LookText {
-                    text: qsTr("Hidden widgets stay here. Add them whenever you like.")
-                    muted: true
-                    size: 10
-                }
-                Flow {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    Repeater {
-                        model: root.hiddenWidgets
-                        ShellButton {
-                            required property string modelData
-                            text: (root.names[modelData] || modelData) + "  +"
-                            iconName: root.icons[modelData] || "applications-system"
-                            onClicked: {
-                                root.chosen = modelData;
-                                AppearanceStore.moveWidget(modelData, "right");
-                            }
-                        }
-                    }
-                }
-                LookText {
-                    visible: !root.hiddenWidgets.length
-                    text: qsTr("All widgets are in your bar.")
-                    muted: true
-                    size: 10
-                }
+    function partName(part: string): string {
+        return part === "left" ? qsTr("Left") : part === "center" ? qsTr("Center") : qsTr("Right");
+    }
+    function showPart(part: string): void {
+        if (menu.activeFocus)
+            partChoice.forceActiveFocus(Qt.OtherFocusReason);
+        menu.shown = false;
+        root.part = part;
+        // The page opens on this part the next time.
+        controller.chosenWidget = widgetsOf(part)[0] || "";
+    }
+    function removeWidget(id: string, index: int): void {
+        AppearanceStore.moveWidget(id, "", -1);
+        // The row that had the focus is gone.
+        Qt.callLater(() => {
+            const row = removeRows.itemAt(Math.min(index, removeRows.count - 1));
+            if (row)
+                row.focusRemove();
+            else
+                focusHeader();
+        });
+    }
+    function focusHeader(): void {
+        (addButton.enabled ? addButton : partChoice).forceActiveFocus(Qt.OtherFocusReason);
+    }
+    function _partOf(id: string): string {
+        return parts.find(part => widgetsOf(part).includes(id)) || "";
+    }
+
+    Rectangle {
+        objectName: "barPreview"
+        width: parent.width
+        height: Math.round(Design.Metrics.barHeight * preview.scale) + 2 * Design.Metrics.space16
+        visible: root.barPreview !== null
+        radius: Design.Metrics.radiusCard
+        color: Design.Theme.desktop
+        clip: true
+        Loader {
+            id: preview
+            // The bar is as wide as the page and a little smaller than on the screen, so that its
+            // widgets stay readable. Widgets with no room fold, as they do on a small screen.
+            anchors.centerIn: parent
+            width: (parent.width - 2 * Design.Metrics.space12) / scale
+            height: Design.Metrics.barHeight
+            scale: 0.8
+            // The picture takes no input: the page changes the bar.
+            enabled: false
+            sourceComponent: root.barPreview
+            Binding {
+                target: preview.item
+                when: preview.item !== null && preview.item.part !== undefined
+                property: "part"
+                value: root.part
             }
         }
-        LookCard {
-            id: inspector
-            Layout.preferredWidth: pageLayout.columns === 1 ? -1 : 236
-            Layout.fillWidth: pageLayout.columns === 1
-            Layout.alignment: Qt.AlignTop
-            LookText {
-                text: qsTr("Bar placement")
-                size: 14
+        Accessible.role: Accessible.Graphic
+        Accessible.name: qsTr("The bar")
+    }
+
+    Column {
+        width: parent.width
+        spacing: Design.Metrics.gapLoose
+        Row {
+            spacing: Design.Metrics.gap
+            LookSegmented {
+                id: partChoice
+                objectName: "barPart"
+                anchors.verticalCenter: parent.verticalCenter
+                label: qsTr("Part of the bar")
+                options: root.parts.map(part => ({
+                            value: part,
+                            text: root.partName(part)
+                        }))
+                current: root.part
+                onChosen: part => root.showPart(part)
             }
-            LookField {
-                Layout.fillWidth: true
-                label: qsTr("Screen edge")
-                setting: "edge"
-                choices: [
-                    {
-                        value: "top",
-                        label: qsTr("Top")
-                    },
-                    {
-                        value: "bottom",
-                        label: qsTr("Bottom")
-                    }
-                ]
+            Design.PushButton {
+                id: addButton
+                objectName: "addWidget"
+                anchors.verticalCenter: parent.verticalCenter
+                enabled: root.hiddenWidgets.length > 0
+                text: qsTr("Add a widget")
+                onClicked: menu.openAt(addButton, partChoice.width + Design.Metrics.gap, 0, "", root.hiddenWidgets.map(id => ({
+                            id: id,
+                            label: root.nameOf(id),
+                            icon: root.icons[id] || "box"
+                        })))
             }
-            LookRange {
-                Layout.fillWidth: true
-                label: qsTr("Screen inset")
-                setting: "barInset"
-            }
-            LookToggle {
-                Layout.fillWidth: true
-                setting: "dockEnabled"
-                label: qsTr("Show dock")
-                description: qsTr("Show pinned and running apps on a separate dock surface.")
-            }
-            LookField {
-                Layout.fillWidth: true
-                visible: Appearance.dockEnabled
-                label: qsTr("Dock edge")
-                setting: "dockEdge"
-                choices: [
-                    {
-                        value: "bottom",
-                        label: qsTr("Bottom")
-                    },
-                    {
-                        value: "top",
-                        label: qsTr("Top")
-                    },
-                    {
-                        value: "left",
-                        label: qsTr("Left")
-                    },
-                    {
-                        value: "right",
-                        label: qsTr("Right")
-                    }
-                ]
-            }
-            LookField {
-                Layout.fillWidth: true
-                visible: Appearance.dockEnabled
-                label: qsTr("Hide dock")
-                setting: "dockAutoHide"
-                choices: [
-                    {
-                        value: "never",
-                        label: qsTr("Never")
-                    },
-                    {
-                        value: "dodge",
-                        label: qsTr("Behind a window")
-                    },
-                    {
-                        value: "always",
-                        label: qsTr("Always")
-                    }
-                ]
-            }
-            LookField {
-                Layout.fillWidth: true
-                visible: Appearance.dockEnabled || root.chosen === "appstrip"
-                label: qsTr("Apps shown")
-                setting: "appsScope"
-                choices: [
-                    {
-                        value: "all",
-                        label: qsTr("All workspaces")
-                    },
-                    {
-                        value: "workspace",
-                        label: qsTr("This workspace")
-                    }
-                ]
-            }
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: 1
-                color: Appearance.outline
-            }
-            ColumnLayout {
-                spacing: 5
-                LookText {
-                    text: root.names[root.chosen] || root.chosen
-                    size: 14
-                }
-                LookText {
-                    text: root.region ? qsTr("Selected widget") : qsTr("This widget is hidden.")
-                    size: 9
-                    muted: true
+        }
+        Item {
+            width: parent.width
+            // The menu goes over the list, and the page is as high as the higher one of the two.
+            height: Math.max(list.implicitHeight, empty.visible ? empty.implicitHeight : 0, menu.shown ? menu.anchorY + menu.items.length * (Design.Metrics.controlHeight + Design.Metrics.space6) + 2 * Design.Metrics.space6 : 0)
+            Design.ReorderList {
+                id: list
+                objectName: "barWidgets"
+                width: parent.width - remove.width - Design.Metrics.space8
+                model: root.widgetsOf(root.part).map(id => ({
+                            id: id,
+                            text: root.nameOf(id),
+                            icon: root.icons[id] || "box"
+                        }))
+                onMoved: (from, to) => {
+                    const id = model[to].id;
+                    // The move replaced the binding, and the store can refuse the change.
+                    model = Qt.binding(() => root.widgetsOf(root.part).map(widget => ({
+                                    id: widget,
+                                    text: root.nameOf(widget),
+                                    icon: root.icons[widget] || "box"
+                                })));
+                    AppearanceStore.moveWidget(id, root.part, to);
                 }
             }
-            LookField {
-                Layout.fillWidth: true
-                visible: !!root.region
-                label: qsTr("Region")
-                value: root.region
-                choices: [
-                    {
-                        value: "left",
-                        label: qsTr("Left")
-                    },
-                    {
-                        value: "center",
-                        label: qsTr("Center")
-                    },
-                    {
-                        value: "right",
-                        label: qsTr("Right")
+            Column {
+                id: remove
+                anchors.right: parent.right
+                Repeater {
+                    id: removeRows
+                    model: root.widgetsOf(root.part)
+                    Row {
+                        id: removeCell
+                        required property string modelData
+                        required property int index
+                        height: Design.Metrics.listRowHeight
+                        function focusRemove(): void {
+                            removeButton.forceActiveFocus(Qt.OtherFocusReason);
+                        }
+                        Design.IconButton {
+                            id: moveButton
+                            objectName: "move-" + removeCell.modelData
+                            anchors.verticalCenter: parent.verticalCenter
+                            iconName: "more"
+                            text: qsTr("Move %1 to another part").arg(root.nameOf(removeCell.modelData))
+                            onClicked: menu.openAt(moveButton, remove.x, removeCell.y + removeCell.height, removeCell.modelData, root.parts.filter(part => part !== root.part).map(part => ({
+                                        id: "to-" + part,
+                                        label: qsTr("Move to: %1").arg(root.partName(part)),
+                                        icon: "bar"
+                                    })))
+                        }
+                        Design.IconButton {
+                            id: removeButton
+                            objectName: "remove-" + removeCell.modelData
+                            anchors.verticalCenter: parent.verticalCenter
+                            iconName: "close"
+                            text: qsTr("Remove %1 from the bar").arg(root.nameOf(removeCell.modelData))
+                            onClicked: root.removeWidget(removeCell.modelData, removeCell.index)
+                        }
                     }
-                ]
-                onChosen: value => root.move(value, -1)
-            }
-            LookText {
-                text: qsTr("ORDER WITHIN REGION")
-                kicker: true
-                visible: !!root.region
-            }
-            ColumnLayout {
-                Layout.fillWidth: true
-                visible: !!root.region
-                spacing: 8
-                ShellButton {
-                    Layout.fillWidth: true
-                    text: qsTr("← Move earlier")
-                    enabled: root.chosenIndex > 0
-                    onClicked: root.move(root.region, root.chosenIndex - 1)
-                }
-                ShellButton {
-                    Layout.fillWidth: true
-                    text: qsTr("Move later →")
-                    enabled: root.region && root.chosenIndex < root.flattened(root.region).length - 1
-                    onClicked: root.move(root.region, root.chosenIndex + 1)
-                }
-                ShellButton {
-                    text: qsTr("Hide widget")
-                    flat: true
-                    onClicked: root.move("", -1)
                 }
             }
-            ShellButton {
-                visible: !root.region
-                text: qsTr("Add to bar")
-                onClicked: root.move("right", -1)
+            Design.EmptyState {
+                id: empty
+                width: parent.width
+                visible: list.model.length === 0
+                iconName: "bar"
+                text: qsTr("No widgets in this part")
             }
-            LookToggle {
-                Layout.fillWidth: true
-                visible: root.chosen === "media"
-                setting: "media"
-                label: qsTr("Show media")
-                description: qsTr("Display the current track in the bar.")
+            Design.ContextMenu {
+                id: menu
+                objectName: "addWidgetMenu"
+                anchors.fill: parent
+                z: 1
+                // The widget that the menu moves. Empty while the menu adds one.
+                property string widget: ""
+                // The button that opened the menu, while it is still there.
+                property Item opener: null
+                accessibleName: widget ? qsTr("Move %1 to another part").arg(root.nameOf(widget)) : qsTr("Add a widget")
+                function openAt(source: Item, x: real, y: real, id: string, entries: var): void {
+                    opener = source;
+                    widget = id;
+                    open(x, y, entries);
+                    currentIndex = 0;
+                    forceActiveFocus();
+                }
+                onTriggered: id => {
+                    if (id.startsWith("to-")) {
+                        opener = null;
+                        AppearanceStore.moveWidget(widget, id.slice(3), -1);
+                    } else
+                        AppearanceStore.moveWidget(id, root.part, -1);
+                }
+                onActiveFocusChanged: if (!activeFocus)
+                    shown = false
+                // The change of the row comes after this signal.
+                onClosed: Qt.callLater(() => {
+                    if (opener && opener.enabled)
+                        opener.forceActiveFocus(Qt.OtherFocusReason);
+                    else
+                        root.focusHeader();
+                })
             }
-            ShellButton {
-                Layout.fillWidth: true
-                visible: root.chosen === "controlcenter"
-                text: qsTr("Arrange status icons")
+        }
+    }
+
+    Design.SettingGroup {
+        width: parent.width
+        LookChoice {
+            text: qsTr("Edge of the screen")
+            setting: "edge"
+            options: [
+                {
+                    value: "top",
+                    text: qsTr("Top")
+                },
+                {
+                    value: "bottom",
+                    text: qsTr("Bottom")
+                }
+            ]
+        }
+        LookRange {
+            text: qsTr("Distance from the edge")
+            setting: "barInset"
+        }
+        LookToggle {
+            text: qsTr("Panels join the bar")
+            setting: "drawerFused"
+        }
+        LookToggle {
+            text: qsTr("Media")
+            setting: "media"
+        }
+        Design.SettingRow {
+            text: qsTr("Status icons")
+            Design.PushButton {
+                text: qsTr("Arrange")
+                Accessible.name: qsTr("Arrange the status icons")
                 onClicked: root.controller.requestPanel("status-icons")
             }
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: 1
-                color: Appearance.outline
-            }
-            LookText {
-                Layout.fillWidth: true
-                text: qsTr("The workspace map stays readable as more windows open. Long labels make room for the controls.")
-                muted: true
-                size: 10
-                lineHeight: 1.5
-            }
-            ShellButton {
-                text: qsTr("Restore default layout")
-                flat: true
-                labelSize: 10
+        }
+        Design.SettingRow {
+            text: qsTr("Default widgets")
+            Design.PushButton {
+                text: qsTr("Restore")
+                Accessible.name: qsTr("Restore the default widgets")
                 onClicked: AppearanceStore.resetBarLayout()
             }
         }

@@ -566,10 +566,10 @@ QVariantMap colorRoles(const QVariantMap& settings)
     if (palette == QLatin1String("library")) {
         return tokenRoles(settings.value(QStringLiteral("libraryPalette")).toMap(), true);
     }
-    const bool light = settings.value(QStringLiteral("material")).toString() == QLatin1String("light");
+    const bool light = settings.value(QStringLiteral("colorMode")).toString() == QLatin1String("light");
     if (palette == QLatin1String("wallpaper")) {
         // The roles that matugen gave for the wallpaper, in the mode of the
-        // material, with the surface tint of the setting. A neutral or a
+        // setting, with the surface tint of the setting. A neutral or a
         // monochrome scheme keeps its gray grounds and gets a gray key
         // color: the tint would only add a hue that the picture does not
         // have. The roles count only for
@@ -613,7 +613,7 @@ QVariantMap ShellPalette::roles(const QVariantMap& settings)
     const bool library = settings.value(QStringLiteral("palette")).toString() == QLatin1String("library");
     r[QStringLiteral("dark")] = library
         ? !isLightGround(r.value(QStringLiteral("background")).value<QColor>())
-        : settings.value(QStringLiteral("material")).toString() != QLatin1String("light");
+        : settings.value(QStringLiteral("colorMode")).toString() != QLatin1String("light");
     return r;
 }
 
