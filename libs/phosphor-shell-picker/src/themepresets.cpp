@@ -8,7 +8,6 @@
 #include <PhosphorPaths/SuiteDirectories.h>
 
 #include <PhosphorTheme/IThemeService.h>
-#include <PhosphorTheme/PaletteStore.h>
 #include <PhosphorTheme/ShellPalette.h>
 
 #include <QColor>
@@ -28,23 +27,28 @@ namespace PhosphorShellPicker {
 
 namespace {
 
-QVariantMap buildPalette(std::initializer_list<std::pair<const char*, const char*>> entries)
-{
-    QVariantMap map;
-    for (const auto& [key, hex] : entries) {
-        map.insert(QString::fromLatin1(key), QColor(QString::fromLatin1(hex)));
-    }
-    return map;
-}
-
-QVariantMap presetEntry(const QString& name, const QVariantMap& tokens, bool builtIn)
+// `id` is the palette for AppearanceStore::choosePalette(), and empty for a
+// saved palette, which has its own tokens.
+QVariantMap presetEntry(const QString& name, const QString& id, const QVariantMap& tokens, const QVariantList& swatches)
 {
     return {
         {QStringLiteral("name"), name},
+        {QStringLiteral("id"), id},
         {QStringLiteral("tokens"), tokens},
-        {QStringLiteral("swatches"), ThemePresets::swatchesFor(tokens)},
-        {QStringLiteral("builtIn"), builtIn},
+        {QStringLiteral("swatches"), swatches},
+        {QStringLiteral("builtIn"), !id.isEmpty()},
     };
+}
+
+// The surface, the card and the four colors of a palette.
+QVariantList swatchesOf(const PhosphorTheme::ShellPalette& view, const QVariantMap& roles)
+{
+    QVariantList swatches{view.surface, view.card};
+    for (int i = 0; i < 4; ++i) {
+        const QVariant stop = roles.value(PhosphorTheme::ShellPalette::brandStopName(i));
+        swatches.append(stop.isValid() ? stop : QVariant(view.accent));
+    }
+    return swatches;
 }
 
 } // namespace
@@ -86,102 +90,21 @@ QString ThemePresets::defaultDirectory()
     return QDir(PhosphorPaths::appDataDir()).filePath(QStringLiteral("palettes"));
 }
 
-QVariantMap ThemePresets::darkPalette()
-{
-    return PhosphorTheme::PaletteStore::defaultPalette();
-}
-
-QVariantMap ThemePresets::lightPalette()
-{
-    using PhosphorTheme::TokenNames;
-    // The light variant of the picker mock: the spectrum's light stops
-    // (Spectrum.qml's own) on a pale blue ground, navy text. It sets each
-    // Material 3 role, so no role of the palette that was active before
-    // stays after the preset is applied.
-    static const QVariantMap kLightPalette = buildPalette({
-        {TokenNames::Background, "#F6F9FF"},
-        {TokenNames::OnBackground, "#0B1730"},
-        // Format 2: the desktop is surface_dim, the sidebar
-        // surface_container_high, the window surface_container, the card
-        // surface, the field surface_container_highest and the track
-        // surface_variant. Each ground in front is lighter, and the error,
-        // the success and the warning keep 4.5:1 on the window and the card.
-        {TokenNames::Surface, "#FFFFFF"},
-        {TokenNames::SurfaceDim, "#CBD5F0"},
-        {TokenNames::SurfaceBright, "#FFFFFF"},
-        {TokenNames::SurfaceContainerLowest, "#FFFFFF"},
-        {TokenNames::SurfaceContainerLow, "#F7F9FF"},
-        {TokenNames::SurfaceContainer, "#EEF3FF"},
-        {TokenNames::SurfaceContainerHigh, "#DCE4F8"},
-        {TokenNames::SurfaceContainerHighest, "#E8EEFF"},
-        {TokenNames::SurfaceVariant, "#CBD5F0"},
-        {TokenNames::OnSurface, "#0B1730"},
-        {TokenNames::OnSurfaceVariant, "#475569"},
-        {TokenNames::SurfaceTint, "#3B82F6"},
-        {TokenNames::InverseSurface, "#0B1730"},
-        {TokenNames::InverseOnSurface, "#EEF3FF"},
-        {TokenNames::Primary, "#3B82F6"},
-        {TokenNames::OnPrimary, "#FFFFFF"},
-        {TokenNames::PrimaryContainer, "#DBEAFE"},
-        {TokenNames::OnPrimaryContainer, "#1E3A8A"},
-        {TokenNames::InversePrimary, "#93C5FD"},
-        {TokenNames::Secondary, "#7C3AED"},
-        {TokenNames::OnSecondary, "#FFFFFF"},
-        {TokenNames::SecondaryContainer, "#EDE9FE"},
-        {TokenNames::OnSecondaryContainer, "#4C1D95"},
-        {TokenNames::Tertiary, "#0EA5E9"},
-        {TokenNames::OnTertiary, "#FFFFFF"},
-        {TokenNames::TertiaryContainer, "#E0F2FE"},
-        {TokenNames::OnTertiaryContainer, "#0C4A6E"},
-        // The fixed roles are the matugen 4.2 scheme-fidelity values for
-        // each accent above as the seed.
-        {TokenNames::PrimaryFixed, "#D8E2FF"},
-        {TokenNames::PrimaryFixedDim, "#ADC6FF"},
-        {TokenNames::OnPrimaryFixed, "#001A42"},
-        {TokenNames::OnPrimaryFixedVariant, "#004395"},
-        {TokenNames::SecondaryFixed, "#EADDFF"},
-        {TokenNames::SecondaryFixedDim, "#D2BBFF"},
-        {TokenNames::OnSecondaryFixed, "#25005A"},
-        {TokenNames::OnSecondaryFixedVariant, "#5A00C6"},
-        {TokenNames::TertiaryFixed, "#C9E6FF"},
-        {TokenNames::TertiaryFixedDim, "#89CEFF"},
-        {TokenNames::OnTertiaryFixed, "#001E2F"},
-        {TokenNames::OnTertiaryFixedVariant, "#004C6E"},
-        {TokenNames::Error, "#D80941"},
-        {TokenNames::OnError, "#FFFFFF"},
-        {TokenNames::ErrorContainer, "#FFE4E6"},
-        {TokenNames::OnErrorContainer, "#881337"},
-        {TokenNames::Outline, "#94A3B8"},
-        {TokenNames::OutlineVariant, "#CBD5E1"},
-        {TokenNames::Shadow, "#000000"},
-        {TokenNames::Scrim, "#000000"},
-        {TokenNames::SourceColor, "#3B82F6"},
-        {TokenNames::Success, "#047D57"},
-        {TokenNames::SuccessBright, "#10B981"},
-        {TokenNames::Warning, "#A75A04"},
-        {TokenNames::WarningBright, "#F59E0B"},
-        {TokenNames::ErrorBright, "#F43F5E"},
-        {TokenNames::Info, "#0284C7"},
-        {TokenNames::InfoBright, "#0EA5E9"},
-    });
-    return kLightPalette;
-}
-
 QVariantList ThemePresets::swatchesFor(const QVariantMap& tokens)
 {
-    using PhosphorTheme::TokenNames;
-    static const std::array<QString, 5> kSwatchKeys{
-        QString::fromLatin1(TokenNames::Surface),  QString::fromLatin1(TokenNames::SurfaceContainerHigh),
-        QString::fromLatin1(TokenNames::Primary),  QString::fromLatin1(TokenNames::Secondary),
-        QString::fromLatin1(TokenNames::Tertiary),
-    };
-    QVariantList swatches;
-    swatches.reserve(static_cast<qsizetype>(kSwatchKeys.size()));
-    const QColor transparent(Qt::transparent);
-    for (const QString& key : kSwatchKeys) {
-        swatches.append(tokens.value(key, transparent));
-    }
-    return swatches;
+    using PhosphorTheme::ShellPalette;
+    const QVariantMap roles = ShellPalette::roles(
+        {{QStringLiteral("palette"), QStringLiteral("library")}, {QStringLiteral("libraryPalette"), tokens}});
+    return swatchesOf(ShellPalette::fromRoles(roles, QStringLiteral("library"), {}), roles);
+}
+
+QVariantList ThemePresets::includedSwatches(const QString& id)
+{
+    using PhosphorTheme::ShellPalette;
+    const QString mode = ShellPalette::isLightPalette(id) ? QStringLiteral("light") : QStringLiteral("dark");
+    const QVariantMap roles =
+        ShellPalette::roles({{QStringLiteral("palette"), id}, {QStringLiteral("colorMode"), mode}});
+    return swatchesOf(ShellPalette::fromRoles(roles, id, {}), roles);
 }
 
 bool ThemePresets::isCompletePalette(const QVariantMap& tokens) const
@@ -289,8 +212,16 @@ QVariantMap ThemePresets::readPaletteFile(const QString& path)
 void ThemePresets::rescan()
 {
     QVariantList scanned;
-    scanned.append(presetEntry(tr("Dark"), darkPalette(), true));
-    scanned.append(presetEntry(tr("Light"), lightPalette(), true));
+    const std::array<std::pair<QString, QString>, 5> included{{
+        {QStringLiteral("spectrum"), tr("Phosphor")},
+        {QStringLiteral("midnight"), tr("Midnight")},
+        {QStringLiteral("ember-bright"), tr("Ember")},
+        {QStringLiteral("paper"), tr("Paper")},
+        {QStringLiteral("fjord"), tr("Fjord")},
+    }};
+    for (const auto& [id, name] : included) {
+        scanned.append(presetEntry(name, id, {}, includedSwatches(id)));
+    }
 
     const QDir dir(m_directory);
     if (dir.exists()) {
@@ -310,7 +241,7 @@ void ThemePresets::rescan()
             if (tokens.isEmpty()) {
                 continue;
             }
-            scanned.append(presetEntry(name, tokens, false));
+            scanned.append(presetEntry(name, {}, tokens, swatchesFor(tokens)));
         }
     }
 
@@ -325,7 +256,8 @@ QVariantMap ThemePresets::tokensFor(const QString& name) const
 {
     for (const QVariant& entry : m_presets) {
         const QVariantMap map = entry.toMap();
-        if (map.value(QStringLiteral("name")).toString() == name) {
+        // An included palette has no tokens, and a saved one can have its name.
+        if (map.value(QStringLiteral("name")).toString() == name && !map.value(QStringLiteral("builtIn")).toBool()) {
             return map.value(QStringLiteral("tokens")).toMap();
         }
     }

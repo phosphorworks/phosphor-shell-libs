@@ -10,7 +10,7 @@ Grid {
     required property var controller
     signal dialogRequested(string mode, var preset)
     signal exportRequested(string id)
-    columns: width < 560 ? 1 : 2
+    columns: width < 480 ? 1 : 2
     spacing: Design.Metrics.gapLoose
 
     // A look of the user can bring wallpapers and the bar, so a dialog asks for them. A look of the
@@ -68,7 +68,7 @@ Grid {
                         y: card.look.edge === "bottom" ? parent.height - height - Design.Metrics.space8 : Design.Metrics.space8
                         width: parent.width - 2 * Design.Metrics.space8
                         height: 14
-                        radius: Math.min(height / 2, (card.look.radius ?? 18) / 3)
+                        radius: Design.Metrics.radiusInner
                         color: Design.Theme.tint(card.colors.stops[1], 0.28)
                     }
                     Row {
@@ -117,6 +117,7 @@ Grid {
                     Design.PushButton {
                         objectName: "apply-" + card.modelData.id
                         enabled: !card.chosen
+                        opacity: enabled ? 1 : Design.Theme.disabled
                         text: qsTr("Apply")
                         Accessible.name: card.chosen ? qsTr("%1 is active").arg(card.modelData.name) : qsTr("Apply %1").arg(card.modelData.name)
                         onClicked: {

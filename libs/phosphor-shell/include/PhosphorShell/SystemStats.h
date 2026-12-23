@@ -67,6 +67,7 @@ private:
     struct Frame
     {
         qint64 time;
+        bool resumed; // the first one after a pause
         QVariantMap values;
     };
     QVariantMap m_snapshot;
@@ -80,6 +81,7 @@ private:
     bool m_paused = false;
     bool m_busy = false;
     bool m_resetRates = true;
+    bool m_resumed = false;
     int m_interval = 2000;
     int m_revision = 0;
     quint64 m_generation = 0;

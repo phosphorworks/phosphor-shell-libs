@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QFile>
 #include <QQmlEngine>
+#include <QImageWriter>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -1474,15 +1475,42 @@ private Q_SLOTS:
         QFile file(directory + QStringLiteral("/presets.json"));
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.write(R"({"version":1,"presets":[{"id":"{6f1c2a3e-1d2b-4c5d-9e8f-0a1b2c3d4e5f}","name":"Old look",
-            "settings":{"accentIndex":2,"radius":12}}]})");
+            "settings":{"accentIndex":2,"radius":12}},
+            {"id":"{6f1c2a3e-1d2b-4c5d-9e8f-0a1b2c3d4e60}","name":"Old colors",
+            "settings":{"palette":"ember","radius":12}}]})");
         file.close();
         AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
         AppearanceLibrary library(&store, directory);
         QVERIFY2(library.error().isEmpty(), qPrintable(library.error()));
-        const auto saved = library.presets().last().toMap();
+        // A look with a palette had the primary color as its accent.
+        const auto colors = library.presets().last().toMap();
+        QCOMPARE(colors.value(QStringLiteral("name")).toString(), QStringLiteral("Old colors"));
+        QVERIFY(store.setValue(QStringLiteral("accent"), QStringLiteral("rose")));
+        QVERIFY(library.previewPreset(colors.value(QStringLiteral("id")).toString(), true, true));
+        QCOMPARE(store.values().value(QStringLiteral("accent")).toString(), QStringLiteral("blue"));
+        store.endPreview();
+        const auto saved = library.presets().at(library.presets().size() - 2).toMap();
         QCOMPARE(saved.value(QStringLiteral("name")).toString(), QStringLiteral("Old look"));
+        QVERIFY(!saved.value(QStringLiteral("settings")).toMap().contains(QStringLiteral("accent")));
         QCOMPARE(saved.value(QStringLiteral("settings")).toMap().value(QStringLiteral("focusStop")).toInt(), 2);
         QVERIFY(!saved.value(QStringLiteral("settings")).toMap().contains(QStringLiteral("accentIndex")));
+    }
+
+    // The size is the one that shows: a photo can hold a turn.
+    void theSizeOfAPictureIsTheOneThatShows()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("turned.jpg"));
+        QImage image(32, 18, QImage::Format_RGB32);
+        image.fill(Qt::darkGreen);
+        QImageWriter writer(path);
+        writer.setTransformation(QImageIOHandler::TransformationRotate90);
+        QVERIFY2(writer.write(image), qPrintable(writer.errorString()));
+        AppearanceStore store{QString()};
+        AppearanceLibrary library(&store, dir.filePath(QStringLiteral("library")));
+        QCOMPARE(library.imageSize(path), QStringLiteral("18 × 32"));
+        QCOMPARE(library.imageSize(QString()), QString());
+        QCOMPARE(library.imageSize(dir.filePath(QStringLiteral("none.png"))), QString());
     }
 
     void withoutADirectoryNothingIsWritten()

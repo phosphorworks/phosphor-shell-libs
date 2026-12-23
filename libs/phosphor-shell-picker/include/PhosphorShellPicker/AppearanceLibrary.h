@@ -65,6 +65,10 @@ public:
     QStringList fonts() const;
     Q_INVOKABLE void rescan();
     Q_INVOKABLE QVariantMap wallpaper(const QString& path) const;
+    // The size of the picture in pixels, as "1920 × 1080", or that it is
+    // scalable. It reads the header of the file, so ask only for the picture
+    // that shows.
+    Q_INVOKABLE QString imageSize(const QString& path) const;
     // Sets the wallpaper of `screen` (all screens when empty) with the colors
     // and the traits of the image, which are read in the background. False,
     // with `error` set, when `path` is not an image that the library takes.

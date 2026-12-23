@@ -43,6 +43,15 @@ bool acceptedImage(const QString& path)
     const QSize size = reader.size();
     return reader.canRead() && size.isValid() && qint64(size.width()) * size.height() <= qint64(16384) * 16384;
 }
+// The size of a picture as it shows: a photo can hold a turn of 90 degrees.
+QString shownSize(const QImageReader& reader)
+{
+    const QSize size = reader.size();
+    if (!size.isValid())
+        return {};
+    const QSize shown = reader.transformation() & QImageIOHandler::TransformationRotate90 ? size.transposed() : size;
+    return QStringLiteral("%1 × %2").arg(shown.width()).arg(shown.height());
+}
 QString unreadableImageMessage()
 {
     return AppearanceLibrary::tr(
@@ -387,7 +396,6 @@ void AppearanceLibrary::rescan()
     const QString managedImagesDir =
         m_directory.isEmpty() ? QString() : QDir(m_directory).absoluteFilePath(QStringLiteral("images"));
     const QString addedCollection = QStringLiteral("Added");
-    const QString localSize = tr("Local image");
     next.reserve(next.size() + discovered.size());
     seen.reserve(seen.size() + discovered.size());
 
@@ -409,14 +417,12 @@ void AppearanceLibrary::rescan()
             candidate[Name] = PickerCore::stripContentHashPrefix(baseName).toString();
         }
         candidate[QStringLiteral("collection")] = addedCollection;
-        candidate[QStringLiteral("size")] = localSize;
         const auto prevIt = previousByPath.constFind(file.absoluteFilePath());
         if (prevIt != previousByPath.constEnd()) {
             const QVariantMap previous = m_wallpapers.at(*prevIt).toMap();
             const QVariant prevColors = previous.value(Colors);
             if (!prevColors.toList().isEmpty()) {
                 candidate[Colors] = prevColors;
-                candidate[QStringLiteral("size")] = previous.value(QStringLiteral("size"));
             }
         }
         next.append(std::move(candidate));
@@ -436,12 +442,22 @@ QVariantMap AppearanceLibrary::wallpaper(const QString& path) const
             {Name, QFileInfo(path).completeBaseName()},
             {QStringLiteral("collection"), QStringLiteral("Added")}};
 }
+QString AppearanceLibrary::imageSize(const QString& path) const
+{
+    const QString known = wallpaper(path).value(QStringLiteral("size")).toString();
+    if (!known.isEmpty() || path.isEmpty())
+        return known;
+    if (QFileInfo(path).suffix().startsWith(QLatin1String("svg"), Qt::CaseInsensitive))
+        return tr("Scalable artwork");
+    return shownSize(QImageReader(path));
+}
 QVariantMap AppearanceLibrary::inspectImage(const QString& path)
 {
     if (!acceptedImage(path))
         return {};
     QImageReader reader(path);
     const QSize size = reader.size();
+    const QString shown = shownSize(reader);
     reader.setAutoTransform(true);
     reader.setScaledSize(size.scaled(64, 64, Qt::KeepAspectRatio));
     const auto image = reader.read().convertToFormat(QImage::Format_ARGB32);
@@ -456,7 +472,7 @@ QVariantMap AppearanceLibrary::inspectImage(const QString& path)
     }
     const auto traits = PhosphorTheme::WallpaperScheme::measure(image);
     return {{Colors, std::move(colors)},
-            {QStringLiteral("size"), QStringLiteral("%1 × %2").arg(size.width()).arg(size.height())},
+            {QStringLiteral("size"), shown},
             {QStringLiteral("colorfulness"), traits.colorfulness},
             {QStringLiteral("chroma"), traits.chroma},
             {QStringLiteral("luminance"), traits.luminance},
@@ -559,8 +575,6 @@ bool AppearanceLibrary::chooseWallpaper(const QString& wallpaperPath, const QStr
                     auto entry = value.toMap();
                     if (entry.value(Path).toString() == path) {
                         entry[Colors] = details.value(Colors);
-                        if (entry.value(QStringLiteral("size")) != tr("Scalable artwork"))
-                            entry[QStringLiteral("size")] = details.value(QStringLiteral("size"));
                         value = entry;
                     }
                 }

@@ -34,15 +34,24 @@ constexpr std::array<BuiltInPresetSpec, 3> kBuiltInPresets{{
 
 QVariantMap filterScopedSettings(const QVariantMap& values, bool wallpaper, bool bar)
 {
-    static const std::array<QString, 17> kBaseKeys{
-        QStringLiteral("palette"),         QStringLiteral("libraryPaletteName"),
-        QStringLiteral("libraryPalette"),  QStringLiteral("libraryPaletteFormat"),
-        QStringLiteral("material"),        QStringLiteral("followSystemColorScheme"),
-        QStringLiteral("colorMode"),       QStringLiteral("density"),
-        QStringLiteral("radius"),          QStringLiteral("glow"),
-        QStringLiteral("uiFont"),          QStringLiteral("monoFont"),
-        QStringLiteral("textScale"),       QStringLiteral("focusStop"),
-        QStringLiteral("wallpaperScheme"), QStringLiteral("surfaceTint"),
+    static const std::array<QString, 18> kBaseKeys{
+        QStringLiteral("accent"),
+        QStringLiteral("palette"),
+        QStringLiteral("libraryPaletteName"),
+        QStringLiteral("libraryPalette"),
+        QStringLiteral("libraryPaletteFormat"),
+        QStringLiteral("material"),
+        QStringLiteral("followSystemColorScheme"),
+        QStringLiteral("colorMode"),
+        QStringLiteral("density"),
+        QStringLiteral("radius"),
+        QStringLiteral("glow"),
+        QStringLiteral("uiFont"),
+        QStringLiteral("monoFont"),
+        QStringLiteral("textScale"),
+        QStringLiteral("focusStop"),
+        QStringLiteral("wallpaperScheme"),
+        QStringLiteral("surfaceTint"),
         QStringLiteral("wallpaperColors"),
     };
     static const QString kWallpapersKey = QStringLiteral("wallpapers");
@@ -109,7 +118,13 @@ const std::array<QVariantMap, 3>& builtInScopedSettings()
 {
     static const std::array<QVariantMap, 3> kCached = [] {
         std::array<QVariantMap, 3> out;
-        static const std::array<QString, 33> kPreservedKeys{
+        static const std::array<QString, 39> kPreservedKeys{
+            QStringLiteral("barLayout"),
+            QStringLiteral("statsStyle"),
+            QStringLiteral("statsMetrics"),
+            QStringLiteral("statsMemoryUnit"),
+            QStringLiteral("statsInterval"),
+            QStringLiteral("statsGpuId"),
             QStringLiteral("uiFont"),
             QStringLiteral("wallpaperScheme"),
             QStringLiteral("surfaceTint"),
@@ -237,8 +252,12 @@ QVariantMap AppearanceLibrary::normalizeRecipe(const QVariantMap& value, QString
         return {};
     // A recipe that an earlier version saved has the keys of that version.
     // Only the keys that a look applies count: others are left out.
-    const auto source =
-        scopedSettings(PhosphorTheme::AppearanceStore::upgrade(value.value(Settings).toMap()), true, true);
+    auto source = scopedSettings(PhosphorTheme::AppearanceStore::upgrade(value.value(Settings).toMap()), true, true);
+    // Before the setting "accent", the accent was always the primary color. A
+    // look with a palette of that time must not take the accent of now.
+    static const QString kAccent = QStringLiteral("accent");
+    if (source.contains(QStringLiteral("palette")) && !source.contains(kAccent))
+        source.insert(kAccent, PhosphorTheme::AppearanceStore::defaults().value(kAccent));
     QStringList bad;
     const auto validated = PhosphorTheme::AppearanceStore::sanitize(source, &bad);
     QVariantMap settings;

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls.Basic as Basic
 import QtQuick.Templates as T
 import Phosphor.Theme
 import Phosphor.Design as Design
@@ -10,8 +11,46 @@ Column {
     id: root
     property string query: ""
     property string filter: "all"
-    readonly property var entries: presets.presets.filter(entry => presets.isCompletePalette(entry.tokens) && (filter === "all" || (filter === "included") === entry.builtIn) && entry.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
+    // The palette that the shell uses, or an empty string for the palette of the wallpaper.
+    readonly property string current: Appearance.settings.palette === "library" ? "saved:" + Appearance.settings.libraryPaletteName : Appearance.settings.palette === "wallpaper" ? "" : Appearance.settings.palette
+    // The palettes of the list. A saved palette in use stays in the list when its file is gone.
+    readonly property var palettes: {
+        const list = presets.presets.filter(entry => entry.builtIn || presets.isCompletePalette(entry.tokens));
+        if (current.startsWith("saved:") && !list.some(entry => keyOf(entry) === current))
+            list.push({
+                name: Appearance.settings.libraryPaletteName,
+                id: "",
+                tokens: Appearance.settings.libraryPalette,
+                swatches: presets.swatchesFor(Appearance.settings.libraryPalette),
+                builtIn: false
+            });
+        // The Ember preset has colors of its own. They are in the list while the shell uses them.
+        if (current === "ember")
+            list.push({
+                name: qsTr("Ember preset"),
+                id: "ember",
+                tokens: {},
+                swatches: presets.includedSwatches("ember"),
+                builtIn: true
+            });
+        return list;
+    }
+    readonly property var entries: palettes.filter(entry => (filter === "all" || (filter === "included") === entry.builtIn) && entry.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
     spacing: Design.Metrics.gapLoose
+
+    function keyOf(entry: var): string {
+        return entry.id || "saved:" + entry.name;
+    }
+    function focusTile(key: string, reason: int): void {
+        for (let i = 0; i < tiles.count; ++i) {
+            if (keyOf(entries[i]) === key && !tiles.itemAt(i).activeFocus)
+                tiles.itemAt(i).forceActiveFocus(reason);
+        }
+    }
+    // Shows where a palette of the user goes.
+    function showFolder(): void {
+        folder.open();
+    }
 
     ThemePresets {
         id: presets
@@ -45,16 +84,9 @@ Column {
         Design.SearchField {
             id: search
             objectName: "paletteSearch"
-            width: Math.max(140, parent.width - filterChoice.width - refresh.width - 2 * parent.spacing)
+            width: Math.max(140, parent.width - filterChoice.width - parent.spacing)
             placeholderText: qsTr("Search palettes")
             onTextChanged: root.query = text
-        }
-        Design.IconButton {
-            id: refresh
-            anchors.verticalCenter: parent.verticalCenter
-            iconName: "restart"
-            text: qsTr("Read the palettes again")
-            onClicked: presets.rescan()
         }
     }
 
@@ -62,20 +94,29 @@ Column {
         id: grid
         width: parent.width
         visible: root.entries.length > 0
-        columns: width < 520 ? 2 : 3
+        columns: width < 480 ? 2 : 3
         spacing: Design.Metrics.gap
         Repeater {
+            id: tiles
             model: root.entries
             T.AbstractButton {
                 id: tile
                 required property var modelData
-                readonly property bool chosen: Appearance.settings.palette === "library" && Appearance.settings.libraryPaletteName === modelData.name
+                readonly property bool chosen: root.keyOf(modelData) === root.current
+                objectName: "palette-" + root.keyOf(modelData)
                 width: (grid.width - (grid.columns - 1) * grid.spacing) / grid.columns
                 height: 112
                 Accessible.name: modelData.name
                 Accessible.description: tile.chosen ? qsTr("Active") : state.text
                 Accessible.selected: chosen
-                onClicked: AppearanceStore.setLibraryPalette(modelData.name, modelData.tokens)
+                onClicked: {
+                    // The list can lose the palette that was in use, which makes the tiles again.
+                    Qt.callLater(root.focusTile, root.keyOf(modelData), visualFocus ? Qt.TabFocusReason : Qt.MouseFocusReason);
+                    if (modelData.id)
+                        AppearanceStore.choosePalette(modelData.id);
+                    else
+                        AppearanceStore.setLibraryPalette(modelData.name, modelData.tokens);
+                }
                 background: Rectangle {
                     radius: Design.Metrics.radiusCard
                     color: tile.chosen ? Design.Theme.selected : tile.hovered ? Design.Theme.hover : Design.Theme.card
@@ -115,7 +156,7 @@ Column {
                             spacing: Design.Metrics.space4
                             Repeater {
                                 id: colors
-                                model: tile.modelData.swatches.slice(2).concat(tile.modelData.tokens.error ? [tile.modelData.tokens.error] : [])
+                                model: tile.modelData.swatches.slice(2)
                                 Rectangle {
                                     required property color modelData
                                     width: (stops.width - (colors.count - 1) * stops.spacing) / colors.count
@@ -152,7 +193,7 @@ Column {
         visible: root.entries.length === 0
         width: parent.width
         iconName: "palette"
-        text: root.query === "" && root.filter === "saved" ? qsTr("No saved palettes") : qsTr("No matching palettes")
+        text: root.query === "" && root.filter === "saved" ? qsTr("No saved palettes") : qsTr("No matching palettes.")
         Design.PushButton {
             text: root.query === "" ? qsTr("Show all palettes") : qsTr("Clear search")
             onClicked: {
@@ -162,11 +203,53 @@ Column {
         }
     }
 
-    // Where a palette of the user goes. There is no other place that tells it.
-    LookText {
-        width: parent.width
-        text: qsTr("Your palettes are JSON files in %1.").arg(presets.directory)
-        muted: true
-        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+    Basic.Popup {
+        id: folder
+        objectName: "paletteFolder"
+        x: parent.width - width
+        width: Math.min(380, parent.width)
+        padding: Design.Metrics.padCard
+        focus: true
+        background: Design.Surface {}
+        contentItem: Column {
+            spacing: Design.Metrics.gapLoose
+            LookText {
+                width: parent.width
+                text: qsTr("Your palettes are JSON files in this folder:")
+            }
+            TextEdit {
+                id: path
+                width: parent.width
+                text: presets.directory
+                readOnly: true
+                selectByMouse: true
+                activeFocusOnTab: true
+                color: Design.Theme.muted
+                selectionColor: Design.Theme.accent
+                selectedTextColor: Design.Theme.ink
+                font.family: Design.Metrics.fontMono
+                font.pixelSize: Design.Metrics.textLabel
+                wrapMode: TextEdit.WrapAnywhere
+                Accessible.name: qsTr("Folder of the palettes")
+            }
+            Row {
+                spacing: Design.Metrics.gap
+                Design.PushButton {
+                    text: qsTr("Copy the path")
+                    focus: true
+                    onClicked: {
+                        path.selectAll();
+                        path.copy();
+                    }
+                }
+                Design.PushButton {
+                    text: qsTr("Read the folder again")
+                    onClicked: {
+                        presets.rescan();
+                        folder.close();
+                    }
+                }
+            }
+        }
     }
 }

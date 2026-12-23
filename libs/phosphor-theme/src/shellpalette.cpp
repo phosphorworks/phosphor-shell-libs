@@ -87,6 +87,58 @@ void tintWallpaper(Base& b, const QVariantMap& settings, bool light)
     }
 }
 
+// An included palette: its grounds, its text and its four accents in each mode.
+// `brand` is the four colors that name the palette, the same in the two modes.
+// The accents are the secondary, the primary and the tertiary role.
+struct IncludedMode
+{
+    uint32_t surface;
+    uint32_t card;
+    uint32_t recess;
+    uint32_t text;
+    uint32_t muted;
+    std::array<uint32_t, 3> accents;
+};
+struct IncludedPalette
+{
+    const char* id;
+    bool light; // the mode that the palette is made for
+    std::array<uint32_t, 4> brand;
+    IncludedMode darkMode;
+    IncludedMode lightMode;
+};
+
+constexpr std::array<IncludedPalette, 4> kIncluded{{
+    {"midnight",
+     false,
+     {0xFF22D3EEu, 0xFF3B82F6u, 0xFFA855F7u, 0xFFF43F5Eu},
+     {0xFF141821u, 0xFF1D2330u, 0xFF0E1118u, 0xFFE6EDFFu, 0xFF9AA8BDu, {0xFF22D3EEu, 0xFF3B82F6u, 0xFFA855F7u}},
+     {0xFFF1F3F8u, 0xFFFBFCFEu, 0xFFDDE2ECu, 0xFF141821u, 0xFF4B566Bu, {0xFF0E7490u, 0xFF2563EBu, 0xFF9333EAu}}},
+    {"ember-bright",
+     false,
+     {0xFFF59E0Bu, 0xFFF97316u, 0xFFEF4444u, 0xFFF43F5Eu},
+     {0xFF1C1514u, 0xFF281E1Cu, 0xFF130E0Du, 0xFFF3E9E4u, 0xFFB8A59Eu, {0xFFF59E0Bu, 0xFFF97316u, 0xFFEF4444u}},
+     {0xFFFAF4F1u, 0xFFFFFCFAu, 0xFFEDE1DBu, 0xFF2A1C18u, 0xFF6B544Cu, {0xFF92580Au, 0xFFC2410Cu, 0xFFB91C1Cu}}},
+    {"paper",
+     true,
+     {0xFF0EA5E9u, 0xFF2563EBu, 0xFF7C3AEDu, 0xFFE11D48u},
+     {0xFF14181Fu, 0xFF1E242Eu, 0xFF0D1015u, 0xFFEEF2F8u, 0xFFA0ABBCu, {0xFF38BDF8u, 0xFF5B93F8u, 0xFFA78BFAu}},
+     {0xFFF3F5F8u, 0xFFFFFFFFu, 0xFFDFE4ECu, 0xFF15202Eu, 0xFF4C5A6Eu, {0xFF0369A1u, 0xFF2563EBu, 0xFF7C3AEDu}}},
+    {"fjord",
+     false,
+     {0xFF14B8A6u, 0xFF0EA5E9u, 0xFF6366F1u, 0xFF8B5CF6u},
+     {0xFF121A1Eu, 0xFF1A252Bu, 0xFF0B1114u, 0xFFE4EEF1u, 0xFF97AAB2u, {0xFF14B8A6u, 0xFF0EA5E9u, 0xFF6366F1u}},
+     {0xFFF0F5F7u, 0xFFFBFDFEu, 0xFFDAE4E8u, 0xFF12222Au, 0xFF455B66u, {0xFF0F766Eu, 0xFF0369A1u, 0xFF4F46E5u}}},
+}};
+
+const IncludedPalette* includedPalette(const QString& id)
+{
+    const auto it = std::find_if(kIncluded.cbegin(), kIncluded.cend(), [&id](const IncludedPalette& palette) {
+        return id == QLatin1String(palette.id);
+    });
+    return it == kIncluded.cend() ? nullptr : &*it;
+}
+
 // The start of the ember palette, or of the wallpaper palette while no colors
 // of the wallpaper are known.
 Base builtInBase(const QString& palette, bool light)
@@ -289,6 +341,57 @@ QColor readableOnGrounds(const QColor& color, const std::array<QColor, 3>& groun
     const double lightest = std::max({lum[0], lum[1], lum[2]});
     const bool darkText = (darkest + 0.05) / 0.05 >= 1.05 / (lightest + 0.05);
     return readableColor(color, lum, darkText);
+}
+
+// `color` with 4.5:1 on each of the three grounds, by the smallest change of its
+// lightness. An accent of the design keeps its hue and stays near its color,
+// so that the four accents of a palette stay different.
+QColor nearestReadable(const QColor& color, const std::array<QColor, 3>& grounds, bool light)
+{
+    const auto passes = [&grounds](const QColor& c) {
+        return std::all_of(grounds.cbegin(), grounds.cend(), [&c](const QColor& ground) {
+            return ShellPalette::contrast(c, ground) >= 4.5;
+        });
+    };
+    for (int step = 0; step <= 100; ++step) {
+        const float lightness = std::clamp(color.lightnessF() + (light ? -0.005f : 0.005f) * float(step), 0.0f, 1.0f);
+        const QColor next =
+            step == 0 ? color : QColor::fromHslF(std::max(0.0f, color.hslHueF()), color.hslSaturationF(), lightness);
+        // The contrast counts for the 8-bit color that a file and a style get.
+        const QColor shown = QColor::fromRgb(next.rgb());
+        if (passes(shown))
+            return shown;
+    }
+    return readableOnGrounds(color, grounds);
+}
+
+// The roles of an included palette. The grounds have the steps of a built-in
+// palette. The accents are readable as text on each ground.
+QVariantMap includedRoles(const IncludedPalette& palette, bool light)
+{
+    const IncludedMode& mode = light ? palette.lightMode : palette.darkMode;
+    Base b;
+    b.surface = QColor::fromRgba(mode.surface);
+    b.card = QColor::fromRgba(mode.card);
+    b.recess = QColor::fromRgba(mode.recess);
+    b.text = QColor::fromRgba(mode.text);
+    b.muted = QColor::fromRgba(mode.muted);
+    b.outline = b.muted;
+    const std::array<QColor, 3> grounds{b.surface, b.card, b.recess};
+    for (const uint32_t argb : mode.accents) {
+        b.stops.append(nearestReadable(QColor::fromRgba(argb), grounds, light));
+    }
+    b.stops.append(QColor::fromRgba(palette.brand[3]));
+    QVariantMap r = rolesFromBase(b, light);
+    if (light) {
+        r[QStringLiteral("surface")] = b.card;
+        r[QStringLiteral("surface_bright")] = b.card;
+    }
+    r[QStringLiteral("on_primary")] = light ? QColor(Qt::white) : b.recess;
+    for (int i = 0; i < 4; ++i) {
+        r[ShellPalette::brandStopName(i)] = QColor::fromRgba(palette.brand[static_cast<std::size_t>(i)]);
+    }
+    return r;
 }
 
 // The roles that a library palette can leave out, made from the roles that
@@ -557,6 +660,8 @@ QVariantMap grayKey(QVariantMap tokens)
         const QColor key =
             it.value().typeId() == QMetaType::QColor ? it.value().value<QColor>() : QColor(it.value().toString());
         it.value() = WallpaperScheme::tint(key, QStringLiteral("off"));
+        // The generator makes this stop from the key color with its hue. withSpectrum() makes it from the gray one.
+        tokens.remove(QStringLiteral("brand_stop_3"));
     }
     return tokens;
 }
@@ -587,9 +692,69 @@ QVariantMap colorRoles(const QVariantMap& settings)
         tintWallpaper(base, settings, light);
         return rolesFromBase(base, light);
     }
-    return palette == QLatin1String("ember") ? rolesFromBase(builtInBase(palette, light), light) : brandRoles(light);
+    if (palette == QLatin1String("ember")) {
+        return rolesFromBase(builtInBase(palette, light), light);
+    }
+    const IncludedPalette* included = includedPalette(palette);
+    return included ? includedRoles(*included, light) : brandRoles(light);
+}
+
+// Makes the accent that the user chose the primary role. An accent is one of
+// the four colors of the palette: "blue" is its own primary color, "cyan" its
+// secondary, "purple" its tertiary and "rose" its fourth color. The names are
+// the ones of Phosphor.Design's Theme.accentName. The secondary role stays, so
+// the keyboard focus keeps its color.
+void applyAccent(QVariantMap& r, const QVariantMap& settings)
+{
+    const int index = ShellPalette::accentNames().indexOf(settings.value(QStringLiteral("accent")).toString());
+    if (index <= 0) {
+        return;
+    }
+    const ShellPalette view = ShellPalette::fromRoles(r, settings.value(QStringLiteral("palette")).toString(), {});
+    const QColor color = view.accents.at(index);
+    if (!color.isValid()) {
+        return;
+    }
+    r[QStringLiteral("primary")] = color;
+    const QColor ink = roleColor(r, QStringLiteral("on_primary"));
+    if (!ink.isValid() || ShellPalette::contrast(ink, color) < 4.5) {
+        // Black or white has 4.5:1 on each color. The colors of the palette
+        // come first.
+        const std::array<QColor, 4> inks{view.recess, view.text, QColor(Qt::black), QColor(Qt::white)};
+        const auto it = std::find_if(inks.cbegin(), inks.cend(), [&color](const QColor& candidate) {
+            return ShellPalette::contrast(candidate, color) >= 4.5;
+        });
+        r[QStringLiteral("on_primary")] = it == inks.cend() ? view.text : *it;
+    }
+    // The container of the old primary color would be a second accent.
+    if (r.contains(QStringLiteral("primary_container"))) {
+        r[QStringLiteral("primary_container")] = blend(view.surface, color, 0.24);
+        r[QStringLiteral("on_primary_container")] = view.text;
+    }
 }
 } // namespace
+
+QStringList ShellPalette::accentNames()
+{
+    static const QStringList kNames{QStringLiteral("blue"), QStringLiteral("cyan"), QStringLiteral("purple"),
+                                    QStringLiteral("rose")};
+    return kNames;
+}
+
+QStringList ShellPalette::includedPalettes()
+{
+    QStringList ids;
+    for (const IncludedPalette& palette : kIncluded) {
+        ids.append(QString::fromLatin1(palette.id));
+    }
+    return ids;
+}
+
+bool ShellPalette::isLightPalette(const QString& id)
+{
+    const IncludedPalette* palette = includedPalette(id);
+    return palette && palette->light;
+}
 
 bool ShellPalette::followsWallpaper(const QVariantMap& settings)
 {
@@ -610,6 +775,7 @@ QVariantMap ShellPalette::roles(const QVariantMap& settings)
     // Theme then reads the role names of that mode, even for a mid-gray
     // ground. A library palette has no mode, so its background decides.
     QVariantMap r = colorRoles(settings);
+    applyAccent(r, settings);
     const bool library = settings.value(QStringLiteral("palette")).toString() == QLatin1String("library");
     r[QStringLiteral("dark")] = library
         ? !isLightGround(r.value(QStringLiteral("background")).value<QColor>())
@@ -685,12 +851,22 @@ ShellPalette ShellPalette::fromRoles(const QVariantMap& roles, const QString& pa
         // blue, purple and rose are.
         p.stops = {roleColor(roles, QStringLiteral("secondary")), p.accent,
                    roleColor(roles, QStringLiteral("tertiary")), roleColor(roles, QStringLiteral("error"))};
+    } else if (includedPalette(palette)) {
+        // The brand stops of an included palette are the same in both modes
+        // too. Its accents are the ones of the mode.
+        p.stops = {roleColor(roles, QStringLiteral("secondary")), p.accent,
+                   roleColor(roles, QStringLiteral("tertiary")),
+                   nearestReadable(roleColor(roles, brandStopName(3)), {p.surface, p.card, p.recess}, !dark)};
     } else {
         for (int i = 0; i < 4; ++i) {
             const QColor stop = roleColor(roles, brandStopName(i));
             p.stops.append(stop.isValid() ? stop : p.accent);
         }
     }
+    const QColor secondary = roleColor(roles, QStringLiteral("secondary"));
+    const QColor tertiary = roleColor(roles, QStringLiteral("tertiary"));
+    p.accents = {p.accent, secondary.isValid() ? secondary : p.accent, tertiary.isValid() ? tertiary : p.accent,
+                 p.stops.at(3)};
     // The glass of the wallpaper palette lets the wallpaper show through:
     // fromSettings() keeps the text readable over it. The other palettes have
     // the opacity of the design (Theme.glassOpacity), and more when their text
@@ -716,6 +892,13 @@ ShellPalette ShellPalette::fromSettings(const QVariantMap& settings, const QVari
 {
     ShellPalette p = fromRoles(roles, settings.value(QStringLiteral("palette")).toString(),
                                settings.value(QStringLiteral("material")).toString());
+    // The four colors keep their places, whichever of them is the accent now.
+    if (accentNames().indexOf(settings.value(QStringLiteral("accent")).toString()) > 0) {
+        const ShellPalette own = fromRoles(colorRoles(settings), settings.value(QStringLiteral("palette")).toString(),
+                                           settings.value(QStringLiteral("material")).toString());
+        p.stops = own.stops;
+        p.accents = own.accents;
+    }
     if (!followsWallpaper(settings)) {
         return p;
     }
@@ -744,11 +927,13 @@ QVariantMap ShellPalette::toVariant() const
     for (const auto& color : stops) {
         colors.append(color);
     }
+    const QVariantList choices(accents.cbegin(), accents.cend());
     return {{QStringLiteral("surface"), surface}, {QStringLiteral("card"), card},
             {QStringLiteral("recess"), recess},   {QStringLiteral("text"), text},
             {QStringLiteral("muted"), muted},     {QStringLiteral("outline"), outline},
             {QStringLiteral("accent"), accent},   {QStringLiteral("opacity"), opacity},
-            {QStringLiteral("glass"), glass},     {QStringLiteral("stops"), colors}};
+            {QStringLiteral("glass"), glass},     {QStringLiteral("stops"), colors},
+            {QStringLiteral("accents"), choices}};
 }
 
 QColor ShellPalette::windowColor(int index) const

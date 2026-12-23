@@ -17,6 +17,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-theme: the setting `paletteScreen` names the screen whose wallpaper the palette follows. Before, the palette
   could follow the wallpaper of a screen that is not connected. `WallpaperService::setAppearance()` takes that screen as
   its second argument.
+- phosphor-theme: the setting `accent` (`blue`, `cyan`, `purple` or `rose`) chooses which of the four colors of the
+  palette is the accent. The default is `blue`, the primary color of the palette. The keyboard focus stays on the
+  secondary color. `AppearanceStore.palette.accents` has the four colors.
+- phosphor-theme: the palettes `midnight`, `ember-bright`, `paper` and `fjord`, each with a dark and a light mode.
+  `AppearanceStore.choosePalette()` uses one of them, and `choosePaletteSource()` changes between the library, the
+  wallpaper and the saved palette. `AppearanceStore.savedValues` has the settings without the changes of a preview.
+- phosphor-shell-picker: `AppearanceLibrary.imageSize()` gives the size of a picture in pixels, for the Wallpaper page.
+- phosphor-shell-picker: the Bar page has the settings of the tray, the status icons and the system numbers. A host
+  gives the apps of the tray in `AppearanceWorkspace.trayApps`.
 - phosphor-shell: `WallpaperService::dropAppearanceSeed()` removes the wallpapers of the old standalone file after the
   appearance has them.
 - phosphor-theme: the setting `colorMode` (`dark` or `light`) is the mode of the shell. `material` is `glass` or
@@ -135,6 +144,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - **Breaking:** phosphor-theme: the material `light` is now the mode `light` with the material `solid`, and the setting
   `darkMaterial` is gone. The store moves an old settings file, a saved look and a preset. The bar and its panels keep
   their look. The Appearance window, which was translucent in the light mode, is now opaque there.
+- phosphor-theme, phosphor-shell: the time between two system numbers is any whole number of seconds from 1 to 10.
+- **Breaking:** phosphor-shell-picker: `ThemePresets` lists the palettes Phosphor (the default one), Midnight, Ember,
+  Paper and Fjord in place of Dark and Light. The Ember preset keeps its own colors (`ember`). An included palette has an `id` and no tokens, and `swatches` has six
+  colors. `darkPalette()` and `lightPalette()` are gone. A saved look with one of them keeps its colors.
+- phosphor-shell-picker: the Wallpaper page shows the pictures as a ribbon or as a library, with the screens and the
+  options at the top. `AppearanceWorkspace` is 920 px wide and as high as its page.
 - **Breaking:** phosphor-shell-picker: the pages follow the design language. They use the rows of `Phosphor.Design` and
   the controls of `Phosphor.Style`, have no slogans, and show Apply and Revert only during a preview. The picker links
   `Phosphor.Style` of phosphor-components.
@@ -238,7 +253,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - **Breaking:** phosphor-theme, phosphor-shell-bar: the setting `presentation` and `Appearance.stage`. The design has one
   overview, and a click on the map of the windows opens its pane.
-- phosphor-shell-picker: the types `LookCard` and `LookScene`, and the descriptions of the wallpapers and the presets.
+- phosphor-shell-picker: the type `LookScene`, and the descriptions of the wallpapers and the presets.
 - **Breaking:** phosphor-theme, phosphor-shell-picker: the settings `surfaceEffect`, `surfacePacks` and `desktopStyle`, their
   controls on the Style page and `Appearance.surfacePacks`. They had no effect. A settings file, a saved look or a
   preset that has them still loads, without a message.
@@ -271,8 +286,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-theme: the danger, the success and the warning of the light Phosphor palette are darker tones of the brand
   hues (`#D80941`, `#027C56`, `#B15103`). Before, the danger and the success had less than 4.5:1 on the window of the
   shell (4.19:1 and 3.36:1).
-- phosphor-shell-picker: the preset "Light" has a sidebar darker than its window (`#DCE4F8`), and an error, a success
-  and a warning with 4.5:1 on the window and the card (`#D80941`, `#047D57`, `#A75A04`).
+- phosphor-theme: the fourth stop of a neutral or a monochrome scheme is gray also with `PaletteGenerator`.
+- phosphor-shell: another interval of `SystemStats` no longer makes a gap in the history. Each pause makes one.
 - phosphor-service-pipewire: a `PipeWireConnection` that is destroyed right after its construction ends its loop
   thread at once. Before, the destructor could wait 5 s and terminate the thread, and a `connectToDaemon()` at that
   time ran on the calling thread.

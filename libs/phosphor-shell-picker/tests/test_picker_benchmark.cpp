@@ -8,6 +8,7 @@
 #include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorShellPicker/AppearanceLibrary.h>
 #include <PhosphorShellPicker/ThemePresets.h>
+#include <PhosphorTheme/PaletteStore.h>
 #include <PhosphorShellPicker/WallpaperCandidates.h>
 #include <PhosphorTheme/AppearanceStore.h>
 
@@ -122,21 +123,21 @@ private Q_SLOTS:
     void themePresetsChecks()
     {
         ThemePresets presets;
-        const QVariantMap light = ThemePresets::lightPalette();
-        QVERIFY(presets.isCompletePalette(light));
+        const QVariantMap palette = PhosphorTheme::PaletteStore::defaultPalette();
+        QVERIFY(presets.isCompletePalette(palette));
 
         constexpr int kOps = 500;
         auto run = [&]() {
             int ok = 0;
             for (int i = 0; i < kOps; ++i) {
-                const QVariantMap p = ThemePresets::lightPalette();
+                const QVariantMap p = PhosphorTheme::PaletteStore::defaultPalette();
                 ok += presets.isCompletePalette(p) ? 1 : 0;
                 ok += static_cast<int>(ThemePresets::swatchesFor(p).size());
             }
             return ok;
         };
 
-        QCOMPARE(run(), kOps * 6);
+        QCOMPARE(run(), kOps * 7);
 
         static bool logged = false;
         if (!logged) {
@@ -145,7 +146,7 @@ private Q_SLOTS:
             const int ok = run();
             const auto us = static_cast<long long>(
                 std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
-            QCOMPARE(ok, kOps * 6);
+            QCOMPARE(ok, kOps * 7);
             qInfo("[bench] themePresetsChecks (%d ops): %lld us", kOps, us);
         }
 
@@ -153,7 +154,7 @@ private Q_SLOTS:
         QBENCHMARK {
             ok = run();
         }
-        QCOMPARE(ok, kOps * 6);
+        QCOMPARE(ok, kOps * 7);
     }
 
     void themePresetsReadPaletteFile()

@@ -281,17 +281,34 @@ private Q_SLOTS:
     // Text and controls keep their contrast with the default palette: 4.5 to 1
     // for the text on each ground and on a lit fill, and 3 to 1 for a mark in
     // the accent or in a stop.
+    // The included palettes keep it too, and so does each accent.
     void theDefaultPaletteKeepsItsContrast_data()
     {
         QTest::addColumn<QString>("mode");
-        QTest::newRow("dark") << QStringLiteral("dark");
-        QTest::newRow("light") << QStringLiteral("light");
+        QTest::addColumn<QString>("palette");
+        QTest::addColumn<QString>("accent");
+        QStringList palettes = PhosphorTheme::ShellPalette::includedPalettes();
+        QCOMPARE(palettes,
+                 (QStringList{QStringLiteral("midnight"), QStringLiteral("ember-bright"), QStringLiteral("paper"),
+                              QStringLiteral("fjord")}));
+        palettes.prepend(QStringLiteral("spectrum"));
+        for (const QString& palette : std::as_const(palettes)) {
+            for (const char* mode : {"dark", "light"}) {
+                for (const QString& accent : PhosphorTheme::ShellPalette::accentNames())
+                    QTest::addRow("%s %s %s", qPrintable(palette), mode, qPrintable(accent))
+                        << QString::fromLatin1(mode) << palette << accent;
+            }
+        }
     }
     void theDefaultPaletteKeepsItsContrast()
     {
         QFETCH(QString, mode);
         auto settings = AppearanceStore::defaults();
         settings[QStringLiteral("colorMode")] = mode;
+        QFETCH(QString, palette);
+        QFETCH(QString, accent);
+        settings[QStringLiteral("palette")] = palette;
+        settings[QStringLiteral("accent")] = accent;
         const auto shell = PhosphorTheme::ShellPalette::fromSettings(settings);
         const auto contrast = &PhosphorTheme::ShellPalette::contrast;
         for (const QColor& ground : {shell.surface, shell.card, shell.recess}) {
@@ -307,6 +324,196 @@ private Q_SLOTS:
         }
         const auto roles = PhosphorTheme::ShellPalette::roles(settings);
         QVERIFY(contrast(roles.value(QStringLiteral("on_primary")).value<QColor>(), shell.accent) >= 4.5);
+    }
+    // The accent is one of the four colors of the palette. The focus and the four marks stay.
+    void theAccentKeepsTheFocusAndTheStops_data()
+    {
+        QTest::addColumn<QString>("palette");
+        for (const char* palette : {"spectrum", "ember", "ember-bright", "wallpaper", "library"})
+            QTest::newRow(palette) << QString::fromLatin1(palette);
+    }
+    void theAccentKeepsTheFocusAndTheStops()
+    {
+        QFETCH(QString, palette);
+        AppearanceStore store{QString()};
+        QCOMPARE(store.values().value(QStringLiteral("accent")).toString(), QStringLiteral("blue"));
+        if (palette == QLatin1String("library"))
+            QVERIFY(store.setLibraryPalette(QStringLiteral("Mine"), PhosphorTheme::PaletteStore::defaultPalette()));
+        else
+            QVERIFY(store.setValue(QStringLiteral("palette"), palette));
+        const auto before = store.roles();
+        const auto palettes = store.palette();
+        const auto accents = palettes.value(QStringLiteral("accents")).toList();
+        QCOMPARE(accents.size(), 4);
+        QCOMPARE(accents[0], before.value(QStringLiteral("primary")));
+        const QStringList names = PhosphorTheme::ShellPalette::accentNames();
+        for (int i = 0; i < 4; ++i) {
+            QVERIFY(store.setValue(QStringLiteral("accent"), names[i]));
+            const auto roles = store.roles();
+            QCOMPARE(roles.value(QStringLiteral("primary")).value<QColor>(), accents[i].value<QColor>());
+            QCOMPARE(store.palette().value(QStringLiteral("accent")).value<QColor>(), accents[i].value<QColor>());
+            for (const auto& role :
+                 {QStringLiteral("secondary"), QStringLiteral("tertiary"), QStringLiteral("brand_stop_1")})
+                QCOMPARE(roles.value(role), before.value(role));
+            QCOMPARE(store.palette().value(QStringLiteral("stops")), palettes.value(QStringLiteral("stops")));
+            QCOMPARE(store.palette().value(QStringLiteral("accents")), QVariant(accents));
+        }
+        QVERIFY(!store.setValue(QStringLiteral("accent"), QStringLiteral("green")));
+    }
+    // The default palette with each accent has the colors of the design, and the focus stays cyan.
+    void theAccentsOfTheDefaultPaletteAreTheOnesOfTheDesign()
+    {
+        AppearanceStore store{QString()};
+        const auto names = PhosphorTheme::ShellPalette::accentNames();
+        const QStringList dark{QStringLiteral("#3b82f6"), QStringLiteral("#22d3ee"), QStringLiteral("#a855f7"),
+                               QStringLiteral("#f43f5e")};
+        const QStringList light{QStringLiteral("#2563eb"), QStringLiteral("#0e7490"), QStringLiteral("#9333ea"),
+                                QStringLiteral("#e11d48")};
+        for (const bool isLight : {false, true}) {
+            QVERIFY(store.setValue(QStringLiteral("colorMode"),
+                                   isLight ? QStringLiteral("light") : QStringLiteral("dark")));
+            for (int i = 0; i < 4; ++i) {
+                QVERIFY(store.setValue(QStringLiteral("accent"), names[i]));
+                QCOMPARE(store.roles().value(QStringLiteral("primary")).value<QColor>().name(),
+                         (isLight ? light : dark)[i]);
+                QCOMPARE(store.roles().value(QStringLiteral("secondary")).value<QColor>().name(),
+                         isLight ? QStringLiteral("#0e7490") : QStringLiteral("#22d3ee"));
+            }
+        }
+    }
+    // The accents of an included palette are the ones of the design, or very near to them.
+    void theAccentsOfAnIncludedPaletteStayNearTheDesign()
+    {
+        AppearanceStore store{QString()};
+        QVERIFY(store.choosePalette(QStringLiteral("midnight")));
+        const QStringList design{QStringLiteral("#3b82f6"), QStringLiteral("#22d3ee"), QStringLiteral("#a855f7"),
+                                 QStringLiteral("#f43f5e")};
+        const auto accents = store.palette().value(QStringLiteral("accents")).toList();
+        for (int i = 0; i < 4; ++i) {
+            const QColor want(design[i]), have = accents[i].value<QColor>();
+            QVERIFY2(std::abs(want.lightnessF() - have.lightnessF()) < 0.05
+                         && std::abs(want.hslSaturationF() - have.hslSaturationF()) < 0.03,
+                     qPrintable(have.name()));
+        }
+        // The third and the fourth color of Ember are both red. They stay two colors.
+        QVERIFY(store.choosePalette(QStringLiteral("ember-bright")));
+        const auto ember = store.palette().value(QStringLiteral("accents")).toList();
+        QVERIFY(std::abs(ember[2].value<QColor>().lightnessF() - QColor(QStringLiteral("#ef4444")).lightnessF())
+                < 0.05);
+    }
+    // The text on the accent has contrast, also for a saved palette with an accent of a middle lightness.
+    void theTextOnTheAccentOfASavedPaletteIsReadable()
+    {
+        AppearanceStore store{QString()};
+        QVERIFY(store.setLibraryPalette(QStringLiteral("Mine"),
+                                        {{QStringLiteral("background"), QStringLiteral("#0E1118")},
+                                         {QStringLiteral("surface"), QStringLiteral("#0E1118")},
+                                         {QStringLiteral("on_surface"), QStringLiteral("#E6EDFF")},
+                                         {QStringLiteral("primary"), QStringLiteral("#3B82F6")},
+                                         {QStringLiteral("tertiary"), QStringLiteral("#8054F0")}}));
+        QVERIFY(store.setValue(QStringLiteral("accent"), QStringLiteral("purple")));
+        const auto roles = store.roles();
+        const auto primary = roles.value(QStringLiteral("primary")).value<QColor>();
+        QVERIFY(store.contrast(roles.value(QStringLiteral("on_primary")).value<QColor>(), primary) >= 4.5);
+    }
+    // A preset has the accent of its palette: with another one, no preset is the current one.
+    void aPresetResetsTheAccent()
+    {
+        AppearanceStore store{QString()};
+        QVERIFY(store.applyPreset(QStringLiteral("phosphor")));
+        QCOMPARE(store.currentPreset(), QStringLiteral("phosphor"));
+        QVERIFY(store.setValue(QStringLiteral("accent"), QStringLiteral("rose")));
+        QCOMPARE(store.currentPreset(), QStringLiteral("custom"));
+        QVERIFY(store.applyPreset(QStringLiteral("phosphor")));
+        QCOMPARE(store.values().value(QStringLiteral("accent")).toString(), QStringLiteral("blue"));
+    }
+    // A source of the palette comes back with the palette that it had.
+    void aPaletteSourceKeepsItsPalette()
+    {
+        AppearanceStore store{QString()};
+        const auto palette = [&store] {
+            return store.values().value(QStringLiteral("palette")).toString();
+        };
+        QVERIFY(!store.choosePaletteSource(QStringLiteral("custom")));
+        QCOMPARE(palette(), QStringLiteral("spectrum"));
+        QVERIFY(store.choosePalette(QStringLiteral("fjord")));
+        QVERIFY(store.choosePaletteSource(QStringLiteral("wallpaper")));
+        QCOMPARE(palette(), QStringLiteral("wallpaper"));
+        QVERIFY(store.choosePaletteSource(QStringLiteral("library")));
+        QCOMPARE(palette(), QStringLiteral("fjord"));
+        QVERIFY(store.setLibraryPalette(QStringLiteral("Mine"), PhosphorTheme::PaletteStore::defaultPalette()));
+        QVERIFY(store.choosePalette(QStringLiteral("paper")));
+        QVERIFY(store.light());
+        QVERIFY(store.choosePaletteSource(QStringLiteral("custom")));
+        QCOMPARE(palette(), QStringLiteral("library"));
+        QCOMPARE(store.values().value(QStringLiteral("libraryPaletteName")).toString(), QStringLiteral("Mine"));
+        QVERIFY(!store.light());
+        QVERIFY(store.choosePaletteSource(QStringLiteral("library")));
+        QCOMPARE(palette(), QStringLiteral("paper"));
+        QVERIFY(store.light());
+        // Each way out of an included palette remembers it.
+        QVERIFY(store.choosePalette(QStringLiteral("midnight")));
+        QVERIFY(store.setLibraryPalette(QStringLiteral("Mine"), PhosphorTheme::PaletteStore::defaultPalette()));
+        QVERIFY(store.choosePaletteSource(QStringLiteral("library")));
+        QCOMPARE(palette(), QStringLiteral("midnight"));
+        QVERIFY(store.applyPreset(QStringLiteral("paper")));
+        QVERIFY(store.choosePaletteSource(QStringLiteral("library")));
+        QCOMPARE(palette(), QStringLiteral("midnight"));
+        QVERIFY(store.setValue(QStringLiteral("palette"), QStringLiteral("wallpaper")));
+        QVERIFY(store.choosePaletteSource(QStringLiteral("library")));
+        QCOMPARE(palette(), QStringLiteral("midnight"));
+        // A preview that goes there and back changes nothing.
+        QVERIFY(store.beginPreview());
+        QVERIFY(store.choosePaletteSource(QStringLiteral("wallpaper")));
+        QVERIFY(store.dirty());
+        QVERIFY(store.choosePaletteSource(QStringLiteral("library")));
+        QVERIFY(!store.dirty());
+        store.endPreview();
+        QVERIFY(!store.choosePalette(QStringLiteral("library")));
+        QVERIFY(!store.choosePaletteSource(QStringLiteral("spectrum")));
+    }
+    // The way back from the palette of the wallpaper is stored, and keeps the color mode.
+    void thePaletteBeforeTheWallpaperComesBack()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("appearance.json"));
+        const auto value = [](const AppearanceStore& store, const char* key) {
+            return store.values().value(QLatin1String(key));
+        };
+        {
+            AppearanceStore store(path);
+            QVERIFY(store.setLibraryPalette(QStringLiteral("Mine"), PhosphorTheme::PaletteStore::defaultPalette()));
+            QVERIFY(store.setValue(QStringLiteral("followSystemColorScheme"), true));
+            QVERIFY(store.choosePaletteSource(QStringLiteral("wallpaper")));
+        }
+        AppearanceStore store(path);
+        QVERIFY(store.choosePaletteSource(QStringLiteral("previous")));
+        QCOMPARE(value(store, "palette").toString(), QStringLiteral("library"));
+        QVERIFY(value(store, "followSystemColorScheme").toBool());
+        QVERIFY(store.choosePalette(QStringLiteral("fjord")));
+        QVERIFY(store.choosePaletteSource(QStringLiteral("previous")));
+        QCOMPARE(value(store, "palette").toString(), QStringLiteral("fjord"));
+        QVERIFY(store.choosePaletteSource(QStringLiteral("wallpaper")));
+        // A preview of a saved palette that the user reverts leaves no trace.
+        QVERIFY(store.beginPreview());
+        QVERIFY(store.setLibraryPalette(QStringLiteral("Other"), PhosphorTheme::PaletteStore::defaultPalette()));
+        store.revertPreview();
+        QVERIFY(store.choosePaletteSource(QStringLiteral("previous")));
+        QCOMPARE(value(store, "palette").toString(), QStringLiteral("fjord"));
+    }
+    // The settings that a preview does not change stay readable.
+    void savedValuesAreTheOnesBeforeThePreview()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        QVERIFY(store.setValue(QStringLiteral("radius"), 12));
+        QVERIFY(store.beginPreview());
+        QVERIFY(store.setValue(QStringLiteral("radius"), 20));
+        QCOMPARE(store.savedValues().value(QStringLiteral("radius")).toInt(), 12);
+        QVERIFY(store.applyPreview());
+        QCOMPARE(store.savedValues().value(QStringLiteral("radius")).toInt(), 20);
+        store.endPreview();
+        QCOMPARE(store.savedValues(), store.values());
     }
     // The light grounds of format 2 read one role higher. Each mixed light
     // palette moved its colors with them: each layer shows the color that it
@@ -945,7 +1152,8 @@ private Q_SLOTS:
         QVERIFY(!store.setValue(QStringLiteral("statsStyle"), QStringLiteral("invalid")));
         QVERIFY(!store.setValue(QStringLiteral("statsMemoryUnit"), QStringLiteral("invalid")));
         QVERIFY(!store.setValue(QStringLiteral("statsInterval"), 0));
-        QVERIFY(!store.setValue(QStringLiteral("statsInterval"), 3));
+        QVERIFY(!store.setValue(QStringLiteral("statsInterval"), 11));
+        QVERIFY(!store.setValue(QStringLiteral("statsInterval"), 2.5));
         QVERIFY(!store.setValue(QStringLiteral("statsInterval"), QStringLiteral("2")));
         QCOMPARE(store.values(), valid);
         QCOMPARE(AppearanceStore(path).values(), valid);
@@ -1235,6 +1443,12 @@ private Q_SLOTS:
         // A neutral scheme keeps its gray grounds.
         auto neutral = store.values().value(QStringLiteral("wallpaperPalette")).toMap();
         neutral[QStringLiteral("type")] = QStringLiteral("neutral");
+        // The generator gives the last stop too, with the hue of the key color.
+        for (const auto& mode : {QStringLiteral("dark"), QStringLiteral("light")}) {
+            auto tokens = neutral.value(mode).toMap();
+            tokens[QStringLiteral("brand_stop_3")] = QStringLiteral("#28cff1");
+            neutral[mode] = tokens;
+        }
         QVERIFY(store.setValue(QStringLiteral("wallpaperPalette"), neutral));
         QCOMPARE(store.roles().value(QStringLiteral("surface_container")).value<QColor>(),
                  QColor(QStringLiteral("#1b2022")));
@@ -2342,6 +2556,7 @@ private Q_SLOTS:
         QTemporaryDir dir;
         AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
         QVERIFY(store.applyPreset(QStringLiteral("ember")));
+        QCOMPARE(AppearanceStore::defaults().value(QStringLiteral("visualizer")).toString(), QStringLiteral("bars"));
         QVERIFY(store.setValue(QStringLiteral("visualizer"), QStringLiteral("halo")));
         const auto exported = QUrl::fromLocalFile(dir.filePath(QStringLiteral("export.json")));
         QVERIFY(store.exportPreset(exported));

@@ -11,6 +11,8 @@ Column {
     id: root
     required property var controller
     property var availableWidgets: []
+    // The apps that are in the tray now, each { key, text }. The host gives them.
+    property var trayApps: []
     // The bar with its widgets, which the page gives its size. The item can have a property `part`, the
     // part that the list shows.
     property Component barPreview: null
@@ -53,11 +55,17 @@ Column {
             systemmetrics: "chip",
             spacer: "minus"
         })
-    spacing: Design.Metrics.gapSection
+    spacing: Design.Metrics.gapLoose
     Component.onCompleted: part = _partOf(controller.chosenWidget) || "left"
 
     function widgetsOf(part: string): var {
         return Array.from(layout[part] || []).reduce((result, group) => result.concat(Array.from(group).map(String)), []);
+    }
+    // Changes how one icon of the tray or of the status widget shows.
+    function setPolicy(setting: string, key: string, policy: string): void {
+        AppearanceStore.setValue(setting, Object.assign({}, Appearance.settings[setting], {
+            [key]: policy
+        }));
     }
     function nameOf(id: string): string {
         return names[id] || id;
@@ -256,8 +264,8 @@ Column {
         }
     }
 
-    Design.SettingGroup {
-        width: parent.width
+    LookCard {
+        text: qsTr("Position")
         LookChoice {
             text: qsTr("Edge of the screen")
             setting: "edge"
@@ -285,20 +293,89 @@ Column {
             setting: "media"
         }
         Design.SettingRow {
-            text: qsTr("Status icons")
-            Design.PushButton {
-                text: qsTr("Arrange")
-                Accessible.name: qsTr("Arrange the status icons")
-                onClicked: root.controller.requestPanel("status-icons")
-            }
-        }
-        Design.SettingRow {
             text: qsTr("Default widgets")
             Design.PushButton {
                 text: qsTr("Restore")
                 Accessible.name: qsTr("Restore the default widgets")
                 onClicked: AppearanceStore.resetBarLayout()
             }
+        }
+    }
+
+    // The settings of a widget show with the part that has the widget.
+    LookCard {
+        objectName: "trayCard"
+        visible: root.trayApps.length > 0 && root.widgetsOf(root.part).includes("tray")
+        text: qsTr("Tray")
+        Repeater {
+            // The number, so that a new title of an app does not make the switches again and drop the focus.
+            model: root.trayApps.length
+            LookToggle {
+                required property int index
+                readonly property var modelData: root.trayApps[index] || ({
+                        key: "",
+                        text: ""
+                    })
+                objectName: "tray-" + modelData.key
+                text: modelData.text
+                checked: Appearance.settings.trayVisibility[modelData.key] !== "hidden"
+                onToggled: on => root.setPolicy("trayVisibility", modelData.key, on ? "auto" : "hidden")
+            }
+        }
+    }
+
+    LookCard {
+        objectName: "statusCard"
+        visible: root.widgetsOf(root.part).includes("controlcenter")
+        text: qsTr("Status")
+        Repeater {
+            model: [["wifi", qsTr("Network")], ["bluetooth", qsTr("Bluetooth")], ["audio", qsTr("Sound")], ["battery", qsTr("Battery")]]
+            LookToggle {
+                required property var modelData
+                objectName: "status-" + modelData[0]
+                text: modelData[1]
+                checked: Appearance.settings.statusVisibility[modelData[0]] !== "hidden"
+                // The battery icon comes only on a computer that has one.
+                onToggled: on => root.setPolicy("statusVisibility", modelData[0], !on ? "hidden" : modelData[0] === "battery" ? "auto" : "always")
+            }
+        }
+        LookToggle {
+            text: qsTr("Percent of the battery")
+            setting: "statusBatteryPercent"
+        }
+        Design.SettingRow {
+            text: qsTr("Other icons and their order")
+            Design.PushButton {
+                text: qsTr("Arrange")
+                Accessible.name: qsTr("Arrange the status icons")
+                onClicked: root.controller.requestPanel("status-icons")
+            }
+        }
+    }
+
+    LookCard {
+        objectName: "numbersCard"
+        visible: root.widgetsOf(root.part).includes("systemmetrics")
+        text: qsTr("System numbers")
+        LookField {
+            objectName: "numbersRow"
+            text: qsTr("Numbers")
+            readonly property string chosen: Array.from(Appearance.settings.statsMetrics).join()
+            // The one or the three numbers of the bar. Another set, from the panel of the numbers, shows as
+            // it is.
+            options: [["cpu", qsTr("Processor")], ["memory", qsTr("Memory")], ["gpu", qsTr("Graphics card")], ["cpu,gpu,memory", qsTr("All three")]].concat(["cpu", "memory", "gpu", "cpu,gpu,memory"].includes(chosen) ? [] : [[chosen, qsTr("Your selection")]]).map(entry => ({
+                        value: entry[0],
+                        text: entry[1]
+                    }))
+            value: chosen
+            onPicked: metrics => AppearanceStore.setValue("statsMetrics", metrics.split(","))
+        }
+        LookRange {
+            text: qsTr("Time between two values")
+            setting: "statsInterval"
+            minimum: 1
+            maximum: 10
+            unit: "s"
         }
     }
 }

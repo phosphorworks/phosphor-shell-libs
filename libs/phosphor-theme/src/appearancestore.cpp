@@ -44,7 +44,13 @@ const QHash<QString, QStringList>& enumSchema()
         {QStringLiteral("statsStyle"), {QStringLiteral("traces"), QStringLiteral("meters"), QStringLiteral("numbers")}},
         {QStringLiteral("statsMemoryUnit"), {QStringLiteral("percent"), QStringLiteral("used")}},
         {QStringLiteral("palette"),
-         {QStringLiteral("spectrum"), QStringLiteral("wallpaper"), QStringLiteral("ember"), QStringLiteral("library")}},
+         QStringList{QStringLiteral("spectrum"), QStringLiteral("wallpaper"), QStringLiteral("ember"),
+                     QStringLiteral("library")}
+             + ShellPalette::includedPalettes()},
+        {QStringLiteral("paletteBeforeWallpaper"), QStringList{QStringLiteral("included"), QStringLiteral("library")}},
+        {QStringLiteral("includedPalette"),
+         QStringList{QStringLiteral("spectrum"), QStringLiteral("ember")} + ShellPalette::includedPalettes()},
+        {QStringLiteral("accent"), ShellPalette::accentNames()},
         {QStringLiteral("wallpaperScheme"), WallpaperScheme::types()},
         {QStringLiteral("surfaceTint"), WallpaperScheme::tintLevels()},
         {QStringLiteral("material"), {QStringLiteral("glass"), QStringLiteral("solid")}},
@@ -204,10 +210,13 @@ QVariantMap AppearanceStore::defaults()
         {QStringLiteral("wallpaperColors"),
          QVariantList{QStringLiteral("#919dcc"), QStringLiteral("#aca0d7"), QStringLiteral("#c0a5bd"),
                       QStringLiteral("#d4b8b5")}},
+        {QStringLiteral("accent"), QStringLiteral("blue")},
         {QStringLiteral("focusStop"), -1},
         {QStringLiteral("textScale"), 100},
         {QStringLiteral("barInset"), 16},
         {QStringLiteral("palette"), QStringLiteral("spectrum")},
+        {QStringLiteral("includedPalette"), QStringLiteral("spectrum")},
+        {QStringLiteral("paletteBeforeWallpaper"), QStringLiteral("included")},
         {QStringLiteral("libraryPaletteName"), QString()},
         {QStringLiteral("libraryPalette"), QVariantMap{}},
         {QStringLiteral("libraryPaletteFormat"), ShellPalette::LibraryPaletteFormat},
@@ -275,7 +284,7 @@ QVariantMap AppearanceStore::defaults()
                      {QStringLiteral("power"), QStringLiteral("hidden")}}},
         {QStringLiteral("statusLimit"), 4},
         {QStringLiteral("statusBatteryPercent"), true},
-        {QStringLiteral("visualizer"), QStringLiteral("ribbon")}};
+        {QStringLiteral("visualizer"), QStringLiteral("bars")}};
     return kDefaults;
 }
 AppearanceStore::AppearanceStore(QObject* parent)
@@ -520,7 +529,7 @@ bool AppearanceStore::validate(const QVariantMap& values, QVariantMap& result)
             if (type != QMetaType::Int && type != QMetaType::Double && type != QMetaType::LongLong)
                 return false;
             const auto interval = it.value().toDouble();
-            if (interval != 1 && interval != 2 && interval != 5)
+            if (std::floor(interval) != interval || interval < 1 || interval > 10)
                 return false;
         } else if (it.key() == QLatin1String("wallpapers")) {
             if (it.value().metaType().id() != QMetaType::QVariantMap)
@@ -658,6 +667,14 @@ bool AppearanceStore::validate(const QVariantMap& values, QVariantMap& result)
             || !tokens.contains(QStringLiteral("surface")) || !tokens.contains(QStringLiteral("primary")))
             return false;
     }
+    // The included palette that "Library" goes back to is the one in use, or the last one that was.
+    const QString palette = result.value(QStringLiteral("palette")).toString();
+    if (palette != QLatin1String("library") && palette != QLatin1String("wallpaper"))
+        result[QStringLiteral("includedPalette")] = palette;
+    // "previous" goes back to the kind of palette in use before the one of the wallpaper.
+    if (palette != QLatin1String("wallpaper"))
+        result[QStringLiteral("paletteBeforeWallpaper")] =
+            palette == QLatin1String("library") ? QStringLiteral("library") : QStringLiteral("included");
     // Keep every accepted setting document within the reader's 64 KiB limit.
     // Fixed keys plus barLayout cannot exceed 12 KiB, so skip serializing
     // JSON when the strict worst-case size bound already fits under 64 KiB.
@@ -1225,6 +1242,66 @@ bool AppearanceStore::setLibraryPalette(const QString& name, const QVariantMap& 
         ShellPalette::isLightGround(ground) ? QStringLiteral("light") : QStringLiteral("dark");
     return commit(next);
 }
+bool AppearanceStore::choosePalette(const QString& id)
+{
+    // A file that the user fixed loads first: the change builds on it.
+    if (reloadIfRecovered() == Recovery::Unreadable)
+        return false;
+    const bool included = ShellPalette::includedPalettes().contains(id);
+    if (!included && id != QLatin1String("spectrum") && id != QLatin1String("ember"))
+        return fail(tr("Unknown palette."));
+    auto next = m_values;
+    next[QStringLiteral("palette")] = id;
+    if (included) {
+        // The palette shows the mode that it is made for. The user can change
+        // the mode after it.
+        next[QStringLiteral("followSystemColorScheme")] = false;
+        next[QStringLiteral("colorMode")] =
+            ShellPalette::isLightPalette(id) ? QStringLiteral("light") : QStringLiteral("dark");
+    }
+    return commit(next);
+}
+bool AppearanceStore::choosePaletteSource(const QString& source)
+{
+    // A file that the user fixed loads first: the change builds on it.
+    if (reloadIfRecovered() == Recovery::Unreadable)
+        return false;
+    static const QString kPalette = QStringLiteral("palette");
+    static const QString kIncludedPalette = QStringLiteral("includedPalette");
+    static const QString kLibrary = QStringLiteral("library");
+    static const QString kWallpaper = QStringLiteral("wallpaper");
+    const QString current = m_values.value(kPalette).toString();
+    if (source == QLatin1String("custom")) {
+        // A saved palette stays stored while the shell uses another one.
+        const auto tokens = m_values.value(QStringLiteral("libraryPalette")).toMap();
+        if (tokens.isEmpty())
+            return fail(tr("There is no saved palette yet."));
+        return setLibraryPalette(m_values.value(QStringLiteral("libraryPaletteName")).toString(), tokens);
+    }
+    // A saved palette set its own color mode, so the included one sets its mode again.
+    if (source == kLibrary && current == kLibrary)
+        return choosePalette(m_values.value(kIncludedPalette).toString());
+    auto next = m_values;
+    if (source == kWallpaper) {
+        next[kPalette] = kWallpaper;
+    } else if (source == QLatin1String("previous")) {
+        // Only the palette goes back. The user can have changed the color mode after it.
+        if (current != kWallpaper)
+            return true;
+        const bool saved = next.value(QStringLiteral("paletteBeforeWallpaper")).toString() == kLibrary
+            && !next.value(QStringLiteral("libraryPalette")).toMap().isEmpty();
+        next[kPalette] = saved ? QVariant(kLibrary) : next.value(kIncludedPalette);
+    } else if (source == kLibrary) {
+        next[kPalette] = next.value(kIncludedPalette);
+    } else {
+        return fail(tr("Unknown palette."));
+    }
+    return commit(next);
+}
+QVariantMap AppearanceStore::savedValues() const
+{
+    return m_editing ? m_saved : m_values;
+}
 bool AppearanceStore::setColorMode(const QString& mode, bool systemDark)
 {
     // A file that the user fixed loads first: the change builds on it.
@@ -1325,7 +1402,9 @@ bool AppearanceStore::applyPreset(const QString& preset)
     if (next.isEmpty()) {
         return fail(tr("Unknown appearance preset."));
     }
-    static const std::array<QString, 52> kPreservedKeys{
+    static const std::array<QString, 54> kPreservedKeys{
+        QStringLiteral("includedPalette"),
+        QStringLiteral("paletteBeforeWallpaper"),
         QStringLiteral("libraryPalette"),
         QStringLiteral("libraryPaletteName"),
         QStringLiteral("libraryPaletteFormat"),
@@ -1527,6 +1606,9 @@ QString AppearanceStore::currentPreset() const
     const QVariant glowVal = m_values.value(kGlowKey);
     const QVariant mediaVal = m_values.value(kMediaKey);
     const QString edgeVal = m_values.value(kEdgeKey).toString();
+    // A preset has the accent of its palette.
+    if (m_values.value(QStringLiteral("accent")) != defaults().value(QStringLiteral("accent")))
+        return QStringLiteral("custom");
 
     for (const PresetSignature& sig : kPresetSignatures) {
         if (paletteVal == sig.palette && colorModeVal == sig.colorMode && materialVal == sig.material
