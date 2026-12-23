@@ -10,6 +10,19 @@ QuickDetailFrame {
 
     title: qsTr("Readings in the bar")
 
+    property int interval: Appearance.settings.statsInterval
+    // The settings file can have a different number of seconds. It stays a
+    // choice while the page is open, so that no choice moves under the pointer.
+    property int otherInterval: 0
+    readonly property var intervals: (otherInterval > 0 ? [1, 2, 5, otherInterval] : [1, 2, 5]).sort((a, b) => a - b)
+
+    function keepInterval(): void {
+        if (![1, 2, 5].includes(root.interval))
+            root.otherInterval = root.interval;
+    }
+    onIntervalChanged: root.keepInterval()
+    Component.onCompleted: root.keepInterval()
+
     function toggle(metric: string): void {
         const selected = StatsModel.metrics.slice();
         const index = selected.indexOf(metric);
@@ -110,8 +123,8 @@ QuickDetailFrame {
         Choice {
             text: qsTr("Refresh every")
             key: "statsInterval"
-            current: Appearance.settings.statsInterval
-            options: [1, 2, 5].map(value => ({
+            current: root.interval
+            options: root.intervals.map(value => ({
                         value: value,
                         text: qsTr("%1 s").arg(value)
                     }))
