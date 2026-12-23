@@ -268,7 +268,8 @@ private Q_SLOTS:
              {"pc_nec_vndr/jp_us_2_inet(evdev)", "pc_sun_vndr/us_sun_vndr/de_2_inet(evdev)",
               "pc_sun_vndr/us(sun_type6)_inet(evdev)", "pc_sun_vndr/us(sun_type6)_cn_2_inet(evdev)",
               "nec_vndr/jp(pc98)_us_2_inet(evdev)", "pc_my_layout(v)_inet(evdev)", "pc_us_my_layout_2_inet(evdev)",
-              "pc_us_de_0_inet(evdev)", "pc_us(_de_2", "pc_us)_de_2_inet(evdev)", "pc_us_de_2"}) {
+              "pc_us_de_0_inet(evdev)", "pc_us_2_de_2_inet(evdev)", "pc_us_custom_2_de_2_inet(evdev)",
+              "pc_us_de_3_inet(evdev)", "pc_us(_de_2", "pc_us)_de_2_inet(evdev)", "pc_us_de_2"}) {
             QByteArray unclear = m_keymap.text;
             unclear.replace("pc_us_de_2_inet(evdev)", section);
             QVERIFY(state.setKeymap(unclear));
