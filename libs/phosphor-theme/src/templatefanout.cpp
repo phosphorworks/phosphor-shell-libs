@@ -30,15 +30,20 @@ namespace PhosphorTheme {
 
 namespace {
 
-QString errnoString(int err)
+template<typename T>
+QString formatStrerrorResult(T res, const char* buf, int err)
 {
-    char buf[256]{};
-    auto res = ::strerror_r(err, buf, sizeof(buf));
-    if constexpr (std::is_same_v<decltype(res), char*>) {
-        return res ? QString::fromLocal8Bit(res) : QStringLiteral("errno %1").arg(err);
+    if constexpr (std::is_pointer_v<T>) {
+        return res != nullptr ? QString::fromLocal8Bit(res) : QStringLiteral("errno %1").arg(err);
     } else {
         return res == 0 ? QString::fromLocal8Bit(buf) : QStringLiteral("errno %1").arg(err);
     }
+}
+
+QString errnoString(int err)
+{
+    char buf[256]{};
+    return formatStrerrorResult(::strerror_r(err, buf, sizeof(buf)), buf, err);
 }
 
 bool hasUnsafePathCharsOrTraversal(const QString& rawPath) noexcept
