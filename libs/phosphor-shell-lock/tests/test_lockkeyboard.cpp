@@ -264,14 +264,27 @@ private Q_SLOTS:
         QCOMPARE(state.layoutCode(), QStringLiteral("DE"));
         // A file name with an underscore looks like two layouts. No code is
         // better than a wrong one.
-        for (const char* section : {"pc_nec_vndr/jp_us_2_inet(evdev)", "pc_sun_vndr/us_sun_vndr/de_2_inet(evdev)",
-                                    "pc_us_my_layout_2_inet(evdev)", "pc_us_de_0_inet(evdev)", "pc", "pc_us(_de_2"}) {
+        for (const char* section :
+             {"pc_nec_vndr/jp_us_2_inet(evdev)", "pc_sun_vndr/us_sun_vndr/de_2_inet(evdev)",
+              "pc_sun_vndr/us(sun_type6)_inet(evdev)", "pc_sun_vndr/us(sun_type6)_cn_2_inet(evdev)",
+              "nec_vndr/jp(pc98)_us_2_inet(evdev)", "pc_my_layout(v)_inet(evdev)", "pc_us_my_layout_2_inet(evdev)",
+              "pc_us_de_0_inet(evdev)", "pc_us(_de_2", "pc_us)_de_2_inet(evdev)", "pc_us_de_2"}) {
             QByteArray unclear = m_keymap.text;
             unclear.replace("pc_us_de_2_inet(evdev)", section);
             QVERIFY(state.setKeymap(unclear));
-            state.updateModifiers(0, 0, 0, 1);
-            QVERIFY2(state.layoutCode().isEmpty(), section);
+            for (const uint32_t group : {0u, 1u}) {
+                state.updateModifiers(0, 0, 0, group);
+                QVERIFY2(state.layoutCode().isEmpty(), section);
+            }
         }
+        // A number on the first part leaves layout 1 with no code.
+        QByteArray second = m_keymap.text;
+        second.replace("pc_us_de_2_inet(evdev)", "pc_us_2_inet(evdev)");
+        QVERIFY(state.setKeymap(second));
+        QVERIFY(state.layoutCode().isEmpty());
+        state.updateModifiers(0, 0, 0, 1);
+        QCOMPARE(state.layoutCode(), QStringLiteral("US"));
+
         other.replace("pc+us+de:2+inet(evdev)", "custom");
         QVERIFY(state.setKeymap(other));
         QVERIFY(state.layoutCode().isEmpty());

@@ -16,10 +16,10 @@ namespace {
 // The code of each layout, from the name of the symbols section. xkbcommon
 // writes the layouts of the user into it: "pc_us(dvorak)_de_2_inet(evdev)" is
 // "US" and "DE". A number after a part is the number of its layout, and the
-// part without a number is the first layout. The other parts, such as
-// "inet(evdev)", have parentheses. xkbcommon writes a "+" and a ":" as an "_",
-// so the file name "nec_vndr/jp" has the same look as two parts. A name that is
-// not clear gives empty codes, because a wrong code is worse than the name.
+// first part can have none. The layouts end at "inet(". xkbcommon writes a "+"
+// and a ":" as an "_", so the file name "sun_vndr/us" has the same look as two
+// parts. A name that is not clear gives empty codes, because a wrong code is
+// worse than the name.
 std::vector<QString> layoutCodes(std::string_view keymap, std::size_t count)
 {
     const std::vector<QString> none(count);
@@ -63,20 +63,27 @@ std::vector<QString> layoutCodes(std::string_view keymap, std::size_t count)
         return number;
     };
     std::vector<QString> codes(count);
+    bool ended = false;
     for (std::size_t part = 1; part < parts.size(); ++part) {
+        if (parts[part].starts_with("inet(")) {
+            ended = true;
+            break;
+        }
         const std::size_t number = layoutNumber(part + 1);
-        const std::size_t variant = parts[part].find('(');
-        if (number == 0 && part > 1 && variant == std::string_view::npos) {
+        if (number == 0 && part > 1) {
             return none;
         }
         const std::size_t layout = number == 0 ? 1 : number;
         if (layout <= codes.size() && codes[layout - 1].isEmpty()) {
-            const std::string_view code = parts[part].substr(0, variant);
+            const std::string_view code = parts[part].substr(0, parts[part].find('('));
             codes[layout - 1] = QString::fromUtf8(code.data(), static_cast<qsizetype>(code.size())).toUpper();
         }
         if (number != 0) {
             ++part;
         }
+    }
+    if (!ended) {
+        return none;
     }
 
     // Two variants of one layout, such as US and US with Dvorak, have the same
