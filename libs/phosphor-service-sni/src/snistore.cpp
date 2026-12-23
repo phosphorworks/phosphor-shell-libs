@@ -664,6 +664,7 @@ bool DBusMenuStore::replaceLevel(std::span<const DBusMenuRawRow> incoming)
             } else {
                 m_cold[i].cachedIconUrl.clear();
                 m_cold[i].cachedIconImage = {};
+                m_cold[i].cachedIconIsMask = false;
                 m_cold[i].iconCacheValid = false;
             }
         }
@@ -930,13 +931,14 @@ const DBusMenuRowCold* DBusMenuStore::coldAt(std::size_t denseIdx) const noexcep
     return (denseIdx < m_cold.size()) ? &m_cold[denseIdx] : nullptr;
 }
 
-void DBusMenuStore::setIconCacheAt(std::size_t denseIdx, const QImage& image, const QString& dataUrl) const
+void DBusMenuStore::setIconCacheAt(std::size_t denseIdx, const QImage& image, const QString& dataUrl, bool isMask) const
 {
     if (denseIdx >= m_cold.size()) {
         return;
     }
     m_cold[denseIdx].cachedIconImage = image;
     m_cold[denseIdx].cachedIconUrl = dataUrl;
+    m_cold[denseIdx].cachedIconIsMask = isMask;
     m_cold[denseIdx].iconCacheValid = true;
 }
 

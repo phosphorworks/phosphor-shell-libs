@@ -130,6 +130,24 @@ private Q_SLOTS:
         QVERIFY(provider.requestImage(id, &after, QSize()).isNull());
     }
 
+    // A symbolic icon has one neutral color. Its edge can have a low alpha.
+    void maskIsOneNeutralColor()
+    {
+        const auto icon = [](const QList<QColor>& colors) {
+            QImage image(int(colors.size()), 1, QImage::Format_ARGB32_Premultiplied);
+            for (int x = 0; x < image.width(); ++x)
+                image.setPixelColor(x, 0, colors[x]);
+            return image;
+        };
+        const QColor clear(0, 0, 0, 0);
+        QVERIFY(IconThemeResolver::isMask(icon({clear, QColor(252, 252, 252), QColor(252, 252, 252, 90)})));
+        QVERIFY(IconThemeResolver::isMask(icon({clear, QColor(35, 38, 41)})));
+        QVERIFY(!IconThemeResolver::isMask(icon({clear, QColor(218, 68, 83)})));
+        QVERIFY(!IconThemeResolver::isMask(icon({QColor(252, 252, 252), QColor(35, 38, 41)})));
+        QVERIFY(!IconThemeResolver::isMask(icon({clear, clear})));
+        QVERIFY(!IconThemeResolver::isMask(QImage()));
+    }
+
     // Missing id returns a null QImage and a zero-size out parameter
     // (rather than a stale value or a crash).
     void unknownIdReturnsNullAndZeroSize()

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+#include <PhosphorServiceIconTheme/IconThemeResolver.h>
 #include <PhosphorServiceSni/DBusMenuModel.h>
 #include <PhosphorServiceSni/SniStore.h>
 
@@ -46,6 +47,7 @@ QList<int> rolesFromChangeMask(DBusMenuRowChangeMask mask)
     if (mask.has(DBusMenuRowChangeMask::Icon)) {
         roles.append(DBusMenuModel::IconUrlRole);
         roles.append(DBusMenuModel::IconImageRole);
+        roles.append(DBusMenuModel::IconIsMaskRole);
     }
     if (mask.has(DBusMenuRowChangeMask::ToggleType)) {
         roles.append(DBusMenuModel::ToggleTypeRole);
@@ -107,7 +109,9 @@ public:
         }
         const QImage img = resolveMenuIcon(cold->iconName, cold->iconData, 16, themePaths);
         const QString url = iconToDataUrl(img);
-        store.setIconCacheAt(rowIdx, img, url);
+        const bool isMask = cold->iconName.endsWith(QLatin1String("-symbolic"))
+            || PhosphorServiceIconTheme::IconThemeResolver::isMask(img);
+        store.setIconCacheAt(rowIdx, img, url, isMask);
     }
 };
 
@@ -475,6 +479,9 @@ QVariant DBusMenuModel::data(const QModelIndex& index, int role) const
         return hot->hasChildren ? DBusMenuStore::submenuLabel() : QString();
     case ShortcutRole:
         return cold->shortcut;
+    case IconIsMaskRole:
+        d->ensureRowIconCached(rowIdx);
+        return cold->cachedIconIsMask;
     default:
         return {};
     }
@@ -494,6 +501,7 @@ QHash<int, QByteArray> DBusMenuModel::roleNames() const
         {ToggleStateRole, QByteArrayLiteral("toggleState")},
         {ChildrenDisplayRole, QByteArrayLiteral("childrenDisplay")},
         {ShortcutRole, QByteArrayLiteral("shortcut")},
+        {IconIsMaskRole, QByteArrayLiteral("iconIsMask")},
     };
     return kRoles;
 }

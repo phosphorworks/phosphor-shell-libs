@@ -44,6 +44,7 @@ private Q_SLOTS:
         QCOMPARE(roles[DBusMenuModel::ToggleStateRole], QByteArrayLiteral("toggleState"));
         QCOMPARE(roles[DBusMenuModel::ChildrenDisplayRole], QByteArrayLiteral("childrenDisplay"));
         QCOMPARE(roles[DBusMenuModel::ShortcutRole], QByteArrayLiteral("shortcut"));
+        QCOMPARE(roles[DBusMenuModel::IconIsMaskRole], QByteArrayLiteral("iconIsMask"));
     }
 
     void roleEnumIntegersArePinned()
@@ -65,6 +66,7 @@ private Q_SLOTS:
         QCOMPARE(static_cast<int>(DBusMenuModel::ToggleStateRole), int(Qt::UserRole) + 9);
         QCOMPARE(static_cast<int>(DBusMenuModel::ChildrenDisplayRole), int(Qt::UserRole) + 10);
         QCOMPARE(static_cast<int>(DBusMenuModel::ShortcutRole), int(Qt::UserRole) + 11);
+        QCOMPARE(static_cast<int>(DBusMenuModel::IconIsMaskRole), int(Qt::UserRole) + 12);
     }
 
     void emptySetterIsIdempotent()

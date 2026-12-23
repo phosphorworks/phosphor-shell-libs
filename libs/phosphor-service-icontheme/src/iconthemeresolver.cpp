@@ -399,4 +399,35 @@ QImage IconThemeResolver::decodePixmaps(const QList<QPair<QSize, QByteArray>>& p
     return img;
 }
 
+bool IconThemeResolver::isMask(const QImage& image)
+{
+    if (image.isNull()) {
+        return false;
+    }
+    // The edge of a shape has a low alpha, where the color is not exact.
+    constexpr int kMinAlpha = 64;
+    constexpr int kMaxSpread = 24;
+    const QImage pixels = image.convertToFormat(QImage::Format_ARGB32);
+    int darkest = 255;
+    int lightest = 0;
+    bool visible = false;
+    for (int y = 0; y < pixels.height(); ++y) {
+        const auto* line = reinterpret_cast<const QRgb*>(pixels.constScanLine(y));
+        for (int x = 0; x < pixels.width(); ++x) {
+            const QRgb pixel = line[x];
+            if (qAlpha(pixel) < kMinAlpha) {
+                continue;
+            }
+            const auto [low, high] = std::minmax({qRed(pixel), qGreen(pixel), qBlue(pixel)});
+            darkest = std::min(darkest, low);
+            lightest = std::max(lightest, high);
+            if (lightest - darkest > kMaxSpread) {
+                return false;
+            }
+            visible = true;
+        }
+    }
+    return visible;
+}
+
 } // namespace PhosphorServiceIconTheme
