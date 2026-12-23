@@ -58,16 +58,25 @@ FocusScope {
         if (!backend)
             return;
         const next = backend.presentation(unreadOnly, byApp, expandedGroups);
+        let stack = [];
         for (let i = 0; i < next.length; ++i) {
+            // The cards of an open stack are closer together than two stacks.
+            const payload = next[i].payload;
+            if (payload.groupIds)
+                stack = expandedGroups.includes(payload.groupKey) ? payload.groupIds : [];
+            const joined = !payload.groupIds && next[i].kind !== "section" && stack.includes(payload.id);
             let existing = i;
             while (existing < rows.count && rows.get(existing).key !== next[i].key)
                 ++existing;
             if (existing === rows.count)
-                rows.insert(i, next[i]);
+                rows.insert(i, Object.assign({}, next[i], {
+                    "joined": joined
+                }));
             else {
                 if (existing !== i)
                     rows.move(existing, i, 1);
-                rows.setProperty(i, "payload", next[i].payload);
+                rows.setProperty(i, "payload", payload);
+                rows.setProperty(i, "joined", joined);
             }
         }
         if (rows.count > next.length)
@@ -112,7 +121,6 @@ FocusScope {
             visible: rows.count > 0
             implicitHeight: contentHeight
             clip: true
-            spacing: Design.Metrics.gap
             boundsBehavior: Flickable.StopAtBounds
             model: rows
             cacheBuffer: 1200
@@ -120,12 +128,22 @@ FocusScope {
                 width: 4
                 policy: inbox.contentHeight > inbox.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
             }
-            delegate: Loader {
+            delegate: Item {
                 id: row
+                required property int index
                 required property string kind
                 required property var payload
+                required property bool joined
+                readonly property real gapAbove: index === 0 ? 0 : joined ? Design.Metrics.space6 : Design.Metrics.gap
+                objectName: "notificationRow"
                 width: inbox.width
-                sourceComponent: kind === "section" ? sectionComponent : cardComponent
+                height: gapAbove + content.height
+                Loader {
+                    id: content
+                    y: row.gapAbove
+                    width: row.width
+                    sourceComponent: row.kind === "section" ? sectionComponent : cardComponent
+                }
                 Component {
                     id: cardComponent
                     NotificationCard {
