@@ -224,6 +224,29 @@ Item {
             verify(data.light ? field > 0.7 : field < 0.3, "field " + field);
         }
 
+        // The desktop behind the dialog has the shade of the design in each color mode.
+        function test_theShadeIsTheOneOfTheDesign_data() {
+            return [
+                {
+                    tag: "dark",
+                    preset: "phosphor",
+                    shade: "#80000000"
+                },
+                {
+                    tag: "light",
+                    preset: "paper",
+                    shade: "#330b1730"
+                }
+            ];
+        }
+        function test_theShadeIsTheOneOfTheDesign(data) {
+            const sync = createTemporaryObject(syncComponent, root);
+            verify(!!sync, "Object exists");
+            verify(AppearanceStore.applyPreset(data.preset));
+            const shade = child(scene(surfaceComponent).item, "polkitShade");
+            tryCompare(shade, "color", data.shade);
+        }
+
         function test_enterSubmitsOnceAndClearsTheSecret() {
             const s = scene();
             focusField(s.item);

@@ -178,8 +178,9 @@ FocusScope {
         }
     }
     Rectangle {
+        objectName: "shortcutShade"
         anchors.fill: parent
-        color: Qt.alpha(Appearance.recess, .48)
+        color: Design.Theme.shade
         MouseArea {
             anchors.fill: parent
             onClicked: root.closeRequested()

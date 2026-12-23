@@ -128,19 +128,19 @@ QString InAppPopoutTransport::openSurface(const PhosphorPopout::PopoutRequest& r
     // themselves. AlertPopout's Dismiss button uses this to call
     // _popoutHost.dismiss() rather than walking the parent chain.
     contentItem->setProperty("_popoutHost", QVariant::fromValue<QObject*>(hostItem));
-    // Cooperative popouts use a dim translucent backdrop. Modal
-    // uses a heavier scrim. Detached stays transparent. The demo
-    // wires these values directly here so the visual difference
-    // is obvious.
+    // Cooperative popouts use a dim translucent backdrop, so that the demo
+    // shows a difference. Modal has the shade of the design. Detached stays
+    // transparent.
     switch (request.exclusive) {
     case PhosphorPopout::ExclusiveMode::Cooperative:
-        hostItem->setProperty("backdropColor", QColor(0, 0, 0, 60));
+        // An initial property replaces the binding of the host. A setProperty
+        // here would lose to that binding in completeCreate.
+        m_hostComponent->setInitialProperties(hostItem, {{QStringLiteral("backdropColor"), QColor(0, 0, 0, 60)}});
         break;
     case PhosphorPopout::ExclusiveMode::Modal:
-        hostItem->setProperty("backdropColor", QColor(0, 0, 0, 160));
+        hostItem->setProperty("modal", true);
         break;
     case PhosphorPopout::ExclusiveMode::Detached:
-        hostItem->setProperty("backdropColor", QColor(0, 0, 0, 0));
         break;
     }
     // dismissOnFocusLoss collapses to dismissOnClickOutside inside a

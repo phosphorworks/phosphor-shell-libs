@@ -56,7 +56,7 @@ Basic.Popup {
         accented: true
     }
     Basic.Overlay.modal: Rectangle {
-        color: Qt.alpha(Appearance.recess, .6)
+        color: Design.Theme.shade
     }
     contentItem: ColumnLayout {
         spacing: 18

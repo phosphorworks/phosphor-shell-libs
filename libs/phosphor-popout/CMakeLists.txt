@@ -46,6 +46,9 @@ find_package(Qt6 ${PHOSPHORPOPOUT_QT_MIN} REQUIRED COMPONENTS Core Gui Qml Quick
 if(NOT TARGET PhosphorTheme::PhosphorThemeQml)
     find_package(PhosphorTheme CONFIG QUIET)
 endif()
+if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
+    find_package(PhosphorDesign CONFIG QUIET)
+endif()
 
 # Resource-prefix policy. NEW = use `:/qt/qml/` as the QML module resource
 # prefix.
@@ -177,10 +180,16 @@ set(_phosphor_popout_qml_sources
 # warns on a Qt-managed scratch path.
 set_property(DIRECTORY APPEND PROPERTY COMPILE_OPTIONS "-Wno-missing-include-dirs")
 
+set(_phosphor_popout_import_paths)
+if(PhosphorDesign_STATIC_QML_IMPORT_PATH)
+    list(APPEND _phosphor_popout_import_paths IMPORT_PATH "${PhosphorDesign_STATIC_QML_IMPORT_PATH}")
+endif()
+
 qt_add_qml_module(PhosphorPopoutQml
     URI Phosphor.Popout
     VERSION 1.0
     STATIC
+    ${_phosphor_popout_import_paths}
     # PopoutHost.qml uses Motion tokens from Phosphor.Theme. Declaring
     # the import here lets qmllint and qmlcachegen resolve symbols
     # at build time. The runtime registration is handled by the
@@ -189,7 +198,8 @@ qt_add_qml_module(PhosphorPopoutQml
     # PaneHost.qml draws its band and stroke with Phosphor.Widgets.
     # DEPENDENCIES rather than IMPORTS: it satisfies the import scanner
     # without injecting the widget type names into every file here.
-    DEPENDENCIES Phosphor.Widgets
+    # PopoutHost.qml takes the shade of a modal popout from Phosphor.Design.
+    DEPENDENCIES Phosphor.Widgets Phosphor.Design
     SOURCES ${_phosphor_popout_qml_sources}
     QML_FILES ${_phosphor_popout_qml_files}
     OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/Phosphor/Popout
@@ -230,6 +240,12 @@ if(TARGET PhosphorTheme::PhosphorThemeQml)
 endif()
 if(TARGET PhosphorThemeQmlplugin)
     target_link_libraries(PhosphorPopoutQml PUBLIC PhosphorThemeQmlplugin)
+endif()
+if(TARGET PhosphorDesign::PhosphorDesignQml)
+    target_link_libraries(PhosphorPopoutQml PUBLIC PhosphorDesign::PhosphorDesignQml)
+endif()
+if(TARGET PhosphorDesignQmlplugin)
+    target_link_libraries(PhosphorPopoutQml PUBLIC PhosphorDesignQmlplugin)
 endif()
 # Phosphor.Widgets (PaneHost.qml's band and stroke) is NOT linked here:
 # phosphor-shell-widgets is added to the build after this library, so the
