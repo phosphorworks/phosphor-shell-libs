@@ -36,7 +36,6 @@ QuickDetailFrame {
     readonly property var inputs: root.nodes(root.sourceModel)
     readonly property var applications: root.nodes(root.streamModel).filter(node => node.mediaClass === "Stream/Output/Audio" && node.applicationName !== "Phosphor audio test")
     readonly property var deviceChoices: tab === "input" ? inputs : outputs
-    readonly property var outputLabels: [qsTr("Default output")].concat(root.outputs.map(node => root.deviceName(node)))
     PwSinkModel {
         id: sinks
         connection: root.serviceHost === PipeWireHost ? PipeWireHost.connection : null
@@ -110,6 +109,49 @@ QuickDetailFrame {
         if (!node.targetName || node.targetName === "-1")
             return 0;
         return root.outputs.findIndex(output => output.name === node.targetName || output.serial === node.targetName) + 1 || -1;
+    }
+    // The rows of the page. A device or an app that comes or goes leaves the
+    // other rows as they are, with their open outputs and the focus.
+    ListModel {
+        id: deviceNodes
+    }
+    ListModel {
+        id: outputNodes
+    }
+    ListModel {
+        id: appNodes
+    }
+    function syncRows(rows, wanted): void {
+        for (let i = rows.count - 1; i >= 0; --i) {
+            if (!wanted.includes(rows.get(i).node))
+                rows.remove(i);
+        }
+        wanted.forEach((node, index) => {
+            let from = index;
+            while (from < rows.count && rows.get(from).node !== node)
+                ++from;
+            if (from === rows.count)
+                rows.insert(index, {
+                    node
+                });
+            else if (from !== index)
+                rows.move(from, index, 1);
+        });
+    }
+    // A row that goes away gives its focus to a different item.
+    function holdsFocus(row): bool {
+        let item = Window.activeFocusItem;
+        while (item && item !== row)
+            item = item.parent;
+        return item !== null;
+    }
+    onDeviceChoicesChanged: root.syncRows(deviceNodes, root.deviceChoices)
+    onOutputsChanged: root.syncRows(outputNodes, root.outputs)
+    onApplicationsChanged: root.syncRows(appNodes, root.applications)
+    Component.onCompleted: {
+        root.syncRows(deviceNodes, root.deviceChoices);
+        root.syncRows(outputNodes, root.outputs);
+        root.syncRows(appNodes, root.applications);
     }
     onTabChanged: root.audioProbe.stop()
     onSourceChanged: root.audioProbe.stop()
@@ -281,18 +323,22 @@ QuickDetailFrame {
         Accessible.name: root.tab === "input" ? qsTr("Input device") : qsTr("Output device")
         Repeater {
             id: deviceRows
-            model: root.deviceChoices
+            model: deviceNodes
+            onItemRemoved: (index, item) => {
+                if (root.holdsFocus(item))
+                    (deviceRows.itemAt(Math.min(index, deviceNodes.count - 1)) ?? tabs).forceActiveFocus(Qt.OtherFocusReason);
+            }
             delegate: PanelRow {
                 required property int index
-                required property var modelData
-                objectName: "audioDevice-" + (modelData?.name ?? "")
+                required property var node
+                objectName: "audioDevice-" + (node?.name ?? "")
                 radio: true
-                text: root.deviceName(modelData)
-                description: root.deviceMeta(modelData)
-                icon: root.tab === "input" ? "microphone" : root.outputIcon(modelData)
-                selected: root.device === modelData
-                busy: root.requestedDevice !== "" && root.requestedDevice === modelData?.name
-                onClicked: root.selectDevice(modelData)
+                text: root.deviceName(node)
+                description: root.deviceMeta(node)
+                icon: root.tab === "input" ? "microphone" : root.outputIcon(node)
+                selected: root.device === node
+                busy: root.requestedDevice !== "" && root.requestedDevice === node?.name
+                onClicked: root.selectDevice(node)
                 function moveSelection(step: int): void {
                     const next = (index + step + root.deviceChoices.length) % root.deviceChoices.length;
                     root.selectDevice(root.deviceChoices[next]);
@@ -359,33 +405,16 @@ QuickDetailFrame {
         }
     }
     // Each app that plays. A button opens the outputs of the app, if there is a choice.
-    // An app that starts or stops leaves the other rows as they are, with
-    // their open outputs and the focus.
-    ListModel {
-        id: appRows
-        function update(): void {
-            const wanted = root.applications;
-            for (let i = count - 1; i >= 0; --i) {
-                if (!wanted.includes(get(i).node))
-                    remove(i);
-            }
-            wanted.forEach((node, index) => {
-                let from = index;
-                while (from < count && get(from).node !== node)
-                    ++from;
-                if (from === count)
-                    insert(index, {
-                        node
-                    });
-                else if (from !== index)
-                    move(from, index, 1);
-            });
-        }
-    }
-    onApplicationsChanged: appRows.update()
-    Component.onCompleted: appRows.update()
     Repeater {
-        model: root.serviceHost.connected && root.tab === "apps" ? appRows : null
+        id: appRows
+        model: root.serviceHost.connected && root.tab === "apps" ? appNodes : null
+        onItemRemoved: (index, item) => {
+            if (!root.serviceHost.connected || !root.holdsFocus(item))
+                return;
+            // A different tab removes all rows.
+            const next = root.tab === "apps" ? appRows.itemAt(Math.min(index, appNodes.count - 1)) : null;
+            (next?.slider ?? tabs).forceActiveFocus(Qt.OtherFocusReason);
+        }
         delegate: Column {
             id: app
             required property var node
@@ -397,16 +426,15 @@ QuickDetailFrame {
             readonly property int route: node ? root.routeIndex(node) : 0
             readonly property bool routable: root.outputs.length > 1 || route < 0
             property bool open: false
+            readonly property Item slider: volume.control
             // Without a choice the outputs close, and the slider takes their focus.
             onRoutableChanged: {
                 if (routable)
                     return;
-                let item = Window.activeFocusItem;
-                while (item && item !== routeButton && item !== outputList)
-                    item = item.parent;
+                const focused = root.holdsFocus(routeButton) || root.holdsFocus(outputList);
                 open = false;
-                if (item)
-                    volume.control.forceActiveFocus(Qt.OtherFocusReason);
+                if (focused)
+                    slider.forceActiveFocus(Qt.OtherFocusReason);
             }
             objectName: "audioApp-" + title
             width: parent.width
@@ -444,21 +472,42 @@ QuickDetailFrame {
                         size: Design.Metrics.textLabel
                     }
                 }
+                function focusRow(position: int, reason: int): void {
+                    const count = outputRows.count + 1;
+                    const next = (position + count) % count;
+                    (next === 0 ? defaultRow : outputRows.itemAt(next - 1)).forceActiveFocus(reason);
+                }
+                PanelRow {
+                    id: defaultRow
+                    objectName: "audioAppOutput-0"
+                    radio: true
+                    text: qsTr("Default output")
+                    icon: "volume"
+                    selected: app.route === 0
+                    enabled: app.node?.canMove ?? false
+                    onClicked: root.serviceHost.connection.setStreamTarget(app.node.id, "")
+                    Keys.onDownPressed: outputList.focusRow(1, Qt.TabFocusReason)
+                    Keys.onUpPressed: outputList.focusRow(-1, Qt.BacktabFocusReason)
+                }
                 Repeater {
                     id: outputRows
-                    model: root.outputLabels
+                    model: outputNodes
+                    onItemRemoved: (index, item) => {
+                        if (root.holdsFocus(item))
+                            defaultRow.forceActiveFocus(Qt.OtherFocusReason);
+                    }
                     delegate: PanelRow {
                         required property int index
-                        required property string modelData
-                        objectName: "audioAppOutput-" + index
+                        required property var node
+                        objectName: "audioAppOutput-" + (index + 1)
                         radio: true
-                        text: modelData
-                        icon: root.outputIcon(root.outputs[index - 1])
-                        selected: app.route === index
+                        text: root.deviceName(node)
+                        icon: root.outputIcon(node)
+                        selected: app.route === index + 1
                         enabled: app.node?.canMove ?? false
-                        onClicked: root.serviceHost.connection.setStreamTarget(app.node.id, index === 0 ? "" : root.outputs[index - 1].name)
-                        Keys.onDownPressed: outputRows.itemAt((index + 1) % outputRows.count).forceActiveFocus(Qt.TabFocusReason)
-                        Keys.onUpPressed: outputRows.itemAt((index + outputRows.count - 1) % outputRows.count).forceActiveFocus(Qt.BacktabFocusReason)
+                        onClicked: root.serviceHost.connection.setStreamTarget(app.node.id, node.name)
+                        Keys.onDownPressed: outputList.focusRow(index + 2, Qt.TabFocusReason)
+                        Keys.onUpPressed: outputList.focusRow(index, Qt.BacktabFocusReason)
                     }
                 }
             }
