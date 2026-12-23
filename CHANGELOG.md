@@ -40,6 +40,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   gave none, also for a compositor that sends "Workspace 2" or a number.
 - phosphor-shell: `PlacementMapScreen.occupied` tells that the desktop has a window. On a map of another desktop, a
   floating window counts too.
+- phosphor-shell-widgets: `PlainToolTip` draws its text as it is, with no markup. The tooltips of quick settings, the
+  system numbers and the tray use it, because a name of a network, a device or an app comes from outside.
 - phosphor-shell: `PanelWindow.raised` moves the surface of a panel to the Overlay layer, above fullscreen windows,
   and keeps the exclusive zone of the layer it rests on. The engine sends it at once through `set_layer`.
 - phosphor-shell-bar: `BarHost` raises itself while it shows a drawer that the user opened, the overflow menu or the
@@ -195,6 +197,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `statsMetrics` with the processor only, and `statusBatteryPercent` and `trayAttention` off. An app that needs
   attention then puts a mark on the tray chip. A saved setting keeps its value.
 - phosphor-theme: the setting `visualizer` is `bars` by default.
+- **Breaking:** phosphor-shell-control-center: quick settings has eight tiles, two sliders, the media player and one row
+  for the battery and Appearance, built on Phosphor.Design. A state is a color, and its text is in the tooltip and for a
+  screen reader. A page opens in the same panel at the same width. The host sets `batteryCharging`, `batteryTime` and
+  `powerProfile`, and answers `darkModeToggled` and `airplaneToggled`. `openPanel()` takes only the page. The properties
+  `spectrum`, `powerSummary` and `notificationSummary` are gone. `iconName` of `Tile` and `SliderTile` takes a name of
+  Phosphor.Design. `pending` of `Tile`, and `muted`, `hasIconAction` and `iconActivated` of `SliderTile`, are gone.
+- **Breaking:** phosphor-shell-bar: the pages of quick settings are a header and plain rows. The password of a network,
+  the pairing code of a device and the details of a connection open in their row, and the other rows stay.
+  `footerText` and `footerIcon` of `QuickDetailFrame` are gone.
 - phosphor-shell-picker: `AppearanceLibrary::chooseWallpaper()` returns `bool`. Callers that ignore the result need
   no change.
 - phosphor-service-nightlight: `WaylandGammaBackend` binds `wl_output` up to v4, handles `name`, `description`, and
@@ -283,6 +294,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - **Breaking:** phosphor-theme, phosphor-shell-picker: the settings `surfaceEffect`, `surfacePacks` and `desktopStyle`, their
   controls on the Style page and `Appearance.surfacePacks`. They had no effect. A settings file, a saved look or a
   preset that has them still loads, without a message.
+- **Breaking:** phosphor-shell-bar: the QML components `DetailCard`, `DetailDeviceRow`, `DetailList`,
+  `DetailSectionHeading` and `DetailVolume`. `PanelCard`, `PanelRow`, `PanelScroll` and `PanelVolume` replace them.
 - **Breaking:** phosphor-shell-bar: unused pre-redesign QML components `PanelRow`, `PanelToggle`, `ValueRow`, and
   `PaneTether`.
 - **Breaking:** phosphor-shell-dashboard: unused pre-redesign QML component `ChordPill`.

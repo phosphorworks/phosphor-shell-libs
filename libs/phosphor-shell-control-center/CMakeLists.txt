@@ -61,6 +61,7 @@ set(_phosphor_control_center_qml_files
     qml/Phosphor/ControlCenter/ControlCenter.qml
     qml/Phosphor/ControlCenter/Tile.qml
     qml/Phosphor/ControlCenter/SliderTile.qml
+    qml/Phosphor/ControlCenter/TrackCard.qml
     qml/Phosphor/ControlCenter/DetailPanel.qml
     # The built-in tile catalog. These import Phosphor.Service.* modules
     # that are registered by the host process at load, exactly as the bar's

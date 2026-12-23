@@ -1,17 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import QtQuick.Layouts
 import Phosphor.Design as Design
-import Phosphor.Theme
 import Phosphor.Widgets
 import Phosphor.Service.PipeWire
+import "DesignIcons.js" as DesignIcons
 
 QuickDetailFrame {
     id: root
-    title: qsTr("Audio")
-    footerIcon: "audio-volume-high"
-    footerText: qsTr("Sound, in your hands.")
+    title: qsTr("Sound")
     property var serviceHost: PipeWireHost
     property var sinkModel: sinks
     property var sourceModel: sources
@@ -31,8 +28,10 @@ QuickDetailFrame {
     property string notice: ""
     property string requestedDevice: ""
     property string requestedKind: ""
-    readonly property var sink: serviceHost.defaultSink
-    readonly property var source: serviceHost.defaultSource
+    // A session can have devices and no default. Then the first one is in use,
+    // as in the volume slider of the main page.
+    readonly property var sink: serviceHost.defaultSink ?? root.outputs[0] ?? null
+    readonly property var source: serviceHost.defaultSource ?? root.inputs[0] ?? null
     readonly property var device: tab === "input" ? source : sink
     readonly property var outputs: root.nodes(root.sinkModel)
     readonly property var inputs: root.nodes(root.sourceModel)
@@ -67,21 +66,25 @@ QuickDetailFrame {
     function deviceName(node): string {
         return node ? node.description || node.nick || node.name : "";
     }
+    function appName(node): string {
+        return node ? node.applicationName || root.deviceName(node) : "";
+    }
     function deviceMeta(node): string {
         if (!node)
             return "";
         const connection = node.name.startsWith("bluez") ? qsTr("Bluetooth") : node.name.includes("usb") ? qsTr("USB audio") : qsTr("Audio device");
         return connection + (node.channelCount ? " · " + (node.channelCount === 1 ? qsTr("Mono") : node.channelCount === 2 ? qsTr("Stereo") : qsTr("%1 channels").arg(node.channelCount)) : "");
     }
-    function setTab(index): void {
-        root.tab = ["output", "input", "apps"][index];
-        tabs.itemAt(index).forceActiveFocus();
-    }
     function selectDevice(node): void {
         if (!node)
             return;
         root.audioProbe.stop();
         root.errorText = "";
+        // The service reports no change for the device that it uses now. A
+        // request that is still open changes that device.
+        const open = root.requestedDevice !== "" && root.requestedKind === root.tab;
+        if (!open && node === (root.tab === "input" ? root.serviceHost.defaultSource : root.serviceHost.defaultSink))
+            return;
         root.requestedDevice = node.name;
         root.requestedKind = root.tab;
         switchDeadline.restart();
@@ -93,9 +96,10 @@ QuickDetailFrame {
     function checkSelection(): void {
         if (!root.requestedDevice)
             return;
-        const selected = root.requestedKind === "input" ? root.source : root.sink;
+        const selected = root.requestedKind === "input" ? root.serviceHost.defaultSource : root.serviceHost.defaultSink;
         if (selected && selected.name === root.requestedDevice) {
-            root.notice = qsTr("Using %1.").arg(root.deviceName(selected));
+            // The row of the device has the check now. A screen reader hears it.
+            root.Accessible.announce(qsTr("Using %1.").arg(root.deviceName(selected)), Accessible.Polite);
             root.requestedDevice = "";
             switchDeadline.stop();
         }
@@ -106,26 +110,32 @@ QuickDetailFrame {
         return root.outputs.findIndex(output => output.name === node.targetName || output.serial === node.targetName) + 1 || -1;
     }
     onTabChanged: root.audioProbe.stop()
-    onSourceChanged: {
-        root.audioProbe.stop();
-        root.checkSelection();
-    }
+    onSourceChanged: root.audioProbe.stop()
     onSinkChanged: {
         if (root.audioProbe.playing)
             root.audioProbe.stop();
-        root.checkSelection();
     }
     Component.onDestruction: root.audioProbe.stop()
     Timer {
         id: switchDeadline
         interval: 5000
         onTriggered: {
+            // Two requests can end where they started, with no signal.
+            root.checkSelection();
+            if (!root.requestedDevice)
+                return;
             root.requestedDevice = "";
-            root.errorText = qsTr("The audio device didn’t change. Check the audio service and try again.");
+            root.errorText = qsTr("The sound service did not change the device.");
         }
     }
     Connections {
         target: root.serviceHost
+        function onDefaultSinkChanged(): void {
+            root.checkSelection();
+        }
+        function onDefaultSourceChanged(): void {
+            root.checkSelection();
+        }
         function onConnectedChanged(): void {
             if (!root.serviceHost.connected) {
                 root.audioProbe.stop();
@@ -198,161 +208,93 @@ QuickDetailFrame {
             root.modelRevision++;
         }
     }
-    DetailNotice {
+    PanelMessage {
+        objectName: "audioUnavailable"
+        kind: "error"
+        text: root.serviceHost.connected ? "" : qsTr("The sound service does not run.")
+        Design.PushButton {
+            text: qsTr("Try again")
+            onClicked: root.serviceHost.reconnect()
+        }
+    }
+    PanelMessage {
+        objectName: "audioError"
+        kind: "error"
         text: root.errorText
-        error: true
+        dismissable: true
+        onDismissed: root.errorText = ""
     }
-    DetailNotice {
+    PanelMessage {
+        objectName: "audioNotice"
         text: root.notice
+        dismissable: true
+        onDismissed: root.notice = ""
     }
-    DetailEmptyState {
-        visible: !root.serviceHost.connected
-        iconName: "audio-volume-muted"
-        title: qsTr("Sound service unavailable")
-        description: qsTr("Your volume settings are kept. Try reconnecting to the audio service.")
-        actionText: qsTr("Try again")
-        onActivated: root.serviceHost.reconnect()
-    }
-    Rectangle {
+    Design.Segmented {
+        id: tabs
+        objectName: "audioTabs"
         visible: root.serviceHost.connected
+        label: qsTr("Sound")
+        Accessible.description: tabs.options.find(option => option.value === root.tab)?.text ?? ""
+        options: [
+            {
+                value: "output",
+                text: qsTr("Output")
+            },
+            {
+                value: "input",
+                text: qsTr("Input")
+            },
+            {
+                value: "apps",
+                text: qsTr("Apps")
+            }
+        ]
+        onPicked: value => root.tab = value
+        // The control writes its own value, so the tab gives it back here.
+        Binding {
+            target: tabs
+            property: "value"
+            value: root.tab
+        }
+    }
+    PanelDim {
+        objectName: "audioNone"
+        visible: root.serviceHost.connected && (root.tab === "apps" ? root.applications.length === 0 : root.deviceChoices.length === 0)
+        icon: root.tab === "input" ? "microphone" : root.tab === "apps" ? "music" : "volumeMute"
+        text: root.tab === "input" ? qsTr("No input devices") : root.tab === "apps" ? qsTr("No app plays sound") : qsTr("No output devices")
+    }
+    PanelVolume {
+        objectName: "audioVolume"
+        visible: root.serviceHost.connected && root.tab !== "apps" && root.deviceChoices.length > 0
+        node: root.device
+        name: root.tab === "input" ? qsTr("Input volume") : qsTr("Output volume")
+        icon: root.tab === "input" ? "microphone" : volume < 0.5 ? "volumeLow" : "volume"
+        mutedIcon: root.tab === "input" ? "micOff" : "volumeMute"
+    }
+    Column {
+        visible: root.serviceHost.connected && root.tab !== "apps" && root.deviceChoices.length > 0
         width: parent.width
-        height: tabLayout.implicitHeight + 2 * Design.Metrics.focusOffset
-        radius: 10
-        color: Qt.alpha(Appearance.recess, 0.55)
-        border.width: 1
-        border.color: Appearance.outline
-        Accessible.role: Accessible.PageTabList
-        Accessible.name: qsTr("Audio controls")
-        RowLayout {
-            id: tabLayout
-            // The room of a focus ring around the tabs.
-            x: Design.Metrics.focusOffset
-            y: Design.Metrics.focusOffset
-            width: parent.width - 2 * Design.Metrics.focusOffset
-            spacing: 3
-            Repeater {
-                id: tabs
-                model: [qsTr("Output"), qsTr("Input"), qsTr("Apps")]
-                delegate: ShellButton {
-                    required property int index
-                    required property string modelData
-                    Layout.fillWidth: true
-                    text: modelData
-                    implicitHeight: 36
-                    labelSize: 12
-                    iconName: ["audio-headphones", "audio-input-microphone", "view-grid"][index]
-                    flat: root.tab !== ["output", "input", "apps"][index]
-                    highlighted: !flat
-                    activeFocusOnTab: !flat
-                    // The focus ring reaches past the gap to the next tab. It
-                    // draws over its neighbors.
-                    z: visualFocus ? 1 : 0
-                    Accessible.role: Accessible.PageTab
-                    Accessible.selected: !flat
-                    onClicked: root.setTab(index)
-                    Keys.onRightPressed: event => {
-                        root.setTab((index + 1) % 3);
-                        event.accepted = true;
-                    }
-                    Keys.onLeftPressed: event => {
-                        root.setTab((index + 2) % 3);
-                        event.accepted = true;
-                    }
-                    Keys.onPressed: event => {
-                        if (event.key === Qt.Key_Home || event.key === Qt.Key_End) {
-                            root.setTab(event.key === Qt.Key_Home ? 0 : 2);
-                            event.accepted = true;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    DetailEmptyState {
-        visible: root.serviceHost.connected && root.tab !== "apps" && root.deviceChoices.length === 0
-        iconName: root.tab === "input" ? "audio-input-microphone" : "audio-headphones"
-        title: root.tab === "input" ? qsTr("No input devices") : qsTr("No output devices")
-        description: qsTr("Connect a speaker, headset, or microphone to get started.")
-    }
-    DetailCard {
-        visible: root.serviceHost.connected && root.tab !== "apps" && root.deviceChoices.length > 0
-        title: root.device ? root.deviceName(root.device) : root.tab === "input" ? qsTr("Choose an input") : qsTr("Choose an output")
-        description: root.tab === "input" ? (root.device?.muted ? qsTr("Your microphone is muted.") : qsTr("Make yourself heard.")) : qsTr("Sound, right where you want it.")
-        iconName: root.tab === "input" ? "audio-input-microphone" : root.device?.iconName || "audio-headphones"
-        status: !root.device ? "" : root.device.muted ? qsTr("Muted") : root.tab === "input" ? qsTr("Default input") : qsTr("Default output")
-        DetailVolume {
-            node: root.device
-            label: root.tab === "input" ? qsTr("Input volume") : qsTr("Output volume")
-            microphone: root.tab === "input"
-        }
-        Row {
-            visible: root.tab === "input"
-            width: parent.width
-            height: 17
-            spacing: 3
-            Accessible.name: root.audioProbe.listening ? qsTr("Microphone signal %1 percent").arg(Math.round(root.audioProbe.level * 100)) : qsTr("Microphone test idle")
-            Repeater {
-                model: 28
-                delegate: Rectangle {
-                    required property int index
-                    width: (parent.width - 27 * 3) / 28
-                    height: 17
-                    radius: 2
-                    // A decibel scale makes quiet speech readable; idle stays dark.
-                    readonly property real meter: root.audioProbe.level > 0 ? Math.max(0, (20 * Math.log(root.audioProbe.level) / Math.LN10 + 60) / 60) : 0
-                    color: root.audioProbe.listening && index < meter * 28 ? Appearance.stops[0] : Qt.alpha(Appearance.muted, 0.18)
-                }
-            }
-        }
-        RowLayout {
-            visible: root.tab === "input"
-            width: parent.width
-            DetailText {
-                Layout.fillWidth: true
-                text: root.audioProbe.listening ? qsTr("Listening…") : qsTr("Check your microphone")
-                size: 10
-                muted: true
-            }
-            ShellButton {
-                text: root.audioProbe.listening ? qsTr("Stop test") : qsTr("Test microphone")
-                flat: true
-                enabled: root.source !== null && !root.source.muted
-                onClicked: {
-                    root.errorText = "";
-                    if (root.audioProbe.listening)
-                        root.audioProbe.stop();
-                    else
-                        root.audioProbe.startInputTest(root.source.name);
-                }
-            }
-        }
-    }
-    DetailSectionHeading {
-        visible: root.serviceHost.connected && root.tab !== "apps" && root.deviceChoices.length > 0
-        title: root.tab === "input" ? qsTr("Record sound from") : qsTr("Play sound through")
-    }
-    DetailList {
-        visible: root.serviceHost.connected && root.tab !== "apps" && root.deviceChoices.length > 0
         Accessible.role: Accessible.Grouping
         Accessible.name: root.tab === "input" ? qsTr("Input device") : qsTr("Output device")
         Repeater {
             id: deviceRows
             model: root.deviceChoices
-            delegate: DetailDeviceRow {
+            delegate: PanelRow {
                 required property int index
                 required property var modelData
-                grouped: true
+                objectName: "audioDevice-" + (modelData?.name ?? "")
                 radio: true
-                title: root.deviceName(modelData)
-                subtitle: root.deviceMeta(modelData)
-                iconName: root.tab === "input" ? "audio-input-microphone" : modelData.iconName || "audio-headphones"
+                text: root.deviceName(modelData)
+                description: root.deviceMeta(modelData)
+                icon: root.tab === "input" ? "microphone" : DesignIcons.named((modelData?.iconName ?? "") + " " + (modelData?.name ?? "") + " " + text, "volume")
                 selected: root.device === modelData
-                activeFocusOnTab: selected || !root.device && index === 0
+                busy: root.requestedDevice !== "" && root.requestedDevice === modelData?.name
                 onClicked: root.selectDevice(modelData)
-                function moveSelection(step): void {
+                function moveSelection(step: int): void {
                     const next = (index + step + root.deviceChoices.length) % root.deviceChoices.length;
                     root.selectDevice(root.deviceChoices[next]);
-                    deviceRows.itemAt(next).forceActiveFocus();
+                    deviceRows.itemAt(next).forceActiveFocus(Qt.TabFocusReason);
                 }
                 Keys.onDownPressed: event => {
                     moveSelection(1);
@@ -365,98 +307,85 @@ QuickDetailFrame {
             }
         }
     }
-    ShellButton {
-        visible: root.serviceHost.connected && root.tab === "output" && root.sink !== null
-        text: root.audioProbe.playing ? qsTr("Playing…") : qsTr("Play test sound")
-        iconName: "audio-volume-high"
-        flat: true
-        foreground: Appearance.muted
-        enabled: root.sink !== null && !root.sink.muted && !root.audioProbe.playing
-        onClicked: {
-            root.errorText = "";
-            root.audioProbe.playTestSound(root.sink.name);
+    // The test of the device: a sound for the output, a level for the input.
+    PanelExtra {
+        shown: root.serviceHost.connected && root.tab === "output" && root.sink !== null
+        bottomPadding: 0
+        Design.PushButton {
+            objectName: "audioTestSound"
+            text: root.audioProbe.playing ? qsTr("Playing") : qsTr("Play test sound")
+            enabled: root.sink !== null && !root.sink.muted && !root.audioProbe.playing
+            onClicked: {
+                root.errorText = "";
+                root.audioProbe.playTestSound(root.sink.name);
+            }
         }
     }
-    Column {
-        visible: root.serviceHost.connected && root.tab === "apps"
-        width: parent.width
-        spacing: 8
-        DetailText {
-            text: qsTr("YOUR MIX")
-            size: 9
-            muted: true
-            font.letterSpacing: 1.6
-        }
-        DetailText {
-            text: qsTr("A place for every sound.")
-            size: 22
-            font.weight: Font.Medium
-        }
-        DetailText {
+    PanelExtra {
+        shown: root.serviceHost.connected && root.tab === "input" && root.deviceChoices.length > 0
+        bottomPadding: 0
+        Item {
             width: parent.width
-            text: qsTr("Balance active apps and choose where each one plays.")
-            muted: true
-        }
-    }
-    Column {
-        visible: root.serviceHost.connected && root.tab === "apps"
-        width: parent.width
-        spacing: 12
-        Repeater {
-            model: root.applications
-            delegate: DetailCard {
-                id: appCard
-                horizontal: true
-                padding: 16
-                required property var modelData
-                titleSize: 14
-                title: appCard.modelData.applicationName || root.deviceName(appCard.modelData)
-                description: appCard.modelData.mediaName || root.deviceName(appCard.modelData)
-                iconName: appCard.modelData.iconName || "audio-x-generic"
-                iconFallback: "audio-x-generic"
-                status: appCard.modelData.muted ? qsTr("Muted") : appCard.modelData.running ? qsTr("Playing") : qsTr("Paused")
-                tone: 2
-                DetailVolume {
-                    node: appCard.modelData
-                    label: qsTr("%1 volume").arg(appCard.title)
-                }
-                Rectangle {
-                    width: parent.width
-                    height: 1
-                    color: Appearance.outline
-                }
-                RowLayout {
-                    width: parent.width
-                    DetailText {
-                        Layout.fillWidth: true
-                        text: qsTr("Play through")
-                        size: 10
-                        muted: true
-                    }
-                    ShellComboBox {
-                        Layout.preferredWidth: Math.min(210, parent.width * 0.68)
-                        model: root.outputLabels
-                        currentIndex: root.routeIndex(appCard.modelData)
-                        displayText: currentIndex < 0 ? qsTr("Disconnected output") : currentText
-                        Accessible.name: qsTr("%1 output").arg(appCard.modelData.applicationName || root.deviceName(appCard.modelData))
-                        enabled: appCard.modelData.canMove
-                        onActivated: root.serviceHost.connection.setStreamTarget(appCard.modelData.id, currentIndex === 0 ? "" : root.outputs[currentIndex - 1].name)
-                    }
+            height: micTest.height
+            Design.Meter {
+                objectName: "audioInputLevel"
+                anchors.left: parent.left
+                anchors.right: micTest.left
+                anchors.rightMargin: Design.Metrics.space12
+                anchors.verticalCenter: parent.verticalCenter
+                // A decibel scale makes quiet speech readable.
+                value: root.audioProbe.listening && root.audioProbe.level > 0 ? Math.max(0, (20 * Math.log(root.audioProbe.level) / Math.LN10 + 60) / 60) : 0
+                color: Design.Theme.success
+                Accessible.role: Accessible.ProgressBar
+                Accessible.name: root.audioProbe.listening ? qsTr("Microphone signal %1 percent").arg(Math.round(root.audioProbe.level * 100)) : qsTr("Microphone test idle")
+            }
+            Design.PushButton {
+                id: micTest
+                objectName: "audioTestMicrophone"
+                anchors.right: parent.right
+                text: root.audioProbe.listening ? qsTr("Stop") : qsTr("Test")
+                Accessible.name: root.audioProbe.listening ? qsTr("Stop the microphone test") : qsTr("Test the microphone")
+                enabled: root.source !== null && !root.source.muted
+                onClicked: {
+                    root.errorText = "";
+                    if (root.audioProbe.listening)
+                        root.audioProbe.stop();
+                    else
+                        root.audioProbe.startInputTest(root.source.name);
                 }
             }
         }
     }
-    DetailEmptyState {
-        visible: root.serviceHost.connected && root.tab === "apps" && root.applications.length === 0
-        iconName: "applications-multimedia"
-        title: qsTr("Nothing is playing yet")
-        description: qsTr("Start some music or a video. Its volume controls will appear here.")
-    }
-    DetailText {
-        visible: root.serviceHost.connected
-        width: parent.width
-        text: root.tab === "apps" ? qsTr("Apps appear here when they play sound.") : root.tab === "input" ? qsTr("Testing stops when you leave this view.") : qsTr("Apps using the default output follow this device.")
-        size: 10
-        muted: true
+    // Each app that plays, with its output when there is more than one.
+    Repeater {
+        model: root.serviceHost.connected && root.tab === "apps" ? root.applications : []
+        delegate: Column {
+            id: app
+            required property var modelData
+            readonly property string appName: root.appName(modelData)
+            // Two streams of one app need more than the name of the app.
+            readonly property bool twin: root.applications.filter(node => root.appName(node) === appName).length > 1
+            readonly property string title: twin && modelData?.mediaName ? qsTr("%1, %2").arg(appName).arg(modelData.mediaName) : appName
+            objectName: "audioApp-" + title
+            width: parent.width
+            spacing: Design.Metrics.space4
+            PanelVolume {
+                node: app.modelData
+                name: qsTr("%1 volume").arg(app.title)
+                label: app.title
+                icon: DesignIcons.named((app.modelData?.iconName ?? "") + " " + app.title, "music")
+            }
+            ShellComboBox {
+                objectName: "audioAppOutput"
+                visible: root.outputs.length > 1 || currentIndex < 0
+                width: parent.width - 28 - Design.Metrics.space4
+                model: root.outputLabels
+                currentIndex: app.modelData ? root.routeIndex(app.modelData) : 0
+                displayText: currentIndex < 0 ? qsTr("Disconnected output") : currentText
+                Accessible.name: qsTr("%1 output").arg(app.title)
+                enabled: app.modelData?.canMove ?? false
+                onActivated: root.serviceHost.connection.setStreamTarget(app.modelData.id, currentIndex === 0 ? "" : root.outputs[currentIndex - 1].name)
+            }
+        }
     }
 }

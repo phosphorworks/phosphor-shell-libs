@@ -128,13 +128,19 @@ set(_phosphor_bar_qml_files
     # so shell.qml instantiates them by bare name.
     qml/Phosphor/Bar/Panels/PanelFrame.qml
     qml/Phosphor/Bar/Panels/QuickDetailFrame.qml
+    qml/Phosphor/Bar/Panels/DesignIcons.js
+    qml/Phosphor/Bar/Panels/PanelScroll.qml
+    qml/Phosphor/Bar/Panels/PanelRow.qml
+    qml/Phosphor/Bar/Panels/PanelExtra.qml
+    qml/Phosphor/Bar/Panels/PanelProblem.qml
+    qml/Phosphor/Bar/Panels/PanelFact.qml
+    qml/Phosphor/Bar/Panels/PanelCard.qml
+    qml/Phosphor/Bar/Panels/PanelDim.qml
+    qml/Phosphor/Bar/Panels/PanelMessage.qml
+    qml/Phosphor/Bar/Panels/PanelVolume.qml
+    qml/Phosphor/Bar/Panels/PanelForm.qml
     qml/Phosphor/Bar/Panels/DetailText.qml
-    qml/Phosphor/Bar/Panels/DetailList.qml
-    qml/Phosphor/Bar/Panels/DetailVolume.qml
-    qml/Phosphor/Bar/Panels/DetailCard.qml
-    qml/Phosphor/Bar/Panels/DetailDeviceRow.qml
     qml/Phosphor/Bar/Panels/DetailEmptyState.qml
-    qml/Phosphor/Bar/Panels/DetailSectionHeading.qml
     qml/Phosphor/Bar/Panels/DetailNotice.qml
     qml/Phosphor/Bar/Panels/DetailSwitch.qml
     qml/Phosphor/Bar/Panels/NetworkPanel.qml

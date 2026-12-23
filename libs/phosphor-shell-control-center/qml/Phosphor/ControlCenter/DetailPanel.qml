@@ -15,6 +15,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Templates as T
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 
@@ -61,7 +62,7 @@ FocusScope {
     // What this panel needs to show its header and body without clipping.
     // The host maxes this against the grid, so drilling into a tall detail
     // view grows the surface rather than cutting the bottom off.
-    implicitHeight: header.implicitHeight + body.implicitHeight + 3 * Tokens.spacing_m
+    implicitHeight: header.implicitHeight + body.implicitHeight + Design.Metrics.gap + 2 * Design.Metrics.space4
 
     visible: root.open || fade.running
     opacity: root.open ? 1 : 0
@@ -76,7 +77,7 @@ FocusScope {
     transform: Translate {
         id: slide
 
-        y: root.open ? 0 : Tokens.spacing_l
+        y: root.open ? 0 : Design.Metrics.space16
 
         Behavior on y {
             NumberAnimation {
@@ -126,34 +127,20 @@ FocusScope {
         enabled: root.open
     }
 
-    Rectangle {
+    Item {
         anchors.fill: parent
-        radius: Tokens.radius_tile
-        color: Appearance.surface
-        // An outlined edge, matching the tiles the panel slides over. Without
-        // it the panel is the same color as the surface behind it and has no
-        // edge at all, so a drill-in reads as the tiles vanishing rather than
-        // as a new view arriving.
-        border.width: 0
-
-        // Depth is a stroke, not a border or a shadow (05 R2).
-        SpectrumStroke {
-            anchors.fill: parent
-            radius: parent.radius
-            t: 0.5
-            active: true
-        }
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: Tokens.spacing_m
-            spacing: Tokens.spacing_m
+            // Room for the ring of the back button.
+            anchors.margins: Design.Metrics.space4
+            spacing: Design.Metrics.gap
 
             RowLayout {
                 id: header
 
                 Layout.fillWidth: true
-                spacing: Tokens.spacing_s
+                spacing: Design.Metrics.space8
 
                 // A Control, so that it knows the reason of its focus: the
                 // ring shows for the keyboard only.
@@ -191,12 +178,10 @@ FocusScope {
                         cursorShape: Qt.PointingHandCursor
                     }
 
-                    ShellIcon {
+                    Design.Icon {
                         anchors.centerIn: parent
-                        width: 16
-                        height: 16
-                        source: "go-previous-symbolic"
-                        color: Appearance.text
+                        name: "back"
+                        size: Design.Metrics.iconSmall
                     }
 
                     PhosphorRipple {
@@ -204,7 +189,7 @@ FocusScope {
 
                         anchors.fill: parent
                         radius: width / 2
-                        rippleColor: Appearance.text
+                        rippleColor: Design.Theme.text
                         onTapped: root.dismissed(Qt.OtherFocusReason)
                     }
 
@@ -219,10 +204,11 @@ FocusScope {
 
                 Text {
                     text: root.title
-                    color: Appearance.text
-                    font.family: Tokens.font_family
-                    font.pixelSize: Tokens.font_size_title_s
-                    font.weight: Tokens.font_weight_medium
+                    textFormat: Text.PlainText
+                    color: Design.Theme.text
+                    font.family: Design.Metrics.fontUi
+                    font.pixelSize: Design.Metrics.textHeading
+                    font.weight: Design.Metrics.weightStrong
                     elide: Text.ElideRight
                     Layout.fillWidth: true
                 }

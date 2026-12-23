@@ -34,14 +34,30 @@ Tile {
     property int _deviceRevision: 0
 
     // A computer with only an Ethernet port has no Wi-Fi to turn on.
-    readonly property bool _hasAdapter: {
+    readonly property bool _hasAdapter: root._adapter !== null
+    readonly property var _adapter: {
         void root._deviceRevision;
         for (let i = 0; i < root.host.deviceCount; ++i) {
             const device = root.host.deviceAt(i);
             if (device && device.deviceType === NetworkDevice.Wifi && device.managed)
-                return true;
+                return device;
         }
-        return false;
+        return null;
+    }
+    // A test gives a model of its own.
+    property var pointModel: accessPoints
+    AccessPointModel {
+        id: accessPoints
+        device: root.host === networkHost ? root._adapter : null
+    }
+    readonly property string _networkName: {
+        const path = root._adapter?.activeAccessPointPath ?? "";
+        for (let i = 0; path !== "" && i < root.pointModel.count; ++i) {
+            const point = root.pointModel.accessPointAt(i);
+            if (point && point.dbusPath === path)
+                return point.ssid;
+        }
+        return "";
     }
 
     Connections {
@@ -66,17 +82,14 @@ Tile {
     readonly property bool _limited: host.connectivity === NetworkHost.Portal || host.connectivity === NetworkHost.Limited
     readonly property bool _wireless: host.primaryConnectionType.includes("wireless")
 
-    iconName: {
-        if (!host.wirelessEnabled)
-            return "network-wireless-disconnected";
-        if (root._limited)
-            return "network-wireless-acquiring";
-        return root._online && root._wireless ? "network-wireless" : "network-wireless-disconnected";
-    }
+    iconName: root.host.wirelessEnabled ? "wifi" : "wifiOff"
     label: qsTr("Wi-Fi")
     // Drills into the bar's network panel, the same surface the network
     // chip opens, instead of a second view of the same service.
     detailPanelId: "network"
+    detailLabel: qsTr("Networks")
+    // The name of the network that carries the traffic.
+    value: root.host.wirelessEnabled && root._wireless ? root._networkName : ""
     sublabel: {
         if (!host.wirelessEnabled)
             return qsTr("Off");
@@ -94,9 +107,5 @@ Tile {
     // no radio to turn on, so the tile goes inert rather than offering a
     // toggle whose write NetworkManager will refuse.
     available: host.networkingEnabled && root._hasAdapter
-    // No detailContent yet, so no chevron: hasDetail derives from whether
-    // there is something to show. Give this tile a `detailContent`
-    // Component (and a `detailTitle`) and the affordance returns.
-
     onToggled: host.wirelessEnabled = !host.wirelessEnabled
 }

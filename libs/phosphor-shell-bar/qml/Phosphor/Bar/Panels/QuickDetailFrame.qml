@@ -1,50 +1,40 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import QtQuick.Layouts
-import QtQuick.Controls.Basic as Basic
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 
+// One page of quick settings: a back button, the name of the page, its main
+// control, and rows. The page has no line above the name and no sentence that
+// explains the page.
 FocusScope {
     id: root
     property string title: ""
-    property string footerText: ""
-    property string footerIcon: "security-high"
     property real railT: 0.5
     property bool inDrawer: false
-    property real panelWidth: 410
+    property real panelWidth: 400
     property real maxBodyHeight: 660
+    // Quick settings shows the page on its own surface.
     property bool embedded: false
     property Component headerAction: null
     property var cancelTask: null
-    default property alias content: body.data
+    // False for a page that has no page above it.
+    property bool canGoBack: true
+    default property alias content: scroller.content
     signal backRequested
     // The focus reason of the last back request: Qt.TabFocusReason after a
     // key, else Qt.OtherFocusReason. The host gives the focus back with it,
     // so a ring shows only after a key.
     property int backReason: Qt.OtherFocusReason
     signal closeRequested
+    readonly property real _pad: Design.Metrics.pad
     implicitWidth: panelWidth
-    implicitHeight: header.implicitHeight + (Appearance.compact ? 32 : 36) + 28 + Math.min(body.implicitHeight + 2 * bodyPadding, maxBodyHeight) + footer.implicitHeight + 2
-    readonly property real bodyPadding: Appearance.compact ? 14 : 18
+    implicitHeight: header.y + header.height + Design.Metrics.gap + Math.min(scroller.body.implicitHeight, maxBodyHeight) + root._pad
     focus: true
     LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
     LayoutMirroring.childrenInherit: true
 
-    component HeaderButton: ShellButton {
-        implicitWidth: 34
-        implicitHeight: 34
-        foreground: Appearance.muted
-        background: Rectangle {
-            radius: 9
-            color: Qt.alpha(Appearance.text, parent.hovered ? 0.1 : 0.04)
-            FocusRing {
-                control: parent
-                controlRadius: parent.radius
-            }
-        }
-    }
     function goBack(reason: int): void {
         if (root.cancelTask)
             root.cancelTask();
@@ -58,159 +48,79 @@ FocusScope {
         }
         event.accepted = true;
     }
-    Component.onCompleted: back.forceActiveFocus()
-    Connections {
-        target: root.Window.window
-        function onActiveFocusItemChanged(): void {
-            const item = root.Window.window.activeFocusItem;
-            let ancestor = item;
-            while (ancestor && ancestor !== body)
-                ancestor = ancestor.parent;
-            if (!ancestor || !item)
-                return;
-            const position = item.mapToItem(scroller, 0, 0);
-            const offset = position.y < 8 ? position.y - 8 : Math.max(0, position.y + item.height - scroller.height + 8);
-            scroller.contentY = Math.max(0, Math.min(Math.max(0, scroller.contentHeight - scroller.height), scroller.contentY + offset));
-        }
+    Component.onCompleted: {
+        // PanelHeader has no name for its button.
+        header.backButton = Array.from(title.children).find(item => item.iconName === "back");
+        header.backButton.objectName = "detailBack";
+        if (root.canGoBack)
+            header.backButton.forceActiveFocus();
+        else
+            root.forceActiveFocus();
     }
     ShellSurface {
         anchors.fill: parent
-        visible: !root.inDrawer
+        visible: !root.inDrawer && !root.embedded
         railT: root.railT
-        accented: true
-        shadowed: !root.embedded
     }
-    ColumnLayout {
-        anchors.fill: parent
-        spacing: 0
-        RowLayout {
-            id: header
-            Layout.fillWidth: true
-            Layout.margins: Appearance.compact ? 16 : 18
-            spacing: 10
-            HeaderButton {
-                id: back
-                objectName: "detailBack"
-                iconName: "go-previous-symbolic"
-                label: qsTr("Back to quick settings")
-                // True when a key pressed the button last, false after a
-                // pointer press. The reason of the back request comes from
-                // the press, not from the reason of the focus: the page gives
-                // the button its focus with no key, and Tab can give it the
-                // focus before a click.
-                property bool keyPress: false
-                Keys.onPressed: event => {
-                    if (event.key === Qt.Key_Space)
-                        back.keyPress = true;
-                }
-                // A Button clicks for Space only. Return and Enter go back
-                // here, as on the back button of a detail panel.
-                Keys.onReturnPressed: event => back._goBackFromKey(event)
-                Keys.onEnterPressed: event => back._goBackFromKey(event)
-                function _goBackFromKey(event: var): void {
-                    if (!event.isAutoRepeat)
-                        root.goBack(Qt.TabFocusReason);
-                    event.accepted = true;
-                }
-                PointHandler {
-                    acceptedButtons: Qt.AllButtons
-                    onActiveChanged: {
-                        if (active)
-                            back.keyPress = false;
-                    }
-                }
-                onClicked: root.goBack(back.keyPress ? Qt.TabFocusReason : Qt.OtherFocusReason)
+    Item {
+        id: header
+
+        property Item backButton: null
+        // True when the pointer pressed the back button last. The reason of
+        // the back request comes from the press, not from the reason of the
+        // focus: the page gives the button its focus with no key, and Tab can
+        // give it the focus before a click.
+        property bool byPointer: false
+
+        x: root._pad
+        y: Design.Metrics.space8
+        width: root.width - 2 * root._pad
+        height: title.implicitHeight
+
+        // A Button clicks for Space only. Return and Enter go back too.
+        Keys.onReturnPressed: event => header.backFromKey(event)
+        Keys.onEnterPressed: event => header.backFromKey(event)
+        function backFromKey(event: var): void {
+            if (!header.backButton.activeFocus) {
+                event.accepted = false;
+                return;
             }
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 2
-                DetailText {
-                    Layout.fillWidth: true
-                    text: qsTr("QUICK SETTINGS")
-                    size: 9
-                    muted: true
-                    font.letterSpacing: 1.6
-                }
-                DetailText {
-                    Layout.fillWidth: true
-                    text: root.title
-                    size: 21
-                    font.weight: Font.Medium
-                }
+            if (!event.isAutoRepeat)
+                root.goBack(Qt.TabFocusReason);
+            event.accepted = true;
+        }
+        Connections {
+            target: header.backButton
+            function onPressed(): void {
+                header.byPointer = pointer.active;
             }
+        }
+        Design.PanelHeader {
+            id: title
+            width: parent.width
+            text: root.title
+            canGoBack: root.canGoBack
+            onBack: root.goBack(header.byPointer ? Qt.OtherFocusReason : Qt.TabFocusReason)
             Loader {
+                anchors.verticalCenter: parent.verticalCenter
                 active: root.headerAction !== null
                 sourceComponent: root.headerAction
             }
-            HeaderButton {
-                iconName: "window-close-symbolic"
-                label: qsTr("Close quick settings")
-                onClicked: {
-                    if (root.cancelTask)
-                        root.cancelTask();
-                    root.closeRequested();
-                }
+        }
+        // Above the header, so that it sees a press before the button does. It
+        // takes no grab, so the button still gets the press.
+        Item {
+            anchors.fill: parent
+            PointHandler {
+                id: pointer
             }
         }
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: 1
-            color: Appearance.outline
-        }
-        Flickable {
-            id: scroller
-            objectName: "detailScroll"
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.minimumHeight: 0
-            contentWidth: width
-            contentHeight: body.implicitHeight + root.bodyPadding * 2
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            interactive: contentHeight > height + 2
-            Basic.ScrollBar.vertical: Basic.ScrollBar {
-                active: scroller.interactive
-                policy: scroller.interactive ? Basic.ScrollBar.AlwaysOn : Basic.ScrollBar.AlwaysOff
-            }
-            Column {
-                id: body
-                x: root.bodyPadding
-                y: root.bodyPadding
-                width: Math.max(0, scroller.width - root.bodyPadding * 2)
-                spacing: 14
-            }
-        }
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: 1
-            color: Appearance.outline
-        }
-        RowLayout {
-            id: footer
-            Layout.fillWidth: true
-            Layout.margins: 14
-            Layout.leftMargin: 20
-            Layout.rightMargin: 20
-            spacing: 7
-            ShellIcon {
-                source: root.footerIcon
-                color: Appearance.muted
-                isMask: true
-                Layout.preferredWidth: 13
-                Layout.preferredHeight: 13
-            }
-            DetailText {
-                Layout.fillWidth: true
-                text: root.footerText
-                size: 10
-                muted: true
-            }
-            DetailText {
-                text: "PHOSPHOR"
-                size: 8
-                muted: true
-                font.letterSpacing: 1.6
-            }
-        }
+    }
+    PanelScroll {
+        id: scroller
+        objectName: "detailScroll"
+        anchors.fill: parent
+        anchors.topMargin: header.y + header.height
+        pad: root._pad
     }
 }

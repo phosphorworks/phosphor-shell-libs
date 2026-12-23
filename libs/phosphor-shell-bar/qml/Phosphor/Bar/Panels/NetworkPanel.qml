@@ -1,17 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import QtQuick.Layouts
-import QtQuick.Controls.Basic as Basic
 import Phosphor.Design as Design
-import Phosphor.Theme
-import Phosphor.Widgets
 import Phosphor.Service.Network
 
 QuickDetailFrame {
     id: root
     title: qsTr("Wi-Fi")
-    footerText: root.wifiDevice ? root.wifiDevice.interfaceName : qsTr("Your connection")
     property var serviceHost: host
     property var pointModel: accessPoints
     property var profileModel: profiles
@@ -50,7 +45,9 @@ QuickDetailFrame {
         }
         return Array.from(networks.values()).sort((a, b) => b.strength - a.strength);
     }
-    property var pendingAp: null
+    // The network that the user chose, as plain values. Its access points come
+    // and go with each scan.
+    property var pendingNetwork: null
     property bool hiddenOpen: false
     property string pendingHiddenSsid: ""
     readonly property string searchQuery: networkSearch.text
@@ -62,15 +59,16 @@ QuickDetailFrame {
     property bool showPassword: false
     property bool autoConnect: true
     property string errorText: ""
-    property string notice: ""
     readonly property string _normalizedQuery: searchQuery.trim().toLowerCase()
     readonly property var filteredPoints: {
         if (root._normalizedQuery === "")
             return root.availablePoints;
-        return root.availablePoints.filter(ap => String(ap.ssid || "").toLowerCase().includes(root._normalizedQuery));
+        // The network that joins stays, because its row has the form.
+        return root.availablePoints.filter(ap => root.sameNetwork(ap, root.pendingNetwork) || String(ap.ssid || "").toLowerCase().includes(root._normalizedQuery));
     }
-    readonly property bool _joining: pendingAp !== null || hiddenOpen
-    readonly property bool editing: pendingAp !== null && !connecting
+    readonly property string _pendingName: pendingNetwork?.ssid || pendingHiddenSsid || qsTr("The network")
+    readonly property bool _joining: pendingNetwork !== null || hiddenOpen
+    readonly property bool editing: pendingNetwork !== null && !connecting
     readonly property bool editingHidden: hiddenOpen && !connecting
     cancelTask: root.cancel
     NetworkHost {
@@ -84,6 +82,14 @@ QuickDetailFrame {
         id: profiles
     }
 
+    // A network can have more than one access point. The list shows the
+    // strongest one, and that one changes.
+    function sameNetwork(a, b): bool {
+        return !!a && !!b && a.ssid === b.ssid && a.security === b.security;
+    }
+    function isActive(network): bool {
+        return !!network && !!root.activeAp && network.ssid === root.activeAp.ssid && network.secured === root.activeAp.secured;
+    }
     function savedProfile(ap): var {
         if (!ap)
             return null;
@@ -105,7 +111,7 @@ QuickDetailFrame {
         return null;
     }
     function scan(): void {
-        if (!root.powered || root.connecting)
+        if (!root.wifiDevice || !root.powered || root.connecting)
             return;
         root.scanning = true;
         root.scanStartedAt = root.wifiDevice.lastScan;
@@ -121,7 +127,6 @@ QuickDetailFrame {
             return;
         root.cancel();
         root.errorText = "";
-        root.notice = "";
         root.hiddenOpen = true;
         root.autoConnect = true;
         root.showPassword = false;
@@ -145,16 +150,19 @@ QuickDetailFrame {
         root.showPassword = false;
     }
     function cancel(): bool {
-        if (!root.pendingAp && !root.hiddenOpen && !root.connecting)
+        if (!root.pendingNetwork && !root.hiddenOpen && !root.connecting)
             return false;
+        const inHiddenForm = root.hiddenOpen && otherNetwork.activeFocus;
         if (root.connecting && root.wifiDevice)
             root.serviceHost.disconnectDevice(root.wifiDevice);
         connectionDeadline.stop();
         root.connecting = false;
-        root.pendingAp = null;
+        root.pendingNetwork = null;
         root.hiddenOpen = false;
         root.pendingHiddenSsid = "";
         root.showPassword = false;
+        if (inHiddenForm)
+            otherNetwork.control.forceActiveFocus(Qt.TabFocusReason);
         password.clear();
         hiddenSsid.clear();
         hiddenPassword.clear();
@@ -173,8 +181,11 @@ QuickDetailFrame {
         hiddenSsid.clear();
         hiddenPassword.clear();
         root.errorText = "";
-        root.notice = "";
-        root.pendingAp = ap;
+        root.pendingNetwork = {
+            ssid: ap.ssid,
+            security: ap.security,
+            secured: ap.secured
+        };
         root.showPassword = false;
         password.clear();
         const profile = root.savedProfile(ap);
@@ -182,14 +193,15 @@ QuickDetailFrame {
         if (profile || !ap.secured) {
             root.connectNetwork(profile);
         } else if (ap.security === "WEP" || ap.security === "802.1X") {
-            root.pendingAp = null;
-            root.errorText = qsTr("This network needs additional configuration in your network manager.");
+            root.pendingNetwork = null;
+            root.errorText = qsTr("%1 needs a setup that this page does not have. Use your network manager.").arg(ap.ssid);
         } else {
             password.forceActiveFocus();
         }
     }
     function connectNetwork(profile): void {
-        if (!root.pendingAp || !root.wifiDevice || root.requestOutstanding)
+        const ap = root.availablePoints.find(point => root.sameNetwork(point, root.pendingNetwork));
+        if (!ap || !root.wifiDevice || root.requestOutstanding)
             return;
         root.connecting = true;
         root.requestOutstanding = true;
@@ -198,28 +210,31 @@ QuickDetailFrame {
         if (profile)
             root.serviceHost.activateConnection(profile, root.wifiDevice);
         else
-            root.serviceHost.connectToAccessPoint(root.wifiDevice, root.pendingAp, password.text, root.autoConnect, root.savedProfile(root.pendingAp));
+            root.serviceHost.connectToAccessPoint(root.wifiDevice, ap, password.text, root.autoConnect, root.savedProfile(ap));
         password.clear();
         root.showPassword = false;
     }
     function updateConnection(): void {
         if (!root.connecting || !root.wifiDevice)
             return;
-        const matchedVisible = root.pendingAp !== null && root.activeAp === root.pendingAp;
+        // The service can choose an access point with a newer security.
+        const matchedVisible = root.isActive(root.pendingNetwork);
         const matchedHidden = root.hiddenOpen && root.pendingHiddenSsid !== "" && root.activeAp && root.activeAp.ssid === root.pendingHiddenSsid;
-        if (root.connected && (matchedVisible || matchedHidden)) {
+        // The state itself: `connected` can follow it after this call.
+        if (root.wifiDevice.state === NetworkDevice.Activated && (matchedVisible || matchedHidden)) {
             connectionDeadline.stop();
             root.connecting = false;
-            root.pendingAp = null;
+            root.pendingNetwork = null;
             root.hiddenOpen = false;
             root.pendingHiddenSsid = "";
-            root.notice = qsTr("Connected to %1.").arg(root.activeAp.ssid);
+            // The row of the network has a check now. A screen reader hears it.
+            root.Accessible.announce(qsTr("Connected to %1.").arg(root.activeAp.ssid), Accessible.Polite);
         } else if (root.wifiDevice.state === NetworkDevice.Failed) {
             connectionDeadline.stop();
             const passwordError = root.wifiDevice.state === NetworkDevice.NeedAuth || root.wifiDevice.stateReason === 7;
             root.connecting = false;
             root.serviceHost.disconnectDevice(root.wifiDevice);
-            root.errorText = passwordError ? qsTr("That password didn’t work. Check it and try again.") : qsTr("Couldn’t connect. Check that the network is in range and try again.");
+            root.errorText = passwordError ? qsTr("The password is not correct.") : qsTr("%1 did not answer.").arg(root._pendingName);
             if (root.hiddenOpen)
                 hiddenPassword.forceActiveFocus();
             else
@@ -231,7 +246,10 @@ QuickDetailFrame {
             return "";
         const band = ap.frequency >= 5925 ? qsTr("6 GHz") : ap.frequency >= 4900 ? qsTr("5 GHz") : qsTr("2.4 GHz");
         const signal = ap.strength >= 60 ? qsTr("Strong signal") : ap.strength >= 30 ? qsTr("Fair signal") : qsTr("Weak signal");
-        return qsTr("%1 · %2 · %3").arg(band).arg(signal).arg(ap.secured ? ap.security : qsTr("Open network"));
+        return qsTr("%1, %2, %3").arg(band).arg(signal).arg(ap.secured ? ap.security : qsTr("Open network"));
+    }
+    function _signal(ap): real {
+        return 0.3 + 0.7 * Math.max(0, Math.min(100, ap?.strength ?? 0)) / 100;
     }
     onPoweredChanged: {
         if (root.powered)
@@ -249,7 +267,9 @@ QuickDetailFrame {
         if (root.powered)
             root.scan();
     }
-    onPendingApChanged: if (!root.pendingAp && root.connecting)
+    // The network has no row: its last access point went away, or the computer
+    // joined it in a different way.
+    onAvailablePointsChanged: if (root.pendingNetwork && !(root.connecting && root.isActive(root.pendingNetwork)) && !root.availablePoints.some(point => root.sameNetwork(point, root.pendingNetwork)))
         root.cancel()
     Component.onDestruction: root.cancel()
     onActiveApChanged: root.updateConnection()
@@ -275,7 +295,7 @@ QuickDetailFrame {
                 if (errorName && root.connecting) {
                     root.connecting = false;
                     connectionDeadline.stop();
-                    root.errorText = errorName === "InvalidSsid" ? qsTr("Enter a valid network name.") : errorName === "InvalidPassphrase" ? qsTr("Password must be 8 to 63 characters.") : errorName.includes("NotAuthorized") || errorName.includes("PermissionDenied") ? qsTr("Permission was denied. Check your network permissions and try again.") : qsTr("Couldn’t connect. Check the password and try again.");
+                    root.errorText = errorName === "InvalidSsid" ? qsTr("Enter a valid network name.") : errorName === "InvalidPassphrase" ? qsTr("Password must be 8 to 63 characters.") : errorName.includes("NotAuthorized") || errorName.includes("PermissionDenied") ? qsTr("You do not have permission to join networks.") : qsTr("%1 did not answer.").arg(root._pendingName);
                     if (root.hiddenOpen) {
                         if (errorName === "InvalidSsid")
                             hiddenSsid.forceActiveFocus();
@@ -288,9 +308,9 @@ QuickDetailFrame {
             } else if (operation === "RequestScan" && errorName) {
                 root.scanning = false;
                 scanDeadline.stop();
-                root.errorText = qsTr("Couldn’t search for networks. Try again in a moment.");
+                root.errorText = qsTr("The search for networks did not start.");
             } else if (errorName) {
-                root.errorText = qsTr("The network request was refused. Check your permissions and try again.");
+                root.errorText = qsTr("The network service refused the request.");
             }
         }
     }
@@ -305,430 +325,326 @@ QuickDetailFrame {
         onTriggered: {
             root.connecting = false;
             root.serviceHost.disconnectDevice(root.wifiDevice);
-            root.errorText = qsTr("The connection timed out. Check the network and try again.");
+            root.errorText = qsTr("%1 did not answer.").arg(root._pendingName);
         }
     }
     headerAction: Component {
-        DetailSwitch {
-            on: root.serviceHost.wirelessEnabled
-            enabled: root.radioAvailable
-            Accessible.name: qsTr("Wi-Fi")
-            onClicked: root.serviceHost.wirelessEnabled = !root.serviceHost.wirelessEnabled
-        }
-    }
-    DetailNotice {
-        text: root.errorText
-        error: true
-    }
-    DetailNotice {
-        text: root.notice
-    }
-    DetailEmptyState {
-        visible: !root.powered
-        iconName: "network-wireless"
-        title: !root.radioAvailable ? qsTr("Wi-Fi isn’t available") : qsTr("Wi-Fi is off")
-        description: !root.serviceHost.available ? qsTr("NetworkManager isn’t available. Try reconnecting to the service.") : !root.serviceHost.wirelessHardwareEnabled ? qsTr("The wireless adapter is blocked. Check your hardware wireless switch.") : !root.serviceHost.networkingEnabled ? qsTr("Networking is disabled. Enable it in Network Settings.") : !root.wifiDevice ? qsTr("Connect a wireless adapter, then try again.") : qsTr("Turn it on to discover networks nearby.")
-        actionText: root.radioAvailable ? qsTr("Turn on Wi-Fi") : qsTr("Try again")
-        onActivated: root.radioAvailable ? root.serviceHost.wirelessEnabled = true : root.serviceHost.refresh()
-    }
-    DetailCard {
-        visible: root.connected
-        title: root.activeAp ? root.activeAp.ssid : ""
-        description: root.portal ? qsTr("Sign in to get internet access.") : root.limited ? qsTr("Connected, with limited internet access.") : qsTr("You’re online. Make yourself at home.")
-        iconName: "network-wireless"
-        status: root.portal ? qsTr("Action needed") : root.limited ? qsTr("Limited access") : qsTr("Connected")
-        compact: root._joining
-        DetailText {
-            visible: !root._joining
-            width: parent.width
-            text: root.networkMeta(root.activeAp)
-            size: 10
-            muted: true
-        }
-        Rectangle {
-            visible: !root._joining
-            width: parent.width
-            height: 1
-            color: Appearance.outline
-        }
-        RowLayout {
-            visible: !root._joining
-            width: parent.width
-            ShellButton {
-                text: root.detailsOpen ? qsTr("Hide details") : qsTr("Details")
-                iconName: "arrow-down"
-                flat: true
-                foreground: Appearance.muted
-                onClicked: root.detailsOpen = !root.detailsOpen
+        Row {
+            spacing: Design.Metrics.space8
+            Design.Spinner {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: root.scanning
             }
-            Item {
-                Layout.fillWidth: true
+            Design.IconButton {
+                objectName: "wifiSearchAgain"
+                anchors.verticalCenter: parent.verticalCenter
+                visible: root.powered && !root.scanning
+                enabled: !root.connecting
+                iconName: "sync"
+                text: qsTr("Search again")
+                onClicked: root.scan()
             }
-            ShellButton {
-                text: qsTr("Disconnect")
-                flat: true
-                foreground: Appearance.muted
-                onClicked: root.serviceHost.disconnectDevice(root.wifiDevice)
-            }
-        }
-        GridLayout {
-            visible: root.detailsOpen && !root._joining
-            width: parent.width
-            columns: 2
-            rowSpacing: 9
-            DetailText {
-                text: qsTr("IP address")
-                muted: true
-                size: 11
-            }
-            DetailText {
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignRight
-                text: root.wifiDevice && root.wifiDevice.ipAddress ? root.wifiDevice.ipAddress : qsTr("Unavailable")
-                size: 11
-            }
-            DetailText {
-                text: qsTr("Link speed")
-                muted: true
-                size: 11
-            }
-            DetailText {
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignRight
-                text: root.wifiDevice && root.wifiDevice.bitrate ? qsTr("%1 Mb/s").arg(Math.round(root.wifiDevice.bitrate / 1000)) : qsTr("Unavailable")
-                size: 11
-            }
-            DetailText {
-                text: qsTr("Auto-connect")
-                muted: true
-                size: 11
-            }
-            DetailText {
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignRight
-                text: root.savedProfile(root.activeAp)?.autoConnect ? qsTr("On") : qsTr("Off")
-                size: 11
-            }
-        }
-        ShellButton {
-            visible: root.portal && !root._joining
-            text: qsTr("Open sign-in")
-            highlighted: true
-            onClicked: {
-                const uri = root.serviceHost.connectivityCheckUri;
-                if (/^https?:\/\//i.test(uri))
-                    Qt.openUrlExternally(uri);
-                else
-                    root.errorText = qsTr("Open your browser and visit an HTTP page to sign in to this network.");
+            DetailSwitch {
+                objectName: "wifiSwitch"
+                on: root.serviceHost.wirelessEnabled && root.radioAvailable
+                enabled: root.radioAvailable
+                Accessible.name: qsTr("Wi-Fi")
+                onClicked: root.serviceHost.wirelessEnabled = !root.serviceHost.wirelessEnabled
             }
         }
     }
-    DetailCard {
-        visible: root.pendingAp !== null
-        tone: 1
-        titleSize: 16
-        kicker: root.connecting ? "" : qsTr("SECURED NETWORK")
-        title: root.connecting ? qsTr("Connecting to %1").arg(root.pendingAp?.ssid ?? "") : qsTr("Connect to %1").arg(root.pendingAp?.ssid ?? "")
-        description: root.connecting ? qsTr("Checking the connection. This may take a moment.") : qsTr("Enter the password for this network.")
-        Basic.BusyIndicator {
-            visible: root.connecting
-            running: visible && Appearance.motion
-            width: 28
-            height: 28
-        }
-        Column {
-            visible: root.editing
-            width: parent.width
-            spacing: 8
-            DetailText {
-                text: qsTr("Password")
-                size: 11
-            }
-            RowLayout {
-                width: parent.width
-                spacing: 4
-                Basic.TextField {
-                    id: password
-                    objectName: "wifiPassword"
-                    Layout.fillWidth: true
-                    implicitHeight: 40
-                    echoMode: root.showPassword ? TextInput.Normal : TextInput.Password
-                    inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
-                    maximumLength: 64
-                    color: Appearance.text
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: Math.round(14 * Appearance.textScale)
-                    Accessible.name: qsTr("Network password")
-                    background: Rectangle {
-                        radius: 8
-                        color: Appearance.recess
-                        border.width: 1
-                        border.color: password.activeFocus ? Appearance.focus : Appearance.outline
-                    }
-                    onAccepted: if (connectButton.enabled)
-                        root.connectNetwork(null)
-                }
-                ShellButton {
-                    iconName: "view-visible"
-                    label: root.showPassword ? qsTr("Hide password") : qsTr("Show password")
-                    onClicked: root.showPassword = !root.showPassword
-                }
-            }
-            Basic.CheckBox {
-                id: autoConnectCheck
-                indicator: Rectangle {
-                    x: 2
-                    y: (parent.height - height) / 2
-                    width: 16
-                    height: 16
-                    radius: 3
-                    color: autoConnectCheck.checked ? Qt.alpha(Appearance.stops[1], 0.25) : Appearance.recess
-                    border.width: 1
-                    border.color: Appearance.outline
-                    FocusRing {
-                        controlRadius: parent.radius
-                        control: autoConnectCheck
-                    }
-                    ShellIcon {
-                        anchors.centerIn: parent
-                        width: 12
-                        height: 12
-                        visible: autoConnectCheck.checked
-                        source: "checkmark"
-                        isMask: true
-                        color: Appearance.text
-                    }
-                }
-                checked: root.autoConnect
-                text: qsTr("Connect automatically")
-                onToggled: root.autoConnect = checked
-                contentItem: DetailText {
-                    text: parent.text
-                    size: 11
-                    muted: true
-                    leftPadding: 28
-                    verticalAlignment: Text.AlignVCenter
-                }
-            }
-        }
-        RowLayout {
-            width: parent.width
-            Item {
-                Layout.fillWidth: true
-            }
-            ShellButton {
-                text: qsTr("Cancel")
-                onClicked: root.cancel()
-            }
-            ShellButton {
-                id: connectButton
-                objectName: "wifiConnect"
-                visible: !root.connecting
-                text: qsTr("Connect")
-                highlighted: true
-                enabled: root.editing && !root.requestOutstanding && root.isValidWpaPassphrase(password.text)
-                onClicked: root.connectNetwork(null)
-            }
+
+    // Why the computer has no Wi-Fi now, and the action that looks again.
+    PanelMessage {
+        objectName: "wifiUnavailable"
+        kind: "warning"
+        text: root.radioAvailable ? "" : !root.serviceHost.available ? qsTr("The network service does not run.") : !root.serviceHost.wirelessHardwareEnabled ? qsTr("A switch on the computer turns Wi-Fi off.") : !root.serviceHost.networkingEnabled ? qsTr("Networking is off.") : qsTr("This computer has no Wi-Fi.")
+        Design.PushButton {
+            visible: !root.serviceHost.available
+            text: qsTr("Try again")
+            onClicked: root.serviceHost.refresh()
         }
     }
-    DetailCard {
-        id: hiddenCard
-        objectName: "wifiHiddenCard"
-        visible: root.powered && root.hiddenOpen
-        tone: 1
-        titleSize: 16
-        kicker: root.connecting ? "" : qsTr("HIDDEN NETWORK")
-        title: root.connecting ? qsTr("Connecting to %1").arg(root.pendingHiddenSsid) : qsTr("Join other network")
-        description: root.connecting ? qsTr("Checking the connection. This may take a moment.") : qsTr("Enter the network name and optional password.")
-        Basic.BusyIndicator {
-            visible: root.connecting
-            running: visible && Appearance.motion
-            width: 28
-            height: 28
-        }
-        Column {
-            visible: root.editingHidden
-            width: parent.width
-            spacing: 8
-            DetailText {
-                text: qsTr("Network name")
-                size: 11
-            }
-            Basic.TextField {
-                id: hiddenSsid
-                objectName: "wifiHiddenSsid"
-                width: parent.width
-                implicitHeight: 40
-                maximumLength: 32
-                placeholderText: qsTr("Name")
-                color: Appearance.text
-                placeholderTextColor: Appearance.muted
-                font.family: Tokens.font_family_ui
-                font.pixelSize: Math.round(14 * Appearance.textScale)
-                Accessible.name: qsTr("Hidden network name")
-                background: Rectangle {
-                    radius: 8
-                    color: Appearance.recess
-                    border.width: 1
-                    border.color: hiddenSsid.activeFocus ? Appearance.focus : Appearance.outline
-                }
-                onAccepted: hiddenPassword.forceActiveFocus()
-            }
-            DetailText {
-                text: qsTr("Password (leave empty for open network)")
-                size: 11
-            }
-            RowLayout {
-                width: parent.width
-                spacing: 4
-                Basic.TextField {
-                    id: hiddenPassword
-                    objectName: "wifiHiddenPassword"
-                    Layout.fillWidth: true
-                    implicitHeight: 40
-                    echoMode: root.showPassword ? TextInput.Normal : TextInput.Password
-                    inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
-                    maximumLength: 64
-                    placeholderText: qsTr("Password")
-                    color: Appearance.text
-                    placeholderTextColor: Appearance.muted
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: Math.round(14 * Appearance.textScale)
-                    Accessible.name: qsTr("Hidden network password")
-                    background: Rectangle {
-                        radius: 8
-                        color: Appearance.recess
-                        border.width: 1
-                        border.color: hiddenPassword.activeFocus ? Appearance.focus : Appearance.outline
-                    }
-                    onAccepted: if (hiddenConnectButton.enabled)
-                        root.connectHidden()
-                }
-                ShellButton {
-                    iconName: "view-visible"
-                    label: root.showPassword ? qsTr("Hide password") : qsTr("Show password")
-                    onClicked: root.showPassword = !root.showPassword
-                }
-            }
-            Basic.CheckBox {
-                id: hiddenAutoConnectCheck
-                indicator: Rectangle {
-                    x: 2
-                    y: (parent.height - height) / 2
-                    width: 16
-                    height: 16
-                    radius: 3
-                    color: hiddenAutoConnectCheck.checked ? Qt.alpha(Appearance.stops[1], 0.25) : Appearance.recess
-                    border.width: 1
-                    border.color: Appearance.outline
-                    FocusRing {
-                        controlRadius: parent.radius
-                        control: hiddenAutoConnectCheck
-                    }
-                    ShellIcon {
-                        anchors.centerIn: parent
-                        width: 12
-                        height: 12
-                        visible: hiddenAutoConnectCheck.checked
-                        source: "checkmark"
-                        isMask: true
-                        color: Appearance.text
-                    }
-                }
-                checked: root.autoConnect
-                text: qsTr("Connect automatically")
-                onToggled: root.autoConnect = checked
-                contentItem: DetailText {
-                    text: parent.text
-                    size: 11
-                    muted: true
-                    leftPadding: 28
-                    verticalAlignment: Text.AlignVCenter
-                }
-            }
-        }
-        RowLayout {
-            width: parent.width
-            Item {
-                Layout.fillWidth: true
-            }
-            ShellButton {
-                text: qsTr("Cancel")
-                onClicked: root.cancel()
-            }
-            ShellButton {
-                id: hiddenConnectButton
-                objectName: "wifiHiddenConnect"
-                visible: !root.connecting
-                text: qsTr("Join")
-                highlighted: true
-                enabled: root.editingHidden && !root.requestOutstanding && hiddenSsid.text.trim().length > 0 && (hiddenPassword.length === 0 || root.isValidWpaPassphrase(hiddenPassword.text))
-                onClicked: root.connectHidden()
-            }
-        }
-    }
-    DetailSectionHeading {
-        visible: root.powered
-        title: qsTr("Available networks")
-        actionText: root.scanning ? qsTr("Searching…") : qsTr("Refresh")
-        actionEnabled: !root.scanning && !root.connecting
-        onActivated: root.scan()
+    // A problem of one network is in its row.
+    PanelMessage {
+        objectName: "wifiError"
+        kind: "error"
+        text: root._joining ? "" : root.errorText
     }
     Design.SearchField {
         id: networkSearch
         objectName: "wifiSearch"
-        visible: root.powered && !root.pendingAp && !root.hiddenOpen && root.availablePoints.length > 0
+        visible: root.powered && root.availablePoints.length > 0
         width: parent.width
         placeholderText: qsTr("Search networks")
         Accessible.name: placeholderText
     }
-    DetailList {
-        visible: root.powered && root.filteredPoints.length > 0
+    Design.EmptyState {
+        objectName: "wifiNoSearchMatch"
+        visible: root.powered && root.availablePoints.length > 0 && root.filteredPoints.length === 0
+        width: parent.width
+        iconName: "search"
+        text: qsTr("No matching networks.")
+        Design.PushButton {
+            text: qsTr("Clear search")
+            onClicked: networkSearch.clear()
+        }
+    }
+    Column {
+        visible: root.powered
+        width: parent.width
+        PanelRow {
+            objectName: "wifiConnected"
+            visible: root.connected
+            icon: "wifi"
+            iconOpacity: root._signal(root.activeAp)
+            text: root.activeAp ? root.activeAp.ssid : ""
+            value: root.portal ? qsTr("Sign in") : root.limited ? qsTr("No internet") : ""
+            description: qsTr("Connected, %1").arg(root.networkMeta(root.activeAp))
+            selected: true
+            onClicked: root.detailsOpen = !root.detailsOpen
+            PanelExtra {
+                shown: root.portal || root.detailsOpen
+                PanelProblem {
+                    objectName: "wifiSignIn"
+                    text: root.portal ? qsTr("This network has a page where you sign in.") : ""
+                    action: qsTr("Sign in")
+                    onActivated: {
+                        const uri = root.serviceHost.connectivityCheckUri;
+                        if (/^https?:\/\//i.test(uri))
+                            Qt.openUrlExternally(uri);
+                        else
+                            root.errorText = qsTr("Open a web page in your browser to sign in to this network.");
+                    }
+                }
+                Column {
+                    visible: root.detailsOpen
+                    width: parent.width
+                    spacing: Design.Metrics.space4
+                    PanelFact {
+                        visible: value !== ""
+                        label: qsTr("Address")
+                        value: root.wifiDevice?.ipAddress ?? ""
+                    }
+                    PanelFact {
+                        visible: (root.wifiDevice?.bitrate ?? 0) > 0
+                        label: qsTr("Speed")
+                        value: qsTr("%1 Mbit/s").arg(Math.round((root.wifiDevice?.bitrate ?? 0) / 1000))
+                    }
+                    PanelFact {
+                        label: qsTr("Security")
+                        value: root.activeAp?.secured ? root.activeAp.security : qsTr("None")
+                    }
+                    PanelFact {
+                        label: qsTr("Connect automatically")
+                        value: root.savedProfile(root.activeAp)?.autoConnect ? qsTr("On") : qsTr("Off")
+                    }
+                }
+                Design.PushButton {
+                    objectName: "wifiDisconnect"
+                    visible: root.detailsOpen
+                    text: qsTr("Disconnect")
+                    onClicked: root.serviceHost.disconnectDevice(root.wifiDevice)
+                }
+            }
+        }
         Repeater {
             model: root.filteredPoints
-            delegate: DetailDeviceRow {
+            delegate: PanelRow {
+                id: network
                 required property var modelData
-                grouped: true
-                title: modelData.ssid || qsTr("Hidden network")
-                subtitle: root.networkMeta(modelData) + (root.savedProfile(modelData) ? qsTr(" · Saved") : "")
-                iconName: modelData.strength >= 60 ? "network-wireless-signal-excellent" : "network-wireless-signal-ok"
-                selected: root.pendingAp === modelData
-                trailingIcon: modelData.secured ? "object-locked-symbolic" : "network-connect"
-                enabled: !root.connecting && !root.requestOutstanding
-                onClicked: root.choose(modelData)
+                readonly property bool pending: root.sameNetwork(root.pendingNetwork, modelData)
+                objectName: "wifiNetwork-" + (modelData?.ssid ?? "")
+                icon: "wifi"
+                iconOpacity: root._signal(modelData)
+                text: modelData?.ssid || qsTr("Hidden network")
+                description: root.networkMeta(modelData) + (root.savedProfile(modelData) ? ", " + qsTr("Saved") : "")
+                secure: modelData?.secured ?? false
+                busy: pending && root.connecting
+                enabled: pending || !root.connecting && !root.requestOutstanding
+                onClicked: {
+                    if (pending)
+                        root.cancel();
+                    else
+                        root.choose(modelData);
+                }
+                PanelExtra {
+                    id: slot
+                    shown: network.pending
+                }
+                onPendingChanged: place()
+                Component.onCompleted: place()
+                Component.onDestruction: passwordForm.leave(slot, null)
+                function place(): void {
+                    if (pending)
+                        passwordForm.place(slot);
+                    else
+                        passwordForm.leave(slot, network.control);
+                }
+            }
+        }
+        // A network that does not show its name.
+        PanelRow {
+            id: otherNetwork
+            objectName: "wifiOtherNetwork"
+            icon: "plus"
+            text: qsTr("Other network")
+            busy: root.hiddenOpen && root.connecting
+            enabled: root.hiddenOpen || !root.connecting && !root.requestOutstanding
+            onClicked: {
+                if (root.hiddenOpen)
+                    root.cancel();
+                else
+                    root.openHidden();
+            }
+            PanelExtra {
+                objectName: "wifiHiddenCard"
+                shown: root.hiddenOpen
+                Design.InputField {
+                    id: hiddenSsid
+                    objectName: "wifiHiddenSsid"
+                    visible: root.editingHidden
+                    width: parent.width
+                    maximumLength: 32
+                    placeholderText: qsTr("Name")
+                    Accessible.name: qsTr("Hidden network name")
+                    onAccepted: hiddenPassword.forceActiveFocus()
+                }
+                Secret {
+                    id: hiddenPassword
+                    objectName: "wifiHiddenPassword"
+                    visible: root.editingHidden
+                    placeholderText: qsTr("Password, if it has one")
+                    Accessible.name: qsTr("Hidden network password")
+                    onAccepted: if (hiddenConnectButton.enabled)
+                        root.connectHidden()
+                }
+                PanelProblem {
+                    text: root.hiddenOpen ? root.errorText : ""
+                }
+                JoinRow {
+                    visible: root.editingHidden
+                    Design.PushButton {
+                        id: hiddenConnectButton
+                        objectName: "wifiHiddenConnect"
+                        text: qsTr("Join")
+                        highlighted: true
+                        enabled: root.editingHidden && !root.requestOutstanding && hiddenSsid.text.trim().length > 0 && (hiddenPassword.length === 0 || root.isValidWpaPassphrase(hiddenPassword.text))
+                        onClicked: root.connectHidden()
+                    }
+                }
+                Design.PushButton {
+                    visible: root.hiddenOpen && root.connecting
+                    text: qsTr("Cancel")
+                    onClicked: root.cancel()
+                }
             }
         }
     }
-    DetailEmptyState {
-        objectName: "wifiNoSearchMatch"
-        visible: root.powered && !root.pendingAp && !root.hiddenOpen && root.availablePoints.length > 0 && root.filteredPoints.length === 0
-        title: qsTr("No matching networks")
-        description: qsTr("Try another search term or clear the search.")
-        iconName: "edit-find"
-        actionText: qsTr("Clear search")
-        onActivated: networkSearch.clear()
+    PanelDim {
+        objectName: "wifiNone"
+        visible: root.powered && !root.connected && root.availablePoints.length === 0 && !root.scanning
+        icon: "wifi"
+        text: qsTr("No networks found")
     }
-    DetailEmptyState {
-        visible: root.powered && root.availablePoints.length === 0 && !root.scanning
-        title: qsTr("No networks found")
-        description: qsTr("Move closer to your router or search again.")
-        iconName: "network-wireless"
-        actionText: qsTr("Search again")
-        onActivated: root.scan()
+    PanelDim {
+        objectName: "wifiOff"
+        visible: !root.powered
+        icon: "wifiOff"
+        text: qsTr("Wi-Fi is off")
     }
-    Design.ListRow {
-        objectName: "wifiOtherNetwork"
-        visible: root.powered && !root.pendingAp && !root.hiddenOpen && !root.connecting
+
+    // A password with the button that shows it.
+    component Secret: Design.InputField {
+        id: secret
         width: parent.width
-        icon: "plus"
-        text: qsTr("Other network")
-        onClicked: root.openHidden()
+        rightPadding: eye.width + Design.Metrics.space6
+        echoMode: root.showPassword ? TextInput.Normal : TextInput.Password
+        inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+        maximumLength: 64
+        Design.IconButton {
+            id: eye
+            anchors.right: parent.right
+            anchors.rightMargin: Design.Metrics.space6
+            anchors.verticalCenter: parent.verticalCenter
+            iconName: root.showPassword ? "eyeOff" : "eye"
+            text: root.showPassword ? qsTr("Hide password") : qsTr("Show password")
+            onClicked: root.showPassword = !root.showPassword
+        }
     }
-    DetailText {
-        visible: root.powered
-        width: parent.width
-        text: qsTr("Secured networks keep your connection private.")
-        size: 10
-        muted: true
+    component JoinRow: Item {
+        default property alias action: action.data
+        width: parent ? parent.width : 0
+        implicitHeight: Math.max(auto.height, action.childrenRect.height)
+        DetailSwitch {
+            id: auto
+            objectName: "wifiAutoConnect"
+            anchors.verticalCenter: parent.verticalCenter
+            on: root.autoConnect
+            Accessible.name: qsTr("Connect automatically")
+            onClicked: root.autoConnect = !root.autoConnect
+        }
+        DetailText {
+            anchors.left: auto.right
+            anchors.leftMargin: Design.Metrics.space8
+            anchors.right: action.left
+            anchors.rightMargin: Design.Metrics.space8
+            anchors.verticalCenter: parent.verticalCenter
+            text: qsTr("Connect automatically")
+            muted: true
+            size: Design.Metrics.textLabel
+            Accessible.ignored: true
+        }
+        Item {
+            id: action
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            width: childrenRect.width
+            height: childrenRect.height
+        }
+    }
+    // The password of the network in the list that the user chose. The row of
+    // that network shows it.
+    PanelForm {
+        id: passwordForm
+        Column {
+            width: parent.width
+            spacing: Design.Metrics.space8
+            Secret {
+                id: password
+                objectName: "wifiPassword"
+                visible: root.editing && (root.pendingNetwork?.secured ?? false)
+                placeholderText: qsTr("Password")
+                Accessible.name: qsTr("Network password")
+                onAccepted: if (connectButton.enabled)
+                    root.connectNetwork(null)
+            }
+            PanelProblem {
+                objectName: "wifiProblem"
+                text: root.pendingNetwork ? root.errorText : ""
+                action: root.pendingNetwork && !root.pendingNetwork.secured ? qsTr("Try again") : ""
+                onActivated: {
+                    root.errorText = "";
+                    root.connectNetwork(root.savedProfile(root.pendingNetwork));
+                }
+            }
+            JoinRow {
+                visible: password.visible
+                Design.PushButton {
+                    id: connectButton
+                    objectName: "wifiConnect"
+                    text: qsTr("Join")
+                    highlighted: true
+                    enabled: root.editing && !root.requestOutstanding && root.isValidWpaPassphrase(password.text)
+                    onClicked: root.connectNetwork(null)
+                }
+            }
+            Design.PushButton {
+                objectName: "wifiCancel"
+                visible: root.connecting && root.pendingNetwork !== null
+                text: qsTr("Cancel")
+                onClicked: root.cancel()
+            }
+        }
     }
 }

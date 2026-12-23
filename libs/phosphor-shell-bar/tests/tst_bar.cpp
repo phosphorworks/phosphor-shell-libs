@@ -12,6 +12,7 @@
 #include <PhosphorServiceBluetooth/QmlRegistration.h>
 #include <PhosphorServiceMpris/QmlRegistration.h>
 #include <PhosphorServiceNetwork/QmlRegistration.h>
+#include <PhosphorServicePipeWire/QmlRegistration.h>
 #include <PhosphorServiceUPower/QmlRegistration.h>
 #include <PhosphorServiceIconTheme/QmlRegistration.h>
 #include <PhosphorServiceSni/QmlRegistration.h>
@@ -130,6 +131,7 @@ public Q_SLOTS:
         engine->rootContext()->setContextObject(localized);
         PhosphorServiceBluetooth::registerQmlTypes();
         PhosphorServiceNetwork::registerQmlTypes();
+        PhosphorServicePipeWire::registerQmlTypes();
         PhosphorServiceUPower::registerQmlTypes();
         PhosphorShell::registerQmlTypes();
         PhosphorServiceSni::registerQmlTypes();

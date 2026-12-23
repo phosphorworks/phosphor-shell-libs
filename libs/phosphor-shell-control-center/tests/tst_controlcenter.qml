@@ -14,7 +14,7 @@
 import QtQuick
 import QtTest
 import Phosphor.ControlCenter
-import Phosphor.Theme
+import "../../../tests/qml/FocusChecks.js" as FocusChecks
 
 TestCase {
     id: testCase
@@ -180,21 +180,172 @@ TestCase {
         compare(loader.active, false, "leaving details releases the service UI");
     }
 
-    // A quick setting is a group on the drawer: it stands on the card, which is
-    // lighter than the surface of the drawer, as the tiles do.
-    function test_quick_settings_stand_on_the_card() {
+    // The buttons in `item`, in their order.
+    function buttonsOf(item) {
+        return FocusChecks.itemsUnder(item, node => node.visualFocus !== undefined && node.down !== undefined);
+    }
+
+    // The main page is tiles, levels and one row. It has no title and no close
+    // button, and it is short.
+    function test_the_main_page_has_eight_tiles_and_no_header() {
         const cc = createTemporaryObject(controlCenterComp, testCase.parent, {
-            width: 410,
-            height: 700
+            provider: fakeProvider,
+            tileIds: ["network", "bluetooth"]
         });
-        // The card is lighter than the recess that the buttons stood on before.
-        verify(!Qt.colorEqual(Appearance.card, Appearance.recess));
-        verify(Appearance.card.hslLightness > Appearance.recess.hslLightness);
-        for (const id of ["focus", "nightlight", "wallpaper"]) {
-            const button = findChild(cc, "quickSettings-" + id);
-            verify(button, id);
-            compare(Qt.colorEqual(button.background.color, Appearance.card), true, id + ": " + button.background.color);
+        const tiles = FocusChecks.itemsUnder(cc, node => node.controlGroup === "connections" && node.visible);
+        compare(tiles.length, 8);
+        compare(findChild(cc, "quickSettingsClose"), null);
+        verify(cc.implicitHeight < 500, "the panel is " + cc.implicitHeight + " high");
+        // The two grids get their size in more than one pass.
+        tryVerify(() => tiles.every(tile => tile.width > 0 && Math.abs(tile.width - tiles[0].width) <= 1), 5000, "each tile has the same width");
+    }
+
+    // The Tab stop of a tile has the name, the value and the state.
+    function test_the_body_of_a_tile_speaks_and_takes_return() {
+        const tile = createTemporaryObject(tileComp, testCase, {
+            label: "Wi-Fi",
+            value: "Home",
+            sublabel: "Connected",
+            active: true
+        });
+        const body = buttonsOf(tile)[0];
+        compare(body.Accessible.name, "Wi-Fi");
+        compare(body.Accessible.description, "Home, Connected");
+        compare(body.Accessible.role, Accessible.CheckBox);
+        tile.opensDetails = true;
+        compare(body.Accessible.role, Accessible.Button);
+        let presses = 0;
+        tile.toggled.connect(() => ++presses);
+        body.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Return);
+        keyClick(Qt.Key_Enter);
+        // A held key repeats, and the tile does not.
+        const held = {
+            isAutoRepeat: true,
+            accepted: false
+        };
+        tile._press(held);
+        verify(held.accepted);
+        keyClick(Qt.Key_Space);
+        compare(presses, 3);
+    }
+
+    // A tile shows its value, or its name when it has none. Its state is for
+    // the screen reader.
+    function test_a_tile_shows_its_value_or_its_name() {
+        const tile = createTemporaryObject(tileComp, testCase, {
+            label: "Wi-Fi",
+            sublabel: "Connected"
+        });
+        const body = buttonsOf(tile)[0];
+        const plate = findChild(tile, "tileBody");
+        compare(plate.text, "Wi-Fi");
+        tile.value = "Home";
+        compare(plate.text, "Home");
+        // The Tab stop says the name of the setting and then its value.
+        compare(body.Accessible.name, "Wi-Fi");
+        compare(body.Accessible.description, "Home, Connected");
+        compare(tile.Accessible.name, "Wi-Fi");
+        compare(tile.Accessible.description, "Home, Connected");
+        // The name of a network comes from outside.
+        tile.value = "<b>Home</b>";
+        const tip = findChild(tile, "tileToolTip");
+        compare(tip.text, "Wi-Fi, <b>Home</b>, Connected");
+        compare(tip.contentItem.textFormat, Text.PlainText);
+    }
+
+    // The body of a tile changes the setting. The details button opens the
+    // page. A tile with no state to change opens its page from its body.
+    function test_a_tile_toggles_and_its_button_opens_the_page() {
+        const cc = createTemporaryObject(controlCenterComp, testCase.parent, {
+            nightLightAvailable: true,
+            detailPanels: {
+                nightlight: servicePanelComp,
+                darkmode: servicePanelComp,
+                airplane: servicePanelComp,
+                power: servicePanelComp,
+                wallpaper: servicePanelComp
+            }
+        });
+        const seen = [];
+        cc.focusToggled.connect(() => seen.push("focus"));
+        cc.nightLightToggled.connect(() => seen.push("nightlight"));
+        cc.darkModeToggled.connect(() => seen.push("darkmode"));
+        cc.airplaneToggled.connect(() => seen.push("airplane"));
+        for (const id of ["focus", "nightlight", "darkmode", "airplane"])
+            buttonsOf(findChild(cc, "quickSettings-" + id))[0].clicked();
+        compare(seen, ["focus", "nightlight", "darkmode", "airplane"]);
+        compare(cc.detailPanelId, "");
+        for (const id of ["nightlight", "darkmode", "airplane"]) {
+            buttonsOf(findChild(cc, "quickSettings-" + id))[1].clicked();
+            compare(cc.detailPanelId, id);
+            cc.closeDetail();
         }
+        for (const id of ["power", "wallpaper"]) {
+            buttonsOf(findChild(cc, "quickSettings-" + id))[0].clicked();
+            compare(cc.detailPanelId, id);
+            cc.closeDetail();
+        }
+        compare(seen.length, 4);
+    }
+
+    // A new state keeps the tiles, so a press or the focus on one stays.
+    function test_a_new_state_keeps_the_tiles() {
+        const cc = createTemporaryObject(controlCenterComp, testCase.parent);
+        const tile = findChild(cc, "quickSettings-darkmode");
+        const body = buttonsOf(tile)[0];
+        cc.darkModeEnabled = true;
+        compare(findChild(cc, "quickSettings-darkmode"), tile);
+        compare(body.Accessible.checked, true);
+        cc.powerProfile = "power-saver";
+        const power = findChild(cc, "quickSettings-power");
+        compare(findChild(power, "tileBody").text, "Power saver");
+        compare(buttonsOf(power)[0].Accessible.name, "Power mode");
+    }
+
+    QtObject {
+        id: track
+        property string trackTitle: "Night Drive"
+        property string trackArtist: "Band"
+        property string trackArtUrl: ""
+        property bool isPlaying: true
+        property bool canControl: true
+        property bool canPause: true
+        property bool canPlay: true
+        property bool canGoNext: false
+        property int toggles: 0
+        function togglePlaying() {
+            ++toggles;
+        }
+        function next() {
+        }
+    }
+
+    function test_a_screen_reader_hears_the_battery() {
+        const cc = createTemporaryObject(controlCenterComp, testCase.parent, {
+            batteryAvailable: true,
+            batterySummary: "80 %",
+            batteryTime: "1 h 20 min",
+            batteryCharging: true
+        });
+        const button = findChild(cc, "quickSettingsBattery").children[0];
+        compare(button.Accessible.name, "Battery");
+        compare(button.Accessible.description, "80 %, Charging, 1 h 20 min");
+    }
+
+    // The track shows only while there is one.
+    function test_the_track_shows_only_with_a_player() {
+        const cc = createTemporaryObject(controlCenterComp, testCase.parent);
+        const card = findChild(cc, "quickSettingsTrack");
+        verify(!card.visible);
+        const before = cc.implicitHeight;
+        cc.mediaPlayer = track;
+        verify(card.visible);
+        tryVerify(() => cc.implicitHeight > before);
+        compare(findChild(card, "trackTitle").text, "Night Drive");
+        findChild(card, "trackPlay").clicked();
+        compare(track.toggles, 1);
+        verify(!findChild(card, "trackNext").enabled);
     }
 
     function test_service_navigation_restores_the_original_overview_control() {
@@ -207,12 +358,13 @@ TestCase {
                 power: servicePanelComp
             }
         });
-        const entry = findChild(cc, "quickSettingsBattery");
+        const entry = buttonsOf(findChild(cc, "quickSettingsBattery"))[0];
         verify(entry);
+        entry.forceActiveFocus(Qt.TabFocusReason);
         const events = [];
         cc.detailOpened.connect(id => events.push("open:" + id));
         cc.detailClosed.connect(id => events.push("close:" + id));
-        cc.openPanel("battery", entry);
+        cc.openPanel("battery");
         cc.openPanel("power");
         cc.closeDetail();
         tryCompare(entry, "activeFocus", true);
@@ -334,7 +486,7 @@ TestCase {
     // The power mode is on the page one time, as a tile.
     function test_the_power_mode_is_one_tile() {
         const cc = createTemporaryObject(controlCenterComp, testCase, {
-            powerSummary: "Balanced"
+            powerProfile: "balanced"
         });
         verify(findChild(cc, "quickSettings-power"));
         compare(findChild(cc, "quickSettingsPower"), null);
@@ -351,24 +503,33 @@ TestCase {
     // reader still says the state.
     function test_a_tile_with_no_service_is_dim_with_no_text() {
         const cc = createTemporaryObject(controlCenterComp, testCase.parent, {
-            width: 410,
-            height: 700,
-            airplaneSummary: "Unavailable",
-            powerSummary: "Unavailable",
             airplaneAvailable: false,
             powerAvailable: false,
-            nightLightAvailable: false
+            powerProfile: "balanced",
+            nightLightAvailable: false,
+            detailPanels: {
+                airplane: servicePanelComp,
+                power: servicePanelComp,
+                nightlight: servicePanelComp
+            }
         });
-        for (const id of ["airplane", "power", "nightlight"]) {
-            const button = findChild(cc, "quickSettings-" + id);
-            verify(button.opacity < 1, id + " is dim");
-            verify(button.enabled, id + " still opens its page, which says why");
-            compare(findChild(button, "serviceSummary").visible, false, id);
-            verify(button.Accessible.name.includes("Unavailable"), id);
+        const names = {
+            airplane: "Airplane mode",
+            power: "Power mode",
+            nightlight: "Night light"
+        };
+        for (const id in names) {
+            const tile = findChild(cc, "quickSettings-" + id);
+            verify(tile.opacity < 1, id + " is dim");
+            const body = buttonsOf(tile)[0];
+            compare(body.Accessible.name, names[id]);
+            verify(tile.Accessible.description.includes("Unavailable"), id);
+            body.clicked();
+            compare(cc.detailPanelId, id, id + " still opens its page, which says why");
+            cc.closeDetail();
         }
         cc.airplaneAvailable = true;
         compare(findChild(cc, "quickSettings-airplane").opacity, 1);
-        compare(findChild(findChild(cc, "quickSettings-airplane"), "serviceSummary").visible, true);
     }
 
     function test_no_provider_builds_nothing() {

@@ -4,13 +4,12 @@
 # PhosphorShellControlCenter
 
 The `Phosphor.ControlCenter` tile surface: the quick-settings panel that a shell opens from the bar. It holds
-toggles for network, bluetooth, audio, brightness and other settings. It is pure QML, themed through
-[`phosphor-theme`](../phosphor-theme/README.md) and built on the
-[`phosphor-shell-widgets`](../phosphor-shell-widgets/README.md) atoms.
+eight tiles, the volume and the brightness, the media player and the battery. It is pure QML, built from the parts
+of Phosphor.Design and the [`phosphor-shell-widgets`](../phosphor-shell-widgets/README.md) atoms.
 
 ## Responsibility
 
-The surface owns the rail list, the drill-in detail view and the routing between them. It knows how a control tile
+The surface owns the main page, the detail pages and the routing between them. It knows how a control tile
 *behaves*. It does not know what a given tile controls.
 
 A `provider` backed by a `Registry<IControlCenterTileFactory>` supplies the tiles. In the factory contract, a null
@@ -26,10 +25,11 @@ for those services work and the other tiles are inert.
 
 | Component       | Role                                                                                          |
 |-----------------|-----------------------------------------------------------------------------------------------|
-| `ControlCenter` | Rail list and detail routing. Makes tiles from a provider, owns their teardown, applies the layout hint of each tile, and enforces the rule of one detail view at a time. |
-| `Tile`          | Chrome for a **toggle**: a 52 px rail with an icon, a label, a live readout, a 2 px state-axis underline and an optional detail chevron. Spans the pane. |
-| `SliderTile`    | Chrome for a **range** (volume, brightness): the same rail. The underline is the slider, and a tap on the icon mutes. Spans the pane. |
-| `DetailPanel`   | The drill-in view: a titled surface with a back control that slides over the rails. The content comes from the tile. |
+| `ControlCenter` | Main page and detail routing. Makes tiles from a provider, owns their teardown, and enforces the rule of one detail page at a time. A page has the width of the panel, so only the height changes. |
+| `Tile`          | Chrome for a **toggle**: the `Tile` of Phosphor.Design. It shows its name or a `value`, for example the name of the network. The state is a color, and its text (`sublabel`) is in the tooltip and for a screen reader. A chevron opens the details. |
+| `SliderTile`    | Chrome for a **range** (volume, brightness): the `BigSlider` of Phosphor.Design with an optional details button. |
+| `TrackCard`     | The track that plays, with its artwork, its title and its buttons. |
+| `DetailPanel`   | The page of a tile that supplies its own content: a titled surface with a back control. |
 
 ### Built-in tiles
 
@@ -40,12 +40,13 @@ for those services work and the other tiles are inert.
 | `AudioTile`      | the default `PwNode` sink's volume and mute                         | slider |
 | `BrightnessTile` | the first Display-kind `BrightnessDevice`                           | slider |
 
-The host does the layout. A tile declares `spansRow`, and `ControlCenter` stretches it to the pane. Thus a tile
-does not need the width of the pane. Each built-in control is a rail that spans. If a tile from a provider declares
-a different value, `ControlCenter` uses that value.
+The host does the layout. `controlGroup` puts a tile in the grid of two columns or a range below the grid.
 
-No built-in tile supplies a detail view (`detailTitle` and `detailContent`). `hasDetail` comes from whether that
-content exists, so these tiles show no chevron.
+A tile whose service or adapter is missing is dim, and its tooltip says that it is not available. Its page says what is missing. The host sets `batteryAvailable`, and a
+computer with no battery has no battery row.
+
+No built-in tile supplies a detail view (`detailTitle` and `detailContent`). The network, Bluetooth and audio tiles
+name a panel of the bar in `detailPanelId`, and `ControlCenter` shows that panel as a page.
 
 ## Use
 
@@ -72,7 +73,7 @@ Tile {
         id: host
     }
 
-    iconName: host.wirelessEnabled ? "network-wireless" : "network-wireless-disconnected"
+    iconName: host.wirelessEnabled ? "wifi" : "wifiOff"
     label: qsTr("Wi-Fi")
     sublabel: host.connectivity === NetworkHost.Full ? qsTr("Connected") : qsTr("Not connected")
     active: host.wirelessEnabled
@@ -121,14 +122,14 @@ a provider that returns null, the detail-view routing and the rebuild path. The 
 QML object with `createTile(id, parent)`. This is the same seam that the shell fills with a registry-backed
 controller.
 
-The acceptance demo is `../../examples/phosphor-control-center-demo/`. It is a plain window that hosts the rails
-over the real services. A tile whose service is missing on the machine shows that it is unavailable, and does not
-disappear.
+The acceptance demo is `../../examples/phosphor-control-center-demo/`. It is a plain window that hosts the panel
+over the real services. A tile whose service is missing on the machine is dim, and does not disappear.
 
 ## Dependencies
 
 - Qt6 >= 6.11 Core / Gui / Qml / Quick. This module is QML only. It builds no C++ library.
-- `phosphor-theme` (`Phosphor.Theme`) for the tokens, Motion and the state-layer opacities. `phosphor-shell-widgets`
-  (`Phosphor.Widgets`) for the slider and the ripple. In-tree builds link their QML plugins automatically.
+- Phosphor.Design of phosphor-components for the tiles, the sliders, the icons, the colors and the motion.
+- `phosphor-theme` (`Phosphor.Theme`) for the appearance settings. `phosphor-shell-widgets` (`Phosphor.Widgets`) for
+  the surface. In-tree builds link their QML plugins automatically.
 - No service dependency. The tiles bind the `Phosphor.Service.*` types that their host registered, so this module
   never links them.

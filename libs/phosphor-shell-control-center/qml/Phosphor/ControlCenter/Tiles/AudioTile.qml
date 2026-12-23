@@ -3,8 +3,8 @@
 // Phosphor.ControlCenter.AudioTile, the default-sink volume slider.
 //
 // Binds to the process-global PipeWireHost singleton and drives the
-// default sink's linear amplitude. Tapping the glyph toggles mute; the
-// chevron opens a device picker (the detail view).
+// default sink's linear amplitude. The details button opens the sound page,
+// which has the mute button and the devices.
 //
 // PipeWire echoes a volume write back through propsChanged, so the handle
 // follows what the server actually applied rather than where the pointer
@@ -39,43 +39,26 @@ SliderTile {
         connection: PipeWireHost.connection
     }
 
-    iconName: {
-        if (root.muted || root.value === 0)
-            return "audio-volume-muted";
-        if (root.value < 34)
-            return "audio-volume-low";
-        return root.value < 67 ? "audio-volume-medium" : "audio-volume-high";
-    }
+    iconName: (root.node?.muted ?? false) || root.value === 0 ? "volumeMute" : root.value < 50 ? "volumeLow" : "volume"
     label: qsTr("Volume")
     // Drills into the bar's audio panel, the same surface the audio
     // chip opens, instead of a second view of the same service.
     detailPanelId: "audio"
-    deviceName: root.node ? root.node.description : ""
+    detailLabel: qsTr("Sound")
+    // The sound page has the mute button and the devices.
+    readout: root.node?.muted ? qsTr("Muted") : ""
     from: 0
     to: 100
     value: Math.round(root._amplitude * 100)
-    muted: root.node ? root.node.muted : false
-    // This tile's icon really is a mute button, so it is announced and
-    // reachable as one. Brightness leaves this false.
-    hasIconAction: true
     // Gate on a RESOLVED sink, not merely a live PipeWire connection: with
     // no sink there is nothing to drive, and a slider sitting at zero would
     // be a false readout rather than an absent one.
     available: root.node !== null
-    // No detailContent yet, so no chevron: hasDetail derives from whether
-    // there is something to show. Give this tile a `detailContent`
-    // Component (and a `detailTitle`) and the affordance returns.
-
     onMoved: v => {
         if (!root.node)
             return;
         // Clamp to the linear-amplitude mixer range; PwNode forwards the
         // value verbatim, so the UI owns the clamp.
         root.node.setVolume(Math.max(0, Math.min(1, v / 100)));
-    }
-
-    onIconActivated: {
-        if (root.node)
-            root.node.setMuted(!root.node.muted);
     }
 }
