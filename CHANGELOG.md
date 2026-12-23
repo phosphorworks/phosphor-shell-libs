@@ -241,7 +241,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   and a track has no chip. `ToastDrawerCard` shows more of the text of a
   notification that has buttons, up to 280 characters.
 - phosphor-shell-notifications: the height of `NotificationCenter` follows its content, up to `maximumHeight`.
-- phosphor-shell-polkit: `PolkitPrompt` is 380 px wide. The command is behind the details button.
+- phosphor-shell-polkit: `PolkitPrompt` is 380 px wide. The command is behind the details button. The dialog has no empty
+  line, a request that takes no answer has one line in place of the field, and a correct password shows only a check.
 - phosphor-theme: `lockLayout` is `centered` by default.
 - **Breaking:** phosphor-shell-lock: `LockScreen.spectrum` is gone, because the lock screen has no visualizer.
 - **Breaking:** phosphor-shell-dashboard: `Cheatsheet.workspaceName` is gone, because the card that showed it is gone.

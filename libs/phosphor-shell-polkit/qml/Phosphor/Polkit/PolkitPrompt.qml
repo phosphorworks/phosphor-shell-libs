@@ -29,6 +29,8 @@ FocusScope {
     readonly property bool busy: current && agent.busy
     readonly property bool canRetry: current && agent.canRetry
     readonly property bool success: phase === "success"
+    // The request takes no answer now, so a line takes the place of the field.
+    readonly property bool stopped: !inputReady && (phase === "unavailable" || phase === "failed")
     readonly property bool hasError: errorText !== "" && !errorDismissed
     readonly property real contentPadding: Design.Metrics.padCard
     readonly property color errorColor: Design.Theme.danger
@@ -51,13 +53,13 @@ FocusScope {
         if (agent && agent.info !== "")
             return agent.info;
         if (phase === "unavailable")
-            return qsTr("Authentication is unavailable. Try again or cancel this request.");
+            return qsTr("The authentication service does not answer");
         if (phase === "failed")
             return qsTr("Authentication failed.");
         return "";
     }
     implicitWidth: 380
-    implicitHeight: content.implicitHeight + footer.implicitHeight
+    implicitHeight: success ? successMark.height + 2 * Design.Metrics.space32 : content.implicitHeight + footer.implicitHeight
     Accessible.role: Accessible.Dialog
     Accessible.name: qsTr("Authentication required")
     Accessible.description: message
@@ -104,6 +106,11 @@ FocusScope {
     }
     onInputReadyChanged: if (inputReady)
         Qt.callLater(focusInput)
+    // The field and the buttons can go, and the keys must stay in the dialog.
+    onStoppedChanged: if (stopped)
+        Qt.callLater(focusInput)
+    onSuccessChanged: if (success)
+        successMark.forceActiveFocus()
     Keys.onEscapePressed: cancel()
     Component.onCompleted: Qt.callLater(focusInput)
     Component.onDestruction: passwordField.clear()
@@ -189,7 +196,7 @@ FocusScope {
             width: Math.max(0, content.width - 2 * root.contentPadding)
             spacing: Design.Metrics.gapLoose
             // The check takes the place of the form.
-            opacity: root.success ? 0 : 1
+            visible: !root.success
             RowLayout {
                 Layout.fillWidth: true
                 spacing: Design.Metrics.gapLoose
@@ -290,6 +297,7 @@ FocusScope {
                 }
             }
             RowLayout {
+                visible: !root.stopped
                 Layout.fillWidth: true
                 spacing: Design.Metrics.gap
                 Design.Avatar {
@@ -371,22 +379,32 @@ FocusScope {
                     onEdited: root.errorDismissed = true
                 }
             }
-            // The line keeps its height, so nothing moves when an error shows.
-            AuthText {
-                objectName: "polkitMessage"
-                text: root.statusText
-                color: root.hasError || root.phase === "unavailable" || root.phase === "failed" ? root.errorColor : Design.Theme.muted
-                lineHeightMode: Text.FixedHeight
-                lineHeight: Math.round(Design.Metrics.lineLabel * Appearance.textScale)
+            RowLayout {
+                visible: root.statusText !== ""
                 Layout.fillWidth: true
-                Layout.minimumHeight: 2 * lineHeight
-                Accessible.role: Accessible.StaticText
+                spacing: Design.Metrics.gap
+                Design.Icon {
+                    objectName: "polkitLock"
+                    visible: root.stopped
+                    Layout.alignment: Qt.AlignTop
+                    name: "lock"
+                    color: Design.Theme.warning
+                }
+                AuthText {
+                    objectName: "polkitMessage"
+                    text: root.statusText
+                    size: root.stopped ? Design.Metrics.textBody : Design.Metrics.textLabel
+                    color: root.stopped ? Design.Theme.text : root.hasError ? root.errorColor : Design.Theme.muted
+                    Layout.fillWidth: true
+                    Accessible.role: Accessible.StaticText
+                }
             }
         }
     }
     Rectangle {
+        id: successMark
         objectName: "polkitSuccess"
-        anchors.centerIn: content
+        anchors.centerIn: parent
         visible: root.success
         width: 44
         height: 44
@@ -402,6 +420,7 @@ FocusScope {
     }
     Item {
         id: footer
+        visible: !root.success
         anchors.bottom: parent.bottom
         width: parent.width
         implicitHeight: actions.implicitHeight + root.contentPadding
@@ -437,7 +456,7 @@ FocusScope {
             PolkitAction {
                 id: cancelButton
                 objectName: "polkitCancel"
-                text: root.success ? qsTr("Close") : qsTr("Cancel")
+                text: root.phase === "failed" ? qsTr("Close") : qsTr("Cancel")
                 Layout.minimumWidth: 0
                 onClicked: root.cancel()
                 KeyNavigation.tab: submitButton.enabled ? submitButton : root.firstControl
@@ -447,7 +466,7 @@ FocusScope {
                 id: submitButton
                 objectName: "polkitSubmit"
                 primary: true
-                visible: !root.success
+                visible: !root.stopped || root.canRetry
                 text: root.canRetry ? qsTr("Try again") : qsTr("Authenticate")
                 Layout.minimumWidth: 0
                 enabled: root.canRetry || (root.inputReady && passwordField.text.length > 0)
