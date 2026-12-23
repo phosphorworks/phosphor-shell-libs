@@ -159,7 +159,7 @@ Item {
             verify(!!sync, "Object exists");
             verify(AppearanceStore.applyPreset(data.preset));
             const sheet = scene();
-            verify(!child(sheet, "shortcutGround").shadowed);
+            compare(child(sheet, "shortcutGround").shadowed, false);
             const shade = child(sheet, "shortcutShade");
             tryCompare(shade, "color", data.shade);
             compare(shade.color, Design.Theme.shade);
