@@ -131,30 +131,70 @@ Column {
         }
     }
 
-    // One meter for each thread of the processor.
+    // One meter for each thread of the processor. A meter of many threads is
+    // too short to show a low load, so those are one row of bars that stand.
     Grid {
         id: threads
 
         readonly property var list: root.metric === "cpu" ? StatsModel.cpu.threads || [] : []
+        readonly property bool bars: list.length > 8
+        // More than 32 bars in a row are too thin, so there are more rows.
+        readonly property int barRows: Math.ceil(list.length / 32)
 
         objectName: "statsThreads"
         width: parent.width
-        columns: Math.min(list.length > 16 ? 8 : 4, Math.max(1, list.length))
-        spacing: Design.Metrics.space8
+        columns: Math.max(1, bars ? Math.ceil(list.length / barRows) : Math.min(4, list.length))
+        spacing: !bars ? Design.Metrics.space8 : columns > 16 ? Design.Metrics.space2 : Design.Metrics.space4
         visible: list.length > 0
 
         Repeater {
             model: threads.list.length
 
-            Design.Meter {
+            Item {
+                id: cell
+
                 required property int index
                 readonly property var thread: threads.list[index]
+                readonly property real load: Math.min(1, Math.max(0, StatsModel.number(thread?.usage) / 100))
+                readonly property color color: StatsModel.isUsageAlert(StatsModel.number(thread?.usage)) ? Design.Theme.danger : Design.Theme.accent
 
                 width: (threads.width - (threads.columns - 1) * threads.spacing) / threads.columns
-                value: StatsModel.number(thread?.usage) / 100
-                color: StatsModel.isUsageAlert(StatsModel.number(thread?.usage)) ? Design.Theme.danger : Design.Theme.accent
+                height: threads.bars ? Design.Metrics.space32 : meter.implicitHeight
                 Accessible.role: Accessible.StaticText
                 Accessible.name: qsTr("Thread %1, %2").arg((thread?.id ?? index) + 1).arg(StatsModel.percent(thread?.usage))
+
+                Design.Meter {
+                    id: meter
+
+                    visible: !threads.bars
+                    width: parent.width
+                    value: cell.load
+                    color: cell.color
+                }
+                Rectangle {
+                    visible: threads.bars
+                    anchors.fill: parent
+                    radius: Design.Metrics.space2
+                    color: Design.Theme.track
+
+                    Rectangle {
+                        objectName: "statsThreadLoad"
+                        anchors.bottom: parent.bottom
+                        width: parent.width
+                        // The lowest load is a line that you can see.
+                        height: Math.max(Design.Metrics.space2, cell.load * parent.height)
+                        radius: Math.min(parent.radius, height / 2)
+                        color: cell.color
+                        visible: cell.load > 0
+
+                        Behavior on height {
+                            Design.FlowSpring {}
+                        }
+                        Behavior on color {
+                            Design.Tint {}
+                        }
+                    }
+                }
             }
         }
     }

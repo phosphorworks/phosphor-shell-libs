@@ -200,6 +200,36 @@ TestCase {
         compare(item.page, "overview");
     }
 
+    function test_the_threads_read_well_for_each_processor() {
+        for (const [count, columns] of [[4, 4], [8, 4], [16, 16], [24, 24], [32, 32], [64, 32], [96, 32]]) {
+            const item = panel({
+                cpu: {
+                    usage: 5,
+                    threads: Array.from({
+                        length: count
+                    }, (_, id) => ({
+                                id,
+                                usage: id === 1 ? 50 : 3
+                            }))
+                }
+            });
+            findChild(item, "statsRow-cpu").control.clicked();
+            const grid = findChild(item, "statsThreads");
+            compare(grid.columns, columns, count + " threads");
+            const cells = FocusChecks.itemsUnder(grid, node => node.thread !== undefined);
+            compare(cells.length, count);
+            verify(cells[0].width >= 5, count + " threads");
+            verify(cells[count - 1].x + cells[count - 1].width <= grid.width + 0.5, count + " threads");
+            if (count > 8) {
+                // A bar stands, so a half load is half of its height and a low load is a thin line.
+                const half = findChild(cells[1], "statsThreadLoad");
+                tryVerify(() => Math.abs(half.height - cells[1].height / 2) < 0.5);
+                verify(findChild(cells[0], "statsThreadLoad").height < 4);
+            }
+            item.destroy();
+        }
+    }
+
     // The range, the pause and the network settings are in the open row.
     function test_the_open_row_keeps_the_controls() {
         const item = panel();

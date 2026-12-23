@@ -393,6 +393,26 @@ Item {
                 return earlier !== null && earlier.activeFocus;
             }, 5000, "the other button has the focus");
             compare(control(item, "statusLater-wifi").enabled, false);
+            // A step up keeps the focus on the button for a step up.
+            const earlier = control(item, "statusEarlier-wifi");
+            keyClick(Qt.Key_Space);
+            compare(service.lastArguments, ["wifi", -1]);
+            tryVerify(() => {
+                const again = findChild(item, "statusEarlier-wifi");
+                return again !== null && again !== earlier && again.activeFocus;
+            }, 5000, "the next press moves it again");
+        }
+        function test_theFirstStepFocusesTheOtherButton() {
+            const item = panel("settings");
+            service.moveIcon("wifi", 1);
+            control(item, "statusEarlier-wifi").forceActiveFocus();
+            keyClick(Qt.Key_Space);
+            compare(service.icons[0].id, "wifi");
+            tryVerify(() => {
+                const later = findChild(item, "statusLater-wifi");
+                return later !== null && later.activeFocus;
+            }, 5000, "the other button has the focus");
+            compare(control(item, "statusEarlier-wifi").enabled, false);
         }
         function test_settingsSaveErrorRemainsVisibleUntilServiceRecovery() {
             const item = panel("settings");
