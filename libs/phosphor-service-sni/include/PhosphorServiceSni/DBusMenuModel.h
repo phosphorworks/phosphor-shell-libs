@@ -49,6 +49,7 @@ public:
         ToggleStateRole, ///< 0 = off, 1 = on, -1 = indeterminate
         ChildrenDisplayRole, ///< "submenu" if this entry has children, else empty
         ShortcutRole,
+        IconIsMaskRole, ///< true when the icon has one neutral color, so the host draws it in its text color
     };
     Q_ENUM(Roles)
 

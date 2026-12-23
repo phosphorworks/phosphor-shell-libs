@@ -287,7 +287,7 @@ void TestSniStore::dbusMenuStoreParsingAndInPlacePatches()
     // Seed an icon cache on row 0 and verify same-shape replace preserves it when icon props are unchanged.
     QImage dummy(4, 4, QImage::Format_ARGB32);
     dummy.fill(Qt::red);
-    store.setIconCacheAt(0, dummy, QStringLiteral("data:image/png;base64,AAA"));
+    store.setIconCacheAt(0, dummy, QStringLiteral("data:image/png;base64,AAA"), true);
     QVERIFY(store.coldAt(0)->iconCacheValid);
 
     rows[0].properties.insert(QStringLiteral("label"), QStringLiteral("_Open Recent"));
@@ -295,6 +295,7 @@ void TestSniStore::dbusMenuStoreParsingAndInPlacePatches()
     QCOMPARE(store.coldAt(0)->label, QStringLiteral("Open Recent"));
     QVERIFY(store.coldAt(0)->iconCacheValid);
     QCOMPARE(store.coldAt(0)->cachedIconUrl, QStringLiteral("data:image/png;base64,AAA"));
+    QVERIFY(store.coldAt(0)->cachedIconIsMask);
 
     // Property patch updates only touched fields and invalidates icon cache when icon-name changes.
     const DBusMenuRowPatchResult patch = store.applyPropertyUpdate(

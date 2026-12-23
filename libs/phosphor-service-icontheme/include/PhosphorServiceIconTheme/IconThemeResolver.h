@@ -61,6 +61,12 @@ public:
     /// the pixmap closest to `size` from the list and converts.
     [[nodiscard]] static QImage decodePixmaps(const QList<QPair<QSize, QByteArray>>& pixmaps, int size);
 
+    /// True when all visible pixels of `image` have one neutral color, such
+    /// as the white or the dark gray of a symbolic icon. A host can draw such
+    /// an image as a mask in its own text color. An icon that has a color or
+    /// more than one shade of gray is no mask.
+    [[nodiscard]] static bool isMask(const QImage& image);
+
 Q_SIGNALS:
     void themeChanged();
 
