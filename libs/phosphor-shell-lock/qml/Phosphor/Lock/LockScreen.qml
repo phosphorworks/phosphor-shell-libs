@@ -102,7 +102,7 @@ FocusScope {
                 objectName: "lockClock"
                 now: root.now
                 centered: root.centered
-                timeSize: root.height < 560 ? 56 : Design.Metrics.textDisplay
+                timeSize: root.height < 420 ? 56 : Design.Metrics.textDisplay
                 width: root.centered ? Math.min(600, root.width - 2 * root.edgeInset) : Math.min(600, root.width * 0.42)
                 x: root.centered ? (root.width - width) / 2 : root.width * 0.12
                 y: Math.max(Design.Metrics.space24, root.centered ? root.height / 2 - height - Design.Metrics.space16 : (root.height - height) / 2)

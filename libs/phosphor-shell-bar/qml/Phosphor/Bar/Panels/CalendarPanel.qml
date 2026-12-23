@@ -138,7 +138,7 @@ FocusScope {
             }
             Row {
                 Layout.fillWidth: true
-                Layout.topMargin: Design.Metrics.space4
+                Layout.topMargin: Design.Metrics.gap
                 // The spacing of the days, so each name sits over its column.
                 spacing: Design.Metrics.focusOffset
                 Repeater {
@@ -159,6 +159,7 @@ FocusScope {
             }
             Grid {
                 Layout.fillWidth: true
+                Layout.topMargin: Design.Metrics.space2
                 columns: 7
                 // The ring of a day reaches 4 px out: the next day starts
                 // after it.

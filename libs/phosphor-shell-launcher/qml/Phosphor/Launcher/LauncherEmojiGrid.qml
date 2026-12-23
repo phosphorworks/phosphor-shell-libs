@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 
@@ -414,8 +415,8 @@ Item {
 
                     Layout.preferredWidth: 40
                     Layout.preferredHeight: 40
-                    radius: Math.min(8, Appearance.radius * 0.5)
-                    color: Appearance.recess
+                    radius: Design.Metrics.radiusControl
+                    color: Design.Theme.field
 
                     Text {
                         anchors.centerIn: parent
@@ -516,7 +517,7 @@ Item {
                     visible: !root.copied && !root.selectedSupportsSkinTone
                     spacing: 4
 
-                    Keycap {
+                    Design.Keycap {
                         anchors.verticalCenter: parent.verticalCenter
                         text: "↵"
                     }
@@ -605,12 +606,12 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 4
 
-                        Keycap {
+                        Design.Keycap {
                             anchors.verticalCenter: parent.verticalCenter
                             text: qsTr("Alt")
                         }
 
-                        Keycap {
+                        Design.Keycap {
                             anchors.verticalCenter: parent.verticalCenter
                             text: "T"
                         }
@@ -628,7 +629,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 4
 
-                        Keycap {
+                        Design.Keycap {
                             anchors.verticalCenter: parent.verticalCenter
                             text: "↵"
                         }

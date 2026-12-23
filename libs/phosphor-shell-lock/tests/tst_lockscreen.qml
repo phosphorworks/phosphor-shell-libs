@@ -195,6 +195,20 @@ TestCase {
         }, 1000, "the field fits above the power button");
     }
 
+    // The clock keeps its size on a short output that has the room.
+    function test_aShortOutputKeepsTheLargeClock() {
+        const s = makeScene();
+        AppearanceStore.setValue("lockLayout", "centered");
+        s.screen.width = 760;
+        s.screen.height = 470;
+        waitForRendering(s.screen);
+        const clock = findChild(s.screen, "lockClock");
+        const card = findChild(s.screen, "lockCard");
+        compare(clock.timeSize, Design.Metrics.textDisplay);
+        verify(clock.mapToItem(s.screen, 0, 0).y >= 0);
+        verify(card.mapToItem(s.screen, 0, card.height).y <= findChild(s.screen, "lockPower").mapToItem(s.screen, 0, 0).y);
+    }
+
     function test_sharedPasswordAcrossOutputsAndLongInput() {
         const s = makeScene();
         const second = createTemporaryObject(screenComponent, testCase, {

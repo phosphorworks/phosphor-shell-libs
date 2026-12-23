@@ -422,6 +422,14 @@ Item {
             s.keyboard.capsLock = false;
             compare(caps.visible, false);
         }
+        // The buttons have the same distance from the field as the other rows.
+        function test_theRowsHaveOneDistance() {
+            const s = scene();
+            waitForRendering(s.item);
+            const field = child(s.item, "polkitField").parent;
+            const cancel = child(s.item, "polkitCancel");
+            fuzzyCompare(cancel.mapToItem(s.item, 0, 0).y - field.mapToItem(s.item, 0, field.height).y, Design.Metrics.gapLoose, 1);
+        }
         // Only an error or an answer of the module adds a line.
         function test_theDialogHasNoEmptyLine() {
             const s = scene();
