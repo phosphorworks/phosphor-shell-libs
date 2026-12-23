@@ -14,6 +14,7 @@
 // of the screen, and neither shows up in a diff.
 
 import QtQuick
+import QtQuick.Controls
 import QtTest
 import Phosphor.Bar
 import Phosphor.Theme
@@ -61,6 +62,22 @@ TestCase {
         }
     }
 
+    Component {
+        id: shortFrameComponent
+
+        PanelFrame {
+            title: "Short"
+            panelWidth: 300
+            maxBodyHeight: 100
+
+            Rectangle {
+                width: parent.width
+                implicitHeight: 40.4
+                height: implicitHeight
+            }
+        }
+    }
+
     function test_a_frame_has_a_width_of_its_own() {
         const frame = createTemporaryObject(plainFrameComponent, testCase);
         verify(frame.implicitWidth > 200, "the frame is " + frame.implicitWidth + " wide");
@@ -91,5 +108,21 @@ TestCase {
         // off the bottom of the output, where its own scrollbar cannot be
         // reached either.
         verify(frame.implicitHeight < 400);
+    }
+
+    // A bar with an own handle does not hide by itself, so it was beside a
+    // body that fits.
+    function test_theScrollBarShowsOnlyForATallBody() {
+        const bar = frame => findChild(frame, "panelScrollBar");
+        // A body that fits has a part of a pixel, and the frame has whole pixels.
+        const short = createTemporaryObject(shortFrameComponent, testCase);
+        short.height = Qt.binding(() => Math.floor(short.implicitHeight));
+        verify(!!bar(short), "Object exists");
+        // The test case is not visible, so the policy has the answer.
+        tryCompare(bar(short), "policy", ScrollBar.AlwaysOff);
+        const tall = createTemporaryObject(tallFrameComponent, testCase, {
+            "height": 160
+        });
+        tryCompare(bar(tall), "policy", ScrollBar.AlwaysOn);
     }
 }
