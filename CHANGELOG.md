@@ -320,6 +320,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   starts libddcutil too early, so the monitors appear once it has the access.
 - phosphor-shell: `SystemStats` waits 500 ms at most for a sample in progress when it goes away. Before, a driver that
   hung stopped the shell at its end and at each reload.
+- phosphor-service-pipewire: `PwNode.volumeLevel` and `setVolumeLevel()` are the volume on the scale of `wpctl`. The
+  sliders, the bar and the control center use them. They showed the linear amplitude, so 52 % was 14 %.
 - phosphor-service-pipewire: a virtual microphone (`Audio/Source/Virtual`, for example a noise filter) is in the list
   of the inputs.
 - phosphor-shell-bar: a connected device on the battery page has the icon of its kind, not a battery.

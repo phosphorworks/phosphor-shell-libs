@@ -35,9 +35,9 @@ struct NodeAccess;
 ///   param-changed event.
 ///
 /// Volumes are linear amplitudes per channel (PipeWire's storage
-/// format). Consumers that want cubic / perceptual mapping for a UI
-/// slider should run them through a `Mixer.Curve` helper (added in a
-/// later milestone) — round-trips through the lib stay lossless.
+/// format). A slider or a percent for the user must not show them:
+/// use `volumeLevel` and `setVolumeLevel`, the cubic scale of wpctl and
+/// of the other mixers. An amplitude of 0.14 is a level of 0.52.
 ///
 /// Post-removal slot behavior: once the underlying daemon-side
 /// `pw_node` has been removed (between the daemon's `global_remove`
@@ -66,6 +66,7 @@ class PHOSPHORSERVICEPIPEWIRE_EXPORT PwNode : public QObject
     Q_PROPERTY(QString mediaClass READ mediaClass CONSTANT)
     Q_PROPERTY(quint32 channelCount READ channelCount NOTIFY propsChanged)
     Q_PROPERTY(QList<qreal> volumes READ volumes NOTIFY propsChanged)
+    Q_PROPERTY(qreal volumeLevel READ volumeLevel NOTIFY propsChanged)
     Q_PROPERTY(bool muted READ muted NOTIFY propsChanged)
 
 public:
@@ -88,6 +89,9 @@ public:
     void applyTarget(const QString& target, bool present);
     [[nodiscard]] quint32 channelCount() const;
     [[nodiscard]] QList<qreal> volumes() const;
+    /// The volume of the first channel as a user sees it: the cube root of
+    /// its amplitude. 0 when the node has no volume, and above 1 for a boost.
+    [[nodiscard]] qreal volumeLevel() const;
     [[nodiscard]] bool muted() const;
     /// @internal C++ callers only; not bindable from QML
     /// (`QHash<QString, QString>` has no QML metatype, and the accessor
@@ -141,6 +145,9 @@ public Q_SLOTS:
     /// clamp to `[0.0, expected upper bound]` at the UI layer before
     /// invoking; the slot forwards `value` to the daemon verbatim.
     void setVolume(qreal value);
+    /// Set every channel to `level` on the scale of `volumeLevel`. A level
+    /// that is negative or not a number is 0. The caller limits a boost.
+    void setVolumeLevel(qreal level);
     /// Per-channel write. Forwards verbatim to
     /// `PipeWireConnection::writeVolumes`. PipeWire clamps the array
     /// to `SPA_AUDIO_MAX_CHANNELS` and ignores entries beyond

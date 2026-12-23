@@ -15,7 +15,7 @@ Item {
     property string icon: "volume"
     property string mutedIcon: "volumeMute"
     default property alias buttons: trailing.data
-    readonly property real volume: node && node.volumes.length ? Math.max(0, Math.min(1, node.volumes[0])) : 0
+    readonly property real volume: node ? Math.max(0, Math.min(1, node.volumeLevel)) : 0
     readonly property bool muted: node ? node.muted : false
 
     width: parent ? parent.width : 0
@@ -36,7 +36,7 @@ Item {
         enabled: root.node !== null && root.node.volumes.length > 0
         Accessible.name: root.name
         Accessible.description: qsTr("%1%").arg(Math.round(root.volume * 100))
-        onMoved: root.node.setVolume(Math.max(0, Math.min(1, value)))
+        onMoved: root.node.setVolumeLevel(Math.max(0, Math.min(1, value)))
     }
 
     Row {

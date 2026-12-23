@@ -60,7 +60,7 @@ BarWidget {
     // rest of the session.
     readonly property PwNode node: PipeWireHost.defaultSink ? PipeWireHost.defaultSink : sinks.firstNode
 
-    readonly property int volumePercent: root.node && root.node.volumes.length > 0 ? Math.round(root.node.volumes[0] * 100) : 0
+    readonly property int volumePercent: root.node ? Math.round(root.node.volumeLevel * 100) : 0
     readonly property bool muted: root.node ? root.node.muted : false
 
     // Kept solely to back the first-sink fallback above. The default-sink
@@ -79,10 +79,8 @@ BarWidget {
     function _adjust(steps) {
         if (!root.node)
             return;
-        const cur = root.node.volumes.length > 0 ? root.node.volumes[0] : 0;
-        // Clamp to the linear-amplitude mixer range; PwNode forwards the
-        // value verbatim, so the UI owns the clamp.
-        root.node.setVolume(Math.max(0, Math.min(1, cur + steps * 0.05)));
+        // PwNode takes a boost above 1, so the UI owns the clamp.
+        root.node.setVolumeLevel(Math.max(0, Math.min(1, root.node.volumeLevel + steps * 0.05)));
     }
 
     // The percentage is no longer drawn, so assistive tech is now the only

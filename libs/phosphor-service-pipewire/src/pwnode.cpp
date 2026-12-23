@@ -10,6 +10,7 @@
 
 #include <QPointer>
 
+#include <cmath>
 #include <optional>
 #include <utility>
 
@@ -225,6 +226,16 @@ QList<qreal> PwNode::volumes() const
     return cold ? cold->volumes : QList<qreal>{};
 }
 
+qreal PwNode::volumeLevel() const
+{
+    const PwNodeCold* cold = d->liveCold();
+    if (!cold || cold->volumes.isEmpty()) {
+        return 0.0;
+    }
+    const qreal amplitude = cold->volumes.constFirst();
+    return std::isfinite(amplitude) && amplitude > 0.0 ? std::cbrt(amplitude) : 0.0;
+}
+
 bool PwNode::muted() const
 {
     const PwNodeHot* hot = d->liveHot();
@@ -271,6 +282,12 @@ void PwNode::setVolume(qreal value)
         values.append(value);
     }
     conn->writeVolumes(d->id, values);
+}
+
+void PwNode::setVolumeLevel(qreal level)
+{
+    const qreal bounded = std::isfinite(level) && level > 0.0 ? level : 0.0;
+    setVolume(bounded * bounded * bounded);
 }
 
 void PwNode::setVolumes(const QList<qreal>& values)

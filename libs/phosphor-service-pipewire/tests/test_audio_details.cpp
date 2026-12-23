@@ -132,6 +132,14 @@ private Q_SLOTS:
         QTRY_VERIFY(!sink->volumes().isEmpty());
         sink->setVolume(0.37);
         QTRY_VERIFY(qAbs(sink->volumes().first() - 0.37) < 0.001);
+        // The level is the scale that wpctl shows: an amplitude of 0.14 is 52 %.
+        sink->setVolume(0.14);
+        QTRY_COMPARE(qRound(sink->volumeLevel() * 100), 52);
+        sink->setVolumeLevel(0.5);
+        QTRY_VERIFY(qAbs(sink->volumes().first() - 0.125) < 0.001);
+        QCOMPARE(qRound(sink->volumeLevel() * 100), 50);
+        sink->setVolumeLevel(-1);
+        QTRY_COMPARE(sink->volumeLevel(), 0.0);
         sink->setMuted(true);
         QTRY_VERIFY(sink->muted());
         sink->setMuted(false);
