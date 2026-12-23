@@ -439,6 +439,18 @@ Item {
             compare(s.item.implicitHeight, plain, "a check adds no line");
             compare(s.agent.responses, ["answer"]);
         }
+        function test_aStoppedRequestKeepsTheChoiceOfTheAccount() {
+            const s = scene();
+            s.request.identities = ["unix-user:first", "unix-user:second"];
+            s.agent.inputReady = false;
+            s.agent.phase = "unavailable";
+            verify(!child(s.item, "polkitField").visible);
+            const identity = child(s.item, "polkitIdentity");
+            verify(identity.visible && identity.enabled);
+            identity.forceActiveFocus();
+            keyClick(Qt.Key_Down);
+            tryCompare(s.agent, "identitySelections", [1]);
+        }
         // With no service to answer to, one line takes the place of the field.
         function test_aStoppedRequestShowsNoField() {
             const s = scene();
