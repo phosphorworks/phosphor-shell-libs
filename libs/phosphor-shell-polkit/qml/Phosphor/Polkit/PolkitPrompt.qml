@@ -163,7 +163,7 @@ FocusScope {
         contentWidth: width
         contentHeight: body.implicitHeight
         topMargin: root.contentPadding
-        bottomMargin: Design.Metrics.space4
+        bottomMargin: Design.Metrics.gapLoose
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
@@ -250,7 +250,7 @@ FocusScope {
             Rectangle {
                 visible: root.resourceText !== ""
                 Layout.fillWidth: true
-                implicitHeight: resourceLabel.implicitHeight + 2 * Design.Metrics.space8
+                implicitHeight: Math.max(Design.Metrics.controlHeight + Design.Metrics.space4, resourceLabel.implicitHeight + 2 * Design.Metrics.space8)
                 color: Design.Theme.field
                 radius: Design.Metrics.radiusControl
                 AuthText {
@@ -261,6 +261,7 @@ FocusScope {
                     anchors.leftMargin: Design.Metrics.space12
                     anchors.rightMargin: Design.Metrics.space12
                     text: root.resourceText
+                    verticalAlignment: Text.AlignVCenter
                     font.family: Design.Metrics.fontMono
                     wrapMode: Text.WrapAnywhere
                 }
