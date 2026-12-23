@@ -422,27 +422,45 @@ Item {
             s.keyboard.capsLock = false;
             compare(caps.visible, false);
         }
-        function test_statusReservesSpaceForErrorsAndChecking() {
+        // Only an error or an answer of the module adds a line.
+        function test_theDialogHasNoEmptyLine() {
             const s = scene();
-            const details = child(s.item, "polkitDetails");
             const message = child(s.item, "polkitMessage");
-            const detailsY = details.mapToItem(s.item, 0, 0).y;
-            const cardHeight = s.item.height;
-            s.agent.lastError = qsTr("Authentication failed.\nPlease try again.");
-            tryCompare(message, "text", s.agent.lastError);
-            waitForRendering(s.item);
-            fuzzyCompare(details.mapToItem(s.item, 0, 0).y, detailsY, 1);
-            fuzzyCompare(s.item.height, cardHeight, 1);
+            const plain = s.item.implicitHeight;
+            verify(!message.visible);
+            s.agent.lastError = qsTr("Wrong password");
+            tryVerify(() => s.item.implicitHeight > plain);
+            verify(message.visible);
             s.agent.lastError = "";
-            s.agent.info = qsTr("Touch your security key to continue.");
-            compare(message.text, s.agent.info);
-            s.agent.info = "";
+            tryCompare(s.item, "implicitHeight", plain);
             s.item.password = "answer";
             s.item.submit();
             waitForRendering(s.item);
-            fuzzyCompare(details.mapToItem(s.item, 0, 0).y, detailsY, 1);
-            fuzzyCompare(s.item.height, cardHeight, 1);
+            compare(s.item.implicitHeight, plain, "a check adds no line");
             compare(s.agent.responses, ["answer"]);
+        }
+        // With no service to answer to, one line takes the place of the field.
+        function test_aStoppedRequestShowsNoField() {
+            const s = scene();
+            const field = child(s.item, "polkitField");
+            verify(field.visible);
+            verify(!child(s.item, "polkitLock").visible);
+            s.agent.inputReady = false;
+            s.agent.canRetry = true;
+            s.agent.phase = "unavailable";
+            verify(!field.visible);
+            verify(child(s.item, "polkitLock").visible);
+            compare(child(s.item, "polkitMessage").text, "The authentication service does not answer");
+            verify(child(s.item, "polkitSubmit").visible);
+            tryCompare(child(s.item, "polkitCancel"), "activeFocus", true);
+            s.agent.canRetry = false;
+            s.agent.phase = "failed";
+            verify(!child(s.item, "polkitSubmit").visible);
+            compare(child(s.item, "polkitCancel").text, "Close");
+            // A new question brings the field back.
+            s.agent.inputReady = true;
+            s.agent.phase = "prompt";
+            verify(field.visible);
         }
         // The spinner shows a check, and the dialog says only what the user needs.
         function test_theDialogSaysOnlyWhatTheUserNeeds() {
@@ -474,6 +492,9 @@ Item {
             s.agent.inputReady = false;
             verify(check.visible);
             verify(!child(s.item, "polkitSubmit").visible);
+            tryVerify(() => s.item.implicitHeight < 120);
+            keyClick(Qt.Key_Escape);
+            compare(s.agent.cancels, 1);
         }
         function test_surfaceUsesCenteredCardInsteadOfRequesterGeometry() {
             const s = scene(surfaceComponent);

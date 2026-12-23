@@ -140,7 +140,7 @@ Item {
             finish(name === "success", true);
         } else if (name === "unavailable") {
             phase = "unavailable";
-            lastError = qsTr("Authentication is unavailable. Try again or cancel this request.");
+            lastError = qsTr("The authentication service does not answer");
         } else if (name === "checking" || name === "starting") {
             phase = name;
         } else {
