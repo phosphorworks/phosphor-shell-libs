@@ -231,6 +231,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   host asked for before it went away still reaches the monitor.
 - phosphor-service-brightness: the second `BrightnessHost` of a process finds the external monitors. Before, its
   initialization of libddcutil failed, because the first host had done it already.
+- phosphor-service-brightness: an external monitor that connects later appears without a restart, and one that is gone
+  goes away with `BrightnessHost::deviceRemoved`. The worker searches again when the screens of the application change,
+  and when a new host opens after a change of the outputs. A process that has no access to the I2C devices yet no longer
+  starts libddcutil too early, so the monitors appear once it has the access.
 - phosphor-shell: `SystemStats` waits 500 ms at most for a sample in progress when it goes away. Before, a driver that
   hung stopped the shell at its end and at each reload.
 - phosphor-shell-picker: a scan of the library no longer saves its first picture as the wallpaper of a user who chose
