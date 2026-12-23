@@ -23,6 +23,8 @@ Item {
 
     readonly property bool _named: kind === "mic" || kind === "caps" || kind === "profile" || kind === "track"
     readonly property bool _wide: kind === "profile" || kind === "track"
+    // The sound is off: the display is quiet, as the meter is empty.
+    readonly property bool _muted: _iconName === "volumeMute"
     readonly property real _fraction: Math.max(0, Math.min(1, value / 100))
     readonly property string _iconName: {
         switch (kind) {
@@ -53,7 +55,9 @@ Item {
             return active ? Design.Theme.accent : Design.Theme.muted;
         if (kind === "profile")
             return profile === "power-saver" ? Design.Theme.success : Design.Theme.accent;
-        return kind === "track" ? Design.Theme.accent : Design.Theme.text;
+        if (kind === "track")
+            return Design.Theme.accent;
+        return _muted ? Design.Theme.muted : Design.Theme.text;
     }
 
     width: _wide ? 280 : 240
@@ -136,8 +140,9 @@ Item {
             visible: !root._named
             width: 28
             horizontalAlignment: Text.AlignRight
+            objectName: "osdNumber"
             text: Math.round(root._fraction * 100)
-            color: Design.Theme.text
+            color: root._muted ? Design.Theme.muted : Design.Theme.text
             font.family: Design.Metrics.fontMono
             font.pixelSize: Design.Metrics.textLabel
             font.weight: Design.Metrics.weightBody

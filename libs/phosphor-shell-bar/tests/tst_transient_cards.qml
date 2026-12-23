@@ -6,6 +6,7 @@
 import QtQuick
 import QtTest
 import Phosphor.Bar
+import Phosphor.Design as Design
 
 TestCase {
     id: testCase
@@ -351,6 +352,25 @@ TestCase {
         const off = String(findChild(item, "osdIcon").color);
         item.active = true;
         verify(String(findChild(item, "osdIcon").color) !== off);
+    }
+
+    // Only the volume has a mute state. A brightness of 0 is a level.
+    function test_a_muted_volume_has_the_muted_color() {
+        verify(!Qt.colorEqual(Design.Theme.muted, Design.Theme.text), "the two colors differ");
+        const item = createTemporaryObject(osdComponent, testCase, {
+            "kind": "volume",
+            "value": 40
+        });
+        const icon = findChild(item, "osdIcon");
+        const number = findChild(item, "osdNumber");
+        verify(Qt.colorEqual(icon.color, Design.Theme.text));
+        verify(Qt.colorEqual(number.color, Design.Theme.text));
+        item.value = 0;
+        verify(Qt.colorEqual(icon.color, Design.Theme.muted), "the icon of a muted volume");
+        verify(Qt.colorEqual(number.color, Design.Theme.muted), "the number of a muted volume");
+        item.kind = "brightness";
+        verify(Qt.colorEqual(icon.color, Design.Theme.text), "the icon of the lowest brightness");
+        verify(Qt.colorEqual(number.color, Design.Theme.text), "the number of the lowest brightness");
     }
 
     function test_a_card_with_buttons_shows_the_full_text() {

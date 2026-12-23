@@ -588,7 +588,7 @@ ApplicationWindow {
                 // ── Surfaces ─────────────────────────────────────────
                 SectionBlock {
                     title: qsTr("ShellSurface")
-                    subtitle: qsTr("Glass and solid shell containers with optional accent rails, shadows, and bar geometry.")
+                    subtitle: qsTr("The ground of a shell surface, in glass or solid, with an optional shadow.")
 
                     Flow {
                         Layout.fillWidth: true
@@ -601,35 +601,6 @@ ApplicationWindow {
                             Text {
                                 anchors.centerIn: parent
                                 text: qsTr("Default surface")
-                                color: Appearance.text
-                                font.family: Tokens.font_family_ui
-                                font.pixelSize: Tokens.font_size_body_s
-                            }
-                        }
-
-                        ShellSurface {
-                            width: 210
-                            height: 92
-                            accented: true
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: qsTr("Accented surface")
-                                color: Appearance.text
-                                font.family: Tokens.font_family_ui
-                                font.pixelSize: Tokens.font_size_body_s
-                            }
-                        }
-
-                        ShellSurface {
-                            width: 210
-                            height: 92
-                            barSurface: true
-                            accented: true
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: qsTr("Bar surface")
                                 color: Appearance.text
                                 font.family: Tokens.font_family_ui
                                 font.pixelSize: Tokens.font_size_body_s

@@ -29,7 +29,6 @@ Item {
         id: surface
         property bool shaderAnchor: true
         anchors.fill: parent
-        accented: true
         border.color: root.notification.urgency === 2 ? Qt.alpha(Appearance.danger, 0.45) : Appearance.outline
     }
     NotificationCard {

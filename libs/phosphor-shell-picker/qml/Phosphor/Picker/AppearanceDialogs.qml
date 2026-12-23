@@ -52,9 +52,7 @@ Basic.Popup {
                 root.close();
         }
     }
-    background: ShellSurface {
-        accented: true
-    }
+    background: ShellSurface {}
     Basic.Overlay.modal: Rectangle {
         objectName: "appearanceShade"
         color: Design.Theme.shade
