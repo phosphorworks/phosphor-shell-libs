@@ -32,6 +32,13 @@ FocusScope {
     implicitWidth: 200
     implicitHeight: column.implicitHeight
 
+    // True while the keyboard drives the menu. The selected row has the focus and its fill only then.
+    // A host sets it to false when a pointer opens the menu. The first key then shows the selection.
+    property bool keyboard: true
+    // The row that the keyboard is on. It is one value, so that the focus of a row does not change for a moment
+    // when Tab sets the selection and then the keyboard.
+    readonly property string _litId: root.keyboard ? root.selectedId : ""
+
     // Id of the selected action and the id awaiting its second press.
     property string selectedId: "lock"
     property string armed: ""
@@ -173,6 +180,12 @@ FocusScope {
     }
 
     focus: true
+    // A menu that loses the keyboard, for example because it closes, does not keep an armed row.
+    onActiveFocusChanged: {
+        if (!root.activeFocus)
+            root.resetArming();
+    }
+
     Keys.onPressed: event => {
         if (event.isAutoRepeat)
             return;
@@ -184,6 +197,13 @@ FocusScope {
             event.accepted = true;
             return;
         }
+        if (!root.keyboard && root.armed === "" && [Qt.Key_Up, Qt.Key_Down, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)) {
+            root.keyboard = true;
+            event.accepted = true;
+            return;
+        }
+        if (root.armed !== "")
+            root.keyboard = true;
         if (event.key === Qt.Key_Up) {
             root._step(-1);
             event.accepted = true;
@@ -244,15 +264,29 @@ FocusScope {
 
         readonly property string label: row.modelData.label
         readonly property bool primary: row.modelData.isDefault === true
-        readonly property bool isSelected: root.selectedId === row.modelData.id
+        readonly property bool isLit: root._litId === row.modelData.id
         readonly property bool isArmed: root.armed === row.modelData.id
 
         width: column.width - 2 * Design.Metrics.space8
         implicitHeight: Design.Metrics.listRowHeight
         visible: root._isAvailable(row.modelData)
-        focus: row.isSelected
+        focus: row.isLit
         hoverEnabled: true
         onClicked: row.activated()
+        // Tab moves the selection too, so that Enter runs the row with the ring.
+        onVisualFocusChanged: {
+            if (!row.visualFocus)
+                return;
+            root._select(row.modelData.id);
+            root.keyboard = true;
+        }
+        // A held key is one press. The button would take each repeat as a click of its own.
+        Keys.onPressed: event => {
+            event.accepted = event.isAutoRepeat;
+        }
+        Keys.onReleased: event => {
+            event.accepted = event.isAutoRepeat;
+        }
 
         Accessible.role: Accessible.Button
         Accessible.name: row.label
@@ -262,7 +296,7 @@ FocusScope {
         background: Rectangle {
             objectName: row.isArmed ? "armedFill" : "rowFill"
             radius: Design.Metrics.radiusControl
-            color: row.isArmed ? Design.Theme.accent : (row.hovered || (row.isSelected && root.activeFocus) ? Design.Theme.hover : "transparent")
+            color: row.isArmed ? Design.Theme.accent : (row.hovered || (row.isLit && root.activeFocus) ? Design.Theme.hover : "transparent")
 
             Behavior on color {
                 Design.Tint {}

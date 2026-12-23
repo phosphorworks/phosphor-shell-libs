@@ -25,7 +25,9 @@
 //     availability into a closure per entry, and a fold that broke binding
 //     capture would leave the grid frozen at whatever was true on open.
 
+#include <QColor>
 #include <QHash>
+#include <QKeyEvent>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -230,6 +232,128 @@ private Q_SLOTS:
         QVERIFY2(focused->property("primary").toBool(), "the focused tile is not the primary (filled) one");
     }
 
+    // A pointer opens the menu with no row lit. The first key shows the selection and runs nothing.
+    void aPointerLightsNoRow()
+    {
+        m_session->setAll(FakeSessionHost::Availability::Yes);
+        buildMenu(false);
+        const auto tiles = powerTiles(m_menu.get());
+        const auto lit = [&tiles] {
+            QStringList labels;
+            for (QQuickItem* tile : tiles) {
+                const auto* background = tile->property("background").value<QQuickItem*>();
+                if (tile->hasActiveFocus() || background->property("color").value<QColor>().alpha() > 0) {
+                    labels.append(tile->property("label").toString());
+                }
+            }
+            return labels;
+        };
+        QVERIFY(m_menu->hasActiveFocus());
+        // Longer than the fade of the fill.
+        QTest::qWait(300);
+        QCOMPARE(lit(), QStringList());
+
+        QTest::keyClick(m_window.get(), Qt::Key_Space);
+        QCOMPARE(m_session->totalActionCount(), 0);
+        QTRY_COMPARE(lit(), QStringList{QStringLiteral("Lock")});
+        QTest::keyClick(m_window.get(), Qt::Key_Down);
+        QTRY_COMPARE(lit(), QStringList{QStringLiteral("Sleep")});
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QCOMPARE(m_session->suspendCount, 1);
+        QCOMPARE(m_session->totalActionCount(), 1);
+    }
+
+    // Enter runs the row that Tab reached, and not the row that was selected before.
+    void enterRunsTheRowOfTab_data()
+    {
+        QTest::addColumn<bool>("keyboard");
+        QTest::newRow("shortcut") << true;
+        QTest::newRow("pointer") << false;
+    }
+    void enterRunsTheRowOfTab()
+    {
+        QFETCH(const bool, keyboard);
+        m_session->setAll(FakeSessionHost::Availability::Yes);
+        buildMenu(keyboard);
+        QQuickItem* sleep = powerTiles(m_menu.get()).at(1);
+        for (int press = 0; press < 3 && !sleep->hasActiveFocus(); ++press) {
+            QTest::keyClick(m_window.get(), Qt::Key_Tab);
+        }
+        QVERIFY(sleep->hasActiveFocus());
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QCOMPARE(m_session->suspendCount, 1);
+        QCOMPARE(m_session->totalActionCount(), 1);
+    }
+
+    // The compositor sends a release and a press for each repeat of a held key.
+    void aHeldSpaceIsOnePress_data()
+    {
+        QTest::addColumn<bool>("keyboard");
+        QTest::addColumn<QString>("armed");
+        QTest::newRow("pointer, Lock") << false << QString();
+        QTest::newRow("shortcut, Restart") << true << QStringLiteral("reboot");
+    }
+    void aHeldSpaceIsOnePress()
+    {
+        QFETCH(const bool, keyboard);
+        QFETCH(const QString, armed);
+        m_session->setAll(FakeSessionHost::Availability::Yes);
+        buildMenu(keyboard);
+        const auto selected = [this] {
+            return m_menu->property("selectedId").toString();
+        };
+        for (int step = 0; step < 8 && !armed.isEmpty() && selected() != armed; ++step) {
+            QTest::keyClick(m_window.get(), Qt::Key_Down);
+        }
+        const auto send = [this](QEvent::Type type, bool repeat) {
+            QKeyEvent event(type, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "), repeat);
+            QCoreApplication::sendEvent(m_window.get(), &event);
+        };
+        send(QEvent::KeyPress, false);
+        for (int repeat = 0; repeat < 4; ++repeat) {
+            send(QEvent::KeyRelease, true);
+            send(QEvent::KeyPress, true);
+        }
+        send(QEvent::KeyRelease, false);
+        QCOMPARE(m_session->totalActionCount(), 0);
+        QCOMPARE(m_menu->property("armed").toString(), armed);
+    }
+
+    void aMenuThatLosesTheKeyboardIsNotArmed()
+    {
+        m_session->setAll(FakeSessionHost::Availability::Yes);
+        buildMenu();
+        QTest::keyClick(m_window.get(), Qt::Key_R);
+        QCOMPARE(m_menu->property("armed").toString(), QStringLiteral("reboot"));
+        QQuickItem other(m_window->contentItem());
+        other.forceActiveFocus();
+        QVERIFY(!m_menu->hasActiveFocus());
+        QCOMPARE(m_menu->property("armed").toString(), QString());
+    }
+
+    void theRowOfBacktabHasItsRing()
+    {
+        m_session->setAll(FakeSessionHost::Availability::Yes);
+        buildMenu(false);
+        QTest::keyClick(m_window.get(), Qt::Key_Backtab, Qt::ShiftModifier);
+        int rings = 0;
+        for (const QQuickItem* tile : powerTiles(m_menu.get())) {
+            if (tile->hasActiveFocus()) {
+                QVERIFY(tile->property("visualFocus").toBool());
+                ++rings;
+            }
+        }
+        QCOMPARE(rings, 1);
+    }
+
+    void aShortcutLightsTheFirstRow()
+    {
+        buildMenu();
+        QQuickItem* lock = powerTiles(m_menu.get()).first();
+        QVERIFY(lock->hasActiveFocus());
+        QTRY_VERIFY(lock->property("background").value<QQuickItem*>()->property("color").value<QColor>().alpha() > 0);
+    }
+
     void tilesFollowLogindCapabilities()
     {
         // Nothing permitted: only the two actions that never consult logind.
@@ -341,13 +465,14 @@ private:
     // A real window so activeFocus resolves. Focus is window state, and
     // hasActiveFocus() is false for every item in a window-less tree, which
     // would make focusesTheVisibleLockTile fail for the wrong reason.
-    void buildMenu()
+    void buildMenu(bool keyboard = true)
     {
         QQmlComponent component(m_engine.get(), QStringLiteral("Phosphor.Power"), QStringLiteral("PowerMenu"));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
 
         std::unique_ptr<QObject> object(
-            component.createWithInitialProperties({{QStringLiteral("session"), QVariant::fromValue(m_session.get())}}));
+            component.createWithInitialProperties({{QStringLiteral("session"), QVariant::fromValue(m_session.get())},
+                                                   {QStringLiteral("keyboard"), keyboard}}));
         QVERIFY2(object != nullptr, qPrintable(component.errorString()));
 
         auto* item = qobject_cast<QQuickItem*>(object.get());
