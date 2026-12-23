@@ -35,7 +35,7 @@ namespace PhosphorServicePipeWire {
 /// on the role-name strings stays stable across versions):
 /// - `node`        (`Qt::UserRole + 1`) — the PwNode* itself; QML usually
 ///                                        binds through this for nested
-///                                        access (`model.node.volumes[0]`).
+///                                        access (`model.node.volumeLevel`).
 /// - `id`          (`Qt::UserRole + 2`) — PipeWire global id (quint32).
 /// - `name`        (`Qt::UserRole + 3`) — `node.name`.
 /// - `nick`        (`Qt::UserRole + 4`) — `node.nick`.

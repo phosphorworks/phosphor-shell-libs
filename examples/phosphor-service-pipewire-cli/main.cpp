@@ -135,12 +135,10 @@ int cmdSetVolume(PhosphorServicePipeWire::PipeWireConnection& conn, const QStrin
     // away while we were waiting for the echo.
     const uint nodeId = node->id();
     const QString nodeName = node->name();
-    // Map 0..100 to linear amplitude 0.0..1.0. PipeWire's
-    // SPA_PROP_channelVolumes domain is bounded at 1.0 (full scale).
-    // Cubic / perceptual conversion is a UI concern (curves live in a
-    // higher layer); the CLI takes a raw linear percentage so the call
-    // is unambiguous.
-    const qreal linear = pct / 100.0;
+    // The percentage is on the scale of the user, as in wpctl. The echo
+    // has the linear amplitude, which is its cube.
+    const qreal level = pct / 100.0;
+    const qreal linear = level * level * level;
     // Verify the daemon echoed our new pod. Use a tolerant epsilon
     // because the daemon may quantize the linear amplitude on its way
     // through SPA_PARAM_Props. waitForPropsEchoAndVerify re-arms on
@@ -174,7 +172,7 @@ int cmdSetVolume(PhosphorServicePipeWire::PipeWireConnection& conn, const QStrin
         matchedVolumes = echoed;
         return true;
     };
-    node->setVolume(linear);
+    node->setVolumeLevel(level);
     const bool echoed = PhosphorPipeWireCli::waitForPropsEchoAndVerify(
         node, matchesRequest, PhosphorPipeWireCli::postWriteSettleMs(), "set-volume");
     // On match, print the captured matched snapshot. On timeout AND
@@ -189,8 +187,8 @@ int cmdSetVolume(PhosphorServicePipeWire::PipeWireConnection& conn, const QStrin
         echoedVolumes = matchedVolumes;
     else if (nodePtr)
         echoedVolumes = nodePtr->volumes();
-    out() << "set node " << nodeId << " (" << nodeName << ") volume = " << QString::number(linear, 'f', 3)
-          << " (linear), echoed = [";
+    out() << "set node " << nodeId << " (" << nodeName << ") volume = " << QString::number(level, 'f', 3)
+          << ", echoed amplitudes = [";
     for (int i = 0; i < echoedVolumes.size(); ++i) {
         if (i > 0)
             out() << ", ";

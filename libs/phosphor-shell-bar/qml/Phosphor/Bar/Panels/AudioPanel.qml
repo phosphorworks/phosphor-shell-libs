@@ -359,37 +359,76 @@ QuickDetailFrame {
         }
     }
     // Each app that plays. A button opens the outputs of the app, if there is a choice.
+    // An app that starts or stops leaves the other rows as they are, with
+    // their open outputs and the focus.
+    ListModel {
+        id: appRows
+        function update(): void {
+            const wanted = root.applications;
+            for (let i = count - 1; i >= 0; --i) {
+                if (!wanted.includes(get(i).node))
+                    remove(i);
+            }
+            wanted.forEach((node, index) => {
+                let from = index;
+                while (from < count && get(from).node !== node)
+                    ++from;
+                if (from === count)
+                    insert(index, {
+                        node
+                    });
+                else if (from !== index)
+                    move(from, index, 1);
+            });
+        }
+    }
+    onApplicationsChanged: appRows.update()
+    Component.onCompleted: appRows.update()
     Repeater {
-        model: root.serviceHost.connected && root.tab === "apps" ? root.applications : []
+        model: root.serviceHost.connected && root.tab === "apps" ? appRows : null
         delegate: Column {
             id: app
-            required property var modelData
-            readonly property string appName: root.appName(modelData)
+            required property var node
+            readonly property string appName: root.appName(node)
             // Two streams of one app need more than the name of the app.
-            readonly property bool twin: root.applications.filter(node => root.appName(node) === appName).length > 1
-            readonly property string title: twin && modelData?.mediaName ? qsTr("%1, %2").arg(appName).arg(modelData.mediaName) : appName
+            readonly property bool twin: root.applications.filter(other => root.appName(other) === appName).length > 1
+            readonly property string title: twin && node?.mediaName ? qsTr("%1, %2").arg(appName).arg(node.mediaName) : appName
             // 0 is the default output, and -1 is an output that is gone.
-            readonly property int route: modelData ? root.routeIndex(modelData) : 0
+            readonly property int route: node ? root.routeIndex(node) : 0
             readonly property bool routable: root.outputs.length > 1 || route < 0
             property bool open: false
+            // Without a choice the outputs close, and the slider takes their focus.
+            onRoutableChanged: {
+                if (routable)
+                    return;
+                let item = Window.activeFocusItem;
+                while (item && item !== routeButton && item !== outputList)
+                    item = item.parent;
+                open = false;
+                if (item)
+                    volume.control.forceActiveFocus(Qt.OtherFocusReason);
+            }
             objectName: "audioApp-" + title
             width: parent.width
             spacing: Design.Metrics.space4
             PanelVolume {
-                node: app.modelData
+                id: volume
+                node: app.node
                 name: qsTr("%1 volume").arg(app.title)
                 label: app.title
-                icon: DesignIcons.named((app.modelData?.iconName ?? "") + " " + app.title, "music")
+                icon: DesignIcons.named((app.node?.iconName ?? "") + " " + app.title, "music")
                 Design.IconButton {
+                    id: routeButton
                     objectName: "audioAppRoute"
                     visible: app.routable
-                    iconName: app.open ? "chevronUp" : "chevronDown"
-                    text: app.open ? qsTr("Hide the outputs for %1").arg(app.title) : qsTr("Output of %1").arg(app.title)
+                    iconName: app.open ? "chevronUp" : app.route < 0 ? "warning" : "chevronDown"
+                    text: app.open ? qsTr("Hide the outputs for %1").arg(app.title) : app.route < 0 ? qsTr("Output of %1, disconnected").arg(app.title) : qsTr("Output of %1").arg(app.title)
                     color: app.route < 0 ? Design.Theme.warning : hovered ? Design.Theme.text : Design.Theme.muted
                     onClicked: app.open = !app.open
                 }
             }
             Column {
+                id: outputList
                 objectName: "audioAppOutputs"
                 visible: app.routable && app.open
                 width: parent.width
@@ -416,8 +455,8 @@ QuickDetailFrame {
                         text: modelData
                         icon: root.outputIcon(root.outputs[index - 1])
                         selected: app.route === index
-                        enabled: app.modelData?.canMove ?? false
-                        onClicked: root.serviceHost.connection.setStreamTarget(app.modelData.id, index === 0 ? "" : root.outputs[index - 1].name)
+                        enabled: app.node?.canMove ?? false
+                        onClicked: root.serviceHost.connection.setStreamTarget(app.node.id, index === 0 ? "" : root.outputs[index - 1].name)
                         Keys.onDownPressed: outputRows.itemAt((index + 1) % outputRows.count).forceActiveFocus(Qt.TabFocusReason)
                         Keys.onUpPressed: outputRows.itemAt((index + outputRows.count - 1) % outputRows.count).forceActiveFocus(Qt.BacktabFocusReason)
                     }
