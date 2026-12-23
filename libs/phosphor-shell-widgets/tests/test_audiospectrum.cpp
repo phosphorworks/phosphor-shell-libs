@@ -167,6 +167,22 @@ private Q_SLOTS:
         QCOMPARE(samplesSpy.count(), beforeStop + 1);
         QVERIFY(spectrum.samples().isEmpty());
     }
+
+    void destructorStopsRunningProviderAndDisconnects()
+    {
+        FakeSpectrum provider;
+        QObject consumer;
+        {
+            AudioSpectrum spectrum(&provider, nullptr);
+            spectrum.setActive(&consumer, true);
+            QCOMPARE(provider.starts, 1);
+            QVERIFY(provider.isRunning());
+        }
+        QCOMPARE(provider.stops, 1);
+        QVERIFY(!provider.isRunning());
+        // Emitting after AudioSpectrum teardown must not crash or access freed state.
+        Q_EMIT provider.spectrumUpdated({0.4f, 0.6f});
+    }
 };
 QTEST_GUILESS_MAIN(TestAudioSpectrum)
 #include "test_audiospectrum.moc"

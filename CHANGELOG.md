@@ -112,6 +112,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-shell-widgets: `AudioSpectrum` uses `PhosphorAudio::PipeWireSpectrumProvider` instead of
+  `CavaSpectrumProvider`.
 - **Breaking:** phosphor-shell-picker: `AppearanceLibrary` generates wallpaper palettes in-process with
   `PaletteGenerator` instead of spawning `matugen`. `AppearanceLibrary::paletteGenerator()` replaces
   `AppearanceLibrary::matugen()`, and `RetintController` adds `templateManifestPath` and

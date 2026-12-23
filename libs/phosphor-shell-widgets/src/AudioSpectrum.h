@@ -29,6 +29,7 @@ class AudioSpectrum : public QObject
 public:
     explicit AudioSpectrum(QObject* parent = nullptr);
     explicit AudioSpectrum(PhosphorAudio::IAudioSpectrumProvider* provider, QObject* parent);
+    ~AudioSpectrum() override;
 
     QVariantList samples() const;
     bool available() const;
