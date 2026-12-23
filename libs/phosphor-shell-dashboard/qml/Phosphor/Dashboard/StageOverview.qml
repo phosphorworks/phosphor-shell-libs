@@ -81,6 +81,7 @@ Control {
             refreshPreview();
             forceActiveFocus();
         } else {
+            mapReveal.stop();
             cancelWindowDrag();
             release.restart();
         }
@@ -102,17 +103,43 @@ Control {
     onWindowsChanged: reconcile()
     onSelectedIndexChanged: {
         Qt.callLater(revealSelection);
-        Qt.callLater(revealMapSelection);
+        // The strip moves only after the time of a double-click. Before that, the
+        // second click could hit a different window.
+        if (_clickInMap)
+            mapReveal.restart();
+        else {
+            mapReveal.stop();
+            Qt.callLater(revealMapSelection);
+        }
+    }
+    // The windows of the last two clicks in the preview, "" for a click that placed a window.
+    property var _mapClicks: ["", ""]
+    property bool _clickInMap: false
+    Timer {
+        id: mapReveal
+        interval: Application.styleHints.mouseDoubleClickInterval
+        // The strip does not move under a button that is down.
+        onTriggered: {
+            if (previewMiniature.pressedCellId !== "")
+                restart();
+            else
+                root.revealMapSelection();
+        }
     }
     // A new map gives new windows, and onWindowsChanged checks the
     // selection then. A check here ran while the overview was made, before
     // the windows had a value.
     onMapChanged: {
+        mapReveal.stop();
         cancelWindowDrag();
         if (map)
             map.refreshMenu();
     }
-    onCurrentDesktopChanged: cancelWindowDrag()
+    // The map of the current workspace is one object, so a switch does not change it.
+    onCurrentDesktopChanged: {
+        mapReveal.stop();
+        cancelWindowDrag();
+    }
     Timer {
         id: release
         interval: Motion.reducedMotion ? 0 : 270
@@ -133,9 +160,11 @@ Control {
     function reconcile() {
         // The window of the cursor went. While the overview has the focus,
         // the cursor goes to the next selection with its ring.
-        if (selectedIndex < 0 && !activeFocus)
+        // selectedIndex still has its old value when the windows change.
+        const index = windows.findIndex(w => w.windowId === selectedId);
+        if (index < 0 && !activeFocus)
             _keyCursor = false;
-        select(selectedIndex < 0 ? Math.max(0, windows.findIndex(w => w.focused)) : selectedIndex);
+        select(index < 0 ? Math.max(0, windows.findIndex(w => w.focused)) : index);
     }
     // True when the keyboard put the cursor on the selection: Tab or Backtab
     // back to the overview, or an arrow key, Home or End. Then it has the
@@ -166,7 +195,8 @@ Control {
     // outside it must pan that lens and reveal the card in the overview list.
     // Otherwise the selection points at a window the viewport cannot show.
     function revealMapSelection() {
-        if (!scrolling || !map || selectedIndex < 0 || typeof map.scrollViewByPx !== "function")
+        // The strip does not move behind a closed overview or under a drag.
+        if (!open || draggingWindow || !scrolling || !map || selectedIndex < 0 || typeof map.scrollViewByPx !== "function")
             return;
         const lens = map.lens || {};
         const extent = Number(map.stripExtentPx || 0);
@@ -194,6 +224,8 @@ Control {
         Qt.callLater(revealSelection);
     }
     function openSelected() {
+        // The placement engine moves the strip to the window that opens.
+        mapReveal.stop();
         if (map && selectedWindow)
             map.activateNavigationWindow(selectedId);
         closeRequested();
@@ -219,6 +251,7 @@ Control {
             if (!cell || !cell.occupied)
                 return;
         }
+        mapReveal.stop();
         dragCellId = cId;
         dragWindowId = wId;
         dragLabel = label ? String(label) : "";
@@ -633,6 +666,12 @@ Control {
         width: root.previewRect.width
         height: root.previewRect.height
         clip: true
+        // A touch also comes as a click of the mouse. On a cell it stays here, or the area
+        // behind the overview would take it and close the overview.
+        MouseArea {
+            anchors.fill: parent
+            onPressed: mouse => mouse.accepted = previewMiniature._cellAt(mouse.x, mouse.y, "") !== ""
+        }
         PlacementMiniature {
             id: previewMiniature
             objectName: "stage-preview-miniature"
@@ -646,13 +685,22 @@ Control {
             showDragGhost: false
             onCellClicked: id => {
                 const cell = root.map ? root.map.cells.find(c => c.id === id) : null;
+                root._mapClicks = [root._mapClicks[1], cell && cell.windowId ? cell.windowId : ""];
                 if (cell && cell.windowId) {
                     root._keyCursor = false;
+                    root._clickInMap = true;
                     root.selectedId = cell.windowId;
+                    root._clickInMap = false;
                 } else if (root.selectedWindow && root.map)
                     root.map.placeNavigationWindowInZone(root.selectedId, id);
                 else if (root.map)
                     root.map.activate(id);
+            }
+            // A first click on an empty zone puts the selected window there, and does not open it.
+            onCellDoubleClicked: {
+                const [first, second] = root._mapClicks;
+                if (second !== "" && first === second && second === root.selectedId)
+                    root.openSelected();
             }
             onCellMoved: (fromId, toId) => {
                 if (root.map && typeof root.map.moveCell === "function")

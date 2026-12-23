@@ -93,7 +93,6 @@ FocusScope {
         anchors.fill: parent
         visible: !root.inDrawer
         railT: root.railT
-        accented: true
     }
     Flickable {
         objectName: "calendar-days-view"

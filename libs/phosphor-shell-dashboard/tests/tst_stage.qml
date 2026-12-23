@@ -16,6 +16,12 @@ TestCase {
     width: 1440
     height: 900
     Component {
+        id: closeSpyComponent
+        SignalSpy {
+            signalName: "closeRequested"
+        }
+    }
+    Component {
         id: mapComponent
         QtObject {
             property var windows: [
@@ -50,6 +56,12 @@ TestCase {
             }
             function activateNavigationWindow(id) {
                 activated = id;
+            }
+            function placeNavigationWindowInZone(id, zone) {
+                cells = cells.map(cell => cell.id === zone ? Object.assign({}, cell, {
+                        windowId: id,
+                        occupied: true
+                    }) : cell);
             }
             function moveCell(fromId, toId) {
                 movedCalls = movedCalls.concat([
@@ -611,6 +623,228 @@ TestCase {
                 return mini.children[i];
         }
         return null;
+    }
+    // The hint of the overview promises it, with no word about the mode.
+    function test_aDoubleClickInThePreviewOpensTheWindow_data() {
+        return [
+            {
+                tag: "snapping",
+                mode: 0
+            },
+            {
+                tag: "tiling",
+                mode: 1
+            },
+            {
+                tag: "scrolling",
+                mode: 2
+            }
+        ];
+    }
+    // QtTest puts 500 ms between the mouse clicks, also in mouseDoubleClickSequence(), so a TapHandler
+    // never gets a double-click. A touch has the real time, and the same handler takes it.
+    function doubleTap(item, x, y) {
+        for (let i = 0; i < 2; ++i) {
+            const touch = touchEvent(item);
+            touch.press(1, item, x, y).commit();
+            touch.release(1, item, x, y).commit();
+        }
+    }
+    function test_aDoubleClickInThePreviewOpensTheWindow(data) {
+        const map = createTemporaryObject(mapComponent, testCase);
+        map.mode = data.mode;
+        const cell = (id, windowId, x) => ({
+                    id: id,
+                    windowId: windowId,
+                    title: windowId,
+                    appId: "",
+                    x: x,
+                    y: 0,
+                    w: 0.5,
+                    h: 1,
+                    t: 0.5,
+                    occupied: windowId !== "",
+                    focused: false,
+                    urgent: false,
+                    label: id
+                });
+        map.cells = [cell("zone-1", "", 0), cell("zone-2", "b", 0.5)];
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            mapFor: () => map,
+            open: true
+        });
+        waitForRendering(stage);
+        const mini = findChild(stage, "stage-preview-miniature");
+        const right = findMiniCell(mini, "zone-2");
+        verify(right);
+        tryVerify(() => right.width >= mini.width * 0.45 && right.scale >= 0.99, 2000);
+        const spy = createTemporaryObject(closeSpyComponent, testCase, {
+            target: stage
+        });
+
+        // The first click puts the selected window in the empty zone. The overview stays open.
+        doubleTap(mini, mini.width * 0.25, mini.height * 0.5);
+        compare(map.cells[0].windowId, "a");
+        compare(map.activated, "");
+        compare(spy.count, 0);
+
+        const at = Qt.point(mini.width * 0.75, mini.height * 0.5);
+        mouseClick(mini, at.x, at.y);
+        compare(stage.selectedId, "b");
+        compare(map.activated, "", "one click only selects");
+        doubleTap(mini, at.x, at.y);
+        compare(map.activated, "b");
+        compare(spy.count, 1);
+    }
+    // The strip must not move the window away between the two clicks. It must not move at all
+    // when the window opens, or when the overview closes, in that time.
+    function test_theStripMovesAfterTheTimeOfADoubleClick_data() {
+        return [
+            {
+                tag: "one click"
+            },
+            {
+                tag: "open"
+            },
+            {
+                tag: "close"
+            },
+            {
+                tag: "workspace"
+            },
+            {
+                tag: "drag"
+            },
+            {
+                tag: "quick drag"
+            },
+            {
+                tag: "second press"
+            }
+        ];
+    }
+    function test_theStripMovesAfterTheTimeOfADoubleClick(data) {
+        const map = createTemporaryObject(mapComponent, testCase);
+        map.mode = 2;
+        map.stripExtentPx = 3000;
+        map.lens = {
+            x: 0.4,
+            w: 0.3
+        };
+        map.windows = [
+            {
+                id: "a",
+                windowId: "a",
+                title: "Editor",
+                focused: true,
+                stripT: 0.45,
+                w: 0.5
+            },
+            {
+                id: "b",
+                windowId: "b",
+                title: "Browser",
+                stripT: 0.3,
+                w: 0.5
+            }
+        ];
+        map.cells = [
+            {
+                id: "column-b",
+                windowId: "b",
+                title: "Browser",
+                appId: "",
+                x: 0,
+                y: 0,
+                w: 0.5,
+                h: 1,
+                t: 0.5,
+                occupied: true,
+                focused: false,
+                urgent: false,
+                label: "b"
+            }
+        ];
+        const workspaces = createTemporaryObject(workspacesComponent, testCase);
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            workspaces: workspaces,
+            mapFor: () => map,
+            open: true
+        });
+        waitForRendering(stage);
+        const mini = findChild(stage, "stage-preview-miniature");
+        const cell = findMiniCell(mini, "column-b");
+        tryVerify(() => cell.width >= mini.width * 0.45 && cell.scale >= 0.99, 2000);
+        map.scrollDelta = 0;
+        mouseClick(mini, mini.width * 0.25, mini.height * 0.5);
+        compare(stage.selectedId, "b");
+        wait(50);
+        compare(map.scrollDelta, 0, "the strip waits for the second click");
+        if (data.tag !== "one click") {
+            if (data.tag === "open")
+                stage.openSelected();
+            else if (data.tag === "close")
+                stage.open = false;
+            else if (data.tag === "workspace")
+                workspaces.activeIndex = 2;
+            else if (data.tag === "second press")
+                mousePress(mini, mini.width * 0.25, mini.height * 0.5);
+            else {
+                stage.startWindowDrag("column-b", "b", "Browser", "red", 10, 10);
+                if (data.tag === "quick drag")
+                    stage.cancelWindowDrag();
+            }
+            wait(Application.styleHints.mouseDoubleClickInterval + 100);
+            compare(map.scrollDelta, 0, "the strip stays");
+            if (data.tag === "second press") {
+                compare(mini.pressedCellId, "column-b");
+                map.cells = [];
+                map.changed();
+                tryCompare(mini, "pressedCellId", "", 2000, "the window closed under the button");
+            }
+            if (data.tag === "second press")
+                mouseRelease(mini, mini.width * 0.25, mini.height * 0.5);
+            return;
+        }
+        tryVerify(() => map.scrollDelta !== 0, 2000, "the strip shows the selected window");
+    }
+    // The windows can change while the overview fades out.
+    function test_theStripStaysBehindAClosedOverview() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        map.mode = 2;
+        map.stripExtentPx = 3000;
+        map.lens = {
+            x: 0.4,
+            w: 0.3
+        };
+        const off = {
+            id: "b",
+            windowId: "b",
+            title: "Browser",
+            stripT: 0.8,
+            w: 0.15
+        };
+        map.windows = [off];
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            mapFor: () => map,
+            open: true
+        });
+        stage.selectedId = "b";
+        wait(0);
+        stage.open = false;
+        map.scrollDelta = 0;
+        map.windows = [
+            {
+                id: "c",
+                windowId: "c",
+                title: "New",
+                stripT: 0.45,
+                w: 0.5
+            },
+            off];
+        compare(stage.selectedIndex, 1);
+        wait(50);
+        compare(map.scrollDelta, 0);
     }
     function test_dragPreviewCellOntoAnotherDesktopCallsMoveToDesktop() {
         const map = createTemporaryObject(mapComponent, testCase);

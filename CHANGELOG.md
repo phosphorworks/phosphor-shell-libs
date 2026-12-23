@@ -370,6 +370,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
+- **Breaking:** phosphor-shell-widgets: `ShellSurface.accented` and `ShellSurface.barSurface`, and the light at the top
+  of the surface. The design has one flat color for each panel, and the spectrum only on the edge of the shell body. The
+  shortcut list, the overview and the Appearance window show it.
 - **Breaking:** phosphor-shell-widgets: the unused QML components `PhosphorSlider`, `PhosphorTextField` and
   `PhosphorCard`. Use `BigSlider`, `InputField` and `Surface` of Phosphor.Design. For the ground of a shell surface, use
   `ShellSurface`.
@@ -407,6 +410,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-dashboard: `StageOverview` keeps the selected window when another window opens or closes before it.
+- phosphor-shell-bar: `OsdDrawerPanel` shows the icon and the number of a muted volume in the muted color, as the design
+  does.
+- phosphor-shell-dashboard: a double-click on a window in the preview of the overview opens it in each mode, as the hint
+  says. Before, only the cards of the scrolling mode did. `PlacementMiniature` has the signal `cellDoubleClicked` for it.
+- phosphor-shell-dashboard: a tap of a finger on a window in the preview of the overview selects it. Before, the tap also
+  closed the overview.
 - phosphor-shell-widgets: `ThemeIcon` gives an icon that leaves its text color to the desktop the color of the item.
   Breeze has such icons for the small sizes, for example `folder`. Before, they had the color of the icon theme, so a
   theme for a dark desktop gave white icons on a light surface. The window map, the launcher and the bar use this item.

@@ -47,7 +47,8 @@
 //
 // Interactions, with `interactive: true`, are reported as signals and the
 // host routes each through the model so nothing bypasses the mode router:
-// click → cellClicked (activate), drag a cell onto another → cellMoved
+// click → cellClicked (activate), double-click → cellClicked for each press
+// and then cellDoubleClicked, drag a cell onto another → cellMoved
 // (moveCell; a 60 % copy follows the pointer in its hue), Shift-drag onto a
 // scrolling column → cellTabbed (tabCell), middle-click →
 // cellFloatToggled (toggleFloat), right-click → contextMenuRequested with
@@ -87,6 +88,8 @@ Item {
     property string screenName: ""
     // Keyboard-selected cell id, highlighted with the focus stroke when set.
     property string selectedCellId: ""
+    // The cell under the button or the finger that is down. Empty for none.
+    property string pressedCellId: ""
     // The ground behind the map. It separates the focus and the urgent edge
     // from the hue of a cell.
     property color ground: Appearance.surface
@@ -95,6 +98,7 @@ Item {
     property bool showDragGhost: true
 
     signal cellClicked(string id)
+    signal cellDoubleClicked(string id)
     signal cellMoved(string fromId, string toId)
     signal cellTabbed(string fromId, string toId)
     signal cellFloatToggled(string id)
@@ -515,6 +519,15 @@ Item {
             required property string windowId
             required property bool retiring
 
+            // A handler that goes away tells no end of its press.
+            function _releasePress(): void {
+                if (root.pressedCellId === cellId)
+                    root.pressedCellId = "";
+            }
+            onRetiringChanged: if (retiring)
+                _releasePress()
+            Component.onDestruction: _releasePress()
+
             readonly property string _iconSource: iconName !== "" ? iconName : appId
             readonly property bool _hasLiveFrame: cellThumbnail.hasFrame
 
@@ -764,7 +777,14 @@ Item {
 
                 enabled: root.interactive && !cell.retiring
                 acceptedButtons: Qt.LeftButton
+                onPressedChanged: {
+                    if (pressed)
+                        root.pressedCellId = cell.cellId;
+                    else if (root.pressedCellId === cell.cellId)
+                        root.pressedCellId = "";
+                }
                 onTapped: root.cellClicked(cell.cellId)
+                onDoubleTapped: root.cellDoubleClicked(cell.cellId)
             }
             TapHandler {
                 enabled: root.interactive && !cell.retiring

@@ -113,7 +113,6 @@ FocusScope {
     ShellSurface {
         anchors.fill: parent
         visible: !root.inDrawer
-        accented: true
         railT: root.railT
     }
     ColumnLayout {
