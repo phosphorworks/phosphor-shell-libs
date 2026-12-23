@@ -53,3 +53,29 @@ endfunction()
 _phosphorservicebrightness_test(test_phosphorservicebrightness_smoke test_smoke.cpp)
 _phosphorservicebrightness_test(test_phosphorservicebrightness_store test_brightnessstore.cpp)
 _phosphorservicebrightness_test(test_phosphorservicebrightness_benchmark test_brightness_benchmark.cpp)
+
+# The worker of the external monitors, with a fake backend that can hang. The
+# test compiles the sources of the library, because the library does not export
+# its internal types. It does so without libddcutil, so the test cannot open a
+# real monitor.
+_phosphorservicebrightness_test(test_phosphorservicebrightness_monitorworker test_monitorworker.cpp)
+target_sources(test_phosphorservicebrightness_monitorworker PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include/PhosphorServiceBrightness/BrightnessDevice.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include/PhosphorServiceBrightness/BrightnessHost.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/brightnessdevice.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/brightnesshost.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/brightnessstore.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/monitorworker.cpp
+)
+target_compile_definitions(test_phosphorservicebrightness_monitorworker
+    PRIVATE PHOSPHORSERVICEBRIGHTNESS_STATIC_DEFINE
+)
+target_include_directories(test_phosphorservicebrightness_monitorworker
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../src
+        ${CMAKE_CURRENT_SOURCE_DIR}/../include
+)
+target_link_libraries(test_phosphorservicebrightness_monitorworker PRIVATE Qt6::DBus PhosphorDBus::PhosphorDBus)
+# Two of the sources have a constant of the same name, as in the library target.
+set_target_properties(test_phosphorservicebrightness_monitorworker PROPERTIES UNITY_BUILD OFF)
+set_tests_properties(test_phosphorservicebrightness_monitorworker PROPERTIES TIMEOUT 60)

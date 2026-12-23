@@ -221,6 +221,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-service-brightness: a `BrightnessHost` that goes away no longer waits for the thread that talks to the
+  external monitors. A call of libddcutil can hang, and the close of the control center then stopped the shell for 15 s
+  and more. All hosts of a process now share one thread, which initializes libddcutil one time. A brightness that a
+  host asked for before it went away still reaches the monitor.
+- phosphor-service-brightness: the second `BrightnessHost` of a process finds the external monitors. Before, its
+  initialization of libddcutil failed, because the first host had done it already.
 - phosphor-shell-picker: a scan of the library no longer saves its first picture as the wallpaper of a user who chose
   none. To open Appearance changed the desktop.
 - phosphor-theme: the danger, the success and the warning of the light Phosphor palette are darker tones of the brand

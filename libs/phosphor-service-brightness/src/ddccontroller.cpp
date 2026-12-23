@@ -19,22 +19,12 @@ constexpr DDCA_Vcp_Feature_Code kLuminanceFeature = 0x10;
 
 namespace PhosphorServiceBrightness {
 
-DdcController::DdcController(QObject* parent)
-    : QObject(parent)
+bool DdcController::initialize()
 {
-}
-
-DdcController::~DdcController() = default;
-
-bool DdcController::ensureInitialized()
-{
-    if (m_initialized)
-        return true;
-
     // libddcutil writes startup chatter (e.g. the sleep-watch thread notice) to
     // its per-thread stdout/stderr by default; as an embedded library we never
     // want that on the consumer's streams. These redirections are thread-local
-    // (ddcutil docs), and this controller owns its worker thread, so they only
+    // (ddcutil docs), and the worker thread runs only this backend, so they only
     // silence our thread. The config file is still read (DDCA_INIT_OPTIONS_NONE),
     // preserving any per-monitor quirks the user has configured.
     ddca_set_fout(nullptr);
@@ -58,7 +48,6 @@ bool DdcController::ensureInitialized()
         qCDebug(lcDdcController) << "ddca_init2 failed:" << status;
         return false;
     }
-    m_initialized = true;
     return true;
 }
 
@@ -79,24 +68,28 @@ bool DdcController::readLuminance(void* handle, int& current, int& maxValue)
     return true;
 }
 
-void DdcController::enumerate()
+void DdcController::rememberDisplay(const QString& id, void* dref)
 {
-    if (!ensureInitialized())
-        return;
+    for (DisplayRef& entry : m_refs) {
+        if (entry.id == id) {
+            entry.dref = dref;
+            return;
+        }
+    }
+    m_refs.push_back(DisplayRef{id, dref});
+}
 
-    // Re-enumeration is not part of the current contract (the host calls this
-    // once), but make it self-enforcing: drop any prior id->dref map before
-    // re-probing so stale ids do not linger.
-    m_refs.clear();
-
+QList<MonitorReading> DdcController::probe(const std::atomic_bool& stopping)
+{
+    QList<MonitorReading> monitors;
     DDCA_Display_Info_List* list = nullptr;
     const DDCA_Status status = ddca_get_display_info_list2(/*include_invalid=*/false, &list);
     if (status != 0 || !list) {
         qCDebug(lcDdcController) << "ddca_get_display_info_list2 failed:" << status;
-        return;
+        return monitors;
     }
 
-    for (int i = 0; i < list->ct; ++i) {
+    for (int i = 0; i < list->ct && !stopping.load(std::memory_order_acquire); ++i) {
         const DDCA_Display_Info& info = list->info[i];
         // Address displays by their I2C bus (stable per physical port and what
         // `ddcutil --bus N` uses), not the display number (reassigned across
@@ -116,12 +109,12 @@ void DdcController::enumerate()
             qCDebug(lcDdcController) << "luminance read failed for display" << id;
             continue;
         }
-        m_refs.push_back(DisplayRef{id, info.dref});
+        rememberDisplay(id, info.dref);
         // model_name is a fixed-size EDID field (13 chars max in a 14-byte
         // buffer); bound the read so a non-NUL-terminated field can never
         // over-read past the array.
         const QString name = QString::fromUtf8(info.model_name, qstrnlen(info.model_name, sizeof(info.model_name)));
-        Q_EMIT displayFound(id, name, current, maxValue);
+        monitors.append(MonitorReading{id, name, current, maxValue});
     }
 
     // The drefs stored in m_refs are library-owned and survive freeing the list
@@ -129,9 +122,10 @@ void DdcController::enumerate()
     // ddca_redetect_displays invalidates drefs), so the list itself is no longer
     // needed once the map is built.
     ddca_free_display_info_list(list);
+    return monitors;
 }
 
-void DdcController::setBrightness(const QString& id, int value)
+std::optional<int> DdcController::setBrightness(const QString& id, int value)
 {
     void* dref = nullptr;
     for (const DisplayRef& entry : m_refs) {
@@ -141,17 +135,17 @@ void DdcController::setBrightness(const QString& id, int value)
         }
     }
     if (!dref) {
-        return;
+        return std::nullopt;
     }
     // VCP non-table values are 16-bit; clamp at this I2C boundary so a stray
     // out-of-range request can never wrap into the packed bytes. The upstream
     // BrightnessDevice clamps to the per-display max; this guards the boundary
-    // itself, since the slot is reachable by any queued caller.
+    // itself, since any request can reach this function.
     value = std::clamp(value, 0, 0xFFFF);
     DDCA_Display_Handle handle = nullptr;
     if (ddca_open_display2(dref, /*wait=*/true, &handle) != 0 || !handle) {
         qCDebug(lcDdcController) << "open failed for set on display" << id;
-        return;
+        return std::nullopt;
     }
     // ddca_set_non_table_vcp_value2 is the non-deprecated setter; it does not
     // verify, which is what we want since we do our own read-back below.
@@ -165,9 +159,9 @@ void DdcController::setBrightness(const QString& id, int value)
     // stays truthful rather than showing an optimistic value that never applied.
     int current = 0;
     int maxValue = 0;
-    if (readLuminance(handle, current, maxValue))
-        Q_EMIT brightnessRead(id, current);
+    const bool ok = readLuminance(handle, current, maxValue);
     ddca_close_display(handle);
+    return ok ? std::optional<int>(current) : std::nullopt;
 }
 
 } // namespace PhosphorServiceBrightness

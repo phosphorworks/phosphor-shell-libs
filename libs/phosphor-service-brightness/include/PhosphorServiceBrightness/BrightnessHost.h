@@ -69,7 +69,7 @@ Q_SIGNALS:
     void deviceAdded(PhosphorServiceBrightness::BrightnessDevice* device);
     /// The counterpart to deviceAdded, for dynamic sources that can drop a
     /// device at runtime. The current sources are stable for the host's lifetime
-    /// (sysfs is enumerated once; DDC/CI enumeration is one-shot), so the host
+    /// (sysfs is enumerated once; a later DDC/CI probe only adds), so the host
     /// does not emit this today; consumers (e.g. BrightnessDeviceModel) handle
     /// it so a future hot-removal source needs no consumer changes.
     void deviceRemoved(PhosphorServiceBrightness::BrightnessDevice* device);
