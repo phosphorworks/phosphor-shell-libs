@@ -32,12 +32,6 @@ path = "examples/phosphor-registry-plugin-demo/plugins/cpu-meter/metadata.json"
 SPDX-FileCopyrightText = "2026 Phosphor Works Team"
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
-# The Phosphor mark, a raster of the brand asset of the branding repository.
-[[annotations]]
-path = "libs/phosphor-shell-widgets/assets/phosphor-mark-512.png"
-SPDX-FileCopyrightText = "2026 Phosphor Works Team"
-SPDX-License-Identifier = "CC-BY-SA-4.0"
-
 # The Wayland protocols, unchanged from their projects. The <copyright>
 # element of each file has its holders and its license text.
 [[annotations]]

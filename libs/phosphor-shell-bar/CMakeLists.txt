@@ -70,7 +70,6 @@ set(_phosphor_bar_qml_files
     qml/Phosphor/Bar/Slot.qml
     qml/Phosphor/Bar/Widgets/AppStripIcon.qml
     qml/Phosphor/Bar/Widgets/AppStripWidget.qml
-    qml/Phosphor/Bar/Widgets/BarIconButton.qml
     qml/Phosphor/Bar/Widgets/BarWidget.qml
     qml/Phosphor/Bar/Widgets/CompositorStatus.qml
     qml/Phosphor/Bar/Widgets/LauncherButton.qml
@@ -99,7 +98,6 @@ set(_phosphor_bar_qml_files
     qml/Phosphor/Bar/Widgets/Tray.qml
     qml/Phosphor/Bar/Tray/TrayModel.qml
     qml/Phosphor/Bar/Tray/TrayIcon.qml
-    qml/Phosphor/Bar/Tray/TrayButton.qml
     qml/Phosphor/Bar/Tray/TrayTile.qml
     qml/Phosphor/Bar/Tray/TrayMenuRow.qml
     qml/Phosphor/Bar/Tray/TrayMenu.qml
@@ -107,7 +105,6 @@ set(_phosphor_bar_qml_files
     qml/Phosphor/Bar/Tray/TrayPanel.qml
     qml/Phosphor/Bar/Widgets/Media.qml
     qml/Phosphor/Bar/Widgets/ControlCenterButton.qml
-    qml/Phosphor/Bar/Status/StatusIcon.qml
     qml/Phosphor/Bar/Status/StatusIconMenu.qml
     qml/Phosphor/Bar/Status/StatusIconsSettings.qml
     qml/Phosphor/Bar/Status/StatusIconsPanel.qml

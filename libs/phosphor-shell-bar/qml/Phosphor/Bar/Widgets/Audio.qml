@@ -132,9 +132,7 @@ BarWidget {
         // the actionable control, so it announces AND performs the toggle.
         // Pointer + assistive tech only, no keyboard leg: this widget is an
         // indicator that happens to be clickable, and the bar's panel takes
-        // no keyboard focus, so there is nothing to Tab from. BarIconButton
-        // carries the full quad because it is the shared button atom and is
-        // meant to work wherever a focused surface hosts it.
+        // no keyboard focus, so there is nothing to Tab from.
         Accessible.role: Accessible.Button
         // The press action is what the left button does, so assistive tech
         // and the pointer agree on the primary action. Mute stays reachable

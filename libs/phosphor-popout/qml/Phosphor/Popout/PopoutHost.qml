@@ -97,13 +97,8 @@ FocusScope {
     // full-bleed is what keeps the scrim, click-outside dismissal and the
     // keyboard grab exactly as they are for every placement.
     // The surface pack drawn on this popout's frame, set by the
-    // transport from the composition root, exactly as PaneHost's is.
-    //
-    // Layer-routed popouts had no slot at all while pane-routed ones did,
-    // so a user's surface pack stopped at the edge of everything on this
-    // route — the launcher, the toasts, the bar's panels — and the control
-    // center LOST its pack the day it moved here from the pane route,
-    // trading the pack frame every surface carries for a bare stroke.
+    // transport from the composition root. Without it, a user's surface
+    // pack stops at the edge of every popout.
     property Component decoration: null
     property var surfaceEffects: null
     readonly property bool materialBlurred: Appearance.settings.material !== "solid"
@@ -686,8 +681,7 @@ FocusScope {
         // The surface pack's frame, wrapping the CONTENT FRAME rather than
         // the surface: this host's surface is full-bleed on the output, so
         // decorating it would draw the user's window frame around the whole
-        // screen. PaneHost anchors its slot to the surface because there
-        // the surface IS the pane.
+        // screen.
         //
         // `contentItem` is the frame, which is what a pack captures and
         // decorates. Declared BEFORE the hit-blocker so the blocker stays

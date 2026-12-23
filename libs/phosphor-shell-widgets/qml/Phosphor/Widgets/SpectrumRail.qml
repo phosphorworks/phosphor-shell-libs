@@ -38,12 +38,8 @@ Item {
     // paints an 8 px bright dash detached from the surface, hanging on the
     // desktop beside it.
     //
-    // Clipping here rather than in each consumer: PaneHost already wraps
-    // its rail in an `Item { clip: true }` for exactly this, and the bar
-    // panels then hit it a second time. A shared atom whose correct use
-    // requires a wrapper is a trap; it clips itself now, and the wrapper
-    // in PaneHost is left in place because it is also what gives that band
-    // its x-range offset.
+    // Clipping here rather than in each consumer: a shared atom whose
+    // correct use requires a wrapper is a trap, so it clips itself.
     clip: true
 
     implicitWidth: vertical ? thickness : 200

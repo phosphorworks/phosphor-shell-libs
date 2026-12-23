@@ -66,43 +66,6 @@ TestCase {
         verify(ring.visible);
     }
 
-    Component {
-        id: sliderComponent
-        PhosphorSlider {
-            x: 20
-            y: 150
-            width: 160
-            value: 0.5
-        }
-    }
-
-    // The knob of the slider shows focus with the ring only: no halo of the
-    // focus color behind it.
-    function test_theSliderKnobHasOnlyTheRing() {
-        const slider = createTemporaryObject(sliderComponent, testCase);
-        const ring = findChild(slider, "slider-focus-ring");
-        verify(ring !== null && !ring.visible);
-        const before = shownItems(slider);
-        slider.forceActiveFocus(Qt.TabFocusReason);
-        verify(ring.visible);
-        // Focus shows the ring and nothing else: no halo, no other fill.
-        wait(400);
-        const added = shownItems(slider).filter(item => before.indexOf(item) < 0);
-        compare(added.length, 1, "focus shows " + added);
-        verify(added[0] === ring);
-    }
-
-    // Every item under `item` that paints: visible and not transparent.
-    function shownItems(item) {
-        let found = [];
-        for (let i = 0; i < item.children.length; ++i) {
-            const child = item.children[i];
-            if (child.visible && child.opacity > 0)
-                found = found.concat([child], shownItems(child));
-        }
-        return found;
-    }
-
     function test_theRingStandsOutsideTheFill() {
         const control = createTemporaryObject(filledComponent, testCase);
         const ring = control.children[0];

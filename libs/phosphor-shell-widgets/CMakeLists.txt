@@ -3,11 +3,11 @@
 #
 # PhosphorShellWidgets, the Phosphor.Widgets M3 atom library.
 #
-# Themeable QML building blocks with a shared audio spectrum provider (button, slider, text
-# field, card, pill, ripple, elevation shadow) that every Phosphor shell
-# surface composes. The atoms bind through PhosphorTheme's Theme / Motion
-# / StateLayer singletons, so a palette or motion retune propagates here
-# with no per-widget edits.
+# Themeable QML building blocks with a shared audio spectrum provider (surface,
+# button, icon, ripple, spectrum primitives, placement miniature) that every
+# Phosphor shell surface composes. The atoms bind through PhosphorTheme's
+# Theme / Motion / StateLayer singletons, so a palette or motion retune
+# propagates here with no per-widget edits.
 
 cmake_minimum_required(VERSION 3.16)
 
@@ -90,9 +90,6 @@ set(_phosphor_widgets_qml_files
     qml/Phosphor/Widgets/SpectrumVisualizer.qml
     qml/Phosphor/Widgets/PhosphorRipple.qml
     qml/Phosphor/Widgets/PhosphorButton.qml
-    qml/Phosphor/Widgets/PhosphorCard.qml
-    qml/Phosphor/Widgets/PhosphorSlider.qml
-    qml/Phosphor/Widgets/PhosphorTextField.qml
     qml/Phosphor/Widgets/SpectrumRail.qml
     qml/Phosphor/Widgets/SpectrumStroke.qml
     qml/Phosphor/Widgets/SpectrumUnderline.qml

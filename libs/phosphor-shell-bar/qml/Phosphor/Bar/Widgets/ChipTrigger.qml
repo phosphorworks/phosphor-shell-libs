@@ -25,9 +25,7 @@
 //     }
 //
 // Pointer and assistive tech only, no keyboard leg. The bar's panel takes
-// no keyboard focus, so there is nothing to Tab from; BarIconButton
-// carries the full keyboard quad because it is the shared button atom and
-// is meant to work wherever a focused surface hosts it.
+// no keyboard focus, so there is nothing to Tab from.
 
 import QtQuick
 

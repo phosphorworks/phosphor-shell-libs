@@ -11,12 +11,12 @@ motion change reaches each widget with no change to the widget.
 ## Responsibility
 
 The library supplies the primitives of the visual identity: the rail, the stroke, the underline, the tabular value,
-the placement miniature, the settle spring and the decoration slot. It also supplies a small set of interactive
-atoms: button, slider, text field and card. Higher-level surfaces (the bar, launcher, control center, OSDs, toasts)
+the placement miniature, the settle spring and the decoration slot. It also supplies the shared surface, buttons,
+icons and focus ring. Higher-level surfaces (the bar, launcher, control center, OSDs, toasts)
 are built from these atoms. They do not restyle each surface again.
 
 The library owns presentation only. It holds no business logic and no service bindings. A host connects the
-`clicked` / `moved` signal of an atom to the controller that drives it.
+`clicked` signal of an atom to the controller that drives it.
 
 ## Key types
 
@@ -29,10 +29,11 @@ The library owns presentation only. It holds no business logic and no service bi
 | `PlacementMiniature` | The placement map of a screen (zones, tiles or strip columns) as a miniature. `MiniatureEdges.js` morphs matched edges between modes. |
 | `SettleAnimation` | The positional spring (`shell.settle`) for a `Behavior`. It retargets from the current velocity. |
 | `DecorationSlot` | The place where a surface pack goes on chrome. It names the frame item and the surface path, and makes the host's decoration Component. |
+| `ShellSurface` | The ground of a shell surface, with its border and its shadow. The host gives the size. |
+| `ShellButton` | Button with an icon, a text or both. `flat` and `outlined` change its background. |
+| `ShellIcon` | Icon by name or URL. `isMask` draws it in `color`. |
+| `FocusRing` | The keyboard focus of a filled control: a ring outside it, with a gap of the ground. |
 | `PhosphorButton` | Button in four variants (`Filled`, `Tonal`, `Outlined`, `Text`). |
-| `PhosphorSlider` | Continuous horizontal slider. The knob settles on the spring. Emits `moved`. |
-| `PhosphorTextField` | Outlined single-line input with a placeholder. Focus lights the stroke. |
-| `PhosphorCard` | Rounded surface container with a stroke for depth. Its children go in a padded content area. |
 | `RoundClip` | Cuts its content to a rounded rectangle with a smooth edge. With the software renderer, the corners are square. |
 | `PhosphorRipple` | Shared interaction layer: the hover / press tint and the press ripple. |
 | `AudioSpectrum` | Shared QML singleton for audio spectrum capture. Thin adapter over `AudioSpectrumStore`. |
@@ -45,23 +46,21 @@ The library owns presentation only. It holds no business logic and no service bi
 ```qml
 import Phosphor.Widgets
 
-PhosphorCard {
-    elevation: 2
+ShellSurface {
+    width: 240
+    height: 80
 
-    ColumnLayout {
-        PhosphorTextField { placeholderText: i18n("Name") }
-        PhosphorSlider { from: 0; to: 100; value: 40; onMoved: (v) => model.level = v }
-        PhosphorButton {
-            text: i18n("Apply")
-            variant: PhosphorButton.Filled
-            onClicked: controller.apply()
-        }
+    ShellButton {
+        anchors.centerIn: parent
+        text: i18n("Apply")
+        onClicked: controller.apply()
     }
 }
 ```
 
-For the disabled state of an atom, set `enabled: false`. The container and the content then use the disabled
-opacities (`StateLayer.disabled_container` / `StateLayer.disabled_content`).
+For the disabled state of an atom, set `enabled: false`. The atom then shows at a lower opacity.
+
+For a slider, a text field or a card, use `BigSlider`, `InputField` and `Surface` of `Phosphor.Design`.
 
 ## Tests
 
@@ -82,19 +81,14 @@ shows the widgets.
   window, not keyboard focus, and it shows on a cell of any hue. The cursor of the arrow keys and the urgent edge
   start with an inset of the ground (`ground`), so they show on a hue that is the focus or the danger color.
 - **Depth is a stroke, not a shadow.** Chrome has no drop shadow and no radius above 10 px
-  (`Tokens.radius_edge/tile/container/mini`). `PhosphorCard.elevation` selects the surface tint tier and lights the
-  stroke. The M3 shadow tiers in `Tokens` are for settings pages.
+  (`Tokens.radius_edge/tile/container/mini`). The M3 shadow tiers in `Tokens` are for settings pages.
 - **Enter fast, release slow.** A stroke goes to full in 90 ms with a very small overshoot, and releases over
   360 ms. Positions and sizes settle on the spring. Reduced motion halves the tails and removes the overshoot and
   the gleam.
-- **Custom controls, not restyled `QtQuick.Controls`.** The atoms are built from primitives (`Rectangle`, `Text`,
-  `TextInput`, handlers), so the theme controls all of their appearance.
-- **The host owns the state.** `PhosphorSlider` and `PhosphorTextField` expose the value / text for the host to
-  bind. The atoms emit intent. `PhosphorSlider` follows the `QtQuick.Controls.Slider` convention: set `value` as the
-  initial position, and respond to `moved`.
+- **No style of the desktop.** The atoms draw their own background and content, so the theme controls all of their
+  appearance.
 - **Keyboard and focus.** Each interactive atom takes Tab focus when it is enabled. `PhosphorButton` activates on
-  Space / Enter / Return. `PhosphorSlider` moves by `stepSize` on the arrow keys, and goes to the ends on
-  Home / End. `PhosphorTextField` gives focus to its inner input.
+  Space / Enter / Return.
 - **The host owns the decoration.** `DecorationSlot` is a seam. The library names the frame item
   (`shaderAnchor: true`) and the surface path. The composition root supplies the Component that draws the pack
   chain. Thus the library never depends on the rendering stack of the shell process.
