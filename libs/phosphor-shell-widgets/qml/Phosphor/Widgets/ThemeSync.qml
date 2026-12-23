@@ -120,6 +120,34 @@ Item {
         property: "corners"
         value: Appearance.radius
     }
+    // One owner of the fonts: Phosphor.Design takes the families that the user
+    // selected, and the shell shows the faces that it gives back. An empty or a
+    // missing family is the bundled font of the design.
+    Binding {
+        target: Design.Metrics
+        property: "uiFont"
+        value: AppearanceStore.values.uiFont
+    }
+    Binding {
+        target: Design.Metrics
+        property: "monoFont"
+        value: AppearanceStore.values.monoFont
+    }
+    Binding {
+        target: Tokens
+        property: "font_family_ui"
+        value: Design.Metrics.fontUi
+    }
+    Binding {
+        target: Tokens
+        property: "font_family_mono"
+        value: Design.Metrics.fontMono
+    }
+    Binding {
+        target: Tokens
+        property: "font_weight_demibold"
+        value: Design.Metrics.weightStrong
+    }
     Binding {
         target: Design.Metrics
         property: "density"

@@ -18,6 +18,8 @@ TestCase {
     }
 
     function cleanup() {
+        AppearanceStore.setValue("uiFont", "");
+        AppearanceStore.setValue("monoFont", "");
         AppearanceStore.setValue("focusStop", -1);
         AppearanceStore.setValue("material", "glass");
         AppearanceStore.setValue("palette", "spectrum");
@@ -73,6 +75,34 @@ TestCase {
         compare(Design.Theme.focusStop, 2);
         verify(Qt.colorEqual(Appearance.focus, Design.Theme.focus));
         verify(!Qt.colorEqual(Appearance.focus, auto), "the focus choice changes the focus of the shell");
+    }
+
+    function compareFonts(ui, mono) {
+        compare(Design.Metrics.fontUi, ui);
+        compare(Design.Metrics.fontMono, mono);
+        compare(Tokens.font_family_ui, Design.Metrics.fontUi);
+        compare(Tokens.font_family_mono, Design.Metrics.fontMono);
+        compare(Tokens.font_weight_demibold, Design.Metrics.weightStrong);
+    }
+
+    // The fonts that the user selected reach the shell and the design at once,
+    // and both always show the same faces.
+    function test_theFontsOfTheUserReachBothModules() {
+        createTemporaryObject(syncComponent, testCase);
+        compareFonts("Manrope", "JetBrains Mono");
+        // The bundled fonts, one for the other: no other font is sure to be
+        // there on each computer.
+        verify(AppearanceStore.setValue("uiFont", "JetBrains Mono"));
+        compareFonts("JetBrains Mono", "JetBrains Mono");
+        verify(AppearanceStore.setValue("monoFont", "Manrope"));
+        compareFonts("JetBrains Mono", "Manrope");
+        // A family that is not installed is the bundled font.
+        verify(AppearanceStore.setValue("uiFont", "Phosphor No Such Font"));
+        verify(AppearanceStore.setValue("monoFont", "Phosphor No Such Font"));
+        compareFonts("Manrope", "JetBrains Mono");
+        verify(AppearanceStore.setValue("uiFont", ""));
+        verify(AppearanceStore.setValue("monoFont", ""));
+        compareFonts("Manrope", "JetBrains Mono");
     }
 
     // Phosphor.Theme cannot read the measures of Phosphor.Design, so it has the

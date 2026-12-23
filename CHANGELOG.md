@@ -167,6 +167,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-shell-widgets: `ThemeSync` gives the settings `uiFont` and `monoFont` to `Metrics` of `Phosphor.Design`, and
+  gives the faces that come back to `Tokens`. The texts of both modules follow a change at once. An empty value, or a
+  family that is not installed, is the bundled Manrope or JetBrains Mono.
+- phosphor-theme: `Tokens.font_family_ui`, `Tokens.font_family_mono` and `Tokens.font_weight_demibold` are writable, and
+  `ThemeSync` sets them. In a program with no `ThemeSync` they are the fonts of the system.
 - phosphor-shell-widgets: `AudioSpectrum` uses `PhosphorAudio::PipeWireSpectrumProvider` instead of
   `CavaSpectrumProvider`.
 - **Breaking:** phosphor-shell-picker: `AppearanceLibrary` generates wallpaper palettes in-process with
@@ -368,6 +373,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
+- phosphor-theme: `FontFaces`. `Metrics` of `Phosphor.Design` chooses the fonts, and `<PhosphorDesign/Fonts.h>` gives
+  the same choice to C++ code.
 - **Breaking:** phosphor-theme, phosphor-shell-bar: the setting `presentation` and `Appearance.stage`. The design has one
   overview, and a click on the map of the windows opens its pane.
 - phosphor-shell-picker: the type `LookScene`, and the descriptions of the wallpapers and the presets.
@@ -403,6 +410,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `Theme.shade` of Phosphor.Design behind them. Before, each one had a color of its own, and the shortcut list made the
   desktop lighter in the light mode. `PopoutHost` has the property `modal`, which a transport sets.
 - The shortcut list has no drop shadow, as in the design. In the light mode, the shadow was a pale glow on a dark window.
+- The percentage of the battery in the bar, the texts of `PhosphorButton` and `PhosphorTextField`, and the text of the
+  launcher with no open windows use the selected interface font. Before, they used the font of the system.
 - The pictures of the Appearance window, the open picture of a notification, the cover of `MediaCard` and the live
   previews of the window map and the overview have the full corner radius with a smooth edge. Before, the mask filled
   each pixel that a corner touches, so the edge had steps and covered its border line.

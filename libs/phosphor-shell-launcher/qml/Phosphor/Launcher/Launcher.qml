@@ -506,6 +506,7 @@ FocusScope {
                         width: parent.width
                         text: qsTr("No open windows")
                         color: Design.Theme.muted
+                        font.family: Tokens.font_family_ui
                         font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
                         font.weight: Design.Metrics.weightBody
                     }

@@ -129,6 +129,7 @@ Item {
         anchors.centerIn: parent
         text: root.text
         color: root._content
+        font.family: Tokens.font_family_ui
         font.pixelSize: Tokens.font_size_body_l
         font.weight: Tokens.font_weight_medium
         horizontalAlignment: Text.AlignHCenter

@@ -69,7 +69,7 @@ BarWidget {
             text: root.percent + "%"
             color: root.charging ? Appearance.success : Appearance.text
             font.pixelSize: Tokens.font_size_label_l
-            font.family: Tokens.font_family
+            font.family: Tokens.font_family_ui
             font.weight: Design.Metrics.weightBody
             anchors.verticalCenter: parent.verticalCenter
         }
