@@ -387,6 +387,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - The pictures of the Appearance window, the open picture of a notification, the cover of `MediaCard` and the live
   previews of the window map and the overview have the full corner radius with a smooth edge. Before, the mask filled
   each pixel that a corner touches, so the edge had steps and covered its border line.
+- phosphor-shell-bar: `ToastDrawerCard` shows the picture of a notification, such as a screenshot, as the notification
+  center does. Before, the popup showed no picture. A hidden preview also hides the picture.
 - phosphor-shell-notifications: an open picture that is not as wide as the card has round corners. Before, the round
   corners were at the edge of the card, and the picture had square ones.
 - The pictures of the Appearance window, the open picture of a notification and the cover of `MediaCard` show with the

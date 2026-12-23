@@ -64,6 +64,64 @@ TestCase {
             "label": "View backup"
         })
 
+    readonly property string _picture: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64'%3E%3Crect width='64' height='64' fill='%23f00'/%3E%3C/svg%3E"
+
+    // As in the notification center: small beside the text, and large above the buttons.
+    function test_the_popup_shows_the_picture_of_the_notification() {
+        const closed = toast({
+            "imageSource": testCase._picture
+        });
+        const shown = item => {
+            const shot = grabImage(item);
+            for (let y = 0; y < item.height; y += 4)
+                for (let x = 0; x < item.width; x += 4)
+                    if (Qt.colorEqual(shot.pixel(x, y), "#ff0000"))
+                        return true;
+            return false;
+        };
+        tryVerify(() => shown(closed), 5000, "the popup shows the picture");
+        // The next popup is at the same place, and an image has all items there.
+        closed.visible = false;
+        const plain = toast({});
+        compare(closed.implicitHeight, plain.implicitHeight, "a small picture does not make the popup higher");
+        verify(!shown(plain), "a popup with no picture");
+        plain.visible = false;
+
+        const open = toast({
+            "imageSource": testCase._picture,
+            "actions": [testCase._view]
+        });
+        tryVerify(() => shown(open), 5000, "the popup with buttons shows the picture");
+        const buttons = toast({
+            "actions": [testCase._view]
+        });
+        verify(open.implicitHeight > buttons.implicitHeight + 100, "the picture above the buttons is large");
+        buttons.visible = false;
+        actionSpy.target = open;
+        const button = findChild(open, "toastAction-view");
+        verify(button.visible);
+        mouseClick(button);
+        compare(actionSpy.count, 1);
+
+        open.visible = false;
+
+        // An open popup follows its notification and the setting for previews.
+        const live = toast({});
+        const withPicture = {
+            "id": 7,
+            "summary": "Backup",
+            "imageSource": testCase._picture
+        };
+        live.notification = withPicture;
+        tryVerify(() => shown(live), 5000, "the popup shows a picture that comes later");
+        live.notification = null;
+        tryVerify(() => !shown(live), 5000, "no notification has no picture");
+        live.notification = withPicture;
+        tryVerify(() => shown(live));
+        live.hidePreview = true;
+        tryVerify(() => !shown(live), 5000, "a hidden preview also hides the picture");
+    }
+
     function test_an_action_is_sent_data() {
         return [
             {

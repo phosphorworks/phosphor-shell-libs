@@ -91,6 +91,7 @@ Item {
                 tone: root._tone
                 title: root._summary
                 body: root._body
+                picture: root.hidePreview ? "" : root.notification?.imageSource ?? ""
                 time: qsTr("now")
                 onPressed: root.openInboxRequested()
                 onDismissed: root.dismissRequested(root._id)
