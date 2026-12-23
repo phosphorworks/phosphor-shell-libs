@@ -425,6 +425,7 @@ FocusScope {
                                         color: Design.Theme.text
                                         font.family: Design.Metrics.fontUi
                                         font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
+                                        font.weight: Design.Metrics.weightBody
                                         elide: Text.ElideRight
                                     }
                                     Item {
@@ -443,6 +444,7 @@ FocusScope {
                                     id: unpinMenu
                                     MenuItem {
                                         text: qsTr("Unpin from launcher")
+                                        font.weight: Design.Metrics.weightBody
                                         onTriggered: root.catalog.togglePinned(appTile.modelData.id)
                                     }
                                 }
@@ -505,6 +507,7 @@ FocusScope {
                         text: qsTr("No open windows")
                         color: Design.Theme.muted
                         font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
+                        font.weight: Design.Metrics.weightBody
                     }
                 }
             }
@@ -590,6 +593,7 @@ FocusScope {
         color: Design.Theme.muted
         font.family: Design.Metrics.fontUi
         font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
+        font.weight: Design.Metrics.weightBody
         font.letterSpacing: 1
     }
 }

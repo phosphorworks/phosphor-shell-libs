@@ -229,6 +229,7 @@ Column {
                 selectedTextColor: Design.Theme.ink
                 font.family: Design.Metrics.fontMono
                 font.pixelSize: Design.Metrics.textLabel
+                font.weight: Design.Metrics.weightBody
                 wrapMode: TextEdit.WrapAnywhere
                 Accessible.name: qsTr("Folder of the palettes")
             }

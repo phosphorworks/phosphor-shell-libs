@@ -11,6 +11,7 @@ AbstractButton {
     Accessible.name: qsTr("Customize shell")
     onClicked: activated()
     contentItem: Text {
+        // No weight: a symbol has none.
         text: "◈"
         color: Appearance.stops[2]
         font.family: Tokens.font_family_ui

@@ -364,6 +364,7 @@ Control {
         color: Appearance.muted
         font.family: Tokens.font_family_ui
         font.pixelSize: 11
+        font.weight: Design.Metrics.weightBody
     }
     Column {
         id: filmstripColumn
@@ -484,6 +485,7 @@ Control {
                             text: String(workspace.index + 1).padStart(2, "0")
                             font.family: Tokens.font_family_ui
                             font.pixelSize: 11
+                            font.weight: Design.Metrics.weightBody
                             color: Appearance.muted
                         }
                         Text {
@@ -491,6 +493,7 @@ Control {
                             text: workspace.name
                             font.family: Tokens.font_family_ui
                             font.pixelSize: 11
+                            font.weight: Design.Metrics.weightBody
                             color: workspace.isActive ? Appearance.text : Appearance.muted
                             elide: Text.ElideRight
                         }
@@ -498,6 +501,7 @@ Control {
                             text: workspace.map ? workspace.map.windows.length : ""
                             font.family: Tokens.font_family_ui
                             font.pixelSize: 11
+                            font.weight: Design.Metrics.weightBody
                             color: Appearance.muted
                         }
                     }
@@ -740,6 +744,7 @@ Control {
                     color: Appearance.muted
                     font.family: Tokens.font_family_ui
                     font.pixelSize: 10
+                    font.weight: Design.Metrics.weightBody
                 }
                 ShellComboBox {
                     objectName: "stage-placement"
@@ -759,6 +764,7 @@ Control {
                     color: Appearance.muted
                     font.family: Tokens.font_family_ui
                     font.pixelSize: 11
+                    font.weight: Design.Metrics.weightBody
                     lineHeightMode: Text.FixedHeight
                     lineHeight: 17.6
                     wrapMode: Text.WordWrap
@@ -775,6 +781,7 @@ Control {
                     color: Appearance.muted
                     font.family: Tokens.font_family_ui
                     font.pixelSize: 9
+                    font.weight: Design.Metrics.weightBody
                     font.letterSpacing: 0.8
                 }
                 Text {
@@ -784,6 +791,7 @@ Control {
                     color: Appearance.text
                     font.family: Tokens.font_family_ui
                     font.pixelSize: 12
+                    font.weight: Design.Metrics.weightBody
                     elide: Text.ElideRight
                 }
                 Text {
@@ -793,6 +801,7 @@ Control {
                     color: Appearance.muted
                     font.family: Tokens.font_family_ui
                     font.pixelSize: 10
+                    font.weight: Design.Metrics.weightBody
                     elide: Text.ElideRight
                 }
                 Rectangle {
@@ -807,6 +816,7 @@ Control {
                     color: Appearance.muted
                     font.family: Tokens.font_family_ui
                     font.pixelSize: 9
+                    font.weight: Design.Metrics.weightBody
                     font.letterSpacing: 0.8
                 }
                 Flow {
@@ -844,6 +854,7 @@ Control {
                     color: Appearance.muted
                     font.family: Tokens.font_family_ui
                     font.pixelSize: 9
+                    font.weight: Design.Metrics.weightBody
                     font.letterSpacing: 0.8
                 }
                 Flow {
@@ -978,6 +989,7 @@ Control {
                 color: Appearance.muted
                 font.family: Tokens.font_family_ui
                 font.pixelSize: 11
+                font.weight: Design.Metrics.weightBody
                 anchors.verticalCenter: parent.verticalCenter
             }
             Keycap {
@@ -988,6 +1000,7 @@ Control {
                 color: Appearance.muted
                 font.family: Tokens.font_family_ui
                 font.pixelSize: 11
+                font.weight: Design.Metrics.weightBody
                 anchors.verticalCenter: parent.verticalCenter
             }
             Keycap {
@@ -998,6 +1011,7 @@ Control {
                 color: Appearance.muted
                 font.family: Tokens.font_family_ui
                 font.pixelSize: 11
+                font.weight: Design.Metrics.weightBody
                 anchors.verticalCenter: parent.verticalCenter
             }
         }
@@ -1036,6 +1050,7 @@ Control {
             color: Appearance.text
             font.family: Tokens.font_family_ui
             font.pixelSize: Tokens.font_size_label_s
+            font.weight: Design.Metrics.weightBody
             verticalAlignment: Text.AlignVCenter
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight

@@ -270,6 +270,7 @@ FocusScope {
 
                         font.family: Design.Metrics.fontMono
                         font.pixelSize: Design.Metrics.textLabel
+                        font.weight: Design.Metrics.weightBody
                         text: indicator.modelData.summary
                         elide: Text.ElideRight
                         elideWidth: indicator.width / 2

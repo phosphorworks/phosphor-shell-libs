@@ -5,6 +5,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic as Basic
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 
@@ -117,6 +118,7 @@ Item {
                         color: Appearance.muted
                         font.pixelSize: Tokens.font_size_body_s
                         font.family: Tokens.font_family_ui
+                        font.weight: Design.Metrics.weightBody
                         elide: Text.ElideRight
                     }
                 }

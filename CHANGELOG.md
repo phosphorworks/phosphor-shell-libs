@@ -393,6 +393,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   corners were at the edge of the card, and the picture had square ones.
 - The pictures of the Appearance window, the open picture of a notification and the cover of `MediaCard` show with the
   software renderer. Before, it drew none of them.
+- The texts of the window map, the overview, the launcher and the older widgets have a weight of 500 or more, as the
+  design says. They set no weight, so they showed at 400.
 - phosphor-service-brightness: a `BrightnessHost` that goes away no longer waits for the thread that talks to the
   external monitors. A call of libddcutil can hang, and the close of the control center then stopped the shell for 15 s
   and more. All hosts of a process now share one thread, which initializes libddcutil one time. A brightness that a

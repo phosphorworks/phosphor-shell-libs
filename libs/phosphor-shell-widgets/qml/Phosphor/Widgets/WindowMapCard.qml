@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtQuick.Controls
+import Phosphor.Design as Design
 import Phosphor.Theme
 
 AbstractButton {
@@ -184,6 +185,7 @@ AbstractButton {
                 textFormat: Text.PlainText
                 font.family: Tokens.font_family_ui
                 font.pixelSize: 11
+                font.weight: Design.Metrics.weightBody
                 color: Appearance.text
                 elide: Text.ElideRight
             }
@@ -193,6 +195,7 @@ AbstractButton {
                 textFormat: Text.PlainText
                 font.family: Tokens.font_family_ui
                 font.pixelSize: 9
+                font.weight: Design.Metrics.weightBody
                 color: Appearance.muted
                 elide: Text.ElideRight
                 maximumLineCount: root.row || root.compactOverlay ? 1 : 2
@@ -200,6 +203,7 @@ AbstractButton {
             }
         }
         Text {
+            // No weight: a symbol has none.
             visible: root.row && !!(root.windowInfo.urgent || root.windowInfo.offscreen)
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter

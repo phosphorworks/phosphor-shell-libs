@@ -81,6 +81,7 @@ Item {
             color: Appearance.text
             font.family: Tokens.font_family_mono
             font.pixelSize: 10
+            font.weight: Tokens.font_weight_medium
         }
     }
 }
