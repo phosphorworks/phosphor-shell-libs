@@ -352,6 +352,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   reader started and stopped the music with it, and nothing told that there is a panel.
 - phosphor-theme: the setting `barInset` moves the bar away from the edge of the screen too, and the windows, the
   toasts and the notification center follow. Before, it moved only the two ends of the bar.
+- phosphor-shell-widgets: the tooltip of `WindowMapCard` shows a window title that has markup as text.
 - phosphor-shell-control-center: a computer with no battery has no battery button. The host sets
   `ControlCenter.batteryAvailable` when there is one. A tile with no service is dim and shows no text for its state
   (`airplaneAvailable`, `powerAvailable`), and the Wi-Fi tile is dim on a computer with no Wi-Fi adapter.
