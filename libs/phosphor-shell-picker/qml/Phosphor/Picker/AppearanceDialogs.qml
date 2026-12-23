@@ -56,6 +56,7 @@ Basic.Popup {
         accented: true
     }
     Basic.Overlay.modal: Rectangle {
+        objectName: "appearanceShade"
         color: Design.Theme.shade
     }
     contentItem: ColumnLayout {

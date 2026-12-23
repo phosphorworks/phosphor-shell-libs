@@ -69,8 +69,9 @@ FocusScope {
     // A modal popout has the shade of the design behind it. The transport sets
     // this from PopoutRequest::exclusive.
     property bool modal: false
-    // Background dim. A transport can give another color, as an initial property
-    // or after the creation. The literal "transparent"
+    // Background dim. A transport can give another color as an initial property.
+    // A later write from C++ does not remove this binding, so the color does
+    // not stay. The literal "transparent"
     // default is the sentinel for "no dim, no scrim" - the backdrop
     // Rectangle below treats this (alpha == 0) as "do not draw" and
     // skips its child MouseArea hit-tests unless dismissOnClickOutside
