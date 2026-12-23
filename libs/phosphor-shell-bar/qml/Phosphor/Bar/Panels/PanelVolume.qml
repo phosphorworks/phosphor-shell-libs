@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
+import QtQuick.Templates as T
 import Phosphor.Design as Design
 
-// The volume of one node: the slider of the shell and a mute button. An item
-// that you put in it is at the right of the mute button.
+// The volume of one node: the slider of the shell, whose icon is the mute button.
+// An item that you put in it is at the right of the slider.
 Item {
     id: root
 
@@ -27,7 +28,9 @@ Item {
         id: slider
 
         objectName: "detailVolumeSlider"
-        width: parent.width - trailing.width - Design.Metrics.space4
+        // An anchor and no `x`: in a right-to-left layout the buttons are at the left.
+        anchors.left: parent.left
+        width: parent.width - (trailing.width > 0 ? trailing.width + Design.Metrics.space4 : 0)
         iconName: root.muted ? root.mutedIcon : root.icon
         label: root.label
         from: 0
@@ -40,21 +43,48 @@ Item {
         onMoved: root.node.setVolumeLevel(Math.max(0, Math.min(1, value)))
     }
 
+    // The icon of the slider is the mute button. The slider draws the icon.
+    T.AbstractButton {
+        id: mute
+
+        objectName: "detailVolumeMute"
+        x: slider.x
+        // The fill of the slider has at least this width.
+        width: 46
+        height: parent.height
+        enabled: root.node !== null
+        Accessible.name: root.muted ? qsTr("Unmute %1").arg(root.name) : qsTr("Mute %1").arg(root.name)
+        Accessible.checkable: true
+        Accessible.checked: root.muted
+        onClicked: root.node.setMuted(!root.muted)
+
+        background: Item {
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: Design.Metrics.space4
+                radius: Design.Metrics.radiusControl - 2
+                color: Design.Theme.ink
+                opacity: mute.down ? 0.24 : mute.hovered ? 0.14 : 0
+            }
+            Rectangle {
+                // The ring of the design is outside its control. This control
+                // is on the accent, so the ring is inside, in the icon color.
+                objectName: "detailVolumeMuteRing"
+                anchors.fill: parent
+                anchors.margins: Design.Metrics.space4
+                radius: Design.Metrics.radiusControl - 2
+                color: "transparent"
+                border.width: Design.Metrics.focusWidth
+                border.color: Design.Theme.ink
+                visible: mute.visualFocus
+            }
+        }
+    }
+
     Row {
         id: trailing
 
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-
-        Design.IconButton {
-            objectName: "detailVolumeMute"
-            iconName: root.muted ? root.mutedIcon : root.icon
-            text: root.muted ? qsTr("Unmute %1").arg(root.name) : qsTr("Mute %1").arg(root.name)
-            color: root.muted ? Design.Theme.danger : hovered ? Design.Theme.text : Design.Theme.muted
-            enabled: root.node !== null
-            Accessible.checkable: true
-            Accessible.checked: root.muted
-            onClicked: root.node.setMuted(!root.muted)
-        }
     }
 }
