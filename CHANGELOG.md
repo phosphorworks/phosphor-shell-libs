@@ -256,7 +256,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   make a card higher.
 - phosphor-shell-power: with the new property `PowerMenu.keyboard` set to false, no row is lit when a pointer opens the
   menu. The first arrow key, Enter or Space then shows the selected row and runs nothing.
-  `PowerButton.keyboardFocus` tells the host that a key pressed the chip.
+  `PowerButton.pointerPress` tells the host that a pointer pressed the chip, or its row in the overflow menu of the bar.
+- phosphor-shell-bar: the overflow menu of a bar opens the widget of its own screen, and not the one of the first screen.
 - phosphor-shell-power: a held Space is one press, so it no longer arms and runs an action such as Restart. Tab moves the
   selection, and a menu that loses the keyboard does not keep an armed row.
 - `phosphor-authentication-preview` has the option `--appearance`, which shows the dialog with the colors of an

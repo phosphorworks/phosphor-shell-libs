@@ -161,7 +161,7 @@ PanelWindow {
         return null;
     }
 
-    function _activateHidden(id: string): void {
+    function _activateHidden(id: string, pointer: bool): void {
         panel._overflowOpen = false;
         panel.hiddenWidgetActivated(id);
         // The map pane has the workspaces too.
@@ -172,8 +172,13 @@ PanelWindow {
         // The widget of this bar, not the first one with this id: another
         // screen can have the same widget.
         const widget = panel._cellFor(id)?.widget;
-        if (typeof widget?.activated === "function")
-            widget.activated();
+        if (typeof widget?.activated !== "function")
+            return;
+        if (widget.pointerRelayed !== undefined)
+            widget.pointerRelayed = pointer;
+        widget.activated();
+        if (widget.pointerRelayed !== undefined)
+            widget.pointerRelayed = false;
     }
 
     function _openMap(menu: bool): void {
@@ -941,8 +946,9 @@ PanelWindow {
             Repeater {
                 model: panel._overflowRegion.menuIds
 
-                Design.ListRow {
+                OverflowRow {
                     required property string modelData
+                    objectName: "overflowRow:" + modelData
                     readonly property var meta: overflowList._widgetMeta[modelData] ?? {
                         "icon": "more",
                         "name": modelData
@@ -951,7 +957,7 @@ PanelWindow {
                     width: overflowList.width - 2 * Design.Metrics.space8
                     icon: meta.icon
                     text: meta.name
-                    onClicked: panel._activateHidden(modelData)
+                    onChosen: pointer => panel._activateHidden(modelData, pointer)
                 }
             }
         }

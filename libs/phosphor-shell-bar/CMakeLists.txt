@@ -62,6 +62,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 set(_phosphor_bar_qml_files
     qml/Phosphor/Bar/BarHost.qml
+    qml/Phosphor/Bar/OverflowRow.qml
     qml/Phosphor/Bar/DockHost.qml
     qml/Phosphor/Bar/OsdDrawerPanel.qml
     qml/Phosphor/Bar/ToastDrawerCard.qml
