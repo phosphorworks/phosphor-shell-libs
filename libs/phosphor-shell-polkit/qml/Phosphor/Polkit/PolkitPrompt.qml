@@ -297,7 +297,8 @@ FocusScope {
                 }
             }
             RowLayout {
-                visible: !root.stopped
+                // A different account can still answer a request that stopped.
+                visible: !root.stopped || (root.current && root.identities.length > 1)
                 Layout.fillWidth: true
                 spacing: Design.Metrics.gap
                 Design.Avatar {
@@ -358,13 +359,14 @@ FocusScope {
                 // screen while the user types. The field names a password itself.
                 AuthText {
                     objectName: "polkitPromptText"
-                    visible: root.fieldPrompt.toLowerCase() !== "password" && root.fieldPrompt !== qsTr("Password")
+                    visible: !root.stopped && root.fieldPrompt.toLowerCase() !== "password" && root.fieldPrompt !== qsTr("Password")
                     text: root.fieldPrompt
                     color: Design.Theme.text
                     Layout.fillWidth: true
                 }
                 PolkitPasswordField {
                     id: passwordField
+                    visible: !root.stopped
                     Layout.fillWidth: true
                     enabled: root.inputReady
                     echo: root.echo
