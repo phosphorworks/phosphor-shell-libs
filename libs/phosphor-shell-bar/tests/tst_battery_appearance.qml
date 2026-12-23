@@ -157,6 +157,16 @@ TestCase {
         mockController.powerProfiles = ["balanced"];
         verify(!button.visible);
     }
+    function test_the_kind_of_a_device_gives_its_icon() {
+        const item = panel(batteryComponent);
+        for (const [type, model, icon] of [[UPowerDevice.Headset, "Buds", "headphones"], [UPowerDevice.Keyboard, "K3", "keyboard"], [UPowerDevice.GamingInput, "Pad", "game"], [UPowerDevice.BluetoothGeneric, "Mouse M2", "mouse"], [UPowerDevice.Ups, "Tower", "battery"]])
+            compare(item.deviceIcon({
+                type,
+                model,
+                iconName: "battery-full-symbolic",
+                state: UPowerDevice.Discharging
+            }), icon, model);
+    }
     function test_battery_links_to_power_profile_detail() {
         const item = panel(batteryComponent);
         const spy = createTemporaryObject(spyComponent, testCase, {

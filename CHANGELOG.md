@@ -320,6 +320,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   starts libddcutil too early, so the monitors appear once it has the access.
 - phosphor-shell: `SystemStats` waits 500 ms at most for a sample in progress when it goes away. Before, a driver that
   hung stopped the shell at its end and at each reload.
+- phosphor-service-pipewire: a virtual microphone (`Audio/Source/Virtual`, for example a noise filter) is in the list
+  of the inputs.
+- phosphor-shell-bar: a connected device on the battery page has the icon of its kind, not a battery.
 - phosphor-shell-picker: a scan of the library no longer saves its first picture as the wallpaper of a user who chose
   none. To open Appearance changed the desktop.
 - phosphor-shell-bar: the bar never cuts a widget. In each region, the widgets that do not fit go behind a More chip,

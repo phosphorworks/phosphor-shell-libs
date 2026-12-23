@@ -6,6 +6,7 @@ import Phosphor.Design as Design
 QuickDetailFrame {
     id: root
     required property var controller
+    property var serviceHost: null
     signal panelRequested(string panelId)
     title: i18n("Power")
     readonly property var profiles: ({
@@ -24,6 +25,55 @@ QuickDetailFrame {
         })
     readonly property var supportedProfiles: controller.powerProfiles.filter(id => root.profiles[id] !== undefined)
 
+    BatteryReading {
+        id: battery
+        serviceHost: root.serviceHost
+    }
+    // The level of the battery, and the time that is left.
+    Item {
+        objectName: "powerBattery"
+        visible: battery.validCharge
+        x: Design.Metrics.padRow
+        width: parent.width - 2 * x
+        implicitHeight: Math.max(Design.Metrics.lineBody, level.implicitHeight)
+        Accessible.role: Accessible.StaticText
+        Accessible.name: [i18n("Battery charge %1 percent").arg(battery.percentage), battery.time].filter(part => part !== "").join(", ")
+        Row {
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width
+            spacing: Design.Metrics.space12
+            Design.Icon {
+                id: cell
+                anchors.verticalCenter: parent.verticalCenter
+                name: battery.charging ? "batteryCharging" : "battery"
+                color: battery.low ? Design.Theme.warning : Design.Theme.muted
+            }
+            Design.Meter {
+                objectName: "powerBatteryLevel"
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - cell.width - level.width - parent.spacing * 2 - (time.visible ? time.width + parent.spacing : 0)
+                value: battery.percentage / 100
+                color: battery.low ? Design.Theme.warning : battery.charging ? Design.Theme.success : Design.Theme.accent
+            }
+            DetailText {
+                id: level
+                anchors.verticalCenter: parent.verticalCenter
+                text: i18n("%1 %").arg(battery.percentage)
+                size: Design.Metrics.textLabel
+                font.family: Design.Metrics.fontMono
+                Accessible.ignored: true
+            }
+            DetailText {
+                id: time
+                anchors.verticalCenter: parent.verticalCenter
+                visible: battery.time !== ""
+                text: battery.time
+                muted: true
+                size: Design.Metrics.textLabel
+                Accessible.ignored: true
+            }
+        }
+    }
     PanelMessage {
         objectName: "powerError"
         kind: "error"
@@ -76,6 +126,7 @@ QuickDetailFrame {
     PanelRow {
         objectName: "powerBatteryDetails"
         text: i18n("Battery details")
+        value: battery.validCharge ? i18n("%1 %").arg(battery.percentage) : ""
         icon: "battery"
         onClicked: root.panelRequested("battery")
     }

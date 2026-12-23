@@ -3,7 +3,8 @@
 import QtQuick
 import Phosphor.Design as Design
 
-// The volume of one node: a mute button and the slider of the shell.
+// The volume of one node: the slider of the shell and a mute button. An item
+// that you put in it is at the right of the mute button.
 Item {
     id: root
 
@@ -13,6 +14,7 @@ Item {
     property string label: ""
     property string icon: "volume"
     property string mutedIcon: "volumeMute"
+    default property alias buttons: trailing.data
     readonly property real volume: node && node.volumes.length ? Math.max(0, Math.min(1, node.volumes[0])) : 0
     readonly property bool muted: node ? node.muted : false
 
@@ -24,7 +26,7 @@ Item {
         id: slider
 
         objectName: "detailVolumeSlider"
-        width: parent.width - mute.width - Design.Metrics.space4
+        width: parent.width - trailing.width - Design.Metrics.space4
         iconName: root.muted ? root.mutedIcon : root.icon
         label: root.label
         from: 0
@@ -37,18 +39,21 @@ Item {
         onMoved: root.node.setVolume(Math.max(0, Math.min(1, value)))
     }
 
-    Design.IconButton {
-        id: mute
+    Row {
+        id: trailing
 
-        objectName: "detailVolumeMute"
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        iconName: root.muted ? root.mutedIcon : root.icon
-        text: root.muted ? qsTr("Unmute %1").arg(root.name) : qsTr("Mute %1").arg(root.name)
-        color: root.muted ? Design.Theme.danger : hovered ? Design.Theme.text : Design.Theme.muted
-        enabled: root.node !== null
-        Accessible.checkable: true
-        Accessible.checked: root.muted
-        onClicked: root.node.setMuted(!root.muted)
+
+        Design.IconButton {
+            objectName: "detailVolumeMute"
+            iconName: root.muted ? root.mutedIcon : root.icon
+            text: root.muted ? qsTr("Unmute %1").arg(root.name) : qsTr("Mute %1").arg(root.name)
+            color: root.muted ? Design.Theme.danger : hovered ? Design.Theme.text : Design.Theme.muted
+            enabled: root.node !== null
+            Accessible.checkable: true
+            Accessible.checked: root.muted
+            onClicked: root.node.setMuted(!root.muted)
+        }
     }
 }

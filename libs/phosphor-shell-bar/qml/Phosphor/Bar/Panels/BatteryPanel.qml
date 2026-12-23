@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import QtQml.Models
 import Phosphor.Design as Design
 import Phosphor.Service.UPower
 import "DesignIcons.js" as DesignIcons
@@ -13,37 +12,55 @@ QuickDetailFrame {
     property var serviceHost: null
     property var deviceModel: devices
     signal panelRequested(string panel)
-    readonly property var resolvedPowerService: serviceHost || localService.object
-    readonly property bool serviceAvailable: !!resolvedPowerService && resolvedPowerService.available
-    readonly property bool servicePending: !!resolvedPowerService && resolvedPowerService.pending
-    readonly property var display: resolvedPowerService ? resolvedPowerService.displayDevice : null
-    readonly property bool present: serviceAvailable && display !== null && display.isPresent
-    readonly property bool validCharge: present && Number.isFinite(display.percentage)
-    readonly property int percentage: validCharge ? Math.round(Math.max(0, Math.min(100, display.percentage))) : 0
-    readonly property bool charging: present && display.state === UPowerDevice.Charging
-    readonly property bool low: validCharge && percentage <= 15 && display.state === UPowerDevice.Discharging
+    readonly property var resolvedPowerService: reading.service
     readonly property bool canSavePower: controller !== null && controller.powerAvailable && controller.powerProfiles.indexOf("power-saver") >= 0
-    Instantiator {
-        id: localService
-        active: root.serviceHost === null
-        delegate: UPowerHost {}
+    BatteryReading {
+        id: reading
+        serviceHost: root.serviceHost
     }
     UPowerDeviceModel {
         id: devices
-        host: root.serviceHost === null ? localService.object : null
+        host: root.serviceHost === null ? reading.service : null
     }
-    function duration(seconds): string {
-        const minutes = Math.max(1, Math.round(seconds / 60));
-        const hours = Math.floor(minutes / 60);
-        return hours > 0 ? i18n("%1 h %2 min").arg(hours).arg(minutes % 60) : i18n("%1 min").arg(minutes);
+    // The kind of the device gives the icon. UPower names only a battery icon for each of them.
+    function deviceIcon(device): string {
+        switch (device?.type) {
+        case UPowerDevice.Headset:
+        case UPowerDevice.Headphones:
+            return "headphones";
+        case UPowerDevice.Speakers:
+        case UPowerDevice.OtherAudio:
+            return "volume";
+        case UPowerDevice.MediaPlayer:
+            return "music";
+        case UPowerDevice.Keyboard:
+            return "keyboard";
+        case UPowerDevice.Mouse:
+        case UPowerDevice.Touchpad:
+        case UPowerDevice.Tablet:
+        case UPowerDevice.Pen:
+            return "mouse";
+        case UPowerDevice.Phone:
+        case UPowerDevice.Pda:
+            return "phone";
+        case UPowerDevice.GamingInput:
+            return "game";
+        case UPowerDevice.Monitor:
+        case UPowerDevice.Computer:
+        case UPowerDevice.Video:
+            return "screen";
+        case UPowerDevice.Camera:
+            return "camera";
+        }
+        return DesignIcons.named(device?.model, device?.state === UPowerDevice.Charging ? "batteryCharging" : "battery");
     }
     function stateLine(device): string {
         if (!device)
             return "";
         if (device.state === UPowerDevice.Charging)
-            return device.timeToFull > 0 ? i18n("Charging, %1 until full").arg(root.duration(device.timeToFull)) : i18n("Charging. Calculating time until full.");
+            return device.timeToFull > 0 ? i18n("Charging, %1 until full").arg(reading.duration(device.timeToFull)) : i18n("Charging. Calculating time until full.");
         if (device.state === UPowerDevice.Discharging)
-            return device.timeToEmpty > 0 ? i18n("%1 remaining").arg(root.duration(device.timeToEmpty)) : i18n("On battery. Calculating time remaining.");
+            return device.timeToEmpty > 0 ? i18n("%1 remaining").arg(reading.duration(device.timeToEmpty)) : i18n("On battery. Calculating time remaining.");
         if (device.state === UPowerDevice.FullyCharged)
             return i18n("Fully charged");
         if (device.state === UPowerDevice.Empty)
@@ -56,9 +73,9 @@ QuickDetailFrame {
     }
     PanelMessage {
         objectName: "batteryUnavailable"
-        text: root.serviceAvailable ? "" : root.servicePending ? i18n("The battery service starts.") : i18n("The battery service does not run.")
+        text: reading.available ? "" : reading.pending ? i18n("The battery service starts.") : i18n("The battery service does not run.")
         Design.PushButton {
-            visible: !root.servicePending
+            visible: !reading.pending
             text: i18n("Try again")
             onClicked: if (root.resolvedPowerService)
                 root.resolvedPowerService.refresh()
@@ -66,15 +83,15 @@ QuickDetailFrame {
     }
     PanelMessage {
         objectName: "batteryAbsent"
-        text: root.serviceAvailable && !root.present ? i18n("This computer has no battery.") : ""
+        text: reading.available && !reading.present ? i18n("This computer has no battery.") : ""
     }
     PanelMessage {
         objectName: "batteryLow"
         kind: "warning"
-        text: root.low ? root.canSavePower ? i18n("Battery is low. Connect a charger or use Power saver.") : i18n("Battery is low. Connect a charger.") : ""
+        text: reading.low ? root.canSavePower ? i18n("Battery is low. Connect a charger or use Power saver.") : i18n("Battery is low. Connect a charger.") : ""
         Design.PushButton {
             objectName: "batteryPowerSaver"
-            visible: root.low && root.canSavePower && root.controller.powerProfile !== "power-saver"
+            visible: reading.low && root.canSavePower && root.controller.powerProfile !== "power-saver"
             text: i18n("Use Power saver")
             enabled: root.canSavePower && !root.controller.powerPending
             onClicked: root.controller.setPowerProfile("power-saver")
@@ -87,40 +104,39 @@ QuickDetailFrame {
     }
     PanelCard {
         objectName: "batteryCharge"
-        visible: root.present
+        visible: reading.present
         bigTitle: true
-        title: root.validCharge ? i18n("%1 %").arg(root.percentage) : i18n("Charge unknown")
+        title: reading.validCharge ? i18n("%1 %").arg(reading.percentage) : i18n("Charge unknown")
         // The time that is left, or the state when the time is not known.
-        readonly property real seconds: !root.present ? 0 : root.charging ? root.display.timeToFull : root.display.state === UPowerDevice.Discharging ? root.display.timeToEmpty : 0
-        value: seconds <= 0 ? "" : root.charging ? i18n("Full in %1").arg(root.duration(seconds)) : root.duration(seconds)
-        description: seconds > 0 ? "" : root.stateLine(root.display)
-        icon: root.charging ? "batteryCharging" : "battery"
-        status: root.charging ? i18n("Charging") : root.low ? i18n("Low battery") : root.resolvedPowerService && root.resolvedPowerService.onBattery ? i18n("On battery") : i18n("Connected to power")
-        iconColor: root.low ? Design.Theme.warning : Design.Theme.muted
+        value: reading.time
+        description: reading.time !== "" ? "" : root.stateLine(reading.display)
+        icon: reading.charging ? "batteryCharging" : "battery"
+        status: reading.charging ? i18n("Charging") : reading.low ? i18n("Low battery") : root.resolvedPowerService && root.resolvedPowerService.onBattery ? i18n("On battery") : i18n("Connected to power")
+        iconColor: reading.low ? Design.Theme.warning : Design.Theme.muted
         Design.Meter {
             width: parent.width
-            value: root.percentage / 100
-            color: root.low ? Design.Theme.warning : root.charging ? Design.Theme.success : Design.Theme.accent
+            value: reading.percentage / 100
+            color: reading.low ? Design.Theme.warning : reading.charging ? Design.Theme.success : Design.Theme.accent
             Accessible.role: Accessible.ProgressBar
-            Accessible.name: root.validCharge ? i18n("Battery charge %1 percent").arg(root.percentage) : i18n("Battery charge unknown")
+            Accessible.name: reading.validCharge ? i18n("Battery charge %1 percent").arg(reading.percentage) : i18n("Battery charge unknown")
         }
         Column {
             width: parent.width
             spacing: Design.Metrics.space4
             PanelFact {
-                visible: root.display !== null && root.display.healthPercentage > 0
+                visible: reading.display !== null && reading.display.healthPercentage > 0
                 label: i18n("Battery health")
-                value: root.display ? i18n("%1 % of design capacity").arg(Math.round(root.display.healthPercentage)) : ""
+                value: reading.display ? i18n("%1 % of design capacity").arg(Math.round(reading.display.healthPercentage)) : ""
             }
             PanelFact {
-                visible: root.display !== null && root.display.energyRate > 0
-                label: root.charging ? i18n("Charging rate") : i18n("Power draw")
-                value: root.display ? i18n("%1 W").arg(root.display.energyRate.toFixed(1)) : ""
+                visible: reading.display !== null && reading.display.energyRate > 0
+                label: reading.charging ? i18n("Charging rate") : i18n("Power draw")
+                value: reading.display ? i18n("%1 W").arg(reading.display.energyRate.toFixed(1)) : ""
             }
             PanelFact {
-                visible: root.display !== null && root.display.energyCapacity > 0
+                visible: reading.display !== null && reading.display.energyCapacity > 0
                 label: i18n("Energy remaining")
-                value: root.display ? i18n("%1 of %2 Wh").arg(root.display.energy.toFixed(1)).arg(root.display.energyCapacity.toFixed(1)) : ""
+                value: reading.display ? i18n("%1 of %2 Wh").arg(reading.display.energy.toFixed(1)).arg(reading.display.energyCapacity.toFixed(1)) : ""
             }
         }
     }
@@ -145,9 +161,9 @@ QuickDetailFrame {
         }
         readonly property int internalCount: count("internal")
         // The one battery of a computer is the card above.
-        readonly property bool showInternal: internalCount > 1 || !root.present
+        readonly property bool showInternal: internalCount > 1 || !reading.present
         readonly property int shown: count("external") + (showInternal ? internalCount : 0)
-        visible: root.serviceAvailable && shown > 0
+        visible: reading.available && shown > 0
         width: parent.width
         spacing: Design.Metrics.space2
         DetailText {
@@ -172,7 +188,7 @@ QuickDetailFrame {
                     visible: external || internal && deviceSection.showInternal
                     text: device && device.model ? device.model : device && device.isLaptopBattery ? i18n("System battery") : i18n("Connected device")
                     description: root.stateLine(device)
-                    icon: DesignIcons.named((device?.iconName ?? "") + " " + text, device?.state === UPowerDevice.Charging ? "batteryCharging" : "battery")
+                    icon: root.deviceIcon(device)
                     value: device && Number.isFinite(device.percentage) ? i18n("%1 %").arg(Math.round(device.percentage)) : ""
                     onClicked: open = !open
                     PanelExtra {
