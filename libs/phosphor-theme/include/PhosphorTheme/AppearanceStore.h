@@ -125,7 +125,8 @@ public:
     // True when the values are the saved ones, every key included. Always
     // true outside a preview. dirty() covers only the changes of the user,
     // so Apply uses it. matchesSaved() also covers the wallpaper palette and
-    // traits that the app derives in the background, so a reader that must
+    // traits that the app derives in the background and the memory of the
+    // palettes before the one of the wallpaper, so a reader that must
     // publish only what is saved (the appearance that other programs
     // follow) uses it. It is for publishing only: never use it for Apply or
     // for "Previewing changes", which a new wallpaper palette alone must not
@@ -139,7 +140,8 @@ public:
         return m_editing;
     }
     /// True when the preview has a change of the user. The wallpaper palette
-    /// and traits that the app makes in the background are not one.
+    /// and traits that the app makes in the background are not one, nor is the
+    /// memory of the palettes before the one of the wallpaper.
     bool dirty() const;
     /// The WCAG contrast of two colors (ShellPalette::contrast), for QML.
     Q_INVOKABLE double contrast(const QColor& a, const QColor& b) const;

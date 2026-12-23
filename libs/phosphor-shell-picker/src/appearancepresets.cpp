@@ -506,8 +506,12 @@ bool AppearanceLibrary::previewPreset(const QString& id, bool wallpaper, bool ba
     // the screen of the look before it can have no wallpaper here.
     if (settings.contains(QStringLiteral("wallpapers")))
         next[QStringLiteral("paletteScreen")] = QString();
-    for (auto it = settings.cbegin(); it != settings.cend(); ++it)
-        next[it.key()] = it.value();
+    // A look with another palette keeps the saved palette of the user, which it does not show.
+    const bool hasSaved = settings.value(QStringLiteral("palette")).toString() == QLatin1String("library");
+    for (auto it = settings.cbegin(); it != settings.cend(); ++it) {
+        if (hasSaved || !it.key().startsWith(QLatin1String("libraryPalette")))
+            next[it.key()] = it.value();
+    }
     if (!m_store->setValues(next))
         return fail(m_store->error());
     fail(QString());

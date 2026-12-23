@@ -660,8 +660,6 @@ QVariantMap grayKey(QVariantMap tokens)
         const QColor key =
             it.value().typeId() == QMetaType::QColor ? it.value().value<QColor>() : QColor(it.value().toString());
         it.value() = WallpaperScheme::tint(key, QStringLiteral("off"));
-        // The generator makes this stop from the key color with its hue. withSpectrum() makes it from the gray one.
-        tokens.remove(QStringLiteral("brand_stop_3"));
     }
     return tokens;
 }
@@ -766,7 +764,9 @@ bool ShellPalette::surfaceTintApplies(const QVariantMap& settings)
     if (!followsWallpaper(settings))
         return false;
     const auto modes = currentWallpaperModes(settings);
-    return !modes.value(QStringLiteral("dark")).toMap().isEmpty() && !grayType(modes);
+    const auto key = modes.value(QStringLiteral("dark")).toMap().value(QStringLiteral("source_color"));
+    return !modes.value(QStringLiteral("dark")).toMap().isEmpty() && !grayType(modes)
+        && !WallpaperScheme::isGray(QColor(key.toString()));
 }
 
 QVariantMap ShellPalette::roles(const QVariantMap& settings)

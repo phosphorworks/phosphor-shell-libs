@@ -21,6 +21,15 @@ Grid {
         else
             root.dialogRequested("preset", preset);
     }
+    // The settings that a look applies. Only a look that uses its saved palette sets the one of the user.
+    function _applied(look: var): var {
+        const applied = {};
+        for (const key of Object.keys(look)) {
+            if (look.palette === "library" || !key.startsWith("libraryPalette"))
+                applied[key] = look[key];
+        }
+        return applied;
+    }
     // The settings of a saved look are all in use.
     function _inUse(look: var): bool {
         return Object.keys(look).every(key => JSON.stringify(look[key]) === JSON.stringify(Appearance.settings[key]));
@@ -31,7 +40,7 @@ Grid {
         Rectangle {
             id: card
             required property var modelData
-            readonly property var look: modelData.settings
+            readonly property var look: root._applied(modelData.settings)
             readonly property bool chosen: modelData.builtIn ? AppearanceStore.currentPreset === modelData.id : root._inUse(look)
             readonly property var colors: {
                 // The colors of the wallpaper palette follow the settings.

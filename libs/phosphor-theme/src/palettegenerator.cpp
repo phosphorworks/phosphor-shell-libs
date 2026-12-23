@@ -984,8 +984,9 @@ QVariantMap generateModeTokens(const QColor& rawSeed, bool light, const QString&
         groundC = std::min(groundC, seedLch.C * 0.25);
     }
 
-    // Source color: strictly gray when achromatic (matching commit 99ebd167).
-    const QColor sourceColor = achromatic ? oklchToQColor(std::clamp(seedLch.L, 0.32, 0.74), 0.0, 0.0) : rawSeed;
+    // The key color, and the last stop with it, is gray when the picture or the scheme is.
+    const bool grayKey = achromatic || resolvedType == QLatin1String("neutral");
+    const QColor sourceColor = grayKey ? oklchToQColor(std::clamp(seedLch.L, 0.32, 0.74), 0.0, 0.0) : rawSeed;
 
     // -----------------------------------------------------------------------
     // 1. Surface hierarchy (strict luminance ordering for Phosphor format 2)
