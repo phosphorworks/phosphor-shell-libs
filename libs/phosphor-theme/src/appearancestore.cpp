@@ -1429,16 +1429,16 @@ QStringList AppearanceStore::surfaceTints()
 
 QVariantMap AppearanceStore::upgrade(QVariantMap settings)
 {
-    // accentIndex chose the stop that was the accent of the shell. The accent
-    // is now the primary role of the palette, which is that stop's default
-    // (1), and the choice marks the focus: focusStop. The default becomes
-    // "follow the theme" (-1), so a file that kept the default keeps its look.
-    static const QString kOld = QStringLiteral("accentIndex");
     // Settings that had no effect and that no longer exist. They go without
     // a message, because no choice of the user is lost.
     for (const auto& key :
          {QStringLiteral("surfaceEffect"), QStringLiteral("surfacePacks"), QStringLiteral("desktopStyle")})
         settings.remove(key);
+    // accentIndex chose the stop that was the accent of the shell. The accent
+    // is now the primary role of the palette, which is that stop's default
+    // (1), and the choice marks the focus: focusStop. The default becomes
+    // "follow the theme" (-1), so a file that kept the default keeps its look.
+    static const QString kOld = QStringLiteral("accentIndex");
     // The scheme types and tint levels are lowercase, without the "scheme-"
     // of matugen's own spelling. A hand edit in that spelling still counts.
     for (const QString& key : {QStringLiteral("wallpaperScheme"), QStringLiteral("surfaceTint")}) {

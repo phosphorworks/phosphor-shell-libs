@@ -284,6 +284,7 @@ Item {
                 implicitWidth: 63
                 implicitHeight: 36
                 path: root.assignment.path || ""
+                fallback: root.fallbackWallpaper
                 fit: root.assignment.fit || "fill"
                 decodeWidth: 126
                 radius: 3

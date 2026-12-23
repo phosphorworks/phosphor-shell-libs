@@ -30,8 +30,9 @@ Rectangle {
     Loader {
         anchors.fill: parent
         active: root.path === "" && root.fallback !== null
+        visible: active
         sourceComponent: root.fallback
-        layer.enabled: true
+        layer.enabled: active
         layer.effect: MultiEffect {
             maskEnabled: true
             maskSource: mask
