@@ -3,7 +3,7 @@
 
 #include "AudioSpectrum.h"
 
-#include <PhosphorAudio/CavaSpectrumProvider.h>
+#include <PhosphorAudio/PipeWireSpectrumProvider.h>
 
 #include <QPointer>
 
@@ -13,9 +13,19 @@
 #include <utility>
 
 AudioSpectrum::AudioSpectrum(QObject* parent)
-    : AudioSpectrum(new PhosphorAudio::CavaSpectrumProvider, parent)
+    : AudioSpectrum(new PhosphorAudio::PipeWireSpectrumProvider, parent)
 {
     m_provider->setParent(this);
+}
+
+AudioSpectrum::~AudioSpectrum()
+{
+    if (m_provider) {
+        disconnect(m_provider, nullptr, this, nullptr);
+        if (m_provider->isRunning()) {
+            m_provider->stop();
+        }
+    }
 }
 
 AudioSpectrum::AudioSpectrum(PhosphorAudio::IAudioSpectrumProvider* provider, QObject* parent)
@@ -133,7 +143,7 @@ void AudioSpectrum::applyUpdate(SpectrumConsumerUpdate update)
     const QPointer<AudioSpectrum> self(this);
 
     if (update.capture == SpectrumCaptureTransition::Start) {
-        if (available()) {
+        if (m_provider) {
             m_provider->start();
         }
     } else if (update.capture == SpectrumCaptureTransition::Stop) {

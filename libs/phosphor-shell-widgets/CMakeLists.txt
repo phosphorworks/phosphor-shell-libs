@@ -71,7 +71,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # QML module, STATIC
 # ═══════════════════════════════════════════════════════════════════════════════
 #
-# The visual atoms are QML; AudioSpectrum owns their shared CAVA subscription.
+# The visual atoms are QML. AudioSpectrum owns their shared PipeWire spectrum subscription.
 # The glue translation unit gives qt_add_qml_module a compilation unit
 # for the generated plugin + type registrar.
 
