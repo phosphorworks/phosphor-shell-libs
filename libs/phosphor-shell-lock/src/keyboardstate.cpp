@@ -64,6 +64,7 @@ std::vector<QString> layoutCodes(std::string_view keymap, std::size_t count)
     };
     std::vector<QString> codes(count);
     bool ended = false;
+    std::size_t previous = 1;
     for (std::size_t part = 1; part < parts.size(); ++part) {
         if (parts[part].starts_with("inet(")) {
             ended = true;
@@ -73,11 +74,17 @@ std::vector<QString> layoutCodes(std::string_view keymap, std::size_t count)
         if (number == 0 && part > 1) {
             return none;
         }
+        // The numbers go up to the last layout. Another number belongs to a
+        // file name, such as "us_2".
+        if (number != 0 && (number <= previous || number > count)) {
+            return none;
+        }
         const std::size_t layout = number == 0 ? 1 : number;
-        if (layout <= codes.size() && codes[layout - 1].isEmpty()) {
+        if (layout <= codes.size()) {
             const std::string_view code = parts[part].substr(0, parts[part].find('('));
             codes[layout - 1] = QString::fromUtf8(code.data(), static_cast<qsizetype>(code.size())).toUpper();
         }
+        previous = layout;
         if (number != 0) {
             ++part;
         }
