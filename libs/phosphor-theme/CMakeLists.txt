@@ -58,8 +58,10 @@ set(phosphortheme_public_HDRS
     include/PhosphorTheme/ShellPalette.h
     include/PhosphorTheme/FontFaces.h
     include/PhosphorTheme/MatugenRunner.h
+    include/PhosphorTheme/PaletteGenerator.h
     include/PhosphorTheme/PaletteStore.h
     include/PhosphorTheme/TemplateEngine.h
+    include/PhosphorTheme/TemplateFanout.h
     include/PhosphorTheme/WallpaperScheme.h
 )
 
@@ -70,8 +72,10 @@ set(phosphortheme_SRCS
     src/shellpalette.cpp
     src/fontfaces.cpp
     src/matugenrunner.cpp
+    src/palettegenerator.cpp
     src/palettestore.cpp
     src/templateengine.cpp
+    src/templatefanout.cpp
     src/themecore.cpp
     src/wallpaperscheme.cpp
 )
@@ -188,6 +192,7 @@ set(_phosphor_theme_qml_sources
     include/PhosphorTheme/ShellPalette.h
     include/PhosphorTheme/FontFaces.h
     include/PhosphorTheme/MatugenRunner.h
+    include/PhosphorTheme/PaletteGenerator.h
     include/PhosphorTheme/TemplateEngine.h
 )
 

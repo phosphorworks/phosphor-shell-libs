@@ -102,9 +102,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-service-sni: `StatusNotifierItem` requests a Wayland `xdg-activation-v1` token through
   `PhosphorWayland::XdgActivation` and sends `ProvideXdgActivationToken` before `Activate`, `SecondaryActivate`, and
   `ContextMenu`. It handles the `NewMenu` signal to refresh `Menu` and `ItemIsMenu` and exposes `windowId` (`WindowIdRole`).
+- phosphor-theme: `PaletteGenerator` generates Phosphor dark and light palettes from wallpapers in-process with a
+  contiguous 3D Wu quantizer and OKLCH scoring. It enforces WCAG contrast and ground luminance ordering and exposes
+  the same properties and signals as `MatugenRunner`.
+- phosphor-theme: `TemplateFanout` renders external app templates from a JSON manifest (`templates.json`) and writes
+  each output atomically without running shell commands.
+- phosphor-shell-picker: `RetintController.templateManifestPath` and `defaultTemplateManifestPath` run
+  `TemplateFanout` asynchronously when `commit()` publishes a palette.
 
 ### Changed
 
+- **Breaking:** phosphor-shell-picker: `AppearanceLibrary` generates wallpaper palettes in-process with
+  `PaletteGenerator` instead of spawning `matugen`. `AppearanceLibrary::paletteGenerator()` replaces
+  `AppearanceLibrary::matugen()`, and `RetintController` adds `templateManifestPath` and
+  `defaultTemplateManifestPath`.
 - **Breaking:** phosphor-theme: the setting `gap` is a copy of the gap between windows of the compositor, which the host keeps the
   same. Its default is 8 px and its range is 0 to 200 px. A preset, a saved look and an imported look no longer
   change it, and a change of it does not emit `geometryChanged`.

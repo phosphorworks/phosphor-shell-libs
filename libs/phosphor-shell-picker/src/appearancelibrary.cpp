@@ -4,7 +4,7 @@
 #include <PhosphorShellPicker/WallpaperCandidates.h>
 #include <PhosphorTheme/AppearanceStore.h>
 #include <PhosphorTheme/IThemeService.h>
-#include <PhosphorTheme/MatugenRunner.h>
+#include <PhosphorTheme/PaletteGenerator.h>
 #include <PhosphorTheme/WallpaperScheme.h>
 
 #include "pickercore.h"
@@ -54,8 +54,8 @@ QString& singletonDirectoryStorage()
     return directory;
 }
 Q_LOGGING_CATEGORY(lcScheme, "phosphorshellpicker.scheme")
-// The Material roles of a mode of matugen, as hex text. Other tokens, such
-// as the custom colors of a user's matugen config, are left out.
+// The Material roles of a generated mode, as hex text. Other tokens are left
+// out so wallpaperPalette stays within the 50 Material roles.
 QVariantMap hexTokens(const QVariantMap& tokens)
 {
     QVariantMap out;
@@ -92,7 +92,8 @@ AppearanceLibrary::AppearanceLibrary(PhosphorTheme::AppearanceStore* store, cons
     : QObject(parent)
     , m_store(store)
     , m_directory(directory)
-    , m_matugen(std::make_unique<PhosphorTheme::MatugenRunner>())
+    , m_generator(std::make_unique<PhosphorTheme::PaletteGenerator>())
+    , m_schemeRunner(m_generator.get())
 {
     loadPresets();
     m_userSettings = userSettings(m_store->values());
@@ -117,32 +118,50 @@ AppearanceLibrary::AppearanceLibrary(PhosphorTheme::AppearanceStore* store, cons
         }
         refreshWallpaperScheme();
     });
-    connect(m_matugen.get(), &PhosphorTheme::MatugenRunner::schemeReady, this,
-            &AppearanceLibrary::applyWallpaperScheme);
-    connect(m_matugen.get(), &PhosphorTheme::MatugenRunner::failed, this, &AppearanceLibrary::schemeFailed);
-    // A run that gives no scheme of both modes ends with paletteReady only.
-    connect(m_matugen.get(), &PhosphorTheme::MatugenRunner::paletteReady, this, [this] {
-        if (!m_runKey.isEmpty())
-            schemeFailed();
-    });
+    connectSchemeRunner();
     refreshWallpaperScheme();
 }
 AppearanceLibrary::~AppearanceLibrary()
 {
-    // The runner ends a run in flight when it is destroyed, after the members
-    // that its handlers read. Its signals must not reach this object then.
-    m_matugen->disconnect(this);
+    // The generator ends a run in flight when it is destroyed, after the
+    // members that its handlers read. Its signals must not reach this object
+    // then.
+    if (m_schemeRunner)
+        m_schemeRunner->disconnect(this);
+}
+void AppearanceLibrary::connectSchemeRunner()
+{
+    if (!m_schemeRunner)
+        return;
+    connect(m_schemeRunner, SIGNAL(schemeReady(QVariantMap, QString)), this,
+            SLOT(applyWallpaperScheme(QVariantMap, QString)));
+    connect(m_schemeRunner, SIGNAL(failed(QString, QString)), this, SLOT(schemeFailed()));
+    // A run that gives no scheme of both modes ends with paletteReady only.
+    connect(m_schemeRunner, SIGNAL(paletteReady(QVariantMap, QString)), this, SLOT(onPaletteReadyWithoutScheme()));
+}
+void AppearanceLibrary::setSchemeRunnerForTest(QObject* runner)
+{
+    dropSchemeWork();
+    if (m_schemeRunner)
+        m_schemeRunner->disconnect(this);
+    m_schemeRunner = runner ? runner : m_generator.get();
+    connectSchemeRunner();
+}
+void AppearanceLibrary::onPaletteReadyWithoutScheme()
+{
+    if (!m_runKey.isEmpty())
+        schemeFailed();
 }
 void AppearanceLibrary::schemeFailed()
 {
     // m_schemeKey stays, so the same wallpaper and setting do not run again.
-    // Without matugen roles, the wallpaper palette is a ramp of the
+    // Without generated roles, the wallpaper palette is a ramp of the
     // wallpaper colors. Only the run in flight can fail: a run that a change
     // of the key ended was cancelled, and its signals do not come.
     const QString key = std::exchange(m_runKey, QString());
     if (key.isEmpty() || key != m_schemeKey)
         return;
-    qCWarning(lcScheme) << "matugen made no scheme of the wallpaper" << key.section(u'\n', 0, 0)
+    qCWarning(lcScheme) << "palette generator made no scheme of the wallpaper" << key.section(u'\n', 0, 0)
                         << "so the wallpaper palette is a ramp of its colors";
 }
 void AppearanceLibrary::dropSchemeWork()
@@ -150,7 +169,8 @@ void AppearanceLibrary::dropSchemeWork()
     m_schemeKey.clear();
     m_runKey.clear();
     ++m_schemeGeneration;
-    m_matugen->cancel();
+    if (m_schemeRunner)
+        QMetaObject::invokeMethod(m_schemeRunner, "cancel");
 }
 void AppearanceLibrary::refreshWallpaperScheme()
 {
@@ -161,7 +181,7 @@ void AppearanceLibrary::refreshWallpaperScheme()
         dropSchemeWork();
         return;
     }
-    // The palette of matugen is made for the wallpaper palette only. The
+    // The generated palette is made for the wallpaper palette only. The
     // traits (the luminance, for glass) are made for every palette.
     const QString setting = values.value(QStringLiteral("wallpaperScheme")).toString();
     const auto stored = values.value(QStringLiteral("wallpaperPalette")).toMap();
@@ -176,19 +196,19 @@ void AppearanceLibrary::refreshWallpaperScheme()
         dropSchemeWork();
         return;
     }
-    const bool runMatugen = wantPalette && !paletteCurrent;
-    const QString key = path + u'\n' + (runMatugen ? setting : QString());
+    const bool runGenerator = wantPalette && !paletteCurrent;
+    const QString key = path + u'\n' + (runGenerator ? setting : QString());
     if (key == m_schemeKey)
         return;
     dropSchemeWork();
     m_schemeKey = key;
     const auto generation = m_schemeGeneration;
     QPointer<AppearanceLibrary> guard(this);
-    QThreadPool::globalInstance()->start([guard, generation, path, setting, runMatugen] {
+    QThreadPool::globalInstance()->start([guard, generation, path, setting, runGenerator] {
         const auto details = inspectImage(path);
         QMetaObject::invokeMethod(
             qApp,
-            [guard, generation, path, setting, runMatugen, details] {
+            [guard, generation, path, setting, runGenerator, details] {
                 if (!guard || generation != guard->m_schemeGeneration || details.isEmpty())
                     return;
                 auto next = guard->m_store->values();
@@ -207,16 +227,19 @@ void AppearanceLibrary::refreshWallpaperScheme()
                     if (!guard || generation != guard->m_schemeGeneration)
                         return;
                 }
-                if (!runMatugen) {
+                if (!runGenerator) {
                     // The traits are made, so a later loss of them runs again.
                     guard->m_schemeKey.clear();
                     return;
                 }
-                guard->m_matugen->setType(
+                if (!guard->m_schemeRunner)
+                    return;
+                const QString resolved =
                     WallpaperScheme::resolveType(setting, details.value(QStringLiteral("colorfulness")).toDouble(),
-                                                 details.value(QStringLiteral("chroma")).toDouble()));
+                                                 details.value(QStringLiteral("chroma")).toDouble());
+                guard->m_schemeRunner->setProperty("type", resolved);
                 guard->m_runKey = guard->m_schemeKey;
-                guard->m_matugen->run(path);
+                QMetaObject::invokeMethod(guard->m_schemeRunner, "run", Q_ARG(QString, path));
             },
             Qt::QueuedConnection);
     });
@@ -231,12 +254,13 @@ void AppearanceLibrary::applyWallpaperScheme(const QVariantMap& modes, const QSt
     if (key.isEmpty() || key != m_schemeKey || key != wallpaper + u'\n' + setting
         || QFileInfo(wallpaper).absoluteFilePath() != path)
         return;
+    const QString resolvedType = m_schemeRunner ? m_schemeRunner->property("type").toString() : QString();
     next[QStringLiteral("wallpaperPalette")] =
         QVariantMap{{QStringLiteral("dark"), hexTokens(modes.value(QStringLiteral("dark")).toMap())},
                     {QStringLiteral("light"), hexTokens(modes.value(QStringLiteral("light")).toMap())},
                     {Path, wallpaper},
                     {QStringLiteral("scheme"), setting},
-                    {QStringLiteral("type"), m_matugen->type()}};
+                    {QStringLiteral("type"), resolvedType}};
     // A result that is not valid keeps the key, so it does not run again on
     // each change. A write that fails (a full disk) runs again later. A
     // handler of the write can start work for another wallpaper: its key

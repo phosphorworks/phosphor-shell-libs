@@ -8,6 +8,8 @@
 #include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
 
+#include <memory>
+
 QT_BEGIN_NAMESPACE
 class QTimer;
 QT_END_NAMESPACE
@@ -19,8 +21,8 @@ namespace PhosphorShellPicker {
  *        put the old one back when the pointer leaves.
  *
  * `preview(path)` is the hover path. It is debounced (150 ms by default)
- * so a pointer sweeping across the strip runs matugen once, for the
- * candidate it stops on; each new preview cancels the runner's in-flight
+ * so a pointer sweeping across the strip runs the palette generator once, for
+ * the candidate it stops on; each new preview cancels the runner's in-flight
  * run first. When the runner reports a palette for the candidate still
  * pending, the tokens go to the store and the whole shell retints
  * through the Theme singleton's bindings. `previewTokens(map)` is the
@@ -40,9 +42,9 @@ namespace PhosphorShellPicker {
  * secondary, tertiary and the key color).
  *
  * `runner` and `store` are duck-typed QObjects so a test can stand in a
- * fake for the matugen subprocess. The runner needs `run(QString)`,
+ * fake for the palette generator. The runner needs `run(QString)`,
  * `cancel()` and the `paletteReady(QVariantMap, QString)` /
- * `failed(QString, QString)` signals of PhosphorTheme::MatugenRunner;
+ * `failed(QString, QString)` signals of PhosphorTheme::PaletteGenerator;
  * the store needs a `palette` QVariantMap property and
  * `applyTokens(QVariantMap)`, the shape of PhosphorTheme::PaletteStore.
  */
@@ -61,6 +63,12 @@ class RetintController : public QObject
     /// `defaultPersistPath()` for QML, which cannot call a static through
     /// the type name of a non-singleton: `persistPath: retint.defaultPersistPath`.
     Q_PROPERTY(QString defaultPersistPath READ defaultPersistPath CONSTANT)
+    /// Optional template fan-out manifest rendered when `commit()` publishes
+    /// a palette. Empty (the default) performs no template fan-out.
+    Q_PROPERTY(QString templateManifestPath READ templateManifestPath WRITE setTemplateManifestPath NOTIFY
+                   templateManifestPathChanged)
+    /// `defaultTemplateManifestPath()` for QML bindings.
+    Q_PROPERTY(QString defaultTemplateManifestPath READ defaultTemplateManifestPath CONSTANT)
     /// The candidate (a wallpaper path, or a theme tile's label) whose
     /// palette is live, or empty when the store shows its own palette.
     Q_PROPERTY(QString previewPath READ previewPath NOTIFY previewPathChanged)
@@ -86,6 +94,9 @@ public:
     [[nodiscard]] QString persistPath() const;
     void setPersistPath(const QString& path);
 
+    [[nodiscard]] QString templateManifestPath() const;
+    void setTemplateManifestPath(const QString& path);
+
     [[nodiscard]] QString previewPath() const;
     [[nodiscard]] bool isPreviewing() const;
     [[nodiscard]] bool isBusy() const;
@@ -98,7 +109,8 @@ public:
     /// The pointer left without Apply: put the snapshot back.
     Q_INVOKABLE void clearPreview();
     /// Apply: keep what is live (and what a still-pending run lands),
-    /// forget the snapshot, and write `persistPath` when set.
+    /// forget the snapshot, write `persistPath` when set, and render
+    /// `templateManifestPath` asynchronously when set.
     Q_INVOKABLE void commit();
 
     /// The palette file the shell reads at startup and `commit()` writes:
@@ -106,6 +118,7 @@ public:
     /// PhosphorPaths::appDataDir(), the layout phosphor-theme-cli's `--apply`
     /// uses in its own.
     [[nodiscard]] static QString defaultPersistPath();
+    [[nodiscard]] static QString defaultTemplateManifestPath();
 
     /// Write `tokens` to `path` atomically in the wrapped shape.
     [[nodiscard]] static bool writePalette(const QString& path, const QVariantMap& tokens);
@@ -115,6 +128,7 @@ Q_SIGNALS:
     void storeChanged();
     void debounceMsChanged();
     void persistPathChanged();
+    void templateManifestPathChanged();
     void previewPathChanged();
     void previewingChanged();
     void busyChanged();
@@ -137,18 +151,25 @@ private:
     void setPreviewPath(const QString& path);
     void setBusy(bool busy);
     void setLastError(const QString& error);
+    void persistCommittedPalette();
+    void runTemplateFanout(const QVariantMap& tokens);
     [[nodiscard]] QVariantMap storePalette() const;
+
+    struct FanoutState;
 
     QPointer<QObject> m_runner;
     QPointer<QObject> m_store;
     QTimer* m_debounce = nullptr;
     QString m_persistPath;
+    QString m_templateManifestPath;
     QString m_pendingPath;
     QString m_previewPath;
     QString m_lastError;
     QVariantMap m_snapshot;
+    std::shared_ptr<FanoutState> m_fanoutState;
     bool m_hasSnapshot = false;
     bool m_busy = false;
+    bool m_commitPendingPersist = false;
 };
 
 } // namespace PhosphorShellPicker

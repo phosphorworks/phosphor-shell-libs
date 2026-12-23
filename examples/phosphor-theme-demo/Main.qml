@@ -32,15 +32,15 @@ ApplicationWindow {
     // since sourcePath stays set after a load and would then wipe the
     // highlight of any preset clicked afterwards.
     property string activePreset: "dark"
-    // Set when matugen produces a palette from a user-picked wallpaper.
+    // Set when PaletteGenerator produces a palette from a user-picked wallpaper.
     // Stays set across re-runs so the header shows what the active
-    // matugen palette was derived from.
+    // wallpaper palette was derived from.
     property string wallpaperPath: ""
     // Snapshot of the palette's sorted key list. Recomputing this on
     // every paletteChanged would tear down and rebuild every Swatch
     // delegate (the Repeater rebinds when model changes), burning
     // frames. The key set only changes when
-    // tokens are added/removed (rare, matugen never removes tokens
+    // tokens are added/removed (rare, PaletteGenerator never removes tokens
     // thanks to PaletteStore's merge semantics), so a JSON-stringify
     // comparison cheaply gates the assignment.
     property list<string> swatchKeys: []
@@ -92,48 +92,22 @@ ApplicationWindow {
         target: Theme.paletteStore
     }
 
-    // Matugen subprocess. Spawned on-demand from the "wallpaper…" pill.
-    // Failures (matugen missing, image unreadable, unexpected JSON shape)
-    // route through the same status bar PaletteStore uses, so any single
-    // visible error surface tells the user what went wrong.
-    MatugenRunner {
-        id: matugen
+    // In-process palette generator invoked from the "wallpaper…" pill.
+    // Failures (missing file, unreadable image) route through the same status
+    // bar PaletteStore uses.
+    PaletteGenerator {
+        id: paletteGenerator
 
         mode: "dark"
         onPaletteReady: function (tokens, wp) {
-            // Matugen emits M3 tokens but not Phosphor's brand-gradient
-            // extensions (brand_stop_0..3) or the ANSI status colors
-            // (success / warning / info). PaletteStore's merge semantics
-            // would leave those at the *previous* palette's values, which
-            // is technically correct (preserves user overrides) but
-            // visibly wrong for a "use this wallpaper" UX: the gradient
-            // strip would stay on the old colors. Synthesize the brand
-            // stops from M3 accents in display order, cyan ish → blue
-            // → purple → rose, matching the canonical Phosphor stop
-            // assignment in the default palette.
-            const augmented = Object.assign({}, tokens);
-            if (tokens.tertiary)
-                augmented.brand_stop_0 = tokens.tertiary;
-
-            if (tokens.primary)
-                augmented.brand_stop_1 = tokens.primary;
-
-            if (tokens.secondary)
-                augmented.brand_stop_2 = tokens.secondary;
-
-            if (tokens.error)
-                augmented.brand_stop_3 = tokens.error;
-
-            Theme.paletteStore.applyTokens(augmented);
+            Theme.paletteStore.applyTokens(tokens);
             root.activePreset = "wallpaper";
             root.wallpaperPath = wp;
             root.lastError = "";
         }
         onFailed: function (wp, reason) {
-            // Same single-pass form as the loadError handler above, and for
-            // the same reason: wp is the user-picked wallpaper path, and
-            // reason is matugen's raw stderr tail.
-            root.lastError = qsTr("matugen: %1, %2").replace(/%([12])/g, function (m, n) {
+            // Same single-pass form as the loadError handler above.
+            root.lastError = qsTr("palette: %1, %2").replace(/%([12])/g, function (m, n) {
                 return n === "1" ? wp : reason;
             });
         }
@@ -142,17 +116,11 @@ ApplicationWindow {
     FileDialog {
         id: wallpaperDialog
 
-        title: qsTr("Pick a wallpaper for matugen")
-        nameFilters: [qsTr("Images (*.png *.jpg *.jpeg *.webp *.bmp)"), qsTr("All files (*)")]
+        title: qsTr("Pick a wallpaper")
+        nameFilters: [qsTr("Images (*.png *.jpg *.jpeg *.webp *.bmp *.svg)"), qsTr("All files (*)")]
         fileMode: FileDialog.OpenFile
         onAccepted: {
-            // selectedFile is a QUrl. MatugenRunner.run has a QUrl
-            // overload that calls QUrl::toLocalFile internally so every
-            // legal file URL form resolves correctly (file:/path,
-            // file:///path, percent-encoded, etc.) and non-file URLs
-            // get rejected with a structured error instead of being
-            // string-munged with a brittle regex.
-            matugen.run(selectedFile);
+            paletteGenerator.run(selectedFile);
         }
     }
 
@@ -183,13 +151,14 @@ ApplicationWindow {
                 text: {
                     if (root.activePreset === "wallpaper" && root.wallpaperPath.length > 0) {
                         const base = root.wallpaperPath.split("/").pop();
-                        return qsTr("source: matugen ← %1").arg(base);
+                        return qsTr("source: wallpaper ← %1").arg(base);
                     }
                     if (Theme.paletteStore.sourcePath.length > 0)
                         return qsTr("source: %1").arg(Theme.paletteStore.sourcePath);
 
                     return qsTr("source: built-in (preset: %1)").arg(root.activePreset);
                 }
+                textFormat: Text.PlainText
                 color: Theme.on_surface_variant
                 font.pixelSize: Tokens.font_size_body_m
                 font.family: Tokens.font_family
@@ -198,7 +167,7 @@ ApplicationWindow {
 
         // ─── Preset switcher ─────────────────────────────────────────────
         // Each button pushes a hand-curated palette through
-        // PaletteStore.applyTokens. That's the same code path matugen
+        // PaletteStore.applyTokens. That's the same code path PaletteGenerator
         // uses for wallpaper-driven retints, so the proof is real, not
         // a mock: clicking a button retints every bound surface in this
         // window (and any other window sharing the same engine) in one
@@ -261,20 +230,20 @@ ApplicationWindow {
             }
 
             // ─── Wallpaper trigger ───────────────────────────────────────
-            // Runs matugen on a user-picked image and applies the resulting
-            // palette to PaletteStore. While the subprocess is in flight
+            // Runs PaletteGenerator on a user-picked image and applies the
+            // resulting palette to PaletteStore. While generation is in flight
             // the pill swaps to a "running…" label and is non-interactive.
             Rectangle {
                 id: wallpaperPill
 
                 readonly property bool isActive: root.activePreset === "wallpaper"
-                readonly property bool isHovered: wallpaperHover.containsMouse && !matugen.running
-                readonly property string pillLabel: matugen.running ? qsTr("running…") : qsTr("wallpaper…")
+                readonly property bool isHovered: wallpaperHover.containsMouse && !paletteGenerator.running
+                readonly property string pillLabel: paletteGenerator.running ? qsTr("running…") : qsTr("wallpaper…")
 
                 Layout.preferredWidth: wallpaperLabel.implicitWidth + Tokens.spacing_l * 2
                 Layout.preferredHeight: Tokens.spacing_xxl
                 radius: Tokens.radius_full
-                opacity: matugen.running ? 0.6 : 1
+                opacity: paletteGenerator.running ? 0.6 : 1
                 color: isActive ? Theme.tertiary : isHovered ? Theme.surface_container_high : Theme.surface_container
                 border.color: isActive ? Theme.tertiary : Theme.outline_variant
                 border.width: 1
@@ -295,10 +264,10 @@ ApplicationWindow {
 
                     anchors.fill: parent
                     hoverEnabled: true
-                    cursorShape: matugen.running ? Qt.ArrowCursor : Qt.PointingHandCursor
-                    enabled: !matugen.running
+                    cursorShape: paletteGenerator.running ? Qt.ArrowCursor : Qt.PointingHandCursor
+                    enabled: !paletteGenerator.running
                     Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Pick a wallpaper and run matugen")
+                    Accessible.name: qsTr("Pick a wallpaper and generate palette")
                     onClicked: wallpaperDialog.open()
                 }
             }
@@ -406,7 +375,7 @@ ApplicationWindow {
             // clear it, with lower minimums.) This is the surface that reports
             // a broken palette, so it has to stay readable exactly when the
             // palette is wrong. Note the guarantee covers the four BUNDLED
-            // palettes; PaletteStore.loadFromFile and MatugenRunner can install
+            // palettes; PaletteStore.loadFromFile and PaletteGenerator can install
             // arbitrary token maps.
             color: Theme.error_container
             radius: Tokens.radius_s
@@ -415,6 +384,7 @@ ApplicationWindow {
                 anchors.fill: parent
                 anchors.margins: Tokens.spacing_s
                 text: root.lastError
+                textFormat: Text.PlainText
                 color: Theme.on_surface
                 font.pixelSize: Tokens.font_size_body_s
                 font.family: Tokens.font_family

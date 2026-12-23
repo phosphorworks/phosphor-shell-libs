@@ -3,15 +3,16 @@
 //
 // phosphor-theme-cli, headless driver for PhosphorTheme.
 //
-// Wraps MatugenRunner + PaletteStore + TemplateEngine so the matugen
-// round-trip and template renderer can be exercised without launching
-// the shell.
+// Wraps PaletteGenerator + PaletteStore + TemplateEngine + TemplateFanout so
+// the in-process palette generation and template rendering can be exercised
+// without launching the shell.
 
 #include <PhosphorPaths/SuiteDirectories.h>
-#include <PhosphorTheme/MatugenRunner.h>
+#include <PhosphorTheme/PaletteGenerator.h>
 #include <PhosphorTheme/PaletteStore.h>
 #include <PhosphorTheme/ShellPalette.h>
 #include <PhosphorTheme/TemplateEngine.h>
+#include <PhosphorTheme/TemplateFanout.h>
 
 #include <QCommandLineOption>
 #include <QCommandLineParser>
@@ -138,22 +139,34 @@ bool writeAtomic(const QString& path, const QByteArray& data)
 int runSetWallpaper(const QStringList& args)
 {
     QCommandLineParser p;
-    p.setApplicationDescription(QStringLiteral("Run matugen on a wallpaper image"));
+    p.setApplicationDescription(QStringLiteral("Generate a Phosphor palette from a wallpaper image"));
     p.addPositionalArgument(QStringLiteral("wallpaper"), QStringLiteral("Image path"));
     QCommandLineOption modeOpt({QStringLiteral("m"), QStringLiteral("mode")}, QStringLiteral("dark|light"),
                                QStringLiteral("mode"), QStringLiteral("dark"));
     QCommandLineOption preferOpt(
         QStringLiteral("prefer"),
-        QStringLiteral("matugen candidate-color preference (default 'saturation'). One of "
+        QStringLiteral("Candidate-color preference (default 'saturation'). One of "
                        "darkness|lightness|saturation|less-saturation|value|closest-to-fallback"),
         QStringLiteral("strategy"), QStringLiteral("saturation"));
+    QCommandLineOption typeOpt(
+        QStringLiteral("type"),
+        QStringLiteral("Scheme type (default 'auto'). One of "
+                       "auto|tonal-spot|content|vibrant|expressive|neutral|monochrome|rainbow|fruit-salad"),
+        QStringLiteral("scheme"), QStringLiteral("auto"));
     QCommandLineOption applyOpt(QStringLiteral("apply"), QStringLiteral("Write the result to current.json"));
     QCommandLineOption outOpt(QStringLiteral("out"), QStringLiteral("Write the result to a specific path"),
                               QStringLiteral("path"));
+    QCommandLineOption templatesOpt(QStringLiteral("templates"),
+                                    QStringLiteral("Render external app templates listed in a JSON manifest"),
+                                    QStringLiteral("manifest"));
+    QCommandLineOption jsonOpt(QStringLiteral("json"), QStringLiteral("Print the generated palette JSON to stdout"));
     p.addOption(modeOpt);
     p.addOption(preferOpt);
+    p.addOption(typeOpt);
     p.addOption(applyOpt);
     p.addOption(outOpt);
+    p.addOption(templatesOpt);
+    p.addOption(jsonOpt);
     p.process(args);
 
     // QCommandLineParser strips the program name (subArgs[0]) so the
@@ -172,14 +185,16 @@ int runSetWallpaper(const QStringList& args)
         return 2;
     }
 
-    PhosphorTheme::MatugenRunner runner;
-    runner.setMode(mode);
-    runner.setPrefer(p.value(preferOpt));
+    PhosphorTheme::PaletteGenerator generator;
+    generator.setMode(mode);
+    generator.setPrefer(p.value(preferOpt));
+    generator.setType(p.value(typeOpt));
 
     int exitCode = 0;
-    QObject::connect(&runner, &PhosphorTheme::MatugenRunner::paletteReady,
+    QObject::connect(&generator, &PhosphorTheme::PaletteGenerator::paletteReady,
                      [&](const QVariantMap& tokens, const QString& wp) {
                          const auto json = serialisePalette(tokens, PhosphorTheme::ShellPalette::LibraryPaletteFormat);
+                         const bool wroteFile = p.isSet(outOpt) || p.isSet(applyOpt);
                          if (p.isSet(outOpt)) {
                              if (!writeAtomic(p.value(outOpt), json)) {
                                  exitCode = 1;
@@ -188,22 +203,35 @@ int runSetWallpaper(const QStringList& args)
                              if (!writeAtomic(defaultPalettePath(), json)) {
                                  exitCode = 1;
                              }
-                         } else {
+                         }
+                         if (p.isSet(templatesOpt)) {
+                             const auto fanout = PhosphorTheme::TemplateFanout::run(tokens, p.value(templatesOpt));
+                             if (!fanout.ok()) {
+                                 for (const QString& err : fanout.errors) {
+                                     std::cerr << "phosphor-theme-cli: template fan-out: " << err.toStdString() << '\n';
+                                 }
+                                 exitCode = 1;
+                             } else {
+                                 std::cerr << "phosphor-theme-cli: rendered " << fanout.rendered << " template(s)\n";
+                             }
+                         }
+                         if (p.isSet(jsonOpt) || (!wroteFile && !p.isSet(templatesOpt))) {
                              std::cout.write(json.constData(), json.size());
                              std::cout.put('\n');
                          }
-                         std::cerr << "phosphor-theme-cli: applied palette from " << wp.toStdString() << " ("
+                         std::cerr << "phosphor-theme-cli: generated palette from " << wp.toStdString() << " ("
                                    << tokens.size() << " tokens)\n";
                          QCoreApplication::quit();
                      });
-    QObject::connect(&runner, &PhosphorTheme::MatugenRunner::failed, [&](const QString& wp, const QString& reason) {
-        std::cerr << "phosphor-theme-cli: failed on " << wp.toStdString() << ": " << reason.toStdString() << '\n';
-        exitCode = 1;
-        QCoreApplication::quit();
-    });
+    QObject::connect(
+        &generator, &PhosphorTheme::PaletteGenerator::failed, [&](const QString& wp, const QString& reason) {
+            std::cerr << "phosphor-theme-cli: failed on " << wp.toStdString() << ": " << reason.toStdString() << '\n';
+            exitCode = 1;
+            QCoreApplication::quit();
+        });
 
     QTimer::singleShot(0, [&]() {
-        runner.run(wallpaper);
+        generator.run(wallpaper);
     });
     QCoreApplication::exec();
     return exitCode;
@@ -405,11 +433,12 @@ void printUsage()
     std::cerr << "phosphor-theme-cli, drive the PhosphorTheme library headlessly.\n\n"
               << "USAGE\n"
               << "  phosphor-theme-cli set-wallpaper <image> [--mode dark|light] [--prefer <strategy>] "
-                 "[--apply | --out <path>]\n"
+                 "[--type <scheme>] [--apply | --out <path>] [--templates <manifest>] [--json]\n"
               << "  phosphor-theme-cli dump [--source <palette.json>]\n"
               << "  phosphor-theme-cli render-template <template> <out> [--palette <palette.json>]\n"
               << "  phosphor-theme-cli cycle <dir> [--interval ms] [--once] [--apply | --out <path>]\n\n"
-              << "Without --apply or --out, set-wallpaper prints the new palette JSON to stdout.\n"
+              << "Without --apply, --out or --templates, set-wallpaper prints the new palette JSON\n"
+              << "to stdout. Pass --json to print the JSON alongside --apply, --out or --templates.\n"
               << "cycle iterates *.json files in <dir> alphabetically; without --apply or\n"
               << "--out it just logs each file. Pair it with --apply (or --out <path>) to\n"
               << "drive a running phosphor-theme-demo and watch the whole window retint\n"
@@ -426,9 +455,9 @@ int main(int argc, char* argv[])
     // The CLI and the demo share one folder of the suite, so --apply drives a
     // running demo.
     PhosphorPaths::setAppDirectoryName(QStringLiteral("phosphor-theme"));
-    // MatugenRunner uses QProcess. QCoreApplication is enough for that
-    // and for QColor parsing; QGuiApplication isn't needed here since
-    // there's no UI thread.
+    // PaletteGenerator runs in-process using QImageReader and QThreadPool.
+    // QCoreApplication is enough for raster decoding and QColor math without
+    // opening a display connection.
     QCoreApplication app(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("Phosphor"));
     QCoreApplication::setApplicationName(QStringLiteral("phosphor"));
