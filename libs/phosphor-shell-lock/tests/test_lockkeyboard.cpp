@@ -39,11 +39,11 @@ struct TestKeymap
 
 namespace {
 
-TestKeymap compileKeymap()
+TestKeymap compileKeymap(const char* layouts = "us,de", const char* variants = "", const char* options = "")
 {
     TestKeymap result;
     xkb_context* context = xkb_context_new(XKB_CONTEXT_NO_ENVIRONMENT_NAMES);
-    const xkb_rule_names names{"evdev", "pc105", "us,de", "", ""};
+    const xkb_rule_names names{"evdev", "pc105", layouts, variants, options};
     xkb_keymap* keymap = context ? xkb_keymap_new_from_names(context, &names, XKB_KEYMAP_COMPILE_NO_FLAGS) : nullptr;
     if (keymap) {
         char* text = xkb_keymap_get_as_string(keymap, XKB_KEYMAP_FORMAT_TEXT_V1);
@@ -222,6 +222,62 @@ private Q_SLOTS:
         QCOMPARE(state.layoutName(), QStringLiteral("German"));
     }
 
+    void stateGivesTheShortCodeAndTheCount()
+    {
+        KeyboardState state;
+        QVERIFY(state.layoutCode().isEmpty());
+        QCOMPARE(state.layoutCount(), 0);
+        QVERIFY(state.setKeymap(m_keymap.text));
+        QCOMPARE(state.layoutCount(), 2);
+        QCOMPARE(state.layoutCode(), QStringLiteral("US"));
+        state.updateModifiers(0, 0, 0, 1);
+        QCOMPARE(state.layoutCode(), QStringLiteral("DE"));
+
+        // A variant and an option with an underscore are no layouts.
+        const TestKeymap variants = compileKeymap("us,ch", "dvorak,fr", "grp:alt_shift_toggle,compose:ralt");
+        QVERIFY(state.setKeymap(variants.text));
+        QCOMPARE(state.layoutCode(), QStringLiteral("US"));
+        state.updateModifiers(0, 0, 0, 1);
+        QCOMPARE(state.layoutCode(), QStringLiteral("CH"));
+
+        // Two variants of one layout have only their names to tell them apart.
+        const TestKeymap twice = compileKeymap("us,us,de", ",dvorak,");
+        QVERIFY(state.setKeymap(twice.text));
+        QCOMPARE(state.layoutCount(), 3);
+        QVERIFY(state.layoutCode().isEmpty());
+        state.updateModifiers(0, 0, 0, 1);
+        QVERIFY(state.layoutCode().isEmpty());
+        QCOMPARE(state.layoutName(), QStringLiteral("English (Dvorak)"));
+        state.updateModifiers(0, 0, 0, 2);
+        QCOMPARE(state.layoutCode(), QStringLiteral("DE"));
+
+        const TestKeymap one = compileKeymap("us");
+        QVERIFY(state.setKeymap(one.text));
+        QCOMPARE(state.layoutCount(), 1);
+        QCOMPARE(state.layoutCode(), QStringLiteral("US"));
+
+        // A keymap of another writer, and one that names no layout.
+        QByteArray other = m_keymap.text;
+        other.replace("pc_us_de_2_inet(evdev)", "pc+us+de:2+inet(evdev)");
+        QVERIFY(state.setKeymap(other));
+        state.updateModifiers(0, 0, 0, 1);
+        QCOMPARE(state.layoutCode(), QStringLiteral("DE"));
+        // A file name with an underscore looks like two layouts. No code is
+        // better than a wrong one.
+        for (const char* section : {"pc_nec_vndr/jp_us_2_inet(evdev)", "pc_sun_vndr/us_sun_vndr/de_2_inet(evdev)",
+                                    "pc_us_my_layout_2_inet(evdev)", "pc_us_de_0_inet(evdev)", "pc", "pc_us(_de_2"}) {
+            QByteArray unclear = m_keymap.text;
+            unclear.replace("pc_us_de_2_inet(evdev)", section);
+            QVERIFY(state.setKeymap(unclear));
+            state.updateModifiers(0, 0, 0, 1);
+            QVERIFY2(state.layoutCode().isEmpty(), section);
+        }
+        other.replace("pc+us+de:2+inet(evdev)", "custom");
+        QVERIFY(state.setKeymap(other));
+        QVERIFY(state.layoutCode().isEmpty());
+        QCOMPARE(state.layoutName(), QStringLiteral("English (US)"));
+    }
+
     void stateReadsCapsLockFromTheLockedMask()
     {
         KeyboardState state;
@@ -292,6 +348,8 @@ private Q_SLOTS:
             seat.sendKeymap(m_keymap.text);
             seat.pump();
             QCOMPARE(keyboard.layoutName(), QStringLiteral("English (US)"));
+            QCOMPARE(keyboard.layoutCode(), QStringLiteral("US"));
+            QCOMPARE(keyboard.layoutCount(), 2);
             QCOMPARE(layout.count(), 1);
 
             seat.sendModifiers(m_keymap.capsMask, 1);

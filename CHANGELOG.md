@@ -45,6 +45,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-service-sni: `DBusMenuModel` has the role `iconIsMask` for the icon of an entry.
 - phosphor-shell-widgets: `PlainToolTip` draws its text as it is, with no markup. The tooltips of quick settings, the
   system numbers and the tray use it, because a name of a network, a device or an app comes from outside.
+- phosphor-shell-lock: `LockKeyboard.layoutCode` gives the short code of the active layout, and
+  `LockKeyboard.layoutCount` gives the number of layouts.
 - phosphor-shell-bar: `ToastDrawerCard` shows the action buttons of a notification and sends the choice with
   `actionRequested(notificationId, key)`. It also shows the icon of the app, the time, and a line for the time that is
   left (`timeoutProgress`, `paused`, `hovered`).
@@ -244,6 +246,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-polkit: `PolkitPrompt` is 380 px wide. The command is behind the details button. The dialog has no empty
   line, a request that takes no answer has one line in place of the field, and a correct password shows only a check.
 - phosphor-theme: `lockLayout` is `centered` by default.
+- phosphor-shell-lock, phosphor-shell-polkit: the lock screen and the authentication dialog show the short code of the
+  keyboard layout, such as US. The dialog shows it only when the user has more than one layout.
+- phosphor-shell-dashboard: the search field of `Cheatsheet` has the focus color, and each mode has its own icon.
 - **Breaking:** phosphor-shell-lock: `LockScreen.spectrum` is gone, because the lock screen has no visualizer.
 - **Breaking:** phosphor-shell-dashboard: `Cheatsheet.workspaceName` is gone, because the card that showed it is gone.
 - phosphor-shell-bar: `MediaPanel` has one row for each player, the position and the visualizer, with the parts of

@@ -435,20 +435,23 @@ FocusScope {
             anchors.rightMargin: root.contentPadding
             anchors.bottomMargin: root.contentPadding
             spacing: Design.Metrics.gap
+            // With one layout there is nothing to mix up.
             Design.Icon {
                 name: "keyboard"
                 color: Design.Theme.muted
-                visible: !!root.keyboard && root.keyboard.layoutName !== ""
+                visible: layout.text !== ""
             }
             AuthText {
+                id: layout
                 objectName: "polkitKeyboard"
-                text: root.keyboard ? root.keyboard.layoutName : ""
+                text: root.keyboard && root.keyboard.layoutCount > 1 ? root.keyboard.layoutCode || root.keyboard.layoutName : ""
                 color: Design.Theme.muted
                 font.family: Design.Metrics.fontMono
                 wrapMode: Text.NoWrap
                 elide: Text.ElideRight
                 Layout.fillWidth: true
-                Accessible.name: qsTr("Keyboard layout") + ": " + text
+                Accessible.ignored: text === ""
+                Accessible.name: qsTr("Keyboard layout") + ": " + (root.keyboard?.layoutName ?? "")
             }
             Design.Spinner {
                 objectName: "polkitSpinner"

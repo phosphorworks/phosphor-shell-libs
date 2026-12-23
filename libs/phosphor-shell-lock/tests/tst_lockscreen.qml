@@ -114,6 +114,28 @@ TestCase {
         }
     }
 
+    Component {
+        id: keyboardComponent
+
+        QtObject {
+            property string layoutName: "English (US)"
+            property string layoutCode: "US"
+            property bool capsLock: false
+        }
+    }
+
+    // The screen shows the short code, and a screen reader says the name.
+    function test_keyboardLayoutShowsItsCode() {
+        const s = makeScene();
+        const keyboard = createTemporaryObject(keyboardComponent, testCase);
+        s.screen.keyboard = keyboard;
+        const layout = findChild(s.screen, "lockKeyboard");
+        compare(layout.text, "US");
+        verify(layout.Accessible.name.includes("English (US)"));
+        keyboard.layoutCode = "";
+        compare(layout.text, "English (US)");
+    }
+
     function keyEvent(key, text, modifiers) {
         return {
             "key": key,

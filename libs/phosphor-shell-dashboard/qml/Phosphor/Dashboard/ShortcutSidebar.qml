@@ -18,32 +18,32 @@ Item {
         {
             id: "tiling",
             label: qsTr("Tiling"),
-            icon: "view-split-left-right"
+            icon: "tiling"
         },
         {
             id: "scrolling",
             label: qsTr("Scrolling"),
-            icon: "view-split-left-right"
+            icon: "scrolling"
         },
         {
             id: "snapping",
             label: qsTr("Snapping"),
-            icon: "view-grid"
+            icon: "zones"
         },
         {
             id: "general",
             label: qsTr("General"),
-            icon: "configure"
+            icon: "tune"
         },
         {
             id: "shell",
             label: qsTr("Shell"),
-            icon: "input-keyboard"
+            icon: "bar"
         },
         {
             id: "all",
             label: qsTr("All shortcuts"),
-            icon: "edit-find"
+            icon: "keyboard"
         }
     ]
     Flickable {
@@ -123,10 +123,9 @@ Item {
                     }
                     contentItem: RowLayout {
                         spacing: 11
-                        ShellIcon {
-                            Layout.preferredWidth: 17
-                            Layout.preferredHeight: 17
-                            source: button.modelData.icon
+                        Design.Icon {
+                            objectName: "icon"
+                            name: button.modelData.icon
                             color: button.checked ? Design.Theme.accent : Design.Theme.muted
                         }
                         ShortcutText {

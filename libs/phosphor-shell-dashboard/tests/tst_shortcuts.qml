@@ -3,6 +3,7 @@
 import QtQuick
 import QtTest
 import Phosphor.Dashboard
+import Phosphor.Design as Design
 import Phosphor.Theme
 
 Item {
@@ -168,6 +169,33 @@ Item {
             verify(actionIds(sheet).includes("focus_master"));
             verify(!actionIds(sheet).includes("scroll_center_column"));
             compare(sheet.filter, "");
+        }
+
+        // The keyboard focus has the focus color here, as in the other fields.
+        function test_searchShowsTheFocusColor() {
+            const sheet = scene();
+            const ground = child(sheet, "shortcutSearchGround");
+            tryCompare(child(sheet, "shortcutSearch"), "activeFocus", true);
+            verify(ground.border.width > 0);
+            verify(Qt.colorEqual(ground.border.color, Design.Theme.focus));
+            verify(!Qt.colorEqual(ground.border.color, Design.Theme.accent));
+        }
+
+        function test_eachModeHasItsOwnIcon() {
+            const sheet = scene();
+            const names = ["tiling", "scrolling", "snapping", "general", "shell", "all"].map(scope => child(child(sheet, "shortcutScope:" + scope), "icon").name);
+            compare(new Set(names).size, names.length);
+            for (const name of names)
+                verify(!!Design.Icons.set[name], name);
+            compare(names.slice(0, 3), ["tiling", "scrolling", "zones"]);
+        }
+
+        function test_assignedOnlyHasTheSizeOfTheRows() {
+            for (const scale of [100, 115]) {
+                verify(AppearanceStore.setValue("textScale", scale));
+                const sheet = scene();
+                compare(child(sheet, "shortcutAssignedText").font.pixelSize, Math.round(Design.Metrics.textRow * scale / 100));
+            }
         }
 
         function test_searchEditingClearAndEscape() {

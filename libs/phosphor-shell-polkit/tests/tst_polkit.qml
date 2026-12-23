@@ -89,7 +89,9 @@ Item {
     Component {
         id: keyboardComponent
         QtObject {
-            property string layoutName: "US"
+            property string layoutName: "English (US)"
+            property string layoutCode: "US"
+            property int layoutCount: 2
             property bool capsLock: false
         }
     }
@@ -415,10 +417,19 @@ Item {
             const caps = child(s.item, "polkitCaps");
             compare(layout.text, "US");
             compare(caps.visible, false);
-            s.keyboard.layoutName = "DE";
+            verify(layout.Accessible.name.includes("English (US)"));
+            s.keyboard.layoutName = "German";
+            s.keyboard.layoutCode = "DE";
             s.keyboard.capsLock = true;
             compare(layout.text, "DE");
             compare(caps.visible, true);
+            // A keymap can lack the code. The name is better than nothing.
+            s.keyboard.layoutCode = "";
+            compare(layout.text, "German");
+            verify(!layout.Accessible.ignored);
+            s.keyboard.layoutCount = 1;
+            compare(layout.text, "");
+            verify(layout.Accessible.ignored);
             s.keyboard.capsLock = false;
             compare(caps.visible, false);
         }
