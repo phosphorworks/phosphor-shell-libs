@@ -61,19 +61,19 @@ Rectangle {
             orientation: Gradient.Horizontal
             GradientStop {
                 position: 0
-                color: Appearance.stops[0]
+                color: Appearance.spectrum[0]
             }
             GradientStop {
                 position: 0.34
-                color: Appearance.stops[1]
+                color: Appearance.spectrum[1]
             }
             GradientStop {
                 position: 0.68
-                color: Appearance.stops[2]
+                color: Appearance.spectrum[2]
             }
             GradientStop {
                 position: 1
-                color: Appearance.stops[3]
+                color: Appearance.spectrum[3]
             }
         }
     }

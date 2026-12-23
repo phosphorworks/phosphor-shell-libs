@@ -235,7 +235,37 @@ private Q_SLOTS:
         QVERIFY(!store.setLibraryPalette(QStringLiteral("Phosphor"), tooMany));
         QCOMPARE(store.values(), saved);
     }
-    // The light grounds of format 2 read one role higher. Each built-in light
+    // Text and controls keep their contrast with the default palette: 4.5 to 1
+    // for the text on each ground and on a lit fill, and 3 to 1 for a mark in
+    // the accent or in a stop.
+    void theDefaultPaletteKeepsItsContrast_data()
+    {
+        QTest::addColumn<QString>("material");
+        QTest::newRow("dark") << QStringLiteral("glass");
+        QTest::newRow("light") << QStringLiteral("light");
+    }
+    void theDefaultPaletteKeepsItsContrast()
+    {
+        QFETCH(QString, material);
+        auto settings = AppearanceStore::defaults();
+        settings[QStringLiteral("material")] = material;
+        const auto shell = PhosphorTheme::ShellPalette::fromSettings(settings);
+        const auto contrast = &PhosphorTheme::ShellPalette::contrast;
+        for (const QColor& ground : {shell.surface, shell.card, shell.recess}) {
+            QVERIFY(contrast(shell.text, ground) >= 4.5);
+            QVERIFY(contrast(shell.muted, ground) >= 4.5);
+        }
+        QList<QColor> marks = shell.stops;
+        marks.append(shell.accent);
+        for (const QColor& mark : std::as_const(marks)) {
+            for (const QColor& ground : {shell.surface, shell.card})
+                QVERIFY2(contrast(mark, ground) >= 3.0,
+                         qPrintable(mark.name() + u' ' + QString::number(contrast(mark, ground))));
+        }
+        const auto roles = PhosphorTheme::ShellPalette::roles(settings);
+        QVERIFY(contrast(roles.value(QStringLiteral("on_primary")).value<QColor>(), shell.accent) >= 4.5);
+    }
+    // The light grounds of format 2 read one role higher. Each mixed light
     // palette moved its colors with them: each layer shows the color that it
     // showed in format 1.
     void builtInLightPalettesKeepTheirLayers_data()
@@ -243,7 +273,6 @@ private Q_SLOTS:
         QTest::addColumn<QString>("palette");
         QTest::addColumn<Layers>("format1");
         const Layers brand = layers("#e1e8f4", "#e8edf7", "#eef2fa", "#f9fafd", "#e3e8f1", "#d0d6e0");
-        QTest::newRow("spectrum") << QStringLiteral("spectrum") << brand;
         QTest::newRow("ember") << QStringLiteral("ember") << brand;
         // The ramp of the wallpaper colors, before matugen gives its roles.
         QTest::newRow("wallpaper") << QStringLiteral("wallpaper")
@@ -1084,10 +1113,9 @@ private Q_SLOTS:
         // A file that has both keys keeps its focusStop.
         QVariantMap both{{QStringLiteral("accentIndex"), 2}, {QStringLiteral("focusStop"), 0}};
         QCOMPARE(AppearanceStore::upgrade(both), (QVariantMap{{QStringLiteral("focusStop"), 0}}));
-        // The default look is the look of the old default: the accent is stop 1.
-        auto spectrum = AppearanceStore::defaults();
-        QCOMPARE(PhosphorTheme::ShellPalette::fromSettings(spectrum).accent,
-                 PhosphorTheme::ShellPalette::fromSettings(spectrum).stops[1]);
+        // The accent of the default look is the blue of the brand.
+        QCOMPARE(PhosphorTheme::ShellPalette::fromSettings(AppearanceStore::defaults()).accent,
+                 QColor(QStringLiteral("#3b82f6")));
     }
     // The wallpaper palette is the palette that matugen made, with the tint of
     // the setting on its grounds and a spectrum of its own roles.
@@ -2094,7 +2122,8 @@ private Q_SLOTS:
                                QVariantMap{{QString(),
                                             QVariantMap{{QStringLiteral("path"), wallpaper},
                                                         {QStringLiteral("fit"), QStringLiteral("fill")}}}}));
-        auto plain = PhosphorTheme::ShellPalette::fromSettings(store.values());
+        QVERIFY(store.setValue(QStringLiteral("palette"), QStringLiteral("wallpaper")));
+        const auto plain = PhosphorTheme::ShellPalette::fromSettings(store.values());
         QCOMPARE(store.backdropLuminance(), -1.0);
         QCOMPARE(plain.glass.rgb(), plain.surface.rgb());
         QCOMPARE(plain.glass.alphaF(), float(plain.opacity));
@@ -2113,7 +2142,6 @@ private Q_SLOTS:
         // With the darkest and the lightest part, the glass of the wallpaper
         // palette lets the wallpaper show through, and the text keeps its
         // contrast over the lightest part.
-        QVERIFY(store.setValue(QStringLiteral("palette"), QStringLiteral("wallpaper")));
         QVERIFY(store.setValue(QStringLiteral("material"), QStringLiteral("glass")));
         // Until the two parts are known, the glass lets less of the
         // wallpaper through.
@@ -2154,6 +2182,67 @@ private Q_SLOTS:
                  PhosphorTheme::WallpaperScheme::openGlassSurface(lightGlass.surface, lightGlass.opacity, 0.25, 0.01,
                                                                   lightGlass.text, lightGlass.muted, 0.12));
     }
+    // Only the wallpaper palette follows the wallpaper. The colors of each
+    // other palette, the glass included, stay the same over any picture, and
+    // the text keeps 4.5 to 1 over a white and over a black one.
+    void theOtherPalettesDoNotFollowTheWallpaper_data()
+    {
+        QTest::addColumn<QString>("palette");
+        QTest::addColumn<QString>("material");
+        for (const char* palette : {"spectrum", "ember", "library"}) {
+            for (const char* material : {"glass", "light"}) {
+                QTest::addRow("%s %s", palette, material)
+                    << QString::fromLatin1(palette) << QString::fromLatin1(material);
+            }
+        }
+    }
+    void theOtherPalettesDoNotFollowTheWallpaper()
+    {
+        QFETCH(QString, palette);
+        QFETCH(QString, material);
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        if (palette == QLatin1String("library"))
+            QVERIFY(store.setLibraryPalette(QStringLiteral("Evening"),
+                                            {{QStringLiteral("surface"), QStringLiteral("#181b29")},
+                                             {QStringLiteral("primary"), QStringLiteral("#e6a361")}}));
+        else
+            QVERIFY(store.setValue(QStringLiteral("palette"), palette));
+        QVERIFY(store.setValue(QStringLiteral("material"), material));
+        const auto colors = store.palette();
+        const auto roles = store.roles();
+        const auto glass = colors.value(QStringLiteral("glass")).value<QColor>();
+        QCOMPARE(glass.rgb(), colors.value(QStringLiteral("surface")).value<QColor>().rgb());
+        for (const double luminance : {0.02, 0.9}) {
+            const QString wallpaper = dir.filePath(QStringLiteral("w%1.png").arg(luminance));
+            QVERIFY(store.setValue(QStringLiteral("wallpapers"),
+                                   QVariantMap{{QString(),
+                                                QVariantMap{{QStringLiteral("path"), wallpaper},
+                                                            {QStringLiteral("fit"), QStringLiteral("fill")}}}}));
+            QVERIFY(store.setValue(QStringLiteral("wallpaperTraits"),
+                                   QVariantMap{{QStringLiteral("path"), wallpaper},
+                                               {QStringLiteral("luminance"), luminance},
+                                               {QStringLiteral("luminanceLow"), luminance / 2},
+                                               {QStringLiteral("luminanceHigh"), luminance}}));
+            QCOMPARE(PhosphorTheme::WallpaperScheme::backdropLuminance(store.values()), luminance);
+            QCOMPARE(store.palette(), colors);
+            QCOMPARE(store.roles(), roles);
+            // The glass of Phosphor.Design does not move either.
+            QCOMPARE(store.backdropLuminance(), -1.0);
+            QCOMPARE(store.backdropLuminanceLow(), -1.0);
+            QCOMPARE(store.backdropLuminanceHigh(), -1.0);
+        }
+        const double a = glass.alphaF();
+        for (const double w : {0.0, 1.0}) {
+            const QColor shown =
+                QColor::fromRgbF(float(a * glass.redF() + (1 - a) * w), float(a * glass.greenF() + (1 - a) * w),
+                                 float(a * glass.blueF() + (1 - a) * w));
+            for (const char* text : {"text", "muted"})
+                QVERIFY(PhosphorTheme::ShellPalette::contrast(colors.value(QString::fromLatin1(text)).value<QColor>(),
+                                                              shown)
+                        >= 4.45);
+        }
+    }
     void notificationPreferencesSurvivePresetAndReload()
     {
         QTemporaryDir dir;
@@ -2171,7 +2260,7 @@ private Q_SLOTS:
     {
         QTemporaryDir dir;
         AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
-        const QList<QColor> backgrounds{QColor(QStringLiteral("#101d32")), QColor(QStringLiteral("#eef0f7")),
+        const QList<QColor> backgrounds{QColor(QStringLiteral("#070f22")), QColor(QStringLiteral("#eef0f7")),
                                         QColor(QStringLiteral("#272620"))};
         const QList<QString> presets{QStringLiteral("phosphor"), QStringLiteral("paper"), QStringLiteral("ember")};
         for (int i = 0; i < presets.size(); ++i) {

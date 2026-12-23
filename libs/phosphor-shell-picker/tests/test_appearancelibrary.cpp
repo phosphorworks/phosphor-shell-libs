@@ -5,6 +5,7 @@
 #include <PhosphorTheme/IThemeService.h>
 #include <PhosphorTheme/PaletteGenerator.h>
 #include <PhosphorTheme/ShellPalette.h>
+#include <PhosphorTheme/WallpaperScheme.h>
 #include <QColor>
 #include <QDir>
 #include <QFile>
@@ -20,6 +21,7 @@
 
 #include <unistd.h>
 using PhosphorShellPicker::AppearanceLibrary;
+namespace WallpaperScheme = PhosphorTheme::WallpaperScheme;
 using PhosphorTheme::AppearanceStore;
 
 class FakeSchemeRunner : public QObject
@@ -783,14 +785,15 @@ private Q_SLOTS:
                                                         {QStringLiteral("fit"), QStringLiteral("fill")}}}}));
         // The traits are measured for every palette. Generation runs only for
         // the wallpaper palette.
-        QTRY_VERIFY(store.backdropLuminance() >= 0);
+        QTRY_VERIFY(WallpaperScheme::backdropLuminance(store.values()) >= 0);
+        // The other palettes do not follow the wallpaper.
+        QCOMPARE(store.backdropLuminance(), -1.0);
+        QVERIFY(store.values().value(QStringLiteral("wallpaperPalette")).toMap().isEmpty());
+        QVERIFY(store.setValue(QStringLiteral("palette"), QStringLiteral("wallpaper")));
         QVERIFY(std::abs(store.backdropLuminance() - 0.110) < 0.01);
         // The darkest and the lightest part of the picture.
         QVERIFY(store.backdropLuminanceLow() < store.backdropLuminanceHigh());
         QVERIFY(store.backdropLuminanceLow() > 0.08 && store.backdropLuminanceHigh() < 0.14);
-        QVERIFY(store.values().value(QStringLiteral("wallpaperPalette")).toMap().isEmpty());
-
-        QVERIFY(store.setValue(QStringLiteral("palette"), QStringLiteral("wallpaper")));
         QTRY_VERIFY(!store.values().value(QStringLiteral("wallpaperPalette")).toMap().isEmpty());
         const auto palette = store.values().value(QStringLiteral("wallpaperPalette")).toMap();
         QCOMPARE(palette.value(QStringLiteral("path")).toString(), image);

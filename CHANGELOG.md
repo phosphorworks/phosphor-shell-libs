@@ -26,9 +26,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell: `Toplevels.fullscreenOutputs` names the outputs that show a fullscreen window.
 - phosphor-theme: `AppearanceStore.roles` is the one source of the shell colors: the roles of Material and the four
   stops of the spectrum. A host gives it to Phosphor.Design's `Theme.palette`, and `Appearance` and `Theme` read the
-  same roles. `AppearanceStore.backdropLuminance` is the mean luminance of the wallpaper, and
-  `backdropLuminanceLow` and `backdropLuminanceHigh` are the luminance of its darkest and its lightest part (the 1st
-  and the 99th percentile). `ThemeSync` gives the three values to Phosphor.Design's `Theme`.
+  same roles. `AppearanceStore.backdropLuminance` is the mean luminance of the wallpaper, and `backdropLuminanceLow` and
+  `backdropLuminanceHigh` are the luminance of its darkest and its lightest part (the 1st and the 99th percentile).
+  `ThemeSync` gives the three values to Phosphor.Design's `Theme`. They are -1 unless the palette is `wallpaper`.
 - phosphor-theme: the wallpaper palette comes from matugen. The new settings `wallpaperScheme` (default `auto`) and
   `surfaceTint` (`off`, `low`, `medium` (the default), `high`) choose the scheme type and the tint of the grounds.
   `auto` chooses `neutral` only for a gray wallpaper (a mean OKLab chroma below 0.015), `content` for a muted
@@ -38,13 +38,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   keeps the tone, so every contrast stays. A neutral or a monochrome scheme keeps its gray grounds and gets a gray key
   color. `WallpaperScheme` has these functions, and `measure()` gives the chroma and the two percentiles.
 - phosphor-theme: `MatugenRunner.type` sets the scheme type, and `schemeReady` gives both modes.
-- phosphor-theme: `Appearance.glassSurface` is the color of a translucent surface. Its lightness moves for the
-  wallpaper behind it, so text keeps its contrast. The glass of the wallpaper palette has an opacity of 0.78 and lets
-  the wallpaper show through: its gray moves toward the wallpaper, at most 0.6 of the way in the dark mode and 0.12 in
-  the light mode, while the text and the muted text keep 4.7:1 over the lightest part (dark mode) or the darkest part
-  (light mode) of the wallpaper, or over its mean when that is worse (`WallpaperScheme::openGlassSurface()`). When no
-  share passes, the glass becomes more opaque. Until the two parts are known, the opacity stays 0.95 (0.96 in the
-  light mode). `Appearance.danger`, `success` and `warning` are the status colors.
+- phosphor-theme: `Appearance.glassSurface` is the color of a translucent surface. With the wallpaper palette, its
+  lightness moves for the wallpaper behind it, so text keeps its contrast. The glass of the wallpaper palette has an
+  opacity of 0.78 and lets the wallpaper show through: its gray moves toward the wallpaper, at most 0.6 of the way in
+  the dark mode and 0.12 in the light mode, while the text and the muted text keep 4.7:1 over the lightest part (dark
+  mode) or the darkest part (light mode) of the wallpaper, or over its mean when that is worse
+  (`WallpaperScheme::openGlassSurface()`). When no share passes, the glass becomes more opaque. Until the two parts are
+  known, the opacity stays 0.95 (0.96 in the light mode). `Appearance.danger`, `success` and `warning` are the status
+  colors.
 - phosphor-shell-picker: `AppearanceLibrary` measures the wallpaper and runs matugen for the wallpaper palette. The
   Style page has the scheme type, the surface tint and a "follow the theme" focus choice.
 - phosphor-theme: `Appearance.wallpaperStops()` and `Appearance.primaryWallpaper` give the colors that the shell takes
@@ -128,6 +129,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-picker: the Style page shows "Gap between windows" only when the host sets
   `AppearanceWorkspace.windowGapAvailable`. `AppearanceWorkspace.fallbackWallpaper` is the picture that the previews
   show while the user chose no wallpaper.
+- phosphor-theme: the default palette (`spectrum`) has the colors that Phosphor.Design has with no palette, in the dark
+  and the light mode. The accent is `#3b82f6`, or `#2563eb` in the light mode. In the dark mode, the tracks, the fields
+  and the resting buttons are navy, not gray. Before, the shell mixed these roles from a few colors of its own.
+- phosphor-theme: only the wallpaper palette follows the wallpaper. With each other palette, a translucent surface keeps
+  its color over any wallpaper, at the opacity of the design (0.93). It is more opaque only when the text needs that.
+  `ShellPalette::followsWallpaper()` tells which palettes follow.
+- phosphor-theme: `Appearance.spectrum` is the spectrum of the design, for an edge and the visualizer.
+  `Appearance.stops` are the colors of a mark. The two differ only in the light mode of the default palette.
 - phosphor-shell-picker: `AppearanceLibrary::chooseWallpaper()` returns `bool`. Callers that ignore the result need
   no change.
 - phosphor-service-nightlight: `WaylandGammaBackend` binds `wl_output` up to v4, handles `name`, `description`, and

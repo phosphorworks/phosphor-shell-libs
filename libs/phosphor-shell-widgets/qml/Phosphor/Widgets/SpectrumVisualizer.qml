@@ -65,7 +65,7 @@ Canvas {
         };
         const gradient = ctx.createLinearGradient(0, 0, width, 0);
         for (let i = 0; i < 4; ++i)
-            gradient.addColorStop(i / 3, Appearance.stops[i]);
+            gradient.addColorStop(i / 3, Appearance.spectrum[i]);
         ctx.fillStyle = gradient;
         ctx.strokeStyle = gradient;
         ctx.lineCap = "round";
