@@ -15,6 +15,8 @@ Window {
     property string initialExample: "file"
     property string initialState: "ready"
     property bool windowed: false
+    // The values of the appearance file that the command names. The preview does not write the file.
+    property var appearance: ({})
 
     width: 1280
     height: 800
@@ -24,6 +26,8 @@ Window {
     title: qsTr("Phosphor authentication preview")
 
     Component.onCompleted: {
+        if (Object.keys(appearance).length > 0)
+            AppearanceStore.setValues(appearance);
         if (!fixture.show(initialExample, initialState)) {
             console.warn("Unknown authentication preview example or state.");
             Qt.quit();

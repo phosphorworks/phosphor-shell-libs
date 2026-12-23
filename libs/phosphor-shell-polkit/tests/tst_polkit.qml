@@ -5,6 +5,7 @@ import QtTest
 import Phosphor.Design as Design
 import Phosphor.Polkit
 import Phosphor.Theme
+import Phosphor.Widgets
 import "../../../tests/qml/FocusChecks.js" as FocusChecks
 
 Item {
@@ -13,6 +14,10 @@ Item {
     height: 900
     property var savedSettings: ({})
 
+    Component {
+        id: syncComponent
+        ThemeSync {}
+    }
     Component {
         id: requestComponent
         QtObject {
@@ -190,6 +195,33 @@ Item {
             prompt.focusInput();
             tryCompare(field, "activeFocus", true);
             return field;
+        }
+
+        // The dialog has the colors of the appearance, in the light mode too.
+        function test_theDialogFollowsTheColorMode_data() {
+            return [
+                {
+                    tag: "dark",
+                    light: false
+                },
+                {
+                    tag: "light",
+                    light: true
+                }
+            ];
+        }
+        function test_theDialogFollowsTheColorMode(data) {
+            const sync = createTemporaryObject(syncComponent, root);
+            verify(!!sync, "Object exists");
+            verify(AppearanceStore.applyPreset(data.light ? "paper" : "phosphor"));
+            compare(Appearance.light, data.light);
+            const s = scene();
+            const image = grabImage(s.item);
+            const level = color => (color.r + color.g + color.b) / 3;
+            const ground = level(image.pixel(s.item.width / 2, 8));
+            const field = level(image.pixel(s.item.width / 2, child(s.item, "polkitField").mapToItem(s.item, 0, 4).y));
+            verify(data.light ? ground > 0.7 : ground < 0.3, "ground " + ground);
+            verify(data.light ? field > 0.7 : field < 0.3, "field " + field);
         }
 
         function test_enterSubmitsOnceAndClearsTheSecret() {
