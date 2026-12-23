@@ -16,6 +16,9 @@ Item {
     Accessible.ignored: true
     // The widths are whole numbers, and the keys use the same ones, so the last key ends at the edge and none wraps.
     function keyWidth(part) {
+        // The read of the size keeps the width in step with live text scaling, as in chordWidth().
+        if (metrics.font.pixelSize <= 0)
+            return 22;
         return Math.max(22, Math.ceil(metrics.advanceWidth(part)) + 14);
     }
     readonly property real orWidth: metrics.font.pixelSize > 0 ? Math.ceil(metrics.advanceWidth(qsTr("or"))) + 4 : 0
