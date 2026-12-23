@@ -64,6 +64,26 @@ TestCase {
         tryVerify(() => tip.opened);
         compare(tip.contentItem.text, "Office");
     }
+    function cleanup() {
+        Design.Metrics.uiFont = "";
+    }
+    // An open tooltip takes the font that the user selects, and its box takes the size of the text.
+    function test_itFollowsTheSelectedFont() {
+        const tip = createTemporaryObject(tipComp, testCase, {
+            "text": "Wired connection"
+        });
+        tip.shown = true;
+        tryVerify(() => tip.opened);
+        compare(tip.contentItem.font.family, "Manrope");
+        const width = tip.width;
+        Design.Metrics.uiFont = "JetBrains Mono";
+        compare(tip.contentItem.font.family, "JetBrains Mono");
+        tryVerify(() => tip.width > width);
+        verify(!tip.contentItem.truncated);
+        Design.Metrics.uiFont = "";
+        compare(tip.contentItem.font.family, "Manrope");
+        tryCompare(tip, "width", width);
+    }
     function test_itShowsNothingWithNoText() {
         const tip = createTemporaryObject(tipComp, testCase, {
             "text": "",

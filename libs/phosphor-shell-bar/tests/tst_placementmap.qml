@@ -829,6 +829,87 @@ TestCase {
         }
     }
 
+    // The longest name of a placement shows whole, also in a wide font.
+    function test_thePlacementBoxShowsTheWholeName_data() {
+        return [
+            {
+                "tag": "the design font",
+                "family": ""
+            },
+            {
+                "tag": "a wide font",
+                "family": "JetBrains Mono"
+            }
+        ];
+    }
+
+    // The shell sets the token from the font of the user (ThemeSync), which this test does not have.
+    function selectFont(family) {
+        Design.Metrics.uiFont = family;
+        Tokens.font_family_ui = Design.Metrics.fontUi;
+    }
+
+    property string familyBefore
+
+    function init() {
+        familyBefore = Tokens.font_family_ui;
+    }
+
+    function cleanup() {
+        Design.Metrics.uiFont = "";
+        Tokens.font_family_ui = familyBefore;
+    }
+
+    function test_thePlacementBoxShowsTheWholeName(data) {
+        selectFont(data.family);
+        const map = createTemporaryObject(paneMapComponent, testCase);
+        map.mode = 2;
+        const pane = createTemporaryObject(mapPaneComponent, testCase, {
+            "map": map,
+            "width": 700,
+            "height": 640
+        });
+        waitForRendering(pane);
+        const box = findChild(pane, "placementBox");
+        verify(box !== null);
+        compare(box.displayText, "Scrolling");
+        compare(box.contentItem.font.family, Design.Metrics.fontUi);
+        verify(!box.contentItem.truncated, "the name is not cut");
+        // The list has the width of the box, also while a shorter name is selected.
+        const width = box.width;
+        map.mode = 1;
+        compare(box.displayText, "Tiling");
+        compare(box.width, width, "the box keeps its width");
+        box.popup.open();
+        tryVerify(() => box.popup.opened);
+        const rows = box.popup.contentItem;
+        tryVerify(() => rows.itemAtIndex(2) !== null);
+        compare(rows.itemAtIndex(2).contentItem.text, "Scrolling");
+        verify(!rows.itemAtIndex(2).contentItem.truncated, "the name in the list is not cut");
+        box.popup.close();
+    }
+
+    // The box that shows takes the width of a font that the user selects now.
+    function test_thePlacementBoxFollowsTheFont() {
+        selectFont("");
+        const map = createTemporaryObject(paneMapComponent, testCase);
+        map.mode = 2;
+        const pane = createTemporaryObject(mapPaneComponent, testCase, {
+            "map": map,
+            "width": 700,
+            "height": 640
+        });
+        waitForRendering(pane);
+        const box = findChild(pane, "placementBox");
+        verify(box !== null);
+        const width = box.width;
+        selectFont("JetBrains Mono");
+        tryVerify(() => box.width > width);
+        verify(!box.contentItem.truncated, "the name is not cut");
+        selectFont("");
+        tryCompare(box, "width", width);
+    }
+
     Component {
         id: paneWorkspacesComponent
         QtObject {

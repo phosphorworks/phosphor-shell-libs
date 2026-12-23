@@ -121,13 +121,27 @@ FocusScope {
                     font.weight: Design.Metrics.weightBody
                 }
                 ShellComboBox {
-                    implicitWidth: 91
+                    id: placementBox
+
+                    objectName: "placementBox"
+                    implicitWidth: Math.max(91, Math.ceil(allNames.implicitWidth) + leftPadding + rightPadding)
                     implicitHeight: 33
                     model: [qsTr("Snapping"), qsTr("Tiling"), qsTr("Scrolling")]
                     currentIndex: root.map ? root.map.mode : -1
                     displayText: currentIndex < 0 ? qsTr("Off") : currentText
                     Accessible.name: qsTr("Placement")
                     onActivated: root.map.setPlacementMode(currentIndex)
+
+                    // The list is as wide as the box, so the box has room for the widest name. Each name is on a
+                    // line of its own here.
+                    Text {
+                        id: allNames
+
+                        visible: false
+                        text: placementBox.model.join("\n")
+                        textFormat: Text.PlainText
+                        font: placementBox.font
+                    }
                 }
                 ShellButton {
                     text: qsTr("Full overview")

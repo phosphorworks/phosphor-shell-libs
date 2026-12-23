@@ -373,8 +373,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
-- phosphor-theme: `FontFaces`. `Metrics` of `Phosphor.Design` chooses the fonts, and `<PhosphorDesign/Fonts.h>` gives
-  the same choice to C++ code.
+- **Breaking:** phosphor-theme: `FontFaces`. `Metrics` of `Phosphor.Design` chooses the fonts, and
+  `<PhosphorDesign/Fonts.h>` gives the same choice to C++ code.
 - **Breaking:** phosphor-theme, phosphor-shell-bar: the setting `presentation` and `Appearance.stage`. The design has one
   overview, and a click on the map of the windows opens its pane.
 - phosphor-shell-picker: the type `LookScene`, and the descriptions of the wallpapers and the presets.
@@ -410,6 +410,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `Theme.shade` of Phosphor.Design behind them. Before, each one had a color of its own, and the shortcut list made the
   desktop lighter in the light mode. `PopoutHost` has the property `modal`, which a transport sets.
 - The shortcut list has no drop shadow, as in the design. In the light mode, the shadow was a pale glow on a dark window.
+- phosphor-shell-bar: the placement box of the window map is as wide as its text. A wide font of the user cut
+  "Scrolling".
 - The percentage of the battery in the bar, the texts of `PhosphorButton` and `PhosphorTextField`, and the text of the
   launcher with no open windows use the selected interface font. Before, they used the font of the system.
 - The pictures of the Appearance window, the open picture of a notification, the cover of `MediaCard` and the live
