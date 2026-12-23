@@ -87,12 +87,7 @@ set(_phosphor_bar_qml_files
     qml/Phosphor/Bar/Stats/StatsModel.qml
     qml/Phosphor/Bar/Stats/StatsChart.qml
     qml/Phosphor/Bar/Stats/StatsReadout.qml
-    qml/Phosphor/Bar/Stats/StatsCard.qml
-    qml/Phosphor/Bar/Stats/StatsMemoryMeter.qml
-    qml/Phosphor/Bar/Stats/StatsFacts.qml
-    qml/Phosphor/Bar/Stats/StatsDrives.qml
-    qml/Phosphor/Bar/Stats/StatsOverview.qml
-    qml/Phosphor/Bar/Stats/StatsHistory.qml
+    qml/Phosphor/Bar/Stats/StatsRow.qml
     qml/Phosphor/Bar/Stats/StatsDetails.qml
     qml/Phosphor/Bar/Stats/StatsWidgetSettings.qml
     qml/Phosphor/Bar/Stats/StatsPanel.qml
@@ -105,14 +100,13 @@ set(_phosphor_bar_qml_files
     qml/Phosphor/Bar/Tray/TrayIcon.qml
     qml/Phosphor/Bar/Tray/TrayButton.qml
     qml/Phosphor/Bar/Tray/TrayTile.qml
+    qml/Phosphor/Bar/Tray/TrayMenuRow.qml
     qml/Phosphor/Bar/Tray/TrayMenu.qml
     qml/Phosphor/Bar/Tray/TraySettings.qml
-    qml/Phosphor/Bar/Tray/TrayDrawer.qml
     qml/Phosphor/Bar/Tray/TrayPanel.qml
     qml/Phosphor/Bar/Widgets/Media.qml
     qml/Phosphor/Bar/Widgets/ControlCenterButton.qml
     qml/Phosphor/Bar/Status/StatusIcon.qml
-    qml/Phosphor/Bar/Status/StatusMenuItem.qml
     qml/Phosphor/Bar/Status/StatusIconMenu.qml
     qml/Phosphor/Bar/Status/StatusIconsSettings.qml
     qml/Phosphor/Bar/Status/StatusIconsPanel.qml
@@ -129,6 +123,7 @@ set(_phosphor_bar_qml_files
     qml/Phosphor/Bar/Panels/PanelFrame.qml
     qml/Phosphor/Bar/Panels/QuickDetailFrame.qml
     qml/Phosphor/Bar/Panels/DesignIcons.js
+    qml/Phosphor/Bar/Panels/ArrangeRow.qml
     qml/Phosphor/Bar/Panels/PanelScroll.qml
     qml/Phosphor/Bar/Panels/PanelRow.qml
     qml/Phosphor/Bar/Panels/PanelExtra.qml
@@ -140,8 +135,6 @@ set(_phosphor_bar_qml_files
     qml/Phosphor/Bar/Panels/PanelVolume.qml
     qml/Phosphor/Bar/Panels/PanelForm.qml
     qml/Phosphor/Bar/Panels/DetailText.qml
-    qml/Phosphor/Bar/Panels/DetailEmptyState.qml
-    qml/Phosphor/Bar/Panels/DetailNotice.qml
     qml/Phosphor/Bar/Panels/DetailSwitch.qml
     qml/Phosphor/Bar/Panels/NetworkPanel.qml
     qml/Phosphor/Bar/Panels/BluetoothPanel.qml

@@ -19,43 +19,26 @@ Item {
         void revision;
         return SystemStats.history(metric, minutes);
     }
-    readonly property var paths: {
+    // The line, with a gap where the computer had no reading.
+    readonly property string path: {
         if (!samples || samples.length === 0) {
-            return {
-                line: "",
-                area: ""
-            };
+            return "";
         }
         const ceiling = Math.max(1, maximum), h = Math.max(1, height - 4), w = Math.max(1, width);
-        const lineParts = [];
-        const areaParts = [];
-        let segmentParts = [];
-        let start = "";
-        let last = "";
+        const parts = [];
+        let drawing = false;
         for (let i = 0; i < samples.length; ++i) {
             const sample = samples[i];
             if (sample.value < 0) {
-                if (segmentParts.length > 0) {
-                    areaParts.push(segmentParts.join(""), " L ", last, " ", height, " L ", start, " ", height, " Z ");
-                    segmentParts = [];
-                }
+                drawing = false;
                 continue;
             }
             const x = (sample.x * w).toFixed(2);
             const y = (2 + h * (1 - Math.max(0, Math.min(1, sample.value / ceiling)))).toFixed(2);
-            const command = (segmentParts.length > 0 ? " L " : " M ") + x + " " + y;
-            if (segmentParts.length === 0)
-                start = x;
-            last = x;
-            segmentParts.push(command);
-            lineParts.push(command);
+            parts.push((drawing ? " L " : " M ") + x + " " + y);
+            drawing = true;
         }
-        if (segmentParts.length > 0)
-            areaParts.push(segmentParts.join(""), " L ", last, " ", height, " L ", start, " ", height, " Z ");
-        return {
-            line: lineParts.join(""),
-            area: areaParts.join("")
-        };
+        return parts.join("");
     }
     Accessible.ignored: true
     Repeater {
@@ -73,21 +56,13 @@ Item {
         anchors.fill: parent
         preferredRendererType: Shape.CurveRenderer
         ShapePath {
-            strokeWidth: 0
-            strokeColor: "transparent"
-            fillColor: Qt.alpha(root.tint, 0.09)
-            PathSvg {
-                path: root.paths.area
-            }
-        }
-        ShapePath {
             strokeColor: root.tint
-            strokeWidth: root.grid ? 1.6 : 1.2
+            strokeWidth: 1.6
             fillColor: "transparent"
             capStyle: ShapePath.RoundCap
             joinStyle: ShapePath.RoundJoin
             PathSvg {
-                path: root.paths.line
+                path: root.path
             }
         }
     }

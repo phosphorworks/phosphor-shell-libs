@@ -16,25 +16,6 @@ TestCase {
     when: windowShown
 
     Component {
-        id: meterComp
-        StatsMemoryMeter {
-            width: 306
-            used: 20
-            cached: 30
-            free: 50
-            total: 100
-        }
-    }
-
-    Component {
-        id: factsComp
-        StatsFacts {
-            width: 300
-            entries: [["Clock", "4.20 GHz"], ["Temperature", "55°C"], ["Power", "42.0 W"]]
-        }
-    }
-
-    Component {
         id: chartComp
         StatsChart {
             width: 120
@@ -45,10 +26,14 @@ TestCase {
     }
 
     Component {
-        id: cardComp
-        StatsCard {
-            width: 180
-            metric: "cpu"
+        id: panelComp
+        StatsPanel {
+            width: implicitWidth
+            height: implicitHeight
+            property int closes: 0
+            property int networkRequests: 0
+            onCloseRequested: closes++
+            onNetworkSettingsRequested: networkRequests++
         }
     }
 
@@ -57,29 +42,227 @@ TestCase {
         SignalSpy {}
     }
 
-    Component {
-        id: settingsComp
-        StatsWidgetSettings {
-            width: 420
-        }
+    property var savedSettings: ({})
+    function initTestCase() {
+        savedSettings = JSON.parse(JSON.stringify(AppearanceStore.values));
     }
-    // A metric choice keeps its outline with keyboard focus, and the focus
-    // is a ring outside it.
-    function test_aMetricChoiceShowsFocusWithARing() {
-        const settings = createTemporaryObject(settingsComp, testCase);
-        verify(settings !== null);
-        waitForRendering(settings);
-        const buttons = FocusChecks.itemsUnder(settings, node => node.objectName.startsWith("statsMetric_") && node.enabled);
-        verify(buttons.length > 0);
-        const button = buttons[0];
-        FocusChecks.stateKeepsItsBorder(testCase, button, button.background, Appearance.outline);
+    function cleanup() {
+        AppearanceStore.setValues(savedSettings);
+        StatsModel.snapshot = Qt.binding(() => SystemStats.snapshot);
+        SystemStats.paused = false;
     }
-    function test_anAlertCardKeepsItsBorderWithFocus() {
-        const card = createTemporaryObject(cardComp, testCase, {
-            alert: true
+
+    // The readings of one computer. `parts` replaces some of them.
+    function panel(parts) {
+        StatsModel.snapshot = Object.assign({
+            uptime: 7260,
+            cpu: {
+                usage: 28,
+                temperature: 54,
+                clock: 4200,
+                power: -1,
+                threads: [
+                    {
+                        id: 0,
+                        usage: 42
+                    },
+                    {
+                        id: 1,
+                        usage: 95
+                    }
+                ]
+            },
+            gpus: [
+                {
+                    id: "a",
+                    name: "Card A",
+                    usage: 16,
+                    memoryUsed: 3 * 1073741824,
+                    memoryTotal: 12 * 1073741824,
+                    temperature: 40,
+                    clock: -1,
+                    power: -1,
+                    encode: 5,
+                    decode: -1
+                }
+            ],
+            memory: {
+                usage: 29,
+                used: 18.4 * 1073741824,
+                total: 64 * 1073741824,
+                available: 45 * 1073741824,
+                swapUsed: 1073741824,
+                swapTotal: 8 * 1073741824
+            },
+            network: {
+                connected: true,
+                down: 12400000,
+                up: 800000,
+                address: "192.0.2.10",
+                speed: 1000
+            },
+            storage: {
+                read: 0,
+                write: 2000,
+                drives: [
+                    {
+                        mount: "/",
+                        usage: 62,
+                        used: 358 * 1073741824,
+                        free: 200 * 1073741824,
+                        total: 558 * 1073741824
+                    },
+                    {
+                        mount: "/home",
+                        usage: 95,
+                        used: 95 * 1073741824,
+                        free: 5 * 1073741824,
+                        total: 100 * 1073741824
+                    }
+                ]
+            }
+        }, parts || {});
+        const item = createTemporaryObject(panelComp, testCase);
+        verify(item !== null);
+        waitForRendering(item);
+        return item;
+    }
+    function facts(item) {
+        const result = {};
+        for (const fact of FocusChecks.itemsUnder(item, node => node.visible && node.label !== undefined && node.value !== undefined && String(node).startsWith("PanelFact")))
+            result[fact.label] = fact.value;
+        return result;
+    }
+
+    // Five rows with a value each, and no title, no text and no button.
+    function test_the_panel_is_one_row_for_each_resource() {
+        const item = panel();
+        const values = ["cpu", "gpu", "memory", "network", "storage"].map(metric => findChild(findChild(item, "statsRow-" + metric), "statsValue").text);
+        compare(values, ["28%", "16%", "18.4 GiB", "12.4 MB/s", "358 GiB"]);
+        const texts = FocusChecks.itemsUnder(item, node => node.visible && node.font !== undefined && typeof node.text === "string" && node.text !== "" && typeof node.clicked !== "function").map(node => node.text).filter(text => !values.includes(text));
+        compare(texts, ["CPU", "GPU", "Memory", "Network", "Storage"]);
+        verify(findChild(findChild(item, "statsRow-cpu"), "statsTrace").visible);
+        verify(findChild(findChild(item, "statsRow-memory"), "statsLevel").visible);
+    }
+
+    // A resource that the computer does not have has no row.
+    function test_a_resource_with_no_reading_has_no_row() {
+        const item = panel({
+            gpus: [],
+            storage: {
+                drives: []
+            },
+            network: {
+                connected: false
+            }
         });
-        FocusChecks.stateKeepsItsBorder(testCase, card, card.background, Qt.alpha(Design.Theme.danger, 0.72));
+        verify(!findChild(item, "statsRow-gpu").visible);
+        verify(!findChild(item, "statsRow-storage").visible);
+        verify(findChild(item, "statsRow-memory").visible);
+        compare(findChild(findChild(item, "statsRow-network"), "statsValue").text, "Off");
+        // The keys go over the rows that are not there.
+        findChild(item, "statsRow-cpu").control.forceActiveFocus();
+        keyClick(Qt.Key_Down);
+        verify(findChild(item, "statsRow-memory").control.activeFocus);
+        keyClick(Qt.Key_Up);
+        verify(findChild(item, "statsRow-cpu").control.activeFocus);
     }
+
+    // A press opens the row in the same panel, and only one row is open.
+    function test_a_row_opens_its_details_in_place() {
+        const item = panel();
+        const cpu = findChild(item, "statsRow-cpu");
+        const closed = item.implicitHeight;
+        mouseClick(cpu.control);
+        compare(item.page, "cpu");
+        tryVerify(() => item.implicitHeight > closed);
+        compare(facts(item), {
+            "Temperature": "54 °C",
+            "Clock": "4.20 GHz",
+            "Uptime": "2h 1m"
+        });
+        const threads = FocusChecks.itemsUnder(findChild(item, "statsThreads"), node => node.thread !== undefined);
+        compare(threads.map(node => node.Accessible.name), ["Thread 1, 42%", "Thread 2, 95%"]);
+        compare(threads[1].color, Design.Theme.danger);
+        const gpu = findChild(item, "statsRow-gpu");
+        gpu.control.clicked();
+        verify(gpu.open && !cpu.open);
+        compare(facts(item)["Video memory"], "3.0 GiB of 12.0 GiB");
+        compare(facts(item)["Video encode"], "5%");
+        verify(facts(item)["Video decode"] === undefined, "a value that is not reported has no line");
+        findChild(item, "statsRow-memory").control.clicked();
+        compare(facts(item)["Swap"], "1.0 GiB of 8.0 GiB");
+        findChild(item, "statsRow-storage").control.clicked();
+        compare(facts(item)["Home"], "5.0 GiB free of 100 GiB");
+        keyClick(Qt.Key_Escape);
+        compare(item.closes, 1);
+        findChild(item, "statsRow-storage").control.clicked();
+        compare(item.page, "overview");
+    }
+
+    // The range, the pause and the network settings are in the open row.
+    function test_the_open_row_keeps_the_controls() {
+        const item = panel();
+        findChild(item, "statsRow-network").control.clicked();
+        compare(facts(item)["Address"], "192.0.2.10");
+        const range = findChild(item, "statsRange");
+        range.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Right);
+        compare(item.minutes, 5);
+        compare(findChild(item, "statsHistory").minutes, 5);
+        findChild(item, "statsNetworkSettings").clicked();
+        compare(item.networkRequests, 1);
+        verify(!findChild(item, "statsPaused").visible);
+        findChild(item, "statsPause").clicked();
+        verify(SystemStats.paused);
+        findChild(item, "statsRow-network").control.clicked();
+        // The closed panel shows that its values are old.
+        const resume = findChild(item, "statsPaused");
+        verify(resume.visible);
+        resume.clicked();
+        verify(!SystemStats.paused);
+    }
+
+    // The settings have the names of their controls and no other text.
+    function test_the_settings_of_the_readings() {
+        const item = panel();
+        AppearanceStore.setValue("statsMetrics", ["cpu", "gpu", "memory"]);
+        findChild(item, "statsRow-cpu").control.clicked();
+        findChild(item, "statsCustomize").clicked();
+        compare(item.page, "customize");
+        const network = findChild(item, "statsMetric_network");
+        verify(!network.enabled, "three readings at most");
+        compare(network.description, "The bar shows three readings at most.");
+        findChild(item, "statsMetric_gpu").clicked();
+        compare(Array.from(Appearance.settings.statsMetrics), ["cpu", "memory"]);
+        verify(network.enabled);
+        network.clicked();
+        compare(Array.from(Appearance.settings.statsMetrics), ["cpu", "memory", "network"]);
+        const style = findChild(item, "statsStyle");
+        AppearanceStore.setValue("statsStyle", "numbers");
+        compare(style.value, "numbers");
+        style.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Right);
+        compare(Appearance.settings.statsStyle, "meters");
+        AppearanceStore.setValue("statsStyle", "traces");
+        compare(style.value, "traces", "the control follows the store after a choice");
+        const unit = findChild(item, "statsMemoryUnit");
+        AppearanceStore.setValue("statsMemoryUnit", "percent");
+        unit.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Right);
+        compare(Appearance.settings.statsMemoryUnit, "used");
+        const interval = findChild(item, "statsInterval");
+        AppearanceStore.setValue("statsInterval", 1);
+        interval.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Right);
+        compare(Appearance.settings.statsInterval, 2);
+        findChild(item, "statsReset").clicked();
+        compare(Appearance.settings.statsMemoryUnit, "percent");
+        keyClick(Qt.Key_Escape);
+        compare(item.page, "overview");
+        verify(findChild(item, "statsRow-cpu").control.activeFocus);
+    }
+
     function test_stats_model_lookups() {
         compare(StatsModel.label("cpu"), "Processor");
         compare(StatsModel.label("gpu"), "Graphics");
@@ -95,12 +278,7 @@ TestCase {
         compare(StatsModel.shortLabel("storage"), "DISK");
         compare(StatsModel.shortLabel("unknown"), "");
 
-        compare(StatsModel.icon("cpu"), "cpu");
-        compare(StatsModel.icon("gpu"), "video-card");
-        compare(StatsModel.icon("memory"), "memory");
-        compare(StatsModel.icon("network"), "network-transfer");
-        compare(StatsModel.icon("storage"), "drive-harddisk");
-        compare(StatsModel.icon("unknown"), "utilities-system-monitor");
+        compare(["cpu", "gpu", "memory", "network", "storage"].map(StatsModel.chipIcon), ["chip", "gpu", "memory", "network", "disk"]);
 
         compare(StatsModel.tone("cpu"), 0);
         compare(StatsModel.tone("gpu"), 2);
@@ -108,6 +286,16 @@ TestCase {
         compare(StatsModel.tone("network"), 0);
         compare(StatsModel.tone("storage"), 3);
         compare(StatsModel.tone("unknown"), 0);
+
+        for (const [cores, text] of [[1, "Chip, 1 core"], [8, "Chip, 8 cores"], [-1, "Chip"]]) {
+            StatsModel.snapshot = {
+                cpu: {
+                    name: "Chip",
+                    cores
+                }
+            };
+            compare(StatsModel.device("cpu"), text);
+        }
     }
 
     function test_warning_thresholds_and_danger_tint() {
@@ -129,62 +317,21 @@ TestCase {
         compare(StatsModel.isAlert("network"), false);
         compare(StatsModel.isAlert("unknown"), false);
 
-        const card = createTemporaryObject(cardComp, testCase, {
-            alert: false
+        // A row that needs the user has the danger color.
+        const item = panel({
+            cpu: {
+                usage: 98
+            }
         });
-        verify(card !== null);
-        verify(card.tint !== Design.Theme.danger);
-        card.alert = true;
-        compare(card.tint, Design.Theme.danger);
-
-        const meter = createTemporaryObject(meterComp, testCase, {
-            tint: Design.Theme.danger
-        });
-        verify(meter !== null);
-        compare(meter.children[0].color, Design.Theme.danger);
-    }
-
-    function test_memory_meter_reuses_delegates_on_update() {
-        const meter = createTemporaryObject(meterComp, testCase);
-        verify(meter !== null);
-        const seg0 = meter.children[0];
-        const seg1 = meter.children[1];
-        const seg2 = meter.children[2];
-        verify(seg0 !== null && seg1 !== null && seg2 !== null);
-        compare(Math.round(seg0.width), 60);
-        compare(Math.round(seg1.width), 90);
-        compare(Math.round(seg2.width), 150);
-
-        meter.used = 50;
-        meter.cached = 25;
-        meter.free = 25;
-
-        verify(meter.children[0] === seg0, "first segment item stays alive");
-        verify(meter.children[1] === seg1, "second segment item stays alive");
-        verify(meter.children[2] === seg2, "third segment item stays alive");
-        compare(Math.round(seg0.width), 150);
-        compare(Math.round(seg1.width), 75);
-        compare(Math.round(seg2.width), 75);
-    }
-
-    function test_facts_reuses_delegates_on_value_update() {
-        const facts = createTemporaryObject(factsComp, testCase);
-        verify(facts !== null);
-        const row = facts.children[1];
-        const item0 = row.children[0];
-        const item1 = row.children[1];
-        const item2 = row.children[2];
-        verify(item0 !== null && item1 !== null && item2 !== null);
-        compare(item0.children[1].text, "4.20 GHz");
-
-        facts.entries = [["Clock", "4.80 GHz"], ["Temperature", "62°C"], ["Power", "58.5 W"]];
-
-        verify(row.children[0] === item0, "fact column 0 stays alive");
-        verify(row.children[1] === item1, "fact column 1 stays alive");
-        verify(row.children[2] === item2, "fact column 2 stays alive");
-        compare(item0.children[1].text, "4.80 GHz");
-        compare(item1.children[1].text, "62°C");
-        compare(item2.children[1].text, "58.5 W");
+        const row = findChild(item, "statsRow-cpu");
+        compare(row.tint, Design.Theme.danger);
+        verify(row.control.Accessible.description.startsWith("Too high"), "the state is not a color only");
+        // The first arrow key goes from the panel to a row.
+        item.forceActiveFocus();
+        keyClick(Qt.Key_Down);
+        verify(row.control.activeFocus);
+        compare(findChild(item, "statsRow-memory").tint, Design.Theme.accent);
+        compare(findChild(item, "statsRow-storage").tint, Design.Theme.danger, "one drive is full");
     }
 
     function test_hidden_chart_skips_sampling() {
@@ -199,21 +346,18 @@ TestCase {
             tryVerify(() => SystemStats.revision > 0, 5000);
             compare(samplesSpy.count, 0, "hidden chart does not re-evaluate samples on stats ticks");
             compare(chart.samples.length, 0);
-            compare(chart.paths.line, "");
-            compare(chart.paths.area, "");
+            compare(chart.path, "");
 
-            // Showing the chart subscribes to history and populates line and area paths.
+            // Showing the chart subscribes to history and populates the line.
             chart.visible = true;
             verify(samplesSpy.count >= 1, "showing chart triggers sample evaluation");
             verify(chart.samples.length > 0, "visible chart reads populated memory history");
-            verify(chart.paths.line.length > 0, "visible chart generates line path");
-            verify(chart.paths.area.length > 0, "visible chart generates area path");
+            verify(chart.path.length > 0, "visible chart generates line path");
 
             // Hiding it again clears samples and paths.
             chart.visible = false;
             compare(chart.samples.length, 0);
-            compare(chart.paths.line, "");
-            compare(chart.paths.area, "");
+            compare(chart.path, "");
         } finally {
             SystemStats.watch(testCase, false);
         }

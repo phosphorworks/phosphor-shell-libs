@@ -1,305 +1,170 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import QtQuick.Controls.Basic as Basic
-import QtQuick.Layouts
+import Phosphor.Design as Design
 import Phosphor.Theme
-import Phosphor.Widgets
 
-ColumnLayout {
+// The settings of the tray: which apps show in the bar, and in which order.
+QuickDetailFrame {
     id: root
+
     objectName: "traySettingsPage"
-    property var shownItems: TrayModel.barItems
-    property string query: ""
-    readonly property var filtered: TrayModel.items.filter(entry => TrayModel.title(entry).toLocaleLowerCase().includes(query.toLocaleLowerCase()))
-    spacing: 15
-    Rectangle {
-        Layout.fillWidth: true
-        implicitHeight: 54
-        color: Qt.alpha(Appearance.recess, 0.55)
-        border.color: Appearance.outline
-        radius: Appearance.radius * 0.65
-        RowLayout {
-            anchors.fill: parent
-            anchors.margins: 15
-            DetailText {
-                text: qsTr("IN YOUR BAR")
-                size: 9
-                muted: true
-                font.letterSpacing: 1.6
-                Layout.fillWidth: true
+    embedded: true
+    title: qsTr("Tray")
+
+    readonly property var filtered: TrayModel.items.filter(entry => TrayModel.title(entry).toLocaleLowerCase().includes(search.text.trim().toLocaleLowerCase()))
+
+    // A choice or a move makes the rows again. The same app keeps the focus.
+    // `direction` is 0 for the choice, or the step that the user made.
+    function focusApp(key: string, direction: int): void {
+        for (let i = 0; i < rows.count; ++i) {
+            const row = rows.itemAt(i);
+            if (row?.key === key) {
+                if (direction)
+                    row.focusStep(direction);
+                else
+                    row.focusChoice();
+                return;
             }
-            Repeater {
-                model: root.shownItems
-                TrayIcon {
-                    required property var modelData
-                    entry: modelData
-                    Layout.preferredWidth: 21
-                    Layout.preferredHeight: 21
+        }
+    }
+
+    Column {
+        width: parent.width
+
+        Design.SettingRow {
+            text: qsTr("Icon color")
+
+            Design.Segmented {
+                id: icons
+
+                objectName: "trayIconStyle"
+                label: qsTr("Icon color")
+                Accessible.description: options.find(option => option.value === Appearance.settings.trayIcons)?.text ?? ""
+                options: [
+                    {
+                        value: "symbolic",
+                        text: qsTr("Theme")
+                    },
+                    {
+                        value: "color",
+                        text: qsTr("App")
+                    }
+                ]
+                value: Appearance.settings.trayIcons
+                onPicked: value => {
+                    AppearanceStore.setValue("trayIcons", value);
+                    icons.value = Qt.binding(() => Appearance.settings.trayIcons);
                 }
             }
-            ShellIcon {
-                source: "go-up-symbolic"
-                color: Appearance.muted
-                Layout.preferredWidth: 13
-                Layout.preferredHeight: 13
+        }
+        Design.SettingRow {
+            text: qsTr("Icons in the bar")
+
+            Design.Segmented {
+                id: limit
+
+                objectName: "trayLimit"
+                label: qsTr("Most icons in the bar")
+                Accessible.description: String(Appearance.settings.trayLimit)
+                options: [0, 1, 2, 3, 4].map(value => ({
+                            value: value,
+                            text: String(value)
+                        }))
+                value: Appearance.settings.trayLimit
+                onPicked: value => {
+                    AppearanceStore.setValue("trayLimit", value);
+                    limit.value = Qt.binding(() => Appearance.settings.trayLimit);
+                }
             }
         }
-    }
-    RowLayout {
-        Layout.fillWidth: true
-        DetailText {
-            text: qsTr("Icon appearance")
-            size: 13
-            Layout.fillWidth: true
-        }
-        ShellComboBox {
-            objectName: "trayIconStyle"
-            Layout.preferredWidth: 145
-            model: [qsTr("Shell tint"), qsTr("App colors")]
-            currentIndex: Appearance.settings.trayIcons === "color" ? 1 : 0
-            onActivated: AppearanceStore.setValue("trayIcons", currentIndex ? "color" : "symbolic")
-            Accessible.name: qsTr("Icon appearance")
-        }
-    }
-    RowLayout {
-        Layout.fillWidth: true
-        DetailText {
-            text: qsTr("Maximum bar icons")
-            size: 13
-            Layout.fillWidth: true
-        }
-        ShellComboBox {
-            objectName: "trayLimit"
-            Layout.preferredWidth: 145
-            model: [qsTr("Overflow only"), qsTr("1 icon"), qsTr("2 icons"), qsTr("3 icons"), qsTr("4 icons")]
-            currentIndex: Appearance.settings.trayLimit
-            onActivated: AppearanceStore.setValue("trayLimit", currentIndex)
-            Accessible.name: qsTr("Maximum bar icons")
+        Design.SettingRow {
+            text: qsTr("Show apps that need you")
+
+            DetailSwitch {
+                objectName: "trayAttention"
+                on: Appearance.settings.trayAttention
+                Accessible.name: qsTr("Show apps that need you")
+                onClicked: AppearanceStore.setValue("trayAttention", !on)
+            }
         }
     }
     // The limit is a maximum: an automatic app does not fill the bar.
     DetailText {
         objectName: "trayLimitNote"
-        Layout.fillWidth: true
+        width: parent.width
         text: Appearance.settings.trayLimit === 0 ? qsTr("No app shows in the bar.") : Appearance.settings.trayAttention ? qsTr("This is a maximum. Pinned and automatic apps that need you come first, then the other pinned apps.") : qsTr("This is a maximum. Only pinned apps show in the bar.")
         muted: true
-        size: 11
+        size: Design.Metrics.textLabel
     }
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: 16
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 5
-            DetailText {
-                Layout.fillWidth: true
-                text: qsTr("Surface important activity")
-                size: 13
-            }
-            DetailText {
-                Layout.fillWidth: true
-                text: qsTr("Temporarily show apps that need attention. Always-hidden apps stay hidden.")
-                size: 11
-                muted: true
-            }
-        }
-        DetailSwitch {
-            objectName: "trayAttention"
-            on: Appearance.settings.trayAttention
-            Accessible.name: qsTr("Surface important activity")
-            onClicked: AppearanceStore.setValue("trayAttention", !on)
-        }
-    }
-    Rectangle {
-        Layout.fillWidth: true
-        implicitHeight: 1
-        color: Appearance.outline
-    }
-    RowLayout {
-        Layout.fillWidth: true
-        DetailText {
-            text: qsTr("Your apps")
-            size: 14
-            Layout.fillWidth: true
-        }
-        DetailText {
-            text: qsTr("Drag to reorder")
-            size: 10
-            muted: true
-        }
-    }
-    Basic.TextField {
+    Design.SearchField {
         id: search
+
         objectName: "traySearch"
-        Layout.fillWidth: true
-        implicitHeight: 33
+        width: parent.width
+        visible: TrayModel.items.length > 8 || text !== ""
         placeholderText: qsTr("Find an app")
-        Accessible.name: qsTr("Find tray app")
-        onTextEdited: root.query = text
-        color: Appearance.text
-        placeholderTextColor: Appearance.muted
-        font.family: Tokens.font_family_ui
-        font.pixelSize: Math.round(12 * Appearance.textScale)
-        background: Rectangle {
-            radius: 7
-            color: Appearance.recess
-            border.width: 1
-            border.color: search.activeFocus ? Appearance.focus : Appearance.outline
-        }
+        Accessible.name: placeholderText
     }
     Column {
-        Layout.fillWidth: true
+        width: parent.width
+
         Repeater {
-            id: appRows
+            id: rows
+
             model: root.filtered
-            delegate: Item {
-                id: appRow
+
+            ArrangeRow {
+                id: row
+
                 required property var modelData
-                width: parent.width
-                height: 65
+                required property int index
                 readonly property int position: TrayModel.items.findIndex(entry => entry.instanceKey === modelData.instanceKey)
-                function focusPolicy(): void {
-                    policy.forceActiveFocus();
+                readonly property var policies: ["pinned", "auto", "overflow", "hidden"]
+
+                key: modelData.preferenceKey
+                group: "phosphor-tray-app"
+                prefix: "tray"
+                title: TrayModel.title(modelData)
+                first: position <= 0
+                last: position === TrayModel.items.length - 1
+                choices: [qsTr("In the bar"), qsTr("Automatic"), qsTr("In overflow"), qsTr("Hidden")]
+                choice: policies.indexOf(modelData.visibility)
+                onChosen: index => {
+                    // The change makes this row again.
+                    Qt.callLater(root.focusApp, key, 0);
+                    TrayModel.setVisibility(key, policies[index]);
                 }
-                Rectangle {
-                    anchors.bottom: parent.bottom
-                    width: parent.width
-                    height: 1
-                    color: Appearance.outline
+                onStepped: direction => {
+                    // The change makes this row again.
+                    Qt.callLater(root.focusApp, key, direction);
+                    TrayModel.step(key, direction);
                 }
-                RowLayout {
+                onDropped: source => TrayModel.move(source, key)
+
+                TrayIcon {
                     anchors.fill: parent
-                    spacing: 9
-                    Item {
-                        Layout.preferredWidth: 14
-                        Layout.preferredHeight: 32
-                        DetailText {
-                            anchors.centerIn: parent
-                            text: "⠿"
-                            muted: true
-                            size: 17
-                            Accessible.ignored: true
-                        }
-                        MouseArea {
-                            id: grip
-                            anchors.fill: parent
-                            cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-                            drag.target: dragToken
-                            onReleased: {
-                                dragToken.Drag.drop();
-                                dragToken.x = 0;
-                                dragToken.y = 0;
-                            }
-                            onCanceled: {
-                                dragToken.Drag.cancel();
-                                dragToken.x = 0;
-                                dragToken.y = 0;
-                            }
-                        }
-                        Item {
-                            id: dragToken
-                            width: 14
-                            height: 32
-                            property string preferenceKey: appRow.modelData.preferenceKey
-                            Drag.active: grip.drag.active
-                            Drag.source: dragToken
-                            Drag.hotSpot.x: 7
-                            Drag.hotSpot.y: 16
-                            Drag.keys: ["phosphor-tray-app"]
-                        }
-                    }
-                    TrayIcon {
-                        entry: appRow.modelData
-                        Layout.preferredWidth: 19
-                        Layout.preferredHeight: 19
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 3
-                        DetailText {
-                            Layout.fillWidth: true
-                            text: TrayModel.title(appRow.modelData)
-                            size: 12
-                            maximumLineCount: 1
-                            elide: Text.ElideRight
-                        }
-                        DetailText {
-                            Layout.fillWidth: true
-                            text: TrayModel.status(appRow.modelData)
-                            size: 9
-                            muted: true
-                            maximumLineCount: 1
-                            elide: Text.ElideRight
-                        }
-                    }
-                    ShellComboBox {
-                        id: policy
-                        objectName: "trayVisibility-" + appRow.modelData.preferenceKey
-                        Layout.preferredWidth: 108
-                        labelSize: 10
-                        readonly property var policies: ["pinned", "auto", "overflow", "hidden"]
-                        model: [qsTr("Pin to bar"), qsTr("Automatic"), qsTr("Overflow only"), qsTr("Always hide")]
-                        currentIndex: policies.indexOf(appRow.modelData.visibility)
-                        Accessible.name: qsTr("%1 visibility").arg(TrayModel.title(appRow.modelData))
-                        onActivated: TrayModel.setVisibility(appRow.modelData.preferenceKey, policies[currentIndex])
-                    }
-                    Column {
-                        TrayButton {
-                            width: 19
-                            height: 19
-                            iconName: "go-up-symbolic"
-                            label: qsTr("Move %1 earlier").arg(TrayModel.title(appRow.modelData))
-                            enabled: appRow.position > 0
-                            onClicked: root.reorder(appRow.modelData.preferenceKey, -1)
-                        }
-                        TrayButton {
-                            width: 19
-                            height: 19
-                            iconName: "go-down-symbolic"
-                            label: qsTr("Move %1 later").arg(TrayModel.title(appRow.modelData))
-                            enabled: appRow.position < TrayModel.items.length - 1
-                            onClicked: root.reorder(appRow.modelData.preferenceKey, 1)
-                        }
-                    }
-                }
-                DropArea {
-                    anchors.fill: parent
-                    keys: ["phosphor-tray-app"]
-                    onDropped: drop => {
-                        if (drop.source) {
-                            const key = drop.source.preferenceKey, before = appRow.modelData.preferenceKey;
-                            Qt.callLater(() => TrayModel.move(key, before));
-                            drop.acceptProposedAction();
-                        }
-                    }
-                    Rectangle {
-                        anchors.fill: parent
-                        visible: parent.containsDrag
-                        color: Qt.alpha(Appearance.accent, 0.12)
-                        radius: 6
-                    }
+                    entry: row.modelData
+                    tint: Design.Theme.text
                 }
             }
         }
     }
-    DetailText {
-        Layout.fillWidth: true
-        visible: !root.filtered.length
-        text: root.query ? qsTr("No matching apps.") : qsTr("Apps will appear here when they register a tray icon.")
-        muted: true
-        size: 12
+    PanelDim {
+        visible: TrayModel.items.length === 0
+        icon: "tray"
+        text: qsTr("No background apps")
     }
-    function reorder(key: string, direction: int): void {
-        TrayModel.step(key, direction);
-        Qt.callLater(() => {
-            for (let i = 0; i < appRows.count; ++i) {
-                const row = appRows.itemAt(i);
-                if (row.modelData.preferenceKey === key) {
-                    row.focusPolicy();
-                    break;
-                }
-            }
-        });
+    DetailText {
+        width: parent.width
+        visible: TrayModel.items.length > 0 && root.filtered.length === 0
+        text: qsTr("No app has this name.")
+        muted: true
+        size: Design.Metrics.textLabel
+    }
+    Design.PushButton {
+        objectName: "trayReset"
+        text: qsTr("Reset")
+        onClicked: TrayModel.reset()
     }
 }
