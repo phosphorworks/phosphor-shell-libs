@@ -476,11 +476,11 @@ TestCase {
 
         // A row of the menu opens the widget of this bar.
         right.overflowRequested();
-        host._activateHidden("media");
+        host._activateHidden("media", true);
         verify(!host._overflowOpen);
         compare(host._cellFor("media").widget.activations, 1);
         left.overflowRequested();
-        host._activateHidden("workspaces");
+        host._activateHidden("workspaces", true);
         verify(host.mapPaneOpen, "the map pane has the workspaces");
         host.mapPaneOpen = false;
 

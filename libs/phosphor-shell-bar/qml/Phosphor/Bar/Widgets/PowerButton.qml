@@ -3,6 +3,7 @@
 // Phosphor.Bar.PowerButton, opens the chip-anchored power panel.
 
 import QtQuick
+import Phosphor.Bar
 import Phosphor.Design as Design
 
 Item {
@@ -10,8 +11,10 @@ Item {
 
     property bool expanded: false
 
-    /// True while the keyboard is on the chip, so a host knows that a key activated it and not a pointer.
-    readonly property bool keyboardFocus: chip.visualFocus
+    /// True while `activated` comes from a pointer. A key and a command leave it false.
+    readonly property bool pointerPress: watch.byPointer || root.pointerRelayed
+    /// The bar sets this while it relays the press of a pointer in its overflow menu.
+    property bool pointerRelayed: false
 
     signal activated
 
@@ -26,5 +29,9 @@ Item {
         icons: ["power"]
         active: root.expanded
         onClicked: root.activated()
+    }
+
+    PointerWatch {
+        id: watch
     }
 }
