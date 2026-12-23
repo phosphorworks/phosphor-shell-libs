@@ -13,6 +13,13 @@ Item {
     height: 900
     property var savedSettings: ({})
 
+    Component {
+        id: keysComponent
+        ShortcutKeys {
+            width: 90
+            bindings: [["Control", "Shift", "Super", "Left"]]
+        }
+    }
     TextInput {
         id: outside
         objectName: "outsideReference"
@@ -332,6 +339,16 @@ Item {
             Design.Theme.scheme = scheme;
             verify(width >= 1);
             verify((levels[0] + 0.05) / (levels[1] + 0.05) >= 3, "the box has a contrast of " + (levels[0] + 0.05) / (levels[1] + 0.05));
+        }
+
+        // The keys follow the text scale also when the row has no more room for the chord.
+        function test_theKeysOfACutChordFollowTheTextScale() {
+            const keys = createTemporaryObject(keysComponent, root);
+            const caps = FocusChecks.itemsUnder(keys, node => node.objectName === "shortcutKey");
+            compare(caps.length, 4);
+            const before = caps[0].width;
+            verify(AppearanceStore.setValue("textScale", 115));
+            tryVerify(() => caps[0].width > before);
         }
 
         // The list of the modes clips its content, but not the focus ring of a mode.
