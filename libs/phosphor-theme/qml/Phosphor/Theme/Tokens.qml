@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Phosphor.Theme.Tokens, non-color design tokens.
-// Spacing, radius, elevation, and typography. These do NOT change per
+// Spacing, radius, and typography. These do NOT change per
 // wallpaper or matugen run. The canonical Phosphor palette page leaves
 // them undefined, so we own the values. M3 defaults with adjustments
 // for the "large rounding, generous spacing" aesthetic agreed in the
@@ -37,53 +37,8 @@ QtObject {
     readonly property int radius_full: 9999
     // Shell chrome follows the persisted appearance independently of settings pages.
     readonly property int radius_edge: Math.min(10, Appearance.radius)
-    readonly property int radius_tile: Math.max(4, Appearance.radius - 5)
     readonly property int radius_container: Appearance.radius
     readonly property int radius_mini: 3
-    // ─── Elevation (per tier) ────────────────────────────────────────────
-    // Settings pages only. Shell chrome carries no drop shadow (R2): depth
-    // there is a stroke and a ground step, so elevation_1..5 are forbidden
-    // on shell chrome. Both halves of the M3 elevation system live here so
-    // a retune touches one place: y/blur/opacity describe the drop shadow a
-    // settings-page host may render, and tint is the surface-tint overlay
-    // opacity that a host applies over the base container color. M3 levels
-    // 0 through 5.
-    readonly property var elevation_0: ({
-            "y": 0,
-            "blur": 0,
-            "opacity": 0,
-            "tint": 0.0
-        })
-    readonly property var elevation_1: ({
-            "y": 1,
-            "blur": 3,
-            "opacity": 0.15,
-            "tint": 0.05
-        })
-    readonly property var elevation_2: ({
-            "y": 2,
-            "blur": 6,
-            "opacity": 0.18,
-            "tint": 0.08
-        })
-    readonly property var elevation_3: ({
-            "y": 6,
-            "blur": 12,
-            "opacity": 0.22,
-            "tint": 0.11
-        })
-    readonly property var elevation_4: ({
-            "y": 8,
-            "blur": 24,
-            "opacity": 0.25,
-            "tint": 0.12
-        })
-    readonly property var elevation_5: ({
-            "y": 12,
-            "blur": 32,
-            "opacity": 0.3,
-            "tint": 0.14
-        })
     // ─── Typography ──────────────────────────────────────────────────────
     // Font-family is the system default. The shell respects the user's
     // system font choice rather than a hardcoded face. Size and weight

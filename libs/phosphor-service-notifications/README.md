@@ -21,7 +21,8 @@ types.
   suppress-sound, value) into a typed `Notification`. It shows the live set through a `NotificationModel`.
 
 Toasts, the notification center, rules for each app and markup rendering are not part of this library. A shell
-supplies them. `phosphor-shell-notifications` has the toast and notification center surfaces.
+supplies them. `phosphor-shell-notifications` has the notification center, and `phosphor-shell-bar` has the
+popup (`ToastDrawerCard`).
 
 ## Key types
 

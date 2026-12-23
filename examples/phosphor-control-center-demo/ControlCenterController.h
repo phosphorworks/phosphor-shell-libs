@@ -20,7 +20,7 @@ namespace PhosphorControlCenterDemo {
 // construction, and exposes createTile(id, parent) so ControlCenter can be
 // wired as `provider: controlCenterController`. This is the registry-backed
 // provider the framework's README describes; the host stays
-// registry-agnostic. Mirrors the OSD demo's OSDController.
+// registry-agnostic.
 class ControlCenterController : public QObject
 {
     Q_OBJECT

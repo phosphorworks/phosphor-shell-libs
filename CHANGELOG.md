@@ -62,7 +62,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `subtext` and `profile`. A host that reuses one panel sets them for each display.
 - phosphor-shell-bar: `BarHost.ownBodyOpen` is true while the overflow menu or the map shows, so that a host opens no
   popup over them.
-- phosphor-shell-osd: `KeyboardOSD` shows the level of the keyboard light.
 - phosphor-shell-launcher: `ActionsProvider` lists the actions that a host gives it, and `triggered(id)` tells the host
   which one to run.
 - phosphor-shell-lock: the power menu of the lock screen has Hibernate, when logind can do it.
@@ -370,6 +369,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
+- **Breaking:** the library phosphor-shell-osd, with `OSDHost`, `OSDCard`, `VolumeOSD`, `BrightnessOSD`,
+  `MicOSD` and `CapsLockOSD`. Use `OsdDrawerPanel` of phosphor-shell-bar, in the drawer of the bar.
+- **Breaking:** phosphor-shell-notifications: `Toast`, `ToastHost` and `NotificationCard.arrival`. Use
+  `ToastDrawerCard` of phosphor-shell-bar, in the drawer of the bar. `NotificationRulesModel.evaluate()` gives the rule
+  of a notification.
+- **Breaking:** phosphor-shell-widgets: the QML component `PhosphorButton`. Use `PushButton` of Phosphor.Design.
+- **Breaking:** phosphor-theme: `Tokens.elevation_0` to `Tokens.elevation_5` and `Tokens.radius_tile`. Nothing used them.
 - **Breaking:** phosphor-shell-widgets: `ShellSurface.accented` and `ShellSurface.barSurface`, and the light at the top
   of the surface. The design has one flat color for each panel, and the spectrum only on the edge of the shell body. The
   shortcut list, the overview and the Appearance window show it.
@@ -432,8 +438,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - The shortcut list has no drop shadow, as in the design. In the light mode, the shadow was a pale glow on a dark window.
 - phosphor-shell-bar: the placement box of the window map is as wide as its text. A wide font of the user cut
   "Scrolling".
-- The percentage of the battery in the bar, the text of `PhosphorButton`, and the text of the
-  launcher with no open windows use the selected interface font. Before, they used the font of the system.
+- The percentage of the battery in the bar and the text of the launcher with no open windows use the selected interface
+  font. Before, they used the font of the system.
 - The pictures of the Appearance window, the open picture of a notification, the cover of `MediaCard` and the live
   previews of the window map and the overview have the full corner radius with a smooth edge. Before, the mask filled
   each pixel that a corner touches, so the edge had steps and covered its border line.
@@ -593,7 +599,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-dashboard: `StageOverview` lets users drag windows from the Stage preview or scrolling window list onto
   another desktop preview in the Stage filmstrip to move them through `PlacementMapScreen::moveToDesktop()`.
 - phosphor-shell-notifications: `NotificationRulesModel` persists per-app popup suppression and duration rules as atomic
-  JSON and evaluates notifications for `ToastHost.rules`. `NotificationRulesPanel` provides the per-app rules editor,
+  JSON and evaluates notifications for the shell. `NotificationRulesPanel` provides the per-app rules editor,
   and `NotificationCenter` opens it as a header sub-view.
 - phosphor-shell-launcher: `EmojiProvider` searches the bundled Unicode CLDR RGI base emoji catalog with Fitzpatrick
   skin-tone synthesis, persistent recent history and a configurable clipboard writer. `LauncherEmojiGrid` adds the
@@ -706,8 +712,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   shell's own. A controller without the property shows no mode of the system.
 - phosphor-service-notifications: `NotificationServer::setExpiryPaused()` takes a holder key, with no default. Each
   holder pauses and resumes the expiry on its own, and the expiry stays paused while any holder holds it.
-  `pauseHolderCount()` reports the holders of a notification. `ToastHost` and `NotificationCenter` pause as the `toast`
-  and `center` holders. Its signature changed, so the ABI breaks. Rebuild code that uses `NotificationServer`.
+  `pauseHolderCount()` reports the holders of a notification. `NotificationCenter` pauses as the `center`
+  holder. Its signature changed, so the ABI breaks. Rebuild code that uses `NotificationServer`.
 - phosphor-shell: `WorkspaceListModel` and `Workspaces` add `m_canRemove`, `m_reloadGeneration`, and
   `m_canCreateWorkspace` data members, breaking ABI. Rebuild code that links `PhosphorShell`.
 - phosphor-shell: `PlacementMap`, `PlacementMapScreen`, `PlacementMapParser::Cell`, and
@@ -750,8 +756,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   per-call object allocations. `StatsMemoryMeter`, `StatsFacts`, `StatsDrives`, and `StatsDetails` keep repeater
   delegates alive across live updates. `StatsHistory` computes network peaks without temporary arrays, and hidden
   `StatsChart` instances skip history queries and path generation.
-- phosphor-shell-notifications: `ToastHost.updateNotification()` now copies the pending queue only when updating a
-  queued entry.
 - phosphor-theme: `TemplateEngine::render()` scans placeholders in one pass over a stack-allocated sorted token table
   without regular expressions. `ShellPalette`, `PaletteStore`, and `AppearanceStore` use packed color tables, cached
   defaults and presets, and `ThemeCore` validators.

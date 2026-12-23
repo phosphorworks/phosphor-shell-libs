@@ -12,12 +12,15 @@ TestCase {
     width: 500
     height: 900
     visible: true
+    // The pointer stays where the last test left it, and a card under it shows its buttons.
+    function init() {
+        mouseMove(testCase, 495, 895);
+    }
     Component {
         id: cardComponent
         NotificationCard {
             width: 396
             height: implicitHeight
-            arrival: true
         }
     }
     Component {
@@ -90,12 +93,10 @@ TestCase {
             "body": data.body
         };
         const plain = createTemporaryObject(cardComponent, testCase, {
-            "arrival": false,
             "previews": true,
             "notification": notification
         });
         const pictured = createTemporaryObject(cardComponent, testCase, {
-            "arrival": false,
             "previews": true,
             "notification": Object.assign({
                 "imageSource": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
@@ -116,7 +117,7 @@ TestCase {
             notification: payload()
         });
         const body = findChild(card, "notificationMessage");
-        const toggle = findChild(card, "expandNotification");
+        const toggle = findChild(card, "openNotification");
         tryVerify(() => body.truncated && toggle.visible);
         verify(waitForRendering(card));
         const collapsed = card.height;
@@ -134,9 +135,12 @@ TestCase {
         const card = createTemporaryObject(cardComponent, testCase, {
             notification: value
         });
-        const toggle = findChild(card, "expandNotification");
+        const toggle = findChild(card, "openNotification");
         tryVerify(() => toggle.visible);
         verify(waitForRendering(card));
+        // The buttons take a press only while the pointer shows them.
+        mouseMove(card, 5, 5);
+        tryCompare(toggle.parent, "opacity", 1);
         mouseClick(toggle);
         verify(card.expanded);
     }
@@ -212,7 +216,6 @@ TestCase {
 
     function listed(over: var, properties: var): Item {
         return createTemporaryObject(cardComponent, testCase, Object.assign({
-            "arrival": false,
             "previews": true,
             "notification": Object.assign(payload(), over)
         }, properties ?? {}));
@@ -322,16 +325,6 @@ TestCase {
         mouseClick(body);
         verify(card.expanded);
         tryVerify(() => !body.truncated && body.lineCount > 3);
-        verify(findChild(card, "notificationReplyAction").visible);
-    }
-    function test_aCriticalArrivalShowsMore() {
-        const card = createTemporaryObject(cardComponent, testCase, {
-            "previews": true,
-            "notification": Object.assign(payload(), {
-                "urgency": 2
-            })
-        });
-        tryCompare(findChild(card, "notificationMessage"), "lineCount", 3);
         verify(findChild(card, "notificationReplyAction").visible);
     }
 }

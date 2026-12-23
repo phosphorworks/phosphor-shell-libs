@@ -63,7 +63,7 @@ class Workspaces;
  *
  * `workArea` and `cellRect(id)` are in this screen's logical coordinates,
  * origin at the screen's top-left, so a full-screen surface on the screen can
- * place an item on a cell directly (the OSD and toast bands).
+ * place an item on a cell directly.
  *
  * `currentDesktop` and `switchDesktop(index)` are both 0-based, matching
  * the row index of `Workspaces.model`.

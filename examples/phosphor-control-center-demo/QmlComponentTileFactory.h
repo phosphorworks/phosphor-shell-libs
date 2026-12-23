@@ -20,11 +20,10 @@ namespace PhosphorControlCenterDemo {
 // IControlCenterTileFactory wrapping one tile type from a QML module.
 // createTile builds the type via QQmlComponent(engine, uri, typeName), so
 // the factory names the registered module type rather than a fragile qrc
-// path. Mirrors the OSD demo's QmlComponentOSDFactory; the kind of helper
-// a real shell provides for its built-in tiles, and the pattern a plugin
-// author copies.
+// path. It is the kind of helper a real shell provides for its built-in
+// tiles, and the pattern a plugin author copies.
 //
-// `initialProperties` covers the one thing OSD delegates never needed: a
+// `initialProperties` is there because a
 // tile can have a `required property` that only the host can satisfy
 // (such as a shared host service). A required property must be set
 // at construction, so it goes through createWithInitialProperties rather

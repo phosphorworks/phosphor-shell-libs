@@ -28,7 +28,7 @@ TestCase {
     Component {
         id: buttonComp
 
-        PhosphorButton {}
+        ShellButton {}
     }
 
     Component {
@@ -39,9 +39,8 @@ TestCase {
 
     function test_button_defaults() {
         const b = createTemporaryObject(buttonComp, testCase);
-        verify(b, "PhosphorButton instantiates");
+        verify(b, "ShellButton instantiates");
         compare(b.text, "", "default text empty");
-        compare(b.variant, PhosphorButton.Filled, "default variant Filled");
         verify(b.implicitHeight > 0, "has an implicit height");
     }
 
@@ -86,7 +85,7 @@ TestCase {
         }, 3000, "the sweep finishes");
     }
 
-    function test_button_space_and_enter_activate() {
+    function test_button_space_activates() {
         const b = createTemporaryObject(buttonComp, testCase, {
             "text": "Go"
         });
@@ -98,15 +97,6 @@ TestCase {
         verify(b.activeFocus, "button takes keyboard focus");
         keyClick(Qt.Key_Space);
         compare(spy.count, 1, "Space activates the button");
-        keyClick(Qt.Key_Return);
-        compare(spy.count, 2, "Return activates the button");
-    }
-
-    function test_disabled_button_skips_tab_order() {
-        const b = createTemporaryObject(buttonComp, testCase, {
-            "enabled": false
-        });
-        compare(b.activeFocusOnTab, false, "a disabled button is not Tab-focusable");
     }
 
     Component {

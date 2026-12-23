@@ -9,7 +9,7 @@ import Phosphor.Design as Design
 // Per-app notification rules editor. Opens as a sub-view inside
 // NotificationCenter, or embeds in a settings page with `canGoBack: false`.
 // Controls popup suppression (silent history-only delivery) and popup duration,
-// matching the `ToastHost.rules.evaluate(toast)` contract.
+// which NotificationRulesModel.evaluate() gives to the shell.
 FocusScope {
     id: root
 

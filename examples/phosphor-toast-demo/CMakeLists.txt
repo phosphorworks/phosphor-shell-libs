@@ -1,10 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# phosphor-toast-demo, the demo for the
-# Phosphor.Notifications toast framework. A ToastHost overlay fed by a
-# real NotificationServer (so notify-send raises a toast) and by in-window
-# buttons; a Do-Not-Disturb pill exercises the per-app-rules seam.
+# phosphor-toast-demo, the demo of ToastDrawerCard, fed by a
+# real NotificationServer (so notify-send shows a popup) and by in-window
+# buttons. NotificationRulesModel and Do Not Disturb stop a popup.
 
 find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 QuickShapes)
 
@@ -24,6 +23,8 @@ qt_add_qml_module(phosphor_toast_demo_qml
     IMPORTS
         Phosphor.Theme
         Phosphor.Widgets
+        Phosphor.Bar
+        Phosphor.Design
         Phosphor.Notifications
     QML_FILES
         Main.qml
@@ -31,6 +32,7 @@ qt_add_qml_module(phosphor_toast_demo_qml
 
 target_link_libraries(phosphor_toast_demo_qml
     PRIVATE
+        PhosphorShellBar::PhosphorShellBarQml
         PhosphorShellNotifications::PhosphorShellNotificationsQml
         PhosphorShellWidgets::PhosphorShellWidgetsQml
         Qt6::Quick
@@ -58,10 +60,5 @@ target_link_libraries(phosphor-toast-demo
         # Static QML modules + their plugin registrars so every import in
         # Main.qml resolves at runtime.
         phosphor_toast_demo_qmlplugin
-        PhosphorShellNotifications::PhosphorShellNotificationsQml
-        PhosphorShellNotificationsQmlplugin
-        PhosphorShellWidgets::PhosphorShellWidgetsQml
-        PhosphorShellWidgetsQmlplugin
-        PhosphorThemeQml
-        PhosphorThemeQmlplugin
+        phosphor_demo_bar_types
 )

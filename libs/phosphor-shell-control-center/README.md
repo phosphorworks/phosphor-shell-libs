@@ -93,7 +93,7 @@ Tile {
 
 ## Presentation is the host's choice
 
-Like `OSDHost` and `ToastHost`, `ControlCenter` draws into the item that is its parent and owns no surface. The
+`ControlCenter` draws into the item that is its parent and owns no surface. The
 shell decides how it appears:
 
 - As an engine-placed pane: a real toplevel that the placement engine positions, tethered to the chip of the bar

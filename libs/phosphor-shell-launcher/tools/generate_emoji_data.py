@@ -382,10 +382,13 @@ def emit_cpp(records, output_path: Path):
     if len(pool) > 0xFFFFFFFF:
         raise ValueError(f"string pool size {len(pool)} exceeds uint32_t range")
 
+    # The tool writes these license lines to the file that it makes. They are not its own.
+    # REUSE-IgnoreStart
     lines = [
         "// SPDX-FileCopyrightText: Unicode, Inc.",
         "// SPDX-FileCopyrightText: 2026 Phosphor Works Team",
         "// SPDX-License-Identifier: Unicode-3.0 AND LGPL-2.1-or-later",
+        # REUSE-IgnoreEnd
         "//",
         "// Generated from Unicode CLDR RGI emoji data by tools/generate_emoji_data.py.",
         "// Do not edit by hand.",

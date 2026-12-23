@@ -161,8 +161,7 @@ that moves in from an app or an example is a relicense (see the conventions).
 | `phosphor-shell-dashboard` | `Phosphor.Dashboard`, stage overview and keybind cheatsheet |
 | `phosphor-shell-launcher` | Launcher providers, matcher, `.desktop` scanner, `Phosphor.Launcher` |
 | `phosphor-shell-lock` | `Phosphor.Lock` lockscreen surface |
-| `phosphor-shell-notifications` | `Phosphor.Notifications` toasts and cards |
-| `phosphor-shell-osd` | `Phosphor.OSD` on-screen displays |
+| `phosphor-shell-notifications` | `Phosphor.Notifications` notification center, cards and rules |
 | `phosphor-shell-picker` | `Phosphor.Picker` appearance workspace and wallpaper surface |
 | `phosphor-shell-filepicker` | Filesystem, places and filter model (`FilePickerModel`, `Phosphor.FilePicker`) |
 | `phosphor-shell-polkit` | `Phosphor.Polkit` authentication prompt |

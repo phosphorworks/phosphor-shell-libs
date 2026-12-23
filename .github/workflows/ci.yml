@@ -49,7 +49,7 @@ jobs:
         # The static QML modules, which the Nix package of an app links: the archive,
         # the qmldir and the exported plugin of each.
         for module in PhosphorTheme:Phosphor/Theme PhosphorPopout:Phosphor/Popout PhosphorShell:Phosphor/Shell \
-                      PhosphorShellWidgets:Phosphor/Widgets PhosphorShellOsd:Phosphor/OSD \
+                      PhosphorShellWidgets:Phosphor/Widgets \
                       PhosphorShellNotifications:Phosphor/Notifications PhosphorShellControlCenter:Phosphor/ControlCenter \
                       PhosphorShellLauncher:Phosphor/Launcher PhosphorShellBar:Phosphor/Bar PhosphorShellPower:Phosphor/Power \
                       PhosphorShellDashboard:Phosphor/Dashboard PhosphorShellPicker:Phosphor/Picker \

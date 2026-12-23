@@ -38,7 +38,7 @@ in sync with in-process wallpaper generation, user-edited JSON and external prod
 | `PhosphorTheme::TemplateFanout`   | Reads a `templates.json` manifest, renders enabled templates through `TemplateEngine`, writes outputs atomically and returns a `FanoutResult` |
 | `Phosphor.Theme.Theme`            | QML singleton. Color tokens by name such as `Theme.primary`, `Theme.on_surface`, `Theme.brand_stop_0`. The roles of `AppearanceStore` replace the tokens of the same name. Bindings re-evaluate on `paletteChanged` |
 | `Phosphor.Theme.Appearance`       | QML singleton. The resolved look: the grounds, the accent, `glassSurface`, and the status colors `danger`, `success` and `warning` |
-| `Phosphor.Theme.Tokens`           | Non-color tokens. Spacing, radius, elevation, typography |
+| `Phosphor.Theme.Tokens`           | Non-color tokens. Spacing, radius, typography |
 | `Phosphor.Theme.Motion`           | M3 duration tokens plus bezier easing curves named `standard`, `emphasized`, `decelerated`, `accelerated` |
 | `Phosphor.Theme.StateLayer`       | Interactive-state opacities. Properties are `hover`, `focus`, `pressed`, `dragged`, `disabled_content`, `disabled_container` |
 

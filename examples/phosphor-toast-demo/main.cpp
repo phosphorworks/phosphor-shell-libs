@@ -5,12 +5,13 @@
 //
 // QGuiApplication + QQmlApplicationEngine + a NotificationServer
 // (phosphor-service-notifications). When this process owns the
-// org.freedesktop.Notifications name, `notify-send` raises a toast; when
-// another daemon owns it, the in-window buttons still drive the toast
-// stack. The server is exposed to QML so Main.qml binds its
-// notificationAdded signal into the ToastHost.
+// org.freedesktop.Notifications name, `notify-send` shows a popup. When
+// another daemon owns it, the in-window buttons still show popups. The
+// server is exposed to QML so Main.qml binds its notificationAdded signal to
+// the popup.
 
 #include "NotificationImageProvider.h"
+#include "registerbartypes.h"
 
 #include <PhosphorServiceNotifications/Notification.h>
 #include <PhosphorServiceNotifications/NotificationServer.h>
@@ -30,6 +31,8 @@ int main(int argc, char* argv[])
     QCoreApplication::setApplicationName(QStringLiteral("phosphor-toast-demo"));
 
     QQuickStyle::setStyle(QStringLiteral("Basic"));
+
+    registerBarTypes();
 
     // Register the notification types (Notification etc.) so the QML
     // signal handler can read the delivered notification's properties.

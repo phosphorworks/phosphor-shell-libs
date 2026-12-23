@@ -53,7 +53,6 @@ int main(int argc, char* argv[])
         QStringLiteral("Phosphor.Popout"),
         QStringLiteral("Phosphor.Shell"),
         QStringLiteral("Phosphor.Widgets"),
-        QStringLiteral("Phosphor.OSD"),
         QStringLiteral("Phosphor.Notifications"),
         QStringLiteral("Phosphor.ControlCenter"),
         QStringLiteral("Phosphor.Launcher"),

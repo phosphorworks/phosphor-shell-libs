@@ -11,7 +11,6 @@ FocusScope {
     id: root
     property var notification: ({})
     property var backend: null
-    property bool arrival: false
     property bool previews: Appearance.notificationPreviews
     property bool expanded: false
     property bool replying: false
@@ -21,8 +20,8 @@ FocusScope {
     readonly property bool stacked: stackCount > 1 && !stackOpen
     // The color of the sender, by its name in Theme. Empty for the accent.
     property string tone: ""
-    // A closed card has one line of text. An arrival shows more.
-    readonly property bool _full: arrival || expanded || replying
+    // A closed card has one line of text.
+    readonly property bool _full: expanded || replying
     readonly property bool _hasImage: previews && String(notification.imageSource || "").length > 0
     readonly property bool critical: Number(notification.urgency ?? 1) >= 2
     readonly property color appColor: critical ? Design.Theme.danger : Design.Theme[tone] ?? Design.Theme.accent
@@ -40,7 +39,7 @@ FocusScope {
         return result;
     }
     // Not the visibility of the button: the button is in the row that this shows.
-    readonly property bool expandable: previews && (title.truncated || message.truncated || expanded || (!arrival && (_hasImage || actions.length > 0)))
+    readonly property bool expandable: previews && (title.truncated || message.truncated || expanded || _hasImage || actions.length > 0)
     // A finger gives no hover, so a tap on the card shows its buttons.
     property bool touched: false
     property double now: Date.now()
@@ -57,7 +56,7 @@ FocusScope {
         return qsTr("%1d", "days, as short as possible").arg(Math.floor(minutes / (24 * 60)));
     }
     // The date and the time, for the tooltip and a screen reader.
-    readonly property string fullTime: arrival || !notification.timestamp ? "" : new Date(notification.timestamp).toLocaleString(Qt.locale(), Locale.ShortFormat)
+    readonly property string fullTime: !notification.timestamp ? "" : new Date(notification.timestamp).toLocaleString(Qt.locale(), Locale.ShortFormat)
     Timer {
         interval: 60000
         repeat: true
@@ -81,8 +80,6 @@ FocusScope {
     }
     // A press opens the stack or the card, and the next press closes it.
     function _press(): void {
-        if (arrival)
-            return;
         if (stackCount > 1 && !expanded)
             stackToggled();
         else if (expandable)
@@ -132,7 +129,7 @@ FocusScope {
         id: plate
         width: parent.width
         height: content.implicitHeight + 2 * Design.Metrics.space10
-        color: root.arrival ? "transparent" : Design.Theme.card
+        color: Design.Theme.card
         radius: Design.Metrics.radiusCard
     }
     ColumnLayout {
@@ -163,7 +160,7 @@ FocusScope {
                 // The mark of a notification that the user did not read.
                 Rectangle {
                     objectName: "notificationUnreadMark"
-                    visible: root.unread && !root.arrival
+                    visible: root.unread
                     anchors.right: parent.right
                     anchors.top: parent.top
                     anchors.margins: -2
@@ -277,7 +274,7 @@ FocusScope {
                     Design.IconButton {
                         id: open
                         objectName: "openNotification"
-                        visible: root.expandable && !root.arrival && !root.stacked
+                        visible: root.expandable && !root.stacked
                         width: 24
                         height: 24
                         iconName: root.expanded ? "chevronUp" : "chevronDown"
@@ -287,7 +284,7 @@ FocusScope {
                     Design.IconButton {
                         id: markRead
                         objectName: "notificationMarkRead"
-                        visible: root.unread && !root.arrival
+                        visible: root.unread
                         width: 24
                         height: 24
                         iconName: "check"
@@ -345,7 +342,7 @@ FocusScope {
         Flow {
             Layout.fillWidth: true
             Layout.preferredHeight: implicitHeight
-            visible: root.previews && root._full && (root.actions.length > 0 || expand.offered)
+            visible: root.previews && root._full && root.actions.length > 0
             spacing: Design.Metrics.space6
             Repeater {
                 model: root.previews ? root.actions : []
@@ -367,17 +364,6 @@ FocusScope {
                         }
                     }
                 }
-            }
-            Design.IconButton {
-                id: expand
-                objectName: "expandNotification"
-                readonly property bool offered: root.arrival && root.expandable
-                visible: offered
-                width: Design.Metrics.controlHeight
-                height: Design.Metrics.controlHeight
-                iconName: root.expanded ? "chevronUp" : "chevronDown"
-                text: root.expanded ? qsTr("Show less") : qsTr("Read full message")
-                onClicked: root.expanded = !root.expanded
             }
         }
         RowLayout {

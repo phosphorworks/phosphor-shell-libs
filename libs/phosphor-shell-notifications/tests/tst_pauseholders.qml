@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// The expiry pauses that ToastHost and NotificationCenter ask the backend
-// for carry a holder key of their own, so that one surface that lets go does
-// not end the pause of another.
+// The expiry pause that NotificationCenter asks the backend for carries a
+// holder key of its own, so that the center does not end the pause of another
+// surface when it lets go.
 
 import QtQuick
 import QtTest
@@ -63,15 +63,6 @@ TestCase {
     }
 
     Component {
-        id: hostComp
-
-        ToastHost {
-            width: 480
-            height: 480
-        }
-    }
-
-    Component {
         id: centerComp
 
         NotificationCenter {
@@ -98,31 +89,6 @@ TestCase {
             }
         }
         return null;
-    }
-
-    function test_toast_pauses_as_the_toast_holder() {
-        const backend = createTemporaryObject(backendComp, testCase);
-        const host = createTemporaryObject(hostComp, testCase, {
-            "backend": backend
-        });
-        host.show({
-            "id": 42,
-            "summary": "Toast card",
-            "managed": true
-        });
-        let toast = null;
-        tryVerify(() => {
-            toast = findWith(host, ["pauseRequested", "dismissed", "openCenterRequested"]);
-            return toast !== null;
-        }, 2000, "the toast delegate exists");
-        toast.pauseRequested(true);
-        toast.pauseRequested(false);
-        compare(backend.pauses.length, 2);
-        compare(backend.pauses[0].id, 42);
-        compare(backend.pauses[0].paused, true);
-        compare(backend.pauses[0].holder, "toast");
-        compare(backend.pauses[1].paused, false);
-        compare(backend.pauses[1].holder, "toast");
     }
 
     function test_center_card_pauses_as_the_center_holder() {
