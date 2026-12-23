@@ -1322,7 +1322,7 @@ TestCase {
         verify(findChild(item, "audioApp-Alert") !== null);
         compare(findChild(item, "audioApp-Player"), app);
         verify(outputs.visible && first.activeFocus);
-        verify(findChild(item, "audioApp-Alert").y < app.y, "the rows have the order of the service");
+        tryVerify(() => findChild(item, "audioApp-Alert").y < app.y, 5000, "the rows have the order of the service");
         item.streamModel = createTemporaryObject(listComponent, testCase, {
             list: [player]
         });
@@ -1437,6 +1437,40 @@ TestCase {
         verify(!findChild(item, "audioVolume").visible);
         item.tab = "apps";
         compare(none.text, "No app plays sound");
+    }
+
+    Component {
+        id: scrollComponent
+        PanelScroll {
+            property alias rows: rowsRepeater
+            width: 300
+            height: 200
+            Column {
+                width: parent.width
+                Repeater {
+                    id: rowsRepeater
+                    model: 0
+                    PanelRow {
+                        required property int index
+                        text: "Row " + index
+                    }
+                }
+            }
+        }
+    }
+
+    // A list that is made again has no positions before the next frame. The
+    // focus still brings its row into view.
+    function test_the_focus_on_a_new_row_scrolls_to_it() {
+        const scroll = createTemporaryObject(scrollComponent, testCase.parent);
+        waitForRendering(scroll);
+        scroll.rows.model = 20;
+        const last = scroll.rows.itemAt(19);
+        last.forceActiveFocus(Qt.TabFocusReason);
+        tryVerify(() => scroll.contentHeight > 2 * scroll.height);
+        waitForRendering(scroll);
+        const top = last.mapToItem(scroll, 0, 0).y;
+        verify(top >= 0 && top + last.height <= scroll.height, "the row is in view");
     }
 
     function test_two_streams_of_one_app_have_different_names() {
