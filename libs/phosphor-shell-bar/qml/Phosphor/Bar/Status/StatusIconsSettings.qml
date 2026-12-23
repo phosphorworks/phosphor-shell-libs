@@ -1,279 +1,205 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import QtQuick.Layouts
-import Phosphor.Theme
-import Phosphor.Widgets
+import Phosphor.Design as Design
+import "StatusGlyphs.js" as StatusGlyphs
 
-ColumnLayout {
+// The settings of the status icons: what the bar shows now, how many icons it
+// shows, and the order and the condition of each one.
+Column {
     id: root
+
     required property var controller
-    signal pageRequested(string page)
-    signal detailRequested(string panelId)
-    spacing: Tokens.spacing_l
+
+    spacing: Design.Metrics.gap
+
     function focusFirst(): void {
         limit.forceActiveFocus();
     }
-    function focusPolicy(id: string): void {
+    // `direction` is 0 for the choice, or the step that the user made.
+    function focusPolicy(id: string, direction: int): void {
         for (let index = 0; index < rows.count; ++index) {
             const row = rows.itemAt(index);
-            if (row.modelData.id === id) {
-                row.focusPolicy();
+            if (row.key === id) {
+                if (direction)
+                    row.focusStep(direction);
+                else
+                    row.focusChoice();
                 return;
             }
         }
     }
-    function move(id: string, delta: int): void {
-        controller.moveIcon(id, delta);
-        Qt.callLater(() => root.focusPolicy(id));
-    }
-    function moveBefore(id: string, beforeId: string): void {
-        controller.moveBefore(id, beforeId);
-        Qt.callLater(() => root.focusPolicy(id));
-    }
+
     Rectangle {
-        Layout.fillWidth: true
-        implicitHeight: preview.implicitHeight + Tokens.spacing_l * 2
-        radius: Tokens.radius_m
-        color: Qt.alpha(Appearance.recess, 0.6)
-        border.width: 1
-        border.color: Appearance.outline
-        RowLayout {
+        width: parent.width
+        height: Math.max(caption.implicitHeight, preview.height) + 2 * Design.Metrics.space12
+        radius: Design.Metrics.radiusCard
+        color: Design.Theme.card
+
+        DetailText {
+            id: caption
+
+            anchors.left: parent.left
+            anchors.leftMargin: Design.Metrics.space12
+            anchors.right: preview.left
+            anchors.rightMargin: Design.Metrics.space12
+            anchors.verticalCenter: parent.verticalCenter
+            text: i18n("In the bar")
+            font.weight: Design.Metrics.weightStrong
+        }
+        Rectangle {
             id: preview
-            x: Tokens.spacing_l
-            y: Tokens.spacing_l
-            width: parent.width - Tokens.spacing_l * 2
-            spacing: Tokens.spacing_m
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: Tokens.spacing_xs
-                DetailText {
-                    text: i18n("IN YOUR BAR")
-                    muted: true
-                    font.pixelSize: Tokens.font_size_label_s
+
+            objectName: "statusPreview"
+            anchors.right: parent.right
+            anchors.rightMargin: Design.Metrics.space12
+            anchors.verticalCenter: parent.verticalCenter
+            width: icons.implicitWidth + 2 * Design.Metrics.space10
+            height: Design.Metrics.controlHeight
+            radius: Design.Metrics.radiusControl
+            color: Design.Theme.field
+
+            Row {
+                id: icons
+
+                anchors.centerIn: parent
+                spacing: Design.Metrics.space8
+
+                Repeater {
+                    model: root.controller ? root.controller.shownIcons : []
+
+                    Row {
+                        id: shown
+
+                        required property var modelData
+
+                        spacing: Design.Metrics.space4
+
+                        Design.Icon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: StatusGlyphs.glyph(shown.modelData)
+                            size: Design.Metrics.iconSmall
+                        }
+                        DetailText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: shown.modelData.id === "battery" && shown.modelData.percent >= 0 && root.controller.showBatteryPercentage
+                            text: i18n("%1%").arg(shown.modelData.percent)
+                            size: Design.Metrics.textCaption
+                            font.family: Design.Metrics.fontMono
+                        }
+                    }
                 }
-                DetailText {
-                    Layout.fillWidth: true
-                    text: i18n("Updates as you arrange")
-                    muted: true
-                    font.pixelSize: Tokens.font_size_label_s
-                }
-            }
-            ControlCenterButton {
-                controller: root.controller
-                onActivated: {
-                    if (requestedStatusPage)
-                        root.pageRequested(requestedStatusPage);
-                    else
-                        root.detailRequested("");
+                Design.Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: root.controller !== null && root.controller.overflowIcons.length > 0
+                    name: "more"
+                    size: Design.Metrics.iconSmall
+                    color: Design.Theme.muted
                 }
             }
         }
     }
-    DetailNotice {
+
+    PanelMessage {
         objectName: "statusSettingsError"
-        Layout.fillWidth: true
+        kind: "error"
         text: root.controller ? root.controller.error || "" : ""
-        error: true
     }
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: Tokens.spacing_m
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: Tokens.spacing_xs
-            DetailText {
-                text: i18n("Visible icons")
-                font.pixelSize: Tokens.font_size_body_s
-            }
-            DetailText {
-                Layout.fillWidth: true
-                text: i18n("Extra icons stay in the more menu.")
-                muted: true
-                font.pixelSize: Tokens.font_size_label_s
+
+    Column {
+        width: parent.width
+
+        Design.SettingRow {
+            text: i18n("Visible icons")
+
+            Design.Segmented {
+                id: limit
+
+                objectName: "statusLimit"
+                enabled: root.controller !== null
+                label: i18n("Most visible status icons")
+                Accessible.description: String(value)
+                options: [2, 3, 4, 5, 6].map(value => ({
+                            value: value,
+                            text: String(value)
+                        }))
+                value: root.controller ? root.controller.maxVisible : 4
+                onPicked: value => {
+                    root.controller.setMaxVisible(value);
+                    // The control wrote its own value. The controller decides it.
+                    limit.value = Qt.binding(() => root.controller ? root.controller.maxVisible : 4);
+                }
             }
         }
-        ShellComboBox {
-            id: limit
-            objectName: "statusLimit"
-            model: [i18n("Up to 2"), i18n("Up to 3"), i18n("Up to 4"), i18n("Up to 5"), i18n("Up to 6")]
-            currentIndex: root.controller ? root.controller.maxVisible - 2 : 2
-            enabled: root.controller !== null
-            Accessible.name: i18n("Maximum visible status icons")
-            onActivated: root.controller.setMaxVisible(currentIndex + 2)
-        }
-    }
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: Tokens.spacing_m
-        DetailText {
-            Layout.fillWidth: true
+        Design.SettingRow {
             text: i18n("Battery percentage")
-            font.pixelSize: Tokens.font_size_body_s
-        }
-        DetailSwitch {
-            objectName: "statusBatteryPercentage"
-            on: root.controller && root.controller.showBatteryPercentage
-            enabled: root.controller !== null
-            Accessible.name: i18n("Battery percentage")
-            onClicked: root.controller.setShowBatteryPercentage(!on)
+
+            DetailSwitch {
+                objectName: "statusBatteryPercentage"
+                on: root.controller && root.controller.showBatteryPercentage
+                enabled: root.controller !== null
+                Accessible.name: i18n("Battery percentage")
+                onClicked: root.controller.setShowBatteryPercentage(!on)
+            }
         }
     }
-    RowLayout {
-        Layout.fillWidth: true
+
+    Item {
+        width: parent.width
+        height: listName.implicitHeight
+
         DetailText {
-            Layout.fillWidth: true
-            text: i18n("Your indicators")
-            font.pixelSize: Tokens.font_size_body_m
-            font.weight: Font.Medium
-        }
-        DetailText {
-            text: i18n("Drag to reorder")
-            muted: true
-            font.pixelSize: Tokens.font_size_label_s
+            id: listName
+
+            anchors.verticalCenter: parent.verticalCenter
+            text: i18n("Indicators")
+            font.weight: Design.Metrics.weightStrong
         }
     }
     Column {
-        Layout.fillWidth: true
+        width: parent.width
+
         Repeater {
             id: rows
+
             model: root.controller ? root.controller.icons : []
-            delegate: Item {
+
+            ArrangeRow {
                 id: row
+
                 required property var modelData
                 required property int index
-                width: parent.width
-                implicitHeight: Math.max(62, controls.implicitHeight + Tokens.spacing_s * 2)
-                height: implicitHeight
-                function focusPolicy(): void {
-                    policy.forceActiveFocus();
+                readonly property var policies: ["always", "auto", "hidden"]
+
+                key: modelData.id
+                group: "phosphor-status-icon"
+                prefix: "status"
+                title: modelData.title
+                description: modelData.description
+                first: index === 0
+                last: index + 1 === rows.count
+                choices: [i18n("Always"), modelData.condition, i18n("Hidden")]
+                choice: policies.indexOf(modelData.visibility)
+                onChosen: index => {
+                    // The change can make this row again.
+                    Qt.callLater(root.focusPolicy, key, 0);
+                    root.controller.setVisibility(key, policies[index]);
                 }
-                Rectangle {
-                    anchors.bottom: parent.bottom
-                    width: parent.width
-                    height: 1
-                    color: Appearance.outline
+                onStepped: direction => {
+                    Qt.callLater(root.focusPolicy, key, direction);
+                    root.controller.moveIcon(key, direction);
                 }
-                RowLayout {
-                    id: controls
-                    anchors.fill: parent
-                    spacing: Tokens.spacing_s
-                    Item {
-                        Layout.preferredWidth: 14
-                        Layout.preferredHeight: 32
-                        DetailText {
-                            anchors.centerIn: parent
-                            text: "⠿"
-                            muted: true
-                            font.pixelSize: Tokens.font_size_title_l
-                            Accessible.ignored: true
-                        }
-                        MouseArea {
-                            id: grip
-                            anchors.fill: parent
-                            cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-                            drag.target: dragToken
-                            onReleased: {
-                                dragToken.Drag.drop();
-                                dragToken.x = 0;
-                                dragToken.y = 0;
-                            }
-                            onCanceled: {
-                                dragToken.Drag.cancel();
-                                dragToken.x = 0;
-                                dragToken.y = 0;
-                            }
-                        }
-                        Item {
-                            id: dragToken
-                            width: 14
-                            height: 32
-                            property string iconId: row.modelData.id
-                            Drag.active: grip.drag.active
-                            Drag.source: dragToken
-                            Drag.hotSpot.x: width / 2
-                            Drag.hotSpot.y: height / 2
-                            Drag.keys: ["phosphor-status-icon"]
-                        }
-                    }
-                    StatusIcon {
-                        Layout.preferredWidth: 18
-                        Layout.preferredHeight: 18
-                        entry: row.modelData
-                        tint: Appearance.muted
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: Tokens.spacing_xs
-                        DetailText {
-                            Layout.fillWidth: true
-                            text: row.modelData.title
-                            font.pixelSize: Tokens.font_size_body_s
-                        }
-                        DetailText {
-                            Layout.fillWidth: true
-                            text: row.modelData.description
-                            muted: true
-                            font.pixelSize: Tokens.font_size_label_s
-                        }
-                    }
-                    ShellComboBox {
-                        id: policy
-                        objectName: "statusVisibility-" + row.modelData.id
-                        Layout.preferredWidth: Math.min(132, root.width * 0.3)
-                        readonly property var policies: ["always", "auto", "hidden"]
-                        model: [i18n("Always"), row.modelData.condition, i18n("Hidden")]
-                        currentIndex: policies.indexOf(row.modelData.visibility)
-                        Accessible.name: i18n("%1 visibility").arg(row.modelData.title)
-                        onActivated: {
-                            const id = row.modelData.id;
-                            root.controller.setVisibility(id, policies[currentIndex]);
-                            Qt.callLater(() => root.focusPolicy(id));
-                        }
-                    }
-                    Column {
-                        ShellButton {
-                            objectName: "statusEarlier-" + row.modelData.id
-                            implicitWidth: 26
-                            implicitHeight: 26
-                            iconName: "go-up-symbolic"
-                            label: i18n("Move %1 earlier").arg(row.modelData.title)
-                            flat: true
-                            enabled: row.index > 0
-                            onClicked: root.move(row.modelData.id, -1)
-                        }
-                        ShellButton {
-                            objectName: "statusLater-" + row.modelData.id
-                            implicitWidth: 26
-                            implicitHeight: 26
-                            iconName: "go-down-symbolic"
-                            label: i18n("Move %1 later").arg(row.modelData.title)
-                            flat: true
-                            enabled: row.index + 1 < rows.count
-                            onClicked: root.move(row.modelData.id, 1)
-                        }
-                    }
+                onDropped: source => {
+                    Qt.callLater(root.focusPolicy, source, 0);
+                    root.controller.moveBefore(source, key);
                 }
-                DropArea {
-                    anchors.fill: parent
-                    keys: ["phosphor-status-icon"]
-                    onDropped: drop => {
-                        if (!drop.source)
-                            return;
-                        const source = drop.source.iconId;
-                        const before = row.modelData.id;
-                        Qt.callLater(() => root.moveBefore(source, before));
-                        drop.acceptProposedAction();
-                    }
+
+                Design.Icon {
+                    anchors.centerIn: parent
+                    name: StatusGlyphs.glyph(row.modelData)
+                    color: row.modelData.visibility === "hidden" ? Design.Theme.muted : Design.Theme.text
                 }
             }
         }
-    }
-    DetailText {
-        Layout.fillWidth: true
-        text: i18n("Left-click opens Quick settings. Right-click an icon for its controls, or focus it and press Shift+F10.")
-        muted: true
-        font.pixelSize: Tokens.font_size_label_s
-        lineHeight: 1.4
     }
 }

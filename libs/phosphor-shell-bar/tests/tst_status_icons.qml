@@ -44,6 +44,10 @@ Item {
         }
         function moveIcon(id, delta) {
             record("move", [id, delta]);
+            // The new list makes the rows again, as in the shell.
+            const order = [...icons], from = order.findIndex(icon => icon.id === id);
+            order.splice(from + delta, 0, ...order.splice(from, 1));
+            icons = order;
         }
         function moveBefore(id, beforeId) {
             record("moveBefore", [id, beforeId]);
@@ -167,6 +171,30 @@ Item {
             item.quickSettingsOpen = false;
             item.expandedStatusPage = "audio";
             verify(chip.active);
+        }
+        // A long summary ends with an ellipsis, and a screen reader hears it all.
+        function test_aLongSummaryLeavesRoomForTheTitle() {
+            const long = "100%, Built-in Audio Analog Stereo of the computer";
+            service.overflowIcons = [
+                {
+                    id: "sound",
+                    title: "Sound",
+                    summary: long
+                },
+                {
+                    id: "power",
+                    title: "Power profile",
+                    summary: "Balanced"
+                }
+            ];
+            const item = panel("overflow");
+            const row = control(item, "statusOverflow-sound");
+            tryVerify(() => row.width > 200);
+            verify(row.value.length < long.length && row.value.length > 4, row.value);
+            compare(row.control.Accessible.description, long);
+            const short = control(item, "statusOverflow-power");
+            compare(short.value, "Balanced");
+            compare(short.control.Accessible.description, "Balanced");
         }
         function test_theRightButtonOpensTheControlsOfAnIcon() {
             const item = widget();
@@ -317,10 +345,14 @@ Item {
         function test_settingsDispatchPreferencesAndBoundLongContent() {
             const item = panel("settings");
             const limit = control(item, "statusLimit");
-            limit.forceActiveFocus();
-            keyClick(Qt.Key_End);
+            compare(limit.value, 4);
+            limit.forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_Right);
             compare(service.lastAction, "limit");
-            compare(service.lastArguments, [6]);
+            compare(service.lastArguments, [5]);
+            compare(limit.value, 4, "the choice waits for the service");
+            service.maxVisible = 5;
+            compare(limit.value, 5);
             mouseClick(control(item, "statusBatteryPercentage"));
             compare(service.lastAction, "percentage");
             compare(service.lastArguments, [false]);
@@ -329,9 +361,14 @@ Item {
             keyClick(Qt.Key_End);
             compare(service.lastAction, "visibility");
             compare(service.lastArguments, ["wifi", "hidden"]);
-            mouseClick(control(item, "statusLater-wifi"));
+            const later = control(item, "statusLater-wifi");
+            mouseClick(later);
             compare(service.lastAction, "move");
             compare(service.lastArguments, ["wifi", 1]);
+            tryVerify(() => {
+                const again = findChild(item, "statusLater-wifi");
+                return again !== null && again !== later && again.activeFocus;
+            }, 5000, "the next press moves it again");
             item.maximumHeight = 420;
             const scroll = control(item, "statusScroll");
             tryVerify(() => scroll.contentHeight > scroll.height);
@@ -340,8 +377,22 @@ Item {
             tryVerify(() => scroll.contentY > 0);
             mouseClick(control(item, "statusReset"));
             compare(service.lastAction, "reset");
-            mouseClick(control(item, "statusDone"));
+            keyClick(Qt.Key_Escape);
             compare(item.closes, 1);
+        }
+        // At the end of the list, the button that still works gets the focus.
+        function test_theLastStepFocusesTheOtherButton() {
+            const item = panel("settings");
+            service.moveIcon("wifi", service.icons.length - 2);
+            const later = control(item, "statusLater-wifi");
+            later.forceActiveFocus();
+            keyClick(Qt.Key_Space);
+            compare(service.icons[service.icons.length - 1].id, "wifi");
+            tryVerify(() => {
+                const earlier = findChild(item, "statusEarlier-wifi");
+                return earlier !== null && earlier.activeFocus;
+            }, 5000, "the other button has the focus");
+            compare(control(item, "statusLater-wifi").enabled, false);
         }
         function test_settingsSaveErrorRemainsVisibleUntilServiceRecovery() {
             const item = panel("settings");
@@ -352,6 +403,50 @@ Item {
             compare(notice.text, service.error);
             service.error = "";
             compare(notice.visible, false);
+        }
+
+        // The texts of the design, and no line above the name.
+        function test_theTextsOfThePanel() {
+            const texts = item => {
+                const out = [];
+                const walk = node => {
+                    if (node.visible === false)
+                        return;
+                    if (typeof node.text === "string" && node.font !== undefined && typeof node.clicked !== "function" && node.text !== "")
+                        out.push(node.text);
+                    for (const child of node.children || [])
+                        walk(child);
+                };
+                walk(item);
+                return out;
+            };
+            const settings = texts(panel("settings"));
+            compare(settings.slice(0, 2), ["Status icons", "In the bar"]);
+            for (const text of ["Visible icons", "Battery percentage", "Indicators"])
+                verify(settings.includes(text), text);
+            service.overflowIcons = [];
+            const overflow = panel("overflow");
+            compare(texts(overflow)[0], "More status");
+            const empty = control(overflow, "statusOverflowEmpty");
+            verify(empty.visible);
+            compare(empty.text, "All visible icons fit in the bar.");
+        }
+        // The card shows what the bar shows now.
+        function test_thePreviewFollowsTheIcons() {
+            const item = panel("settings");
+            const preview = control(item, "statusPreview");
+            const wide = preview.width;
+            service.shownIcons = service.icons.slice(0, 2);
+            tryVerify(() => preview.width < wide);
+        }
+        function test_batteryMenuOffersPowerSaver() {
+            const item = panel("battery");
+            const saver = control(item, "statusUsePowerSaver");
+            verify(saver.visible && !saver.selected);
+            mouseClick(saver);
+            compare(service.lastArguments, ["power-saver"]);
+            service.powerProfiles = ["balanced"];
+            verify(!saver.enabled);
         }
     }
 }

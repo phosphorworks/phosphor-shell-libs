@@ -1,31 +1,38 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import QtQuick.Controls.Basic as Basic
-import QtQuick.Layouts
-import Phosphor.Theme
-import Phosphor.Widgets
+import Phosphor.Design as Design
 import Phosphor.Service.Sni
 
-FocusScope {
+// The menu of one app, as a page of the tray panel. A submenu is the next
+// page: the header has its name, and "back" goes to the menu above it. The
+// menu ends with the switch that puts the app in the bar.
+QuickDetailFrame {
     id: root
+
     required property var entry
-    property real railT: 0.8
-    property real maximumHeight: 600
+    // The panel opened with this menu, so no page is above it.
+    property bool direct: false
     property var path: []
-    property string failure: ""
+    property bool failed: false
     property bool pendingFocus: true
     property bool ready: false
+    property bool loaded: false
+    property int pictures: 0
     readonly property string menuSource: (entry.dbusService || "") + "|" + (entry.menuPath || "")
-    readonly property bool canGoBack: path.length > 0
-    signal closeRequested
-    signal settingsRequested
+    signal closeMenuRequested
+    signal openRequested(var entry, var point)
     signal nativeMenuRequested(var entry, var point)
-    implicitWidth: 300
-    implicitHeight: Math.min(maximumHeight, column.implicitHeight)
+    signal settingsRequested
+
+    embedded: true
+    title: path.length ? path[path.length - 1].title : TrayModel.title(entry)
+    canGoBack: !direct || path.length > 0
+    onBackRequested: root.back()
+
     function back(): void {
         if (!path.length) {
-            closeRequested();
+            root.closeMenuRequested();
             return;
         }
         const stack = path.slice();
@@ -36,8 +43,7 @@ FocusScope {
     }
     function navigate(from: int, direction: int): void {
         for (let step = 1; step <= rows.count; ++step) {
-            const at = (from + direction * step + rows.count * 2) % rows.count;
-            const row = rows.itemAt(at);
+            const row = rows.itemAt((from + direction * step + rows.count * 2) % rows.count);
             if (row && row.visible && row.actionable) {
                 row.focusButton();
                 return;
@@ -60,13 +66,14 @@ FocusScope {
         } else {
             menuModel.triggerItem(row);
             if (!toggle)
-                closeRequested();
+                root.closeRequested();
         }
     }
     function syncSource(): void {
         menuModel.aboutToHide();
         path = [];
-        failure = "";
+        failed = false;
+        loaded = false;
         pendingFocus = true;
         menuModel.service = entry.dbusService || "";
         menuModel.path = entry.menuPath || "";
@@ -82,261 +89,181 @@ FocusScope {
     }
     Component.onDestruction: menuModel.aboutToHide()
     Keys.onLeftPressed: event => {
-        back();
+        if (root.canGoBack)
+            root.back();
         event.accepted = true;
     }
+
     DBusMenuModel {
         id: menuModel
+
         objectName: "trayMenuModel"
         onLoaded: {
-            root.failure = "";
+            root.failed = false;
+            root.loaded = true;
             if (root.pendingFocus)
                 focusTimer.restart();
         }
-        onLoadFailed: message => {
-            root.failure = qsTr("This app’s menu could not be loaded.");
+        onLoadFailed: {
+            root.failed = true;
+            root.pendingFocus = false;
         }
     }
     Timer {
         id: focusTimer
+
         interval: 0
         onTriggered: {
             root.navigate(-1, 1);
             root.pendingFocus = false;
         }
     }
-    ShellSurface {
-        anchors.fill: parent
-        railT: root.railT
-        radius: Appearance.radius * 0.7
-    }
-    ColumnLayout {
-        id: column
-        anchors.fill: parent
-        spacing: 0
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.margins: 16
-            spacing: 12
-            TrayButton {
-                visible: root.canGoBack
-                iconName: "go-previous-symbolic"
-                label: qsTr("Back to app menu")
-                onClicked: root.back()
+
+    headerAction: Component {
+        Row {
+            spacing: Design.Metrics.space4
+
+            Design.IconButton {
+                objectName: "trayOpenApp"
+                visible: !root.entry.itemIsMenu && !root.path.length
+                iconName: "external"
+                text: qsTr("Open %1").arg(TrayModel.title(root.entry))
+                onClicked: root.openRequested(root.entry, mapToGlobal(width / 2, height / 2))
             }
-            TrayIcon {
-                visible: !root.canGoBack
-                entry: root.entry
-                Layout.preferredWidth: 24
-                Layout.preferredHeight: 24
-                tint: Appearance.accent
-            }
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 3
-                DetailText {
-                    Layout.fillWidth: true
-                    text: root.path.length ? root.path[root.path.length - 1].title : TrayModel.title(root.entry)
-                    size: 15
-                }
-                DetailText {
-                    Layout.fillWidth: true
-                    text: root.path.length ? TrayModel.title(root.entry) : TrayModel.status(root.entry)
-                    size: 10
-                    muted: true
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
-                }
-            }
-            TrayButton {
-                iconName: "window-close"
-                label: qsTr("Close app menu")
-                onClicked: root.closeRequested()
-            }
-        }
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: 1
-            color: Appearance.outline
-        }
-        Flickable {
-            id: scroller
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.minimumHeight: 0
-            Layout.preferredHeight: Math.max(40, Math.min(contentHeight, root.maximumHeight - 150))
-            contentWidth: width
-            contentHeight: menuColumn.implicitHeight + 16
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            Basic.ScrollBar.vertical: Basic.ScrollBar {
-                policy: scroller.contentHeight > scroller.height ? Basic.ScrollBar.AsNeeded : Basic.ScrollBar.AlwaysOff
-            }
-            Column {
-                id: menuColumn
-                x: 8
-                y: 8
-                width: scroller.width - 16
-                spacing: 0
-                Repeater {
-                    id: rows
-                    model: menuModel
-                    delegate: Item {
-                        id: row
-                        required property int index
-                        required property var model
-                        readonly property bool actionable: model.itemEnabled && model.itemType !== "separator"
-                        width: menuColumn.width
-                        height: !model.itemVisible ? 0 : model.itemType === "separator" ? 13 : button.implicitHeight
-                        visible: model.itemVisible
-                        function focusButton(): void {
-                            button.forceActiveFocus();
-                        }
-                        Rectangle {
-                            visible: row.model.itemType === "separator"
-                            x: 10
-                            width: parent.width - 20
-                            anchors.verticalCenter: parent.verticalCenter
-                            height: 1
-                            color: Appearance.outline
-                        }
-                        Basic.AbstractButton {
-                            id: button
-                            objectName: "trayMenuItem-" + row.model.menuId
-                            visible: row.model.itemType !== "separator"
-                            enabled: row.model.itemEnabled
-                            width: parent.width
-                            implicitHeight: Math.max(Appearance.compact ? 33 : 37, label.implicitHeight + 14)
-                            Accessible.name: row.model.label
-                            Accessible.role: row.model.toggleType === "radio" ? Accessible.RadioButton : row.model.toggleType === "checkmark" ? Accessible.CheckBox : Accessible.MenuItem
-                            Accessible.checked: row.model.toggleState === 1
-                            opacity: enabled ? 1 : 0.4
-                            background: Rectangle {
-                                radius: 6
-                                color: button.hovered || button.activeFocus ? Qt.tint(Appearance.card, Qt.alpha(Appearance.accent, 0.16)) : "transparent"
-                                FocusRing {
-                                    control: button
-                                    controlRadius: parent.radius
-                                }
-                            }
-                            contentItem: RowLayout {
-                                spacing: 10
-                                Item {
-                                    Layout.leftMargin: 10
-                                    Layout.preferredWidth: 18
-                                    Layout.preferredHeight: 18
-                                    DetailText {
-                                        anchors.centerIn: parent
-                                        visible: row.model.toggleType === "checkmark"
-                                        text: row.model.toggleState === 1 ? "✓" : row.model.toggleState === -1 ? "−" : ""
-                                        color: Appearance.accent
-                                    }
-                                    Rectangle {
-                                        anchors.centerIn: parent
-                                        visible: row.model.toggleType === "radio"
-                                        width: 9
-                                        height: 9
-                                        radius: 5
-                                        color: row.model.toggleState === 1 ? Appearance.accent : "transparent"
-                                        border.width: 1
-                                        border.color: Appearance.muted
-                                    }
-                                    Image {
-                                        anchors.fill: parent
-                                        visible: !row.model.toggleType && !!row.model.iconUrl
-                                        source: visible ? row.model.iconUrl : ""
-                                        sourceSize: Qt.size(36, 36)
-                                        fillMode: Image.PreserveAspectFit
-                                    }
-                                }
-                                DetailText {
-                                    id: label
-                                    Layout.fillWidth: true
-                                    text: row.model.label
-                                    size: 13
-                                    maximumLineCount: 3
-                                    elide: Text.ElideRight
-                                }
-                                DetailText {
-                                    visible: !!row.model.shortcut
-                                    text: row.model.shortcut || ""
-                                    muted: true
-                                    size: 9
-                                    Layout.maximumWidth: 64
-                                    elide: Text.ElideRight
-                                    maximumLineCount: 1
-                                }
-                                ShellIcon {
-                                    visible: row.model.childrenDisplay === "submenu"
-                                    source: "go-next-symbolic"
-                                    color: Appearance.muted
-                                    Layout.preferredWidth: 13
-                                    Layout.preferredHeight: 13
-                                }
-                                Item {
-                                    Layout.preferredWidth: 4
-                                }
-                            }
-                            onClicked: root.activate(row.index, row.model.label, row.model.childrenDisplay === "submenu", !!row.model.toggleType)
-                            onActiveFocusChanged: if (activeFocus)
-                                scroller.contentY = Math.max(0, Math.min(scroller.contentHeight - scroller.height, row.y < scroller.contentY ? row.y : Math.max(scroller.contentY, row.y + height + 16 - scroller.height)))
-                            Keys.onDownPressed: root.navigate(row.index, 1)
-                            Keys.onUpPressed: root.navigate(row.index, -1)
-                            Keys.onReturnPressed: clicked()
-                            Keys.onEnterPressed: clicked()
-                            Keys.onPressed: event => {
-                                if (event.key === Qt.Key_Home || event.key === Qt.Key_End) {
-                                    root.navigate(event.key === Qt.Key_Home ? -1 : 0, event.key === Qt.Key_Home ? 1 : -1);
-                                    event.accepted = true;
-                                }
-                            }
-                            Keys.onRightPressed: if (row.model.childrenDisplay === "submenu")
-                                clicked()
-                        }
-                    }
-                }
-                DetailText {
-                    width: parent.width
-                    visible: !menuModel.count
-                    text: root.failure || (menuModel.valid ? qsTr("No actions available") : qsTr("Loading app menu…"))
-                    size: 12
-                    muted: true
-                    padding: 12
-                }
-                ShellButton {
-                    visible: !!root.failure
-                    text: qsTr("Open application menu")
-                    flat: true
-                    onClicked: {
-                        root.nativeMenuRequested(root.entry, root.mapToGlobal(root.width / 2, 0));
-                    }
-                }
-            }
-        }
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: 1
-            color: Appearance.outline
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.margins: 8
-            Layout.leftMargin: 13
-            Layout.rightMargin: 13
-            ShellButton {
-                flat: true
-                iconName: "pin"
-                text: root.entry.visibility === "pinned" ? qsTr("Unpin from bar") : qsTr("Pin to bar")
-                onClicked: TrayModel.setVisibility(root.entry.preferenceKey, root.entry.visibility === "pinned" ? "auto" : "pinned")
-            }
-            Item {
-                Layout.fillWidth: true
-            }
-            TrayButton {
-                iconName: "preferences-system"
-                label: qsTr("Tray settings")
+            Design.IconButton {
+                objectName: "trayArrange"
+                visible: !root.path.length
+                iconName: "tune"
+                text: qsTr("Tray settings")
                 onClicked: root.settingsRequested()
             }
+        }
+    }
+
+    // The model keeps the rows of the page above when a submenu does not come.
+    Column {
+        width: parent.width
+        visible: !root.failed
+
+        Repeater {
+            id: rows
+
+            model: menuModel
+
+            delegate: Item {
+                id: row
+
+                required property int index
+                required property var model
+                readonly property bool separator: model.itemType === "separator"
+                readonly property bool actionable: model.itemEnabled && !separator
+                readonly property bool pictured: model.itemVisible && !!model.iconUrl
+                readonly property bool opens: model.childrenDisplay === "submenu"
+
+                width: parent.width
+                height: !model.itemVisible ? 0 : separator ? Design.Metrics.space10 : button.implicitHeight
+                visible: model.itemVisible
+
+                function focusButton(): void {
+                    button.forceActiveFocus(Qt.TabFocusReason);
+                }
+
+                property bool _counted: false
+                function count(value: bool): void {
+                    if (value === _counted)
+                        return;
+                    _counted = value;
+                    root.pictures += value ? 1 : -1;
+                }
+                onPicturedChanged: count(pictured)
+                Component.onCompleted: count(pictured)
+                Component.onDestruction: count(false)
+
+                Rectangle {
+                    visible: row.separator
+                    x: Design.Metrics.padRow
+                    width: parent.width - 2 * x
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: Design.Metrics.lineWidth
+                    color: Design.Theme.line
+                }
+                TrayMenuRow {
+                    id: button
+
+                    objectName: "trayMenuItem-" + row.model.menuId
+                    visible: !row.separator
+                    enabled: row.model.itemEnabled
+                    text: row.model.label
+                    picture: row.model.iconUrl || ""
+                    pictures: root.pictures > 0
+                    shortcutText: row.model.shortcut || ""
+                    opens: row.opens
+                    toggle: row.model.toggleType || ""
+                    toggleState: row.model.toggleState
+                    onClicked: root.activate(row.index, row.model.label, row.opens, !!row.model.toggleType)
+                    Keys.onDownPressed: root.navigate(row.index, 1)
+                    Keys.onUpPressed: root.navigate(row.index, -1)
+                    Keys.onRightPressed: if (row.opens)
+                        clicked()
+                    Keys.onPressed: event => {
+                        if (event.key === Qt.Key_Home || event.key === Qt.Key_End) {
+                            root.navigate(event.key === Qt.Key_Home ? -1 : 0, event.key === Qt.Key_Home ? 1 : -1);
+                            event.accepted = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Item {
+        objectName: "trayMenuLoading"
+        width: parent.width
+        height: Design.Metrics.rowHeight
+        visible: !root.failed && !root.loaded && menuModel.count === 0
+        Accessible.role: Accessible.StaticText
+        Accessible.name: qsTr("The menu loads.")
+
+        Design.Spinner {
+            anchors.centerIn: parent
+            size: Design.Metrics.iconLarge
+        }
+    }
+    PanelDim {
+        objectName: "trayMenuEmpty"
+        visible: !root.failed && root.loaded && menuModel.count === 0
+        icon: "more"
+        text: qsTr("The app has no actions.")
+    }
+    PanelMessage {
+        objectName: "trayMenuFailed"
+        kind: "error"
+        text: root.failed ? qsTr("The app did not send its menu.") : ""
+
+        Design.PushButton {
+            objectName: "trayMenuRetry"
+            text: qsTr("Try again")
+            onClicked: root.syncSource()
+        }
+    }
+    // Some apps draw a menu of their own.
+    PanelRow {
+        objectName: "trayMenuNative"
+        visible: root.failed
+        icon: "external"
+        text: qsTr("Open the menu that the app draws")
+        onClicked: root.nativeMenuRequested(root.entry, root.mapToGlobal(root.width / 2, 0))
+    }
+
+    Design.SettingRow {
+        visible: !root.path.length
+        text: qsTr("Show in the bar")
+
+        DetailSwitch {
+            objectName: "trayPinned"
+            on: root.entry.visibility === "pinned"
+            Accessible.name: qsTr("Show in the bar")
+            onClicked: TrayModel.setVisibility(root.entry.preferenceKey, on ? "auto" : "pinned")
         }
     }
 }

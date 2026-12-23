@@ -206,6 +206,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - **Breaking:** phosphor-shell-bar: the pages of quick settings are a header and plain rows. The password of a network,
   the pairing code of a device and the details of a connection open in their row, and the other rows stay.
   `footerText` and `footerIcon` of `QuickDetailFrame` are gone.
+- **Breaking:** phosphor-shell-bar: `StatsPanel` has one row for each resource, and a press opens its details in the
+  row. A resource that the computer does not report has no row. `panelWidth` is gone. The history, its range, the swap,
+  the drives and the pause of the readings are in the open row.
+- **Breaking:** phosphor-shell-bar: `TrayPanel` has only the grid of the apps. A press on an app opens its menu as a page
+  of the same panel, and a submenu is the next page. The header of the menu opens the app, and the menu ends with the
+  switch that puts the app in the bar. `popoutBlurRect` and `popoutSecondaryBlurRect` of the panel are gone.
+- phosphor-shell-bar: `StatusIconsPanel` and the settings of the status icons, the tray and the system numbers are built on
+  Phosphor.Design, with short names in place of sentences.
 - phosphor-shell-picker: `AppearanceLibrary::chooseWallpaper()` returns `bool`. Callers that ignore the result need
   no change.
 - phosphor-service-nightlight: `WaylandGammaBackend` binds `wl_output` up to v4, handles `name`, `description`, and
@@ -294,8 +302,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - **Breaking:** phosphor-theme, phosphor-shell-picker: the settings `surfaceEffect`, `surfacePacks` and `desktopStyle`, their
   controls on the Style page and `Appearance.surfacePacks`. They had no effect. A settings file, a saved look or a
   preset that has them still loads, without a message.
-- **Breaking:** phosphor-shell-bar: the QML components `DetailCard`, `DetailDeviceRow`, `DetailList`,
-  `DetailSectionHeading` and `DetailVolume`. `PanelCard`, `PanelRow`, `PanelScroll` and `PanelVolume` replace them.
+- **Breaking:** phosphor-shell-bar: the QML components `DetailCard`, `DetailDeviceRow`, `DetailEmptyState`, `DetailList`,
+  `DetailNotice`, `DetailSectionHeading`, `DetailVolume`, `StatsCard`, `StatsDrives`, `StatsFacts`, `StatsHistory`,
+  `StatsMemoryMeter`, `StatsOverview`, `StatusMenuItem` and `TrayDrawer`, and `StatsModel.icon()` and
+  `StatsModel.sensor()`. `PanelRow`, `PanelCard`, `PanelScroll`, `PanelVolume` and `ArrangeRow` replace the components.
 - **Breaking:** phosphor-shell-bar: unused pre-redesign QML components `PanelRow`, `PanelToggle`, `ValueRow`, and
   `PaneTether`.
 - **Breaking:** phosphor-shell-dashboard: unused pre-redesign QML component `ChordPill`.

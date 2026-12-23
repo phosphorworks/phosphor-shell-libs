@@ -6,16 +6,18 @@ import Phosphor.Shell
 import Phosphor.Theme
 
 QtObject {
-    readonly property var _snapshot: SystemStats.snapshot
-    readonly property var cpu: _snapshot.cpu || ({})
-    readonly property var memory: _snapshot.memory || ({})
-    readonly property var network: _snapshot.network || ({})
-    readonly property var storage: _snapshot.storage || ({})
-    readonly property var gpus: _snapshot.gpus || []
+    property var snapshot: SystemStats.snapshot
+    readonly property var cpu: snapshot.cpu || ({})
+    readonly property var memory: snapshot.memory || ({})
+    readonly property var network: snapshot.network || ({})
+    readonly property var storage: snapshot.storage || ({})
+    readonly property var gpus: snapshot.gpus || []
     readonly property var gpu: gpus.find(g => g.id === Appearance.settings.statsGpuId) || gpus[0] || ({})
     readonly property string gpuMetric: "gpu:" + (gpu.id || "")
     readonly property var drives: storage.drives || []
     readonly property var systemDrive: drives.find(d => d.mount === "/") || ({})
+    // The drive that the row of the panel shows.
+    readonly property var mainDrive: systemDrive.mount ? systemDrive : drives[0] || ({})
     readonly property var metrics: Appearance.settings.statsMetrics
     readonly property string style: Appearance.settings.statsStyle
     property Binding intervalBinding: Binding {
@@ -41,7 +43,7 @@ QtObject {
         if (value >= 1099511627776)
             return qsTr("%1 TiB").arg(fixed(value / 1099511627776, 2));
         if (value >= 1073741824)
-            return qsTr("%1 GiB").arg(gib(value));
+            return qsTr("%1 GiB").arg(value >= 107374182400 ? fixed(value / 1073741824, 0) : gib(value));
         if (value >= 1048576)
             return qsTr("%1 MiB").arg(fixed(value / 1048576, 1));
         return qsTr("%1 KiB").arg(fixed(value / 1024, 1));
@@ -119,21 +121,45 @@ QtObject {
             return "chip";
         }
     }
-    function icon(metric: string): string {
+    // The name of a row of the panel.
+    function rowLabel(metric: string): string {
+        return metric === "cpu" ? qsTr("CPU") : metric === "gpu" ? qsTr("GPU") : label(metric);
+    }
+    // The value of a row of the panel. Memory and storage show the used amount.
+    function rowReading(metric: string): string {
+        if (metric === "memory")
+            return bytes(memory.used);
+        if (metric === "storage")
+            return bytes(mainDrive.used);
+        if (metric === "network")
+            return network.connected ? rate(network.down) : qsTr("Off");
+        return percent(value(metric));
+    }
+    // The device behind a resource: the model of a processor or a card, or the
+    // network interface.
+    function device(metric: string): string {
         switch (metric) {
         case "cpu":
-            return "cpu";
-        case "gpu":
-            return "video-card";
+            return [cpu.name || "", number(cpu.cores) === 1 ? qsTr("1 core") : number(cpu.cores) > 0 ? qsTr("%1 cores").arg(cpu.cores) : ""].filter(part => part !== "").join(", ");
         case "memory":
-            return "memory";
+            return number(memory.cached) < 0 || number(memory.free) < 0 ? "" : qsTr("%1 free, %2 reclaimable").arg(bytes(memory.free)).arg(bytes(memory.cached));
+        case "gpu":
+            return gpu.name || "";
         case "network":
-            return "network-transfer";
-        case "storage":
-            return "drive-harddisk";
+            return !network.connected ? "" : (network.wireless ? qsTr("Wi-Fi, %1") : qsTr("Ethernet, %1")).arg(network.interface || "");
         default:
-            return "utilities-system-monitor";
+            return "";
         }
+    }
+    // A graphics card or a drive that the computer does not report has no row.
+    // Each resource has a row until the first reading, so that the panel does
+    // not change its height when it opens.
+    function hasReading(metric: string): bool {
+        if (snapshot.uptime === undefined)
+            return true;
+        if (metric === "gpu")
+            return [gpu.usage, gpu.memoryTotal, gpu.temperature].some(value => number(value) >= 0);
+        return metric !== "storage" || drives.length > 0;
     }
     function tone(metric: string): int {
         switch (metric) {
@@ -171,11 +197,8 @@ QtObject {
             return false;
         }
     }
-    function sensor(value, suffix: string, decimals: int): string {
-        return number(value) < 0 ? qsTr("Not reported") : fixed(value, decimals) + suffix;
-    }
     readonly property string uptime: {
-        const seconds = number(_snapshot.uptime);
+        const seconds = number(snapshot.uptime);
         if (seconds < 0)
             return "—";
         const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds % 3600 / 60);

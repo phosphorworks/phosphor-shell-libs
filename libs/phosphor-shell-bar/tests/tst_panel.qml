@@ -34,6 +34,15 @@ TestCase {
         }
     }
 
+    // The media panel sets no width.
+    Component {
+        id: plainFrameComponent
+
+        PanelFrame {
+            title: "Media"
+        }
+    }
+
     // A frame whose body is taller than the cap, so the scroll path is the
     // one under test rather than the plain-growth path.
     Component {
@@ -50,6 +59,11 @@ TestCase {
                 height: implicitHeight
             }
         }
+    }
+
+    function test_a_frame_has_a_width_of_its_own() {
+        const frame = createTemporaryObject(plainFrameComponent, testCase);
+        verify(frame.implicitWidth > 200, "the frame is " + frame.implicitWidth + " wide");
     }
 
     function test_frameTakesItsDeclaredWidth() {

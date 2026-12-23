@@ -1,104 +1,124 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import QtQuick.Controls.Basic as Basic
+import QtQuick.Templates as T
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 
-Item {
+// One cell of the tray grid: the icon of an app and its name. With `more`
+// above 0, the cell stands for that number of other apps.
+T.AbstractButton {
     id: root
-    required property var entry
-    property bool selected: false
-    signal menuRequested(var entry, Item anchor)
-    signal activated
-    implicitHeight: Appearance.compact ? 98 : 110
-    Rectangle {
-        anchors.fill: parent
-        radius: Appearance.radius * 0.6
-        color: root.selected ? Qt.tint(Appearance.card, Qt.alpha(Appearance.accent, 0.13)) : launch.hovered || launch.activeFocus ? Qt.alpha(Appearance.card, 0.65) : "transparent"
-        border.width: root.selected || launch.hovered ? 1 : 0
-        border.color: root.selected ? Qt.alpha(Appearance.accent, 0.45) : Appearance.outline
-        // The state border stays, and keyboard focus is the ring outside it.
-        FocusRing {
-            control: launch
-            controlRadius: parent.radius
+
+    property var entry: ({})
+    property int more: 0
+    property bool attention: !!entry.attention
+    signal contextRequested
+    signal secondaryRequested
+
+    implicitWidth: 92
+    implicitHeight: Math.round(76 * Math.max(1, Appearance.textScale))
+    scale: down ? Design.Metrics.pressScale : 1
+    objectName: more > 0 ? "trayMore" : "trayApp-" + entry.preferenceKey
+    Accessible.name: more > 0 ? qsTr("%1 more apps").arg(more) : TrayModel.title(entry)
+    Accessible.description: more > 0 ? (attention ? qsTr("Needs attention") : "") : TrayModel.status(entry)
+    // A held key presses one time.
+    Keys.onReturnPressed: event => {
+        if (!event.isAutoRepeat)
+            clicked();
+    }
+    Keys.onEnterPressed: event => {
+        if (!event.isAutoRepeat)
+            clicked();
+    }
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Menu || event.key === Qt.Key_F10 && event.modifiers & Qt.ShiftModifier) {
+            root.contextRequested();
+            event.accepted = true;
         }
     }
-    Basic.AbstractButton {
-        id: launch
-        objectName: "trayApp-" + root.entry.preferenceKey
-        anchors.fill: parent
-        Accessible.name: TrayModel.title(root.entry)
-        Accessible.description: TrayModel.status(root.entry)
-        contentItem: Column {
-            topPadding: 15
-            spacing: 10
+
+    Behavior on scale {
+        Design.SnapSpring {
+            epsilon: 0.002
+        }
+    }
+
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: root.contextRequested()
+    }
+    TapHandler {
+        acceptedButtons: Qt.MiddleButton
+        onTapped: root.secondaryRequested()
+    }
+
+    PlainToolTip {
+        shown: root.hovered
+        text: root.more > 0 ? "" : TrayModel.title(root.entry) + "\n" + TrayModel.status(root.entry)
+    }
+
+    contentItem: Item {
+        Item {
+            id: glyph
+
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: Design.Metrics.space12
+            width: Design.Metrics.iconLarge
+            height: width
+
             TrayIcon {
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: 27
-                height: 29
+                anchors.fill: parent
+                visible: root.more === 0
                 entry: root.entry
-                tint: Appearance.text
+                indicator: false
+                tint: Design.Theme.text
             }
-            DetailText {
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                text: TrayModel.title(root.entry)
-                size: 12
-                elide: Text.ElideRight
-                maximumLineCount: 1
-            }
-            DetailText {
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                text: root.entry.attention ? qsTr("Needs attention") : ""
-                color: Appearance.danger
-                size: 8
-                maximumLineCount: 1
-                elide: Text.ElideRight
+            Design.Icon {
+                anchors.fill: parent
+                visible: root.more > 0
+                name: "chevronDown"
+                size: Design.Metrics.iconLarge
+                color: Design.Theme.muted
             }
         }
-        onClicked: {
-            if (root.entry.itemIsMenu)
-                root.menuRequested(root.entry, root);
-            else {
-                const entry = root.entry;
-                const point = root.mapToGlobal(width / 2, height / 2);
-                const win = root.Window.window;
-                root.activated();
-                Qt.callLater(() => TrayModel.primary(entry, point, win));
-            }
+
+        Design.Badge {
+            objectName: "trayBadge"
+            anchors.left: glyph.right
+            anchors.leftMargin: -Design.Metrics.space4
+            anchors.top: glyph.top
+            anchors.topMargin: -Design.Metrics.space2
+            shown: root.attention
         }
-        TapHandler {
-            acceptedButtons: Qt.RightButton
-            onTapped: root.menuRequested(root.entry, root)
+
+        DetailText {
+            anchors.top: glyph.bottom
+            anchors.topMargin: Design.Metrics.space8
+            x: Design.Metrics.space4
+            width: parent.width - Design.Metrics.space8
+            horizontalAlignment: Text.AlignHCenter
+            text: root.more > 0 ? qsTr("%1 more").arg(root.more) : TrayModel.title(root.entry)
+            muted: true
+            size: Design.Metrics.textCaption
+            maximumLineCount: 1
+            wrapMode: Text.NoWrap
+            elide: Text.ElideRight
         }
-        TapHandler {
-            acceptedButtons: Qt.MiddleButton
-            onTapped: TrayModel.secondary(root.entry, root.mapToGlobal(root.width / 2, root.height / 2), root.Window.window)
-        }
-        Keys.onPressed: event => {
-            if (event.key === Qt.Key_Menu || event.key === Qt.Key_F10 && event.modifiers & Qt.ShiftModifier) {
-                root.menuRequested(root.entry, root);
-                event.accepted = true;
-            }
-        }
-        Keys.onReturnPressed: clicked()
-        Keys.onEnterPressed: clicked()
-        Basic.ToolTip.visible: hovered
-        Basic.ToolTip.delay: 700
-        Basic.ToolTip.text: TrayModel.title(root.entry) + "\n" + TrayModel.status(root.entry)
     }
-    TrayButton {
-        anchors.right: parent.right
-        anchors.top: parent.top
-        width: 23
-        height: 22
-        iconName: "view-more-symbolic"
-        label: qsTr("%1 menu").arg(TrayModel.title(root.entry))
-        onClicked: root.menuRequested(root.entry, root)
-    }
-    function focusPrimary(): void {
-        launch.forceActiveFocus();
+
+    background: Rectangle {
+        radius: Design.Metrics.radiusCard
+        color: root.hovered ? Design.Theme.hover : "transparent"
+
+        Behavior on color {
+            Design.Tint {}
+        }
+
+        Design.FocusRing {
+            target: root
+            around: parent.radius
+        }
     }
 }

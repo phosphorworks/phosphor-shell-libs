@@ -20,7 +20,6 @@ Item {
                     "preferenceKey": "notes",
                     "title": "Notes"
                 })
-            selected: true
         }
     }
     Component {
@@ -30,14 +29,6 @@ Item {
             height: implicitHeight
             property int closeCount: 0
             onCloseRequested: closeCount++
-        }
-    }
-    Component {
-        id: drawerComponent
-        TrayDrawer {
-            width: implicitWidth
-            height: implicitHeight
-            entries: TrayModel.presentation.overflowItems
         }
     }
     Component {
@@ -85,10 +76,21 @@ Item {
         // QtTest's 5 s default, so one wait timed out while the fixture worked.
         readonly property int busTimeout: 20000
 
-        function test_aSelectedTileKeepsItsBorderWithFocus() {
+        // The badge shows an app that needs the user. The cell has no text for it.
+        function test_aCellShowsAnAppThatNeedsTheUser() {
             const tile = createTemporaryObject(tileComponent, root);
-            const launch = FocusChecks.itemsUnder(tile, node => node.objectName === "trayApp-notes")[0];
-            FocusChecks.stateKeepsItsBorder(tests, launch, tile.children[0], Qt.alpha(Appearance.accent, 0.45));
+            const badge = control(tile, "trayBadge");
+            verify(!badge.shown);
+            tile.entry = {
+                "preferenceKey": "notes",
+                "title": "Notes",
+                "attention": true
+            };
+            verify(badge.shown);
+            compare(tile.Accessible.description, "Needs attention");
+            tile.more = 4;
+            tile.attention = false;
+            compare(tile.Accessible.name, "4 more apps");
         }
         function initTestCase() {
             root.savedSettings = JSON.parse(JSON.stringify(AppearanceStore.values));
@@ -168,58 +170,101 @@ Item {
             return panel;
         }
 
-        function fitsHorizontally(item, panel) {
-            const point = item.mapToItem(panel, 0, 0);
-            return point.x >= -1 && point.x + item.width <= panel.width + 1;
+        function key(id) {
+            return entry(id).preferenceKey;
         }
 
-        function test_singlePaneKeepsMenusAndSettingsReachable() {
-            const panel = createTemporaryObject(panelComponent, root, {
-                width: 340
-            });
-            verify(!!panel, "Component exists");
-            rendered(panel);
-            const close = control(panel, "trayClose");
-            verify(fitsHorizontally(close, panel));
-            const phone = control(panel, "trayApp-" + entry("kdeconnect").preferenceKey);
+        function tile(panel, id) {
+            return control(panel, "trayApp-" + key(id));
+        }
+
+        // The menu is a page of the same panel, and "back" gives the focus back
+        // to the cell of the app.
+        function test_theMenuIsAPageOfThePanel() {
+            const panel = panelFor();
+            const phone = tile(panel, "kdeconnect");
             mouseClick(phone);
             tryCompare(panel, "hasMenu", true, busTimeout);
-            tryCompare(panel, "singlePane", true, busTimeout);
-            tryCompare(close, "visible", false, busTimeout);
             tryVerify(() => !!findChild(panel, "trayMenuItem-2"), busTimeout);
-            const action = control(panel, "trayMenuItem-2");
-            tryVerify(() => action.visible && fitsHorizontally(action, panel), busTimeout);
-
-            panel.width = 720;
-            tryCompare(panel, "singlePane", false, busTimeout);
-            tryCompare(close, "visible", true, busTimeout);
-            verify(fitsHorizontally(close, panel));
-            panel.width = 340;
-            tryCompare(panel, "singlePane", true, busTimeout);
-            tryCompare(close, "visible", false, busTimeout);
-            action.forceActiveFocus();
-            keyClick(Qt.Key_Escape);
+            menuSettled(panel);
+            verify(!control(panel, "trayScroll").visible, "one page shows");
+            compare(panel.width, panel.implicitWidth);
+            const back = control(panel, "detailBack");
+            verify(back.visible);
+            back.clicked();
             tryCompare(panel, "hasMenu", false, busTimeout);
-            tryCompare(close, "visible", true, busTimeout);
             tryCompare(phone, "activeFocus", true, busTimeout);
+            compare(panel.closeCount, 0);
+            keyClick(Qt.Key_Escape);
+            compare(panel.closeCount, 1);
+        }
 
-            mouseClick(control(panel, "traySettings"));
-            tryCompare(panel, "settingsOpen", true, busTimeout);
-            tryVerify(() => fitsHorizontally(close, panel), busTimeout);
-            // The limit is a maximum, and the page says which apps fill it.
-            const note = control(panel, "trayLimitNote");
-            verify(AppearanceStore.setValue("trayLimit", 2));
-            verify(AppearanceStore.setValue("trayAttention", true));
-            compare(note.text, "This is a maximum. Pinned and automatic apps that need you come first, then the other pinned apps.");
-            verify(AppearanceStore.setValue("trayAttention", false));
-            compare(note.text, "This is a maximum. Only pinned apps show in the bar.");
-            verify(AppearanceStore.setValue("trayLimit", 0));
-            compare(note.text, "No app shows in the bar.");
-            verify(AppearanceStore.setValue("trayAttention", true));
-            verify(AppearanceStore.setValue("trayLimit", 4));
-            const limit = control(panel, "trayLimit");
-            tryVerify(() => limit.visible && fitsHorizontally(limit, panel), busTimeout);
-            tryCompare(panel, "width", 340, busTimeout);
+        // The panel has the grid only: no title, no count and no link.
+        function test_thePanelIsTheGridOnly() {
+            const panel = panelFor();
+            const names = panel.overflowItems.map(item => item.title).sort();
+            const texts = FocusChecks.itemsUnder(panel, node => node.visible && node.font !== undefined && typeof node.text === "string" && node.text !== "" && typeof node.clicked !== "function").map(node => node.text);
+            // An item under a hidden parent is not visible, so this is all of the text.
+            compare(texts.sort(), names);
+            verify(!control(panel, "trayEmpty").visible);
+            seed("empty", 0);
+            tryCompare(control(panel, "trayEmpty"), "visible", true, busTimeout);
+            control(panel, "trayEmpty").clicked();
+            compare(panel.settingsOpen, true);
+        }
+
+        // More apps than the grid shows: the last cell opens the full grid.
+        function test_theLastCellOpensTheFullGrid() {
+            seed("many20", 20);
+            const panel = panelFor();
+            const more = control(panel, "trayMore");
+            verify(more.visible);
+            compare(more.more, 12);
+            compare(FocusChecks.itemsUnder(panel, node => node.visible && String(node.objectName).startsWith("trayApp-")).length, 8);
+            const height = panel.implicitHeight;
+            mouseClick(more);
+            tryVerify(() => panel.implicitHeight > height, busTimeout);
+            verify(!more.visible);
+            compare(FocusChecks.itemsUnder(panel, node => node.visible && String(node.objectName).startsWith("trayApp-")).length, 20);
+        }
+
+        // The menu ends with the switch that puts the app in the bar.
+        function test_theMenuPutsTheAppInTheBar() {
+            const panel = panelFor("nextcloud");
+            const pinned = control(panel, "trayPinned");
+            verify(!pinned.on);
+            pinned.clicked();
+            tryVerify(() => entry("nextcloud").visibility === "pinned", busTimeout);
+            tryCompare(pinned, "on", true, busTimeout);
+            pinned.clicked();
+            tryVerify(() => entry("nextcloud").visibility === "auto", busTimeout);
+            // The page has no page above it, so it has no back button.
+            verify(!control(panel, "detailBack").visible);
+        }
+
+        // An app that sends no menu: the page says it and tries again.
+        function test_aMenuThatDoesNotCome() {
+            const panel = panelFor("steam");
+            const model = control(panel, "trayMenuModel");
+            const failed = control(panel, "trayMenuFailed");
+            verify(!failed.visible);
+            // A submenu that does not come: the rows of the page above go away.
+            const row = control(panel, "trayMenuItem-1");
+            verify(row.visible && model.count > 0);
+            model.loadFailed("test");
+            verify(failed.visible && !row.visible);
+            control(panel, "trayMenuRetry").clicked();
+            tryVerify(() => !failed.visible && model.count > 0, busTimeout);
+            model.service = "";
+            model.path = "";
+            tryCompare(model, "count", 0, busTimeout);
+            model.loadFailed("test");
+            verify(failed.visible);
+            compare(failed.text, "The app did not send its menu.");
+            verify(control(panel, "trayMenuNative").visible);
+            control(panel, "trayMenuRetry").clicked();
+            verify(!failed.visible);
+            tryVerify(() => model.count > 0, busTimeout);
         }
 
         function test_trayPreferenceChangesPreserveTheBoundedBarSource() {
@@ -249,8 +294,6 @@ Item {
             verify(!!panel, "Component exists");
             tryVerify(() => panel.shownItems.length === 1 && panel.overflowItems.length === 7, busTimeout);
             panel.showSettings(true);
-            const settings = control(panel, "traySettingsPage");
-            tryVerify(() => settings.shownItems.length === 1, busTimeout);
             const originalGroups = host.rightGroups;
 
             for (const change of [["trayIcons", "color"], ["trayAttention", true], ["trayLimit", 3]]) {
@@ -268,7 +311,6 @@ Item {
             region.maximumWidth = 160;
             tryCompare(source, "capacity", 3, busTimeout);
             tryVerify(() => panel.shownItems.length === 3 && panel.overflowItems.length === 5, busTimeout);
-            tryVerify(() => settings.shownItems.length === 3, busTimeout);
             // The width that a neighbor counts with is the width with no icon.
             region.maximumWidth = 45;
             tryCompare(source, "capacity", 0, busTimeout);
@@ -279,20 +321,43 @@ Item {
         function test_drawerSettingsAndEmptyState() {
             const panel = panelFor();
             compare(panel.overflowItems.length, 8);
-            mouseClick(control(panel, "traySettings"));
-            tryCompare(panel, "settingsOpen", true, busTimeout);
+            panel.showSettings(true);
+            // The limit is a maximum, and the page says which apps fill it.
+            const note = control(panel, "trayLimitNote");
+            compare(note.text, "This is a maximum. Only pinned apps show in the bar.");
             const attention = control(panel, "trayAttention");
             rendered(attention);
             mouseClick(attention);
             tryVerify(() => Appearance.settings.trayAttention === true, busTimeout);
+            compare(note.text, "This is a maximum. Pinned and automatic apps that need you come first, then the other pinned apps.");
             const limit = control(panel, "trayLimit");
-            limit.forceActiveFocus();
-            keyClick(Qt.Key_End);
-            tryVerify(() => Appearance.settings.trayLimit === 4, busTimeout);
+            limit.forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_Right);
+            tryVerify(() => Appearance.settings.trayLimit === 3, busTimeout);
+            compare(limit.value, 3);
+            AppearanceStore.setValue("trayLimit", 1);
+            compare(limit.value, 1, "the control follows the store after a choice");
+            AppearanceStore.setValue("trayLimit", 0);
+            compare(note.text, "No app shows in the bar.");
+            AppearanceStore.setValue("trayLimit", 1);
             const visibility = control(panel, "trayVisibility-" + entry("nextcloud").preferenceKey);
             visibility.forceActiveFocus();
             keyClick(Qt.Key_Home);
             tryVerify(() => entry("nextcloud").visibility === "pinned", busTimeout);
+            tryVerify(() => {
+                const again = findChild(panel, "trayVisibility-" + entry("nextcloud").preferenceKey);
+                return again !== null && again.activeFocus;
+            }, busTimeout, "the choice keeps the focus");
+            const order = () => [...new Set(TrayModel.items.map(item => item.preferenceKey))];
+            const key = order()[0];
+            const later = control(panel, "trayLater-" + key);
+            later.forceActiveFocus();
+            keyClick(Qt.Key_Space);
+            tryVerify(() => order()[1] === key, busTimeout, "the app moved one place");
+            tryVerify(() => {
+                const again = findChild(panel, "trayLater-" + key);
+                return again !== null && again !== later && again.activeFocus;
+            }, busTimeout, "the next press moves it again");
             panel.showSettings(false);
             tryCompare(panel, "settingsOpen", false, busTimeout);
             tryVerify(() => panel.shownItems.some(item => item.itemId === "nextcloud"), busTimeout);
@@ -387,29 +452,48 @@ Item {
             compare(recorded("activate", "discord").length, 0);
         }
 
-        function test_primaryTileDispatchesActivation() {
+        // An app with no menu for the panel: a press opens the app, and a
+        // request for the menu gets the menu that the app draws.
+        function test_anAppWithNoMenuKeepsItsOwnMenu() {
             const panel = panelFor();
-            const discord = control(panel, "trayApp-" + entry("discord").preferenceKey);
-            mouseClick(discord);
+            const cell = tile(panel, "obs");
+            const bare = Object.assign({}, entry("obs"), {
+                menuPath: "/"
+            });
+            panel.openMenu(bare, cell, true);
+            tryVerify(() => recorded("context-menu", "obs").length === 1, busTimeout);
+            compare(recorded("activate", "obs").length, 0);
+            panel.openMenu(bare, cell, false);
+            tryVerify(() => recorded("activate", "obs").length === 1, busTimeout);
+            compare(recorded("context-menu", "obs").length, 1);
+        }
+
+        // A press on an app opens its menu, and the menu opens the app.
+        function test_theMenuOpensTheApp() {
+            const panel = panelFor();
+            mouseClick(tile(panel, "discord"));
+            tryCompare(panel, "hasMenu", true, busTimeout);
+            compare(recorded("activate", "discord").length, 0);
+            control(panel, "trayOpenApp").clicked();
             tryCompare(panel, "closeCount", 1, busTimeout);
             tryVerify(() => recorded("activate", "discord").length === 1, busTimeout);
             compare(recorded("activate", "discord")[0].menuOnly, false);
-            compare(panel.hasMenu, false);
         }
 
         function test_alwaysHiddenAttentionStaysPrivate() {
-            const nextcloud = entry("nextcloud").preferenceKey;
+            const nextcloud = key("nextcloud");
             TrayModel.setVisibility(nextcloud, "hidden");
-            const drawer = createTemporaryObject(drawerComponent, root);
-            verify(!!drawer, "Component exists");
+            const panel = panelFor();
             const chip = createTemporaryObject(trayChipComponent, root);
             verify(trayFixture.call("SetStatus", ["nextcloud", "NeedsAttention"]));
             tryVerify(() => entry("nextcloud").attention, busTimeout);
             compare(TrayModel.barItems.some(item => item.itemId === "nextcloud"), false);
-            compare(drawer.entries.some(item => item.itemId === "nextcloud"), false);
-            compare(!!drawer.attention, false);
+            compare(panel.overflowItems.some(item => item.itemId === "nextcloud"), false);
             compare(chip.hiddenAttention, false);
-            compare(findChild(drawer, "trayApp-" + nextcloud), null);
+            compare(findChild(panel, "trayApp-" + nextcloud), null);
+            TrayModel.setVisibility(nextcloud, "overflow");
+            tryVerify(() => !!findChild(panel, "trayApp-" + nextcloud), busTimeout);
+            verify(control(tile(panel, "nextcloud"), "trayBadge").shown);
             TrayModel.setVisibility(nextcloud, "auto");
             // BAR-09: the one chip has a mark. The setting gives the app an icon
             // of its own.
@@ -417,20 +501,16 @@ Item {
             compare(TrayModel.barItems.some(item => item.itemId === "nextcloud"), false);
             verify(AppearanceStore.setValue("trayAttention", true));
             tryVerify(() => TrayModel.barItems.some(item => item.itemId === "nextcloud"), busTimeout);
-            tryVerify(() => drawer.attention && drawer.attention.itemId === "nextcloud", busTimeout);
-            verify(chip.hiddenAttention);
-            TrayModel.setVisibility(nextcloud, "hidden");
-            tryVerify(() => !drawer.attention, busTimeout);
-            compare(TrayModel.barItems.some(item => item.itemId === "nextcloud"), false);
         }
 
-        function test_twentyAppsScrollWithinTheDrawer() {
+        function test_twentyAppsScrollWithinThePanel() {
             seed("many20", 20);
             const panel = panelFor();
+            panel.expanded = true;
+            panel.height = 420;
             const scroll = control(panel, "trayScroll");
             compare(panel.overflowItems.length, 20);
             verify(panel.implicitHeight <= panel.maximumHeight);
-            verify(panel.implicitHeight < 800);
             tryVerify(() => scroll.contentHeight > scroll.height, busTimeout);
             const firstButton = control(panel, "trayApp-" + panel.overflowItems[0].preferenceKey);
             mouseWheel(firstButton, firstButton.width / 2, firstButton.height / 2, 0, -240);

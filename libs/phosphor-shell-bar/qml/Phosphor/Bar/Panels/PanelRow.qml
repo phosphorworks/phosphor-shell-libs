@@ -19,6 +19,8 @@ FocusScope {
     property alias selected: row.selected
     property alias busy: row.busy
     property string description: ""
+    // What a screen reader says for `value`, when the row draws less of it.
+    property string spokenValue: value
     property bool radio: false
     property bool checkable: false
     default property alias extra: row.extra
@@ -46,6 +48,6 @@ FocusScope {
         button.Accessible.role = Qt.binding(() => root.radio ? Accessible.RadioButton : root.checkable ? Accessible.CheckBox : Accessible.Button);
         button.Accessible.checkable = Qt.binding(() => root.radio || root.checkable);
         button.Accessible.checked = Qt.binding(() => root.selected);
-        button.Accessible.description = Qt.binding(() => [root.value, root.description].filter(part => part !== "").join(", "));
+        button.Accessible.description = Qt.binding(() => [root.spokenValue, root.description].filter(part => part !== "").join(", "));
     }
 }
