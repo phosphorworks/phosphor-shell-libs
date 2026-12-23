@@ -244,7 +244,7 @@ FocusScope {
                     text: qsTr("Request details")
                     onClicked: root.detailsOpen = !root.detailsOpen
                     KeyNavigation.tab: cancelButton
-                    KeyNavigation.backtab: passwordField.enabled ? (passwordField.revealButton.visible ? passwordField.revealButton : passwordField.field) : submitButton.enabled ? submitButton : cancelButton
+                    KeyNavigation.backtab: passwordField.enabled ? (passwordField.revealButton.visible ? passwordField.revealButton : passwordField.field) : root.firstControl === identityChoice ? identityChoice : submitButton.enabled ? submitButton : cancelButton
                 }
             }
             Rectangle {

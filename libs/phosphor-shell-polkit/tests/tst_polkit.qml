@@ -447,7 +447,14 @@ Item {
             verify(!child(s.item, "polkitField").visible);
             const identity = child(s.item, "polkitIdentity");
             verify(identity.visible && identity.enabled);
+            // The dialog moves the focus to Cancel when a request stops.
+            tryCompare(child(s.item, "polkitCancel"), "activeFocus", true);
             identity.forceActiveFocus();
+            const details = child(s.item, "polkitDetails");
+            keyClick(Qt.Key_Tab);
+            tryCompare(details, "activeFocus", true);
+            keyClick(Qt.Key_Backtab, Qt.ShiftModifier);
+            tryCompare(identity, "activeFocus", true);
             keyClick(Qt.Key_Down);
             tryCompare(s.agent, "identitySelections", [1]);
         }
