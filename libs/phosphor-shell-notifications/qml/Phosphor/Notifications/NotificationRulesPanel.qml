@@ -263,9 +263,8 @@ FocusScope {
             return;
         const appName = String(candidate.app || candidate.appName || appId).trim();
         const icon = String(candidate.icon || "");
-        const tone = String(candidate.tone || "");
         if (rulesModel && typeof rulesModel.addRule === "function") {
-            if (!rulesModel.addRule(appId, appName, false, -1, icon, tone))
+            if (!rulesModel.addRule(appId, appName, false, -1, icon))
                 return;
             filterQuery = "";
             editing = appId;
@@ -283,7 +282,7 @@ FocusScope {
             "appName": appName,
             "appId": appId,
             "icon": icon || "bell",
-            "tone": tone || "blue",
+            "tone": String(candidate.tone || "blue"),
             "suppress": false,
             "timeout": -1
         };

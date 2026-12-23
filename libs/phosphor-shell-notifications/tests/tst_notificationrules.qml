@@ -110,7 +110,7 @@ TestCase {
 
     function test_quick_switch_inline_editor_and_remove() {
         const model = createTemporaryObject(rulesModelComp, testCase);
-        model.addRule("discord", "Discord", false, -1, "chat", "purple");
+        model.addRule("discord", "Discord", false, -1, "chat");
 
         const panel = createTemporaryObject(panelComp, testCase, {
             "rulesModel": model

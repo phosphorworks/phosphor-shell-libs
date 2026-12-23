@@ -18,6 +18,8 @@ FocusScope {
     property bool inDrawer: false
     property bool previews: Appearance.notificationPreviews
     property bool byApp: Appearance.notificationGrouping === "app"
+    // A change of the rules can change the tone of a sender.
+    property int _rulesRevision: 0
     readonly property int total: backend ? backend.count : 0
     readonly property int unread: backend ? backend.unreadCount : 0
     readonly property bool available: backend ? backend.serverActive : false
@@ -54,6 +56,16 @@ FocusScope {
     onByAppChanged: sync()
     onExpandedGroupsChanged: sync()
     onBackendChanged: sync()
+    // The rules know the tone of each app, for this list and for their own page.
+    function _toneOf(payload: var, revision: int): string {
+        return rulesModel ? rulesModel.toneFor(payload) : "";
+    }
+    Connections {
+        target: root.rulesModel
+        function onRulesChanged() {
+            ++root._rulesRevision;
+        }
+    }
     function sync() {
         if (!backend)
             return;
@@ -150,6 +162,7 @@ FocusScope {
                         notification: row.payload
                         backend: root.backend
                         previews: root.previews
+                        tone: root._toneOf(row.payload, root._rulesRevision)
                         width: row.width
                         stackCount: row.payload.groupIds ? row.payload.groupIds.length : 1
                         stackOpen: root.expandedGroups.includes(row.payload.groupKey)

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
+import QtQuick.Controls
 import QtTest
 import Phosphor.Design as Design
 import Phosphor.Notifications
@@ -188,5 +189,129 @@ TestCase {
         verify(!card.replying);
         verify(!findChild(card, "notificationReply").activeFocus);
         compare(findChild(card, "notificationReply").text, "");
+    }
+
+    function listed(over: var, properties: var): Item {
+        return createTemporaryObject(cardComponent, testCase, Object.assign({
+            "arrival": false,
+            "previews": true,
+            "notification": Object.assign(payload(), over)
+        }, properties ?? {}));
+    }
+
+    // The icon of a sender has the tone of the app, and a critical one is red.
+    function test_theIconHasTheToneOfTheSender() {
+        verify(!Qt.colorEqual(Design.Theme.purple, Design.Theme.accent));
+        const icon = card => findChild(card, "notificationIcon").color;
+        verify(Qt.colorEqual(icon(listed({}, {
+            "tone": "purple"
+        })), Design.Theme.purple));
+        verify(Qt.colorEqual(icon(listed({})), Design.Theme.accent));
+        verify(Qt.colorEqual(icon(listed({
+            "urgency": 2
+        }, {
+            "tone": "purple"
+        })), Design.Theme.danger));
+    }
+
+    function test_theTimeIsShort_data() {
+        return [
+            {
+                "tag": "now",
+                "minutes": 0.5,
+                "text": "Now"
+            },
+            {
+                "tag": "one minute",
+                "minutes": 1.5,
+                "text": "1m"
+            },
+            {
+                "tag": "59 minutes",
+                "minutes": 59.5,
+                "text": "59m"
+            },
+            {
+                "tag": "one hour",
+                "minutes": 60.5,
+                "text": "1h"
+            },
+            {
+                "tag": "23 hours",
+                "minutes": 24 * 60 - 0.5,
+                "text": "23h"
+            },
+            {
+                "tag": "one day",
+                "minutes": 24 * 60 + 0.5,
+                "text": "1d"
+            },
+            {
+                "tag": "nine days",
+                "minutes": 9 * 24 * 60 + 0.5,
+                "text": "9d"
+            }
+        ];
+    }
+    function test_theTimeIsShort(data) {
+        const timestamp = new Date(Date.now() - data.minutes * 60000);
+        const card = listed({
+            "timestamp": timestamp
+        });
+        compare(findChild(card, "notificationTime").text, data.text);
+        // The date and the time stay in the tooltip and for a screen reader.
+        const full = timestamp.toLocaleString(Qt.locale(), Locale.ShortFormat);
+        const texts = findChild(card, "notificationTitle").parent;
+        compare(texts.ToolTip.text, full);
+        verify(card.Accessible.description.includes(full));
+    }
+    function test_theTooltipOfTheTimeOpens() {
+        const card = listed({
+            "timestamp": new Date(Date.now() - 3600000)
+        });
+        verify(waitForRendering(card));
+        const title = findChild(card, "notificationTitle");
+        verify(!title.parent.ToolTip.visible);
+        mouseMove(title, 5, 5);
+        tryVerify(() => title.parent.ToolTip.visible);
+        mouseMove(testCase, testCase.width - 1, testCase.height - 1);
+        tryVerify(() => !title.parent.ToolTip.visible);
+    }
+    // The clock of a hidden card stops, so the card reads it when it shows again.
+    function test_theTimeIsRightWhenTheCardShowsAgain() {
+        const card = listed({
+            "timestamp": new Date(Date.now() - 3600000)
+        });
+        card.visible = false;
+        card.now = Date.now() - 3600000;
+        card.visible = true;
+        tryCompare(findChild(card, "notificationTime"), "text", "1h");
+    }
+
+    // In the list, a critical card is as high as each other card, and it opens.
+    function test_aCriticalCardOpensToItsFullText() {
+        const plain = listed({});
+        const card = listed({
+            "urgency": 2
+        });
+        const body = findChild(card, "notificationMessage");
+        tryVerify(() => body.truncated);
+        verify(waitForRendering(card));
+        compare(body.lineCount, 1);
+        compare(card.implicitHeight, plain.implicitHeight);
+        mouseClick(body);
+        verify(card.expanded);
+        tryVerify(() => !body.truncated && body.lineCount > 3);
+        verify(findChild(card, "notificationReplyAction").visible);
+    }
+    function test_aCriticalArrivalShowsMore() {
+        const card = createTemporaryObject(cardComponent, testCase, {
+            "previews": true,
+            "notification": Object.assign(payload(), {
+                "urgency": 2
+            })
+        });
+        tryCompare(findChild(card, "notificationMessage"), "lineCount", 3);
+        verify(findChild(card, "notificationReplyAction").visible);
     }
 }

@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtTest
+import Phosphor.Design as Design
 import Phosphor.Notifications
 
 TestCase {
@@ -325,8 +326,35 @@ TestCase {
         compare(backend.dismissed, []);
     }
 
-    // A critical card shows its buttons at once.
-    function test_a_critical_card_shows_its_buttons() {
+    // The rules know the tone of each app, and a change of the rules reaches the list.
+    function test_a_card_has_the_tone_of_the_rules() {
+        const rules = createTemporaryObject(rulesComp, testCase);
+        const backend = createTemporaryObject(backendComp, testCase, {
+            "count": 1,
+            "rows": [card(1, {
+                    "desktopEntry": "org.example.app",
+                    "appName": "Notes"
+                })]
+        });
+        const center = createTemporaryObject(centerComp, testCase, {
+            "backend": backend,
+            "rulesModel": rules
+        });
+        tryVerify(() => findChild(center, "notificationIcon") !== null);
+        const icon = findChild(center, "notificationIcon");
+        const before = rules.toneFor(backend.rows[0].payload);
+        verify(Qt.colorEqual(icon.color, Design.Theme[before]));
+        // This rule finds the app by its name.
+        verify(rules.addRule("Notes"));
+        const after = rules.toneFor(backend.rows[0].payload);
+        verify(before !== after);
+        verify(Qt.colorEqual(icon.color, Design.Theme[after]));
+        center.rulesModel = null;
+        verify(Qt.colorEqual(icon.color, Design.Theme.accent));
+    }
+
+    // A critical card is closed as each other card. A press shows its buttons.
+    function test_a_critical_card_opens_to_its_buttons() {
         const backend = createTemporaryObject(backendComp, testCase, {
             "count": 1,
             "rows": [card(1, {
@@ -343,6 +371,9 @@ TestCase {
             "backend": backend
         });
         tryVerify(() => findChild(center, "notificationAction") !== null);
-        verify(findChild(center, "notificationAction").visible);
+        verify(waitForRendering(center));
+        verify(!findChild(center, "notificationAction").visible);
+        mouseClick(findChild(center, "notificationTitle"));
+        tryVerify(() => findChild(center, "notificationAction").visible);
     }
 }
