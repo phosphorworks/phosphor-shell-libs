@@ -46,8 +46,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   draw it in its text color.
 - phosphor-service-sni: `DBusMenuModel` has the role `iconIsMask` for the icon of an entry.
 - phosphor-shell-widgets: `PlainToolTip` draws its text as it is, with no markup. The tooltips of quick settings, the
-  system numbers, the tray, the calendar and the notifications use it. A name of a network, a device or an app, and the
-  detail of an event, come from outside.
+  system numbers, the tray, the calendar, the notifications and the workspace map use it. A name of a network, a device,
+  an app or a window, and the detail of an event, come from outside. It fades in and out.
 - phosphor-shell-lock: `LockKeyboard.layoutCode` gives the short code of the active layout, and
   `LockKeyboard.layoutCount` gives the number of layouts.
 - phosphor-shell-bar: `ToastDrawerCard` shows the action buttons of a notification and sends the choice with

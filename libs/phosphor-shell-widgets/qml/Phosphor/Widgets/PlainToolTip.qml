@@ -25,8 +25,34 @@ T.ToolTip {
     visible: shown && text !== ""
     closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutsideParent | T.Popup.CloseOnReleaseOutsideParent
 
+    enter: Transition {
+        NumberAnimation {
+            property: "opacity"
+            from: 0
+            to: 1
+            duration: Design.Motion.fadeFast
+        }
+    }
+    exit: Transition {
+        NumberAnimation {
+            property: "opacity"
+            to: 0
+            duration: Design.Motion.fadeFast
+        }
+    }
+
     contentItem: Text {
-        text: root.text
+        id: label
+
+        // The text goes away with the tooltip, for example with a network. The
+        // last one stays while the tooltip fades.
+        Binding {
+            target: label
+            property: "text"
+            value: root.text
+            when: root.text !== ""
+            restoreMode: Binding.RestoreNone
+        }
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
         color: Design.Theme.text
