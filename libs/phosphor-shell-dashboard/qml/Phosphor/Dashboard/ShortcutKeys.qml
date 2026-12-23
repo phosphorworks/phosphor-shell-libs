@@ -14,12 +14,17 @@ Item {
     implicitWidth: naturalWidth
     implicitHeight: chords.implicitHeight
     Accessible.ignored: true
+    // The widths are whole numbers, and the keys use the same ones, so the last key ends at the edge and none wraps.
+    function keyWidth(part) {
+        return Math.max(22, Math.ceil(metrics.advanceWidth(part)) + 14);
+    }
+    readonly property real orWidth: metrics.font.pixelSize > 0 ? Math.ceil(metrics.advanceWidth(qsTr("or"))) + 4 : 0
     function chordWidth(parts, index) {
         // advanceWidth() alone does not subscribe a binding to font changes.
         // Keep both chord and total widths in step with live text scaling.
         if (metrics.font.pixelSize <= 0)
             return 0;
-        return parts.reduce((sum, part) => sum + Math.max(22, metrics.advanceWidth(part) + 14) + Design.Metrics.space4, index ? metrics.advanceWidth(qsTr("or")) + 7 : 0);
+        return parts.reduce((sum, part) => sum + root.keyWidth(part) + Design.Metrics.space4, index ? root.orWidth + Design.Metrics.space4 : 0) - Design.Metrics.space4;
     }
     FontMetrics {
         id: metrics
@@ -41,7 +46,7 @@ Item {
                 spacing: Design.Metrics.space4
                 ShortcutText {
                     visible: chord.index > 0
-                    width: visible ? implicitWidth + 4 : 0
+                    width: visible ? root.orWidth : 0
                     height: root.keyHeight
                     verticalAlignment: Text.AlignVCenter
                     text: qsTr("or")
@@ -51,8 +56,9 @@ Item {
                 Repeater {
                     model: chord.modelData
                     delegate: Rectangle {
+                        objectName: "shortcutKey"
                         required property string modelData
-                        width: Math.min(chord.width, Math.max(22, keyLabel.implicitWidth + 14))
+                        width: Math.min(chord.width, root.keyWidth(modelData))
                         height: root.keyHeight
                         radius: Design.Metrics.radiusInner
                         color: Design.Theme.track

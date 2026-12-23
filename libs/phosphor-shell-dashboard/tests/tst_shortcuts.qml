@@ -285,6 +285,12 @@ Item {
             const place = id => child(sheet, "shortcutSummary:" + ids[id]).mapToItem(card, 0, 0);
             compare(place(4).x, place(0).x, "one column");
             verify(place(4).y > place(0).y);
+            // The last key ends at the end of the row, and the keys are on one line.
+            const keys = FocusChecks.itemsUnder(child(sheet, "shortcutSummary:" + ids[0]), node => node.objectName === "shortcutKey");
+            compare(keys.length, 2);
+            const summary = child(sheet, "shortcutSummary:" + ids[0]);
+            compare(keys[1].mapToItem(summary, keys[1].width, 0).x, summary.width);
+            compare(keys[1].mapToItem(summary, 0, 0).y, keys[0].mapToItem(summary, 0, 0).y);
             // A line is between two rows, and no line is above the first one.
             const image = grabImage(card);
             const pixel = (id, y) => image.pixel(card.width / 2, Math.round(place(id).y) + y);
