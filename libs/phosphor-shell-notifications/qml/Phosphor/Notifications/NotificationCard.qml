@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Window
 import QtQuick.Layouts
 import Phosphor.Design as Design
@@ -180,9 +179,11 @@ FocusScope {
                 spacing: 0
                 // The buttons take the place of the time under the pointer, so
                 // the text has the tooltip.
-                ToolTip.text: root.fullTime
-                ToolTip.visible: textHover.hovered && root.fullTime !== ""
-                ToolTip.delay: 700
+                PlainToolTip {
+                    objectName: "notificationTimeTip"
+                    shown: textHover.hovered
+                    text: root.fullTime
+                }
                 HoverHandler {
                     id: textHover
                     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad | PointerDevice.Stylus

@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import QtQuick.Controls
 import QtTest
 import Phosphor.Design as Design
 import Phosphor.Notifications
@@ -281,8 +280,7 @@ TestCase {
         compare(findChild(card, "notificationTime").text, data.text);
         // The date and the time stay in the tooltip and for a screen reader.
         const full = timestamp.toLocaleString(Qt.locale(), Locale.ShortFormat);
-        const texts = findChild(card, "notificationTitle").parent;
-        compare(texts.ToolTip.text, full);
+        compare(findChild(card, "notificationTimeTip").text, full);
         verify(card.Accessible.description.includes(full));
     }
     function test_theTooltipOfTheTimeOpens() {
@@ -291,11 +289,13 @@ TestCase {
         });
         verify(waitForRendering(card));
         const title = findChild(card, "notificationTitle");
-        verify(!title.parent.ToolTip.visible);
+        const tip = findChild(card, "notificationTimeTip");
+        verify(!tip.visible);
         mouseMove(title, 5, 5);
-        tryVerify(() => title.parent.ToolTip.visible);
+        tryVerify(() => tip.visible);
+        compare(tip.contentItem.font.weight, Design.Metrics.weightBody);
         mouseMove(testCase, testCase.width - 1, testCase.height - 1);
-        tryVerify(() => !title.parent.ToolTip.visible);
+        tryVerify(() => !tip.visible);
     }
     // The clock of a hidden card stops, so the card reads it when it shows again.
     function test_theTimeIsRightWhenTheCardShowsAgain() {

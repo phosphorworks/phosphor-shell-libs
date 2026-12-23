@@ -154,6 +154,35 @@ TestCase {
         verify(!center.unreadOnly);
     }
 
+    function test_the_small_controls_have_a_tooltip_data() {
+        return ["notificationDnd", "notificationRulesButton", "notificationUnreadFilter", "notificationMarkAllRead"].map(name => ({
+                    "tag": name
+                }));
+    }
+    function test_the_small_controls_have_a_tooltip(data) {
+        const center = createTemporaryObject(centerComp, testCase, {
+            "backend": createTemporaryObject(backendComp, testCase, {
+                "count": 1,
+                "unreadCount": 1,
+                "rows": [card(1)]
+            }),
+            "rulesModel": createTemporaryObject(rulesComp, testCase)
+        });
+        waitForRendering(center);
+        const button = findChild(center, data.tag);
+        verify(button.visible);
+        const tip = findChild(button, "notificationButtonTip");
+        verify(!tip.visible);
+        // The offscreen platform has no hover effects by default.
+        button.hoverEnabled = true;
+        mouseMove(button, button.width / 2, button.height / 2);
+        tryVerify(() => tip.visible);
+        compare(tip.text, button.text);
+        compare(tip.contentItem.font.weight, Design.Metrics.weightBody);
+        mouseMove(testCase, testCase.width - 1, testCase.height - 1);
+        tryVerify(() => !tip.visible);
+    }
+
     // The cards of one app are a stack. A press opens it, and the dismiss
     // button of a closed stack clears each of its cards.
     function test_a_press_opens_a_stack() {
