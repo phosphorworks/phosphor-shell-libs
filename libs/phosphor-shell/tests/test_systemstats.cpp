@@ -4,13 +4,18 @@
 #include <PhosphorShell/SystemStatsReader.h>
 #include <QDir>
 #include <QFile>
+#include <QScopeGuard>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QThread>
+#include <algorithm>
+#include <atomic>
 #include <fcntl.h>
 #include <limits>
+#include <memory>
 #include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
@@ -27,6 +32,7 @@ private Q_SLOTS:
     void gpuAvailability();
     void readsChunkedShortReadProcFile();
     void sharedSamplingAndPause();
+    void destroyWhileASampleHangs();
 };
 namespace {
 void write(const QString& root, const QString& path, const QByteArray& contents)
@@ -36,6 +42,16 @@ void write(const QString& root, const QString& path, const QByteArray& contents)
     QFile f(target);
     QVERIFY(f.open(QIODevice::WriteOnly));
     QCOMPARE(f.write(contents), contents.size());
+}
+// QThread gives the kernel the first 15 characters of its object name.
+bool hasCollectorThread()
+{
+    const QDir tasks(QStringLiteral("/proc/self/task"));
+    const auto ids = tasks.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    return std::any_of(ids.cbegin(), ids.cend(), [&tasks](const QString& id) {
+        QFile comm(tasks.filePath(id + QStringLiteral("/comm")));
+        return comm.open(QIODevice::ReadOnly) && comm.readAll().startsWith("SystemStatsColl");
+    });
 }
 }
 void TestSystemStats::memoryBreakdown()
@@ -229,6 +245,53 @@ void TestSystemStats::sharedSamplingAndPause()
         QVERIFY(service.active());
     }
     QVERIFY(!service.active());
+}
+void TestSystemStats::destroyWhileASampleHangs()
+{
+    QTemporaryDir dir;
+    const QString proc = dir.path() + QStringLiteral("/proc");
+    QVERIFY(QDir().mkpath(proc));
+    // The open of a FIFO hangs until something writes to it.
+    const QByteArray fifo = QFile::encodeName(proc + QStringLiteral("/stat"));
+    QCOMPARE(::mkfifo(fifo.constData(), 0600), 0);
+
+    // A service that waits for the sample fails the test and does not hang it:
+    // this writer ends the hang after 5 seconds, or when the test is done. The
+    // open for writing succeeds only while the sample hangs in its open.
+    std::atomic_bool hangs = false;
+    std::atomic_bool done = false;
+    std::thread writer([&] {
+        int fd = -1;
+        while (!done && (fd = ::open(fifo.constData(), O_WRONLY | O_NONBLOCK)) < 0)
+            QThread::msleep(5);
+        // The write end is open and empty, so the read of the sample hangs now.
+        hangs = fd >= 0;
+        QElapsedTimer timer;
+        timer.start();
+        while (!done && timer.elapsed() < 5000)
+            QThread::msleep(5);
+        if (fd >= 0)
+            ::close(fd);
+    });
+    const auto join = qScopeGuard([&] {
+        done = true;
+        writer.join();
+    });
+
+    auto service = std::make_unique<SystemStats>(proc, dir.path() + QStringLiteral("/sys"));
+    QObject consumer;
+    service->watch(&consumer, true);
+    QTRY_VERIFY(hangs);
+    QElapsedTimer timer;
+    timer.start();
+    service.reset();
+    QVERIFY2(timer.elapsed() < 2500, "the service waited for the end of the sample");
+    // The thread stays until its sample ends, and then goes away.
+    QVERIFY(hasCollectorThread());
+    done = true;
+    QTRY_VERIFY(!hasCollectorThread());
+    // Lets this thread delete the QThread object.
+    QTest::qWait(1);
 }
 QTEST_GUILESS_MAIN(TestSystemStats)
 #include "test_systemstats.moc"
