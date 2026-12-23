@@ -325,8 +325,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-theme: a light library palette with few colors gets a desktop and a track darker than its field
   (`surface_dim` and `surface_variant` are 14% and 20% toward the text). Before, the desktop was lighter than the
   window.
-- phosphor-popout, phosphor-shell-widgets: in the light mode a pane of `PaneHost` and a `PhosphorCard` show the window
-  ground, as in the dark mode. Before, they showed the color of a field.
 - phosphor-theme: the brand fallbacks of `Appearance.qml` for the light danger, success and warning are the new values
   of the light Phosphor palette.
 - phosphor-shell-control-center: the quick settings (focus, night light and the others) stand on the card, as the
@@ -356,8 +354,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   ground (`PlacementMiniature.ground`) and then 2 px of the focus inside the cell. On a window map it is the ring
   outside the card (`WindowMapCard.cursor`). `WindowMapCard.ringRoom` insets the card in its list cell, so a list
   that clips shows the whole ring. A selection that is not the cursor takes the text role. An urgent cell
-  pulses in `Appearance.danger` after 1 px of the ground, because a hue can be the danger color. The slider has no
-  focus halo.
+  pulses in `Appearance.danger` after 1 px of the ground, because a hue can be the danger color.
 - phosphor-shell-lock: the password field shows the accent while a check runs without keyboard focus. The focus color
   shows only keyboard focus.
 - phosphor-shell-picker: a cache that the app writes in the background no longer ends a wallpaper choice or an
@@ -373,6 +370,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
+- **Breaking:** phosphor-shell-widgets: the unused QML components `PhosphorSlider`, `PhosphorTextField` and
+  `PhosphorCard`. Use `BigSlider`, `InputField` and `Surface` of Phosphor.Design. For the ground of a shell surface, use
+  `ShellSurface`.
+- **Breaking:** phosphor-shell-bar: the unused QML components `BarIconButton`, `StatusIcon` and `TrayButton`. Use
+  `BarChip` of Phosphor.Design for a chip of the bar and `Icon` of Phosphor.Design for a glyph of the design. Use
+  `ShellIcon` of Phosphor.Widgets for an icon of the icon theme, and `ShellButton` for a flat button.
+- **Breaking:** phosphor-popout: the unused QML component `PaneHost`, the root item of a pane that a placement engine
+  puts on the desktop. Use `PopoutHost`.
+- **Breaking:** phosphor-shell-dashboard: the unused script `ChordLayout.js`. `Cheatsheet` shows the shortcuts in
+  groups, and `ShortcutReferenceModel` sorts and filters them.
+- **Breaking:** phosphor-theme: the unused class `AppearanceWatcher`. `AppearanceStore::effectiveValues()` reads the
+  saved appearance or its live preview from a file. It reads once, so the caller watches the file.
+- phosphor-shell-widgets: the unused picture `phosphor-mark-512.png`. `PhosphorMark` draws the mark from its SVG files.
 - **Breaking:** phosphor-theme: `FontFaces`. `Metrics` of `Phosphor.Design` chooses the fonts, and
   `<PhosphorDesign/Fonts.h>` gives the same choice to C++ code.
 - **Breaking:** phosphor-theme, phosphor-shell-bar: the setting `presentation` and `Appearance.stage`. The design has one
@@ -412,7 +422,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - The shortcut list has no drop shadow, as in the design. In the light mode, the shadow was a pale glow on a dark window.
 - phosphor-shell-bar: the placement box of the window map is as wide as its text. A wide font of the user cut
   "Scrolling".
-- The percentage of the battery in the bar, the texts of `PhosphorButton` and `PhosphorTextField`, and the text of the
+- The percentage of the battery in the bar, the text of `PhosphorButton`, and the text of the
   launcher with no open windows use the selected interface font. Before, they used the font of the system.
 - The pictures of the Appearance window, the open picture of a notification, the cover of `MediaCard` and the live
   previews of the window map and the overview have the full corner radius with a smooth edge. Before, the mask filled

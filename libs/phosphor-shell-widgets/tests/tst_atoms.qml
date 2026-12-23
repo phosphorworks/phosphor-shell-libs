@@ -2,15 +2,14 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Smoke + contract tests for the Phosphor.Widgets atoms. These pin each
 // atom's default property surface and the small amount of pure logic the
-// atoms carry (slider ratio clamping, elevation level clamping), so a
-// renamed property or a broken default fails the build rather than
-// surfacing as a silent UI bug. Visual behavior (hover tint, ripple
-// sweep, retinting) is exercised by the kitchen-sink demo, not here.
+// atoms carry (keyboard activation, the ripple sweep), so a renamed
+// property or a broken default fails the build rather than surfacing as
+// a silent UI bug. Visual behavior (hover tint, ripple sweep, retinting)
+// is exercised by the kitchen-sink demo, not here.
 
 import QtQuick
 import QtTest
 import Phosphor.Widgets
-import Phosphor.Theme
 
 TestCase {
     id: testCase
@@ -30,24 +29,6 @@ TestCase {
         id: buttonComp
 
         PhosphorButton {}
-    }
-
-    Component {
-        id: cardComp
-
-        PhosphorCard {}
-    }
-
-    Component {
-        id: sliderComp
-
-        PhosphorSlider {}
-    }
-
-    Component {
-        id: textFieldComp
-
-        PhosphorTextField {}
     }
 
     Component {
@@ -75,58 +56,6 @@ TestCase {
         verify(b.activeFocus, "button takes keyboard focus");
         keyClick(Qt.Key_Space);
         compare(spy.count, 1, "clicked actually fires on activation");
-    }
-
-    function test_card_defaults() {
-        const c = createTemporaryObject(cardComp, testCase);
-        verify(c, "PhosphorCard instantiates");
-        compare(c.elevation, 1, "default elevation 1");
-        compare(c.radius, Appearance.radius, "default radius is the container radius");
-        compare(c.padding, 16, "default padding 16");
-    }
-
-    // A card without a tint has the window ground of the shell: in the dark
-    // mode one role lighter than surface_container, as the grounds of the
-    // shell are.
-    function test_card_ground_is_the_window_ground() {
-        const c = createTemporaryObject(cardComp, testCase, {
-            "elevation": 0
-        });
-        verify(c);
-        compare(Qt.colorEqual(c._tintedSurface, Appearance.light ? Theme.surface_container : Theme.surface_container_high), true);
-        if (!Appearance.light)
-            compare(Qt.colorEqual(c._tintedSurface, Appearance.surface), true, "the window ground of the shell");
-    }
-
-    function test_slider_ratio_clamps() {
-        const s = createTemporaryObject(sliderComp, testCase, {
-            "from": 0,
-            "to": 10,
-            "width": 120
-        });
-        verify(s, "PhosphorSlider instantiates");
-        s.value = 5;
-        compare(s._ratio, 0.5, "midpoint maps to 0.5");
-        s.value = 20;
-        compare(s._ratio, 1, "over-range value clamps the ratio to 1");
-        s.value = -5;
-        compare(s._ratio, 0, "under-range value clamps the ratio to 0");
-    }
-
-    function test_slider_zero_range_is_safe() {
-        const s = createTemporaryObject(sliderComp, testCase, {
-            "from": 5,
-            "to": 5
-        });
-        compare(s._ratio, 0, "from == to collapses ratio to 0, not NaN");
-    }
-
-    function test_textfield_text_alias() {
-        const t = createTemporaryObject(textFieldComp, testCase);
-        verify(t, "PhosphorTextField instantiates");
-        compare(t.text, "", "default text empty");
-        t.text = "hello";
-        compare(t.text, "hello", "text alias round-trips");
     }
 
     function test_ripple_defaults() {
@@ -180,75 +109,9 @@ TestCase {
         compare(b.activeFocusOnTab, false, "a disabled button is not Tab-focusable");
     }
 
-    function test_slider_arrow_keys_request_a_new_value() {
-        const s = createTemporaryObject(sliderComp, testCase, {
-            "from": 0,
-            "to": 100,
-            "value": 50,
-            "width": 200
-        });
-        const spy = createTemporaryObject(signalSpyComp, testCase, {
-            "target": s,
-            "signalName": "moved"
-        });
-        s.forceActiveFocus();
-        verify(s.activeFocus, "slider takes keyboard focus");
-        compare(s._step, 5, "default step is a twentieth of the range");
-
-        keyClick(Qt.Key_Right);
-        compare(spy.count, 1, "moved emitted on the arrow nudge");
-        compare(spy.signalArguments[0][0], 55, "Right arrow requests one step up");
-        compare(s.value, 50, "value is unchanged until the host answers");
-
-        // The host answers, the way a service echo would.
-        s.value = 55;
-        keyClick(Qt.Key_Left);
-        compare(spy.signalArguments[1][0], 50, "Left arrow requests one step down");
-        keyClick(Qt.Key_Home);
-        compare(spy.signalArguments[2][0], 0, "Home requests from");
-        keyClick(Qt.Key_End);
-        compare(spy.signalArguments[3][0], 100, "End requests to");
-    }
-
-    // The binding this component exists to protect. A host binds `value` to a
-    // service echo; after any interaction that binding must still be live, or
-    // a change made elsewhere stops moving the handle.
-    function test_slider_value_binding_survives_interaction() {
-        const holder = createTemporaryObject(sliderBindingHolderComp, testCase);
-        const s = holder.slider;
-        s.forceActiveFocus();
-
-        compare(s.value, 30, "starts at the bound value");
-        keyClick(Qt.Key_Right);
-        // The service moves on its own, as it would after a media key or
-        // another client's change.
-        holder.serviceValue = 80;
-        compare(s.value, 80, "the handle still follows the service after a key press");
-    }
-
     Component {
         id: signalSpyComp
 
         SignalSpy {}
-    }
-
-    // A host in miniature: a slider whose `value` is BOUND to a separate
-    // property standing in for the service's echo.
-    Component {
-        id: sliderBindingHolderComp
-
-        Item {
-            property real serviceValue: 30
-            property alias slider: inner
-
-            PhosphorSlider {
-                id: inner
-
-                from: 0
-                to: 100
-                width: 200
-                value: parent.serviceValue
-            }
-        }
     }
 }

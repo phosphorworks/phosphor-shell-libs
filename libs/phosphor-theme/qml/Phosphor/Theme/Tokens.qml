@@ -46,8 +46,8 @@ QtObject {
     // on shell chrome. Both halves of the M3 elevation system live here so
     // a retune touches one place: y/blur/opacity describe the drop shadow a
     // settings-page host may render, and tint is the surface-tint overlay
-    // opacity (applied by PhosphorCard over the base container color). M3
-    // levels 0 through 5.
+    // opacity that a host applies over the base container color. M3 levels
+    // 0 through 5.
     readonly property var elevation_0: ({
             "y": 0,
             "blur": 0,

@@ -70,13 +70,10 @@ set(_phosphor_dashboard_qml_files
     qml/Phosphor/Dashboard/ShortcutGroup.qml
     qml/Phosphor/Dashboard/ShortcutSidebar.qml
 )
-set(_phosphor_dashboard_js_files
-    qml/Phosphor/Dashboard/ChordLayout.js
-)
 
 # Pin each file's resource alias to its basename so import resolution does
 # not see a doubled path segment. Same pattern as the sibling libs.
-foreach(_qml_file IN LISTS _phosphor_dashboard_qml_files _phosphor_dashboard_js_files)
+foreach(_qml_file IN LISTS _phosphor_dashboard_qml_files)
     get_filename_component(_qml_basename ${_qml_file} NAME)
     set_source_files_properties(${_qml_file}
         PROPERTIES
@@ -117,7 +114,7 @@ qt_add_qml_module(PhosphorShellDashboardQml
         src/shortcutreferencestore.cpp
         src/shortcutreferencemodel.h
         src/shortcutreferencemodel.cpp
-    QML_FILES ${_phosphor_dashboard_qml_files} ${_phosphor_dashboard_js_files}
+    QML_FILES ${_phosphor_dashboard_qml_files}
     OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/Phosphor/Dashboard
 )
 
