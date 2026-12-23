@@ -68,3 +68,6 @@ target_link_libraries(test_pickerwallpaper PRIVATE Qt6::Qml Qt6::Quick PhosphorS
 phosphorshellpicker_add_test(test_picker_benchmark)
 target_link_libraries(test_picker_benchmark PRIVATE PhosphorPaths::PhosphorPaths)
 phosphorshellpicker_add_test(test_pickercore)
+# The corners of a picture. The check needs a GPU API, so it skips offscreen.
+phosphorshellpicker_add_test(test_lookimage)
+target_link_libraries(test_lookimage PRIVATE Qt6::Qml Qt6::Quick)
