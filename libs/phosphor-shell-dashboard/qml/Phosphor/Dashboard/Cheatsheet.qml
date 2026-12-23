@@ -244,11 +244,12 @@ FocusScope {
                 Layout.topMargin: sheet.shortScreen ? 14 : sheet.inset
                 spacing: Design.Metrics.space8
                 Rectangle {
+                    objectName: "shortcutSearchGround"
                     Layout.fillWidth: true
                     implicitHeight: Math.max(Design.Metrics.fieldHeight, search.implicitHeight + 8)
                     color: Design.Theme.field
-                    border.width: search.activeFocus ? 2 : 0
-                    border.color: Design.Theme.accent
+                    border.width: search.activeFocus ? 1.5 : 0
+                    border.color: Design.Theme.focus
                     radius: Design.Metrics.radiusControl + 2
                     RowLayout {
                         anchors.fill: parent
@@ -311,15 +312,12 @@ FocusScope {
                     text: qsTr("Assigned only")
                     checked: root.assignedOnly
                     onToggled: root.assignedOnly = checked
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: 10 * Appearance.textScale
-                    palette.windowText: Appearance.muted
-                    palette.highlight: Design.Theme.accent
+                    spacing: Design.Metrics.space8
                     implicitHeight: Math.max(30, contentItem.implicitHeight + 8)
                     indicator: Rectangle {
                         x: assigned.leftPadding
                         y: (assigned.height - height) / 2
-                        implicitWidth: 13 * Appearance.textScale
+                        implicitWidth: 18 * Appearance.textScale
                         implicitHeight: implicitWidth
                         radius: 4
                         color: assigned.checked ? Design.Theme.accent : Design.Theme.field
@@ -327,18 +325,18 @@ FocusScope {
                             controlRadius: parent.radius
                             control: assigned
                         }
-                        ShellIcon {
-                            anchors.fill: parent
-                            anchors.margins: 1
-                            source: "checkmark"
+                        Design.Icon {
+                            anchors.centerIn: parent
+                            name: "check"
+                            size: Design.Metrics.iconSmall * Appearance.textScale
                             color: Design.Theme.ink
                             visible: assigned.checked
                         }
                     }
                     contentItem: ShortcutText {
                         leftPadding: assigned.indicator.width + assigned.spacing
+                        objectName: "shortcutAssignedText"
                         text: assigned.text
-                        size: 10
                         muted: true
                         verticalAlignment: Text.AlignVCenter
                     }

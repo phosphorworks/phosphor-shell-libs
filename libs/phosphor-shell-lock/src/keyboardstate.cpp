@@ -5,9 +5,92 @@
 
 #include <xkbcommon/xkbcommon.h>
 
+#include <algorithm>
+#include <charconv>
 #include <cstddef>
+#include <system_error>
 
 namespace PhosphorShellLock {
+namespace {
+
+// The code of each layout, from the name of the symbols section. xkbcommon
+// writes the layouts of the user into it: "pc_us(dvorak)_de_2_inet(evdev)" is
+// "US" and "DE". A number after a part is the number of its layout, and the
+// part without a number is the first layout. The other parts, such as
+// "inet(evdev)", have parentheses. xkbcommon writes a "+" and a ":" as an "_",
+// so the file name "nec_vndr/jp" has the same look as two parts. A name that is
+// not clear gives empty codes, because a wrong code is worse than the name.
+std::vector<QString> layoutCodes(std::string_view keymap, std::size_t count)
+{
+    const std::vector<QString> none(count);
+    constexpr std::string_view kSection = "xkb_symbols \"";
+    const std::size_t start = keymap.find(kSection);
+    if (start == std::string_view::npos) {
+        return none;
+    }
+    std::string_view name = keymap.substr(start + kSection.size());
+    name = name.substr(0, name.find('"'));
+
+    // A variant or an option is in parentheses and can contain an "_".
+    std::vector<std::string_view> parts;
+    int depth = 0;
+    std::size_t from = 0;
+    for (std::size_t i = 0; i <= name.size(); ++i) {
+        const char c = i < name.size() ? name[i] : '_';
+        if (c == '(') {
+            ++depth;
+        } else if (c == ')') {
+            --depth;
+        } else if (i == name.size() || (depth == 0 && (c == '_' || c == '+' || c == ':'))) {
+            parts.push_back(name.substr(from, i - from));
+            from = i + 1;
+        }
+    }
+    if (parts.size() < 2 || parts.front() != "pc") {
+        return none;
+    }
+
+    // The number of a layout, or 0 when the part is not a number.
+    const auto layoutNumber = [&parts](std::size_t part) {
+        std::size_t number = 0;
+        if (part < parts.size()) {
+            const std::string_view text = parts[part];
+            const auto [last, error] = std::from_chars(text.data(), text.data() + text.size(), number);
+            if (error != std::errc{} || last != text.data() + text.size()) {
+                return std::size_t{0};
+            }
+        }
+        return number;
+    };
+    std::vector<QString> codes(count);
+    for (std::size_t part = 1; part < parts.size(); ++part) {
+        const std::size_t number = layoutNumber(part + 1);
+        const std::size_t variant = parts[part].find('(');
+        if (number == 0 && part > 1 && variant == std::string_view::npos) {
+            return none;
+        }
+        const std::size_t layout = number == 0 ? 1 : number;
+        if (layout <= codes.size() && codes[layout - 1].isEmpty()) {
+            const std::string_view code = parts[part].substr(0, variant);
+            codes[layout - 1] = QString::fromUtf8(code.data(), static_cast<qsizetype>(code.size())).toUpper();
+        }
+        if (number != 0) {
+            ++part;
+        }
+    }
+
+    // Two variants of one layout, such as US and US with Dvorak, have the same
+    // code. Only their names tell them apart.
+    const std::vector<QString> all = codes;
+    for (QString& code : codes) {
+        if (std::count(all.begin(), all.end(), code) > 1) {
+            code.clear();
+        }
+    }
+    return codes;
+}
+
+} // namespace
 
 void KeyboardState::ContextDeleter::operator()(xkb_context* context) const noexcept
 {
@@ -38,6 +121,7 @@ void KeyboardState::clearState() noexcept
     m_state.reset();
     m_keymap.reset();
     m_layoutNames.clear();
+    m_layoutCodes.clear();
     m_capsModIndex = kInvalidIndex;
     m_activeLayout = kInvalidIndex;
     m_capsLock = false;
@@ -83,6 +167,7 @@ bool KeyboardState::setKeymap(std::string_view text)
         const char* name = xkb_keymap_layout_get_name(m_keymap.get(), i);
         m_layoutNames.push_back(name ? QString::fromUtf8(name) : QString{});
     }
+    m_layoutCodes = layoutCodes(text, numLayouts);
 
     refreshHotState();
     return true;
@@ -109,6 +194,20 @@ const QString& KeyboardState::layoutName() const noexcept
     }
     static const QString kEmpty;
     return kEmpty;
+}
+
+const QString& KeyboardState::layoutCode() const noexcept
+{
+    if (m_activeLayout < m_layoutCodes.size()) {
+        return m_layoutCodes[m_activeLayout];
+    }
+    static const QString kEmpty;
+    return kEmpty;
+}
+
+int KeyboardState::layoutCount() const noexcept
+{
+    return static_cast<int>(m_layoutNames.size());
 }
 
 } // namespace PhosphorShellLock

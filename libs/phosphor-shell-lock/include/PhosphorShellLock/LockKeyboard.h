@@ -27,6 +27,8 @@ class LockKeyboard : public QObject
     Q_OBJECT
     QML_ELEMENT
     Q_PROPERTY(QString layoutName READ layoutName NOTIFY layoutChanged)
+    Q_PROPERTY(QString layoutCode READ layoutCode NOTIFY layoutChanged)
+    Q_PROPERTY(int layoutCount READ layoutCount NOTIFY layoutChanged)
     Q_PROPERTY(bool capsLock READ capsLock NOTIFY capsLockChanged)
 
 public:
@@ -41,6 +43,10 @@ public:
     // The active layout's name from the keymap, such as "English (US)".
     // Empty until a keymap arrives.
     [[nodiscard]] QString layoutName() const;
+    // Its short code, such as "US". Empty when the keymap does not tell it.
+    [[nodiscard]] QString layoutCode() const;
+    // How many layouts the user can switch between. 0 until a keymap arrives.
+    [[nodiscard]] int layoutCount() const;
     [[nodiscard]] bool capsLock() const;
 
 Q_SIGNALS:
@@ -56,6 +62,8 @@ private:
     wl_keyboard* m_keyboard = nullptr;
     std::unique_ptr<KeyboardState> m_state;
     QString m_layoutName;
+    QString m_layoutCode;
+    int m_layoutCount = 0;
     bool m_capsLock = false;
 };
 }

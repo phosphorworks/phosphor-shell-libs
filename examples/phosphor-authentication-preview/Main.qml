@@ -64,6 +64,8 @@ Window {
         id: keyboardState
         property bool capsLock: false
         property string layoutName: "English (US)"
+        property string layoutCode: ""
+        property int layoutCount: 2
     }
 
     PolkitSurface {

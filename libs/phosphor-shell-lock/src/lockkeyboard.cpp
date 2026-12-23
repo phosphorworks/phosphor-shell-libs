@@ -120,6 +120,16 @@ QString LockKeyboard::layoutName() const
     return m_layoutName;
 }
 
+QString LockKeyboard::layoutCode() const
+{
+    return m_layoutCode;
+}
+
+int LockKeyboard::layoutCount() const
+{
+    return m_layoutCount;
+}
+
 bool LockKeyboard::capsLock() const
 {
     return m_capsLock;
@@ -128,8 +138,10 @@ bool LockKeyboard::capsLock() const
 void LockKeyboard::publish()
 {
     const QString& layoutName = m_state->layoutName();
+    const QString& layoutCode = m_state->layoutCode();
+    const int layoutCount = m_state->layoutCount();
     const bool capsLock = m_state->capsLock();
-    const bool layoutDiff = layoutName != m_layoutName;
+    const bool layoutDiff = layoutName != m_layoutName || layoutCode != m_layoutCode || layoutCount != m_layoutCount;
     const bool capsDiff = capsLock != m_capsLock;
     if (!layoutDiff && !capsDiff) {
         return;
@@ -137,6 +149,8 @@ void LockKeyboard::publish()
 
     if (layoutDiff) {
         m_layoutName = layoutName;
+        m_layoutCode = layoutCode;
+        m_layoutCount = layoutCount;
     }
     if (capsDiff) {
         m_capsLock = capsLock;

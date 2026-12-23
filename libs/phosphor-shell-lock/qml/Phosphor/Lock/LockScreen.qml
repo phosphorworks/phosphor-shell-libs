@@ -179,8 +179,8 @@ FocusScope {
                 }
                 LockValue {
                     objectName: "lockKeyboard"
-                    text: root.keyboard ? root.keyboard.layoutName : ""
-                    Accessible.name: qsTr("Keyboard layout") + ": " + text
+                    text: root.keyboard ? root.keyboard.layoutCode || root.keyboard.layoutName : ""
+                    Accessible.name: qsTr("Keyboard layout") + ": " + (root.keyboard?.layoutName ?? "")
                 }
             }
             Row {

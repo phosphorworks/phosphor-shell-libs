@@ -40,6 +40,10 @@ public:
 
     // The effective layout's name, empty without a keymap.
     [[nodiscard]] const QString& layoutName() const noexcept;
+    // The short code of the effective layout, such as "US" or "DE". Empty when
+    // the keymap does not tell it.
+    [[nodiscard]] const QString& layoutCode() const noexcept;
+    [[nodiscard]] int layoutCount() const noexcept;
     // Caps Lock locked, as the Caps Lock key toggles it.
     [[nodiscard]] bool capsLock() const noexcept
     {
@@ -75,6 +79,7 @@ private:
     std::unique_ptr<xkb_keymap, KeymapDeleter> m_keymap;
     std::unique_ptr<xkb_state, StateDeleter> m_state;
     std::vector<QString> m_layoutNames;
+    std::vector<QString> m_layoutCodes;
 };
 
 } // namespace PhosphorShellLock
