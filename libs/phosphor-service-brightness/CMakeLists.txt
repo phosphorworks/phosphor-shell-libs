@@ -86,6 +86,7 @@ set(phosphorservicebrightness_SRCS
     src/brightnessdevice.cpp
     src/brightnessdevicemodel.cpp
     src/brightnesshost.cpp
+    src/monitorworker.cpp
 )
 
 if(NOT COMMAND phosphor_install_targets)

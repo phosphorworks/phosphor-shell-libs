@@ -5,6 +5,9 @@
 
 #include <PhosphorServiceBrightness/BrightnessDevice.h>
 
+#include "brightnesshost_p.h"
+#include "monitorworker.h"
+
 #include <PhosphorDBus/Client.h>
 
 #include <QCoreApplication>
@@ -15,12 +18,7 @@
 #include <QDir>
 #include <QHash>
 #include <QLoggingCategory>
-
-#ifdef PHOSPHORSERVICEBRIGHTNESS_HAVE_DDCUTIL
-#include "ddccontroller.h"
-
-#include <QThread>
-#endif
+#include <QPointer>
 
 Q_LOGGING_CATEGORY(lcBrightnessHost, "phosphor.service.brightness.host")
 
@@ -44,11 +42,12 @@ public:
 
     QList<BrightnessDevice*> devices;
 
-#ifdef PHOSPHORSERVICEBRIGHTNESS_HAVE_DDCUTIL
-    QThread* ddcThread = nullptr;
-    DdcController* ddc = nullptr;
-    QHash<QString, BrightnessDevice*> ddcDevices;
-#endif
+    // The external monitors, null when the host has none. The worker outlives
+    // every host.
+    MonitorWorker* monitors = nullptr;
+    // The first probe that started after this host asked for one.
+    quint64 firstProbe = 0;
+    QHash<QString, BrightnessDevice*> monitorDevices;
 
     explicit Private(QDBusConnection connection)
         : bus(std::move(connection))
@@ -57,22 +56,20 @@ public:
 
     ~Private()
     {
-#ifdef PHOSPHORSERVICEBRIGHTNESS_HAVE_DDCUTIL
-        if (ddcThread) {
-            // Stop the worker; the controller is deleted via the thread's
-            // finished -> deleteLater. wait() guarantees the thread is gone
-            // before this Private (and the host's device children) tear down.
-            ddcThread->quit();
-            ddcThread->wait();
-            delete ddcThread;
-        }
-#endif
+        // Never wait for the worker here: a monitor call can hang, and this is
+        // the GUI thread. A brightness that the user asked for stays queued.
+        if (monitors)
+            monitors->disconnect(owner);
     }
 
+    // A handler of a signal can destroy the host, and this object with it.
     void appendDevice(BrightnessDevice* device)
     {
         devices.append(device);
+        const QPointer<BrightnessHost> selfGuard(owner);
         Q_EMIT owner->deviceAdded(device);
+        if (!selfGuard)
+            return;
         Q_EMIT owner->deviceCountChanged();
     }
 
@@ -104,45 +101,54 @@ public:
         appendDevice(new BrightnessDevice(bus, service, sessionPath, kind, name, sysfsDir, owner));
     }
 
-#ifdef PHOSPHORSERVICEBRIGHTNESS_HAVE_DDCUTIL
-    // Start the off-thread DDC/CI worker and enumerate external displays. They
-    // surface asynchronously via deviceAdded as the worker reports them.
-    void startDdc()
+    // Take the external displays from the worker. They surface asynchronously
+    // via deviceAdded when the worker has read them.
+    void startMonitors(MonitorWorker* worker)
     {
-        ddcThread = new QThread;
-        ddc = new DdcController; // no parent; owned by the worker thread
-        ddc->moveToThread(ddcThread);
-        QObject::connect(ddcThread, &QThread::finished, ddc, &QObject::deleteLater);
-
+        if (monitors || !worker)
+            return;
+        monitors = worker;
         // Both handlers below use `owner` (the host, GUI thread) as the context
-        // object, so they run on the GUI thread: ddcDevices is touched only
+        // object, so they run on the GUI thread: monitorDevices is touched only
         // there, never from the worker, and needs no synchronization.
-        QObject::connect(ddc, &DdcController::displayFound, owner,
-                         [this](const QString& id, const QString& name, int brightness, int maxValue) {
-                             if (ddcDevices.contains(id))
+        QObject::connect(worker, &MonitorWorker::probed, owner,
+                         [this](quint64 number, const QList<MonitorReading>& readings) {
+                             // An older probe answers a host that can be gone.
+                             if (number < firstProbe)
                                  return;
-                             DdcController* controller = ddc;
-                             auto* device = new BrightnessDevice(
-                                 id, name, brightness, maxValue,
-                                 [controller, id](int value) {
-                                     QMetaObject::invokeMethod(controller, "setBrightness", Qt::QueuedConnection,
-                                                               Q_ARG(QString, id), Q_ARG(int, value));
-                                 },
-                                 owner);
-                             ddcDevices.insert(id, device);
-                             appendDevice(device);
+                             const QPointer<BrightnessHost> selfGuard(owner);
+                             for (const MonitorReading& reading : readings) {
+                                 applyMonitorReading(reading);
+                                 if (!selfGuard)
+                                     return;
+                             }
                          });
-        QObject::connect(ddc, &DdcController::brightnessRead, owner, [this](const QString& id, int brightness) {
-            if (auto* device = ddcDevices.value(id))
+        QObject::connect(worker, &MonitorWorker::brightnessRead, owner, [this](const QString& id, int brightness) {
+            if (auto* device = monitorDevices.value(id))
                 device->applyExternalValue(brightness);
             else
                 qCDebug(lcBrightnessHost) << "DDC read-back for unknown display dropped:" << id;
         });
-
-        ddcThread->start();
-        QMetaObject::invokeMethod(ddc, "enumerate", Qt::QueuedConnection);
+        firstProbe = worker->requestProbe();
     }
-#endif
+
+    void applyMonitorReading(const MonitorReading& reading)
+    {
+        if (auto* known = monitorDevices.value(reading.id)) {
+            known->applyExternalValue(reading.brightness);
+            return;
+        }
+        // The setter goes with the device, a child of the host. The worker
+        // outlives both.
+        auto* device = new BrightnessDevice(
+            reading.id, reading.name, reading.brightness, reading.maxBrightness,
+            [worker = monitors, id = reading.id](int value) {
+                worker->requestBrightness(id, value);
+            },
+            owner);
+        monitorDevices.insert(reading.id, device);
+        appendDevice(device);
+    }
 
     // True if any enumerated device writes through logind (the sysfs-backed
     // Display / Keyboard backlights). External-display (DDC/CI) devices write
@@ -191,12 +197,10 @@ BrightnessHost::BrightnessHost(QObject* parent)
     : BrightnessHost(QStringLiteral("/sys"), QDBusConnection::systemBus(), QLatin1String(kLogindService), QString(),
                      parent)
 {
-#ifdef PHOSPHORSERVICEBRIGHTNESS_HAVE_DDCUTIL
     // Production wiring only: probe real external displays. The injectable
     // ctor (tests / consumers passing a fake sysfs root) does NOT auto-start
     // DDC, so tests never touch real I2C / the tester's monitors.
-    d->startDdc();
-#endif
+    d->startMonitors(MonitorWorker::shared());
 }
 
 BrightnessHost::BrightnessHost(QString sysfsRoot, QDBusConnection connection, QString service, QString sessionPath,
@@ -220,6 +224,11 @@ BrightnessHost::BrightnessHost(QString sysfsRoot, QDBusConnection connection, QS
 }
 
 BrightnessHost::~BrightnessHost() = default;
+
+void BrightnessHostInternal::startMonitors(BrightnessHost* host, MonitorWorker* worker)
+{
+    host->d->startMonitors(worker);
+}
 
 QList<BrightnessDevice*> BrightnessHost::devices() const
 {
