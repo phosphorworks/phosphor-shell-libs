@@ -1386,6 +1386,12 @@ TestCase {
         verify(findChild(item, "audioTabs").activeFocus, "the tabs have the focus with no device");
 
         item.sinkModel = list([speakers, display]);
+        findChild(item, "audioDevice-display").forceActiveFocus(Qt.TabFocusReason);
+        soundRequests = [];
+        item.tab = "apps";
+        verify(findChild(item, "audioTabs").activeFocus, "a hidden device has no focus");
+        keyClick(Qt.Key_Down);
+        compare(soundRequests, []);
         item.tab = "apps";
         const app = findChild(item, "audioApp-Music");
         findChild(app, "audioAppRoute").clicked();
@@ -1442,9 +1448,20 @@ TestCase {
     Component {
         id: scrollComponent
         PanelScroll {
+            property alias above: aboveRepeater
             property alias rows: rowsRepeater
             width: 300
             height: 200
+            Column {
+                width: parent.width
+                Repeater {
+                    id: aboveRepeater
+                    model: 0
+                    PanelRow {
+                        text: "Above"
+                    }
+                }
+            }
             Column {
                 width: parent.width
                 Repeater {
@@ -1464,6 +1481,7 @@ TestCase {
     function test_the_focus_on_a_new_row_scrolls_to_it() {
         const scroll = createTemporaryObject(scrollComponent, testCase.parent);
         waitForRendering(scroll);
+        scroll.above.model = 10;
         scroll.rows.model = 20;
         const last = scroll.rows.itemAt(19);
         last.forceActiveFocus(Qt.TabFocusReason);

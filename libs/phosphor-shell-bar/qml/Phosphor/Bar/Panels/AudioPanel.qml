@@ -153,7 +153,12 @@ QuickDetailFrame {
         root.syncRows(outputNodes, root.outputs);
         root.syncRows(appNodes, root.applications);
     }
-    onTabChanged: root.audioProbe.stop()
+    onTabChanged: {
+        root.audioProbe.stop();
+        // A control of the last tab must not get keys while it is hidden.
+        if (root.holdsFocus(tabs.parent) && !root.holdsFocus(tabs))
+            tabs.forceActiveFocus(Qt.OtherFocusReason);
+    }
     onSourceChanged: root.audioProbe.stop()
     onSinkChanged: {
         if (root.audioProbe.playing)

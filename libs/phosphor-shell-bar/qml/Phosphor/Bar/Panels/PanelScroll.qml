@@ -38,23 +38,27 @@ Flickable {
         spacing: root.spacing
     }
 
+    // Rows that are new, and rows below a list that closes, have their position
+    // only after the next frame. The inner columns come first, because the
+    // outer ones need their height.
+    function place(item: Item): void {
+        for (const child of item.children)
+            root.place(child);
+        if (item instanceof Column)
+            item.forceLayout();
+    }
+
     Connections {
         target: root.Window.window
 
         function onActiveFocusItemChanged(): void {
             const item = root.Window.window.activeFocusItem;
-            const columns = [body];
             let ancestor = item;
-            while (ancestor && ancestor !== body) {
+            while (ancestor && ancestor !== body)
                 ancestor = ancestor.parent;
-                if (ancestor instanceof Column && ancestor !== body)
-                    columns.unshift(ancestor);
-            }
             if (!ancestor || !item)
                 return;
-            // Rows that are new have no position before the next frame. The
-            // inner columns come first, because the outer ones need their height.
-            columns.forEach(column => column.forceLayout());
+            root.place(body);
             const position = item.mapToItem(root, 0, 0);
             const offset = position.y < 8 ? position.y - 8 : Math.max(0, position.y + item.height - root.height + 8);
             root.contentY = Math.max(0, Math.min(Math.max(0, root.contentHeight - root.height), root.contentY + offset));
