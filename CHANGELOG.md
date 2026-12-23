@@ -18,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   host asked for before it went away still reaches the monitor.
 - phosphor-service-brightness: the second `BrightnessHost` of a process finds the external monitors. Before, its
   initialization of libddcutil failed, because the first host had done it already.
+- phosphor-shell-bar: `PanelFrame` shows its scroll bar only when the content is taller than the frame.
 
 ## [0.2.0] - 2026-12-04
 
