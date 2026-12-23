@@ -17,6 +17,7 @@ Rectangle {
     // The state as text, for a screen reader.
     property string status: ""
     property color iconColor: Design.Theme.muted
+    property alias spacing: column.spacing
     default property alias content: column.data
 
     width: parent ? parent.width : 0
