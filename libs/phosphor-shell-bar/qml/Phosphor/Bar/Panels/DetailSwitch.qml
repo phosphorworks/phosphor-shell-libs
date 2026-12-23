@@ -1,34 +1,51 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import QtQuick.Controls.Basic
-import Phosphor.Theme
+import QtQuick.Templates as T
+import Phosphor.Design as Design
 import Phosphor.Widgets
 
-AbstractButton {
+// A switch that shows the state of a service. A click asks the service, and
+// the switch moves when the service reports the new state in `on`.
+T.AbstractButton {
     id: root
     property bool on: false
-    implicitWidth: 38
-    implicitHeight: 23
+    // More about the service, for the tooltip and a screen reader.
+    property string note: ""
+    implicitWidth: 44
+    implicitHeight: 26
     Accessible.role: Accessible.CheckBox
+    Accessible.checkable: true
+    Accessible.description: note
+    PlainToolTip {
+        shown: root.hovered
+        text: root.note
+    }
     Accessible.checked: on
+    opacity: enabled ? 1 : Design.Theme.disabled
     background: Rectangle {
-        radius: 12
-        color: root.on ? Qt.tint(Appearance.card, Qt.alpha(Appearance.stops[0], 0.27)) : Appearance.recess
-        border.width: 1
-        border.color: root.on ? Qt.alpha(Appearance.stops[0], 0.55) : Appearance.outline
-        FocusRing {
-            controlRadius: parent.radius
-            control: root
+        radius: height / 2
+        color: root.on ? Design.Theme.accent : Design.Theme.track
+        Behavior on color {
+            Design.Tint {}
+        }
+        Design.FocusRing {
+            target: root
+            around: parent.radius
         }
         Rectangle {
-            x: root.on ? 18 : 3
-            anchors.verticalCenter: parent.verticalCenter
-            width: 15
-            height: 15
-            radius: 8
-            color: root.on ? Appearance.stops[0] : Appearance.muted
+            x: (root.on !== root.mirrored) ? parent.width - width - 3 : 3
+            y: 3
+            width: root.down ? 27 : 20
+            height: 20
+            radius: height / 2
+            color: root.on ? Design.Theme.ink : Design.Theme.muted
+            Behavior on x {
+                Design.SnapSpring {}
+            }
+            Behavior on width {
+                Design.SnapSpring {}
+            }
         }
     }
-    opacity: enabled ? 1 : 0.45
 }

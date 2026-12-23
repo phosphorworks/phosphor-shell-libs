@@ -114,6 +114,7 @@ TestCase {
         const item = panel(batteryComponent);
         compare(item.resolvedPowerService, powerHost);
         verify(findChild(item, "batteryCharge").visible);
+        verify(!findChild(item, "batteryAbsent").visible);
         battery.isPresent = false;
         verify(findChild(item, "batteryAbsent").visible);
         verify(!findChild(item, "batteryCharge").visible);
@@ -125,15 +126,19 @@ TestCase {
     function test_estimates_and_full_charge_do_not_invent_time() {
         const item = panel(batteryComponent);
         const charge = findChild(item, "batteryCharge");
-        verify(charge.description.indexOf("6 h") >= 0);
+        compare(charge.value, "6 h 0 min");
+        compare(charge.description, "");
         battery.timeToEmpty = 0;
+        compare(charge.value, "");
         verify(charge.description.indexOf("Calculating") >= 0);
         battery.state = UPowerDevice.Charging;
         verify(charge.description.indexOf("Charging") >= 0);
+        compare(charge.status, "Charging");
         battery.timeToFull = 1800;
-        verify(charge.description.indexOf("30 min") >= 0);
+        compare(charge.value, "Full in 30 min");
         battery.state = UPowerDevice.FullyCharged;
         compare(charge.description, "Fully charged");
+        compare(charge.value, "");
     }
     function test_power_saver_requires_supported_service_and_low_battery() {
         const item = panel(batteryComponent);
@@ -185,20 +190,20 @@ TestCase {
         // A mode of its own: the value that the controller holds can be the shell's own, so no
         // mode is claimed, and the choice stays open.
         compare(mockController.mode, "dark");
-        compare(system.subtitle, "Use the system color preference.");
+        compare(system.value, "");
         verify(system.enabled);
         // Following, with the mode of the system known.
         mockController.mode = "system";
         mockController.systemKnown = true;
-        compare(system.subtitle, "Light when following system.");
+        compare(system.value, "Light");
         mockController.systemDark = true;
-        compare(system.subtitle, "Dark when following system.");
+        compare(system.value, "Dark");
         // Following while the read waits: no mode is claimed.
         mockController.systemKnown = false;
-        compare(system.subtitle, "Use the system color preference.");
+        compare(system.value, "");
         verify(system.enabled);
         mockController.systemAvailable = false;
-        compare(system.subtitle, "The system preference is unavailable.");
+        compare(system.description, "The system preference is unavailable.");
     }
     function test_wallpaper_reads_current_output_and_opens_shared_workspace() {
         const before = AppearanceStore.values;

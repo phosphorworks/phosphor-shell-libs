@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import QtQuick.Layouts
+import Phosphor.Design as Design
 import Phosphor.Theme
-import Phosphor.Widgets
 
 QuickDetailFrame {
     id: root
@@ -12,82 +11,76 @@ QuickDetailFrame {
     property url defaultImage: ""
     signal appearanceRequested(string page)
     title: i18n("Wallpaper")
-    footerIcon: "preferences-desktop-wallpaper"
-    footerText: i18n("A view of your own.")
     readonly property var assignments: AppearanceStore.values.wallpapers
     readonly property var assignment: assignments[screenName] || assignments[""] || ({})
     readonly property string imagePath: assignment.path || ""
-    readonly property string imageName: imagePath ? imagePath.split("/").pop() : i18n("Current desktop")
+    readonly property string imageName: imagePath ? imagePath.split("/").pop() : i18n("Default picture")
     readonly property url imageUrl: imagePath ? "file://" + imagePath.split("/").map(part => encodeURIComponent(part)).join("/") : defaultImage
     readonly property string fit: assignment.fit || "fill"
-    DetailNotice {
-        text: AppearanceStore.editing ? i18n("This is your Appearance preview. Apply it there to save your changes.") : ""
+    PanelMessage {
+        objectName: "wallpaperPreviewNotice"
+        text: AppearanceStore.editing ? i18n("Appearance is open. Apply the preview there to save it.") : ""
     }
-    DetailCard {
+    PanelCard {
         title: root.imageName
-        titleSize: 16
-        description: root.screenName ? i18n("Wallpaper on %1").arg(root.screenName) : i18n("Wallpaper for all displays")
-        iconName: "preferences-desktop-wallpaper"
-        status: root.fit === "fit" ? i18n("Fit") : root.fit === "stretch" ? i18n("Stretch") : root.fit === "center" ? i18n("Center") : i18n("Fill")
+        description: root.screenName && root.assignments[root.screenName] ? i18n("Wallpaper on %1").arg(root.screenName) : ""
         Rectangle {
             width: parent.width
-            height: width * 9 / 16
-            radius: Appearance.radius * 0.5
-            color: Appearance.recess
-            border.width: 1
-            border.color: Appearance.outline
+            height: Math.round(width * 9 / 16)
+            radius: Design.Metrics.radiusControl
+            color: Design.Theme.field
             Image {
                 id: preview
                 objectName: "wallpaperPreview"
                 anchors.fill: parent
-                anchors.margins: 1
                 source: root.imageUrl
                 sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
                 sourceSize.height: Math.ceil(height * Screen.devicePixelRatio)
                 asynchronous: true
                 fillMode: root.fit === "fit" ? Image.PreserveAspectFit : root.fit === "stretch" ? Image.Stretch : root.fit === "center" ? Image.Pad : Image.PreserveAspectCrop
                 clip: true
+                Accessible.role: Accessible.Graphic
                 Accessible.name: i18n("Current wallpaper preview")
             }
-            ColumnLayout {
-                anchors.centerIn: parent
-                width: parent.width - Tokens.spacing_l * 2
+            Column {
                 objectName: "wallpaperMissing"
+                anchors.centerIn: parent
+                width: parent.width - 2 * Design.Metrics.pad
                 visible: String(root.imageUrl) === "" || preview.status === Image.Error
-                ShellIcon {
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.preferredWidth: Tokens.spacing_xl
-                    Layout.preferredHeight: Tokens.spacing_xl
-                    source: "preferences-desktop-wallpaper"
-                    isMask: true
-                    color: Appearance.muted
+                spacing: Design.Metrics.space8
+                Design.Icon {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    name: "image"
+                    size: Design.Metrics.iconLarge
+                    color: Design.Theme.muted
                 }
                 DetailText {
-                    Layout.fillWidth: true
-                    text: root.imagePath ? i18n("This image is no longer available.") : i18n("Choose an image in Appearance.")
+                    width: parent.width
+                    // A picture that is gone is a problem. No picture is not.
+                    visible: root.imagePath !== ""
+                    text: i18n("This picture is not there now.")
                     horizontalAlignment: Text.AlignHCenter
                     muted: true
                 }
             }
         }
-        ShellButton {
+        Design.PushButton {
             objectName: "chooseWallpaper"
             text: i18n("Choose wallpaper")
-            iconName: "folder-pictures"
             highlighted: true
             onClicked: root.appearanceRequested("wallpaper")
         }
     }
-    DetailDeviceRow {
-        title: i18n("Display wallpapers")
-        subtitle: i18n("Use a shared wallpaper or choose an image for each display.")
-        iconName: "video-display"
+    PanelRow {
+        objectName: "wallpaperDisplays"
+        text: i18n("Display wallpapers")
+        icon: "screen"
         onClicked: root.appearanceRequested("wallpaper")
     }
-    DetailDeviceRow {
-        title: i18n("Style settings")
-        subtitle: i18n("Choose colors from your wallpaper in Appearance.")
-        iconName: "preferences-desktop-theme"
+    PanelRow {
+        objectName: "wallpaperStyle"
+        text: i18n("Style settings")
+        icon: "palette"
         onClicked: root.appearanceRequested("style")
     }
 }

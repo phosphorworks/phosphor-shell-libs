@@ -1,17 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import QtQuick.Layouts
 import QtQml.Models
-import Phosphor.Theme
-import Phosphor.Widgets
+import Phosphor.Design as Design
 import Phosphor.Service.UPower
+import "DesignIcons.js" as DesignIcons
 
 QuickDetailFrame {
     id: root
     title: i18n("Battery")
-    footerIcon: "battery"
-    footerText: i18n("Estimates change with your workload.")
     property var controller: null
     property var serviceHost: null
     property var deviceModel: devices
@@ -57,120 +54,143 @@ QuickDetailFrame {
             return i18n("Waiting to use battery power");
         return i18n("Battery status unavailable");
     }
-    component Fact: RowLayout {
-        property string label: ""
-        property string value: ""
-        width: parent ? parent.width : 0
-        DetailText {
-            Layout.fillWidth: true
-            text: parent.label
-            font.pixelSize: Tokens.font_size_body_s
-            muted: true
-        }
-        DetailText {
-            text: parent.value
-            font.pixelSize: Tokens.font_size_body_s
-        }
-    }
-    DetailEmptyState {
+    PanelMessage {
         objectName: "batteryUnavailable"
-        visible: !root.serviceAvailable
-        iconName: "battery-missing"
-        title: root.servicePending ? i18n("Reading battery status") : i18n("Battery service unavailable")
-        description: root.servicePending ? i18n("Checking the power supply and connected devices.") : i18n("Battery readings could not be loaded. Check the power service and try again.")
-        actionText: root.servicePending ? "" : i18n("Try again")
-        onActivated: if (root.resolvedPowerService)
-            root.resolvedPowerService.refresh()
+        text: root.serviceAvailable ? "" : root.servicePending ? i18n("The battery service starts.") : i18n("The battery service does not run.")
+        Design.PushButton {
+            visible: !root.servicePending
+            text: i18n("Try again")
+            onClicked: if (root.resolvedPowerService)
+                root.resolvedPowerService.refresh()
+        }
     }
-    DetailEmptyState {
+    PanelMessage {
         objectName: "batteryAbsent"
-        visible: root.serviceAvailable && !root.present
-        iconName: "computer"
-        title: i18n("No system battery")
-        description: i18n("This computer has no battery to report. Connected devices appear below when they share a charge level.")
+        text: root.serviceAvailable && !root.present ? i18n("This computer has no battery.") : ""
     }
-    DetailNotice {
+    PanelMessage {
         objectName: "batteryLow"
-        text: root.low ? i18n("Battery is low. Connect a charger or use Power saver to reduce power use.") : ""
-        error: true
+        kind: "warning"
+        text: root.low ? root.canSavePower ? i18n("Battery is low. Connect a charger or use Power saver.") : i18n("Battery is low. Connect a charger.") : ""
+        Design.PushButton {
+            objectName: "batteryPowerSaver"
+            visible: root.low && root.canSavePower && root.controller.powerProfile !== "power-saver"
+            text: i18n("Use Power saver")
+            enabled: root.canSavePower && !root.controller.powerPending
+            onClicked: root.controller.setPowerProfile("power-saver")
+        }
     }
-    DetailCard {
+    PanelMessage {
+        objectName: "batteryPowerError"
+        kind: "error"
+        text: root.controller ? root.controller.powerError : ""
+    }
+    PanelCard {
         objectName: "batteryCharge"
         visible: root.present
-        title: root.validCharge ? i18n("%1%").arg(root.percentage) : i18n("Charge unknown")
-        titleSize: 32
-        description: root.stateLine(root.display)
-        iconName: root.display && root.display.iconName ? root.display.iconName : "battery"
+        bigTitle: true
+        title: root.validCharge ? i18n("%1 %").arg(root.percentage) : i18n("Charge unknown")
+        // The time that is left, or the state when the time is not known.
+        readonly property real seconds: !root.present ? 0 : root.charging ? root.display.timeToFull : root.display.state === UPowerDevice.Discharging ? root.display.timeToEmpty : 0
+        value: seconds <= 0 ? "" : root.charging ? i18n("Full in %1").arg(root.duration(seconds)) : root.duration(seconds)
+        description: seconds > 0 ? "" : root.stateLine(root.display)
+        icon: root.charging ? "batteryCharging" : "battery"
         status: root.charging ? i18n("Charging") : root.low ? i18n("Low battery") : root.resolvedPowerService && root.resolvedPowerService.onBattery ? i18n("On battery") : i18n("Connected to power")
-        Rectangle {
+        iconColor: root.low ? Design.Theme.warning : Design.Theme.muted
+        Design.Meter {
             width: parent.width
-            height: Tokens.spacing_s
-            radius: Tokens.radius_full
-            color: Appearance.recess
+            value: root.percentage / 100
+            color: root.low ? Design.Theme.warning : root.charging ? Design.Theme.success : Design.Theme.accent
             Accessible.role: Accessible.ProgressBar
             Accessible.name: root.validCharge ? i18n("Battery charge %1 percent").arg(root.percentage) : i18n("Battery charge unknown")
-            Rectangle {
-                width: parent.width * root.percentage / 100
-                height: parent.height
-                radius: parent.radius
-                color: root.low ? Appearance.danger : root.charging ? Appearance.success : Appearance.stops[0]
+        }
+        Column {
+            width: parent.width
+            spacing: Design.Metrics.space4
+            PanelFact {
+                visible: root.display !== null && root.display.healthPercentage > 0
+                label: i18n("Battery health")
+                value: root.display ? i18n("%1 % of design capacity").arg(Math.round(root.display.healthPercentage)) : ""
+            }
+            PanelFact {
+                visible: root.display !== null && root.display.energyRate > 0
+                label: root.charging ? i18n("Charging rate") : i18n("Power draw")
+                value: root.display ? i18n("%1 W").arg(root.display.energyRate.toFixed(1)) : ""
+            }
+            PanelFact {
+                visible: root.display !== null && root.display.energyCapacity > 0
+                label: i18n("Energy remaining")
+                value: root.display ? i18n("%1 of %2 Wh").arg(root.display.energy.toFixed(1)).arg(root.display.energyCapacity.toFixed(1)) : ""
             }
         }
-        Fact {
-            visible: root.display !== null && root.display.healthPercentage > 0
-            label: i18n("Battery health")
-            value: root.display ? i18n("%1% of design capacity").arg(Math.round(root.display.healthPercentage)) : ""
-        }
-        Fact {
-            visible: root.display !== null && root.display.energyRate > 0
-            label: root.charging ? i18n("Charging rate") : i18n("Power draw")
-            value: root.display ? i18n("%1 W").arg(root.display.energyRate.toFixed(1)) : ""
-        }
-        Fact {
-            visible: root.display !== null && root.display.energyCapacity > 0
-            label: i18n("Energy remaining")
-            value: root.display ? i18n("%1 of %2 Wh").arg(root.display.energy.toFixed(1)).arg(root.display.energyCapacity.toFixed(1)) : ""
-        }
     }
-    DetailNotice {
-        text: root.controller ? root.controller.powerError : ""
-        error: true
-    }
-    ShellButton {
-        objectName: "batteryPowerSaver"
-        visible: root.low && root.canSavePower && root.controller.powerProfile !== "power-saver"
-        text: i18n("Use Power saver")
-        iconName: "battery-profile-powersave"
-        enabled: root.canSavePower && !root.controller.powerPending
-        onClicked: root.controller.setPowerProfile("power-saver")
-    }
-    DetailDeviceRow {
+    PanelRow {
         objectName: "batteryPowerProfile"
-        visible: root.controller !== null
-        title: i18n("Power profile")
-        subtitle: !root.controller || !root.controller.powerAvailable ? i18n("Power profiles unavailable") : root.controller.powerProfile === "power-saver" ? i18n("Power saver") : root.controller.powerProfile === "performance" ? i18n("Performance") : i18n("Balanced")
-        iconName: "preferences-system-power-management"
+        visible: root.controller !== null && root.controller.powerAvailable
+        readonly property string profile: root.controller ? root.controller.powerProfile : ""
+        text: i18n("Power profile")
+        value: profile === "power-saver" ? i18n("Power saver") : profile === "performance" ? i18n("Performance") : i18n("Balanced")
+        icon: profile === "power-saver" ? "leaf" : profile === "performance" ? "bolt" : "tune"
         onClicked: root.panelRequested("power")
     }
-    DetailSectionHeading {
-        visible: root.serviceAvailable && root.deviceModel.count > 0
-        title: i18n("Battery details and devices")
-    }
-    Repeater {
-        model: root.deviceModel
-        delegate: DetailCard {
-            required property var device
-            visible: root.serviceAvailable && device !== null && device.isPresent && device.type !== UPowerDevice.LinePower
-            title: device && device.model ? device.model : device && device.isLaptopBattery ? i18n("System battery") : i18n("Connected device")
-            description: root.stateLine(device)
-            iconName: device && device.iconName ? device.iconName : "battery"
-            status: device && Number.isFinite(device.percentage) ? i18n("%1%").arg(Math.round(device.percentage)) : i18n("Unknown charge")
-            horizontal: true
-            titleSize: 13
-            Fact {
-                visible: device !== null && device.healthPercentage > 0
-                label: i18n("Battery health")
-                value: device ? i18n("%1%").arg(Math.round(device.healthPercentage)) : ""
+    // The batteries of the devices, and each battery of a computer with two.
+    Column {
+        id: deviceSection
+        objectName: "batteryDevices"
+        function count(kind: string): int {
+            let total = 0;
+            for (const row of deviceColumn.children)
+                total += row[kind] === true ? 1 : 0;
+            return total;
+        }
+        readonly property int internalCount: count("internal")
+        // The one battery of a computer is the card above.
+        readonly property bool showInternal: internalCount > 1 || !root.present
+        readonly property int shown: count("external") + (showInternal ? internalCount : 0)
+        visible: root.serviceAvailable && shown > 0
+        width: parent.width
+        spacing: Design.Metrics.space2
+        DetailText {
+            x: Design.Metrics.padRow
+            text: deviceSection.showInternal && deviceSection.internalCount > 0 ? i18n("Batteries and devices") : i18n("Connected devices")
+            muted: true
+            size: Design.Metrics.textCaption
+            font.weight: Design.Metrics.weightStrong
+        }
+        Column {
+            id: deviceColumn
+            width: parent.width
+            Repeater {
+                model: root.deviceModel
+                delegate: PanelRow {
+                    id: deviceRow
+                    required property var device
+                    readonly property bool present: device !== null && device.isPresent && device.type !== UPowerDevice.LinePower
+                    readonly property bool internal: present && device.isLaptopBattery
+                    readonly property bool external: present && !device.isLaptopBattery
+                    property bool open: false
+                    visible: external || internal && deviceSection.showInternal
+                    text: device && device.model ? device.model : device && device.isLaptopBattery ? i18n("System battery") : i18n("Connected device")
+                    description: root.stateLine(device)
+                    icon: DesignIcons.named((device?.iconName ?? "") + " " + text, device?.state === UPowerDevice.Charging ? "batteryCharging" : "battery")
+                    value: device && Number.isFinite(device.percentage) ? i18n("%1 %").arg(Math.round(device.percentage)) : ""
+                    onClicked: open = !open
+                    PanelExtra {
+                        shown: deviceRow.open
+                        spacing: Design.Metrics.space4
+                        DetailText {
+                            width: parent.width
+                            text: root.stateLine(deviceRow.device)
+                            muted: true
+                            size: Design.Metrics.textLabel
+                        }
+                        PanelFact {
+                            visible: deviceRow.device !== null && deviceRow.device.healthPercentage > 0
+                            label: i18n("Battery health")
+                            value: deviceRow.device ? i18n("%1 %").arg(Math.round(deviceRow.device.healthPercentage)) : ""
+                        }
+                    }
+                }
             }
         }
     }

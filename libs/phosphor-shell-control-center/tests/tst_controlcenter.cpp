@@ -6,6 +6,7 @@
 // from add_test, and the offscreen QPA platform keeps the run headless.
 
 #include <PhosphorControl/LocalizedContext.h>
+#include <PhosphorServiceBluetooth/QmlRegistration.h>
 #include <PhosphorServiceNetwork/QmlRegistration.h>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -17,6 +18,7 @@ class Setup : public QObject
 public Q_SLOTS:
     void applicationAvailable()
     {
+        PhosphorServiceBluetooth::registerQmlTypes();
         PhosphorServiceNetwork::registerQmlTypes();
     }
     void qmlEngineAvailable(QQmlEngine* engine)

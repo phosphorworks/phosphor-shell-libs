@@ -4,7 +4,6 @@ import QtQuick
 import QtTest
 import Phosphor.Bar
 import Phosphor.Service.Network
-import "../../../tests/qml/FocusChecks.js" as FocusChecks
 
 TestCase {
     id: testCase
@@ -169,9 +168,16 @@ TestCase {
     function test_missing_schedule_service_keeps_manual_control() {
         mockController.nightLightScheduleAvailable = false;
         const item = panel(nightLightComponent);
-        compare(findChild(item, "nightLightSchedule-automatic").enabled, false);
-        compare(findChild(item, "nightLightSchedule-custom").enabled, false);
-        compare(findChild(item, "nightLightSchedule-manual").enabled, true);
+        const schedule = findChild(item, "nightLightSchedule");
+        compare(schedule.enabled, true);
+        compare(schedule.options.map(option => option.value), ["manual"]);
+        mockController.nightLightScheduleAvailable = true;
+        compare(schedule.options.map(option => option.value), ["automatic", "custom", "manual"]);
+        schedule.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Right);
+        compare(mockController.lastArguments, ["custom"]);
+        // The controller did not take it, so the control shows the old choice.
+        compare(schedule.value, "automatic");
     }
 
     function test_custom_hours_validate_and_preserve_morning_evening_order() {
@@ -190,11 +196,6 @@ TestCase {
         save.clicked();
         compare(mockController.lastAction, "times");
         compare(mockController.lastArguments, ["06:45", "22:15"]);
-    }
-
-    function test_theTemperatureKnobHasARing() {
-        const item = panel(nightLightComponent);
-        FocusChecks.knobHasARing(testCase, findChild(item, "nightLightTemperature"));
     }
 
     // A back request gives its reason: Tab after a key, so that the focus
@@ -261,9 +262,11 @@ TestCase {
         const item = panel(nightLightComponent);
         const slider = findChild(item, "nightLightTemperature");
         slider.forceActiveFocus();
-        keyClick(Qt.Key_Left);
+        // To the right is warmer, which is a lower temperature.
+        keyClick(Qt.Key_Right);
         compare(mockController.lastAction, "temperature");
         compare(mockController.lastArguments, [4400]);
+        compare(slider.Accessible.description, "4400 K");
     }
 
     function test_degraded_performance_remains_selectable() {
@@ -568,5 +571,783 @@ TestCase {
             devMouse.destroy();
             fakeHost.destroy();
         }
+    }
+
+    Component {
+        id: networkHostComponent
+        QtObject {
+            property bool available: true
+            property bool networkingEnabled: true
+            property bool wirelessHardwareEnabled: true
+            property bool wirelessEnabled: true
+            property int connectivity: 4
+            property string connectivityCheckUri: ""
+            property var devices: []
+            readonly property int deviceCount: devices.length
+            property var calls: []
+            signal operationFinished(string operation, string path, string errorName)
+            function deviceAt(i) {
+                return devices[i] || null;
+            }
+            function scanWifi() {
+            }
+            function refresh() {
+            }
+            function disconnectDevice(device) {
+                calls = calls.concat(["disconnect"]);
+            }
+            function connectToAccessPoint(device, point, password, automatic, existing) {
+                calls = calls.concat([point.ssid + ":" + password]);
+            }
+        }
+    }
+    Component {
+        id: wifiDeviceComponent
+        QtObject {
+            property int deviceType: NetworkDevice.Wifi
+            property bool managed: true
+            property string interfaceName: "wlan0"
+            property string dbusPath: "/device/1"
+            property string activeAccessPointPath: ""
+            property int state: NetworkDevice.Disconnected
+            property int stateReason: 0
+            property double lastScan: 1
+            property string ipAddress: "192.0.2.7"
+            property int bitrate: 866000
+            signal detailsChanged
+        }
+    }
+    Component {
+        id: pointComponent
+        QtObject {
+            property string dbusPath
+            property string ssid
+            property bool secured: true
+            property string security: "WPA2"
+            property int strength: 80
+            property int frequency: 5200
+        }
+    }
+    Component {
+        id: listComponent
+        QtObject {
+            property var list: []
+            readonly property int count: list.length
+            function accessPointAt(i) {
+                return list[i] || null;
+            }
+            function connectionAt(i) {
+                return list[i] || null;
+            }
+            function nodeAt(i) {
+                return list[i] || null;
+            }
+        }
+    }
+
+    // True when `item` is in the row `row`.
+    function isIn(item, row) {
+        for (let node = item; node; node = node.parent) {
+            if (node === row)
+                return true;
+        }
+        return false;
+    }
+
+    // The password field opens in the row of the network, the other rows stay,
+    // and a new scan keeps the text and the focus.
+    function test_the_password_opens_in_the_row_of_the_network() {
+        const item = createTemporaryObject(networkPanelComponent, testCase.parent, {
+            width: 410,
+            height: 760
+        });
+        const device = createTemporaryObject(wifiDeviceComponent, testCase);
+        const host = createTemporaryObject(networkHostComponent, testCase, {
+            devices: [device]
+        });
+        // The test destroys this one.
+        const home = pointComponent.createObject(testCase, {
+            dbusPath: "/ap/1",
+            ssid: "Home"
+        });
+        const other = createTemporaryObject(pointComponent, testCase, {
+            dbusPath: "/ap/2",
+            ssid: "Other",
+            strength: 40
+        });
+        const points = createTemporaryObject(listComponent, testCase, {
+            list: [home, other]
+        });
+        item.pointModel = points;
+        item.profileModel = createTemporaryObject(listComponent, testCase);
+        item.serviceHost = host;
+        waitForRendering(item);
+        verify(!findChild(item, "wifiPassword").visible, "no form with no network");
+        mouseClick(findChild(item, "wifiNetwork-Home").control);
+        const password = findChild(item, "wifiPassword");
+        verify(password.visible && password.activeFocus);
+        verify(isIn(password, findChild(item, "wifiNetwork-Home")));
+        verify(findChild(item, "wifiNetwork-Other").visible, "the other networks stay");
+        password.text = "correct horse";
+        // A new point makes the rows again.
+        points.list = [home, other, createTemporaryObject(pointComponent, testCase, {
+                dbusPath: "/ap/3",
+                ssid: "New"
+            })];
+        tryVerify(() => findChild(item, "wifiNetwork-New") !== null);
+        compare(password.text, "correct horse");
+        tryVerify(() => password.activeFocus, 5000, "the field keeps the focus");
+        keyClick(Qt.Key_Return);
+        compare(host.calls, ["Home:correct horse"]);
+        // A wrong password: the row says so, and the field is ready again.
+        device.stateReason = 7;
+        device.state = NetworkDevice.Failed;
+        const problem = findChild(item, "wifiProblem");
+        verify(problem.visible);
+        verify(isIn(problem, findChild(item, "wifiNetwork-Home")));
+        compare(problem.text, "The password is not correct.");
+        host.operationFinished("connectToAccessPoint", "", "");
+        verify(password.visible && password.activeFocus);
+        password.text = "battery staple";
+        keyClick(Qt.Key_Return);
+        compare(host.calls, ["Home:correct horse", "disconnect", "Home:battery staple"]);
+        device.state = NetworkDevice.Disconnected;
+        device.state = NetworkDevice.Failed;
+        host.operationFinished("connectToAccessPoint", "", "");
+        // The other access point of the network gets stronger, and the row
+        // shows that one now.
+        const near = createTemporaryObject(pointComponent, testCase, {
+            dbusPath: "/ap/4",
+            ssid: "Home",
+            strength: 95
+        });
+        points.list = [home, other, near];
+        verify(password.visible, "the form stays with a stronger access point");
+        // The access point that the user chose goes away, and the other one of
+        // the network is still there.
+        password.text = "half a pass";
+        points.list = [near, other];
+        home.destroy();
+        wait(0);
+        verify(password.visible, "the form stays with the other access point");
+        compare(password.text, "half a pass");
+        // A search for a different name keeps the row of the form.
+        findChild(item, "wifiSearch").text = "Oth";
+        verify(password.visible, "the form stays in a search");
+        findChild(item, "wifiSearch").text = "";
+        password.forceActiveFocus();
+        // Escape closes the form, not the page, and the row has the focus.
+        const backs = [];
+        item.backRequested.connect(() => backs.push(1));
+        keyClick(Qt.Key_Escape);
+        verify(!password.visible);
+        compare(backs.length, 0);
+        verify(findChild(item, "wifiNetwork-Home").control.activeFocus, "the row gets the focus of its form");
+    }
+
+    // A router can have WPA2 and WPA3 with one name, and the service chooses.
+    function test_a_join_ends_at_each_access_point_of_the_network() {
+        const item = createTemporaryObject(networkPanelComponent, testCase.parent, {
+            width: 410,
+            height: 760
+        });
+        const device = createTemporaryObject(wifiDeviceComponent, testCase);
+        const host = createTemporaryObject(networkHostComponent, testCase, {
+            devices: [device]
+        });
+        const old = createTemporaryObject(pointComponent, testCase, {
+            dbusPath: "/ap/1",
+            ssid: "Home"
+        });
+        item.pointModel = createTemporaryObject(listComponent, testCase, {
+            list: [old, createTemporaryObject(pointComponent, testCase, {
+                    dbusPath: "/ap/2",
+                    ssid: "Home",
+                    security: "WPA3"
+                })]
+        });
+        item.profileModel = createTemporaryObject(listComponent, testCase);
+        item.serviceHost = host;
+        item.choose(old);
+        findChild(item, "wifiPassword").text = "correct horse";
+        findChild(item, "wifiConnect").clicked();
+        verify(item.connecting);
+        device.activeAccessPointPath = "/ap/2";
+        device.state = NetworkDevice.Activated;
+        verify(item.connected);
+        verify(!item.connecting, "the join is done");
+        verify(!host.calls.includes("disconnect"));
+    }
+
+    // An other program joins the network while its form is open.
+    function test_a_network_that_joined_has_no_form() {
+        const item = createTemporaryObject(networkPanelComponent, testCase.parent, {
+            width: 410,
+            height: 760
+        });
+        const device = createTemporaryObject(wifiDeviceComponent, testCase);
+        const host = createTemporaryObject(networkHostComponent, testCase, {
+            devices: [device]
+        });
+        const home = createTemporaryObject(pointComponent, testCase, {
+            dbusPath: "/ap/1",
+            ssid: "Home"
+        });
+        item.pointModel = createTemporaryObject(listComponent, testCase, {
+            list: [home]
+        });
+        item.profileModel = createTemporaryObject(listComponent, testCase);
+        item.serviceHost = host;
+        item.choose(home);
+        verify(item.editing);
+        device.activeAccessPointPath = "/ap/1";
+        device.state = NetworkDevice.Activated;
+        verify(!item.editing);
+        compare(host.calls, [], "the connection stays");
+    }
+
+    function test_the_row_gets_the_focus_of_the_hidden_form() {
+        const item = createTemporaryObject(networkPanelComponent, testCase.parent, {
+            width: 410,
+            height: 760
+        });
+        item.pointModel = createTemporaryObject(listComponent, testCase);
+        item.profileModel = createTemporaryObject(listComponent, testCase);
+        item.serviceHost = createTemporaryObject(networkHostComponent, testCase, {
+            devices: [createTemporaryObject(wifiDeviceComponent, testCase)]
+        });
+        item.openHidden();
+        verify(findChild(item, "wifiHiddenSsid").activeFocus);
+        keyClick(Qt.Key_Escape);
+        verify(!item.hiddenOpen);
+        verify(findChild(item, "wifiOtherNetwork").control.activeFocus);
+    }
+
+    // The connected network is the first row. A click opens its details.
+    function test_the_connected_network_shows_its_details() {
+        const item = createTemporaryObject(networkPanelComponent, testCase.parent, {
+            width: 410,
+            height: 760
+        });
+        const device = createTemporaryObject(wifiDeviceComponent, testCase, {
+            state: NetworkDevice.Activated,
+            activeAccessPointPath: "/ap/1"
+        });
+        const host = createTemporaryObject(networkHostComponent, testCase, {
+            devices: [device]
+        });
+        item.pointModel = createTemporaryObject(listComponent, testCase, {
+            list: [createTemporaryObject(pointComponent, testCase, {
+                    dbusPath: "/ap/1",
+                    ssid: "Home"
+                })]
+        });
+        item.profileModel = createTemporaryObject(listComponent, testCase);
+        item.serviceHost = host;
+        const row = findChild(item, "wifiConnected");
+        verify(row.visible);
+        compare(row.text, "Home");
+        verify(!findChild(item, "wifiDisconnect").visible);
+        row.clicked();
+        const disconnect = findChild(item, "wifiDisconnect");
+        verify(disconnect.visible);
+        disconnect.clicked();
+        verify(host.calls.includes("disconnect"));
+        host.connectivity = NetworkHost.Portal;
+        verify(findChild(item, "wifiSignIn").visible);
+    }
+
+    // A computer with no Wi-Fi adapter: the page says it and has no list.
+    function test_the_wifi_page_says_what_is_missing() {
+        const item = createTemporaryObject(networkPanelComponent, testCase.parent, {
+            width: 410,
+            height: 760
+        });
+        const host = createTemporaryObject(networkHostComponent, testCase);
+        item.pointModel = createTemporaryObject(listComponent, testCase);
+        item.profileModel = createTemporaryObject(listComponent, testCase);
+        item.serviceHost = host;
+        const message = findChild(item, "wifiUnavailable");
+        verify(message.visible);
+        compare(message.text, "This computer has no Wi-Fi.");
+        verify(!findChild(item, "wifiSwitch").enabled);
+        verify(!findChild(item, "wifiSearch").visible);
+        verify(!findChild(item, "wifiOtherNetwork").visible);
+        host.available = false;
+        compare(message.text, "The network service does not run.");
+    }
+
+    Component {
+        id: bluetoothHostComponent
+        QtObject {
+            property var adapterList: []
+            property var devices: []
+            property var agent: null
+            readonly property int adapterCount: adapterList.length
+            readonly property int deviceCount: devices.length
+            function adapterAt(i) {
+                return adapterList[i] || null;
+            }
+            function deviceAt(i) {
+                return devices[i] || null;
+            }
+        }
+    }
+    Component {
+        id: adapterComponent
+        QtObject {
+            property string dbusPath: "/bt/hci0"
+            property string alias: "Computer"
+            property string name: "hci0"
+            property bool powered: true
+            property bool discoverable: true
+            signal operationFinished(string operation, string errorName)
+            function setPowered(value) {
+                powered = value;
+            }
+            function setDiscoverable(value) {
+                discoverable = value;
+            }
+            function startDiscovery() {
+            }
+            function stopDiscovery() {
+            }
+            function removeDevice(path) {
+                operationFinished("RemoveDevice", "");
+            }
+        }
+    }
+    Component {
+        id: deviceComponent
+        QtObject {
+            property string dbusPath
+            property string adapter: "/bt/hci0"
+            property string alias
+            property string name: alias
+            property string address: "00:00:5E:00:53:01"
+            property string icon: ""
+            property bool paired: false
+            property bool connected: false
+            property int batteryPercentage: -1
+            property var calls: []
+            signal operationFinished(string operation, string errorName)
+            function pair() {
+                calls = calls.concat(["pair"]);
+            }
+            function cancelPairing() {
+                calls = calls.concat(["cancelPairing"]);
+            }
+            function connectDevice() {
+                calls = calls.concat(["connect"]);
+            }
+            function disconnectDevice() {
+                calls = calls.concat(["disconnect"]);
+            }
+            function setTrusted(value) {
+            }
+        }
+    }
+    Component {
+        id: agentComponent
+        QtObject {
+            property bool available: true
+            property var answers: []
+            signal confirmationRequested(string path, int code, double id)
+            signal pinCodeRequested(string path, double id)
+            signal passkeyRequested(string path, double id)
+            signal authorizationRequested(string path, double id)
+            signal serviceAuthorizationRequested(string path, string uuid, double id)
+            signal pinCodeDisplayed(string path, string code)
+            signal passkeyDisplayed(string path, int code, int entered)
+            signal requestCancelled
+            signal released
+            function rejectRequest(id) {
+                answers = answers.concat(["reject"]);
+            }
+            function respondPinCode(id, code) {
+                answers = answers.concat(["pin:" + code]);
+            }
+            function respondPasskey(id, code) {
+                answers = answers.concat(["passkey:" + code]);
+            }
+            function respondConfirmation(id, value) {
+                answers = answers.concat(["confirm:" + value]);
+            }
+        }
+    }
+
+    function bluetoothPage() {
+        // The page is the first of these objects, so that it goes away before
+        // the devices that it shows.
+        const item = createTemporaryObject(bluetoothPanelComponent, testCase.parent, {
+            width: 410,
+            height: 760
+        });
+        const buds = createTemporaryObject(deviceComponent, testCase, {
+            dbusPath: "/bt/1",
+            alias: "Buds",
+            paired: true,
+            connected: true,
+            batteryPercentage: 80
+        });
+        const keys = createTemporaryObject(deviceComponent, testCase, {
+            dbusPath: "/bt/2",
+            alias: "Keys"
+        });
+        const agent = createTemporaryObject(agentComponent, testCase);
+        const host = createTemporaryObject(bluetoothHostComponent, testCase, {
+            adapterList: [createTemporaryObject(adapterComponent, testCase)],
+            devices: [buds, keys],
+            agent: agent
+        });
+        item.serviceHost = host;
+        waitForRendering(item);
+        return {
+            item: item,
+            buds: buds,
+            keys: keys,
+            agent: agent,
+            host: host
+        };
+    }
+
+    // The code of a device shows in its row, and the other devices stay.
+    function test_pairing_stays_in_the_row_of_the_device() {
+        const t = bluetoothPage();
+        const row = findChild(t.item, "bluetoothDevice-/bt/2");
+        verify(!findChild(t.item, "bluetoothCancel").visible, "no form with no device");
+        mouseClick(row.control);
+        verify(findChild(t.item, "bluetoothCancel").visible);
+        compare(t.keys.calls, ["pair"]);
+        verify(row.busy);
+        t.agent.confirmationRequested("/bt/2", 4711, 9);
+        const code = findChild(t.item, "bluetoothCode");
+        verify(code.visible);
+        verify(isIn(code, row));
+        compare(code.Accessible.name, "Pairing code 0 0 4 7 1 1");
+        // The code and its two answers are on one line.
+        const yes = findChild(t.item, "bluetoothConfirm");
+        verify(waitForPolish(testCase.Window.window));
+        compare(yes.mapToItem(t.item, 0, 0).y, code.mapToItem(t.item, 0, 0).y);
+        compare(yes.Accessible.description, "Is this the code on the device?");
+        verify(findChild(t.item, "bluetoothDevice-/bt/1").visible, "the other devices stay");
+        findChild(t.item, "bluetoothConfirm").clicked();
+        compare(t.agent.answers, ["confirm:true"]);
+        // The device asks for its own code after that.
+        t.agent.pinCodeRequested("/bt/2", 10);
+        const pin = findChild(t.item, "bluetoothPin");
+        verify(pin.visible && pin.activeFocus);
+        pin.text = "0000";
+        keyClick(Qt.Key_Return);
+        compare(t.agent.answers, ["confirm:true", "pin:0000"]);
+        t.keys.operationFinished("Pair", "org.bluez.Error.AuthenticationFailed");
+        const problem = findChild(t.item, "bluetoothProblem");
+        verify(problem.visible);
+        verify(isIn(problem, row));
+        compare(problem.text, "The code is not correct.");
+    }
+
+    // A paired device opens its actions in its row.
+    function test_a_paired_device_connects_and_is_forgotten_in_its_row() {
+        const t = bluetoothPage();
+        const row = findChild(t.item, "bluetoothDevice-/bt/1");
+        compare(row.value, "80%");
+        mouseClick(row.control);
+        const action = findChild(t.item, "bluetoothConfirm");
+        compare(action.text, "Disconnect");
+        verify(isIn(action, row));
+        findChild(t.item, "bluetoothForget").clicked();
+        compare(action.text, "Forget");
+        verify(findChild(t.item, "bluetoothProblem").visible, "it says what forget does");
+        action.clicked();
+        compare(t.item.selectedDevice, null);
+        verify(!findChild(t.item, "bluetoothCancel").visible);
+    }
+
+    function test_the_bluetooth_page_says_what_is_missing() {
+        const t = bluetoothPage();
+        verify(!findChild(t.item, "bluetoothUnavailable").visible);
+        t.host.adapterList = [];
+        const message = findChild(t.item, "bluetoothUnavailable");
+        verify(message.visible);
+        compare(message.text, "This computer has no Bluetooth.");
+        verify(!findChild(t.item, "bluetoothSwitch").enabled);
+        verify(!findChild(t.item, "bluetoothSearch").visible);
+    }
+
+    Component {
+        id: soundHostComponent
+        QtObject {
+            property bool connected: true
+            property var defaultSink: null
+            property var defaultSource: null
+            property var requests: []
+            property QtObject connection: QtObject {
+                signal operationFailed(string message)
+                signal nodeRemoved(var node)
+                function setDefaultSink(name) {
+                    soundRequests.push("sink:" + name);
+                }
+                function setDefaultSource(name) {
+                    soundRequests.push("source:" + name);
+                }
+                function setStreamTarget(id, name) {
+                    soundRequests.push("stream:" + id + ":" + name);
+                }
+            }
+            function reconnect() {
+                soundRequests.push("reconnect");
+            }
+        }
+    }
+    property var soundRequests: []
+    Component {
+        id: nodeComponent
+        QtObject {
+            property string name
+            property string description
+            property string nick: ""
+            property string iconName: ""
+            property string applicationName: ""
+            property string mediaName: ""
+            property string mediaClass: "Audio/Sink"
+            property string targetName: ""
+            property string serial: ""
+            property int channelCount: 2
+            property bool canMove: true
+            property bool muted: false
+            property var volumes: [0.5]
+            signal propsChanged
+            function setMuted(value) {
+                muted = value;
+            }
+            function setVolume(value) {
+                volumes = [value];
+            }
+        }
+    }
+    Component {
+        id: soundProbeComponent
+        QtObject {
+            property bool playing: false
+            property bool listening: false
+            property real level: 0
+            property string played: ""
+            signal error(string message)
+            function stop() {
+                listening = false;
+            }
+            function playTestSound(name) {
+                played = name;
+            }
+            function startInputTest(name) {
+                listening = true;
+            }
+        }
+    }
+    Component {
+        id: soundPanelComponent
+        AudioPanel {}
+    }
+
+    // The sound page: the outputs with their choice and test, the inputs with
+    // their level, and each app with its own volume and output.
+    function test_the_sound_page_keeps_its_functions() {
+        soundRequests = [];
+        // The page is the first of these objects, so that it goes away before
+        // the devices that it shows.
+        const item = createTemporaryObject(soundPanelComponent, testCase.parent, {
+            width: 410,
+            height: 760
+        });
+        const speakers = createTemporaryObject(nodeComponent, testCase, {
+            name: "alsa.speakers",
+            description: "Speakers"
+        });
+        const headphones = createTemporaryObject(nodeComponent, testCase, {
+            name: "bluez.headphones",
+            description: "Headphones"
+        });
+        const microphone = createTemporaryObject(nodeComponent, testCase, {
+            name: "alsa.microphone",
+            description: "Microphone",
+            mediaClass: "Audio/Source"
+        });
+        // qmlformat reads no property with the name "id", so this node is a text.
+        const player = Qt.createQmlObject(`import QtQuick
+            QtObject {
+                property int id: 7
+                property string name: "player"
+                property string description
+                property string nick
+                property string iconName
+                property string applicationName: "Player"
+                property string mediaClass: "Stream/Output/Audio"
+                property string targetName
+                property string serial
+                property int channelCount: 2
+                property bool canMove: true
+                property bool muted: false
+                property var volumes: [0.5]
+                signal propsChanged
+                function setMuted(value) { muted = value; }
+                function setVolume(value) { volumes = [value]; }
+            }`, testCase);
+        const host = createTemporaryObject(soundHostComponent, testCase, {
+            defaultSink: speakers,
+            defaultSource: microphone
+        });
+        const probe = createTemporaryObject(soundProbeComponent, testCase);
+        item.sinkModel = createTemporaryObject(listComponent, testCase, {
+            list: [speakers, headphones]
+        });
+        item.sourceModel = createTemporaryObject(listComponent, testCase, {
+            list: [microphone]
+        });
+        item.streamModel = createTemporaryObject(listComponent, testCase, {
+            list: [player]
+        });
+        item.audioProbe = probe;
+        item.serviceHost = host;
+        waitForRendering(item);
+        verify(findChild(item, "audioDevice-alsa.speakers").selected);
+        const other = findChild(item, "audioDevice-bluez.headphones");
+        mouseClick(other.control);
+        compare(soundRequests, ["sink:bluez.headphones"]);
+        verify(other.busy);
+        host.defaultSink = headphones;
+        verify(other.selected && !other.busy);
+        findChild(item, "audioTestSound").clicked();
+        compare(probe.played, "bluez.headphones");
+
+        const tabs = findChild(item, "audioTabs");
+        tabs.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Right);
+        compare(item.tab, "input");
+        verify(findChild(item, "audioDevice-alsa.microphone").selected);
+        findChild(item, "audioTestMicrophone").clicked();
+        verify(probe.listening);
+        keyClick(Qt.Key_Right);
+        compare(item.tab, "apps");
+        verify(!probe.listening, "the test stops with its tab");
+        verify(!findChild(item, "audioVolume").visible);
+        const app = findChild(item, "audioApp-Player");
+        findChild(app, "detailVolumeMute").clicked();
+        compare(player.muted, true);
+        const route = findChild(app, "audioAppOutput");
+        verify(route.visible);
+        route.currentIndex = 1;
+        route.activated(1);
+        compare(soundRequests[1], "stream:7:alsa.speakers");
+
+        host.connected = false;
+        const message = findChild(item, "audioUnavailable");
+        verify(message.visible);
+        compare(message.text, "The sound service does not run.");
+        verify(!tabs.visible);
+    }
+
+    function test_the_sound_page_with_no_device_says_so() {
+        const item = createTemporaryObject(soundPanelComponent, testCase.parent, {
+            width: 410,
+            height: 760
+        });
+        item.sinkModel = createTemporaryObject(listComponent, testCase);
+        item.sourceModel = createTemporaryObject(listComponent, testCase);
+        item.streamModel = createTemporaryObject(listComponent, testCase);
+        item.audioProbe = createTemporaryObject(soundProbeComponent, testCase);
+        item.serviceHost = createTemporaryObject(soundHostComponent, testCase);
+        const none = findChild(item, "audioNone");
+        verify(none.visible);
+        compare(none.text, "No output devices");
+        verify(!findChild(item, "audioVolume").visible);
+        item.tab = "apps";
+        compare(none.text, "No app plays sound");
+    }
+
+    function test_two_streams_of_one_app_have_different_names() {
+        const item = createTemporaryObject(soundPanelComponent, testCase.parent, {
+            width: 410,
+            height: 760
+        });
+        item.sinkModel = createTemporaryObject(listComponent, testCase);
+        item.sourceModel = createTemporaryObject(listComponent, testCase);
+        item.streamModel = createTemporaryObject(listComponent, testCase, {
+            list: ["Radio", "Film"].map(media => createTemporaryObject(nodeComponent, testCase, {
+                    name: media,
+                    applicationName: "Browser",
+                    mediaName: media,
+                    mediaClass: "Stream/Output/Audio"
+                }))
+        });
+        item.audioProbe = createTemporaryObject(soundProbeComponent, testCase);
+        item.serviceHost = createTemporaryObject(soundHostComponent, testCase);
+        item.tab = "apps";
+        verify(findChild(item, "audioApp-Browser, Radio") !== null);
+        verify(findChild(item, "audioApp-Browser, Film") !== null);
+    }
+
+    // The slider of the main page sets the first output then, and so does the
+    // sound page.
+    function test_the_sound_page_with_no_default_uses_the_first_device() {
+        const item = createTemporaryObject(soundPanelComponent, testCase.parent, {
+            width: 410,
+            height: 760
+        });
+        const speakers = createTemporaryObject(nodeComponent, testCase, {
+            name: "alsa.speakers",
+            description: "Speakers"
+        });
+        item.sinkModel = createTemporaryObject(listComponent, testCase, {
+            list: [speakers]
+        });
+        item.sourceModel = createTemporaryObject(listComponent, testCase);
+        item.streamModel = createTemporaryObject(listComponent, testCase);
+        item.audioProbe = createTemporaryObject(soundProbeComponent, testCase);
+        item.serviceHost = createTemporaryObject(soundHostComponent, testCase);
+        verify(findChild(item, "audioDevice-alsa.speakers").selected);
+        const volume = findChild(item, "audioVolume");
+        verify(volume.visible);
+        compare(volume.node, speakers);
+        verify(waitForPolish(testCase.Window.window), "the row has its place");
+        // The service makes the first device the default: `sink` is the same.
+        mouseClick(findChild(item, "audioDevice-alsa.speakers").control);
+        compare(item.requestedDevice, "alsa.speakers");
+        item.serviceHost.defaultSink = speakers;
+        compare(item.requestedDevice, "", "the choice is done");
+        // One more press asks for nothing.
+        mouseClick(findChild(item, "audioDevice-alsa.speakers").control);
+        compare(item.requestedDevice, "");
+        // The user takes back a choice before the service made it.
+        const display = createTemporaryObject(nodeComponent, testCase, {
+            name: "alsa.display",
+            description: "Display"
+        });
+        item.sinkModel = createTemporaryObject(listComponent, testCase, {
+            list: [speakers, display]
+        });
+        soundRequests = [];
+        item.selectDevice(display);
+        item.selectDevice(speakers);
+        compare(soundRequests, ["sink:alsa.display", "sink:alsa.speakers"]);
+        item.tab = "input";
+        compare(item.device, null);
+    }
+
+    // A page has no line above its name and no sentence that explains it.
+    function test_a_page_has_only_its_name_in_its_header() {
+        const item = panel(powerComponent);
+        waitForRendering(item);
+        const texts = [];
+        const walk = node => {
+            if (node.visible === false)
+                return;
+            if (typeof node.text === "string" && node.lineCount !== undefined && typeof node.clicked !== "function" && node.text !== "")
+                texts.push(node.text);
+            for (const child of node.children || [])
+                walk(child);
+        };
+        walk(item);
+        compare(texts, ["Power", "Balanced", "Power saver", "Performance", "Battery details"]);
     }
 }

@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// Registry-backed quick settings with shared appearance and live media.
+// Registry-backed quick settings: tiles, levels, the track that plays and the
+// battery. Each tile that has a page opens it in place of the main page.
 
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Controls
 import QtQuick.Controls.Basic as Basic
 import Phosphor.Design as Design
 import Phosphor.Theme
@@ -50,89 +50,117 @@ FocusScope {
     signal closeRequested
     signal focusToggled
     signal nightLightToggled
+    signal darkModeToggled
+    signal airplaneToggled
     property bool focusEnabled: false
     property bool focusAvailable: true
     property bool nightLightEnabled: false
     property bool nightLightAvailable: false
-    // A computer with no battery has no battery button.
-    property bool batteryAvailable: false
-    property bool airplaneAvailable: true
-    property bool powerAvailable: true
-    property string batterySummary: ""
-    property string powerSummary: ""
-    property string notificationSummary: ""
-    property string nightLightSummary: nightLightAvailable ? (nightLightEnabled ? i18n("On") : i18n("Off")) : i18n("Unavailable")
-    property string darkModeSummary: ""
-    property string airplaneSummary: ""
-    property string wallpaperSummary: ""
     property bool darkModeEnabled: false
     property bool airplaneEnabled: false
-    readonly property var serviceItems: ({
-            focus: {
-                title: i18n("Do not disturb"),
-                summary: root.focusEnabled ? i18n("On") : i18n("Off"),
-                icon: "notifications-disabled",
-                selected: root.focusEnabled,
-                available: root.focusAvailable
-            },
-            nightlight: {
-                title: i18n("Night light"),
-                summary: root.nightLightSummary,
-                icon: "brightness-high",
-                selected: root.nightLightEnabled,
-                available: root.nightLightAvailable
-            },
-            darkmode: {
-                title: i18n("Dark mode"),
-                summary: root.darkModeSummary,
-                icon: "weather-clear-night",
-                selected: root.darkModeEnabled,
-                available: true
-            },
-            airplane: {
-                title: i18n("Airplane mode"),
-                summary: root.airplaneSummary,
-                icon: "flightmode-on",
-                selected: root.airplaneEnabled,
-                available: root.airplaneAvailable
-            },
-            power: {
-                title: i18n("Power profiles"),
-                summary: root.powerSummary,
-                icon: "speedometer",
-                selected: false,
-                available: root.powerAvailable
-            },
-            wallpaper: {
-                title: i18n("Wallpaper"),
-                summary: root.wallpaperSummary,
-                icon: "preferences-desktop-wallpaper",
-                selected: false,
-                available: true
-            }
-        })
+    property bool airplaneAvailable: true
+    // The profile that is active: "power-saver", "balanced" or "performance".
+    property string powerProfile: ""
+    property bool powerAvailable: true
+    // A computer with no battery has no battery row. `batterySummary` is the
+    // level and `batteryTime` is the time that is left.
+    property bool batteryAvailable: false
+    property bool batteryCharging: false
+    property string batterySummary: ""
+    property string batteryTime: ""
+    // The state of a tile as text, for its tooltip and for a screen reader.
+    property string nightLightSummary: nightLightEnabled ? i18n("On") : i18n("Off")
+    property string darkModeSummary: darkModeEnabled ? i18n("On") : i18n("Off")
+    property string airplaneSummary: airplaneEnabled ? i18n("On") : i18n("Off")
+    property string wallpaperSummary: ""
+    readonly property var serviceItems: [
+        {
+            id: "focus",
+            title: i18n("Do not disturb"),
+            summary: root.focusEnabled ? i18n("On") : i18n("Off"),
+            icon: "moon",
+            selected: root.focusEnabled,
+            available: root.focusAvailable,
+            page: "",
+            toggle: root.focusToggled
+        },
+        {
+            id: "nightlight",
+            title: i18n("Night light"),
+            summary: root.nightLightSummary,
+            icon: "bulb",
+            selected: root.nightLightEnabled,
+            available: root.nightLightAvailable,
+            page: "nightlight",
+            toggle: root.nightLightToggled
+        },
+        {
+            id: "darkmode",
+            title: i18n("Dark mode"),
+            summary: root.darkModeSummary,
+            icon: "contrast",
+            selected: root.darkModeEnabled,
+            available: true,
+            page: "darkmode",
+            toggle: root.darkModeToggled
+        },
+        {
+            id: "airplane",
+            title: i18n("Airplane mode"),
+            summary: root.airplaneSummary,
+            icon: "airplane",
+            selected: root.airplaneEnabled,
+            available: root.airplaneAvailable,
+            page: "airplane",
+            toggle: root.airplaneToggled
+        },
+        {
+            id: "power",
+            title: i18n("Power mode"),
+            value: !root.powerAvailable ? "" : root.powerProfile === "power-saver" ? i18n("Power saver") : root.powerProfile === "performance" ? i18n("Performance") : root.powerProfile === "balanced" ? i18n("Balanced") : "",
+            icon: root.powerProfile === "power-saver" ? "leaf" : root.powerProfile === "performance" ? "bolt" : "tune",
+            // "Balanced" is the normal state, so it does not light the tile.
+            selected: root.powerProfile === "power-saver" || root.powerProfile === "performance",
+            available: root.powerAvailable,
+            page: "power"
+        },
+        {
+            id: "wallpaper",
+            title: i18n("Wallpaper"),
+            summary: root.wallpaperSummary,
+            icon: "image",
+            selected: false,
+            available: true,
+            page: "wallpaper"
+        }
+    ]
+    function activateService(service: var): void {
+        if (service.toggle)
+            service.toggle();
+        else
+            root.requestPage(service.page);
+    }
+    // Opens a page here, or asks the host for a panel that is not here.
+    function requestPage(panelId: string): void {
+        if (!root.openPanel(panelId))
+            root.panelRequested(panelId);
+    }
 
     signal detailOpened(string tileId)
     signal detailClosed(string tileId)
 
-    /// The surface's width. Fixed rather than derived from the cards,
-    /// because the cards divide whatever width they are given and would
-    /// otherwise collapse to their text. Matches the bar's other panels, so
-    /// moving between them is not re-reading a differently shaped surface.
-    property real panelWidth: Appearance.panelWidth
-    readonly property bool shelf: width >= 780
-    onShelfChanged: arrangeTiles()
-    function arrangeTiles() {
-        for (const id in priv.tiles) {
-            const tile = priv.tiles[id];
-            tile.parent = tile.controlGroup === "levels" ? levels : grid;
-        }
-    }
+    /// The surface's width. Fixed rather than derived from the tiles,
+    /// because the tiles divide whatever width they are given and would
+    /// otherwise collapse to their text. The pages have the same width, so the
+    /// panel only changes its height.
+    property real panelWidth: 400
+    readonly property bool _onMain: priv.detailTileId === "" && priv.detailPanelId === ""
+    readonly property int _pad: Design.Metrics.pad
 
-    implicitWidth: detailLoader.active ? 410 : root.panelWidth
-    // Give embedded details their own height; the main view scrolls when the
-    // output is shorter than its preferred size.
-    implicitHeight: detailLoader.active ? (detailLoader.status === Loader.Ready ? detailLoader.item.implicitHeight : 760) : Math.max(main.implicitHeight, detail.implicitHeight) + 2 * (Appearance.padding + 1)
+    implicitWidth: root.panelWidth
+    // A page has its own height. The main page scrolls when the output is
+    // shorter than its preferred size.
+    implicitHeight: detailLoader.active ? (detailLoader.status === Loader.Ready ? detailLoader.item.implicitHeight : 480) : (root._onMain ? main.implicitHeight : Math.max(main.implicitHeight, detail.implicitHeight)) + 2 * root._pad
 
     /// Where this surface sits along the screen, 0..1, for the stroke and
     /// the top band. Set by the host from the chip that opened it.
@@ -142,13 +170,13 @@ FocusScope {
 
     ShellSurface {
         id: ground
-        visible: !root.inDrawer && !detailLoader.active
+        visible: !root.inDrawer
         property bool shaderAnchor: true
         anchors.fill: parent
         railT: root.railT
     }
     DecorationSlot {
-        visible: !root.inDrawer && !detailLoader.active
+        visible: !root.inDrawer
         anchors.fill: parent
         component: root.decoration
         contentItem: ground
@@ -156,7 +184,6 @@ FocusScope {
         layeredStages: true
     }
     property var mediaPlayer: null
-    property var spectrum: AudioSpectrum
 
     QtObject {
         id: priv
@@ -200,17 +227,7 @@ FocusScope {
         // never sees two detail views open at once.
         if (priv.detailTileId !== "" || priv.detailPanelId !== "")
             root.closeDetail();
-        // The focus goes back where the keyboard had it. A tap gives a tile
-        // no focus. After a tap, the focus goes back to the control of the
-        // grid that had it, with its own reason.
-        const keyboardItem = priv.tiles[tileId].keyboardFocusItem ?? null;
-        if (keyboardItem) {
-            priv.returnFocus = keyboardItem;
-            priv.returnReason = Qt.TabFocusReason;
-        } else {
-            priv.returnFocus = root._focusInGrid();
-            priv.returnReason = root._reasonOf(priv.returnFocus);
-        }
+        root._rememberFocus();
         priv.detailTileId = tileId;
         const panelId = priv.tiles[tileId].detailPanelId ?? "";
         priv.detailPanelId = root.detailPanels[panelId] ? panelId : "";
@@ -220,7 +237,7 @@ FocusScope {
 
     // Service pages do not need a registry tile. Keep the original overview
     // control as the return target when one service page opens another.
-    function openPanel(panelId, focusItem) {
+    function openPanel(panelId) {
         if (!panelId || !root.detailPanels[panelId])
             return false;
         if (priv.detailPanelId === panelId)
@@ -228,14 +245,19 @@ FocusScope {
         const previous = priv.detailTileId || priv.detailPanelId;
         if (previous !== "")
             root.detailClosed(previous);
-        if (focusItem) {
-            priv.returnFocus = focusItem;
-            priv.returnReason = root._reasonOf(focusItem);
-        }
+        else
+            root._rememberFocus();
         priv.detailTileId = "";
         priv.detailPanelId = panelId;
         root.detailOpened(panelId);
         return true;
+    }
+
+    // The focus goes back to the control of the main page that has it now, with
+    // its own reason: a control that the pointer pressed shows no ring.
+    function _rememberFocus(): void {
+        priv.returnFocus = root._focusInGrid();
+        priv.returnReason = root._reasonOf(priv.returnFocus);
     }
 
     // The control of the grid that has the active focus, or null.
@@ -323,11 +345,7 @@ FocusScope {
                 // five 230 px slabs.
                 item.Layout.fillHeight = false;
                 item.Layout.columnSpan = 1;
-                // Step each card along the shared field by its position, so
-                // the grid reads as one gradient rather than a set of
-                // independently colored cards (05 R1).
-                if (item.railT !== undefined)
-                    item.railT = root.tileIds.length > 1 ? i / (root.tileIds.length - 1) : 0.5;
+                item.Layout.preferredWidth = 1;
                 // The tile chrome carries no id of its own; bind the
                 // detail request here so Tile.qml stays a pure view.
                 if (item.detailRequested !== undefined) {
@@ -351,7 +369,8 @@ FocusScope {
             root.tileResolved(id, !!item);
         }
         priv.tiles = built;
-        arrangeTiles();
+        for (const id in built)
+            built[id].parent = built[id].controlGroup === "levels" ? levels : grid;
     }
 
     onProviderChanged: {
@@ -367,275 +386,127 @@ FocusScope {
         root.rebuild();
     }
 
+    // The main page waits at the left while a page is open, and a page comes in
+    // from the right.
     Flickable {
         id: scroller
         objectName: "control-center-scroller"
-        anchors.fill: parent
-        // The clip reaches one ring room past the content on each side, so
-        // the focus ring of a control at an edge shows whole. The content
-        // keeps its place.
-        anchors.margins: Appearance.padding + 1 - Design.Metrics.focusOffset
+        width: parent.width
+        height: parent.height
+        x: root._onMain ? 0 : -Design.Metrics.space48
+        opacity: root._onMain ? 1 : 0
         contentWidth: width
-        contentHeight: main.implicitHeight + 2 * Design.Metrics.focusOffset
+        contentHeight: main.implicitHeight + 2 * root._pad
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        interactive: contentHeight > height
-        visible: priv.detailTileId === "" && priv.detailPanelId === ""
-        // Outside the Flickable, which would put the bar at the edge of the
-        // clip. The bar stays at the edge of the content.
+        interactive: contentHeight > height + 1
+        visible: root._onMain
+        Behavior on x {
+            enabled: root._onMain
+            Design.FlowSpring {}
+        }
+        Behavior on opacity {
+            enabled: root._onMain
+            Design.Fade {}
+        }
+        // The bar is in the margin of the panel, so it covers no tile.
         Basic.ScrollBar.vertical: Basic.ScrollBar {
-            id: scrollBar
-            parent: scroller.parent
-            anchors.top: scroller.top
-            anchors.bottom: scroller.bottom
-            anchors.right: scroller.right
-            anchors.margins: Design.Metrics.focusOffset
-            visible: scroller.visible
-            active: scroller.interactive
+            width: root._pad - Design.Metrics.space2
+            padding: Design.Metrics.space2
+            policy: scroller.interactive ? Basic.ScrollBar.AlwaysOn : Basic.ScrollBar.AlwaysOff
         }
         ColumnLayout {
             id: main
             objectName: "control-center-main"
-            readonly property real barRoom: scroller.interactive ? scrollBar.width + Design.Metrics.space4 : 0
-            // The bar is at the left in a right-to-left layout.
-            x: Design.Metrics.focusOffset + (root.LayoutMirroring.enabled ? barRoom : 0)
-            y: Design.Metrics.focusOffset
-            width: Math.max(0, scroller.width - 2 * Design.Metrics.focusOffset - barRoom)
-            spacing: 0
-            RowLayout {
+            x: root._pad
+            y: root._pad
+            width: Math.max(0, scroller.width - 2 * root._pad)
+            spacing: Design.Metrics.gap
+            // The tiles of the registry, then the settings of the shell.
+            GridLayout {
+                id: grid
+                objectName: "connectionsGrid"
                 Layout.fillWidth: true
-                Layout.bottomMargin: root.shelf ? 21 : 20
-                spacing: 10
-                Text {
-                    text: qsTr("Quick settings")
-                    color: Appearance.text
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: Math.round((root.shelf ? 21 : 19) * Appearance.textScale)
-                    font.weight: Font.Medium
-                }
-                Item {
-                    Layout.fillWidth: true
-                }
-                ShellButton {
-                    id: batteryButton
-                    objectName: "quickSettingsBattery"
-                    visible: root.batteryAvailable
-                    text: root.batterySummary
-                    label: i18n("Battery details, %1").arg(root.batterySummary)
-                    iconName: "battery"
-                    foreground: Appearance.muted
-                    labelSize: 10
-                    flat: true
-                    onClicked: {
-                        if (!root.openPanel("battery", batteryButton))
-                            root.panelRequested("battery");
-                    }
-                }
-                Item {
-                    Layout.fillWidth: true
-                }
-                ShellButton {
-                    objectName: "quickSettingsClose"
-                    text: "×"
-                    outlined: true
-                    label: qsTr("Close quick settings")
-                    implicitWidth: 30
-                    labelSize: 17
-                    flat: true
-                    onClicked: root.closeRequested()
-                }
+                visible: children.length > 0
+                columns: 2
+                uniformCellWidths: true
+                columnSpacing: Design.Metrics.gap
+                rowSpacing: Design.Metrics.gap
             }
             GridLayout {
+                objectName: "servicesGrid"
                 Layout.fillWidth: true
-                columns: root.shelf ? 3 : 1
-                columnSpacing: root.shelf ? 30 : 0
-                rowSpacing: 0
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignTop
-                    Layout.minimumWidth: 0
-                    Layout.preferredWidth: root.shelf ? (main.width - 60) / 3.05 : main.width
-                    spacing: 0
-                    Text {
-                        visible: root.shelf
-                        Layout.bottomMargin: 18
-                        text: qsTr("CONNECTIONS")
-                        color: Appearance.muted
-                        font.family: Tokens.font_family_ui
-                        font.pixelSize: Math.round((10) * Appearance.textScale)
-                        font.letterSpacing: 1
-                    }
-                    GridLayout {
-                        id: grid
-                        objectName: "connectionsGrid"
+                columns: 2
+                uniformCellWidths: true
+                columnSpacing: Design.Metrics.gap
+                rowSpacing: Design.Metrics.gap
+                Repeater {
+                    // The ids only: a new state must not make the tiles again.
+                    model: 6
+                    delegate: Tile {
+                        required property int index
+                        readonly property var service: root.serviceItems[index]
+                        objectName: "quickSettings-" + service.id
                         Layout.fillWidth: true
-                        columns: 1
-                        rowSpacing: 8
-                    }
-                    GridLayout {
-                        Layout.fillWidth: true
-                        Layout.topMargin: 14
-                        Layout.bottomMargin: 20
-                        columns: 2
-                        columnSpacing: 8
-                        rowSpacing: 8
-                        Repeater {
-                            model: ["focus", "nightlight", "darkmode", "airplane", "power", "wallpaper"]
-                            delegate: Basic.Button {
-                                id: serviceButton
-                                required property string modelData
-                                readonly property var service: root.serviceItems[modelData]
-                                objectName: "quickSettings-" + modelData
-                                Layout.fillWidth: true
-                                Layout.preferredWidth: 1
-                                implicitHeight: Math.max(62, contentItem.implicitHeight + 20)
-                                padding: 10
-                                // A tile with no service is dim. It still opens its page, which
-                                // says what is missing. "Do not disturb" has no page.
-                                enabled: modelData !== "focus" || root.focusAvailable
-                                opacity: service.available ? 1 : StateLayer.disabled_content
-                                Accessible.name: i18n("%1, %2").arg(service.title).arg(service.summary)
-                                Accessible.checkable: modelData === "focus"
-                                Accessible.checked: modelData === "focus" && root.focusEnabled
-                                onClicked: {
-                                    if (modelData === "focus")
-                                        root.focusToggled();
-                                    else if (!root.openPanel(modelData, serviceButton))
-                                        root.panelRequested(modelData);
-                                }
-                                background: Rectangle {
-                                    radius: 9
-                                    color: serviceButton.service.selected ? Qt.tint(Appearance.card, Qt.alpha(Appearance.stops[2], 0.14)) : serviceButton.hovered ? Qt.tint(Appearance.card, Qt.alpha(Appearance.stops[1], 0.08)) : Appearance.card
-                                    border.width: 1
-                                    border.color: Appearance.outline
-                                    FocusRing {
-                                        control: serviceButton
-                                        controlRadius: parent.radius
-                                    }
-                                }
-                                contentItem: RowLayout {
-                                    spacing: 9
-                                    ShellIcon {
-                                        Layout.preferredWidth: 19
-                                        Layout.preferredHeight: 19
-                                        source: serviceButton.service.icon
-                                        isMask: true
-                                        color: serviceButton.service.selected ? Appearance.stops[2] : Appearance.muted
-                                    }
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 4
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: serviceButton.service.title
-                                            color: Appearance.text
-                                            font.family: Tokens.font_family_ui
-                                            font.pixelSize: Math.round(11 * Appearance.textScale)
-                                            wrapMode: Text.Wrap
-                                        }
-                                        Text {
-                                            objectName: "serviceSummary"
-                                            Layout.fillWidth: true
-                                            visible: serviceButton.service.available
-                                            text: serviceButton.service.summary
-                                            color: Appearance.muted
-                                            font.family: Tokens.font_family_ui
-                                            font.pixelSize: Math.round(10 * Appearance.textScale)
-                                            elide: Text.ElideRight
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignTop
-                    Layout.minimumWidth: 0
-                    Layout.preferredWidth: root.shelf ? (main.width - 60) * 1.1 / 3.05 - 30 : main.width
-                    Layout.leftMargin: root.shelf ? 30 : 0
-                    spacing: 0
-                    Item {
-                        Layout.preferredHeight: 0
-                        Layout.preferredWidth: 0
-                        Rectangle {
-                            visible: root.shelf
-                            x: -30
-                            height: parent.parent.height
-                            width: 1
-                            color: Appearance.outline
-                        }
-                    }
-                    Text {
-                        visible: root.shelf
-                        Layout.bottomMargin: 18
-                        text: qsTr("SOUND & DISPLAY")
-                        color: Appearance.muted
-                        font.family: Tokens.font_family_ui
-                        font.pixelSize: Math.round((10) * Appearance.textScale)
-                        font.letterSpacing: 1
-                    }
-                    GridLayout {
-                        id: levels
-                        objectName: "levelsGrid"
-                        Layout.fillWidth: true
-                        Layout.topMargin: root.shelf ? 0 : 0
-                        columns: 1
-                        rowSpacing: 8
-                    }
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignTop
-                    Layout.minimumWidth: 0
-                    Layout.preferredWidth: root.shelf ? (main.width - 60) * 0.95 / 3.05 - 30 : main.width
-                    Layout.leftMargin: root.shelf ? 30 : 0
-                    Layout.topMargin: root.shelf ? 0 : 12
-                    spacing: 0
-                    Item {
-                        Layout.preferredHeight: 0
-                        Layout.preferredWidth: 0
-                        Rectangle {
-                            visible: root.shelf
-                            x: -30
-                            height: parent.parent.height
-                            width: 1
-                            color: Appearance.outline
-                        }
-                    }
-                    Text {
-                        visible: root.shelf
-                        Layout.bottomMargin: 18
-                        text: qsTr("NOW PLAYING")
-                        color: Appearance.muted
-                        font.family: Tokens.font_family_ui
-                        font.pixelSize: Math.round((10) * Appearance.textScale)
-                        font.letterSpacing: 1
-                    }
-                    MediaCard {
-                        Layout.fillWidth: true
-                        player: root.mediaPlayer
-                        spectrum: root.spectrum
-                        shelf: root.shelf
+                        Layout.preferredWidth: 1
+                        label: service.title
+                        value: service.value ?? ""
+                        sublabel: service.summary ?? ""
+                        iconName: service.icon
+                        active: service.selected
+                        available: service.available
+                        detailPanelId: service.page
+                        opensDetails: !service.toggle
+                        onToggled: root.activateService(service)
+                        onDetailRequested: root.requestPage(service.page)
                     }
                 }
             }
+            TrackCard {
+                objectName: "quickSettingsTrack"
+                Layout.fillWidth: true
+                player: root.mediaPlayer
+            }
+            ColumnLayout {
+                id: levels
+                objectName: "levelsGrid"
+                Layout.fillWidth: true
+                visible: children.length > 0
+                spacing: Design.Metrics.gap
+            }
             RowLayout {
                 Layout.fillWidth: true
-                Layout.topMargin: 16
-                spacing: Tokens.spacing_m
-                Item {
+                spacing: Design.Metrics.space4
+                Design.ListRow {
+                    objectName: "quickSettingsBattery"
                     Layout.fillWidth: true
+                    visible: root.batteryAvailable
+                    icon: root.batteryCharging ? "batteryCharging" : "battery"
+                    text: root.batterySummary
+                    value: root.batteryTime
+                    onClicked: root.requestPage("battery")
+                    // The row says its text only.
+                    Component.onCompleted: {
+                        const button = children[0];
+                        button.Accessible.name = i18n("Battery");
+                        button.Accessible.description = Qt.binding(() => [root.batterySummary, root.batteryCharging ? i18n("Charging") : "", root.batteryTime].filter(part => part !== "").join(", "));
+                    }
                 }
-                ShellButton {
+                // With no battery the row has only the settings, so they get a
+                // name.
+                Design.ListRow {
+                    objectName: "quickSettingsAppearanceRow"
+                    Layout.fillWidth: true
+                    visible: !root.batteryAvailable
+                    icon: "tune"
+                    text: i18n("Appearance")
+                    onClicked: root.panelRequested("appearance")
+                }
+                Design.IconButton {
                     objectName: "quickSettingsAppearance"
-                    foreground: Appearance.accent
-                    implicitWidth: contentItem.implicitWidth + 2 * Tokens.spacing_s
-                    implicitHeight: root.shelf ? 26 : 27
-                    text: qsTr("Appearance ↗")
-                    labelSize: 10
-                    flat: true
+                    visible: root.batteryAvailable
+                    iconName: "tune"
+                    text: i18n("Appearance")
                     onClicked: root.panelRequested("appearance")
                 }
             }
@@ -646,7 +517,7 @@ FocusScope {
         id: detail
 
         anchors.fill: parent
-        anchors.margins: Appearance.padding + 1
+        anchors.margins: root._pad
         tileId: priv.detailTileId
         open: priv.detailTileId !== "" && priv.detailPanelId === ""
         // Fed from the tile being drilled into. Without these the panel
@@ -660,8 +531,19 @@ FocusScope {
     Loader {
         id: detailLoader
         objectName: "quickDetailLoader"
-        anchors.fill: parent
+        width: parent.width
+        height: parent.height
         active: priv.detailPanelId !== ""
+        x: active ? 0 : Design.Metrics.space48
+        opacity: active ? 1 : 0
+        Behavior on x {
+            enabled: detailLoader.active
+            Design.FlowSpring {}
+        }
+        Behavior on opacity {
+            enabled: detailLoader.active
+            Design.Fade {}
+        }
         sourceComponent: root.detailPanels[priv.detailPanelId] ?? null
         onLoaded: {
             item.embedded = true;

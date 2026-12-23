@@ -51,6 +51,7 @@ target_link_libraries(test_phosphor_shell_bar
         PhosphorControl::PhosphorControl
         PhosphorServiceBluetooth::PhosphorServiceBluetooth
         PhosphorServiceNetwork::PhosphorServiceNetwork
+        PhosphorServicePipeWire::PhosphorServicePipeWire
         PhosphorServiceUPower::PhosphorServiceUPower
         # The bar module + its plugin, plus the modules it imports and
         # their plugin registrars (Phosphor.Widgets pulls Phosphor.Theme).
@@ -84,12 +85,14 @@ if(_phosphorshellbar_have_isolation)
     # ...)` would replace the whole list and drop the XDG sandbox the
     # isolation call just installed.
     phosphor_append_test_environment(test_phosphor_shell_bar "QT_QPA_PLATFORM=offscreen")
+    # The sound page must not connect to the sound service of the machine.
+    phosphor_append_test_environment(test_phosphor_shell_bar "PIPEWIRE_REMOTE=phosphor-shell-bar-test-none")
 else()
     # The bar loads Phosphor.Design. It gets an appearance socket
     # where nothing listens, so the theme never follows the desktop shell of
     # the machine.
     set_tests_properties(test_phosphor_shell_bar PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;PHOSPHOR_APPEARANCE_SOCKET=${CMAKE_CURRENT_BINARY_DIR}/test_phosphor_shell_bar-appearance.sock"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;PIPEWIRE_REMOTE=phosphor-shell-bar-test-none;PHOSPHOR_APPEARANCE_SOCKET=${CMAKE_CURRENT_BINARY_DIR}/test_phosphor_shell_bar-appearance.sock"
     )
 endif()
 set_tests_properties(test_phosphor_shell_bar PROPERTIES

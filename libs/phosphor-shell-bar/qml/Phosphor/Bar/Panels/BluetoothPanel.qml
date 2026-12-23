@@ -1,18 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import QtQuick.Layouts
-import QtQuick.Controls.Basic as Basic
 import Phosphor.Design as Design
-import Phosphor.Theme
 import Phosphor.Widgets
 import Phosphor.Service.Bluetooth
+import "DesignIcons.js" as DesignIcons
 
 QuickDetailFrame {
     id: root
     title: qsTr("Bluetooth")
-    footerIcon: "network-bluetooth"
-    footerText: root.adapter ? root.adapter.alias || root.adapter.name : qsTr("Your devices")
     property var serviceHost: btHost
     property int adapterIndex: 0
     readonly property var adapter: serviceHost.adapterCount > 0 ? serviceHost.adapterAt(Math.min(adapterIndex, serviceHost.adapterCount - 1)) : null
@@ -31,18 +27,18 @@ QuickDetailFrame {
     readonly property var nearbyDevices: deviceList.filter(device => !device.paired)
     readonly property string searchQuery: deviceSearch.text
     readonly property string _normalizedQuery: searchQuery.trim().toLowerCase()
+    // The chosen device stays, because its row has the form.
     readonly property var filteredPairedDevices: {
         if (root._normalizedQuery === "")
             return root.pairedDevices;
-        return root.pairedDevices.filter(device => root.deviceName(device).toLowerCase().includes(root._normalizedQuery) || String(device.address || "").toLowerCase().includes(root._normalizedQuery));
+        return root.pairedDevices.filter(device => device === root.selectedDevice || root.deviceName(device).toLowerCase().includes(root._normalizedQuery) || String(device.address || "").toLowerCase().includes(root._normalizedQuery));
     }
     readonly property var filteredNearbyDevices: {
         if (root._normalizedQuery === "")
             return root.nearbyDevices;
-        return root.nearbyDevices.filter(device => root.deviceName(device).toLowerCase().includes(root._normalizedQuery) || String(device.address || "").toLowerCase().includes(root._normalizedQuery));
+        return root.nearbyDevices.filter(device => device === root.selectedDevice || root.deviceName(device).toLowerCase().includes(root._normalizedQuery) || String(device.address || "").toLowerCase().includes(root._normalizedQuery));
     }
     readonly property bool searchEmpty: root.deviceList.length > 0 && root._normalizedQuery !== "" && root.filteredPairedDevices.length === 0 && root.filteredNearbyDevices.length === 0
-    readonly property int connectedCount: deviceList.filter(device => device.connected).length
     property var selectedDevice: null
     property string flow: ""
     property string pendingOperation: ""
@@ -65,7 +61,7 @@ QuickDetailFrame {
         return device ? device.alias || device.name || device.address : "";
     }
     function scan(): void {
-        if (!root.ready || !root.powered || root.discoveryAdapter || root.busy)
+        if (!root.ready || !root.adapter || !root.powered || root.discoveryAdapter || root.busy)
             return;
         root.errorText = "";
         root.discoveryAdapter = root.adapter;
@@ -122,7 +118,7 @@ QuickDetailFrame {
             return;
         if (!root.agent || !root.agent.available) {
             root.flow = "error";
-            root.errorText = qsTr("The pairing service isn’t ready. Try again in a moment.");
+            root.errorText = qsTr("The pairing service is not ready.");
             return;
         }
         root.errorText = "";
@@ -182,7 +178,8 @@ QuickDetailFrame {
     function finish(message): void {
         root.pendingOperation = "";
         root.cancel();
-        root.notice = message;
+        // The row shows the new state. A screen reader hears it.
+        root.Accessible.announce(message, Accessible.Polite);
     }
     onAdapterChanged: {
         if (root.ready) {
@@ -222,8 +219,9 @@ QuickDetailFrame {
         id: taskDeadline
         interval: 120000
         onTriggered: {
+            const name = root.deviceName(root.selectedDevice);
             root.cancel();
-            root.errorText = qsTr("The device didn’t respond. Keep it nearby and in pairing mode, then try again.");
+            root.errorText = qsTr("%1 did not answer. Put it in pairing mode.").arg(name);
         }
     }
     Connections {
@@ -238,7 +236,7 @@ QuickDetailFrame {
                 }
             }
             if (errorName && !errorName.endsWith("InProgress")) {
-                root.errorText = qsTr("Bluetooth couldn’t complete the request. Check the adapter and try again.");
+                root.errorText = qsTr("The Bluetooth adapter refused the request.");
                 if (operation === "StartDiscovery")
                     root.stopScan();
             }
@@ -256,7 +254,7 @@ QuickDetailFrame {
                     root.agent.rejectRequest(root.requestId);
                 root.requestId = 0;
                 root.flow = "error";
-                root.errorText = errorName.includes("Authentication") ? qsTr("Pairing failed. Check the code and try again.") : qsTr("Couldn’t connect. Keep the device nearby, discoverable, and disconnected from other computers.");
+                root.errorText = errorName.includes("Authentication") ? qsTr("The code is not correct.") : qsTr("%1 did not connect.").arg(root.deviceName(root.selectedDevice));
             } else if (operation === "Pair" && root.selectedDevice) {
                 root.selectedDevice.setTrusted(true);
                 if (root.selectedDevice.connected)
@@ -299,23 +297,47 @@ QuickDetailFrame {
             } else if (root.requestId) {
                 root.requestId = 0;
                 root.cancel();
-                root.notice = qsTr("Pairing was canceled by the device.");
+                root.notice = qsTr("The device stopped the pairing.");
             }
         }
         function onReleased(): void {
             root.cancel();
-            root.errorText = qsTr("The pairing service disconnected. Try again.");
+            root.errorText = qsTr("The pairing service stopped.");
         }
     }
     headerAction: Component {
-        DetailSwitch {
-            on: root.powered
-            enabled: root.adapter !== null
-            Accessible.name: qsTr("Bluetooth")
-            onClicked: root.adapter.setPowered(!root.powered)
+        Row {
+            spacing: Design.Metrics.space8
+            Design.Spinner {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: root.discoveryAdapter !== null
+            }
+            Design.IconButton {
+                objectName: "bluetoothSearchAgain"
+                anchors.verticalCenter: parent.verticalCenter
+                visible: root.powered && root.discoveryAdapter === null
+                enabled: !root.busy
+                iconName: "sync"
+                text: qsTr("Search again")
+                onClicked: root.scan()
+            }
+            DetailSwitch {
+                objectName: "bluetoothSwitch"
+                on: root.powered
+                enabled: root.adapter !== null
+                note: root.adapter?.alias ? qsTr("Other devices see this computer as %1.").arg(root.adapter.alias) : ""
+                Accessible.name: qsTr("Bluetooth")
+                onClicked: root.adapter.setPowered(!root.powered)
+            }
         }
     }
+
+    PanelMessage {
+        objectName: "bluetoothUnavailable"
+        text: root.adapter ? "" : qsTr("This computer has no Bluetooth.")
+    }
     ShellComboBox {
+        objectName: "bluetoothAdapter"
         visible: root.serviceHost.adapterCount > 1
         width: parent.width
         model: {
@@ -328,207 +350,179 @@ QuickDetailFrame {
         Accessible.name: qsTr("Bluetooth adapter")
         onActivated: root.adapterIndex = currentIndex
     }
-    DetailNotice {
-        text: root.errorText
-        error: true
+    // A problem of one device is in its row.
+    PanelMessage {
+        objectName: "bluetoothError"
+        kind: "error"
+        text: root.selectedDevice ? "" : root.errorText
     }
-    DetailNotice {
+    PanelMessage {
+        objectName: "bluetoothNotice"
         text: root.notice
-    }
-    DetailEmptyState {
-        visible: !root.powered
-        iconName: "network-bluetooth"
-        title: root.adapter ? qsTr("Bluetooth is off") : qsTr("Bluetooth isn’t available")
-        description: root.adapter ? qsTr("Turn it on to connect your headphones, keyboard, and other devices.") : qsTr("Connect a Bluetooth adapter, then try again.")
-        actionText: root.adapter ? qsTr("Turn on Bluetooth") : qsTr("Try again")
-        onActivated: root.adapter ? root.adapter.setPowered(true) : root.serviceHost.refresh()
-    }
-    DetailCard {
-        visible: root.powered
-        tone: 2
-        iconName: "network-bluetooth"
-        title: qsTr("Your space, connected.")
-        description: root.adapter && root.adapter.discoverable ? qsTr("Visible as %1 while discovery is active.").arg(root.deviceName(root.adapter)) : qsTr("Known as %1.").arg(root.deviceName(root.adapter))
-        status: root.connectedCount === 1 ? qsTr("1 device connected") : root.connectedCount > 1 ? qsTr("%1 devices connected").arg(root.connectedCount) : qsTr("Not connected")
-        compact: root.flow !== ""
-        showCompactTitle: false
-    }
-    DetailCard {
-        visible: root.flow !== "" && root.selectedDevice !== null
-        tone: 1
-        titleSize: 16
-        kicker: root.flow === "confirm" || root.flow === "authorize" ? qsTr("PAIRING REQUEST") : root.flow === "pin" || root.flow === "passkey" ? qsTr("DEVICE PIN") : root.flow === "details" ? qsTr("PAIRED DEVICE") : ""
-        title: root.flow === "forget" ? qsTr("Forget %1?").arg(root.deviceName(root.selectedDevice)) : root.flow === "details" ? root.deviceName(root.selectedDevice) : root.flow === "error" ? qsTr("Couldn’t connect") : root.flow === "connecting" ? qsTr("Connecting to %1").arg(root.deviceName(root.selectedDevice)) : qsTr("Pair with %1?").arg(root.deviceName(root.selectedDevice))
-        description: root.flow === "forget" ? qsTr("You’ll need to pair it again to reconnect.") : root.flow === "confirm" ? qsTr("Check that this code matches the one on your device.") : root.flow === "display" ? qsTr("Type this code on your device, then press Enter.") : root.flow === "pin" || root.flow === "passkey" ? qsTr("Enter the PIN provided by your device.") : root.flow === "authorize" ? qsTr("Allow this device to pair and use its services?") : root.flow === "details" ? (root.selectedDevice?.connected ? qsTr("Connected") : qsTr("Ready to connect")) : qsTr("Keep your device nearby and in pairing mode.")
-        Rectangle {
-            visible: root.flow === "confirm" || root.flow === "display"
-            width: parent.width
-            height: 76
-            radius: 9
-            color: Appearance.recess
-            border.width: 1
-            border.color: Appearance.outline
-            DetailText {
-                anchors.centerIn: parent
-                text: root.pairingCode
-                size: 30
-                font.family: Tokens.font_family_mono
-                font.letterSpacing: 7
-                Accessible.name: qsTr("Pairing code %1").arg(root.pairingCode.split("").join(" "))
-            }
-        }
-        DetailText {
-            visible: root.flow === "display"
-            text: qsTr("%1 digits entered").arg(root.enteredDigits)
-            muted: true
-            size: 10
-        }
-        Basic.TextField {
-            id: pin
-            objectName: "bluetoothPin"
-            visible: root.flow === "pin" || root.flow === "passkey"
-            width: parent.width
-            implicitHeight: 42
-            maximumLength: root.flow === "passkey" ? 6 : 16
-            color: Appearance.text
-            font.family: Tokens.font_family_mono
-            font.pixelSize: 18 * Appearance.textScale
-            inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
-            Accessible.name: qsTr("Device PIN")
-            background: Rectangle {
-                radius: 8
-                color: Appearance.recess
-                border.width: 1
-                border.color: pin.activeFocus ? Appearance.focus : Appearance.outline
-            }
-            onAccepted: if (pairButton.enabled)
-                root.respond(true)
-        }
-        RowLayout {
-            width: parent.width
-            ShellButton {
-                visible: root.flow === "details"
-                text: qsTr("Forget…")
-                onClicked: root.flow = "forget"
-            }
-            Item {
-                Layout.fillWidth: true
-            }
-            ShellButton {
-                text: qsTr("Cancel")
-                onClicked: root.cancel()
-            }
-            ShellButton {
-                id: pairButton
-                objectName: "bluetoothConfirm"
-                visible: root.flow !== "connecting" && root.flow !== "display"
-                text: root.flow === "confirm" ? qsTr("Codes match") : root.flow === "forget" ? qsTr("Forget device") : root.flow === "details" ? (root.selectedDevice?.connected ? qsTr("Disconnect") : qsTr("Connect")) : root.flow === "error" ? qsTr("Try again") : qsTr("Pair device")
-                highlighted: true
-                enabled: root.pendingOperation !== "RemoveDevice" && (root.flow === "passkey" ? /^[0-9]{1,6}$/.test(pin.text) : root.flow !== "pin" || pin.length > 0)
-                onClicked: {
-                    if (root.flow === "forget") {
-                        root.pendingOperation = "RemoveDevice";
-                        root.adapter.removeDevice(root.selectedDevice.dbusPath);
-                    } else if (root.flow === "details")
-                        root.connectSelected();
-                    else if (root.flow === "error") {
-                        if (root.selectedDevice.paired)
-                            root.connectSelected();
-                        else
-                            root.beginPair();
-                    } else
-                        root.respond(true);
-                }
-            }
-        }
-        ShellButton {
-            visible: root.flow === "confirm"
-            width: parent.width
-            text: qsTr("The codes don’t match")
-            flat: true
-            foreground: Appearance.muted
-            onClicked: root.respond(false)
-        }
     }
     Design.SearchField {
         id: deviceSearch
         objectName: "bluetoothSearch"
-        visible: root.powered && root.flow === "" && root.deviceList.length > 0
+        visible: root.powered && root.deviceList.length > 0
         width: parent.width
         placeholderText: qsTr("Search devices")
         Accessible.name: placeholderText
     }
-    DetailEmptyState {
+    Design.EmptyState {
         objectName: "bluetoothNoSearchMatch"
-        visible: root.powered && root.flow === "" && root.searchEmpty
-        iconName: "edit-find"
-        title: qsTr("No matching devices")
-        description: qsTr("Try another name or clear the search.")
-        actionText: qsTr("Clear search")
-        onActivated: deviceSearch.clear()
-    }
-    DetailSectionHeading {
-        visible: root.powered && !root.searchEmpty && (root._normalizedQuery === "" || root.filteredPairedDevices.length > 0)
-        title: qsTr("Your devices")
-    }
-    DetailList {
-        visible: root.powered && root.filteredPairedDevices.length > 0
-        Repeater {
-            model: root.filteredPairedDevices
-            delegate: DetailDeviceRow {
-                required property var modelData
-                grouped: true
-                title: root.deviceName(modelData)
-                subtitle: modelData.connected ? qsTr("Connected") : qsTr("Saved · Ready to connect")
-                iconName: modelData.icon || "network-bluetooth"
-                trailingText: modelData.batteryPercentage >= 0 ? qsTr("%1%").arg(modelData.batteryPercentage) : ""
-                selected: modelData === root.selectedDevice
-                enabled: !root.busy
-                onClicked: root.choose(modelData)
-            }
+        visible: root.powered && root.searchEmpty
+        width: parent.width
+        iconName: "search"
+        text: qsTr("No matching devices.")
+        Design.PushButton {
+            text: qsTr("Clear search")
+            onClicked: deviceSearch.clear()
         }
     }
-    DetailText {
-        visible: root.powered && root._normalizedQuery === "" && root.pairedDevices.length === 0
-        width: parent.width
-        text: qsTr("Paired devices will appear here.")
-        muted: true
-    }
-    DetailSectionHeading {
-        visible: root.powered && !root.searchEmpty && (root._normalizedQuery === "" || root.filteredNearbyDevices.length > 0)
-        title: qsTr("Nearby devices")
-        actionText: root.discoveryAdapter ? qsTr("Searching…") : qsTr("Scan")
-        actionEnabled: !root.discoveryAdapter && !root.busy
-        onActivated: root.scan()
-    }
-    DetailList {
-        visible: root.powered && root.filteredNearbyDevices.length > 0
-        Repeater {
-            model: root.filteredNearbyDevices
-            delegate: DetailDeviceRow {
-                required property var modelData
-                grouped: true
-                title: root.deviceName(modelData)
-                subtitle: qsTr("Ready to pair")
-                iconName: modelData.icon || "network-bluetooth"
-                trailingText: qsTr("Pair")
-                trailingIcon: ""
-                enabled: !root.busy
-                onClicked: root.choose(modelData)
-            }
-        }
-    }
-    DetailText {
-        visible: root.powered && root._normalizedQuery === "" && root.nearbyDevices.length === 0
-        width: parent.width
-        text: qsTr("No devices found. Put your device in pairing mode, then scan again.")
-        muted: true
-    }
-    DetailText {
+    // Paired devices first, then the ones that the search finds.
+    Column {
         visible: root.powered
         width: parent.width
-        text: qsTr("Only pair with devices you recognize.")
-        size: 10
-        muted: true
+        Repeater {
+            model: root.filteredPairedDevices.concat(root.filteredNearbyDevices)
+            delegate: PanelRow {
+                id: device
+                required property var modelData
+                readonly property bool chosen: modelData !== null && modelData === root.selectedDevice
+                objectName: "bluetoothDevice-" + (modelData?.dbusPath ?? "")
+                icon: DesignIcons.named(modelData?.icon, "bluetooth")
+                text: root.deviceName(modelData)
+                value: (modelData?.batteryPercentage ?? -1) >= 0 ? qsTr("%1%").arg(modelData.batteryPercentage) : ""
+                description: modelData?.connected ? qsTr("Connected") : modelData?.paired ? qsTr("Paired") : qsTr("Not paired")
+                selected: modelData?.connected ?? false
+                busy: chosen && root.busy
+                enabled: chosen || !root.busy
+                onClicked: {
+                    if (chosen)
+                        root.cancel();
+                    else
+                        root.choose(modelData);
+                }
+                PanelExtra {
+                    id: slot
+                    shown: device.chosen
+                }
+                onChosenChanged: place()
+                Component.onCompleted: place()
+                Component.onDestruction: task.leave(slot, null)
+                function place(): void {
+                    if (chosen)
+                        task.place(slot);
+                    else
+                        task.leave(slot, device.control);
+                }
+            }
+        }
+    }
+    PanelDim {
+        objectName: "bluetoothNone"
+        visible: root.powered && root.deviceList.length === 0 && root.discoveryAdapter === null
+        icon: "bluetooth"
+        text: qsTr("No devices found")
+    }
+    PanelDim {
+        objectName: "bluetoothOff"
+        visible: root.adapter !== null && !root.powered
+        icon: "bluetooth"
+        text: qsTr("Bluetooth is off")
+    }
+
+    // What the chosen device needs now: its actions, or its code. The row of
+    // that device shows it.
+    PanelForm {
+        id: task
+        Column {
+            width: parent.width
+            spacing: Design.Metrics.space8
+            Design.InputField {
+                id: pin
+                objectName: "bluetoothPin"
+                visible: root.flow === "pin" || root.flow === "passkey"
+                width: parent.width
+                maximumLength: root.flow === "passkey" ? 6 : 16
+                inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+                placeholderText: qsTr("Code of the device")
+                Accessible.name: qsTr("Device PIN")
+                onAccepted: if (pairButton.enabled)
+                    root.respond(true)
+            }
+            PanelProblem {
+                objectName: "bluetoothProblem"
+                text: root.flow === "error" ? root.errorText : root.flow === "authorize" ? qsTr("The device asks to pair.") : root.flow === "forget" ? qsTr("You must pair the device again to use it.") : root.flow === "details" ? root.errorText : ""
+            }
+            // The code and its answers are on one line.
+            Flow {
+                width: parent.width
+                spacing: Design.Metrics.space8
+                Row {
+                    objectName: "bluetoothCode"
+                    visible: root.flow === "confirm" || root.flow === "display"
+                    height: Design.Metrics.controlHeight
+                    spacing: Design.Metrics.space4
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: qsTr("Pairing code %1").arg(root.pairingCode.split("").join(" "))
+                    Repeater {
+                        model: root.pairingCode.split("")
+                        delegate: Design.Keycap {
+                            required property string modelData
+                            required property int index
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: modelData
+                            // The device tells how many digits it has.
+                            opacity: root.flow === "display" && index < root.enteredDigits ? Design.Theme.disabled : 1
+                        }
+                    }
+                }
+                Design.PushButton {
+                    id: pairButton
+                    objectName: "bluetoothConfirm"
+                    visible: root.flow !== "connecting" && root.flow !== "display"
+                    text: root.flow === "forget" ? qsTr("Forget") : root.flow === "details" ? (root.selectedDevice?.connected ? qsTr("Disconnect") : qsTr("Connect")) : root.flow === "error" ? qsTr("Try again") : qsTr("Pair")
+                    highlighted: root.flow !== "details" && root.flow !== "error"
+                    enabled: root.pendingOperation !== "RemoveDevice" && (root.flow === "passkey" ? /^[0-9]{1,6}$/.test(pin.text) : root.flow !== "pin" || pin.length > 0)
+                    Accessible.description: root.flow === "confirm" ? qsTr("Is this the code on the device?") : ""
+                    onClicked: {
+                        if (root.flow === "forget") {
+                            root.pendingOperation = "RemoveDevice";
+                            root.adapter.removeDevice(root.selectedDevice.dbusPath);
+                        } else if (root.flow === "details")
+                            root.connectSelected();
+                        else if (root.flow === "error") {
+                            if (root.selectedDevice.paired)
+                                root.connectSelected();
+                            else
+                                root.beginPair();
+                        } else
+                            root.respond(true);
+                    }
+                }
+                Design.PushButton {
+                    objectName: "bluetoothForget"
+                    visible: root.flow === "details"
+                    text: qsTr("Forget")
+                    onClicked: root.flow = "forget"
+                }
+                Design.PushButton {
+                    objectName: "bluetoothCancel"
+                    visible: root.flow !== "details"
+                    text: root.flow === "confirm" ? qsTr("No") : qsTr("Cancel")
+                    onClicked: {
+                        if (root.flow === "confirm")
+                            root.respond(false);
+                        else
+                            root.cancel();
+                    }
+                }
+            }
+            PanelProblem {
+                objectName: "bluetoothHelp"
+                text: root.flow === "display" ? qsTr("Type the code on the device. Then press Enter.") : ""
+            }
+        }
     }
 }

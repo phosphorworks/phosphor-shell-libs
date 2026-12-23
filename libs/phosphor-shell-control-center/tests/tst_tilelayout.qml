@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtTest
 import Phosphor.ControlCenter
+import Phosphor.Design as Design
 import Phosphor.Theme
 import "../../../tests/qml/FocusChecks.js" as FocusChecks
 
@@ -71,8 +72,20 @@ TestCase {
         }
     }
 
+    // The parts of a tile, with the ring of each. A click gives a part the
+    // focus with no ring.
+    function partsOf(tile) {
+        const buttons = FocusChecks.itemsUnder(tile, node => node.visualFocus !== undefined && node.down !== undefined);
+        return {
+            body: buttons[0],
+            more: buttons[1] ?? null,
+            ring: ringOf(buttons[0]),
+            moreRing: buttons[1] ? ringOf(buttons[1]) : null
+        };
+    }
+
     // Tab shows the ring of the tile and of its details button. A click
-    // shows neither, because a tap gives no focus.
+    // shows neither.
     function test_theTileShowsItsRingForTheKeyboardOnly() {
         const tile = createTemporaryObject(toggleComp, testCase, {
             width: 320,
@@ -80,13 +93,13 @@ TestCase {
             detailPanelId: "network"
         });
         waitForRendering(tile);
-        const ring = findChild(tile, "tile-focus-ring");
-        const chevronRing = findChild(tile, "tile-chevron-focus-ring");
-        verify(ring !== null && chevronRing !== null);
+        const parts = partsOf(tile);
+        const ring = parts.ring;
+        const chevronRing = parts.moreRing;
         mouseClick(tile, 40, tile.height / 2);
-        verify(!tile.activeFocus, "a click gives the tile no focus");
         verify(!ring.visible);
-        tile.forceActiveFocus(Qt.TabFocusReason);
+        testCase.forceActiveFocus();
+        parts.body.forceActiveFocus(Qt.TabFocusReason);
         verify(ring.visible, "Tab shows the ring of the tile");
         verify(ring.x < 0, "the ring is outside the tile");
         verify(!chevronRing.visible);
@@ -94,8 +107,8 @@ TestCase {
         verify(chevronRing.visible, "Tab shows the ring of the details button");
         verify(!ring.visible);
     }
-    // A detail view that a tap opened gives no focus back, so no ring shows.
-    // One that the keyboard opened gives the focus back with its ring.
+    // The focus comes back to the button that opened the detail view. It has
+    // its ring only when the keyboard opened the view.
     function test_theFocusComesBackWithItsRingForTheKeyboardOnly() {
         const cc = createTemporaryObject(controlCenterComp, testCase, {
             provider: detailProvider,
@@ -106,20 +119,19 @@ TestCase {
         const tile = findChild(cc, "network");
         verify(tile && tile.hasDetail);
         waitForRendering(cc);
-        const ring = findChild(tile, "tile-focus-ring");
-        const chevronRing = findChild(tile, "tile-chevron-focus-ring");
-        mouseClick(tile, tile.width - 22, tile.height / 2);
+        const parts = partsOf(tile);
+        mouseClick(parts.more);
         compare(cc.detailTileId, "network", "a tap on the chevron opens the detail view");
         cc.closeDetail();
-        verify(!ring.visible && !chevronRing.visible, "no ring after a tap");
-        verify(!tile.activeFocus);
-        tile.forceActiveFocus(Qt.TabFocusReason);
+        verify(!parts.ring.visible && !parts.moreRing.visible, "no ring after a tap");
+        testCase.forceActiveFocus();
+        parts.body.forceActiveFocus(Qt.TabFocusReason);
         keyClick(Qt.Key_Tab);
-        verify(chevronRing.visible);
+        verify(parts.moreRing.visible);
         keyClick(Qt.Key_Space);
         compare(cc.detailTileId, "network", "the keyboard opens the detail view");
         cc.closeDetail();
-        verify(chevronRing.visible, "the focus comes back to the details button, with its ring");
+        verify(parts.moreRing.visible, "the focus comes back to the details button, with its ring");
     }
 
     // The clip of the tiles leaves the whole ring of a tile at an edge, and
@@ -135,13 +147,14 @@ TestCase {
         const scroller = findChild(cc, "control-center-scroller");
         for (const id of ["first", "second", "third"]) {
             const tile = findChild(cc, id);
-            tile.forceActiveFocus(Qt.TabFocusReason);
-            const ring = findChild(tile, "tile-focus-ring");
+            const parts = partsOf(tile);
+            parts.body.forceActiveFocus(Qt.TabFocusReason);
+            const ring = parts.ring;
             verify(ring.visible);
             verify(FocusChecks.ringInside(ring, scroller), "the ring of " + id + " is inside the clip");
         }
         const first = findChild(cc, "first").mapToItem(cc, 0, 0);
-        fuzzyCompare(first.x, Appearance.padding + 1, 0.5);
+        fuzzyCompare(first.x, Design.Metrics.pad, 0.5);
     }
 
     // The slider and the details button are the Tab stops of a slider tile,
@@ -164,28 +177,33 @@ TestCase {
         keyClick(Qt.Key_Tab);
         const details = findChild(tile, "sliderTileDetails");
         verify(details.visualFocus, "Tab reaches the details button");
-        verify(findChild(tile, "slider-tile-details-focus-ring").visible);
-        compare(tile.keyboardFocusItem, details);
+        verify(ringOf(details).visible);
     }
 
-    function test_theSliderTileKnobHasARing() {
+    // The fill of the slider is its handle, so the ring is around the whole
+    // slider.
+    function test_theSliderTileHasARing() {
         const tile = createTemporaryObject(sliderComp, testCase, {
             width: 220,
             height: 90
         });
-        FocusChecks.knobHasARing(testCase, findChild(tile, "sliderTileSlider"));
+        const slider = findChild(tile, "sliderTileSlider");
+        const ring = ringOf(slider);
+        verify(!ring.visible);
+        slider.forceActiveFocus(Qt.TabFocusReason);
+        verify(ring.visible);
+        verify(ring.x < 0 && ring.width > slider.width);
     }
 
     // The focus ring of a control, under the control.
     function ringOf(control) {
-        const rings = FocusChecks.itemsUnder(control, node => node !== control && node.control === control && node.border !== undefined);
+        const rings = FocusChecks.itemsUnder(control, node => node !== control && (node.control === control || node.target === control) && node.border !== undefined);
         verify(rings.length === 1, "the control has one focus ring");
         return rings[0];
     }
 
-    // The header buttons sit at the top of the tiles. Their rings show whole
-    // in the clip, and the header keeps its place.
-    function test_theHeaderButtonsShowTheirWholeRings() {
+    // The row at the bottom shows its rings whole in the clip.
+    function test_theBottomRowShowsItsWholeRings() {
         const cc = createTemporaryObject(controlCenterComp, testCase, {
             batteryAvailable: true,
             provider: provider,
@@ -195,41 +213,16 @@ TestCase {
         });
         waitForRendering(cc);
         const scroller = findChild(cc, "control-center-scroller");
-        for (const name of ["quickSettingsBattery", "quickSettingsClose"]) {
-            const button = findChild(cc, name);
-            verify(button, name);
+        const battery = FocusChecks.itemsUnder(findChild(cc, "quickSettingsBattery"), node => node.visualFocus !== undefined)[0];
+        for (const button of [battery, findChild(cc, "quickSettingsAppearance")]) {
             button.forceActiveFocus(Qt.TabFocusReason);
             const ring = ringOf(button);
-            verify(ring.visible, "Tab shows the ring of " + name);
-            verify(FocusChecks.ringInside(ring, scroller), "the ring of " + name + " is inside the clip");
+            verify(ring.visible, "Tab shows the ring of " + button);
+            verify(FocusChecks.ringInside(ring, scroller), "the ring of " + button + " is inside the clip");
         }
-        const header = findChild(cc, "control-center-main").mapToItem(cc, 0, 0);
-        fuzzyCompare(header.x, Appearance.padding + 1, 0.5);
-        fuzzyCompare(header.y, Appearance.padding + 1, 0.5);
-    }
-
-    // The mute button of a slider tile is a Tab stop with a ring. Tab goes
-    // from the mute button to the slider and then to the details button,
-    // and each stop shows its ring.
-    function test_eachTabStopOfASliderTileShowsARing() {
-        const tile = createTemporaryObject(sliderComp, testCase, {
-            width: 220,
-            height: 110,
-            hasIconAction: true,
-            detailContent: detailComp
-        });
-        waitForRendering(tile);
-        const mute = findChild(tile, "sliderTileMute");
-        verify(mute, "the mute button");
-        const slider = findChild(tile, "sliderTileSlider");
-        const details = findChild(tile, "sliderTileDetails");
-        mute.forceActiveFocus(Qt.TabFocusReason);
-        for (const stop of [mute, slider, details]) {
-            verify(stop.visualFocus, stop.objectName + " has the keyboard focus");
-            verify(ringOf(stop).visible, "the ring of " + stop.objectName);
-            compare(tile.keyboardFocusItem, stop);
-            keyClick(Qt.Key_Tab);
-        }
+        const main = findChild(cc, "control-center-main").mapToItem(cc, 0, 0);
+        fuzzyCompare(main.x, Design.Metrics.pad, 0.5);
+        fuzzyCompare(main.y, Design.Metrics.pad, 0.5);
     }
 
     // The tile is a group for a screen reader, not a second slider. The
@@ -272,12 +265,11 @@ TestCase {
         });
         const tile = findChild(cc, "network");
         waitForRendering(cc);
-        const chevronRing = findChild(tile, "tile-chevron-focus-ring");
+        const parts = partsOf(tile);
+        const chevronRing = parts.moreRing;
         const detail = FocusChecks.itemsUnder(cc, node => node.dismissed !== undefined && node.tileId !== undefined)[0];
         verify(detail, "the detail panel");
-        // The body of the tile: the focus of the tile goes back to the part
-        // that had it last.
-        const body = findChild(tile, "tile-focus-ring").control;
+        const body = parts.body;
         const openByKey = () => {
             body.forceActiveFocus(Qt.TabFocusReason);
             keyClick(Qt.Key_Tab);
@@ -317,10 +309,10 @@ TestCase {
             }
         });
         waitForRendering(cc);
-        const battery = findChild(cc, "quickSettingsBattery");
+        const battery = FocusChecks.itemsUnder(findChild(cc, "quickSettingsBattery"), node => node.visualFocus !== undefined)[0];
         const ring = ringOf(battery);
         const loader = findChild(cc, "quickDetailLoader");
-        const first = findChild(cc, "first");
+        const first = partsOf(findChild(cc, "first")).body;
         const openByKey = () => {
             // A control that has the focus keeps its reason: move the focus
             // away first.
@@ -343,38 +335,6 @@ TestCase {
         verify(ring.visible, "a key gives the focus back with its ring");
     }
 
-    // A tap on a tile with no keyboard part keeps the place of the keyboard:
-    // the focus goes back to the control that had it, with its own reason.
-    function test_aTapKeepsThePlaceOfTheKeyboard() {
-        const cc = createTemporaryObject(controlCenterComp, testCase, {
-            provider: detailProvider,
-            tileIds: ["network"],
-            width: 400,
-            height: 400
-        });
-        const tile = findChild(cc, "network");
-        waitForRendering(cc);
-        const nightLight = findChild(cc, "quickSettings-nightlight");
-        const ring = ringOf(nightLight);
-        nightLight.forceActiveFocus(Qt.TabFocusReason);
-        verify(ring.visible);
-        mouseClick(tile, tile.width - 22, tile.height / 2);
-        compare(cc.detailTileId, "network", "a tap on the chevron opens the detail view");
-        cc.closeDetail();
-        verify(nightLight.activeFocus, "the focus comes back to the control of the keyboard");
-        verify(ring.visible, "with its ring");
-        // A control that has the focus keeps its reason: move the focus away
-        // first.
-        tile.forceActiveFocus(Qt.TabFocusReason);
-        nightLight.forceActiveFocus(Qt.MouseFocusReason);
-        verify(!ring.visible);
-        mouseClick(tile, tile.width - 22, tile.height / 2);
-        compare(cc.detailTileId, "network");
-        cc.closeDetail();
-        verify(nightLight.activeFocus, "the focus comes back after a click too");
-        verify(!ring.visible, "with no ring");
-    }
-
     // The detail panel of a control center, found by its signals.
     function detailPanelOf(cc) {
         const panels = FocusChecks.itemsUnder(cc, node => node.dismissed !== undefined && node.tileId !== undefined);
@@ -394,8 +354,8 @@ TestCase {
         });
         const tile = findChild(cc, "network");
         waitForRendering(cc);
-        const chevronRing = findChild(tile, "tile-chevron-focus-ring");
-        const chevron = chevronRing.control;
+        const chevronRing = partsOf(tile).moreRing;
+        const chevron = partsOf(tile).more;
         const after = chevron.nextItemInFocusChain(true);
         verify(after && after !== chevron);
         const detail = detailPanelOf(cc);
@@ -413,9 +373,9 @@ TestCase {
     }
 
     // Tile A has the keyboard focus, and a tap opens the detail view of tile
-    // B. A click closes it. The focus goes back to tile A with no ring, so
-    // the next Tab goes on from tile A.
-    function test_aTapOnAnotherTileKeepsThePlaceOfTheKeyboard() {
+    // B. The focus goes back to the button that the tap pressed, with no ring,
+    // so the next Tab goes on from there.
+    function test_aTapOnAnotherTileMovesThePlaceOfTheKeyboard() {
         const cc = createTemporaryObject(controlCenterComp, testCase, {
             provider: detailProvider,
             tileIds: ["a", "b"],
@@ -423,24 +383,22 @@ TestCase {
             height: 400
         });
         waitForRendering(cc);
-        const tileA = findChild(cc, "a");
-        const tileB = findChild(cc, "b");
-        const ringA = findChild(tileA, "tile-focus-ring");
-        const focusA = ringA.control;
-        const after = focusA.nextItemInFocusChain(true);
-        verify(after && after !== focusA);
-        focusA.forceActiveFocus(Qt.TabFocusReason);
-        verify(ringA.visible);
-        mouseClick(tileB, tileB.width - 22, tileB.height / 2);
+        const a = partsOf(findChild(cc, "a"));
+        const b = partsOf(findChild(cc, "b"));
+        const after = b.more.nextItemInFocusChain(true);
+        verify(after && after !== b.more);
+        a.body.forceActiveFocus(Qt.TabFocusReason);
+        verify(a.ring.visible);
+        mouseClick(b.more);
         compare(cc.detailTileId, "b", "a tap on the details button of tile B opens its detail view");
         const detail = detailPanelOf(cc);
         tryVerify(() => detail.activeFocus);
         mouseClick(findChild(detail, "detailPanelBack"));
         compare(cc.detailTileId, "");
-        verify(focusA.activeFocus, "the focus comes back to tile A");
-        verify(!ringA.visible, "with no ring after a click");
+        verify(b.more.activeFocus, "the focus comes back to the button of tile B");
+        verify(!a.ring.visible && !b.moreRing.visible, "with no ring after a click");
         keyClick(Qt.Key_Tab);
-        verify(after.activeFocus, "the next Tab goes on from tile A");
+        verify(after.activeFocus, "the next Tab goes on from there");
     }
 
     // A drag on the slider of a slider tile gives any value. Only the arrow
@@ -457,7 +415,7 @@ TestCase {
         tile.moved.connect(value => moves.push(value));
         const slider = findChild(tile, "sliderTileSlider");
         const y = slider.height / 2;
-        // 37.3 % of the groove, past the half width of the knob.
+        // 37.3 % of the track.
         const x = slider.handle.width / 2 + 0.373 * (slider.availableWidth - slider.handle.width);
         mousePress(slider, slider.width / 2, y);
         mouseMove(slider, x + 10, y);
@@ -878,7 +836,7 @@ TestCase {
         });
         const tile = findChild(cc, "network");
         waitForRendering(cc);
-        mouseClick(tile, tile.width - 22, tile.height / 2);
+        mouseClick(partsOf(tile).more);
         compare(cc.detailTileId, "network");
         const detail = detailPanelOf(cc);
         tryVerify(() => detail.activeFocus);
@@ -906,28 +864,27 @@ TestCase {
         verify(!ripples[0].focused, "the ripple shows no focus, the ring does");
     }
 
-    // The scroll bar of the tiles keeps its place at the edge of the content
-    // when the clip reaches out by the room of a ring.
-    function test_theScrollBarKeepsItsPlace() {
+    // The scroll bar has a place of its own in the margin of the panel.
+    function test_theScrollBarCoversNoTile() {
         const cc = createTemporaryObject(controlCenterComp, testCase, {
             provider: provider,
             tileIds: ["first", "second", "third"],
             width: 400,
-            height: 300
+            height: 200
         });
         waitForRendering(cc);
         const bars = FocusChecks.itemsUnder(cc, node => node.orientation === Qt.Vertical && node.minimumSize !== undefined && node.policy !== undefined);
         compare(bars.length, 1, "the control center has one vertical scroll bar");
         const bar = bars[0];
-        const pad = Appearance.padding + 1;
-        const p = bar.mapToItem(cc, 0, 0);
-        fuzzyCompare(p.x + bar.width, cc.width - pad, 0.5);
-        fuzzyCompare(p.y, pad, 0.5);
-        fuzzyCompare(bar.height, cc.height - 2 * pad, 0.5);
+        verify(bar.visible);
+        const x = bar.mapToItem(cc, 0, 0).x;
+        verify(x + bar.width <= cc.width + 0.5);
         for (const id of ["first", "second", "third"]) {
             const tile = findChild(cc, id);
-            verify(tile.mapToItem(cc, tile.width, 0).x <= p.x, "the scroll bar has its own room next to " + id);
+            verify(tile.mapToItem(cc, tile.width, 0).x <= x, "the scroll bar has its own room next to " + id);
         }
+        cc.height = cc.implicitHeight;
+        tryCompare(bar, "visible", false);
     }
 
     // The bar is at the left in a right-to-left layout, and it covers no tile
@@ -999,7 +956,7 @@ TestCase {
         });
         verify(!tile.available, "no Wi-Fi adapter");
         verify(tile.opacity < 1);
-        verify(!findChild(tile, "tileSublabel").visible);
+        verify(tile.Accessible.description.includes("Unavailable"));
         host.devices = [
             {
                 deviceType: 2,
@@ -1007,7 +964,7 @@ TestCase {
             }
         ];
         verify(tile.available, "a Wi-Fi adapter");
-        verify(findChild(tile, "tileSublabel").visible);
+        verify(!tile.Accessible.description.includes("Unavailable"));
         host.networkingEnabled = false;
         verify(!tile.available);
     }
@@ -1027,11 +984,120 @@ TestCase {
         verify(tile.available);
     }
 
-    function test_shelfReflowsWithoutRecreatingControls() {
+    Component {
+        id: pointModelComp
+
+        QtObject {
+            property var points: []
+            readonly property int count: points.length
+            function accessPointAt(index: int): var {
+                return points[index] ?? null;
+            }
+        }
+    }
+
+    // The tile shows the name of the network, not "Connected".
+    function test_theWifiTileShowsTheNetwork() {
+        const host = createTemporaryObject(networkHostComp, testCase, {
+            primaryConnectionType: "802-11-wireless",
+            devices: [
+                {
+                    deviceType: 2,
+                    managed: true,
+                    activeAccessPointPath: "/ap/2"
+                }
+            ]
+        });
+        const points = createTemporaryObject(pointModelComp, testCase, {
+            points: [
+                {
+                    dbusPath: "/ap/1",
+                    ssid: "Neighbor"
+                },
+                {
+                    dbusPath: "/ap/2",
+                    ssid: "Home"
+                }
+            ]
+        });
+        const tile = createTemporaryObject(networkTileComp, testCase, {
+            serviceHost: host,
+            pointModel: points
+        });
+        compare(tile.value, "Home");
+        host.wirelessEnabled = false;
+        compare(tile.value, "");
+    }
+
+    Component {
+        id: bluetoothTileComp
+
+        BluetoothTile {}
+    }
+
+    Component {
+        id: bluetoothHostComp
+
+        QtObject {
+            property var adapters: []
+            property var devices: []
+            readonly property int adapterCount: adapters.length
+            readonly property int deviceCount: devices.length
+            signal adapterAdded(var adapter)
+            signal adapterRemoved(var adapter)
+            function adapterAt(index: int): var {
+                return adapters[index] ?? null;
+            }
+            function deviceAt(index: int): var {
+                return devices[index] ?? null;
+            }
+        }
+    }
+
+    function test_theBluetoothTileShowsTheDevice() {
+        const host = createTemporaryObject(bluetoothHostComp, testCase);
+        const tile = createTemporaryObject(bluetoothTileComp, testCase, {
+            serviceHost: host
+        });
+        verify(!tile.available, "no adapter");
+        host.adapters = [
+            {
+                powered: true
+            }
+        ];
+        verify(tile.available);
+        compare(tile.value, "");
+        host.devices = [
+            {
+                connected: false,
+                alias: "Mouse"
+            },
+            {
+                connected: true,
+                alias: "Headphones"
+            }
+        ];
+        compare(tile.value, "Headphones");
+        host.devices = [
+            {
+                connected: true,
+                alias: "Mouse"
+            },
+            {
+                connected: true,
+                alias: "Headphones"
+            }
+        ];
+        compare(tile.value, "Mouse");
+        compare(tile.sublabel, "Connected to Mouse, Headphones");
+    }
+
+    // The levels are below the tiles, and a new width keeps the controls.
+    function test_aNewWidthKeepsTheControls() {
         const cc = createTemporaryObject(controlCenterComp, testCase, {
             provider: provider,
             tileIds: ["toggle", "slider"],
-            width: 1000,
+            width: 600,
             height: 400
         });
         const slider = findChild(cc, "slider");
@@ -1039,80 +1105,53 @@ TestCase {
         slider.value = 57;
         compare(slider.parent.objectName, "levelsGrid");
         cc.width = 400;
-        compare(cc.shelf, false);
         tryVerify(() => slider.mapToItem(cc, 0, 0).y > findChild(cc, "toggle").mapToItem(cc, 0, 0).y);
         compare(findChild(cc, "slider"), slider);
         compare(slider.value, 57);
-        cc.width = 1000;
-        compare(slider.parent.objectName, "levelsGrid");
-    }
-
-    function test_the_default_panel_is_compact() {
-        const cc = createTemporaryObject(controlCenterComp, testCase);
-        compare(cc.panelWidth, 364);
-        compare(cc.shelf, false);
     }
 
     function test_split_action_does_not_toggle_when_opening_details() {
         const tile = createTemporaryObject(toggleComp, testCase, {
             width: 320,
-            height: 58,
+            height: 44,
             detailPanelId: "network"
         });
         let toggles = 0;
         let details = 0;
         tile.toggled.connect(() => ++toggles);
         tile.detailRequested.connect(() => ++details);
-        mouseClick(tile, 300, 29);
+        mouseClick(tile, 298, 22);
         compare(details, 1);
         compare(toggles, 0);
-        mouseClick(tile, 100, 29);
+        mouseClick(tile, 100, 22);
         compare(toggles, 1);
         tile.available = false;
-        mouseClick(tile, 300, 29);
-        mouseClick(tile, 100, 29);
-        compare(details, 2, "unavailable services still open troubleshooting details");
+        mouseClick(tile, 298, 22);
+        mouseClick(tile, 100, 22);
+        compare(details, 3, "unavailable services still open troubleshooting details");
         compare(toggles, 1);
     }
 
-    function test_controls_span_the_row() {
-        const toggle = createTemporaryObject(toggleComp, testCase);
-        const slider = createTemporaryObject(sliderComp, testCase);
-        compare(toggle.spansRow, true, "a connection spans the row");
-        compare(slider.spansRow, true, "a range spans both columns");
-    }
-
-    function test_host_stretches_every_rail() {
+    // Two tiles are side by side with one width, and a level has the whole row.
+    function test_host_lays_out_the_tiles_in_two_columns() {
         const cc = createTemporaryObject(controlCenterComp, testCase, {
             "provider": provider,
-            "tileIds": ["toggle", "slider"]
+            "tileIds": ["a", "b", "slider"],
+            "width": 400,
+            "height": 400
         });
-        verify(cc, "ControlCenter instantiates");
-
-        // The list is the tiles' parent, so its children are the rails in
-        // declared order (plus the layout's own internals, which carry no
-        // spansRow).
-        const tiles = [];
-        function collect(item) {
-            for (const child of item.children) {
-                if (child.spansRow !== undefined)
-                    tiles.push(child);
-                else
-                    collect(child);
-            }
+        waitForRendering(cc);
+        const a = findChild(cc, "a");
+        const b = findChild(cc, "b");
+        const slider = findChild(cc, "slider");
+        fuzzyCompare(a.width, b.width, 1);
+        compare(a.mapToItem(cc, 0, 0).y, b.mapToItem(cc, 0, 0).y);
+        verify(b.mapToItem(cc, 0, 0).x > a.mapToItem(cc, a.width, 0).x);
+        fuzzyCompare(slider.width, 400 - 2 * Design.Metrics.pad, 1);
+        // A tile keeps its own height, also on a tall surface.
+        for (const item of [a, b, slider]) {
+            compare(item.Layout.fillHeight, false);
+            compare(item.height, item.implicitHeight);
         }
-        collect(cc);
-        compare(tiles.length, 2, "both tiles were materialized into the grid");
-        for (let k = 0; k < tiles.length; ++k) {
-            compare(tiles[k].Layout.fillWidth, true, "tile " + k + " fills its column");
-            // The one that matters: a card keeps its own height. With
-            // fillHeight the grid divides the surface between the cards, and
-            // on a tall surface each becomes a slab with a glyph at the top
-            // and a label at the bottom.
-            compare(tiles[k].Layout.fillHeight, false, "tile " + k + " keeps its own height");
-        }
-        // A range takes both columns; a toggle takes one.
-        for (let m = 0; m < tiles.length; ++m)
-            compare(tiles[m].Layout.columnSpan, 1, "tile " + m + " spans the single column");
     }
 }

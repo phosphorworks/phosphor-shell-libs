@@ -3,61 +3,40 @@
 // Service-controlled level with separate mute, details and slider targets.
 
 import QtQuick
-import QtQuick.Layouts
-import QtQuick.Controls
-import Phosphor.Theme
-import Phosphor.Widgets
+import Phosphor.Design as Design
 
 Item {
     id: root
 
+    // An icon of Phosphor.Design.
     property string iconName: ""
+    // The name of the level, for a screen reader.
     property string label: ""
     property real value: 0
     property real from: 0
     property real to: 100
     property string readout: ""
-    property bool muted: false
     property bool available: true
     property string detailTitle: ""
     property Component detailContent: null
     property bool detailEnabled: true
     /// The bar panel this row drills into, by the bar-widget id that opens
     /// it. Mirrors Tile.detailPanelId, and exists on BOTH because a tile
-    /// and a slider are separate types: the control center sets this on
-    /// whichever it is handed, and assigning a property one of them lacks
-    /// is not a warning — the file fails to compile and the tile vanishes
-    /// from the grid, which is exactly what happened to the volume row.
+    /// and a slider are separate types: the control center reads it on
+    /// whichever it is handed.
     property string detailPanelId: ""
-    property string deviceName: ""
+    // The name of the details button.
+    property string detailLabel: qsTr("%1 details").arg(root.label)
 
     readonly property bool hasDetail: root.detailEnabled && (root.detailContent !== null || root.detailPanelId !== "")
-    // A level spans the grid: its underline is the control, and a longer
-    // line is a finer one to drag.
-    property bool spansRow: true
     property string controlGroup: "levels"
-    property real railT: 0.5
 
     signal moved(real value)
-    signal iconActivated
-    property bool hasIconAction: false
     signal detailRequested
 
-    function _activateIcon(): void {
-        if (root.available && root.hasIconAction)
-            root.iconActivated();
-    }
-
-    function _activateIconFromKey(event: var): void {
-        if (event.isAutoRepeat)
-            return;
-        root._activateIcon();
-        event.accepted = true;
-    }
-
     implicitWidth: 320
-    implicitHeight: hasDetail ? 105 : 59
-    opacity: root.available ? 1 : StateLayer.disabled_content
+    implicitHeight: slider.implicitHeight
+    opacity: root.available ? 1 : Design.Theme.disabled
 
     readonly property real _fraction: root.to > root.from ? Math.max(0, Math.min(1, (root.value - root.from) / (root.to - root.from))) : 0
     readonly property string _readout: {
@@ -72,13 +51,9 @@ Item {
     Accessible.role: Accessible.Grouping
     Accessible.name: root.label
 
-    // The mute button, the slider and the details button are the Tab stops,
-    // each with its ring. The arrow keys step the slider by a twentieth of
-    // the range, as the wheel and the increase and decrease actions of a
-    // screen reader do. keyboardFocusItem is the part that has the keyboard
-    // focus, or null. The control center gives the focus back to it when a
-    // detail view closes.
-    readonly property Item keyboardFocusItem: [muteButton, slider, detailButton].find(item => item.visualFocus) ?? null
+    // The slider and the details button are the Tab stops, each with its ring.
+    // The arrow keys step the slider by a twentieth of the range, as the wheel
+    // and the increase and decrease actions of a screen reader do.
 
     // How far a value from the host can be from a value that the tile sent
     // and still be its echo. The default, a two-hundredth of the range,
@@ -140,56 +115,13 @@ Item {
     // The wheel starts a new sum when the tile becomes available or not.
     onAvailableChanged: wheel._sum = 0
 
-    RowLayout {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        height: 18
-        spacing: 8
-        AbstractButton {
-            id: muteButton
-            objectName: "sliderTileMute"
-            implicitWidth: 15
-            implicitHeight: 18
-            enabled: root.available && root.hasIconAction
-            Accessible.name: root.muted ? qsTr("Unmute") : qsTr("Mute")
-            onClicked: root._activateIcon()
-            background: Rectangle {
-                color: "transparent"
-                radius: Tokens.radius_s
-                FocusRing {
-                    control: muteButton
-                    controlRadius: parent.radius
-                }
-            }
-            contentItem: ShellIcon {
-                source: root.iconName
-                isMask: true
-                color: Appearance.muted
-            }
-        }
-        Text {
-            Layout.fillWidth: true
-            text: root.label
-            color: Appearance.muted
-            font.family: Tokens.font_family_ui
-            font.pixelSize: Math.round((10) * Appearance.textScale)
-        }
-        Text {
-            text: root.available ? root._readout : qsTr("Unavailable")
-            color: Appearance.text
-            font.family: Tokens.font_family_mono
-            font.pixelSize: Math.round((10) * Appearance.textScale)
-        }
-    }
-    Slider {
+    Design.BigSlider {
         id: slider
         objectName: "sliderTileSlider"
-        anchors.left: parent.left
-        anchors.right: parent.right
-        y: 31
-        height: 22
-        padding: 0
+        // The width does not change with the details button, so the sliders of
+        // a panel are in line.
+        width: root.width - details.width - Design.Metrics.space4
+        iconName: root.iconName
         from: root.from
         to: root.to
         value: root.value
@@ -219,42 +151,6 @@ Item {
         Keys.onRightPressed: event => {
             root._step(slider.mirrored ? -1 : 1);
             event.accepted = true;
-        }
-        background: Rectangle {
-            y: (slider.height - height) / 2
-            width: slider.width
-            height: 10
-            radius: 5
-            color: Appearance.recess
-            Rectangle {
-                width: parent.width * slider.visualPosition
-                height: parent.height
-                radius: parent.radius
-                gradient: Gradient {
-                    orientation: Gradient.Horizontal
-                    GradientStop {
-                        position: 0
-                        color: root.muted ? Appearance.muted : Appearance.stops[0]
-                    }
-                    GradientStop {
-                        position: 1
-                        color: root.muted ? Appearance.muted : Appearance.stops[2]
-                    }
-                }
-            }
-        }
-        handle: Rectangle {
-            x: slider.visualPosition * (slider.width - width)
-            y: (slider.height - height) / 2
-            width: 7
-            height: 22
-            radius: 3
-            color: Appearance.text
-            // Keyboard focus: a ring outside the knob, with a gap of the ground.
-            FocusRing {
-                control: slider
-                controlRadius: parent.radius
-            }
         }
         // The wheel steps once for each 120 units, a notch of a common
         // wheel. Smaller events from a touchpad or a high-resolution wheel
@@ -292,39 +188,14 @@ Item {
             }
         }
     }
-    AbstractButton {
-        id: detailButton
+    Design.IconButton {
+        id: details
         objectName: "sliderTileDetails"
-        y: 70
-        width: parent.width
-        height: 28
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
         visible: root.hasDetail
-        Accessible.name: qsTr("Change output")
+        iconName: "chevronRight"
+        text: root.detailLabel
         onClicked: root.detailRequested()
-        background: Rectangle {
-            color: "transparent"
-            radius: Tokens.radius_s
-            FocusRing {
-                objectName: "slider-tile-details-focus-ring"
-                control: detailButton
-                controlRadius: parent.radius
-            }
-        }
-        contentItem: RowLayout {
-            Text {
-                Layout.fillWidth: true
-                text: root.deviceName
-                font.family: Tokens.font_family_ui
-                font.pixelSize: Math.round((9) * Appearance.textScale)
-                color: Appearance.muted
-                elide: Text.ElideRight
-            }
-            Text {
-                text: qsTr("Change output ›")
-                font.family: Tokens.font_family_ui
-                font.pixelSize: Math.round((9) * Appearance.textScale)
-                color: Appearance.muted
-            }
-        }
     }
 }

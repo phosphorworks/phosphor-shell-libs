@@ -17,8 +17,12 @@ import Phosphor.Service.Bluetooth
 Tile {
     id: root
 
+    // A test gives a host of its own.
+    property var serviceHost: bluetoothHost
+    readonly property var host: root.serviceHost
+
     BluetoothHost {
-        id: host
+        id: bluetoothHost
     }
 
     // Bumped whenever the adapter set changes, and read by the binding
@@ -34,7 +38,7 @@ Tile {
     // Bluetooth host does not have.
     property int _adapterRevision: 0
 
-    readonly property BluetoothAdapter _adapter: {
+    readonly property var _adapter: {
         // Referenced so the binding re-runs on a swap; the value is unused.
         void root._adapterRevision;
         return host.adapterCount > 0 ? host.adapterAt(0) : null;
@@ -42,19 +46,19 @@ Tile {
 
     readonly property bool _powered: root._adapter ? root._adapter.powered : false
 
-    readonly property int _connectedCount: {
+    readonly property var _connected: {
         void root._adapterRevision;
-        let n = 0;
-        for (let i = 0; i < host.deviceCount; ++i) {
-            const device = host.deviceAt(i);
+        const devices = [];
+        for (let i = 0; i < root.host.deviceCount; ++i) {
+            const device = root.host.deviceAt(i);
             if (device && device.connected)
-                ++n;
+                devices.push(device);
         }
-        return n;
+        return devices;
     }
 
     Connections {
-        target: host
+        target: root.host
 
         function onAdapterAdded(adapter: var): void {
             root._adapterRevision++;
@@ -65,33 +69,19 @@ Tile {
         }
     }
 
-    iconName: root._powered ? "network-bluetooth" : "network-bluetooth-inactive"
+    iconName: "bluetooth"
     label: qsTr("Bluetooth")
     // Drills into the bar's bluetooth panel, the same surface the bluetooth
     // chip opens, instead of a second view of the same service.
     detailPanelId: "bluetooth"
-    sublabel: {
-        if (!root._adapter)
-            return qsTr("No adapter");
-        if (!root._powered)
-            return qsTr("Off");
-        if (root._connectedCount === 0)
-            return qsTr("On");
-        // qsTr's own plural form, not KDE's i18np: the phosphor-* libraries
-        // are standalone and translate through Qt, the way every sibling
-        // shell widget does.
-        // Qt uses the SOURCE string verbatim when no catalog is loaded, so a
-        // "%n device(s)" msgid renders literally as "2 device(s)" in an
-        // untranslated session. Branch explicitly instead.
-        return root._connectedCount === 1 ? qsTr("1 device") : qsTr("%1 devices").arg(root._connectedCount);
-    }
+    detailLabel: qsTr("Devices")
+    readonly property var _names: root._powered ? root._connected.map(device => device.alias || device.name || device.address) : []
+    // The first device. The tooltip has the names of all of them.
+    value: root._names[0] ?? ""
+    sublabel: !root._powered ? qsTr("Off") : root._names.length > 0 ? qsTr("Connected to %1").arg(root._names.join(", ")) : qsTr("On")
     active: root._powered
     // No adapter means nothing to power on.
     available: root._adapter !== null
-    // No detailContent yet, so no chevron: hasDetail derives from whether
-    // there is something to show. Give this tile a `detailContent`
-    // Component (and a `detailTitle`) and the affordance returns.
-
     onToggled: {
         if (root._adapter)
             root._adapter.setPowered(!root._powered);

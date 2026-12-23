@@ -31,7 +31,8 @@ target_link_libraries(test_phosphor_shell_control_center
         Qt6::Quick
         Qt6::QuickTest
         PhosphorControl::PhosphorControl
-        # The Wi-Fi tile of the tests imports Phosphor.Service.Network.
+        # The Wi-Fi and Bluetooth tiles of the tests import these services.
+        PhosphorServiceBluetooth::PhosphorServiceBluetooth
         PhosphorServiceNetwork::PhosphorServiceNetwork
         # The control-center module + its plugin, plus the modules it
         # imports and their plugin registrars (Phosphor.Widgets pulls

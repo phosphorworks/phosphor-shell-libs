@@ -5,8 +5,6 @@
 import QtQuick
 import QtTest
 import Phosphor.Bar
-import Phosphor.Theme
-import Phosphor.Widgets
 import "../../../tests/qml/FocusChecks.js" as FocusChecks
 
 TestCase {
@@ -28,39 +26,48 @@ TestCase {
 
     Component {
         id: volumeComponent
-        DetailVolume {
+        PanelVolume {
             x: 10
             y: 10
             width: 180
-            label: "Speakers"
+            name: "Speakers"
             node: QtObject {
                 property var volumes: [0.5]
                 property bool muted: false
                 function setMuted(value) {
+                    muted = value;
                 }
                 function setVolume(value) {
+                    volumes = [value];
                 }
             }
         }
     }
-    function test_theVolumeKnobHasARing() {
+
+    // The slider and the mute button drive the node, and each has a ring.
+    function test_theVolumeHasARingAndDrivesTheNode() {
         const volume = createTemporaryObject(volumeComponent, testCase);
-        FocusChecks.knobHasARing(testCase, findChild(volume, "detailVolumeSlider"));
+        const slider = findChild(volume, "detailVolumeSlider");
+        slider.forceActiveFocus(Qt.TabFocusReason);
+        const rings = FocusChecks.itemsUnder(slider, node => node.target === slider && node.border !== undefined);
+        compare(rings.length, 1);
+        verify(rings[0].visible);
+        keyClick(Qt.Key_Right);
+        fuzzyCompare(volume.node.volumes[0], 0.51, 0.001);
+        const mute = findChild(volume, "detailVolumeMute");
+        compare(mute.Accessible.name, "Mute Speakers");
+        mouseClick(mute);
+        compare(volume.node.muted, true);
+        compare(mute.Accessible.name, "Unmute Speakers");
     }
 
     function test_focusIsARingOutsideTheSwitch() {
         const control = createTemporaryObject(switchComponent, testCase);
         control.forceActiveFocus(Qt.TabFocusReason);
         verify(control.visualFocus);
-        const background = control.background;
-        verify(!Qt.colorEqual(background.border.color, Appearance.focus), "the border of the fill is not the ring");
-        let ring = null;
-        for (let i = 0; i < background.children.length; ++i) {
-            const child = background.children[i];
-            if (child.border !== undefined && child.border.width === 2 && Qt.colorEqual(child.border.color, Appearance.focus))
-                ring = child;
-        }
-        verify(ring !== null);
+        const rings = FocusChecks.itemsUnder(control, node => node.target === control && node.border !== undefined);
+        compare(rings.length, 1);
+        const ring = rings[0];
         verify(ring.visible);
         verify(ring.x < -2, "the ring stands outside the switch");
         testCase.forceActiveFocus();

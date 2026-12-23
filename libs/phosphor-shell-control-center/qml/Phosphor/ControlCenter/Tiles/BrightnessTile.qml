@@ -43,11 +43,7 @@ SliderTile {
         return external;
     }
 
-    iconName: {
-        if (root.value < 34)
-            return "brightness-low";
-        return root.value < 67 ? "brightness-medium" : "brightness-high";
-    }
+    iconName: "sun"
     label: qsTr("Brightness")
     from: 0
     to: 100
@@ -59,12 +55,6 @@ SliderTile {
     // percent. An echo can thus differ from the sent value by half a level
     // and half a percent.
     echoTolerance: root._device && root._device.maxBrightness > 0 ? 0.5 + 50 / root._device.maxBrightness : 0.5
-    // Only worth drilling into when there is more than one device to pick
-    // between; a laptop with a single panel has nothing to show.
-    // No detailContent yet, so no chevron: hasDetail derives from whether
-    // there is something to show. Give this tile a `detailContent`
-    // Component (and a `detailTitle`) and the affordance returns.
-
     onMoved: v => {
         if (root._device)
             root._device.setPercentage(v / 100);
