@@ -46,6 +46,27 @@ TestCase {
         }
     }
 
+    Component {
+        id: volumeWithButtonComponent
+        PanelVolume {
+            width: 180
+            LayoutMirroring.childrenInherit: true
+            node: QtObject {
+                property var volumes: [1]
+                property real volumeLevel: 0.5
+                property bool muted: false
+                function setMuted(value) {
+                    muted = value;
+                }
+            }
+            MouseArea {
+                objectName: "otherButton"
+                width: 40
+                height: 38
+            }
+        }
+    }
+
     // The slider and the mute button drive the node, and each has a ring.
     function test_theVolumeHasARingAndDrivesTheNode() {
         const volume = createTemporaryObject(volumeComponent, testCase);
@@ -60,9 +81,46 @@ TestCase {
         fuzzyCompare(volume.node.volumeLevel, 0.53, 0.001);
         const mute = findChild(volume, "detailVolumeMute");
         compare(mute.Accessible.name, "Mute Speakers");
-        mouseClick(mute);
+        // The icon in the slider is the button, and there is no second icon.
+        compare(slider.width, volume.width);
+        const level = volume.node.volumeLevel;
+        const icon = slider.iconName;
+        mouseClick(volume, 22, volume.height / 2);
         compare(volume.node.muted, true);
+        compare(volume.node.volumeLevel, level, "the button does not move the slider");
         compare(mute.Accessible.name, "Unmute Speakers");
+        verify(mute.Accessible.checked);
+        verify(slider.iconName !== icon, "the icon shows the muted state");
+        const ring = findChild(volume, "detailVolumeMuteRing");
+        verify(!ring.visible);
+        slider.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Tab);
+        verify(mute.activeFocus && ring.visible);
+        keyClick(Qt.Key_Space);
+        compare(volume.node.muted, false);
+        for (const x of [2, 44]) {
+            const muted = volume.node.muted;
+            mouseClick(volume, x, volume.height / 2);
+            compare(volume.node.muted, !muted, "the button has the whole end of the slider");
+        }
+        mouseClick(volume, volume.width - 2, volume.height / 2);
+        fuzzyCompare(volume.node.volumeLevel, 1, 0.02);
+    }
+
+    // In a right-to-left layout the buttons go to the left, and not over the
+    // mute button.
+    function test_theButtonsDoNotCoverTheMuteButton() {
+        const volume = createTemporaryObject(volumeWithButtonComponent, testCase);
+        const mute = findChild(volume, "detailVolumeMute");
+        const other = findChild(volume, "otherButton");
+        for (const mirrored of [false, true]) {
+            volume.LayoutMirroring.enabled = mirrored;
+            tryVerify(() => other.mapToItem(volume, 0, 0).x === (mirrored ? 0 : volume.width - other.width));
+            const muted = volume.node.muted;
+            const point = mute.mapToItem(volume, 20, mute.height / 2);
+            mouseClick(volume, point.x, point.y);
+            compare(volume.node.muted, !muted, "mirrored: " + mirrored);
+        }
     }
 
     function test_focusIsARingOutsideTheSwitch() {
