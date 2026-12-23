@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Effects
 import Phosphor.Theme
 
 AbstractButton {
@@ -75,26 +74,13 @@ AbstractButton {
         readonly property bool showsSelection: root.selected && !root.cursor && !root.tabDropTarget
         border.width: root.tabDropTarget || (showsSelection && !root.row) ? 2 : root.row ? 0 : 1
         border.color: root.tabDropTarget ? Appearance.accent : showsSelection ? Appearance.text : Qt.alpha(root.hue, 0.44)
-        Rectangle {
-            id: previewMask
-            anchors.fill: previewLayer
-            radius: Math.max(0, bg.radius - bg.border.width)
-            color: "white"
-            visible: false
-            layer.enabled: root.hasLiveFrame
-        }
-        Item {
-            id: previewLayer
+        RoundClip {
             anchors.fill: parent
             anchors.margins: bg.border.width
             // The preview clips here, not on the card: the focus ring of the
             // card stands outside it.
-            clip: true
-            layer.enabled: root.hasLiveFrame
-            layer.effect: MultiEffect {
-                maskEnabled: true
-                maskSource: previewMask
-            }
+            radius: Math.max(0, bg.radius - bg.border.width)
+            active: root.hasLiveFrame
             WindowThumbnail {
                 id: thumbnail
                 objectName: "window-map-card-thumbnail"

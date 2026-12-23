@@ -33,6 +33,7 @@ The library owns presentation only. It holds no business logic and no service bi
 | `PhosphorSlider` | Continuous horizontal slider. The knob settles on the spring. Emits `moved`. |
 | `PhosphorTextField` | Outlined single-line input with a placeholder. Focus lights the stroke. |
 | `PhosphorCard` | Rounded surface container with a stroke for depth. Its children go in a padded content area. |
+| `RoundClip` | Cuts its content to a rounded rectangle with a smooth edge. With the software renderer, the corners are square. |
 | `PhosphorRipple` | Shared interaction layer: the hover / press tint and the press ripple. |
 | `AudioSpectrum` | Shared QML singleton for audio spectrum capture. Thin adapter over `AudioSpectrumStore`. |
 | `AudioSpectrumStore` | QObject-free store with a fixed inline sample buffer and a generational consumer slot map. |

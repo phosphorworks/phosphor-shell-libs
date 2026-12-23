@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import QtQuick.Effects
 import Phosphor.Design as Design
 import Phosphor.Theme
+import Phosphor.Widgets
 
 QuickDetailFrame {
     id: root
@@ -31,36 +31,20 @@ QuickDetailFrame {
             height: Math.round(width * 9 / 16)
             radius: Design.Metrics.radiusControl
             color: Design.Theme.field
-            Image {
-                id: preview
-                objectName: "wallpaperPreview"
+            RoundClip {
                 anchors.fill: parent
-                source: root.imageUrl
-                sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
-                sourceSize.height: Math.ceil(height * Screen.devicePixelRatio)
-                asynchronous: true
-                fillMode: root.fit === "fit" ? Image.PreserveAspectFit : root.fit === "stretch" ? Image.Stretch : root.fit === "center" ? Image.Pad : Image.PreserveAspectCrop
-                clip: true
-                // The software renderer has no effects. It shows square corners.
-                layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
-                layer.effect: MultiEffect {
-                    maskEnabled: true
-                    maskSource: corners
-                    // Keeps the full radius with a smooth edge.
-                    maskThresholdMin: 0.5
-                    maskSpreadAtMin: 1
-                }
-                Accessible.role: Accessible.Graphic
-                Accessible.name: i18n("Current wallpaper preview")
-            }
-            Item {
-                id: corners
-                anchors.fill: parent
-                layer.enabled: true
-                visible: false
-                Rectangle {
+                radius: Design.Metrics.radiusControl
+                Image {
+                    id: preview
+                    objectName: "wallpaperPreview"
                     anchors.fill: parent
-                    radius: Design.Metrics.radiusControl
+                    source: root.imageUrl
+                    sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
+                    sourceSize.height: Math.ceil(height * Screen.devicePixelRatio)
+                    asynchronous: true
+                    fillMode: root.fit === "fit" ? Image.PreserveAspectFit : root.fit === "stretch" ? Image.Stretch : root.fit === "center" ? Image.Pad : Image.PreserveAspectCrop
+                    Accessible.role: Accessible.Graphic
+                    Accessible.name: i18n("Current wallpaper preview")
                 }
             }
             Rectangle {

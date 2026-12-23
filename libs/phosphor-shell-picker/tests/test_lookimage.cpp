@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// LookImage cuts its picture to the full radius with a smooth edge. The
-// software renderer has no effects, so the check runs with a GPU API only, for
-// example OpenGL in Xvfb.
+// LookImage shows its picture with each renderer, and cuts it to the full
+// radius with a smooth edge. The software renderer has no effects, so the check
+// of the edge runs with a GPU API only, for example OpenGL in Xvfb.
 
 #include <QGuiApplication>
 #include <QImage>
@@ -105,12 +105,11 @@ private Q_SLOTS:
         }
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window));
+        QImage shot;
+        QTRY_VERIFY((shot = window->grabWindow(), !shot.isNull() && ink(shot, 100, 60) > 0.9));
         if (window->rendererInterface()->graphicsApi() == QSGRendererInterface::Software) {
             QSKIP("The software renderer has no effects.");
         }
-
-        QImage shot;
-        QTRY_VERIFY((shot = window->grabWindow(), !shot.isNull() && ink(shot, 100, 60) > 0.9));
         if (shot.width() != window->width()) {
             QSKIP("The check reads the pixels at a scale of 1.");
         }
