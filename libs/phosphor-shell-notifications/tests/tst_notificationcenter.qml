@@ -30,8 +30,15 @@ TestCase {
 
             property var dismissed: []
             property var cleared: []
+            property int seen: 0
 
             signal entriesChanged
+
+            function markAllRead(): void {
+                ++seen;
+                unreadCount = 0;
+                entriesChanged();
+            }
 
             function setExpiryPaused(id: int, paused: bool, holder: string): void {
             }
@@ -133,44 +140,203 @@ TestCase {
         verify(findChild(center, "notificationEmpty").visible);
     }
 
-    // The small controls keep their function.
-    function test_the_controls_change_the_state() {
+    // The user sees each notification in the open center, so the bell loses its mark.
+    function test_the_open_center_marks_all_as_seen() {
         const backend = createTemporaryObject(backendComp, testCase, {
             "count": 1,
             "unreadCount": 1,
             "rows": [card(1)]
         });
         const center = createTemporaryObject(centerComp, testCase, {
-            "backend": backend
+            "backend": backend,
+            "rulesModel": createTemporaryObject(rulesComp, testCase),
+            "visible": false
         });
-        waitForRendering(center);
-        mouseClick(findChild(center, "notificationDnd"));
-        verify(backend.doNotDisturb);
-        backend.doNotDisturb = false;
-        verify(!findChild(center, "notificationDnd").checked, "a change of the backend shows");
-        mouseClick(findChild(center, "notificationUnreadFilter"));
-        verify(center.unreadOnly);
-        mouseClick(findChild(center, "notificationUnreadFilter"));
-        verify(!center.unreadOnly);
+        compare(backend.unreadCount, 1, "a hidden center shows nothing");
+        center.visible = true;
+        compare(backend.unreadCount, 0);
+        compare(backend.seen, 1);
+        backend.unreadCount = 1;
+        backend.entriesChanged();
+        compare(backend.unreadCount, 0, "one that arrives in the open center");
+        center.showingRules = true;
+        backend.unreadCount = 1;
+        backend.entriesChanged();
+        compare(backend.unreadCount, 1, "the rules cover the list");
+        center.showingRules = false;
+        compare(backend.unreadCount, 0);
     }
 
-    function test_the_small_controls_have_a_tooltip_data() {
-        return ["notificationDnd", "notificationRulesButton", "notificationUnreadFilter", "notificationMarkAllRead"].map(name => ({
-                    "tag": name
-                }));
+    function test_the_message_of_another_program_marks_nothing() {
+        const backend = createTemporaryObject(backendComp, testCase, {
+            "count": 1,
+            "unreadCount": 1,
+            "serverActive": false,
+            "rows": [card(1)]
+        });
+        createTemporaryObject(centerComp, testCase, {
+            "backend": backend
+        });
+        compare(backend.unreadCount, 1);
+        backend.serverActive = true;
+        compare(backend.unreadCount, 0);
+        const later = createTemporaryObject(backendComp, testCase, {
+            "count": 1,
+            "unreadCount": 1,
+            "serverActive": false,
+            "rows": [card(1)]
+        });
+        const center = createTemporaryObject(centerComp, testCase);
+        center.backend = later;
+        compare(later.unreadCount, 1, "a backend that comes later");
     }
-    function test_the_small_controls_have_a_tooltip(data) {
+
+    // The list cuts what is outside it, so it has room for the focus ring of each card.
+    function test_the_focus_ring_shows_whole_and_the_list_follows_the_keyboard() {
+        const cards = [];
+        for (let id = 1; id <= 12; ++id)
+            cards.push(card(id, {
+                "groupKey": "app" + id,
+                "groupIds": [id, 100 + id]
+            }));
         const center = createTemporaryObject(centerComp, testCase, {
+            "height": 400,
             "backend": createTemporaryObject(backendComp, testCase, {
-                "count": 1,
-                "unreadCount": 1,
-                "rows": [card(1)]
-            }),
+                "count": 12,
+                "rows": cards
+            })
+        });
+        const list = findChild(center, "notificationHistory");
+        waitForRendering(center);
+        const room = Design.Metrics.focusOffset;
+        const first = list.itemAtIndex(0).children[0].mapToItem(list, 0, 0);
+        verify(first.x >= room && first.y >= room);
+        compare(list.itemAtIndex(0).children[0].width, list.width - 2 * room);
+        const last = list.itemAtIndex(11);
+        verify(last.mapToItem(list, 0, 0).y > list.height);
+        findChild(last, "notificationOpener").forceActiveFocus(Qt.TabFocusReason);
+        const end = () => last.children[0].mapToItem(list, 0, last.children[0].height - 8).y;
+        tryVerify(() => end() + room <= list.height + 0.5, 2000, "the last ring shows whole");
+        findChild(list.itemAtIndex(0) ?? list, "notificationOpener").forceActiveFocus(Qt.TabFocusReason);
+        tryVerify(() => list.itemAtIndex(0) && list.itemAtIndex(0).children[0].mapToItem(list, 0, 0).y >= room);
+    }
+
+    function test_the_list_follows_the_keyboard_into_the_reply() {
+        const cards = [];
+        for (let id = 1; id <= 12; ++id)
+            cards.push(card(id, {
+                "actions": [
+                    {
+                        "key": "inline-reply",
+                        "label": "Reply"
+                    }
+                ]
+            }));
+        const center = createTemporaryObject(centerComp, testCase, {
+            "height": 400,
+            "backend": createTemporaryObject(backendComp, testCase, {
+                "count": 12,
+                "rows": cards
+            })
+        });
+        const list = findChild(center, "notificationHistory");
+        waitForRendering(center);
+        const last = list.itemAtIndex(11);
+        findChild(last, "notificationOpener").forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Return);
+        const button = findChild(last, "notificationReplyAction");
+        tryVerify(() => button.visible);
+        button.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Space);
+        const field = findChild(last, "notificationReply");
+        tryVerify(() => field.activeFocus && field.height > 0);
+        tryVerify(() => {
+            const y = field.mapToItem(list, 0, 0).y;
+            return y >= 0 && y + field.height <= list.height;
+        }, 2000, "the field shows whole");
+    }
+
+    // The list does not move under a press, or the button would miss its click.
+    function test_a_press_on_a_cut_card_keeps_its_place() {
+        const cards = [];
+        for (let id = 1; id <= 12; ++id)
+            cards.push(card(id));
+        const backend = createTemporaryObject(backendComp, testCase, {
+            "count": 12,
+            "rows": cards
+        });
+        const center = createTemporaryObject(centerComp, testCase, {
+            "height": 400,
+            "backend": backend
+        });
+        const list = findChild(center, "notificationHistory");
+        waitForRendering(center);
+        let cut = null;
+        for (let index = 0; index < 12 && !cut; ++index) {
+            const item = list.itemAtIndex(index);
+            const y = item.children[0].mapToItem(list, 0, 0).y;
+            if (y + 26 < list.height && y + item.children[0].height > list.height)
+                cut = item;
+        }
+        if (!cut) {
+            // The height decides which card is cut.
+            center.height += 26;
+            waitForRendering(center);
+            cut = Array.from({
+                length: 12
+            }, (_, index) => list.itemAtIndex(index)).find(item => {
+                const y = item.children[0].mapToItem(list, 0, 0).y;
+                return y + 26 < list.height && y + item.children[0].height > list.height;
+            });
+        }
+        verify(cut, "one card is cut");
+        const button = findChild(cut, "dismissNotification");
+        mouseMove(button, 5, 5);
+        tryCompare(button.parent, "opacity", 1);
+        const at = list.contentY;
+        mousePress(button, 5, 5);
+        wait(50);
+        mouseMove(button, 6, 5);
+        compare(list.contentY, at);
+        mouseRelease(button, 6, 5);
+        compare(backend.dismissed.length, 1);
+    }
+
+    // The bottom row has the rules at the left, Undo in the middle and Clear at the right.
+    function test_the_bottom_row() {
+        const backend = createTemporaryObject(backendComp, testCase);
+        const center = createTemporaryObject(centerComp, testCase, {
+            "backend": backend
+        });
+        const rules = findChild(center, "notificationRulesButton");
+        const undo = findChild(center, "notificationUndo");
+        const clear = findChild(center, "notificationClearAll");
+        verify(!rules.visible && !undo.visible && !clear.visible);
+        center.rulesModel = createTemporaryObject(rulesComp, testCase);
+        verify(rules.visible, "the rules open from an empty center too");
+        backend.canUndo = true;
+        verify(undo.visible);
+        backend.count = 1;
+        backend.rows = [card(1)];
+        backend.entriesChanged();
+        verify(clear.visible);
+        waitForRendering(center);
+        verify(rules.x === 0 && rules.x + rules.width < undo.x && undo.x + undo.width < clear.x);
+        backend.serverActive = false;
+        verify(!rules.visible && !undo.visible && !clear.visible);
+        verify(!findChild(center, "notificationHistory").visible);
+        backend.serverActive = true;
+        mouseClick(rules);
+        verify(center.showingRules);
+    }
+
+    function test_the_rules_button_has_a_tooltip() {
+        const center = createTemporaryObject(centerComp, testCase, {
+            "backend": createTemporaryObject(backendComp, testCase),
             "rulesModel": createTemporaryObject(rulesComp, testCase)
         });
         waitForRendering(center);
-        const button = findChild(center, data.tag);
-        verify(button.visible);
+        const button = findChild(center, "notificationRulesButton");
         const tip = findChild(button, "notificationButtonTip");
         verify(!tip.visible);
         // The offscreen platform has no hover effects by default.
@@ -196,9 +362,9 @@ TestCase {
         const center = createTemporaryObject(centerComp, testCase, {
             "backend": backend
         });
-        tryVerify(() => findChild(center, "notificationEarlier") !== null);
+        tryVerify(() => findChild(center, "notificationOpener") !== null);
         verify(waitForRendering(center));
-        const button = findChild(center, "notificationEarlier");
+        const button = findChild(center, "notificationOpener");
         verify(findChild(center, "notificationTally").visible);
         compare(button.text, "Earlier notifications: 3");
         mouseClick(findChild(center, "notificationTitle"));
@@ -206,11 +372,13 @@ TestCase {
         compare(button.text, "Show fewer notifications");
         findChild(center, "dismissNotification").clicked();
         compare(backend.dismissed, [4], "an open stack loses one card");
-        button.clicked();
+        button.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Return);
         compare(center.expandedGroups, []);
 
         // A card that is open closes with its stack.
-        button.clicked();
+        keyClick(Qt.Key_Space);
+        compare(center.expandedGroups, ["today/builder"]);
         let cardItem = findChild(center, "notificationTitle");
         while (cardItem.expandable === undefined)
             cardItem = cardItem.parent;
@@ -219,7 +387,7 @@ TestCase {
         const reply = findChild(center, "notificationReply");
         reply.forceActiveFocus();
         verify(reply.activeFocus);
-        button.clicked();
+        cardItem.stackToggled();
         verify(!cardItem.expanded);
         verify(!cardItem.replying);
         verify(!reply.activeFocus);

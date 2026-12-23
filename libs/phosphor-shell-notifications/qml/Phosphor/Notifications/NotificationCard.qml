@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Window
 import QtQuick.Layouts
 import Phosphor.Design as Design
@@ -25,7 +26,6 @@ FocusScope {
     readonly property bool _hasImage: previews && String(notification.imageSource || "").length > 0
     readonly property bool critical: Number(notification.urgency ?? 1) >= 2
     readonly property color appColor: critical ? Design.Theme.danger : Design.Theme[tone] ?? Design.Theme.accent
-    readonly property bool unread: !!notification.unread
     readonly property bool held: hover.hovered || activeFocus || expanded || replying
     readonly property var actions: {
         const source = notification.actions;
@@ -45,10 +45,10 @@ FocusScope {
     property double now: Date.now()
     readonly property string receivedTime: {
         if (!notification.timestamp)
-            return qsTr("Now");
+            return qsTr("now");
         const minutes = Math.max(0, Math.floor((now - new Date(notification.timestamp).getTime()) / 60000));
         if (minutes < 1)
-            return qsTr("Now");
+            return qsTr("now");
         if (minutes < 60)
             return qsTr("%1m", "minutes, as short as possible").arg(minutes);
         if (minutes < 24 * 60)
@@ -78,6 +78,10 @@ FocusScope {
         if (active)
             forceActiveFocus();
     }
+    // A closed card has one line, so a line break of the sender is a space there.
+    function _line(text: string): string {
+        return _full ? text : text.replace(/\s*\n\s*/g, " ");
+    }
     // A press opens the stack or the card, and the next press closes it.
     function _press(): void {
         if (stackCount > 1 && !expanded)
@@ -86,6 +90,7 @@ FocusScope {
             expanded = !expanded;
     }
     onPreviewsChanged: if (!previews) {
+        expanded = false;
         closeReply();
         replyInput.clear();
     }
@@ -110,6 +115,25 @@ FocusScope {
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad | PointerDevice.Stylus
         onTapped: root._press()
     }
+    // The keyboard opens the card as a press does.
+    Control {
+        id: opener
+        objectName: "notificationOpener"
+        readonly property string text: root.expanded ? qsTr("Show less") : root.stackCount > 1 ? (root.stackOpen ? qsTr("Show fewer notifications") : qsTr("Earlier notifications: %1").arg(root.stackCount - 1)) : qsTr("Read full message")
+        anchors.fill: plate
+        enabled: root.stackCount > 1 || root.expandable
+        focusPolicy: Qt.TabFocus
+        Accessible.role: Accessible.Button
+        Accessible.name: text
+        Accessible.onPressAction: root._press()
+        Keys.onSpacePressed: event => _pressByKey(event)
+        Keys.onReturnPressed: event => _pressByKey(event)
+        Keys.onEnterPressed: event => _pressByKey(event)
+        function _pressByKey(event: var): void {
+            if (!event.isAutoRepeat)
+                root._press();
+        }
+    }
     // The cards below the top of a stack, as two thin bands.
     Repeater {
         model: root.stacked ? 2 : 0
@@ -131,6 +155,10 @@ FocusScope {
         height: content.implicitHeight + 2 * Design.Metrics.space10
         color: Design.Theme.card
         radius: Design.Metrics.radiusCard
+        Design.FocusRing {
+            target: opener
+            around: plate.radius
+        }
     }
     ColumnLayout {
         id: content
@@ -140,7 +168,7 @@ FocusScope {
         spacing: Design.Metrics.space8
         RowLayout {
             Layout.fillWidth: true
-            spacing: Design.Metrics.space12
+            spacing: Design.Metrics.space10
             Rectangle {
                 Layout.preferredWidth: 32
                 Layout.preferredHeight: 32
@@ -157,22 +185,12 @@ FocusScope {
                     fallback: "notifications"
                     color: root.appColor
                 }
-                // The mark of a notification that the user did not read.
-                Rectangle {
-                    objectName: "notificationUnreadMark"
-                    visible: root.unread
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: -2
-                    width: 8
-                    height: 8
-                    radius: 4
-                    color: root.appColor
-                }
             }
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignVCenter
+                // 12 px after the icon, and 10 px before the picture and the time.
+                Layout.leftMargin: Design.Metrics.space2
                 spacing: 0
                 // The buttons take the place of the time under the pointer, so
                 // the text has the tooltip.
@@ -189,19 +207,21 @@ FocusScope {
                     id: title
                     objectName: "notificationTitle"
                     Layout.fillWidth: true
-                    text: root.previews && root.notification.summary ? root.notification.summary : root.notification.appName || qsTr("Notification")
+                    text: root.previews && root.notification.summary ? root._line(root.notification.summary) : root.notification.appName || qsTr("Notification")
                     color: Design.Theme.text
                     font.weight: Design.Metrics.weightStrong
-                    wrapMode: Text.Wrap
+                    // A line that wraps ends at a word, with no "…" when the next word starts a new line.
+                    wrapMode: root._full ? Text.Wrap : Text.NoWrap
                     maximumLineCount: root.expanded ? 10000 : root._full ? 2 : 1
                 }
                 NotificationLabel {
                     id: message
                     objectName: "notificationMessage"
                     Layout.fillWidth: true
-                    visible: root.previews && text.length > 0
-                    text: root.previews ? root.notification.body || "" : ""
-                    wrapMode: Text.Wrap
+                    // A card with no text is as high as each other card.
+                    Accessible.ignored: text === ""
+                    text: root.previews ? root._line(root.notification.body || "") : ""
+                    wrapMode: root._full ? Text.Wrap : Text.NoWrap
                     maximumLineCount: root.expanded ? 100000 : root._full ? 3 : 1
                 }
             }
@@ -217,23 +237,20 @@ FocusScope {
                 icon: "image"
                 tone: root.appColor
             }
-            // The buttons take the place of the time while the pointer or the
-            // keyboard is on the card.
+            // The dismiss button takes the place of the time while the pointer or
+            // the keyboard is on the card.
             Item {
                 Layout.alignment: Qt.AlignTop
-                // An open card keeps its width, so that its lines do not wrap again
-                // under the pointer.
-                Layout.preferredWidth: root._full ? Math.max(buttons.implicitWidth, stamp.implicitWidth) : shown ? buttons.implicitWidth : root.stacked ? tally.width : stamp.implicitWidth
+                // An open card keeps its width, so that its lines do not wrap again under the pointer.
+                Layout.preferredWidth: Math.max(root._full || shown ? buttons.implicitWidth : dismiss.width, root.stacked ? tally.width : stamp.implicitWidth)
                 Layout.preferredHeight: buttons.implicitHeight
-                Layout.topMargin: -Design.Metrics.space4
-                readonly property bool shown: hover.hovered || root.touched || stack.visualFocus || open.visualFocus || markRead.visualFocus || dismiss.visualFocus
+                readonly property bool shown: hover.hovered || root.touched || opener.visualFocus || open.visualFocus || dismiss.visualFocus
                 NotificationLabel {
                     id: stamp
                     objectName: "notificationTime"
                     // The description of the card has the full time.
                     Accessible.ignored: true
                     anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
                     visible: !parent.shown && !root.stacked
                     text: root.receivedTime
                     font.pixelSize: Math.round(Design.Metrics.textCaption * Appearance.textScale)
@@ -242,7 +259,6 @@ FocusScope {
                     id: tally
                     objectName: "notificationTally"
                     anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
                     visible: !parent.shown && root.stacked
                     width: Math.max(20, tallyText.implicitWidth + Design.Metrics.space12)
                     height: Math.max(18, tallyText.implicitHeight)
@@ -262,41 +278,21 @@ FocusScope {
                     anchors.right: parent.right
                     opacity: parent.shown ? 1 : 0
                     Design.IconButton {
-                        id: stack
-                        objectName: "notificationEarlier"
-                        visible: root.stackCount > 1
-                        width: 24
-                        height: 24
-                        iconName: root.stackOpen ? "chevronUp" : "chevronDown"
-                        text: root.stackOpen ? qsTr("Show fewer notifications") : qsTr("Earlier notifications: %1").arg(root.stackCount - 1)
-                        onClicked: root.stackToggled()
-                    }
-                    Design.IconButton {
                         id: open
                         objectName: "openNotification"
-                        visible: root.expandable && !root.stacked
-                        width: 24
-                        height: 24
+                        // A press on the first card of an open stack closes the stack.
+                        visible: root.expandable && root.stackCount > 1 && root.stackOpen
+                        width: 22
+                        height: 22
                         iconName: root.expanded ? "chevronUp" : "chevronDown"
                         text: root.expanded ? qsTr("Show less") : qsTr("Read full message")
                         onClicked: root.expanded = !root.expanded
                     }
                     Design.IconButton {
-                        id: markRead
-                        objectName: "notificationMarkRead"
-                        visible: root.unread
-                        width: 24
-                        height: 24
-                        iconName: "check"
-                        text: qsTr("Mark as read")
-                        onClicked: if (root.backend)
-                            root.backend.markRead(root.notification.id)
-                    }
-                    Design.IconButton {
                         id: dismiss
                         objectName: "dismissNotification"
-                        width: 24
-                        height: 24
+                        width: 22
+                        height: 22
                         iconName: "close"
                         text: root.stacked ? qsTr("Clear notifications from %1").arg(root.notification.appName || "") : qsTr("Dismiss notification")
                         onClicked: root.dismissRequested()
@@ -358,7 +354,7 @@ FocusScope {
                         if (modelData.key === "inline-reply") {
                             root.replying = !root.replying;
                             if (root.replying)
-                                replyInput.forceActiveFocus();
+                                replyInput.forceActiveFocus(visualFocus ? Qt.TabFocusReason : Qt.OtherFocusReason);
                         } else if (root.backend) {
                             root.backend.activate(root.notification.id, modelData.key, root.Window.window);
                         }

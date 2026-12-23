@@ -38,6 +38,9 @@ TestCase {
                     }
                 ]);
             }
+            function markAllRead() {
+                unreadCount = 0;
+            }
             function dismissPopup(id) {
             }
             function dismiss(id) {
@@ -53,7 +56,6 @@ TestCase {
                             "summary": "Center card",
                             "body": "",
                             "live": true,
-                            "unread": true,
                             "actions": []
                         }
                     }

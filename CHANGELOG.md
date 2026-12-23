@@ -166,6 +166,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-shell-notifications: the spaces of a card are those of the design. A closed card has only the button that
+  dismisses it. A press, Enter or Space opens it. Undo is in the middle of the bottom row.
 - phosphor-shell-widgets: `ThemeSync` gives the settings `uiFont` and `monoFont` to `Metrics` of `Phosphor.Design`, and
   gives the faces that come back to `Tokens`. The texts of both modules follow a change at once. An empty value, or a
   family that is not installed, is the bundled Manrope or JetBrains Mono.
@@ -369,6 +371,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
+- **Breaking:** phosphor-shell-notifications: the buttons of `NotificationCenter` for do not disturb, for the unread
+  notifications and for "mark all as read", the property `unreadOnly`, the headings, and the unread mark of a card. The
+  design has no read state in the list. The visible list calls `markAllRead()` of the backend, and a backend gives no
+  rows of the kind `section`. Quick settings has do not disturb.
 - **Breaking:** the library phosphor-shell-osd, with `OSDHost`, `OSDCard`, `VolumeOSD`, `BrightnessOSD`,
   `MicOSD` and `CapsLockOSD`. Use `OsdDrawerPanel` of phosphor-shell-bar, in the drawer of the bar.
 - **Breaking:** phosphor-shell-notifications: `Toast`, `ToastHost` and `NotificationCard.arrival`. Use
@@ -416,6 +422,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-notifications: the text of a closed card always ends with "…" when it is longer than the card. Before,
+  it could stop after a word or a line break with no sign.
 - phosphor-shell-dashboard: `StageOverview` keeps the selected window when another window opens or closes before it.
 - phosphor-shell-bar: `OsdDrawerPanel` shows the icon and the number of a muted volume in the muted color, as the design
   does.
