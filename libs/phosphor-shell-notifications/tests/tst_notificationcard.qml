@@ -123,9 +123,15 @@ TestCase {
         card.notification = updated;
         compare(reply.text, "Keep my draft");
         verify(card.replying);
+        reply.forceActiveFocus();
+        tryCompare(reply, "activeFocus", true);
         findChild(card, "sendNotificationReply").clicked();
         compare(backend.replies, 1);
         compare(backend.lastReply, "Keep my draft");
+        compare(reply.text, "");
+        // A resident notification stays, so a later key must not go to the hidden field.
+        verify(!reply.activeFocus);
+        keyClick(Qt.Key_A);
         compare(reply.text, "");
     }
     function test_privacy_clears_an_open_reply() {
@@ -134,8 +140,10 @@ TestCase {
         });
         findChild(card, "notificationReplyAction").clicked();
         findChild(card, "notificationReply").text = "Private draft";
+        findChild(card, "notificationReply").forceActiveFocus();
         card.previews = false;
         verify(!card.replying);
+        verify(!findChild(card, "notificationReply").activeFocus);
         compare(findChild(card, "notificationReply").text, "");
     }
 }

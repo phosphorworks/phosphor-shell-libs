@@ -79,7 +79,7 @@ FocusScope {
             expanded = !expanded;
     }
     onPreviewsChanged: if (!previews) {
-        replying = false;
+        closeReply();
         replyInput.clear();
     }
     Component.onDestruction: if (held)
@@ -383,7 +383,7 @@ FocusScope {
                 enabled: replyInput.text.trim().length > 0
                 onClicked: if (enabled && root.backend && root.backend.reply(root.notification.id, replyInput.text)) {
                     replyInput.clear();
-                    root.replying = false;
+                    root.closeReply();
                 }
             }
         }
