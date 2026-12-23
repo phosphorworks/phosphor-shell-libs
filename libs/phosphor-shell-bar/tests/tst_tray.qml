@@ -3,6 +3,7 @@
 import QtQuick
 import QtTest
 import Phosphor.Bar
+import Phosphor.Design as Design
 import Phosphor.Theme
 import "../../../tests/qml/FocusChecks.js" as FocusChecks
 
@@ -197,6 +198,68 @@ Item {
             compare(panel.closeCount, 0);
             keyClick(Qt.Key_Escape);
             compare(panel.closeCount, 1);
+        }
+
+        // Only a key shows the ring of the focus.
+        function test_thePointerShowsNoRing() {
+            const panel = panelFor();
+            const first = control(panel, "trayApp-" + panel.overflowItems[0].preferenceKey);
+            tryCompare(first, "activeFocus", true, busTimeout);
+            verify(!first.visualFocus, "the panel opens with no ring");
+            const app = tile(panel, "steam");
+            mouseClick(app);
+            tryVerify(() => findChild(panel, "trayMenuItem-1")?.activeFocus ?? false, busTimeout);
+            menuSettled(panel);
+            verify(!control(panel, "trayMenuItem-1").visualFocus, "a click opens the menu with no ring");
+            mouseClick(control(panel, "trayMenuItem-20"));
+            tryVerify(() => findChild(panel, "trayMenuItem-21")?.activeFocus ?? false, busTimeout);
+            menuSettled(panel);
+            verify(!control(panel, "trayMenuItem-21").visualFocus, "a click opens a submenu with no ring");
+            keyClick(Qt.Key_Down);
+            verify(control(panel, "trayMenuItem-22").visualFocus, "an arrow key shows the ring");
+            keyClick(Qt.Key_Left);
+            tryVerify(() => findChild(panel, "trayMenuItem-1")?.visualFocus ?? false, busTimeout, "a key goes back with the ring");
+            menuSettled(panel);
+            mouseClick(control(panel, "detailBack"));
+            tryCompare(app, "activeFocus", true, busTimeout);
+            verify(!app.visualFocus, "a click goes back with no ring");
+            keyClick(Qt.Key_Return);
+            tryVerify(() => findChild(panel, "trayMenuItem-1")?.visualFocus ?? false, busTimeout, "a key opens the menu with the ring");
+        }
+
+        // The press in the bar gives the panel its reason.
+        function test_thePanelOpensWithTheReasonOfTheBar() {
+            const widget = createTemporaryObject(trayWidgetComponent, root);
+            const button = control(widget, "trayOverflow");
+            rendered(widget);
+            button.forceActiveFocus();
+            keyClick(Qt.Key_Space);
+            compare(widget.openReason, Qt.TabFocusReason);
+            const panel = createTemporaryObject(panelComponent, root, {
+                sourceWidget: widget
+            });
+            tryVerify(() => control(panel, "trayApp-" + panel.overflowItems[0].preferenceKey).visualFocus, busTimeout);
+            compare(widget.openReason, Qt.OtherFocusReason, "the panel takes the reason");
+            panel.visible = false;
+            mouseClick(button);
+            compare(widget.openReason, Qt.OtherFocusReason);
+        }
+
+        // A picture with one neutral color has the color of the text, so it
+        // shows in the light and in the dark color scheme. A color stays.
+        function test_aPictureWithOneColorFollowsTheScheme() {
+            const white = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR42mP48+fPf2TMQLoAAGTUPzHTIuV2AAAAAElFTkSuQmCC";
+            const red = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR42mO45RL8HxkzkC4AACqfJwFH37IXAAAAAElFTkSuQmCC";
+            for (const [id, data] of [[2, white], [99, red]]) {
+                verify(trayFixture.call("SetMenuProperty", ["steam", id, "icon-name", ""]));
+                verify(trayFixture.call("SetMenuProperty", ["steam", id, "icon-data", data]));
+            }
+            const panel = panelFor("steam");
+            const picture = id => findChild(control(panel, "trayMenuItem-" + id), "trayMenuPicture");
+            tryVerify(() => picture(2).visible && picture(99).visible, busTimeout);
+            verify(picture(2).isMask);
+            compare(picture(2).color, Design.Theme.text);
+            verify(!picture(99).isMask);
         }
 
         // The panel has the grid only: no title, no count and no link.

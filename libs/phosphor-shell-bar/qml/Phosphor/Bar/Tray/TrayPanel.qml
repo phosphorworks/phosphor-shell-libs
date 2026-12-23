@@ -35,6 +35,16 @@ FocusScope {
     readonly property int columns: Math.min(3, Math.max(1, overflowItems.length))
     readonly property real maximumHeight: Math.max(240, (Screen.height || 900) - Appearance.barHeight - 72)
     signal closeRequested
+    // The focus reason of the page that shows. The panel opens with the reason
+    // of the press in the bar.
+    property int _reason: Qt.OtherFocusReason
+    property bool _ready: false
+
+    function _takeReason(): void {
+        root._reason = sourceWidget?.openReason ?? Qt.OtherFocusReason;
+        if (sourceWidget)
+            sourceWidget.openReason = Qt.OtherFocusReason;
+    }
 
     implicitWidth: Math.min(Math.max(1, (Screen.width || 1440) - 48), settingsOpen ? 480 : Math.max(columns * 92 + 2 * Design.Metrics.pad, hasMenu ? 280 : 0))
     implicitHeight: Math.min(maximumHeight, _onGrid ? scroller.implicitHeight : (page.item?.implicitHeight ?? 0))
@@ -43,6 +53,8 @@ FocusScope {
     LayoutMirroring.childrenInherit: true
 
     onInitialMenuKeyChanged: {
+        if (root._ready)
+            root._takeReason();
         root.selectedKey = initialMenuKey;
         root.directMenu = initialMenuKey.length > 0;
     }
@@ -50,13 +62,16 @@ FocusScope {
         if (directMenu)
             closeRequested();
         else
-            root.closeMenu();
+            root._showGrid(root._reason);
     }
     Component.onCompleted: {
+        // The first key can come before the widget.
+        root._ready = true;
+        root._takeReason();
         if (directMenu && !hasMenu)
             closeRequested();
         else if (_onGrid)
-            Qt.callLater(root.focusEntry, "");
+            Qt.callLater(root.focusEntry, "", root._reason);
     }
 
     function closeMenu(): void {
@@ -64,20 +79,25 @@ FocusScope {
             closeRequested();
             return;
         }
+        root._showGrid(watch.reason);
+    }
+    function _showGrid(reason: int): void {
         const previous = selectedKey;
         selectedKey = "";
-        Qt.callLater(root.focusEntry, previous);
+        Qt.callLater(root.focusEntry, previous, reason);
     }
     function showSettings(open: bool): void {
+        root._reason = watch.reason;
         selectedKey = "";
         directMenu = false;
         settingsOpen = open;
         if (!open)
-            Qt.callLater(root.focusEntry, "");
+            Qt.callLater(root.focusEntry, "", root._reason);
     }
     // `context` is a request for the menu, not a press on the app.
     function openMenu(entry, anchor: Item, context: bool): void {
         if (entry.menuPath && entry.menuPath !== "/") {
+            root._reason = watch.reason;
             selectedKey = entry.instanceKey;
             return;
         }
@@ -98,19 +118,19 @@ FocusScope {
         closeRequested();
         Qt.callLater(() => TrayModel.primary(entry, point, win));
     }
-    function focusCell(index: int): void {
+    function focusCell(index: int, reason: int): void {
         const last = tiles.count - (_folded ? 0 : 1);
         const at = Math.max(0, Math.min(last, index));
         const cell = at < tiles.count ? tiles.itemAt(at) : _folded ? more : empty;
         if (cell)
-            cell.forceActiveFocus(Qt.TabFocusReason);
+            cell.forceActiveFocus(reason);
     }
     // Focuses the cell of an app, or the first cell.
-    function focusEntry(key: string): void {
+    function focusEntry(key: string, reason: int): void {
         if (!_onGrid)
             return;
         const index = _cells.findIndex(entry => entry.instanceKey === key);
-        focusCell(Math.max(0, index));
+        focusCell(Math.max(0, index), reason);
     }
 
     Keys.onEscapePressed: event => {
@@ -134,7 +154,7 @@ FocusScope {
             if (tiles.itemAt(i).activeFocus)
                 at = i;
         }
-        focusCell(at + step);
+        focusCell(at + step, Qt.TabFocusReason);
         event.accepted = true;
     }
 
@@ -188,7 +208,7 @@ FocusScope {
                 onClicked: {
                     const next = tiles.count;
                     root.expanded = true;
-                    Qt.callLater(root.focusCell, next);
+                    Qt.callLater(root.focusCell, next, watch.reason);
                 }
             }
         }
@@ -211,6 +231,10 @@ FocusScope {
         }
     }
 
+    PointerWatch {
+        id: watch
+    }
+
     Loader {
         id: page
 
@@ -223,6 +247,7 @@ FocusScope {
         id: settings
 
         TraySettings {
+            openReason: root._reason
             onBackRequested: root.showSettings(false)
         }
     }
@@ -233,6 +258,7 @@ FocusScope {
             objectName: "trayMenu"
             entry: root.selectedEntry
             direct: root.directMenu
+            openReason: root._reason
             onCloseMenuRequested: root.closeMenu()
             onCloseRequested: root.closeRequested()
             onSettingsRequested: root.showSettings(true)

@@ -16,6 +16,9 @@ BarWidget {
     readonly property real minimumWidth: available ? overflow.implicitWidth : 0
     property string requestedMenuKey: ""
     property Item requestAnchor: null
+    // The focus reason for the panel that the last press opens. The panel
+    // takes it, because the host can open the next one with no press.
+    property int openReason: Qt.OtherFocusReason
     readonly property int capacity: Math.max(0, Math.min(Appearance.settings.trayLimit, Math.floor((maximumWidth - overflow.implicitWidth) / (29 + icons.spacing))))
     readonly property var shownItems: TrayModel.barItems.slice(0, capacity)
     // An app that needs attention and that only the panel shows. An app that the
@@ -26,6 +29,8 @@ BarWidget {
     contentWidth: icons.implicitWidth
     contentHeight: overflow.implicitHeight
     function menu(entry, anchor: Item): void {
+        // First, because an open panel reads it when the key changes.
+        openReason = watch.reason;
         requestedMenuKey = entry.instanceKey;
         requestAnchor = anchor;
         activated();
@@ -108,6 +113,7 @@ BarWidget {
             alert: root.hiddenAttention
             active: root.expanded
             onClicked: {
+                root.openReason = watch.reason;
                 root.requestedMenuKey = "";
                 root.requestAnchor = overflow;
                 root.activated();
@@ -118,5 +124,8 @@ BarWidget {
         parent: overflow
         shown: overflow.hovered && !root.expanded
         text: overflow.text
+    }
+    PointerWatch {
+        id: watch
     }
 }

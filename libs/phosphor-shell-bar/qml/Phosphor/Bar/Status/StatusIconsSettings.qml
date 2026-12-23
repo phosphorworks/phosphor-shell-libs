@@ -13,18 +13,18 @@ Column {
 
     spacing: Design.Metrics.gap
 
-    function focusFirst(): void {
-        limit.forceActiveFocus();
+    function focusFirst(reason: int): void {
+        limit.forceActiveFocus(reason);
     }
     // `direction` is 0 for the choice, or the step that the user made.
-    function focusPolicy(id: string, direction: int): void {
+    function focusPolicy(id: string, direction: int, reason: int): void {
         for (let index = 0; index < rows.count; ++index) {
             const row = rows.itemAt(index);
             if (row.key === id) {
                 if (direction)
-                    row.focusStep(direction);
+                    row.focusStep(direction, reason);
                 else
-                    row.focusChoice();
+                    row.focusChoice(reason);
                 return;
             }
         }
@@ -180,17 +180,17 @@ Column {
                 last: index + 1 === rows.count
                 choices: [i18n("Always"), modelData.condition, i18n("Hidden")]
                 choice: policies.indexOf(modelData.visibility)
-                onChosen: index => {
+                onChosen: (index, reason) => {
                     // The change can make this row again.
-                    Qt.callLater(root.focusPolicy, key, 0);
+                    Qt.callLater(root.focusPolicy, key, 0, reason);
                     root.controller.setVisibility(key, policies[index]);
                 }
-                onStepped: direction => {
-                    Qt.callLater(root.focusPolicy, key, direction);
+                onStepped: (direction, reason) => {
+                    Qt.callLater(root.focusPolicy, key, direction, reason);
                     root.controller.moveIcon(key, direction);
                 }
                 onDropped: source => {
-                    Qt.callLater(root.focusPolicy, source, 0);
+                    Qt.callLater(root.focusPolicy, source, 0, Qt.OtherFocusReason);
                     root.controller.moveBefore(source, key);
                 }
 

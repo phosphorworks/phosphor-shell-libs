@@ -20,6 +20,9 @@ FocusScope {
     property real maximumHeight: Math.max(220, (Screen.height || 900) - Appearance.barHeight - Design.Metrics.space48)
     property var history: []
     property string preferredFocusId: ""
+    // The focus reason of the page that shows. The host gives the reason of the
+    // press that opens the panel (`openReason` of the status widget).
+    property int focusReason: Qt.OtherFocusReason
     readonly property bool settingsPage: page === "settings"
     readonly property bool overflowPage: page === "overflow"
     readonly property var entry: controller ? controller.icons.find(item => item.id === page) || ({}) : ({})
@@ -38,6 +41,7 @@ FocusScope {
     function showPage(value: string): void {
         if (value === page)
             return;
+        focusReason = watch.reason;
         preferredFocusId = "";
         history = history.concat([page]);
         page = value;
@@ -48,6 +52,7 @@ FocusScope {
             return;
         }
         const previous = history.slice();
+        focusReason = watch.reason;
         preferredFocusId = page;
         page = previous.pop();
         history = previous;
@@ -56,9 +61,9 @@ FocusScope {
         if (body.status === Loader.Ready && preferredFocusId && typeof body.item.focusEntry === "function")
             body.item.focusEntry(preferredFocusId);
         else if (body.status === Loader.Ready && typeof body.item.focusFirst === "function")
-            body.item.focusFirst();
+            body.item.focusFirst(root.focusReason);
         else
-            root.forceActiveFocus(Qt.TabFocusReason);
+            root.forceActiveFocus(root.focusReason);
     }
     onPageChanged: {
         scroller.contentY = 0;
@@ -190,6 +195,10 @@ FocusScope {
         }
     }
 
+    PointerWatch {
+        id: watch
+    }
+
     Component {
         id: settingsComponent
 
@@ -210,7 +219,7 @@ FocusScope {
         id: overflowComponent
 
         Column {
-            function focusFirst(): void {
+            function focusFirst(reason: int): void {
                 focusEntry("");
             }
             function focusEntry(id: string): void {
@@ -219,7 +228,7 @@ FocusScope {
                     if (rows.itemAt(index).modelData.id === id)
                         target = rows.itemAt(index);
                 }
-                target.forceActiveFocus(Qt.TabFocusReason);
+                target.forceActiveFocus(root.focusReason);
             }
             Keys.onPressed: event => {
                 if (![Qt.Key_Up, Qt.Key_Down, Qt.Key_Home, Qt.Key_End].includes(event.key) || !rows.count)

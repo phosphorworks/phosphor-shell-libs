@@ -298,6 +298,28 @@ TestCase {
         StatsWidgetSettings {}
     }
 
+    // Only a key shows the ring of the focus.
+    function test_the_pointer_shows_no_ring() {
+        const item = panel({});
+        item.open("customize");
+        tryVerify(() => !!findChild(item, "detailBack"));
+        waitForRendering(item);
+        mouseClick(findChild(item, "detailBack"));
+        compare(item.page, "overview");
+        const row = findChild(item, "statsRow-cpu").control;
+        tryCompare(row, "activeFocus", true);
+        verify(!row.visualFocus, "a click goes back with no ring");
+        item.open("customize");
+        tryVerify(() => !!findChild(item, "detailBack"));
+        findChild(item, "detailBack").forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Space);
+        tryVerify(() => row.visualFocus, 5000, "a key goes back with the ring");
+        row.clicked();
+        tryVerify(() => !!findChild(item, "statsCustomize"));
+        findChild(item, "statsCustomize").forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Space);
+        tryVerify(() => findChild(item, "detailBack")?.visualFocus ?? false, 5000, "a key opens the settings with the ring");
+    }
     // The settings file can have an interval that is not one of the usual ones.
     function test_the_interval_in_use_is_always_a_choice() {
         const item = createTemporaryObject(widgetSettingsComponent, testCase, {

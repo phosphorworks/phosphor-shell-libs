@@ -13,6 +13,8 @@ QuickDetailFrame {
     required property var entry
     // The panel opened with this menu, so no page is above it.
     property bool direct: false
+    // The focus reason for the first row of the menu.
+    property int rowReason: openReason
     property var path: []
     property bool failed: false
     property bool pendingFocus: true
@@ -38,14 +40,15 @@ QuickDetailFrame {
         const stack = path.slice();
         stack.pop();
         path = stack;
+        rowReason = focusReason;
         pendingFocus = true;
         menuModel.rootId = stack.length ? stack[stack.length - 1].id : 0;
     }
-    function navigate(from: int, direction: int): void {
+    function navigate(from: int, direction: int, reason: int): void {
         for (let step = 1; step <= rows.count; ++step) {
             const row = rows.itemAt((from + direction * step + rows.count * 2) % rows.count);
             if (row && row.visible && row.actionable) {
-                row.focusButton();
+                row.focusButton(reason);
                 return;
             }
         }
@@ -61,6 +64,7 @@ QuickDetailFrame {
                     title: title
                 }
             ]);
+            rowReason = focusReason;
             pendingFocus = true;
             menuModel.rootId = id;
         } else {
@@ -81,8 +85,12 @@ QuickDetailFrame {
         menuModel.aboutToShow();
         menuModel.refresh();
     }
-    onMenuSourceChanged: if (ready)
-        syncSource()
+    onMenuSourceChanged: {
+        if (!ready)
+            return;
+        rowReason = openReason;
+        syncSource();
+    }
     Component.onCompleted: {
         ready = true;
         syncSource();
@@ -114,7 +122,7 @@ QuickDetailFrame {
 
         interval: 0
         onTriggered: {
-            root.navigate(-1, 1);
+            root.navigate(-1, 1, root.rowReason);
             root.pendingFocus = false;
         }
     }
@@ -164,8 +172,8 @@ QuickDetailFrame {
                 height: !model.itemVisible ? 0 : separator ? Design.Metrics.space10 : button.implicitHeight
                 visible: model.itemVisible
 
-                function focusButton(): void {
-                    button.forceActiveFocus(Qt.TabFocusReason);
+                function focusButton(reason: int): void {
+                    button.forceActiveFocus(reason);
                 }
 
                 property bool _counted: false
@@ -194,20 +202,21 @@ QuickDetailFrame {
                     visible: !row.separator
                     enabled: row.model.itemEnabled
                     text: row.model.label
-                    picture: row.model.iconUrl || ""
+                    picture: row.pictured ? row.model.iconImage : undefined
+                    mask: row.model.iconIsMask
                     pictures: root.pictures > 0
                     shortcutText: row.model.shortcut || ""
                     opens: row.opens
                     toggle: row.model.toggleType || ""
                     toggleState: row.model.toggleState
                     onClicked: root.activate(row.index, row.model.label, row.opens, !!row.model.toggleType)
-                    Keys.onDownPressed: root.navigate(row.index, 1)
-                    Keys.onUpPressed: root.navigate(row.index, -1)
+                    Keys.onDownPressed: root.navigate(row.index, 1, Qt.TabFocusReason)
+                    Keys.onUpPressed: root.navigate(row.index, -1, Qt.TabFocusReason)
                     Keys.onRightPressed: if (row.opens)
                         clicked()
                     Keys.onPressed: event => {
                         if (event.key === Qt.Key_Home || event.key === Qt.Key_End) {
-                            root.navigate(event.key === Qt.Key_Home ? -1 : 0, event.key === Qt.Key_Home ? 1 : -1);
+                            root.navigate(event.key === Qt.Key_Home ? -1 : 0, event.key === Qt.Key_Home ? 1 : -1, Qt.TabFocusReason);
                             event.accepted = true;
                         }
                     }
@@ -243,7 +252,10 @@ QuickDetailFrame {
         Design.PushButton {
             objectName: "trayMenuRetry"
             text: qsTr("Try again")
-            onClicked: root.syncSource()
+            onClicked: {
+                root.rowReason = root.focusReason;
+                root.syncSource();
+            }
         }
     }
     // Some apps draw a menu of their own.

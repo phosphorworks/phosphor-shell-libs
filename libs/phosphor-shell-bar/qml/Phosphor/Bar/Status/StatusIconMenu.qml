@@ -19,10 +19,10 @@ Column {
 
     spacing: Design.Metrics.gap
 
-    function focusFirst(): void {
+    function focusFirst(reason: int): void {
         const items = focusItems();
         if (items.length)
-            items[0].forceActiveFocus();
+            items[0].forceActiveFocus(reason);
     }
     function focusItems(): var {
         const items = [volume, toggle, saver];

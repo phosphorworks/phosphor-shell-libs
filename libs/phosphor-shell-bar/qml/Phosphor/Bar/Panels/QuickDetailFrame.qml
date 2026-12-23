@@ -27,6 +27,10 @@ FocusScope {
     // key, else Qt.OtherFocusReason. The host gives the focus back with it,
     // so a ring shows only after a key.
     property int backReason: Qt.OtherFocusReason
+    // The focus reason for the page when it opens. The host sets it.
+    property int openReason: Qt.OtherFocusReason
+    // The reason for a focus that moves because of the event that runs now.
+    readonly property alias focusReason: watch.reason
     signal closeRequested
     readonly property real _pad: Design.Metrics.pad
     implicitWidth: panelWidth
@@ -53,7 +57,7 @@ FocusScope {
         header.backButton = Array.from(title.children).find(item => item.iconName === "back");
         header.backButton.objectName = "detailBack";
         if (root.canGoBack)
-            header.backButton.forceActiveFocus();
+            header.backButton.forceActiveFocus(root.openReason);
         else
             root.forceActiveFocus();
     }
@@ -66,11 +70,6 @@ FocusScope {
         id: header
 
         property Item backButton: null
-        // True when the pointer pressed the back button last. The reason of
-        // the back request comes from the press, not from the reason of the
-        // focus: the page gives the button its focus with no key, and Tab can
-        // give it the focus before a click.
-        property bool byPointer: false
 
         x: root._pad
         y: Design.Metrics.space8
@@ -89,30 +88,16 @@ FocusScope {
                 root.goBack(Qt.TabFocusReason);
             event.accepted = true;
         }
-        Connections {
-            target: header.backButton
-            function onPressed(): void {
-                header.byPointer = pointer.active;
-            }
-        }
         Design.PanelHeader {
             id: title
             width: parent.width
             text: root.title
             canGoBack: root.canGoBack
-            onBack: root.goBack(header.byPointer ? Qt.OtherFocusReason : Qt.TabFocusReason)
+            onBack: root.goBack(watch.reason)
             Loader {
                 anchors.verticalCenter: parent.verticalCenter
                 active: root.headerAction !== null
                 sourceComponent: root.headerAction
-            }
-        }
-        // Above the header, so that it sees a press before the button does. It
-        // takes no grab, so the button still gets the press.
-        Item {
-            anchors.fill: parent
-            PointHandler {
-                id: pointer
             }
         }
     }
@@ -122,5 +107,8 @@ FocusScope {
         anchors.fill: parent
         anchors.topMargin: header.y + header.height
         pad: root._pad
+    }
+    PointerWatch {
+        id: watch
     }
 }

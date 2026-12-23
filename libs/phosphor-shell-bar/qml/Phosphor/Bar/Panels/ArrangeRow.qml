@@ -22,17 +22,18 @@ Item {
     property alias choices: policy.model
     property alias choice: policy.currentIndex
     default property alias icon: iconSlot.data
-    signal chosen(int index)
-    signal stepped(int direction)
+    // `reason` is the focus reason for the row that the change makes again.
+    signal chosen(int index, int reason)
+    signal stepped(int direction, int reason)
     signal dropped(string key)
 
-    function focusChoice(): void {
-        policy.forceActiveFocus(Qt.TabFocusReason);
+    function focusChoice(reason: int): void {
+        policy.forceActiveFocus(reason);
     }
     // The button for one more step, or the other one at the end of the list.
-    function focusStep(direction: int): void {
+    function focusStep(direction: int, reason: int): void {
         const next = direction < 0 ? earlier : later;
-        (next.enabled ? next : next === earlier ? later : earlier).forceActiveFocus(Qt.TabFocusReason);
+        (next.enabled ? next : next === earlier ? later : earlier).forceActiveFocus(reason);
     }
 
     width: parent ? parent.width : 0
@@ -155,13 +156,29 @@ Item {
     ShellComboBox {
         id: policy
 
+        // True while a key event runs. The focus can come from a click before
+        // a key makes the choice, so its reason does not tell.
+        property bool byKey: false
+
+        function mark(event): void {
+            byKey = true;
+            Qt.callLater(unmark);
+            event.accepted = false;
+        }
+        function unmark(): void {
+            byKey = false;
+        }
+
         objectName: root.prefix + "Visibility-" + root.key
         anchors.right: order.left
         anchors.rightMargin: Design.Metrics.space6
         anchors.verticalCenter: parent.verticalCenter
         width: Math.round(140 * Math.max(1, Appearance.textScale))
         Accessible.name: qsTr("%1 visibility").arg(root.title)
-        onActivated: index => root.chosen(index)
+        Keys.onPressed: event => mark(event)
+        // Qt makes the choice on the release of the key.
+        Keys.onReleased: event => mark(event)
+        onActivated: index => root.chosen(index, byKey ? Qt.TabFocusReason : Qt.OtherFocusReason)
     }
 
     Row {
@@ -179,7 +196,7 @@ Item {
             text: qsTr("Move %1 earlier").arg(root.title)
             enabled: !root.first
             opacity: enabled ? 1 : Design.Theme.disabled
-            onClicked: root.stepped(-1)
+            onClicked: root.stepped(-1, watch.reason)
         }
         Design.IconButton {
             id: later
@@ -189,7 +206,11 @@ Item {
             text: qsTr("Move %1 later").arg(root.title)
             enabled: !root.last
             opacity: enabled ? 1 : Design.Theme.disabled
-            onClicked: root.stepped(1)
+            onClicked: root.stepped(1, watch.reason)
         }
+    }
+
+    PointerWatch {
+        id: watch
     }
 }
