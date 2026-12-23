@@ -278,10 +278,11 @@ FocusScope {
                         onClicked: root.dismissRequested()
                     }
                 }
-                // Hidden buttons take no press.
+                // Hidden buttons take no press. A finger that stays shows the
+                // buttons, and its press stays here until it ends.
                 MouseArea {
                     anchors.fill: buttons
-                    enabled: !parent.shown
+                    enabled: pressed || !parent.shown
                     visible: enabled
                     onClicked: {
                         root.touched = true;

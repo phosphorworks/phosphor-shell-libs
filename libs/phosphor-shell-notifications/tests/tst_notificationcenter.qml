@@ -263,7 +263,21 @@ TestCase {
 
     // A long title is also a reason to open a card, and a finger on the time
     // opens it as the pointer does.
-    function test_a_tap_on_the_time_opens_a_card_with_a_long_title() {
+    // The wait is in the press: a finger that stays gives the card a hover.
+    function test_a_tap_on_the_time_opens_a_card_with_a_long_title_data() {
+        return [
+            {
+                "tag": "short",
+                "hold": 0
+            },
+            {
+                "tag": "long",
+                "hold": 300
+            }
+        ];
+    }
+
+    function test_a_tap_on_the_time_opens_a_card_with_a_long_title(data) {
         const backend = createTemporaryObject(backendComp, testCase, {
             "count": 1,
             "rows": [card(1, {
@@ -281,6 +295,7 @@ TestCase {
         const button = findChild(center, "dismissNotification");
         const touch = touchEvent(button);
         touch.press(1, button).commit();
+        wait(data.hold);
         touch.release(1, button).commit();
         tryVerify(() => title.lineCount > 1);
         compare(backend.dismissed, []);
