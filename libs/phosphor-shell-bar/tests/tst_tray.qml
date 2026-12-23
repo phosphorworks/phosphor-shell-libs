@@ -358,6 +358,12 @@ Item {
                 const again = findChild(panel, "trayLater-" + key);
                 return again !== null && again !== later && again.activeFocus;
             }, busTimeout, "the next press moves it again");
+            const beforeLast = order()[order().length - 2];
+            control(panel, "trayLater-" + beforeLast).forceActiveFocus();
+            keyClick(Qt.Key_Space);
+            tryVerify(() => order()[order().length - 1] === beforeLast, busTimeout, "the app is the last one");
+            tryVerify(() => findChild(panel, "trayEarlier-" + beforeLast)?.activeFocus ?? false, busTimeout, "the other button has the focus");
+            compare(control(panel, "trayLater-" + beforeLast).enabled, false);
             panel.showSettings(false);
             tryCompare(panel, "settingsOpen", false, busTimeout);
             tryVerify(() => panel.shownItems.some(item => item.itemId === "nextcloud"), busTimeout);
