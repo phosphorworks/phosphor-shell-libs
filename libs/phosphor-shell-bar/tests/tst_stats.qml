@@ -293,6 +293,33 @@ TestCase {
         verify(findChild(item, "statsRow-cpu").control.activeFocus);
     }
 
+    Component {
+        id: widgetSettingsComponent
+        StatsWidgetSettings {}
+    }
+
+    // The settings file can have an interval that is not one of the usual ones.
+    function test_the_interval_in_use_is_always_a_choice() {
+        const item = createTemporaryObject(widgetSettingsComponent, testCase, {
+            interval: 3
+        });
+        const control = findChild(item, "statsInterval");
+        const values = () => control.options.map(option => option.value);
+        compare(values(), [1, 2, 3, 5]);
+        compare(control.value, 3);
+        compare(control.Accessible.description, "3 s");
+        item.interval = 10;
+        compare(values(), [1, 2, 5, 10]);
+        compare(control.value, 10);
+        item.interval = 2;
+        compare(values(), [1, 2, 5, 10], "no choice moves after a pick");
+        compare(control.value, 2);
+        const usual = createTemporaryObject(widgetSettingsComponent, testCase, {
+            interval: 2
+        });
+        compare(findChild(usual, "statsInterval").options.map(option => option.value), [1, 2, 5]);
+    }
+
     function test_stats_model_lookups() {
         compare(StatsModel.label("cpu"), "Processor");
         compare(StatsModel.label("gpu"), "Graphics");
