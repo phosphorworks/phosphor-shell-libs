@@ -115,19 +115,26 @@ public:
         return slotFacades[handle.index].data();
     }
 
-    void notifyBrightnessChanged(BrightnessDeviceHandle handle)
+    // Returns false when an observer destroyed the host, and this object with it.
+    [[nodiscard]] bool notifyObservers(void (BrightnessHostObserver::*function)(BrightnessDeviceHandle),
+                                       BrightnessDeviceHandle handle)
     {
-        QPointer<BrightnessHost> selfGuard(owner);
+        const QPointer<BrightnessHost> selfGuard(owner);
         const auto observersCopy = observers;
-        for (BrightnessHostObserver* obs : observersCopy) {
-            if (!selfGuard) {
-                return;
-            }
-            if (std::find(observers.begin(), observers.end(), obs) != observers.end()) {
-                obs->onStoreDeviceBrightnessChanged(handle);
+        for (BrightnessHostObserver* observer : observersCopy) {
+            if (std::find(observers.begin(), observers.end(), observer) != observers.end()) {
+                (observer->*function)(handle);
+                if (!selfGuard) {
+                    return false;
+                }
             }
         }
-        if (!selfGuard) {
+        return true;
+    }
+
+    void notifyBrightnessChanged(BrightnessDeviceHandle handle)
+    {
+        if (!notifyObservers(&BrightnessHostObserver::onStoreDeviceBrightnessChanged, handle)) {
             return;
         }
         if (handle.index < slotFacades.size() && store.isValid(handle)) {
@@ -197,6 +204,13 @@ public:
                                  return;
                              }
                              QPointer<BrightnessHost> selfGuard(owner);
+                             const auto gone = goneMonitors(readings);
+                             for (const BrightnessDeviceHandle handle : gone) {
+                                 removeMonitor(handle);
+                                 if (!selfGuard) {
+                                     return;
+                                 }
+                             }
                              for (const MonitorReading& reading : readings) {
                                  applyMonitorReading(reading);
                                  if (!selfGuard) {
@@ -220,9 +234,69 @@ public:
         firstProbe = worker->requestProbe();
     }
 
+    // The monitors that are no longer connected. Another monitor can have the bus,
+    // and thus the id, of one that is gone.
+    [[nodiscard]] std::vector<BrightnessDeviceHandle> goneMonitors(const QList<MonitorReading>& readings) const
+    {
+        std::vector<BrightnessDeviceHandle> gone;
+        const auto handles = store.handles();
+        for (std::size_t i = 0; i < handles.size(); ++i) {
+            const BrightnessDeviceHot& hot = store.hotSpan()[i];
+            const BrightnessDeviceCold& cold = store.coldSpan()[i];
+            if (hot.kind != BrightnessKind::ExternalDisplay) {
+                continue;
+            }
+            const bool connected =
+                std::any_of(readings.cbegin(), readings.cend(), [&hot, &cold](const MonitorReading& reading) {
+                    return reading.id == cold.id && reading.name == cold.name
+                        && (reading.maxBrightness <= 0 || reading.maxBrightness == hot.maxBrightness);
+                });
+            if (!connected) {
+                gone.push_back(handles[i]);
+            }
+        }
+        return gone;
+    }
+
+    // A handler of a signal can destroy the host, and this object with it.
+    void removeMonitor(BrightnessDeviceHandle handle)
+    {
+        // Before the removal: a model reads its row until the row is gone.
+        if (!store.isValid(handle) || !notifyObservers(&BrightnessHostObserver::onStoreDeviceRemoved, handle)) {
+            return;
+        }
+        QPointer<BrightnessDevice> facade;
+        if (handle.index < slotFacades.size() && slotFacades[handle.index]
+            && slotFacades[handle.index]->handle() == handle) {
+            // The facade keeps the last values for those who still hold it.
+            facade = std::exchange(slotFacades[handle.index], nullptr);
+            BrightnessHostInternal::detachFacade(facade);
+        }
+        if (!store.removeDevice(handle)) {
+            return;
+        }
+        // An observer that was bound during the calls above got the device from the
+        // store. For the others, this does nothing.
+        if (!notifyObservers(&BrightnessHostObserver::onStoreDeviceRemoved, handle)) {
+            return;
+        }
+        const QPointer<BrightnessHost> selfGuard(owner);
+        if (facade) {
+            facade->deleteLater();
+            Q_EMIT owner->deviceRemoved(facade);
+            if (!selfGuard) {
+                return;
+            }
+        }
+        Q_EMIT owner->deviceCountChanged();
+    }
+
     // A handler of a signal can destroy the host, and this object with it.
     void applyMonitorReading(const MonitorReading& reading)
     {
+        if (reading.maxBrightness <= 0) {
+            return; // it did not answer
+        }
         if (const BrightnessDeviceHandle known = store.findById(reading.id); known.isValid()) {
             if (store.applyExternalBrightness(known, reading.brightness)) {
                 notifyBrightnessChanged(known);
@@ -235,16 +309,7 @@ public:
             return;
         }
         QPointer<BrightnessHost> selfGuard(owner);
-        const auto observersCopy = observers;
-        for (BrightnessHostObserver* obs : observersCopy) {
-            if (!selfGuard) {
-                return;
-            }
-            if (std::find(observers.begin(), observers.end(), obs) != observers.end()) {
-                obs->onStoreDeviceAdded(handle);
-            }
-        }
-        if (!selfGuard) {
+        if (!notifyObservers(&BrightnessHostObserver::onStoreDeviceAdded, handle)) {
             return;
         }
         const int externalListeners =

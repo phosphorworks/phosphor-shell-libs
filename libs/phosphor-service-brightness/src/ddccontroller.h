@@ -25,15 +25,24 @@ class DdcController : public MonitorBackend
 public:
     /// ddca_init2. It is not possible to repeat it: a second call is an error
     /// after a success, and starts one more watch thread of libddcutil on the
-    /// same D-Bus connection after a failure, which can hang the call.
-    [[nodiscard]] bool initialize() override;
-    [[nodiscard]] QList<MonitorReading> probe(const std::atomic_bool& stopping) override;
+    /// same D-Bus connection after most failures (ddcutil 3), which can hang the
+    /// call. No function of libddcutil ends that thread. Thus this returns
+    /// `NotYet`, and makes no call, while the process can open no I2C device of a
+    /// monitor, as before the login manager gives the access. libddcutil fails
+    /// then.
+    [[nodiscard]] BackendStart initialize() override;
+    [[nodiscard]] MonitorOutputs outputs() override;
+    /// ddca_redetect_displays. It starts no thread: libddcutil restarts only a
+    /// display watch that runs, and nothing starts one.
+    [[nodiscard]] bool detect() override;
+    [[nodiscard]] std::optional<QList<MonitorReading>> probe(const std::atomic_bool& stopping) override;
     [[nodiscard]] std::optional<int> setBrightness(const QString& id, int value) override;
 
 private:
     // Read VCP 0x10 from an already-open handle into current/max; false on error.
     static bool readLuminance(void* handle, int& current, int& maxValue);
-    void rememberDisplay(const QString& id, void* dref);
+    // The same for a display reference, which it opens and closes.
+    static bool readDisplay(void* dref, int& current, int& maxValue);
 
     struct DisplayRef
     {
@@ -41,10 +50,11 @@ private:
         void* dref = nullptr;
     };
 
-    // Contiguous id -> DDCA_Display_Ref table. The drefs are library-owned
-    // (valid until ddca_redetect_displays, which nothing calls), so we keep
+    // Contiguous id -> DDCA_Display_Ref table of the displays that can do DDC.
+    // The drefs are library-owned and valid until the next detect(), so we keep
     // value copies here and do not retain the display-info list. An entry stays
-    // when a later probe cannot read its display: the display can answer again.
+    // when a probe cannot read its display. A display that did not answer in the
+    // last search has no entry, and needs a new search.
     std::vector<DisplayRef> m_refs;
 };
 

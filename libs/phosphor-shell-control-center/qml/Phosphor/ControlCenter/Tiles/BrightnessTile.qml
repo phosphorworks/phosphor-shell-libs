@@ -26,10 +26,9 @@ SliderTile {
     // desktop with a DDC/CI-capable monitor still gets a working tile.
     //
     // No revision counter is needed to keep this binding honest, unlike
-    // the Bluetooth adapter: the host's header states sysfs devices are
-    // enumerated once at construction and a later DDC/CI probe only adds,
-    // so a device object is never swapped underneath a stable count. The
-    // deviceCount dependency covers the async DDC/CI arrival.
+    // the Bluetooth adapter: sysfs devices are enumerated once at
+    // construction, and the host sends deviceCountChanged after each external
+    // display that it adds or removes. The deviceCount dependency covers both.
     readonly property BrightnessDevice _device: {
         let external = null;
         for (let i = 0; i < host.deviceCount; ++i) {

@@ -67,11 +67,9 @@ Q_SIGNALS:
     /// Sysfs devices are added synchronously at construction; external displays
     /// (DDC/CI) arrive asynchronously after the worker enumerates them.
     void deviceAdded(PhosphorServiceBrightness::BrightnessDevice* device);
-    /// The counterpart to deviceAdded, for dynamic sources that can drop a
-    /// device at runtime. The current sources are stable for the host's lifetime
-    /// (sysfs is enumerated once; a later DDC/CI probe only adds), so the host
-    /// does not emit this today; consumers (e.g. BrightnessDeviceModel) handle
-    /// it so a future hot-removal source needs no consumer changes.
+    /// An external display that has a device object is no longer connected.
+    /// @p device keeps its last values, and the host deletes it later. Sysfs
+    /// devices stay for the lifetime of the host.
     void deviceRemoved(PhosphorServiceBrightness::BrightnessDevice* device);
     void deviceCountChanged();
 

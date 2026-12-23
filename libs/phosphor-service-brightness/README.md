@@ -68,6 +68,7 @@ Repeater {
 | `test_phosphorservicebrightness_smoke` | Enumeration, the `kbd_backlight` filter, percentage math, divide-by-zero safety, live watcher updates, model roles, async add and remove, and host destruction. Also exercises the logind write path and `ExternalDisplay` routing against a fake sysfs tree and a fake logind over the session bus. |
 | `test_phosphorservicebrightness_store` | Generational handles, dense order preservation, symlink-aware sysfs enumeration, stack integer parsing, zero-allocation steady-state refreshes and model scans, and reentrant teardown safety. |
 | `test_phosphorservicebrightness_benchmark` | CPU and allocation benchmarks for sysfs enumeration, sysfs refresh bursts, model scans, and external display read-back bursts. |
+| `test_phosphorservicebrightness_monitorworker` | The worker of the external monitors with a fake backend: calls that hang, the search after a change of the screens, monitors that come, go or answer late, and the end of the application. Opens no real monitor. |
 | `examples/phosphor-service-brightness-cli` | A command-line demo with the commands list, get and set. The live DDC/CI worker needs hardware, so this CLI checks it against real monitors. |
 
 ## Design notes
@@ -89,9 +90,20 @@ Repeater {
   brightness that it asked for before still reaches the monitor. Only the end of the application drops a request that
   still waits.
 - **One initialization for each process.** The state of libddcutil belongs to the process, so the worker initializes it
-  one time. If that fails, for example without I2C access, the process shows no external displays until it starts again.
-  Each new host makes the worker read the brightness of the known monitors again. A monitor that is connected later
-  does not appear until the process starts again.
+  one time. While the process can open none of the I2C devices of the monitors, the worker does not start libddcutil. It
+  tries again when a new host opens or the screens change. A start of libddcutil that failed is not repeated, for
+  example when the process has access to only some of the monitor buses. After most failures, each new try of ddcutil 3
+  would start one more watch thread on the same bus connection, and libddcutil has no function that ends it. The process
+  then shows no external displays until it starts again.
+- **A new search when the screens change.** The worker searches for the monitors again 1 s after the last
+  `QGuiApplication::screenAdded` or `screenRemoved`. It also does so when a new host opens, if the connected outputs in
+  `/sys/class/drm` or the I2C devices changed, or if a monitor that answered before is silent. After such a change, the
+  worker searches at most 2 more times for a monitor that does not answer yet. A start for a new host has no retry. The
+  host removes a monitor that is gone and sends `deviceRemoved`. A monitor that is connected but does not answer stays.
+  Each new host makes the worker read the brightness of the monitors again.
+- **The end of the application.** The worker gets 1 s to end a monitor call, and 10 s to end a search. libddcutil cannot
+  cancel a search, and its exit handler waits until the search ends. Thus a search that hangs also holds the exit of
+  the process. ddcutil 2.1.0 and 2.1.1 end the process in a second search, so the worker makes none with them.
 - **DDC/CI access and refresh.** DDC/CI has no change notification, and logind does not mediate it. External
   displays therefore need `/dev/i2c-*` access (the `i2c` group and a udev rule), and the library polls them instead
   of watching them. Without I2C access, the library shows no external displays.

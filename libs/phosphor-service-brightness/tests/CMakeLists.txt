@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: LGPL-2.1-or-later
 
-find_package(Qt6 6.11 REQUIRED COMPONENTS Test)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Gui Test)
 
 # Shared test isolation: a private D-Bus session (so a test that touches D-Bus
 # cannot activate the INSTALLED daemon, which then holds the test's stdout pipe
@@ -62,9 +62,12 @@ _phosphorservicebrightness_test(test_phosphorservicebrightness_monitorworker tes
 target_sources(test_phosphorservicebrightness_monitorworker PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../include/PhosphorServiceBrightness/BrightnessDevice.h
     ${CMAKE_CURRENT_SOURCE_DIR}/../include/PhosphorServiceBrightness/BrightnessHost.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include/PhosphorServiceBrightness/BrightnessDeviceModel.h
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/brightnessdevice.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/brightnessdevicemodel.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/brightnesshost.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/brightnessstore.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/monitoroutputs.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/monitorworker.cpp
 )
 target_compile_definitions(test_phosphorservicebrightness_monitorworker
@@ -75,7 +78,7 @@ target_include_directories(test_phosphorservicebrightness_monitorworker
         ${CMAKE_CURRENT_SOURCE_DIR}/../src
         ${CMAKE_CURRENT_SOURCE_DIR}/../include
 )
-target_link_libraries(test_phosphorservicebrightness_monitorworker PRIVATE Qt6::DBus PhosphorDBus::PhosphorDBus)
+target_link_libraries(test_phosphorservicebrightness_monitorworker PRIVATE Qt6::DBus Qt6::Gui PhosphorDBus::PhosphorDBus)
 # Two of the sources have a constant of the same name, as in the library target.
 set_target_properties(test_phosphorservicebrightness_monitorworker PROPERTIES UNITY_BUILD OFF)
 set_tests_properties(test_phosphorservicebrightness_monitorworker PROPERTIES TIMEOUT 60)

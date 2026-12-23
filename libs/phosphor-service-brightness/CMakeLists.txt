@@ -153,7 +153,7 @@ set_target_properties(PhosphorServiceBrightness PROPERTIES
 # guarded, so the library builds identically without ddcutil (just surfacing no
 # external displays). The header (src/ddccontroller.h) stays private.
 if(PHOSPHORSERVICEBRIGHTNESS_HAVE_DDCUTIL)
-    target_sources(PhosphorServiceBrightness PRIVATE src/ddccontroller.cpp)
+    target_sources(PhosphorServiceBrightness PRIVATE src/ddccontroller.cpp src/monitoroutputs.cpp)
     target_compile_definitions(PhosphorServiceBrightness PRIVATE PHOSPHORSERVICEBRIGHTNESS_HAVE_DDCUTIL)
     target_link_libraries(PhosphorServiceBrightness PRIVATE PkgConfig::Ddcutil)
     message(STATUS "PhosphorServiceBrightness: DDC/CI external-display support enabled (libddcutil)")
