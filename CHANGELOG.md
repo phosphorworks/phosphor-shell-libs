@@ -382,6 +382,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-picker: the pictures of the Appearance window have the full corner radius and a smooth edge. Before,
+  the mask filled each pixel that the corner touches, so the edge had steps and stood outside its border line.
 - phosphor-service-brightness: a `BrightnessHost` that goes away no longer waits for the thread that talks to the
   external monitors. A call of libddcutil can hang, and the close of the control center then stopped the shell for 15 s
   and more. All hosts of a process now share one thread, which initializes libddcutil one time. A brightness that a

@@ -25,6 +25,9 @@ Rectangle {
         layer.effect: MultiEffect {
             maskEnabled: true
             maskSource: mask
+            // Keeps the full radius with a smooth edge.
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1
         }
     }
     Loader {
@@ -36,6 +39,9 @@ Rectangle {
         layer.effect: MultiEffect {
             maskEnabled: true
             maskSource: mask
+            // Keeps the full radius with a smooth edge.
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1
         }
     }
     Item {
