@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
 # PhosphorShellPicker, the Phosphor.Picker appearance workspace and wallpaper
-# surface. C++ services handle candidate scanning, debounced matugen retinting
-# with restore snapshots, preset palettes, and the appearance library, while
-# the QML types provide AppearanceWorkspace and WallpaperSurface. Built as one
+# surface. C++ services handle candidate scanning, debounced wallpaper
+# retinting with restore snapshots, preset palettes, and the appearance library,
+# while the QML types provide AppearanceWorkspace and WallpaperSurface. Built as one
 # STATIC QML module, the way phosphor-theme compiles its C++ into
 # Phosphor.Theme, so the types register through QML_ELEMENT and the tests link
 # the same target.
@@ -27,7 +27,7 @@ endif()
 find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes)
 
 # ThemePresets reads PaletteStore::defaultPalette() for the Dark tile, and
-# the strip drives MatugenRunner + PaletteStore from Phosphor.Theme.
+# the strip drives PaletteGenerator + PaletteStore from Phosphor.Theme.
 if(NOT TARGET PhosphorTheme::PhosphorTheme)
     find_package(PhosphorTheme CONFIG QUIET)
 endif()

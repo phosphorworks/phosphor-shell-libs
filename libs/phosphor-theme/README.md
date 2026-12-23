@@ -3,21 +3,21 @@
 
 # phosphor-theme
 
-The active design-token store for Phosphor shells, with M3, ANSI 16 and brand-gradient extensions. It has a
-hot-reloadable `PaletteStore`, a matugen subprocess wrapper, a `{{token[.field]}}` template renderer and the
-`Phosphor.Theme` QML module.
+The active design-token store for Phosphor shells, with M3, ANSI 16 and brand-gradient extensions. It provides a
+hot-reloadable `PaletteStore`, an in-process `PaletteGenerator`, a `{{token[.field]}}` template engine, a
+`TemplateFanout` runner, a `MatugenRunner` compatibility wrapper and the `Phosphor.Theme` QML module.
 
 ## Responsibility
 
 The shell binds to colors through tokens, not literals. `phosphor-theme` owns the live token map. It keeps that map
-in sync with matugen output, user-edited JSON and in-process producers.
+in sync with in-process wallpaper generation, user-edited JSON and external producers.
 
 - **One token map for each engine.** `PaletteStore` is registered as a `QML_SINGLETON`. Its built-in default is the
   canonical Phosphor dark palette. QML reads it through the `Theme` singleton of `Phosphor.Theme`. C++ reads it
   through `IThemeService::palette()`.
-- **Three input paths write the same map.** JSON load through `loadFromFile` and `QFileSystemWatcher`. In-process
-  push through `applyTokens(QVariantMap)`. The matugen subprocess through `MatugenRunner::paletteReady`, which feeds
-  `applyTokens`. You can test each path in isolation.
+- **Multiple input paths write the same map.** JSON loads through `loadFromFile` and `QFileSystemWatcher`. In-process
+  producers push through `applyTokens(QVariantMap)`. `PaletteGenerator::paletteReady` feeds `applyTokens` without an
+  external binary. `MatugenRunner` remains available for external JSON import. You can test each path in isolation.
 - **Safe for atomic renames.** The store handles editors that save through a temp file and a rename. The watcher
   re-arms on each `fileChanged`, so vim and emacs both cause exactly one reload for each save.
 - **Token name contract.** `TokenNames::*` are the canonical strings. Consumers use these constants, not literal map
@@ -30,10 +30,12 @@ in sync with matugen output, user-edited JSON and in-process producers.
 | `PhosphorTheme::IThemeService`    | Abstract service. Methods are `palette()`, `token()`, `loadFromJson()`, `loadFromFile()`, `applyTokens()`, `resetToDefaults()` |
 | `PhosphorTheme::TokenNames`       | `constexpr` token name strings. Covers the 50 Material 3 roles (`MaterialRoles` lists them), the status ramp and the brand-gradient stops |
 | `PhosphorTheme::PaletteStore`     | Concrete `IThemeService` with built-in dark defaults, JSON parsing, file watching, and QML singleton registration |
-| `PhosphorTheme::MatugenRunner`    | `QProcess` wrapper around `matugen image <wp> --json hex --type scheme-<type>`. Emits `schemeReady(modes, wallpaper)` with the dark and the light roles, `paletteReady(tokens, wallpaper)` and `failed(wp, reason)` |
+| `PhosphorTheme::PaletteGenerator` | In-process wallpaper palette generator using a 3D Wu quantizer and OKLCH scoring. Emits `schemeReady(modes, wallpaper)`, `paletteReady(tokens, wallpaper)` and `failed(wp, reason)` |
+| `PhosphorTheme::MatugenRunner`    | Optional `QProcess` compatibility wrapper around `matugen` and JSON parser (`parseMatugenJson`, `parseMatugenModes`) |
 | `PhosphorTheme::AppearanceStore`  | The appearance settings of the shell. `roles` is the one source of the shell colors: the Material roles of the palette and the four stops. `backdropLuminance` is the mean luminance of the wallpaper, and `backdropLuminanceLow` and `backdropLuminanceHigh` the luminance of its darkest and its lightest part |
 | `PhosphorTheme::WallpaperScheme`  | The scheme of a wallpaper: the colorfulness, chroma and luminance of an image, the `auto` choice of the scheme type, the surface tint of the grounds at a fixed tone, and the glass color that lets the wallpaper show through and keeps the text readable |
 | `PhosphorTheme::TemplateEngine`   | Static renderer for `{{token[.field]}}` substitution. Supports the `hex`, `hexa`, `r`, `g`, `b`, `alpha`, `rgb`, and `rgba` field variants |
+| `PhosphorTheme::TemplateFanout`   | Reads a `templates.json` manifest, renders enabled templates through `TemplateEngine`, writes outputs atomically and returns a `FanoutResult` |
 | `Phosphor.Theme.Theme`            | QML singleton. Color tokens by name such as `Theme.primary`, `Theme.on_surface`, `Theme.brand_stop_0`. The roles of `AppearanceStore` replace the tokens of the same name. Bindings re-evaluate on `paletteChanged` |
 | `Phosphor.Theme.Appearance`       | QML singleton. The resolved look: the grounds, the accent, `glassSurface`, and the status colors `danger`, `success` and `warning` |
 | `Phosphor.Theme.Tokens`           | Non-color tokens. Spacing, radius, elevation, typography |
@@ -156,33 +158,38 @@ Rectangle {
 }
 ```
 
-**Retint from the wallpaper with matugen.**
+**Retint from a wallpaper in-process.**
 
 ```cpp
-#include <PhosphorTheme/MatugenRunner.h>
+#include <PhosphorTheme/PaletteGenerator.h>
 #include <PhosphorTheme/PaletteStore.h>
 
-MatugenRunner runner;
+PaletteGenerator generator;
 PaletteStore store;
 
-QObject::connect(&runner, &MatugenRunner::paletteReady,
+QObject::connect(&generator, &PaletteGenerator::paletteReady,
                  &store, [&](const QVariantMap &tokens, const QString &) {
                      store.applyTokens(tokens);   // same merge semantics as loadFromJson
                  });
 
-runner.run(QStringLiteral("/path/to/wallpaper.jpg"));
+generator.run(QStringLiteral("/path/to/wallpaper.jpg"));
 ```
 
 **Render templates for external apps.**
 
 ```cpp
 #include <PhosphorTheme/TemplateEngine.h>
+#include <PhosphorTheme/TemplateFanout.h>
 
 // gtk-3.0.css.template contains: @define-color accent {{primary.rgb}};
 PhosphorTheme::TemplateEngine::renderFile(
     QStringLiteral("/path/to/gtk-3.0.css.template"),
     QStringLiteral("/path/to/gtk-3.0/gtk.css"),
     store.palette());
+
+// Fan out every enabled entry in templates.json atomically.
+const PhosphorTheme::FanoutResult result =
+    PhosphorTheme::TemplateFanout::run(store.palette());
 ```
 
 ## Design notes

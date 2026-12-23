@@ -152,7 +152,7 @@ that moves in from an app or an example is a relicense (see the conventions).
 
 | Library | What it is |
 | --- | --- |
-| `phosphor-theme` | Palette and appearance stores, matugen runner, `Phosphor.Theme` singletons |
+| `phosphor-theme` | Palette and appearance stores, in-process palette generator, template fan-out, `Phosphor.Theme` singletons |
 | `phosphor-popout` | Popout coordinator: lifetime, focus and exclusivity, `Phosphor.Popout` |
 | `phosphor-shell` | Shell infrastructure and `Phosphor.Shell` (`PerScreen`, popup and floating windows, toplevels, workspaces) |
 | `phosphor-shell-widgets` | `Phosphor.Widgets`, the M3 atom library |

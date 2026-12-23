@@ -9,16 +9,21 @@
 #include <PhosphorShellPicker/RetintController.h>
 
 #include <PhosphorTheme/IThemeService.h>
+#include <PhosphorTheme/PaletteGenerator.h>
 #include <PhosphorTheme/PaletteStore.h>
 
 #include <QColor>
 #include <QFile>
+#include <QImage>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QStringList>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QThreadPool>
 #include <QVariantMap>
 
 using PhosphorShellPicker::RetintController;
@@ -366,6 +371,166 @@ private Q_SLOTS:
 
         retint.setStore(&second);
         QVERIFY(!retint.isPreviewing());
+    }
+
+    void commitTriggersTemplateFanoutWithRealPaletteGenerator()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        const QString wallpaper = dir.filePath(QStringLiteral("teal.png"));
+        QImage img(64, 64, QImage::Format_RGBA8888);
+        img.fill(QColor(0x0D, 0x94, 0x88));
+        QVERIFY(img.save(wallpaper));
+
+        const QString tplPath = dir.filePath(QStringLiteral("app.css.template"));
+        {
+            QFile f(tplPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("accent={{primary}};bg={{background}};\n");
+        }
+        const QString renderedOut = dir.filePath(QStringLiteral("rendered/app.css"));
+        const QString manifestPath = dir.filePath(QStringLiteral("templates.json"));
+        {
+            QFile f(manifestPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            const QJsonObject manifest{
+                {QStringLiteral("templates"),
+                 QJsonArray{QJsonObject{{QStringLiteral("input"), QStringLiteral("app.css.template")},
+                                        {QStringLiteral("output"), renderedOut},
+                                        {QStringLiteral("enabled"), true}}}}};
+            f.write(QJsonDocument(manifest).toJson());
+        }
+
+        PhosphorTheme::PaletteGenerator generator;
+        PaletteStore store;
+        RetintController retint;
+        retint.setRunner(&generator);
+        retint.setStore(&store);
+        retint.setDebounceMs(kDebounce);
+        retint.setPersistPath(dir.filePath(QStringLiteral("palettes/current.json")));
+        retint.setTemplateManifestPath(manifestPath);
+
+        QSignalSpy applied(&retint, &RetintController::previewApplied);
+        retint.preview(wallpaper);
+        QTRY_COMPARE(applied.count(), 1);
+        QVERIFY(!QFile::exists(renderedOut));
+
+        retint.commit();
+        QTRY_VERIFY(QFile::exists(renderedOut));
+        QVERIFY(QThreadPool::globalInstance()->waitForDone(5000));
+
+        QFile renderedFile(renderedOut);
+        QVERIFY(renderedFile.open(QIODevice::ReadOnly));
+        const QString renderedText = QString::fromUtf8(renderedFile.readAll());
+        QVERIFY(renderedText.contains(
+            store.token(QString::fromLatin1(TokenNames::Primary)).name(QColor::HexRgb).toUpper()));
+        QVERIFY(renderedText.contains(
+            store.token(QString::fromLatin1(TokenNames::Background)).name(QColor::HexRgb).toUpper()));
+    }
+
+    void commitWhileInFlightTriggersTemplateFanoutWhenRunLands()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        const QString tplPath = dir.filePath(QStringLiteral("shell.conf.template"));
+        {
+            QFile f(tplPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("primary={{primary}}\n");
+        }
+        const QString persistPath = dir.filePath(QStringLiteral("palettes/current.json"));
+        const QString renderedOut = dir.filePath(QStringLiteral("out/shell.conf"));
+        const QString manifestPath = dir.filePath(QStringLiteral("templates.json"));
+        {
+            QFile f(manifestPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            const QJsonObject manifest{
+                {QStringLiteral("templates"),
+                 QJsonArray{QJsonObject{{QStringLiteral("input"), tplPath}, {QStringLiteral("output"), renderedOut}}}}};
+            f.write(QJsonDocument(manifest).toJson());
+        }
+
+        FakeRunner runner;
+        PaletteStore store;
+        RetintController retint;
+        retint.setRunner(&runner);
+        retint.setStore(&store);
+        retint.setDebounceMs(kDebounce);
+        retint.setPersistPath(persistPath);
+        retint.setTemplateManifestPath(manifestPath);
+
+        retint.preview(QStringLiteral("/w.png"));
+        QTRY_COMPARE(runner.runs.size(), 1);
+        retint.commit();
+        // Mid-flight commit must defer both persistPath and template fan-out
+        // until the in-flight run lands, avoiding a stale rewrite.
+        QVERIFY(QThreadPool::globalInstance()->waitForDone(5000));
+        QVERIFY(!QFile::exists(persistPath));
+        QVERIFY(!QFile::exists(renderedOut));
+
+        runner.finish(QStringLiteral("/w.png"),
+                      {{QString::fromLatin1(TokenNames::Primary), QColor(QStringLiteral("#abcdef"))}});
+
+        QVERIFY(QFile::exists(persistPath));
+        QTRY_VERIFY(QFile::exists(renderedOut));
+        QVERIFY(QThreadPool::globalInstance()->waitForDone(5000));
+
+        QFile renderedFile(renderedOut);
+        QVERIFY(renderedFile.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(renderedFile.readAll()), QStringLiteral("primary=#ABCDEF\n"));
+    }
+
+    void commitWhileInFlightPersistsLivePaletteOnRunnerFailure()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        const QString tplPath = dir.filePath(QStringLiteral("fallback.conf.template"));
+        {
+            QFile f(tplPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("primary={{primary}}\n");
+        }
+        const QString persistPath = dir.filePath(QStringLiteral("palettes/current.json"));
+        const QString renderedOut = dir.filePath(QStringLiteral("out/fallback.conf"));
+        const QString manifestPath = dir.filePath(QStringLiteral("templates.json"));
+        {
+            QFile f(manifestPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            const QJsonObject manifest{
+                {QStringLiteral("templates"),
+                 QJsonArray{QJsonObject{{QStringLiteral("input"), tplPath}, {QStringLiteral("output"), renderedOut}}}}};
+            f.write(QJsonDocument(manifest).toJson());
+        }
+
+        FakeRunner runner;
+        PaletteStore store;
+        RetintController retint;
+        retint.setRunner(&runner);
+        retint.setStore(&store);
+        retint.setDebounceMs(kDebounce);
+        retint.setPersistPath(persistPath);
+        retint.setTemplateManifestPath(manifestPath);
+
+        const QString expectedPrimary =
+            store.token(QString::fromLatin1(TokenNames::Primary)).name(QColor::HexRgb).toUpper();
+        retint.preview(QStringLiteral("/broken.png"));
+        QTRY_COMPARE(runner.runs.size(), 1);
+        retint.commit();
+        QVERIFY(!QFile::exists(persistPath));
+
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("no palette for")));
+        Q_EMIT runner.failed(QStringLiteral("/broken.png"), QStringLiteral("decode error"));
+
+        QVERIFY(QFile::exists(persistPath));
+        QTRY_VERIFY(QFile::exists(renderedOut));
+        QVERIFY(QThreadPool::globalInstance()->waitForDone(5000));
+
+        QFile renderedFile(renderedOut);
+        QVERIFY(renderedFile.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(renderedFile.readAll()), QStringLiteral("primary=%1\n").arg(expectedPrimary));
     }
 };
 

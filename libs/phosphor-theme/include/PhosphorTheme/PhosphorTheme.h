@@ -10,6 +10,8 @@
 #include <PhosphorTheme/FontFaces.h>
 #include <PhosphorTheme/IThemeService.h>
 #include <PhosphorTheme/MatugenRunner.h>
+#include <PhosphorTheme/PaletteGenerator.h>
 #include <PhosphorTheme/PaletteStore.h>
 #include <PhosphorTheme/TemplateEngine.h>
+#include <PhosphorTheme/TemplateFanout.h>
 #include <PhosphorTheme/WallpaperScheme.h>

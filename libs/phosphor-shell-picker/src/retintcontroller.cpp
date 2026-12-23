@@ -6,6 +6,7 @@
 #include <PhosphorPaths/SuiteDirectories.h>
 
 #include <PhosphorTheme/ShellPalette.h>
+#include <PhosphorTheme/TemplateFanout.h>
 
 #include <QColor>
 #include <QDir>
@@ -15,11 +16,22 @@
 #include <QLoggingCategory>
 #include <QMetaObject>
 #include <QSaveFile>
+#include <QThreadPool>
 #include <QTimer>
+
+#include <atomic>
+#include <cstdint>
+#include <mutex>
 
 Q_LOGGING_CATEGORY(lcRetint, "phosphorshellpicker.retint")
 
 namespace PhosphorShellPicker {
+
+struct RetintController::FanoutState
+{
+    std::mutex mutex;
+    std::atomic<std::uint64_t> generation{0};
+};
 
 namespace {
 
@@ -30,6 +42,7 @@ constexpr int kDefaultDebounceMs = 150;
 RetintController::RetintController(QObject* parent)
     : QObject(parent)
     , m_debounce(new QTimer(this))
+    , m_fanoutState(std::make_shared<FanoutState>())
 {
     m_debounce->setSingleShot(true);
     m_debounce->setInterval(kDefaultDebounceMs);
@@ -56,10 +69,11 @@ void RetintController::setRunner(QObject* runner)
     // now, so drop the state that waits on it rather than leave preview()
     // refusing against a run that cannot land.
     m_pendingPath.clear();
+    m_commitPendingPersist = false;
     setBusy(false);
     if (m_runner) {
         // By signature rather than by type so a test's fake runner
-        // (any QObject with MatugenRunner's two signals) connects too.
+        // (any QObject with PaletteGenerator's two signals) connects too.
         connect(m_runner, SIGNAL(paletteReady(QVariantMap, QString)), this, SLOT(onPaletteReady(QVariantMap, QString)));
         connect(m_runner, SIGNAL(failed(QString, QString)), this, SLOT(onRunnerFailed(QString, QString)));
     }
@@ -85,6 +99,7 @@ void RetintController::setStore(QObject* store)
         m_hasSnapshot = false;
         Q_EMIT previewingChanged();
     }
+    m_commitPendingPersist = false;
     m_store = store;
     Q_EMIT storeChanged();
 }
@@ -118,6 +133,20 @@ void RetintController::setPersistPath(const QString& path)
     Q_EMIT persistPathChanged();
 }
 
+QString RetintController::templateManifestPath() const
+{
+    return m_templateManifestPath;
+}
+
+void RetintController::setTemplateManifestPath(const QString& path)
+{
+    if (m_templateManifestPath == path) {
+        return;
+    }
+    m_templateManifestPath = path;
+    Q_EMIT templateManifestPathChanged();
+}
+
 QString RetintController::previewPath() const
 {
     return m_previewPath;
@@ -141,6 +170,11 @@ QString RetintController::lastError() const
 QString RetintController::defaultPersistPath()
 {
     return QDir(PhosphorPaths::appDataDir()).filePath(QStringLiteral("palettes/current.json"));
+}
+
+QString RetintController::defaultTemplateManifestPath()
+{
+    return PhosphorTheme::TemplateFanout::defaultManifestPath();
 }
 
 bool RetintController::writePalette(const QString& path, const QVariantMap& tokens)
@@ -192,6 +226,7 @@ void RetintController::preview(const QString& wallpaperPath)
         return;
     }
     ensureSnapshot();
+    m_commitPendingPersist = false;
     m_pendingPath = wallpaperPath;
     setLastError({});
     // A sweep across the strip restarts the window; only the candidate
@@ -207,6 +242,7 @@ void RetintController::previewTokens(const QVariantMap& tokens, const QString& l
         setBusy(false);
     }
     m_pendingPath.clear();
+    m_commitPendingPersist = false;
     ensureSnapshot();
     setLastError({});
     if (!applyToStore(tokens)) {
@@ -224,6 +260,7 @@ void RetintController::clearPreview()
 {
     m_debounce->stop();
     m_pendingPath.clear();
+    m_commitPendingPersist = false;
     // Cancel only if there is still a runner to cancel, but clear busy
     // UNCONDITIONALLY. m_runner is a QPointer: a runner destroyed mid-run, or
     // a host that swapped it out, would otherwise leave busy latched true and
@@ -256,11 +293,15 @@ void RetintController::commit()
         m_hasSnapshot = false;
         Q_EMIT previewingChanged();
     }
-    if (!m_persistPath.isEmpty() && m_store) {
-        if (!writePalette(m_persistPath, storePalette())) {
-            qCWarning(lcRetint) << "the committed palette was not saved to" << m_persistPath;
-        }
+    // Defer persistence and template fan-out while a run is in flight so
+    // external consumers do not observe a stale intermediate rewrite before
+    // the committed candidate finishes.
+    if (m_busy && !m_pendingPath.isEmpty()) {
+        m_commitPendingPersist = true;
+        return;
     }
+    m_commitPendingPersist = false;
+    persistCommittedPalette();
 }
 
 void RetintController::onPaletteReady(const QVariantMap& tokens, const QString& wallpaperPath)
@@ -275,14 +316,13 @@ void RetintController::onPaletteReady(const QVariantMap& tokens, const QString& 
     if (!m_hasSnapshot) {
         // commit() ran while this was in flight: the palette lands and is
         // kept, and persists like a commit of a landed preview.
+        m_commitPendingPersist = false;
         if (!applyToStore(tokens)) {
             setLastError(QStringLiteral("the palette reached no store"));
             return;
         }
         setPreviewPath(wallpaperPath);
-        if (!m_persistPath.isEmpty() && m_store && !writePalette(m_persistPath, storePalette())) {
-            qCWarning(lcRetint) << "the committed palette was not saved to" << m_persistPath;
-        }
+        persistCommittedPalette();
         Q_EMIT previewApplied(wallpaperPath);
         return;
     }
@@ -303,6 +343,10 @@ void RetintController::onRunnerFailed(const QString& wallpaperPath, const QStrin
     m_pendingPath.clear();
     setLastError(reason);
     qCWarning(lcRetint) << "no palette for" << wallpaperPath << ":" << reason;
+    if (m_commitPendingPersist) {
+        m_commitPendingPersist = false;
+        persistCommittedPalette();
+    }
     Q_EMIT previewFailed(wallpaperPath, reason);
 }
 
@@ -383,6 +427,39 @@ void RetintController::setLastError(const QString& error)
     }
     m_lastError = error;
     Q_EMIT lastErrorChanged();
+}
+
+void RetintController::persistCommittedPalette()
+{
+    if (!m_store) {
+        return;
+    }
+    const QVariantMap committed = storePalette();
+    if (!m_persistPath.isEmpty() && !writePalette(m_persistPath, committed)) {
+        qCWarning(lcRetint) << "the committed palette was not saved to" << m_persistPath;
+    }
+    runTemplateFanout(committed);
+}
+
+void RetintController::runTemplateFanout(const QVariantMap& tokens)
+{
+    if (m_templateManifestPath.isEmpty() || tokens.isEmpty()) {
+        return;
+    }
+    const std::uint64_t generation = m_fanoutState->generation.fetch_add(1, std::memory_order_acq_rel) + 1;
+    std::shared_ptr<FanoutState> state = m_fanoutState;
+    const QString manifestPath = m_templateManifestPath;
+    QThreadPool::globalInstance()->start([state, generation, tokens, manifestPath]() {
+        std::scoped_lock lock(state->mutex);
+        if (state->generation.load(std::memory_order_acquire) != generation) {
+            return;
+        }
+        const auto result = PhosphorTheme::TemplateFanout::run(tokens, manifestPath);
+        if (!result.ok()) {
+            qCWarning(lcRetint) << "template fan-out completed with" << result.errors.size()
+                                << "error(s):" << result.errors;
+        }
+    });
 }
 
 QVariantMap RetintController::storePalette() const

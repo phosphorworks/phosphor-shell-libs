@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #pragma once
 #include <QObject>
+#include <QPointer>
 #include <QVariantMap>
 #include <QUrl>
 #include <QtQmlIntegration/qqmlintegration.h>
@@ -11,14 +12,14 @@ class QQmlEngine;
 class QJSEngine;
 namespace PhosphorTheme {
 class AppearanceStore;
-class MatugenRunner;
+class PaletteGenerator;
 }
 namespace PhosphorShellPicker {
 // The wallpaper catalog and portable look recipes. Selection/decoding happens
 // off the GUI thread; AppearanceStore owns the single Apply/Revert transaction.
 // The library also keeps the wallpaper's own settings up to date: its mean
 // luminance (wallpaperTraits) and, for the wallpaper palette, the roles that
-// matugen makes in the scheme type of the setting (wallpaperPalette).
+// PaletteGenerator makes in the scheme type of the setting (wallpaperPalette).
 class AppearanceLibrary : public QObject
 {
     Q_OBJECT
@@ -85,12 +86,16 @@ public:
     // The colors, the size, the colorfulness and the mean luminance of an
     // image (WallpaperScheme::measure), or an empty map.
     static QVariantMap inspectImage(const QString& path);
-    // The runner that makes the wallpaper palette. A host or a test can set
-    // its binary.
-    PhosphorTheme::MatugenRunner& matugen()
+    // The in-process generator that makes the wallpaper palette.
+    PhosphorTheme::PaletteGenerator& paletteGenerator()
     {
-        return *m_matugen;
+        return *m_generator;
     }
+    // Test-only seam to replace the palette generator with a duck-typed fake
+    // QObject exposing `type`, `run(QString)`, `cancel()`, `schemeReady`,
+    // `paletteReady`, and `failed`. Passing nullptr restores the built-in
+    // PaletteGenerator.
+    void setSchemeRunnerForTest(QObject* runner);
 Q_SIGNALS:
     void wallpapersChanged();
     void presetsChanged();
@@ -99,8 +104,14 @@ Q_SIGNALS:
     void noticeChanged();
     void busyChanged();
 
+private Q_SLOTS:
+    void applyWallpaperScheme(const QVariantMap& modes, const QString& path);
+    void schemeFailed();
+    void onPaletteReadyWithoutScheme();
+
 private:
     explicit AppearanceLibrary(QObject* parent = nullptr);
+    void connectSchemeRunner();
     bool fail(const QString& error);
     // Sets the work in flight. `busy` is true while either runs.
     void setWork(bool choosing, bool importing);
@@ -124,8 +135,6 @@ private:
     // Starts the work that the wallpaper settings need, if any: see the
     // class comment.
     void refreshWallpaperScheme();
-    void applyWallpaperScheme(const QVariantMap& modes, const QString& path);
-    void schemeFailed();
     PhosphorTheme::AppearanceStore* m_store;
     QString m_directory;
     QVariantList m_wallpapers;
@@ -151,15 +160,16 @@ private:
     bool m_importing = false;
     quint64 m_choiceGeneration = 0;
     quint64 m_importGeneration = 0;
-    std::unique_ptr<PhosphorTheme::MatugenRunner> m_matugen;
+    std::unique_ptr<PhosphorTheme::PaletteGenerator> m_generator;
+    QPointer<QObject> m_schemeRunner;
     // The wallpaper and the scheme setting of the work in flight, or of the
     // last work that failed, so a failure does not run again on each change.
     QString m_schemeKey;
-    // The key that the matugen run in flight started with. Only its result
+    // The key that the generator run in flight started with. Only its result
     // counts, and only while it is still m_schemeKey.
     QString m_runKey;
     quint64 m_schemeGeneration = 0;
-    // Ends the work in flight: its decode and its matugen run do not count.
+    // Ends the work in flight: its decode and its generator run do not count.
     void dropSchemeWork();
 };
 }
