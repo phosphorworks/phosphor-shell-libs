@@ -174,6 +174,7 @@ private Q_SLOTS:
     {
         QCOMPARE(mediaClassFromString(QStringLiteral("Audio/Sink")), PwMediaClass::AudioSink);
         QCOMPARE(mediaClassFromString(QStringLiteral("Audio/Source")), PwMediaClass::AudioSource);
+        QCOMPARE(mediaClassFromString(QStringLiteral("Audio/Source/Virtual")), PwMediaClass::AudioSource);
         QCOMPARE(mediaClassFromString(QStringLiteral("Stream/Output/Audio")), PwMediaClass::StreamOutputAudio);
         QCOMPARE(mediaClassFromString(QStringLiteral("Stream/Input/Audio")), PwMediaClass::StreamInputAudio);
         QCOMPARE(mediaClassFromString(QStringLiteral("Video/Source")), PwMediaClass::Unknown);
@@ -181,6 +182,7 @@ private Q_SLOTS:
 
         QCOMPARE(mediaClassFromUtf8("Audio/Sink"), PwMediaClass::AudioSink);
         QCOMPARE(mediaClassFromUtf8("Audio/Source"), PwMediaClass::AudioSource);
+        QCOMPARE(mediaClassFromUtf8("Audio/Source/Virtual"), PwMediaClass::AudioSource);
         QCOMPARE(mediaClassFromUtf8("Stream/Output/Audio"), PwMediaClass::StreamOutputAudio);
         QCOMPARE(mediaClassFromUtf8("Stream/Input/Audio"), PwMediaClass::StreamInputAudio);
         QCOMPARE(mediaClassFromUtf8("Video/Source"), PwMediaClass::Unknown);
