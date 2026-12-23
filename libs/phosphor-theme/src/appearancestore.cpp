@@ -43,13 +43,12 @@ const QHash<QString, QStringList>& enumSchema()
         {QStringLiteral("trayIcons"), {QStringLiteral("symbolic"), QStringLiteral("color")}},
         {QStringLiteral("statsStyle"), {QStringLiteral("traces"), QStringLiteral("meters"), QStringLiteral("numbers")}},
         {QStringLiteral("statsMemoryUnit"), {QStringLiteral("percent"), QStringLiteral("used")}},
-        {QStringLiteral("presentation"), {QStringLiteral("navigator"), QStringLiteral("stage")}},
         {QStringLiteral("palette"),
          {QStringLiteral("spectrum"), QStringLiteral("wallpaper"), QStringLiteral("ember"), QStringLiteral("library")}},
         {QStringLiteral("wallpaperScheme"), WallpaperScheme::types()},
         {QStringLiteral("surfaceTint"), WallpaperScheme::tintLevels()},
-        {QStringLiteral("material"), {QStringLiteral("glass"), QStringLiteral("solid"), QStringLiteral("light")}},
-        {QStringLiteral("darkMaterial"), {QStringLiteral("glass"), QStringLiteral("solid")}},
+        {QStringLiteral("material"), {QStringLiteral("glass"), QStringLiteral("solid")}},
+        {QStringLiteral("colorMode"), {QStringLiteral("dark"), QStringLiteral("light")}},
         {QStringLiteral("edge"), {QStringLiteral("top"), QStringLiteral("bottom")}},
         {QStringLiteral("dockEdge"),
          {QStringLiteral("bottom"), QStringLiteral("top"), QStringLiteral("left"), QStringLiteral("right")}},
@@ -136,6 +135,7 @@ struct PresetSignature
 {
     QLatin1StringView name;
     QLatin1StringView palette;
+    QLatin1StringView colorMode;
     QLatin1StringView material;
     QLatin1StringView density;
     int radius;
@@ -145,18 +145,19 @@ struct PresetSignature
 };
 
 constexpr std::array<PresetSignature, 3> kPresetSignatures{{
-    {QLatin1StringView("phosphor"), QLatin1StringView("spectrum"), QLatin1StringView("glass"),
-     QLatin1StringView("comfortable"), 18, true, true, QLatin1StringView("top")},
-    {QLatin1StringView("paper"), QLatin1StringView("wallpaper"), QLatin1StringView("light"),
+    {QLatin1StringView("phosphor"), QLatin1StringView("spectrum"), QLatin1StringView("dark"),
+     QLatin1StringView("glass"), QLatin1StringView("comfortable"), 18, true, true, QLatin1StringView("top")},
+    {QLatin1StringView("paper"), QLatin1StringView("wallpaper"), QLatin1StringView("light"), QLatin1StringView("solid"),
      QLatin1StringView("comfortable"), 24, false, true, QLatin1StringView("top")},
-    {QLatin1StringView("ember"), QLatin1StringView("ember"), QLatin1StringView("solid"), QLatin1StringView("compact"),
-     8, false, false, QLatin1StringView("bottom")},
+    {QLatin1StringView("ember"), QLatin1StringView("ember"), QLatin1StringView("dark"), QLatin1StringView("solid"),
+     QLatin1StringView("compact"), 8, false, false, QLatin1StringView("bottom")},
 }};
 
 QVariantMap buildPresetMap(const PresetSignature& sig, const QVariantMap& base)
 {
     QVariantMap next = base;
     next[QStringLiteral("palette")] = QString(sig.palette);
+    next[QStringLiteral("colorMode")] = QString(sig.colorMode);
     next[QStringLiteral("material")] = QString(sig.material);
     next[QStringLiteral("density")] = QString(sig.density);
     next[QStringLiteral("radius")] = sig.radius;
@@ -187,7 +188,6 @@ AppearanceStore* AppearanceStore::create(QQmlEngine*, QJSEngine*)
 QVariantMap AppearanceStore::defaults()
 {
     static const QVariantMap kDefaults{
-        {QStringLiteral("presentation"), QStringLiteral("navigator")},
         {QStringLiteral("uiFont"), QString()},
         {QStringLiteral("monoFont"), QString()},
         {QStringLiteral("barLayout"),
@@ -200,6 +200,7 @@ QVariantMap AppearanceStore::defaults()
                                                 QStringLiteral("systemmetrics"), QStringLiteral("controlcenter"),
                                                 QStringLiteral("notification"), QStringLiteral("power")}}}}},
         {QStringLiteral("wallpapers"), QVariantMap{}},
+        {QStringLiteral("paletteScreen"), QString()},
         {QStringLiteral("wallpaperColors"),
          QVariantList{QStringLiteral("#919dcc"), QStringLiteral("#aca0d7"), QStringLiteral("#c0a5bd"),
                       QStringLiteral("#d4b8b5")}},
@@ -216,7 +217,7 @@ QVariantMap AppearanceStore::defaults()
         {QStringLiteral("wallpaperTraits"), QVariantMap{}},
         {QStringLiteral("material"), QStringLiteral("glass")},
         {QStringLiteral("followSystemColorScheme"), false},
-        {QStringLiteral("darkMaterial"), QStringLiteral("glass")},
+        {QStringLiteral("colorMode"), QStringLiteral("dark")},
         {QStringLiteral("edge"), QStringLiteral("top")},
         {QStringLiteral("drawerFused"), true},
         {QStringLiteral("dockEnabled"), false},
@@ -545,6 +546,10 @@ bool AppearanceStore::validate(const QVariantMap& values, QVariantMap& result)
                     return false;
                 variableJsonUpperBound += 128 + (wall.key().size() + pathText.size()) * 6;
             }
+        } else if (it.key() == QLatin1String("paletteScreen")) {
+            if (it.value().metaType().id() != QMetaType::QString || it.value().toString().size() > 128)
+                return false;
+            variableJsonUpperBound += it.value().toString().size() * 6;
         } else if (it.key() == QLatin1String("wallpaperColors")) {
             if (it.value().metaType().id() != QMetaType::QVariantList)
                 return false;
@@ -717,11 +722,6 @@ QVariantMap AppearanceStore::sanitize(const QVariantMap& settings, QStringList* 
         else if (dropped)
             dropped->append(key);
     }
-    // A material that is not valid takes the material of the dark mode,
-    // which the user chose with it, and not the default.
-    if (settings.contains(QStringLiteral("material")) && !kept.contains(QStringLiteral("material"))
-        && kept.contains(QStringLiteral("darkMaterial")))
-        kept[QStringLiteral("material")] = kept.value(QStringLiteral("darkMaterial"));
     if (!validate(kept, result))
         result = defaults();
     return result;
@@ -953,10 +953,10 @@ void AppearanceStore::publish(const QVariantMap& values)
 {
     if (m_values == values)
         return;
-    static const std::array<QString, 8> kGeometryKeys{
-        QStringLiteral("presentation"), QStringLiteral("edge"),         QStringLiteral("density"),
-        QStringLiteral("barInset"),     QStringLiteral("dockEnabled"),  QStringLiteral("dockEdge"),
-        QStringLiteral("dockIconSize"), QStringLiteral("dockAutoHide"),
+    static const std::array<QString, 7> kGeometryKeys{
+        QStringLiteral("edge"),         QStringLiteral("density"),  QStringLiteral("barInset"),
+        QStringLiteral("dockEnabled"),  QStringLiteral("dockEdge"), QStringLiteral("dockIconSize"),
+        QStringLiteral("dockAutoHide"),
     };
     bool geometry = false;
     for (const QString& key : kGeometryKeys)
@@ -1024,8 +1024,6 @@ bool AppearanceStore::commit(const QVariantMap& values)
     QVariantMap validated;
     if (!validate(values, validated))
         return fail(tr("Invalid appearance settings."));
-    if (validated.value(QStringLiteral("material")).toString() != QLatin1String("light"))
-        validated[QStringLiteral("darkMaterial")] = validated.value(QStringLiteral("material"));
     const QString before = notice();
     if (!m_editing && !write(validated)) {
         noticeIfChanged(before);
@@ -1178,7 +1176,10 @@ bool AppearanceStore::setWallpaper(const QString& path, const QString& screen, c
     if (screen.isEmpty())
         wallpapers.clear();
     wallpapers[screen] = QVariantMap{{QStringLiteral("path"), info.absoluteFilePath()}, {QStringLiteral("fit"), fit}};
-    return setValue(QStringLiteral("wallpapers"), wallpapers);
+    auto next = m_values;
+    next[QStringLiteral("wallpapers")] = wallpapers;
+    next[QStringLiteral("paletteScreen")] = screen;
+    return setValues(next);
 }
 bool AppearanceStore::setValue(const QString& key, const QVariant& value)
 {
@@ -1189,7 +1190,7 @@ bool AppearanceStore::setValue(const QString& key, const QVariant& value)
     // QML passes arrays/objects through QVariant as QJSValue. Normalize at
     // this boundary so the same strict validation serves native and QML callers.
     next[key] = value.metaType().id() == qMetaTypeId<QJSValue>() ? value.value<QJSValue>().toVariant() : value;
-    if (key == QLatin1String("material"))
+    if (key == QLatin1String("colorMode"))
         next[QStringLiteral("followSystemColorScheme")] = false;
     return commit(next);
 }
@@ -1220,8 +1221,8 @@ bool AppearanceStore::setLibraryPalette(const QString& name, const QVariantMap& 
     next[QStringLiteral("libraryPaletteFormat")] = ShellPalette::LibraryPaletteFormat;
     next[QStringLiteral("followSystemColorScheme")] = false;
     const QColor ground(colors.value(QStringLiteral("background"), colors.value(QStringLiteral("surface"))).toString());
-    next[QStringLiteral("material")] =
-        ShellPalette::isLightGround(ground) ? QStringLiteral("light") : next.value(QStringLiteral("darkMaterial"));
+    next[QStringLiteral("colorMode")] =
+        ShellPalette::isLightGround(ground) ? QStringLiteral("light") : QStringLiteral("dark");
     return commit(next);
 }
 bool AppearanceStore::setColorMode(const QString& mode, bool systemDark)
@@ -1233,11 +1234,8 @@ bool AppearanceStore::setColorMode(const QString& mode, bool systemDark)
         return false;
     auto next = m_values;
     next[QStringLiteral("followSystemColorScheme")] = mode == QLatin1String("system");
-    const auto material = next.value(QStringLiteral("material")).toString();
-    if (material != QLatin1String("light"))
-        next[QStringLiteral("darkMaterial")] = material;
     const bool dark = mode == QLatin1String("system") ? systemDark : mode == QLatin1String("dark");
-    next[QStringLiteral("material")] = dark ? next.value(QStringLiteral("darkMaterial")) : QStringLiteral("light");
+    next[QStringLiteral("colorMode")] = dark ? QStringLiteral("dark") : QStringLiteral("light");
     return commit(next);
 }
 bool AppearanceStore::updateSystemColorScheme(bool dark)
@@ -1250,11 +1248,11 @@ bool AppearanceStore::updateSystemColorScheme(bool dark)
     // when it ends, against whichever mode was applied or restored.
     if (m_editing || !m_values.value(QStringLiteral("followSystemColorScheme")).toBool())
         return true;
-    const QString material = dark ? m_values.value(QStringLiteral("darkMaterial")).toString() : QStringLiteral("light");
-    if (m_values.value(QStringLiteral("material")).toString() == material)
+    const QString mode = dark ? QStringLiteral("dark") : QStringLiteral("light");
+    if (m_values.value(QStringLiteral("colorMode")).toString() == mode)
         return true;
     auto next = m_values;
-    next[QStringLiteral("material")] = material;
+    next[QStringLiteral("colorMode")] = mode;
     return commit(next);
 }
 bool AppearanceStore::moveWidget(const QString& id, const QString& region, int index)
@@ -1327,14 +1325,17 @@ bool AppearanceStore::applyPreset(const QString& preset)
     if (next.isEmpty()) {
         return fail(tr("Unknown appearance preset."));
     }
-    static const std::array<QString, 49> kPreservedKeys{
+    static const std::array<QString, 52> kPreservedKeys{
+        QStringLiteral("libraryPalette"),
+        QStringLiteral("libraryPaletteName"),
+        QStringLiteral("libraryPaletteFormat"),
         QStringLiteral("wallpapers"),
+        QStringLiteral("paletteScreen"),
         QStringLiteral("wallpaperColors"),
         QStringLiteral("wallpaperPalette"),
         QStringLiteral("wallpaperTraits"),
         QStringLiteral("wallpaperScheme"),
         QStringLiteral("surfaceTint"),
-        QStringLiteral("presentation"),
         QStringLiteral("barLayout"),
         QStringLiteral("drawerFused"),
         QStringLiteral("dockEnabled"),
@@ -1430,11 +1431,33 @@ QStringList AppearanceStore::surfaceTints()
 
 QVariantMap AppearanceStore::upgrade(QVariantMap settings)
 {
-    // Settings that had no effect and that no longer exist. They go without
-    // a message, because no choice of the user is lost.
-    for (const auto& key :
-         {QStringLiteral("surfaceEffect"), QStringLiteral("surfacePacks"), QStringLiteral("desktopStyle")})
+    // Settings that no longer exist. They go without a message, because the
+    // user cannot choose them again.
+    for (const auto& key : {QStringLiteral("surfaceEffect"), QStringLiteral("surfacePacks"),
+                            QStringLiteral("desktopStyle"), QStringLiteral("presentation")})
         settings.remove(key);
+    // The light mode was a material. Now colorMode is the mode, and the
+    // material is only the weight of the surfaces: the bar and its panels were
+    // opaque in the light mode, so that material is now solid. A shell that
+    // follows the system changed between the two materials. It keeps the one
+    // of the dark mode, which was the choice of the user.
+    static const QString kMode = QStringLiteral("colorMode");
+    static const QString kMaterial = QStringLiteral("material");
+    static const QStringList kMaterials{QStringLiteral("glass"), QStringLiteral("solid")};
+    const QString darkMaterial = settings.take(QStringLiteral("darkMaterial")).toString();
+    if (settings.contains(kMaterial)) {
+        const QString material = settings.value(kMaterial).toString();
+        const bool light = material == QLatin1String("light");
+        if (!settings.contains(kMode))
+            settings[kMode] = light ? QStringLiteral("light") : QStringLiteral("dark");
+        const bool follows = settings.value(QStringLiteral("followSystemColorScheme")).toBool();
+        if (light && !follows)
+            settings[kMaterial] = QStringLiteral("solid");
+        else if (!kMaterials.contains(material) && kMaterials.contains(darkMaterial))
+            settings[kMaterial] = darkMaterial;
+        else if (light)
+            settings[kMaterial] = QStringLiteral("solid");
+    }
     // accentIndex chose the stop that was the accent of the shell. The accent
     // is now the primary role of the palette, which is that stop's default
     // (1), and the choice marks the focus: focusStop. The default becomes
@@ -1488,6 +1511,7 @@ QVariantMap AppearanceStore::upgrade(QVariantMap settings)
 QString AppearanceStore::currentPreset() const
 {
     static const QString kPaletteKey = QStringLiteral("palette");
+    static const QString kColorModeKey = QStringLiteral("colorMode");
     static const QString kMaterialKey = QStringLiteral("material");
     static const QString kDensityKey = QStringLiteral("density");
     static const QString kRadiusKey = QStringLiteral("radius");
@@ -1496,6 +1520,7 @@ QString AppearanceStore::currentPreset() const
     static const QString kEdgeKey = QStringLiteral("edge");
 
     const QString paletteVal = m_values.value(kPaletteKey).toString();
+    const QString colorModeVal = m_values.value(kColorModeKey).toString();
     const QString materialVal = m_values.value(kMaterialKey).toString();
     const QString densityVal = m_values.value(kDensityKey).toString();
     const QVariant radiusVal = m_values.value(kRadiusKey);
@@ -1504,8 +1529,9 @@ QString AppearanceStore::currentPreset() const
     const QString edgeVal = m_values.value(kEdgeKey).toString();
 
     for (const PresetSignature& sig : kPresetSignatures) {
-        if (paletteVal == sig.palette && materialVal == sig.material && densityVal == sig.density
-            && radiusVal == sig.radius && glowVal == sig.glow && mediaVal == sig.media && edgeVal == sig.edge) {
+        if (paletteVal == sig.palette && colorModeVal == sig.colorMode && materialVal == sig.material
+            && densityVal == sig.density && radiusVal == sig.radius && glowVal == sig.glow && mediaVal == sig.media
+            && edgeVal == sig.edge) {
             return QString(sig.name);
         }
     }

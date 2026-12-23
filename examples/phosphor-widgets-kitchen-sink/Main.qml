@@ -547,7 +547,7 @@ ApplicationWindow {
             ShellButton {
                 iconName: Appearance.light ? "weather-clear" : "weather-clear-night"
                 text: Appearance.light ? qsTr("Light") : qsTr("Dark")
-                onClicked: AppearanceStore.setValue("material", Appearance.light ? "glass" : "light")
+                onClicked: AppearanceStore.setValue("colorMode", Appearance.light ? "dark" : "light")
             }
 
             ShellComboBox {

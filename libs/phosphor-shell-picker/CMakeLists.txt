@@ -34,6 +34,12 @@ endif()
 if(NOT TARGET PhosphorShellWidgets::PhosphorShellWidgetsQml)
     find_package(PhosphorShellWidgets CONFIG QUIET)
 endif()
+if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
+    find_package(PhosphorDesign CONFIG QUIET)
+endif()
+if(NOT TARGET PhosphorStyle::PhosphorStyleQml)
+    find_package(PhosphorStyle CONFIG QUIET)
+endif()
 # The palette store sits in the app's data folder (RetintController,
 # ThemePresets).
 if(NOT TARGET PhosphorPaths::PhosphorPaths)
@@ -69,15 +75,16 @@ set(_phosphor_picker_qml_files
     qml/Phosphor/Picker/AppearanceStyle.qml
     qml/Phosphor/Picker/AppearancePalettes.qml
     qml/Phosphor/Picker/AppearanceBar.qml
+    qml/Phosphor/Picker/AppearanceDock.qml
     qml/Phosphor/Picker/AppearancePresets.qml
     qml/Phosphor/Picker/AppearanceDialogs.qml
     qml/Phosphor/Picker/LookText.qml
-    qml/Phosphor/Picker/LookCard.qml
+    qml/Phosphor/Picker/LookChoice.qml
+    qml/Phosphor/Picker/LookSegmented.qml
     qml/Phosphor/Picker/LookField.qml
     qml/Phosphor/Picker/LookRange.qml
     qml/Phosphor/Picker/LookToggle.qml
     qml/Phosphor/Picker/LookImage.qml
-    qml/Phosphor/Picker/LookScene.qml
     qml/Phosphor/Picker/WallpaperSurface.qml
 )
 
@@ -95,8 +102,7 @@ endforeach()
 # qt_add_qml_module generates here.
 set_property(DIRECTORY APPEND PROPERTY COMPILE_OPTIONS "-Wno-missing-include-dirs")
 
-# The pages read the room of the focus ring from Phosphor.Design, which the
-# widgets link.
+# The pages use the surfaces and the controls of the design language.
 set(_phosphor_picker_import_paths)
 if(PhosphorDesign_STATIC_QML_IMPORT_PATH)
     list(APPEND _phosphor_picker_import_paths IMPORT_PATH "${PhosphorDesign_STATIC_QML_IMPORT_PATH}")
@@ -112,6 +118,7 @@ qt_add_qml_module(PhosphorShellPickerQml
     DEPENDENCIES
         Phosphor.Design
         Phosphor.Shell
+        Phosphor.Style
         Phosphor.Theme
         Phosphor.Widgets
         QtQuick.Layouts
@@ -160,6 +167,12 @@ endif()
 if(TARGET PhosphorShellWidgetsQmlplugin)
     target_link_libraries(PhosphorShellPickerQml PUBLIC PhosphorShellWidgetsQmlplugin)
 endif()
+foreach(_target PhosphorDesign::PhosphorDesignQml PhosphorDesignQmlplugin PhosphorStyle::PhosphorStyleQml
+                PhosphorStyleQmlplugin)
+    if(TARGET ${_target})
+        target_link_libraries(PhosphorShellPickerQml PUBLIC ${_target})
+    endif()
+endforeach()
 if(TARGET PhosphorTheme::PhosphorThemeQml)
     target_link_libraries(PhosphorShellPickerQml PUBLIC PhosphorTheme::PhosphorThemeQml)
 endif()
@@ -196,7 +209,7 @@ phosphor_shell_libs_install_qml_package(PhosphorShellPickerQml
     PACKAGE PhosphorShellPicker
     VERSION ${PHOSPHORSHELLPICKER_VERSION}
     QT_COMPONENTS Core Gui Qml Quick
-    PACKAGES PhosphorPaths PhosphorTheme PhosphorShellWidgets PhosphorShell
+    PACKAGES PhosphorPaths PhosphorTheme PhosphorDesign PhosphorStyle PhosphorShellWidgets PhosphorShell
 )
 
 # ═══════════════════════════════════════════════════════════════════════════════

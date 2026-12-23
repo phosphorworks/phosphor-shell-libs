@@ -7,7 +7,7 @@ phosphor-shell-libs is a set of LGPL Qt 6 libraries for building a Wayland deskt
 popout foundation, the `Phosphor.*` QML surfaces (bar, control center, launcher, OSD, notifications, lock, picker,
 dashboard) and the system service libraries behind them. The libraries build on
 [phosphor-libs](https://github.com/phosphorworks/phosphor-libs) and
-[phosphor-components](https://github.com/phosphorworks/phosphor-components) (`Phosphor.Design` for QML surfaces).
+[phosphor-components](https://github.com/phosphorworks/phosphor-components) (`Phosphor.Design` and `Phosphor.Style` for QML surfaces).
 
 ## Libraries
 
@@ -61,7 +61,7 @@ The downloads go into `.cache/cpm`.
 cmake --workflow --preset dev
 ```
 
-This command configures into `build/`, builds phosphor-libs, `Phosphor.Design`, and every library here, and runs the
+This command configures into `build/`, builds phosphor-libs, `Phosphor.Design`, `Phosphor.Style`, and every library here, and runs the
 tests.
 
 To build against local checkouts, pass `-DCPM_phosphor-libs_SOURCE=/path/to/phosphor-libs` and

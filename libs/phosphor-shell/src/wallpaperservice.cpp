@@ -94,6 +94,11 @@ QImage WallpaperService::image() const
 
 QString WallpaperService::path() const
 {
+    if (!m_appearanceSource.isEmpty() && !m_appearance.isEmpty())
+        return m_appearance.value(m_appearanceSource, m_appearance.value(QString()))
+            .toMap()
+            .value(QStringLiteral("path"))
+            .toString();
     if (!m_appearance.isEmpty()) {
         const auto entry =
             m_appearance.value(m_appearance.contains(QString()) ? QString() : m_appearance.firstKey()).toMap();
@@ -141,12 +146,36 @@ QVariantMap WallpaperService::appearanceSeed() const
             QVariantMap{{QStringLiteral("path"), it.value()}, {QStringLiteral("fit"), QStringLiteral("fill")}};
     return result;
 }
-void WallpaperService::setAppearance(const QVariantMap& wallpapers)
+void WallpaperService::dropAppearanceSeed()
 {
-    if (wallpapers == m_appearance)
+    if (m_configured.isEmpty())
         return;
     const QString previous = path();
+    m_configured.clear();
+    m_seedUnwritten = !save();
+    const QString next = path();
+    if (previous != next) {
+        // Without an appearance, no picture is left.
+        ++m_loadGeneration;
+        const bool hadImage = !m_image.isNull();
+        m_image = QImage();
+        m_imagePath.clear();
+        Q_EMIT pathChanged();
+        if (hadImage)
+            Q_EMIT imageChanged();
+    }
+    Q_EMIT effectivePathChanged(QString());
+}
+void WallpaperService::setAppearance(const QVariantMap& wallpapers, const QString& source)
+{
+    if (wallpapers == m_appearance && source == m_appearanceSource)
+        return;
+    // The next start must not import the old file again.
+    if (m_seedUnwritten)
+        m_seedUnwritten = !save();
+    const QString previous = path();
     m_appearance = wallpapers;
+    m_appearanceSource = source;
     const QString nextPath = path();
     if (previous != nextPath) {
         bool hadImage = false;
@@ -284,15 +313,15 @@ void WallpaperService::load()
     }
 }
 
-void WallpaperService::save() const
+bool WallpaperService::save() const
 {
     if (m_storePath.isEmpty()) {
-        return;
+        return true;
     }
     const QString& target = m_storePath;
     if (!QDir().mkpath(QFileInfo(target).absolutePath())) {
         qCWarning(lcWallpaperService) << "Cannot create the wallpaper store directory for" << target;
-        return;
+        return false;
     }
     QJsonObject wallpapers;
     for (auto it = m_configured.constBegin(); it != m_configured.constEnd(); ++it) {
@@ -306,12 +335,14 @@ void WallpaperService::save() const
     QSaveFile file(target);
     if (!file.open(QIODevice::WriteOnly)) {
         qCWarning(lcWallpaperService) << "Cannot write the wallpaper store" << target << file.errorString();
-        return;
+        return false;
     }
     file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
     if (!file.commit()) {
         qCWarning(lcWallpaperService) << "Cannot commit the wallpaper store" << target << file.errorString();
+        return false;
     }
+    return true;
 }
 
 void WallpaperService::scheduleLoad(const QString& path)

@@ -4,7 +4,7 @@
 // WallpaperSurface against a fake service with WallpaperService's method names:
 // it follows the fake's effective path for its screen, crossfading only once
 // the incoming image is Ready and dropping a request that fails. Also covers
-// AppearancePalettes loading a fixture palette library.
+// the Appearance pages: each of them changes the store and shows what it has.
 
 #include <PhosphorShell/PanelWindow.h>
 #include <PhosphorTheme/AppearanceStore.h>
@@ -204,32 +204,6 @@ private Q_SLOTS:
         QVERIFY(check("Qt.colorEqual(colors[0], \"#ff0000\")"));
     }
 
-    // The control of the gap shows only when the host has a compositor that
-    // keeps it.
-    void theWindowGapShowsOnlyWithACompositorThatHasIt()
-    {
-        QQmlEngine engine;
-        QQuickWindow window;
-        std::unique_ptr<QObject> page(build(engine,
-                                            "import QtQuick\n"
-                                            "AppearanceStyle {\n"
-                                            "    width: 900\n"
-                                            "    controller: QtObject {\n"
-                                            "        property string selectedScreen: \"\"\n"
-                                            "        property string page: \"style\"\n"
-                                            "    }\n"
-                                            "}\n"));
-        QVERIFY(page);
-        auto* item = qobject_cast<QQuickItem*>(page.get());
-        QVERIFY(item);
-        item->setParentItem(window.contentItem());
-        auto* gap = itemNamed(item, QStringLiteral("windowGap"));
-        QVERIFY(gap);
-        QVERIFY(!gap->isVisible());
-        QVERIFY(page->setProperty("windowGapAvailable", true));
-        QVERIFY(gap->isVisible());
-    }
-
     // A preview shows the picture of the host only while it has no picture of
     // its own.
     void aPreviewWithNoPictureShowsTheOneOfTheHost()
@@ -250,24 +224,51 @@ private Q_SLOTS:
         QTRY_VERIFY(!itemNamed(item, QStringLiteral("hostPicture")));
     }
 
-    // The chosen material keeps its accent border when it has keyboard
-    // focus, and the focus is a ring outside it.
-    void aChosenMaterialKeepsItsBorderWithFocus()
+    // The error of the system mode is of no use to a shell that does not
+    // follow the system.
+    void theSystemModeErrorShowsOnlyForThatMode()
     {
-        auto* store = PhosphorTheme::AppearanceStore::create(nullptr, nullptr);
-        // The store is shared by the tests: its material comes back.
-        const QString material = store->values().value(QStringLiteral("material")).toString();
-        const auto restore = qScopeGuard([store, material] {
-            store->setValue(QStringLiteral("material"), material);
-        });
-        QVERIFY(store->setValue(QStringLiteral("material"), QStringLiteral("glass")));
         QQmlEngine engine;
         QQuickWindow window;
-        window.resize(960, 900);
+        std::unique_ptr<QObject> page(
+            build(engine,
+                  "import QtQuick\n"
+                  "AppearanceStyle {\n"
+                  "    width: 900\n"
+                  "    controller: QtObject {\n"
+                  "        property string selectedScreen: \"\"\n"
+                  "        property string page: \"style\"\n"
+                  "    }\n"
+                  "    property string mode: \"dark\"\n"
+                  "    colorMode: ({ mode: mode, systemAvailable: false, error: \"No system mode\" })\n"
+                  "}\n"));
+        QVERIFY(page);
+        auto* item = qobject_cast<QQuickItem*>(page.get());
+        QVERIFY(item);
+        item->setParentItem(window.contentItem());
+        auto* error = itemNamed(item, QStringLiteral("colorModeError"));
+        QVERIFY(error);
+        QVERIFY(!error->isVisible());
+        QVERIFY(page->setProperty("mode", QStringLiteral("system")));
+        QVERIFY(error->isVisible());
+    }
+
+    // The Style page gives each of its settings to the store. The mode is not
+    // the material, and the gap shows only for a compositor that has it.
+    void theStylePageChangesTheSettings()
+    {
+        auto* store = PhosphorTheme::AppearanceStore::create(nullptr, nullptr);
+        const auto saved = store->values();
+        const auto restore = qScopeGuard([store, saved] {
+            store->setValues(saved);
+        });
+        QVERIFY(store->setValues(PhosphorTheme::AppearanceStore::defaults()));
+        QQmlEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
         std::unique_ptr<QObject> page(build(engine,
                                             "import QtQuick\n"
                                             "AppearanceStyle {\n"
-                                            "    width: 900\n"
+                                            "    width: 700\n"
                                             "    controller: QtObject {\n"
                                             "        property string selectedScreen: \"\"\n"
                                             "        property string page: \"style\"\n"
@@ -275,43 +276,123 @@ private Q_SLOTS:
                                             "}\n"));
         QVERIFY(page);
         auto* item = qobject_cast<QQuickItem*>(page.get());
-        QVERIFY(item);
-        item->setParentItem(window.contentItem());
-        window.show();
-        QVERIFY(QTest::qWaitForWindowExposed(&window));
-        auto* glass = itemNamed(item, QStringLiteral("material-glass"));
-        QVERIFY(glass);
-        auto* background = glass->property("background").value<QQuickItem*>();
-        QVERIFY(background);
-        const auto border = [background] {
-            return background->property("border").value<QObject*>()->property("color").value<QColor>();
+        const auto value = [store](const char* key) {
+            return store->values().value(QString::fromLatin1(key)).toString();
         };
-        const QColor chosen = border();
-        QQuickItem* ring = nullptr;
-        for (QQuickItem* child : background->childItems()) {
-            if (child->property("control").value<QQuickItem*>() == glass)
-                ring = child;
-        }
-        QVERIFY(ring);
-        QVERIFY(!ring->isVisible());
-        glass->forceActiveFocus(Qt::TabFocusReason);
-        QVERIFY(glass->property("visualFocus").toBool());
-        QCOMPARE(border(), chosen);
-        QVERIFY(ring->isVisible());
-        QVERIFY(ring->x() < 0);
-        // Another material has the plain outline.
-        auto* solid = itemNamed(item, QStringLiteral("material-solid"));
-        QVERIFY(solid);
-        QVERIFY(
-            solid->property("background").value<QQuickItem*>()->property("border").value<QObject*>()->property("color")
-            != QVariant(chosen));
+        const auto pick = [item](const QString& row, const QVariant& choice) {
+            auto* target = itemNamed(item, row);
+            QVERIFY2(target, qPrintable(row));
+            QVERIFY(QMetaObject::invokeMethod(target, "picked", Q_ARG(QVariant, choice)));
+        };
+        pick(QStringLiteral("colorModeRow"), QStringLiteral("light"));
+        QCOMPARE(value("colorMode"), QStringLiteral("light"));
+        QCOMPARE(value("material"), QStringLiteral("glass"));
+        QCOMPARE(itemNamed(item, QStringLiteral("colorModeRow"))->property("value").toString(),
+                 QStringLiteral("light"));
+        // Without a host that follows the system, there are two modes. Paper
+        // is no material.
+        QCOMPARE(itemNamed(item, QStringLiteral("colorModeRow"))->property("options").toList().size(), 2);
+        QCOMPARE(itemNamed(item, QStringLiteral("materialRow"))->property("options").toList().size(), 2);
+        pick(QStringLiteral("paletteRow"), QStringLiteral("ember"));
+        QCOMPARE(value("palette"), QStringLiteral("ember"));
+        auto* gap = itemNamed(item, QStringLiteral("windowGapRow"));
+        QVERIFY(gap);
+        QVERIFY(!gap->isVisible());
+        QVERIFY(page->setProperty("windowGapAvailable", true));
+        QVERIFY(gap->isVisible());
+        auto* swatch = itemNamed(item, QStringLiteral("focusSwatch2"));
+        QVERIFY(swatch);
+        QVERIFY(QMetaObject::invokeMethod(swatch, "clicked"));
+        QCOMPARE(store->values().value(QStringLiteral("focusStop")).toInt(), 2);
+        QVERIFY(swatch->property("chosen").toBool());
+        QVERIFY2(warnings.isEmpty(), "the Style page emitted QML warnings");
     }
 
-    // A page button of the workspace shows keyboard focus with a ring
-    // outside it, and its border does not change.
-    void aPageButtonShowsFocusWithARing()
+    // The Bar page changes the part of the bar that the user selected.
+    void theBarPageMovesWidgets()
     {
+        auto* store = PhosphorTheme::AppearanceStore::create(nullptr, nullptr);
+        const auto saved = store->values();
+        const auto restore = qScopeGuard([store, saved] {
+            store->setValues(saved);
+        });
+        QVERIFY(store->setValues(PhosphorTheme::AppearanceStore::defaults()));
         QQmlEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        std::unique_ptr<QObject> page(build(engine,
+                                            "import QtQuick\n"
+                                            "AppearanceBar {\n"
+                                            "    width: 700\n"
+                                            "    availableWidgets: [\"clock\", \"media\", \"power\", \"appstrip\"]\n"
+                                            "    barPreview: Item { property string part: \"\"; objectName: \"bar\" }\n"
+                                            "    controller: QtObject {\n"
+                                            "        property string selectedScreen: \"\"\n"
+                                            "        property string chosenWidget: \"\"\n"
+                                            "        property var screens: []\n"
+                                            "    }\n"
+                                            "}\n"));
+        QVERIFY(page);
+        auto* item = qobject_cast<QQuickItem*>(page.get());
+        const auto widgets = [&page](const QString& part) {
+            QVariant result;
+            QMetaObject::invokeMethod(page.get(), "widgetsOf", Q_RETURN_ARG(QVariant, result), Q_ARG(QString, part));
+            return result.toStringList();
+        };
+        QCOMPARE(page->property("part").toString(), QStringLiteral("left"));
+        auto* choice = itemNamed(item, QStringLiteral("barPart"));
+        QVERIFY(choice);
+        QVERIFY(QMetaObject::invokeMethod(choice, "picked", Q_ARG(QVariant, QStringLiteral("right"))));
+        QCOMPARE(page->property("part").toString(), QStringLiteral("right"));
+        // The picture of the bar marks the same part.
+        auto* bar = itemNamed(item, QStringLiteral("bar"));
+        QVERIFY(bar);
+        QCOMPARE(bar->property("part").toString(), QStringLiteral("right"));
+        QVERIFY(widgets(QStringLiteral("right")).contains(QLatin1String("power")));
+        auto* remove = itemNamed(item, QStringLiteral("remove-power"));
+        QVERIFY(remove);
+        QVERIFY(QMetaObject::invokeMethod(remove, "clicked"));
+        QVERIFY(!widgets(QStringLiteral("right")).contains(QLatin1String("power")));
+        // The widget is in the list of the ones to add, and comes back at the end.
+        auto* menu = itemNamed(item, QStringLiteral("addWidgetMenu"));
+        QVERIFY(menu);
+        QVERIFY(QMetaObject::invokeMethod(menu, "triggered", Q_ARG(QString, QStringLiteral("power")),
+                                          Q_ARG(QVariant, QVariant())));
+        QCOMPARE(widgets(QStringLiteral("right")).last(), QStringLiteral("power"));
+        // A widget moves to another part, to the end of it.
+        auto* move = itemNamed(item, QStringLiteral("move-power"));
+        QVERIFY(move);
+        QVERIFY(QMetaObject::invokeMethod(move, "clicked"));
+        QVERIFY(QMetaObject::invokeMethod(menu, "triggered", Q_ARG(QString, QStringLiteral("to-left")),
+                                          Q_ARG(QVariant, QVariant())));
+        QCOMPARE(widgets(QStringLiteral("left")).last(), QStringLiteral("power"));
+        QVERIFY(!widgets(QStringLiteral("right")).contains(QLatin1String("power")));
+        QCOMPARE(page->property("part").toString(), QStringLiteral("right"));
+        // A move down by one place.
+        const auto before = widgets(QStringLiteral("right"));
+        auto* list = itemNamed(item, QStringLiteral("barWidgets"));
+        QVERIFY(list);
+        auto model = list->property("model").toList();
+        model.move(0, 1);
+        QVERIFY(list->setProperty("model", model));
+        QVERIFY(QMetaObject::invokeMethod(list, "moved", Q_ARG(int, 0), Q_ARG(int, 1)));
+        auto after = before;
+        after.move(0, 1);
+        QCOMPARE(widgets(QStringLiteral("right")), after);
+        QVERIFY2(warnings.isEmpty(), "the Bar page emitted QML warnings");
+    }
+
+    // Each page of the workspace loads, and the footer shows only during a
+    // preview that changes something.
+    void theFooterShowsOnlyDuringAPreview()
+    {
+        auto* store = PhosphorTheme::AppearanceStore::create(nullptr, nullptr);
+        const auto saved = store->values();
+        const auto restore = qScopeGuard([store, saved] {
+            store->endPreview();
+            store->setValues(saved);
+        });
+        QQmlEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
         QQuickWindow window;
         window.resize(1100, 800);
         std::unique_ptr<QObject> page(build(engine,
@@ -321,7 +402,10 @@ private Q_SLOTS:
                                             "    height: 760\n"
                                             "    controller: QtObject {\n"
                                             "        property string selectedScreen: \"\"\n"
-                                            "        property string page: \"style\"\n"
+                                            "        property string chosenWidget: \"\"\n"
+                                            "        property bool linked: true\n"
+                                            "        property var screens: []\n"
+                                            "        property string page: \"wallpaper\"\n"
                                             "        property var scrollPositions: ({})\n"
                                             "        property bool desktopPreview: false\n"
                                             "        property bool closePending: false\n"
@@ -335,35 +419,75 @@ private Q_SLOTS:
         item->setParentItem(window.contentItem());
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
-        auto* nav = itemNamed(item, QStringLiteral("appearance-nav-palettes"));
-        QVERIFY(nav);
-        auto* background = nav->property("background").value<QQuickItem*>();
-        QVERIFY(background);
-        const auto border = [background] {
-            return background->property("border").value<QObject*>()->property("color").value<QColor>();
-        };
-        const QColor before = border();
-        QQuickItem* ring = nullptr;
-        for (QQuickItem* child : background->childItems()) {
-            if (child->property("control").value<QQuickItem*>() == nav)
-                ring = child;
+        auto* controller = page->property("controller").value<QObject*>();
+        auto* title = itemNamed(item, QStringLiteral("appearanceTitle"));
+        auto* nav = itemNamed(item, QStringLiteral("appearanceNav"));
+        auto* footer = itemNamed(item, QStringLiteral("appearanceFooter"));
+        QVERIFY(title && nav && footer);
+        QStringList titles;
+        for (const auto& id : {QStringLiteral("wallpaper"), QStringLiteral("style"), QStringLiteral("palettes"),
+                               QStringLiteral("bar"), QStringLiteral("dock"), QStringLiteral("presets")}) {
+            QVERIFY(QMetaObject::invokeMethod(nav, "picked", Q_ARG(QString, id)));
+            QCOMPARE(controller->property("page").toString(), id);
+            QCoreApplication::processEvents();
+            QVERIFY(!titles.contains(title->property("text").toString()));
+            titles.append(title->property("text").toString());
         }
-        QVERIFY(ring);
-        QVERIFY(!ring->isVisible());
-        nav->forceActiveFocus(Qt::TabFocusReason);
-        QVERIFY(nav->property("visualFocus").toBool());
-        QCOMPARE(border(), before);
-        QVERIFY(ring->isVisible());
-        QVERIFY(ring->x() < 0);
+        QVERIFY(store->beginPreview());
+        QVERIFY(!footer->isVisible());
+        QVERIFY(store->setValue(QStringLiteral("radius"), 11));
+        QVERIFY(footer->isVisible());
+        // The preview can end while a button of the footer has the focus.
+        auto* button = footer->nextItemInFocusChain(true);
+        QVERIFY(button && footer->isAncestorOf(button));
+        button->forceActiveFocus(Qt::TabFocusReason);
+        QVERIFY(footer->hasFocus());
+        store->revertPreview();
+        QVERIFY(!footer->isVisible());
+        QVERIFY(!footer->hasFocus());
+        QVERIFY(nav->hasFocus());
+        QVERIFY2(warnings.isEmpty(), "the workspace emitted QML warnings");
     }
 
-    // The knob of a look range shows keyboard focus with a ring outside it.
-    void theKnobOfALookRangeHasARing()
+    // A look of the shell applies at once and marks its card.
+    void aLookOfTheShellApplies()
     {
+        auto* store = PhosphorTheme::AppearanceStore::create(nullptr, nullptr);
+        const auto saved = store->values();
+        const auto restore = qScopeGuard([store, saved] {
+            store->setValues(saved);
+        });
+        QQmlEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        std::unique_ptr<QObject> page(
+            build(engine, "import QtQuick\nAppearancePresets { width: 900; controller: QtObject {} }\n"));
+        QVERIFY(page);
+        auto* item = qobject_cast<QQuickItem*>(page.get());
+        for (const auto& id : {QStringLiteral("paper"), QStringLiteral("ember"), QStringLiteral("phosphor")}) {
+            auto* apply = itemNamed(item, QStringLiteral("apply-") + id);
+            QVERIFY(apply);
+            QVERIFY(QMetaObject::invokeMethod(apply, "clicked"));
+            QCOMPARE(store->currentPreset(), id);
+            QVERIFY(itemNamed(item, QStringLiteral("preset-") + id)->property("chosen").toBool());
+        }
+        QVERIFY2(warnings.isEmpty(), "the Presets page emitted QML warnings");
+    }
+
+    // The slider of a look range gives the store its value at the end of a
+    // step, and follows a change of the store after it.
+    void aLookRangeKeepsWithTheStore()
+    {
+        auto* store = PhosphorTheme::AppearanceStore::create(nullptr, nullptr);
+        const auto saved = store->values();
+        const auto restore = qScopeGuard([store, saved] {
+            store->setValues(saved);
+        });
+        QVERIFY(store->setValue(QStringLiteral("radius"), 12));
         QQmlEngine engine;
         QQuickWindow window;
-        window.resize(400, 200);
-        std::unique_ptr<QObject> range(build(engine, "LookRange { width: 300; label: \"Gap\"; setting: \"gap\" }"));
+        window.resize(700, 200);
+        std::unique_ptr<QObject> range(
+            build(engine, "LookRange { width: 600; text: \"Radius\"; setting: \"radius\"; minimum: 4 }"));
         QVERIFY(range);
         auto* item = qobject_cast<QQuickItem*>(range.get());
         QVERIFY(item);
@@ -372,19 +496,11 @@ private Q_SLOTS:
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         auto* slider = itemNamed(item, QStringLiteral("lookRangeSlider"));
         QVERIFY(slider);
-        auto* handle = slider->property("handle").value<QQuickItem*>();
-        QVERIFY(handle);
-        QQuickItem* ring = nullptr;
-        for (QQuickItem* child : handle->childItems()) {
-            if (child->property("control").value<QQuickItem*>() == slider)
-                ring = child;
-        }
-        QVERIFY(ring);
-        QVERIFY(!ring->isVisible());
         slider->forceActiveFocus(Qt::TabFocusReason);
-        QVERIFY(slider->property("visualFocus").toBool());
-        QVERIFY(ring->isVisible());
-        QVERIFY(ring->x() < 0 && ring->width() > handle->width());
+        QTest::keyClick(&window, Qt::Key_Right);
+        QCOMPARE(store->values().value(QStringLiteral("radius")).toInt(), 13);
+        QVERIFY(store->setValue(QStringLiteral("radius"), 20));
+        QCOMPARE(slider->property("value").toInt(), 20);
     }
 
     void initTestCase()

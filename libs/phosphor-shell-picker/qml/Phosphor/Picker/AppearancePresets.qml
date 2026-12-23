@@ -2,206 +2,146 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Layouts
 import Phosphor.Theme
-import Phosphor.Widgets
+import Phosphor.Design as Design
 
-ColumnLayout {
+Grid {
     id: root
     required property var controller
     signal dialogRequested(string mode, var preset)
     signal exportRequested(string id)
-    spacing: 24
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: 24
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 10
-            LookText {
-                text: qsTr("A STARTING POINT, NOT A BOX")
-                kicker: true
-            }
-            LookText {
-                text: qsTr("Keep what makes it yours.")
-                size: 23
-            }
-            LookText {
-                text: qsTr("Start with a look, change any part of it, then save your own.")
-                muted: true
-                size: 10
-            }
-        }
-        Item {
-            Layout.fillWidth: true
-        }
-        ShellButton {
-            text: qsTr("Save current look")
-            iconName: "document-save"
-            highlighted: true
-            implicitHeight: 37
-            onClicked: root.dialogRequested("save", {})
-        }
+    columns: width < 560 ? 1 : 2
+    spacing: Design.Metrics.gapLoose
+
+    // A look of the user can bring wallpapers and the bar, so a dialog asks for them. A look of the
+    // shell has the style and the edge of the bar only.
+    function apply(preset: var): void {
+        if (preset.builtIn)
+            AppearanceStore.applyPreset(preset.id);
+        else
+            root.dialogRequested("preset", preset);
     }
-    GridLayout {
-        Layout.fillWidth: true
-        columns: root.width < 780 ? 2 : 3
-        columnSpacing: 16
-        rowSpacing: 16
-        Repeater {
-            model: AppearanceLibrary.presets
-            LookCard {
-                id: card
-                required property var modelData
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1
-                Layout.fillHeight: true
-                readonly property var style: modelData.settings
-                readonly property var lookPalette: {
-                    Appearance.settings;
-                    return AppearanceStore.paletteFor(style);
-                }
-                readonly property color base: lookPalette.surface
+    // The settings of a saved look are all in use.
+    function _inUse(look: var): bool {
+        return Object.keys(look).every(key => JSON.stringify(look[key]) === JSON.stringify(Appearance.settings[key]));
+    }
+
+    Repeater {
+        model: AppearanceLibrary.presets
+        Rectangle {
+            id: card
+            required property var modelData
+            readonly property var look: modelData.settings
+            readonly property bool chosen: modelData.builtIn ? AppearanceStore.currentPreset === modelData.id : root._inUse(look)
+            readonly property var colors: {
+                // The colors of the wallpaper palette follow the settings.
+                Appearance.settings;
+                return AppearanceStore.paletteFor(look);
+            }
+            objectName: "preset-" + modelData.id
+            width: (root.width - (root.columns - 1) * root.spacing) / root.columns
+            height: body.implicitHeight + 2 * Design.Metrics.padCard
+            radius: Design.Metrics.radiusCard
+            color: Design.Theme.card
+            border.width: chosen ? Design.Metrics.focusWidth : Design.Metrics.lineWidth
+            border.color: chosen ? Design.Theme.accent : Design.Theme.line
+            Accessible.role: Accessible.Grouping
+            Accessible.name: modelData.name
+
+            Column {
+                id: body
+                x: Design.Metrics.padCard
+                y: Design.Metrics.padCard
+                width: parent.width - 2 * Design.Metrics.padCard
+                spacing: Design.Metrics.space10
+
+                // The desktop with this look: the edge of the bar, the corners and the colors.
                 Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: 136
-                    radius: 8
-                    color: card.base
-                    clip: true
+                    width: parent.width
+                    height: 112
+                    radius: Design.Metrics.radiusControl
+                    color: card.colors.recess
+                    border.width: Design.Metrics.lineWidth
+                    border.color: Design.Theme.line
                     Rectangle {
-                        width: parent.width * 1.5
-                        height: parent.height
-                        x: -30
-                        y: 80
-                        rotation: -18
-                        radius: 65
-                        color: card.lookPalette.card
+                        x: Design.Metrics.space8
+                        y: card.look.edge === "bottom" ? parent.height - height - Design.Metrics.space8 : Design.Metrics.space8
+                        width: parent.width - 2 * Design.Metrics.space8
+                        height: 14
+                        radius: Math.min(height / 2, (card.look.radius ?? 18) / 3)
+                        color: Design.Theme.tint(card.colors.stops[1], 0.28)
                     }
-                    Rectangle {
-                        x: 10
-                        y: card.style.edge === "bottom" ? 108 : 10
-                        width: parent.width - 20
-                        height: 18
-                        color: card.base
-                        radius: Math.min(6, card.style.radius)
-                        border.color: card.lookPalette.outline
-                        PhosphorMark {
-                            x: 4
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 18
-                            height: 18
-                            color: card.lookPalette.stops[0]
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: Design.Metrics.space6
+                        Repeater {
+                            model: card.colors.stops
+                            Rectangle {
+                                required property color modelData
+                                width: 28
+                                height: 28
+                                radius: Design.Metrics.radiusInner
+                                color: modelData
+                            }
                         }
-                        Rectangle {
-                            x: parent.width * .45
-                            y: 5
-                            width: 24
-                            height: 8
-                            color: "transparent"
-                            border.color: card.lookPalette.stops[1]
-                        }
-                    }
-                    Rectangle {
-                        x: parent.width * .18
-                        y: 42
-                        width: parent.width * .38
-                        height: 61
-                        radius: card.style.radius * .4
-                        color: card.base
-                        border.color: card.lookPalette.stops[0]
-                    }
-                    Rectangle {
-                        x: parent.width * .59
-                        y: 42
-                        width: parent.width * .23
-                        height: 28
-                        radius: card.style.radius * .25
-                        color: card.base
-                        border.color: card.lookPalette.stops[2]
-                    }
-                    Rectangle {
-                        x: parent.width * .59
-                        y: 75
-                        width: parent.width * .23
-                        height: 28
-                        radius: card.style.radius * .25
-                        color: card.base
-                        border.color: card.lookPalette.stops[3]
                     }
                 }
-                RowLayout {
-                    Layout.fillWidth: true
+                Item {
+                    width: parent.width
+                    height: chips.height
                     LookText {
+                        anchors.left: parent.left
+                        anchors.right: chips.left
+                        anchors.rightMargin: Design.Metrics.space8
+                        anchors.verticalCenter: parent.verticalCenter
                         text: card.modelData.name
-                        size: 16
-                        Layout.fillWidth: true
+                        strong: true
+                        wrapMode: Text.NoWrap
+                        elide: Text.ElideRight
                     }
-                    LookText {
-                        text: card.modelData.builtIn ? qsTr("BUILT IN") : qsTr("SAVED")
-                        kicker: true
-                        font.pixelSize: 7
-                    }
-                }
-                LookText {
-                    Layout.fillWidth: true
-                    text: card.modelData.description || qsTr("Your own colors, shape and spacing.")
-                    muted: true
-                    size: 10
-                    lineHeight: 1.5
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    LookText {
-                        text: card.style.material === "light" ? qsTr("Paper") : card.style.material === "solid" ? qsTr("Solid") : qsTr("Glass")
-                        size: 9
-                        muted: true
-                        Layout.fillWidth: true
-                    }
-                    LookText {
-                        text: card.style.density === "compact" ? qsTr("Compact") : qsTr("Comfortable")
-                        size: 9
-                        muted: true
+                    Row {
+                        id: chips
+                        anchors.right: parent.right
+                        spacing: Design.Metrics.space6
+                        Design.Chip {
+                            text: card.look.material === "solid" ? qsTr("Solid") : qsTr("Glass")
+                        }
+                        Design.Chip {
+                            text: card.look.density === "compact" ? qsTr("Compact") : qsTr("Comfortable")
+                        }
                     }
                 }
-                RowLayout {
-                    Layout.fillWidth: true
-                    ShellButton {
-                        text: qsTr("Preview look")
-                        highlighted: true
-                        onClicked: root.dialogRequested("preset", card.modelData)
+                Row {
+                    spacing: Design.Metrics.space8
+                    // The edge of the card shows the preset that applies.
+                    Design.PushButton {
+                        objectName: "apply-" + card.modelData.id
+                        enabled: !card.chosen
+                        text: qsTr("Apply")
+                        Accessible.name: card.chosen ? qsTr("%1 is active").arg(card.modelData.name) : qsTr("Apply %1").arg(card.modelData.name)
+                        onClicked: {
+                            root.apply(card.modelData);
+                            // A button that is not enabled cannot keep the focus.
+                            if (card.chosen)
+                                exportButton.forceActiveFocus(Qt.OtherFocusReason);
+                        }
                     }
-                    Item {
-                        Layout.fillWidth: true
-                    }
-                    ShellButton {
-                        visible: !card.modelData.builtIn
-                        iconName: "document-export"
-                        label: qsTr("Export %1").arg(card.modelData.name)
+                    Design.PushButton {
+                        id: exportButton
                         flat: true
+                        text: qsTr("Export")
+                        Accessible.name: qsTr("Export %1").arg(card.modelData.name)
                         onClicked: root.exportRequested(card.modelData.id)
                     }
-                    ShellButton {
+                    Design.PushButton {
                         visible: !card.modelData.builtIn
-                        iconName: "edit-delete"
-                        label: qsTr("Delete %1").arg(card.modelData.name)
                         flat: true
+                        text: qsTr("Delete")
+                        Accessible.name: qsTr("Delete %1").arg(card.modelData.name)
                         onClicked: root.dialogRequested("delete", card.modelData)
                     }
                 }
             }
-        }
-    }
-    LookCard {
-        Layout.fillWidth: true
-        LookText {
-            text: qsTr("Bring a look with you.")
-            size: 14
-        }
-        LookText {
-            text: qsTr("Import a Phosphor preset to inspect it before previewing. Your privacy and animation preferences stay yours.")
-            muted: true
-            size: 10
-            Layout.fillWidth: true
         }
     }
 }

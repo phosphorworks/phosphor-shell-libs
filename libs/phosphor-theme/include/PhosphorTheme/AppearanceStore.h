@@ -91,8 +91,7 @@ public:
     /// The valid settings of `settings`, with defaults for the rest. A value
     /// that is not valid takes its default, and its key goes to `dropped`.
     /// Values that need other values are checked after them (the palette
-    /// after the library palette), and the caches of the app come last. A
-    /// material that is given but not valid takes the dark material.
+    /// after the library palette), and the caches of the app come last.
     static QVariantMap sanitize(const QVariantMap& settings, QStringList* dropped = nullptr);
     /// The name of a setting for a message: "surfaceTint" is "surface tint".
     static QString settingLabel(const QString& key);

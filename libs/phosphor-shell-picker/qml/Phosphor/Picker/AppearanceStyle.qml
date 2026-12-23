@@ -2,17 +2,22 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic as Basic
-import QtQuick.Layouts
+import QtQuick.Templates as T
 import Phosphor.Theme
-import Phosphor.Widgets
+import Phosphor.Design as Design
 
-GridLayout {
+Column {
     id: root
     required property var controller
+    // The color mode of the shell: { mode, systemAvailable, setMode(mode) }, which the host owns.
+    // Without it, the page sets the dark and the light mode in the store.
+    property var colorMode: null
     // The compositor takes the gap between windows. Without that, the control does not show.
     property bool windowGapAvailable: false
-    readonly property var _schemeLabels: ({
+    // The user asked for the mode of the system on this page.
+    property bool _systemAsked: false
+    readonly property string _palette: Appearance.settings.palette
+    readonly property var _schemeNames: ({
             "auto": qsTr("Automatic"),
             "tonal-spot": qsTr("Tonal spot"),
             "content": qsTr("Content"),
@@ -23,635 +28,336 @@ GridLayout {
             "rainbow": qsTr("Rainbow"),
             "fruit-salad": qsTr("Fruit salad")
         })
-    readonly property var _tintLabels: ({
+    readonly property var _tintNames: ({
             "off": qsTr("Off"),
             "low": qsTr("Low"),
             "medium": qsTr("Medium"),
             "high": qsTr("High")
         })
-    columns: width < 640 ? 1 : 2
-    columnSpacing: 18
-    rowSpacing: 18
-    component Heading: ColumnLayout {
-        property string title
-        property string subtitle: ""
-        spacing: 6
-        LookText {
-            text: parent.title
-            size: 13
-            font.weight: Font.Medium
+    readonly property var _fonts: [
+        {
+            value: "",
+            text: qsTr("Default")
         }
-        LookText {
-            text: parent.subtitle
-            muted: true
-            size: 9
-            visible: text.length > 0
+    ].concat(AppearanceLibrary.fonts.map(font => ({
+                value: font,
+                text: font
+            })))
+    spacing: Design.Metrics.gapSection
+
+    function choosePalette(name: string): void {
+        if (name === "library" && Appearance.settings.libraryPaletteName === "") {
+            root.controller.page = "palettes";
+            return;
         }
+        AppearanceStore.setValue("palette", name);
+        const walls = Appearance.settings.wallpapers;
+        const wall = walls[root.controller.selectedScreen] || walls[""];
+        if (name === "wallpaper" && wall)
+            AppearanceLibrary.chooseWallpaper(wall.path, root.controller.selectedScreen, wall.fit);
     }
-    Rectangle {
-        Layout.columnSpan: root.columns
-        Layout.fillWidth: true
-        implicitHeight: 200
-        radius: Math.max(8, Appearance.radius * .7)
-        border.color: Appearance.outline
-        gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop {
-                position: 0
-                color: Appearance.recess
+
+    Design.SettingSection {
+        text: qsTr("Color and accent")
+        Design.SettingGroup {
+            width: parent.width
+            LookChoice {
+                objectName: "colorModeRow"
+                text: qsTr("Color mode")
+                // A palette from the list has one mode, which its colors give.
+                enabled: root._palette !== "library"
+                options: [
+                    {
+                        value: "dark",
+                        text: qsTr("Dark")
+                    },
+                    {
+                        value: "light",
+                        text: qsTr("Light")
+                    }
+                ].concat(root.colorMode && (root.colorMode.systemAvailable || root.colorMode.mode === "system") ? [
+                    {
+                        value: "system",
+                        text: qsTr("Follow system")
+                    }
+                ] : [])
+                value: enabled && root.colorMode ? root.colorMode.mode : Appearance.light ? "light" : "dark"
+                onPicked: mode => {
+                    root._systemAsked = mode === "system";
+                    if (root.colorMode)
+                        root.colorMode.setMode(mode);
+                    else
+                        AppearanceStore.setValue("colorMode", mode);
+                }
             }
-            GradientStop {
-                position: 1
-                color: Qt.tint(Appearance.surface, Qt.alpha(Appearance.stops[2], .19))
-            }
-        }
-        Column {
-            x: 26
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 16
             LookText {
-                text: qsTr("BUILT AROUND YOUR WINDOWS")
-                kicker: true
-            }
-            LookText {
-                text: qsTr("Find your balance.")
-                size: 23
-            }
-            LookText {
-                text: qsTr("Color, texture and a little breathing room.")
+                objectName: "colorModeError"
+                width: parent.width
+                // The state of the system counts only for a shell that follows it.
+                visible: text !== "" && (root._systemAsked || root.colorMode.mode === "system")
+                bottomPadding: Design.Metrics.space8
+                text: root.colorMode && root.colorMode.error !== AppearanceStore.error ? root.colorMode.error || "" : ""
+                size: Design.Metrics.textLabel
                 muted: true
-                size: 10
             }
-        }
-        Rectangle {
-            visible: root.width >= 640
-            x: parent.width - width - 36
-            y: 27
-            width: Math.min(335, parent.width * .43)
-            height: 140
-            radius: Appearance.radius
-            rotation: -2
-            color: Appearance.surface
-            border.color: Qt.alpha(Appearance.stops[0], .65)
-            Column {
-                x: 16
-                y: 15
-                spacing: 14
-                width: parent.width - 32
-                LookText {
-                    text: "⌘  Shell.qml"
-                    size: 8
-                    muted: true
-                }
-                LookText {
-                    text: qsTr("Light defines the edges.")
-                    size: 14
-                }
-                LookText {
-                    text: qsTr("Everything else gets room to breathe.")
-                    muted: true
-                    size: 9
-                }
-                Row {
-                    spacing: 7
-                    ShellButton {
-                        text: qsTr("Comfortable")
-                        labelSize: 8
-                        implicitHeight: 23
-                    }
-                    ShellButton {
-                        text: qsTr("Focused")
-                        highlighted: true
-                        labelSize: 8
-                        implicitHeight: 23
-                    }
-                }
-            }
-        }
-        Rectangle {
-            anchors.right: parent.right
-            anchors.rightMargin: 20
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 14
-            width: 176
-            height: 36
-            radius: 13
-            color: Appearance.card
-            border.color: Appearance.outline
-            ShellIcon {
-                x: 12
-                y: 12
-                width: 12
-                height: 12
-                source: "audio-volume-high"
-                color: Appearance.text
-            }
-            Rectangle {
-                x: 36
-                y: 16
-                width: 100
-                height: 4
-                radius: 2
-                gradient: Gradient {
-                    orientation: Gradient.Horizontal
-                    GradientStop {
-                        position: 0
-                        color: Appearance.stops[0]
-                    }
-                    GradientStop {
-                        position: 1
-                        color: Appearance.stops[3]
-                    }
-                }
-            }
-            LookText {
-                x: 146
-                y: 11
-                text: "64"
-                size: 8
-            }
-        }
-    }
-    LookCard {
-        Layout.fillWidth: true
-        Layout.preferredWidth: 1
-        Layout.fillHeight: true
-        Layout.minimumHeight: 251
-        Heading {
-            title: qsTr("Color field")
-            subtitle: qsTr("Four related colors carry through the shell.")
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8
-            Repeater {
-                model: [
+            LookChoice {
+                objectName: "paletteRow"
+                text: qsTr("Palette source")
+                options: [
                     {
-                        id: "spectrum",
-                        name: qsTr("Phosphor"),
-                        description: qsTr("The original spectrum"),
-                        colors: ["#22d3ee", "#3b82f6", "#a855f7", "#f43f5e"]
+                        value: "spectrum",
+                        text: qsTr("Phosphor")
                     },
                     {
-                        id: "wallpaper",
-                        name: qsTr("Wallpaper"),
-                        description: qsTr("Drawn from your background"),
-                        colors: Appearance.wallpaperStops(Appearance.primaryWallpaper) || Appearance.settings.wallpaperColors
+                        value: "wallpaper",
+                        text: qsTr("Wallpaper")
                     },
                     {
-                        id: "ember",
-                        name: qsTr("Warm"),
-                        description: qsTr("Honey, clay and rose"),
-                        colors: ["#e8c988", "#d4b08a", "#d3906c", "#d27b83"]
+                        value: "ember",
+                        text: qsTr("Ember")
+                    },
+                    {
+                        value: "library",
+                        text: qsTr("From the list")
                     }
                 ]
-                Basic.AbstractButton {
-                    id: source
-                    required property var modelData
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    implicitHeight: 80
-                    Accessible.name: modelData.name
-                    onClicked: {
-                        AppearanceStore.setValue("palette", modelData.id);
-                        const walls = Appearance.settings.wallpapers;
-                        const wall = walls[root.controller.selectedScreen] || walls[""];
-                        if (modelData.id === "wallpaper" && wall)
-                            AppearanceLibrary.chooseWallpaper(wall.path, root.controller.selectedScreen, wall.fit);
-                    }
-                    background: Rectangle {
-                        radius: 7
-                        color: Appearance.settings.palette === source.modelData.id ? Qt.alpha(Appearance.accent, .11) : "transparent"
-                        border.color: Appearance.settings.palette === source.modelData.id ? Appearance.accent : Appearance.outline
-                        // The state border stays, and keyboard focus is the ring outside it.
-                        FocusRing {
-                            control: source
-                            controlRadius: parent.radius
-                        }
-                    }
-                    contentItem: Item {
-                        Row {
-                            x: 8
-                            y: 8
-                            width: parent.width - 16
-                            height: 20
-                            Repeater {
-                                model: source.modelData.colors
-                                Rectangle {
-                                    required property var modelData
-                                    width: parent.width / 4
-                                    height: 20
-                                    color: modelData
-                                }
-                            }
-                        }
-                        LookText {
-                            x: 8
-                            y: 39
-                            text: source.modelData.name
-                            size: 10
-                        }
-                        LookText {
-                            x: 8
-                            y: 56
-                            width: parent.width - 16
-                            text: source.modelData.description
-                            size: 7
-                            muted: true
-                        }
-                    }
-                }
+                value: root._palette
+                onPicked: name => root.choosePalette(name)
             }
-        }
-        // How matugen makes the wallpaper palette.
-        RowLayout {
-            Layout.fillWidth: true
-            visible: Appearance.settings.palette === "wallpaper"
-            spacing: 8
             LookField {
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1
-                label: qsTr("Scheme")
+                visible: root._palette === "wallpaper"
+                text: qsTr("Color scheme")
                 setting: "wallpaperScheme"
-                // The values come from the store (WallpaperScheme::types()), and only the
-                // labels are here.
-                choices: AppearanceStore.wallpaperSchemes.map(value => ({
+                // The values come from the store (WallpaperScheme::types()), and only the names are here.
+                options: AppearanceStore.wallpaperSchemes.map(value => ({
                             value: value,
-                            label: root._schemeLabels[value] ?? value
+                            text: root._schemeNames[value] ?? value
                         }))
             }
-            LookField {
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1
-                label: qsTr("Surface tint")
+            LookChoice {
+                visible: root._palette === "wallpaper"
+                text: qsTr("Tint of the surfaces")
                 setting: "surfaceTint"
-                // The tint changes the grounds only of current matugen roles of a scheme that
-                // is not gray: neutral and monochrome keep their gray grounds.
+                // The tint changes the grounds only of current matugen roles of a scheme that is not
+                // gray: neutral and monochrome keep their gray grounds.
                 enabled: AppearanceStore.surfaceTintApplies
-                choices: AppearanceStore.surfaceTints.map(value => ({
+                options: AppearanceStore.surfaceTints.map(value => ({
                             value: value,
-                            label: root._tintLabels[value] ?? value
+                            text: root._tintNames[value] ?? value
                         }))
             }
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 7
-            ShellButton {
-                text: qsTr("Browse palettes")
-                iconName: "color-palette"
-                flat: true
-                onClicked: root.controller.page = "palettes"
-            }
-            Item {
-                Layout.fillWidth: true
-            }
-            LookText {
+            Design.SettingRow {
                 text: qsTr("Focus color")
-                size: 9
-                muted: true
-            }
-            // The first choice follows the theme (its secondary role). The
-            // others use a color of the spectrum.
-            TextMetrics {
-                id: autoLabel
-                font.pixelSize: 10
-                text: qsTr("Auto", "Short label on a small swatch: the focus color follows the theme")
-            }
-            Repeater {
-                model: 5
-                Basic.AbstractButton {
-                    id: focusChoice
-                    required property int index
-                    readonly property int stop: index - 1
-                    readonly property bool chosen: Appearance.settings.focusStop === stop
-                    // The swatch of the theme is as wide as its label, in each language,
-                    // also while it shows the check mark.
-                    implicitWidth: stop < 0 ? Math.max(44, Math.ceil(autoLabel.advanceWidth) + 16) : 24
-                    implicitHeight: 24
-                    Accessible.role: Accessible.RadioButton
-                    Accessible.checkable: true
-                    Accessible.checked: chosen
-                    Accessible.name: stop < 0 ? qsTr("Use the color of the theme for focus") : qsTr("Use color %1 for focus").arg(index)
-                    onClicked: AppearanceStore.setValue("focusStop", stop)
-                    // The chosen swatch shows the focus that the shell draws, which keeps its
-                    // contrast. The others show the color that they start from: the secondary
-                    // role for the theme, else a stop of the spectrum.
-                    readonly property color swatch: chosen ? Appearance.focus : stop >= 0 ? Appearance.spectrum[stop] : AppearanceStore.roles.secondary ?? Appearance.accent
-                    background: Rectangle {
-                        radius: 12
-                        color: focusChoice.swatch
-                        border.width: focusChoice.chosen ? 2 : 0
-                        border.color: Appearance.text
-                        // Keyboard focus is a ring outside the swatch, on the ground: the
-                        // swatch itself can be the focus color.
-                        FocusRing {
-                            controlRadius: parent.radius
-                            control: focusChoice
+                Row {
+                    spacing: Design.Metrics.space10
+                    Accessible.role: Accessible.Grouping
+                    Accessible.name: qsTr("Focus color")
+                    // The first choice follows the theme (its secondary role). The others use a color of
+                    // the spectrum.
+                    Repeater {
+                        model: 5
+                        T.AbstractButton {
+                            id: swatch
+                            required property int index
+                            readonly property int stop: index - 1
+                            readonly property bool chosen: Appearance.settings.focusStop === stop
+                            // The chosen swatch shows the focus that the shell draws, which keeps its
+                            // contrast. The others show the color that they start from.
+                            readonly property color tone: chosen ? Appearance.focus : stop >= 0 ? Appearance.spectrum[stop] : AppearanceStore.roles.secondary ?? Appearance.accent
+                            objectName: "focusSwatch" + stop
+                            width: stop < 0 ? Math.max(Design.Metrics.targetMin, auto.implicitWidth + 2 * Design.Metrics.space10) : Design.Metrics.targetMin
+                            height: Design.Metrics.targetMin
+                            Accessible.role: Accessible.RadioButton
+                            Accessible.checkable: true
+                            Accessible.checked: chosen
+                            Accessible.name: stop < 0 ? qsTr("Use the color of the theme for focus") : qsTr("Use color %1 for focus").arg(index)
+                            onClicked: AppearanceStore.setValue("focusStop", stop)
+                            background: Rectangle {
+                                radius: swatch.chosen ? Design.Metrics.radiusInner : height / 2
+                                color: swatch.tone
+                                border.width: swatch.chosen ? Design.Metrics.focusWidth : 0
+                                border.color: Design.Theme.text
+                                Design.FocusRing {
+                                    target: swatch
+                                    around: parent.radius
+                                }
+                            }
+                            contentItem: Item {
+                                LookText {
+                                    id: auto
+                                    anchors.centerIn: parent
+                                    visible: swatch.stop < 0
+                                    text: qsTr("Auto", "Short label on a small swatch: the focus color follows the theme")
+                                    size: Design.Metrics.textCaption
+                                    strong: true
+                                    wrapMode: Text.NoWrap
+                                    // The label takes the ink of the two with more contrast on the swatch.
+                                    color: AppearanceStore.contrast(Appearance.text, swatch.tone) >= AppearanceStore.contrast(Appearance.recess, swatch.tone) ? Appearance.text : Appearance.recess
+                                }
+                            }
                         }
-                    }
-                    contentItem: Text {
-                        id: label
-                        text: focusChoice.chosen ? "✓" : focusChoice.stop < 0 ? autoLabel.text : ""
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        font.pixelSize: 10
-                        // The label takes the ink of the two with more contrast on the swatch.
-                        color: AppearanceStore.contrast(Appearance.text, focusChoice.swatch) >= AppearanceStore.contrast(Appearance.recess, focusChoice.swatch) ? Appearance.text : Appearance.recess
                     }
                 }
             }
         }
     }
-    LookCard {
-        Layout.fillWidth: true
-        Layout.preferredWidth: 1
-        Layout.fillHeight: true
-        Layout.minimumHeight: 251
-        Heading {
-            title: qsTr("Material")
-            subtitle: qsTr("Give each surface its own weight.")
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8
-            Repeater {
-                model: [
+
+    Design.SettingSection {
+        text: qsTr("Surface, density and motion")
+        Design.SettingGroup {
+            width: parent.width
+            LookChoice {
+                objectName: "materialRow"
+                text: qsTr("Material")
+                setting: "material"
+                options: [
                     {
-                        id: "glass",
-                        name: qsTr("Glass"),
-                        description: qsTr("Tinted and translucent")
+                        value: "glass",
+                        text: qsTr("Glass")
                     },
                     {
-                        id: "solid",
-                        name: qsTr("Solid"),
-                        description: qsTr("Quiet and opaque")
-                    },
-                    {
-                        id: "light",
-                        name: qsTr("Paper"),
-                        description: qsTr("Light and softly shaded")
+                        value: "solid",
+                        text: qsTr("Solid")
                     }
                 ]
-                Basic.AbstractButton {
-                    id: material
-                    required property var modelData
-                    objectName: "material-" + modelData.id
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    implicitHeight: 101
-                    Accessible.name: modelData.name
-                    onClicked: AppearanceStore.setValue("material", modelData.id)
-                    background: Rectangle {
-                        radius: 7
-                        color: "transparent"
-                        border.color: Appearance.settings.material === material.modelData.id ? Appearance.accent : Appearance.outline
-                        // The state border stays, and keyboard focus is the ring outside it.
-                        FocusRing {
-                            control: material
-                            controlRadius: parent.radius
-                        }
+            }
+            LookToggle {
+                text: qsTr("Glow at the edges")
+                setting: "glow"
+            }
+            LookChoice {
+                text: qsTr("Density")
+                setting: "density"
+                options: [
+                    {
+                        value: "comfortable",
+                        text: qsTr("Comfortable")
+                    },
+                    {
+                        value: "compact",
+                        text: qsTr("Compact")
                     }
-                    contentItem: Item {
-                        Rectangle {
-                            x: 8
-                            y: 8
-                            width: parent.width - 16
-                            height: 45
-                            radius: 3
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop {
-                                    position: 0
-                                    color: Qt.alpha(Appearance.stops[0], .6)
-                                }
-                                GradientStop {
-                                    position: 1
-                                    color: Qt.alpha(Appearance.stops[3], .6)
-                                }
-                            }
-                            Rectangle {
-                                x: 16
-                                y: 9
-                                width: parent.width * .57
-                                height: 27
-                                radius: 3
-                                color: material.modelData.id === "light" ? "#e1e8ee" : Qt.alpha(Appearance.surface, material.modelData.id === "glass" ? .65 : 1)
-                            }
-                            Rectangle {
-                                anchors.right: parent.right
-                                anchors.rightMargin: 9
-                                y: 20
-                                width: 28
-                                height: 19
-                                radius: 3
-                                color: Qt.alpha(Appearance.card, .7)
-                                border.color: Appearance.outline
-                            }
-                        }
-                        LookText {
-                            x: 8
-                            y: 63
-                            text: material.modelData.name
-                            size: 10
-                        }
-                        LookText {
-                            x: 8
-                            y: 79
-                            width: parent.width - 16
-                            text: material.modelData.description
-                            size: 7
-                            muted: true
-                        }
+                ]
+            }
+            LookRange {
+                text: qsTr("Radius of the corners")
+                setting: "radius"
+                minimum: 4
+            }
+            LookRange {
+                objectName: "windowGapRow"
+                visible: root.windowGapAvailable
+                text: qsTr("Gap between windows")
+                setting: "gap"
+                minimum: 0
+                maximum: Math.max(48, Appearance.gap)
+            }
+            LookChoice {
+                text: qsTr("Motion")
+                setting: "motion"
+                options: [
+                    {
+                        value: true,
+                        text: qsTr("Fluid")
+                    },
+                    {
+                        value: false,
+                        text: qsTr("Reduced")
                     }
-                }
+                ]
+            }
+            LookChoice {
+                text: qsTr("Media visualizer")
+                setting: "visualizer"
+                options: [
+                    {
+                        value: "bars",
+                        text: qsTr("Bars")
+                    },
+                    {
+                        value: "ribbon",
+                        text: qsTr("Ribbon")
+                    },
+                    {
+                        value: "halo",
+                        text: qsTr("Halo")
+                    },
+                    {
+                        value: "off",
+                        text: qsTr("Off")
+                    }
+                ]
             }
         }
-        LookToggle {
-            Layout.fillWidth: true
-            setting: "glow"
-            label: qsTr("Edge glow")
-            description: qsTr("A soft halo around focused surfaces.")
-        }
     }
-    LookCard {
-        Layout.fillWidth: true
-        Layout.preferredWidth: 1
-        Layout.fillHeight: true
-        Heading {
-            title: qsTr("Shape & spacing")
-        }
-        LookField {
-            Layout.fillWidth: true
-            setting: "density"
-            label: qsTr("Density")
-            choices: [
-                {
-                    value: "comfortable",
-                    label: qsTr("Comfortable")
-                },
-                {
-                    value: "compact",
-                    label: qsTr("Compact")
-                }
-            ]
-        }
-        LookRange {
-            Layout.fillWidth: true
-            setting: "radius"
-            label: qsTr("Corner radius")
-            minimum: 4
-        }
-        LookRange {
-            Layout.fillWidth: true
-            objectName: "windowGap"
-            visible: root.windowGapAvailable
-            setting: "gap"
-            label: qsTr("Gap between windows")
-            minimum: 0
-            maximum: Math.max(48, Appearance.gap)
-        }
-    }
-    LookCard {
-        Layout.fillWidth: true
-        Layout.preferredWidth: 1
-        Layout.fillHeight: true
-        Heading {
-            title: qsTr("Type & motion")
-        }
-        LookField {
-            Layout.fillWidth: true
-            setting: "uiFont"
-            label: qsTr("Interface font")
-            choices: [
-                {
-                    value: "",
-                    label: qsTr("Phosphor default")
-                }
-            ].concat(AppearanceLibrary.fonts.map(f => ({
-                        value: f,
-                        label: f
-                    })))
-        }
-        LookField {
-            Layout.fillWidth: true
-            setting: "monoFont"
-            label: qsTr("Numbers & time")
-            choices: [
-                {
-                    value: "",
-                    label: qsTr("Phosphor default")
-                }
-            ].concat(AppearanceLibrary.fonts.map(f => ({
-                        value: f,
-                        label: f
-                    })))
-        }
-        LookRange {
-            Layout.fillWidth: true
-            setting: "textScale"
-            label: qsTr("Text size")
-            minimum: 90
-            maximum: 115
-            unit: "%"
-        }
-        LookToggle {
-            Layout.fillWidth: true
-            setting: "motion"
-            label: qsTr("Animations")
-            description: qsTr("Gentle transitions between states.")
-        }
-    }
-    LookCard {
-        Layout.columnSpan: root.columns
-        Layout.fillWidth: true
-        Heading {
-            title: qsTr("Other surfaces")
-            subtitle: qsTr("Keep the same character throughout your desktop.")
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 24
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1
-                spacing: 14
-                LookField {
-                    Layout.fillWidth: true
-                    setting: "visualizer"
-                    label: qsTr("Media visualizer")
-                    choices: [
-                        {
-                            value: "ribbon",
-                            label: qsTr("Ribbon")
-                        },
-                        {
-                            value: "bars",
-                            label: qsTr("Bars")
-                        },
-                        {
-                            value: "halo",
-                            label: qsTr("Halo")
-                        },
-                        {
-                            value: "off",
-                            label: qsTr("Off")
-                        }
-                    ]
-                }
-                LookField {
-                    Layout.fillWidth: true
-                    setting: "notificationGrouping"
-                    label: qsTr("Notification organization")
-                    choices: [
-                        {
-                            value: "app",
-                            label: qsTr("Group by application")
-                        },
-                        {
-                            value: "time",
-                            label: qsTr("Chronological")
-                        }
-                    ]
-                }
-                LookField {
-                    Layout.fillWidth: true
-                    setting: "lockLayout"
-                    label: qsTr("Lock screen layout")
-                    choices: [
-                        {
-                            value: "split",
-                            label: qsTr("Clock beside unlock card")
-                        },
-                        {
-                            value: "centered",
-                            label: qsTr("Centered")
-                        }
-                    ]
-                }
+
+    Design.SettingSection {
+        text: qsTr("Text")
+        Design.SettingGroup {
+            width: parent.width
+            LookField {
+                text: qsTr("Interface font")
+                setting: "uiFont"
+                options: root._fonts
             }
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1
-                spacing: 25
-                LookToggle {
-                    Layout.fillWidth: true
-                    setting: "lockMedia"
-                    label: qsTr("Media on lock screen")
-                    description: qsTr("Show track information while locked.")
-                }
-                LookToggle {
-                    Layout.fillWidth: true
-                    setting: "notificationPreviews"
-                    label: qsTr("Notification previews")
-                    description: qsTr("Show message text and pictures.")
-                }
-                LookToggle {
-                    Layout.fillWidth: true
-                    setting: "lockNotifications"
-                    label: qsTr("Lock screen notification count")
-                    description: qsTr("Keep message content private.")
-                }
+            LookField {
+                text: qsTr("Font of numbers and time")
+                setting: "monoFont"
+                options: root._fonts
+            }
+            LookRange {
+                text: qsTr("Text size")
+                setting: "textScale"
+                minimum: 90
+                maximum: 115
+                unit: "%"
+            }
+        }
+    }
+
+    Design.SettingSection {
+        text: qsTr("Notifications and lock screen")
+        Design.SettingGroup {
+            width: parent.width
+            LookToggle {
+                text: qsTr("Notification previews")
+                setting: "notificationPreviews"
+            }
+            LookChoice {
+                text: qsTr("Order of notifications")
+                setting: "notificationGrouping"
+                options: [
+                    {
+                        value: "app",
+                        text: qsTr("By app")
+                    },
+                    {
+                        value: "time",
+                        text: qsTr("By time")
+                    }
+                ]
+            }
+            LookChoice {
+                text: qsTr("Lock screen layout")
+                setting: "lockLayout"
+                options: [
+                    {
+                        value: "centered",
+                        text: qsTr("Centered")
+                    },
+                    {
+                        value: "split",
+                        text: qsTr("Beside the clock")
+                    }
+                ]
+            }
+            LookToggle {
+                text: qsTr("Media on the lock screen")
+                setting: "lockMedia"
+            }
+            LookToggle {
+                text: qsTr("Notification count on the lock screen")
+                setting: "lockNotifications"
             }
         }
     }

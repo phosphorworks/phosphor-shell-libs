@@ -33,18 +33,16 @@ TestCase {
     function test_theDefaultPaletteIsTheDesign_data() {
         return [
             {
-                tag: "dark",
-                material: "glass"
+                tag: "dark"
             },
             {
-                tag: "light",
-                material: "light"
+                tag: "light"
             }
         ];
     }
     function test_theDefaultPaletteIsTheDesign(data) {
         compare(AppearanceStore.values.palette, "spectrum");
-        verify(AppearanceStore.setValue("material", data.material));
+        verify(AppearanceStore.setValue("colorMode", data.tag));
         const sync = createTemporaryObject(syncComponent, testCase);
         compare(Design.Theme.dark, data.tag === "dark");
         const shell = themeColors();
@@ -54,11 +52,7 @@ TestCase {
         // The opacity of the design (Theme.glassOpacity), which ThemeSync replaces.
         fuzzyCompare(Appearance.surfaceOpacity, 0.93, 0.001);
         compare(Array.from(Appearance.spectrum).map(String), Array.from(Design.Theme.spectrum).map(String));
-        // The glass keeps the surface of the design. The light material is a solid one for the
-        // theme, so only the color counts there.
-        verify(Qt.colorEqual(Qt.alpha(Appearance.glassSurface, 1), Design.Theme.surface));
-        if (Appearance.glass)
-            verify(Qt.colorEqual(Appearance.glassSurface, Design.Theme.shellSurface));
+        verify(Qt.colorEqual(Appearance.glassSurface, Design.Theme.shellSurface));
         compare(Array.from(Appearance.stops).map(String), [Design.Theme.cyan, Design.Theme.blue, Design.Theme.purple, Design.Theme.rose].map(String));
         // The bindings of ThemeSync go first, so that the theme can be the
         // one of the guide.

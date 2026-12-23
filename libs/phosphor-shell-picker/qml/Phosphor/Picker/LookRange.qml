@@ -1,73 +1,42 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import QtQuick.Controls.Basic as Basic
-import QtQuick.Layouts
 import Phosphor.Theme
-import Phosphor.Widgets
+import Phosphor.Design as Design
+import Phosphor.Style as Style
 
-ColumnLayout {
+// A setting with a number. The store gets the value at the end of a drag and at each key.
+Design.SettingRow {
     id: root
-    property string label
     property string setting
     property int minimum: 6
     property int maximum: 30
-    property string unit: " px"
-    spacing: 4
-    RowLayout {
-        Layout.fillWidth: true
-        LookText {
-            text: root.label
-            muted: true
-            size: 10
-            Layout.fillWidth: true
-        }
-        LookText {
-            text: Math.round(slider.value) + root.unit
-            size: 10
-            font.family: Tokens.font_family_mono
-        }
-    }
-    Basic.Slider {
+    property int step: 1
+    property string unit: "px"
+    // A function that gives the text of a value, in place of the number and the unit.
+    property var format: null
+
+    Style.Slider {
         id: slider
         objectName: "lookRangeSlider"
-        Layout.fillWidth: true
-        implicitHeight: 25
+        width: 260
         from: root.minimum
         to: root.maximum
-        stepSize: 1
+        stepSize: root.step
+        snapMode: Style.Slider.SnapAlways
+        suffix: root.unit
+        format: root.format
         value: Appearance.settings[root.setting]
-        Accessible.name: root.label
+        Accessible.name: root.text
+        function commit(): void {
+            const next = Math.round(value);
+            // The move replaced the binding, and the store can refuse the change.
+            value = Qt.binding(() => Appearance.settings[root.setting]);
+            AppearanceStore.setValue(root.setting, next);
+        }
         onMoved: if (!pressed)
-            AppearanceStore.setValue(root.setting, Math.round(value))
+            commit()
         onPressedChanged: if (!pressed)
-            AppearanceStore.setValue(root.setting, Math.round(value))
-        background: Rectangle {
-            x: slider.leftPadding
-            y: (slider.height - height) / 2
-            width: slider.availableWidth
-            height: 4
-            radius: 2
-            color: Appearance.recess
-            Rectangle {
-                width: slider.visualPosition * parent.width
-                height: parent.height
-                radius: 2
-                color: Appearance.accent
-            }
-        }
-        handle: Rectangle {
-            x: slider.leftPadding + slider.visualPosition * (slider.availableWidth - width)
-            y: (slider.height - height) / 2
-            width: 13
-            height: 13
-            radius: 7
-            color: Appearance.text
-            // Keyboard focus: a ring outside the knob, with a gap of the ground.
-            FocusRing {
-                control: slider
-                controlRadius: parent.radius
-            }
-        }
+            commit()
     }
 }

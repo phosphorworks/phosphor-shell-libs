@@ -24,17 +24,12 @@ struct BuiltInPresetSpec
 {
     const char* id;
     const char* name;
-    const char* description;
 };
 
 constexpr std::array<BuiltInPresetSpec, 3> kBuiltInPresets{{
-    {"phosphor", QT_TRANSLATE_NOOP("PhosphorShellPicker::AppearanceLibrary", "Phosphor"),
-     QT_TRANSLATE_NOOP("PhosphorShellPicker::AppearanceLibrary",
-                       "The original spectrum. Glass, light and room to breathe.")},
-    {"paper", QT_TRANSLATE_NOOP("PhosphorShellPicker::AppearanceLibrary", "Paper"),
-     QT_TRANSLATE_NOOP("PhosphorShellPicker::AppearanceLibrary", "A light canvas. Soft edges and a quieter glow.")},
-    {"ember", QT_TRANSLATE_NOOP("PhosphorShellPicker::AppearanceLibrary", "Ember"),
-     QT_TRANSLATE_NOOP("PhosphorShellPicker::AppearanceLibrary", "Honey, clay and rose. A compact, grounded look.")},
+    {"phosphor", QT_TRANSLATE_NOOP("PhosphorShellPicker::AppearanceLibrary", "Phosphor")},
+    {"paper", QT_TRANSLATE_NOOP("PhosphorShellPicker::AppearanceLibrary", "Paper")},
+    {"ember", QT_TRANSLATE_NOOP("PhosphorShellPicker::AppearanceLibrary", "Ember")},
 }};
 
 QVariantMap filterScopedSettings(const QVariantMap& values, bool wallpaper, bool bar)
@@ -43,7 +38,7 @@ QVariantMap filterScopedSettings(const QVariantMap& values, bool wallpaper, bool
         QStringLiteral("palette"),         QStringLiteral("libraryPaletteName"),
         QStringLiteral("libraryPalette"),  QStringLiteral("libraryPaletteFormat"),
         QStringLiteral("material"),        QStringLiteral("followSystemColorScheme"),
-        QStringLiteral("darkMaterial"),    QStringLiteral("density"),
+        QStringLiteral("colorMode"),       QStringLiteral("density"),
         QStringLiteral("radius"),          QStringLiteral("glow"),
         QStringLiteral("uiFont"),          QStringLiteral("monoFont"),
         QStringLiteral("textScale"),       QStringLiteral("focusStop"),
@@ -51,6 +46,7 @@ QVariantMap filterScopedSettings(const QVariantMap& values, bool wallpaper, bool
         QStringLiteral("wallpaperColors"),
     };
     static const QString kWallpapersKey = QStringLiteral("wallpapers");
+    static const QString kPaletteScreenKey = QStringLiteral("paletteScreen");
     static const std::array<QString, 33> kBarKeys{
         QStringLiteral("barLayout"),
         QStringLiteral("barInset"),
@@ -99,6 +95,7 @@ QVariantMap filterScopedSettings(const QVariantMap& values, bool wallpaper, bool
     }
     if (wallpaper) {
         copyIfPresent(kWallpapersKey);
+        copyIfPresent(kPaletteScreenKey);
     }
     if (bar) {
         for (const auto& key : kBarKeys) {
@@ -152,7 +149,8 @@ const std::array<QVariantMap, 3>& builtInScopedSettings()
             auto settings = PhosphorTheme::AppearanceStore::defaults();
             if (i == 1) {
                 settings[QStringLiteral("palette")] = QStringLiteral("wallpaper");
-                settings[QStringLiteral("material")] = QStringLiteral("light");
+                settings[QStringLiteral("colorMode")] = QStringLiteral("light");
+                settings[QStringLiteral("material")] = QStringLiteral("solid");
                 settings[QStringLiteral("radius")] = 24;
                 settings[QStringLiteral("glow")] = false;
             } else if (i == 2) {
@@ -182,7 +180,6 @@ QVariantMap makeBuiltInPresetMap(std::size_t index)
     return QVariantMap{
         {Id, QString::fromLatin1(spec.id)},
         {RecipeName, AppearanceLibrary::tr(spec.name)},
-        {QStringLiteral("description"), AppearanceLibrary::tr(spec.description)},
         {Settings, builtInScopedSettings()[index]},
         {QStringLiteral("builtIn"), true},
     };
@@ -486,6 +483,10 @@ bool AppearanceLibrary::previewPreset(const QString& id, bool wallpaper, bool ba
                 "A wallpaper in this preset cannot be opened. Preview it without wallpapers or add the image first."));
     }
     auto next = m_store->values();
+    // A look of an earlier version does not name the screen of its palette, and
+    // the screen of the look before it can have no wallpaper here.
+    if (settings.contains(QStringLiteral("wallpapers")))
+        next[QStringLiteral("paletteScreen")] = QString();
     for (auto it = settings.cbegin(); it != settings.cend(); ++it)
         next[it.key()] = it.value();
     if (!m_store->setValues(next))
@@ -514,7 +515,6 @@ bool AppearanceLibrary::exportPreset(const QString& id, const QUrl& url)
         return fail(tr("Choose a saved look and a local destination."));
     selected.remove(Id);
     selected.remove(QStringLiteral("builtIn"));
-    selected.remove(QStringLiteral("description"));
     selected[QStringLiteral("kind")] = QStringLiteral("phosphor-appearance");
     selected[QStringLiteral("version")] = 1;
     if (!saveJson(url.toLocalFile(), QJsonObject::fromVariantMap(selected)))

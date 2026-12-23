@@ -3,10 +3,10 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic as Basic
-import QtQuick.Layouts
 import QtQuick.Dialogs
 import Phosphor.Theme
 import Phosphor.Design as Design
+import Phosphor.Style as Style
 import Phosphor.Widgets
 
 FocusScope {
@@ -14,42 +14,52 @@ FocusScope {
     required property var controller
     property var availableWidgets: []
     property Component decoration: null
+    // The color mode of the shell, for the Style page (see AppearanceStyle.colorMode).
+    property var colorMode: null
+    // The bar with its widgets, for the Bar page (see AppearanceBar.barPreview).
+    property Component barPreview: null
     // The picture that the shell draws while the user chose no wallpaper, for the previews.
     property Component fallbackWallpaper: null
     // The host keeps the setting "gap" and the gap between windows of the compositor the same.
     property bool windowGapAvailable: false
     readonly property bool compact: width < 980
-    readonly property int sidebarWidth: compact ? 72 : 178
+    readonly property real sidebarWidth: compact ? 64 : 188
     readonly property var pages: [
         {
             id: "wallpaper",
-            title: qsTr("Wallpaper"),
-            description: qsTr("A different view. The same place to work."),
-            icon: "preferences-desktop-wallpaper"
+            text: qsTr("Wallpaper"),
+            description: qsTr("The picture of each screen."),
+            icon: "image"
         },
         {
             id: "style",
-            title: qsTr("Style"),
-            description: qsTr("Give your shell a character of its own."),
-            icon: "preferences-desktop-theme"
+            text: qsTr("Style"),
+            description: qsTr("Color mode, surface material, density and motion."),
+            icon: "tune"
         },
         {
             id: "palettes",
-            title: qsTr("Palettes"),
-            description: qsTr("Browse colors for your shell."),
-            icon: "color-palette"
+            text: qsTr("Palettes"),
+            description: qsTr("Browse included and saved color palettes."),
+            icon: "palette"
         },
         {
             id: "bar",
-            title: qsTr("Bar"),
-            description: qsTr("The things you reach for, right where you want them."),
-            icon: "view-split-left-right"
+            text: qsTr("Bar"),
+            description: qsTr("Widgets and position of the bar."),
+            icon: "bar"
+        },
+        {
+            id: "dock",
+            text: qsTr("Dock and apps"),
+            description: qsTr("The dock, and the apps in the bar and in the dock."),
+            icon: "more"
         },
         {
             id: "presets",
-            title: qsTr("Presets"),
-            description: qsTr("A starting point for your own expression."),
-            icon: "folder"
+            text: qsTr("Presets"),
+            description: qsTr("Apply or save complete shell look presets."),
+            icon: "layers"
         }
     ]
     readonly property var page: pages.find(p => p.id === controller.page) || pages[0]
@@ -126,220 +136,90 @@ FocusScope {
     MouseArea {
         anchors.fill: parent
     }
-    Rectangle {
-        x: 1
-        y: 1
-        width: root.sidebarWidth - 1
-        height: parent.height - 2
-        radius: Appearance.radius
-        color: Qt.alpha(Appearance.recess, .45)
+    Item {
+        id: sidebar
+        width: root.sidebarWidth
+        height: parent.height
+        // The ground has round corners at the left only.
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: Design.Metrics.lineWidth
+            anchors.rightMargin: 0
+            topLeftRadius: Appearance.radius - Design.Metrics.lineWidth
+            bottomLeftRadius: topLeftRadius
+            color: Design.Theme.sidebar
+        }
         Rectangle {
             anchors.right: parent.right
-            width: parent.radius
+            width: Design.Metrics.lineWidth
             height: parent.height
-            color: parent.color
+            color: Design.Theme.line
         }
-    }
-    Rectangle {
-        x: root.sidebarWidth
-        width: 1
-        height: parent.height
-        color: Appearance.outline
-    }
-    Rectangle {
-        x: root.sidebarWidth + 1
-        y: 1
-        width: parent.width - root.sidebarWidth - 13
-        height: 2
-        gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop {
-                position: 0
-                color: Appearance.spectrum[0]
-            }
-            GradientStop {
-                position: .34
-                color: Appearance.spectrum[1]
-            }
-            GradientStop {
-                position: .68
-                color: Appearance.spectrum[2]
-            }
-            GradientStop {
-                position: 1
-                color: Appearance.spectrum[3]
-            }
-        }
-    }
-    Row {
-        x: root.compact ? (root.sidebarWidth - 42) / 2 : 18
-        y: 29
-        spacing: 6
-        PhosphorMark {
-            width: 42
-            height: 42
-        }
-        Column {
+        LookText {
+            id: heading
+            x: Design.Metrics.space20
+            y: Design.Metrics.space20
             visible: !root.compact
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 5
-            LookText {
-                text: "PHOSPHOR"
-                kicker: true
-                color: Appearance.text
-                font.pixelSize: 9
-                font.weight: Font.DemiBold
-            }
-            LookText {
-                text: qsTr("Make it yours.")
-                muted: true
-                size: 9
-            }
+            text: qsTr("Appearance")
+            size: Design.Metrics.textHeading
+            strong: true
         }
-    }
-    Column {
-        x: 12
-        y: 103
-        width: root.sidebarWidth - 27
-        spacing: 7
-        Repeater {
+        Design.NavList {
+            id: nav
+            objectName: "appearanceNav"
+            x: Design.Metrics.space10
+            y: root.compact ? Design.Metrics.space20 : heading.y + heading.height + Design.Metrics.space12
+            width: parent.width - 2 * Design.Metrics.space10
+            compact: root.compact
             model: root.pages
-            Basic.AbstractButton {
-                id: nav
-                required property var modelData
-                objectName: "appearance-nav-" + modelData.id
-                width: parent.width
-                height: 44
-                Accessible.name: modelData.title
-                Accessible.selected: root.controller.page === modelData.id
-                onClicked: root.controller.page = modelData.id
-                background: Rectangle {
-                    radius: 11
-                    color: root.controller.page === nav.modelData.id ? Qt.alpha(Appearance.accent, .17) : nav.hovered ? Qt.alpha(Appearance.card, .3) : "transparent"
-                    FocusRing {
-                        control: nav
-                        controlRadius: parent.radius
-                    }
-                    Rectangle {
-                        x: 0
-                        y: 13
-                        width: 2
-                        height: 18
-                        radius: 1
-                        visible: root.controller.page === nav.modelData.id
-                        color: Appearance.accent
-                    }
-                }
-                contentItem: RowLayout {
-                    spacing: 12
-                    ShellIcon {
-                        Layout.leftMargin: 12
-                        implicitWidth: 17
-                        implicitHeight: 17
-                        source: nav.modelData.icon
-                        color: root.controller.page === nav.modelData.id ? Appearance.accent : Appearance.muted
-                    }
-                    LookText {
-                        visible: !root.compact
-                        text: nav.modelData.title
-                        size: 11
-                        muted: root.controller.page !== nav.modelData.id
-                        Layout.fillWidth: true
-                    }
-                }
-            }
+            current: root.page.id
+            onPicked: id => root.controller.page = id
         }
     }
-    Column {
-        x: 26
-        visible: !root.compact
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 26
-        spacing: 17
-        Item {
-            width: 73
-            height: 48
-            Rectangle {
-                x: 0
-                y: 1
-                width: 37
-                height: 45
-                rotation: -4
-                radius: 3
-                color: Qt.alpha(Appearance.stops[0], .13)
-                border.color: Appearance.stops[0]
-            }
-            Rectangle {
-                x: 44
-                y: 0
-                width: 27
-                height: 20
-                rotation: -4
-                radius: 3
-                color: Qt.alpha(Appearance.stops[2], .13)
-                border.color: Appearance.stops[2]
-            }
-            Rectangle {
-                x: 44
-                y: 26
-                width: 27
-                height: 20
-                rotation: -4
-                radius: 3
-                color: Qt.alpha(Appearance.stops[3], .13)
-                border.color: Appearance.stops[3]
-            }
+    Item {
+        id: header
+        x: root.sidebarWidth + Design.Metrics.pageMargin
+        y: Design.Metrics.space20
+        width: parent.width - root.sidebarWidth - 2 * Design.Metrics.pageMargin
+        height: title.height + Design.Metrics.space4 + description.height
+        LookText {
+            id: title
+            objectName: "appearanceTitle"
+            width: actions.x - Design.Metrics.gap
+            text: root.page.text
+            size: Design.Metrics.textTitle
+            strong: true
+            Accessible.role: Accessible.Heading
         }
         LookText {
-            text: qsTr("Same Phosphor.\nYour expression.")
-            size: 11
+            id: description
+            anchors.top: title.bottom
+            anchors.topMargin: Design.Metrics.space4
+            width: title.width
+            text: root.page.description
             muted: true
-            lineHeight: 1.8
         }
-        LookText {
-            text: qsTr("PREVIEW IT. MAKE IT YOURS.")
-            kicker: true
-            font.pixelSize: 6
-            font.letterSpacing: .8
-        }
-    }
-    RowLayout {
-        x: root.sidebarWidth + 28
-        y: 21
-        width: parent.width - root.sidebarWidth - 56
-        height: 57
-        spacing: 16
-        ColumnLayout {
-            spacing: 4
-            LookText {
-                text: root.page.title
-                size: 25
-                font.weight: Font.Medium
+        Row {
+            id: actions
+            anchors.right: parent.right
+            spacing: Design.Metrics.space8
+            Design.PushButton {
+                visible: root.page.id === "presets"
+                text: qsTr("Import preset")
+                enabled: !AppearanceLibrary.busy
+                onClicked: importDialog.open()
             }
-            LookText {
-                text: root.page.description
-                muted: true
-                size: 11
+            Design.PushButton {
+                visible: root.page.id === "presets"
+                highlighted: true
+                text: qsTr("Save current look")
+                onClicked: dialogs.show("save", {})
             }
-        }
-        Item {
-            Layout.fillWidth: true
-        }
-        ShellButton {
-            visible: root.controller.page === "wallpaper" || root.controller.page === "presets"
-            text: root.controller.page === "wallpaper" ? qsTr("Add images") : qsTr("Import preset")
-            iconName: root.controller.page === "wallpaper" ? "list-add" : "document-import"
-            outlined: true
-            flat: true
-            implicitHeight: 37
-            enabled: !AppearanceLibrary.busy
-            onClicked: root.controller.page === "wallpaper" ? imagesDialog.open() : importDialog.open()
-        }
-        ShellButton {
-            iconName: "window-close"
-            label: qsTr("Close Appearance")
-            flat: true
-            onClicked: root.controller.hide()
+            Design.IconButton {
+                iconName: "close"
+                text: qsTr("Close Appearance")
+                onClicked: root.controller.hide()
+            }
         }
     }
     Flickable {
@@ -347,17 +227,15 @@ FocusScope {
         // The clip reaches past the page by the room of a focus ring, so the
         // ring of a tile at the edge of a page shows whole.
         readonly property real ringRoom: Design.Metrics.focusOffset
-        x: root.sidebarWidth + 28 - ringRoom
-        y: 93 - ringRoom
-        width: parent.width - root.sidebarWidth - 56 + 2 * ringRoom
-        height: parent.height - 161 - (noticeLine.visible ? noticeLine.height + 8 : 0) + 2 * ringRoom
+        x: header.x - ringRoom
+        y: header.y + header.height + Design.Metrics.space16 - ringRoom
+        width: header.width + 2 * ringRoom
+        height: (messages.visible ? messages.y - Design.Metrics.space8 : footer.visible ? footer.y : parent.height - Design.Metrics.lineWidth) - y
         contentWidth: width
-        contentHeight: pageLoader.height + 24 + 2 * ringRoom
+        contentHeight: pageLoader.height + Design.Metrics.pageMargin + 2 * ringRoom
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        Basic.ScrollBar.vertical: Basic.ScrollBar {
-            width: 5
-        }
+        Basic.ScrollBar.vertical: Style.ScrollBar {}
         onContentYChanged: if (!root.restoringScroll) {
             const positions = Object.assign({}, root.controller.scrollPositions);
             positions[root.controller.page] = contentY;
@@ -367,9 +245,11 @@ FocusScope {
             id: pageLoader
             x: viewport.ringRoom
             y: viewport.ringRoom
-            width: viewport.width - 2 * viewport.ringRoom
+            // A column of settings does not grow past the width of a settings page. The pictures and
+            // the cards use all of the width.
+            width: Math.min(viewport.width - 2 * viewport.ringRoom, ["style", "bar", "dock"].includes(root.page.id) ? Design.Metrics.pageWidth : Infinity)
             height: item ? item.implicitHeight : 0
-            sourceComponent: root.controller.page === "style" ? stylePage : root.controller.page === "palettes" ? palettesPage : root.controller.page === "bar" ? barPage : root.controller.page === "presets" ? presetsPage : wallpaperPage
+            sourceComponent: root.controller.page === "style" ? stylePage : root.controller.page === "palettes" ? palettesPage : root.controller.page === "bar" ? barPage : root.controller.page === "dock" ? dockPage : root.controller.page === "presets" ? presetsPage : wallpaperPage
             onLoaded: root.restoreScroll()
         }
     }
@@ -378,12 +258,14 @@ FocusScope {
         AppearanceWallpaper {
             controller: root.controller
             fallbackWallpaper: root.fallbackWallpaper
+            onImagesRequested: imagesDialog.open()
         }
     }
     Component {
         id: stylePage
         AppearanceStyle {
             controller: root.controller
+            colorMode: root.colorMode
             windowGapAvailable: root.windowGapAvailable
         }
     }
@@ -396,8 +278,12 @@ FocusScope {
         AppearanceBar {
             controller: root.controller
             availableWidgets: root.availableWidgets
-            fallbackWallpaper: root.fallbackWallpaper
+            barPreview: root.barPreview
         }
+    }
+    Component {
+        id: dockPage
+        AppearanceDock {}
     }
     Component {
         id: presetsPage
@@ -410,80 +296,98 @@ FocusScope {
             }
         }
     }
-    // A notice of the load has its own line above the footer, in full: it
-    // names the settings or looks and the copy of the file.
-    LookText {
-        id: noticeLine
-        x: root.sidebarWidth + 28
-        y: parent.height - 76 - height
-        width: parent.width - root.sidebarWidth - 56
-        visible: text !== ""
-        text: [AppearanceStore.notice, AppearanceLibrary.notice].filter(line => line !== "").join(" ")
-        size: 9
-        muted: true
-        // A path of a copy has no spaces: it breaks anywhere.
-        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+    // An error, and a notice of the load in full: it names the settings or looks and the copy of the
+    // file. They show also when no preview is open.
+    Column {
+        id: messages
+        x: header.x
+        y: (footer.visible ? footer.y : parent.height - Design.Metrics.space8) - height - Design.Metrics.space8
+        width: header.width
+        spacing: Design.Metrics.space4
+        visible: errorLine.text !== "" || noticeLine.text !== ""
+        LookText {
+            id: errorLine
+            objectName: "appearanceError"
+            width: parent.width
+            visible: text !== ""
+            text: AppearanceLibrary.error || AppearanceStore.error
+            color: Design.Theme.danger
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+            Accessible.role: Accessible.AlertMessage
+        }
+        LookText {
+            id: noticeLine
+            width: parent.width
+            visible: text !== ""
+            text: [AppearanceStore.notice, AppearanceLibrary.notice].filter(line => line !== "").join(" ")
+            size: Design.Metrics.textLabel
+            muted: true
+            // A path of a copy has no spaces: it breaks anywhere.
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+        }
     }
-    Rectangle {
-        x: root.sidebarWidth + 1
-        y: parent.height - 68
-        width: parent.width - root.sidebarWidth - 1
-        height: 1
-        color: Appearance.outline
-    }
-    RowLayout {
-        x: root.sidebarWidth + 28
-        y: parent.height - 56
-        width: parent.width - root.sidebarWidth - 56
-        height: 44
-        spacing: 10
+    // The footer shows only while there is something to apply, to go back from or to stop.
+    FocusScope {
+        id: footer
+        objectName: "appearanceFooter"
+        x: root.sidebarWidth
+        anchors.bottom: parent.bottom
+        width: parent.width - x
+        height: Design.Metrics.controlHeight + 2 * Design.Metrics.space12
+        visible: AppearanceStore.dirty || AppearanceLibrary.busy
+        // An item that is not visible keeps its focus in the window. The preview can also end from
+        // the desktop or at the end of an import.
+        onVisibleChanged: if (!visible && focus)
+            nav.focus = true
+        // The buttons go with the preview, so the keyboard focus goes to the pages first.
+        function leave(): void {
+            nav.forceActiveFocus(Qt.OtherFocusReason);
+        }
         Rectangle {
-            implicitWidth: 7
-            implicitHeight: 7
-            radius: 4
-            color: AppearanceStore.dirty ? Appearance.warning : Appearance.stops[0]
+            width: parent.width
+            height: Design.Metrics.lineWidth
+            color: Design.Theme.line
         }
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 4
-            LookText {
-                text: AppearanceLibrary.busy ? qsTr("Preparing your image…") : AppearanceStore.dirty ? qsTr("Previewing changes") : qsTr("Your current look")
-                size: 11
+        LookText {
+            anchors.left: parent.left
+            anchors.leftMargin: Design.Metrics.pageMargin
+            anchors.right: footerActions.left
+            anchors.rightMargin: Design.Metrics.gap
+            anchors.verticalCenter: parent.verticalCenter
+            text: AppearanceLibrary.busy ? qsTr("Reading your image") : qsTr("Previewing unsaved changes")
+            muted: true
+            wrapMode: Text.NoWrap
+            elide: Text.ElideRight
+        }
+        Row {
+            id: footerActions
+            anchors.right: parent.right
+            anchors.rightMargin: Design.Metrics.pageMargin
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Design.Metrics.space8
+            Design.PushButton {
+                flat: true
+                text: qsTr("View desktop")
+                onClicked: root.controller.desktopPreview = true
             }
-            LookText {
-                Layout.fillWidth: true
-                text: AppearanceLibrary.error || AppearanceStore.error || (AppearanceStore.dirty ? qsTr("Apply when it feels right.") : qsTr("Changes preview here before you apply them."))
-                size: 9
-                muted: true
-                maximumLineCount: 2
-                elide: Text.ElideRight
+            Design.PushButton {
+                flat: true
+                text: qsTr("Revert")
+                onClicked: {
+                    footer.leave();
+                    AppearanceLibrary.cancel();
+                    AppearanceStore.revertPreview();
+                }
             }
-        }
-        ShellButton {
-            text: root.compact ? "" : qsTr("View desktop")
-            label: qsTr("View desktop")
-            iconName: "view-split-left-right"
-            flat: true
-            labelSize: 10
-            onClicked: root.controller.desktopPreview = true
-        }
-        ShellButton {
-            text: qsTr("Revert")
-            outlined: true
-            flat: true
-            implicitHeight: 37
-            enabled: AppearanceStore.dirty || AppearanceLibrary.busy
-            onClicked: {
-                AppearanceLibrary.cancel();
-                AppearanceStore.revertPreview();
+            Design.PushButton {
+                highlighted: true
+                text: qsTr("Apply")
+                enabled: AppearanceStore.dirty && !AppearanceLibrary.busy
+                onClicked: {
+                    footer.leave();
+                    root.controller.apply();
+                }
             }
-        }
-        ShellButton {
-            text: qsTr("Apply changes")
-            highlighted: true
-            implicitHeight: 37
-            enabled: AppearanceStore.dirty && !AppearanceLibrary.busy
-            onClicked: root.controller.apply()
         }
     }
     AppearanceDialogs {
@@ -504,8 +408,8 @@ FocusScope {
         id: importDialog
         options: FileDialog.DontUseNativeDialog
         popupType: Basic.Popup.Item
-        title: qsTr("Import a Phosphor preset")
-        nameFilters: [qsTr("Phosphor presets (*.json)")]
+        title: qsTr("Import a preset")
+        nameFilters: [qsTr("Presets (*.json)")]
         onAccepted: if (AppearanceLibrary.inspectImport(selectedFile))
             dialogs.show("import", AppearanceLibrary.imported)
     }
@@ -513,10 +417,10 @@ FocusScope {
         id: exportDialog
         options: FileDialog.DontUseNativeDialog
         popupType: Basic.Popup.Item
-        title: qsTr("Export a Phosphor preset")
+        title: qsTr("Export a preset")
         fileMode: FileDialog.SaveFile
         defaultSuffix: "json"
-        nameFilters: [qsTr("Phosphor presets (*.json)")]
+        nameFilters: [qsTr("Presets (*.json)")]
         onAccepted: AppearanceLibrary.exportPreset(root.exportId, selectedFile)
     }
 }

@@ -62,7 +62,7 @@ set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-libs_FILE "phosphor-libs-c72d990d3e95f6e064
 set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-libs_SHA256 "0da5d0f865a278e9b21747c56055c2a3b84038facd70a23757dd5b40ce262cc8")
 
 # The phosphor-components commit (LGPL-2.1-or-later,
-# phosphorworks/phosphor-components) providing Phosphor.Design for the
+# phosphorworks/phosphor-components) providing Phosphor.Design and Phosphor.Style for the
 # phosphor-shell-* QML surfaces. Its phosphor-libs pin matches the one above.
 set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_VERSION "257cdd081cebcec74b9bde5551b87e1194913526")
 set(PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_URL "${PHOSPHOR_FORGE}/phosphor-components/archive/257cdd081cebcec74b9bde5551b87e1194913526.tar.gz")
@@ -262,18 +262,33 @@ endmacro()
 option(PHOSPHOR_COMPONENTS_INSTALLED
     "Link an installed phosphor-components, built from the pinned commit, instead of building the pinned tree" OFF)
 
+# Adds the modules of the phosphor-components tree in <root> that no parent has
+# added yet, each as a STATIC module only.
+macro(_phosphor_shell_libs_add_component_modules root)
+    set(PHOSPHOR_COMPONENTS_QML_INSTALL OFF)
+    if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
+        add_subdirectory("${root}/libs/phosphor-design" "${CMAKE_BINARY_DIR}/_deps/phosphor-design-build")
+    endif()
+    if(NOT TARGET PhosphorStyle::PhosphorStyleQml)
+        add_subdirectory("${root}/libs/phosphor-style" "${CMAKE_BINARY_DIR}/_deps/phosphor-style-build")
+    endif()
+endmacro()
+
 # phosphor_shell_libs_add_phosphor_components()
 #
 # Makes Phosphor.Design (PhosphorDesign::PhosphorDesignQml and
-# PhosphorDesignQmlplugin) available to the phosphor-shell-* QML surfaces.
-# Reuses an existing target when a parent app or the workspace superbuild has
-# already added phosphor-components. Only libs/phosphor-design is added in-tree
-# so phosphor-shell-libs pulls only Phosphor.Design from phosphor-components.
+# PhosphorDesignQmlplugin) and Phosphor.Style (PhosphorStyle::PhosphorStyleQml
+# and PhosphorStyleQmlplugin) available to the phosphor-shell-* QML surfaces.
+# Reuses each target that a parent app or the workspace superbuild has already
+# added from phosphor-components. Only libs/phosphor-design and
+# libs/phosphor-style are added in-tree, so phosphor-shell-libs pulls no other
+# module of phosphor-components.
 macro(phosphor_shell_libs_add_phosphor_components)
-    if(TARGET PhosphorDesign::PhosphorDesignQml)
+    if(TARGET PhosphorDesign::PhosphorDesignQml AND TARGET PhosphorStyle::PhosphorStyleQml)
         # A parent app or the workspace superbuild already added phosphor-components.
     elseif(PHOSPHOR_COMPONENTS_INSTALLED)
         find_package(PhosphorDesign CONFIG REQUIRED)
+        find_package(PhosphorStyle CONFIG REQUIRED)
         message(STATUS "phosphor-shell-libs: links the installed phosphor-components in ${PhosphorDesign_DIR}")
     elseif(PHOSPHOR_DEPS_ARCHIVES)
         set(_psl_pc_archive "${PHOSPHOR_DEPS_ARCHIVES}/${PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_FILE}")
@@ -292,8 +307,7 @@ macro(phosphor_shell_libs_add_phosphor_components)
         set(_psl_pc_dest "${_psl_pc_root}/phosphor-components-${PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_VERSION}")
         _phosphor_shell_libs_extract("${_psl_pc_archive}" "${_psl_pc_dest}"
             "${_psl_pc_root}/.phosphor-components-${PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_VERSION}-${_psl_pc_have}")
-        set(PHOSPHOR_COMPONENTS_QML_INSTALL OFF)
-        add_subdirectory("${_psl_pc_dest}/libs/phosphor-design" "${CMAKE_BINARY_DIR}/_deps/phosphor-design-build")
+        _phosphor_shell_libs_add_component_modules("${_psl_pc_dest}")
     else()
         set(PHOSPHOR_COMPONENTS_GIT_REF "" CACHE STRING
             "Build phosphor-components from this git branch, tag or commit instead of the pinned archive. Empty: the pin")
@@ -309,11 +323,11 @@ macro(phosphor_shell_libs_add_phosphor_components)
                           URL_HASH SHA256=${PHOSPHOR_SHELL_LIBS_DEP_phosphor-components_SHA256}
                           DOWNLOAD_ONLY YES)
         endif()
-        set(PHOSPHOR_COMPONENTS_QML_INSTALL OFF)
-        add_subdirectory("${phosphor-components_SOURCE_DIR}/libs/phosphor-design"
-                         "${CMAKE_BINARY_DIR}/_deps/phosphor-design-build")
+        _phosphor_shell_libs_add_component_modules("${phosphor-components_SOURCE_DIR}")
     endif()
-    if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
-        message(FATAL_ERROR "phosphor-components defines no PhosphorDesign::PhosphorDesignQml")
-    endif()
+    foreach(_psl_pc_target PhosphorDesign::PhosphorDesignQml PhosphorStyle::PhosphorStyleQml)
+        if(NOT TARGET ${_psl_pc_target})
+            message(FATAL_ERROR "phosphor-components defines no ${_psl_pc_target}")
+        endif()
+    endforeach()
 endmacro()

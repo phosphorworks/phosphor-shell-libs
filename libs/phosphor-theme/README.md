@@ -73,7 +73,7 @@ palette can hold `MaxPaletteTokens` tokens at most.
 ## The role map
 
 `AppearanceStore.roles` is the one source of the shell colors. It is a map from a role name to a color, in the mode
-of the current material (dark or light). `ShellPalette::roles()` makes it from the settings. A host gives the same
+of the setting `colorMode` (dark or light). `ShellPalette::roles()` makes it from the settings. A host gives the same
 map to `Theme.palette` of Phosphor.Design, and the `Theme` and `Appearance` singletons of this module read it.
 
 | Group | Roles |

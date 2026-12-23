@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import Phosphor.Theme
+import Phosphor.Design as Design
 import Phosphor.Widgets
 
 Basic.Popup {
@@ -16,7 +17,7 @@ Basic.Popup {
     property bool saveCopy: false
     modal: true
     focus: true
-    padding: 26
+    padding: Design.Metrics.pageMargin
     width: Math.min(460, parent.width - 40)
     x: (parent.width - width) / 2
     y: Math.max(20, (parent.height - height) / 2)
@@ -62,60 +63,44 @@ Basic.Popup {
         Keys.onEscapePressed: root.dismiss()
         LookText {
             Layout.fillWidth: true
-            size: 21
-            text: root.mode === "close" ? qsTr("Keep this look?") : root.mode === "delete" ? qsTr("Delete %1?").arg(root.preset.name) : root.mode === "save" ? qsTr("Save your look") : root.mode === "import" ? qsTr("Import a look") : qsTr("Preview %1").arg(root.preset.name)
+            size: Design.Metrics.textHeading
+            strong: true
+            text: root.mode === "close" ? qsTr("Apply your changes?") : root.mode === "delete" ? qsTr("Delete %1?").arg(root.preset.name) : root.mode === "save" ? qsTr("Save current look") : root.mode === "import" ? qsTr("Import a look") : qsTr("Apply %1").arg(root.preset.name)
+            Accessible.role: Accessible.Heading
         }
         LookText {
             Layout.fillWidth: true
             muted: true
-            size: 11
-            lineHeight: 1.5
-            text: root.mode === "close" ? qsTr("Your changes are still a preview. Apply them or return to your saved look.") : root.mode === "delete" ? qsTr("This removes the saved preset. Your current appearance stays as it is.") : root.mode === "save" ? qsTr("Keep these colors, material and spacing for another day.") : qsTr("Style is included. Choose whether to bring wallpapers and the bar layout too. Apply when it feels right.")
+            visible: text !== ""
+            text: root.mode === "close" ? qsTr("The desktop shows a preview that is not saved.") : root.mode === "delete" ? qsTr("The look of the desktop stays as it is.") : ""
         }
-        Basic.TextField {
+        Design.InputField {
             id: name
             Layout.fillWidth: true
             visible: root.mode === "save" || root.mode === "import"
-            implicitHeight: 38
-            padding: 11
             maximumLength: 60
-            color: Appearance.text
-            placeholderTextColor: Appearance.muted
-            placeholderText: qsTr("Name your look")
+            placeholderText: qsTr("Name")
             Accessible.name: qsTr("Preset name")
-            font.family: Tokens.font_family_ui
-            font.pixelSize: Math.round((12) * Appearance.textScale)
             selectByMouse: true
-            background: Rectangle {
-                radius: 7
-                color: Appearance.recess
-                border.color: name.activeFocus ? Appearance.focus : Appearance.outline
-            }
         }
-        ColumnLayout {
+        Column {
             Layout.fillWidth: true
-            spacing: 18
             visible: root.mode === "save" || root.mode === "preset" || root.mode === "import"
             LookToggle {
-                Layout.fillWidth: true
-                label: qsTr("Include wallpapers")
-                description: qsTr("Images and placement for each display.")
+                text: qsTr("Include wallpapers")
                 enabled: root.mode === "save" || !!root.preset.settings?.wallpapers
                 checked: root.includeWallpaper
                 onToggled: checked => root.includeWallpaper = checked
             }
             LookToggle {
-                Layout.fillWidth: true
-                label: qsTr("Include bar layout")
-                description: qsTr("Widget positions, screen edge and inset.")
+                text: qsTr("Include the bar and the dock")
                 enabled: root.mode === "save" || !!root.preset.settings?.barLayout
                 checked: root.includeBar
                 onToggled: checked => root.includeBar = checked
             }
             LookToggle {
-                Layout.fillWidth: true
                 visible: root.mode === "import"
-                label: qsTr("Save a copy to my presets")
+                text: qsTr("Save a copy to my presets")
                 checked: root.saveCopy
                 onToggled: checked => root.saveCopy = checked
             }
@@ -124,13 +109,12 @@ Basic.Popup {
             Layout.fillWidth: true
             visible: !!text
             text: AppearanceLibrary.error || AppearanceStore.error
-            size: 10
-            color: Appearance.danger
+            color: Design.Theme.danger
         }
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
-            ShellButton {
+            Design.PushButton {
                 id: cancel
                 text: root.mode === "close" ? qsTr("Keep editing") : qsTr("Cancel")
                 flat: true
@@ -139,7 +123,7 @@ Basic.Popup {
             Item {
                 Layout.fillWidth: true
             }
-            ShellButton {
+            Design.PushButton {
                 visible: root.mode === "close"
                 text: qsTr("Discard")
                 onClicked: {
@@ -147,10 +131,9 @@ Basic.Popup {
                     root.close();
                 }
             }
-            ShellButton {
+            Design.PushButton {
                 highlighted: true
-                implicitHeight: 36
-                text: root.mode === "close" ? qsTr("Apply & close") : root.mode === "delete" ? qsTr("Delete preset") : root.mode === "save" ? qsTr("Save preset") : qsTr("Preview look")
+                text: root.mode === "close" ? qsTr("Apply") : root.mode === "delete" ? qsTr("Delete") : root.mode === "save" ? qsTr("Save") : qsTr("Apply")
                 enabled: !AppearanceLibrary.busy && ((root.mode !== "save" && (root.mode !== "import" || !root.saveCopy)) || name.text.trim().length > 0)
                 onClicked: {
                     let success = false;
