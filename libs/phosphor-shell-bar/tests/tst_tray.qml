@@ -44,6 +44,20 @@ Item {
         id: trayWidgetComponent
         Tray {}
     }
+    Component {
+        id: foldedHostComponent
+        BarHost {
+            rightGroups: [["tray"]]
+            _barRegistry: QtObject {
+                property string openPanelId: ""
+                property real openPanelAnchorX: -1
+                property string openPanelScreen: ""
+                function createWidgetFor(id: string, parent: Item): Item {
+                    return trayRegistry.createWidgetFor(id, parent);
+                }
+            }
+        }
+    }
     QtObject {
         id: trayRegistry
         function createWidgetFor(id, parent) {
@@ -243,6 +257,23 @@ Item {
             panel.visible = false;
             mouseClick(button);
             compare(widget.openReason, Qt.OtherFocusReason);
+        }
+
+        // The More chip hides the tray, and a row of its menu opens the panel.
+        function test_theOverflowMenuGivesThePanelItsReason() {
+            const host = createTemporaryObject(foldedHostComponent, root);
+            const widget = host._cellFor("tray").widget;
+            for (const pointer of [false, true]) {
+                host._activateHidden("tray", pointer);
+                const panel = createTemporaryObject(panelComponent, root, {
+                    sourceWidget: widget
+                });
+                const app = control(panel, "trayApp-" + panel.overflowItems[0].preferenceKey);
+                tryCompare(app, "activeFocus", true, busTimeout);
+                compare(app.visualFocus, !pointer, "pointer: " + pointer);
+                panel.destroy();
+                wait(0);
+            }
         }
 
         // A picture with one neutral color has the color of the text, so it

@@ -176,6 +176,9 @@ PanelWindow {
             return;
         if (widget.pointerRelayed !== undefined)
             widget.pointerRelayed = pointer;
+        // The panel of the tray or of the status chip shows a focus ring after a key.
+        if (widget.openReason !== undefined)
+            widget.openReason = pointer ? Qt.OtherFocusReason : Qt.TabFocusReason;
         widget.activated();
         if (widget.pointerRelayed !== undefined)
             widget.pointerRelayed = false;

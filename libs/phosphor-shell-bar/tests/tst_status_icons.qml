@@ -85,6 +85,20 @@ Item {
         }
     }
     Component {
+        id: hostComponent
+        BarHost {
+            rightGroups: [["controlcenter"]]
+            _barRegistry: QtObject {
+                property string openPanelId: ""
+                property real openPanelAnchorX: -1
+                property string openPanelScreen: ""
+                function createWidgetFor(id: string, parent: Item): Item {
+                    return id === "controlcenter" ? widgetComponent.createObject(parent) : null;
+                }
+            }
+        }
+    }
+    Component {
         id: panelComponent
         StatusIconsPanel {
             controller: service
@@ -393,6 +407,16 @@ Item {
             keyClick(Qt.Key_Space);
             tryCompare(item, "page", "power");
             tryVerify(() => control(item, "statusProfile-power-saver").control.visualFocus);
+        }
+        // The menu of the More chip gives the chip that it hides its reason.
+        function test_theOverflowMenuGivesTheChipItsReason() {
+            const host = createTemporaryObject(hostComponent, root);
+            const widget = host._cellFor("controlcenter").widget;
+            host._activateHidden("controlcenter", false);
+            compare(widget.activations, 1);
+            compare(widget.openReason, Qt.TabFocusReason);
+            host._activateHidden("controlcenter", true);
+            compare(widget.openReason, Qt.OtherFocusReason);
         }
         // The last event decides, and not the reason of the focus.
         function test_theChoiceKeepsTheRingOfItsEvent() {
