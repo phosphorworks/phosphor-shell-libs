@@ -70,9 +70,6 @@ FocusScope {
         else if (expandable)
             expanded = !expanded;
     }
-    // A closed stack shows a closed card.
-    onStackedChanged: if (stacked)
-        expanded = false
     onPreviewsChanged: if (!previews) {
         replying = false;
         replyInput.clear();
