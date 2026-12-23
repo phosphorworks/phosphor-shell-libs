@@ -139,10 +139,13 @@ Item {
                 contentHeight: body.implicitHeight
                 clip: true
                 // Only scrollable when there is something to scroll to, so a
-                // short panel does not rubber-band under the pointer.
-                interactive: contentHeight > height
+                // short panel does not rubber-band under the pointer. The pixel is the
+                // rounding of the layout.
+                interactive: contentHeight > height + 1
                 boundsBehavior: Flickable.StopAtBounds
                 Basic.ScrollBar.vertical: Basic.ScrollBar {
+                    objectName: "panelScrollBar"
+                    policy: scroller.interactive ? Basic.ScrollBar.AlwaysOn : Basic.ScrollBar.AlwaysOff
                     contentItem: Rectangle {
                         implicitWidth: 4
                         radius: 2
