@@ -83,8 +83,15 @@ Repeater {
   host also finds external monitors over DDC/CI on I2C (VCP feature `0x10`). It shows them as `ExternalDisplay`
   devices. Without the dependency, the library builds the same way and shows no external displays. The sysfs and
   logind path does not change.
-- **DDC/CI runs on a worker thread.** libddcutil I2C calls block and are slow. Enumeration and get/set therefore run
-  on a dedicated worker `QThread`, which sends results back through queued signals.
+- **DDC/CI runs on one worker thread.** libddcutil I2C calls block and are slow, and a call can hang. Enumeration and
+  get/set therefore run on a worker `QThread`, which sends results back through queued signals. All hosts of a process
+  share this thread, and it lives until the process ends. A host never waits for it. When a host goes away, a
+  brightness that it asked for before still reaches the monitor. Only the end of the application drops a request that
+  still waits.
+- **One initialization for each process.** The state of libddcutil belongs to the process, so the worker initializes it
+  one time. If that fails, for example without I2C access, the process shows no external displays until it starts again.
+  Each new host makes the worker read the brightness of the known monitors again. A monitor that is connected later
+  does not appear until the process starts again.
 - **DDC/CI access and refresh.** DDC/CI has no change notification, and logind does not mediate it. External
   displays therefore need `/dev/i2c-*` access (the `i2c` group and a udev rule), and the library polls them instead
   of watching them. Without I2C access, the library shows no external displays.

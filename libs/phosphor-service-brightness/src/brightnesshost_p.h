@@ -11,6 +11,8 @@
 
 namespace PhosphorServiceBrightness {
 
+class MonitorWorker;
+
 /// Internal observer interface for `BrightnessDeviceModel` instances bound to a
 /// `BrightnessHost`. Avoids per-device `QObject::connect` and eager QObject
 /// facade materialization.
@@ -35,6 +37,9 @@ struct BrightnessHostInternal
     static BrightnessDeviceHandle handleForDevice(const BrightnessHost* host, const BrightnessDevice* device);
     static void setDeviceBrightness(BrightnessHost* host, BrightnessDeviceHandle handle, int value,
                                     const QString* sessionPathOverride);
+    /// Take the external monitors from @p worker. The production constructor
+    /// passes the shared worker, and a test passes one with a backend of its own.
+    static void startMonitors(BrightnessHost* host, MonitorWorker* worker);
     static void refreshDevice(BrightnessHost* host, BrightnessDeviceHandle handle);
     static void applyExternalValue(BrightnessHost* host, BrightnessDeviceHandle handle, int value);
     static BrightnessDevice* createHostFacade(BrightnessHost* host, BrightnessDeviceHandle handle);

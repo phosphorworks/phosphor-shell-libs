@@ -7,6 +7,7 @@
 #include <PhosphorServiceBrightness/BrightnessStore.h>
 
 #include "brightnesshost_p.h"
+#include "monitorworker.h"
 
 #include <PhosphorDBus/Client.h>
 
@@ -19,12 +20,6 @@
 #include <QLoggingCategory>
 #include <QPointer>
 #include <QStringList>
-
-#ifdef PHOSPHORSERVICEBRIGHTNESS_HAVE_DDCUTIL
-#include "ddccontroller.h"
-
-#include <QThread>
-#endif
 
 #include <algorithm>
 #include <utility>
@@ -59,10 +54,11 @@ public:
     // One shared file watcher for all host-managed sysfs devices.
     std::unique_ptr<QFileSystemWatcher> watcher;
 
-#ifdef PHOSPHORSERVICEBRIGHTNESS_HAVE_DDCUTIL
-    std::unique_ptr<QThread> ddcThread;
-    DdcController* ddc = nullptr;
-#endif
+    // The external monitors, null when the host has none. The worker outlives
+    // every host.
+    MonitorWorker* monitors = nullptr;
+    // The first probe that started after this host asked for one.
+    quint64 firstProbe = 0;
 
     explicit Private(QDBusConnection connection)
         : bus(std::move(connection))
@@ -72,17 +68,12 @@ public:
     void teardown()
     {
         tearingDown = true;
-#ifdef PHOSPHORSERVICEBRIGHTNESS_HAVE_DDCUTIL
-        if (ddc) {
-            ddc->disconnect(owner);
-            ddc = nullptr;
+        // Never wait for the worker here: a monitor call can hang, and this is
+        // the GUI thread. A brightness that the user asked for stays queued.
+        if (monitors) {
+            monitors->disconnect(owner);
+            monitors = nullptr;
         }
-        if (ddcThread) {
-            ddcThread->quit();
-            ddcThread->wait();
-            ddcThread.reset();
-        }
-#endif
         watcher.reset();
 
         // Drain observers dynamically so any sibling removed or rebound during
@@ -193,52 +184,27 @@ public:
         setupWatcher();
     }
 
-#ifdef PHOSPHORSERVICEBRIGHTNESS_HAVE_DDCUTIL
-    void startDdc()
+    void startMonitors(MonitorWorker* worker)
     {
-        ddcThread = std::make_unique<QThread>();
-        ddc = new DdcController; // no parent; deleted on worker thread finish
-        ddc->moveToThread(ddcThread.get());
-        QObject::connect(ddcThread.get(), &QThread::finished, ddc, &QObject::deleteLater);
-
-        QObject::connect(ddc, &DdcController::displayFound, owner,
-                         [this](const QString& id, const QString& name, int brightness, int maxValue) {
-                             if (tearingDown) {
-                                 return;
-                             }
-                             const BrightnessDeviceHandle handle =
-                                 store.addExternalDevice(id, name, brightness, maxValue);
-                             if (!handle.isValid()) {
+        if (monitors || !worker) {
+            return;
+        }
+        monitors = worker;
+        QObject::connect(worker, &MonitorWorker::probed, owner,
+                         [this](quint64 number, const QList<MonitorReading>& readings) {
+                             // An older probe answers a host that can be gone.
+                             if (tearingDown || number < firstProbe) {
                                  return;
                              }
                              QPointer<BrightnessHost> selfGuard(owner);
-                             const auto observersCopy = observers;
-                             for (BrightnessHostObserver* obs : observersCopy) {
+                             for (const MonitorReading& reading : readings) {
+                                 applyMonitorReading(reading);
                                  if (!selfGuard) {
                                      return;
                                  }
-                                 if (std::find(observers.begin(), observers.end(), obs) != observers.end()) {
-                                     obs->onStoreDeviceAdded(handle);
-                                 }
                              }
-                             if (!selfGuard) {
-                                 return;
-                             }
-                             const int externalListeners =
-                                 owner->receivers(SIGNAL(deviceAdded(PhosphorServiceBrightness::BrightnessDevice*)))
-                                 - internalDeviceAddedListeners;
-                             if (externalListeners > 0) {
-                                 if (BrightnessDevice* dev = ensureFacade(handle)) {
-                                     Q_EMIT owner->deviceAdded(dev);
-                                     if (!selfGuard) {
-                                         return;
-                                     }
-                                 }
-                             }
-                             Q_EMIT owner->deviceCountChanged();
                          });
-
-        QObject::connect(ddc, &DdcController::brightnessRead, owner, [this](const QString& id, int brightness) {
+        QObject::connect(worker, &MonitorWorker::brightnessRead, owner, [this](const QString& id, int brightness) {
             if (tearingDown) {
                 return;
             }
@@ -251,16 +217,49 @@ public:
                 notifyBrightnessChanged(handle);
             }
         });
-
-        ddcThread->start();
-        QMetaObject::invokeMethod(
-            ddc,
-            [controller = ddc]() {
-                controller->enumerate();
-            },
-            Qt::QueuedConnection);
+        firstProbe = worker->requestProbe();
     }
-#endif
+
+    // A handler of a signal can destroy the host, and this object with it.
+    void applyMonitorReading(const MonitorReading& reading)
+    {
+        if (const BrightnessDeviceHandle known = store.findById(reading.id); known.isValid()) {
+            if (store.applyExternalBrightness(known, reading.brightness)) {
+                notifyBrightnessChanged(known);
+            }
+            return;
+        }
+        const BrightnessDeviceHandle handle =
+            store.addExternalDevice(reading.id, reading.name, reading.brightness, reading.maxBrightness);
+        if (!handle.isValid()) {
+            return;
+        }
+        QPointer<BrightnessHost> selfGuard(owner);
+        const auto observersCopy = observers;
+        for (BrightnessHostObserver* obs : observersCopy) {
+            if (!selfGuard) {
+                return;
+            }
+            if (std::find(observers.begin(), observers.end(), obs) != observers.end()) {
+                obs->onStoreDeviceAdded(handle);
+            }
+        }
+        if (!selfGuard) {
+            return;
+        }
+        const int externalListeners =
+            owner->receivers(SIGNAL(deviceAdded(PhosphorServiceBrightness::BrightnessDevice*)))
+            - internalDeviceAddedListeners;
+        if (externalListeners > 0) {
+            if (BrightnessDevice* dev = ensureFacade(handle)) {
+                Q_EMIT owner->deviceAdded(dev);
+                if (!selfGuard) {
+                    return;
+                }
+            }
+        }
+        Q_EMIT owner->deviceCountChanged();
+    }
 
     void resolveSession()
     {
@@ -288,9 +287,7 @@ BrightnessHost::BrightnessHost(QObject* parent)
     : BrightnessHost(QStringLiteral("/sys"), QDBusConnection::systemBus(), QLatin1String(kLogindService), QString(),
                      parent)
 {
-#ifdef PHOSPHORSERVICEBRIGHTNESS_HAVE_DDCUTIL
-    d->startDdc();
-#endif
+    d->startMonitors(MonitorWorker::shared());
 }
 
 BrightnessHost::BrightnessHost(QString sysfsRoot, QDBusConnection connection, QString service, QString sessionPath,
@@ -415,18 +412,9 @@ void BrightnessHostInternal::setDeviceBrightness(BrightnessHost* host, Brightnes
     }
     const int clamped = BrightnessStore::clampBrightness(value, hot->maxBrightness);
     if (hot->kind == BrightnessKind::ExternalDisplay) {
-#ifdef PHOSPHORSERVICEBRIGHTNESS_HAVE_DDCUTIL
-        if (host->d->ddc) {
-            DdcController* controller = host->d->ddc;
-            const QString id = cold->id;
-            QMetaObject::invokeMethod(
-                controller,
-                [controller, id, clamped]() {
-                    controller->setBrightness(id, clamped);
-                },
-                Qt::QueuedConnection);
+        if (host->d->monitors) {
+            host->d->monitors->requestBrightness(cold->id, clamped);
         }
-#endif
         return;
     }
 
@@ -440,6 +428,13 @@ void BrightnessHostInternal::setDeviceBrightness(BrightnessHost* host, Brightnes
     PhosphorDBus::Client session(host->d->bus, host->d->service, effectiveSession, &lcBrightnessHost());
     session.fireAndForget(host, QLatin1String(kSessionIface), QStringLiteral("SetBrightness"),
                           {subsystem, cold->name, static_cast<uint>(clamped)}, QStringLiteral("SetBrightness"));
+}
+
+void BrightnessHostInternal::startMonitors(BrightnessHost* host, MonitorWorker* worker)
+{
+    if (host && host->d && !host->d->tearingDown) {
+        host->d->startMonitors(worker);
+    }
 }
 
 void BrightnessHostInternal::refreshDevice(BrightnessHost* host, BrightnessDeviceHandle handle)

@@ -3,50 +3,37 @@
 
 #pragma once
 
-#include <QObject>
-#include <QString>
+#include "monitorbackend.h"
 
 #include <vector>
 
 namespace PhosphorServiceBrightness {
 
 /**
- * @brief Off-thread libddcutil wrapper for external-monitor brightness (DDC/CI
- * VCP feature 0x10).
+ * @brief The libddcutil backend for external-monitor brightness (DDC/CI VCP
+ * feature 0x10).
  *
- * Only built when PHOSPHORSERVICEBRIGHTNESS_HAVE_DDCUTIL. Designed to live on a
- * dedicated worker QThread: every slot blocks on I2C (enumeration probes all
- * buses; get/set are ~50ms+ with retries), so it must never run on the GUI
- * thread. Results are reported via signals delivered back to the host thread
- * by Qt's queued connections.
+ * Only built when PHOSPHORSERVICEBRIGHTNESS_HAVE_DDCUTIL. Every call blocks on
+ * I2C (the first one probes all buses, and get/set are ~50ms+ with retries), so
+ * only `MonitorWorker` may call it.
  *
  * The libddcutil opaque handles are held as `void*` so this header stays free
  * of the ddcutil includes; the `.cpp` casts them.
  */
-class DdcController : public QObject
+class DdcController : public MonitorBackend
 {
-    Q_OBJECT
-
 public:
-    explicit DdcController(QObject* parent = nullptr);
-    ~DdcController() override;
-
-public Q_SLOTS:
-    /// Probe all DDC/CI displays; emit displayFound for each, with its current
-    /// and max luminance. One-shot (called once after the worker starts).
-    void enumerate();
-    /// Set a display's luminance (raw VCP 0x10 value), then read it back and
-    /// emit brightnessRead. @p id is the value passed to displayFound.
-    void setBrightness(const QString& id, int value);
-
-Q_SIGNALS:
-    void displayFound(const QString& id, const QString& name, int brightness, int maxBrightness);
-    void brightnessRead(const QString& id, int brightness);
+    /// ddca_init2. It is not possible to repeat it: a second call is an error
+    /// after a success, and starts one more watch thread of libddcutil on the
+    /// same D-Bus connection after a failure, which can hang the call.
+    [[nodiscard]] bool initialize() override;
+    [[nodiscard]] QList<MonitorReading> probe(const std::atomic_bool& stopping) override;
+    [[nodiscard]] std::optional<int> setBrightness(const QString& id, int value) override;
 
 private:
-    bool ensureInitialized();
     // Read VCP 0x10 from an already-open handle into current/max; false on error.
     static bool readLuminance(void* handle, int& current, int& maxValue);
+    void rememberDisplay(const QString& id, void* dref);
 
     struct DisplayRef
     {
@@ -55,10 +42,10 @@ private:
     };
 
     // Contiguous id -> DDCA_Display_Ref table. The drefs are library-owned
-    // (valid until ddca_redetect_displays), so we keep value copies here and
-    // do not retain the display-info list.
+    // (valid until ddca_redetect_displays, which nothing calls), so we keep
+    // value copies here and do not retain the display-info list. An entry stays
+    // when a later probe cannot read its display: the display can answer again.
     std::vector<DisplayRef> m_refs;
-    bool m_initialized = false;
 };
 
 } // namespace PhosphorServiceBrightness
