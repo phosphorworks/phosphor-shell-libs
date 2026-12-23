@@ -158,7 +158,9 @@ Item {
             const sync = createTemporaryObject(syncComponent, root);
             verify(!!sync, "Object exists");
             verify(AppearanceStore.applyPreset(data.preset));
-            const shade = child(scene(), "shortcutShade");
+            const sheet = scene();
+            verify(!child(sheet, "shortcutGround").shadowed);
+            const shade = child(sheet, "shortcutShade");
             tryCompare(shade, "color", data.shade);
             compare(shade.color, Design.Theme.shade);
         }
