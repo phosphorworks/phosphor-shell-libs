@@ -396,6 +396,7 @@ FocusScope {
         AppearanceBar {
             controller: root.controller
             availableWidgets: root.availableWidgets
+            fallbackWallpaper: root.fallbackWallpaper
         }
     }
     Component {

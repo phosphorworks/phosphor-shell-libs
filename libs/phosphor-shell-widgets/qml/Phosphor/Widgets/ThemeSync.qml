@@ -125,9 +125,4 @@ Item {
         property: "density"
         value: Appearance.compact ? "compact" : "comfortable"
     }
-    Binding {
-        target: Design.Metrics
-        property: "spread"
-        value: Appearance.gap
-    }
 }

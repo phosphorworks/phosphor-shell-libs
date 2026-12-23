@@ -105,9 +105,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
-- phosphor-theme: the setting `gap` is a copy of the gap between windows of the compositor, which the host keeps the
+- **Breaking:** phosphor-theme: the setting `gap` is a copy of the gap between windows of the compositor, which the host keeps the
   same. Its default is 8 px and its range is 0 to 200 px. A preset, a saved look and an imported look no longer
   change it, and a change of it does not emit `geometryChanged`.
+- phosphor-shell-widgets: `ThemeSync` no longer sets `Metrics.spread` of Phosphor.Design from `gap`. The space between
+  the surfaces of the shell comes from the design and does not follow the gap between windows.
 - phosphor-shell-picker: the Style page shows "Gap between windows" only when the host sets
   `AppearanceWorkspace.windowGapAvailable`. `AppearanceWorkspace.fallbackWallpaper` is the picture that the previews
   show while the user chose no wallpaper.
@@ -193,7 +195,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
-- phosphor-theme, phosphor-shell-picker: the settings `surfaceEffect`, `surfacePacks` and `desktopStyle`, their
+- **Breaking:** phosphor-theme, phosphor-shell-picker: the settings `surfaceEffect`, `surfacePacks` and `desktopStyle`, their
   controls on the Style page and `Appearance.surfacePacks`. They had no effect. A settings file, a saved look or a
   preset that has them still loads, without a message.
 - **Breaking:** phosphor-shell-bar: unused pre-redesign QML components `PanelRow`, `PanelToggle`, `ValueRow`, and

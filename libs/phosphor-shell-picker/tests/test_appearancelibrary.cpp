@@ -1008,6 +1008,35 @@ private Q_SLOTS:
             QVariant(QStringLiteral("vibrant")), 5000);
         QVERIFY(switched);
     }
+    // A look of an earlier version can hold the gap and the settings that no
+    // longer exist. It loads with no message and leaves the gap alone.
+    void aSavedLookOfAnEarlierVersionKeepsTheGap()
+    {
+        QTemporaryDir dir;
+        const QString directory = dir.filePath(QStringLiteral("library"));
+        QVERIFY(QDir().mkpath(directory));
+        const QJsonObject saved{{QStringLiteral("id"), QStringLiteral("{8f1c2a3e-1d2b-4c5d-9e8f-0a1b2c3d4e5f}")},
+                                {QStringLiteral("name"), QStringLiteral("Old look")},
+                                {QStringLiteral("settings"),
+                                 QJsonObject{{QStringLiteral("radius"), 12},
+                                             {QStringLiteral("gap"), 22},
+                                             {QStringLiteral("surfaceEffect"), QStringLiteral("none")},
+                                             {QStringLiteral("surfacePacks"), QJsonArray{}},
+                                             {QStringLiteral("desktopStyle"), true}}}};
+        writeFile(
+            directory + QStringLiteral("/presets.json"),
+            QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("presets"), QJsonArray{saved}}})
+                .toJson());
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        QVERIFY(store.setValue(QStringLiteral("gap"), 14));
+        AppearanceLibrary library(&store, directory);
+        QVERIFY2(library.notice().isEmpty(), qPrintable(library.notice()));
+        const auto look = library.presets().last().toMap();
+        QCOMPARE(look.value(QStringLiteral("name")).toString(), QStringLiteral("Old look"));
+        QVERIFY(library.previewPreset(look.value(QStringLiteral("id")).toString(), true, true));
+        QCOMPARE(store.values().value(QStringLiteral("radius")).toInt(), 12);
+        QCOMPARE(store.values().value(QStringLiteral("gap")).toInt(), 14);
+    }
     // A copy that cannot be made does not stop the save of the looks, and
     // the notice says that the looks and values left out are lost.
     void aFailedCopyOfTheLooksDoesNotStopTheSave()

@@ -504,6 +504,7 @@ GridLayout {
         }
         LookRange {
             Layout.fillWidth: true
+            objectName: "windowGap"
             visible: root.windowGapAvailable
             setting: "gap"
             label: qsTr("Gap between windows")

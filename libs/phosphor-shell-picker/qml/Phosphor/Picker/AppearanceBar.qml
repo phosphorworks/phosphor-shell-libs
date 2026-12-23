@@ -11,6 +11,7 @@ Item {
     id: root
     required property var controller
     property var availableWidgets: []
+    property Component fallbackWallpaper: null
     property string chosen: controller.chosenWidget
     onChosenChanged: controller.chosenWidget = chosen
     property string dragged: ""
@@ -81,6 +82,7 @@ Item {
             LookImage {
                 Layout.fillWidth: true
                 implicitHeight: 180
+                fallback: root.fallbackWallpaper
                 path: {
                     const walls = Appearance.settings.wallpapers;
                     return (walls[root.controller.selectedScreen] || walls[""] || {}).path || "";

@@ -204,6 +204,52 @@ private Q_SLOTS:
         QVERIFY(check("Qt.colorEqual(colors[0], \"#ff0000\")"));
     }
 
+    // The control of the gap shows only when the host has a compositor that
+    // keeps it.
+    void theWindowGapShowsOnlyWithACompositorThatHasIt()
+    {
+        QQmlEngine engine;
+        QQuickWindow window;
+        std::unique_ptr<QObject> page(build(engine,
+                                            "import QtQuick\n"
+                                            "AppearanceStyle {\n"
+                                            "    width: 900\n"
+                                            "    controller: QtObject {\n"
+                                            "        property string selectedScreen: \"\"\n"
+                                            "        property string page: \"style\"\n"
+                                            "    }\n"
+                                            "}\n"));
+        QVERIFY(page);
+        auto* item = qobject_cast<QQuickItem*>(page.get());
+        QVERIFY(item);
+        item->setParentItem(window.contentItem());
+        auto* gap = itemNamed(item, QStringLiteral("windowGap"));
+        QVERIFY(gap);
+        QVERIFY(!gap->isVisible());
+        QVERIFY(page->setProperty("windowGapAvailable", true));
+        QVERIFY(gap->isVisible());
+    }
+
+    // A preview shows the picture of the host only while it has no picture of
+    // its own.
+    void aPreviewWithNoPictureShowsTheOneOfTheHost()
+    {
+        QQmlEngine engine;
+        std::unique_ptr<QObject> image(build(engine,
+                                             "import QtQuick\n"
+                                             "LookImage {\n"
+                                             "    width: 60\n"
+                                             "    height: 40\n"
+                                             "    fallback: Component { Item { objectName: \"hostPicture\" } }\n"
+                                             "}\n"));
+        QVERIFY(image);
+        auto* item = qobject_cast<QQuickItem*>(image.get());
+        QVERIFY(item);
+        QVERIFY(itemNamed(item, QStringLiteral("hostPicture")));
+        QVERIFY(image->setProperty("path", QStringLiteral("/nonexistent/picture.png")));
+        QTRY_VERIFY(!itemNamed(item, QStringLiteral("hostPicture")));
+    }
+
     // The chosen material keeps its accent border when it has keyboard
     // focus, and the focus is a ring outside it.
     void aChosenMaterialKeepsItsBorderWithFocus()
