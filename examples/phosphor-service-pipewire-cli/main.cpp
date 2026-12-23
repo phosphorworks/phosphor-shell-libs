@@ -138,7 +138,6 @@ int cmdSetVolume(PhosphorServicePipeWire::PipeWireConnection& conn, const QStrin
     // The percentage is on the scale of the user, as in wpctl. The echo
     // has the linear amplitude, which is its cube.
     const qreal level = pct / 100.0;
-    const qreal linear = level * level * level;
     // Verify the daemon echoed our new pod. Use a tolerant epsilon
     // because the daemon may quantize the linear amplitude on its way
     // through SPA_PARAM_Props. waitForPropsEchoAndVerify re-arms on
@@ -159,14 +158,16 @@ int cmdSetVolume(PhosphorServicePipeWire::PipeWireConnection& conn, const QStrin
     // similarly but cannot reach into the caller's capture list.
     QPointer<PhosphorServicePipeWire::PwNode> nodePtr(node);
     QList<qreal> matchedVolumes;
-    const auto matchesRequest = [nodePtr, linear, volumeEpsilon, &matchedVolumes]() {
+    const auto matchesRequest = [nodePtr, level, volumeEpsilon, &matchedVolumes]() {
         if (!nodePtr)
             return false;
         const auto echoed = nodePtr->volumes();
         if (echoed.isEmpty())
             return false;
         for (const qreal v : echoed) {
-            if (std::fabs(v - linear) > volumeEpsilon)
+            // On the scale of the user, so that the tolerance is the same
+            // at a low volume.
+            if (std::fabs(std::cbrt(v) - level) > volumeEpsilon)
                 return false;
         }
         matchedVolumes = echoed;

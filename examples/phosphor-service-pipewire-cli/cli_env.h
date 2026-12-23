@@ -24,8 +24,9 @@ constexpr int kDefaultPostMetadataSettleMs = 500;
 constexpr int kDefaultConnectTimeoutMs = 2000;
 // Volume echo tolerance: the daemon may quantize the linear amplitude
 // on its way through SPA_PARAM_Props, so set-volume's predicate uses a
-// non-zero epsilon. Overridable via PHOSPHOR_PW_VOLUME_ECHO_EPSILON for
-// hosts whose daemon quantizes more aggressively.
+// non-zero epsilon, on the scale of the percentage (0.01 is one point).
+// Overridable via PHOSPHOR_PW_VOLUME_ECHO_EPSILON for hosts whose daemon
+// quantizes more aggressively.
 constexpr qreal kDefaultVolumeEchoEpsilon = 0.01;
 // Shutdown settle: small fixed budget for the loop thread to flush any
 // in-flight write before ~PipeWireConnection runs. Not env-overridable

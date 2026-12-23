@@ -1346,6 +1346,81 @@ TestCase {
         verify(!tabs.visible);
     }
 
+    // A device or an app that comes or goes leaves the focus in its list.
+    function test_the_sound_page_keeps_the_focus_when_devices_change() {
+        const item = createTemporaryObject(soundPanelComponent, testCase.parent, {
+            width: 410,
+            height: 760
+        });
+        const list = nodes => createTemporaryObject(listComponent, testCase, {
+                list: nodes
+            });
+        const sink = name => createTemporaryObject(nodeComponent, testCase, {
+                name,
+                description: name
+            });
+        const stream = name => createTemporaryObject(nodeComponent, testCase, {
+                name,
+                applicationName: name,
+                mediaClass: "Stream/Output/Audio"
+            });
+        const speakers = sink("speakers");
+        const display = sink("display");
+        const buds = sink("buds");
+        const music = stream("Music");
+        const film = stream("Film");
+        item.sinkModel = list([speakers, display]);
+        item.sourceModel = list([]);
+        item.streamModel = list([music, film]);
+        item.audioProbe = createTemporaryObject(soundProbeComponent, testCase);
+        item.serviceHost = createTemporaryObject(soundHostComponent, testCase);
+        waitForRendering(item);
+
+        const device = findChild(item, "audioDevice-display");
+        device.forceActiveFocus(Qt.TabFocusReason);
+        item.sinkModel = list([buds, speakers, display]);
+        verify(device.activeFocus, "a new device leaves the focus");
+        item.sinkModel = list([buds, speakers]);
+        verify(findChild(item, "audioDevice-speakers").activeFocus, "the row before it has the focus");
+        item.sinkModel = list([]);
+        verify(findChild(item, "audioTabs").activeFocus, "the tabs have the focus with no device");
+
+        item.sinkModel = list([speakers, display]);
+        item.tab = "apps";
+        const app = findChild(item, "audioApp-Music");
+        findChild(app, "audioAppRoute").clicked();
+        const second = findChild(app, "audioAppOutput-2");
+        second.forceActiveFocus(Qt.TabFocusReason);
+        item.sinkModel = list([buds, speakers, display]);
+        verify(second.activeFocus, "a new output leaves the focus");
+        compare(second.objectName, "audioAppOutput-3");
+        display.description = "Television";
+        compare(second.text, "Television");
+        verify(second.activeFocus, "a new name leaves the focus");
+        item.sinkModel = list([buds, speakers]);
+        verify(findChild(app, "audioAppOutput-0").activeFocus, "the default output has the focus");
+        item.sinkModel = list([speakers]);
+        verify(!app.open);
+        const slider = findChild(app, "detailVolumeSlider");
+        verify(slider.activeFocus, "the slider has the focus");
+
+        // The focus is on a real output when the choice goes away.
+        item.sinkModel = list([speakers, display]);
+        findChild(app, "audioAppRoute").clicked();
+        findChild(app, "audioAppOutput-2").forceActiveFocus(Qt.TabFocusReason);
+        item.sinkModel = list([speakers]);
+        verify(slider.activeFocus, "the slider has the focus again");
+
+        item.streamModel = list([film]);
+        verify(findChild(findChild(item, "audioApp-Film"), "detailVolumeSlider").activeFocus, "the next app has the focus");
+        item.tab = "output";
+        verify(findChild(item, "audioTabs").activeFocus, "a different tab has the focus on the tabs");
+        item.tab = "apps";
+        findChild(findChild(item, "audioApp-Film"), "detailVolumeSlider").forceActiveFocus(Qt.TabFocusReason);
+        item.streamModel = list([]);
+        verify(findChild(item, "audioTabs").activeFocus, "the tabs have the focus with no app");
+    }
+
     function test_the_sound_page_with_no_device_says_so() {
         const item = createTemporaryObject(soundPanelComponent, testCase.parent, {
             width: 410,
