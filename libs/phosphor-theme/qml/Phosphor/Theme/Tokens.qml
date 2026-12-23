@@ -90,13 +90,12 @@ QtObject {
     // are tokenized so widgets bind these instead of opening every Text
     // delegate to tune sizes.
     readonly property string font_family: Qt.application.font.family
-    // Shell chrome faces. Manrope for display and UI, JetBrains
-    // Mono for every value, resolved by FontFaces against the installed
-    // families so a missing face degrades to a named fallback rather than
-    // whatever fontconfig substitutes; `font_family` above stays the
-    // settings-page face.
-    readonly property string font_family_ui: AppearanceStore.values.uiFont || FontFaces.ui
-    readonly property string font_family_mono: AppearanceStore.values.monoFont || FontFaces.mono
+    // Shell chrome faces, for the interface and for every value. The choice has
+    // one owner, Metrics of Phosphor.Design, and Phosphor.Widgets.ThemeSync
+    // gives its faces to these tokens. This module does not know the design, so
+    // a program with no ThemeSync shows the fonts of the system here.
+    property string font_family_ui: Qt.application.font.family
+    property string font_family_mono: "monospace"
     readonly property int font_size_display_l: Math.round(32 * AppearanceStore.values.textScale / 100)
     readonly property int font_size_display_m: Math.round(24 * AppearanceStore.values.textScale / 100)
     readonly property int font_size_display_s: Math.round(20 * AppearanceStore.values.textScale / 100)
@@ -111,7 +110,9 @@ QtObject {
     readonly property int font_size_label_s: Math.round(11 * AppearanceStore.values.textScale / 100)
     readonly property int font_weight_regular: Font.Normal
     readonly property int font_weight_medium: Font.Medium
-    readonly property int font_weight_demibold: Font.DemiBold
+    // The strong weight of the interface font, from ThemeSync too: 600, or the
+    // next heavier weight of a font that has no 600.
+    property int font_weight_demibold: Font.DemiBold
     readonly property int font_weight_bold: Font.Bold
     // ─── Chrome strokes and bar geometry ─────────────────────────────────
     // The 1 px inset stroke that gives every chrome surface its edge: its

@@ -344,7 +344,7 @@ Control {
             font.family: Tokens.font_family_ui
             font.pixelSize: 9
             font.letterSpacing: 2
-            font.weight: Font.DemiBold
+            font.weight: Design.Metrics.weightStrong
         }
         Text {
             text: root.workspaces ? root.workspaces.activeName : qsTr("Workspace %1").arg(root.currentDesktop + 1)
@@ -728,7 +728,7 @@ Control {
                     font.family: Tokens.font_family_ui
                     font.pixelSize: 9
                     font.letterSpacing: 2
-                    font.weight: Font.DemiBold
+                    font.weight: Design.Metrics.weightStrong
                 }
                 Text {
                     Layout.topMargin: 8

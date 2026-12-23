@@ -52,7 +52,7 @@ Rectangle {
                     text: root.title
                     size: root.bigTitle ? Design.Metrics.textTitle : Design.Metrics.textBody
                     font.family: root.bigTitle ? Design.Metrics.fontMono : Design.Metrics.fontUi
-                    font.weight: Design.Metrics.weightStrong
+                    font.weight: root.bigTitle ? Design.Metrics.weightStrongMono : Design.Metrics.weightStrong
                     elide: Text.ElideMiddle
                     maximumLineCount: 1
                     wrapMode: Text.NoWrap

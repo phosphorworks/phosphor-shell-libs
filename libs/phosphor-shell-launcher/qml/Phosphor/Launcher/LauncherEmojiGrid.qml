@@ -257,7 +257,7 @@ Item {
                         color: Appearance.muted
                         font.family: Tokens.font_family_ui
                         font.pixelSize: Math.round(11 * Appearance.textScale)
-                        font.weight: Font.DemiBold
+                        font.weight: Design.Metrics.weightStrong
                     }
 
                     Grid {
@@ -324,7 +324,7 @@ Item {
                         color: Appearance.muted
                         font.family: Tokens.font_family_ui
                         font.pixelSize: Math.round(11 * Appearance.textScale)
-                        font.weight: Font.DemiBold
+                        font.weight: Design.Metrics.weightStrong
                     }
                 }
 
@@ -445,7 +445,7 @@ Item {
                         color: Appearance.text
                         font.family: Tokens.font_family_ui
                         font.pixelSize: Math.round(13 * Appearance.textScale)
-                        font.weight: Font.DemiBold
+                        font.weight: Design.Metrics.weightStrong
                         elide: Text.ElideRight
                     }
 
@@ -513,7 +513,7 @@ Item {
                             color: root.successText
                             font.family: Tokens.font_family_ui
                             font.pixelSize: Math.round(11 * Appearance.textScale)
-                            font.weight: Font.DemiBold
+                            font.weight: Design.Metrics.weightStrong
                         }
                     }
                 }
