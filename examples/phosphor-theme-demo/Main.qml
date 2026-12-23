@@ -143,7 +143,7 @@ ApplicationWindow {
                 text: qsTr("Phosphor Theme")
                 color: Theme.on_surface
                 font.pixelSize: Tokens.font_size_display_m
-                font.weight: Tokens.font_weight_bold
+                font.weight: Tokens.font_weight_demibold
                 font.family: Tokens.font_family
             }
 

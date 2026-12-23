@@ -63,12 +63,10 @@ QtObject {
     readonly property int font_size_label_l: Math.round(13 * AppearanceStore.values.textScale / 100)
     readonly property int font_size_label_m: Math.round(12 * AppearanceStore.values.textScale / 100)
     readonly property int font_size_label_s: Math.round(11 * AppearanceStore.values.textScale / 100)
-    readonly property int font_weight_regular: Font.Normal
     readonly property int font_weight_medium: Font.Medium
     // The strong weight of the interface font, from ThemeSync too: 600, or the
     // next heavier weight of a font that has no 600.
     property int font_weight_demibold: Font.DemiBold
-    readonly property int font_weight_bold: Font.Bold
     // ─── Chrome strokes and bar geometry ─────────────────────────────────
     // The 1 px inset stroke that gives every chrome surface its edge: its
     // opacity at rest and when active. The bar is a 26 px band
