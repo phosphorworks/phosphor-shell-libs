@@ -10,6 +10,9 @@ Item {
 
     property bool expanded: false
 
+    /// True while the keyboard is on the chip, so a host knows that a key activated it and not a pointer.
+    readonly property bool keyboardFocus: chip.visualFocus
+
     signal activated
 
     implicitWidth: chip.implicitWidth
