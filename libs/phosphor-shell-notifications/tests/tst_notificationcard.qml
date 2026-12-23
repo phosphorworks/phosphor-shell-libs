@@ -43,7 +43,6 @@ TestCase {
             summary: "Private title",
             body: "A message with enough text to wrap. ".repeat(40),
             live: true,
-            unread: true,
             actions: [
                 {
                     key: "inline-reply",
@@ -117,16 +116,19 @@ TestCase {
             notification: payload()
         });
         const body = findChild(card, "notificationMessage");
-        const toggle = findChild(card, "openNotification");
-        tryVerify(() => body.truncated && toggle.visible);
+        const opener = findChild(card, "notificationOpener");
+        tryVerify(() => body.truncated && opener.enabled);
+        verify(!findChild(card, "openNotification").visible, "a press opens the card, so it has no button for it");
         verify(waitForRendering(card));
         const collapsed = card.height;
-        toggle.clicked();
+        opener.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Return);
         verify(card.expanded);
+        compare(opener.text, "Show less");
         tryVerify(() => card.height > collapsed);
         compare(body.text, payload().body);
         verify(card.held, "expanded content pauses expiry");
-        toggle.clicked();
+        keyClick(Qt.Key_Space);
         tryCompare(card, "height", collapsed);
     }
     function test_a_long_message_with_no_action_expands() {
@@ -134,6 +136,18 @@ TestCase {
         value.actions = [];
         const card = createTemporaryObject(cardComponent, testCase, {
             notification: value
+        });
+        tryVerify(() => findChild(card, "notificationOpener").enabled);
+        verify(waitForRendering(card));
+        mouseClick(findChild(card, "notificationTitle"));
+        verify(card.expanded);
+    }
+    // A press on the first card of an open stack closes the stack, so its text has a button.
+    function test_the_first_card_of_an_open_stack_has_a_button_for_its_text() {
+        const card = createTemporaryObject(cardComponent, testCase, {
+            notification: payload(),
+            stackCount: 2,
+            stackOpen: true
         });
         const toggle = findChild(card, "openNotification");
         tryVerify(() => toggle.visible);
@@ -143,6 +157,76 @@ TestCase {
         tryCompare(toggle.parent, "opacity", 1);
         mouseClick(toggle);
         verify(card.expanded);
+    }
+    // A card that hides its text closes, or no press could close its stack.
+    function test_an_open_stack_closes_after_its_text_hides() {
+        const card = createTemporaryObject(cardComponent, testCase, {
+            notification: payload(),
+            stackCount: 2,
+            stackOpen: true,
+            expanded: true
+        });
+        let toggles = 0;
+        card.stackToggled.connect(() => ++toggles);
+        card.previews = false;
+        verify(!card.expanded);
+        findChild(card, "notificationOpener").forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Return);
+        compare(toggles, 1);
+    }
+    // The user must see that the text is longer, at each width and with a line break too.
+    function test_a_closed_card_shows_that_its_text_is_cut() {
+        const texts = ["Archive drive disconnected. Reconnect it to finish the backup that started at 14:02.", "Archive drive disconnected.\nReconnect it to finish the backup that started at 14:02."];
+        for (const text of texts) {
+            const card = createTemporaryObject(cardComponent, testCase, {
+                notification: Object.assign(payload(), {
+                    body: text
+                })
+            });
+            const body = findChild(card, "notificationMessage");
+            for (let width = 250; width <= 400; width += 10) {
+                card.width = width;
+                waitForRendering(card, 50);
+                compare(body.lineCount, 1);
+                verify(body.truncated, "cut at " + width);
+                verify(body.contentWidth > body.width - 40, "the line is full at " + width);
+            }
+        }
+    }
+    // A card with nothing more to show takes no focus.
+    function test_a_short_card_does_not_open() {
+        const value = payload();
+        value.actions = [];
+        value.body = "Short";
+        const card = createTemporaryObject(cardComponent, testCase, {
+            notification: value
+        });
+        verify(waitForRendering(card));
+        verify(!findChild(card, "notificationOpener").enabled);
+        mouseClick(findChild(card, "notificationTitle"));
+        verify(!card.expanded);
+    }
+    // The spaces of the card in the design: 12 px at the sides and after the icon, 10 px before the time.
+    function test_the_spaces_of_the_design() {
+        const card = createTemporaryObject(cardComponent, testCase, {
+            notification: Object.assign(payload(), {
+                timestamp: new Date(Date.now() - 3600000)
+            })
+        });
+        verify(waitForRendering(card));
+        const at = name => findChild(card, name).mapToItem(card, 0, 0).x;
+        const title = findChild(card, "notificationTitle");
+        const badge = findChild(card, "notificationIcon").parent;
+        compare(badge.mapToItem(card, 0, 0), Qt.point(12, 10));
+        compare(at("notificationTitle"), 12 + 32 + 12);
+        compare(at("notificationTime") + findChild(card, "notificationTime").width, card.width - 12);
+        const trailing = findChild(card, "notificationTime").parent;
+        compare(trailing.mapToItem(card, 0, 0).x - at("notificationTitle") - title.width, 10);
+        compare(trailing.width, Math.max(22, findChild(card, "notificationTime").implicitWidth));
+        const width = title.width;
+        mouseMove(title, 5, 5);
+        tryCompare(findChild(card, "dismissNotification").parent, "opacity", 1);
+        compare(title.width, width, "the text keeps its width under the pointer");
     }
     // A finger gives no hover. The first tap shows the buttons, and only the
     // second one dismisses.
@@ -175,6 +259,14 @@ TestCase {
         verify(!findChild(card, "notificationReplyAction"));
         card.previews = true;
         compare(findChild(card, "notificationMessage").text, payload().body);
+    }
+    function test_a_hidden_card_is_as_high_as_each_other_card() {
+        const card = createTemporaryObject(cardComponent, testCase, {
+            notification: payload()
+        });
+        const height = card.implicitHeight;
+        card.previews = false;
+        compare(card.implicitHeight, height);
     }
     function test_reply_draft_survives_payload_replacement() {
         const backend = createTemporaryObject(backendComponent, testCase);
@@ -241,7 +333,7 @@ TestCase {
             {
                 "tag": "now",
                 "minutes": 0.5,
-                "text": "Now"
+                "text": "now"
             },
             {
                 "tag": "one minute",

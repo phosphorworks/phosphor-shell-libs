@@ -12,7 +12,8 @@ combines QML surfaces with the C++ `NotificationRulesModel` store, themed throug
 
 The framework owns the presentation of the notifications that the user did not close:
 
-- It shows the history in groups, with a filter for the unread notifications and an undo for Clear.
+- It shows the history as one stack for each app, with an undo for Clear. A notification has no read state here: when the
+  center shows, it calls `markAllRead()` of the backend.
 - It opens a card to its full text, its picture, its buttons and its reply field.
 - It holds the rules for each app: no popup, or a popup with a different time.
 
@@ -24,7 +25,7 @@ host gives a `backend` object to the center.
 
 | Component | Role |
 | --- | --- |
-| `NotificationCenter` | The inbox drawer: Do Not Disturb toggle, unread filter, grouped history, undo clear, and a sub-view toggle to `NotificationRulesPanel`. |
+| `NotificationCenter` | The inbox drawer: the stacks of cards, clear and undo, and a button that opens `NotificationRulesPanel`. |
 | `NotificationCard` | One notification of the inbox: icon, title, text, time, picture, actions and reply. |
 | `NotificationRulesModel` | C++ list model and JSON store for per-app popup suppression and popup duration. `evaluate(notification)` gives the rule, and the model collects recent apps. |
 | `NotificationRulesPanel` | Rules editor for each app: quick silent switch, inline delivery and duration controls, recent-app picker, and custom desktop ID entry. |
