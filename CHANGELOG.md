@@ -398,6 +398,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - **Breaking:** phosphor-theme: the unused class `AppearanceWatcher`. `AppearanceStore::effectiveValues()` reads the
   saved appearance or its live preview from a file. It reads once, so the caller watches the file.
 - phosphor-shell-widgets: the unused picture `phosphor-mark-512.png`. `PhosphorMark` draws the mark from its SVG files.
+- **Breaking:** phosphor-theme: `Tokens.font_weight_regular` and `Tokens.font_weight_bold`. The type scale has only the
+  weights 500 and 600. Use `Tokens.font_weight_medium` and `Tokens.font_weight_demibold`.
 - **Breaking:** phosphor-theme: `FontFaces`. `Metrics` of `Phosphor.Design` chooses the fonts, and
   `<PhosphorDesign/Fonts.h>` gives the same choice to C++ code.
 - **Breaking:** phosphor-theme, phosphor-shell-bar: the setting `presentation` and `Appearance.stage`. The design has one
