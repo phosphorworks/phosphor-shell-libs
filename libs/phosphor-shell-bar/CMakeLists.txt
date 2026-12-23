@@ -124,6 +124,7 @@ set(_phosphor_bar_qml_files
     qml/Phosphor/Bar/Panels/QuickDetailFrame.qml
     qml/Phosphor/Bar/Panels/DesignIcons.js
     qml/Phosphor/Bar/Panels/ArrangeRow.qml
+    qml/Phosphor/Bar/Panels/PointerWatch.qml
     qml/Phosphor/Bar/Panels/PanelScroll.qml
     qml/Phosphor/Bar/Panels/PanelRow.qml
     qml/Phosphor/Bar/Panels/PanelExtra.qml

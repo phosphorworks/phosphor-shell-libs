@@ -19,6 +19,7 @@ All actions affect this fixture only. Nothing launches or controls host apps.
 """
 
 import argparse
+import base64
 from collections import deque
 import json
 import os
@@ -634,10 +635,13 @@ class Fixture(dbus.service.Object):
     def SetMenuProperty(self, identifier, menu_id, name, value):
         if name in ("enabled", "visible") and not isinstance(value, dbus.Boolean):
             raise invalid("Menu enabled and visible properties must be boolean")
+        # The test program can send text only, so a picture comes as base64.
+        if name == "icon-data" and isinstance(value, dbus.String):
+            value = dbus.ByteArray(base64.b64decode(value))
         if name in ("label", "icon-name") and not isinstance(value, dbus.String):
             raise invalid("Menu label and icon-name properties must be strings")
-        if name not in ("enabled", "visible", "label", "icon-name"):
-            raise invalid("SetMenuProperty supports enabled, visible, label and icon-name")
+        if name not in ("enabled", "visible", "label", "icon-name", "icon-data"):
+            raise invalid("SetMenuProperty supports enabled, visible, label, icon-name and icon-data")
         menu = self.item(identifier).menu
         menu.node(menu_id)
         menu.overrides.setdefault(int(menu_id), {})[str(name)] = value

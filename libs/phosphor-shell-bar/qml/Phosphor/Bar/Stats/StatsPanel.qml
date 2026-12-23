@@ -28,18 +28,22 @@ FocusScope {
     LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
     LayoutMirroring.childrenInherit: true
 
+    // The focus reason of the page that shows.
+    property int _reason: Qt.OtherFocusReason
+
     function open(value: string): void {
+        root._reason = watch.reason;
         const previous = root.page;
         root.page = value;
         if (previous === "customize")
-            root.focusRow(0, 1);
+            root.focusRow(0, 1, root._reason);
     }
     // Gives the focus to the first visible row from `index` on, in `step`s.
-    function focusRow(index: int, step: int): void {
+    function focusRow(index: int, step: int, reason: int): void {
         for (let i = index; i >= 0 && i < rows.count; i += step) {
             const row = rows.itemAt(i);
             if (row?.visible) {
-                row.control.forceActiveFocus(Qt.TabFocusReason);
+                row.control.forceActiveFocus(reason);
                 return;
             }
         }
@@ -55,12 +59,12 @@ FocusScope {
     Keys.onDownPressed: event => {
         event.accepted = !root.customizing;
         if (event.accepted)
-            root.focusRow(0, 1);
+            root.focusRow(0, 1, Qt.TabFocusReason);
     }
     Keys.onUpPressed: event => {
         event.accepted = !root.customizing;
         if (event.accepted)
-            root.focusRow(rows.count - 1, -1);
+            root.focusRow(rows.count - 1, -1, Qt.TabFocusReason);
     }
     onVisibleChanged: SystemStats.watch(root, visible)
     Component.onCompleted: {
@@ -101,8 +105,8 @@ FocusScope {
                 visible: StatsModel.hasReading(modelData)
                 open: root.page === modelData
                 onClicked: root.open(open ? "overview" : modelData)
-                Keys.onUpPressed: root.focusRow(index - 1, -1)
-                Keys.onDownPressed: root.focusRow(index + 1, 1)
+                Keys.onUpPressed: root.focusRow(index - 1, -1, Qt.TabFocusReason)
+                Keys.onDownPressed: root.focusRow(index + 1, 1, Qt.TabFocusReason)
 
                 Loader {
                     width: parent.width
@@ -139,7 +143,12 @@ FocusScope {
         focus: active
         sourceComponent: StatsWidgetSettings {
             embedded: true
+            openReason: root._reason
             onBackRequested: root.open("overview")
         }
+    }
+
+    PointerWatch {
+        id: watch
     }
 }

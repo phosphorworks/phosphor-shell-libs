@@ -40,6 +40,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   gave none, also for a compositor that sends "Workspace 2" or a number.
 - phosphor-shell: `PlacementMapScreen.occupied` tells that the desktop has a window. On a map of another desktop, a
   floating window counts too.
+- phosphor-service-icontheme: `IconThemeResolver::isMask` tells if an icon has one neutral color, so that a host can
+  draw it in its text color.
+- phosphor-service-sni: `DBusMenuModel` has the role `iconIsMask` for the icon of an entry.
 - phosphor-shell-widgets: `PlainToolTip` draws its text as it is, with no markup. The tooltips of quick settings, the
   system numbers and the tray use it, because a name of a network, a device or an app comes from outside.
 - phosphor-shell: `PanelWindow.raised` moves the surface of a panel to the Overlay layer, above fullscreen windows,
@@ -330,6 +333,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   starts libddcutil too early, so the monitors appear once it has the access.
 - phosphor-shell: `SystemStats` waits 500 ms at most for a sample in progress when it goes away. Before, a driver that
   hung stopped the shell at its end and at each reload.
+- phosphor-shell-bar: a one-color icon in the menu of a tray app has the text color, so it shows in light mode too.
+- phosphor-shell-bar: a click in the tray, the status icons or the system numbers shows no focus ring. Only a key does.
+- phosphor-shell-bar: the picture of the wallpaper page has round corners, and its two links are one list.
 - phosphor-service-pipewire: `PwNode.volumeLevel` and `setVolumeLevel()` are the volume on the scale of `wpctl`. The
   sliders, the bar and the control center use them. They showed the linear amplitude, so 52 % was 14 %.
 - phosphor-service-pipewire: a virtual microphone (`Audio/Source/Virtual`, for example a noise filter) is in the list

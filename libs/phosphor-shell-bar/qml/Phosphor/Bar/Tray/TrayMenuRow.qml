@@ -3,13 +3,17 @@
 import QtQuick
 import QtQuick.Templates as T
 import Phosphor.Design as Design
+import Phosphor.Widgets
 
 // One entry of the menu of an app. It is not Phosphor.Design's ListRow, for
 // the app sends its own pictures, shortcuts and choices.
 T.AbstractButton {
     id: root
 
-    property url picture
+    // The picture of the app. With `mask` it has one color, which follows the
+    // color scheme.
+    property var picture
+    property bool mask: false
     // The menu has a picture in some entry, so each name starts after it.
     property bool pictures: false
     property string shortcutText: ""
@@ -40,17 +44,16 @@ T.AbstractButton {
     }
 
     contentItem: Item {
-        Image {
-            id: image
-
+        ThemeIcon {
+            objectName: "trayMenuPicture"
             x: Design.Metrics.padRow
             anchors.verticalCenter: parent.verticalCenter
             width: Design.Metrics.iconSize
             height: width
-            visible: source.toString() !== ""
+            visible: status === ThemeIcon.Ready
             source: root.picture
-            sourceSize: Qt.size(36, 36)
-            fillMode: Image.PreserveAspectFit
+            isMask: root.mask
+            color: Design.Theme.text
         }
 
         DetailText {

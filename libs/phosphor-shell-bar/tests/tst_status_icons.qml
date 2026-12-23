@@ -342,6 +342,73 @@ Item {
             tryCompare(item, "page", "overflow");
             tryCompare(control(item, "statusOverflow-power"), "activeFocus", true);
         }
+        // Only a key shows the ring of the focus.
+        function test_thePointerShowsNoRing() {
+            const item = panel("overflow");
+            const first = control(item, "statusOverflow-microphone");
+            tryCompare(first, "activeFocus", true);
+            mouseClick(control(item, "statusOverflow-power"));
+            tryCompare(item, "page", "power");
+            mouseClick(control(item, "statusBack"));
+            tryCompare(item, "page", "overflow");
+            const row = control(item, "statusOverflow-power").control;
+            tryCompare(row, "activeFocus", true);
+            verify(!row.visualFocus, "a click goes back with no ring");
+            keyClick(Qt.Key_Home);
+            verify(control(item, "statusOverflow-microphone").control.visualFocus, "a key shows the ring");
+            mouseClick(control(item, "statusArrange"));
+            tryCompare(item, "page", "settings");
+            const old = control(item, "statusLater-wifi");
+            mouseClick(old);
+            tryVerify(() => {
+                const again = findChild(item, "statusLater-wifi");
+                return again !== null && again !== old && again.activeFocus;
+            });
+            const again = control(item, "statusLater-wifi");
+            verify(!again.visualFocus, "a click moves an icon with no ring");
+            again.forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_Space);
+            tryVerify(() => {
+                const next = findChild(item, "statusLater-wifi");
+                return next !== null && next !== again && next.visualFocus;
+            }, 5000, "a key moves an icon with the ring");
+        }
+        function test_aKeyShowsTheRingOnThePageThatItOpens() {
+            const widget = createTemporaryObject(widgetComponent, root);
+            const button = control(widget, "statusOverflow");
+            waitForRendering(widget);
+            mouseClick(button);
+            compare(widget.openReason, Qt.OtherFocusReason);
+            wait(0);
+            button.forceActiveFocus();
+            keyClick(Qt.Key_Space);
+            compare(widget.openReason, Qt.TabFocusReason);
+            widget.visible = false;
+            const item = createTemporaryObject(panelComponent, root, {
+                page: "overflow",
+                focusReason: widget.openReason
+            });
+            tryVerify(() => control(item, "statusOverflow-microphone").control.visualFocus);
+            control(item, "statusOverflow-power").forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_Space);
+            tryCompare(item, "page", "power");
+            tryVerify(() => control(item, "statusProfile-power-saver").control.visualFocus);
+        }
+        // The last event decides, and not the reason of the focus.
+        function test_theChoiceKeepsTheRingOfItsEvent() {
+            const item = panel("settings");
+            const reasons = [];
+            const policy = control(item, "statusVisibility-wifi");
+            const row = policy.parent;
+            row.chosen.connect((index, reason) => reasons.push(reason));
+            policy.forceActiveFocus(Qt.MouseFocusReason);
+            keyClick(Qt.Key_End);
+            compare(reasons, [Qt.TabFocusReason]);
+            wait(0);
+            policy.forceActiveFocus(Qt.TabFocusReason);
+            policy.activated(0);
+            compare(reasons, [Qt.TabFocusReason, Qt.OtherFocusReason]);
+        }
         function test_settingsDispatchPreferencesAndBoundLongContent() {
             const item = panel("settings");
             const limit = control(item, "statusLimit");

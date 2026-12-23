@@ -14,6 +14,8 @@ FocusScope {
     property string requestedStatusPage: ""
     // A panel opens from the whole chip. The host clears it after use.
     property Item requestAnchor: null
+    // The focus reason for the panel that the last press opens.
+    property int openReason: Qt.OtherFocusReason
     property string expandedStatusPage: ""
     property bool quickSettingsOpen: false
     readonly property var shownIcons: controller ? Array.from(controller.shownIcons) : []
@@ -28,6 +30,7 @@ FocusScope {
     implicitHeight: chip.implicitHeight
 
     function request(page: string): void {
+        openReason = watch.reason;
         requestedStatusPage = page;
         requestAnchor = chip;
         activated();
@@ -127,5 +130,8 @@ FocusScope {
         parent: chip
         shown: chip.hovered && !chip.active
         text: root.summaries.length > 0 ? root.summaries.join("\n") : chip.text
+    }
+    PointerWatch {
+        id: watch
     }
 }

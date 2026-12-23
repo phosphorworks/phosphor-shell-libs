@@ -16,14 +16,14 @@ QuickDetailFrame {
 
     // A choice or a move makes the rows again. The same app keeps the focus.
     // `direction` is 0 for the choice, or the step that the user made.
-    function focusApp(key: string, direction: int): void {
+    function focusApp(key: string, direction: int, reason: int): void {
         for (let i = 0; i < rows.count; ++i) {
             const row = rows.itemAt(i);
             if (row?.key === key) {
                 if (direction)
-                    row.focusStep(direction);
+                    row.focusStep(direction, reason);
                 else
-                    row.focusChoice();
+                    row.focusChoice(reason);
                 return;
             }
         }
@@ -130,14 +130,14 @@ QuickDetailFrame {
                 last: position === TrayModel.items.length - 1
                 choices: [qsTr("In the bar"), qsTr("Automatic"), qsTr("In overflow"), qsTr("Hidden")]
                 choice: policies.indexOf(modelData.visibility)
-                onChosen: index => {
+                onChosen: (index, reason) => {
                     // The change makes this row again.
-                    Qt.callLater(root.focusApp, key, 0);
+                    Qt.callLater(root.focusApp, key, 0, reason);
                     TrayModel.setVisibility(key, policies[index]);
                 }
-                onStepped: direction => {
+                onStepped: (direction, reason) => {
                     // The change makes this row again.
-                    Qt.callLater(root.focusApp, key, direction);
+                    Qt.callLater(root.focusApp, key, direction, reason);
                     TrayModel.step(key, direction);
                 }
                 onDropped: source => TrayModel.move(source, key)
