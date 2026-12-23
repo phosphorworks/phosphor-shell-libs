@@ -186,9 +186,13 @@ TestCase {
             cardItem = cardItem.parent;
         cardItem.expanded = true;
         cardItem.replying = true;
+        const reply = findChild(center, "notificationReply");
+        reply.forceActiveFocus();
+        verify(reply.activeFocus);
         button.clicked();
         verify(!cardItem.expanded);
         verify(!cardItem.replying);
+        verify(!reply.activeFocus);
         findChild(center, "dismissNotification").clicked();
         compare(backend.cleared, [4, 3, 2, 1]);
     }

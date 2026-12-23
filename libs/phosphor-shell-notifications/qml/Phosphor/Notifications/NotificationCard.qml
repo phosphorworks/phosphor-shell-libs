@@ -61,6 +61,14 @@ FocusScope {
     implicitHeight: plate.height + (stacked ? Design.Metrics.space8 : 0)
     implicitWidth: 320
     onHeldChanged: pauseRequested(held)
+    // The card gets the focus, so that no key goes to the field that hides.
+    function closeReply(): void {
+        const active = replyInput.activeFocus;
+        replyInput.focus = false;
+        replying = false;
+        if (active)
+            forceActiveFocus();
+    }
     // A press opens the stack or the card, and the next press closes it.
     function _press(): void {
         if (arrival)
@@ -361,10 +369,7 @@ FocusScope {
                 placeholderText: root.notification.replyPlaceholder || qsTr("Reply")
                 Accessible.name: qsTr("Reply to %1").arg(root.notification.appName || "")
                 onAccepted: submit.clicked()
-                Keys.onEscapePressed: {
-                    root.replying = false;
-                    root.forceActiveFocus();
-                }
+                Keys.onEscapePressed: root.closeReply()
             }
             Design.PushButton {
                 id: submit

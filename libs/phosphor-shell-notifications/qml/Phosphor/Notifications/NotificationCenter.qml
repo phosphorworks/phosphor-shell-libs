@@ -138,8 +138,8 @@ FocusScope {
                         onStackToggled: {
                             // A closed stack shows a closed card.
                             if (stackOpen) {
+                                closeReply();
                                 expanded = false;
-                                replying = false;
                             }
                             const key = row.payload.groupKey;
                             root.expandedGroups = stackOpen ? root.expandedGroups.filter(value => value !== key) : root.expandedGroups.concat([key]);
