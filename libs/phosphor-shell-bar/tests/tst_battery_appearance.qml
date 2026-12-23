@@ -267,6 +267,17 @@ TestCase {
         const image = findChild(item, "wallpaperPreview");
         tryCompare(image, "status", Image.Ready);
         verify(!findChild(item, "wallpaperMissing").visible);
+        // The two rows are one list, as on the other pages.
+        const displays = findChild(item, "wallpaperDisplays");
+        tryVerify(() => findChild(item, "wallpaperStyle").y === displays.y + displays.height);
+        // The corners of the picture are round.
+        if (GraphicsInfo.api !== GraphicsInfo.Software) {
+            const shot = grabImage(item);
+            const at = image.mapToItem(item, 0, 0);
+            const x = Math.round(at.x), y = Math.round(at.y);
+            verify(Qt.colorEqual(shot.pixel(x, y), shot.pixel(x - 4, y - 4)), "the corner shows the card");
+            verify(!Qt.colorEqual(shot.pixel(x + 12, y + 12), shot.pixel(x - 4, y - 4)));
+        }
         item.defaultImage = "";
         verify(findChild(item, "wallpaperMissing").visible);
         AppearanceStore.endPreview();

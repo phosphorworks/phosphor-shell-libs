@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
+import QtQuick.Effects
 import Phosphor.Design as Design
 import Phosphor.Theme
 
@@ -22,6 +23,7 @@ QuickDetailFrame {
         text: AppearanceStore.editing ? i18n("Appearance is open. Apply the preview there to save it.") : ""
     }
     PanelCard {
+        spacing: Design.Metrics.space10
         title: root.imageName
         description: root.screenName && root.assignments[root.screenName] ? i18n("Wallpaper on %1").arg(root.screenName) : ""
         Rectangle {
@@ -39,8 +41,34 @@ QuickDetailFrame {
                 asynchronous: true
                 fillMode: root.fit === "fit" ? Image.PreserveAspectFit : root.fit === "stretch" ? Image.Stretch : root.fit === "center" ? Image.Pad : Image.PreserveAspectCrop
                 clip: true
+                // The software renderer has no effects. It shows square corners.
+                layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
+                layer.effect: MultiEffect {
+                    maskEnabled: true
+                    maskSource: corners
+                    // Keeps the full radius with a smooth edge.
+                    maskThresholdMin: 0.5
+                    maskSpreadAtMin: 1
+                }
                 Accessible.role: Accessible.Graphic
                 Accessible.name: i18n("Current wallpaper preview")
+            }
+            Item {
+                id: corners
+                anchors.fill: parent
+                layer.enabled: true
+                visible: false
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Design.Metrics.radiusControl
+                }
+            }
+            Rectangle {
+                anchors.fill: parent
+                radius: Design.Metrics.radiusControl
+                color: "transparent"
+                border.width: Design.Metrics.lineWidth
+                border.color: Design.Theme.line
             }
             Column {
                 objectName: "wallpaperMissing"
@@ -71,16 +99,19 @@ QuickDetailFrame {
             onClicked: root.appearanceRequested("wallpaper")
         }
     }
-    PanelRow {
-        objectName: "wallpaperDisplays"
-        text: i18n("Display wallpapers")
-        icon: "screen"
-        onClicked: root.appearanceRequested("wallpaper")
-    }
-    PanelRow {
-        objectName: "wallpaperStyle"
-        text: i18n("Style settings")
-        icon: "palette"
-        onClicked: root.appearanceRequested("style")
+    Column {
+        width: parent.width
+        PanelRow {
+            objectName: "wallpaperDisplays"
+            text: i18n("Display wallpapers")
+            icon: "screen"
+            onClicked: root.appearanceRequested("wallpaper")
+        }
+        PanelRow {
+            objectName: "wallpaperStyle"
+            text: i18n("Style settings")
+            icon: "palette"
+            onClicked: root.appearanceRequested("style")
+        }
     }
 }
