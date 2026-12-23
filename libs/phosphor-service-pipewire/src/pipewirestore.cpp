@@ -18,6 +18,8 @@ namespace {
 
 constexpr QLatin1String kAudioSinkLiteral("Audio/Sink");
 constexpr QLatin1String kAudioSourceLiteral("Audio/Source");
+// The class of a microphone that a filter makes, for example a noise filter. It is a source as each other one.
+constexpr QLatin1String kVirtualSourceLiteral("Audio/Source/Virtual");
 constexpr QLatin1String kStreamOutputAudioLiteral("Stream/Output/Audio");
 constexpr QLatin1String kStreamInputAudioLiteral("Stream/Input/Audio");
 
@@ -71,7 +73,7 @@ PwMediaClass mediaClassFromString(QStringView value) noexcept
     if (value == kAudioSinkLiteral) {
         return PwMediaClass::AudioSink;
     }
-    if (value == kAudioSourceLiteral) {
+    if (value == kAudioSourceLiteral || value == kVirtualSourceLiteral) {
         return PwMediaClass::AudioSource;
     }
     if (value == kStreamOutputAudioLiteral) {
@@ -91,7 +93,7 @@ PwMediaClass mediaClassFromUtf8(const char* value) noexcept
     if (std::strcmp(value, "Audio/Sink") == 0) {
         return PwMediaClass::AudioSink;
     }
-    if (std::strcmp(value, "Audio/Source") == 0) {
+    if (std::strcmp(value, "Audio/Source") == 0 || std::strcmp(value, "Audio/Source/Virtual") == 0) {
         return PwMediaClass::AudioSource;
     }
     if (std::strcmp(value, "Stream/Output/Audio") == 0) {
