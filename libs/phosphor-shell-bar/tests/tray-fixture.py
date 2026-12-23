@@ -10,7 +10,9 @@ Control service/interface: org.phosphor_works.Test.TrayFixture
 Control object: /org/phosphor_works/Test/TrayFixture
 Methods: Status(), Events(), ClearEvents(), SetScenario(s), SetStatus(ss),
 SetRecording(b), Remove(s), Add(s), SetIconMode(ss), SetMenuProperty(sisv),
-RequestMenuItem(si). Status and Events return JSON for easy assertions.
+RequestMenuItem(si). The icon modes are theme, pixmap, white and scheme. A white icon is
+an image from the app. A scheme icon is a file that leaves its color to the desktop.
+Status and Events return JSON for easy assertions.
 Scenarios: everyday, attention, recording, many20 (or many), few, empty.
 Each app owns org.phosphor_works.Test.TrayFixture.Item.<id> on its own connection and
 exports /StatusNotifierItem and /Menu. Closing an item drops its connection.
@@ -32,6 +34,7 @@ import dbus.service
 from gi.repository import GLib, GLibUnix
 
 
+ICONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons")
 CONTROL = "org.phosphor_works.Test.TrayFixture"
 SNI = "org.kde.StatusNotifierItem"
 MENU = "com.canonical.dbusmenu"
@@ -68,10 +71,10 @@ def invalid(message):
         message, name="org.freedesktop.DBus.Error.InvalidArgs")
 
 
-def pixmaps(index=0, attention=False):
+def pixmaps(index=0, attention=False, color=None):
     """A valid network-order ARGB32 fallback; no image package is required."""
     colors = ((119, 176, 255), (99, 206, 207), (179, 150, 230), (239, 162, 151))
-    color = (245, 174, 111) if attention else colors[index % len(colors)]
+    color = color or ((245, 174, 111) if attention else colors[index % len(colors)])
     result = []
     for size in (22, 44):
         pixels = bytearray()
@@ -339,6 +342,7 @@ class TrayItem(PropertyObject):
         self.registration_generation = 0
         self.images = pixmaps(next(i for i, app in enumerate(APPS) if app[0] == identifier))
         self.attention_images = pixmaps(attention=True)
+        self.white_images = pixmaps(color=(252, 252, 252))
         super().__init__(self.bus, "/StatusNotifierItem")
         self.menu = AppMenu(self)
         self.last_properties = self.properties()
@@ -355,14 +359,18 @@ class TrayItem(PropertyObject):
         return self.steam_status if self.id == "steam" else self.description
 
     def properties(self):
-        icon_name = ("obs-tray-active" if self.recording else self.icon) if self.icon_mode == "theme" else ""
+        white = self.icon_mode == "white"
+        scheme = "tray-scheme" if self.icon_mode == "scheme" else ""
+        images = self.white_images if white else self.images
+        attention_images = self.white_images if white else self.attention_images
+        icon_name = ("obs-tray-active" if self.recording else self.icon) if self.icon_mode == "theme" else scheme
         return {"Category": "ApplicationStatus", "Id": self.id, "Title": self.title, "Status": self.status,
-                "WindowId": dbus.Int32(0), "IconThemePath": "", "IconName": icon_name, "IconPixmap": self.images,
-                "OverlayIconName": "media-record" if self.recording else "",
-                "OverlayIconPixmap": self.attention_images if self.recording else dbus.Array([], signature="(iiay)"),
-                "AttentionIconName": "dialog-warning" if self.icon_mode == "theme" else "",
-                "AttentionIconPixmap": self.attention_images, "AttentionMovieName": "",
-                "ToolTip": dbus.Struct((icon_name, self.images, self.title, self.tooltip()), signature="sa(iiay)ss"),
+                "WindowId": dbus.Int32(0), "IconThemePath": ICONS if scheme else "", "IconName": icon_name, "IconPixmap": images,
+                "OverlayIconName": ("media-record" if self.icon_mode == "theme" else scheme) if self.recording else "",
+                "OverlayIconPixmap": attention_images if self.recording else dbus.Array([], signature="(iiay)"),
+                "AttentionIconName": "dialog-warning" if self.icon_mode == "theme" else scheme,
+                "AttentionIconPixmap": attention_images, "AttentionMovieName": "",
+                "ToolTip": dbus.Struct((icon_name, images, self.title, self.tooltip()), signature="sa(iiay)ss"),
                 "Menu": dbus.ObjectPath("/Menu"), "ItemIsMenu": self.id == "kdeconnect"}
 
     def register(self):
@@ -625,8 +633,8 @@ class Fixture(dbus.service.Object):
 
     @dbus.service.method(CONTROL, in_signature="ss", out_signature="")
     def SetIconMode(self, identifier, mode):
-        if mode not in ("theme", "pixmap"):
-            raise invalid("Icon mode must be theme or pixmap")
+        if mode not in ("theme", "pixmap", "white", "scheme"):
+            raise invalid("Icon mode must be theme, pixmap, white or scheme")
         item = self.item(identifier)
         item.icon_mode = str(mode)
         item.changed()

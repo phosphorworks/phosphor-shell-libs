@@ -4,14 +4,18 @@
 #include "ThemeIcon.h"
 #include "XdgIconLookup.h"
 
+#include <QCache>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QEvent>
+#include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QImageReader>
 #include <QPainter>
+#include <QPalette>
 #include <QPixmap>
 #include <QQmlEngine>
 #include <QQmlImageProviderBase>
@@ -20,19 +24,24 @@
 #include <QQuickImageResponse>
 #include <QQuickTextureFactory>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QSGSimpleTextureNode>
 #include <QSvgRenderer>
 #include <QUrl>
 #include <QtSvg/qtsvgglobal.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace {
 
 constexpr int kMaxPixelDim = 2048;
+// Large enough to show each part of an icon.
+constexpr int kSmallIconSize = 22;
 constexpr qint64 kMaxFileBytes = 16 * 1024 * 1024; // 16 MiB
 
 // Watches application palette changes and per-window ThemeChange events to
@@ -224,6 +233,279 @@ private:
     return QLatin1Char(':') + path;
 }
 
+// The style rules for the text color of the desktop. A later rule wins, so each one counts.
+[[nodiscard]] const QRegularExpression& schemeTextRule()
+{
+    static const QRegularExpression rule(
+        QStringLiteral(R"((\.ColorScheme-Text\s*\{[^}]*?(?<![-\w])color\s*:\s*)[^;}]+)"));
+    return rule;
+}
+
+[[nodiscard]] bool hasSchemeTextColor(const QByteArray& svg)
+{
+    return svg.contains("ColorScheme-Text") && QString::fromLatin1(svg).contains(schemeTextRule());
+}
+
+// Gives the text of the icon the color.
+[[nodiscard]] QByteArray withSchemeTextColor(const QByteArray& svg, const QColor& color)
+{
+    // Latin-1 keeps each byte of the UTF-8 text.
+    return QString::fromLatin1(svg)
+        .replace(schemeTextRule(), QLatin1String("\\1") + color.name(QColor::HexRgb))
+        .toLatin1();
+}
+
+// `source` is the path of the file or its text. Only a path lets the icon use files beside it.
+template<typename Source>
+[[nodiscard]] QImage renderSvg(const Source& source, const QSize& pixelSize)
+{
+    QSvgRenderer renderer;
+    renderer.setOptions(QtSvg::DisableAnimations);
+    if (!renderer.load(source) || !renderer.isValid()) {
+        return {};
+    }
+    QSize renderSize = pixelSize;
+    const QSize defaultSize = renderer.defaultSize();
+    if (defaultSize.isValid() && !defaultSize.isEmpty()) {
+        renderSize = defaultSize.scaled(pixelSize, Qt::KeepAspectRatio);
+        renderSize.setWidth(std::clamp(renderSize.width(), 1, kMaxPixelDim));
+        renderSize.setHeight(std::clamp(renderSize.height(), 1, kMaxPixelDim));
+    }
+    QImage img(renderSize, QImage::Format_ARGB32_Premultiplied);
+    if (img.isNull()) {
+        return {};
+    }
+    img.fill(Qt::transparent);
+    QPainter painter(&img);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    renderer.render(&painter, QRectF(0.0, 0.0, renderSize.width(), renderSize.height()));
+    painter.end();
+    return img;
+}
+
+constexpr int kColorTolerance = 24;
+// A pixel with a lower alpha has no exact color.
+constexpr int kMinAlpha = 64;
+
+// The color of the picture, if all pixels that are not nearly transparent have about the same color.
+[[nodiscard]] std::optional<QColor> oneColor(const QImage& image)
+{
+    const QImage pixels = image.convertToFormat(QImage::Format_ARGB32);
+    std::array<int, 3> low{255, 255, 255};
+    std::array<int, 3> high{0, 0, 0};
+    bool any = false;
+    for (int y = 0; y < pixels.height(); ++y) {
+        const auto* line = reinterpret_cast<const QRgb*>(pixels.constScanLine(y));
+        for (int x = 0; x < pixels.width(); ++x) {
+            if (qAlpha(line[x]) < kMinAlpha) {
+                continue;
+            }
+            any = true;
+            const std::array<int, 3> channels{qRed(line[x]), qGreen(line[x]), qBlue(line[x])};
+            for (std::size_t i = 0; i < channels.size(); ++i) {
+                low[i] = std::min(low[i], channels[i]);
+                high[i] = std::max(high[i], channels[i]);
+                if (high[i] - low[i] > kColorTolerance) {
+                    return std::nullopt;
+                }
+            }
+        }
+    }
+    if (!any) {
+        return std::nullopt;
+    }
+    return QColor((low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2);
+}
+
+// True if the color can be the text color of a desktop. The icon engine of KDE draws the text color of the
+// palette, which can have a hue. Without it, the color of an icon theme is a gray.
+[[nodiscard]] bool canBeTextColor(const QColor& color)
+{
+    const auto [low, high] = std::minmax({color.red(), color.green(), color.blue()});
+    if (high - low <= kColorTolerance) {
+        return true;
+    }
+    const QPalette palette = QGuiApplication::palette();
+    return std::ranges::any_of(std::array{QPalette::WindowText, QPalette::Text, QPalette::HighlightedText},
+                               [&](QPalette::ColorRole role) {
+                                   const QColor text = palette.color(role);
+                                   return std::abs(text.red() - color.red()) <= kColorTolerance
+                                       && std::abs(text.green() - color.green()) <= kColorTolerance
+                                       && std::abs(text.blue() - color.blue()) <= kColorTolerance;
+                               });
+}
+
+// The text of an SVG file that uses the text color of the desktop, else empty. Many icons have the rule and
+// do not use it, for example the large folder of Breeze. So this renders the icon with two colors.
+[[nodiscard]] QByteArray schemeSvgOfFile(const QString& filePath)
+{
+    struct Entry
+    {
+        QDateTime modified;
+        qint64 size = 0;
+        QByteArray svg;
+    };
+    constexpr int kMaxEntries = 512;
+    static QCache<QString, Entry> cache(kMaxEntries);
+
+    if (!filePath.endsWith(QLatin1String(".svg"), Qt::CaseInsensitive)) {
+        return {};
+    }
+    const QFileInfo info(filePath);
+    if (const Entry* known = cache.object(filePath);
+        known && known->modified == info.lastModified() && known->size == info.size()) {
+        return known->svg;
+    }
+    QFile file(filePath);
+    if (info.size() > kMaxFileBytes || !file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    QByteArray svg = file.readAll();
+    const QSize size(kSmallIconSize, kSmallIconSize);
+    if (!hasSchemeTextColor(svg)
+        || renderSvg(withSchemeTextColor(svg, QColor(Qt::red)), size)
+            == renderSvg(withSchemeTextColor(svg, QColor(Qt::blue)), size)) {
+        svg.clear();
+    }
+    cache.insert(filePath, new Entry{info.lastModified(), info.size(), svg});
+    return svg;
+}
+
+// Draws the SVG in a picture of this size. An engine fits the icon in the picture, or gives a picture that
+// has the size of the fitted icon.
+[[nodiscard]] QImage renderSvgIn(const QByteArray& svg, const QSize& size)
+{
+    QSvgRenderer renderer;
+    renderer.setOptions(QtSvg::DisableAnimations);
+    if (size.isEmpty() || !renderer.load(svg) || !renderer.isValid()) {
+        return {};
+    }
+    QRectF target(QPointF(0.0, 0.0), size);
+    const QSizeF own = renderer.defaultSize();
+    if (!own.isEmpty()) {
+        // An engine rounds one side of the fitted icon, so less than a pixel is no margin.
+        const double fullHeight = size.width() * own.height() / own.width();
+        const double fullWidth = size.height() * own.width() / own.height();
+        if (std::abs(size.height() - fullHeight) >= 1.0 && std::abs(size.width() - fullWidth) >= 1.0) {
+            const QSize whole = own.toSize().scaled(size, Qt::KeepAspectRatio).expandedTo(QSize(1, 1));
+            target = QRectF(QPointF((size.width() - whole.width()) / 2, (size.height() - whole.height()) / 2), whole);
+        }
+    }
+    QImage image(size, QImage::Format_ARGB32_Premultiplied);
+    if (image.isNull()) {
+        return {};
+    }
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    renderer.render(&painter, target);
+    painter.end();
+    return image;
+}
+
+// Calls `visit(x, y)` for each pixel of the size.
+template<typename Visit>
+void forEachPixel(const QSize& size, Visit&& visit)
+{
+    for (int y = 0; y < size.height(); ++y) {
+        for (int x = 0; x < size.width(); ++x) {
+            visit(x, y);
+        }
+    }
+}
+
+[[nodiscard]] QRgb pixelAt(const QImage& image, int x, int y)
+{
+    return reinterpret_cast<const QRgb*>(image.constScanLine(y))[x];
+}
+
+// How much of each pixel has the text color of the desktop, from 0 to 255. Null if no pixel has it. `render`
+// draws an SVG in the same way as the picture that the share is for.
+template<typename Render>
+[[nodiscard]] QImage textShareOf(const QByteArray& svg, Render&& render)
+{
+    const QImage red = render(withSchemeTextColor(svg, QColor(Qt::red)));
+    const QImage blue = render(withSchemeTextColor(svg, QColor(Qt::blue)));
+    if (red.isNull() || blue.size() != red.size()) {
+        return {};
+    }
+    const QSize size = red.size();
+    QImage share(size, QImage::Format_Grayscale8);
+    bool any = false;
+    forEachPixel(size, [&](int x, int y) {
+        const int value = std::max(0, qRed(pixelAt(red, x, y)) - qRed(pixelAt(blue, x, y)));
+        share.scanLine(y)[x] = static_cast<uchar>(value);
+        any = any || value > 0;
+    });
+    return any ? share : QImage();
+}
+
+// The one color of the pixels that the text color fills, if they have one color.
+[[nodiscard]] std::optional<QColor> textColorIn(const QImage& picture, const QImage& share)
+{
+    constexpr int kMinTextShare = 230;
+    QImage text = picture;
+    int best = 0;
+    QRgb bestPixel = 0;
+    forEachPixel(picture.size(), [&](int x, int y) {
+        const QRgb pixel = pixelAt(picture, x, y);
+        // The shapes can differ by a pixel, so the pixel must be there in both.
+        const int value = std::min<int>(share.constScanLine(y)[x], qAlpha(pixel));
+        if (qAlpha(pixel) < kMinAlpha || value * 255 < kMinTextShare * qAlpha(pixel)) {
+            reinterpret_cast<QRgb*>(text.scanLine(y))[x] = 0;
+        } else if (value > best) {
+            best = value;
+            bestPixel = pixel;
+        }
+    });
+    if (!oneColor(text)) {
+        return std::nullopt;
+    }
+    return QColor(qUnpremultiply(bestPixel)).toRgb();
+}
+
+// True if the picture shows this SVG, with any text color. The shapes must be the same, and the parts that
+// have the text color of the desktop must have one color that can be a text color. The other colors do not
+// count, because the icon engine of KDE also changes the accent color.
+[[nodiscard]] bool showsSchemeSvg(const QImage& picture, const QByteArray& svg, const QImage& share)
+{
+    constexpr double kMaxMeanAlphaDifference = 8.0;
+    const QImage drawn = renderSvgIn(svg, picture.size());
+    if (drawn.isNull() || share.isNull()) {
+        return false;
+    }
+    qint64 sum = 0;
+    forEachPixel(picture.size(), [&](int x, int y) {
+        sum += std::abs(qAlpha(pixelAt(picture, x, y)) - qAlpha(pixelAt(drawn, x, y)));
+    });
+    if (static_cast<double>(sum) > kMaxMeanAlphaDifference * picture.width() * picture.height()) {
+        return false;
+    }
+    const std::optional<QColor> color = textColorIn(picture, share);
+    return color && canBeTextColor(*color);
+}
+
+// Adds the text color to each pixel in its share. A factor of -1 takes the color away.
+[[nodiscard]] QImage addTextColor(QImage image, const QImage& share, const QColor& color, int factor = 1)
+{
+    forEachPixel(image.size(), [&](int x, int y) {
+        const int value = share.constScanLine(y)[x] * factor;
+        if (value == 0) {
+            return;
+        }
+        QRgb& pixel = reinterpret_cast<QRgb*>(image.scanLine(y))[x];
+        const int alpha = qAlpha(pixel);
+        const auto channel = [&](int old, int text) {
+            return std::clamp(old + qRound(value * text / 255.0), 0, alpha);
+        };
+        pixel = qRgba(channel(qRed(pixel), color.red()), channel(qGreen(pixel), color.green()),
+                      channel(qBlue(pixel), color.blue()), alpha);
+    });
+    return image;
+}
+
 [[nodiscard]] QImage normalizeRasterImage(QImage img, const QSize& maxPixelSize)
 {
     if (img.isNull()) {
@@ -238,6 +520,38 @@ private:
         img = img.convertToFormat(QImage::Format_ARGB32_Premultiplied);
     }
     return img;
+}
+
+// The share of the text color in a picture of QIcon, or null if the picture has no such part. QIcon cannot
+// give an icon the text color of our scheme and does not tell its file. The icon engine can take a file of
+// another size than the lookup, so this compares the picture with the files of the usual sizes.
+[[nodiscard]] QImage textShareOfPicture(const QString& name, const QImage& picture, int lookupSize, int lookupScale)
+{
+    constexpr std::array kSizes{16, 22, 24, 32, 48, 64};
+    QStringList tried;
+    const auto shareOf = [&](const QString& path) -> QImage {
+        if (path.isEmpty() || tried.contains(path)) {
+            return {};
+        }
+        tried.append(path);
+        const QByteArray svg = schemeSvgOfFile(path);
+        if (svg.isEmpty()) {
+            return {};
+        }
+        const QImage share = textShareOf(svg, [&picture](const QByteArray& text) {
+            return renderSvgIn(text, picture.size());
+        });
+        return showsSchemeSvg(picture, svg, share) ? share : QImage();
+    };
+    XdgIconLookup& lookup = XdgIconLookup::instance();
+    QImage share = shareOf(lookup.resolveIconPath(name, lookupSize, lookupScale));
+    for (const int size : kSizes) {
+        if (!share.isNull()) {
+            break;
+        }
+        share = shareOf(lookup.resolveIconPath(name, size, 1));
+    }
+    return share;
 }
 
 } // namespace
@@ -317,6 +631,12 @@ void ThemeIcon::setColor(const QColor& color)
     m_color = color;
     Q_EMIT colorChanged();
     if (isComponentComplete() && !m_baseImage.isNull()) {
+        if (!m_schemeText.share.isNull()) {
+            m_baseImage = m_schemeText.withColor(m_color);
+            m_image = m_baseImage;
+            m_textureDirty = true;
+            update();
+        }
         reapplyTint();
     }
 }
@@ -333,7 +653,10 @@ void ThemeIcon::setIsMask(bool isMask)
     }
     m_isMask = isMask;
     Q_EMIT isMaskChanged();
-    if (isComponentComplete() && !m_baseImage.isNull()) {
+    // The load of a masked icon does not look for the text color of the desktop.
+    if (!m_isMask && isComponentComplete() && m_usedQIcon && m_schemeText.share.isNull()) {
+        reloadIcon();
+    } else if (isComponentComplete() && !m_baseImage.isNull()) {
         reapplyTint();
     }
 }
@@ -553,8 +876,15 @@ QSize ThemeIcon::targetPixelSize(const QSize& logicalSize, qreal dpr) const
     return QSize(static_cast<int>(w), static_cast<int>(h));
 }
 
-QImage ThemeIcon::loadFromFilePath(const QString& filePath, const QSize& pixelSize) const
+QImage ThemeIcon::SchemeText::withColor(const QColor& color) const
 {
+    // The alpha of the color has no effect, as in KDE: a part of an icon has its own.
+    return color.isValid() && color.alpha() > 0 ? addTextColor(rest, share, color) : picture;
+}
+
+QImage ThemeIcon::loadFromFilePath(const QString& filePath, const QSize& pixelSize, SchemeText& schemeText) const
+{
+    schemeText = {};
     if (filePath.isEmpty()) {
         return {};
     }
@@ -568,29 +898,23 @@ QImage ThemeIcon::loadFromFilePath(const QString& filePath, const QSize& pixelSi
 
     if (filePath.endsWith(QLatin1String(".svg"), Qt::CaseInsensitive)
         || filePath.endsWith(QLatin1String(".svgz"), Qt::CaseInsensitive)) {
-        QSvgRenderer renderer;
-        renderer.setOptions(QtSvg::DisableAnimations);
-        if (!renderer.load(filePath) || !renderer.isValid()) {
+        QFile file(filePath);
+        if (!file.open(QIODevice::ReadOnly)) {
             return {};
         }
-        QSize renderSize = pixelSize;
-        const QSize defaultSize = renderer.defaultSize();
-        if (defaultSize.isValid() && !defaultSize.isEmpty()) {
-            renderSize = defaultSize.scaled(pixelSize, Qt::KeepAspectRatio);
-            renderSize.setWidth(std::clamp(renderSize.width(), 1, kMaxPixelDim));
-            renderSize.setHeight(std::clamp(renderSize.height(), 1, kMaxPixelDim));
+        const QByteArray svg = file.readAll();
+        if (!hasSchemeTextColor(svg)) {
+            return renderSvg(filePath, pixelSize);
         }
-        QImage img(renderSize, QImage::Format_ARGB32_Premultiplied);
-        if (img.isNull()) {
-            return {};
+        const auto render = [&pixelSize](const QByteArray& text) {
+            return renderSvg(text, pixelSize);
+        };
+        const QImage picture = render(svg);
+        if (const QImage share = textShareOf(svg, render); !share.isNull()) {
+            schemeText = {picture, render(withSchemeTextColor(svg, QColor(Qt::black))), share};
+            return schemeText.withColor(m_color);
         }
-        img.fill(Qt::transparent);
-        QPainter painter(&img);
-        painter.setRenderHint(QPainter::Antialiasing, true);
-        painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
-        renderer.render(&painter, QRectF(0.0, 0.0, renderSize.width(), renderSize.height()));
-        painter.end();
-        return img;
+        return picture;
     }
 
     QImageReader reader(filePath);
@@ -657,7 +981,7 @@ ThemeIcon::ResolveOutcome ThemeIcon::loadFromImageProvider(const QUrl& url, cons
             std::unique_ptr<QQuickTextureFactory> factory(response->textureFactory());
             QImage img = factory ? normalizeRasterImage(factory->image(), self->m_renderedPixelSize) : QImage();
             if (!img.isNull()) {
-                self->finishResolvedImage(std::move(img), symbolic, false);
+                self->finishResolvedImage(std::move(img), symbolic, false, {});
                 return;
             }
             if (!self->m_fallback.isEmpty()) {
@@ -665,7 +989,8 @@ ThemeIcon::ResolveOutcome ThemeIcon::loadFromImageProvider(const QUrl& url, cons
                 const qreal dpr = self->effectiveDpr();
                 ResolveOutcome fb = self->resolveStringOrUrl(self->m_fallback, logicalSize, dpr, false);
                 if (!fb.image.isNull()) {
-                    self->finishResolvedImage(std::move(fb.image), fb.isSymbolic, fb.usedQIcon);
+                    self->finishResolvedImage(std::move(fb.image), fb.isSymbolic, fb.usedQIcon,
+                                              std::move(fb.schemeText));
                     return;
                 }
             }
@@ -673,6 +998,7 @@ ThemeIcon::ResolveOutcome ThemeIcon::loadFromImageProvider(const QUrl& url, cons
             self->m_image = QImage();
             self->m_sourceIsSymbolic = false;
             self->m_usedQIcon = false;
+            self->m_schemeText = {};
             self->m_tinted = false;
             self->m_textureDirty = true;
             self->setStatus(Status::Error);
@@ -708,34 +1034,45 @@ ThemeIcon::ResolveOutcome ThemeIcon::loadFromImageProvider(const QUrl& url, cons
     return out;
 }
 
-QImage ThemeIcon::loadFromThemeName(const QString& name, const QSize& logicalSize, qreal dpr, bool& usedQIconOut) const
+QImage ThemeIcon::loadFromThemeName(const QString& name, const QSize& logicalSize, qreal dpr, bool& usedQIconOut,
+                                    SchemeText& schemeText) const
 {
     usedQIconOut = false;
+    schemeText = {};
     if (!XdgIconLookup::isSafeIconName(name)) {
         return {};
     }
 
     const QSize pixelSize = targetPixelSize(logicalSize, dpr);
+    const int lookupSize = std::min(logicalSize.width(), logicalSize.height());
+    const int lookupScale = std::max(1, static_cast<int>(std::ceil(dpr)));
 
     // Prefer Qt's active platform theme when configured and the icon resolves.
     if (!QIcon::themeName().isEmpty() && QIcon::hasThemeIcon(name)) {
         const QIcon icon = QIcon::fromTheme(name);
-        if (!icon.isNull()) {
-            const QPixmap pm = icon.pixmap(logicalSize, dpr, iconMode());
-            if (!pm.isNull()) {
-                usedQIconOut = true;
-                return normalizeRasterImage(pm.toImage(), pixelSize);
+        const auto pictureOf = [&](QIcon::Mode mode) {
+            return normalizeRasterImage(icon.pixmap(logicalSize, dpr, mode).toImage(), pixelSize);
+        };
+        const QImage picture = pictureOf(iconMode());
+        if (!picture.isNull()) {
+            usedQIconOut = true;
+            // The item tints the full picture of a mask.
+            if (m_isMask || XdgIconLookup::isSymbolicIconName(name)) {
+                return picture;
             }
+            const QImage share = textShareOfPicture(
+                name, iconMode() == QIcon::Normal ? picture : pictureOf(QIcon::Normal), lookupSize, lookupScale);
+            if (const std::optional<QColor> text =
+                    share.size() == picture.size() ? textColorIn(picture, share) : std::nullopt) {
+                schemeText = {picture, addTextColor(picture, share, *text, -1), share};
+                return schemeText.withColor(m_color);
+            }
+            return picture;
         }
     }
 
-    const int lookupSize = std::max(logicalSize.width(), logicalSize.height());
-    const int lookupScale = std::max(1, static_cast<int>(std::lround(dpr)));
-    const QString resolvedPath = XdgIconLookup::instance().resolveIconPath(name, lookupSize, lookupScale);
-    if (resolvedPath.isEmpty()) {
-        return {};
-    }
-    return loadFromFilePath(resolvedPath, pixelSize);
+    return loadFromFilePath(XdgIconLookup::instance().resolveIconPath(name, lookupSize, lookupScale), pixelSize,
+                            schemeText);
 }
 
 ThemeIcon::ResolveOutcome ThemeIcon::resolveStringOrUrl(const QString& raw, const QSize& logicalSize, qreal dpr,
@@ -753,20 +1090,20 @@ ThemeIcon::ResolveOutcome ThemeIcon::resolveStringOrUrl(const QString& raw, cons
         return loadFromImageProvider(QUrl(raw), pixelSize, out.isSymbolic, allowAsync);
     }
     if (raw.startsWith(QLatin1String("file://"), Qt::CaseInsensitive)) {
-        out.image = loadFromFilePath(QUrl(raw).toLocalFile(), pixelSize);
+        out.image = loadFromFilePath(QUrl(raw).toLocalFile(), pixelSize, out.schemeText);
         return out;
     }
     if (raw.startsWith(QLatin1String("qrc:/"), Qt::CaseInsensitive)
         || raw.startsWith(QLatin1String("qrc:"), Qt::CaseInsensitive)) {
-        out.image = loadFromFilePath(qrcUrlToResourcePath(QUrl(raw)), pixelSize);
+        out.image = loadFromFilePath(qrcUrlToResourcePath(QUrl(raw)), pixelSize, out.schemeText);
         return out;
     }
     if (raw.startsWith(QLatin1String(":/")) || QDir::isAbsolutePath(raw)) {
-        out.image = loadFromFilePath(raw, pixelSize);
+        out.image = loadFromFilePath(raw, pixelSize, out.schemeText);
         return out;
     }
 
-    out.image = loadFromThemeName(raw, logicalSize, dpr, out.usedQIcon);
+    out.image = loadFromThemeName(raw, logicalSize, dpr, out.usedQIcon, out.schemeText);
     return out;
 }
 
@@ -809,13 +1146,13 @@ ThemeIcon::ResolveOutcome ThemeIcon::resolveVariant(const QVariant& value, const
         if (url.scheme().compare(QLatin1String("qrc"), Qt::CaseInsensitive) == 0) {
             const QString resPath = qrcUrlToResourcePath(url);
             out.isSymbolic = XdgIconLookup::isSymbolicIconName(resPath);
-            out.image = loadFromFilePath(resPath, pixelSize);
+            out.image = loadFromFilePath(resPath, pixelSize, out.schemeText);
             return out;
         }
         if (url.isLocalFile()) {
             const QString localPath = url.toLocalFile();
             out.isSymbolic = XdgIconLookup::isSymbolicIconName(localPath);
-            out.image = loadFromFilePath(localPath, pixelSize);
+            out.image = loadFromFilePath(localPath, pixelSize, out.schemeText);
             return out;
         }
         if (url.scheme().compare(QLatin1String("image"), Qt::CaseInsensitive) == 0) {
@@ -876,11 +1213,12 @@ void ThemeIcon::reapplyTint()
     update();
 }
 
-void ThemeIcon::finishResolvedImage(QImage baseImage, bool sourceIsSymbolic, bool usedQIcon)
+void ThemeIcon::finishResolvedImage(QImage baseImage, bool sourceIsSymbolic, bool usedQIcon, SchemeText schemeText)
 {
     m_baseImage = std::move(baseImage);
     m_sourceIsSymbolic = sourceIsSymbolic;
     m_usedQIcon = usedQIcon;
+    m_schemeText = std::move(schemeText);
     const bool wantTint = m_color.isValid() && m_color.alpha() > 0 && (m_isMask || m_sourceIsSymbolic);
     m_image = wantTint ? applyTintIfNeeded(m_baseImage, m_sourceIsSymbolic) : m_baseImage;
     m_tinted = wantTint;
@@ -904,6 +1242,7 @@ void ThemeIcon::reloadIcon()
         m_image = QImage();
         m_sourceIsSymbolic = false;
         m_usedQIcon = false;
+        m_schemeText = {};
         m_tinted = false;
         m_textureDirty = true;
         setStatus(Status::Null);
@@ -917,6 +1256,7 @@ void ThemeIcon::reloadIcon()
         m_image = QImage();
         m_sourceIsSymbolic = outcome.isSymbolic;
         m_usedQIcon = false;
+        m_schemeText = {};
         m_tinted = false;
         m_textureDirty = true;
         setStatus(Status::Loading);
@@ -931,6 +1271,7 @@ void ThemeIcon::reloadIcon()
             m_image = QImage();
             m_sourceIsSymbolic = outcome.isSymbolic;
             m_usedQIcon = false;
+            m_schemeText = {};
             m_tinted = false;
             m_textureDirty = true;
             setStatus(Status::Loading);
@@ -944,6 +1285,7 @@ void ThemeIcon::reloadIcon()
         m_image = QImage();
         m_sourceIsSymbolic = false;
         m_usedQIcon = false;
+        m_schemeText = {};
         m_tinted = false;
         m_textureDirty = true;
         setStatus(Status::Error);
@@ -951,5 +1293,5 @@ void ThemeIcon::reloadIcon()
         return;
     }
 
-    finishResolvedImage(std::move(outcome.image), outcome.isSymbolic, outcome.usedQIcon);
+    finishResolvedImage(std::move(outcome.image), outcome.isSymbolic, outcome.usedQIcon, std::move(outcome.schemeText));
 }

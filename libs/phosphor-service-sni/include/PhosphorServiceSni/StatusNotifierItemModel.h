@@ -69,6 +69,11 @@ public:
         DBusPathRole,
         ItemObjectRole, ///< the raw StatusNotifierItem* for Q_INVOKABLE methods
         WindowIdRole,
+        /// True when the icon comes from an icon theme, leaves its color to the
+        /// desktop and has no other color. An image that the app sends is no mask.
+        IconIsMaskRole,
+        OverlayIconIsMaskRole,
+        AttentionIconIsMaskRole,
     };
     Q_ENUM(Roles)
 

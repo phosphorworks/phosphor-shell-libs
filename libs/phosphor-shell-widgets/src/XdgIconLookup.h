@@ -52,7 +52,8 @@ private:
         DirType type = DirType::Threshold;
 
         [[nodiscard]] bool matchesSize(int targetSize, int targetScale) const noexcept;
-        [[nodiscard]] int sizeDistance(int targetSize, int targetScale) const noexcept;
+        /// How much larger (or smaller, when negative) than the target the closest size of this directory is.
+        [[nodiscard]] int sizeDelta(int targetSize, int targetScale) const noexcept;
     };
 
     struct ThemeData

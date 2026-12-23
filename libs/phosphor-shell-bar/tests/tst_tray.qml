@@ -65,6 +65,18 @@ Item {
         }
     }
     Component {
+        id: plainIconComponent
+        TrayIcon {}
+    }
+    Component {
+        id: trayIconComponent
+        TrayIcon {
+            property string app: ""
+            tint: Appearance.text
+            entry: TrayModel.items.find(item => item.itemId === app) || ({})
+        }
+    }
+    Component {
         id: trayRegionComponent
         BarRegion {
             property var host: null
@@ -291,6 +303,85 @@ Item {
             verify(picture(2).isMask);
             compare(picture(2).color, Design.Theme.text);
             verify(!picture(99).isMask);
+        }
+
+        // When the icons keep their colors, an icon that leaves its color to
+        // the desktop must not vanish on a light bar. An image that the app
+        // sends has a color of its own, also when it is white.
+        function test_anIconThatLeavesItsColorToTheDesktopIsAMask() {
+            const icon = createTemporaryObject(trayIconComponent, root);
+            verify(!!icon, "Component exists");
+            const picture = findChild(icon, "trayIconPicture");
+            verify(!!picture, "Object exists");
+            verify(trayFixture.call("SetIconMode", ["steam", "scheme"]));
+            icon.app = "obs";
+            tryVerify(() => !!icon.entry.iconUrl, busTimeout);
+            const before = icon.entry.iconUrl;
+            verify(trayFixture.call("SetIconMode", ["obs", "white"]));
+            tryVerify(() => !!icon.entry.iconUrl && icon.entry.iconUrl !== before, busTimeout);
+            AppearanceStore.setValue("trayIcons", "color");
+            tryVerify(() => Appearance.settings.trayIcons === "color", busTimeout);
+
+            icon.app = "steam";
+            tryVerify(() => picture.isMask, busTimeout);
+            compare(picture.color, Appearance.text);
+            icon.app = "obs";
+            tryVerify(() => !picture.isMask, busTimeout);
+
+            // The answer changes with the icon of the app.
+            verify(trayFixture.call("SetIconMode", ["obs", "scheme"]));
+            tryVerify(() => picture.isMask, busTimeout);
+            verify(trayFixture.call("SetRecording", [true]));
+            tryVerify(() => icon.entry.overlayIconIsMask, busTimeout);
+            tryVerify(() => icon.entry.attentionIconIsMask, busTimeout);
+            verify(trayFixture.call("SetIconMode", ["obs", "pixmap"]));
+            tryVerify(() => !picture.isMask && !icon.entry.overlayIconIsMask && !icon.entry.attentionIconIsMask, busTimeout);
+        }
+
+        // Each picture of an app has its own answer. A badge on a masked icon
+        // keeps its color, because two masks have one color.
+        function test_eachPictureOfAnAppIsAMaskByItself_data() {
+            const row = (tag, entry, picture, overlay) => ({
+                        "tag": tag,
+                        "entry": entry,
+                        "picture": picture,
+                        "overlay": overlay
+                    });
+            const picture = Qt.resolvedUrl("none.png").toString();
+            const colored = {
+                "iconUrl": picture,
+                "attentionIconUrl": picture,
+                "overlayIconUrl": picture
+            };
+            const app = values => Object.assign({}, colored, values);
+            return [row("colors", app({}), false, false), Object.assign(row("symbolic", app({}), true, true), {
+                    "mode": "symbolic"
+                }), row("scheme icon", app({
+                    "iconIsMask": true,
+                    "overlayIconIsMask": true
+                }), true, false), row("scheme badge", app({
+                    "overlayIconIsMask": true
+                }), false, true), row("scheme attention icon", app({
+                    "attention": true,
+                    "attentionIconIsMask": true
+                }), true, false), row("colored attention icon", app({
+                    "attention": true,
+                    "iconIsMask": true
+                }), false, false), row("attention with no icon", {
+                    "attention": true,
+                    "iconUrl": picture,
+                    "iconIsMask": true
+                }, true, false)];
+        }
+        function test_eachPictureOfAnAppIsAMaskByItself(data) {
+            const mode = data.mode ?? "color";
+            AppearanceStore.setValue("trayIcons", mode);
+            tryVerify(() => Appearance.settings.trayIcons === mode, busTimeout);
+            const icon = createTemporaryObject(plainIconComponent, root, {
+                "entry": data.entry
+            });
+            compare(findChild(icon, "trayIconPicture").isMask, data.picture);
+            compare(findChild(icon, "trayIconOverlay").isMask, data.overlay);
         }
 
         // The panel has the grid only: no title, no count and no link.

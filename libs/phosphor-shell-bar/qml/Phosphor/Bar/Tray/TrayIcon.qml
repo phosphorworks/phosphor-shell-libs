@@ -11,21 +11,28 @@ Item {
     property color tint: Appearance.muted
     implicitWidth: 21
     implicitHeight: 21
+    readonly property bool _attention: !!entry.attention && !!entry.attentionIconUrl
+    // An icon that leaves its color to the desktop is a mask in each mode, or a white one is lost on a light bar.
+    readonly property bool _symbolic: Appearance.settings.trayIcons === "symbolic"
+    readonly property bool _isMask: _symbolic || !!(_attention ? entry.attentionIconIsMask : entry.iconIsMask)
     ThemeIcon {
+        objectName: "trayIconPicture"
         anchors.fill: parent
-        source: root.entry.attention && root.entry.attentionIconUrl ? root.entry.attentionIconUrl : root.entry.iconUrl || "application-x-executable"
+        source: root._attention ? root.entry.attentionIconUrl : root.entry.iconUrl || "application-x-executable"
         fallback: "application-x-executable"
-        isMask: Appearance.settings.trayIcons === "symbolic"
+        isMask: root._isMask
         color: root.tint
     }
     ThemeIcon {
+        objectName: "trayIconOverlay"
         visible: !!root.entry.overlayIconUrl
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         width: Math.max(9, root.width * 0.5)
         height: width
         source: root.entry.overlayIconUrl || ""
-        isMask: Appearance.settings.trayIcons === "symbolic"
+        // On an icon that is a mask, a second mask is not visible.
+        isMask: root._symbolic || (!root._isMask && !!root.entry.overlayIconIsMask)
         color: root.tint
     }
     Rectangle {
