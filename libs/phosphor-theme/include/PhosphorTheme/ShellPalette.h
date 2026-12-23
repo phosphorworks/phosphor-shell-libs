@@ -38,8 +38,8 @@ struct PHOSPHORTHEME_EXPORT ShellPalette
     // wallpaper palette does.
     static bool followsWallpaper(const QVariantMap& settings);
     // True when the surfaceTint setting changes the grounds: the wallpaper
-    // palette has current matugen roles of a scheme that is not gray
-    // (neutral and monochrome keep their gray grounds).
+    // palette has current roles of a scheme that is not gray (neutral and
+    // monochrome keep their gray grounds) and a key color with a hue.
     static bool surfaceTintApplies(const QVariantMap& settings);
     static ShellPalette fromRoles(const QVariantMap& roles, const QString& palette, const QString& material);
     static ShellPalette fromSettings(const QVariantMap& settings);

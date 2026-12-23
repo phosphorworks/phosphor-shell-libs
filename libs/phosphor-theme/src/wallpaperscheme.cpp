@@ -268,6 +268,14 @@ const QStringList& groundRoles()
     return kRoles;
 }
 
+bool isGray(const QColor& color)
+{
+    if (!color.isValid())
+        return false;
+    const Lab lab = toLab(color);
+    return std::hypot(lab.a, lab.b) < 1;
+}
+
 QColor tint(const QColor& color, const QString& level, const QColor& source)
 {
     if (!color.isValid() || level == QLatin1String("low") || !tintLevels().contains(level)) {
@@ -296,22 +304,24 @@ QColor tint(const QColor& color, const QString& level, const QColor& source)
         return fromLinear(at(0, 0), color.alphaF());
     }
     const bool medium = level == QLatin1String("medium");
+    // The hue of a gray is only a rounding error, so a gray key gives none.
+    if (isGray(source)) {
+        return color;
+    }
     if (source.isValid()) {
         const Lab key = toLab(source);
         const double keyChroma = std::hypot(key.a, key.b);
-        if (keyChroma >= 1e-6) {
-            // The hue of the source, with the chroma of the source (12 at
-            // least, 30 at most), up to a share of the most that sRGB has.
-            const double ua = key.a / keyChroma;
-            const double ub = key.b / keyChroma;
-            const double most = fit(ua, ub, 150);
-            const double wanted =
-                std::min({std::max(keyChroma, kTintChromaFloor), (medium ? 0.85 : 1.0) * most, kTintChromaCeiling});
-            if (wanted <= chroma) {
-                return color;
-            }
-            return fromLinear(at(ua * wanted, ub * wanted), color.alphaF());
+        // The hue of the source, with the chroma of the source (12 at
+        // least, 30 at most), up to a share of the most that sRGB has.
+        const double ua = key.a / keyChroma;
+        const double ub = key.b / keyChroma;
+        const double most = fit(ua, ub, 150);
+        const double wanted =
+            std::min({std::max(keyChroma, kTintChromaFloor), (medium ? 0.85 : 1.0) * most, kTintChromaCeiling});
+        if (wanted <= chroma) {
+            return color;
         }
+        return fromLinear(at(ua * wanted, ub * wanted), color.alphaF());
     }
     if (chroma < 1e-6) {
         return color;

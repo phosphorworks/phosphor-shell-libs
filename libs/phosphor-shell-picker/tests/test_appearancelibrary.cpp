@@ -185,6 +185,25 @@ private Q_SLOTS:
         QCOMPARE(store.palette().value(QStringLiteral("surface")).value<QColor>(), QColor(QStringLiteral("#181b29")));
     }
 
+    // A look with the palette of the wallpaper does not replace the saved palette, so "previous" goes back to it.
+    void aWallpaperLookKeepsTheSavedPalette()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, dir.filePath(QStringLiteral("library")));
+        QVERIFY(store.setValue(QStringLiteral("palette"), QStringLiteral("wallpaper")));
+        QVERIFY(library.savePreset(QStringLiteral("Wall look"), false, false));
+        const auto id = library.presets().last().toMap().value(QStringLiteral("id")).toString();
+        const QVariantMap tokens{{QStringLiteral("surface"), QStringLiteral("#181b29")},
+                                 {QStringLiteral("primary"), QStringLiteral("#e6a361")}};
+        QVERIFY(store.setLibraryPalette(QStringLiteral("Evening"), tokens));
+        QVERIFY(library.previewPreset(id, false, false));
+        QCOMPARE(store.values().value(QStringLiteral("palette")).toString(), QStringLiteral("wallpaper"));
+        QVERIFY(store.choosePaletteSource(QStringLiteral("previous")));
+        QCOMPARE(store.values().value(QStringLiteral("palette")).toString(), QStringLiteral("library"));
+        QCOMPARE(store.values().value(QStringLiteral("libraryPaletteName")).toString(), QStringLiteral("Evening"));
+    }
+
     // A look that an earlier version saved with a light library palette of
     // format 1 moves the palette once: the look and its export hold format 2,
     // and each light ground shows the color of format 1.

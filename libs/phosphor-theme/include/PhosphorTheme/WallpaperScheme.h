@@ -61,13 +61,17 @@ PHOSPHORTHEME_EXPORT const QStringList& tintLevels();
 // The ground roles that the tint changes: background, surface and the
 // surface containers.
 PHOSPHORTHEME_EXPORT const QStringList& groundRoles();
+// True for a valid color with no hue that the eye can see (a CIELAB chroma
+// below 1), such as the key color of a gray picture.
+PHOSPHORTHEME_EXPORT bool isGray(const QColor& color);
 // `color` with its chroma changed for `level` at the same CIELAB lightness,
 // so its luminance (and every contrast with it) stays the same. "off" makes
 // it gray and "low" keeps it. "medium" and "high" give it the hue of
 // `source` and a CIELAB chroma of the source chroma (12 at least, 30 at
 // most), up to 0.85 and 1.0 of the most that sRGB has at that lightness and
-// hue. A ground that has more keeps it. With no valid source, the chroma
-// keeps its hue and is multiplied by 2 and 3, up to 10 and 16.
+// hue. A ground that has more keeps it. A gray source changes nothing. With
+// no valid source, the chroma keeps its hue and is multiplied by 2 and 3, up
+// to 10 and 16.
 PHOSPHORTHEME_EXPORT QColor tint(const QColor& color, const QString& level, const QColor& source = {});
 // `roles` with tint() applied to each of groundRoles(), with the
 // `source_color` role as the source.

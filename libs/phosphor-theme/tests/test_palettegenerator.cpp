@@ -433,6 +433,20 @@ private Q_SLOTS:
                     QVERIFY2(oklabChroma(tok(dark, TokenNames::SurfaceContainerHigh)) > 0.005,
                              qPrintable(QStringLiteral("dark ground lost tint for %1 (%2)").arg(seed.name(), type)));
                 }
+                // A gray scheme has a gray key color and a gray last stop, also for a colored seed.
+                if (type == QLatin1String("monochrome") || type == QLatin1String("neutral")) {
+                    for (const QVariantMap& tokens : {dark, light}) {
+                        QVERIFY(oklabChroma(tok(tokens, TokenNames::SourceColor)) < 0.002);
+                        QVERIFY(oklabChroma(tok(tokens, TokenNames::BrandStop3)) < 0.002);
+                        for (const auto ground : {TokenNames::SurfaceContainerLow, TokenNames::SurfaceContainer,
+                                                  TokenNames::SurfaceContainerHigh})
+                            QVERIFY(ShellPalette::contrast(tok(tokens, TokenNames::BrandStop3), tok(tokens, ground))
+                                    >= 4.5);
+                        // The accents of a neutral scheme keep a trace of the hue.
+                        if (type == QLatin1String("neutral") && oklabChroma(seed) > 0.05)
+                            QVERIFY(oklabChroma(tok(tokens, TokenNames::Primary)) > 0.01);
+                    }
+                }
                 // Monochrome grounds & accents are strictly achromatic.
                 if (type == QLatin1String("monochrome")) {
                     QVERIFY(oklabChroma(tok(dark, TokenNames::SurfaceContainerHigh)) < 0.002);

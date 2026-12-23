@@ -303,6 +303,24 @@ private Q_SLOTS:
         QCOMPARE(WallpaperScheme::tint(QColor(0x20, 0x20, 0x20), QStringLiteral("high")), QColor(0x20, 0x20, 0x20));
     }
 
+    // The key color of a gray picture has no hue, so each ground stays as it is.
+    void aGrayKeyColorTintsNothing()
+    {
+        for (const char* ground : {"#1b1b1b", "#282828", "#333333", "#eeeeee", "#1b2022"}) {
+            const QColor gray(QString::fromLatin1(ground));
+            for (const char* key : {"#808080", "#5a5a5a", "#81807f"}) {
+                for (const char* level : {"medium", "high"}) {
+                    const QColor tinted =
+                        WallpaperScheme::tint(gray, QString::fromLatin1(level), QColor(QString::fromLatin1(key)));
+                    QVERIFY2(tinted == gray, qPrintable(tinted.name()));
+                }
+            }
+        }
+        QVERIFY(WallpaperScheme::isGray(QColor(QStringLiteral("#808080"))));
+        QVERIFY(!WallpaperScheme::isGray(QColor(QStringLiteral("#5a6670"))));
+        QVERIFY(!WallpaperScheme::isGray(QColor()));
+    }
+
     // With a key color, a ground takes its hue and its chroma: 12 at least,
     // 30 at most, up to 0.85 (medium) or 1.0 (high) of the most that sRGB has
     // at the lightness and hue of the ground.

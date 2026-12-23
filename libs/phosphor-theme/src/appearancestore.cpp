@@ -287,6 +287,15 @@ QVariantMap AppearanceStore::defaults()
         {QStringLiteral("visualizer"), QStringLiteral("bars")}};
     return kDefaults;
 }
+namespace {
+// A saved palette that the shell can use: it has a name, a surface and a primary.
+bool isCompleteLibraryPalette(const QVariantMap& settings)
+{
+    const auto tokens = settings.value(QStringLiteral("libraryPalette")).toMap();
+    return !settings.value(QStringLiteral("libraryPaletteName")).toString().trimmed().isEmpty()
+        && tokens.contains(QStringLiteral("surface")) && tokens.contains(QStringLiteral("primary"));
+}
+}
 AppearanceStore::AppearanceStore(QObject* parent)
     : AppearanceStore(singletonPath(), parent)
 {
@@ -661,12 +670,9 @@ bool AppearanceStore::validate(const QVariantMap& values, QVariantMap& result)
     }
     if (trayKeys.size() > 256)
         return false;
-    if (result.value(QStringLiteral("palette")).toString() == QLatin1String("library")) {
-        const auto tokens = result.value(QStringLiteral("libraryPalette")).toMap();
-        if (result.value(QStringLiteral("libraryPaletteName")).toString().trimmed().isEmpty()
-            || !tokens.contains(QStringLiteral("surface")) || !tokens.contains(QStringLiteral("primary")))
-            return false;
-    }
+    if (result.value(QStringLiteral("palette")).toString() == QLatin1String("library")
+        && !isCompleteLibraryPalette(result))
+        return false;
     // The included palette that "Library" goes back to is the one in use, or the last one that was.
     const QString palette = result.value(QStringLiteral("palette")).toString();
     if (palette != QLatin1String("library") && palette != QLatin1String("wallpaper"))
@@ -1027,7 +1033,10 @@ bool AppearanceStore::dirty() const
 {
     if (!m_editing)
         return false;
-    static const std::array<QString, 2> kDerived{QStringLiteral("wallpaperPalette"), QStringLiteral("wallpaperTraits")};
+    // Neither what the wallpaper gives nor the memory of the palettes before it shows on the desktop.
+    static const std::array<QString, 4> kDerived{QStringLiteral("wallpaperPalette"), QStringLiteral("wallpaperTraits"),
+                                                 QStringLiteral("includedPalette"),
+                                                 QStringLiteral("paletteBeforeWallpaper")};
     auto values = m_values;
     auto saved = m_saved;
     for (const QString& key : kDerived) {
@@ -1289,7 +1298,7 @@ bool AppearanceStore::choosePaletteSource(const QString& source)
         if (current != kWallpaper)
             return true;
         const bool saved = next.value(QStringLiteral("paletteBeforeWallpaper")).toString() == kLibrary
-            && !next.value(QStringLiteral("libraryPalette")).toMap().isEmpty();
+            && isCompleteLibraryPalette(next);
         next[kPalette] = saved ? QVariant(kLibrary) : next.value(kIncludedPalette);
     } else if (source == kLibrary) {
         next[kPalette] = next.value(kIncludedPalette);

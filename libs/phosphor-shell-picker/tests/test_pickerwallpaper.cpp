@@ -8,6 +8,7 @@
 
 #include <PhosphorShell/PanelWindow.h>
 #include <PhosphorTheme/AppearanceStore.h>
+#include <PhosphorShellPicker/AppearanceLibrary.h>
 #include <PhosphorShellPicker/ThemePresets.h>
 #include <PhosphorPaths/SuiteDirectories.h>
 
@@ -649,6 +650,44 @@ private Q_SLOTS:
         QVERIFY2(warnings.isEmpty(), "the workspace emitted QML warnings");
     }
 
+    // "Colors from the picture" off goes back to the saved palette, also when the window opened after the change.
+    void theSavedPaletteComesBackInANewWindow()
+    {
+        auto* store = PhosphorTheme::AppearanceStore::create(nullptr, nullptr);
+        const auto saved = store->values();
+        const auto restore = qScopeGuard([store, saved] {
+            store->setValues(saved);
+        });
+        QVERIFY(store->setLibraryPalette(QStringLiteral("Mine"),
+                                         {{QStringLiteral("surface"), QStringLiteral("#101420")},
+                                          {QStringLiteral("primary"), QStringLiteral("#88aaff")}}));
+        QVERIFY(store->choosePaletteSource(QStringLiteral("wallpaper")));
+        QQmlEngine engine;
+        std::unique_ptr<QObject> page(build(engine,
+                                            "import QtQuick\n"
+                                            "AppearanceWorkspace {\n"
+                                            "    width: 1060\n"
+                                            "    height: 760\n"
+                                            "    controller: QtObject {\n"
+                                            "        property string selectedScreen: \"\"\n"
+                                            "        property string chosenWidget: \"\"\n"
+                                            "        property bool linked: true\n"
+                                            "        property var screens: []\n"
+                                            "        property string page: \"wallpaper\"\n"
+                                            "        property var scrollPositions: ({})\n"
+                                            "        property bool desktopPreview: false\n"
+                                            "        property bool closePending: false\n"
+                                            "        function hide() {}\n"
+                                            "        function apply() {}\n"
+                                            "    }\n"
+                                            "}\n"));
+        QVERIFY(page);
+        auto* colors = itemNamed(qobject_cast<QQuickItem*>(page.get()), QStringLiteral("colorsFromPicture"));
+        QVERIFY(colors && colors->property("checked").toBool());
+        QVERIFY(QMetaObject::invokeMethod(colors, "toggled", Q_ARG(bool, false)));
+        QCOMPARE(store->values().value(QStringLiteral("palette")).toString(), QStringLiteral("library"));
+    }
+
     // A look of the shell applies at once and marks its card.
     void aLookOfTheShellApplies()
     {
@@ -670,6 +709,48 @@ private Q_SLOTS:
             QCOMPARE(store->currentPreset(), id);
             QVERIFY(itemNamed(item, QStringLiteral("preset-") + id)->property("chosen").toBool());
         }
+        // A saved look with the palette of the wallpaper keeps the saved palette of the user, and marks its card.
+        QVERIFY(store->setLibraryPalette(QStringLiteral("Old"),
+                                         {{QStringLiteral("surface"), QStringLiteral("#101420")},
+                                          {QStringLiteral("primary"), QStringLiteral("#88aaff")}}));
+        QVERIFY(store->choosePaletteSource(QStringLiteral("wallpaper")));
+        auto* library = PhosphorShellPicker::AppearanceLibrary::create(nullptr, nullptr);
+        QVERIFY(library->savePreset(QStringLiteral("Wall look"), false, false));
+        const auto id = library->presets().last().toMap().value(QStringLiteral("id")).toString();
+        const auto remove = qScopeGuard([library, id] {
+            library->removePreset(id);
+        });
+        const auto chosen = [&item, &id] {
+            auto* card = itemNamed(item, QStringLiteral("preset-") + id);
+            return card && card->property("chosen").toBool();
+        };
+        QVERIFY(chosen());
+        QVERIFY(store->setLibraryPalette(QStringLiteral("New"),
+                                         {{QStringLiteral("surface"), QStringLiteral("#181b29")},
+                                          {QStringLiteral("primary"), QStringLiteral("#e6a361")}}));
+        QVERIFY(!chosen());
+        QVERIFY(library->previewPreset(id, false, false));
+        QCOMPARE(store->values().value(QStringLiteral("libraryPaletteName")).toString(), QStringLiteral("New"));
+        QVERIFY(chosen());
+        // A look that uses its saved palette is in use only with that palette.
+        QVERIFY(store->choosePaletteSource(QStringLiteral("custom")));
+        QVERIFY(library->savePreset(QStringLiteral("Own look"), false, false));
+        const auto own = library->presets().last().toMap().value(QStringLiteral("id")).toString();
+        const auto removeOwn = qScopeGuard([library, own] {
+            library->removePreset(own);
+        });
+        const auto ownChosen = [&item, &own] {
+            auto* card = itemNamed(item, QStringLiteral("preset-") + own);
+            return card && card->property("chosen").toBool();
+        };
+        QVERIFY(ownChosen());
+        QVERIFY(store->setLibraryPalette(QStringLiteral("Other"),
+                                         {{QStringLiteral("surface"), QStringLiteral("#101420")},
+                                          {QStringLiteral("primary"), QStringLiteral("#88aaff")}}));
+        QVERIFY(!ownChosen());
+        QVERIFY(library->previewPreset(own, false, false));
+        QCOMPARE(store->values().value(QStringLiteral("libraryPaletteName")).toString(), QStringLiteral("New"));
+        QVERIFY(ownChosen());
         QVERIFY2(warnings.isEmpty(), "the Presets page emitted QML warnings");
     }
 
@@ -708,6 +789,8 @@ private Q_SLOTS:
         // The picker's presets and committed palette sit in the app's data
         // folder, which a process names before anything reads a path.
         PhosphorPaths::setAppDirectoryName(QStringLiteral("phosphorshellpicker-test"));
+        QVERIFY(m_library.isValid());
+        PhosphorShellPicker::AppearanceLibrary::setSingletonDirectory(m_library.path());
         // ShellEngine registers PanelWindow into Phosphor.Shell at
         // construction; there is no engine here, so the surface's base
         // type is registered by hand under the same name.
@@ -787,6 +870,9 @@ private Q_SLOTS:
         surface->setProperty("service", QVariant::fromValue<QObject*>(nullptr));
         QCOMPARE(surface->property("shownPath").toString(), QString());
     }
+
+private:
+    QTemporaryDir m_library;
 };
 
 QTEST_MAIN(TestPickerWallpaper)

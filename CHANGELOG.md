@@ -286,7 +286,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-theme: the danger, the success and the warning of the light Phosphor palette are darker tones of the brand
   hues (`#D80941`, `#027C56`, `#B15103`). Before, the danger and the success had less than 4.5:1 on the window of the
   shell (4.19:1 and 3.36:1).
-- phosphor-theme: the fourth stop of a neutral or a monochrome scheme is gray also with `PaletteGenerator`.
+- phosphor-theme: a gray wallpaper keeps gray surfaces with each scheme and tint. They were green. A neutral scheme of
+  `PaletteGenerator` has a gray key color and a gray fourth stop.
+- phosphor-shell-picker: a look that does not use a saved palette no longer replaces the one of the user.
 - phosphor-shell: another interval of `SystemStats` no longer makes a gap in the history. Each pause makes one.
 - phosphor-service-pipewire: a `PipeWireConnection` that is destroyed right after its construction ends its loop
   thread at once. Before, the destructor could wait 5 s and terminate the thread, and a `connectToDaemon()` at that

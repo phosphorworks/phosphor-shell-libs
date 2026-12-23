@@ -494,10 +494,34 @@ private Q_SLOTS:
         QVERIFY(store.choosePaletteSource(QStringLiteral("previous")));
         QCOMPARE(value(store, "palette").toString(), QStringLiteral("fjord"));
         QVERIFY(store.choosePaletteSource(QStringLiteral("wallpaper")));
+        // A preview that goes to a palette and back to the wallpaper shows no change.
+        QVERIFY(store.beginPreview());
+        QVERIFY(store.setLibraryPalette(QStringLiteral("Mine"), PhosphorTheme::PaletteStore::defaultPalette()));
+        QVERIFY(store.dirty());
+        store.revertPreview();
+        QVERIFY(store.choosePalette(QStringLiteral("midnight")));
+        QVERIFY(store.dirty());
+        QVERIFY(store.setValues([&store] {
+            auto next = store.savedValues();
+            next[QStringLiteral("palette")] = QStringLiteral("midnight");
+            return next;
+        }()));
+        QVERIFY(store.choosePaletteSource(QStringLiteral("wallpaper")));
+        QVERIFY(value(store, "includedPalette") != store.savedValues().value(QStringLiteral("includedPalette")));
+        QVERIFY(!store.dirty());
+        store.endPreview();
+        QCOMPARE(value(store, "includedPalette").toString(), QStringLiteral("fjord"));
         // A preview of a saved palette that the user reverts leaves no trace.
         QVERIFY(store.beginPreview());
         QVERIFY(store.setLibraryPalette(QStringLiteral("Other"), PhosphorTheme::PaletteStore::defaultPalette()));
         store.revertPreview();
+        QVERIFY(store.choosePaletteSource(QStringLiteral("previous")));
+        QCOMPARE(value(store, "palette").toString(), QStringLiteral("fjord"));
+        store.endPreview();
+        // A saved palette that lost its name cannot come back, so the included one does.
+        QVERIFY(store.setLibraryPalette(QStringLiteral("Mine"), PhosphorTheme::PaletteStore::defaultPalette()));
+        QVERIFY(store.choosePaletteSource(QStringLiteral("wallpaper")));
+        QVERIFY(store.setValue(QStringLiteral("libraryPaletteName"), QString()));
         QVERIFY(store.choosePaletteSource(QStringLiteral("previous")));
         QCOMPARE(value(store, "palette").toString(), QStringLiteral("fjord"));
     }
@@ -1440,15 +1464,23 @@ private Q_SLOTS:
                                                       QColor(QStringLiteral("#28cff1"))));
         QVERIFY(tinted != QColor(QStringLiteral("#1b2022")));
         QCOMPARE(store.roles().value(QStringLiteral("primary")).value<QColor>(), QColor(QStringLiteral("#85d2e7")));
+        QVERIFY(store.surfaceTintApplies());
+        // With the gray key color of a gray picture, the tint has no effect, and its control is off.
+        const auto colored = store.values().value(QStringLiteral("wallpaperPalette")).toMap();
+        auto gray = colored;
+        for (const auto& mode : {QStringLiteral("dark"), QStringLiteral("light")}) {
+            auto tokens = gray.value(mode).toMap();
+            tokens[QStringLiteral("source_color")] = QStringLiteral("#808080");
+            gray[mode] = tokens;
+        }
+        QVERIFY(store.setValue(QStringLiteral("wallpaperPalette"), gray));
+        QVERIFY(!store.surfaceTintApplies());
+        QCOMPARE(store.roles().value(QStringLiteral("surface_container")).value<QColor>(),
+                 QColor(QStringLiteral("#1b2022")));
+        QVERIFY(store.setValue(QStringLiteral("wallpaperPalette"), colored));
         // A neutral scheme keeps its gray grounds.
         auto neutral = store.values().value(QStringLiteral("wallpaperPalette")).toMap();
         neutral[QStringLiteral("type")] = QStringLiteral("neutral");
-        // The generator gives the last stop too, with the hue of the key color.
-        for (const auto& mode : {QStringLiteral("dark"), QStringLiteral("light")}) {
-            auto tokens = neutral.value(mode).toMap();
-            tokens[QStringLiteral("brand_stop_3")] = QStringLiteral("#28cff1");
-            neutral[mode] = tokens;
-        }
         QVERIFY(store.setValue(QStringLiteral("wallpaperPalette"), neutral));
         QCOMPARE(store.roles().value(QStringLiteral("surface_container")).value<QColor>(),
                  QColor(QStringLiteral("#1b2022")));
