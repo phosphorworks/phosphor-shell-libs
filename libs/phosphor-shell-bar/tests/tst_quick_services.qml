@@ -291,7 +291,7 @@ TestCase {
         verify(line.visible);
         compare(line.Accessible.name, "Battery charge 82 percent, 3 h 20 min");
         compare(findChild(item, "powerBatteryLevel").value, 0.82);
-        compare(details.value, "82 %");
+        compare(details.value, "82%");
         const reading = mockBattery.displayDevice;
         mockBattery.displayDevice = Object.assign({}, reading, {
             state: UPowerDevice.Charging,
@@ -1575,6 +1575,6 @@ TestCase {
                 walk(child);
         };
         walk(item);
-        compare(texts, ["Power", "82 %", "3 h 20 min", "Balanced", "Power saver", "Performance", "Battery details", "82 %"]);
+        compare(texts, ["Power", "82%", "3 h 20 min", "Balanced", "Power saver", "Performance", "Battery details", "82%"]);
     }
 }

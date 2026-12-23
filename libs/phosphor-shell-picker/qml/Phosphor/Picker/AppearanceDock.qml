@@ -54,7 +54,7 @@ Column {
             minimum: 100
             maximum: 200
             step: 10
-            format: value => value <= 100 ? qsTr("Off") : qsTr("%1 %").arg(Math.round(value))
+            format: value => value <= 100 ? qsTr("Off") : qsTr("%1%").arg(Math.round(value))
         }
         LookChoice {
             enabled: Appearance.dockEnabled
