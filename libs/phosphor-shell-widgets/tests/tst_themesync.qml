@@ -19,6 +19,54 @@ TestCase {
 
     function cleanup() {
         AppearanceStore.setValue("focusStop", -1);
+        AppearanceStore.setValue("material", "glass");
+        AppearanceStore.setValue("palette", "spectrum");
+    }
+
+    function themeColors(): var {
+        const names = ["desktop", "sidebar", "surface", "card", "field", "track", "text", "muted", "ink", "line", "hover", "shade", "accent", "selected", "focus", "target", "danger", "success", "warning", "shellSurface"];
+        return names.map(name => name + " " + Design.Theme[name]).concat(Array.from(Design.Theme.spectrum).map(String));
+    }
+
+    // The default palette is the brand: with the roles of the shell, each
+    // color of the design is the one that the theme has with no palette.
+    function test_theDefaultPaletteIsTheDesign_data() {
+        return [
+            {
+                tag: "dark",
+                material: "glass"
+            },
+            {
+                tag: "light",
+                material: "light"
+            }
+        ];
+    }
+    function test_theDefaultPaletteIsTheDesign(data) {
+        compare(AppearanceStore.values.palette, "spectrum");
+        verify(AppearanceStore.setValue("material", data.material));
+        const sync = createTemporaryObject(syncComponent, testCase);
+        compare(Design.Theme.dark, data.tag === "dark");
+        const shell = themeColors();
+        // The lines of the shell's own surfaces are the lines of the design.
+        verify(Qt.colorEqual(Appearance.outline, Design.Theme.line), Appearance.outline + " " + Design.Theme.line);
+        verify(Qt.colorEqual(Appearance.accent, Design.Theme.accent));
+        // The opacity of the design (Theme.glassOpacity), which ThemeSync replaces.
+        fuzzyCompare(Appearance.surfaceOpacity, 0.93, 0.001);
+        compare(Array.from(Appearance.spectrum).map(String), Array.from(Design.Theme.spectrum).map(String));
+        // The glass keeps the surface of the design. The light material is a solid one for the
+        // theme, so only the color counts there.
+        verify(Qt.colorEqual(Qt.alpha(Appearance.glassSurface, 1), Design.Theme.surface));
+        if (Appearance.glass)
+            verify(Qt.colorEqual(Appearance.glassSurface, Design.Theme.shellSurface));
+        compare(Array.from(Appearance.stops).map(String), [Design.Theme.cyan, Design.Theme.blue, Design.Theme.purple, Design.Theme.rose].map(String));
+        // The bindings of ThemeSync go first, so that the theme can be the
+        // one of the guide.
+        sync.destroy();
+        wait(0);
+        Design.Theme.palette = {};
+        Design.Theme.scheme = data.tag;
+        compare(shell, themeColors());
     }
 
     function test_theFocusChoiceReachesTheShell() {

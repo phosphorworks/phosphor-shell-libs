@@ -22,13 +22,19 @@ struct PHOSPHORTHEME_EXPORT ShellPalette
     QColor muted; // Theme.muted
     QColor outline;
     QColor accent; // Theme.accent, the primary role
-    QList<QColor> stops; // Theme.spectrum
+    // Theme.spectrum, or for the default palette the four brand colors of the
+    // mode: a mark in one of them is readable on the grounds of that mode.
+    QList<QColor> stops;
     qreal opacity = 1;
-    // The surface of a translucent shell surface: `surface` at `opacity`, or
-    // for a wallpaper of known luminance, WallpaperScheme::openGlassSurface(),
-    // which lets the wallpaper show through as far as the text stays readable.
+    // The surface of a translucent shell surface: `surface` at `opacity`. With
+    // the wallpaper palette and a wallpaper of known luminance, it is
+    // WallpaperScheme::openGlassSurface(), which lets the wallpaper show
+    // through as far as the text stays readable.
     QColor glass;
     static QVariantMap roles(const QVariantMap& settings);
+    // True when the colors of the shell follow the wallpaper: only the
+    // wallpaper palette does.
+    static bool followsWallpaper(const QVariantMap& settings);
     // True when the surfaceTint setting changes the grounds: the wallpaper
     // palette has current matugen roles of a scheme that is not gray
     // (neutral and monochrome keep their gray grounds).

@@ -973,9 +973,10 @@ void AppearanceStore::refreshDerived()
     // handler of one reads the others new.
     auto roles = ShellPalette::roles(m_values);
     auto palette = ShellPalette::fromSettings(m_values, roles).toVariant();
-    const double luminance = WallpaperScheme::backdropLuminance(m_values);
-    const double luminanceLow = WallpaperScheme::backdropLuminanceLow(m_values);
-    const double luminanceHigh = WallpaperScheme::backdropLuminanceHigh(m_values);
+    const bool follows = ShellPalette::followsWallpaper(m_values);
+    const double luminance = follows ? WallpaperScheme::backdropLuminance(m_values) : -1;
+    const double luminanceLow = follows ? WallpaperScheme::backdropLuminanceLow(m_values) : -1;
+    const double luminanceHigh = follows ? WallpaperScheme::backdropLuminanceHigh(m_values) : -1;
     QString wallpaper = WallpaperScheme::primaryWallpaper(m_values);
     const bool tint = ShellPalette::surfaceTintApplies(m_values);
     const bool newPalette = palette != m_palette;

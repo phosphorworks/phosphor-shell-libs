@@ -182,7 +182,8 @@ void AppearanceLibrary::refreshWallpaperScheme()
         return;
     }
     // The generated palette is made for the wallpaper palette only. The
-    // traits (the luminance, for glass) are made for every palette.
+    // traits (the luminance, for its glass) are made for every palette, so that
+    // a change to the wallpaper palette has them at once.
     const QString setting = values.value(QStringLiteral("wallpaperScheme")).toString();
     const auto stored = values.value(QStringLiteral("wallpaperPalette")).toMap();
     const bool wantPalette = values.value(QStringLiteral("palette")).toString() == QLatin1String("wallpaper");

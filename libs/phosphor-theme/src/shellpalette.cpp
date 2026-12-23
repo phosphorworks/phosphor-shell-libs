@@ -87,27 +87,24 @@ void tintWallpaper(Base& b, const QVariantMap& settings, bool light)
     }
 }
 
+// The start of the ember palette, or of the wallpaper palette while no colors
+// of the wallpaper are known.
 Base builtInBase(const QString& palette, bool light)
 {
-    const bool ember = palette == QLatin1String("ember");
     const bool wallpaper = palette == QLatin1String("wallpaper");
     Base b;
-    b.surface = QColor::fromRgba(light ? 0xFFEEF2FAu : ember ? 0xFF272620u : wallpaper ? 0xFF222338u : 0xFF101D32u);
-    b.card = QColor::fromRgba(light ? 0xFFDCE3EFu : ember ? 0xFF403C32u : wallpaper ? 0xFF39394Fu : 0xFF23314Au);
-    b.recess = QColor::fromRgba(light ? 0xFFE1E8F4u : ember ? 0xFF1C1E1Bu : wallpaper ? 0xFF181B2Bu : 0xFF0B1528u);
-    b.text = QColor::fromRgba(light ? 0xFF172740u : ember ? 0xFFEEE9DCu : 0xFFE8EEF9u);
-    b.muted = QColor::fromRgba(light ? 0xFF4D607Au : ember ? 0xFFB6B1A4u : 0xFF97A8C0u);
+    b.surface = QColor::fromRgba(light ? 0xFFEEF2FAu : wallpaper ? 0xFF222338u : 0xFF272620u);
+    b.card = QColor::fromRgba(light ? 0xFFDCE3EFu : wallpaper ? 0xFF39394Fu : 0xFF403C32u);
+    b.recess = QColor::fromRgba(light ? 0xFFE1E8F4u : wallpaper ? 0xFF181B2Bu : 0xFF1C1E1Bu);
+    b.text = QColor::fromRgba(light ? 0xFF172740u : wallpaper ? 0xFFE8EEF9u : 0xFFEEE9DCu);
+    b.muted = QColor::fromRgba(light ? 0xFF4D607Au : wallpaper ? 0xFF97A8C0u : 0xFFB6B1A4u);
     b.outline = QColor::fromRgba(light ? 0xFF234064u : 0xFFB4C8F1u);
 
     static constexpr std::array<uint32_t, 4> kEmberLight{0xFF856127u, 0xFF8B5A34u, 0xFF9D4E2Fu, 0xFF984350u};
     static constexpr std::array<uint32_t, 4> kEmberDark{0xFFE8C988u, 0xFFD4B08Au, 0xFFD3906Cu, 0xFFD27B83u};
     static constexpr std::array<uint32_t, 4> kWallpaperLight{0xFF49739Du, 0xFF6C63AAu, 0xFFA2577Du, 0xFF955A39u};
     static constexpr std::array<uint32_t, 4> kWallpaperDark{0xFF93B6DBu, 0xFFAEACE6u, 0xFFDB9AB4u, 0xFFEABB9Cu};
-    static constexpr std::array<uint32_t, 4> kSpectrumLight{0xFF137B91u, 0xFF3567B3u, 0xFF8154A8u, 0xFFA34E76u};
-    static constexpr std::array<uint32_t, 4> kSpectrumDark{0xFF41D4E8u, 0xFF6E9CFDu, 0xFFB68AEEu, 0xFFF390B3u};
-    const auto& stopArgb = ember ? (light ? kEmberLight : kEmberDark)
-        : wallpaper              ? (light ? kWallpaperLight : kWallpaperDark)
-                                 : (light ? kSpectrumLight : kSpectrumDark);
+    const auto& stopArgb = wallpaper ? (light ? kWallpaperLight : kWallpaperDark) : (light ? kEmberLight : kEmberDark);
     for (const uint32_t argb : stopArgb) {
         b.stops.append(QColor::fromRgba(argb));
     }
@@ -159,7 +156,7 @@ QVariantMap rolesFromBase(const Base& b, bool light)
     r[QStringLiteral("outline")] = b.outline;
     // The stops make the accents: stop 1 is the accent, as it was the default
     // accent of the shell, and stop 0 the secondary role, so that the focus of
-    // the theme is the first stop (cyan in the Phosphor palette).
+    // the theme is the first stop.
     r[QStringLiteral("primary")] = b.stops[1];
     r[QStringLiteral("secondary")] = b.stops[0];
     r[QStringLiteral("tertiary")] = b.stops[2];
@@ -169,6 +166,89 @@ QVariantMap rolesFromBase(const Base& b, bool light)
     r[QStringLiteral("on_primary")] = ink;
     for (int i = 0; i < 4; ++i) {
         r[ShellPalette::brandStopName(i)] = b.stops[i];
+    }
+    return r;
+}
+
+// The roles of the Phosphor palette, which is the brand: the colors that
+// Phosphor.Design's Theme has with no palette (Theme.palettes), at the roles
+// that Theme reads in each mode. So a panel of the shell has the colors of the
+// design, and not colors that are mixed from a few others. Change the two
+// together: tst_themesync.qml compares them.
+QVariantMap brandRoles(bool light)
+{
+    struct Color
+    {
+        const char* role;
+        uint32_t argb;
+    };
+    static constexpr std::array<Color, 30> kDark{{
+        {"surface_container_lowest", 0xFF03060Eu},
+        {"background", 0xFF050916u},
+        {"surface", 0xFF050916u},
+        {"surface_dim", 0xFF050916u},
+        {"surface_container_low", 0xFF050916u}, // desktop
+        {"surface_container", 0xFF060C1Bu}, // sidebar
+        {"surface_container_high", 0xFF070F22u}, // surface
+        {"surface_container_highest", 0xFF0B1730u}, // card
+        {"surface_bright", 0xFF101A36u}, // field
+        {"surface_variant", 0xFF18244Au}, // track
+        {"on_surface", 0xFFE6EDFFu},
+        {"on_background", 0xFFE6EDFFu},
+        {"on_surface_variant", 0xFF94A3B8u},
+        {"outline", 0xFF94A3B8u},
+        {"primary", 0xFF3B82F6u},
+        {"secondary", 0xFF22D3EEu},
+        {"tertiary", 0xFFA855F7u},
+        {"source_color", 0xFF22D3EEu},
+        {"on_primary", 0xFF050916u},
+        {"error", 0xFFF43F5Eu},
+        {"brand_stop_0", 0xFF22D3EEu},
+        {"brand_stop_1", 0xFF3B82F6u},
+        {"brand_stop_2", 0xFFA855F7u},
+        {"brand_stop_3", 0xFFF43F5Eu},
+        {"danger", 0xFFF43F5Eu},
+        {"success", 0xFF34D399u},
+        {"warning", 0xFFFBBF24u},
+        {"line", 0x2494A3B8u},
+        {"hover", 0x12E6EDFFu},
+        {"shade", 0x80000000u},
+    }};
+    static constexpr std::array<Color, 30> kLight{{
+        {"surface_dim", 0xFFDDE4EFu}, // desktop
+        {"surface_container_high", 0xFFEEF2F8u}, // sidebar
+        {"surface_container", 0xFFF8FAFCu}, // surface
+        {"background", 0xFFF8FAFCu},
+        {"surface", 0xFFFFFFFFu}, // card
+        {"surface_bright", 0xFFFFFFFFu},
+        {"surface_container_low", 0xFFFCFDFEu},
+        {"surface_container_lowest", 0xFFFFFFFFu},
+        {"surface_container_highest", 0xFFEAEFF7u}, // field
+        {"surface_variant", 0xFFD3DCEAu}, // track
+        {"on_surface", 0xFF0B1730u},
+        {"on_background", 0xFF0B1730u},
+        {"on_surface_variant", 0xFF4B5A75u},
+        {"outline", 0xFF0B1730u},
+        {"primary", 0xFF2563EBu},
+        {"secondary", 0xFF0E7490u},
+        {"tertiary", 0xFF9333EAu},
+        {"source_color", 0xFF0E7490u},
+        {"on_primary", 0xFFFFFFFFu},
+        {"error", 0xFFE11D48u},
+        {"brand_stop_0", 0xFF22D3EEu},
+        {"brand_stop_1", 0xFF3B82F6u},
+        {"brand_stop_2", 0xFFA855F7u},
+        {"brand_stop_3", 0xFFF43F5Eu},
+        {"danger", 0xFFD80941u},
+        {"success", 0xFF027C56u},
+        {"warning", 0xFFB15103u},
+        {"line", 0x210B1730u},
+        {"hover", 0x0F0B1730u},
+        {"shade", 0x330B1730u},
+    }};
+    QVariantMap r;
+    for (const Color& color : light ? kLight : kDark) {
+        r[QString::fromLatin1(color.role)] = QColor::fromRgba(color.argb);
     }
     return r;
 }
@@ -507,23 +587,18 @@ QVariantMap colorRoles(const QVariantMap& settings)
         tintWallpaper(base, settings, light);
         return rolesFromBase(base, light);
     }
-    QVariantMap r = rolesFromBase(builtInBase(palette, light), light);
-    if (palette == QLatin1String("spectrum")) {
-        // The Phosphor palette is the brand: its status colors are the brand
-        // colors, not colors that the theme harmonizes.
-        // In the light mode each is a darker tone of the brand hue, so that
-        // it keeps 4.5:1 on the window and the card of the shell.
-        r[QStringLiteral("danger")] = QColor::fromRgba(light ? 0xFFD80941u : 0xFFF43F5Eu);
-        r[QStringLiteral("success")] = QColor::fromRgba(light ? 0xFF027C56u : 0xFF34D399u);
-        r[QStringLiteral("warning")] = QColor::fromRgba(light ? 0xFFB15103u : 0xFFFBBF24u);
-    }
-    return r;
+    return palette == QLatin1String("ember") ? rolesFromBase(builtInBase(palette, light), light) : brandRoles(light);
 }
 } // namespace
 
+bool ShellPalette::followsWallpaper(const QVariantMap& settings)
+{
+    return settings.value(QStringLiteral("palette")).toString() == QLatin1String("wallpaper");
+}
+
 bool ShellPalette::surfaceTintApplies(const QVariantMap& settings)
 {
-    if (settings.value(QStringLiteral("palette")).toString() != QLatin1String("wallpaper"))
+    if (!followsWallpaper(settings))
         return false;
     const auto modes = currentWallpaperModes(settings);
     return !modes.value(QStringLiteral("dark")).toMap().isEmpty() && !grayType(modes);
@@ -553,6 +628,24 @@ bool darkRoles(const QVariantMap& roles)
     const QColor background = firstRole(roles, {"background", "surface"});
     return !background.isValid() || luminance(background) < 0.5;
 }
+
+// The smallest opacity from `least` with which the text keeps 4.5 to 1 over
+// each wallpaper: over a white one and over a black one.
+double readableOpacity(const ShellPalette& p, double least)
+{
+    constexpr int kSteps = 20;
+    for (int i = 0; i < kSteps; ++i) {
+        const double opacity = least + (1 - least) * i / kSteps;
+        const auto readableOver = [&](const QColor& wallpaper) {
+            const QColor shown = blend(wallpaper, p.surface, opacity);
+            return ShellPalette::contrast(p.text, shown) >= 4.5 && ShellPalette::contrast(p.muted, shown) >= 4.5;
+        };
+        if (readableOver(Qt::white) && readableOver(Qt::black)) {
+            return opacity;
+        }
+    }
+    return 1;
+}
 } // namespace
 
 ShellPalette ShellPalette::fromRoles(const QVariantMap& roles, const QString& palette, const QString& material)
@@ -579,22 +672,35 @@ ShellPalette ShellPalette::fromRoles(const QVariantMap& roles, const QString& pa
         p.outline.setAlphaF(dark ? 0.2f : 0.24f);
     } else if (palette == QLatin1String("wallpaper")) {
         p.outline.setAlpha(dark ? 43 : 48);
+    } else if (palette == QLatin1String("spectrum")) {
+        // The line of the design.
+        p.outline.setAlpha(dark ? 0x24 : 0x21);
     } else {
         p.outline.setAlpha(dark ? 0x1C : 0x28);
     }
-    for (int i = 0; i < 4; ++i) {
-        const QColor stop = roleColor(roles, brandStopName(i));
-        p.stops.append(stop.isValid() ? stop : p.accent);
-    }
-    const bool light = material == QLatin1String("light");
-    if (palette == QLatin1String("wallpaper")) {
-        // The glass lets the wallpaper show through: fromSettings() keeps
-        // the text readable over it.
-        p.opacity = material == QLatin1String("solid") ? 1.0 : 0.78;
+    if (palette == QLatin1String("spectrum")) {
+        // The spectrum of the brand is the same bright one in both modes, for
+        // an edge and the visualizer. The shell also marks text and icons with
+        // a stop, so its stops are the brand colors of the mode, as Theme.cyan,
+        // blue, purple and rose are.
+        p.stops = {roleColor(roles, QStringLiteral("secondary")), p.accent,
+                   roleColor(roles, QStringLiteral("tertiary")), roleColor(roles, QStringLiteral("error"))};
     } else {
-        p.opacity = light                        ? 0.93
-            : material == QLatin1String("glass") ? (palette == QLatin1String("spectrum") ? 0.95 : 0.93)
-                                                 : 1.0;
+        for (int i = 0; i < 4; ++i) {
+            const QColor stop = roleColor(roles, brandStopName(i));
+            p.stops.append(stop.isValid() ? stop : p.accent);
+        }
+    }
+    // The glass of the wallpaper palette lets the wallpaper show through:
+    // fromSettings() keeps the text readable over it. The other palettes have
+    // the opacity of the design (Theme.glassOpacity), and more when their text
+    // needs it. They know nothing of the wallpaper.
+    if (material == QLatin1String("solid")) {
+        p.opacity = 1.0;
+    } else if (palette == QLatin1String("wallpaper")) {
+        p.opacity = 0.78;
+    } else {
+        p.opacity = readableOpacity(p, 0.93);
     }
     p.glass = p.surface;
     p.glass.setAlphaF(static_cast<float>(p.opacity));
@@ -610,6 +716,9 @@ ShellPalette ShellPalette::fromSettings(const QVariantMap& settings, const QVari
 {
     ShellPalette p = fromRoles(roles, settings.value(QStringLiteral("palette")).toString(),
                                settings.value(QStringLiteral("material")).toString());
+    if (!followsWallpaper(settings)) {
+        return p;
+    }
     // A translucent surface keeps its lightness over the wallpaper. It
     // moves toward the wallpaper as far as the text stays readable over the
     // lightest (dark mode) or the darkest (light mode) part of it. The mode
@@ -618,8 +727,7 @@ ShellPalette ShellPalette::fromSettings(const QVariantMap& settings, const QVari
     const bool light = !darkRoles(roles);
     const double worst =
         light ? WallpaperScheme::backdropLuminanceLow(settings) : WallpaperScheme::backdropLuminanceHigh(settings);
-    if (worst < 0 && settings.value(QStringLiteral("palette")).toString() == QLatin1String("wallpaper")
-        && p.opacity < 1) {
+    if (worst < 0 && p.opacity < 1) {
         // Until the darkest and the lightest part are known, the glass of
         // the wallpaper palette lets less of the wallpaper through.
         p.opacity = light ? 0.96 : 0.95;

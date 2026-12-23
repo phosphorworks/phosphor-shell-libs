@@ -40,10 +40,11 @@ class PHOSPHORTHEME_EXPORT AppearanceStore : public QObject
     /// "dark" key, which Phosphor.Design's Theme.dark follows too.
     Q_PROPERTY(bool light READ light NOTIFY rolesChanged)
     /// The mean luminance of the wallpaper behind the shell, 0 to 1, or -1
-    /// when it is not known: Phosphor.Design's Theme.backdropLuminance.
+    /// when it is not known or when the palette does not follow the wallpaper:
+    /// Phosphor.Design's Theme.backdropLuminance. Glass then keeps its color.
     Q_PROPERTY(double backdropLuminance READ backdropLuminance NOTIFY backdropLuminanceChanged)
     /// The luminance of the darkest and the lightest pixels of the wallpaper
-    /// (the 1st and the 99th percentiles), or -1 when they are not known:
+    /// (the 1st and the 99th percentiles), or -1 as above:
     /// Phosphor.Design's Theme.backdropLuminanceLow and High.
     Q_PROPERTY(double backdropLuminanceLow READ backdropLuminanceLow NOTIFY backdropLuminanceChanged)
     Q_PROPERTY(double backdropLuminanceHigh READ backdropLuminanceHigh NOTIFY backdropLuminanceChanged)

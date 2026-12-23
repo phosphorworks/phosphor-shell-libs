@@ -32,7 +32,7 @@ in sync with in-process wallpaper generation, user-edited JSON and external prod
 | `PhosphorTheme::PaletteStore`     | Concrete `IThemeService` with built-in dark defaults, JSON parsing, file watching, and QML singleton registration |
 | `PhosphorTheme::PaletteGenerator` | In-process wallpaper palette generator using a 3D Wu quantizer and OKLCH scoring. Emits `schemeReady(modes, wallpaper)`, `paletteReady(tokens, wallpaper)` and `failed(wp, reason)` |
 | `PhosphorTheme::MatugenRunner`    | Optional `QProcess` compatibility wrapper around `matugen` and JSON parser (`parseMatugenJson`, `parseMatugenModes`) |
-| `PhosphorTheme::AppearanceStore`  | The appearance settings of the shell. `roles` is the one source of the shell colors: the Material roles of the palette and the four stops. `backdropLuminance` is the mean luminance of the wallpaper, and `backdropLuminanceLow` and `backdropLuminanceHigh` the luminance of its darkest and its lightest part |
+| `PhosphorTheme::AppearanceStore`  | The appearance settings of the shell. `roles` is the one source of the shell colors: the Material roles of the palette and the four stops. `backdropLuminance` is the mean luminance of the wallpaper, and `backdropLuminanceLow` and `backdropLuminanceHigh` the luminance of its darkest and its lightest part. They are -1 unless the palette is `wallpaper`, the only one that follows the wallpaper |
 | `PhosphorTheme::WallpaperScheme`  | The scheme of a wallpaper: the colorfulness, chroma and luminance of an image, the `auto` choice of the scheme type, the surface tint of the grounds at a fixed tone, and the glass color that lets the wallpaper show through and keeps the text readable |
 | `PhosphorTheme::TemplateEngine`   | Static renderer for `{{token[.field]}}` substitution. Supports the `hex`, `hexa`, `r`, `g`, `b`, `alpha`, `rgb`, and `rgba` field variants |
 | `PhosphorTheme::TemplateFanout`   | Reads a `templates.json` manifest, renders enabled templates through `TemplateEngine`, writes outputs atomically and returns a `FanoutResult` |
@@ -90,6 +90,9 @@ for each mode, so that each ground in front is lighter. It makes the focus from 
 `focus`, `target`, `danger`, `success`, `warning`, `line`, `hover` and `shade`, which replace a role as they
 are. When a palette has no stops, `ShellPalette::withSpectrum()` makes them from `primary`, `secondary`,
 `tertiary` and `source_color`.
+
+The default palette `spectrum` gives each role and each Phosphor.Design name the color that Phosphor.Design has with no
+palette, in both modes. A test of phosphor-shell-widgets compares the two.
 
 In both modes each ground reads the role one step higher than its name. In the light mode the desktop is
 `surface_dim`, the sidebar `surface_container_high`, the window `surface_container`, the card `surface`, the field

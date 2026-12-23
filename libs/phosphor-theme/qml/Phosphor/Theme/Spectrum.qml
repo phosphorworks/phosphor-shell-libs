@@ -9,14 +9,14 @@ import QtQuick
 QtObject {
     id: spectrum
 
-    readonly property var stops: Appearance.stops
+    readonly property var stops: Appearance.spectrum
 
     // State-axis names for the four stops: cyan resting/info, blue
     // active/selected, purple pending/transient, rose hot/destructive.
-    readonly property color resting: stops[0]
-    readonly property color active: stops[1]
-    readonly property color pending: stops[2]
-    readonly property color hot: stops[3]
+    readonly property color resting: Appearance.stops[0]
+    readonly property color active: Appearance.stops[1]
+    readonly property color pending: Appearance.stops[2]
+    readonly property color hot: Appearance.stops[3]
     // The focus and the drop target are roles of the theme (Appearance.focus and
     // Appearance.target), not positions on the ramp.
     readonly property color focus: Appearance.focus

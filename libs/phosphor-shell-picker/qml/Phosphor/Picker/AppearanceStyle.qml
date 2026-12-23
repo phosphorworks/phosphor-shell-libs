@@ -190,7 +190,7 @@ GridLayout {
                         id: "spectrum",
                         name: qsTr("Phosphor"),
                         description: qsTr("The original spectrum"),
-                        colors: ["#41d4e8", "#6e9cfd", "#b68aee", "#f390b3"]
+                        colors: ["#22d3ee", "#3b82f6", "#a855f7", "#f43f5e"]
                     },
                     {
                         id: "wallpaper",
@@ -337,7 +337,7 @@ GridLayout {
                     // The chosen swatch shows the focus that the shell draws, which keeps its
                     // contrast. The others show the color that they start from: the secondary
                     // role for the theme, else a stop of the spectrum.
-                    readonly property color swatch: chosen ? Appearance.focus : stop >= 0 ? Appearance.stops[stop] : AppearanceStore.roles.secondary ?? Appearance.accent
+                    readonly property color swatch: chosen ? Appearance.focus : stop >= 0 ? Appearance.spectrum[stop] : AppearanceStore.roles.secondary ?? Appearance.accent
                     background: Rectangle {
                         radius: 12
                         color: focusChoice.swatch

@@ -49,14 +49,18 @@ QtObject {
     readonly property real textScale: settings.textScale / 100
     readonly property int barOffset: 12
     readonly property real surfaceOpacity: _palette.opacity
-    // The color of a translucent surface: the surface at surfaceOpacity, with its lightness moved
-    // for the wallpaper behind it so that text keeps its contrast.
+    // The color of a translucent surface: the surface at surfaceOpacity. Only with the wallpaper
+    // palette, its lightness moves for the wallpaper behind it so that text keeps its contrast.
     readonly property color glassSurface: _palette.glass
     readonly property color surface: _palette.surface
     readonly property color card: _palette.card
     readonly property color recess: _palette.recess
     readonly property color outline: _palette.outline
+    // The colors of a mark in one of the stops: text, an icon, a line of a chart.
     readonly property list<color> stops: _palette.stops
+    // The spectrum, for an edge and the visualizer: Theme.spectrum of Phosphor.Design. In the light
+    // mode of the default palette it is brighter than the stops.
+    readonly property list<color> spectrum: stops.map((stop, index) => AppearanceStore.roles["brand_stop_" + index] ?? stop)
     // The wallpaper of the desktop that the wallpaper palette follows: the wallpaper of all
     // displays, else the first wallpaper of a display.
     readonly property string primaryWallpaper: AppearanceStore.primaryWallpaper
