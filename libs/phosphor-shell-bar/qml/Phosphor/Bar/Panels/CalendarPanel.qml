@@ -247,9 +247,11 @@ FocusScope {
                         HoverHandler {
                             id: eventHover
                         }
-                        ToolTip.text: modelData.detail ?? ""
-                        ToolTip.visible: eventHover.hovered && ToolTip.text !== ""
-                        ToolTip.delay: 700
+                        PlainToolTip {
+                            objectName: "calendarEventTip"
+                            shown: eventHover.hovered
+                            text: event.modelData.detail ?? ""
+                        }
                         Design.Icon {
                             id: eventIcon
                             x: Design.Metrics.padRow

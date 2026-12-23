@@ -232,19 +232,24 @@ FocusScope {
                 Accessible.checked: checked
                 onToggled: if (root.backend)
                     root.backend.doNotDisturb = checked
-                ToolTip.text: text
-                ToolTip.visible: hovered
-                ToolTip.delay: 700
+                PlainToolTip {
+                    objectName: "notificationButtonTip"
+                    shown: quiet.hovered
+                    text: quiet.text
+                }
             }
             Design.IconButton {
+                id: rulesButton
                 objectName: "notificationRulesButton"
                 visible: root.rulesModel !== null
                 iconName: "tune"
                 text: qsTr("Notification rules")
                 onClicked: root.showingRules = true
-                ToolTip.text: text
-                ToolTip.visible: hovered
-                ToolTip.delay: 700
+                PlainToolTip {
+                    objectName: "notificationButtonTip"
+                    shown: rulesButton.hovered
+                    text: rulesButton.text
+                }
             }
             Design.IconButton {
                 id: unreadFilter
@@ -259,19 +264,24 @@ FocusScope {
                 Accessible.checkable: true
                 Accessible.checked: checked
                 onToggled: root.unreadOnly = checked
-                ToolTip.text: text
-                ToolTip.visible: hovered
-                ToolTip.delay: 700
+                PlainToolTip {
+                    objectName: "notificationButtonTip"
+                    shown: unreadFilter.hovered
+                    text: unreadFilter.text
+                }
             }
             Design.IconButton {
+                id: markAllRead
                 objectName: "notificationMarkAllRead"
                 visible: root.unread > 0
                 iconName: "check"
                 text: qsTr("Mark all as read")
                 onClicked: root.backend.markAllRead()
-                ToolTip.text: text
-                ToolTip.visible: hovered
-                ToolTip.delay: 700
+                PlainToolTip {
+                    objectName: "notificationButtonTip"
+                    shown: markAllRead.hovered
+                    text: markAllRead.text
+                }
             }
             Item {
                 Layout.fillWidth: true

@@ -98,6 +98,30 @@ TestCase {
         verify(row);
         compare(row.Accessible.name, "Review, 14:00, Room 2");
     }
+    // The detail comes from a calendar, so the tooltip shows its markup as text.
+    function test_theTooltipOfAnEventHasItsDetailAsText() {
+        const view = createTemporaryObject(calendar, tests, {
+            "agenda": {
+                "name": "Calendar",
+                "eventsForDate": () => [
+                        {
+                            "title": "Review",
+                            "time": "14:00",
+                            "detail": "<b>Room 2</b>"
+                        }
+                    ]
+            }
+        });
+        verify(waitForRendering(view));
+        const row = findChild(view, "calendarEvent");
+        const tip = findChild(row, "calendarEventTip");
+        verify(!tip.visible);
+        mouseMove(row, row.width / 2, row.height / 2);
+        tryVerify(() => tip.visible);
+        compare(tip.contentItem.text, "<b>Room 2</b>");
+        compare(tip.contentItem.textFormat, Text.PlainText);
+        compare(tip.contentItem.font.weight, Design.Metrics.weightBody);
+    }
     // The grid has the weeks of the month, and the panel is lower without a sixth one.
     function test_anEmptyWeekDoesNotShow() {
         const view = createTemporaryObject(calendar, tests);
