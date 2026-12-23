@@ -106,7 +106,7 @@ QuickDetailFrame {
         objectName: "batteryCharge"
         visible: reading.present
         bigTitle: true
-        title: reading.validCharge ? i18n("%1 %").arg(reading.percentage) : i18n("Charge unknown")
+        title: reading.validCharge ? i18n("%1%").arg(reading.percentage) : i18n("Charge unknown")
         // The time that is left, or the state when the time is not known.
         value: reading.time
         description: reading.time !== "" ? "" : root.stateLine(reading.display)
@@ -126,7 +126,7 @@ QuickDetailFrame {
             PanelFact {
                 visible: reading.display !== null && reading.display.healthPercentage > 0
                 label: i18n("Battery health")
-                value: reading.display ? i18n("%1 % of design capacity").arg(Math.round(reading.display.healthPercentage)) : ""
+                value: reading.display ? i18n("%1% of design capacity").arg(Math.round(reading.display.healthPercentage)) : ""
             }
             PanelFact {
                 visible: reading.display !== null && reading.display.energyRate > 0
@@ -189,7 +189,7 @@ QuickDetailFrame {
                     text: device && device.model ? device.model : device && device.isLaptopBattery ? i18n("System battery") : i18n("Connected device")
                     description: root.stateLine(device)
                     icon: root.deviceIcon(device)
-                    value: device && Number.isFinite(device.percentage) ? i18n("%1 %").arg(Math.round(device.percentage)) : ""
+                    value: device && Number.isFinite(device.percentage) ? i18n("%1%").arg(Math.round(device.percentage)) : ""
                     onClicked: open = !open
                     PanelExtra {
                         shown: deviceRow.open
@@ -203,7 +203,7 @@ QuickDetailFrame {
                         PanelFact {
                             visible: deviceRow.device !== null && deviceRow.device.healthPercentage > 0
                             label: i18n("Battery health")
-                            value: deviceRow.device ? i18n("%1 %").arg(Math.round(deviceRow.device.healthPercentage)) : ""
+                            value: deviceRow.device ? i18n("%1%").arg(Math.round(deviceRow.device.healthPercentage)) : ""
                         }
                     }
                 }

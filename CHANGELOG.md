@@ -398,7 +398,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-bar: a click in the tray, the status icons or the system numbers shows no focus ring. Only a key does.
 - phosphor-shell-bar: the picture of the wallpaper page has round corners, and its two links are one list.
 - phosphor-service-pipewire: `PwNode.volumeLevel` and `setVolumeLevel()` are the volume on the scale of `wpctl`. The
-  sliders, the bar and the control center use them. They showed the linear amplitude, so 52 % was 14 %.
+  sliders, the bar and the control center use them. They showed the linear amplitude, so 52% was 14%.
 - phosphor-service-pipewire: a virtual microphone (`Audio/Source/Virtual`, for example a noise filter) is in the list
   of the inputs.
 - phosphor-shell-bar: a connected device on the battery page has the icon of its kind, not a battery.

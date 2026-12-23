@@ -58,7 +58,7 @@ QuickDetailFrame {
             DetailText {
                 id: level
                 anchors.verticalCenter: parent.verticalCenter
-                text: i18n("%1 %").arg(battery.percentage)
+                text: i18n("%1%").arg(battery.percentage)
                 size: Design.Metrics.textLabel
                 font.family: Design.Metrics.fontMono
                 Accessible.ignored: true
@@ -126,7 +126,7 @@ QuickDetailFrame {
     PanelRow {
         objectName: "powerBatteryDetails"
         text: i18n("Battery details")
-        value: battery.validCharge ? i18n("%1 %").arg(battery.percentage) : ""
+        value: battery.validCharge ? i18n("%1%").arg(battery.percentage) : ""
         icon: "battery"
         onClicked: root.panelRequested("battery")
     }

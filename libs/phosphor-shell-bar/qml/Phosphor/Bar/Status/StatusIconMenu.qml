@@ -65,7 +65,7 @@ Column {
         stepSize: 1
         value: root.controller ? root.controller.volume : 0
         iconName: muted || value === 0 ? "volumeMute" : value < 50 ? "volumeLow" : "volume"
-        label: muted ? i18n("Muted") : i18n("%1 %").arg(Math.round(value))
+        label: muted ? i18n("Muted") : i18n("%1%").arg(Math.round(value))
         Accessible.name: i18n("Volume")
         onMoved: root.controller.setVolume(Math.round(value))
     }

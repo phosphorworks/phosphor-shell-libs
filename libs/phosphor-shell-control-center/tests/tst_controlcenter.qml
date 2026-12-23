@@ -324,13 +324,13 @@ TestCase {
     function test_a_screen_reader_hears_the_battery() {
         const cc = createTemporaryObject(controlCenterComp, testCase.parent, {
             batteryAvailable: true,
-            batterySummary: "80 %",
+            batterySummary: "80%",
             batteryTime: "1 h 20 min",
             batteryCharging: true
         });
         const button = findChild(cc, "quickSettingsBattery").children[0];
         compare(button.Accessible.name, "Battery");
-        compare(button.Accessible.description, "80 %, Charging, 1 h 20 min");
+        compare(button.Accessible.description, "80%, Charging, 1 h 20 min");
     }
 
     // The track shows only while there is one.
