@@ -6,8 +6,8 @@ import Phosphor.Shell
 import Phosphor.Theme
 import Phosphor.Widgets
 
-// The details of one resource, in its row: its history, one meter for each of
-// its parts, and its other values. A value that the computer does not report
+// The details of one resource, in its row: its history if it does not fill, one
+// meter for each of its parts, and its other values. A value that the computer does not report
 // has no line.
 Column {
     id: root
@@ -39,7 +39,7 @@ Column {
             list = [[qsTr("Video memory"), sum(s.gpu.memoryUsed, s.gpu.memoryTotal)], [qsTr("Temperature"), heat(s.gpu.temperature)], [qsTr("Clock"), clock(s.gpu.clock)], [qsTr("Power"), power(s.gpu.power)], [qsTr("Video encode"), share(s.gpu.encode)], [qsTr("Video decode"), share(s.gpu.decode)]];
             break;
         case "memory":
-            list = [[qsTr("In use"), sum(s.memory.used, s.memory.total)], [qsTr("Available"), amount(s.memory.available)], [qsTr("Swap"), sum(s.memory.swapUsed, s.memory.swapTotal)]];
+            list = [[qsTr("Total"), amount(s.memory.total)], [qsTr("Swap"), sum(s.memory.swapUsed, s.memory.swapTotal)], [qsTr("Available"), amount(s.memory.available)]];
             break;
         case "network":
             if (root.online)
@@ -90,11 +90,11 @@ Column {
         objectName: "statsHistory"
         width: parent.width
         height: 48
-        visible: root.metric !== "storage" && root.online
+        visible: root.metric !== "memory" && root.metric !== "storage" && root.online
         metric: root.metric === "gpu" ? StatsModel.gpuMetric : root.metric
         minutes: root.minutes
         // A network has no upper limit, so its highest value is near the top.
-        maximum: root.metric === "memory" ? Math.max(1, StatsModel.number(StatsModel.memory.total)) : root.metric === "network" ? history.samples.reduce((peak, sample) => Math.max(peak, sample.value * 1.15), 1000) : 100
+        maximum: root.metric === "network" ? history.samples.reduce((peak, sample) => Math.max(peak, sample.value * 1.15), 1000) : 100
         tint: root.tint
         grid: false
     }
@@ -199,12 +199,32 @@ Column {
         }
     }
 
-    Design.Meter {
-        objectName: "statsPart"
+    // The memory and the swap, side by side.
+    Row {
+        id: parts
+
+        readonly property var list: {
+            const memory = StatsModel.memory;
+            return root.metric !== "memory" ? [] : [[memory.used, memory.total], [memory.swapUsed, memory.swapTotal]].filter(part => StatsModel.number(part[1]) > 0);
+        }
+
         width: parent.width
-        visible: root.metric === "memory"
-        value: StatsModel.value("memory") / 100
-        color: root.tint
+        spacing: Design.Metrics.space8
+        visible: list.length > 0
+
+        Repeater {
+            model: parts.list.length
+
+            Design.Meter {
+                required property int index
+                readonly property var part: parts.list[index] ?? [0, 1]
+
+                objectName: "statsPart" + index
+                width: (parts.width - (parts.list.length - 1) * parts.spacing) / Math.max(1, parts.list.length)
+                value: Math.max(0, StatsModel.number(part[0])) / part[1]
+                color: index === 0 ? root.tint : Design.Theme.accent
+            }
+        }
     }
 
     ShellComboBox {

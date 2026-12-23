@@ -191,7 +191,29 @@ TestCase {
         compare(facts(item)["Video encode"], "5%");
         verify(facts(item)["Video decode"] === undefined, "a value that is not reported has no line");
         findChild(item, "statsRow-memory").control.clicked();
-        compare(facts(item)["Swap"], "1.0 GiB of 8.0 GiB");
+        // The memory fills, so it has a meter for each part and no history.
+        compare(facts(item), {
+            "Total": "64.0 GiB",
+            "Swap": "1.0 GiB of 8.0 GiB",
+            "Available": "45.0 GiB"
+        });
+        const details = findChild(item, "statsRow-memory");
+        verify(!findChild(details, "statsHistory").visible && !findChild(details, "statsRange").visible);
+        const [used, swap] = [findChild(details, "statsPart0"), findChild(details, "statsPart1")];
+        fuzzyCompare(used.value, 18.4 / 64, 0.001);
+        fuzzyCompare(swap.value, 1 / 8, 0.001);
+        verify(used.y === swap.y && used.x + used.width < swap.x);
+        verify(findChild(details, "statsPause").visible);
+        StatsModel.snapshot = Object.assign({}, StatsModel.snapshot, {
+            memory: {
+                usage: 29,
+                used: 1,
+                total: 4,
+                swapUsed: 0,
+                swapTotal: 0
+            }
+        });
+        compare(findChild(details, "statsPart1"), null, "no swap has no meter");
         findChild(item, "statsRow-storage").control.clicked();
         compare(facts(item)["Home"], "5.0 GiB free of 100 GiB");
         keyClick(Qt.Key_Escape);
