@@ -50,6 +50,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   left (`timeoutProgress`, `paused`, `hovered`).
 - phosphor-shell-bar: `OsdDrawerPanel` has the kinds `keyboard`, `profile` and `track`, with the new properties `text`,
   `subtext` and `profile`. A host that reuses one panel sets them for each display.
+- phosphor-shell-bar: `BarHost.ownBodyOpen` is true while the overflow menu or the map shows, so that a host opens no
+  popup over them.
 - phosphor-shell-osd: `KeyboardOSD` shows the level of the keyboard light.
 - phosphor-shell-launcher: `ActionsProvider` lists the actions that a host gives it, and `triggered(id)` tells the host
   which one to run.

@@ -189,6 +189,9 @@ PanelWindow {
         panel.mapPaneMenuFocused = menu;
         panel.mapPaneOpen = true;
     }
+    // True while a body that the bar owns shows: the overflow menu or the map.
+    // A new drawer closes it.
+    readonly property bool ownBodyOpen: panel._overflowOpen || panel.mapPaneOpen
 
     function closeAnyDrawer(): void {
         if (panel._overflowOpen)
