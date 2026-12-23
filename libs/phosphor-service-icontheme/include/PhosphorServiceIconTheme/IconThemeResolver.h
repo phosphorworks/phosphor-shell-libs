@@ -56,6 +56,13 @@ public:
     [[nodiscard]] Q_INVOKABLE QImage iconForName(const QString& name, int size, int scale = 1,
                                                  const QString& extraThemeDir = {}) const;
 
+    /// True when the icon that `iconForName()` gives for the same arguments
+    /// leaves its text color to the desktop. The name is symbolic, or the SVG
+    /// file has a `.ColorScheme-Text` style rule, as the small Breeze icons
+    /// have. Other colors of such an icon are its own.
+    [[nodiscard]] bool followsTextColor(const QString& name, int size, int scale = 1,
+                                        const QString& extraThemeDir = {}) const;
+
     /// Bypass theme lookup and decode a raw IconPixmap byte stream
     /// straight off the wire (ARGB32 in network byte order). Picks
     /// the pixmap closest to `size` from the list and converts.

@@ -201,40 +201,25 @@ bool XdgIconLookup::DirEntry::matchesSize(int targetSize, int targetScale) const
     return false;
 }
 
-int XdgIconLookup::DirEntry::sizeDistance(int targetSize, int targetScale) const noexcept
+int XdgIconLookup::DirEntry::sizeDelta(int targetSize, int targetScale) const noexcept
 {
-    const int64_t scaledTarget = static_cast<int64_t>(targetSize) * static_cast<int64_t>(targetScale);
-    const int64_t scaledSize = static_cast<int64_t>(size) * static_cast<int64_t>(scale);
-    int64_t dist = 0;
-
-    switch (type) {
-    case DirType::Fixed:
-        dist = std::abs(scaledSize - scaledTarget);
-        break;
-    case DirType::Scalable: {
-        const int64_t scaledMin = static_cast<int64_t>(minSize) * static_cast<int64_t>(scale);
-        const int64_t scaledMax = static_cast<int64_t>(maxSize) * static_cast<int64_t>(scale);
-        if (scaledTarget < scaledMin) {
-            dist = scaledMin - scaledTarget;
-        } else if (scaledTarget > scaledMax) {
-            dist = scaledTarget - scaledMax;
-        }
-        break;
+    const int64_t target = static_cast<int64_t>(targetSize) * static_cast<int64_t>(targetScale);
+    int64_t smallest = size;
+    int64_t largest = size;
+    if (type == DirType::Scalable) {
+        smallest = minSize;
+        largest = maxSize;
+    } else if (type == DirType::Threshold) {
+        smallest = static_cast<int64_t>(size) - threshold;
+        largest = static_cast<int64_t>(size) + threshold;
     }
-    case DirType::Threshold: {
-        const int64_t lo = static_cast<int64_t>(size) - static_cast<int64_t>(threshold);
-        const int64_t hi = static_cast<int64_t>(size) + static_cast<int64_t>(threshold);
-        const int64_t scaledMin = lo * static_cast<int64_t>(scale);
-        const int64_t scaledMax = hi * static_cast<int64_t>(scale);
-        if (scaledTarget < scaledMin) {
-            dist = scaledMin - scaledTarget;
-        } else if (scaledTarget > scaledMax) {
-            dist = scaledTarget - scaledMax;
-        }
-        break;
+    int64_t delta = 0;
+    if (target < smallest * scale) {
+        delta = smallest * scale - target;
+    } else if (target > largest * scale) {
+        delta = largest * scale - target;
     }
-    }
-    return static_cast<int>(std::min<int64_t>(dist, INT_MAX));
+    return static_cast<int>(std::clamp<int64_t>(delta, -INT_MAX, INT_MAX));
 }
 
 XdgIconLookup& XdgIconLookup::instance()
@@ -680,15 +665,19 @@ QString XdgIconLookup::probeThemeLocked(const ThemeData& theme, const std::strin
         }
     }
 
-    // Pass 2: closest size bucket by XDG distance.
-    int bestDist = INT_MAX;
+    // Pass 2: the closest larger size, else the closest smaller one. An icon that is
+    // scaled down stays sharp, and QIcon has the same preference.
+    const auto isBetter = [](int delta, int best) {
+        return delta >= 0 ? best < 0 || delta < best : best < 0 && delta > best;
+    };
+    int bestDelta = INT_MIN;
     std::string bestPath;
     for (const DirEntry& dir : theme.dirs) {
         if (dir.matchesSize(logicalSize, scale)) {
             continue;
         }
-        const int dist = dir.sizeDistance(logicalSize, scale);
-        if (dist >= bestDist) {
+        const int delta = dir.sizeDelta(logicalSize, scale);
+        if (!isBetter(delta, bestDelta)) {
             continue;
         }
         for (const std::string& root : theme.rootsUtf8) {
@@ -704,7 +693,7 @@ QString XdgIconLookup::probeThemeLocked(const ThemeData& theme, const std::strin
                 candidate.resize(baseLen);
                 candidate.append(ext);
                 if (readableRegularFileExists(candidate)) {
-                    bestDist = dist;
+                    bestDelta = delta;
                     bestPath = candidate;
                     hit = true;
                     break;

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #pragma once
 
+#include <QByteArray>
 #include <QColor>
 #include <QIcon>
 #include <QImage>
@@ -21,6 +22,9 @@ class QUrl;
 // Native Qt Quick XDG icon item for Phosphor.Widgets.
 // Resolves XDG theme names, file/qrc/image URLs, absolute paths, QIcon, QPixmap,
 // and QImage values. Works without Kirigami or a KDE platform theme.
+// An SVG icon can leave its text color to the desktop, with the style class
+// ColorScheme-Text. Such an icon gets `color` there and keeps its other colors.
+// `active` and `selected` do not change that color: the caller chooses it.
 class ThemeIcon : public QQuickItem
 {
     Q_OBJECT
@@ -93,18 +97,32 @@ protected:
     QSGNode* updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* data) override;
 
 private:
+    // An icon with parts that a theme leaves to the text color of the desktop.
+    struct SchemeText
+    {
+        // With the color of the theme.
+        QImage picture;
+        // The picture without the text color.
+        QImage rest;
+        // How much of each pixel has the text color, as gray.
+        QImage share;
+
+        [[nodiscard]] QImage withColor(const QColor& color) const;
+    };
+
     struct ResolveOutcome
     {
         QImage image;
         bool isSymbolic = false;
         bool usedQIcon = false;
+        SchemeText schemeText;
         bool pendingAsync = false;
     };
 
     void reloadIcon();
     void reapplyTint();
     void cancelAsyncResponse();
-    void finishResolvedImage(QImage baseImage, bool sourceIsSymbolic, bool usedQIcon);
+    void finishResolvedImage(QImage baseImage, bool sourceIsSymbolic, bool usedQIcon, SchemeText schemeText);
     void setStatus(Status status);
     [[nodiscard]] QIcon::Mode iconMode() const noexcept;
     [[nodiscard]] qreal effectiveDpr() const;
@@ -114,11 +132,14 @@ private:
                                                 bool allowAsync);
     [[nodiscard]] ResolveOutcome resolveStringOrUrl(const QString& raw, const QSize& logicalSize, qreal dpr,
                                                     bool allowAsync);
-    [[nodiscard]] QImage loadFromFilePath(const QString& filePath, const QSize& pixelSize) const;
+    // `schemeText` gets the parts of an icon that has the text color of the desktop in it, so a new
+    // color can fill them again.
+    [[nodiscard]] QImage loadFromFilePath(const QString& filePath, const QSize& pixelSize,
+                                          SchemeText& schemeText) const;
     [[nodiscard]] ResolveOutcome loadFromImageProvider(const QUrl& url, const QSize& pixelSize, bool symbolic,
                                                        bool allowAsync);
-    [[nodiscard]] QImage loadFromThemeName(const QString& name, const QSize& logicalSize, qreal dpr,
-                                           bool& usedQIconOut) const;
+    [[nodiscard]] QImage loadFromThemeName(const QString& name, const QSize& logicalSize, qreal dpr, bool& usedQIconOut,
+                                           SchemeText& schemeText) const;
     [[nodiscard]] QImage applyTintIfNeeded(QImage image, bool sourceIsSymbolic) const;
 
     QVariant m_source;
@@ -133,6 +154,8 @@ private:
     QImage m_image;
     bool m_sourceIsSymbolic = false;
     bool m_usedQIcon = false;
+    // The parts of a shown icon that takes `color` as its text color.
+    SchemeText m_schemeText;
     bool m_tinted = false;
     QSize m_renderedPixelSize;
     qreal m_lastDpr = 1.0;

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Phosphor Works Team -->
+<!-- SPDX-License-Identifier: LGPL-2.1-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 22 22">
+    <style type="text/css">.ColorScheme-Text { color: #fcfcfc; }</style>
+    <path class="ColorScheme-Text" fill="currentColor" d="M4 4h14v14H4z"/>
+</svg>

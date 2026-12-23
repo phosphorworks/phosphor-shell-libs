@@ -75,6 +75,12 @@ public:
     [[nodiscard]] QImage iconImage() const;
     [[nodiscard]] QImage overlayIconImage() const;
     [[nodiscard]] QImage attentionIconImage() const;
+    /// True when the image comes from an icon theme, leaves its color to the
+    /// desktop and has no other color. A host can draw it in its text color.
+    /// An image that the app sends itself keeps its color.
+    [[nodiscard]] bool iconIsMask() const;
+    [[nodiscard]] bool overlayIconIsMask() const;
+    [[nodiscard]] bool attentionIconIsMask() const;
     [[nodiscard]] QString toolTipTitle() const;
     [[nodiscard]] QString toolTipBody() const;
     [[nodiscard]] QString menuPath() const;

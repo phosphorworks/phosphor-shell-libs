@@ -127,9 +127,14 @@ public:
     quint64 menuRefreshGeneration = 0;
     QHash<quint64, QFuture<QString>> pendingActivations;
 
-    mutable QImage iconCache;
-    mutable QImage overlayIconCache;
-    mutable QImage attentionIconCache;
+    struct IconCache
+    {
+        QImage image;
+        bool isMask = false;
+    };
+    mutable IconCache iconCache;
+    mutable IconCache overlayIconCache;
+    mutable IconCache attentionIconCache;
 
     void invalidateIconCache()
     {
@@ -138,17 +143,21 @@ public:
         attentionIconCache = {};
     }
 
-    QImage renderIcon(const QString& themedName, const DBusImageList& pixmaps, QImage& cache) const
+    const IconCache& renderIcon(const QString& themedName, const DBusImageList& pixmaps, IconCache& cache) const
     {
-        if (!cache.isNull()) {
+        if (!cache.image.isNull()) {
             return cache;
         }
+        cache.isMask = false;
         if (!themedName.isEmpty()) {
-            cache = PhosphorServiceIconTheme::IconThemeResolver::instance()->iconForName(themedName, preferredIconSize,
-                                                                                         1, iconThemePath);
+            using PhosphorServiceIconTheme::IconThemeResolver;
+            const auto* resolver = IconThemeResolver::instance();
+            cache.image = resolver->iconForName(themedName, preferredIconSize, 1, iconThemePath);
+            cache.isMask = IconThemeResolver::isMask(cache.image)
+                && resolver->followsTextColor(themedName, preferredIconSize, 1, iconThemePath);
         }
-        if (cache.isNull() && !pixmaps.isEmpty()) {
-            cache = pixmapListToImage(pixmaps, preferredIconSize);
+        if (cache.image.isNull() && !pixmaps.isEmpty()) {
+            cache.image = pixmapListToImage(pixmaps, preferredIconSize);
         }
         return cache;
     }
@@ -748,17 +757,32 @@ bool StatusNotifierItem::isValid() const
 
 QImage StatusNotifierItem::iconImage() const
 {
-    return d->renderIcon(d->iconName, d->iconPixmap, d->iconCache);
+    return d->renderIcon(d->iconName, d->iconPixmap, d->iconCache).image;
 }
 
 QImage StatusNotifierItem::overlayIconImage() const
 {
-    return d->renderIcon(d->overlayIconName, d->overlayIconPixmap, d->overlayIconCache);
+    return d->renderIcon(d->overlayIconName, d->overlayIconPixmap, d->overlayIconCache).image;
 }
 
 QImage StatusNotifierItem::attentionIconImage() const
 {
-    return d->renderIcon(d->attentionIconName, d->attentionIconPixmap, d->attentionIconCache);
+    return d->renderIcon(d->attentionIconName, d->attentionIconPixmap, d->attentionIconCache).image;
+}
+
+bool StatusNotifierItem::iconIsMask() const
+{
+    return d->renderIcon(d->iconName, d->iconPixmap, d->iconCache).isMask;
+}
+
+bool StatusNotifierItem::overlayIconIsMask() const
+{
+    return d->renderIcon(d->overlayIconName, d->overlayIconPixmap, d->overlayIconCache).isMask;
+}
+
+bool StatusNotifierItem::attentionIconIsMask() const
+{
+    return d->renderIcon(d->attentionIconName, d->attentionIconPixmap, d->attentionIconCache).isMask;
 }
 
 void StatusNotifierItem::setPreferredIconSize(int size)

@@ -142,6 +142,35 @@ private Q_SLOTS:
         QVERIFY(img.isNull());
     }
 
+    void tellsWhichIconsFollowTheTextColor()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto write = [&dir](const QString& name, const QByteArray& style) {
+            QFile file(dir.filePath(name + QStringLiteral(".svg")));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><style>" + style
+                       + "</style><path class=\"ColorScheme-Text\" fill=\"currentColor\" d=\"M0 0h16v16H0z\"/></svg>");
+        };
+        write(QStringLiteral("scheme"), ".ColorScheme-Text { color: #fcfcfc; }");
+        write(QStringLiteral("other-rule"), ".ColorScheme-Text { stop-color: #fcfcfc; }");
+        write(QStringLiteral("plain"), ".own { color: #fcfcfc; }");
+        write(QStringLiteral("plain-symbolic"), ".own { color: #fcfcfc; }");
+
+        const auto* r = IconThemeResolver::instance();
+        const auto follows = [&](const QString& name) {
+            return r->followsTextColor(name, 16, 1, dir.path());
+        };
+        QVERIFY(follows(QStringLiteral("scheme")));
+        QVERIFY(follows(QStringLiteral("plain-symbolic")));
+        QVERIFY(!follows(QStringLiteral("other-rule")));
+        QVERIFY(!follows(QStringLiteral("plain")));
+        QVERIFY(!follows(QStringLiteral("absent-symbolic")));
+        QVERIFY(!follows(QString()));
+        QVERIFY(!r->followsTextColor(QStringLiteral("scheme"), 0, 1, dir.path()));
+        QVERIFY(!r->followsTextColor(QStringLiteral("../scheme"), 16, 1, dir.path()));
+    }
+
     void emptyNameReturnsEmpty()
     {
         auto* r = IconThemeResolver::instance();

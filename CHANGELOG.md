@@ -12,6 +12,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-service-icontheme: `IconThemeResolver::followsTextColor()` tells that an icon leaves its text color to the
+  desktop.
+- phosphor-service-sni: `StatusNotifierItemModel` has the roles `iconIsMask`, `overlayIconIsMask` and
+  `attentionIconIsMask`, and `StatusNotifierItem` has functions with the same names. They tell that an icon leaves its
+  one color to the desktop, so a host can draw it in its text color.
 - phosphor-shell-widgets: `RoundClip` cuts its content to a rounded rectangle with a smooth edge. With the software
   renderer, it shows the content with square corners.
 - phosphor-shell: `SystemStats` has a constructor that takes the proc and the sys directory, as `SystemStatsReader`
@@ -385,6 +390,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-widgets: `ThemeIcon` gives an icon that leaves its text color to the desktop the color of the item.
+  Breeze has such icons for the small sizes, for example `folder`. Before, they had the color of the icon theme, so a
+  theme for a dark desktop gave white icons on a light surface. The window map, the launcher and the bar use this item.
+- phosphor-shell-widgets: when an icon theme does not have the exact size, `ThemeIcon` takes the next larger icon, as
+  `QIcon` does. Before, it took the closest size with no platform icon theme.
+- phosphor-shell-bar: the tray draws an icon that leaves its color to the desktop in the color of the tray, also when
+  the setting `trayIcons` is `color`. Before, such an icon was not visible on a light bar with an icon theme for a dark
+  desktop. Colored icons and the images that an app sends keep their colors.
 - phosphor-shell-bar: `PanelFrame` shows its scroll bar only when the content is taller than the frame.
 - The pictures of the Appearance window, the open picture of a notification, the cover of `MediaCard` and the live
   previews of the window map and the overview have the full corner radius with a smooth edge. Before, the mask filled

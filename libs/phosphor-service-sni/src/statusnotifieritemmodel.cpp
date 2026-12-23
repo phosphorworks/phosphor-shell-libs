@@ -62,6 +62,18 @@ QImage variantImage(const StatusNotifierItem* item, int variant)
     }
 }
 
+bool variantIsMask(const StatusNotifierItem* item, int variant)
+{
+    switch (variant) {
+    case kVariantOverlay:
+        return item->overlayIconIsMask();
+    case kVariantAttention:
+        return item->attentionIconIsMask();
+    default:
+        return item->iconIsMask();
+    }
+}
+
 QString providerUrl(const QString& key, qint64 cacheKey)
 {
     return QStringLiteral("image://") + QString::fromLatin1(PhosphorServiceIconTheme::imageProviderUrlHost())
@@ -72,6 +84,7 @@ struct IconUrlCache
 {
     std::array<QString, 3> url{};
     std::array<QString, 3> publishedKey{};
+    std::array<bool, 3> isMask{};
 };
 
 } // namespace
@@ -197,6 +210,7 @@ public:
                 return false;
             }
             slot.url[variant].clear();
+            slot.isMask[variant] = false;
             qCDebug(lcSniModel) << "no icon image for" << key << "; clearing URL";
             return true;
         }
@@ -209,6 +223,7 @@ public:
         PhosphorServiceIconTheme::IconImageProvider::setImage(key, img);
         slot.publishedKey[variant] = key;
         slot.url[variant] = newUrl;
+        slot.isMask[variant] = variantIsMask(item, variant);
         qCDebug(lcSniModel) << "publishing icon for" << key << "size" << img.size() << "cacheKey" << img.cacheKey();
         return true;
     }
@@ -414,6 +429,12 @@ QVariant StatusNotifierItemModel::data(const QModelIndex& index, int role) const
         return QVariant::fromValue<QObject*>(resolveItem());
     case WindowIdRole:
         return hot->windowId;
+    case IconIsMaskRole:
+        return d->iconUrls[row].isMask[kVariantNone];
+    case OverlayIconIsMaskRole:
+        return d->iconUrls[row].isMask[kVariantOverlay];
+    case AttentionIconIsMaskRole:
+        return d->iconUrls[row].isMask[kVariantAttention];
     default:
         return {};
     }
@@ -440,6 +461,9 @@ QHash<int, QByteArray> StatusNotifierItemModel::roleNames() const
         {DBusPathRole, QByteArrayLiteral("dbusPath")},
         {ItemObjectRole, QByteArrayLiteral("item")},
         {WindowIdRole, QByteArrayLiteral("windowId")},
+        {IconIsMaskRole, QByteArrayLiteral("iconIsMask")},
+        {OverlayIconIsMaskRole, QByteArrayLiteral("overlayIconIsMask")},
+        {AttentionIconIsMaskRole, QByteArrayLiteral("attentionIconIsMask")},
     };
     return kRoles;
 }
@@ -614,6 +638,9 @@ void ItemModelObserverAccess::onItemChanged(StatusNotifierItemModel* model, Stat
             roles.append(StatusNotifierItemModel::IconImageRole);
             roles.append(StatusNotifierItemModel::OverlayIconImageRole);
             roles.append(StatusNotifierItemModel::AttentionIconImageRole);
+            roles.append(StatusNotifierItemModel::IconIsMaskRole);
+            roles.append(StatusNotifierItemModel::OverlayIconIsMaskRole);
+            roles.append(StatusNotifierItemModel::AttentionIconIsMaskRole);
         }
     }
     if (roles.isEmpty()) {

@@ -5,11 +5,13 @@
 #include <PhosphorServiceIconTheme/IconThemeStore.h>
 
 #include <QCoreApplication>
+#include <QFile>
 #include <QIcon>
 #include <QImageReader>
 #include <QLoggingCategory>
 #include <QMutex>
 #include <QMutexLocker>
+#include <QRegularExpression>
 #include <QStringView>
 #include <QtEndian>
 
@@ -333,6 +335,36 @@ QImage IconThemeResolver::iconForName(const QString& name, int size, int scale, 
         }
         return d->resolvedCache.insertOrGet(themeSnapshot, name, extraThemeDir, size, scale, keyHash, img);
     }
+}
+
+bool IconThemeResolver::followsTextColor(const QString& name, int size, int scale, const QString& extraThemeDir) const
+{
+    if (name.isEmpty() || size <= 0 || scale <= 0 || IconThemeStore::isUnsafeIconName(name)
+        || IconThemeStore::isUnsafeIconDir(extraThemeDir)) {
+        return false;
+    }
+    QString path;
+    {
+        QMutexLocker locker(&d->mutex);
+        const QString theme = d->configuredTheme.isEmpty() ? detectPlatformThemeName() : d->configuredTheme;
+        path = d->store.resolveIconPath(name, size, scale, theme, extraThemeDir);
+    }
+    if (path.isEmpty()) {
+        return false;
+    }
+    if (name.endsWith(QLatin1String("-symbolic"))) {
+        return true;
+    }
+    if (!path.endsWith(QLatin1String(".svg"), Qt::CaseInsensitive)) {
+        return false;
+    }
+    static constexpr qint64 kMaxSvgBytes = 4 * 1024 * 1024;
+    QFile file(path);
+    if (file.size() > kMaxSvgBytes || !file.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    static const QRegularExpression rule(QStringLiteral(R"(\.ColorScheme-Text\s*\{[^}]*?(?<![-\w])color\s*:)"));
+    return QString::fromLatin1(file.readAll()).contains(rule);
 }
 
 QImage IconThemeResolver::decodePixmaps(const QList<QPair<QSize, QByteArray>>& pixmaps, int size)
