@@ -319,6 +319,31 @@ private Q_SLOTS:
         QCOMPARE(m_menu->property("armed").toString(), armed);
     }
 
+    // A press that leaves the row is not a click, and Space does not run that row after it.
+    void aPressThatLeavesARowDoesNotChooseIt_data()
+    {
+        QTest::addColumn<bool>("keyboard");
+        QTest::newRow("shortcut") << true;
+        QTest::newRow("pointer") << false;
+    }
+    void aPressThatLeavesARowDoesNotChooseIt()
+    {
+        QFETCH(const bool, keyboard);
+        m_session->setAll(FakeSessionHost::Availability::Yes);
+        buildMenu(keyboard);
+        const QQuickItem* sleep = powerTiles(m_menu.get()).at(1);
+        const QPoint middle = sleep->mapToScene(QPointF(sleep->width() / 2, sleep->height() / 2)).toPoint();
+        const QPoint away = middle + QPoint(0, 3 * qRound(sleep->height()));
+        QTest::mousePress(m_window.get(), Qt::LeftButton, {}, middle);
+        QTest::mouseMove(m_window.get(), away);
+        QTest::mouseRelease(m_window.get(), Qt::LeftButton, {}, away);
+        QCOMPARE(m_session->totalActionCount(), 0);
+        QTest::keyClick(m_window.get(), Qt::Key_Space);
+        QCOMPARE(m_session->suspendCount, 0);
+        QCOMPARE(m_session->totalActionCount(), keyboard ? 1 : 0);
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("lock"));
+    }
+
     void aMenuThatLosesTheKeyboardIsNotArmed()
     {
         m_session->setAll(FakeSessionHost::Availability::Yes);

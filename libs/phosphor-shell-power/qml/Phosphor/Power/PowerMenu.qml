@@ -258,6 +258,8 @@ FocusScope {
         signal activated
 
         onActivated: {
+            if (!root.activeFocus)
+                root.forceActiveFocus();
             root._select(row.modelData.id);
             root._invoke(row.modelData);
         }
@@ -271,6 +273,8 @@ FocusScope {
         implicitHeight: Design.Metrics.listRowHeight
         visible: root._isAvailable(row.modelData)
         focus: row.isLit
+        // A press does not take the focus, or Space would run a row that is not lit.
+        focusPolicy: Qt.TabFocus
         hoverEnabled: true
         onClicked: row.activated()
         // Tab moves the selection too, so that Enter runs the row with the ring.
