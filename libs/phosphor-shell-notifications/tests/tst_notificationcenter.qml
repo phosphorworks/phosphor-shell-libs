@@ -185,10 +185,46 @@ TestCase {
         while (cardItem.expandable === undefined)
             cardItem = cardItem.parent;
         cardItem.expanded = true;
+        cardItem.replying = true;
         button.clicked();
         verify(!cardItem.expanded);
+        verify(!cardItem.replying);
         findChild(center, "dismissNotification").clicked();
         compare(backend.cleared, [4, 3, 2, 1]);
+    }
+
+    // The next card gets the stack when the first one goes. The user can read it.
+    function test_an_open_card_stays_open_when_it_becomes_the_first() {
+        const group = ids => ({
+                    "groupKey": "today/builder",
+                    "groupIds": ids
+                });
+        const backend = createTemporaryObject(backendComp, testCase, {
+            "count": 3,
+            "rows": [card(3, group([3, 2, 1])), card(2), card(1)]
+        });
+        const center = createTemporaryObject(centerComp, testCase, {
+            "backend": backend,
+            "expandedGroups": ["today/builder"]
+        });
+        const find = (item, id) => {
+            if (item.expandable !== undefined && item.notification.id === id)
+                return item;
+            for (const child of item.children) {
+                const found = find(child, id);
+                if (found)
+                    return found;
+            }
+            return null;
+        };
+        tryVerify(() => find(center, 2) !== null);
+        const second = find(center, 2);
+        second.expanded = true;
+        backend.count = 2;
+        backend.rows = [card(2, group([2, 1])), card(1)];
+        backend.entriesChanged();
+        tryCompare(second, "stackCount", 2);
+        verify(second.expanded);
     }
 
     // A closed card has one line of text and a small picture.

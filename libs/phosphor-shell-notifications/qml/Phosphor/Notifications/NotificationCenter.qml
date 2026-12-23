@@ -136,6 +136,11 @@ FocusScope {
                         stackCount: row.payload.groupIds ? row.payload.groupIds.length : 1
                         stackOpen: root.expandedGroups.includes(row.payload.groupKey)
                         onStackToggled: {
+                            // A closed stack shows a closed card.
+                            if (stackOpen) {
+                                expanded = false;
+                                replying = false;
+                            }
                             const key = row.payload.groupKey;
                             root.expandedGroups = stackOpen ? root.expandedGroups.filter(value => value !== key) : root.expandedGroups.concat([key]);
                         }
