@@ -643,9 +643,11 @@ TestCase {
             for (let round = 0; round < 3; ++round) {
                 host[body] = true;
                 verify(host.raised, body + " raises the bar");
+                compare(host.ownBodyOpen, body !== "paneOpen");
                 tryVerify(() => host._bodyHeight > 5);
                 host[body] = false;
                 verify(host.raised, body + " keeps the bar raised while it closes");
+                verify(!host.ownBodyOpen);
                 tryVerify(() => !host.raised, 3000, "the bar goes back to the Top layer once the body has closed");
                 host[body] = true;
                 host.drawerSpec = transientPanel("osd", false);
