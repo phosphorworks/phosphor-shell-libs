@@ -266,6 +266,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   menu. The first arrow key, Enter or Space then shows the selected row and runs nothing.
   `PowerButton.pointerPress` tells the host that a pointer pressed the chip, or its row in the overflow menu of the bar.
 - phosphor-shell-bar: the overflow menu of a bar opens the widget of its own screen, and not the one of the first screen.
+  A key in that menu opens the panel of the tray with the focus ring.
 - phosphor-shell-power: a held Space is one press, so it no longer arms and runs an action such as Restart. Tab moves the
   selection, and a menu that loses the keyboard does not keep an armed row.
 - `phosphor-authentication-preview` has the option `--appearance`, which shows the dialog with the colors of an
