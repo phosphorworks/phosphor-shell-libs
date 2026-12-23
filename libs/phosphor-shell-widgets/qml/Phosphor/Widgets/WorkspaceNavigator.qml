@@ -385,6 +385,7 @@ Control {
                 color: Appearance.muted
                 font.family: Tokens.font_family_ui
                 font.pixelSize: 11
+                font.weight: Design.Metrics.weightBody
             }
         }
         RowLayout {
@@ -408,6 +409,7 @@ Control {
                 color: Appearance.muted
                 font.family: Tokens.font_family_ui
                 font.pixelSize: 10
+                font.weight: Design.Metrics.weightBody
                 elide: Text.ElideRight
             }
             ShellButton {

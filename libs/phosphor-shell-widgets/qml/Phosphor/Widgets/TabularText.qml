@@ -12,6 +12,7 @@
 //   TabularText { text: clock.time; tickOnChange: true; t: rail.t }
 
 import QtQuick
+import Phosphor.Design as Design
 import Phosphor.Theme
 
 Text {
@@ -21,6 +22,7 @@ Text {
     property real t: 0
 
     font.family: Tokens.font_family_mono
+    font.weight: Design.Metrics.weightBody
     font.features: ({
             "tnum": 1
         })

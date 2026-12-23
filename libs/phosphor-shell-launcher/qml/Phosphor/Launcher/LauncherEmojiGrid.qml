@@ -209,6 +209,7 @@ Item {
                     }
 
                     contentItem: Text {
+                        // No weight: an emoji has none.
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                         text: catTab.modelData ? (catTab.modelData.glyph ?? "") : ""
@@ -302,6 +303,7 @@ Item {
                                 }
 
                                 contentItem: Text {
+                                    // No weight: an emoji has none.
                                     horizontalAlignment: Text.AlignHCenter
                                     verticalAlignment: Text.AlignVCenter
                                     text: recentCell.modelData ? (recentCell.modelData.glyph ?? "") : ""
@@ -361,6 +363,7 @@ Item {
                     }
 
                     contentItem: Text {
+                        // No weight: an emoji has none.
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                         text: emojiCell.modelData ? (emojiCell.modelData.glyph ?? "") : ""
@@ -419,6 +422,7 @@ Item {
                     color: Design.Theme.field
 
                     Text {
+                        // No weight: an emoji has none.
                         anchors.centerIn: parent
                         text: root.selectedEntry ? (root.selectedEntry.glyph ?? "") : ""
                         renderType: Text.NativeRendering
@@ -460,6 +464,7 @@ Item {
                             color: Appearance.muted
                             font.family: Tokens.font_family_mono
                             font.pixelSize: Math.round(11 * Appearance.textScale)
+                            font.weight: Design.Metrics.weightBody
                             elide: Text.ElideRight
                         }
 
@@ -471,6 +476,7 @@ Item {
                             color: Appearance.muted
                             font.family: Tokens.font_family_ui
                             font.pixelSize: Math.round(11 * Appearance.textScale)
+                            font.weight: Design.Metrics.weightBody
                             elide: Text.ElideRight
                         }
                     }
@@ -528,6 +534,7 @@ Item {
                         color: Appearance.muted
                         font.family: Tokens.font_family_ui
                         font.pixelSize: Math.round(11 * Appearance.textScale)
+                        font.weight: Design.Metrics.weightBody
                     }
                 }
             }
@@ -583,6 +590,7 @@ Item {
                                 }
 
                                 contentItem: Text {
+                                    // No weight: an emoji has none.
                                     horizontalAlignment: Text.AlignHCenter
                                     verticalAlignment: Text.AlignVCenter
                                     text: root.provider && root.selectedEntry ? root.provider.glyphWithTone(root.selectedEntry.id, toneBtn.index) : ""
@@ -622,6 +630,7 @@ Item {
                             color: Appearance.muted
                             font.family: Tokens.font_family_ui
                             font.pixelSize: Math.round(11 * Appearance.textScale)
+                            font.weight: Design.Metrics.weightBody
                         }
                     }
 
@@ -640,6 +649,7 @@ Item {
                             color: Appearance.muted
                             font.family: Tokens.font_family_ui
                             font.pixelSize: Math.round(11 * Appearance.textScale)
+                            font.weight: Design.Metrics.weightBody
                         }
                     }
                 }

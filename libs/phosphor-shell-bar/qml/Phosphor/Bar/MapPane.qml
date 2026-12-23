@@ -99,6 +99,7 @@ FocusScope {
                         color: Appearance.muted
                         font.family: Tokens.font_family_ui
                         font.pixelSize: 9
+                        font.weight: Design.Metrics.weightBody
                         font.letterSpacing: 1.3
                     }
                     Text {
@@ -117,6 +118,7 @@ FocusScope {
                     color: Appearance.muted
                     font.family: Tokens.font_family_ui
                     font.pixelSize: 10
+                    font.weight: Design.Metrics.weightBody
                 }
                 ShellComboBox {
                     implicitWidth: 91
@@ -276,6 +278,7 @@ FocusScope {
                                 text: String(desktopChoice.index + 1).padStart(2, "0")
                                 font.family: Tokens.font_family_mono
                                 font.pixelSize: 10
+                                font.weight: Design.Metrics.weightBody
                                 color: Appearance.muted
                             }
                             Text {
@@ -283,6 +286,7 @@ FocusScope {
                                 text: desktopChoice.name
                                 font.family: Tokens.font_family_ui
                                 font.pixelSize: 10
+                                font.weight: Design.Metrics.weightBody
                                 color: desktopChoice.isActive ? Appearance.text : Appearance.muted
                                 elide: Text.ElideRight
                             }
@@ -290,6 +294,7 @@ FocusScope {
                                 text: desktopChoice.map ? desktopChoice.map.windows.length : ""
                                 font.family: Tokens.font_family_ui
                                 font.pixelSize: 10
+                                font.weight: Design.Metrics.weightBody
                                 color: Appearance.muted
                             }
                         }
@@ -314,6 +319,7 @@ FocusScope {
                         color: Appearance.muted
                         font.family: Tokens.font_family_ui
                         font.pixelSize: 10
+                        font.weight: Design.Metrics.weightBody
                         anchors.verticalCenter: parent.verticalCenter
                     }
                     Keycap {
@@ -324,6 +330,7 @@ FocusScope {
                         color: Appearance.muted
                         font.family: Tokens.font_family_ui
                         font.pixelSize: 10
+                        font.weight: Design.Metrics.weightBody
                         anchors.verticalCenter: parent.verticalCenter
                     }
                     Keycap {
@@ -334,6 +341,7 @@ FocusScope {
                         color: Appearance.muted
                         font.family: Tokens.font_family_ui
                         font.pixelSize: 10
+                        font.weight: Design.Metrics.weightBody
                         anchors.verticalCenter: parent.verticalCenter
                     }
                 }
@@ -345,6 +353,7 @@ FocusScope {
                     color: Appearance.muted
                     font.family: Tokens.font_family_ui
                     font.pixelSize: 10
+                    font.weight: Design.Metrics.weightBody
                 }
             }
         }

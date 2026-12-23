@@ -54,6 +54,7 @@ Item {
         id: pinMenu
         MenuItem {
             text: root.catalog && root.catalog.isPinned(root.resultId) ? qsTr("Unpin from launcher") : qsTr("Pin to launcher")
+            font.weight: Design.Metrics.weightBody
             onTriggered: root.catalog.togglePinned(root.resultId)
         }
     }
@@ -87,6 +88,7 @@ Item {
             }
         }
         Text {
+            // No weight: an emoji has none.
             visible: root.isEmoji
             Layout.preferredWidth: 20
             horizontalAlignment: Text.AlignHCenter
@@ -138,6 +140,7 @@ Item {
                 color: Design.Theme.muted
                 font.family: Design.Metrics.fontMono
                 font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
+                font.weight: Design.Metrics.weightBody
                 elide: Text.ElideRight
             }
         }

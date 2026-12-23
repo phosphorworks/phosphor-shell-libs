@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtQuick.Controls.Basic as Basic
+import Phosphor.Design as Design
 import Phosphor.Theme
 
 Basic.ComboBox {
@@ -15,6 +16,7 @@ Basic.ComboBox {
     rightPadding: 26
     font.family: Tokens.font_family_ui
     font.pixelSize: Math.round(labelSize * Appearance.textScale)
+    font.weight: Design.Metrics.weightBody
     background: Rectangle {
         radius: 7
         color: Appearance.card
@@ -33,6 +35,7 @@ Basic.ComboBox {
         elide: Text.ElideRight
     }
     indicator: Text {
+        // No weight: a symbol has none.
         x: root.width - width - 9
         y: (root.height - height) / 2
         text: "⌄"

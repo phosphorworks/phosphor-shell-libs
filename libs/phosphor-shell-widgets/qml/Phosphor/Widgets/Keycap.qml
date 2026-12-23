@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
+import Phosphor.Design as Design
 import Phosphor.Theme
 
 Rectangle {
@@ -16,6 +17,7 @@ Rectangle {
         anchors.centerIn: parent
         font.family: Tokens.font_family_mono
         font.pixelSize: 9
+        font.weight: Design.Metrics.weightBody
         color: Appearance.muted
     }
 }

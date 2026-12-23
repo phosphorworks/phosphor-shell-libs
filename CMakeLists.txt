@@ -200,6 +200,17 @@ add_subdirectory(libs/phosphor-service-nightlight)    # night light over wlr-gam
 # against an install of this build.
 if(PHOSPHOR_SHELL_LIBS_TESTS)
     add_subdirectory(tests/static-qml-install)
+
+    # Each text of the QML modules sets a weight of the type scale. The check
+    # belongs to the source tree of phosphor-components, beside the scale. An
+    # installed phosphor-components (PHOSPHOR_COMPONENTS_INSTALLED) has no source
+    # tree. The check reads only source, so the CI build is enough.
+    if(TARGET PhosphorDesignQml)
+        get_target_property(_psl_design_dir PhosphorDesignQml SOURCE_DIR)
+        include("${_psl_design_dir}/tests/TextWeightTest.cmake")
+        file(GLOB _psl_qml_dirs CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/libs/*/qml")
+        phosphor_add_text_weight_test(phosphor_shell_libs_text_weight ${_psl_qml_dirs})
+    endif()
 endif()
 
 # Example demos and CLI acceptance harnesses are not part of the installed

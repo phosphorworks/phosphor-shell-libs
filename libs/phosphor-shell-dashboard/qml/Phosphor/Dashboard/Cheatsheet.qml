@@ -272,6 +272,7 @@ FocusScope {
                         color: Design.Theme.text
                         font.family: Design.Metrics.fontUi
                         font.pixelSize: Design.Metrics.textRow * Appearance.textScale
+                        font.weight: Design.Metrics.weightBody
                         background: null
                         selectByMouse: true
                         Accessible.name: qsTr("Search shortcuts")

@@ -282,6 +282,7 @@ FocusScope {
                             color: Design.Theme.muted
                             font.family: Design.Metrics.fontMono
                             font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
+                            font.weight: Design.Metrics.weightBody
                             Accessible.ignored: true
                         }
                     }

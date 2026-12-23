@@ -59,6 +59,7 @@ T.ToolTip {
         color: Design.Theme.text
         font.family: Design.Metrics.fontUi
         font.pixelSize: Design.Metrics.textLabel
+        font.weight: Design.Metrics.weightBody
     }
 
     background: Rectangle {

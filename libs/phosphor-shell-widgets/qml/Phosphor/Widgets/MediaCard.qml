@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Phosphor.Design as Design
 import Phosphor.Theme
 
 Rectangle {
@@ -84,6 +85,7 @@ Rectangle {
                     color: Appearance.muted
                     font.family: Tokens.font_family_ui
                     font.pixelSize: 10
+                    font.weight: Design.Metrics.weightBody
                     elide: Text.ElideRight
                 }
             }
@@ -119,6 +121,7 @@ Rectangle {
                 text: !root.player ? qsTr("No audio") : root.playing ? qsTr("System audio") : qsTr("Paused")
                 font.family: Tokens.font_family_mono
                 font.pixelSize: 9
+                font.weight: Design.Metrics.weightBody
                 color: Appearance.muted
             }
             ShellComboBox {

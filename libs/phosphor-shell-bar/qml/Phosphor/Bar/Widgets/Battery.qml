@@ -12,6 +12,7 @@
 // which the chip's `activated` opens.
 
 import QtQuick
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 import Phosphor.Service.UPower
@@ -69,6 +70,7 @@ BarWidget {
             color: root.charging ? Appearance.success : Appearance.text
             font.pixelSize: Tokens.font_size_label_l
             font.family: Tokens.font_family
+            font.weight: Design.Metrics.weightBody
             anchors.verticalCenter: parent.verticalCenter
         }
     }

@@ -16,6 +16,7 @@
 // from a Controls style.
 
 import QtQuick
+import Phosphor.Design as Design
 import Phosphor.Theme
 
 FocusScope {
@@ -76,6 +77,7 @@ FocusScope {
         selectionColor: Theme.primary
         selectedTextColor: Theme.on_primary
         font.pixelSize: Tokens.font_size_body_l
+        font.weight: Design.Metrics.weightBody
         onAccepted: root.accepted()
     }
 
@@ -87,6 +89,7 @@ FocusScope {
         // Dim with the field when disabled, matching the border and input.
         color: root.enabled ? Theme.on_surface_variant : root._disabledTint
         font.pixelSize: Tokens.font_size_body_l
+        font.weight: Design.Metrics.weightBody
         // Clip like the input (which sets clip: true) so a long placeholder
         // doesn't spill past the rounded outline.
         elide: Text.ElideRight

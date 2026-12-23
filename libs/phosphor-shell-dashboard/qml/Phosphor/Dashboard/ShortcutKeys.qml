@@ -33,6 +33,7 @@ Item {
         id: metrics
         font.family: Design.Metrics.fontMono
         font.pixelSize: Math.round(Design.Metrics.textCaption * Appearance.textScale)
+        font.weight: Design.Metrics.weightBody
     }
     Flow {
         id: chords

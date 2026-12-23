@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtQuick.Controls
+import Phosphor.Design as Design
 import Phosphor.Theme
 
 Button {
@@ -49,6 +50,7 @@ Button {
                 color: root.foreground
                 font.family: Tokens.font_family_ui
                 font.pixelSize: Math.round(root.labelSize * Appearance.textScale)
+                font.weight: Design.Metrics.weightBody
             }
         }
     }
