@@ -60,9 +60,11 @@ AbstractButton {
     leftInset: ringRoom
     rightInset: ringRoom
     Accessible.name: appName + ", " + (windowInfo.title || "")
-    ToolTip.visible: hovered && (windowInfo.title || "") !== ""
-    ToolTip.text: windowInfo.title || ""
-    ToolTip.delay: 700
+    PlainToolTip {
+        objectName: "window-map-card-tooltip"
+        shown: root.hovered
+        text: root.windowInfo.title || ""
+    }
     background: Rectangle {
         id: bg
         radius: root.row ? 8 : Appearance.radius * 0.45

@@ -178,6 +178,27 @@ TestCase {
                 })
         }
     }
+    // A program chooses the title of its window, so the tooltip shows markup as text.
+    function test_theTooltipShowsMarkupAsText() {
+        const title = "<b>Notes</b> <img src=\"none\">";
+        const card = createTemporaryObject(cardComponent, testCase, {
+            windowInfo: {
+                appId: "editor",
+                title: title
+            }
+        });
+        const tip = findChild(card, "window-map-card-tooltip");
+        verify(tip, "the card has a tooltip of its own");
+        verify(!tip.shown);
+        // The offscreen platform gives no hover.
+        tip.shown = true;
+        tryCompare(tip, "opened", true);
+        compare(tip.text, title);
+        compare(tip.contentItem.text, title);
+        compare(tip.contentItem.textFormat, Text.PlainText);
+        tip.shown = false;
+        tryCompare(tip, "visible", false);
+    }
     // The ring of the last card shows whole too, after End.
     function test_theLastCursorRingShowsWhole() {
         const map = populate(8);
