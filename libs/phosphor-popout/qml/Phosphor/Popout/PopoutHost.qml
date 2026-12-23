@@ -8,6 +8,7 @@
 // sizing. The host does not assume a window of its own. It can be
 // parented into a regular Item or into a layer-shell wrapper Item.
 
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 import QtQuick
@@ -65,16 +66,18 @@ FocusScope {
     // the keyboard and any re-evaluation of that policy stripped focus from
     // live content. Transports set this from PopoutRequest::keyboardFocus.
     property bool keyboardFocus: true
-    // Background dim. The transport binds this. Cooperative popouts
-    // may want a translucent dim. Modal popouts want an opaque scrim.
-    // Detached popouts want transparent. The literal "transparent"
+    // A modal popout has the shade of the design behind it. The transport sets
+    // this from PopoutRequest::exclusive.
+    property bool modal: false
+    // Background dim. A transport can give another color, as an initial property
+    // or after the creation. The literal "transparent"
     // default is the sentinel for "no dim, no scrim" - the backdrop
     // Rectangle below treats this (alpha == 0) as "do not draw" and
     // skips its child MouseArea hit-tests unless dismissOnClickOutside
     // is also set. Keep the string literal: Qt's color converter
     // normalizes "transparent" to a zero-alpha QColor, matching the
     // backdropShown check.
-    property color backdropColor: "transparent"
+    property color backdropColor: modal ? Design.Theme.shade : "transparent"
 
     // Where the content frame sits on the (full-bleed) surface. The
     // transport sets these from PopoutRequest.anchor:

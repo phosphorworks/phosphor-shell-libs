@@ -5,6 +5,7 @@ import QtTest
 import Phosphor.Dashboard
 import Phosphor.Design as Design
 import Phosphor.Theme
+import Phosphor.Widgets
 import "../../../tests/qml/FocusChecks.js" as FocusChecks
 
 Item {
@@ -38,6 +39,10 @@ Item {
             property var cells: []
             signal changed
         }
+    }
+    Component {
+        id: syncComponent
+        ThemeSync {}
     }
     Component {
         id: sheetComponent
@@ -133,6 +138,29 @@ Item {
             tryCompare(sheet, "progress", 1);
             verify(waitForRendering(sheet));
             return sheet;
+        }
+        // The desktop behind the sheet has the shade of the design in each color mode.
+        function test_theShadeIsTheOneOfTheDesign_data() {
+            return [
+                {
+                    tag: "dark",
+                    preset: "phosphor",
+                    shade: "#80000000"
+                },
+                {
+                    tag: "light",
+                    preset: "paper",
+                    shade: "#330b1730"
+                }
+            ];
+        }
+        function test_theShadeIsTheOneOfTheDesign(data) {
+            const sync = createTemporaryObject(syncComponent, root);
+            verify(!!sync, "Object exists");
+            verify(AppearanceStore.applyPreset(data.preset));
+            const shade = child(scene(), "shortcutShade");
+            tryCompare(shade, "color", data.shade);
+            compare(shade.color, Design.Theme.shade);
         }
         function click(owner, name) {
             const item = child(owner, name);

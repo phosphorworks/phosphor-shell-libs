@@ -399,6 +399,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   the setting `trayIcons` is `color`. Before, such an icon was not visible on a light bar with an icon theme for a dark
   desktop. Colored icons and the images that an app sends keep their colors.
 - phosphor-shell-bar: `PanelFrame` shows its scroll bar only when the content is taller than the frame.
+- The shortcut list, the password dialog, the questions of the Appearance window and each modal popout have
+  `Theme.shade` of Phosphor.Design behind them. Before, each one had a color of its own, and the shortcut list made the
+  desktop lighter in the light mode. `PopoutHost` has the property `modal`, which a transport sets.
 - The pictures of the Appearance window, the open picture of a notification, the cover of `MediaCard` and the live
   previews of the window map and the overview have the full corner radius with a smooth edge. Before, the mask filled
   each pixel that a corner touches, so the edge had steps and covered its border line.

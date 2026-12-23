@@ -6,8 +6,10 @@
 include(CMakeFindDependencyMacro)
 
 # The C++ core (PhosphorPopout::PhosphorPopout) links Core, Gui and Qml. The
-# STATIC QML module also links Quick, and the QML module of PhosphorTheme.
+# STATIC QML module also links Quick, and the QML modules of PhosphorDesign and
+# PhosphorTheme.
 find_dependency(Qt6 @PHOSPHORPOPOUT_QT_MIN@ COMPONENTS Core Gui Qml Quick)
+find_dependency(PhosphorDesign)
 find_dependency(PhosphorTheme)
 
 include("${CMAKE_CURRENT_LIST_DIR}/PhosphorPopoutTargets.cmake")
