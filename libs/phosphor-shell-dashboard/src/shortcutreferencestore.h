@@ -98,11 +98,13 @@ public:
     // Filters entry indices into outIndices (already sorted in group/reference order).
     // Performs zero heap allocations once outIndices and parsedQuery capacities are warmed up.
     void filterIndices(ShortcutScope scope, const ShortcutParsedQuery& parsedQuery, bool assignedOnly,
-                       bool layoutsAvailable, std::vector<uint32_t>& outIndices) const;
+                       bool layoutsAvailable, std::vector<uint32_t>& outIndices, bool everywhere = false) const;
 
+    // With everywhere, the actions of all the modes are in the view, and scope only chooses the texts: a row
+    // shows its texts for scope, or its other texts when only those match the query.
     // Builds the QML grouped view and returns the total matching action count.
     [[nodiscard]] int buildGroups(ShortcutScope scope, const QString& query, bool assignedOnly, bool layoutsAvailable,
-                                  QVariantList& outGroups);
+                                  QVariantList& outGroups, bool everywhere = false);
 
     [[nodiscard]] std::size_t entryCount() const noexcept
     {
@@ -117,7 +119,7 @@ private:
     };
 
     void rebuildIndex();
-    [[nodiscard]] bool matchesEntry(uint32_t entryIdx, ShortcutScope scope,
+    [[nodiscard]] bool matchesEntry(uint32_t entryIdx, const QString& haystack,
                                     const ShortcutParsedQuery& parsedQuery) const noexcept;
     [[nodiscard]] QStringList compressedPartsForFamily(int familyIndex, const std::vector<uint32_t>& members) const;
 

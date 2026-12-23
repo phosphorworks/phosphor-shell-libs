@@ -13,9 +13,9 @@ Column {
     property color accent: Design.Theme.accent
     property var expandedRows: ({})
     signal expansionToggled(string id)
-    spacing: 8
     ShortcutText {
         x: Design.Metrics.padRow
+        height: Math.max(Design.Metrics.lineLabel, implicitHeight) + Design.Metrics.space8
         width: root.width - 2 * x
         text: root.group.label
         muted: true
@@ -26,13 +26,12 @@ Column {
     }
     Rectangle {
         width: root.width
-        height: rows.height + 2 * Design.Metrics.space4
+        height: rows.height
         radius: Design.Metrics.radiusCard
         color: Design.Theme.card
         Column {
             id: rows
-            x: Design.Metrics.space4
-            y: x
+            x: Design.Metrics.padCard
             width: root.width - 2 * x
             Repeater {
                 model: root.group.rows
@@ -41,21 +40,25 @@ Column {
                     required property var modelData
                     required property int index
                     width: rows.width
-                    Rectangle {
-                        x: 5
-                        width: parent.width - 2 * x
-                        height: Design.Metrics.lineWidth
-                        visible: row.index > 0
-                        color: Design.Theme.line
-                    }
-                    ShortcutEntry {
-                        id: header
+                    Item {
                         width: row.width
-                        entry: row.modelData
-                        familyHeader: !!row.modelData.family
-                        accent: root.accent
-                        expanded: !!root.expandedRows[row.modelData.id]
-                        onExpansionToggled: root.expansionToggled(row.modelData.id)
+                        height: header.height
+                        ShortcutEntry {
+                            id: header
+                            width: row.width
+                            entry: row.modelData
+                            familyHeader: !!row.modelData.family
+                            accent: root.accent
+                            expanded: !!root.expandedRows[row.modelData.id]
+                            onExpansionToggled: root.expansionToggled(row.modelData.id)
+                        }
+                        // The line is over the top edge of the row and takes no room from it.
+                        Rectangle {
+                            width: parent.width
+                            height: Design.Metrics.lineWidth
+                            visible: row.index > 0
+                            color: Design.Theme.line
+                        }
                     }
                     Loader {
                         active: header.familyHeader && header.expanded

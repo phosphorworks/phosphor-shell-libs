@@ -206,7 +206,7 @@ private Q_SLOTS:
         QVERIFY(summary.value(QLatin1String("family")).toBool());
         QCOMPARE(summary.value(QLatin1String("id")).toString(), QStringLiteral("family:focus_zone"));
         QCOMPARE(summary.value(QLatin1String("keyParts")).toStringList(),
-                 (QStringList{QStringLiteral("Alt"), QStringLiteral("Shift"), QStringLiteral("← → ↑ ↓")}));
+                 (QStringList{QStringLiteral("Alt"), QStringLiteral("Shift"), QStringLiteral("←→↑↓")}));
 
         // Non-empty tokenless query ("+\t+") expands families just like any non-empty query.
         QVariantList expandedGroups;

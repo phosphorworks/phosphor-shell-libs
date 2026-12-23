@@ -310,7 +310,7 @@ private Q_SLOTS:
         QCOMPARE(family.value(QLatin1String("id")).toString(), QStringLiteral("family:focus_zone"));
         QCOMPARE(family.value(QLatin1String("children")).toList().size(), 4);
         QVERIFY(family.value(QLatin1String("triggers")).toStringList().isEmpty());
-        QCOMPARE(family.value(QLatin1String("keyParts")).toStringList().last(), QStringLiteral("← → ↑ ↓"));
+        QCOMPARE(family.value(QLatin1String("keyParts")).toStringList().last(), QStringLiteral("←→↑↓"));
         model.setQuery(QStringLiteral("focus"));
         QCOMPARE(displayed(model).size(), 4); // Search exposes each matching action.
         model.setQuery(QString());
@@ -508,6 +508,37 @@ private Q_SLOTS:
         model.setScope(QStringLiteral("scrolling"));
         QCOMPARE(displayed(model).first().toMap().value(QLatin1String("description")).toString(),
                  QStringLiteral("Pick a column template"));
+    }
+
+    // A search in all the modes finds both texts of a row, and the row shows the text that it found.
+    void aSearchEverywhereFindsTheTextsOfEachMode()
+    {
+        ShortcutReferenceModel model;
+        auto row = action(QStringLiteral("layout_picker"), QStringLiteral("layouts"));
+        row.insert(QStringLiteral("description"), QStringLiteral("Pick an arrangement"));
+        row.insert(QStringLiteral("templatesDescription"), QStringLiteral("Pick a column template"));
+        model.setRows({row, action(QStringLiteral("snap_to_zone_1"), QStringLiteral("snapping"))});
+        model.setEverywhere(true);
+        const auto description = [&model] {
+            const QVariantList rows = displayed(model);
+            return rows.size() == 1 ? rows.first().toMap().value(QLatin1String("description")).toString() : QString();
+        };
+        for (const QString& scope : {QStringLiteral("scrolling"), QStringLiteral("tiling"), QStringLiteral("all")}) {
+            model.setScope(scope);
+            model.setQuery(QStringLiteral("column template"));
+            QCOMPARE(description(), QStringLiteral("Pick a column template"));
+            model.setQuery(QStringLiteral("arrangement"));
+            QCOMPARE(description(), QStringLiteral("Pick an arrangement"));
+        }
+        // The texts of the scope come first when both match.
+        model.setQuery(QStringLiteral("layout_picker"));
+        model.setScope(QStringLiteral("scrolling"));
+        QCOMPARE(description(), QStringLiteral("Pick a column template"));
+        // An action of another mode is in the result.
+        model.setQuery(QStringLiteral("snap_to_zone_1"));
+        QCOMPARE(model.count(), 1);
+        model.setEverywhere(false);
+        QCOMPARE(model.count(), 0);
     }
 
     void primaryControlsFollowReferenceOrderWithoutChangingBindings()

@@ -5,6 +5,7 @@ import QtTest
 import Phosphor.Dashboard
 import Phosphor.Design as Design
 import Phosphor.Theme
+import "../../../tests/qml/FocusChecks.js" as FocusChecks
 
 Item {
     id: root
@@ -194,7 +195,7 @@ Item {
             for (const scale of [100, 115]) {
                 verify(AppearanceStore.setValue("textScale", scale));
                 const sheet = scene();
-                compare(child(sheet, "shortcutAssignedText").font.pixelSize, Math.round(Design.Metrics.textRow * scale / 100));
+                compare(child(sheet, "shortcutAssignedText").font.pixelSize, Math.round(Design.Metrics.textBody * scale / 100));
             }
         }
 
@@ -271,13 +272,101 @@ Item {
             verify(!actionIds(sheet).includes("scroll_center_column"));
         }
 
-        function test_theSidebarIsOneShape() {
+        // The size and the one column of the design.
+        function test_theSheetHasTheSizeOfTheDesign() {
+            const ids = ["focus_master", "focus_fixture_1", "focus_fixture_2", "focus_fixture_3", "swap_master", "toggle_window_float", "rotate_windows_clockwise", "rotate_windows_counterclockwise"];
+            const rows = ids.map((id, index) => row(id, "Action " + index, "autotile", ["Meta+F1"]));
+            const sheet = scene({}, rows);
+            const card = child(sheet, "shortcutSheet");
+            compare(sheet.groups.length, 2);
+            compare(card.width, 704);
+            tryCompare(card, "height", 544);
+            compare(child(sheet, "shortcutSummary:" + ids[1]).height, Design.Metrics.rowHeight);
+            const place = id => child(sheet, "shortcutSummary:" + ids[id]).mapToItem(card, 0, 0);
+            compare(place(4).x, place(0).x, "one column");
+            verify(place(4).y > place(0).y);
+            // A line is between two rows, and no line is above the first one.
+            const image = grabImage(card);
+            const pixel = (id, y) => image.pixel(card.width / 2, Math.round(place(id).y) + y);
+            verify(!Qt.colorEqual(pixel(1, 0), pixel(1, 3)), "the line shows");
+            verify(Qt.colorEqual(pixel(0, 0), pixel(0, 3)), "no line above the first row");
+            // Fewer rows make the sheet shorter, and the field does not move.
+            const top = card.y;
+            sheet.filter = "Action 2";
+            tryVerify(() => card.height < 544);
+            compare(card.y, top);
+            // More rows do not make it higher.
+            sheet.filter = "";
+            sheet.catalog = rows.concat([row("focus_fixture_9", "Action 9", "autotile", ["Meta+F2"])]);
+            tryCompare(card, "height", 544);
+            tryVerify(() => child(sheet, "shortcutViewport").contentHeight > child(sheet, "shortcutViewport").height);
+        }
+
+        function test_theBoxOfAssignedOnlyIsVisible_data() {
+            return [
+                {
+                    tag: "dark",
+                    scheme: "dark"
+                },
+                {
+                    tag: "light",
+                    scheme: "light"
+                }
+            ];
+        }
+        function test_theBoxOfAssignedOnlyIsVisible(data) {
+            const scheme = Design.Theme.scheme;
+            Design.Theme.scheme = data.scheme;
             const sheet = scene();
-            const ground = child(sheet, "shortcutSidebarGround");
-            compare(ground.children.length, 0);
-            verify(ground.topLeftRadius > 0);
-            compare(ground.topRightRadius, 0);
-            compare(ground.bottomRightRadius, 0);
+            const box = child(sheet, "shortcutAssignedBox");
+            const channel = value => value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+            const luminance = color => 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b);
+            const levels = [luminance(box.border.color), luminance(Design.Theme.surface)].sort((a, b) => b - a);
+            const width = box.border.width;
+            Design.Theme.scheme = scheme;
+            verify(width >= 1);
+            verify((levels[0] + 0.05) / (levels[1] + 0.05) >= 3, "the box has a contrast of " + (levels[0] + 0.05) / (levels[1] + 0.05));
+        }
+
+        // The list of the modes clips its content, but not the focus ring of a mode.
+        function test_theFocusRingOfAModeIsComplete_data() {
+            return [
+                {
+                    tag: "wide",
+                    width: 1440
+                },
+                {
+                    tag: "narrow",
+                    width: 640
+                }
+            ];
+        }
+        function test_theFocusRingOfAModeIsComplete(data) {
+            const sheet = scene({
+                width: data.width
+            });
+            const list = child(sheet, "shortcutNavigation");
+            const mode = child(sheet, "shortcutScope:tiling");
+            mode.forceActiveFocus(Qt.TabFocusReason);
+            verify(mode.visualFocus);
+            const ring = FocusChecks.itemsUnder(mode.background, node => node.control === mode)[0];
+            const place = ring.mapToItem(list, 0, 0);
+            verify(place.x >= 0 && place.y >= 0, "left and top");
+            verify(place.x + ring.width <= list.width && place.y + ring.height <= list.height, "right and bottom");
+        }
+
+        // The field looks in all the modes, and no mode is the current one then.
+        function test_aSearchLooksInAllTheModes() {
+            const sheet = scene();
+            verify(!actionIds(sheet).includes("scroll_center_column"));
+            sheet.filter = "center column";
+            tryVerify(() => actionIds(sheet).includes("scroll_center_column"));
+            verify(!child(sheet, "shortcutScope:tiling").checked);
+            // A mode ends the search.
+            click(sheet, "shortcutScope:tiling");
+            compare(sheet.filter, "");
+            tryVerify(() => child(sheet, "shortcutScope:tiling").checked);
+            verify(!actionIds(sheet).includes("scroll_center_column"));
         }
 
         function test_onlyAnErrorHasWords() {
@@ -465,7 +554,7 @@ Item {
             verify(card.x >= 0 && card.y >= 0);
             verify(card.x + card.width <= sheet.width + 1);
             verify(card.y + card.height <= sheet.height + 1);
-            for (const name of ["shortcutSearch", "shortcutClose", "shortcutAssignedOnly", "shortcutViewport"]) {
+            for (const name of ["shortcutSearch", "shortcutAssignedOnly", "shortcutViewport"]) {
                 const item = child(sheet, name);
                 const rect = item.mapToItem(card, 0, 0, item.width, item.height);
                 verify(rect.width > 0 && rect.height > 0);
@@ -565,10 +654,12 @@ Item {
             compare(first.activeFocus, true);
         }
 
-        function test_closeButtonRequestsDismissal() {
+        function test_aPressBesideTheSheetClosesIt() {
             const sheet = scene();
             closeSpy.target = sheet;
-            click(sheet, "shortcutClose");
+            mouseClick(child(sheet, "shortcutSheet"), 4, 4);
+            compare(closeSpy.count, 0);
+            mouseClick(sheet, 10, 10);
             tryCompare(closeSpy, "count", 1);
         }
 
