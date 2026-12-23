@@ -354,8 +354,11 @@ Item {
                 verify(AppearanceStore.setValue("textScale", percent));
                 verify(waitForRendering(sheet));
                 tryVerify(() => Math.abs(keys.implicitHeight - keys.keyHeight) < 1);
-                if (percent > 100)
+                // A font with full hinting can have the same width for 11 and 12 pixels.
+                if (percent === 115)
                     verify(keys.naturalWidth > originalWidth);
+                else if (percent === 110)
+                    verify(keys.naturalWidth >= originalWidth);
             }
         }
 
