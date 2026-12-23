@@ -27,7 +27,7 @@ SliderTile {
     //
     // No revision counter is needed to keep this binding honest, unlike
     // the Bluetooth adapter: the host's header states sysfs devices are
-    // enumerated once at construction and DDC/CI enumeration is one-shot,
+    // enumerated once at construction and a later DDC/CI probe only adds,
     // so a device object is never swapped underneath a stable count. The
     // deviceCount dependency covers the async DDC/CI arrival.
     readonly property BrightnessDevice _device: {
