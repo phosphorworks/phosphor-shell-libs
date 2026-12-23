@@ -31,8 +31,6 @@ SliderTile {
     // rest of the session. Same reasoning as the bar's Audio widget.
     readonly property PwNode node: PipeWireHost.defaultSink ? PipeWireHost.defaultSink : sinks.firstNode
 
-    readonly property real _amplitude: root.node && root.node.volumes.length > 0 ? root.node.volumes[0] : 0
-
     PwSinkModel {
         id: sinks
 
@@ -49,7 +47,7 @@ SliderTile {
     readout: root.node?.muted ? qsTr("Muted") : ""
     from: 0
     to: 100
-    value: Math.round(root._amplitude * 100)
+    value: Math.round((root.node?.volumeLevel ?? 0) * 100)
     // Gate on a RESOLVED sink, not merely a live PipeWire connection: with
     // no sink there is nothing to drive, and a slider sitting at zero would
     // be a false readout rather than an absent one.
@@ -57,8 +55,7 @@ SliderTile {
     onMoved: v => {
         if (!root.node)
             return;
-        // Clamp to the linear-amplitude mixer range; PwNode forwards the
-        // value verbatim, so the UI owns the clamp.
-        root.node.setVolume(Math.max(0, Math.min(1, v / 100)));
+        // PwNode takes a boost above 1, so the UI owns the clamp.
+        root.node.setVolumeLevel(Math.max(0, Math.min(1, v / 100)));
     }
 }

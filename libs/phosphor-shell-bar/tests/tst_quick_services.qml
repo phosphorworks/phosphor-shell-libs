@@ -1147,12 +1147,13 @@ TestCase {
             property bool canMove: true
             property bool muted: false
             property var volumes: [0.5]
+            property real volumeLevel: 0.5
             signal propsChanged
             function setMuted(value) {
                 muted = value;
             }
-            function setVolume(value) {
-                volumes = [value];
+            function setVolumeLevel(value) {
+                volumeLevel = value;
             }
         }
     }
@@ -1219,9 +1220,10 @@ TestCase {
                 property bool canMove: true
                 property bool muted: false
                 property var volumes: [0.5]
+                property real volumeLevel: 0.5
                 signal propsChanged
                 function setMuted(value) { muted = value; }
-                function setVolume(value) { volumes = [value]; }
+                function setVolumeLevel(value) { volumeLevel = value; }
             }`, testCase);
         const host = createTemporaryObject(soundHostComponent, testCase, {
             defaultSink: speakers,

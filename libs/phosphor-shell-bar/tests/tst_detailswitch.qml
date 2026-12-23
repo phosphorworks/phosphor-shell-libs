@@ -32,13 +32,15 @@ TestCase {
             width: 180
             name: "Speakers"
             node: QtObject {
-                property var volumes: [0.5]
+                // An amplitude of 0.14 is 52 % for the user.
+                property var volumes: [0.14]
+                property real volumeLevel: 0.52
                 property bool muted: false
                 function setMuted(value) {
                     muted = value;
                 }
-                function setVolume(value) {
-                    volumes = [value];
+                function setVolumeLevel(value) {
+                    volumeLevel = value;
                 }
             }
         }
@@ -48,12 +50,14 @@ TestCase {
     function test_theVolumeHasARingAndDrivesTheNode() {
         const volume = createTemporaryObject(volumeComponent, testCase);
         const slider = findChild(volume, "detailVolumeSlider");
+        compare(slider.value, 0.52);
+        compare(slider.Accessible.description, "52%");
         slider.forceActiveFocus(Qt.TabFocusReason);
         const rings = FocusChecks.itemsUnder(slider, node => node.target === slider && node.border !== undefined);
         compare(rings.length, 1);
         verify(rings[0].visible);
         keyClick(Qt.Key_Right);
-        fuzzyCompare(volume.node.volumes[0], 0.51, 0.001);
+        fuzzyCompare(volume.node.volumeLevel, 0.53, 0.001);
         const mute = findChild(volume, "detailVolumeMute");
         compare(mute.Accessible.name, "Mute Speakers");
         mouseClick(mute);

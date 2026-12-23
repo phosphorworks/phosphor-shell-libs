@@ -22,7 +22,7 @@ thread only, with queued signals from the loop thread behind it.
 | --- | --- |
 | `PipeWireStore` | QObject-free, libpipewire-free store holding live nodes in a generational `PwNodeHandle` slot map with dense hot and cold arrays. It provides bitmask media-class queries into `std::pmr` buffers and zero-allocation default-node resolution. `PipeWireConnection::store()` and `PipeWireHost::store()` expose read-only access. |
 | `PipeWireConnection` | The lifecycle owner. It holds the `pw_main_loop` thread, `pw_context` and `pw_core`. Properties: `connected`, `daemonAvailable`, `defaultSinkName`, `defaultSourceName`. Signals: `error(QString)`, `nodeAdded(PwNode*)`, `nodeRemoved(PwNode*)`. It sends the writes for each node (`writeVolumes`, `writeMuted`) and the WirePlumber metadata writes (`setDefaultSink`, `setDefaultSource`) to the loop thread. |
-| `PwNode` | One audio node (sink, source, output stream or input stream). Properties: `id`, `name`, `nick`, `description`, `mediaClass`, `channelCount`, `volumes[]` (linear amplitudes), `muted`. Async setters: `setVolume(qreal)`, `setVolumes(QList<qreal>)`, `setMuted(bool)`. `PipeWireConnection` supplies the nodes. QML cannot create one. |
+| `PwNode` | One audio node (sink, source, output stream or input stream). Properties: `id`, `name`, `nick`, `description`, `mediaClass`, `channelCount`, `volumes[]` (linear amplitudes), `volumeLevel` (the scale for the user), `muted`. Async setters: `setVolume(qreal)`, `setVolumeLevel(qreal)`, `setVolumes(QList<qreal>)`, `setMuted(bool)`. `PipeWireConnection` supplies the nodes. QML cannot create one. |
 | `PwNodeModel` | Abstract `QAbstractListModel` that filters the nodes of a connection by `mediaClasses`. It has 10 fixed role names (9 user roles and `Qt::DisplayRole`): `node`, `id`, `name`, `nick`, `description`, `mediaClass`, `channelCount`, `volumes`, `muted`, and `Qt::DisplayRole` (`display`). `display` falls back through nick → description → name. |
 | `PwSinkModel` / `PwSourceModel` / `PwStreamModel` | Subclasses with the common filters already applied. `PwStreamModel` includes both `Stream/Output/Audio` and `Stream/Input/Audio`. |
 | `PipeWireHost` | QML singleton (`Phosphor.Service.PipeWire 1.0`) that owns the `PipeWireConnection` of the process and forwards each observable signal. It connects automatically when it is constructed. It has `connectToDaemon()`, `disconnectFromDaemon()` and `reconnect()` for explicit lifecycle control. |
@@ -56,8 +56,8 @@ ColumnLayout {
             Label { text: model.display + (model.name === PipeWireHost.defaultSinkName ? " (default)" : "") }
             Slider {
                 from: 0; to: 1
-                value: model.volumes.length > 0 ? model.volumes[0] : 0
-                onMoved: model.node.setVolume(value)
+                value: model.node.volumeLevel
+                onMoved: model.node.setVolumeLevel(value)
             }
             CheckBox {
                 checked: model.muted
@@ -95,8 +95,8 @@ Its subcommands include `phosphor-service-pipewire-cli list sinks`, `set-volume 
   `target_link_libraries(... PhosphorServicePipeWire::PhosphorServicePipeWire)` without `libpipewire-0.3` in their
   own include set.
 - **Linear amplitude on the surface.** `PwNode::volumes` is the linear amplitude of each channel, `[0.0, 1.0]` (the
-  storage format of PipeWire). Cubic or perceptual curves for UI sliders belong to a higher layer. Values that go
-  through the library and back do not lose precision.
+  storage format of PipeWire). A slider or a percent uses `volumeLevel` and `setVolumeLevel()`, the cubic scale that
+  `wpctl` and other mixers show.
 - **No automatic reconnect.** A daemon restart (driver hotplug, kernel module reload) emits `error(QString)` and sets
   `connected` to false. The shell decides on a backoff and calls `connectToDaemon()` again. In QML,
   `PipeWireHost.reconnect()` does this in one call.
