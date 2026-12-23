@@ -89,7 +89,6 @@ set(_phosphor_widgets_qml_files
     qml/Phosphor/Widgets/RoundClip.qml
     qml/Phosphor/Widgets/SpectrumVisualizer.qml
     qml/Phosphor/Widgets/PhosphorRipple.qml
-    qml/Phosphor/Widgets/PhosphorButton.qml
     qml/Phosphor/Widgets/SpectrumRail.qml
     qml/Phosphor/Widgets/SpectrumStroke.qml
     qml/Phosphor/Widgets/SpectrumUnderline.qml

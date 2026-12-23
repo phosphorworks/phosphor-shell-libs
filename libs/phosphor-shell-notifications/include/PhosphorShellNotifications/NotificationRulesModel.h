@@ -13,8 +13,8 @@
 namespace PhosphorShellNotifications {
 
 // Per-application notification delivery rules (popup suppression and popup
-// duration). Persists atomically as JSON and implements the ToastHost
-// `rules.evaluate(toast)` contract without coupling to any notification server.
+// duration). Persists atomically as JSON and gives the rule of a
+// notification through evaluate(), without coupling to any notification server.
 class NotificationRulesModel : public QAbstractListModel
 {
     Q_OBJECT

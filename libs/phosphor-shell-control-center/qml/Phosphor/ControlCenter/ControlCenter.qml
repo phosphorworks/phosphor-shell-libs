@@ -322,8 +322,8 @@ FocusScope {
 
         if (!root.provider)
             return;
-        // Duck-type the seam before using it, the way Slot and ToastHost do
-        // for their own provider seams. Without this a provider object that
+        // Duck-type the seam before using it, the way Slot does
+        // for its own provider seam. Without this a provider object that
         // does not implement the contract throws inside the loop below,
         // after priv.tiles has already been emptied, leaving an empty grid
         // and a half-fired tileResolved stream with nothing logged.

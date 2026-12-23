@@ -3,13 +3,11 @@
 //
 // phosphor-osd-demo entry point.
 //
-// QGuiApplication + QQmlApplicationEngine + an IpcRouter so the OSD
-// overlay can be driven from a terminal (`<app>ctl call osd.show
-// --arg kind=volume --arg value=62`). The OSDController owns a
-// Registry<IOSDFactory> with the
-// four built-in OSDs and is exposed to QML as the OSDHost provider.
+// QGuiApplication + QQmlApplicationEngine + an IpcRouter so the
+// display can be driven from a terminal (`<app>ctl call osd.show
+// --arg kind=volume --arg value=62`).
 
-#include "OSDController.h"
+#include "registerbartypes.h"
 
 #include <PhosphorIpc/IpcEngine.h>
 #include <PhosphorIpc/IpcRouter.h>
@@ -29,9 +27,9 @@ int main(int argc, char* argv[])
 
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
-    PhosphorOsdDemo::OSDController osdController;
+    registerBarTypes();
 
-    // IPC router so `<app>ctl call osd.show ...` reaches the overlay.
+    // IPC router so `<app>ctl call osd.show ...` reaches the display.
     // Socket: $PHOSPHOR_OSD_DEMO_SOCKET (the variable phosphor-ipc gives the
     // app phosphor-osd-demo), else a CMake-injected per-build path. The name
     // PHOSPHOR_SOCKET belongs to the compositor.
@@ -50,7 +48,6 @@ int main(int argc, char* argv[])
     }
 
     QQmlApplicationEngine engine;
-    engine.rootContext()->setContextProperty(QStringLiteral("osdController"), &osdController);
     engine.rootContext()->setContextProperty(QStringLiteral("ipcSocketPath"), router.socketPath());
     PhosphorIpc::IpcEngine::install(&engine, &router);
 

@@ -11,7 +11,6 @@ import Phosphor.FilePicker 1.0
 import Phosphor.Launcher
 import Phosphor.Lock
 import Phosphor.Notifications
-import Phosphor.OSD
 import Phosphor.Picker
 import Phosphor.Polkit
 import Phosphor.Popout

@@ -22,7 +22,6 @@ set(_packages
     PhosphorPopout:PhosphorPopoutQml
     PhosphorShell:PhosphorShellQml
     PhosphorShellWidgets:PhosphorShellWidgetsQml
-    PhosphorShellOsd:PhosphorShellOsdQml
     PhosphorShellNotifications:PhosphorShellNotificationsQml
     PhosphorShellControlCenter:PhosphorShellControlCenterQml
     PhosphorShellLauncher:PhosphorShellLauncherQml

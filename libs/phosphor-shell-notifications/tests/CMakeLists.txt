@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
-# QtQuickTest harness for the Phosphor.Notifications toast framework.
+# QtQuickTest harness for the Phosphor.Notifications module.
 # Cases live in tst_*.qml; tst_notifications.cpp is the QUICK_TEST_MAIN
 # entry point. The test links the notifications module + the modules it
 # imports (Phosphor.Widgets, Phosphor.Theme) and their plugin registrars.

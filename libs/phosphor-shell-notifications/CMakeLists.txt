@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
-# PhosphorShellNotifications, the Phosphor.Notifications center and arrival surfaces.
+# PhosphorShellNotifications, the Phosphor.Notifications center and its cards.
 #
-# A STATIC QML module sharing rich cards between grouped history, bounded
-# arrival stacks, and the C++ NotificationRulesModel rules editor. It accepts
+# A STATIC QML module with the grouped history, its cards and the editor of the
+# C++ NotificationRulesModel. It accepts
 # an injected backend; service ownership belongs to the shell. Geometry,
 # palette and privacy follow the shared appearance store.
 
@@ -25,7 +25,7 @@ endif()
 
 find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes QuickControls2)
 
-# Toast imports Phosphor.Theme (tokens) and Phosphor.Widgets
+# The cards import Phosphor.Theme (tokens) and Phosphor.Widgets
 # (the atoms). The import scanner needs them visible at build time,
 # and consumers need their runtime plugins linked. In-tree builds always
 # have the sibling targets; fall back to installed packages.
@@ -57,8 +57,6 @@ set(_phosphor_notifications_qml_files
     qml/Phosphor/Notifications/NotificationCard.qml
     qml/Phosphor/Notifications/NotificationCenter.qml
     qml/Phosphor/Notifications/NotificationRulesPanel.qml
-    qml/Phosphor/Notifications/Toast.qml
-    qml/Phosphor/Notifications/ToastHost.qml
 )
 
 foreach(_qml_file IN LISTS _phosphor_notifications_qml_files)

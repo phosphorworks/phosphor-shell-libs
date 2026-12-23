@@ -2,15 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // phosphor-osd-demo, the demo.
 //
-// An OSDHost overlay driven two ways: in-window buttons, and
-// `<app>ctl call osd.show <kind> <value>` over IPC. The four built-in
-// OSDs are supplied by OSDController's Registry<IOSDFactory>. Repeated
-// triggers of the same kind refresh one OSD (debounce/dedupe) and restart
-// its hold timer.
+// OsdDrawerPanel, driven two ways: in-window buttons, and
+// `<app>ctl call osd.show` over IPC. The host owns the time: a shell puts the
+// panel in the drawer of its bar, and this demo puts it in a frame.
 
+import Phosphor.Bar
+import Phosphor.Design
 import Phosphor.Ipc
-import Phosphor.OSD
-import Phosphor.Theme
+import Phosphor.Theme as Shell
 import Phosphor.Widgets
 import QtQuick
 import QtQuick.Controls
@@ -21,97 +20,103 @@ ApplicationWindow {
     // The shell binds Phosphor.Design to its appearance: the example does the same.
     ThemeSync {}
 
-    // Local state so the buttons produce changing values / toggles.
+    // Local state so the buttons produce changing values and states.
     property int volume: 40
     property int brightness: 60
-    property bool micMuted: false
+    property bool micOn: true
     property bool capsOn: false
+
+    readonly property list<string> kinds: ["volume", "brightness", "keyboard", "mic", "caps"]
+
+    // Shows one display. The same kind again refreshes it and starts the time again.
+    function show(kind: string, value: int, active: bool): bool {
+        if (!kinds.includes(kind))
+            return false;
+        osd.kind = kind;
+        osd.value = value;
+        osd.active = active;
+        frame.visible = true;
+        hold.restart();
+        return true;
+    }
 
     width: 720
     height: 560
     visible: true
     title: qsTr("Phosphor OSD Demo")
-    color: Theme.background
+    color: Theme.desktop
 
     // IPC: `<app>ctl call osd.show --arg kind=volume --arg value=62`.
-    // For the stateful OSDs (mic/caps) a value of 0 reads as off/unmuted
-    // and non-zero as on/muted; value-based OSDs (volume/brightness) ignore
-    // active. Returns OSDHost.show's result so a bad kind reports failure.
+    // For mic and caps, 0 is off and each other value is on.
     IpcTarget {
         target: "osd"
 
         function show(kind: string, value: int): bool {
-            const stateful = kind === "mic" || kind === "caps";
-            return osdHost.show(kind, value, stateful ? value !== 0 : undefined, "");
+            return root.show(kind, value, value !== 0);
         }
     }
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Tokens.spacing_xl
-        spacing: Tokens.spacing_l
+        anchors.margins: Shell.Tokens.spacing_xl
+        spacing: Shell.Tokens.spacing_l
 
         Label {
             text: qsTr("On-Screen Displays")
-            color: Theme.on_surface
-            font.pixelSize: Tokens.font_size_display_s
-            font.weight: Tokens.font_weight_demibold
+            color: Theme.text
+            font.pixelSize: Shell.Tokens.font_size_display_s
+            font.weight: Shell.Tokens.font_weight_demibold
         }
 
         Label {
             Layout.fillWidth: true
-            text: qsTr("Trigger an OSD with a button or from a terminal. Repeated triggers of the same OSD refresh it and restart the timer.")
-            color: Theme.on_surface_variant
-            font.pixelSize: Tokens.font_size_body_m
+            text: qsTr("Trigger a display with a button or from a terminal. The same display again refreshes it and starts the time again.")
+            color: Theme.muted
+            font.pixelSize: Shell.Tokens.font_size_body_m
             wrapMode: Text.WordWrap
         }
 
         Flow {
             Layout.fillWidth: true
-            spacing: Tokens.spacing_m
+            spacing: Shell.Tokens.spacing_m
 
-            PhosphorButton {
+            PushButton {
                 text: qsTr("Volume −")
-                variant: PhosphorButton.Tonal
                 onClicked: {
                     root.volume = Math.max(0, root.volume - 15);
-                    osdHost.show("volume", root.volume, undefined, "");
+                    root.show("volume", root.volume, true);
                 }
             }
 
-            PhosphorButton {
+            PushButton {
                 text: qsTr("Volume +")
-                variant: PhosphorButton.Tonal
                 onClicked: {
                     root.volume = Math.min(100, root.volume + 15);
-                    osdHost.show("volume", root.volume, undefined, "");
+                    root.show("volume", root.volume, true);
                 }
             }
 
-            PhosphorButton {
+            PushButton {
                 text: qsTr("Brightness +")
-                variant: PhosphorButton.Tonal
                 onClicked: {
                     root.brightness = root.brightness >= 100 ? 20 : Math.min(100, root.brightness + 20);
-                    osdHost.show("brightness", root.brightness, undefined, "");
+                    root.show("brightness", root.brightness, true);
                 }
             }
 
-            PhosphorButton {
-                text: qsTr("Mic")
-                variant: PhosphorButton.Outlined
+            PushButton {
+                text: qsTr("Microphone")
                 onClicked: {
-                    root.micMuted = !root.micMuted;
-                    osdHost.show("mic", undefined, root.micMuted, "");
+                    root.micOn = !root.micOn;
+                    root.show("mic", 0, root.micOn);
                 }
             }
 
-            PhosphorButton {
+            PushButton {
                 text: qsTr("Caps Lock")
-                variant: PhosphorButton.Outlined
                 onClicked: {
                     root.capsOn = !root.capsOn;
-                    osdHost.show("caps", undefined, root.capsOn, "");
+                    root.show("caps", 0, root.capsOn);
                 }
             }
         }
@@ -123,18 +128,18 @@ ApplicationWindow {
         // <app>ctl cheat sheet.
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: Tokens.spacing_xxxl * 2
-            radius: Tokens.radius_m
-            color: Theme.surface_container
+            Layout.preferredHeight: Shell.Tokens.spacing_xxxl * 2
+            radius: Metrics.radiusCard
+            color: Theme.card
             border.width: 1
-            border.color: Theme.outline_variant
+            border.color: Theme.line
 
             Text {
                 anchors.fill: parent
-                anchors.margins: Tokens.spacing_m
-                color: Theme.on_surface
-                font.family: Tokens.font_family_mono
-                font.pixelSize: Tokens.font_size_body_s
+                anchors.margins: Shell.Tokens.spacing_m
+                color: Theme.text
+                font.family: Metrics.fontMono
+                font.pixelSize: Shell.Tokens.font_size_body_s
                 textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
                 text: ipcSocketPath.length > 0 ? qsTr("export PHOSPHOR_OSD_DEMO_SOCKET=%1\n<app>ctl --socket \"$PHOSPHOR_OSD_DEMO_SOCKET\" call osd.show --arg kind=volume --arg value=62\n<app>ctl --socket \"$PHOSPHOR_OSD_DEMO_SOCKET\" call osd.show --arg kind=mic --arg value=1\n<app>ctl --socket \"$PHOSPHOR_OSD_DEMO_SOCKET\" schema osd | jq").arg(ipcSocketPath) : qsTr("# IPC router not running. Use the buttons above.")
@@ -142,12 +147,25 @@ ApplicationWindow {
         }
     }
 
-    // OSD overlay on top of everything. One host here; production wraps
-    // OSDHost in PerScreen for one per monitor.
-    OSDHost {
-        id: osdHost
+    Timer {
+        id: hold
 
-        anchors.fill: parent
-        provider: osdController
+        interval: 1600
+        onTriggered: frame.visible = false
+    }
+
+    // The place of the drawer of a bar.
+    ShellSurface {
+        id: frame
+
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.verticalCenter: parent.verticalCenter
+        width: osd.width
+        height: osd.height
+        visible: false
+
+        OsdDrawerPanel {
+            id: osd
+        }
     }
 }

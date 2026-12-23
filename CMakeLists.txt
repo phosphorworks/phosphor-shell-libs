@@ -166,8 +166,7 @@ add_subdirectory(libs/phosphor-theme)   # M3 color-token store + Phosphor.Theme 
 add_subdirectory(libs/phosphor-popout)  # central popout coordinator (lifetime, focus, scope arbitration)
 add_subdirectory(libs/phosphor-shell)   # shell infrastructure and QML types
 add_subdirectory(libs/phosphor-shell-widgets)  # Phosphor.Widgets M3 atom library; depends on phosphor-theme
-add_subdirectory(libs/phosphor-shell-osd)      # Phosphor.OSD on-screen-display framework; depends on theme + widgets
-add_subdirectory(libs/phosphor-shell-notifications) # Phosphor.Notifications toast framework; depends on theme + widgets
+add_subdirectory(libs/phosphor-shell-notifications) # Phosphor.Notifications center, cards and rules; depends on theme + widgets
 add_subdirectory(libs/phosphor-shell-control-center) # Phosphor.ControlCenter tile surface; depends on theme + widgets
 add_subdirectory(libs/phosphor-shell-launcher)       # Launcher core: ILauncherProvider implementations, fzf-style matcher, .desktop scanner; depends on registry
 add_subdirectory(libs/phosphor-shell-bar)      # Phosphor.Bar connected-corner bar surface; depends on theme + widgets
@@ -229,16 +228,16 @@ if(PHOSPHOR_SHELL_LIBS_BUILD_EXAMPLES AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ex
 #   phosphor-ipc-demo    — three IpcTargets driven by an IPC client.
 #   phosphor-widgets-kitchen-sink — every Phosphor.Widgets atom in its
 #                            enabled/disabled states (widgets + theme).
-#   phosphor-osd-demo — OSDHost overlay; the four built-in OSDs via
-#                            Registry<IOSDFactory>, driven by an IPC client.
-#   phosphor-toast-demo — ToastHost overlay fed by a real NotificationServer
-#                            (notify-send) + buttons; DND exercises the rules seam.
+#   phosphor-osd-demo — OsdDrawerPanel, driven by buttons and an IPC client.
+#   phosphor-toast-demo — ToastDrawerCard, fed by a real NotificationServer
+#                            (notify-send) + buttons; DND exercises the rules.
 add_subdirectory(examples/phosphor-theme-demo)
 add_subdirectory(examples/phosphor-theme-cli)
 add_subdirectory(examples/phosphor-popout-demo)
 add_subdirectory(examples/phosphor-registry-demo)
 add_subdirectory(examples/phosphor-ipc-demo)
 add_subdirectory(examples/phosphor-widgets-kitchen-sink)
+add_subdirectory(examples/demo-bar-types)
 add_subdirectory(examples/phosphor-osd-demo)
 add_subdirectory(examples/phosphor-toast-demo)
 add_subdirectory(examples/phosphor-control-center-demo)

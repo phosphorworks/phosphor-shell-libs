@@ -33,7 +33,6 @@ The library owns presentation only. It holds no business logic and no service bi
 | `ShellButton` | Button with an icon, a text or both. `flat` and `outlined` change its background. |
 | `ShellIcon` | Icon by name or URL. `isMask` draws it in `color`. |
 | `FocusRing` | The keyboard focus of a filled control: a ring outside it, with a gap of the ground. |
-| `PhosphorButton` | Button in four variants (`Filled`, `Tonal`, `Outlined`, `Text`). |
 | `RoundClip` | Cuts its content to a rounded rectangle with a smooth edge. With the software renderer, the corners are square. |
 | `PhosphorRipple` | Shared interaction layer: the hover / press tint and the press ripple. |
 | `AudioSpectrum` | Shared QML singleton for audio spectrum capture. Thin adapter over `AudioSpectrumStore`. |
@@ -81,14 +80,14 @@ shows the widgets.
   window, not keyboard focus, and it shows on a cell of any hue. The cursor of the arrow keys and the urgent edge
   start with an inset of the ground (`ground`), so they show on a hue that is the focus or the danger color.
 - **Depth is a stroke, not a shadow.** Chrome has no drop shadow and no radius above 10 px
-  (`Tokens.radius_edge/tile/container/mini`). The M3 shadow tiers in `Tokens` are for settings pages.
+  (`Tokens.radius_edge/container/mini`).
 - **Enter fast, release slow.** A stroke goes to full in 90 ms with a very small overshoot, and releases over
   360 ms. Positions and sizes settle on the spring. Reduced motion halves the tails and removes the overshoot and
   the gleam.
 - **No style of the desktop.** The atoms draw their own background and content, so the theme controls all of their
   appearance.
-- **Keyboard and focus.** Each interactive atom takes Tab focus when it is enabled. `PhosphorButton` activates on
-  Space / Enter / Return.
+- **Keyboard and focus.** Each interactive atom takes Tab focus when it is enabled. `ShellButton` activates on
+  Space.
 - **The host owns the decoration.** `DecorationSlot` is a seam. The library names the frame item
   (`shaderAnchor: true`) and the surface path. The composition root supplies the Component that draws the pack
   chain. Thus the library never depends on the rendering stack of the shell process.

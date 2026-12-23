@@ -99,7 +99,7 @@ ApplicationWindow {
             // Inline themed button. The default QtQuick.Controls Basic
             // Button renders as a flat gray rectangle that doesn't
             // match the rest of the demo's Phosphor.Theme chrome.
-            // A real shell would use a shared PhosphorButton.qml;
+            // A real shell would use PushButton of Phosphor.Design;
             // for the demo, inlining keeps the file count down.
             Rectangle {
                 id: reloadButton

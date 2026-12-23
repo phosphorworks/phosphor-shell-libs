@@ -246,7 +246,7 @@ endif()
 # that module's registrar provides is PerScreen.qml, which the bar does not
 # use, so it is deliberately NOT linked here.
 
-# The notification panel uses the same rich card module as arrival popups.
+# The notification panel is the center of this module.
 if(TARGET PhosphorShellNotificationsQml)
     target_link_libraries(PhosphorShellBarQml PUBLIC PhosphorShellNotificationsQml PhosphorShellNotificationsQmlplugin)
 endif()

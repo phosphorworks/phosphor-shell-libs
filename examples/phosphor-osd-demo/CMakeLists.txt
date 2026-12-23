@@ -1,10 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# phosphor-osd-demo, the demo for the Phosphor.OSD
-# framework. An OSDHost overlay driven by in-window buttons and by
-# an IPC client (`<app>ctl call osd.show <kind> <value>`). The four built-in OSDs are
-# supplied by OSDController's Registry<IOSDFactory>.
+# phosphor-osd-demo, the demo of OsdDrawerPanel, driven by in-window
+# buttons and by an IPC client (`<app>ctl call osd.show`).
 
 find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 QuickShapes)
 
@@ -24,7 +22,8 @@ qt_add_qml_module(phosphor_osd_demo_qml
     IMPORTS
         Phosphor.Theme
         Phosphor.Widgets
-        Phosphor.OSD
+        Phosphor.Bar
+        Phosphor.Design
         Phosphor.Ipc
     QML_FILES
         Main.qml
@@ -32,7 +31,7 @@ qt_add_qml_module(phosphor_osd_demo_qml
 
 target_link_libraries(phosphor_osd_demo_qml
     PRIVATE
-        PhosphorShellOsd::PhosphorShellOsdQml
+        PhosphorShellBar::PhosphorShellBarQml
         PhosphorShellWidgets::PhosphorShellWidgetsQml
         PhosphorIpc::PhosphorIpcQml
         Qt6::Quick
@@ -42,10 +41,6 @@ target_compile_features(phosphor_osd_demo_qml PRIVATE cxx_std_20)
 
 add_executable(phosphor-osd-demo
     main.cpp
-    OSDController.h
-    osdcontroller.cpp
-    QmlComponentOSDFactory.h
-    qmlcomponentosdfactory.cpp
 )
 
 # Per-build IPC socket so concurrent demos don't collide; overridable at
@@ -64,18 +59,12 @@ target_link_libraries(phosphor-osd-demo
         Qt6::Quick
         Qt6::QuickControls2
         Qt6::QuickShapes
-        # C++ cores: the registry (controller) and the IPC router/engine.
-        PhosphorRegistry::PhosphorRegistry
+        # C++ core: the IPC router/engine.
         PhosphorIpc::PhosphorIpc
         # Static QML modules + their plugin registrars so every import in
         # Main.qml resolves at runtime.
         phosphor_osd_demo_qmlplugin
-        PhosphorShellOsd::PhosphorShellOsdQml
-        PhosphorShellOsdQmlplugin
-        PhosphorShellWidgets::PhosphorShellWidgetsQml
-        PhosphorShellWidgetsQmlplugin
+        phosphor_demo_bar_types
         PhosphorIpc::PhosphorIpcQml
         PhosphorIpcQmlplugin
-        PhosphorThemeQml
-        PhosphorThemeQmlplugin
 )

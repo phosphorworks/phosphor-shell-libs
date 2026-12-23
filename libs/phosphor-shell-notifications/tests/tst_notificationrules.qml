@@ -38,15 +38,6 @@ TestCase {
     }
 
     Component {
-        id: hostComp
-
-        ToastHost {
-            width: 480
-            height: 480
-        }
-    }
-
-    Component {
         id: spyComp
 
         SignalSpy {}
@@ -214,74 +205,5 @@ TestCase {
         verify(center.showingRules);
         center.visible = false;
         verify(!center.showingRules);
-    }
-
-    function test_toasthost_respects_rules_suppress_timeout_stay_and_default() {
-        const model = createTemporaryObject(rulesModelComp, testCase);
-        model.addRule("silent-app", "Silent App", true, -1);
-        model.addRule("fast-app", "Fast App", false, 3000);
-        model.addRule("stay-app", "Stay App", false, 0);
-        model.addRule("default-app", "Default App", false, -1);
-
-        const host = createTemporaryObject(hostComp, testCase, {
-            "rules": model,
-            "defaultTimeout": 5000
-        });
-
-        compare(host.show({
-            "desktopEntry": "silent-app",
-            "summary": "Blocked"
-        }), -1, "suppressed app drops popup");
-        compare(host.activeCount, 0);
-
-        const fastId = host.show({
-            "desktopEntry": "fast-app",
-            "summary": "Fast"
-        });
-        verify(fastId > 0);
-        compare(host.activeCount, 1);
-
-        const stayId = host.show({
-            "desktopEntry": "stay-app",
-            "summary": "Stay"
-        });
-        verify(stayId > 0);
-
-        const defaultId = host.show({
-            "desktopEntry": "default-app",
-            "summary": "Default"
-        });
-        verify(defaultId > 0);
-        compare(host.activeCount, 3);
-
-        const stack = findChild(host, "arrivalStack");
-        verify(stack !== null);
-        const byId = {};
-        for (let i = 0; i < stack.model.count; ++i) {
-            const row = stack.model.get(i);
-            byId[row.toastId] = row.payload.timeout;
-        }
-        compare(byId[fastId], 3000, "custom timeout overrides defaultTimeout");
-        compare(byId[stayId], 0, "stay rule sets sticky 0 timeout");
-        compare(byId[defaultId], 5000, "default (-1) rule preserves defaultTimeout");
-
-        // Non-numeric timeout (null) must not coerce to 0 (Stay).
-        const nullTimeoutHost = createTemporaryObject(hostComp, testCase, {
-            "defaultTimeout": 5000,
-            "rules": {
-                "evaluate": function () {
-                    return {
-                        "suppress": false,
-                        "timeout": null
-                    };
-                }
-            }
-        });
-        const nullId = nullTimeoutHost.show({
-            "summary": "Null timeout"
-        });
-        verify(nullId > 0);
-        const nullStack = findChild(nullTimeoutHost, "arrivalStack");
-        compare(nullStack.model.get(0).payload.timeout, 5000, "null timeout preserves defaultTimeout");
     }
 }

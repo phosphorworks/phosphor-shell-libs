@@ -3,33 +3,30 @@
 
 # PhosphorShellNotifications
 
-The `Phosphor.Notifications` notification framework: the transient notification popups, inbox center, and per-app
-rules editor that a shell displays when an app posts a notification. It combines QML surfaces with the C++
-`NotificationRulesModel` store, themed through [`phosphor-theme`](../phosphor-theme/README.md) and built on
-`phosphor-components` (`Phosphor.Design`) and [`phosphor-shell-widgets`](../phosphor-shell-widgets/README.md).
+The `Phosphor.Notifications` notification framework: the notification center and the rules editor for each app. It
+combines QML surfaces with the C++ `NotificationRulesModel` store, themed through
+[`phosphor-theme`](../phosphor-theme/README.md) and built on `phosphor-components` (`Phosphor.Design`) and
+[`phosphor-shell-widgets`](../phosphor-shell-widgets/README.md).
 
 ## Responsibility
 
-The framework owns the lifecycle and layout of toasts:
+The framework owns the presentation of the notifications that the user did not close:
 
-- It stacks toasts at the top edge of the screen (newest on top), or anchors them to the window that they concern.
-- It shows up to `maxVisible` toasts at once in the screen stack, and queues the rest.
-- It dismisses each toast automatically after a timeout. The timeout starts again when the pointer leaves.
-- It animates the entry, the exit and the reflow.
-- It gives a seam where a rules service can suppress toasts or change their timing.
+- It shows the history in groups, with a filter for the unread notifications and an undo for Clear.
+- It opens a card to its full text, its picture, its buttons and its reply field.
+- It holds the rules for each app: no popup, or a popup with a different time.
 
-The framework owns presentation, queueing and timing only. Notification *ingest* (the
-`org.freedesktop.Notifications` server) is a separate concern. The host feeds toasts in with calls to `show()`. The
-toast demo connects `phosphor-service-notifications` to that call.
+The popup of a new notification is `ToastDrawerCard` of `phosphor-shell-bar`, in
+the drawer of the bar. Notification *ingest* (the `org.freedesktop.Notifications` server) is a separate concern. The
+host gives a `backend` object to the center.
 
 ## Key types
 
 | Component | Role |
 | --- | --- |
-| `ToastHost` | The toast stack: screen-edge placement, a queue beyond `maxVisible`, dismiss and promote, reveal transitions, and a rules seam per app. |
-| `Toast` | One toast card: optional image, app name, summary, body, close button, urgency accent, and auto-dismiss that pauses on hover. |
 | `NotificationCenter` | The inbox drawer: Do Not Disturb toggle, unread filter, grouped history, undo clear, and a sub-view toggle to `NotificationRulesPanel`. |
-| `NotificationRulesModel` | C++ list model and JSON store for per-app popup suppression and popup duration. Implements `ToastHost.rules.evaluate(toast)` and collects recent apps. |
+| `NotificationCard` | One notification of the inbox: icon, title, text, time, picture, actions and reply. |
+| `NotificationRulesModel` | C++ list model and JSON store for per-app popup suppression and popup duration. `evaluate(notification)` gives the rule, and the model collects recent apps. |
 | `NotificationRulesPanel` | Rules editor for each app: quick silent switch, inline delivery and duration controls, recent-app picker, and custom desktop ID entry. |
 
 ## Use
@@ -37,52 +34,36 @@ toast demo connects `phosphor-service-notifications` to that call.
 ```qml
 import Phosphor.Notifications
 
-ToastHost {
-    id: toasts
-    anchors.fill: parent
-    maxVisible: 4
-    rules: dndRules   // optional, see below
+NotificationRulesModel {
+    id: rules
+    stateFilePath: root.rulesFile
 }
 
-// when a notification arrives:
-toasts.show({
-    appName: "Mail",
-    summary: "New message",
-    body: "From <b>Ada</b>",          // StyledText markup
-    imageSource: "file:///.../avatar.png",
-    urgency: 1,                        // 0 low, 1 normal, 2 critical
-    timeout: 5000                      // 0 = sticky
-})
+// Before the host shows the popup of a notification:
+const rule = rules.evaluate({ desktopEntry: "org.example.Mail", appName: "Mail" });
+if (!rule.suppress)
+    showPopup(rule.timeout ?? -1);   // -1 = the default time, 0 = the popup stays
 ```
 
-`show()` returns the toast id, or `-1` if a rule suppressed the toast. `dismiss(id)` dismisses one toast. `clear()`
-removes all toasts, for example before a session lock. `toastDismissed(id)` fires each time a toast leaves, if it
-was visible or still in the queue.
+`evaluate()` returns an empty object when no rule fits.
 
 ## Tests
 
-A QtQuickTest suite tests `ToastHost`, `Toast`, `NotificationCard`, `NotificationCenter`, and `NotificationRulesPanel`. A C++ QtTest suite (`test_notificationrules`) tests `NotificationRulesModel` matching, CRUD operations, recent-app collection, and atomic JSON persistence. The acceptance demo is `../../examples/phosphor-toast-demo/`. `phosphor-service-notifications` feeds it, so `notify-send` shows a toast.
+A QtQuickTest suite tests `NotificationCard`, `NotificationCenter` and `NotificationRulesPanel`. A C++ QtTest suite
+(`test_notificationrules`) tests `NotificationRulesModel` matching, CRUD operations, recent-app collection, and atomic
+JSON persistence. The demo `../../examples/phosphor-toast-demo/` uses the rules with the popup of the bar.
+`phosphor-service-notifications` feeds it, so `notify-send` shows a popup.
 
 ## Design notes
 
-- **Queue, do not flood.** The host shows at most `maxVisible` toasts. The rest wait in the queue and move up when
-  a slot is free. The newest toast is on top.
-- **Pause on hover.** Each `Toast` owns its auto-dismiss timer. The timer stops while the pointer is over the toast,
-  so a toast that you read stays open.
-- **Motion through the view.** `ToastHost` uses a `ListView`. Its `add` / `remove` / `displaced` transitions draw
-  the band out and back and reflow the stack, all with the Motion tokens of `phosphor-theme`. Nothing slides in from
-  the side.
-- **Rich text and image.** `Toast.body` is `StyledText` (the body markup subset of freedesktop notifications).
-  If `imageSource` is set, the toast shows an image or avatar.
-- **Seam for rules for each app.** Assign `ToastHost.rules`, an object that has
-  `evaluate(toast) -> { suppress: bool, timeout: int } | null`. ToastHost calls it before it shows each toast.
-  `suppress` drops the toast, and `timeout` replaces the auto-dismiss time. A rules editor connects to this seam
-  without a change to ToastHost.
+- **Pause while you read.** A card with the pointer or the focus asks the backend to pause the expiry. The pause has
+  the holder key `center`, so it does not end the pause of a popup.
+- **Hidden previews hide everything.** With `previews: false`, a card shows the app only. It also closes an open reply.
 
 ## Dependencies
 
 - Qt6 ≥ 6.11 Core, Gui, Qml, Quick, `QuickShapes` (`Qt6::QuickShapes`), and `QuickControls2` (`Qt6::QuickControls2`).
 - `phosphor-components` (`Phosphor.Design`) for the rules editor primitives, icons, and tokens.
-- `phosphor-theme` (`Phosphor.Theme`) for the theme tokens, Motion, and `StateLayer`.
-- `phosphor-shell-widgets` (`Phosphor.Widgets`) for `ShellSurface`, `ShellButton`, `ShellIcon`, and `DecorationSlot`.
+- `phosphor-theme` (`Phosphor.Theme`) for the appearance and the theme tokens.
+- `phosphor-shell-widgets` (`Phosphor.Widgets`) for `ShellSurface`, `ShellIcon` and `RoundClip`.
 - In-tree and installed builds link the static QML plugins through the `PhosphorShellNotifications` CMake package.

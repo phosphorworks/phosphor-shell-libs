@@ -13,7 +13,8 @@
  * client of one. The interface is exported through `NotificationsAdaptor`, which
  * forwards to `NotificationServer`. The library has no UI of its own: it stores
  * and lifecycles notifications and surfaces them as Qt/QML types.
- * `phosphor-shell-notifications` draws the toasts and the notification center.
+ * `phosphor-shell-notifications` draws the notification center, and
+ * `phosphor-shell-bar` draws the popup.
  *
  * Shells consume:
  *   - `NotificationStore`: QObject-free generational slot map and dense hot/cold
