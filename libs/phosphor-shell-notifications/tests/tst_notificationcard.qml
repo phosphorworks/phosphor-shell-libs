@@ -50,6 +50,26 @@ TestCase {
             ]
         };
     }
+    // The height of an open picture has a limit. The round corners are the
+    // corners of the picture, also when it is not as wide as the card.
+    function test_theRoundCornersFitATallPicture() {
+        const card = createTemporaryObject(cardComponent, testCase, {
+            "expanded": true,
+            "notification": Object.assign(payload(), {
+                "actions": [],
+                "imageSource": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='800'%3E%3Crect width='200' height='800' fill='%23f00'/%3E%3C/svg%3E"
+            })
+        });
+        const picture = findChild(card, "notificationAttachment");
+        tryVerify(() => picture.visible && picture.height > 0);
+        compare(picture.height, 240);
+        tryCompare(picture, "width", 60);
+        compare(picture.paintedWidth, 60);
+        compare(picture.parent.width, 60, "the round corners are at the edge of the picture");
+        const at = picture.mapToItem(card, 0, 0);
+        fuzzyCompare(at.x + 30, card.width / 2, 1);
+        verify(Qt.colorEqual(grabImage(card).pixel(Math.round(at.x) + 30, Math.round(at.y) + 120), "red"), "the picture shows");
+    }
     // A picture does not make the card higher, and the icon has the size of the design.
     function test_aPictureKeepsTheHeightOfTheCard_data() {
         return [

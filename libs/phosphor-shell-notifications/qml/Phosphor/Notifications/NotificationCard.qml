@@ -3,7 +3,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
-import QtQuick.Effects
 import QtQuick.Layouts
 import Phosphor.Design as Design
 import Phosphor.Theme
@@ -322,29 +321,24 @@ FocusScope {
             visible: root._hasImage && root._full
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(240, Math.max(1, attachment.sourceSize.height) / Math.max(1, attachment.sourceSize.width) * width)
-            Rectangle {
-                id: imageMask
-                anchors.fill: parent
+            RoundClip {
+                // The height has a limit, so a tall picture is not as wide as
+                // the card. The round corners are the corners of the picture.
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.min(parent.width, height * attachment.sourceSize.width / Math.max(1, attachment.sourceSize.height))
+                height: parent.height
                 radius: Design.Metrics.radiusControl
-                color: "white"
-                visible: false
-                layer.enabled: true
-            }
-            Image {
-                id: attachment
-                objectName: "notificationAttachment"
-                anchors.fill: parent
-                source: root.previews ? root.notification.imageSource || "" : ""
-                fillMode: Image.PreserveAspectFit
-                asynchronous: false
-                layer.enabled: true
-                layer.effect: MultiEffect {
-                    maskEnabled: true
-                    maskSource: imageMask
+                Image {
+                    id: attachment
+                    objectName: "notificationAttachment"
+                    anchors.fill: parent
+                    source: root.previews ? root.notification.imageSource || "" : ""
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: false
+                    Accessible.role: Accessible.Graphic
+                    Accessible.name: root.previews ? qsTr("Notification image") : ""
+                    Accessible.ignored: !root.previews
                 }
-                Accessible.role: Accessible.Graphic
-                Accessible.name: root.previews ? qsTr("Notification image") : ""
-                Accessible.ignored: !root.previews
             }
         }
         Flow {

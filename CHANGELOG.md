@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell-widgets: `RoundClip` cuts its content to a rounded rectangle with a smooth edge. With the software
+  renderer, it shows the content with square corners.
 - phosphor-shell: `SystemStats` has a constructor that takes the proc and the sys directory, as `SystemStatsReader`
   has.
 - phosphor-theme: the setting `paletteScreen` names the screen whose wallpaper the palette follows. Before, the palette
@@ -382,8 +384,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
-- phosphor-shell-picker: the pictures of the Appearance window have the full corner radius and a smooth edge. Before,
-  the mask filled each pixel that the corner touches, so the edge had steps and stood outside its border line.
+- The pictures of the Appearance window, the open picture of a notification, the cover of `MediaCard` and the live
+  previews of the window map and the overview have the full corner radius with a smooth edge. Before, the mask filled
+  each pixel that a corner touches, so the edge had steps and covered its border line.
+- phosphor-shell-notifications: an open picture that is not as wide as the card has round corners. Before, the round
+  corners were at the edge of the card, and the picture had square ones.
+- The pictures of the Appearance window, the open picture of a notification and the cover of `MediaCard` show with the
+  software renderer. Before, it drew none of them.
 - phosphor-service-brightness: a `BrightnessHost` that goes away no longer waits for the thread that talks to the
   external monitors. A call of libddcutil can hang, and the close of the control center then stopped the shell for 15 s
   and more. All hosts of a process now share one thread, which initializes libddcutil one time. A brightness that a

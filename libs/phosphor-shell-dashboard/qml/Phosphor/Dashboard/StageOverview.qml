@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Effects
 import QtQuick.Layouts
 import Phosphor.Design as Design
 import Phosphor.Theme
@@ -456,26 +455,18 @@ Control {
                         radius: 5
                         clip: true
                         color: Appearance.recess
-                        Rectangle {
-                            id: workspaceThumbMask
-                            anchors.fill: workspaceOutputThumb
-                            radius: 5
-                            color: "white"
-                            visible: false
-                            layer.enabled: workspaceOutputThumb.hasFrame
-                        }
-                        WindowThumbnail {
-                            id: workspaceOutputThumb
-                            objectName: "stage-workspace-output-thumbnail-" + workspace.index
+                        RoundClip {
                             anchors.fill: parent
-                            screenName: workspace.isActive ? root.activeScreenName : ""
-                            active: root.open && root.visible && workspace.isActive && workspace.inViewport && screenName !== ""
-                            visible: active
-                            fillMode: WindowThumbnail.PreserveAspectCrop
-                            layer.enabled: hasFrame
-                            layer.effect: MultiEffect {
-                                maskEnabled: true
-                                maskSource: workspaceThumbMask
+                            radius: parent.radius
+                            active: workspaceOutputThumb.hasFrame
+                            WindowThumbnail {
+                                id: workspaceOutputThumb
+                                objectName: "stage-workspace-output-thumbnail-" + workspace.index
+                                anchors.fill: parent
+                                screenName: workspace.isActive ? root.activeScreenName : ""
+                                active: root.open && root.visible && workspace.isActive && workspace.inViewport && screenName !== ""
+                                visible: active
+                                fillMode: WindowThumbnail.PreserveAspectCrop
                             }
                         }
                         PlacementMiniature {

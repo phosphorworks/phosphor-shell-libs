@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Controls
 import QtQuick.Layouts
 import Phosphor.Theme
@@ -45,24 +44,16 @@ Rectangle {
                 Layout.preferredHeight: root.shelf ? 64 : 55
                 radius: 7
                 color: Qt.alpha(Appearance.accent, 0.15)
-                Rectangle {
-                    id: coverMask
+                RoundClip {
                     anchors.fill: parent
-                    radius: 7
-                    color: "white"
-                    visible: false
-                    layer.enabled: true
-                }
-                Image {
-                    anchors.fill: parent
-                    source: root.player ? root.player.trackArtUrl : ""
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    visible: status === Image.Ready
-                    layer.enabled: true
-                    layer.effect: MultiEffect {
-                        maskEnabled: true
-                        maskSource: coverMask
+                    radius: album.radius
+                    visible: cover.status === Image.Ready
+                    Image {
+                        id: cover
+                        anchors.fill: parent
+                        source: root.player ? root.player.trackArtUrl : ""
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
                     }
                 }
                 ShellIcon {
