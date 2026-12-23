@@ -5,12 +5,14 @@
 #include <QObject>
 #include <QElapsedTimer>
 #include <QHash>
-#include <QThread>
 #include <QTimer>
 #include <QVariantMap>
 #include <memory>
+QT_BEGIN_NAMESPACE
+class QThread;
+QT_END_NAMESPACE
 namespace PhosphorShell {
-class SystemStatsReader;
+class SystemStatsWorker;
 class PHOSPHORSHELL_EXPORT SystemStats : public QObject
 {
     Q_OBJECT
@@ -21,6 +23,8 @@ class PHOSPHORSHELL_EXPORT SystemStats : public QObject
     Q_PROPERTY(bool active READ active NOTIFY activeChanged)
 public:
     explicit SystemStats(QObject* parent = nullptr);
+    // Reads a proc/sys snapshot, as SystemStatsReader does.
+    SystemStats(const QString& procRoot, const QString& sysRoot, QObject* parent = nullptr);
     ~SystemStats() override;
     QVariantMap snapshot() const
     {
@@ -70,9 +74,9 @@ private:
     QHash<QObject*, QMetaObject::Connection> m_consumers;
     QElapsedTimer m_clock;
     QTimer m_timer;
-    QThread m_thread;
-    QObject* m_worker = nullptr;
-    std::unique_ptr<SystemStatsReader> m_reader;
+    std::unique_ptr<QThread> m_thread;
+    // Lives on the thread, and deletes itself there.
+    SystemStatsWorker* m_worker = nullptr;
     bool m_paused = false;
     bool m_busy = false;
     bool m_resetRates = true;

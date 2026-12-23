@@ -2,29 +2,84 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include <PhosphorShell/SystemStats.h>
 #include <PhosphorShell/SystemStatsReader.h>
+#include <QThread>
 #include <algorithm>
 #include <limits>
+#include <memory>
 #include <utility>
 
 namespace PhosphorShell {
+namespace {
+constexpr unsigned long kSampleGraceMs = 500;
+}
+// Owns everything that a sample needs, so a sample never touches SystemStats.
+class SystemStatsWorker : public QObject
+{
+    Q_OBJECT
+public:
+    SystemStatsWorker(QString procRoot, QString sysRoot)
+        : m_procRoot(std::move(procRoot))
+        , m_sysRoot(std::move(sysRoot))
+    {
+    }
+    void sample(quint64 generation, bool resetRates)
+    {
+        if (!m_reader)
+            m_reader = std::make_unique<SystemStatsReader>(m_procRoot, m_sysRoot);
+        if (resetRates)
+            m_reader->resetRates();
+        Q_EMIT sampled(generation, m_reader->sample());
+    }
+Q_SIGNALS:
+    void sampled(quint64 generation, const QVariantMap& value);
+
+private:
+    const QString m_procRoot;
+    const QString m_sysRoot;
+    std::unique_ptr<SystemStatsReader> m_reader;
+};
 SystemStats::SystemStats(QObject* parent)
+    : SystemStats(QStringLiteral("/proc"), QStringLiteral("/sys"), parent)
+{
+}
+SystemStats::SystemStats(const QString& procRoot, const QString& sysRoot, QObject* parent)
     : QObject(parent)
-    , m_worker(new QObject)
+    , m_thread(new QThread)
+    , m_worker(new SystemStatsWorker(procRoot, sysRoot))
 {
     m_clock.start();
-    m_worker->moveToThread(&m_thread);
-    connect(&m_thread, &QThread::finished, m_worker, &QObject::deleteLater);
+    m_worker->moveToThread(m_thread.get());
+    connect(m_worker, &QObject::destroyed, m_thread.get(), &QThread::quit, Qt::DirectConnection);
+    connect(m_worker, &SystemStatsWorker::sampled, this, [this](quint64 generation, const QVariantMap& value) {
+        m_busy = false;
+        if (generation != m_generation) {
+            requestSample();
+            return;
+        }
+        if (active() && !m_paused)
+            acceptSample(value);
+    });
     connect(&m_timer, &QTimer::timeout, this, &SystemStats::requestSample);
-    m_thread.setObjectName(QStringLiteral("SystemStatsCollector"));
-    m_thread.start();
+    m_thread->setObjectName(QStringLiteral("SystemStatsCollector"));
+    m_thread->start();
 }
 SystemStats::~SystemStats()
 {
     m_timer.stop();
-    // No outstanding task may dereference this after destruction. Collection
-    // only reads local kernel files and the driver's in-process query API.
-    m_thread.quit();
-    m_thread.wait();
+    m_worker->disconnect(this);
+    // The worker closes the driver interface in its destructor, so it goes first,
+    // and the thread ends after it.
+    m_worker->deleteLater();
+    // A sample takes some milliseconds. But a driver that hangs keeps a read or
+    // a query in the kernel, and this is the GUI thread, also when the shell
+    // reloads. Thus the wait has a limit. After it, the thread stays alone and
+    // deletes itself when it ends.
+    if (!m_thread->wait(kSampleGraceMs)) {
+        QThread* const thread = m_thread.release();
+        connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+        if (thread->isFinished())
+            thread->deleteLater();
+    }
 }
 void SystemStats::watch(QObject* consumer, bool enabled)
 {
@@ -79,24 +134,8 @@ void SystemStats::requestSample()
     const bool reset = std::exchange(m_resetRates, false);
     QMetaObject::invokeMethod(
         m_worker,
-        [this, generation, reset] {
-            if (!m_reader)
-                m_reader = std::make_unique<SystemStatsReader>();
-            if (reset)
-                m_reader->resetRates();
-            const auto value = m_reader->sample();
-            QMetaObject::invokeMethod(
-                this,
-                [this, generation, value] {
-                    m_busy = false;
-                    if (generation != m_generation) {
-                        requestSample();
-                        return;
-                    }
-                    if (active() && !m_paused)
-                        acceptSample(value);
-                },
-                Qt::QueuedConnection);
+        [worker = m_worker, generation, reset] {
+            worker->sample(generation, reset);
         },
         Qt::QueuedConnection);
 }
@@ -223,3 +262,4 @@ QVariantList SystemStats::history(const QString& metric, int minutes) const
     return result;
 }
 }
+#include "systemstats.moc"

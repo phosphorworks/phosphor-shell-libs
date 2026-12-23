@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell: `SystemStats` has a constructor that takes the proc and the sys directory, as `SystemStatsReader`
+  has.
 - phosphor-shell: `PanelWindow.raised` moves the surface of a panel to the Overlay layer, above fullscreen windows,
   and keeps the exclusive zone of the layer it rests on. The engine sends it at once through `set_layer`.
 - phosphor-shell-bar: `BarHost` raises itself while it shows a drawer that the user opened, the overflow menu or the
@@ -227,6 +229,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   host asked for before it went away still reaches the monitor.
 - phosphor-service-brightness: the second `BrightnessHost` of a process finds the external monitors. Before, its
   initialization of libddcutil failed, because the first host had done it already.
+- phosphor-shell: `SystemStats` waits 500 ms at most for a sample in progress when it goes away. Before, a driver that
+  hung stopped the shell at its end and at each reload.
 - phosphor-shell-picker: a scan of the library no longer saves its first picture as the wallpaper of a user who chose
   none. To open Appearance changed the desktop.
 - phosphor-theme: the danger, the success and the warning of the light Phosphor palette are darker tones of the brand
