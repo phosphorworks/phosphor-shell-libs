@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtTest
+import Phosphor.Service.UPower
 import Phosphor.Bar
 import Phosphor.Service.Network
 
@@ -92,6 +93,18 @@ TestCase {
             record("restore", []);
         }
     }
+    QtObject {
+        id: mockBattery
+        property bool available: true
+        property bool pending: false
+        property var displayDevice: ({
+                isPresent: true,
+                percentage: 82,
+                state: UPowerDevice.Discharging,
+                timeToEmpty: 12000,
+                timeToFull: 0
+            })
+    }
     Component {
         id: nightLightComponent
         NightLightPanel {
@@ -102,6 +115,7 @@ TestCase {
         id: powerComponent
         PowerProfilesPanel {
             controller: mockController
+            serviceHost: mockBattery
         }
     }
     Component {
@@ -269,6 +283,22 @@ TestCase {
         compare(slider.Accessible.description, "4400 K");
     }
 
+    function test_the_power_page_shows_the_battery() {
+        const item = panel(powerComponent);
+        const line = findChild(item, "powerBattery");
+        const details = findChild(item, "powerBatteryDetails");
+        verify(line.visible);
+        compare(line.Accessible.name, "Battery charge 82 percent, 3 h 20 min");
+        compare(findChild(item, "powerBatteryLevel").value, 0.82);
+        compare(details.value, "82 %");
+        const reading = mockBattery.displayDevice;
+        mockBattery.displayDevice = Object.assign({}, reading, {
+            isPresent: false
+        });
+        verify(!line.visible, "a computer with no battery has no line");
+        compare(details.value, "");
+        mockBattery.displayDevice = reading;
+    }
     function test_degraded_performance_remains_selectable() {
         mockController.performanceDegraded = "high-operating-temperature";
         const item = panel(powerComponent);
@@ -1234,11 +1264,26 @@ TestCase {
         const app = findChild(item, "audioApp-Player");
         findChild(app, "detailVolumeMute").clicked();
         compare(player.muted, true);
-        const route = findChild(app, "audioAppOutput");
-        verify(route.visible);
-        route.currentIndex = 1;
-        route.activated(1);
+        // The outputs of an app are closed until its button opens them.
+        const outputs = findChild(app, "audioAppOutputs");
+        const route = findChild(app, "audioAppRoute");
+        verify(route.visible && !outputs.visible);
+        route.clicked();
+        verify(outputs.visible);
+        verify(findChild(app, "audioAppOutput-0").selected);
+        compare(findChild(app, "audioAppOutput-2").icon, "headphones");
+        findChild(app, "audioAppOutput-1").control.clicked();
         compare(soundRequests[1], "stream:7:alsa.speakers");
+        verify(!findChild(app, "audioAppOutputGone").shown);
+        player.targetName = "gone";
+        verify(findChild(app, "audioAppOutputGone").shown);
+        player.targetName = "";
+        // With one output there is no choice.
+        item.sinkModel = createTemporaryObject(listComponent, testCase, {
+            list: [speakers]
+        });
+        verify(!findChild(item, "audioAppRoute").visible);
+        verify(!findChild(item, "audioAppOutputs").visible);
 
         host.connected = false;
         const message = findChild(item, "audioUnavailable");
@@ -1334,7 +1379,8 @@ TestCase {
         compare(item.device, null);
     }
 
-    // A page has no line above its name and no sentence that explains it.
+    // A page has no line above its name and no sentence that explains it. The
+    // battery line has only numbers.
     function test_a_page_has_only_its_name_in_its_header() {
         const item = panel(powerComponent);
         waitForRendering(item);
@@ -1348,6 +1394,6 @@ TestCase {
                 walk(child);
         };
         walk(item);
-        compare(texts, ["Power", "Balanced", "Power saver", "Performance", "Battery details"]);
+        compare(texts, ["Power", "82 %", "3 h 20 min", "Balanced", "Power saver", "Performance", "Battery details", "82 %"]);
     }
 }

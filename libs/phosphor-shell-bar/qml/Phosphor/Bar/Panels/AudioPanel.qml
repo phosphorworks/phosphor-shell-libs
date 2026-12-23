@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import Phosphor.Design as Design
-import Phosphor.Widgets
 import Phosphor.Service.PipeWire
 import "DesignIcons.js" as DesignIcons
 
@@ -74,6 +73,9 @@ QuickDetailFrame {
             return "";
         const connection = node.name.startsWith("bluez") ? qsTr("Bluetooth") : node.name.includes("usb") ? qsTr("USB audio") : qsTr("Audio device");
         return connection + (node.channelCount ? " · " + (node.channelCount === 1 ? qsTr("Mono") : node.channelCount === 2 ? qsTr("Stereo") : qsTr("%1 channels").arg(node.channelCount)) : "");
+    }
+    function outputIcon(node): string {
+        return node ? DesignIcons.named([node.iconName, node.name, root.deviceName(node)].join(" "), "volume") : "volume";
     }
     function selectDevice(node): void {
         if (!node)
@@ -287,7 +289,7 @@ QuickDetailFrame {
                 radio: true
                 text: root.deviceName(modelData)
                 description: root.deviceMeta(modelData)
-                icon: root.tab === "input" ? "microphone" : DesignIcons.named((modelData?.iconName ?? "") + " " + (modelData?.name ?? "") + " " + text, "volume")
+                icon: root.tab === "input" ? "microphone" : root.outputIcon(modelData)
                 selected: root.device === modelData
                 busy: root.requestedDevice !== "" && root.requestedDevice === modelData?.name
                 onClicked: root.selectDevice(modelData)
@@ -356,7 +358,7 @@ QuickDetailFrame {
             }
         }
     }
-    // Each app that plays, with its output when there is more than one.
+    // Each app that plays. A button opens the outputs of the app, if there is a choice.
     Repeater {
         model: root.serviceHost.connected && root.tab === "apps" ? root.applications : []
         delegate: Column {
@@ -366,6 +368,10 @@ QuickDetailFrame {
             // Two streams of one app need more than the name of the app.
             readonly property bool twin: root.applications.filter(node => root.appName(node) === appName).length > 1
             readonly property string title: twin && modelData?.mediaName ? qsTr("%1, %2").arg(appName).arg(modelData.mediaName) : appName
+            // 0 is the default output, and -1 is an output that is gone.
+            readonly property int route: modelData ? root.routeIndex(modelData) : 0
+            readonly property bool routable: root.outputs.length > 1 || route < 0
+            property bool open: false
             objectName: "audioApp-" + title
             width: parent.width
             spacing: Design.Metrics.space4
@@ -374,17 +380,48 @@ QuickDetailFrame {
                 name: qsTr("%1 volume").arg(app.title)
                 label: app.title
                 icon: DesignIcons.named((app.modelData?.iconName ?? "") + " " + app.title, "music")
+                Design.IconButton {
+                    objectName: "audioAppRoute"
+                    visible: app.routable
+                    iconName: app.open ? "chevronUp" : "chevronDown"
+                    text: app.open ? qsTr("Hide the outputs for %1").arg(app.title) : qsTr("Output of %1").arg(app.title)
+                    color: app.route < 0 ? Design.Theme.warning : hovered ? Design.Theme.text : Design.Theme.muted
+                    onClicked: app.open = !app.open
+                }
             }
-            ShellComboBox {
-                objectName: "audioAppOutput"
-                visible: root.outputs.length > 1 || currentIndex < 0
-                width: parent.width - 28 - Design.Metrics.space4
-                model: root.outputLabels
-                currentIndex: app.modelData ? root.routeIndex(app.modelData) : 0
-                displayText: currentIndex < 0 ? qsTr("Disconnected output") : currentText
+            Column {
+                objectName: "audioAppOutputs"
+                visible: app.routable && app.open
+                width: parent.width
+                Accessible.role: Accessible.Grouping
                 Accessible.name: qsTr("%1 output").arg(app.title)
-                enabled: app.modelData?.canMove ?? false
-                onActivated: root.serviceHost.connection.setStreamTarget(app.modelData.id, currentIndex === 0 ? "" : root.outputs[currentIndex - 1].name)
+                PanelExtra {
+                    objectName: "audioAppOutputGone"
+                    shown: app.route < 0
+                    DetailText {
+                        width: parent.width
+                        text: qsTr("The output of this app is disconnected.")
+                        muted: true
+                        size: Design.Metrics.textLabel
+                    }
+                }
+                Repeater {
+                    id: outputRows
+                    model: root.outputLabels
+                    delegate: PanelRow {
+                        required property int index
+                        required property string modelData
+                        objectName: "audioAppOutput-" + index
+                        radio: true
+                        text: modelData
+                        icon: root.outputIcon(root.outputs[index - 1])
+                        selected: app.route === index
+                        enabled: app.modelData?.canMove ?? false
+                        onClicked: root.serviceHost.connection.setStreamTarget(app.modelData.id, index === 0 ? "" : root.outputs[index - 1].name)
+                        Keys.onDownPressed: outputRows.itemAt((index + 1) % outputRows.count).forceActiveFocus(Qt.TabFocusReason)
+                        Keys.onUpPressed: outputRows.itemAt((index + outputRows.count - 1) % outputRows.count).forceActiveFocus(Qt.BacktabFocusReason)
+                    }
+                }
             }
         }
     }
