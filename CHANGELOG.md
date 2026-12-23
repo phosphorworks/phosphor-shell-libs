@@ -212,6 +212,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - **Breaking:** phosphor-shell-bar: `StatsPanel` has one row for each resource, and a press opens its details in the
   row. A resource that the computer does not report has no row. `panelWidth` is gone. The history, its range, the swap,
   the drives and the pause of the readings are in the open row.
+  The memory has a meter for itself and one for the swap, and no history.
+- phosphor-shell-bar: the icon in the volume slider of the sound page is the mute button, and there is no second icon.
 - **Breaking:** phosphor-shell-bar: `TrayPanel` has only the grid of the apps. A press on an app opens its menu as a page
   of the same panel, and a submenu is the next page. The header of the menu opens the app, and the menu ends with the
   switch that puts the app in the bar. `popoutBlurRect` and `popoutSecondaryBlurRect` of the panel are gone.
