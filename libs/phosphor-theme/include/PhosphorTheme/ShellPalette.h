@@ -25,6 +25,8 @@ struct PHOSPHORTHEME_EXPORT ShellPalette
     // Theme.spectrum, or for the default palette the four brand colors of the
     // mode: a mark in one of them is readable on the grounds of that mode.
     QList<QColor> stops;
+    // The four colors that can be the accent, in the order of accentNames().
+    QList<QColor> accents;
     qreal opacity = 1;
     // The surface of a translucent shell surface: `surface` at `opacity`. With
     // the wallpaper palette and a wallpaper of known luminance, it is
@@ -70,6 +72,15 @@ struct PHOSPHORTHEME_EXPORT ShellPalette
     // MaxPaletteTokens tokens. It is not idempotent: call it only for a
     // palette of format 1.
     [[nodiscard]] static QVariantMap migrateLightLadder(QVariantMap tokens);
+    // The names of the setting "accent", as Theme.accentName of
+    // Phosphor.Design has them. Each is a place in `accents`: the first is the
+    // own primary color of the palette.
+    static QStringList accentNames();
+    // The palettes that the shell has beside its default one, as values of the
+    // setting "palette". Each has a dark and a light mode.
+    static QStringList includedPalettes();
+    // True for an included palette that is made for the light mode.
+    static bool isLightPalette(const QString& id);
     QVariantMap toVariant() const;
     QColor windowColor(int index) const;
 };

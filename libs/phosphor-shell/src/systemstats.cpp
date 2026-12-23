@@ -108,17 +108,20 @@ void SystemStats::setPaused(bool value)
 }
 void SystemStats::setInterval(int value)
 {
-    const int bounded = std::clamp(value, 1000, 5000);
+    const int bounded = std::clamp(value, 1000, 10000);
     if (m_interval == bounded)
         return;
     m_interval = bounded;
     Q_EMIT intervalChanged();
-    reconfigure();
+    // The sampling goes on: a new start would show as a gap.
+    if (m_timer.isActive())
+        m_timer.start(m_interval);
 }
 void SystemStats::reconfigure()
 {
     ++m_generation;
     m_resetRates = true;
+    m_resumed = true;
     m_timer.stop();
     if (active() && !m_paused) {
         m_timer.start(m_interval);
@@ -179,7 +182,7 @@ void SystemStats::acceptSample(const QVariantMap& value)
     }
     metrics[kStorage] = storage;
     const auto now = m_clock.elapsed();
-    m_history.append({now, metrics});
+    m_history.append({now, std::exchange(m_resumed, false), metrics});
     while (!m_history.isEmpty() && (m_history.first().time < now - 900000 || m_history.size() > 1000))
         m_history.removeFirst();
     m_revision = m_revision == std::numeric_limits<int>::max() ? 0 : m_revision + 1;
@@ -229,10 +232,12 @@ QVariantList SystemStats::history(const QString& metric, int minutes) const
             continue;
         ++sampleIdx;
         const auto value = frame.values.value(metric, -1.0).toDouble();
+        // A pause shows as a gap. So does a stall: the longest interval is 10 s.
+        const bool resumed = previousTime >= 0 && (frame.resumed || frame.time - previousTime > 25000);
         const auto nextBucket = (frame.time - start) / bucketWidth;
-        if (nextBucket != bucket || value < 0 || (previousTime >= 0 && frame.time - previousTime > 10000))
+        if (nextBucket != bucket || value < 0 || resumed)
             flush();
-        if (previousTime >= 0 && frame.time - previousTime > 10000)
+        if (resumed)
             append(frame.time - 1, -1);
         if (value < 0) {
             append(frame.time, -1);

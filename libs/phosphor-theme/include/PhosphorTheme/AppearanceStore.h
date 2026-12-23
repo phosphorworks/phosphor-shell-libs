@@ -56,6 +56,8 @@ class PHOSPHORTHEME_EXPORT AppearanceStore : public QObject
     Q_PROPERTY(QStringList surfaceTints READ surfaceTints CONSTANT)
     /// ShellPalette::surfaceTintApplies() of the settings.
     Q_PROPERTY(bool surfaceTintApplies READ surfaceTintApplies NOTIFY surfaceTintAppliesChanged)
+    /// The settings without the changes of an open preview.
+    Q_PROPERTY(QVariantMap savedValues READ savedValues NOTIFY changed)
     Q_PROPERTY(bool editing READ editing NOTIFY changed)
     Q_PROPERTY(bool dirty READ dirty NOTIFY changed)
 public:
@@ -151,6 +153,7 @@ public:
     Q_INVOKABLE bool setWallpaper(const QString& path, const QString& screen, const QString& fit);
 
     QString currentPreset() const;
+    QVariantMap savedValues() const;
     QVariantMap palette() const;
     QVariantMap roles() const;
     bool light() const;
@@ -166,6 +169,17 @@ public:
     static QStringList surfaceTints();
     Q_INVOKABLE QVariantMap paletteFor(const QVariantMap& settings) const;
     Q_INVOKABLE bool setValue(const QString& key, const QVariant& value);
+    /// Uses the default palette ("spectrum"), the palette of the Ember preset
+    /// ("ember") or a palette of
+    /// ShellPalette::includedPalettes(). An included palette also sets the
+    /// color mode that it is made for.
+    Q_INVOKABLE bool choosePalette(const QString& id);
+    /// Uses the palette of a source: "library" (the default or an included
+    /// palette, the one that the user chose last), "wallpaper", "custom"
+    /// (the saved palette that the user chose last), or "previous" (the
+    /// palette in use before the one of the wallpaper, with the color mode of
+    /// now). False for "custom" with no such palette.
+    Q_INVOKABLE bool choosePaletteSource(const QString& source);
     Q_INVOKABLE bool setLibraryPalette(const QString& name, const QVariantMap& tokens);
     bool setColorMode(const QString& mode, bool systemDark);
     bool updateSystemColorScheme(bool dark);

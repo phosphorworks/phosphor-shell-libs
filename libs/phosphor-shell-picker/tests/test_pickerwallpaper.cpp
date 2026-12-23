@@ -125,9 +125,38 @@ private Q_SLOTS:
         QVERIFY(presets);
         presets->setDirectory(QDir(QStringLiteral(PHOSPHOR_PICKER_FIXTURES)).filePath(QStringLiteral("palettes")));
         presets->rescan();
-        QCOMPARE(presets->count(), 4);
+        QCOMPARE(presets->count(), 7);
         QQmlExpression visible(engine.rootContext(), browser.get(), QStringLiteral("entries.length"));
-        QCOMPARE(visible.evaluate().toInt(), 2);
+        QCOMPARE(visible.evaluate().toInt(), 5);
+        // The default palette is the current one, and each press makes its palette the current one.
+        auto* store = PhosphorTheme::AppearanceStore::create(nullptr, nullptr);
+        const auto saved = store->values();
+        const auto restore = qScopeGuard([store, saved] {
+            store->setValues(saved);
+        });
+        QVERIFY(store->setValues(PhosphorTheme::AppearanceStore::defaults()));
+        auto* page = qobject_cast<QQuickItem*>(browser.get());
+        for (const auto& id : {QStringLiteral("spectrum"), QStringLiteral("midnight"), QStringLiteral("ember-bright"),
+                               QStringLiteral("paper"), QStringLiteral("fjord")}) {
+            auto* tile = itemNamed(page, QStringLiteral("palette-") + id);
+            QVERIFY2(tile, qPrintable(id));
+            QCOMPARE(tile->property("chosen").toBool(), id == QLatin1String("spectrum"));
+        }
+        // The colors of the Ember preset are in the list only while the shell uses them.
+        QVERIFY(!itemNamed(page, QStringLiteral("palette-ember")));
+        QVERIFY(store->applyPreset(QStringLiteral("ember")));
+        QVERIFY(itemNamed(page, QStringLiteral("palette-ember"))->property("chosen").toBool());
+        QVERIFY(QMetaObject::invokeMethod(itemNamed(page, QStringLiteral("palette-paper")), "clicked"));
+        QCOMPARE(store->values().value(QStringLiteral("palette")).toString(), QStringLiteral("paper"));
+        QVERIFY(store->light());
+        QVERIFY(itemNamed(page, QStringLiteral("palette-paper"))->property("chosen").toBool());
+        // A saved palette in use has a tile, also when its file is gone.
+        QVERIFY(store->setLibraryPalette(QStringLiteral("Gone"),
+                                         {{QStringLiteral("surface"), QStringLiteral("#101418")},
+                                          {QStringLiteral("primary"), QStringLiteral("#8ab4f8")}}));
+        auto* gone = itemNamed(page, QStringLiteral("palette-saved:Gone"));
+        QVERIFY(gone);
+        QVERIFY(gone->property("chosen").toBool());
         QVERIFY(presets->presets().first().toMap().value(QStringLiteral("builtIn")).toBool());
         QVERIFY(!presets->presets().last().toMap().value(QStringLiteral("builtIn")).toBool());
         QVERIFY2(warnings.isEmpty(), "palette browser emitted QML warnings");
@@ -151,6 +180,9 @@ private Q_SLOTS:
                                  {QStringLiteral("tertiary"), QStringLiteral("#bfc4eb")},
                                  {QStringLiteral("source_color"), QStringLiteral("#4c8b9b")},
                                  {QStringLiteral("on_surface"), QStringLiteral("#dee3e5")}};
+        const auto restore = qScopeGuard([store, saved = store->values()] {
+            store->setValues(saved);
+        });
         auto values = store->values();
         values[QStringLiteral("wallpapers")] = QVariantMap{
             {QString(), QVariantMap{{QStringLiteral("path"), path}, {QStringLiteral("fit"), QStringLiteral("fill")}}}};
@@ -202,6 +234,101 @@ private Q_SLOTS:
         values[QStringLiteral("wallpaperPalette")] = QVariantMap{};
         QVERIFY(store->setValues(values));
         QVERIFY(check("Qt.colorEqual(colors[0], \"#ff0000\")"));
+    }
+
+    // The two forms of the picture list show the same current picture. The check marks the picture that
+    // the desktop has without the preview.
+    void theWallpaperPageMovesThroughThePictures()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("mine.png"));
+        QImage image(32, 18, QImage::Format_RGB32);
+        image.fill(QColor(QStringLiteral("#285e31")));
+        QVERIFY(image.save(path));
+        auto* store = PhosphorTheme::AppearanceStore::create(nullptr, nullptr);
+        const auto saved = store->values();
+        const auto restore = qScopeGuard([store, saved] {
+            store->endPreview();
+            store->setValues(saved);
+        });
+        QVERIFY(store->setValues(PhosphorTheme::AppearanceStore::defaults()));
+        QVERIFY(store->setWallpaper(path, QString(), QStringLiteral("fill")));
+        QQmlEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        QQuickWindow window;
+        window.resize(700, 500);
+        std::unique_ptr<QObject> page(build(engine,
+                                            "import QtQuick\n"
+                                            "AppearanceWallpaper {\n"
+                                            "    width: 684\n"
+                                            "    fallbackWallpaper: Component { Item {} }\n"
+                                            "    controller: QtObject {\n"
+                                            "        property string selectedScreen: \"A\"\n"
+                                            "        property bool linked: true\n"
+                                            "        property var screens: [\n"
+                                            "            { value: \"A\", x: 0, y: 0, width: 1920, height: 1080 },\n"
+                                            "            { value: \"B\", x: 1920, y: 0, width: 1280, height: 1024 }]\n"
+                                            "    }\n"
+                                            "}\n"));
+        QVERIFY(page);
+        auto* item = qobject_cast<QQuickItem*>(page.get());
+        item->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const auto picture = [item](const QString& path) {
+            return itemNamed(item, QStringLiteral("picture-") + path);
+        };
+        QCOMPARE(page->property("current").toString(), path);
+        QVERIFY(picture(path) && picture(path)->property("chosen").toBool());
+        QCOMPARE(itemNamed(item, QStringLiteral("wallpaperSize"))->property("text").toString(),
+                 QStringLiteral("32 × 18"));
+        // An arrow key previews the next picture, and the check stays.
+        QVERIFY(store->beginPreview());
+        auto* list = itemNamed(item, QStringLiteral("wallpaperPictures"));
+        QVERIFY(list);
+        list->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(&window, Qt::Key_Right);
+        QTRY_VERIFY(!store->values()
+                         .value(QStringLiteral("wallpapers"))
+                         .toMap()
+                         .value(QString())
+                         .toMap()
+                         .contains(QStringLiteral("path"))
+                    || page->property("current").toString() != path);
+        QVERIFY(picture(path)->property("chosen").toBool());
+        QVERIFY(!picture(path)->property("isCurrent").toBool());
+        store->revertPreview();
+        QTRY_COMPARE(page->property("current").toString(), path);
+        // The library has every picture, also the ones that a search finds. Down opens it and Up goes back.
+        list->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(&window, Qt::Key_Down);
+        QCOMPARE(page->property("view").toString(), QStringLiteral("library"));
+        QTest::keyClick(&window, Qt::Key_Up);
+        QCOMPARE(page->property("view").toString(), QStringLiteral("ribbon"));
+        QVERIFY(QMetaObject::invokeMethod(itemNamed(item, QStringLiteral("wallpaperView")), "clicked"));
+        QCOMPARE(page->property("view").toString(), QStringLiteral("library"));
+        // A press on a screen chooses it, and the link gives each screen the same picture again.
+        auto* controller = page->property("controller").value<QObject*>();
+        QVERIFY(QMetaObject::invokeMethod(itemNamed(item, QStringLiteral("screen-B")), "clicked"));
+        QVERIFY(!controller->property("linked").toBool());
+        QCOMPARE(controller->property("selectedScreen").toString(), QStringLiteral("B"));
+        // The options have the position and the colors.
+        QVERIFY(QMetaObject::invokeMethod(itemNamed(item, QStringLiteral("wallpaperOptions")), "clicked"));
+        QVERIFY(page->property("options").toBool());
+        QVERIFY(QMetaObject::invokeMethod(itemNamed(item, QStringLiteral("colorsFromPicture")), "toggled",
+                                          Q_ARG(bool, true)));
+        QCOMPARE(store->values().value(QStringLiteral("palette")).toString(), QStringLiteral("wallpaper"));
+        QVERIFY(QMetaObject::invokeMethod(itemNamed(item, QStringLiteral("colorsFromPicture")), "toggled",
+                                          Q_ARG(bool, false)));
+        QCOMPARE(store->values().value(QStringLiteral("palette")).toString(), QStringLiteral("spectrum"));
+        // Escape goes back to the pictures and does not close the window.
+        QTest::keyClick(&window, Qt::Key_Escape);
+        QVERIFY(!page->property("options").toBool());
+        QCOMPARE(store->values().value(QStringLiteral("palette")).toString(), QStringLiteral("spectrum"));
+        QVERIFY(QMetaObject::invokeMethod(itemNamed(item, QStringLiteral("wallpaperBack")), "clicked"));
+        QVERIFY(!page->property("options").toBool());
+        QVERIFY2(warnings.isEmpty(), "the Wallpaper page emitted QML warnings");
     }
 
     // A preview shows the picture of the host only while it has no picture of
@@ -292,19 +419,50 @@ private Q_SLOTS:
         // Without a host that follows the system, there are two modes. Paper
         // is no material.
         QCOMPARE(itemNamed(item, QStringLiteral("colorModeRow"))->property("options").toList().size(), 2);
-        QCOMPARE(itemNamed(item, QStringLiteral("materialRow"))->property("options").toList().size(), 2);
-        pick(QStringLiteral("paletteRow"), QStringLiteral("ember"));
+        // The three materials. Paper is the opaque one of the light mode.
+        const auto material = [item](const char* id) {
+            return itemNamed(item, QStringLiteral("material-") + QString::fromLatin1(id));
+        };
+        QVERIFY(material("glass")->property("on").toBool());
+        QVERIFY(QMetaObject::invokeMethod(material("solid"), "clicked"));
+        QCOMPARE(value("material"), QStringLiteral("solid"));
+        QCOMPARE(value("colorMode"), QStringLiteral("dark"));
+        QVERIFY(material("solid")->property("on").toBool());
+        QVERIFY(QMetaObject::invokeMethod(material("paper"), "clicked"));
+        QCOMPARE(value("material"), QStringLiteral("solid"));
+        QCOMPARE(value("colorMode"), QStringLiteral("light"));
+        QVERIFY(material("paper")->property("on").toBool());
+        QVERIFY(!material("solid")->property("on").toBool());
+        QVERIFY(QMetaObject::invokeMethod(material("glass"), "clicked"));
+        QCOMPARE(value("material"), QStringLiteral("glass"));
+        QCOMPARE(value("colorMode"), QStringLiteral("light"));
+        // The source of the palette. The library goes back to the palette that the user chose there.
+        QSignalSpy savedPalettes(page.get(), SIGNAL(savedPalettesRequested()));
+        QVERIFY(store->choosePalette(QStringLiteral("ember")));
+        QCOMPARE(itemNamed(item, QStringLiteral("paletteRow"))->property("value").toString(),
+                 QStringLiteral("library"));
+        pick(QStringLiteral("paletteRow"), QStringLiteral("wallpaper"));
+        QCOMPARE(value("palette"), QStringLiteral("wallpaper"));
+        pick(QStringLiteral("paletteRow"), QStringLiteral("library"));
         QCOMPARE(value("palette"), QStringLiteral("ember"));
+        // With no saved palette, Custom shows the list of them and changes nothing.
+        pick(QStringLiteral("paletteRow"), QStringLiteral("custom"));
+        QCOMPARE(savedPalettes.count(), 1);
+        QCOMPARE(value("palette"), QStringLiteral("ember"));
+        auto* accents = itemNamed(item, QStringLiteral("accentColors"));
+        QVERIFY(accents);
+        QVERIFY(QMetaObject::invokeMethod(itemNamed(accents, QStringLiteral("swatch-purple")), "clicked"));
+        QCOMPARE(value("accent"), QStringLiteral("purple"));
         auto* gap = itemNamed(item, QStringLiteral("windowGapRow"));
         QVERIFY(gap);
         QVERIFY(!gap->isVisible());
         QVERIFY(page->setProperty("windowGapAvailable", true));
         QVERIFY(gap->isVisible());
-        auto* swatch = itemNamed(item, QStringLiteral("focusSwatch2"));
+        auto* swatch = itemNamed(itemNamed(item, QStringLiteral("focusColors")), QStringLiteral("swatch-2"));
         QVERIFY(swatch);
         QVERIFY(QMetaObject::invokeMethod(swatch, "clicked"));
         QCOMPARE(store->values().value(QStringLiteral("focusStop")).toInt(), 2);
-        QVERIFY(swatch->property("chosen").toBool());
+        QVERIFY(swatch->property("on").toBool());
         QVERIFY2(warnings.isEmpty(), "the Style page emitted QML warnings");
     }
 
@@ -378,6 +536,37 @@ private Q_SLOTS:
         auto after = before;
         after.move(0, 1);
         QCOMPARE(widgets(QStringLiteral("right")), after);
+        // The settings of a widget are with the part that has it.
+        auto* status = itemNamed(item, QStringLiteral("statusCard"));
+        QVERIFY(status && status->property("visible").toBool());
+        const auto policy = [store](const char* setting, const char* key) {
+            return store->values()
+                .value(QString::fromLatin1(setting))
+                .toMap()
+                .value(QString::fromLatin1(key))
+                .toString();
+        };
+        QVERIFY(QMetaObject::invokeMethod(itemNamed(item, QStringLiteral("status-bluetooth")), "toggled",
+                                          Q_ARG(bool, true)));
+        QCOMPARE(policy("statusVisibility", "bluetooth"), QStringLiteral("always"));
+        QVERIFY(
+            QMetaObject::invokeMethod(itemNamed(item, QStringLiteral("status-wifi")), "toggled", Q_ARG(bool, false)));
+        QCOMPARE(policy("statusVisibility", "wifi"), QStringLiteral("hidden"));
+        auto* tray = itemNamed(item, QStringLiteral("trayCard"));
+        QVERIFY(tray && !tray->property("visible").toBool());
+        QVERIFY(page->setProperty("trayApps",
+                                  QVariantList{QVariantMap{{QStringLiteral("key"), QStringLiteral("steam")},
+                                                           {QStringLiteral("text"), QStringLiteral("Steam")}}}));
+        QVERIFY(tray->property("visible").toBool());
+        QVERIFY(
+            QMetaObject::invokeMethod(itemNamed(item, QStringLiteral("tray-steam")), "toggled", Q_ARG(bool, false)));
+        QCOMPARE(policy("trayVisibility", "steam"), QStringLiteral("hidden"));
+        auto* numbers = itemNamed(item, QStringLiteral("numbersRow"));
+        QVERIFY(QMetaObject::invokeMethod(numbers, "picked", Q_ARG(QString, QStringLiteral("memory"))));
+        QCOMPARE(store->values().value(QStringLiteral("statsMetrics")).toStringList(),
+                 QStringList(QStringLiteral("memory")));
+        QVERIFY(QMetaObject::invokeMethod(choice, "picked", Q_ARG(QVariant, QStringLiteral("left"))));
+        QVERIFY(!status->property("visible").toBool());
         QVERIFY2(warnings.isEmpty(), "the Bar page emitted QML warnings");
     }
 
@@ -446,6 +635,17 @@ private Q_SLOTS:
         QVERIFY(!footer->isVisible());
         QVERIFY(!footer->hasFocus());
         QVERIFY(nav->hasFocus());
+        // "Colors from the picture" off goes back to the saved palette, also after another page showed.
+        QVERIFY(store->setLibraryPalette(QStringLiteral("Mine"),
+                                         {{QStringLiteral("surface"), QStringLiteral("#101420")},
+                                          {QStringLiteral("primary"), QStringLiteral("#88aaff")}}));
+        QVERIFY(store->choosePaletteSource(QStringLiteral("wallpaper")));
+        QVERIFY(QMetaObject::invokeMethod(nav, "picked", Q_ARG(QString, QStringLiteral("dock"))));
+        QVERIFY(QMetaObject::invokeMethod(nav, "picked", Q_ARG(QString, QStringLiteral("wallpaper"))));
+        auto* colors = itemNamed(item, QStringLiteral("colorsFromPicture"));
+        QVERIFY(colors && colors->property("checked").toBool());
+        QVERIFY(QMetaObject::invokeMethod(colors, "toggled", Q_ARG(bool, false)));
+        QCOMPARE(store->values().value(QStringLiteral("palette")).toString(), QStringLiteral("library"));
         QVERIFY2(warnings.isEmpty(), "the workspace emitted QML warnings");
     }
 

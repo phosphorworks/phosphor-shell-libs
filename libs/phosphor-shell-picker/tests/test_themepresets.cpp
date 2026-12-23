@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// ThemePresets over fixtures/palettes: Dark and Light lead, one tile per
+// ThemePresets over fixtures/palettes: the included palettes lead, one tile per
 // readable palette file follows, current.json and junk are skipped.
 
 #include <PhosphorShellPicker/ThemePresets.h>
@@ -9,6 +9,7 @@
 #include <PhosphorPaths/SuiteDirectories.h>
 
 #include <PhosphorTheme/IThemeService.h>
+#include <PhosphorTheme/PaletteStore.h>
 #include <PhosphorTheme/ShellPalette.h>
 
 #include <QColor>
@@ -19,6 +20,8 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <algorithm>
 
 using PhosphorShellPicker::ThemePresets;
 using PhosphorTheme::TokenNames;
@@ -38,6 +41,9 @@ QStringList names(const ThemePresets& presets)
     }
     return list;
 }
+
+const QStringList kIncluded{QStringLiteral("Phosphor"), QStringLiteral("Midnight"), QStringLiteral("Ember"),
+                            QStringLiteral("Paper"), QStringLiteral("Fjord")};
 
 } // namespace
 
@@ -60,9 +66,7 @@ private Q_SLOTS:
         QSignalSpy changed(&presets, &ThemePresets::presetsChanged);
         presets.rescan();
         QCOMPARE(changed.count(), 1);
-        QCOMPARE(names(presets),
-                 (QStringList{QStringLiteral("Dark"), QStringLiteral("Light"), QStringLiteral("Ember"),
-                              QStringLiteral("Flat")}));
+        QCOMPARE(names(presets), kIncluded + QStringList({QStringLiteral("Ember"), QStringLiteral("Flat")}));
         presets.rescan();
         QCOMPARE(changed.count(), 1);
     }
@@ -72,75 +76,71 @@ private Q_SLOTS:
         ThemePresets presets;
         presets.setDirectory(fixtures());
         presets.rescan();
-        // Wrapped shape.
-        QCOMPARE(
-            presets.tokensFor(QStringLiteral("Ember")).value(QString::fromLatin1(TokenNames::Primary)).value<QColor>(),
-            QColor(QStringLiteral("#ff5522")));
+        // Wrapped shape. The fixture has the name of an included palette, which has no tokens.
+        const QVariantMap wrapped = presets.tokensFor(QStringLiteral("Ember"));
+        QCOMPARE(wrapped.value(QString::fromLatin1(TokenNames::Primary)).value<QColor>(),
+                 QColor(QStringLiteral("#ff5522")));
         // Flat shape.
         QCOMPARE(
             presets.tokensFor(QStringLiteral("Flat")).value(QString::fromLatin1(TokenNames::Primary)).value<QColor>(),
             QColor(QStringLiteral("#22ff55")));
         QVERIFY(presets.tokensFor(QStringLiteral("Nope")).isEmpty());
-
-        const QVariantList swatches = ThemePresets::swatchesFor(ThemePresets::lightPalette());
-        QCOMPARE(swatches.size(), 5);
-        QCOMPARE(swatches[2].value<QColor>(), QColor(QStringLiteral("#3B82F6")));
     }
 
-    void lightPaletteCarriesNoBrandStops()
+    // Each included palette has the colors of the design: the surface, the card and the four colors.
+    void includedPalettesHaveTheirColors_data()
     {
-        const QVariantMap light = ThemePresets::lightPalette();
-        QVERIFY(!light.contains(QString::fromLatin1(TokenNames::BrandStop0)));
-        QVERIFY(light.contains(QString::fromLatin1(TokenNames::Background)));
-        // The dark palette is the store's own.
-        QVERIFY(ThemePresets::darkPalette().contains(QString::fromLatin1(TokenNames::BrandStop0)));
-    }
-
-    // The light grounds of the preset in format 2: the desktop surface_dim,
-    // the sidebar surface_container_high, the window surface_container, the
-    // card surface and the field surface_container_highest.
-    void lightPaletteHasTheGroundsOfFormatTwo()
-    {
-        const QVariantMap light = ThemePresets::lightPalette();
-        const auto hex = [&light](const char* role) {
-            return light.value(QString::fromLatin1(role)).value<QColor>().name();
+        QTest::addColumn<QString>("id");
+        QTest::addColumn<QStringList>("colors");
+        const auto row = [](const char* id, const QStringList& colors) {
+            QTest::newRow(id) << QString::fromLatin1(id) << colors;
         };
-        QCOMPARE(hex(TokenNames::SurfaceDim), QStringLiteral("#cbd5f0"));
-        QCOMPARE(hex(TokenNames::SurfaceContainerHigh), QStringLiteral("#dce4f8"));
-        QCOMPARE(hex(TokenNames::SurfaceContainer), QStringLiteral("#eef3ff"));
-        QCOMPARE(hex(TokenNames::Surface), QStringLiteral("#ffffff"));
-        QCOMPARE(hex(TokenNames::SurfaceContainerHighest), QStringLiteral("#e8eeff"));
-        QCOMPARE(hex(TokenNames::SurfaceVariant), QStringLiteral("#cbd5f0"));
+        row("spectrum",
+            {QStringLiteral("#070f22"), QStringLiteral("#0b1730"), QStringLiteral("#22d3ee"), QStringLiteral("#3b82f6"),
+             QStringLiteral("#a855f7"), QStringLiteral("#f43f5e")});
+        row("midnight",
+            {QStringLiteral("#141821"), QStringLiteral("#1d2330"), QStringLiteral("#22d3ee"), QStringLiteral("#3b82f6"),
+             QStringLiteral("#a855f7"), QStringLiteral("#f43f5e")});
+        row("ember-bright",
+            {QStringLiteral("#1c1514"), QStringLiteral("#281e1c"), QStringLiteral("#f59e0b"), QStringLiteral("#f97316"),
+             QStringLiteral("#ef4444"), QStringLiteral("#f43f5e")});
+        row("paper",
+            {QStringLiteral("#f3f5f8"), QStringLiteral("#ffffff"), QStringLiteral("#0ea5e9"), QStringLiteral("#2563eb"),
+             QStringLiteral("#7c3aed"), QStringLiteral("#e11d48")});
+        row("fjord",
+            {QStringLiteral("#121a1e"), QStringLiteral("#1a252b"), QStringLiteral("#14b8a6"), QStringLiteral("#0ea5e9"),
+             QStringLiteral("#6366f1"), QStringLiteral("#8b5cf6")});
+    }
+    void includedPalettesHaveTheirColors()
+    {
+        QFETCH(QString, id);
+        QFETCH(QStringList, colors);
+        ThemePresets presets;
+        presets.setDirectory(QStringLiteral("/nonexistent/phosphor/palettes"));
+        presets.rescan();
+        const auto list = presets.presets();
+        const auto entry = std::find_if(list.cbegin(), list.cend(), [&id](const QVariant& preset) {
+            return preset.toMap().value(QStringLiteral("id")).toString() == id;
+        });
+        QVERIFY(entry != list.cend());
+        QVERIFY(entry->toMap().value(QStringLiteral("builtIn")).toBool());
+        QStringList shown;
+        for (const QVariant& color : entry->toMap().value(QStringLiteral("swatches")).toList())
+            shown.append(color.value<QColor>().name());
+        QCOMPARE(shown, colors);
     }
 
-    // Each ground in front is lighter: desktop, sidebar, window, card.
-    void lightPaletteKeepsTheGroundOrder()
+    // The tile of a saved palette shows the surface and the card that the shell draws with it, and
+    // its own four stops.
+    void theTileOfASavedPaletteShowsItsColors()
     {
-        const QVariantMap light = ThemePresets::lightPalette();
-        const auto lum = [&light](const char* role) {
-            return PhosphorTheme::ShellPalette::contrast(light.value(QString::fromLatin1(role)).value<QColor>(),
-                                                         QColor(Qt::black));
-        };
-        QVERIFY(lum(TokenNames::SurfaceDim) < lum(TokenNames::SurfaceContainerHigh));
-        QVERIFY(lum(TokenNames::SurfaceContainerHigh) < lum(TokenNames::SurfaceContainer));
-        QVERIFY(lum(TokenNames::SurfaceContainer) < lum(TokenNames::Surface));
-    }
-
-    // Appearance shows the error, the success and the warning of a palette as they are, and a
-    // status color is text: 4.5 to 1 on the window and the card.
-    void lightPaletteStatusColorsAreReadable()
-    {
-        const QVariantMap light = ThemePresets::lightPalette();
-        const QColor window = light.value(QString::fromLatin1(TokenNames::SurfaceContainer)).value<QColor>();
-        const QColor card = light.value(QString::fromLatin1(TokenNames::Surface)).value<QColor>();
-        for (const char* role : {TokenNames::Error, TokenNames::Success, TokenNames::Warning}) {
-            const QColor color = light.value(QString::fromLatin1(role)).value<QColor>();
-            for (const QColor& ground : {window, card})
-                QVERIFY2(PhosphorTheme::ShellPalette::contrast(color, ground) >= 4.5,
-                         qPrintable(QStringLiteral("%1 on %2: %3")
-                                        .arg(QLatin1String(role), ground.name())
-                                        .arg(PhosphorTheme::ShellPalette::contrast(color, ground))));
-        }
+        const QVariantMap tokens = PhosphorTheme::PaletteStore::defaultPalette();
+        const QVariantList swatches = ThemePresets::swatchesFor(tokens);
+        QCOMPARE(swatches.size(), 6);
+        QCOMPARE(swatches[0].value<QColor>(),
+                 tokens.value(QString::fromLatin1(TokenNames::SurfaceContainerHigh)).value<QColor>());
+        QCOMPARE(swatches[2].value<QColor>(),
+                 tokens.value(QString::fromLatin1(TokenNames::BrandStop0)).value<QColor>());
     }
 
     // A palette file without a "format" of 2 or more has the light grounds of
@@ -191,33 +191,17 @@ private Q_SLOTS:
         QCOMPARE(hex(darkTokens, "surface"), QStringLiteral("#181c20"));
     }
 
-    void builtInsSetEveryMaterialRole()
-    {
-        // A built-in preset that left a role out kept the value of the
-        // palette before it, and the result mixed two schemes.
-        const QVariantMap dark = ThemePresets::darkPalette();
-        const QVariantMap light = ThemePresets::lightPalette();
-        for (const char* name : TokenNames::MaterialRoles) {
-            const QString role = QString::fromLatin1(name);
-            QVERIFY2(dark.value(role).value<QColor>().isValid(), name);
-            QVERIFY2(light.value(role).value<QColor>().isValid(), name);
-        }
-        QVERIFY(dark.size() <= PhosphorTheme::MaxPaletteTokens);
-        QVERIFY(light.size() <= PhosphorTheme::MaxPaletteTokens);
-    }
-
     void appearanceRequiresCompleteStandardColors()
     {
         ThemePresets presets;
         presets.setDirectory(fixtures());
         presets.rescan();
-        QVERIFY(presets.isCompletePalette(ThemePresets::darkPalette()));
-        QVERIFY(presets.isCompletePalette(ThemePresets::lightPalette()));
-        QVERIFY(!presets.isCompletePalette(presets.tokensFor(QStringLiteral("Ember"))));
+        QVERIFY(presets.isCompletePalette(PhosphorTheme::PaletteStore::defaultPalette()));
+        QVERIFY(!presets.isCompletePalette(presets.tokensFor(QStringLiteral("Flat"))));
 
         // A palette file needs the roles that the shell reads and the status
         // colors. It does not need the other Material 3 roles.
-        QVariantMap core = ThemePresets::lightPalette();
+        QVariantMap core = PhosphorTheme::PaletteStore::defaultPalette();
         for (const char* optional :
              {TokenNames::OnBackground, TokenNames::SurfaceDim, TokenNames::SurfaceContainerHighest,
               TokenNames::InversePrimary, TokenNames::PrimaryFixed, TokenNames::Scrim, TokenNames::SourceColor}) {
@@ -231,7 +215,7 @@ private Q_SLOTS:
     void fileWithTheFullTokenSetIsOffered()
     {
         // 61 tokens: the 50 roles, the 7 status colors and the 4 brand stops.
-        const QVariantMap full = ThemePresets::darkPalette();
+        const QVariantMap full = PhosphorTheme::PaletteStore::defaultPalette();
         QCOMPARE(full.size(), 61);
         QJsonObject tokens;
         for (auto it = full.cbegin(); it != full.cend(); ++it) {
@@ -247,8 +231,7 @@ private Q_SLOTS:
         ThemePresets presets;
         presets.setDirectory(directory.path());
         presets.rescan();
-        QCOMPARE(names(presets),
-                 (QStringList{QStringLiteral("Dark"), QStringLiteral("Light"), QStringLiteral("Full")}));
+        QCOMPARE(names(presets), kIncluded + QStringList(QStringLiteral("Full")));
         QCOMPARE(presets.tokensFor(QStringLiteral("Full")).size(), 61);
         QVERIFY(presets.isCompletePalette(presets.tokensFor(QStringLiteral("Full"))));
     }
@@ -258,7 +241,7 @@ private Q_SLOTS:
         ThemePresets presets;
         presets.setDirectory(QStringLiteral("/nonexistent/phosphor/palettes"));
         presets.rescan();
-        QCOMPARE(presets.count(), 2);
+        QCOMPARE(presets.count(), kIncluded.size());
     }
 
     void incompletePaletteIsNotOffered()
@@ -273,7 +256,7 @@ private Q_SLOTS:
         ThemePresets presets;
         presets.setDirectory(directory.path());
         presets.rescan();
-        QCOMPARE(names(presets), (QStringList{QStringLiteral("Dark"), QStringLiteral("Light")}));
+        QCOMPARE(names(presets), kIncluded);
     }
 };
 

@@ -26,8 +26,7 @@ endif()
 
 find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes)
 
-# ThemePresets reads PaletteStore::defaultPalette() for the Dark tile, and
-# the strip drives PaletteGenerator + PaletteStore from Phosphor.Theme.
+# The library drives PaletteGenerator and PaletteStore from Phosphor.Theme.
 if(NOT TARGET PhosphorTheme::PhosphorTheme)
     find_package(PhosphorTheme CONFIG QUIET)
 endif()
@@ -83,7 +82,14 @@ set(_phosphor_picker_qml_files
     qml/Phosphor/Picker/LookSegmented.qml
     qml/Phosphor/Picker/LookField.qml
     qml/Phosphor/Picker/LookRange.qml
+    qml/Phosphor/Picker/LookTip.qml
     qml/Phosphor/Picker/LookToggle.qml
+    qml/Phosphor/Picker/LookCard.qml
+    qml/Phosphor/Picker/LookNav.qml
+    qml/Phosphor/Picker/LookMaterials.qml
+    qml/Phosphor/Picker/LookSwatches.qml
+    qml/Phosphor/Picker/LookPicture.qml
+    qml/Phosphor/Picker/LookScreens.qml
     qml/Phosphor/Picker/LookImage.qml
     qml/Phosphor/Picker/WallpaperSurface.qml
 )

@@ -12,19 +12,19 @@
 namespace PhosphorShellPicker {
 
 /**
- * @brief The theme tiles of the picker strip.
+ * @brief The palettes of the Palettes page.
  *
- * Two are built in: Dark (PaletteStore's canonical palette) and Light
- * (the same spectrum on a pale ground, per the light variant in the
- * picker mock). Any palette JSON in `directory` follows, one tile per
- * file, named by its base name; `current.json` is skipped because it is
- * the shell's own committed palette, not a preset. Files use the
- * `{ "tokens": { ... } }` shape PaletteStore reads, a flat object is
- * accepted too.
+ * The included palettes come first: the default one, "Phosphor", and the
+ * palettes of ShellPalette::includedPalettes(). Any palette JSON in
+ * `directory` follows, one for each file, named by its base name.
+ * `current.json` is skipped because it is the shell's own committed palette.
+ * Files use the `{ "tokens": { ... } }` shape that PaletteStore reads. A
+ * flat object is accepted too.
  *
- * Each preset is `{ name, tokens, swatches }`: `swatches` is the
- * five-color strip a tile draws (surface, container, primary,
- * secondary, tertiary), `tokens` is what the retint applies.
+ * Each preset is `{ name, id, tokens, swatches, builtIn }`. `swatches` has
+ * six colors: the surface, the card and the four colors of the palette. An
+ * included palette has an `id` for AppearanceStore.choosePalette(), and a
+ * saved one has `tokens` for AppearanceStore.setLibraryPalette().
  */
 class ThemePresets : public QObject
 {
@@ -50,13 +50,11 @@ public:
     /// beside the committed palette.
     [[nodiscard]] static QString defaultDirectory();
 
-    /// The canonical dark palette.
-    [[nodiscard]] static QVariantMap darkPalette();
-    /// The light variant: sky, blue, violet, rose on `#F6F9FF`.
-    [[nodiscard]] static QVariantMap lightPalette();
-
-    /// The five swatches a tile shows for `tokens`.
-    [[nodiscard]] static QVariantList swatchesFor(const QVariantMap& tokens);
+    /// The six swatches of a saved palette with `tokens`.
+    [[nodiscard]] Q_INVOKABLE static QVariantList swatchesFor(const QVariantMap& tokens);
+    /// The six swatches of an included palette, in the mode that it is made
+    /// for.
+    [[nodiscard]] Q_INVOKABLE static QVariantList includedSwatches(const QString& id);
 
     /// Whether a palette supplies every standard color used by Appearance.
     [[nodiscard]] Q_INVOKABLE bool isCompletePalette(const QVariantMap& tokens) const;
@@ -64,7 +62,7 @@ public:
     /// Parse one palette file into a token map (empty on failure).
     [[nodiscard]] static QVariantMap readPaletteFile(const QString& path);
 
-    /// Rebuild the list: the two built-ins, then the directory's files
+    /// Rebuild the list: the included palettes, then the directory's files
     /// by name. Emits presetsChanged only when something differs.
     Q_INVOKABLE void rescan();
 

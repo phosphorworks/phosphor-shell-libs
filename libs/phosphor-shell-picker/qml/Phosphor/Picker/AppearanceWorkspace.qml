@@ -13,6 +13,8 @@ FocusScope {
     id: root
     required property var controller
     property var availableWidgets: []
+    // The apps in the tray, for the Bar page (see AppearanceBar.trayApps).
+    property var trayApps: []
     property Component decoration: null
     // The color mode of the shell, for the Style page (see AppearanceStyle.colorMode).
     property var colorMode: null
@@ -22,15 +24,9 @@ FocusScope {
     property Component fallbackWallpaper: null
     // The host keeps the setting "gap" and the gap between windows of the compositor the same.
     property bool windowGapAvailable: false
-    readonly property bool compact: width < 980
+    readonly property bool compact: width < 760
     readonly property real sidebarWidth: compact ? 64 : 188
     readonly property var pages: [
-        {
-            id: "wallpaper",
-            text: qsTr("Wallpaper"),
-            description: qsTr("The picture of each screen."),
-            icon: "image"
-        },
         {
             id: "style",
             text: qsTr("Style"),
@@ -44,12 +40,6 @@ FocusScope {
             icon: "palette"
         },
         {
-            id: "bar",
-            text: qsTr("Bar"),
-            description: qsTr("Widgets and position of the bar."),
-            icon: "bar"
-        },
-        {
             id: "dock",
             text: qsTr("Dock and apps"),
             description: qsTr("The dock, and the apps in the bar and in the dock."),
@@ -60,13 +50,30 @@ FocusScope {
             text: qsTr("Presets"),
             description: qsTr("Apply or save complete shell look presets."),
             icon: "layers"
+        },
+        {
+            id: "wallpaper",
+            text: qsTr("Wallpaper"),
+            description: qsTr("The picture of each screen."),
+            icon: "image"
+        },
+        {
+            id: "bar",
+            text: qsTr("Bar"),
+            description: qsTr("Widgets and position of the bar."),
+            icon: "bar"
         }
     ]
     readonly property var page: pages.find(p => p.id === controller.page) || pages[0]
     property string exportId: ""
+    // The palettes that the Palettes page shows when it opens.
+    property string paletteFilter: "all"
     property bool restoringScroll: true
-    implicitWidth: 1224
-    implicitHeight: 760
+    // The size of the window: as high as its page and the footer. The host gives it less height when the
+    // screen has no room, and the page scrolls.
+    readonly property real minimumHeight: 540
+    implicitWidth: 920
+    implicitHeight: Math.max(minimumHeight, header.y + header.height + Design.Metrics.gapLoose + pageLoader.height + Design.Metrics.pageMargin) + (footer.visible ? footer.height : messages.visible ? Design.Metrics.space8 : 0) + (messages.visible ? messages.height + 2 * Design.Metrics.space8 : 0)
     Accessible.name: qsTr("Appearance")
     Accessible.role: Accessible.Pane
     focus: true
@@ -157,18 +164,18 @@ FocusScope {
         }
         LookText {
             id: heading
-            x: Design.Metrics.space20
-            y: Design.Metrics.space20
+            x: Design.Metrics.space10 + Design.Metrics.space8
+            y: Design.Metrics.pad
             visible: !root.compact
             text: qsTr("Appearance")
             size: Design.Metrics.textHeading
             strong: true
         }
-        Design.NavList {
+        LookNav {
             id: nav
             objectName: "appearanceNav"
             x: Design.Metrics.space10
-            y: root.compact ? Design.Metrics.space20 : heading.y + heading.height + Design.Metrics.space12
+            y: root.compact ? Design.Metrics.pad : heading.y + heading.height + 3 * Design.Metrics.space6
             width: parent.width - 2 * Design.Metrics.space10
             compact: root.compact
             model: root.pages
@@ -179,7 +186,7 @@ FocusScope {
     Item {
         id: header
         x: root.sidebarWidth + Design.Metrics.pageMargin
-        y: Design.Metrics.space20
+        y: Design.Metrics.pageMargin
         width: parent.width - root.sidebarWidth - 2 * Design.Metrics.pageMargin
         height: title.height + Design.Metrics.space4 + description.height
         LookText {
@@ -216,6 +223,14 @@ FocusScope {
                 onClicked: dialogs.show("save", {})
             }
             Design.IconButton {
+                objectName: "paletteFolderButton"
+                visible: root.page.id === "palettes"
+                iconName: "folder"
+                text: qsTr("Folder of your palettes")
+                LookTip {}
+                onClicked: pageLoader.item.showFolder()
+            }
+            Design.IconButton {
                 iconName: "close"
                 text: qsTr("Close Appearance")
                 onClicked: root.controller.hide()
@@ -228,11 +243,11 @@ FocusScope {
         // ring of a tile at the edge of a page shows whole.
         readonly property real ringRoom: Design.Metrics.focusOffset
         x: header.x - ringRoom
-        y: header.y + header.height + Design.Metrics.space16 - ringRoom
+        y: header.y + header.height + Design.Metrics.gapLoose - ringRoom
         width: header.width + 2 * ringRoom
         height: (messages.visible ? messages.y - Design.Metrics.space8 : footer.visible ? footer.y : parent.height - Design.Metrics.lineWidth) - y
         contentWidth: width
-        contentHeight: pageLoader.height + Design.Metrics.pageMargin + 2 * ringRoom
+        contentHeight: pageLoader.height + Design.Metrics.pageMargin + ringRoom - Design.Metrics.lineWidth
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         Basic.ScrollBar.vertical: Style.ScrollBar {}
@@ -245,11 +260,16 @@ FocusScope {
             id: pageLoader
             x: viewport.ringRoom
             y: viewport.ringRoom
-            // A column of settings does not grow past the width of a settings page. The pictures and
-            // the cards use all of the width.
-            width: Math.min(viewport.width - 2 * viewport.ringRoom, ["style", "bar", "dock"].includes(root.page.id) ? Design.Metrics.pageWidth : Infinity)
+            width: viewport.width - 2 * viewport.ringRoom
             height: item ? item.implicitHeight : 0
-            sourceComponent: root.controller.page === "style" ? stylePage : root.controller.page === "palettes" ? palettesPage : root.controller.page === "bar" ? barPage : root.controller.page === "dock" ? dockPage : root.controller.page === "presets" ? presetsPage : wallpaperPage
+            sourceComponent: ({
+                    style: stylePage,
+                    palettes: palettesPage,
+                    presets: presetsPage,
+                    wallpaper: wallpaperPage,
+                    bar: barPage,
+                    dock: dockPage
+                })[root.page.id]
             onLoaded: root.restoreScroll()
         }
     }
@@ -267,17 +287,27 @@ FocusScope {
             controller: root.controller
             colorMode: root.colorMode
             windowGapAvailable: root.windowGapAvailable
+            onSavedPalettesRequested: {
+                root.paletteFilter = "saved";
+                root.controller.page = "palettes";
+            }
         }
     }
     Component {
         id: palettesPage
-        AppearancePalettes {}
+        AppearancePalettes {
+            Component.onCompleted: {
+                filter = root.paletteFilter;
+                root.paletteFilter = "all";
+            }
+        }
     }
     Component {
         id: barPage
         AppearanceBar {
             controller: root.controller
             availableWidgets: root.availableWidgets
+            trayApps: root.trayApps
             barPreview: root.barPreview
         }
     }
@@ -332,7 +362,7 @@ FocusScope {
         objectName: "appearanceFooter"
         x: root.sidebarWidth
         anchors.bottom: parent.bottom
-        width: parent.width - x
+        width: parent.width - x - Design.Metrics.lineWidth
         height: Design.Metrics.controlHeight + 2 * Design.Metrics.space12
         visible: AppearanceStore.dirty || AppearanceLibrary.busy
         // An item that is not visible keeps its focus in the window. The preview can also end from

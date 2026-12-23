@@ -33,6 +33,7 @@ private Q_SLOTS:
     void readsChunkedShortReadProcFile();
     void sharedSamplingAndPause();
     void destroyWhileASampleHangs();
+    void onlyAPauseIsAGap();
 };
 namespace {
 void write(const QString& root, const QString& path, const QByteArray& contents)
@@ -218,6 +219,8 @@ void TestSystemStats::sharedSamplingAndPause()
     service.watch(&bar, true);
     service.watch(&popup, true);
     QTRY_VERIFY_WITH_TIMEOUT(sample.count() >= 1, 10000);
+    service.setInterval(20000);
+    QCOMPARE(service.interval(), 10000);
     service.setInterval(1);
     QCOMPARE(service.interval(), 1000);
     service.watch(&bar, false);
@@ -292,6 +295,35 @@ void TestSystemStats::destroyWhileASampleHangs()
     QTRY_VERIFY(!hasCollectorThread());
     // Lets this thread delete the QThread object.
     QTest::qWait(1);
+}
+void TestSystemStats::onlyAPauseIsAGap()
+{
+    SystemStats service;
+    QObject panel;
+    QSignalSpy sample(&service, &SystemStats::sampled);
+    const auto gaps = [&service](const QString& metric) {
+        const auto rows = service.history(metric);
+        return std::count_if(rows.begin(), rows.end(), [](const QVariant& row) {
+            return row.toMap().value(QStringLiteral("value")).toDouble() < 0;
+        });
+    };
+    const QString cpu = QStringLiteral("cpu"), memory = QStringLiteral("memory");
+    service.setInterval(1000);
+    service.watch(&panel, true);
+    QTRY_VERIFY_WITH_TIMEOUT(sample.count() >= 2, 10000);
+    // The first sample has no rate yet.
+    const auto first = gaps(cpu);
+    QCOMPARE(gaps(memory), 0);
+    // Another interval goes on with the line.
+    service.setInterval(2000);
+    QTRY_VERIFY_WITH_TIMEOUT(sample.count() >= 3, 10000);
+    QCOMPARE(gaps(cpu), first);
+    QCOMPARE(gaps(memory), 0);
+    // A pause ends it, also a short one.
+    service.setPaused(true);
+    service.setPaused(false);
+    QTRY_VERIFY_WITH_TIMEOUT(sample.count() >= 4, 10000);
+    QCOMPARE(gaps(memory), 1);
 }
 QTEST_GUILESS_MAIN(TestSystemStats)
 #include "test_systemstats.moc"
