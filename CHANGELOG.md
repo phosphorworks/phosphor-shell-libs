@@ -254,6 +254,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-dashboard: the search field of `Cheatsheet` has the focus color, and each mode has its own icon.
 - phosphor-shell-notifications: the cards of an open stack are closer together than two stacks, and a picture does not
   make a card higher.
+- phosphor-shell-notifications: the icon of a notification has the tone of its app, such as purple for a chat app. The
+  list and the page of the rules take it from `NotificationRulesModel::toneFor()`, which follows the kind of the app.
+- **Breaking:** phosphor-shell-notifications: `NotificationRulesModel::addRule()` takes no tone, and the file of the
+  rules keeps none. A tone in an older file has no effect.
+- phosphor-shell-notifications: the time of a card is short, such as 2m, 1h and 3d. The date and the time are in the
+  tooltip and in the accessible description.
+- phosphor-shell-notifications: in the list, a closed critical card has one line of text, as each other card. A press
+  opens it to the full text and the buttons. The popup still shows more.
 - phosphor-shell-power: with the new property `PowerMenu.keyboard` set to false, no row is lit when a pointer opens the
   menu. The first arrow key, Enter or Space then shows the selected row and runs nothing.
   `PowerButton.pointerPress` tells the host that a pointer pressed the chip, or its row in the overflow menu of the bar.

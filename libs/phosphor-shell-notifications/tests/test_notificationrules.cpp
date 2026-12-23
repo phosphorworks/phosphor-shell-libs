@@ -73,6 +73,9 @@ private Q_SLOTS:
     void loadEmitsCountChangedOnlyWhenCountChanges();
     void nameLengthsAndRecentScanAreBounded();
     void recentAppsDeduplicatesAndExcludesExistingRules();
+    void theToneFollowsTheKindOfTheApp_data();
+    void theToneFollowsTheKindOfTheApp();
+    void aStoredToneIsIgnored();
     void destroyInsideSignalSlotIsSafe();
 };
 
@@ -187,12 +190,11 @@ void TestNotificationRules::persistenceRoundTrip()
         NotificationRulesModel writer;
         writer.setStateFilePath(path);
         QCOMPARE(writer.rowCount(), 0);
-        QVERIFY(writer.addRule(QStringLiteral("discord"), QStringLiteral("Discord"), true, -1, QStringLiteral("chat"),
-                               QStringLiteral("purple")));
+        QVERIFY(writer.addRule(QStringLiteral("discord"), QStringLiteral("Discord"), true, -1, QStringLiteral("chat")));
         QVERIFY(writer.addRule(QStringLiteral("org.gnome.Calendar"), QStringLiteral("Calendar"), false, 0,
-                               QStringLiteral("calendar"), QStringLiteral("green")));
+                               QStringLiteral("calendar")));
         QVERIFY(writer.addRule(QStringLiteral("build"), QStringLiteral("Build runner"), false, 3000,
-                               QStringLiteral("terminal"), QStringLiteral("blue")));
+                               QStringLiteral("terminal")));
     }
 
     QVERIFY(QFile::exists(path));
@@ -405,6 +407,63 @@ void TestNotificationRules::recentAppsDeduplicatesAndExcludesExistingRules()
     QObject plainObject;
     QVERIFY(model.recentAppsFromModel(&plainObject).isEmpty());
     QVERIFY(model.recentAppsFromModel(nullptr).isEmpty());
+}
+
+void TestNotificationRules::theToneFollowsTheKindOfTheApp_data()
+{
+    QTest::addColumn<QVariantMap>("toast");
+    QTest::addColumn<QString>("tone");
+    const auto row = [](const char* tag, const QString& appKey, const QString& appName, const QString& tone) {
+        QTest::newRow(tag) << QVariantMap{{QStringLiteral("appKey"), appKey}, {QStringLiteral("appName"), appName}}
+                           << tone;
+    };
+    row("chat by id", QStringLiteral("discord"), QStringLiteral("Discord"), QStringLiteral("purple"));
+    row("chat by name", QStringLiteral("org.example.App"), QStringLiteral("Messages"), QStringLiteral("purple"));
+    row("music", QStringLiteral("org.gnome.Music"), QStringLiteral("Music"), QStringLiteral("purple"));
+    row("screenshot", QStringLiteral("Screenshot"), QStringLiteral("Screenshot"), QStringLiteral("blue"));
+    row("terminal", QStringLiteral("kitty"), QStringLiteral("kitty"), QStringLiteral("blue"));
+    row("calendar", QStringLiteral("org.gnome.Calendar"), QStringLiteral("Calendar"), QStringLiteral("green"));
+    row("disk", QStringLiteral("org.example.Backup"), QStringLiteral("Backup"), QStringLiteral("amber"));
+    QTest::newRow("no app") << QVariantMap{{QStringLiteral("summary"), QStringLiteral("Hello")}} << QString();
+}
+
+// The list of notifications and the page of the rules show one app in one tone.
+void TestNotificationRules::theToneFollowsTheKindOfTheApp()
+{
+    QFETCH(QVariantMap, toast);
+    QFETCH(QString, tone);
+
+    NotificationRulesModel model;
+    QCOMPARE(model.toneFor(toast), tone);
+
+    const QVariantList recent = model.recentAppsFromEntries({toast});
+    QCOMPARE(recent.size(), tone.isEmpty() ? 0 : 1);
+    if (recent.isEmpty())
+        return;
+    const QVariantMap app = recent.first().toMap();
+    QCOMPARE(app.value(QStringLiteral("tone")).toString(), tone);
+    QVERIFY(model.addRule(app.value(QStringLiteral("appId")).toString(), app.value(QStringLiteral("app")).toString()));
+    QCOMPARE(model.index(0, 0).data(NotificationRulesModel::ToneRole).toString(), tone);
+}
+
+// An older file keeps a tone, which the kind of the app replaces.
+void TestNotificationRules::aStoredToneIsIgnored()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(R"({"version":1,"rules":[{"appId":"org.example.App","appName":"Messages","tone":"green"}]})");
+    file.close();
+
+    NotificationRulesModel model;
+    model.setStateFilePath(path);
+    QCOMPARE(model.rowCount(), 1);
+    QCOMPARE(model.index(0, 0).data(NotificationRulesModel::ToneRole).toString(), QStringLiteral("purple"));
+    QCOMPARE(model.rules().first().toMap().value(QStringLiteral("tone")).toString(), QStringLiteral("purple"));
+    QCOMPARE(model.toneFor({{QStringLiteral("desktopEntry"), QStringLiteral("org.example.App")}}),
+             QStringLiteral("purple"));
 }
 
 void TestNotificationRules::destroyInsideSignalSlotIsSafe()

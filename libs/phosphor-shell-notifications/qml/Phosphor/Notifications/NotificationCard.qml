@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Window
 import QtQuick.Effects
 import QtQuick.Layouts
@@ -20,11 +21,13 @@ FocusScope {
     property int stackCount: 1
     property bool stackOpen: false
     readonly property bool stacked: stackCount > 1 && !stackOpen
-    // A closed card has one line of text. An arrival and a critical card show more.
-    readonly property bool _full: arrival || critical || expanded || replying
+    // The color of the sender, by its name in Theme. Empty for the accent.
+    property string tone: ""
+    // A closed card has one line of text. An arrival shows more.
+    readonly property bool _full: arrival || expanded || replying
     readonly property bool _hasImage: previews && String(notification.imageSource || "").length > 0
     readonly property bool critical: Number(notification.urgency ?? 1) >= 2
-    readonly property color appColor: critical ? Design.Theme.danger : Design.Theme.accent
+    readonly property color appColor: critical ? Design.Theme.danger : Design.Theme[tone] ?? Design.Theme.accent
     readonly property bool unread: !!notification.unread
     readonly property bool held: hover.hovered || activeFocus || expanded || replying
     readonly property var actions: {
@@ -39,7 +42,7 @@ FocusScope {
         return result;
     }
     // Not the visibility of the button: the button is in the row that this shows.
-    readonly property bool expandable: previews && (title.truncated || message.truncated || expanded || (!arrival && !critical && (_hasImage || actions.length > 0)))
+    readonly property bool expandable: previews && (title.truncated || message.truncated || expanded || (!arrival && (_hasImage || actions.length > 0)))
     // A finger gives no hover, so a tap on the card shows its buttons.
     property bool touched: false
     property double now: Date.now()
@@ -47,12 +50,21 @@ FocusScope {
         if (!notification.timestamp)
             return qsTr("Now");
         const minutes = Math.max(0, Math.floor((now - new Date(notification.timestamp).getTime()) / 60000));
-        return minutes < 1 ? qsTr("Now") : minutes < 60 ? qsTr("%1 min").arg(minutes) : Qt.formatTime(new Date(notification.timestamp), Qt.locale().timeFormat(Locale.ShortFormat));
+        if (minutes < 1)
+            return qsTr("Now");
+        if (minutes < 60)
+            return qsTr("%1m", "minutes, as short as possible").arg(minutes);
+        if (minutes < 24 * 60)
+            return qsTr("%1h", "hours, as short as possible").arg(Math.floor(minutes / 60));
+        return qsTr("%1d", "days, as short as possible").arg(Math.floor(minutes / (24 * 60)));
     }
+    // The date and the time, for the tooltip and a screen reader.
+    readonly property string fullTime: arrival || !notification.timestamp ? "" : new Date(notification.timestamp).toLocaleString(Qt.locale(), Locale.ShortFormat)
     Timer {
         interval: 60000
         repeat: true
         running: root.visible
+        triggeredOnStart: true
         onTriggered: root.now = Date.now()
     }
     signal dismissRequested
@@ -85,7 +97,7 @@ FocusScope {
     Component.onDestruction: if (held)
         pauseRequested(false)
     Accessible.role: Accessible.Notification
-    Accessible.description: stacked ? qsTr("Earlier notifications: %1").arg(stackCount - 1) : ""
+    Accessible.description: [fullTime, stacked ? qsTr("Earlier notifications: %1").arg(stackCount - 1) : ""].filter(part => part !== "").join(", ")
     Accessible.name: previews ? [notification.appName || "", notification.summary || "", notification.body || ""].join(", ") : qsTr("%1 notification. Preview hidden.").arg(notification.appName || "")
     HoverHandler {
         id: hover
@@ -167,6 +179,15 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignVCenter
                 spacing: 0
+                // The buttons take the place of the time under the pointer, so
+                // the text has the tooltip.
+                ToolTip.text: root.fullTime
+                ToolTip.visible: textHover.hovered && root.fullTime !== ""
+                ToolTip.delay: 700
+                HoverHandler {
+                    id: textHover
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad | PointerDevice.Stylus
+                }
                 NotificationLabel {
                     id: title
                     objectName: "notificationTitle"
@@ -211,6 +232,9 @@ FocusScope {
                 readonly property bool shown: hover.hovered || root.touched || stack.visualFocus || open.visualFocus || markRead.visualFocus || dismiss.visualFocus
                 NotificationLabel {
                     id: stamp
+                    objectName: "notificationTime"
+                    // The description of the card has the full time.
+                    Accessible.ignored: true
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     visible: !parent.shown && !root.stacked
