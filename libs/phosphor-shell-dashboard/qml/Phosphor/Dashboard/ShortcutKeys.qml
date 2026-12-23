@@ -9,7 +9,7 @@ Item {
     id: root
     property var bindings: []
     property color keyColor: Design.Theme.text
-    readonly property real keyHeight: Math.max(24, metrics.height + 8)
+    readonly property real keyHeight: Math.max(22, metrics.height + 6)
     readonly property real naturalWidth: bindings.reduce((sum, binding, index) => sum + chordWidth(binding, index) + (index ? 6 : 0), 0)
     implicitWidth: naturalWidth
     implicitHeight: chords.implicitHeight
@@ -19,7 +19,7 @@ Item {
         // Keep both chord and total widths in step with live text scaling.
         if (metrics.font.pixelSize <= 0)
             return 0;
-        return parts.reduce((sum, part) => sum + Math.max(23, metrics.advanceWidth(part) + 10) + 3, index ? metrics.advanceWidth(qsTr("or")) + 7 : 0);
+        return parts.reduce((sum, part) => sum + Math.max(22, metrics.advanceWidth(part) + 14) + Design.Metrics.space4, index ? metrics.advanceWidth(qsTr("or")) + 7 : 0);
     }
     FontMetrics {
         id: metrics
@@ -38,7 +38,7 @@ Item {
                 required property int index
                 width: Math.min(root.width, root.chordWidth(modelData, index))
                 height: childrenRect.height
-                spacing: 3
+                spacing: Design.Metrics.space4
                 ShortcutText {
                     visible: chord.index > 0
                     width: visible ? implicitWidth + 4 : 0
@@ -52,7 +52,7 @@ Item {
                     model: chord.modelData
                     delegate: Rectangle {
                         required property string modelData
-                        width: Math.min(chord.width, Math.max(23, keyLabel.implicitWidth + 10))
+                        width: Math.min(chord.width, Math.max(22, keyLabel.implicitWidth + 14))
                         height: root.keyHeight
                         radius: Design.Metrics.radiusInner
                         color: Design.Theme.track

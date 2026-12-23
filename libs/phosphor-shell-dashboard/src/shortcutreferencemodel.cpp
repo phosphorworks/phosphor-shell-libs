@@ -72,6 +72,19 @@ void ShortcutReferenceModel::setQuery(const QString& query)
     }
 }
 
+void ShortcutReferenceModel::setEverywhere(bool everywhere)
+{
+    if (m_everywhere == everywhere) {
+        return;
+    }
+    m_everywhere = everywhere;
+    const QPointer<ShortcutReferenceModel> self(this);
+    rebuild();
+    if (self) {
+        Q_EMIT everywhereChanged();
+    }
+}
+
 void ShortcutReferenceModel::setAssignedOnly(bool assignedOnly)
 {
     if (m_assignedOnly == assignedOnly) {
@@ -119,7 +132,8 @@ bool ShortcutReferenceModel::event(QEvent* event)
 void ShortcutReferenceModel::rebuild()
 {
     QVariantList result;
-    const int resultCount = m_store.buildGroups(m_scopeKind, m_query, m_assignedOnly, m_layoutsAvailable, result);
+    const int resultCount =
+        m_store.buildGroups(m_scopeKind, m_query, m_assignedOnly, m_layoutsAvailable, result, m_everywhere);
 
     const bool groupsDiffer = result != m_groups;
     const bool countDiffers = resultCount != m_count;

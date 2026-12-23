@@ -22,6 +22,8 @@ class ShortcutReferenceModel : public QObject
     Q_PROPERTY(QVariantMap shellBindings READ shellBindings WRITE setShellBindings NOTIFY shellBindingsChanged)
     Q_PROPERTY(QString scope READ scope WRITE setScope NOTIFY scopeChanged)
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY queryChanged)
+    // True lists the actions of all the modes, with the texts of scope.
+    Q_PROPERTY(bool everywhere READ everywhere WRITE setEverywhere NOTIFY everywhereChanged)
     Q_PROPERTY(bool assignedOnly READ assignedOnly WRITE setAssignedOnly NOTIFY assignedOnlyChanged)
     Q_PROPERTY(bool layoutsAvailable READ layoutsAvailable WRITE setLayoutsAvailable NOTIFY layoutsAvailableChanged)
     Q_PROPERTY(QVariantList groups READ groups NOTIFY groupsChanged)
@@ -45,6 +47,10 @@ public:
     [[nodiscard]] QString query() const
     {
         return m_query;
+    }
+    [[nodiscard]] bool everywhere() const
+    {
+        return m_everywhere;
     }
     [[nodiscard]] bool assignedOnly() const
     {
@@ -72,6 +78,7 @@ public:
     void setShellBindings(const QVariantMap& shellBindings);
     void setScope(const QString& scope);
     void setQuery(const QString& query);
+    void setEverywhere(bool everywhere);
     void setAssignedOnly(bool assignedOnly);
     void setLayoutsAvailable(bool available);
     Q_INVOKABLE QStringList keyPartsForTrigger(const QString& trigger) const;
@@ -81,6 +88,7 @@ Q_SIGNALS:
     void shellBindingsChanged();
     void scopeChanged();
     void queryChanged();
+    void everywhereChanged();
     void assignedOnlyChanged();
     void layoutsAvailableChanged();
     void groupsChanged();
@@ -99,6 +107,7 @@ private:
     QString m_scope = QStringLiteral("tiling");
     ShortcutScope m_scopeKind = ShortcutScope::Tiling;
     QString m_query;
+    bool m_everywhere = false;
     bool m_assignedOnly = false;
     bool m_layoutsAvailable = true;
     int m_count = 0;

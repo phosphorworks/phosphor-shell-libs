@@ -13,7 +13,11 @@ Item {
     property string scope: "tiling"
     property string currentMode: "tiling"
     property bool horizontal: false
+    property bool assignedOnly: false
     signal chosen(string scope)
+    signal assignedOnlyToggled(bool only)
+    implicitWidth: navigation.implicitWidth
+    implicitHeight: horizontal ? navigation.implicitHeight : navigation.implicitHeight + Design.Metrics.space12 + assigned.implicitHeight
     readonly property var sections: [
         {
             id: "tiling",
@@ -48,20 +52,25 @@ Item {
     ]
     Flickable {
         id: navViewport
-        x: root.horizontal ? 12 : 15
-        y: root.horizontal ? 8 : 15
-        width: root.width - x * 2
-        height: root.horizontal ? root.height - 16 : Math.max(0, root.height - 2 * y)
-        contentWidth: root.horizontal ? navigation.implicitWidth : width
-        contentHeight: navigation.implicitHeight
+        // The room around the modes shows the focus ring, which is outside its button.
+        readonly property real edge: Design.Metrics.focusOffset
+        objectName: "shortcutNavigation"
+        x: -edge
+        y: -edge
+        width: 2 * edge + (root.horizontal ? Math.max(0, assigned.x - Design.Metrics.space8) : root.width)
+        height: 2 * edge + (root.horizontal ? root.height : Math.max(0, assigned.y - Design.Metrics.space12))
+        contentWidth: root.horizontal ? navigation.implicitWidth + 2 * edge : width
+        contentHeight: navigation.implicitHeight + 2 * edge
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         GridLayout {
             id: navigation
+            x: navViewport.edge
+            y: navViewport.edge
             columns: root.horizontal ? root.sections.length : 1
-            width: root.horizontal ? implicitWidth : navViewport.width
-            rowSpacing: 5
-            columnSpacing: 5
+            width: root.horizontal ? implicitWidth : navViewport.width - 2 * navViewport.edge
+            rowSpacing: 0
+            columnSpacing: Design.Metrics.space4
             Repeater {
                 id: items
                 model: root.sections
@@ -71,13 +80,14 @@ Item {
                     required property int index
                     objectName: "shortcutScope:" + modelData.id
                     Layout.fillWidth: !root.horizontal
-                    Layout.preferredWidth: root.horizontal ? contentItem.implicitWidth + 24 : -1
+                    Layout.preferredWidth: root.horizontal ? contentItem.implicitWidth + leftPadding + rightPadding : -1
                     Layout.minimumHeight: Design.Metrics.navRowHeight
-                    Layout.topMargin: !root.horizontal && index === 3 ? Design.Metrics.gapSection : 0
-                    leftPadding: 12
-                    rightPadding: 12
+                    leftPadding: Design.Metrics.padRow
+                    rightPadding: Design.Metrics.space8
                     topPadding: Design.Metrics.space4
                     bottomPadding: Design.Metrics.space4
+                    // The ring is over the modes beside it.
+                    z: activeFocus ? 1 : 0
                     checkable: true
                     autoExclusive: true
                     checked: root.scope === modelData.id
@@ -109,7 +119,7 @@ Item {
                         const point = mapToItem(navigation, 0, 0);
                         if (root.horizontal)
                             navViewport.contentX = Math.max(0, Math.min(point.x, navViewport.contentWidth - navViewport.width));
-                        else if (point.y < navViewport.contentY || point.y + height > navViewport.contentY + navViewport.height)
+                        else if (point.y < navViewport.contentY || point.y + height + 2 * navViewport.edge > navViewport.contentY + navViewport.height)
                             navViewport.contentY = Math.max(0, Math.min(point.y, navViewport.contentHeight - navViewport.height));
                     }
                     background: Rectangle {
@@ -126,26 +136,67 @@ Item {
                         Design.Icon {
                             objectName: "icon"
                             name: button.modelData.icon
+                            size: Design.Metrics.iconSmall
                             color: button.checked ? Design.Theme.accent : Design.Theme.muted
                         }
                         ShortcutText {
                             Layout.fillWidth: !root.horizontal
                             text: button.modelData.label
-                            muted: !button.checked
-                            size: Design.Metrics.textRow
+                            muted: !button.checked && !button.hovered
+                            size: Design.Metrics.textBody
                             font.weight: Design.Metrics.weightStrong
-                        }
-                        Rectangle {
-                            visible: button.modelData.id === root.currentMode
-                            implicitWidth: 5
-                            implicitHeight: 5
-                            radius: 3
-                            color: Design.Theme.accent
-                            Accessible.ignored: true
                         }
                     }
                 }
             }
+        }
+    }
+    Basic.CheckBox {
+        id: assigned
+        objectName: "shortcutAssignedOnly"
+        x: root.horizontal ? root.width - width : 0
+        y: root.horizontal ? (root.height - height) / 2 : root.height - height
+        width: root.horizontal ? implicitWidth : Math.min(implicitWidth, root.width)
+        text: qsTr("Assigned only")
+        checked: root.assignedOnly
+        onToggled: root.assignedOnlyToggled(checked)
+        leftPadding: Design.Metrics.padRow
+        rightPadding: Design.Metrics.space8
+        topPadding: 0
+        bottomPadding: 0
+        spacing: 11
+        implicitHeight: Math.max(Design.Metrics.navRowHeight, contentItem.implicitHeight + 8)
+        indicator: Rectangle {
+            objectName: "shortcutAssignedBox"
+            x: assigned.leftPadding
+            y: (assigned.height - height) / 2
+            implicitWidth: Math.round(Design.Metrics.iconSmall * Appearance.textScale)
+            implicitHeight: implicitWidth
+            radius: 4
+            color: assigned.checked ? Design.Theme.accent : "transparent"
+            // The box has the color of the text, so that it shows on the ground of the list.
+            border.width: assigned.checked ? 0 : 1.5
+            border.color: Design.Theme.muted
+            FocusRing {
+                controlRadius: parent.radius
+                control: assigned
+            }
+            Design.Icon {
+                anchors.centerIn: parent
+                name: "check"
+                size: parent.width - 4
+                color: Design.Theme.ink
+                visible: assigned.checked
+            }
+        }
+        contentItem: ShortcutText {
+            leftPadding: assigned.indicator.width + assigned.spacing
+            objectName: "shortcutAssignedText"
+            text: assigned.text
+            muted: !assigned.hovered
+            size: Design.Metrics.textBody
+            font.weight: Design.Metrics.weightStrong
+            verticalAlignment: Text.AlignVCenter
         }
     }
 }

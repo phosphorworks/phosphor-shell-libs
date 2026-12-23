@@ -1006,15 +1006,12 @@ void ShortcutReferenceStore::rebuildIndex()
     }
 }
 
-bool ShortcutReferenceStore::matchesEntry(uint32_t entryIdx, ShortcutScope scope,
+bool ShortcutReferenceStore::matchesEntry(uint32_t entryIdx, const QString& haystack,
                                           const ShortcutParsedQuery& parsedQuery) const noexcept
 {
     if (parsedQuery.empty) {
         return true;
     }
-
-    const QString& haystack =
-        (scope == ShortcutScope::Scrolling) ? m_haystackScrolling[entryIdx] : m_haystackDefault[entryIdx];
 
     if (parsedQuery.keys.empty()) {
         bool allInHaystack = true;
@@ -1069,11 +1066,15 @@ bool ShortcutReferenceStore::matchesEntry(uint32_t entryIdx, ShortcutScope scope
 }
 
 void ShortcutReferenceStore::filterIndices(ShortcutScope scope, const ShortcutParsedQuery& parsedQuery,
-                                           bool assignedOnly, bool layoutsAvailable,
-                                           std::vector<uint32_t>& outIndices) const
+                                           bool assignedOnly, bool layoutsAvailable, std::vector<uint32_t>& outIndices,
+                                           bool everywhere) const
 {
     outIndices.clear();
-    const uint8_t wantedScopeBit = scopeBit(scope);
+    everywhere = everywhere || scope == ShortcutScope::All;
+    const uint8_t wantedScopeBit = scopeBit(everywhere ? ShortcutScope::All : scope);
+    const bool scrolling = scope == ShortcutScope::Scrolling;
+    const auto& haystacks = scrolling ? m_haystackScrolling : m_haystackDefault;
+    const auto& otherHaystacks = scrolling ? m_haystackDefault : m_haystackScrolling;
     const std::size_t count = m_group.size();
     for (std::size_t i = 0; i < count; ++i) {
         const uint8_t flags = m_flags[i];
@@ -1087,7 +1088,8 @@ void ShortcutReferenceStore::filterIndices(ShortcutScope scope, const ShortcutPa
             continue;
         }
         const auto idx = static_cast<uint32_t>(i);
-        if (!parsedQuery.empty && !matchesEntry(idx, scope, parsedQuery)) {
+        if (!matchesEntry(idx, haystacks[i], parsedQuery)
+            && !(everywhere && matchesEntry(idx, otherHaystacks[i], parsedQuery))) {
             continue;
         }
         outIndices.push_back(idx);
@@ -1116,15 +1118,15 @@ QStringList ShortcutReferenceStore::compressedPartsForFamily(int familyIndex,
     }
 
     QStringList prefix = m_compressPrefix[firstIdx];
-    prefix.append(family.digits ? QStringLiteral("1–9") : QStringLiteral("← → ↑ ↓"));
+    prefix.append(family.digits ? QStringLiteral("1–9") : QStringLiteral("←→↑↓"));
     return prefix;
 }
 
 int ShortcutReferenceStore::buildGroups(ShortcutScope scope, const QString& query, bool assignedOnly,
-                                        bool layoutsAvailable, QVariantList& outGroups)
+                                        bool layoutsAvailable, QVariantList& outGroups, bool everywhere)
 {
     parseQuery(query, m_scratchQuery);
-    filterIndices(scope, m_scratchQuery, assignedOnly, layoutsAvailable, m_scratchMatched);
+    filterIndices(scope, m_scratchQuery, assignedOnly, layoutsAvailable, m_scratchMatched, everywhere);
 
     for (auto& bucket : m_scratchByGroup) {
         bucket.clear();
@@ -1134,7 +1136,10 @@ int ShortcutReferenceStore::buildGroups(ShortcutScope scope, const QString& quer
     }
 
     const bool collapseFamilies = QStringView(query).trimmed().isEmpty();
-    const auto& rowMaps = (scope == ShortcutScope::Scrolling) ? m_rowMapScrolling : m_rowMapDefault;
+    const bool scrolling = scope == ShortcutScope::Scrolling;
+    const auto& rowMaps = scrolling ? m_rowMapScrolling : m_rowMapDefault;
+    const auto& otherRowMaps = scrolling ? m_rowMapDefault : m_rowMapScrolling;
+    const auto& haystacks = scrolling ? m_haystackScrolling : m_haystackDefault;
 
     outGroups.clear();
     for (std::size_t groupIdx = 0; groupIdx < kGroupCount; ++groupIdx) {
@@ -1147,8 +1152,10 @@ int ShortcutReferenceStore::buildGroups(ShortcutScope scope, const QString& quer
         displayRows.reserve(static_cast<qsizetype>(matched.size()));
 
         if (!collapseFamilies) {
+            // The row shows the text that the query found.
             for (const uint32_t entryIdx : matched) {
-                displayRows.append(rowMaps[entryIdx]);
+                const bool own = matchesEntry(entryIdx, haystacks[entryIdx], m_scratchQuery);
+                displayRows.append(own ? rowMaps[entryIdx] : otherRowMaps[entryIdx]);
             }
         } else {
             for (auto& members : m_scratchFamilyMembers) {

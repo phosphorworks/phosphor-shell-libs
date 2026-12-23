@@ -22,11 +22,13 @@ Column {
         id: summary
         objectName: "shortcutSummary:" + root.entry.id
         width: root.width
-        implicitHeight: Math.max(Appearance.compact ? 35 : 42, line.implicitHeight + 14)
-        leftPadding: 5
-        rightPadding: 5
-        topPadding: 7
-        bottomPadding: 7
+        implicitHeight: Math.max(Design.Metrics.rowHeight, line.implicitHeight + Design.Metrics.space16)
+        padding: 0
+        // The hover fill and the focus ring are inside the lines, and a little wider than the text.
+        topInset: Design.Metrics.space6
+        bottomInset: Design.Metrics.space6
+        leftInset: -Design.Metrics.space8
+        rightInset: -Design.Metrics.space8
         Accessible.name: root.entry.label
         Accessible.description: (root.entry.bindings || []).map(parts => parts.join("+")).join(qsTr(" or ")) || (root.familyHeader ? qsTr("Expand to see bindings") : root.entry.external ? qsTr("Set in compositor") : qsTr("Unassigned"))
         Accessible.role: Accessible.Button
@@ -43,17 +45,20 @@ Column {
         }
         contentItem: RowLayout {
             id: line
-            spacing: 10
+            spacing: Design.Metrics.space10
             ShortcutText {
                 Layout.fillWidth: true
                 text: root.entry.label
-                font.weight: Design.Metrics.weightStrong
+                size: Design.Metrics.textBody
+                font.weight: Design.Metrics.weightBody
             }
-            ShellIcon {
+            // The row is quiet until the pointer or the keyboard is on it.
+            Design.Icon {
+                objectName: "shortcutChevron"
                 visible: root.familyHeader
-                Layout.preferredWidth: visible ? 12 : 0
-                Layout.preferredHeight: 12
-                source: root.expanded ? "go-down" : "go-next"
+                opacity: root.expanded || summary.hovered || summary.visualFocus ? 1 : 0
+                name: root.expanded ? "chevronDown" : "chevronRight"
+                size: Design.Metrics.iconSmall
                 color: Design.Theme.muted
             }
             ShortcutKeys {
@@ -78,8 +83,7 @@ Column {
     }
     Loader {
         objectName: "shortcutDetails:" + root.entry.id
-        width: root.width - 10
-        x: 5
+        width: root.width
         active: root.expanded && !root.familyHeader
         visible: active
         sourceComponent: Rectangle {

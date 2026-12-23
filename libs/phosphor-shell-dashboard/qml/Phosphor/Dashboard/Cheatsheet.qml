@@ -50,6 +50,7 @@ FocusScope {
     readonly property bool placementScope: ["tiling", "snapping", "scrolling"].includes(scope)
     readonly property bool unavailable: !catalogAvailable || catalogError.length > 0
     readonly property bool fullScreen: true
+    readonly property bool searching: filter.trim().length > 0
     readonly property int actionCount: reference.count
     readonly property var groups: reference.groups
     property real progress: 0
@@ -70,6 +71,8 @@ FocusScope {
         id: reference
         rows: root.catalog
         shellBindings: root.shellBindings || ({})
+        // A search looks in all the modes.
+        everywhere: root.searching
         scope: root.scope
         query: root.filter
         assignedOnly: root.assignedOnly
@@ -96,6 +99,7 @@ FocusScope {
     function selectScope(value): void {
         scopeChosen = true;
         scope = value;
+        filter = "";
         viewport.contentY = 0;
     }
     function toggleRow(id): void {
@@ -170,7 +174,7 @@ FocusScope {
             if (point.y < viewport.contentY)
                 viewport.contentY = Math.max(0, point.y - 8);
             else if (point.y + item.height > viewport.contentY + viewport.height)
-                viewport.contentY = Math.max(0, Math.min(viewport.contentHeight - viewport.height, point.y + item.height - viewport.height + 8));
+                viewport.contentY = Math.max(0, Math.min(viewport.contentHeight + viewport.bottomMargin - viewport.height, point.y + item.height - viewport.height + 8));
         }
     }
     Rectangle {
@@ -185,14 +189,19 @@ FocusScope {
         id: sheet
         objectName: "shortcutSheet"
         readonly property real radius: Appearance.radius
-        readonly property bool narrow: width < 650
-        readonly property bool shortScreen: height < 600
-        readonly property int sidebarWidth: width < 1050 ? 180 : 218
-        readonly property real inset: width < 1050 ? 20 : 28
-        width: Math.max(1, Math.min(1180, root.width - Math.min(68, root.width * .08)))
-        height: Math.max(1, Math.min(724, root.height - (root.height < 650 ? 76 : 128)))
-        x: (root.width - width) / 2
-        y: Math.min(root.height - height - 16, (root.height - height) / 2 + (root.height < 650 ? 0 : 22))
+        readonly property real scaling: Math.max(1, Appearance.textScale)
+        readonly property real pad: Design.Metrics.padCard
+        readonly property real sidebarWidth: 168 * scaling
+        readonly property real listWidth: 480 * scaling
+        // With no room for the two parts side by side, the modes are a row above the search field.
+        readonly property bool narrow: root.width - 2 * pad < sidebarWidth + listWidth + Design.Metrics.gapSection + 2 * pad
+        readonly property real maximumHeight: Math.max(1, Math.min(544 * scaling, root.height - 2 * pad))
+        readonly property real contentHeight: main.y + searchGround.height + main.spacing + viewport.contentHeight + pad
+        width: Math.max(1, Math.min(root.width - 2 * pad, narrow ? listWidth + 2 * pad : sidebarWidth + listWidth + Design.Metrics.gapSection + 2 * pad))
+        // The sheet is as high as its content. Its top stays, so that a search does not move the field.
+        height: Math.min(maximumHeight, Math.max(contentHeight, narrow ? 0 : sidebar.implicitHeight + 2 * pad))
+        x: Math.round((root.width - width) / 2)
+        y: Math.round((root.height - maximumHeight) / 2)
         ShellSurface {
             id: ground
             property bool shaderAnchor: true
@@ -209,136 +218,74 @@ FocusScope {
         MouseArea {
             anchors.fill: parent
         }
-        Rectangle {
-            x: 1
-            y: 1
-            width: sheet.narrow ? sheet.width - 2 : sheet.sidebarWidth
-            height: sheet.narrow ? 61 : sheet.height - 2
-            // One shape. A second one over it would make a darker band.
-            objectName: "shortcutSidebarGround"
-            color: Qt.alpha(Appearance.recess, .3)
-            topLeftRadius: sheet.radius - 1
-            topRightRadius: sheet.narrow ? sheet.radius - 1 : 0
-            bottomLeftRadius: sheet.narrow ? 0 : sheet.radius - 1
-        }
         ShortcutSidebar {
             id: sidebar
-            width: sheet.narrow ? sheet.width : sheet.sidebarWidth
-            height: sheet.narrow ? 62 : sheet.height
-            scope: root.scope
+            x: sheet.pad
+            y: sheet.pad
+            width: sheet.narrow ? sheet.width - 2 * x : sheet.sidebarWidth
+            height: sheet.narrow ? implicitHeight : sheet.height - 2 * y
+            scope: root.searching ? "" : root.scope
             currentMode: root.currentScope
             horizontal: sheet.narrow
+            assignedOnly: root.assignedOnly
             onChosen: scope => root.selectScope(scope)
+            onAssignedOnlyToggled: only => root.assignedOnly = only
         }
         ColumnLayout {
             id: main
-            x: sheet.narrow ? 0 : sheet.sidebarWidth + 1
-            y: sheet.narrow ? 63 : 0
-            width: sheet.width - x
-            height: sheet.height - y
-            spacing: 0
-            RowLayout {
+            x: sheet.narrow ? sheet.pad : sheet.pad + sheet.sidebarWidth + Design.Metrics.gapSection
+            y: sheet.narrow ? sheet.pad + sidebar.height + Design.Metrics.gapLoose : sheet.pad
+            width: sheet.width - x - sheet.pad
+            // The list ends at the line of the sheet.
+            height: sheet.height - y - Design.Metrics.lineWidth
+            spacing: Design.Metrics.gapLoose
+            Rectangle {
+                id: searchGround
+                objectName: "shortcutSearchGround"
                 Layout.fillWidth: true
-                Layout.leftMargin: sheet.inset
-                Layout.rightMargin: sheet.inset
-                Layout.topMargin: sheet.shortScreen ? 14 : sheet.inset
-                spacing: Design.Metrics.space8
-                Rectangle {
-                    objectName: "shortcutSearchGround"
-                    Layout.fillWidth: true
-                    implicitHeight: Math.max(Design.Metrics.fieldHeight, search.implicitHeight + 8)
-                    color: Design.Theme.field
-                    border.width: search.activeFocus ? 1.5 : 0
-                    border.color: Design.Theme.focus
-                    radius: Design.Metrics.radiusControl + 2
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 12
-                        anchors.rightMargin: 10
-                        spacing: 10
-                        Design.Icon {
-                            name: "search"
-                            color: search.activeFocus ? Design.Theme.text : Design.Theme.muted
-                        }
-                        Basic.TextField {
-                            id: search
-                            objectName: "shortcutSearch"
-                            Layout.fillWidth: true
-                            text: root.filter
-                            onTextEdited: {
-                                root.filter = text;
-                                viewport.contentY = 0;
-                            }
-                            placeholderText: qsTr("Search")
-                            placeholderTextColor: Design.Theme.muted
-                            color: Design.Theme.text
-                            font.family: Design.Metrics.fontUi
-                            font.pixelSize: Design.Metrics.textRow * Appearance.textScale
-                            background: null
-                            selectByMouse: true
-                            Accessible.name: qsTr("Search shortcuts")
-                            Keys.onEscapePressed: root.handleEscape()
-                        }
-                        Design.IconButton {
-                            visible: root.filter.length > 0
-                            objectName: "shortcutClearSearch"
-                            iconName: "close"
-                            text: qsTr("Clear shortcut search")
-                            onClicked: {
-                                root.filter = "";
-                                root.focusSearch();
-                            }
-                        }
+                implicitHeight: Math.max(Design.Metrics.fieldHeight, search.implicitHeight + 8)
+                color: Design.Theme.field
+                border.width: search.activeFocus ? 1.5 : 0
+                border.color: Design.Theme.focus
+                radius: Design.Metrics.radiusControl + 2
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: Design.Metrics.space12
+                    anchors.rightMargin: Design.Metrics.space6
+                    spacing: Design.Metrics.iconGap
+                    Design.Icon {
+                        name: "search"
+                        color: search.activeFocus ? Design.Theme.text : Design.Theme.muted
                     }
-                }
-                Design.IconButton {
-                    objectName: "shortcutClose"
-                    iconName: "close"
-                    text: qsTr("Close shortcut reference")
-                    onClicked: root.closeRequested()
-                }
-            }
-            Item {
-                Layout.fillWidth: true
-                implicitHeight: assigned.implicitHeight
-                Layout.leftMargin: sheet.inset
-                Layout.rightMargin: sheet.inset
-                Layout.topMargin: Design.Metrics.space8
-                Layout.bottomMargin: Design.Metrics.space8
-                Basic.CheckBox {
-                    id: assigned
-                    anchors.right: parent.right
-                    objectName: "shortcutAssignedOnly"
-                    text: qsTr("Assigned only")
-                    checked: root.assignedOnly
-                    onToggled: root.assignedOnly = checked
-                    spacing: Design.Metrics.space8
-                    implicitHeight: Math.max(30, contentItem.implicitHeight + 8)
-                    indicator: Rectangle {
-                        x: assigned.leftPadding
-                        y: (assigned.height - height) / 2
-                        implicitWidth: 18 * Appearance.textScale
-                        implicitHeight: implicitWidth
-                        radius: 4
-                        color: assigned.checked ? Design.Theme.accent : Design.Theme.field
-                        FocusRing {
-                            controlRadius: parent.radius
-                            control: assigned
+                    Basic.TextField {
+                        id: search
+                        objectName: "shortcutSearch"
+                        Layout.fillWidth: true
+                        leftPadding: 0
+                        text: root.filter
+                        onTextEdited: {
+                            root.filter = text;
+                            viewport.contentY = 0;
                         }
-                        Design.Icon {
-                            anchors.centerIn: parent
-                            name: "check"
-                            size: Design.Metrics.iconSmall * Appearance.textScale
-                            color: Design.Theme.ink
-                            visible: assigned.checked
-                        }
+                        placeholderText: qsTr("Search")
+                        placeholderTextColor: Design.Theme.muted
+                        color: Design.Theme.text
+                        font.family: Design.Metrics.fontUi
+                        font.pixelSize: Design.Metrics.textRow * Appearance.textScale
+                        background: null
+                        selectByMouse: true
+                        Accessible.name: qsTr("Search shortcuts")
+                        Keys.onEscapePressed: root.handleEscape()
                     }
-                    contentItem: ShortcutText {
-                        leftPadding: assigned.indicator.width + assigned.spacing
-                        objectName: "shortcutAssignedText"
-                        text: assigned.text
-                        muted: true
-                        verticalAlignment: Text.AlignVCenter
+                    Design.IconButton {
+                        visible: root.filter.length > 0
+                        objectName: "shortcutClearSearch"
+                        iconName: "close"
+                        text: qsTr("Clear shortcut search")
+                        onClicked: {
+                            root.filter = "";
+                            root.focusSearch();
+                        }
                     }
                 }
             }
@@ -347,33 +294,32 @@ FocusScope {
                 objectName: "shortcutViewport"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.leftMargin: sheet.inset
-                Layout.rightMargin: sheet.inset
                 contentWidth: width
-                contentHeight: content.implicitHeight + sheet.inset
+                contentHeight: content.implicitHeight
+                // The list goes to the edge of the sheet, with the same space below its last row.
+                bottomMargin: sheet.pad - Design.Metrics.lineWidth
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 Basic.ScrollBar.vertical: Basic.ScrollBar {
+                    parent: sheet
+                    x: sheet.width - (sheet.pad + width) / 2
+                    y: main.y + viewport.y
+                    height: viewport.height - sheet.pad
                     width: 5
                 }
                 Column {
                     id: content
                     width: viewport.width
-                    spacing: 23
-                    GridLayout {
-                        id: grid
+                    Column {
+                        id: groupList
                         width: parent.width
+                        spacing: Design.Metrics.gapLoose
                         visible: !root.unavailable && !root.catalogLoading && reference.count > 0
-                        columns: sheet.width < 1050 ? 1 : 2
-                        columnSpacing: 26
-                        rowSpacing: 22
                         Repeater {
-                            model: grid.visible ? reference.groups : []
+                            model: groupList.visible ? reference.groups : []
                             delegate: ShortcutGroup {
                                 required property var modelData
-                                Layout.fillWidth: true
-                                Layout.preferredWidth: (grid.width - (grid.columns - 1) * grid.columnSpacing) / grid.columns
-                                Layout.alignment: Qt.AlignTop
+                                width: groupList.width
                                 group: modelData
                                 expandedRows: root.expandedRows
                                 onExpansionToggled: id => root.toggleRow(id)
@@ -438,13 +384,6 @@ FocusScope {
                                     root.assignedOnly = false;
                                 root.focusSearch();
                             }
-                        }
-                        ShellButton {
-                            visible: !root.unavailable && !root.catalogLoading && root.filter.length && root.scope !== "all"
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: qsTr("Search all shortcuts")
-                            flat: true
-                            onClicked: root.selectScope("all")
                         }
                     }
                 }
