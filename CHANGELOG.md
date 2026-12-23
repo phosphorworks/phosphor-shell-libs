@@ -248,7 +248,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-theme: `lockLayout` is `centered` by default.
 - phosphor-shell-lock, phosphor-shell-polkit: the lock screen and the authentication dialog show the short code of the
   keyboard layout, such as US. The dialog shows it only when the user has more than one layout.
+- phosphor-shell-dashboard: `Cheatsheet` has the size and the one column of Phosphor.Design, and it is as high as its
+  content. The search looks in all the modes, and a mode ends the search. "Assigned only" is below the modes. The close
+  button is gone, because Escape and a press beside the sheet close it.
 - phosphor-shell-dashboard: the search field of `Cheatsheet` has the focus color, and each mode has its own icon.
+- phosphor-shell-notifications: the cards of an open stack are closer together than two stacks, and a picture does not
+  make a card higher.
+- phosphor-shell-power: with the new property `PowerMenu.keyboard` set to false, no row is lit when a pointer opens the
+  menu. The first arrow key, Enter or Space then shows the selected row and runs nothing.
+- phosphor-shell-power: a held Space is one press, so it no longer arms and runs an action such as Restart. Tab moves the
+  selection, and a menu that loses the keyboard does not keep an armed row.
+- `phosphor-authentication-preview` has the option `--appearance`, which shows the dialog with the colors of an
+  appearance file.
 - **Breaking:** phosphor-shell-lock: `LockScreen.spectrum` is gone, because the lock screen has no visualizer.
 - **Breaking:** phosphor-shell-dashboard: `Cheatsheet.workspaceName` is gone, because the card that showed it is gone.
 - phosphor-shell-bar: `MediaPanel` has one row for each player, the position and the visualizer, with the parts of
