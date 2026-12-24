@@ -140,7 +140,6 @@ private:
         QString displayName;
         QString iconName;
         int count = 0;
-        bool isActionExcluded = false;
         bool pendingRemoval = false;
     };
 

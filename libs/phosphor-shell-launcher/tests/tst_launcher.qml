@@ -268,8 +268,7 @@ TestCase {
         compare(pills.current, null, "a filter with no pill marks none");
     }
 
-    // A provider pill has a background of its own, and keeps the focus ring
-    // of a ShellButton: Tab shows it outside the pill, a click does not.
+    // Tab shows the focus ring outside the pill. A click shows none.
     function test_aProviderPillShowsKeyboardFocus() {
         const t = makeLauncher();
         const pill = findChild(t.launcher, "providerPills").children[1];
@@ -365,6 +364,19 @@ TestCase {
         keyClick(Qt.Key_Tab);
         compare(t.results.providerFilter, "apps");
         compare(t.launcher.stageHome, false);
+    }
+
+    // The filters of the design. The user finds an action by its name.
+    function test_the_filters_are_the_ones_of_the_design() {
+        const t = makeLauncher();
+        t.launcher.catalog = createTemporaryObject(fakeCatalog, testCase);
+        const pills = findChild(t.launcher, "providerPills");
+        const names = () => Array.from(pills.children).filter(pill => pill.text !== undefined && pill.visible).map(pill => pill.text);
+        tryVerify(() => names().join() === "All,Apps,Windows", 5000, "the filters are " + names());
+        for (const filter of ["apps", "windows", ""]) {
+            t.launcher.cycleFilter(1);
+            compare(t.results.providerFilter, filter);
+        }
     }
 
     function test_the_home_page_does_not_lay_out_twice() {

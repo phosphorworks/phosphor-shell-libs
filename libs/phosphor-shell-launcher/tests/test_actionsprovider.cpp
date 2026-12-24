@@ -33,15 +33,10 @@ class TestActionsProvider : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
-    void theActionsFilterListsAllActionsBeforeTheUserTypes()
+    void noActionShowsBeforeTheUserTypes()
     {
         LauncherModel model;
         model.addProvider(new ActionsProvider(actions(), &model));
-        QCOMPARE(model.rowCount(), 0);
-        model.setProviderFilter(QStringLiteral("actions"));
-        QCOMPARE(titles(model),
-                 (QStringList{QStringLiteral("Lock the screen"), QStringLiteral("Show the power menu")}));
-        model.setProviderFilter(QString());
         QCOMPARE(model.rowCount(), 0);
     }
 

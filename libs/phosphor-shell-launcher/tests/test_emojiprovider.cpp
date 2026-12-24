@@ -494,10 +494,6 @@ void EmojiProviderTest::launcherModelIntegration()
     QCOMPARE(model.data(model.index(1), LauncherModel::TitleRole).toString(), QStringLiteral("Fire"));
     QCOMPARE(model.data(model.index(1), LauncherModel::SubtitleRole).toString(), QStringLiteral(":fire:"));
     QCOMPARE(model.data(model.index(1), LauncherModel::IconNameRole).toString(), QStringLiteral("🔥"));
-
-    // "actions" filter excludes emoji.
-    model.setProviderFilter(QStringLiteral("actions"));
-    QCOMPARE(model.rowCount(), 0);
 }
 
 QTEST_GUILESS_MAIN(EmojiProviderTest)
