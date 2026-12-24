@@ -69,8 +69,8 @@ T.AbstractButton {
     background: Rectangle {
         id: plate
         radius: root.corner + Design.Metrics.space4
-        color: root.isCurrent ? Design.Theme.selected : root.hovered ? Design.Theme.hover : "transparent"
-        border.width: root.hovered || root.down ? Design.Metrics.focusWidth : 0
+        color: root.isCurrent ? Design.Theme.selected : root.enabled && root.hovered ? Design.Theme.hover : "transparent"
+        border.width: (root.enabled && root.hovered) || root.down ? Design.Metrics.focusWidth : 0
         border.color: Design.Theme.accent
         Item {
             id: focusState

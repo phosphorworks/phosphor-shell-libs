@@ -214,7 +214,6 @@ Item {
             iconName: "chevronUp"
             text: qsTr("Move %1 earlier").arg(root.title)
             enabled: !root.first
-            opacity: enabled ? 1 : Design.Theme.disabled
             onClicked: root.stepped(-1, watch.reason)
         }
         Design.IconButton {
@@ -224,7 +223,6 @@ Item {
             iconName: "chevronDown"
             text: qsTr("Move %1 later").arg(root.title)
             enabled: !root.last
-            opacity: enabled ? 1 : Design.Theme.disabled
             onClicked: root.stepped(1, watch.reason)
         }
     }

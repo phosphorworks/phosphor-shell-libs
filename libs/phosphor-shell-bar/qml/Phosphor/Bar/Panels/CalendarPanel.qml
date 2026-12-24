@@ -194,7 +194,7 @@ FocusScope {
                                 height: width
                                 // Today is a round mark, and another selected day is a square one.
                                 radius: day.isToday ? height / 2 : Design.Metrics.radiusControl
-                                color: day.isToday ? Design.Theme.accent : day.selected ? Design.Theme.selected : day.hovered ? Design.Theme.hover : "transparent"
+                                color: day.isToday ? Design.Theme.accent : day.selected ? Design.Theme.selected : day.enabled && day.hovered ? Design.Theme.hover : "transparent"
                             }
                             FocusRing {
                                 parent: dayMark

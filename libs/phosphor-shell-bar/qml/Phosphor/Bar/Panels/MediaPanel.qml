@@ -299,7 +299,6 @@ Item {
                 iconName: "previous"
                 text: qsTr("Previous")
                 enabled: root._controllable && root.player.canGoPrevious
-                opacity: enabled ? 1 : Design.Theme.disabled
                 onClicked: {
                     root._keepPlayer();
                     root.player.previous();
@@ -361,7 +360,6 @@ Item {
                 iconName: "next"
                 text: qsTr("Next")
                 enabled: root._controllable && root.player.canGoNext
-                opacity: enabled ? 1 : Design.Theme.disabled
                 onClicked: {
                     root._keepPlayer();
                     root.player.next();

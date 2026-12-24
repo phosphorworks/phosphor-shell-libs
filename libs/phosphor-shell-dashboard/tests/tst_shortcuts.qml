@@ -262,6 +262,15 @@ Item {
             tryCompare(sheet, "assignedOnly", true);
         }
 
+        // The sheet fades. Its controls are not dim for the first frame.
+        function test_aSheetThatClosesKeepsItsControls() {
+            const sheet = scene();
+            const clear = child(sheet, "shortcutClearSearch");
+            sheet.open = false;
+            compare(clear.enabled, false);
+            compare(clear.opacity, 1);
+        }
+
         function test_searchEditingClearAndEscape() {
             const sheet = scene();
             closeSpy.target = sheet;

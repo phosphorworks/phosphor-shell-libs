@@ -288,6 +288,16 @@ TestCase {
         findChild(item, "statsMetric_gpu").clicked();
         compare(Array.from(Appearance.settings.statsMetrics), ["cpu", "memory"]);
         verify(network.enabled);
+        // The last reading stays. It is disabled, but it is the choice that applies, so it is not dim.
+        findChild(item, "statsMetric_cpu").clicked();
+        const last = findChild(item, "statsMetric_memory");
+        verify(!last.enabled);
+        compare(last.opacity * last.control.parent.opacity * last.control.opacity, 1);
+        findChild(item, "statsMetric_cpu").clicked();
+        compare(Array.from(Appearance.settings.statsMetrics), ["memory", "cpu"]);
+        findChild(item, "statsMetric_memory").clicked();
+        findChild(item, "statsMetric_memory").clicked();
+        compare(Array.from(Appearance.settings.statsMetrics), ["cpu", "memory"]);
         network.clicked();
         compare(Array.from(Appearance.settings.statsMetrics), ["cpu", "memory", "network"]);
         const style = findChild(item, "statsStyle");

@@ -33,7 +33,7 @@ Row {
         anchors.verticalCenter: parent.verticalCenter
         iconName: "link"
         text: qsTr("The same picture on each screen")
-        color: root.linked ? Design.Theme.accent : hovered ? Design.Theme.text : Design.Theme.muted
+        color: root.linked ? Design.Theme.accent : enabled && hovered ? Design.Theme.text : Design.Theme.muted
         Accessible.checkable: true
         Accessible.checked: root.linked
         LookTip {}
@@ -70,7 +70,7 @@ Row {
                 onClicked: root.picked(modelData.value)
                 background: Rectangle {
                     radius: Design.Metrics.radiusControl
-                    color: target.isCurrent ? Design.Theme.selected : target.hovered ? Design.Theme.hover : "transparent"
+                    color: target.isCurrent ? Design.Theme.selected : target.enabled && target.hovered ? Design.Theme.hover : "transparent"
                     Design.FocusRing {
                         target: target
                         around: parent.radius

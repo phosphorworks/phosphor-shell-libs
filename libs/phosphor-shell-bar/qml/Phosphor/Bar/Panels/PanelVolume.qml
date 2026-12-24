@@ -64,7 +64,7 @@ Item {
                 anchors.margins: Design.Metrics.space4
                 radius: Design.Metrics.radiusControl - 2
                 color: Design.Theme.ink
-                opacity: mute.down ? 0.24 : mute.hovered ? 0.14 : 0
+                opacity: mute.down ? 0.24 : mute.enabled && mute.hovered ? 0.14 : 0
             }
             Rectangle {
                 // The ring of the design is outside its control. This control

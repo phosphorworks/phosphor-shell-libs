@@ -51,7 +51,7 @@ FocusScope {
                 }
                 background: Rectangle {
                     radius: Design.Metrics.radiusControl
-                    color: row.isCurrent ? Design.Theme.selected : row.hovered ? Design.Theme.hover : "transparent"
+                    color: row.isCurrent ? Design.Theme.selected : row.enabled && row.hovered ? Design.Theme.hover : "transparent"
                     Behavior on color {
                         Design.Tint {}
                     }

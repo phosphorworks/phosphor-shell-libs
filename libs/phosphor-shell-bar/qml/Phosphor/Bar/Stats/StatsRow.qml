@@ -108,7 +108,7 @@ Column {
 
         background: Rectangle {
             radius: Design.Metrics.radiusControl + 2
-            color: root.open ? Design.Theme.selected : button.hovered ? Design.Theme.hover : "transparent"
+            color: root.open ? Design.Theme.selected : button.enabled && button.hovered ? Design.Theme.hover : "transparent"
 
             Behavior on color {
                 Design.Tint {}

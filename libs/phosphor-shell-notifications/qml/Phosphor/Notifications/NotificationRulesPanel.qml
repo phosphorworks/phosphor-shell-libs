@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Templates as T
 import Phosphor.Design as Design
+import Phosphor.Style as Style
 
 // Per-app notification rules editor. Opens as a sub-view inside
 // NotificationCenter, or embeds in a settings page with `canGoBack: false`.
@@ -526,7 +527,7 @@ FocusScope {
                                             anchors.verticalCenter: parent.verticalCenter
                                             name: "chevronRight"
                                             size: Design.Metrics.iconSmall
-                                            color: rowButton.hovered ? Design.Theme.text : Design.Theme.muted
+                                            color: rowButton.enabled && rowButton.hovered ? Design.Theme.text : Design.Theme.muted
                                             rotation: card.open ? 90 : 0
 
                                             Behavior on rotation {
@@ -539,7 +540,7 @@ FocusScope {
                                         anchors.fill: parent
                                         anchors.margins: -Design.Metrics.space4
                                         radius: Design.Metrics.radiusControl
-                                        color: rowButton.hovered ? Design.Theme.hover : "transparent"
+                                        color: rowButton.enabled && rowButton.hovered ? Design.Theme.hover : "transparent"
 
                                         Behavior on color {
                                             Design.Tint {}
@@ -552,16 +553,13 @@ FocusScope {
                                     }
                                 }
 
-                                T.Switch {
+                                Style.Switch {
                                     id: popupSwitch
 
                                     objectName: "rulePopupSwitch"
                                     anchors.right: parent.right
                                     anchors.rightMargin: Design.Metrics.iconSmall + Design.Metrics.space8
                                     anchors.verticalCenter: parent.verticalCenter
-                                    implicitWidth: 44
-                                    implicitHeight: 26
-                                    padding: 0
                                     hoverEnabled: true
                                     onToggled: root._setRule(card.ruleKey, !checked, card.timeoutMs)
 
@@ -572,42 +570,6 @@ FocusScope {
                                         property: "checked"
                                         value: !card.suppressed
                                         restoreMode: Binding.RestoreNone
-                                    }
-
-                                    indicator: Rectangle {
-                                        implicitWidth: 44
-                                        implicitHeight: 26
-                                        radius: 13
-                                        opacity: popupSwitch.enabled ? 1 : Design.Theme.disabled
-                                        color: popupSwitch.checked ? Design.Theme.accent : Design.Theme.track
-
-                                        Behavior on color {
-                                            Design.Tint {}
-                                        }
-
-                                        Rectangle {
-                                            x: 3 + (popupSwitch.checked ? 18 - (popupSwitch.down ? 7 : 0) : 0)
-                                            y: 3
-                                            width: popupSwitch.down ? 27 : 20
-                                            height: 20
-                                            radius: 10
-                                            color: popupSwitch.checked ? Design.Theme.ink : Design.Theme.muted
-
-                                            Behavior on x {
-                                                Design.SnapSpring {}
-                                            }
-                                            Behavior on width {
-                                                Design.SnapSpring {}
-                                            }
-                                            Behavior on color {
-                                                Design.Tint {}
-                                            }
-                                        }
-
-                                        Design.FocusRing {
-                                            target: popupSwitch
-                                            around: 13
-                                        }
                                     }
                                 }
                             }
@@ -988,13 +950,13 @@ FocusScope {
                                     anchors.verticalCenter: parent.verticalCenter
                                     name: "plus"
                                     size: Design.Metrics.iconSmall
-                                    color: candidateRow.hovered ? Design.Theme.text : Design.Theme.muted
+                                    color: candidateRow.enabled && candidateRow.hovered ? Design.Theme.text : Design.Theme.muted
                                 }
                             }
 
                             background: Rectangle {
                                 radius: Design.Metrics.radiusControl
-                                color: candidateRow.hovered ? Design.Theme.hover : "transparent"
+                                color: candidateRow.enabled && candidateRow.hovered ? Design.Theme.hover : "transparent"
 
                                 Behavior on color {
                                     Design.Tint {}

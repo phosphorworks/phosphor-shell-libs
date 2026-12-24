@@ -23,6 +23,7 @@ Item {
     signal accepted
     signal edited
     implicitHeight: Math.max(Design.Metrics.fieldHeight, field.implicitHeight + 6)
+    opacity: Design.Theme.disabledOpacity(root)
     function clear(): void {
         field.clear();
         revealed = false;
@@ -34,7 +35,6 @@ Item {
         anchors.fill: parent
         radius: Design.Metrics.radiusControl + 2
         color: Design.Theme.field
-        opacity: root.enabled ? 1 : Design.Theme.disabled
         border.width: field.activeFocus || root.invalid ? Design.Metrics.focusWidth : 0
         border.color: root.edgeColor
     }

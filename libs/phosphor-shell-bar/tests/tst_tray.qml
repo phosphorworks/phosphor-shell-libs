@@ -604,6 +604,12 @@ Item {
             const panel = panelFor("obs");
             const quit = control(panel, "trayMenuItem-99");
             compare(quit.enabled, false);
+            // Qt gives a hover to a disabled row also. The row does not show it.
+            quit.hoverEnabled = true;
+            mouseMove(quit, quit.width / 2, quit.height / 2);
+            tryCompare(quit, "hovered", true);
+            wait(300);
+            compare(quit.background.color.a, 0);
             mouseClick(quit);
             tryCompare(quit, "enabled", false, busTimeout);
             compare(recorded("action", "obs", "quit").length, 0);

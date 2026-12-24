@@ -39,6 +39,7 @@ FocusScope {
         id: row
 
         width: root.width
+        opacity: 1 // The panel row is dim as a whole, and an owner can keep it at full opacity.
         onClicked: root.clicked()
     }
 

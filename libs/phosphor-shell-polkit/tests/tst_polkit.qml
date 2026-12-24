@@ -15,6 +15,12 @@ Item {
     property var savedSettings: ({})
 
     Component {
+        id: fieldComponent
+        PolkitPasswordField {
+            width: 300
+        }
+    }
+    Component {
         id: syncComponent
         ThemeSync {}
     }
@@ -313,6 +319,15 @@ Item {
             compare(s.agent.cancels, 1);
             compare(s.item.password, "");
         }
+        // The whole field becomes dim, and the button in it does not become dim again.
+        function test_aDisabledFieldIsDimOnce() {
+            const field = createTemporaryObject(fieldComponent, root);
+            compare(field.opacity, 1);
+            field.enabled = false;
+            compare(field.opacity, Design.Theme.disabled);
+            compare(field.revealButton.opacity, 1);
+        }
+
         function test_unavailableRequestWithoutRetryCannotSubmit() {
             const s = scene();
             s.agent.phase = "unavailable";

@@ -50,7 +50,7 @@ BarWidget {
                 Accessible.description: TrayModel.status(modelData)
                 background: Rectangle {
                     radius: Design.Metrics.radiusControl
-                    color: appButton.hovered ? Design.Theme.hover : "transparent"
+                    color: appButton.enabled && appButton.hovered ? Design.Theme.hover : "transparent"
                     FocusRing {
                         control: appButton
                         controlRadius: parent.radius

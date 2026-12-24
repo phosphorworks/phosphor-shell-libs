@@ -38,6 +38,9 @@ endif()
 if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
     find_package(PhosphorDesign CONFIG QUIET)
 endif()
+if(NOT TARGET PhosphorStyle::PhosphorStyleQml)
+    find_package(PhosphorStyle CONFIG QUIET)
+endif()
 qt_policy(SET QTP0001 NEW)
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -83,6 +86,7 @@ qt_add_qml_module(PhosphorShellNotificationsQml
     ${_phosphor_notifications_import_paths}
     DEPENDENCIES
         Phosphor.Design
+        Phosphor.Style
         Phosphor.Theme
         Phosphor.Widgets
         QtQuick.Shapes
@@ -133,6 +137,12 @@ endif()
 if(TARGET PhosphorDesignQmlplugin)
     target_link_libraries(PhosphorShellNotificationsQml PUBLIC PhosphorDesignQmlplugin)
 endif()
+if(TARGET PhosphorStyle::PhosphorStyleQml)
+    target_link_libraries(PhosphorShellNotificationsQml PUBLIC PhosphorStyle::PhosphorStyleQml)
+endif()
+if(TARGET PhosphorStyleQmlplugin)
+    target_link_libraries(PhosphorShellNotificationsQml PUBLIC PhosphorStyleQmlplugin)
+endif()
 # ═══════════════════════════════════════════════════════════════════════════════
 # Install
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -151,7 +161,7 @@ phosphor_shell_libs_install_qml_package(PhosphorShellNotificationsQml
     PACKAGE PhosphorShellNotifications
     VERSION ${PHOSPHORSHELLNOTIFICATIONS_VERSION}
     QT_COMPONENTS Core Gui Qml Quick QuickShapes QuickControls2
-    PACKAGES PhosphorDesign PhosphorTheme PhosphorShellWidgets
+    PACKAGES PhosphorDesign PhosphorStyle PhosphorTheme PhosphorShellWidgets
 )
 
 # ═══════════════════════════════════════════════════════════════════════════════

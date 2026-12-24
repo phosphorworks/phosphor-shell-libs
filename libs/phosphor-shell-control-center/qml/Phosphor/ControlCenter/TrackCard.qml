@@ -53,7 +53,6 @@ Rectangle {
             iconName: root.player?.isPlaying ? "pause" : "play"
             text: root.player?.isPlaying ? qsTr("Pause") : qsTr("Play")
             enabled: root.player !== null && root.player.canControl && (root.player.isPlaying ? root.player.canPause : root.player.canPlay)
-            opacity: enabled ? 1 : Design.Theme.disabled
             onClicked: root.player.togglePlaying()
         }
         Design.IconButton {
@@ -61,7 +60,6 @@ Rectangle {
             iconName: "next"
             text: qsTr("Next track")
             enabled: root.player !== null && root.player.canControl && root.player.canGoNext
-            opacity: enabled ? 1 : Design.Theme.disabled
             onClicked: root.player.next()
         }
     }
