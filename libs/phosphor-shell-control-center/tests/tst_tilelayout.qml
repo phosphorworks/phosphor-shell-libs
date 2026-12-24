@@ -459,6 +459,27 @@ TestCase {
         fuzzyCompare(moves[1], dragged, 0.001);
     }
 
+    // The actions of a screen reader give one step each, as the keys do. The
+    // brightness tile and the audio tile use this slider.
+    function test_aScreenReaderStepsOnce() {
+        const tile = createTemporaryObject(sliderComp, testCase, {
+            width: 220,
+            height: 100,
+            value: 50
+        });
+        const moves = [];
+        tile.moved.connect(value => moves.push(value));
+        const slider = findChild(tile, "sliderTileSlider");
+        verify(screenReader.increase(slider));
+        compare(moves, [55]);
+        tile.value = 55;
+        verify(screenReader.decrease(slider));
+        compare(moves, [55, 50]);
+        tile.available = false;
+        verify(screenReader.increase(slider));
+        compare(moves, [55, 50]);
+    }
+
     // A host that echoes late: each step adds to the last value that the
     // tile sent, so the level does not stall.
     function test_theStepsAddUpWhileTheHostIsLate() {

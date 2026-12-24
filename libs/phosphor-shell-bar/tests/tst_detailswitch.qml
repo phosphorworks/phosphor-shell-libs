@@ -79,6 +79,19 @@ TestCase {
         }
     }
 
+    function test_aScreenReaderChangesTheVolume() {
+        const volume = createTemporaryObject(volumeComponent, testCase);
+        const slider = findChild(volume, "detailVolumeSlider");
+        verify(screenReader.increase(slider));
+        fuzzyCompare(volume.node.volumeLevel, 0.53, 0.001);
+        verify(screenReader.decrease(slider));
+        verify(screenReader.decrease(slider));
+        fuzzyCompare(volume.node.volumeLevel, 0.51, 0.001);
+        // The slider still follows the node.
+        volume.node.volumeLevel = 0.2;
+        fuzzyCompare(slider.value, 0.2, 0.001);
+    }
+
     // The slider and the mute button drive the node, and each has a ring.
     function test_theVolumeHasARingAndDrivesTheNode() {
         const volume = createTemporaryObject(volumeComponent, testCase);

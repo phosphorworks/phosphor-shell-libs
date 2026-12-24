@@ -285,6 +285,14 @@ TestCase {
         compare(slider.Accessible.description, "4400 K");
     }
 
+    function test_a_screen_reader_changes_the_temperature() {
+        const item = panel(nightLightComponent);
+        const slider = findChild(item, "nightLightTemperature");
+        verify(screenReader.increase(slider));
+        compare(mockController.lastAction, "temperature");
+        compare(mockController.lastArguments, [4400]);
+    }
+
     function test_the_power_page_shows_the_battery() {
         const item = panel(powerComponent);
         const line = findChild(item, "powerBattery");

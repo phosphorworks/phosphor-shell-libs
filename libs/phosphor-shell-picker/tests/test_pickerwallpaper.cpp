@@ -12,6 +12,7 @@
 #include <PhosphorShellPicker/ThemePresets.h>
 #include <PhosphorPaths/SuiteDirectories.h>
 
+#include <QAccessible>
 #include <QDir>
 #include <QGuiApplication>
 #include <QHash>
@@ -784,6 +785,14 @@ private Q_SLOTS:
         slider->forceActiveFocus(Qt::TabFocusReason);
         QTest::keyClick(&window, Qt::Key_Right);
         QCOMPARE(store->values().value(QStringLiteral("radius")).toInt(), 13);
+        QVERIFY(store->setValue(QStringLiteral("radius"), 20));
+        QCOMPARE(slider->property("value").toInt(), 20);
+
+        // The action of a screen reader is one step, as a key.
+        QAccessibleInterface* face = QAccessible::queryAccessibleInterface(slider);
+        QVERIFY(face && face->actionInterface());
+        face->actionInterface()->doAction(QAccessibleActionInterface::increaseAction());
+        QCOMPARE(store->values().value(QStringLiteral("radius")).toInt(), 21);
         QVERIFY(store->setValue(QStringLiteral("radius"), 20));
         QCOMPARE(slider->property("value").toInt(), 20);
     }
