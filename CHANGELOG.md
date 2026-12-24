@@ -467,6 +467,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-bar: the position slider of `MediaPanel` tells a screen reader the correct time when the panel opens. It
+  gives no "Binding loop" warning any more.
 - phosphor-shell-dashboard: a shortcut with no placement mode, or with an unknown one, is in the section "General" of
   `Cheatsheet`. Before, only "All shortcuts" and the search could show it.
 - phosphor-shell-lock: with two monitors, each `LockSurface` covers the monitor of its `screen`. A `LockSurface` that QML

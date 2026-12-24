@@ -204,6 +204,7 @@ Item {
             // value of the user until then.
             property real _asked: -1
             readonly property real _at: root.player ? root.player.position : 0
+            readonly property real _length: root.player ? Math.max(1, root.player.length) : 1
 
             function _send(): void {
                 root._keepPlayer();
@@ -218,7 +219,7 @@ Item {
             visible: root.player !== null && root.player.length > 0
             enabled: root._controllable && root.player.canSeek
             from: 0
-            to: root.player ? Math.max(1, root.player.length) : 1
+            to: _length
             stepSize: 5
             snapMode: T.Slider.NoSnap
             onMoved: if (!pressed)
@@ -232,7 +233,8 @@ Item {
                 _asked = -1
 
             Accessible.name: qsTr("Position")
-            Accessible.description: qsTr("%1 of %2").arg(root._time(value)).arg(root._time(to))
+            // Not from `to`: its new value changes `value`, and the text would then change while it is read.
+            Accessible.description: qsTr("%1 of %2").arg(root._time(value)).arg(root._time(_length))
 
             Binding {
                 target: seek

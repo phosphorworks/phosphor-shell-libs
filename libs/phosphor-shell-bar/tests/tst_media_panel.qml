@@ -75,6 +75,10 @@ TestCase {
         return item;
     }
 
+    function init() {
+        failOnWarning(/Binding loop detected/);
+    }
+
     function test_transport_calls_the_player() {
         const one = player();
         const item = panel([one]);
@@ -192,9 +196,11 @@ TestCase {
         const item = panel([one, two]);
         const slider = findChild(item, "mediaPosition");
         compare(slider.value, 30);
+        compare(slider.Accessible.description, "0:30 of 2:00");
         item.selectedPlayer = two;
         compare(slider.to, 300);
         compare(slider.value, 200);
+        compare(slider.Accessible.description, "3:20 of 5:00");
     }
 
     function test_no_player_shows_the_dim_icon() {
