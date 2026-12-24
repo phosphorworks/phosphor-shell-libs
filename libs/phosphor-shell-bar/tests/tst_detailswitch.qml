@@ -5,6 +5,7 @@
 import QtQuick
 import QtTest
 import Phosphor.Bar
+import Phosphor.Design as Design
 import "../../../tests/qml/FocusChecks.js" as FocusChecks
 
 TestCase {
@@ -21,6 +22,17 @@ TestCase {
             x: 40
             y: 40
             on: true
+        }
+    }
+
+    Component {
+        id: partComponent
+        Item {
+            enabled: false
+            opacity: Design.Theme.disabled
+            DetailSwitch {
+                objectName: "inner"
+            }
         }
     }
 
@@ -121,6 +133,35 @@ TestCase {
             mouseClick(volume, point.x, point.y);
             compare(volume.node.muted, !muted, "mirrored: " + mirrored);
         }
+    }
+
+    // As the Switch of Phosphor.Style: the hover color covers the track.
+    function test_theTrackShowsThePointer() {
+        const control = createTemporaryObject(switchComponent, testCase, {
+            // The offscreen platform has no hover effects of its own.
+            hoverEnabled: true
+        });
+        const cover = findChild(control, "detailSwitchHover");
+        mouseMove(testCase, 1, 1);
+        tryVerify(() => Qt.colorEqual(cover.color, "transparent"));
+        mouseMove(control, control.width / 2, control.height / 2);
+        tryVerify(() => Qt.colorEqual(cover.color, Design.Theme.hover));
+        mouseMove(testCase, 1, 1);
+        tryVerify(() => Qt.colorEqual(cover.color, "transparent"));
+    }
+
+    // In a part that is dim already, the switch does not become dim a second time.
+    function test_aDisabledSwitchIsDimOnce() {
+        const control = createTemporaryObject(switchComponent, testCase);
+        control.enabled = false;
+        compare(control.opacity, Design.Theme.disabled);
+        control.enabled = true;
+        compare(control.opacity, 1);
+        const part = createTemporaryObject(partComponent, testCase);
+        const inner = findChild(part, "inner");
+        compare(inner.opacity, 1);
+        part.opacity = 1;
+        compare(inner.opacity, Design.Theme.disabled);
     }
 
     function test_focusIsARingOutsideTheSwitch() {

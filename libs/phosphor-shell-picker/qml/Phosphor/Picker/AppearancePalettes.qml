@@ -119,7 +119,7 @@ Column {
                 }
                 background: Rectangle {
                     radius: Design.Metrics.radiusCard
-                    color: tile.chosen ? Design.Theme.selected : tile.hovered ? Design.Theme.hover : Design.Theme.card
+                    color: tile.chosen ? Design.Theme.selected : tile.enabled && tile.hovered ? Design.Theme.hover : Design.Theme.card
                     border.width: tile.chosen ? Design.Metrics.focusWidth : Design.Metrics.lineWidth
                     border.color: tile.chosen ? Design.Theme.accent : Design.Theme.line
                     Design.FocusRing {

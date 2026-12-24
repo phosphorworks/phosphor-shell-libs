@@ -22,7 +22,7 @@ T.AbstractButton {
         text: root.note
     }
     Accessible.checked: on
-    opacity: enabled ? 1 : Design.Theme.disabled
+    opacity: Design.Theme.disabledOpacity(root)
     background: Rectangle {
         radius: height / 2
         color: root.on ? Design.Theme.accent : Design.Theme.track
@@ -32,6 +32,15 @@ T.AbstractButton {
         Design.FocusRing {
             target: root
             around: parent.radius
+        }
+        Rectangle {
+            objectName: "detailSwitchHover"
+            anchors.fill: parent
+            radius: parent.radius
+            color: root.enabled && root.hovered ? Design.Theme.hover : "transparent"
+            Behavior on color {
+                Design.Tint {}
+            }
         }
         Rectangle {
             x: (root.on !== root.mirrored) ? parent.width - width - 3 : 3

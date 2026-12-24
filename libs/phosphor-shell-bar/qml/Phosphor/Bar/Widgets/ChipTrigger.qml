@@ -62,7 +62,7 @@ Item {
 
     /// What a host should use for "this chip is lit": open, hovered, or
     /// both. Kept here so the five chips cannot drift on the rule.
-    readonly property bool lit: root.panelOpen || root.hovered
+    readonly property bool lit: root.panelOpen || (root.enabled && root.hovered)
 
     Accessible.role: Accessible.Button
     Accessible.name: root.actionName

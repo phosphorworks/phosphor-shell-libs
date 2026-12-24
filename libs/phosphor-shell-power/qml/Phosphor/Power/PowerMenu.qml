@@ -300,7 +300,7 @@ FocusScope {
         background: Rectangle {
             objectName: row.isArmed ? "armedFill" : "rowFill"
             radius: Design.Metrics.radiusControl
-            color: row.isArmed ? Design.Theme.accent : (row.hovered || (row.isLit && root.activeFocus) ? Design.Theme.hover : "transparent")
+            color: row.isArmed ? Design.Theme.accent : ((row.enabled && row.hovered) || (row.isLit && root.activeFocus) ? Design.Theme.hover : "transparent")
 
             Behavior on color {
                 Design.Tint {}

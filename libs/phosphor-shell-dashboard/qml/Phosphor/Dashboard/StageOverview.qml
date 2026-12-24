@@ -58,6 +58,8 @@ Control {
     signal closeRequested
     signal released
     property real progress: 0
+    // See Design.Theme.disabledOpacity().
+    readonly property bool dimsContent: !open
     Behavior on progress {
         NumberAnimation {
             duration: Motion.reducedMotion ? 0 : 260
@@ -551,7 +553,7 @@ Control {
                     height: Design.Metrics.targetMin
                     visible: workspace.canRemove
                     enabled: workspace.canRemove && !root.draggingWindow
-                    opacity: root.draggingWindow ? 0 : (removeWorkspaceButton.hovered || removeWorkspaceButton.visualFocus || workspace.hovered ? 1 : 0.72)
+                    opacity: root.draggingWindow ? 0 : ((removeWorkspaceButton.enabled && removeWorkspaceButton.hovered) || removeWorkspaceButton.visualFocus || workspace.hovered ? 1 : 0.72)
                     hoverEnabled: true
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Remove %1").arg(workspace.name)
@@ -571,9 +573,9 @@ Control {
                     }
                     background: Rectangle {
                         radius: Design.Metrics.radiusInner
-                        color: removeWorkspaceButton.down ? Qt.tint(Appearance.surface, Qt.alpha(Design.Theme.danger, StateLayer.pressed)) : removeWorkspaceButton.hovered ? Qt.tint(Appearance.surface, Qt.alpha(Design.Theme.danger, StateLayer.hover)) : Qt.alpha(Appearance.surface, 0.85)
+                        color: removeWorkspaceButton.down ? Qt.tint(Appearance.surface, Qt.alpha(Design.Theme.danger, StateLayer.pressed)) : removeWorkspaceButton.enabled && removeWorkspaceButton.hovered ? Qt.tint(Appearance.surface, Qt.alpha(Design.Theme.danger, StateLayer.hover)) : Qt.alpha(Appearance.surface, 0.85)
                         border.width: Design.Metrics.lineWidth
-                        border.color: removeWorkspaceButton.hovered || removeWorkspaceButton.down ? Qt.alpha(Design.Theme.danger, 0.6) : Appearance.outline
+                        border.color: (removeWorkspaceButton.enabled && removeWorkspaceButton.hovered) || removeWorkspaceButton.down ? Qt.alpha(Design.Theme.danger, 0.6) : Appearance.outline
                         Design.FocusRing {
                             target: removeWorkspaceButton
                             around: parent.radius
@@ -584,7 +586,7 @@ Control {
                             anchors.centerIn: parent
                             name: "close"
                             size: Design.Metrics.iconSmall - Tokens.spacing_xs
-                            color: removeWorkspaceButton.hovered || removeWorkspaceButton.down ? Design.Theme.danger : Appearance.muted
+                            color: (removeWorkspaceButton.enabled && removeWorkspaceButton.hovered) || removeWorkspaceButton.down ? Design.Theme.danger : Appearance.muted
                         }
                     }
                 }
@@ -599,7 +601,7 @@ Control {
             horizontalPadding: Tokens.spacing_s
             visible: Boolean(root.workspaces && root.workspaces.canCreateWorkspace)
             enabled: visible && !root.draggingWindow
-            opacity: enabled ? 1 : Design.Theme.disabled
+            opacity: Design.Theme.disabledOpacity(addWorkspaceButton)
             hoverEnabled: true
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("New workspace")
@@ -619,9 +621,9 @@ Control {
             }
             background: Rectangle {
                 radius: Appearance.radius * 0.7
-                color: addWorkspaceButton.down ? Qt.tint(Appearance.surface, Qt.alpha(Appearance.accent, StateLayer.pressed)) : addWorkspaceButton.hovered ? Qt.tint(Appearance.surface, Qt.alpha(Appearance.text, StateLayer.hover)) : Appearance.surface
+                color: addWorkspaceButton.down ? Qt.tint(Appearance.surface, Qt.alpha(Appearance.accent, StateLayer.pressed)) : addWorkspaceButton.enabled && addWorkspaceButton.hovered ? Qt.tint(Appearance.surface, Qt.alpha(Appearance.text, StateLayer.hover)) : Appearance.surface
                 border.width: Design.Metrics.lineWidth
-                border.color: addWorkspaceButton.hovered ? Appearance.accent : Appearance.outline
+                border.color: addWorkspaceButton.enabled && addWorkspaceButton.hovered ? Appearance.accent : Appearance.outline
                 Behavior on border.color {
                     ColorAnimation {
                         duration: Motion.duration_enter
@@ -643,13 +645,13 @@ Control {
                     id: addWorkspaceIcon
                     name: "plus"
                     size: Design.Metrics.iconSmall
-                    color: addWorkspaceButton.hovered || addWorkspaceButton.visualFocus ? Appearance.text : Appearance.muted
+                    color: (addWorkspaceButton.enabled && addWorkspaceButton.hovered) || addWorkspaceButton.visualFocus ? Appearance.text : Appearance.muted
                 }
                 Text {
                     Layout.maximumWidth: Math.max(0, addWorkspaceButton.availableWidth - addWorkspaceIcon.implicitWidth - addWorkspaceRow.spacing)
                     text: root.compact ? qsTr("New") : qsTr("New workspace")
                     textFormat: Text.PlainText
-                    color: addWorkspaceButton.hovered || addWorkspaceButton.visualFocus ? Appearance.text : Appearance.muted
+                    color: (addWorkspaceButton.enabled && addWorkspaceButton.hovered) || addWorkspaceButton.visualFocus ? Appearance.text : Appearance.muted
                     font.family: Tokens.font_family_ui
                     font.pixelSize: Tokens.font_size_label_s
                     font.weight: Tokens.font_weight_medium

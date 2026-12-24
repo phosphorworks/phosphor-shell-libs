@@ -391,7 +391,7 @@ FocusScope {
                         background: Rectangle {
                             radius: Design.Metrics.radiusCard
                             // The color of a target covers this one only in part.
-                            color: cell.isActive ? Design.Theme.selected : space.hovered && !cell.isTarget ? Design.Theme.hover : Design.Theme.card
+                            color: cell.isActive ? Design.Theme.selected : (space.enabled && space.hovered) && !cell.isTarget ? Design.Theme.hover : Design.Theme.card
 
                             Behavior on color {
                                 Design.Tint {}

@@ -126,7 +126,6 @@ Grid {
                     Design.PushButton {
                         objectName: "apply-" + card.modelData.id
                         enabled: !card.chosen
-                        opacity: enabled ? 1 : Design.Theme.disabled
                         text: qsTr("Apply")
                         Accessible.name: card.chosen ? qsTr("%1 is active").arg(card.modelData.name) : qsTr("Apply %1").arg(card.modelData.name)
                         onClicked: {

@@ -37,7 +37,7 @@ Row {
             onClicked: root.chosen(modelData.value)
             background: Rectangle {
                 radius: Design.Metrics.radiusControl
-                color: card.on ? Design.Theme.selected : card.hovered ? Design.Theme.hover : Design.Theme.field
+                color: card.on ? Design.Theme.selected : card.enabled && card.hovered ? Design.Theme.hover : Design.Theme.field
                 border.width: card.on ? Design.Metrics.focusWidth : Design.Metrics.lineWidth
                 border.color: card.on ? Design.Theme.accent : Design.Theme.line
                 Design.FocusRing {

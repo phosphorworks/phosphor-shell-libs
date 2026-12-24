@@ -110,7 +110,7 @@ T.AbstractButton {
 
     background: Rectangle {
         radius: Design.Metrics.radiusCard
-        color: root.hovered ? Design.Theme.hover : "transparent"
+        color: root.enabled && root.hovered ? Design.Theme.hover : "transparent"
 
         Behavior on color {
             Design.Tint {}

@@ -47,7 +47,6 @@ RowLayout {
             iconName: "previous"
             text: qsTr("Previous track")
             enabled: root.controllable && root.player.canGoPrevious
-            opacity: enabled ? 1 : Design.Theme.disabled
             onClicked: root.player.previous()
         }
         Design.IconButton {
@@ -55,7 +54,6 @@ RowLayout {
             iconName: root.player && root.player.isPlaying ? "pause" : "play"
             text: root.player && root.player.isPlaying ? qsTr("Pause") : qsTr("Play")
             enabled: root.controllable && (root.player.isPlaying ? root.player.canPause : root.player.canPlay)
-            opacity: enabled ? 1 : Design.Theme.disabled
             onClicked: root.player.togglePlaying()
         }
         Design.IconButton {
@@ -63,7 +61,6 @@ RowLayout {
             iconName: "next"
             text: qsTr("Next track")
             enabled: root.controllable && root.player.canGoNext
-            opacity: enabled ? 1 : Design.Theme.disabled
             onClicked: root.player.next()
         }
     }

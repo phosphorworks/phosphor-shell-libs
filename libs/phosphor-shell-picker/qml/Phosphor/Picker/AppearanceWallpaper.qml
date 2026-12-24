@@ -162,7 +162,6 @@ FocusScope {
                     objectName: "wallpaperView"
                     anchors.verticalCenter: parent.verticalCenter
                     enabled: root.query.trim() === ""
-                    opacity: enabled ? 1 : Design.Theme.disabled
                     iconName: root.grid ? "chevronUp" : "grid"
                     text: root.grid ? qsTr("Ribbon") : qsTr("Library")
                     LookTip {}

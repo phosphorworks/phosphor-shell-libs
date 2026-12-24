@@ -54,6 +54,8 @@ FocusScope {
     readonly property int actionCount: reference.count
     readonly property var groups: reference.groups
     property real progress: 0
+    // See Design.Theme.disabledOpacity().
+    readonly property bool dimsContent: !open
     property bool wasOpened: false
     signal closeRequested
     signal released

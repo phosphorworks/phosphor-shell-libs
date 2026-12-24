@@ -456,7 +456,7 @@ QuickDetailFrame {
                     visible: app.routable
                     iconName: app.open ? "chevronUp" : app.route < 0 ? "warning" : "chevronDown"
                     text: app.open ? qsTr("Hide the outputs for %1").arg(app.title) : app.route < 0 ? qsTr("Output of %1, disconnected").arg(app.title) : qsTr("Output of %1").arg(app.title)
-                    color: app.route < 0 ? Design.Theme.warning : hovered ? Design.Theme.text : Design.Theme.muted
+                    color: app.route < 0 ? Design.Theme.warning : enabled && hovered ? Design.Theme.text : Design.Theme.muted
                     onClicked: app.open = !app.open
                 }
             }
