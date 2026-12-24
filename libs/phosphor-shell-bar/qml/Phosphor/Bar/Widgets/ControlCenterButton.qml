@@ -18,11 +18,14 @@ FocusScope {
     property int openReason: Qt.OtherFocusReason
     property string expandedStatusPage: ""
     property bool quickSettingsOpen: false
-    readonly property var shownIcons: controller ? Array.from(controller.shownIcons) : []
-    readonly property var overflowIcons: controller ? Array.from(controller.overflowIcons) : []
+    // Where the bell of the notification chip is. The host sets it. `chipIcons` tells the values.
+    property string bell: "shown"
+    readonly property var _icons: StatusGlyphs.chipIcons(controller, bell)
+    readonly property var shownIcons: _icons.shown
+    readonly property var overflowIcons: _icons.overflow
     readonly property bool showsPercentage: controller ? controller.showBatteryPercentage === true : false
     // What the icons tell, one line for each indicator.
-    readonly property var summaries: shownIcons.concat(overflowIcons).map(entry => entry.summary ? i18n("%1: %2").arg(entry.title).arg(entry.summary) : entry.title)
+    readonly property var summaries: _icons.told.map(entry => entry.summary ? i18n("%1: %2").arg(entry.title).arg(entry.summary) : entry.title)
 
     signal activated
 
@@ -64,7 +67,7 @@ FocusScope {
         // Not in `text`: the name of a network with an ampersand would become a shortcut.
         Accessible.name: root.summaries.length > 0 ? i18n("Quick settings. %1").arg(root.summaries.join(". ")) : i18n("Quick settings")
         icons: root.shownIcons.length === 0 && root.overflowIcons.length === 0 ? ["tune"] : []
-        alert: root.shownIcons.concat(root.overflowIcons).some(entry => entry.attention === true)
+        alert: root._icons.told.some(entry => entry.attention === true)
         active: root.quickSettingsOpen || root.expandedStatusPage !== ""
         onClicked: root.request("")
 
@@ -86,10 +89,14 @@ FocusScope {
                 id: indicator
 
                 required property var modelData
+                // The room of the text of a battery that gave its place.
+                readonly property real _held: root.showsPercentage && modelData.heldPercent >= 0 ? percentage.implicitWidth + spacing : 0
 
                 objectName: "statusIcon-" + modelData.id
                 anchors.verticalCenter: parent ? parent.verticalCenter : undefined
                 spacing: Design.Metrics.space4
+                leftPadding: _held / 2
+                rightPadding: _held / 2
 
                 Design.Icon {
                     objectName: "statusGlyph"
@@ -99,10 +106,12 @@ FocusScope {
                     opacity: StatusGlyphs.dim(indicator.modelData) ? 0.4 : 1
                 }
                 Text {
+                    id: percentage
+
                     objectName: "statusPercentage"
                     anchors.verticalCenter: parent.verticalCenter
                     visible: root.showsPercentage && indicator.modelData.id === "battery" && indicator.modelData.percent >= 0
-                    text: i18n("%1%").arg(Math.round(indicator.modelData.percent))
+                    text: i18n("%1%").arg(Math.round(indicator.modelData.heldPercent ?? indicator.modelData.percent))
                     color: chip.ink
                     font.family: Design.Metrics.fontUi
                     font.pixelSize: Design.Metrics.textBody

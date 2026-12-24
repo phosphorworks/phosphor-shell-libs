@@ -270,9 +270,9 @@ QVariantMap AppearanceStore::defaults()
         {QStringLiteral("trayOrder"), QVariantList{}},
         {QStringLiteral("trayVisibility"), QVariantMap{}},
         {QStringLiteral("statusOrder"),
-         QVariantList{QStringLiteral("wifi"), QStringLiteral("audio"), QStringLiteral("battery"),
-                      QStringLiteral("bluetooth"), QStringLiteral("microphone"), QStringLiteral("power"),
-                      QStringLiteral("focus"), QStringLiteral("nightlight"), QStringLiteral("airplane")}},
+         QVariantList{QStringLiteral("focus"), QStringLiteral("wifi"), QStringLiteral("audio"),
+                      QStringLiteral("battery"), QStringLiteral("bluetooth"), QStringLiteral("microphone"),
+                      QStringLiteral("power"), QStringLiteral("nightlight"), QStringLiteral("airplane")}},
         {QStringLiteral("statusVisibility"),
          QVariantMap{{QStringLiteral("wifi"), QStringLiteral("always")},
                      {QStringLiteral("audio"), QStringLiteral("always")},
@@ -280,7 +280,7 @@ QVariantMap AppearanceStore::defaults()
                      {QStringLiteral("battery"), QStringLiteral("auto")},
                      {QStringLiteral("microphone"), QStringLiteral("auto")},
                      {QStringLiteral("nightlight"), QStringLiteral("hidden")},
-                     {QStringLiteral("focus"), QStringLiteral("hidden")},
+                     {QStringLiteral("focus"), QStringLiteral("auto")},
                      {QStringLiteral("airplane"), QStringLiteral("auto")},
                      {QStringLiteral("power"), QStringLiteral("auto")}}},
         {QStringLiteral("statusLimit"), 4},
@@ -711,8 +711,55 @@ bool AppearanceStore::readDocument(const QByteArray& bytes, QVariantMap& result,
     result = sanitize(upgrade(root.value(QStringLiteral("settings")).toObject().toVariantMap()), dropped);
     return true;
 }
-QVariantMap AppearanceStore::sanitize(const QVariantMap& settings, QStringList* dropped)
+namespace {
+// The order of the status icons in a file from a shell with other icons, for the icons of this one: the
+// known icons keep their order, and a new icon goes after the one that it follows by default.
+void adoptStatusOrder(QVariantMap& settings)
 {
+    static const QString kOrder = QStringLiteral("statusOrder");
+    if (settings.value(kOrder).metaType().id() != QMetaType::QVariantList)
+        return;
+    const auto saved = settings.value(kOrder).toList();
+    QVariantList order;
+    for (const auto& entry : saved) {
+        // Not an order: validate() refuses it.
+        if (entry.metaType().id() != QMetaType::QString)
+            return;
+        if (statusIdIndex(entry.toString()) >= 0 && !order.contains(entry))
+            order.append(entry);
+    }
+    qsizetype next = 0;
+    const auto standard = AppearanceStore::defaults().value(kOrder).toList();
+    for (const auto& id : standard) {
+        const auto index = order.indexOf(id);
+        if (index < 0)
+            order.insert(next, id);
+        next = (index < 0 ? next : index) + 1;
+    }
+    settings[kOrder] = order;
+}
+// The choices for the icons that this shell does not have go.
+void adoptStatusVisibility(QVariantMap& settings)
+{
+    static const QString kVisibility = QStringLiteral("statusVisibility");
+    if (settings.value(kVisibility).metaType().id() != QMetaType::QVariantMap)
+        return;
+    auto policies = settings.value(kVisibility).toMap();
+    policies.removeIf([](const auto& policy) {
+        return statusIdIndex(policy.key()) < 0;
+    });
+    settings[kVisibility] = policies;
+}
+void adoptStatusIcons(QVariantMap& settings)
+{
+    adoptStatusOrder(settings);
+    adoptStatusVisibility(settings);
+}
+}
+QVariantMap AppearanceStore::sanitize(const QVariantMap& saved, QStringList* dropped)
+{
+    QVariantMap settings = saved;
+    adoptStatusIcons(settings);
     QVariantMap result;
     if (validate(settings, result))
         return result;
@@ -1648,6 +1695,7 @@ bool AppearanceStore::importPreset(const QUrl& url)
     if (root.value(QStringLiteral("version")).toInt() != 1 || !root.value(QStringLiteral("settings")).isObject())
         return fail(tr("Invalid appearance preset."));
     auto settings = upgrade(root.value(QStringLiteral("settings")).toObject().toVariantMap());
+    adoptStatusIcons(settings);
     // The gap between windows belongs to the desktop, not to a look.
     settings[QStringLiteral("gap")] = m_values.value(QStringLiteral("gap"));
     return commit(settings);

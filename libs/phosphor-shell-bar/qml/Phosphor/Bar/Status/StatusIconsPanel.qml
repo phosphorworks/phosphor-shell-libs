@@ -16,6 +16,8 @@ FocusScope {
     property string page: "settings"
     property real railT: 0.93
     property bool inDrawer: false
+    // Where the bell of the bar is. The bar that shows the panel sets it.
+    property string bell: "shown"
     property Component decoration: null
     property real maximumHeight: Math.max(220, (Screen.height || 900) - Appearance.barHeight - Design.Metrics.space48)
     property var history: []
@@ -206,6 +208,7 @@ FocusScope {
 
         StatusIconsSettings {
             controller: root.controller
+            bell: root.bell
         }
     }
     Component {
@@ -247,7 +250,7 @@ FocusScope {
             Repeater {
                 id: rows
 
-                model: root.controller ? root.controller.overflowIcons : []
+                model: StatusGlyphs.chipIcons(root.controller, root.bell).overflow
 
                 PanelRow {
                     id: indicator

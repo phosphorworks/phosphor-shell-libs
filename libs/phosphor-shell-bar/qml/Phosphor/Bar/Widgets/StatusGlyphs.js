@@ -20,7 +20,7 @@ function glyph(entry) {
     case "nightlight":
         return "bulb";
     case "focus":
-        return "moon";
+        return "bellOff";
     case "airplane":
         return "airplane";
     case "power":
@@ -33,4 +33,40 @@ function glyph(entry) {
 // The set has no picture for the off state of these, so the icon is dim.
 function dim(entry) {
     return !!entry.off && ["bluetooth", "nightlight", "focus", "airplane"].includes(entry.id);
+}
+
+// The icons of the status chip of one bar: `shown`, `overflow` (behind "more") and `told`, which
+// also has the icon that gave its place. `bell` tells where the bell of the notification chip is:
+// "shown", "none" when the bar does not have that chip, or "crowded" when the chip has no room.
+//
+// The bell shows that do not disturb is on. When the setting of that icon is "When on", the status
+// chip has it only with no bell. The controller puts it in `shownIcons`, and its limit does not count it.
+//
+// In a crowded bar the status chip keeps its width, because a different width can hide or show
+// other chips, and the bell with them. Another icon then gives its place: the last one that does
+// not need attention, and the battery only after the others. When all need attention, a microphone
+// in use stays before a low battery. `heldPercent` is the text of a battery that gave its
+// place, and its room stays.
+function chipIcons(controller, bell) {
+    const shown = controller ? Array.from(controller.shownIcons ?? []) : [];
+    const overflow = controller ? Array.from(controller.overflowIcons ?? []) : [];
+    const result = (icons, behind, given) => ({
+                shown: icons,
+                overflow: behind,
+                told: icons.concat(given, behind)
+            });
+    const isState = entry => entry.id === "focus" && entry.visibility === "auto";
+    const others = shown.filter(entry => !isState(entry));
+    if (bell === "shown")
+        return result(others, overflow, []);
+    if (bell !== "crowded" || others.length === shown.length || others.length === 0)
+        return result(shown, overflow, []);
+    // The last icon that `test` accepts.
+    const last = test => others.filter(test).pop();
+    const given = last(entry => !entry.attention && entry.id !== "battery") ?? last(entry => !entry.attention) ?? last(entry => entry.id !== "microphone") ?? others[0];
+    const icons = shown.filter(entry => entry.id !== given.id).map(entry => isState(entry) && given.id === "battery" ? Object.assign({}, entry, {
+            heldPercent: -1
+        }) : entry);
+    // When the chip has "more" already, the icon goes there.
+    return overflow.length > 0 ? result(icons, [given].concat(overflow), []) : result(icons, overflow, [given]);
 }

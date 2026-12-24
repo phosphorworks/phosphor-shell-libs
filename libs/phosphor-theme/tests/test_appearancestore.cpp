@@ -5,6 +5,7 @@
 #include <PhosphorTheme/PaletteStore.h>
 #include <PhosphorTheme/ShellPalette.h>
 #include <PhosphorTheme/WallpaperScheme.h>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QDir>
@@ -847,16 +848,16 @@ private Q_SLOTS:
     void statusPreferencesDefaultsAndPartialVisibility()
     {
         const auto defaults = AppearanceStore::defaults();
-        const QVariantList order{QStringLiteral("wifi"),      QStringLiteral("audio"),      QStringLiteral("battery"),
-                                 QStringLiteral("bluetooth"), QStringLiteral("microphone"), QStringLiteral("power"),
-                                 QStringLiteral("focus"),     QStringLiteral("nightlight"), QStringLiteral("airplane")};
+        const QVariantList order{QStringLiteral("focus"),   QStringLiteral("wifi"),       QStringLiteral("audio"),
+                                 QStringLiteral("battery"), QStringLiteral("bluetooth"),  QStringLiteral("microphone"),
+                                 QStringLiteral("power"),   QStringLiteral("nightlight"), QStringLiteral("airplane")};
         const QVariantMap visibility{{QStringLiteral("wifi"), QStringLiteral("always")},
                                      {QStringLiteral("audio"), QStringLiteral("always")},
                                      {QStringLiteral("bluetooth"), QStringLiteral("auto")},
                                      {QStringLiteral("battery"), QStringLiteral("auto")},
                                      {QStringLiteral("microphone"), QStringLiteral("auto")},
                                      {QStringLiteral("nightlight"), QStringLiteral("hidden")},
-                                     {QStringLiteral("focus"), QStringLiteral("hidden")},
+                                     {QStringLiteral("focus"), QStringLiteral("auto")},
                                      {QStringLiteral("airplane"), QStringLiteral("auto")},
                                      {QStringLiteral("power"), QStringLiteral("auto")}};
         QCOMPARE(defaults.value(QStringLiteral("statusOrder")).toList(), order);
@@ -888,7 +889,7 @@ private Q_SLOTS:
                                  QStringLiteral("focus"),   QStringLiteral("airplane"),   QStringLiteral("power")};
         auto visibility = AppearanceStore::defaults().value(QStringLiteral("statusVisibility")).toMap();
         visibility[QStringLiteral("bluetooth")] = QStringLiteral("hidden");
-        visibility[QStringLiteral("focus")] = QStringLiteral("auto");
+        visibility[QStringLiteral("focus")] = QStringLiteral("hidden");
         {
             AppearanceStore store(path);
             auto next = store.values();
@@ -899,6 +900,69 @@ private Q_SLOTS:
         const auto loaded = AppearanceStore(path).values();
         QCOMPARE(loaded.value(QStringLiteral("statusOrder")).toList(), order);
         QCOMPARE(loaded.value(QStringLiteral("statusVisibility")).toMap(), visibility);
+    }
+    void aSavedStatusOrderKeepsItsIconsWithOtherIcons_data()
+    {
+        QTest::addColumn<QString>("saved");
+        QTest::addColumn<QString>("expected");
+        const QString old = QStringLiteral("wifi audio bluetooth battery microphone nightlight focus airplane power");
+        const QString standard =
+            QStringLiteral("focus wifi audio battery bluetooth microphone power nightlight airplane");
+        QTest::newRow("an old order of nine") << old << old;
+        QTest::newRow("an unknown icon") << QStringLiteral("weather ") + old << old;
+        QTest::newRow("a new icon at the start")
+            << QStringLiteral("power airplane wifi audio battery bluetooth microphone nightlight")
+            << QStringLiteral("focus power airplane wifi audio battery bluetooth microphone nightlight");
+        QTest::newRow("a new icon after its neighbor")
+            << QStringLiteral("audio focus wifi bluetooth microphone power nightlight airplane")
+            << QStringLiteral("audio battery focus wifi bluetooth microphone power nightlight airplane");
+        QTest::newRow("two new icons")
+            << QStringLiteral("airplane focus wifi audio battery bluetooth microphone")
+            << QStringLiteral("airplane focus wifi audio battery bluetooth microphone power nightlight");
+        QTest::newRow("an icon twice") << QStringLiteral("wifi ") + old << old;
+        QTest::newRow("no icon") << QString() << standard;
+    }
+    /// A shell with more or fewer icons reads the same file, and the user keeps the order.
+    void aSavedStatusOrderKeepsItsIconsWithOtherIcons()
+    {
+        QFETCH(QString, saved);
+        QFETCH(QString, expected);
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        const QJsonObject settings{
+            {QStringLiteral("statusOrder"),
+             QJsonArray::fromStringList(saved.split(QLatin1Char(' '), Qt::SkipEmptyParts))},
+            {QStringLiteral("statusVisibility"),
+             QJsonObject{{QStringLiteral("weather"), QStringLiteral("soon")},
+                         {QStringLiteral("wifi"), QStringLiteral("hidden")}}},
+        };
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("settings"), settings}})
+                       .toJson());
+        file.close();
+        auto visibility = AppearanceStore::defaults().value(QStringLiteral("statusVisibility")).toMap();
+        visibility[QStringLiteral("wifi")] = QStringLiteral("hidden");
+        // The same file as the settings and as a preset.
+        AppearanceStore importing(dir.filePath(QStringLiteral("importing.json")));
+        QVERIFY(importing.importPreset(QUrl::fromLocalFile(path)));
+        for (const auto& loaded : {AppearanceStore(path).values(), importing.values()}) {
+            QCOMPARE(loaded.value(QStringLiteral("statusOrder")).toStringList().join(QLatin1Char(' ')), expected);
+            QCOMPARE(loaded.value(QStringLiteral("statusVisibility")).toMap(), visibility);
+        }
+    }
+    /// A bad order costs only the order.
+    void aBadStatusOrderKeepsTheChoicesOfTheIcons()
+    {
+        const auto read =
+            AppearanceStore::sanitize({{QStringLiteral("statusOrder"), QVariantList{QStringLiteral("wifi"), 3}},
+                                       {QStringLiteral("statusVisibility"),
+                                        QVariantMap{{QStringLiteral("weather"), QStringLiteral("auto")},
+                                                    {QStringLiteral("wifi"), QStringLiteral("hidden")}}}});
+        QCOMPARE(read.value(QStringLiteral("statusOrder")),
+                 AppearanceStore::defaults().value(QStringLiteral("statusOrder")));
+        QCOMPARE(read.value(QStringLiteral("statusVisibility")).toMap().value(QStringLiteral("wifi")).toString(),
+                 QStringLiteral("hidden"));
     }
     void statusPreferencesPersistAndSharePreviewTransaction()
     {

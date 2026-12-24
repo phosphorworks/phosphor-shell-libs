@@ -99,6 +99,33 @@ Item {
         }
     }
     Component {
+        id: bellComponent
+        Item {
+            implicitWidth: 240
+            implicitHeight: 30
+        }
+    }
+    Component {
+        id: clockComponent
+        Item {
+            implicitWidth: 100
+            implicitHeight: 30
+        }
+    }
+    Component {
+        id: bellHostComponent
+        BarHost {
+            _barRegistry: QtObject {
+                property string openPanelId: ""
+                property real openPanelAnchorX: -1
+                property string openPanelScreen: ""
+                function createWidgetFor(id: string, parent: Item): Item {
+                    return id === "controlcenter" ? widgetComponent.createObject(parent) : id === "notification" ? bellComponent.createObject(parent) : id === "clock" ? clockComponent.createObject(parent) : null;
+                }
+            }
+        }
+    }
+    Component {
         id: panelComponent
         StatusIconsPanel {
             controller: service
@@ -109,6 +136,10 @@ Item {
             onCloseRequested: closes++
             onDetailRequested: panelId => requestedDetail = panelId
         }
+    }
+    SignalSpy {
+        id: bellSpy
+        signalName: "bellChanged"
     }
     TestCase {
         id: tests
@@ -163,6 +194,242 @@ Item {
             verify(item);
             verify(waitForRendering(item));
             return item;
+        }
+        // Do not disturb with the setting "When on". As in the app, it is first and is not in the limit.
+        function quietState(active) {
+            service.icons = service.icons.map(icon => Object.assign({}, icon, {
+                    active: active || icon.id !== "focus",
+                    visibility: icon.id === "focus" ? "auto" : "always"
+                }));
+            show(["wifi", "audio"], []);
+        }
+        function show(shown, overflow) {
+            const pick = ids => ids.map(id => service.icons.find(icon => icon.id === id));
+            const state = service.icons.filter(icon => icon.id === "focus" && icon.active);
+            service.shownIcons = state.concat(pick(shown));
+            service.overflowIcons = pick(overflow);
+        }
+        function shownIds(item) {
+            return item.shownIcons.map(icon => icon.id);
+        }
+        // The bell of the bar tells that do not disturb is on. With no bell,
+        // the status chip tells it, first.
+        function test_doNotDisturbShowsWithNoBell() {
+            const item = widget();
+            quietState(true);
+            compare(shownIds(item), ["wifi", "audio"]);
+            verify(!item.summaries.some(line => line.startsWith("focus")));
+            item.bell = "none";
+            compare(shownIds(item), ["focus", "wifi", "audio"]);
+            compare(control(control(item, "statusIcon-focus"), "statusGlyph").name, "bellOff");
+            quietState(false);
+            compare(shownIds(item), ["wifi", "audio"]);
+            // The user shows it always, so the bell changes nothing.
+            quietState(true);
+            service.shownIcons = service.shownIcons.map(icon => Object.assign({}, icon, {
+                    visibility: "always"
+                }));
+            for (const bell of ["shown", "none", "crowded"]) {
+                item.bell = bell;
+                compare(shownIds(item), ["focus", "wifi", "audio"], bell);
+            }
+        }
+        // In a crowded bar the chip keeps its width, so no other chip comes or goes and the bell
+        // cannot flicker. The icon that gives its place still has its line in the tip.
+        function test_aCrowdedBarKeepsTheWidthOfTheChip_data() {
+            const row = (tag, shown, expected, more) => Object.assign({
+                    tag,
+                    shown,
+                    expected,
+                    overflow: [],
+                    behind: [],
+                    percentage: true,
+                    attention: []
+                }, more);
+            return [row("the last icon", ["wifi", "audio"], ["focus", "wifi"]), row("not the battery", ["wifi", "audio", "battery"], ["focus", "wifi", "battery"]), row("not the microphone in use", ["wifi", "audio", "microphone"], ["focus", "wifi", "microphone"], {
+                    attention: ["microphone"]
+                }), row("the battery before the microphone in use", ["battery", "microphone"], ["focus", "microphone"], {
+                    attention: ["microphone"]
+                }), row("a low battery before the microphone in use", ["microphone", "battery"], ["focus", "microphone"], {
+                    attention: ["microphone", "battery"]
+                }), row("only the battery", ["battery"], ["focus"]), row("only the battery, no text", ["battery"], ["focus"], {
+                    percentage: false
+                }), row("no icon", [], ["focus"]), row("icons behind more", ["wifi", "battery"], ["focus", "battery"], {
+                    overflow: ["airplane"],
+                    behind: ["wifi", "airplane"]
+                })];
+        }
+        function test_aCrowdedBarKeepsTheWidthOfTheChip(data) {
+            const item = widget();
+            quietState(true);
+            service.icons = service.icons.map(icon => Object.assign({}, icon, {
+                    attention: data.attention.includes(icon.id)
+                }));
+            service.showBatteryPercentage = data.percentage;
+            show(data.shown, data.overflow);
+            wait(50); // the row places its icons
+            compare(shownIds(item), data.shown);
+            const width = item.implicitWidth;
+            item.bell = "crowded";
+            wait(50);
+            compare(shownIds(item), data.expected);
+            compare(item.overflowIcons.map(icon => icon.id), data.behind);
+            compare(item.implicitWidth, width);
+            // Each icon has one line, and the state too.
+            compare(item.summaries.map(line => line.split(":")[0]).sort(), data.shown.concat(data.overflow, ["focus"]).sort());
+        }
+        // The list behind "more" has the icon that gave its place.
+        function test_theHiddenIconsAreThoseOfTheChip() {
+            const item = panel("overflow");
+            quietState(true);
+            show(["wifi", "audio"], ["airplane"]);
+            tryVerify(() => findChild(item, "statusOverflow-airplane") !== null);
+            verify(findChild(item, "statusOverflow-audio") === null);
+            item.bell = "crowded";
+            tryVerify(() => findChild(item, "statusOverflow-audio") !== null);
+            verify(findChild(item, "statusOverflow-airplane") !== null);
+        }
+        // The preview of the settings shows the icons of the chip.
+        function test_thePreviewShowsTheStateWithNoBell() {
+            const item = panel("settings");
+            quietState(true);
+            const preview = control(item, "statusPreview");
+            const count = () => preview.children[0].children.filter(child => child.modelData !== undefined).length;
+            tryVerify(() => count() === 2);
+            item.bell = "none";
+            tryVerify(() => count() === 3);
+            item.bell = "crowded";
+            tryVerify(() => count() === 2 && preview.children[0].children.some(child => child.modelData?.id === "focus"));
+        }
+        function test_theBarTellsThatTheBellIsMissing_data() {
+            return [
+                {
+                    tag: "bell in the bar",
+                    bell: "shown",
+                    groups: [["notification", "controlcenter"]],
+                    room: 1000,
+                    icon: false
+                },
+                {
+                    tag: "bell removed",
+                    bell: "none",
+                    groups: [["controlcenter"]],
+                    room: 1000,
+                    icon: true
+                },
+                {
+                    tag: "no room for the bell",
+                    bell: "crowded",
+                    groups: [["notification", "controlcenter"]],
+                    room: 0,
+                    icon: true
+                }
+            ];
+        }
+        function test_theBarTellsThatTheBellIsMissing(data) {
+            quietState(true);
+            const host = createTemporaryObject(bellHostComponent, root, {
+                width: 1000,
+                height: 60,
+                rightGroups: data.groups
+            });
+            verify(host);
+            const cell = host._cellFor("controlcenter");
+            verify(cell && cell.widget);
+            let region = cell;
+            while (region && region.keepIds === undefined)
+                region = region.parent;
+            verify(region);
+            if (data.room === 0) {
+                // Room for the status chip and the More chip, but not for the bell.
+                region.maximumWidth = cell.widget.implicitWidth + 80;
+                verify(region.hiddenIds.includes("notification"));
+                verify(!region.hiddenIds.includes("controlcenter"));
+            }
+            wait(50);
+            compare(cell.widget.bell, data.bell);
+            compare(shownIds(cell.widget).includes("focus"), data.icon);
+            if (data.room === 0) {
+                verify(!region.hiddenIds.includes("controlcenter"));
+                // The bell comes back with its room, and the icon goes.
+                region.maximumWidth = 1000;
+                tryVerify(() => !shownIds(cell.widget).includes("focus"));
+                verify(!region.hiddenIds.includes("notification"));
+            }
+        }
+        // The panel in the drawer of the bar follows the bell of the bar.
+        function test_thePanelOfTheBarKnowsTheBell() {
+            quietState(true);
+            const host = createTemporaryObject(bellHostComponent, root, {
+                width: 1000,
+                height: 60,
+                rightGroups: [["controlcenter"]]
+            });
+            verify(host);
+            host.drawerSpec = {
+                id: "status-icons",
+                content: panelComponent,
+                props: ({})
+            };
+            tryVerify(() => host._mountedDrawerItem !== null);
+            tryCompare(host._mountedDrawerItem, "bell", "none");
+            host.rightGroups = [["notification", "controlcenter"]];
+            tryCompare(host._mountedDrawerItem, "bell", "shown");
+        }
+        // The bell at the left and the status chip in the center: the width of the center changes the
+        // room at the left. At each width of the bar, the place of the bell comes to rest.
+        function test_theBellDoesNotFlicker_data() {
+            return [
+                {
+                    tag: "two icons",
+                    shown: ["wifi", "audio"],
+                    regions: [[["notification"]], [["controlcenter", "clock"]], []]
+                },
+                {
+                    tag: "only the battery",
+                    shown: ["battery"],
+                    regions: [[["notification"]], [["controlcenter", "clock"]], []]
+                },
+                {
+                    tag: "the status at the left",
+                    shown: ["battery"],
+                    regions: [[["controlcenter", "notification"]], [["clock"]], []]
+                },
+                {
+                    tag: "both in the center",
+                    shown: ["wifi", "battery"],
+                    regions: [[], [["controlcenter", "notification"]], []]
+                }
+            ];
+        }
+        function test_theBellDoesNotFlicker(data) {
+            quietState(true);
+            show(data.shown, []);
+            const host = createTemporaryObject(bellHostComponent, root, {
+                width: 1200,
+                height: 60,
+                leftGroups: data.regions[0],
+                centerGroups: data.regions[1],
+                rightGroups: data.regions[2]
+            });
+            verify(host);
+            const cell = host._cellFor("controlcenter"), chip = cell.widget;
+            const seen = {};
+            bellSpy.target = chip;
+            wait(30);
+            for (let width = 1200; width >= 324; width -= 4) {
+                bellSpy.clear();
+                host.width = width;
+                wait(20);
+                // A new width can move the bell one time.
+                verify(bellSpy.count <= 1, bellSpy.count + " changes at a width of " + width);
+                compare(chip.bell, host._bellNow);
+                // A chip that has no room itself does not change the layout.
+                if (cell.shown)
+                    seen[chip.bell] = true;
+            }
+            verify(seen.shown);
+            verify(seen.crowded);
         }
         // BAR-07: one chip with no card. A click on any part opens quick settings
         // from the whole chip.
@@ -254,8 +521,8 @@ Item {
             };
             for (const id of ["wifi", "audio", "bluetooth", "microphone", "nightlight", "focus", "airplane"])
                 verify(picture(id, true) !== picture(id, false), id);
-            // The same pictures as the tiles of the quick settings.
-            compare(picture("focus", false), "moon 1");
+            // Do not disturb has the picture of the bell in the bar.
+            compare(picture("focus", false), "bellOff 1");
             compare(picture("nightlight", false), "bulb 1");
         }
         function test_aChipWithNoIconStaysReachable() {

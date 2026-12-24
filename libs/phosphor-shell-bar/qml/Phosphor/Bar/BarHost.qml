@@ -337,6 +337,25 @@ PanelWindow {
         value: panel._activePanelId === "power"
         when: target !== null && target.expanded !== undefined
     }
+    // Where the bell of the notification chip is. StatusGlyphs.chipIcons() tells the values.
+    readonly property string _bellNow: {
+        const cell = panel._cellFor("notification");
+        return !cell?.widget ? "none" : cell.shown ? "shown" : "crowded";
+    }
+    // `_bellNow` after the layout of the bar. The status chip follows it, and a binding would change
+    // that chip while the layout runs.
+    property string _bell: "shown"
+    on_BellNowChanged: Qt.callLater(panel._followBell)
+    readonly property Item _statusChip: panel._cellFor("controlcenter")?.widget ?? null
+    on_StatusChipChanged: Qt.callLater(panel._followBell)
+    Component.onCompleted: Qt.callLater(panel._followBell)
+
+    function _followBell(): void {
+        panel._bell = panel._bellNow;
+        if (panel._statusChip && panel._statusChip.bell !== undefined)
+            panel._statusChip.bell = panel._bell;
+    }
+
     Binding {
         target: panel._cellFor("controlcenter")?.widget ?? null
         property: "quickSettingsOpen"
@@ -636,6 +655,8 @@ PanelWindow {
         }
         if (created.inDrawer !== undefined)
             created.inDrawer = true;
+        if (created.bell !== undefined)
+            created.bell = Qt.binding(() => panel._bell);
         panel._placeDrawerItem(created, itemHost);
         if (created.closeRequested && typeof created.closeRequested.connect === "function")
             created.closeRequested.connect(panel.drawerCloseRequested);

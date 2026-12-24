@@ -10,6 +10,9 @@ Column {
     id: root
 
     required property var controller
+    // Where the bell of the bar is, as in ControlCenterButton: the preview shows the same icons.
+    property string bell: "shown"
+    readonly property var _icons: StatusGlyphs.chipIcons(controller, bell)
 
     spacing: Design.Metrics.gap
 
@@ -70,7 +73,7 @@ Column {
                 spacing: Design.Metrics.space8
 
                 Repeater {
-                    model: root.controller ? root.controller.shownIcons : []
+                    model: root._icons.shown
 
                     Row {
                         id: shown
@@ -95,7 +98,7 @@ Column {
                 }
                 Design.Icon {
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: root.controller !== null && root.controller.overflowIcons.length > 0
+                    visible: root._icons.overflow.length > 0
                     name: "more"
                     size: Design.Metrics.iconSmall
                     color: Design.Theme.muted
