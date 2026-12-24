@@ -244,6 +244,7 @@ Item {
                     overflow: [],
                     behind: [],
                     percentage: true,
+                    percent: 82,
                     attention: []
                 }, more);
             return [row("the last icon", ["wifi", "audio"], ["focus", "wifi"]), row("not the battery", ["wifi", "audio", "battery"], ["focus", "wifi", "battery"]), row("not the microphone in use", ["wifi", "audio", "microphone"], ["focus", "wifi", "microphone"], {
@@ -252,8 +253,17 @@ Item {
                     attention: ["microphone"]
                 }), row("a low battery before the microphone in use", ["microphone", "battery"], ["focus", "microphone"], {
                     attention: ["microphone", "battery"]
-                }), row("only the battery", ["battery"], ["focus"]), row("only the battery, no text", ["battery"], ["focus"], {
+                }), row("only the battery", ["battery"], ["focus"]), row("a battery with a narrow text", ["battery"], ["focus"], {
+                    percent: 1
+                }), row("a battery with a wide text", ["battery"], ["focus"], {
+                    percent: 100
+                }), row("a battery with no percentage", ["battery"], ["focus"], {
+                    percent: -1
+                }), row("only the battery, no text", ["battery"], ["focus"], {
                     percentage: false
+                }), row("the battery behind more", ["battery"], ["focus"], {
+                    overflow: ["airplane"],
+                    behind: ["battery", "airplane"]
                 }), row("no icon", [], ["focus"]), row("icons behind more", ["wifi", "battery"], ["focus", "battery"], {
                     overflow: ["airplane"],
                     behind: ["wifi", "airplane"]
@@ -263,7 +273,8 @@ Item {
             const item = widget();
             quietState(true);
             service.icons = service.icons.map(icon => Object.assign({}, icon, {
-                    attention: data.attention.includes(icon.id)
+                    attention: data.attention.includes(icon.id),
+                    percent: icon.id === "battery" ? data.percent : -1
                 }));
             service.showBatteryPercentage = data.percentage;
             show(data.shown, data.overflow);
@@ -391,6 +402,18 @@ Item {
                     regions: [[["notification"]], [["controlcenter", "clock"]], []]
                 },
                 {
+                    tag: "a battery with a narrow text",
+                    shown: ["battery"],
+                    percent: 1,
+                    regions: [[["notification"]], [["controlcenter", "clock"]], []]
+                },
+                {
+                    tag: "a battery with a wide text",
+                    shown: ["battery"],
+                    percent: 100,
+                    regions: [[["notification"]], [["controlcenter", "clock"]], []]
+                },
+                {
                     tag: "the status at the left",
                     shown: ["battery"],
                     regions: [[["controlcenter", "notification"]], [["clock"]], []]
@@ -404,6 +427,9 @@ Item {
         }
         function test_theBellDoesNotFlicker(data) {
             quietState(true);
+            service.icons = service.icons.map(icon => Object.assign({}, icon, {
+                    percent: icon.id === "battery" ? data.percent ?? 82 : -1
+                }));
             show(data.shown, []);
             const host = createTemporaryObject(bellHostComponent, root, {
                 width: 1200,
