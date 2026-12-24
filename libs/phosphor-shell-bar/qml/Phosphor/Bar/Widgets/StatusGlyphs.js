@@ -65,7 +65,7 @@ function chipIcons(controller, bell) {
     const last = test => others.filter(test).pop();
     const given = last(entry => !entry.attention && entry.id !== "battery") ?? last(entry => !entry.attention) ?? last(entry => entry.id !== "microphone") ?? others[0];
     const icons = shown.filter(entry => entry.id !== given.id).map(entry => isState(entry) && given.id === "battery" ? Object.assign({}, entry, {
-            heldPercent: -1
+            heldPercent: given.percent
         }) : entry);
     // When the chip has "more" already, the icon goes there.
     return overflow.length > 0 ? result(icons, [given].concat(overflow), []) : result(icons, overflow, [given]);
