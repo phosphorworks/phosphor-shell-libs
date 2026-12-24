@@ -427,6 +427,23 @@ Item {
             compare(s.agent.responses.length, 0);
         }
         // The box is a picture, so its list has a width of its own.
+        function test_thePlateOfTheAccountShowsThePointer() {
+            const s = scene(promptComponent, {
+                identities: ["test-user", "administrator"]
+            });
+            const identity = child(s.item, "polkitIdentity");
+            const cover = child(s.item, "polkitIdentityHover");
+            identity.hoverEnabled = true;
+            mouseMove(s.item, 1, 1);
+            compare(cover.color.a, 0);
+            mouseMove(identity, identity.width / 2, identity.height / 2);
+            tryCompare(identity, "hovered", true);
+            tryVerify(() => Qt.colorEqual(cover.color, Design.Theme.hover));
+            // The check of the password starts below the pointer.
+            s.agent.busy = true;
+            verify(!identity.enabled);
+            tryVerify(() => cover.color.a === 0);
+        }
         function test_theListOfTheAccountsShowsWholeNames() {
             const s = scene(promptComponent, {
                 identities: ["test-user", "second-test-user"]
