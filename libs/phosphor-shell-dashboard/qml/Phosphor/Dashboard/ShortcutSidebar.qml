@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import Phosphor.Design as Design
+import Phosphor.Style as Style
 import Phosphor.Theme
 import Phosphor.Widgets
 
@@ -146,7 +147,7 @@ Item {
             }
         }
     }
-    Basic.CheckBox {
+    Style.CheckBox {
         id: assigned
         objectName: "shortcutAssignedOnly"
         x: root.horizontal ? root.width - width : 0
@@ -157,41 +158,11 @@ Item {
         onToggled: root.assignedOnlyToggled(checked)
         leftPadding: Design.Metrics.padRow
         rightPadding: Design.Metrics.space8
-        topPadding: 0
-        bottomPadding: 0
-        spacing: 11
-        implicitHeight: Math.max(Design.Metrics.navRowHeight, contentItem.implicitHeight + 8)
-        indicator: Rectangle {
-            objectName: "shortcutAssignedBox"
-            x: assigned.leftPadding
-            y: (assigned.height - height) / 2
-            implicitWidth: Math.round(Design.Metrics.iconSmall * Appearance.textScale)
-            implicitHeight: implicitWidth
-            radius: 4
-            color: assigned.checked ? Design.Theme.accent : "transparent"
-            // The box has the color of the text, so that it shows on the ground of the list.
-            border.width: assigned.checked ? 0 : 1.5
-            border.color: Design.Theme.muted
-            FocusRing {
-                controlRadius: parent.radius
-                control: assigned
-            }
-            Design.Icon {
-                anchors.centerIn: parent
-                name: "check"
-                size: parent.width - 4
-                color: Design.Theme.ink
-                visible: assigned.checked
-            }
-        }
-        contentItem: ShortcutText {
-            leftPadding: assigned.indicator.width + assigned.spacing
-            objectName: "shortcutAssignedText"
-            text: assigned.text
-            muted: !assigned.hovered
-            size: Design.Metrics.textBody
-            font.weight: Design.Metrics.weightStrong
-            verticalAlignment: Text.AlignVCenter
-        }
+        // The room around the box makes the target as high as a mode. Below the modes, the box is at the lower
+        // edge, as in the design.
+        readonly property real room: Math.max(0, Design.Metrics.navRowHeight - implicitIndicatorHeight)
+        topPadding: root.horizontal ? room / 2 : room
+        bottomPadding: root.horizontal ? room / 2 : 0
+        font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
     }
 }

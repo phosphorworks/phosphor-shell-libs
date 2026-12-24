@@ -232,8 +232,34 @@ Item {
             for (const scale of [100, 115]) {
                 verify(AppearanceStore.setValue("textScale", scale));
                 const sheet = scene();
-                compare(child(sheet, "shortcutAssignedText").font.pixelSize, Math.round(Design.Metrics.textBody * scale / 100));
+                compare(child(sheet, "shortcutAssignedOnly").contentItem.font.pixelSize, Math.round(Design.Metrics.textBody * scale / 100));
             }
+        }
+
+        function test_assignedOnlyIsAsHighAsAMode_data() {
+            return [
+                {
+                    tag: "wide",
+                    width: 1440,
+                    height: 900
+                },
+                {
+                    tag: "narrow",
+                    width: 640,
+                    height: 480
+                }
+            ];
+        }
+        function test_assignedOnlyIsAsHighAsAMode(data) {
+            const sheet = scene({
+                width: data.width,
+                height: data.height
+            });
+            const assigned = child(sheet, "shortcutAssignedOnly");
+            verify(assigned.height >= Design.Metrics.navRowHeight, assigned.height);
+            verify(waitForRendering(assigned));
+            mouseClick(assigned, assigned.width / 2, 1);
+            tryCompare(sheet, "assignedOnly", true);
         }
 
         function test_searchEditingClearAndEscape() {
@@ -383,7 +409,7 @@ Item {
             const scheme = Design.Theme.scheme;
             Design.Theme.scheme = data.scheme;
             const sheet = scene();
-            const box = child(sheet, "shortcutAssignedBox");
+            const box = child(sheet, "shortcutAssignedOnly").indicator;
             const channel = value => value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
             const luminance = color => 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b);
             const levels = [luminance(box.border.color), luminance(Design.Theme.surface)].sort((a, b) => b - a);

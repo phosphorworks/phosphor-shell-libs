@@ -189,6 +189,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-widgets: `WorkspaceNavigator` shows the strip of a scrolling workspace in the sizes of the screen. The
   mouse moves a window, and the wheel, a finger and the buttons move the strip. It takes the windows that float in
   `floating`, and the workspace below a drag in `dropDesktop`.
+- phosphor-shell-dashboard: "Assigned only" in `Cheatsheet` is the `CheckBox` of `Phosphor.Style`, as in the design.
 - phosphor-shell-notifications: the spaces of a card are those of the design. A closed card has only the button that
   dismisses it. A press, Enter or Space opens it. Undo is in the middle of the bottom row.
 - phosphor-shell-widgets: `ThemeSync` gives the settings `uiFont` and `monoFont` to `Metrics` of `Phosphor.Design`, and
