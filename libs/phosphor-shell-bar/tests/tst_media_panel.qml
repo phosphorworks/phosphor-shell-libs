@@ -7,6 +7,8 @@
 import QtQuick
 import QtTest
 import Phosphor.Bar
+import Phosphor.Design as Design
+import Phosphor.Theme
 
 TestCase {
     id: testCase
@@ -75,6 +77,10 @@ TestCase {
         return item;
     }
 
+    function cleanup() {
+        AppearanceStore.setValue("visualizer", "bars");
+    }
+
     function init() {
         failOnWarning(/Binding loop detected/);
     }
@@ -140,6 +146,27 @@ TestCase {
         verify(Qt.colorEqual(color(), off));
     }
 
+    function test_the_visualizer_and_the_appearance_button_show_the_pointer() {
+        const item = panel([player()]);
+        const button = createTemporaryObject(appearanceComponent, testCase);
+        for (const [control, name] of [[findChild(item, "mediaVisualizer"), "mediaVisualizerHover"], [button, "appearanceHover"]]) {
+            const cover = findChild(control, name);
+            control.hoverEnabled = true;
+            mouseMove(testCase, 1, testCase.height - 1);
+            tryVerify(() => cover.color.a === 0);
+            mouseMove(control, control.width / 2, control.height / 2);
+            tryVerify(() => Qt.colorEqual(cover.color, Design.Theme.hover));
+        }
+    }
+
+    Component {
+        id: appearanceComponent
+        AppearanceButton {
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+        }
+    }
+
     function test_the_slider_shows_the_position_and_seeks() {
         const one = player();
         const item = panel([one]);
@@ -187,6 +214,22 @@ TestCase {
         slider.value = 120;
         slider.increase();
         compare(one.calls, [35, 30, 60, 120], "no call at the end of the track");
+    }
+
+    // A press changes the style: from the pointer or a screen reader.
+    function test_the_visualizer_changes_its_style() {
+        const item = panel([player()]);
+        const picture = findChild(item, "mediaVisualizer");
+        AppearanceStore.setValue("visualizer", "bars");
+        compare(picture.Accessible.role, Accessible.Button);
+        compare(picture.Accessible.description, "Bars");
+        verify(screenReader.press(picture));
+        compare(Appearance.visualizer, "ribbon");
+        compare(picture.Accessible.description, "Ribbon");
+        mouseClick(picture);
+        compare(Appearance.visualizer, "halo");
+        mouseClick(picture);
+        compare(Appearance.visualizer, "bars");
     }
 
     function test_the_player_gets_no_call_for_its_own_changes() {

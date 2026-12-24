@@ -193,6 +193,29 @@ TestCase {
             }
         }
     }
+    // Only a card that opens shows the pointer.
+    function test_theCardThatOpensShowsThePointer() {
+        const short = Object.assign(payload(), {
+            actions: [],
+            body: "Short"
+        });
+        for (const [notification, opens] of [[payload(), true], [short, false]]) {
+            const card = createTemporaryObject(cardComponent, testCase, {
+                notification: notification
+            });
+            verify(waitForRendering(card));
+            const cover = findChild(card, "notificationHover");
+            tryCompare(findChild(card, "notificationOpener"), "enabled", opens);
+            verify(cover.color.a === 0);
+            mouseMove(card, card.width / 2, 20);
+            if (opens)
+                tryVerify(() => Qt.colorEqual(cover.color, Design.Theme.hover));
+            wait(200);
+            compare(cover.shown, opens);
+            mouseMove(testCase, 495, 895);
+            card.destroy();
+        }
+    }
     // A card with nothing more to show takes no focus.
     function test_a_short_card_does_not_open() {
         const value = payload();

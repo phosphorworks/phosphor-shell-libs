@@ -3,13 +3,24 @@
 import QtQuick
 import QtQuick.Controls
 import Phosphor.Theme
+import Phosphor.Design as Design
+import Phosphor.Widgets
 
 AbstractButton {
+    id: root
+
     signal activated
     implicitWidth: 29
     implicitHeight: 29
     Accessible.name: qsTr("Customize shell")
     onClicked: activated()
+    background: Item {
+        HoverCover {
+            objectName: "appearanceHover"
+            radius: Design.Metrics.radiusControl - 2
+            shown: root.enabled && root.hovered
+        }
+    }
     contentItem: Text {
         // No weight: a symbol has none.
         text: "◈"

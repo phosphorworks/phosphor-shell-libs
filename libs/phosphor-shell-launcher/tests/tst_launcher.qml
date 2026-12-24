@@ -14,6 +14,7 @@
 
 import QtQuick
 import QtTest
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Launcher
 
@@ -266,6 +267,41 @@ TestCase {
 
         t.results.providerFilter = "clipboard";
         compare(pills.current, null, "a filter with no pill marks none");
+    }
+
+    function test_theSearchAndTheFiltersShowThePointer() {
+        const t = makeLauncher();
+        const search = findChild(t.launcher, "launcherSearch");
+        mouseMove(testCase, testCase.width - 1, testCase.height - 1);
+        tryVerify(() => Qt.colorEqual(search.color, Design.Theme.field));
+        mouseMove(search, search.width / 2, search.height / 2);
+        tryVerify(() => Qt.colorEqual(search.color, Design.Theme.track));
+        const pills = findChild(t.launcher, "providerPills");
+        // The first one is selected, and it has the accent already.
+        for (const [index, shown] of [[0, false], [1, true]]) {
+            const pill = pills.children[index];
+            pill.hoverEnabled = true;
+            mouseMove(pill, pill.width / 2, pill.height / 2);
+            tryCompare(pill, "hovered", true);
+            compare(findChild(pill, "providerHover").shown, shown);
+        }
+        tryVerify(() => Qt.colorEqual(search.color, Design.Theme.field));
+    }
+
+    function test_theEmojiShowThePointer() {
+        const t = makeLauncher();
+        t.launcher.emojiProvider = createTemporaryObject(fakeEmojiProvider, testCase);
+        t.launcher.filter("emoji");
+        waitForRendering(t.launcher);
+        const tab = findChild(t.launcher, "emojiCategoryBar").children[2];
+        const cover = findChild(tab, "emojiCategoryHover");
+        tab.hoverEnabled = true;
+        mouseMove(tab, tab.width / 2, tab.height / 2);
+        tryCompare(tab, "hovered", true);
+        verify(cover.shown);
+        mouseClick(tab);
+        verify(tab.hovered);
+        verify(!cover.shown, "the selected category has its own look");
     }
 
     // Tab shows the focus ring outside the pill. A click shows none.

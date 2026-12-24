@@ -205,7 +205,13 @@ Item {
 
                     background: Rectangle {
                         radius: Math.min(8, Appearance.radius * 0.5)
-                        color: catTab.active ? Qt.tint(Appearance.recess, Qt.alpha(Appearance.accent, 0.22)) : catTab.hovered ? Appearance.card : "transparent"
+                        color: catTab.active ? Qt.tint(Appearance.recess, Qt.alpha(Appearance.accent, 0.22)) : "transparent"
+
+                        HoverCover {
+                            objectName: "emojiCategoryHover"
+                            radius: parent.radius
+                            shown: catTab.enabled && catTab.hovered && !catTab.active
+                        }
                     }
 
                     contentItem: Text {
@@ -299,7 +305,12 @@ Item {
                                     anchors.fill: parent
                                     anchors.margins: 2
                                     radius: Math.min(8, Appearance.radius * 0.5)
-                                    color: recentCell.isCurrent ? Qt.tint(Appearance.recess, Qt.alpha(Appearance.accent, 0.22)) : recentCell.hovered ? Appearance.card : "transparent"
+                                    color: recentCell.isCurrent ? Qt.tint(Appearance.recess, Qt.alpha(Appearance.accent, 0.22)) : "transparent"
+
+                                    HoverCover {
+                                        radius: parent.radius
+                                        shown: recentCell.enabled && recentCell.hovered && !recentCell.isCurrent
+                                    }
                                 }
 
                                 contentItem: Text {
@@ -359,7 +370,12 @@ Item {
                         anchors.fill: parent
                         anchors.margins: 2
                         radius: Math.min(8, Appearance.radius * 0.5)
-                        color: emojiCell.isCurrent ? Qt.tint(Appearance.recess, Qt.alpha(Appearance.accent, 0.22)) : emojiCell.hovered ? Appearance.card : "transparent"
+                        color: emojiCell.isCurrent ? Qt.tint(Appearance.recess, Qt.alpha(Appearance.accent, 0.22)) : "transparent"
+
+                        HoverCover {
+                            radius: parent.radius
+                            shown: emojiCell.enabled && emojiCell.hovered && !emojiCell.isCurrent
+                        }
                     }
 
                     contentItem: Text {
@@ -586,7 +602,12 @@ Item {
 
                                 background: Rectangle {
                                     radius: Math.min(6, Appearance.radius * 0.4)
-                                    color: toneBtn.active ? Qt.tint(Appearance.card, Qt.alpha(Appearance.accent, 0.28)) : toneBtn.hovered ? Appearance.card : "transparent"
+                                    color: toneBtn.active ? Qt.tint(Appearance.card, Qt.alpha(Appearance.accent, 0.28)) : "transparent"
+
+                                    HoverCover {
+                                        radius: parent.radius
+                                        shown: toneBtn.enabled && toneBtn.hovered && !toneBtn.active
+                                    }
                                 }
 
                                 contentItem: Text {

@@ -187,6 +187,36 @@ TestCase {
         verify(!findChild(card, "card-selection-bar").visible);
         verify(findChild(card, "card-focus-ring").visible);
     }
+    // The selection keeps its edge below the pointer.
+    function test_theCardShowsThePointer_data() {
+        return [
+            {
+                "tag": "column",
+                "row": false
+            },
+            {
+                "tag": "row",
+                "row": true
+            }
+        ];
+    }
+    function test_theCardShowsThePointer(data) {
+        const card = createTemporaryObject(cardComponent, testCase, {
+            selected: true,
+            row: data.row
+        });
+        const cover = findChild(card, "card-hover");
+        card.hoverEnabled = true;
+        mouseMove(testCase, testCase.width - 1, testCase.height - 1);
+        tryVerify(() => cover.color.a === 0);
+        mouseMove(card, card.width / 2, card.height / 2);
+        tryVerify(() => Qt.colorEqual(cover.color, Design.Theme.hover));
+        compare(card.background.border.width, data.row ? 0 : 2);
+        verify(Qt.colorEqual(card.background.border.color, Appearance.text));
+        card.selected = false;
+        verify(cover.shown);
+        compare(card.background.border.width, data.row ? 0 : 1);
+    }
     Component {
         id: iconCardComponent
         WindowMapCard {
@@ -964,6 +994,23 @@ TestCase {
         compare(map.calls, [["place", "a", "zone-1"]]);
         compare(map.activated, "");
     }
+    // The picture of a window can hide the cover, so the pointer has an edge too. It is inside the edge
+    // of the selected window.
+    function test_theTilesShowThePointer() {
+        const nav = navigatorOf(zones(["a", "", "b"]));
+        tryCompare(nav, "selectedId", "a");
+        for (const id of ["a", "", "b"]) {
+            const tile = tiles(nav).find(tile => tile.windowId === id);
+            const cover = findChild(tile, "window-map-tile-hover");
+            mouseMove(testCase, testCase.width - 1, testCase.height - 1);
+            tryCompare(cover.border, "width", 0);
+            mouseMove(tile, tile.width / 2, tile.height / 2);
+            tryCompare(cover.border, "width", Design.Metrics.focusWidth);
+            tryVerify(() => Qt.colorEqual(cover.color, Design.Theme.hover));
+            compare(cover.x, id === "a" ? Design.Metrics.focusWidth : 0);
+            compare(findChild(tile, "window-map-tile-edge").visible, id === "a");
+        }
+    }
     // The map does not know the selected window. An empty zone must not take the focused window then.
     function test_anEmptyZoneTakesNoOtherWindow() {
         const map = zones(["a", ""]);
@@ -981,6 +1028,8 @@ TestCase {
         const zone = tiles(nav)[1];
         compare(zone.description, "");
         mouseClick(zone);
+        tryCompare(zone, "hovered", true);
+        verify(!findChild(zone, "window-map-tile-hover").shown, "a click does nothing here");
         compare(map.activated, "");
         compare(map.calls, []);
     }

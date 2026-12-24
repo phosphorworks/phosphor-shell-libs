@@ -155,6 +155,11 @@ FocusScope {
         height: content.implicitHeight + 2 * Design.Metrics.space10
         color: Design.Theme.card
         radius: Design.Metrics.radiusCard
+        HoverCover {
+            objectName: "notificationHover"
+            radius: parent.radius
+            shown: opener.enabled && hover.hovered
+        }
         Design.FocusRing {
             target: opener
             around: plate.radius

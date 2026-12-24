@@ -478,6 +478,12 @@ Control {
                             easing: Motion.enter
                         }
                     }
+                    HoverCover {
+                        objectName: "stageWorkspaceHover"
+                        radius: parent.radius
+                        // A click on the active workspace changes nothing.
+                        shown: workspace.enabled && workspace.hovered && !workspace.isActive && !root.draggingWindow
+                    }
                     // The state border stays, and keyboard focus is the ring outside it.
                     Design.FocusRing {
                         target: workspace
