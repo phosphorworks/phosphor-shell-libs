@@ -323,6 +323,13 @@ T.Control {
     property bool _keyCursor: false
     readonly property bool _cursorShown: _keyCursor && Window.activeFocusItem === root
 
+    // True while the selection is only the first window, because no window had the focus. The focus can
+    // come after the windows, as it does when the workspace changes. The keyboard cursor then goes with
+    // it, because the user did not put it on the first window.
+    property bool _awaitsFocus: false
+    // True when the user moved the strip after the first selection.
+    property bool _stripMoved: false
+
     function _moveByKey(index: int) {
         _keyCursor = true;
         select(index);
@@ -333,6 +340,7 @@ T.Control {
         _select(index);
     }
     function _select(index: int) {
+        _awaitsFocus = false;
         if (!windows.length) {
             selectedId = "";
             return;
@@ -382,13 +390,25 @@ T.Control {
             map.placeNavigationWindowInZone(selectedId, place.cellId);
     }
     function reconcile() {
+        const focused = windows.findIndex(window => window.focused);
         if (selectedIndex < 0) {
             // The window of the cursor went. While the navigator has the focus, the cursor goes to the
             // next selection.
             if (!activeFocus)
                 _keyCursor = false;
-            _select(Math.max(0, windows.findIndex(window => window.focused)));
+            _select(Math.max(0, focused));
+            _awaitsFocus = focused < 0;
+            _stripMoved = false;
             return;
+        }
+        if (_awaitsFocus && focused >= 0) {
+            if (!_stripMoved && _dragId === "") {
+                _select(focused);
+                return;
+            }
+            // The strip stays where the user moved it, and below a drag.
+            _awaitsFocus = false;
+            selectedId = windows[focused].windowId;
         }
         // The list stays where the user scrolled it.
         _keepView();
@@ -422,8 +442,11 @@ T.Control {
             cancelDrag();
         reconcileLater.restart();
     }
-    onVisualFocusChanged: if (visualFocus)
-        _keyCursor = true
+    onVisualFocusChanged: if (visualFocus) {
+        _keyCursor = true;
+        // The user has the cursor on this window now.
+        _awaitsFocus = false;
+    }
     onActiveFocusChanged: if (!activeFocus)
         _keyCursor = false
     onVisibleChanged: {
@@ -679,7 +702,10 @@ T.Control {
                     boundsBehavior: Flickable.StopAtBounds
                     // The ring of the cursor stands outside its window.
                     clip: interactive
-                    onMovementStarted: root._followsScreen = false
+                    onMovementStarted: {
+                        root._followsScreen = false;
+                        root._stripMoved = true;
+                    }
                     onContentXChanged: if (moving && !root.verticalScrolling)
                         root._view = contentX / screen.width
                     onContentYChanged: if (moving && root.verticalScrolling)
@@ -692,6 +718,7 @@ T.Control {
                         onWheel: event => {
                             const by = (event.angleDelta.x || event.angleDelta.y) / 120;
                             root._followsScreen = false;
+                            root._stripMoved = true;
                             root._view = Math.max(0, Math.min(root._extent.length - 1, root._view - by * 0.2));
                             root._applyView();
                         }

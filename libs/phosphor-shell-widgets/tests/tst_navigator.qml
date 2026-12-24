@@ -788,6 +788,125 @@ TestCase {
         tryVerify(() => nav.selectedIndex >= 0 && nav.selectedId !== "w1");
         verify(cursorOf(tileOf(nav, nav.selectedId)).visible);
     }
+    function focusOn(map, id) {
+        map.windows = map.windows.map(window => Object.assign({}, window, {
+                "focused": window.windowId === id
+            }));
+    }
+    function test_theFirstSelectionGoesToTheFocusThatComesLater_data() {
+        return [
+            {
+                "tag": "no selection of the user",
+                "act": () => {},
+                "expected": "w2"
+            },
+            {
+                "tag": "the user selected a window",
+                "act": nav => nav.select(1),
+                "expected": "w1"
+            },
+            {
+                "tag": "the user selected the first window",
+                "act": nav => nav.select(0),
+                "expected": "w0"
+            },
+            {
+                "tag": "the user put the cursor on the first window",
+                "act": nav => nav.forceActiveFocus(Qt.TabFocusReason),
+                "expected": "w0"
+            }
+        ];
+    }
+    function test_theFirstSelectionGoesToTheFocusThatComesLater(data) {
+        const map = populate(4);
+        focusOn(map, "");
+        const nav = navigatorOf(map);
+        tryCompare(nav, "selectedId", "w0");
+        data.act(nav);
+        focusOn(map, "w2");
+        tryCompare(nav, "selectedId", data.expected);
+        // The selection does not follow a later change of the focus.
+        focusOn(map, "w3");
+        wait(50);
+        compare(nav.selectedId, data.expected);
+    }
+    function test_aLateFocusLeavesTheStripWhereTheUserMovedIt() {
+        const map = populate(9);
+        focusOn(map, "");
+        const nav = navigatorOf(map);
+        const strip = findChild(nav, "windowStrip");
+        tryCompare(nav, "selectedId", "w0");
+        for (let i = 0; i < 30; ++i)
+            mouseWheel(nav, 60, 60, 0, -120);
+        const before = strip.contentX;
+        verify(before > 20);
+        focusOn(map, "w1");
+        tryCompare(nav, "selectedId", "w1");
+        fuzzyCompare(strip.contentX, before, 1);
+    }
+    // The user selected a window of the strip and did not move the strip.
+    function test_aLateFocusComesIntoViewAfterTheSelectedWindowWent() {
+        const map = populate(9);
+        focusOn(map, "");
+        const nav = navigatorOf(map);
+        const strip = findChild(nav, "windowStrip");
+        nav.select(7);
+        map.windows = map.windows.filter(window => window.windowId !== "w7");
+        tryCompare(nav, "selectedId", "w0");
+        tryVerify(() => strip.contentX < 20);
+        focusOn(map, "w8");
+        tryCompare(nav, "selectedId", "w8");
+        tryVerify(() => strip.contentX > 20);
+    }
+    // The keyboard cursor was on a window of the old workspace.
+    function test_theCursorGoesToTheFocusOfTheNewWorkspace() {
+        const map = populate(4);
+        const nav = navigatorOf(map);
+        nav.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Down);
+        map.currentDesktop = 1;
+        map.windows = map.windows.map((window, i) => Object.assign({}, window, {
+                "id": "other" + i,
+                "windowId": "other" + i,
+                "focused": false
+            }));
+        tryCompare(nav, "selectedId", "other0");
+        focusOn(map, "other2");
+        tryCompare(nav, "selectedId", "other2");
+        verify(cursorOf(tileOf(nav, "other2")).visible);
+    }
+    // A workspace change gives the windows first and their focus after that.
+    function test_aNewWorkspaceSelectsTheFocusThatComesLater_data() {
+        return [
+            {
+                "tag": "the windows come at once",
+                "empty": false
+            },
+            {
+                "tag": "the map is empty in between",
+                "empty": true
+            }
+        ];
+    }
+    function test_aNewWorkspaceSelectsTheFocusThatComesLater(data) {
+        const map = populate(4);
+        const nav = navigatorOf(map);
+        nav.select(1);
+        const next = map.windows.map((window, i) => Object.assign({}, window, {
+                "id": "other" + i,
+                "windowId": "other" + i,
+                "focused": false
+            }));
+        map.currentDesktop = 1;
+        if (data.empty) {
+            map.windows = [];
+            tryCompare(nav, "selectedId", "");
+        }
+        map.windows = next;
+        tryCompare(nav, "selectedId", "other0");
+        focusOn(map, "other2");
+        tryCompare(nav, "selectedId", "other2");
+    }
     function test_selectionSurvivesRefreshAndRecoversFromClosedWindow() {
         const map = populate(10);
         const nav = navigatorOf(map, {
