@@ -32,6 +32,9 @@ endif()
 if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
     find_package(PhosphorDesign CONFIG QUIET)
 endif()
+if(NOT TARGET PhosphorStyle::PhosphorStyleQml)
+    find_package(PhosphorStyle CONFIG QUIET)
+endif()
 
 qt_policy(SET QTP0001 NEW)
 
@@ -75,6 +78,7 @@ qt_add_qml_module(PhosphorShellPolkitQml
     ${_phosphor_polkit_import_paths}
     DEPENDENCIES
         Phosphor.Design
+        Phosphor.Style
         Phosphor.Theme
         Phosphor.Widgets
         QtQuick.Layouts
@@ -116,6 +120,12 @@ endif()
 if(TARGET PhosphorDesignQmlplugin)
     target_link_libraries(PhosphorShellPolkitQml PUBLIC PhosphorDesignQmlplugin)
 endif()
+if(TARGET PhosphorStyle::PhosphorStyleQml)
+    target_link_libraries(PhosphorShellPolkitQml PUBLIC PhosphorStyle::PhosphorStyleQml)
+endif()
+if(TARGET PhosphorStyleQmlplugin)
+    target_link_libraries(PhosphorShellPolkitQml PUBLIC PhosphorStyleQmlplugin)
+endif()
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Install
@@ -130,7 +140,7 @@ phosphor_shell_libs_install_qml_package(PhosphorShellPolkitQml
     PACKAGE PhosphorShellPolkit
     VERSION ${PHOSPHORSHELLPOLKIT_VERSION}
     QT_COMPONENTS Core Gui Qml Quick QuickControls2
-    PACKAGES PhosphorDesign PhosphorTheme PhosphorShellWidgets
+    PACKAGES PhosphorDesign PhosphorStyle PhosphorTheme PhosphorShellWidgets
 )
 
 # ═══════════════════════════════════════════════════════════════════════════════

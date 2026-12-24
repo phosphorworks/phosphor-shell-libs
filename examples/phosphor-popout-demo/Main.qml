@@ -6,6 +6,7 @@
 // Modals block other cooperatives. Detached popouts ignore the
 // arbitration entirely and stay open across modal cycles.
 
+import Phosphor.Design as Design
 import Phosphor.Popout
 import Phosphor.Theme
 import Phosphor.Widgets
@@ -69,34 +70,33 @@ ApplicationWindow {
         RowLayout {
             spacing: Tokens.spacing_m
 
-            ShellButton {
+            Design.PushButton {
                 text: qsTr("Cooperative A (Calendar)")
                 highlighted: window.calendarOpen
                 onClicked: demoController.toggleCooperativeA()
             }
 
-            ShellButton {
+            Design.PushButton {
                 text: qsTr("Cooperative B (Note)")
                 highlighted: window.quickNoteOpen
                 onClicked: demoController.toggleCooperativeB()
             }
 
-            ShellButton {
+            Design.PushButton {
                 text: qsTr("Modal (Alert)")
                 highlighted: demoController.modalActive
                 onClicked: demoController.toggleModal()
             }
 
-            ShellButton {
+            Design.PushButton {
                 text: qsTr("Detached (Pinned)")
                 highlighted: window.pinnedNoteOpen
                 onClicked: demoController.toggleDetached()
             }
 
-            ShellButton {
+            Design.PushButton {
                 text: qsTr("Close all")
                 flat: true
-                outlined: true
                 onClicked: demoController.closeAll()
             }
         }

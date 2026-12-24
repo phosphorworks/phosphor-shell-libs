@@ -30,7 +30,6 @@ The library owns presentation only. It holds no business logic and no service bi
 | `SettleAnimation` | The positional spring (`shell.settle`) for a `Behavior`. It retargets from the current velocity. |
 | `DecorationSlot` | The place where a surface pack goes on chrome. It names the frame item and the surface path, and makes the host's decoration Component. |
 | `ShellSurface` | The ground of a shell surface, with its border and its shadow. The host gives the size. |
-| `ShellButton` | Button with an icon, a text or both. `flat` and `outlined` change its background. |
 | `ShellIcon` | Icon by name or URL. `isMask` draws it in `color`. |
 | `NotificationIcon` | The icon of the sender in the tile of a notification. Each icon looks as large as the icons of `Phosphor.Design`. |
 | `FocusRing` | The keyboard focus of a filled control: a ring outside it, with a gap of the ground. |
@@ -44,13 +43,14 @@ The library owns presentation only. It holds no business logic and no service bi
 ## Use
 
 ```qml
+import Phosphor.Design as Design
 import Phosphor.Widgets
 
 ShellSurface {
     width: 240
     height: 80
 
-    ShellButton {
+    Design.PushButton {
         anchors.centerIn: parent
         text: i18n("Apply")
         onClicked: controller.apply()
@@ -87,8 +87,7 @@ shows the widgets.
   the gleam.
 - **No style of the desktop.** The atoms draw their own background and content, so the theme controls all of their
   appearance.
-- **Keyboard and focus.** Each interactive atom takes Tab focus when it is enabled. `ShellButton` activates on
-  Space.
+- **Keyboard and focus.** Each interactive atom takes Tab focus when it is enabled.
 - **The host owns the decoration.** `DecorationSlot` is a seam. The library names the frame item
   (`shaderAnchor: true`) and the surface path. The composition root supplies the Component that draws the pack
   chain. Thus the library never depends on the rendering stack of the shell process.

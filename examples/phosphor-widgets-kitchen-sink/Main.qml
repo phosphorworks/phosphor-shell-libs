@@ -9,6 +9,7 @@
 // light and dark polarity, built-in palettes, and focus stops live through
 // ThemeSync.
 
+import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 import QtQuick
@@ -149,24 +150,6 @@ ApplicationWindow {
         function setActive(consumer: QtObject, active: bool): void {
             void consumer;
             void active;
-        }
-    }
-
-    QtObject {
-        id: mockPlayer
-
-        property bool isPlaying: true
-        readonly property bool canControl: true
-        readonly property bool canPlay: true
-        readonly property bool canPause: true
-        readonly property string identity: qsTr("Sample Player")
-        readonly property string trackTitle: qsTr("Midnight Telemetry")
-        readonly property string trackArtist: qsTr("Signal Ensemble")
-        readonly property string trackAlbum: qsTr("Surface Study")
-        readonly property string trackArtUrl: ""
-
-        function togglePlaying(): void {
-            isPlaying = !isPlaying;
         }
     }
 
@@ -544,25 +527,34 @@ ApplicationWindow {
                 }
             }
 
-            ShellButton {
-                iconName: Appearance.light ? "weather-clear" : "weather-clear-night"
+            Design.PushButton {
+                icon.name: Appearance.light ? "sun" : "moon"
                 text: Appearance.light ? qsTr("Light") : qsTr("Dark")
                 onClicked: AppearanceStore.setValue("colorMode", Appearance.light ? "dark" : "light")
             }
 
-            ShellComboBox {
-                Accessible.name: qsTr("Color palette")
-                model: [qsTr("Spectrum"), qsTr("Ember")]
-                currentIndex: Math.max(0, root.paletteKeys.indexOf(Appearance.settings.palette))
-                onActivated: AppearanceStore.setValue("palette", root.paletteKeys[currentIndex])
+            Design.Segmented {
+                id: paletteChoice
+
+                label: qsTr("Color palette")
+                options: [qsTr("Spectrum"), qsTr("Ember")].map((text, index) => ({
+                            "value": root.paletteKeys[index],
+                            "text": text
+                        }))
+                value: Appearance.settings.palette
+                onPicked: value => {
+                    AppearanceStore.setValue("palette", value);
+                    // The control wrote its own value. The store decides it.
+                    paletteChoice.value = Qt.binding(() => Appearance.settings.palette);
+                }
             }
 
-            ShellButton {
+            Design.PushButton {
                 text: qsTr("Focus: %1").arg(root.focusStopLabels[root.focusStopChoice + 1])
                 onClicked: root.cycleFocusStop()
             }
 
-            ShellButton {
+            Design.PushButton {
                 text: qsTr("Reset")
                 flat: true
                 onClicked: root.resetAppearance()
@@ -619,86 +611,6 @@ ApplicationWindow {
                                 font.family: Tokens.font_family_ui
                                 font.pixelSize: Tokens.font_size_body_s
                             }
-                        }
-                    }
-                }
-
-                // ── Buttons & ComboBox ───────────────────────────────
-                SectionBlock {
-                    title: qsTr("ShellButton and ShellComboBox")
-                    subtitle: qsTr("Action controls with icon support, toggle state, focus rings, and token-driven popups.")
-
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: Tokens.spacing_m
-
-                        ShellButton {
-                            text: qsTr("Default")
-                        }
-
-                        ShellButton {
-                            text: qsTr("Highlighted")
-                            highlighted: true
-                        }
-
-                        ShellButton {
-                            text: qsTr("Outlined")
-                            flat: true
-                            outlined: true
-                        }
-
-                        ShellButton {
-                            text: qsTr("Flat")
-                            flat: true
-                        }
-
-                        ShellButton {
-                            id: checkableButton
-
-                            text: checked ? qsTr("Checked") : qsTr("Unchecked")
-                            checkable: true
-                            checked: true
-                            highlighted: checked
-                        }
-
-                        ShellButton {
-                            iconName: "preferences-system"
-                            text: qsTr("Settings")
-                        }
-
-                        ShellButton {
-                            iconName: "audio-volume-high"
-                            label: qsTr("Audio controls")
-                        }
-
-                        ShellButton {
-                            text: qsTr("Disabled")
-                            enabled: false
-                        }
-                    }
-
-                    RowLayout {
-                        spacing: Tokens.spacing_l
-
-                        ShellComboBox {
-                            id: densityCombo
-
-                            Accessible.name: qsTr("Sample layout mode")
-                            model: [qsTr("Snapping"), qsTr("Tiling"), qsTr("Scrolling")]
-                            currentIndex: 1
-                        }
-
-                        ShellComboBox {
-                            Accessible.name: qsTr("Disabled selector")
-                            model: [qsTr("Disabled option")]
-                            enabled: false
-                        }
-
-                        Text {
-                            text: qsTr("Selected: %1").arg(densityCombo.currentText)
-                            color: Appearance.muted
-                            font.family: Tokens.font_family_mono
-                            font.pixelSize: Tokens.font_size_label_s
                         }
                     }
                 }
@@ -877,7 +789,7 @@ ApplicationWindow {
                                     }
                                 }
 
-                                ShellButton {
+                                Design.PushButton {
                                     text: qsTr("Focus")
                                     onClicked: liveFocusTarget.forceActiveFocus(Qt.TabFocusReason)
                                 }
@@ -1002,7 +914,7 @@ ApplicationWindow {
                                     t: 0.55
                                 }
 
-                                ShellButton {
+                                Design.PushButton {
                                     text: qsTr("Tick")
                                     onClicked: root.tabularTickCount += 1
                                 }
@@ -1044,7 +956,7 @@ ApplicationWindow {
                                     }
                                 }
 
-                                ShellButton {
+                                Design.PushButton {
                                     text: root.decorationActive ? qsTr("Disable") : qsTr("Enable")
                                     onClicked: root.decorationActive = !root.decorationActive
                                 }
@@ -1098,19 +1010,19 @@ ApplicationWindow {
                                 Row {
                                     spacing: Tokens.spacing_s
 
-                                    ShellButton {
+                                    Design.PushButton {
                                         text: "15%"
                                         highlighted: root.settleProgress === 0.15
                                         onClicked: root.settleProgress = 0.15
                                     }
 
-                                    ShellButton {
+                                    Design.PushButton {
                                         text: "50%"
                                         highlighted: root.settleProgress === 0.5
                                         onClicked: root.settleProgress = 0.5
                                     }
 
-                                    ShellButton {
+                                    Design.PushButton {
                                         text: "85%"
                                         highlighted: root.settleProgress === 0.85
                                         onClicked: root.settleProgress = 0.85
@@ -1121,20 +1033,14 @@ ApplicationWindow {
                     }
                 }
 
-                // ── Spectrum Primitives & MediaCard ──────────────────
+                // ── Spectrum Primitives ──────────────────────────────
                 SectionBlock {
-                    title: qsTr("Spectrum primitives and MediaCard")
-                    subtitle: qsTr("SpectrumRail, SpectrumStroke, SpectrumUnderline, SpectrumVisualizer styles, and MediaCard with sample audio.")
+                    title: qsTr("Spectrum primitives")
+                    subtitle: qsTr("SpectrumRail, SpectrumStroke, SpectrumUnderline and SpectrumVisualizer styles with sample audio.")
 
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: Tokens.spacing_l
-
-                        MediaCard {
-                            Layout.alignment: Qt.AlignTop
-                            player: mockPlayer
-                            spectrum: mockSpectrum
-                        }
 
                         ColumnLayout {
                             Layout.fillWidth: true
@@ -1152,7 +1058,7 @@ ApplicationWindow {
                                     font.pixelSize: Tokens.font_size_label_s
                                 }
 
-                                ShellButton {
+                                Design.PushButton {
                                     text: root.spectrumPlaying ? qsTr("Pause wave") : qsTr("Play wave")
                                     onClicked: root.spectrumPlaying = !root.spectrumPlaying
                                 }
@@ -1299,7 +1205,7 @@ ApplicationWindow {
                                             }
                                         }
 
-                                        ShellButton {
+                                        Design.PushButton {
                                             text: qsTr("Tick")
                                             onClicked: tickUnderline.tick()
                                         }
@@ -1501,19 +1407,19 @@ ApplicationWindow {
                     RowLayout {
                         spacing: Tokens.spacing_s
 
-                        ShellButton {
+                        Design.PushButton {
                             text: qsTr("Snapping")
                             highlighted: mockMiniatureModel.mode === 0
                             onClicked: mockMiniatureModel.setMode(0)
                         }
 
-                        ShellButton {
+                        Design.PushButton {
                             text: qsTr("Tiling")
                             highlighted: mockMiniatureModel.mode === 1
                             onClicked: mockMiniatureModel.setMode(1)
                         }
 
-                        ShellButton {
+                        Design.PushButton {
                             text: qsTr("Scrolling")
                             highlighted: mockMiniatureModel.mode === 2
                             onClicked: mockMiniatureModel.setMode(2)
@@ -1593,13 +1499,13 @@ ApplicationWindow {
                     RowLayout {
                         spacing: Tokens.spacing_s
 
-                        ShellButton {
+                        Design.PushButton {
                             text: qsTr("Tiling view")
                             highlighted: mockNavigatorMap.mode === 1
                             onClicked: mockNavigatorMap.mode = 1
                         }
 
-                        ShellButton {
+                        Design.PushButton {
                             text: qsTr("Scrolling strip")
                             highlighted: mockNavigatorMap.mode === 2
                             onClicked: mockNavigatorMap.mode = 2

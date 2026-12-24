@@ -509,10 +509,29 @@ TestCase {
         fuzzyCompare(move.mapToItem(surface, 0, 0).x, 20, 0.5);
         for (const control of [combo, move]) {
             control.forceActiveFocus(Qt.TabFocusReason);
-            const rings = FocusChecks.itemsUnder(control, node => node !== control && node.control === control && node.border !== undefined);
+            const rings = FocusChecks.itemsUnder(control, node => node !== control && node.target === control && node.border !== undefined);
             compare(rings.length, 1);
             verify(rings[0].visible, "Tab shows the ring of " + control.objectName);
             verify(FocusChecks.ringInside(rings[0], clip), "the ring of " + control.objectName + " is inside the clip");
+        }
+    }
+    // A button of a zone shows its whole number, also one with two digits.
+    function test_theZoneButtonsShowTheirWholeNumbers() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        map.mode = 0;
+        map.cells = [9, 10, 12, 20].map(number => ({
+                    id: "zone-" + number,
+                    zoneNumber: number
+                }));
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            mapFor: () => map,
+            open: true
+        });
+        waitForRendering(stage);
+        for (const number of [9, 10, 12, 20]) {
+            const button = findChild(stage, "stage-zone-" + number);
+            verify(button);
+            verify(button.contentItem.implicitWidth <= button.availableWidth, "the number " + number + " is not cut");
         }
     }
     // The keyboard cursor stays when its window goes while the overview has

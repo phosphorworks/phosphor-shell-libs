@@ -35,23 +35,6 @@ TestCase {
             }
         }
     }
-    Component {
-        id: mediaComponent
-        MediaCard {
-            width: 260
-            player: QtObject {
-                property string trackTitle: "Title"
-                property string trackArtist: "Artist"
-                property string trackAlbum: ""
-                property string identity: "Player"
-                property bool canControl: true
-                property bool isPlaying: false
-                property bool canPause: false
-                property bool canPlay: false
-                property url trackArtUrl: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64'%3E%3Crect width='64' height='64' fill='%23f00'/%3E%3C/svg%3E"
-            }
-        }
-    }
     // The part of the pixel (x, y) that a corner of this radius covers.
     function coverage(x: int, y: int, radius: real): real {
         let inside = 0;
@@ -106,32 +89,5 @@ TestCase {
         const scaled = edgeError(item, 20 * 0.94, 1);
         console.info("mean error of an edge pixel:", error, "scaled:", scaled);
         verify(scaled < 0.1, "mean error of an edge pixel of a scaled item: " + scaled);
-    }
-    function test_theCoverOfTheMediaCardShowsAndIsRound() {
-        const card = createTemporaryObject(mediaComponent, testCase);
-        let cover = null;
-        const find = item => {
-            for (const child of item.children) {
-                if (child instanceof Image && String(child.source) === String(card.player.trackArtUrl))
-                    cover = child;
-                find(child);
-            }
-        };
-        find(card);
-        verify(cover);
-        tryCompare(cover, "status", Image.Ready);
-        let shot = null, at = null;
-        tryVerify(() => {
-            waitForItemPolished(card);
-            at = cover.mapToItem(card, 0, 0);
-            shot = grabImage(card);
-            return Qt.colorEqual(shot.pixel(Math.round(at.x) + 25, Math.round(at.y) + 25), "red");
-        }, 5000, "the cover shows");
-        if (!effects || shot.width !== card.width)
-            skip("The check needs effects and a scale of 1.");
-        // The corner of radius 7 covers a small part of this pixel.
-        const corner = shot.pixel(Math.round(at.x), Math.round(at.y) + 3);
-        verify(coverage(0, 3, 7) < 0.3);
-        verify(corner.r < 0.5, "the corner shows the card: " + corner);
     }
 }

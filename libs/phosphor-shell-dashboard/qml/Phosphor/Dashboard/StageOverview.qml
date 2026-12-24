@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Phosphor.Design as Design
+import Phosphor.Style as Style
 import Phosphor.Theme
 import Phosphor.Widgets
 
@@ -794,11 +795,11 @@ Control {
                     font.pixelSize: 10
                     font.weight: Design.Metrics.weightBody
                 }
-                ShellComboBox {
+                Style.ComboBox {
                     objectName: "stage-placement"
+                    font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
                     Layout.fillWidth: true
                     Layout.topMargin: 8
-                    implicitHeight: 33
                     model: [qsTr("Snapping"), qsTr("Tiling"), qsTr("Scrolling")]
                     currentIndex: root.map ? root.map.mode : -1
                     displayText: currentIndex < 0 ? qsTr("Off") : currentText
@@ -873,16 +874,15 @@ Control {
                     spacing: 7
                     Repeater {
                         model: root.desktopCount
-                        ShellButton {
+                        Design.PushButton {
                             required property int index
                             objectName: "stage-move-" + index
                             width: 50
                             height: 34
+                            horizontalPadding: 0
                             text: String(index + 1).padStart(2, "0")
-                            label: qsTr("Move to workspace %1").arg(index + 1)
-                            outlined: true
-                            flat: true
-                            labelSize: 10
+                            font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+                            Accessible.name: qsTr("Move to workspace %1").arg(index + 1)
                             enabled: !!root.selectedWindow && index !== root.currentDesktop
                             onClicked: root.map.moveNavigationWindowToDesktop(root.selectedId, index)
                         }
@@ -912,15 +912,16 @@ Control {
                     spacing: 7
                     Repeater {
                         model: root.map && root.map.mode === 0 ? root.map.cells : []
-                        ShellButton {
+                        Design.PushButton {
                             required property var modelData
                             width: 36
                             height: 34
+                            objectName: "stage-zone-" + modelData.zoneNumber
+                            // The button has the width of a number with two digits.
+                            horizontalPadding: 0
                             text: String(modelData.zoneNumber)
-                            label: qsTr("Place selected window in zone %1").arg(modelData.zoneNumber)
-                            labelSize: 10
-                            flat: true
-                            outlined: true
+                            font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+                            Accessible.name: qsTr("Place selected window in zone %1").arg(modelData.zoneNumber)
                             enabled: !!root.selectedWindow
                             onClicked: root.map.placeNavigationWindowInZone(root.selectedId, modelData.id)
                         }
@@ -1063,13 +1064,12 @@ Control {
                 anchors.verticalCenter: parent.verticalCenter
             }
         }
-        ShellButton {
+        Design.PushButton {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             visible: !root.compact
-            text: qsTr("Return to desktop ↗")
-            labelSize: 10
-            foreground: Appearance.accent
+            text: qsTr("Return to desktop")
+            font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
             flat: true
             onClicked: root.closeRequested()
         }

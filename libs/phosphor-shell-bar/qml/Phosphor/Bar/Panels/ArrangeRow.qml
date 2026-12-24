@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import Phosphor.Design as Design
+import Phosphor.Style as Style
 import Phosphor.Theme
-import Phosphor.Widgets
 
 // One item of a list that the user puts in order: a handle to drag, its icon,
 // its name, the choice where it shows, and two buttons for the keyboard.
@@ -21,6 +21,8 @@ Item {
     property bool last: false
     property alias choices: policy.model
     property alias choice: policy.currentIndex
+    // The choices of all rows of the list, so that their boxes have one width.
+    property var listChoices: choices
     default property alias icon: iconSlot.data
     // `reason` is the focus reason for the row that the change makes again.
     signal chosen(int index, int reason)
@@ -153,7 +155,7 @@ Item {
         }
     }
 
-    ShellComboBox {
+    Style.ComboBox {
         id: policy
 
         // True while a key event runs. The focus can come from a click before
@@ -173,12 +175,25 @@ Item {
         anchors.right: order.left
         anchors.rightMargin: Design.Metrics.space6
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.round(140 * Math.max(1, Appearance.textScale))
+        // The widest choice of the list shows whole.
+        width: Math.max(140, Math.ceil(allChoices.implicitWidth) + leftPadding + rightPadding)
+        font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
         Accessible.name: qsTr("%1 visibility").arg(root.title)
         Keys.onPressed: event => mark(event)
         // Qt makes the choice on the release of the key.
         Keys.onReleased: event => mark(event)
         onActivated: index => root.chosen(index, byKey ? Qt.TabFocusReason : Qt.OtherFocusReason)
+
+        Text {
+            id: allChoices
+
+            visible: false
+            text: Array.from(root.listChoices ?? []).join("\n")
+            textFormat: Text.PlainText
+            font.family: Design.Metrics.fontUi
+            font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+            font.weight: Design.Metrics.weightStrong
+        }
     }
 
     Row {

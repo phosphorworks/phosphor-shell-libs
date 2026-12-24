@@ -51,6 +51,9 @@ endif()
 if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
     find_package(PhosphorDesign CONFIG QUIET)
 endif()
+if(NOT TARGET PhosphorStyle::PhosphorStyleQml)
+    find_package(PhosphorStyle CONFIG QUIET)
+endif()
 
 qt_policy(SET QTP0001 NEW)
 
@@ -194,6 +197,7 @@ qt_add_qml_module(PhosphorShellBarQml
     # deliberately not listed.
     DEPENDENCIES
         Phosphor.Design
+        Phosphor.Style
         Phosphor.Theme
         Phosphor.Widgets
         Phosphor.Notifications
@@ -239,6 +243,12 @@ endif()
 if(TARGET PhosphorDesignQmlplugin)
     target_link_libraries(PhosphorShellBarQml PUBLIC PhosphorDesignQmlplugin)
 endif()
+if(TARGET PhosphorStyle::PhosphorStyleQml)
+    target_link_libraries(PhosphorShellBarQml PUBLIC PhosphorStyle::PhosphorStyleQml)
+endif()
+if(TARGET PhosphorStyleQmlplugin)
+    target_link_libraries(PhosphorShellBarQml PUBLIC PhosphorStyleQmlplugin)
+endif()
 
 # The Phosphor.Shell types the bar uses (PanelWindow, SystemClock,
 # SystemUsage, Toplevels, Workspaces) are all registered imperatively at runtime by ShellEngine in
@@ -264,7 +274,7 @@ phosphor_shell_libs_install_qml_package(PhosphorShellBarQml
     PACKAGE PhosphorShellBar
     VERSION ${PHOSPHORSHELLBAR_VERSION}
     QT_COMPONENTS Core Gui Qml Quick QuickShapes
-    PACKAGES PhosphorDesign PhosphorTheme PhosphorShellWidgets PhosphorShellNotifications
+    PACKAGES PhosphorDesign PhosphorStyle PhosphorTheme PhosphorShellWidgets PhosphorShellNotifications
 )
 
 # ═══════════════════════════════════════════════════════════════════════════════

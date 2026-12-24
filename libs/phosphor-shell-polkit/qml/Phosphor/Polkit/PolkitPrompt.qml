@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Phosphor.Design as Design
+import Phosphor.Style as Style
 import Phosphor.Theme
 import Phosphor.Widgets
 
@@ -308,7 +309,7 @@ FocusScope {
                     name: root.identityName
                 }
                 // With more than one account, the plate opens the list of accounts.
-                ShellComboBox {
+                Style.ComboBox {
                     id: identityChoice
                     objectName: "polkitIdentity"
                     Layout.preferredWidth: Design.Metrics.fieldHeight
@@ -321,7 +322,9 @@ FocusScope {
                     padding: 0
                     leftPadding: 0
                     rightPadding: 0
-                    popupWidth: 220
+                    popup.width: 220
+                    // The size of the names in the list.
+                    font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
                     Accessible.name: qsTr("Authenticate as")
                     onActivated: index => {
                         if (!root.current)

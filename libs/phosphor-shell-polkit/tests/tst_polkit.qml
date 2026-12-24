@@ -411,6 +411,27 @@ Item {
             tryCompare(field, "echoMode", TextInput.Password);
             compare(s.agent.responses.length, 0);
         }
+        // The box is a picture, so its list has a width of its own.
+        function test_theListOfTheAccountsShowsWholeNames() {
+            const s = scene(promptComponent, {
+                identities: ["test-user", "second-test-user"]
+            });
+            const identity = child(s.item, "polkitIdentity");
+            identity.popup.open();
+            tryVerify(() => identity.popup.opened && identity.popup.contentItem.itemAtIndex(1) !== null);
+            compare(identity.popup.width, 220);
+            const row = identity.popup.contentItem.itemAtIndex(1);
+            verify(row.text !== "");
+            verify(row.contentItem.implicitWidth <= row.availableWidth, "the name is not cut");
+            // The names follow the text size of the shell.
+            AppearanceStore.setValue("textScale", 100);
+            const size = row.font.pixelSize;
+            AppearanceStore.setValue("textScale", 115);
+            const larger = row.font.pixelSize;
+            AppearanceStore.setValue("textScale", 100);
+            verify(larger > size, "the size is " + larger);
+            identity.popup.close();
+        }
         function test_retryRestartsAuthenticationWithoutSendingASecret() {
             const s = scene();
             s.agent.phase = "unavailable";

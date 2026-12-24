@@ -433,6 +433,23 @@ Item {
             policy.activated(0);
             compare(reasons, [Qt.TabFocusReason, Qt.OtherFocusReason]);
         }
+        // The boxes of the list have one width, with room for the widest choice of all rows.
+        function test_theChoicesShowTheirWholeNames() {
+            service.icons = service.icons.map(icon => Object.assign({}, icon, icon.id === "power" ? {
+                    condition: "When not balanced",
+                    visibility: "auto"
+                } : {}));
+            const item = panel("settings");
+            const box = control(item, "statusVisibility-power");
+            compare(box.displayText, "When not balanced");
+            verify(!box.contentItem.truncated, "the name is not cut");
+            compare(control(item, "statusVisibility-wifi").width, box.width);
+            box.popup.open();
+            tryVerify(() => box.popup.opened && box.popup.contentItem.itemAtIndex(1) !== null);
+            const row = box.popup.contentItem.itemAtIndex(1);
+            verify(row.contentItem.implicitWidth <= row.availableWidth, "the name in the list is not cut");
+            box.popup.close();
+        }
         function test_settingsDispatchPreferencesAndBoundLongContent() {
             const item = panel("settings");
             const limit = control(item, "statusLimit");
