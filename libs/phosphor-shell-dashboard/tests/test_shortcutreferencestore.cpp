@@ -161,7 +161,7 @@ private Q_SLOTS:
         QCOMPARE(ShortcutReferenceStore::parseScope(QStringLiteral("snapping")), ShortcutScope::Snapping);
         QCOMPARE(ShortcutReferenceStore::parseScope(QStringLiteral("general")), ShortcutScope::General);
         QCOMPARE(ShortcutReferenceStore::parseScope(QStringLiteral("shell")), ShortcutScope::Shell);
-        QCOMPARE(ShortcutReferenceStore::parseScope(QStringLiteral("all")), ShortcutScope::All);
+        QVERIFY(!ShortcutReferenceStore::parseScope(QStringLiteral("all")).has_value());
         QVERIFY(!ShortcutReferenceStore::parseScope(QStringLiteral("unknown")).has_value());
     }
 
@@ -276,7 +276,7 @@ private Q_SLOTS:
         QCOMPARE(shellAfterNative.size(), qsizetype{2});
         QCOMPARE(shellAfterNative[0].toMap().value(QLatin1String("triggers")).toStringList(),
                  QStringList{QStringLiteral("Meta")});
-        QCOMPARE(store.buildGroups(ShortcutScope::All, QString(), false, true, groups), 9);
+        QCOMPARE(store.buildGroups(ShortcutScope::Tiling, QString(), false, true, groups, true), 9);
 
         store.setShellBindings({});
         QCOMPARE(store.buildGroups(ShortcutScope::Shell, QString(), true, true, groups), 0);
@@ -325,7 +325,7 @@ private Q_SLOTS:
         out.reserve(store.entryCount());
 
         // Warm up.
-        store.filterIndices(ShortcutScope::All, keyOnly, true, true, out);
+        store.filterIndices(ShortcutScope::Tiling, keyOnly, true, true, out, true);
         QCOMPARE(out.size(), std::size_t{1});
         store.filterIndices(ShortcutScope::Tiling, wordsOnly, true, true, out);
         QCOMPARE(out.size(), std::size_t{1});
@@ -343,7 +343,7 @@ private Q_SLOTS:
                 totalMatched += out.size();
                 store.filterIndices(ShortcutScope::Scrolling, mixed, true, true, out);
                 totalMatched += out.size();
-                store.filterIndices(ShortcutScope::All, keyOnly, false, true, out);
+                store.filterIndices(ShortcutScope::Tiling, keyOnly, false, true, out, true);
                 totalMatched += out.size();
             }
             steadyAllocs = steady.count();

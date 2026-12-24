@@ -383,6 +383,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
+- **Breaking:** phosphor-shell-dashboard: the section "All shortcuts" of `Cheatsheet` and the scope `all` of
+  `ShortcutReferenceModel`. Each shortcut is in one of the other sections, and the search still looks in all of them.
 - **Breaking:** phosphor-shell-notifications: the buttons of `NotificationCenter` for do not disturb, for the unread
   notifications and for "mark all as read", the property `unreadOnly`, the headings, and the unread mark of a card. The
   design has no read state in the list. The visible list calls `markAllRead()` of the backend, and a backend gives no
@@ -444,6 +446,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-dashboard: a shortcut with no placement mode, or with an unknown one, is in the section "General" of
+  `Cheatsheet`. Before, only "All shortcuts" and the search could show it.
 - phosphor-shell-lock: with two monitors, each `LockSurface` covers the monitor of its `screen`. A `LockSurface` that QML
   creates now shows after all its properties are set. `LockSurfaceWindow` has a new base class, so build its C++ users
   again.

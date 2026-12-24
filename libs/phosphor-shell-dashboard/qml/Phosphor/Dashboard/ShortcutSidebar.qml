@@ -43,11 +43,6 @@ Item {
             id: "shell",
             label: qsTr("Shell"),
             icon: "bar"
-        },
-        {
-            id: "all",
-            label: qsTr("All shortcuts"),
-            icon: "keyboard"
         }
     ]
     Flickable {

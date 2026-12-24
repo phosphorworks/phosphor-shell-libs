@@ -221,7 +221,7 @@ Item {
 
         function test_eachModeHasItsOwnIcon() {
             const sheet = scene();
-            const names = ["tiling", "scrolling", "snapping", "general", "shell", "all"].map(scope => child(child(sheet, "shortcutScope:" + scope), "icon").name);
+            const names = ["tiling", "scrolling", "snapping", "general", "shell"].map(scope => child(child(sheet, "shortcutScope:" + scope), "icon").name);
             compare(new Set(names).size, names.length);
             for (const name of names)
                 verify(!!Design.Icons.set[name], name);
@@ -257,9 +257,31 @@ Item {
             tryCompare(closeSpy, "count", 1);
         }
 
+        // No section has all the actions, so each action must be in one of the sections.
+        function test_eachShortcutIsInOneOfTheSections() {
+            const rows = catalog().concat([row("scroll_focus_tab_1", qsTr("Focus tab"), "scrolling", ["Meta+1"]), row("retile", qsTr("Retile"), "managed", []), row("swap_virtual_screen_left", qsTr("Swap screen left"), "all", []), row("focus_extension", qsTr("Focus extension"), "general", []), row("move_window_extension", qsTr("Move extension"), "", [])]);
+            const shown = new Set();
+            const sheet = scene({
+                layoutsAvailable: true
+            }, rows);
+            verify(!findChild(sheet, "shortcutScope:all"));
+            const sections = child(sheet, "shortcutNavigation").parent.sections;
+            compare(sections.map(section => section.label), ["Tiling", "Scrolling", "Snapping", "General", "Shell"]);
+            for (const section of sections) {
+                click(sheet, "shortcutScope:" + section.id);
+                tryCompare(sheet, "scope", section.id);
+                verify(sheet.actionCount > 0, section.id);
+                for (const id of actionIds(sheet))
+                    shown.add(id);
+            }
+            for (const entry of rows)
+                verify(shown.has(entry.id), entry.id);
+            compare(shown.size, rows.length + 8);
+        }
+
         function test_browsingScopesDoesNotChangeWorkspaceMode() {
             const sheet = scene();
-            for (const scope of ["scrolling", "snapping", "general", "shell", "all", "tiling"]) {
+            for (const scope of ["scrolling", "snapping", "general", "shell", "tiling"]) {
                 click(sheet, "shortcutScope:" + scope);
                 tryCompare(sheet, "scope", scope);
                 compare(sheet.map.mode, 1);
@@ -293,7 +315,7 @@ Item {
             first.focus = true;
             first.forceActiveFocus(Qt.TabFocusReason);
             tryCompare(first, "activeFocus", true);
-            for (const scope of ["scrolling", "snapping", "general", "shell", "all", "tiling"]) {
+            for (const scope of ["scrolling", "snapping", "general", "shell", "tiling"]) {
                 const previousScope = sheet.scope;
                 keyClick(data.horizontal ? Qt.Key_Right : Qt.Key_Down);
                 const button = child(sheet, "shortcutScope:" + scope);
@@ -593,7 +615,6 @@ Item {
         }
         function test_keyAliasQueries(data) {
             const sheet = scene({}, [row(data.id, qsTr("Fixture action"), "all", [data.trigger])]);
-            sheet.scope = "all";
             sheet.filter = data.query;
             tryCompare(sheet, "actionCount", 1);
             compare(actionIds(sheet), [data.id]);
