@@ -36,7 +36,7 @@ target_link_libraries(phosphor_launcher_demo_qml
         Qt6::Quick
 )
 
-target_compile_features(phosphor_launcher_demo_qml PRIVATE cxx_std_20)
+target_compile_features(phosphor_launcher_demo_qml PRIVATE cxx_std_23)
 
 add_executable(phosphor-launcher-demo
     main.cpp
@@ -44,7 +44,7 @@ add_executable(phosphor-launcher-demo
     launchercontroller.cpp
 )
 
-target_compile_features(phosphor-launcher-demo PRIVATE cxx_std_20)
+target_compile_features(phosphor-launcher-demo PRIVATE cxx_std_23)
 
 target_link_libraries(phosphor-launcher-demo
     PRIVATE

@@ -7,7 +7,7 @@
 # hot-reload, and exposes everything to QML as a `Phosphor.Theme` import
 # (Theme / Tokens / Motion / StateLayer / Spectrum singletons).
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
 set(PHOSPHORTHEME_VERSION "0.1.0")
 
@@ -25,7 +25,7 @@ endif()
 
 if(NOT PROJECT_VERSION)
     project(PhosphorTheme VERSION ${PHOSPHORTHEME_VERSION} LANGUAGES CXX)
-    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD 23)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_AUTOMOC ON)
 endif()
@@ -109,7 +109,7 @@ target_include_directories(PhosphorTheme
         $<INSTALL_INTERFACE:${KDE_INSTALL_INCLUDEDIR}>
 )
 
-target_compile_features(PhosphorTheme PUBLIC cxx_std_20)
+target_compile_features(PhosphorTheme PUBLIC cxx_std_23)
 
 target_link_libraries(PhosphorTheme
     PUBLIC
@@ -221,7 +221,7 @@ target_include_directories(PhosphorThemeQml
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/PhosphorTheme>
 )
 
-target_compile_features(PhosphorThemeQml PUBLIC cxx_std_20)
+target_compile_features(PhosphorThemeQml PUBLIC cxx_std_23)
 
 target_link_libraries(PhosphorThemeQml
     PUBLIC
@@ -275,7 +275,7 @@ if(PHOSPHOR_THEME_QML_INSTALL)
         PhosphorTheme_EXPORTS
     )
 
-    target_compile_features(PhosphorThemeQmlShared PUBLIC cxx_std_20)
+    target_compile_features(PhosphorThemeQmlShared PUBLIC cxx_std_23)
 
     target_link_libraries(PhosphorThemeQmlShared
         PUBLIC

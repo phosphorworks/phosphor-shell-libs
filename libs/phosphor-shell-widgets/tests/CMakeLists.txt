@@ -39,7 +39,7 @@ else()
 endif()
 add_executable(test_phosphor_shell_widgets tst_widgets.cpp)
 
-target_compile_features(test_phosphor_shell_widgets PRIVATE cxx_std_20)
+target_compile_features(test_phosphor_shell_widgets PRIVATE cxx_std_23)
 
 target_link_libraries(test_phosphor_shell_widgets
     PRIVATE
@@ -92,7 +92,7 @@ phosphor_apply_test_isolation(test_audiospectrum_benchmark)
 set_property(TEST test_audiospectrum_benchmark APPEND PROPERTY LABELS "phosphorshellwidgets")
 
 add_executable(test_themeicon test_themeicon.cpp)
-target_compile_features(test_themeicon PRIVATE cxx_std_20)
+target_compile_features(test_themeicon PRIVATE cxx_std_23)
 target_link_libraries(test_themeicon
     PRIVATE
         PhosphorShellWidgetsQml
@@ -148,7 +148,7 @@ if(PHOSPHOR_LIBS_SOURCE_DIR AND EXISTS "${PHOSPHOR_LIBS_SOURCE_DIR}/libs/phospho
     target_link_libraries(phosphorshellwidgets_test_capture_server PUBLIC Wayland::Server)
 
     add_executable(test_windowthumbnail test_windowthumbnail.cpp)
-    target_compile_features(test_windowthumbnail PRIVATE cxx_std_20)
+    target_compile_features(test_windowthumbnail PRIVATE cxx_std_23)
     target_include_directories(test_windowthumbnail
         PRIVATE
             "${PHOSPHOR_LIBS_SOURCE_DIR}/libs/phosphor-wayland/tests"

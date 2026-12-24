@@ -39,13 +39,13 @@ target_link_libraries(phosphor_ipc_demo_qml
         Qt6::Quick
 )
 
-target_compile_features(phosphor_ipc_demo_qml PRIVATE cxx_std_20)
+target_compile_features(phosphor_ipc_demo_qml PRIVATE cxx_std_23)
 
 add_executable(phosphor-ipc-demo
     main.cpp
 )
 
-target_compile_features(phosphor-ipc-demo PRIVATE cxx_std_20)
+target_compile_features(phosphor-ipc-demo PRIVATE cxx_std_23)
 
 # CMake-injected default socket path keeps `./bin/phosphor-ipc-demo`
 # usable without --socket. CI / manual runs override via --socket

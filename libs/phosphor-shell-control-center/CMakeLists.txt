@@ -13,13 +13,13 @@
 # NetworkManager is the shell's problem to register, not this library's to
 # know about.
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
 set(PHOSPHORSHELLCONTROLCENTER_VERSION "0.1.0")
 
 if(NOT PROJECT_VERSION)
     project(PhosphorShellControlCenter VERSION ${PHOSPHORSHELLCONTROLCENTER_VERSION} LANGUAGES CXX)
-    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD 23)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_AUTOMOC ON)
 endif()
@@ -114,7 +114,7 @@ qt_add_qml_module(PhosphorShellControlCenterQml
 
 add_library(PhosphorShellControlCenter::PhosphorShellControlCenterQml ALIAS PhosphorShellControlCenterQml)
 
-target_compile_features(PhosphorShellControlCenterQml PUBLIC cxx_std_20)
+target_compile_features(PhosphorShellControlCenterQml PUBLIC cxx_std_23)
 
 target_link_libraries(PhosphorShellControlCenterQml
     PUBLIC

@@ -9,7 +9,7 @@
 # phosphor-wayland is wrapped privately and does not appear in the public link
 # interface.
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
 set(PHOSPHORSERVICECLIPBOARD_VERSION "0.1.0")
 
@@ -27,7 +27,7 @@ endif()
 
 if(NOT PROJECT_VERSION)
     project(PhosphorServiceClipboard VERSION ${PHOSPHORSERVICECLIPBOARD_VERSION} LANGUAGES CXX)
-    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD 23)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_CXX_EXTENSIONS OFF)
     set(CMAKE_AUTOMOC ON)
@@ -115,7 +115,7 @@ target_include_directories(PhosphorServiceClipboard
         $<INSTALL_INTERFACE:${KDE_INSTALL_INCLUDEDIR}>
 )
 
-target_compile_features(PhosphorServiceClipboard PUBLIC cxx_std_20)
+target_compile_features(PhosphorServiceClipboard PUBLIC cxx_std_23)
 
 target_link_libraries(PhosphorServiceClipboard
     PUBLIC

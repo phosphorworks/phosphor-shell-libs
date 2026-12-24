@@ -10,7 +10,7 @@ add_library(phosphor_demo_bar_types STATIC
     registerbartypes.h
 )
 
-target_compile_features(phosphor_demo_bar_types PRIVATE cxx_std_20)
+target_compile_features(phosphor_demo_bar_types PRIVATE cxx_std_23)
 target_include_directories(phosphor_demo_bar_types PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 target_link_libraries(phosphor_demo_bar_types

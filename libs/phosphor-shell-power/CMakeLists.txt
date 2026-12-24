@@ -6,13 +6,13 @@
 # A pure-QML module holding PowerMenu, the chip-anchored session panel built on
 # Phosphor.Design. Availability comes from logind through SessionHost.
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
 set(PHOSPHORSHELLPOWER_VERSION "0.1.0")
 
 if(NOT PROJECT_VERSION)
     project(PhosphorShellPower VERSION ${PHOSPHORSHELLPOWER_VERSION} LANGUAGES CXX)
-    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD 23)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_AUTOMOC ON)
 endif()
@@ -63,7 +63,7 @@ qt_add_qml_module(PhosphorShellPowerQml
 
 add_library(PhosphorShellPower::PhosphorShellPowerQml ALIAS PhosphorShellPowerQml)
 
-target_compile_features(PhosphorShellPowerQml PUBLIC cxx_std_20)
+target_compile_features(PhosphorShellPowerQml PUBLIC cxx_std_23)
 
 target_link_libraries(PhosphorShellPowerQml
     PUBLIC

@@ -46,13 +46,13 @@ target_link_libraries(phosphor_widgets_kitchen_sink_qml
         Qt6::Quick
 )
 
-target_compile_features(phosphor_widgets_kitchen_sink_qml PRIVATE cxx_std_20)
+target_compile_features(phosphor_widgets_kitchen_sink_qml PRIVATE cxx_std_23)
 
 add_executable(phosphor-widgets-kitchen-sink
     main.cpp
 )
 
-target_compile_features(phosphor-widgets-kitchen-sink PRIVATE cxx_std_20)
+target_compile_features(phosphor-widgets-kitchen-sink PRIVATE cxx_std_23)
 
 target_link_libraries(phosphor-widgets-kitchen-sink
     PRIVATE

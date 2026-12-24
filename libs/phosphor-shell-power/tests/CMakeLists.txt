@@ -53,7 +53,7 @@ endfunction()
 # never disagree and the failure mode is unreachable. (Mutation-tested: an alias
 # of BogusAlias.qml rewrites the qmldir to match and everything still loads.)
 add_executable(test_phosphor_shell_power tst_power.cpp)
-target_compile_features(test_phosphor_shell_power PRIVATE cxx_std_20)
+target_compile_features(test_phosphor_shell_power PRIVATE cxx_std_23)
 target_link_libraries(test_phosphor_shell_power
     PRIVATE
         Qt6::Test
@@ -70,7 +70,7 @@ phosphorshellpower_isolate_test(test_phosphor_shell_power)
 # registers a type under a URI the shell owns, which must not leak into the
 # module-resolution test above.
 add_executable(test_phosphor_power_menu tst_powermenu.cpp)
-target_compile_features(test_phosphor_power_menu PRIVATE cxx_std_20)
+target_compile_features(test_phosphor_power_menu PRIVATE cxx_std_23)
 target_link_libraries(test_phosphor_power_menu
     PRIVATE
         Qt6::Test

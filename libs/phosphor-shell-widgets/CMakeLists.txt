@@ -9,13 +9,13 @@
 # Theme / Motion / StateLayer singletons, so a palette or motion retune
 # propagates here with no per-widget edits.
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
 set(PHOSPHORSHELLWIDGETS_VERSION "0.1.0")
 
 if(NOT PROJECT_VERSION)
     project(PhosphorShellWidgets VERSION ${PHOSPHORSHELLWIDGETS_VERSION} LANGUAGES CXX)
-    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD 23)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_AUTOMOC ON)
 endif()
@@ -169,7 +169,7 @@ qt_add_qml_module(PhosphorShellWidgetsQml
 
 add_library(PhosphorShellWidgets::PhosphorShellWidgetsQml ALIAS PhosphorShellWidgetsQml)
 
-target_compile_features(PhosphorShellWidgetsQml PUBLIC cxx_std_20)
+target_compile_features(PhosphorShellWidgetsQml PUBLIC cxx_std_23)
 target_include_directories(PhosphorShellWidgetsQml PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 target_link_libraries(PhosphorShellWidgetsQml

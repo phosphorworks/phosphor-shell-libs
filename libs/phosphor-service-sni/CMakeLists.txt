@@ -6,7 +6,7 @@
 # phosphor-service-icontheme for XDG icon resolution and the Qt image
 # provider that publishes raw IconPixmap blobs to QML.
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
 set(PHOSPHORSERVICESNI_VERSION "0.1.0")
 
@@ -24,7 +24,7 @@ endif()
 
 if(NOT PROJECT_VERSION)
     project(PhosphorServiceSni VERSION ${PHOSPHORSERVICESNI_VERSION} LANGUAGES CXX)
-    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD 23)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_CXX_EXTENSIONS OFF)
 endif()
@@ -160,7 +160,7 @@ target_include_directories(PhosphorServiceSni
         ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
-target_compile_features(PhosphorServiceSni PUBLIC cxx_std_20)
+target_compile_features(PhosphorServiceSni PUBLIC cxx_std_23)
 
 # Force-include dbustypes.h in every TU, including AUTOMOC's
 # mocs_compilation.cpp. The generated D-Bus interface headers

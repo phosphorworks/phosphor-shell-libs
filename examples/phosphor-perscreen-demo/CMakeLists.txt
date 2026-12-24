@@ -35,13 +35,13 @@ target_link_libraries(phosphor_perscreen_demo_qml
         Qt6::Quick
 )
 
-target_compile_features(phosphor_perscreen_demo_qml PRIVATE cxx_std_20)
+target_compile_features(phosphor_perscreen_demo_qml PRIVATE cxx_std_23)
 
 add_executable(phosphor-perscreen-demo
     main.cpp
 )
 
-target_compile_features(phosphor-perscreen-demo PRIVATE cxx_std_20)
+target_compile_features(phosphor-perscreen-demo PRIVATE cxx_std_23)
 
 target_link_libraries(phosphor-perscreen-demo
     PRIVATE

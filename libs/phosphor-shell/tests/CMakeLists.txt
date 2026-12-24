@@ -356,7 +356,7 @@ phosphorshell_isolate_test(test_phosphorshell_benchmark "QT_QPA_PLATFORM=offscre
 set_tests_properties(test_phosphorshell_benchmark PROPERTIES LABELS "phosphorshell" TIMEOUT 60)
 
 add_executable(test_phosphorshell_procparser test_procparser.cpp ../src/procparser.cpp)
-target_compile_features(test_phosphorshell_procparser PRIVATE cxx_std_20)
+target_compile_features(test_phosphorshell_procparser PRIVATE cxx_std_23)
 target_link_libraries(test_phosphorshell_procparser PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME test_phosphorshell_procparser COMMAND test_phosphorshell_procparser)
 phosphorshell_isolate_test(test_phosphorshell_procparser "QT_QPA_PLATFORM=offscreen")

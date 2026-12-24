@@ -32,7 +32,7 @@ endif()
 
 add_executable(test_phosphor_shell_bar tst_bar.cpp)
 
-target_compile_features(test_phosphor_shell_bar PRIVATE cxx_std_20)
+target_compile_features(test_phosphor_shell_bar PRIVATE cxx_std_23)
 target_compile_definitions(test_phosphor_shell_bar PRIVATE
     PHOSPHOR_TRAY_FIXTURE_PYTHON="${Python3_EXECUTABLE}"
     # Real SNI/dbusmenu apps on the test's isolated session bus.

@@ -31,7 +31,7 @@ qt_add_qml_module(phosphor-authentication-preview
         AuthenticationFixture.qml
 )
 
-target_compile_features(phosphor-authentication-preview PRIVATE cxx_std_20)
+target_compile_features(phosphor-authentication-preview PRIVATE cxx_std_23)
 
 # This preview deliberately has no authentication service or controller link.
 # Its only agent is AuthenticationFixture.qml, so even direct launch cannot
