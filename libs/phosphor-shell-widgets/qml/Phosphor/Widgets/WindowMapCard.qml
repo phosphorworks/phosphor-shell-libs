@@ -68,7 +68,7 @@ AbstractButton {
     background: Rectangle {
         id: bg
         radius: root.row ? 8 : Appearance.radius * 0.45
-        color: root.tabDropTarget ? Qt.tint(root.row ? Appearance.card : Appearance.recess, Qt.alpha(Appearance.accent, StateLayer.dragged)) : root.row ? (root.selected || root.cursor || root.hovered ? Appearance.card : "transparent") : Qt.tint(Appearance.recess, Qt.alpha(root.hue, root.selected || root.cursor ? 0.22 : root.hovered ? 0.2 : 0.12))
+        color: root.tabDropTarget ? Qt.tint(root.row ? Appearance.card : Appearance.recess, Qt.alpha(Appearance.accent, StateLayer.dragged)) : root.row ? (root.selected || root.cursor ? Appearance.card : "transparent") : Qt.tint(Appearance.recess, Qt.alpha(root.hue, root.selected || root.cursor ? 0.22 : 0.12))
         // A selection that is not the cursor is a state of the window: a 2 px
         // edge and a top bar in the text role. The cursor and the visual
         // focus are keyboard focus: the ring outside the card.
@@ -112,6 +112,11 @@ AbstractButton {
                     }
                 }
             }
+        }
+        HoverCover {
+            objectName: "card-hover"
+            radius: parent.radius
+            shown: root.enabled && root.hovered && !root.tabDropTarget
         }
         Rectangle {
             objectName: "card-selection-bar"

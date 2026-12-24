@@ -782,6 +782,7 @@ T.Control {
                                 dropTarget: root._drop.kind === "cell" ? place.cellId === root._drop.id : root._drop.kind === "tab" && windowId === root._drop.id
                                 livePreview: root.livePreviews && isInView
                                 drawn: isInView
+                                takesWindow: root._canPlace
                                 onClicked: root._choosePlace(place)
 
                                 WindowDrag {

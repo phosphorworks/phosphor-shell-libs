@@ -131,6 +131,11 @@ public:
         return act(item, QAccessibleActionInterface::decreaseAction());
     }
 
+    Q_INVOKABLE bool press(QObject* item) const
+    {
+        return act(item, QAccessibleActionInterface::pressAction());
+    }
+
     Q_INVOKABLE bool setValue(QObject* item, double value) const
     {
         QAccessibleInterface* face = item ? QAccessible::queryAccessibleInterface(item) : nullptr;

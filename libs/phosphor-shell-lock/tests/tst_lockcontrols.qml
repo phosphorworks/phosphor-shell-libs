@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtTest
+import Phosphor.Design as Design
 import Phosphor.Lock
 import Phosphor.Theme
 
@@ -44,6 +45,19 @@ TestCase {
         LockPowerMenu {
             x: 1200
             y: 820
+        }
+    }
+    Component {
+        id: fieldComponent
+        LockAuthField {
+            property QtObject state: QtObject {
+                property string phase: "idle"
+                property string password: ""
+                property string errorText: ""
+            }
+            x: 100
+            y: 100
+            controller: state
         }
     }
     Component {
@@ -153,6 +167,17 @@ TestCase {
         verify(!findChild(power, "lockAction-reboot").visible);
         verify(!findChild(power, "lockAction-powerOff").visible);
         compare(session.sleeps, 0);
+    }
+    function test_thePasswordFieldShowsThePointer() {
+        const field = createTemporaryObject(fieldComponent, testCase);
+        const ground = findChild(field, "lockFieldGround");
+        mouseMove(testCase, 1, 1);
+        tryVerify(() => Qt.colorEqual(ground.color, Design.Theme.field));
+        mouseMove(field, field.width / 2, field.height / 2);
+        tryVerify(() => Qt.colorEqual(ground.color, Design.Theme.track));
+        // The check of the password starts below the pointer.
+        field.state.phase = "authenticating";
+        tryVerify(() => Qt.colorEqual(ground.color, Design.Theme.field));
     }
     function test_mediaIsOptInAndTransportRespectsCapabilities() {
         const player = createTemporaryObject(playerComponent, testCase);

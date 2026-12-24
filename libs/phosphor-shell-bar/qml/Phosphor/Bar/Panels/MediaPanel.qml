@@ -175,25 +175,45 @@ Item {
         }
 
         // A press changes the style, as the setting in Appearance does.
-        Design.Visualizer {
+        T.AbstractButton {
             id: picture
 
             objectName: "mediaVisualizer"
             width: root._inner
             height: root._style === "halo" ? 96 : 56
             visible: root.player !== null && root._style !== "off"
-            style: root._style
-            count: root._style === "halo" ? 64 : 40
-            running: root.playing
-            animated: Appearance.motion
-            levels: root._analyzing && root.spectrum ? root.spectrum.samples : []
+            Accessible.role: Accessible.Button
             Accessible.name: qsTr("Visualizer")
+            Accessible.description: ({
+                    "bars": qsTr("Bars"),
+                    "ribbon": qsTr("Ribbon"),
+                    "halo": qsTr("Halo")
+                })[root._style] ?? ""
+            onClicked: {
+                const styles = ["bars", "ribbon", "halo"];
+                AppearanceStore.setValue("visualizer", styles[(styles.indexOf(root._style) + 1) % styles.length]);
+            }
 
-            TapHandler {
-                onTapped: {
-                    const styles = ["bars", "ribbon", "halo"];
-                    AppearanceStore.setValue("visualizer", styles[(styles.indexOf(root._style) + 1) % styles.length]);
+            background: Item {
+                HoverCover {
+                    objectName: "mediaVisualizerHover"
+                    radius: Design.Metrics.radiusControl
+                    shown: picture.enabled && picture.hovered
                 }
+            }
+
+            contentItem: Design.Visualizer {
+                style: root._style
+                count: root._style === "halo" ? 64 : 40
+                running: root.playing
+                animated: Appearance.motion
+                levels: root._analyzing && root.spectrum ? root.spectrum.samples : []
+                Accessible.ignored: true
+            }
+
+            Design.FocusRing {
+                target: picture
+                around: Design.Metrics.radiusControl
             }
         }
 

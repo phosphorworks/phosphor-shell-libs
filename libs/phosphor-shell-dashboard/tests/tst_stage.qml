@@ -177,6 +177,32 @@ TestCase {
         const p = ring.mapToItem(list, 0, 0);
         verify(p.x >= 0 && p.y >= 0 && p.x + ring.width <= list.width, "the ring is at " + p.x + ", " + p.y);
     }
+    // The active card keeps its edge below the pointer.
+    function test_theWorkspaceCardsShowThePointer() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            workspaces: createTemporaryObject(workspacesComponent, testCase),
+            mapFor: () => map,
+            open: true
+        });
+        waitForRendering(stage);
+        for (const name of ["stage-workspace-0", "stage-workspace-1"]) {
+            const card = findChild(stage, name);
+            const shown = !card.isActive;
+            compare(shown, name === "stage-workspace-1", "the first workspace is active");
+            const cover = findChild(card, "stageWorkspaceHover");
+            card.hoverEnabled = true;
+            mouseMove(stage, stage.width - 1, stage.height - 1);
+            tryVerify(() => cover.color.a === 0);
+            const edge = card.background.border.color;
+            mouseMove(card, card.width / 2, card.height / 2);
+            tryCompare(card, "hovered", true);
+            compare(cover.shown, shown);
+            if (shown)
+                tryVerify(() => Qt.colorEqual(cover.color, Design.Theme.hover));
+            verify(Qt.colorEqual(card.background.border.color, edge));
+        }
+    }
     function test_workspaceCardsResolveAgainAfterDesktopSwitch() {
         const live = createTemporaryObject(mapComponent, testCase);
         const first = createTemporaryObject(mapComponent, testCase);

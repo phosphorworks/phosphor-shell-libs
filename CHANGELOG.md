@@ -16,6 +16,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   behind another tab. A column with only minimized windows has them in `windows`.
 - phosphor-shell: `PlacementMapScreen::windows` has `zoneIds` for each window of a snapping map: all the zones that it
   fills, also when another window is in front of it.
+- phosphor-shell-widgets: `HoverCover` is the look of the pointer on a control. A `WindowMapTile` has `takesWindow` for an
+  empty zone that a click fills.
 - phosphor-shell-widgets: `AppIcon` shows the icon of an app in its own colors.
 - phosphor-shell-bar: the window map shows the windows that float, also while no placement is on. A drag moves a window
   to a workspace, and a drag from the list of the names moves a window that is not on the picture.
@@ -492,6 +494,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-picker, phosphor-shell-polkit: the accent colors and the plate of the account show the pointer.
 - phosphor-shell-control-center: a `Tile` shows the pointer, except when a click on it does nothing.
 - phosphor-shell-bar: the play button and the position of `MediaPanel` show the pointer.
+- phosphor-shell-bar, phosphor-shell-dashboard, phosphor-shell-launcher, phosphor-shell-lock,
+  phosphor-shell-notifications, phosphor-shell-widgets: the visualizer, `AppearanceButton`, the search and the filters
+  of the launcher, the password field of the lock screen, a notification that opens, the workspace cards and the windows
+  of a map show the pointer. The emoji and the pinned apps have the same cover, and a selected one keeps its look.
+- phosphor-shell-bar: the keyboard and a screen reader can change the style of the visualizer in `MediaPanel`.
 - phosphor-shell-dashboard, phosphor-shell-polkit: the search of `Cheatsheet` and the password field show the pointer.
 - phosphor-shell-bar, phosphor-shell-picker: a screen reader can move the volume sliders, the slider of the night light
   and the sliders of the look settings. Before, the slider moved and nothing else changed.

@@ -34,6 +34,8 @@ T.AbstractButton {
     property bool hasTip: true
     property bool livePreview: true
     property bool drawn: true
+    // A click on the empty zone puts a window there.
+    property bool takesWindow: false
     readonly property bool hasLiveFrame: picture.hasFrame
 
     focusPolicy: Qt.NoFocus
@@ -104,6 +106,17 @@ T.AbstractButton {
             label: root.number
             active: root.dropTarget
             Accessible.ignored: true
+        }
+
+        HoverCover {
+            objectName: "window-map-tile-hover"
+            // The picture of a window can have the color of the cover, so the cover has an edge. The edge
+            // is inside the one of a selected window.
+            anchors.margins: root.selected ? Design.Metrics.focusWidth : 0
+            radius: Design.Metrics.radiusInner - anchors.margins
+            border.width: shown ? Design.Metrics.focusWidth : 0
+            border.color: Design.Theme.muted
+            shown: root.enabled && root.hovered && !root.dragged && !root.dropTarget && (root.windowInfo !== null || root.takesWindow)
         }
 
         Design.Chip {

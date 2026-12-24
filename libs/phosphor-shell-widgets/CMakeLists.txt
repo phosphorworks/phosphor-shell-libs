@@ -78,6 +78,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(_phosphor_widgets_qml_files
     qml/Phosphor/Widgets/ShellSurface.qml
     qml/Phosphor/Widgets/FocusRing.qml
+    qml/Phosphor/Widgets/HoverCover.qml
     qml/Phosphor/Widgets/ThemeSync.qml
     qml/Phosphor/Widgets/ShellIcon.qml
     qml/Phosphor/Widgets/NotificationIcon.qml

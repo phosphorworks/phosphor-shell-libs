@@ -158,8 +158,15 @@ FocusScope {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Design.Metrics.fieldHeight
+                objectName: "launcherSearch"
                 radius: Design.Metrics.radiusControl + 2
-                color: Design.Theme.field
+                color: searchPointer.hovered ? Design.Theme.track : Design.Theme.field
+                Behavior on color {
+                    Design.Tint {}
+                }
+                HoverHandler {
+                    id: searchPointer
+                }
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: Design.Metrics.space12
@@ -397,7 +404,11 @@ FocusScope {
                                     color: Design.Theme.card
                                     radius: Design.Metrics.radiusCard
                                     border.width: 1
-                                    border.color: root.selectedApp === appTile.index || appTile.hovered ? Design.Theme.accent : "transparent"
+                                    border.color: root.selectedApp === appTile.index ? Design.Theme.accent : "transparent"
+                                    HoverCover {
+                                        radius: parent.radius
+                                        shown: appTile.enabled && appTile.hovered && root.selectedApp !== appTile.index
+                                    }
                                 }
                                 contentItem: ColumnLayout {
                                     spacing: 12
@@ -566,6 +577,12 @@ FocusScope {
         Component.onCompleted: if (selected)
             pills.current = providerLabel
         background: Item {
+            // The selected label has the accent already.
+            HoverCover {
+                objectName: "providerHover"
+                radius: Math.max(0, Design.Metrics.radiusControl - Design.Metrics.space2)
+                shown: providerLabel.enabled && providerLabel.hovered && !providerLabel.selected
+            }
             FocusRing {
                 objectName: "provider-focus-ring"
                 control: providerLabel

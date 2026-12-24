@@ -45,12 +45,22 @@ FocusScope {
     }
     Rectangle {
         id: plate
+        objectName: "lockFieldGround"
         property bool shaderAnchor: true
         anchors.fill: parent
         radius: Design.Metrics.radiusControl + 2
-        color: Design.Theme.field
+        color: pointer.hovered ? Design.Theme.track : Design.Theme.field
         border.width: root.activeFocus || root.phase !== "idle" ? Design.Metrics.focusWidth : 0
         border.color: root.edgeColor
+
+        Behavior on color {
+            Design.Tint {}
+        }
+    }
+    HoverHandler {
+        id: pointer
+        // The field takes no text during a check.
+        enabled: root.phase !== "authenticating" && root.phase !== "dismissing"
     }
     DecorationSlot {
         anchors.fill: parent
