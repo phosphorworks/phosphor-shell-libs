@@ -47,6 +47,14 @@ Row {
                     Design.SnapSpring {}
                 }
                 Rectangle {
+                    anchors.fill: parent
+                    radius: parent.radius
+                    color: swatch.enabled && swatch.hovered ? Design.Theme.hover : "transparent"
+                    Behavior on color {
+                        Design.Tint {}
+                    }
+                }
+                Rectangle {
                     id: ring
                     anchors.fill: parent
                     anchors.margins: -Design.Metrics.focusOffset

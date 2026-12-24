@@ -337,6 +337,15 @@ FocusScope {
                     contentItem: Design.Avatar {
                         size: Design.Metrics.fieldHeight
                         name: root.identityName
+                        Rectangle {
+                            objectName: "polkitIdentityHover"
+                            anchors.fill: parent
+                            radius: parent.radius
+                            color: (identityChoice.enabled && identityChoice.hovered) || identityChoice.popup.visible ? Design.Theme.hover : "transparent"
+                            Behavior on color {
+                                Design.Tint {}
+                            }
+                        }
                     }
                     indicator: Rectangle {
                         x: identityChoice.width - width + 3

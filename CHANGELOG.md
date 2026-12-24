@@ -487,6 +487,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-polkit: a disabled password field is at half opacity with its text. Before, only its ground was.
 - phosphor-shell-bar, phosphor-shell-dashboard, phosphor-shell-notifications, phosphor-shell-picker,
   phosphor-shell-power: a disabled control does not show the pointer.
+- phosphor-shell-picker, phosphor-shell-polkit: the accent colors and the plate of the account show the pointer.
 - phosphor-shell-dashboard: a shortcut with no placement mode, or with an unknown one, is in the section "General" of
   `Cheatsheet`. Before, only "All shortcuts" and the search could show it.
 - phosphor-shell-lock: with two monitors, each `LockSurface` covers the monitor of its `screen`. A `LockSurface` that QML
