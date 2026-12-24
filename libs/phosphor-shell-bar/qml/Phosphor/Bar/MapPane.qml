@@ -293,7 +293,14 @@ FocusScope {
 
                 function showCurrent() {
                     if (root.facts.current >= 0)
-                        positionViewAtIndex(root.facts.current, ListView.Contain);
+                        show(root.facts.current);
+                }
+                // positionViewAtIndex stops at the edge of the workspace, which cuts its focus ring.
+                function show(index: int) {
+                    positionViewAtIndex(index, ListView.Contain);
+                    const item = itemAtIndex(index);
+                    if (item)
+                        contentX = Math.max(item.x + item.width + room - width, Math.min(item.x - room, contentX));
                 }
 
                 Connections {
@@ -346,7 +353,7 @@ FocusScope {
                         hoverEnabled: true
                         onClicked: root.workspaces.switchTo(cell.workspaceId)
                         onActiveFocusChanged: if (activeFocus)
-                            desktops.positionViewAtIndex(cell.index, ListView.Contain)
+                            desktops.show(cell.index)
 
                         Accessible.name: [root.facts.rows[cell.index]?.name || qsTr("Workspace %1").arg(cell.index + 1), qsTr("%n window(s)", "", windowCount)].join(", ")
                         Accessible.description: cell.isActive ? qsTr("Current workspace") : urgent ? qsTr("Needs attention, goes to this workspace") : qsTr("Goes to this workspace")
