@@ -295,6 +295,16 @@ Item {
                     color: seek.enabled ? Design.Theme.accent : Design.Theme.muted
                 }
 
+                Rectangle {
+                    anchors.fill: parent
+                    radius: parent.radius
+                    color: seek.enabled && seek.hovered ? Design.Theme.hover : "transparent"
+
+                    Behavior on color {
+                        Design.Tint {}
+                    }
+                }
+
                 Design.FocusRing {
                     target: seek
                     around: parent.radius
@@ -369,6 +379,16 @@ Item {
 
                     Behavior on radius {
                         Design.FlowSpring {}
+                    }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: parent.radius
+                        color: play.enabled && play.hovered ? Design.Theme.hover : "transparent"
+
+                        Behavior on color {
+                            Design.Tint {}
+                        }
                     }
 
                     Design.FocusRing {

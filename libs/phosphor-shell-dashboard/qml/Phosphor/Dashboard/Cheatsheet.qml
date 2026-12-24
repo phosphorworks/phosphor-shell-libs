@@ -250,10 +250,13 @@ FocusScope {
                 objectName: "shortcutSearchGround"
                 Layout.fillWidth: true
                 implicitHeight: Math.max(Design.Metrics.fieldHeight, search.implicitHeight + 8)
-                color: Design.Theme.field
+                color: search.enabled && search.hovered ? Design.Theme.track : Design.Theme.field
                 border.width: search.activeFocus ? 1.5 : 0
                 border.color: Design.Theme.focus
                 radius: Design.Metrics.radiusControl + 2
+                Behavior on color {
+                    Design.Tint {}
+                }
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: Design.Metrics.space12

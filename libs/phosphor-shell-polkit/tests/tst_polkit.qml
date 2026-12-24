@@ -426,7 +426,6 @@ Item {
             tryCompare(field, "echoMode", TextInput.Password);
             compare(s.agent.responses.length, 0);
         }
-        // The box is a picture, so its list has a width of its own.
         function test_thePlateOfTheAccountShowsThePointer() {
             const s = scene(promptComponent, {
                 identities: ["test-user", "administrator"]
@@ -444,6 +443,21 @@ Item {
             verify(!identity.enabled);
             tryVerify(() => cover.color.a === 0);
         }
+        function test_theFieldShowsThePointer() {
+            const s = scene();
+            const field = child(s.item, "polkitField");
+            const ground = child(s.item, "polkitFieldGround");
+            field.hoverEnabled = true;
+            mouseMove(s.item, 1, 1);
+            tryVerify(() => Qt.colorEqual(ground.color, Design.Theme.field));
+            mouseMove(field, field.width / 2, field.height / 2);
+            tryVerify(() => Qt.colorEqual(ground.color, Design.Theme.track));
+            // The check of the password starts below the pointer.
+            s.agent.inputReady = false;
+            verify(!field.enabled);
+            tryVerify(() => Qt.colorEqual(ground.color, Design.Theme.field));
+        }
+        // The box is a picture, so its list has a width of its own.
         function test_theListOfTheAccountsShowsWholeNames() {
             const s = scene(promptComponent, {
                 identities: ["test-user", "second-test-user"]

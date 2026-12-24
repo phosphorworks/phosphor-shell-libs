@@ -101,6 +101,45 @@ TestCase {
         verify(!findChild(item, "mediaPosition").enabled);
     }
 
+    function test_the_transport_shows_the_pointer_data() {
+        return [
+            {
+                "tag": "play",
+                "name": "mediaPlay"
+            },
+            {
+                "tag": "position",
+                "name": "mediaPosition"
+            }
+        ];
+    }
+
+    function test_the_transport_shows_the_pointer(data) {
+        const one = player();
+        const item = panel([one]);
+        const control = findChild(item, data.name);
+        control.hoverEnabled = true;
+        // The place is not on the mark of the button or on the handle of the slider.
+        const x = control.width * 0.8;
+        const y = control.height / 2;
+        const color = () => {
+            const at = control.mapToItem(item, x, y);
+            wait(400);
+            return grabImage(item).pixel(at.x, at.y);
+        };
+        mouseMove(testCase, 1, testCase.height - 1);
+        const rest = color();
+        mouseMove(control, x, y);
+        verify(control.hovered);
+        verify(!Qt.colorEqual(color(), rest));
+
+        one.canControl = false;
+        verify(!control.enabled);
+        const off = color();
+        mouseMove(testCase, 1, testCase.height - 1);
+        verify(Qt.colorEqual(color(), off));
+    }
+
     function test_the_slider_shows_the_position_and_seeks() {
         const one = player();
         const item = panel([one]);
