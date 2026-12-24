@@ -5,13 +5,13 @@
 # composition, and a shared authentication controller. Services are injected
 # by the shell so previews and tests never require PAM or system actions.
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
 set(PHOSPHORSHELLLOCK_VERSION "0.1.0")
 
 if(NOT PROJECT_VERSION)
     project(PhosphorShellLock VERSION ${PHOSPHORSHELLLOCK_VERSION} LANGUAGES CXX)
-    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD 23)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_AUTOMOC ON)
 endif()
@@ -129,7 +129,7 @@ target_include_directories(PhosphorShellLockQml
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/PhosphorShellLock>
 )
 
-target_compile_features(PhosphorShellLockQml PUBLIC cxx_std_20)
+target_compile_features(PhosphorShellLockQml PUBLIC cxx_std_23)
 
 target_link_libraries(PhosphorShellLockQml
     PUBLIC

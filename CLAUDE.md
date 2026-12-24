@@ -20,7 +20,7 @@ fit each prompt.
 
 ## Overview
 
-The Phosphor shell libraries: Qt 6, C++20 and QML. The theme and popout foundation, the `Phosphor.*` QML surfaces
+The Phosphor shell libraries: Qt 6, C++23 and QML. The theme and popout foundation, the `Phosphor.*` QML surfaces
 (bar, control center, launcher, OSD, notifications, lock, picker, dashboard, polkit, power) and the
 `phosphor-service-*` system service libraries a Wayland desktop shell is built from. A shell app consumes them. The
 tree builds on phosphor-libs and phosphor-components (`Phosphor.Design` and `Phosphor.Style`).

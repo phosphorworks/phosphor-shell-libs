@@ -9,13 +9,13 @@
 # Phosphor.Theme, so the types register through QML_ELEMENT and the tests link
 # the same target.
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
 set(PHOSPHORSHELLPICKER_VERSION "0.1.0")
 
 if(NOT PROJECT_VERSION)
     project(PhosphorShellPicker VERSION ${PHOSPHORSHELLPICKER_VERSION} LANGUAGES CXX)
-    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD 23)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_AUTOMOC ON)
 endif()
@@ -142,7 +142,7 @@ qt_add_resources(PhosphorShellPickerQml appearance_wallpapers
 
 add_library(PhosphorShellPicker::PhosphorShellPickerQml ALIAS PhosphorShellPickerQml)
 
-target_compile_features(PhosphorShellPickerQml PUBLIC cxx_std_20)
+target_compile_features(PhosphorShellPickerQml PUBLIC cxx_std_23)
 
 target_include_directories(PhosphorShellPickerQml
     PUBLIC

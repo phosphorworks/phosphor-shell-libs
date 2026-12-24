@@ -13,13 +13,13 @@
 # Themed through phosphor-theme and Phosphor.Design, drawn with the
 # phosphor-shell-widgets atoms (PlacementMiniature, TabularText, SpectrumUnderline).
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
 set(PHOSPHORSHELLDASHBOARD_VERSION "0.1.0")
 
 if(NOT PROJECT_VERSION)
     project(PhosphorShellDashboard VERSION ${PHOSPHORSHELLDASHBOARD_VERSION} LANGUAGES CXX)
-    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD 23)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_AUTOMOC ON)
 endif()
@@ -124,7 +124,7 @@ qt_add_qml_module(PhosphorShellDashboardQml
 
 add_library(PhosphorShellDashboard::PhosphorShellDashboardQml ALIAS PhosphorShellDashboardQml)
 
-target_compile_features(PhosphorShellDashboardQml PUBLIC cxx_std_20)
+target_compile_features(PhosphorShellDashboardQml PUBLIC cxx_std_23)
 target_include_directories(PhosphorShellDashboardQml PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 target_include_directories(PhosphorShellDashboardQml

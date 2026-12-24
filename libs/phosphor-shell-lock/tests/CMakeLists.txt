@@ -70,7 +70,7 @@ set(_phosphorshelllock_test_libs
 )
 
 add_executable(test_phosphor_shell_lock tst_lock.cpp)
-target_compile_features(test_phosphor_shell_lock PRIVATE cxx_std_20)
+target_compile_features(test_phosphor_shell_lock PRIVATE cxx_std_23)
 target_link_libraries(test_phosphor_shell_lock
     PRIVATE
         ${_phosphorshelllock_test_libs}
@@ -83,7 +83,7 @@ add_test(
 phosphorshelllock_isolate_test(test_phosphor_shell_lock)
 
 add_executable(test_phosphor_shell_lock_surface test_locksurfacewindow.cpp)
-target_compile_features(test_phosphor_shell_lock_surface PRIVATE cxx_std_20)
+target_compile_features(test_phosphor_shell_lock_surface PRIVATE cxx_std_23)
 target_link_libraries(test_phosphor_shell_lock_surface
     PRIVATE
         ${_phosphorshelllock_test_libs}

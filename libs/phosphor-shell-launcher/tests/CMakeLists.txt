@@ -19,7 +19,7 @@ endif()
 
 function(phosphorshelllauncher_add_test name)
     add_executable(${name} ${name}.cpp)
-    target_compile_features(${name} PRIVATE cxx_std_20)
+    target_compile_features(${name} PRIVATE cxx_std_23)
     target_compile_definitions(${name}
         PRIVATE PHOSPHOR_LAUNCHER_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     )
@@ -67,7 +67,7 @@ phosphorshelllauncher_add_test(test_launcher_benchmark)
 # refusal in test_calculatorprovider.
 find_package(Qt6 6.11 REQUIRED COMPONENTS Gui)
 add_executable(test_calculatorprovider_clipboard test_calculatorprovider_clipboard.cpp)
-target_compile_features(test_calculatorprovider_clipboard PRIVATE cxx_std_20)
+target_compile_features(test_calculatorprovider_clipboard PRIVATE cxx_std_23)
 target_link_libraries(test_calculatorprovider_clipboard
     PRIVATE
         Qt6::Core
@@ -88,7 +88,7 @@ endif()
 # imports and their registrars, so the QML engine resolves every import.
 find_package(Qt6 6.11 REQUIRED COMPONENTS Gui Qml Quick QuickShapes QuickTest)
 add_executable(test_phosphor_shell_launcher_qml tst_launcher_qml.cpp)
-target_compile_features(test_phosphor_shell_launcher_qml PRIVATE cxx_std_20)
+target_compile_features(test_phosphor_shell_launcher_qml PRIVATE cxx_std_23)
 target_link_libraries(test_phosphor_shell_launcher_qml
     PRIVATE
         Qt6::Core

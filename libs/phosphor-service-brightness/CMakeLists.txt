@@ -7,7 +7,7 @@
 # write path is logind's org.freedesktop.login1.Session.SetBrightness (no root
 # / udev needed). Mirrors the network and bluetooth sibling pattern.
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
 set(PHOSPHORSERVICEBRIGHTNESS_VERSION "0.1.0")
 
@@ -25,7 +25,7 @@ endif()
 
 if(NOT PROJECT_VERSION)
     project(PhosphorServiceBrightness VERSION ${PHOSPHORSERVICEBRIGHTNESS_VERSION} LANGUAGES CXX)
-    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD 23)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_CXX_EXTENSIONS OFF)
     set(CMAKE_AUTOMOC ON)
@@ -129,7 +129,7 @@ target_include_directories(PhosphorServiceBrightness
         $<INSTALL_INTERFACE:${KDE_INSTALL_INCLUDEDIR}>
 )
 
-target_compile_features(PhosphorServiceBrightness PUBLIC cxx_std_20)
+target_compile_features(PhosphorServiceBrightness PUBLIC cxx_std_23)
 
 target_link_libraries(PhosphorServiceBrightness
     PUBLIC

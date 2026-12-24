@@ -36,7 +36,7 @@ target_link_libraries(phosphor_control_center_demo_qml
         Qt6::Quick
 )
 
-target_compile_features(phosphor_control_center_demo_qml PRIVATE cxx_std_20)
+target_compile_features(phosphor_control_center_demo_qml PRIVATE cxx_std_23)
 
 add_executable(phosphor-control-center-demo
     main.cpp
@@ -46,7 +46,7 @@ add_executable(phosphor-control-center-demo
     qmlcomponenttilefactory.cpp
 )
 
-target_compile_features(phosphor-control-center-demo PRIVATE cxx_std_20)
+target_compile_features(phosphor-control-center-demo PRIVATE cxx_std_23)
 
 target_link_libraries(phosphor-control-center-demo
     PRIVATE

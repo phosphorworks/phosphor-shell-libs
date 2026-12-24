@@ -8,7 +8,7 @@ if(PHOSPHOR_LIBS_CMAKE_DIR AND EXISTS "${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorTestIs
 endif()
 
 add_executable(test_filepickermodel test_filepickermodel.cpp)
-target_compile_features(test_filepickermodel PRIVATE cxx_std_20)
+target_compile_features(test_filepickermodel PRIVATE cxx_std_23)
 target_link_libraries(test_filepickermodel
     PRIVATE
         Qt6::Core

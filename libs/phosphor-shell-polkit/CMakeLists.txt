@@ -6,13 +6,13 @@
 # The centered authentication surface and its controls. The controller and
 # PolicyKit conversation live in phosphor-service-polkit and the shell.
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
 set(PHOSPHORSHELLPOLKIT_VERSION "0.1.0")
 
 if(NOT PROJECT_VERSION)
     project(PhosphorShellPolkit VERSION ${PHOSPHORSHELLPOLKIT_VERSION} LANGUAGES CXX)
-    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD 23)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_AUTOMOC ON)
 endif()
@@ -91,7 +91,7 @@ qt_add_qml_module(PhosphorShellPolkitQml
 
 add_library(PhosphorShellPolkit::PhosphorShellPolkitQml ALIAS PhosphorShellPolkitQml)
 
-target_compile_features(PhosphorShellPolkitQml PUBLIC cxx_std_20)
+target_compile_features(PhosphorShellPolkitQml PUBLIC cxx_std_23)
 
 target_link_libraries(PhosphorShellPolkitQml
     PUBLIC

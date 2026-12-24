@@ -38,7 +38,7 @@ else()
 endif()
 add_executable(test_phosphor_shell_notifications tst_notifications.cpp)
 
-target_compile_features(test_phosphor_shell_notifications PRIVATE cxx_std_20)
+target_compile_features(test_phosphor_shell_notifications PRIVATE cxx_std_23)
 
 target_link_libraries(test_phosphor_shell_notifications
     PRIVATE
@@ -69,7 +69,7 @@ phosphor_append_test_environment(test_phosphor_shell_notifications "QT_QPA_PLATF
 
 add_executable(test_notificationrules test_notificationrules.cpp)
 
-target_compile_features(test_notificationrules PRIVATE cxx_std_20)
+target_compile_features(test_notificationrules PRIVATE cxx_std_23)
 
 target_link_libraries(test_notificationrules
     PRIVATE

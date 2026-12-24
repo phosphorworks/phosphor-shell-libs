@@ -20,7 +20,7 @@ endif()
 
 function(phosphorshellpicker_add_test name)
     add_executable(${name} ${name}.cpp)
-    target_compile_features(${name} PRIVATE cxx_std_20)
+    target_compile_features(${name} PRIVATE cxx_std_23)
     target_compile_definitions(${name}
         PRIVATE PHOSPHOR_PICKER_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     )

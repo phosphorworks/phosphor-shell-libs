@@ -7,7 +7,7 @@
 # the agent drives the PAM conversation that authenticates the user. polkit-qt6
 # is wrapped privately, so it does not appear in the public link interface.
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
 set(PHOSPHORSERVICEPOLKIT_VERSION "0.1.0")
 
@@ -25,7 +25,7 @@ endif()
 
 if(NOT PROJECT_VERSION)
     project(PhosphorServicePolkit VERSION ${PHOSPHORSERVICEPOLKIT_VERSION} LANGUAGES CXX)
-    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD 23)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_CXX_EXTENSIONS OFF)
 endif()
@@ -109,7 +109,7 @@ target_include_directories(PhosphorServicePolkit
         $<INSTALL_INTERFACE:${KDE_INSTALL_INCLUDEDIR}>
 )
 
-target_compile_features(PhosphorServicePolkit PUBLIC cxx_std_20)
+target_compile_features(PhosphorServicePolkit PUBLIC cxx_std_23)
 
 target_link_libraries(PhosphorServicePolkit
     PUBLIC

@@ -11,13 +11,13 @@
 # Themed through phosphor-theme and built on the phosphor-shell-widgets
 # atoms (SpectrumRail, SpectrumStroke, PhosphorRipple, ThemeIcon).
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
 set(PHOSPHORSHELLBAR_VERSION "0.1.0")
 
 if(NOT PROJECT_VERSION)
     project(PhosphorShellBar VERSION ${PHOSPHORSHELLBAR_VERSION} LANGUAGES CXX)
-    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD 23)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_AUTOMOC ON)
 endif()
@@ -210,7 +210,7 @@ qt_add_qml_module(PhosphorShellBarQml
 
 add_library(PhosphorShellBar::PhosphorShellBarQml ALIAS PhosphorShellBarQml)
 
-target_compile_features(PhosphorShellBarQml PUBLIC cxx_std_20)
+target_compile_features(PhosphorShellBarQml PUBLIC cxx_std_23)
 
 # Stats charts use vector paths from QtQuick.Shapes.
 target_link_libraries(PhosphorShellBarQml

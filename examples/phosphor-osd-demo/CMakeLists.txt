@@ -37,7 +37,7 @@ target_link_libraries(phosphor_osd_demo_qml
         Qt6::Quick
 )
 
-target_compile_features(phosphor_osd_demo_qml PRIVATE cxx_std_20)
+target_compile_features(phosphor_osd_demo_qml PRIVATE cxx_std_23)
 
 add_executable(phosphor-osd-demo
     main.cpp
@@ -49,7 +49,7 @@ target_compile_definitions(phosphor-osd-demo
     PRIVATE PHOSPHOR_OSD_DEMO_SOCKET="${CMAKE_BINARY_DIR}/phosphor-osd-demo.sock"
 )
 
-target_compile_features(phosphor-osd-demo PRIVATE cxx_std_20)
+target_compile_features(phosphor-osd-demo PRIVATE cxx_std_23)
 
 target_link_libraries(phosphor-osd-demo
     PRIVATE

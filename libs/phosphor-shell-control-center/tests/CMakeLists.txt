@@ -21,7 +21,7 @@ if(PHOSPHOR_LIBS_CMAKE_DIR AND EXISTS "${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorTestIs
 endif()
 add_executable(test_phosphor_shell_control_center tst_controlcenter.cpp)
 
-target_compile_features(test_phosphor_shell_control_center PRIVATE cxx_std_20)
+target_compile_features(test_phosphor_shell_control_center PRIVATE cxx_std_23)
 
 target_link_libraries(test_phosphor_shell_control_center
     PRIVATE
