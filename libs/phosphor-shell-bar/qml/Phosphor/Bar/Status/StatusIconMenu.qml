@@ -63,11 +63,32 @@ Column {
         from: 0
         to: 100
         stepSize: 1
-        value: root.controller ? root.controller.volume : 0
+        value: _shown()
         iconName: muted || value === 0 ? "volumeMute" : value < 50 ? "volumeLow" : "volume"
         label: muted ? i18n("Muted") : i18n("%1%").arg(Math.round(value))
         Accessible.name: i18n("Volume")
-        onMoved: root.controller.setVolume(Math.round(value))
+        // A screen reader can set the value with no moved signal, also of a disabled slider. Each
+        // other value than the shown one comes from the user. `_told` stops a second call when the
+        // moved signal comes after it.
+        property bool _told: false
+        // The volume can be more than 100 %. Not a property: a service that refuses a value tells its
+        // old volume again, and a property would not pass that on.
+        function _shown(): real {
+            return root.controller ? Math.max(0, Math.min(100, root.controller.volume)) : 0;
+        }
+        onValueChanged: {
+            _told = false;
+            if (pressed || value === _shown())
+                return;
+            if (enabled) {
+                root.controller.setVolume(Math.round(value));
+                _told = true;
+            } else {
+                value = Qt.binding(() => _shown());
+            }
+        }
+        onMoved: if (!_told)
+            root.controller.setVolume(Math.round(value))
     }
 
     Design.Meter {

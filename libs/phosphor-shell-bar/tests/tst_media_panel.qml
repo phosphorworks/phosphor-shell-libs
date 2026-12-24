@@ -176,14 +176,12 @@ TestCase {
         const one = player();
         const item = panel([one]);
         const slider = findChild(item, "mediaPosition");
-        // Qt changes the value by the step for the actions of a screen reader, with no moved signal.
-        slider.increase();
+        verify(screenReader.increase(slider));
         compare(one.calls, [35]);
         compare(slider.value, 35);
-        slider.decrease();
+        verify(screenReader.decrease(slider));
         compare(one.calls, [35, 30]);
-        // And this for a value that it sets.
-        slider.value = 60;
+        verify(screenReader.setValue(slider, 60));
         compare(one.calls, [35, 30, 60]);
         compare(slider.value, 60);
         slider.value = 120;

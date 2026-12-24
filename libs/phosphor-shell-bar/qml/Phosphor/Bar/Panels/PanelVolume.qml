@@ -40,7 +40,23 @@ Item {
         enabled: root.node !== null && root.node.volumes.length > 0
         Accessible.name: root.name
         Accessible.description: qsTr("%1%").arg(Math.round(root.volume * 100))
-        onMoved: root.node.setVolumeLevel(Math.max(0, Math.min(1, value)))
+        // A screen reader can set the value with no moved signal, also of a disabled slider. Each
+        // other value than the shown one comes from the user. `_told` stops a second call when the
+        // moved signal comes after it.
+        property bool _told: false
+        onValueChanged: {
+            _told = false;
+            if (pressed || value === root.volume)
+                return;
+            if (enabled) {
+                root.node.setVolumeLevel(value);
+                _told = true;
+            } else {
+                value = Qt.binding(() => root.volume);
+            }
+        }
+        onMoved: if (!_told)
+            root.node.setVolumeLevel(value)
     }
 
     // The icon of the slider is the mute button. The slider draws the icon.

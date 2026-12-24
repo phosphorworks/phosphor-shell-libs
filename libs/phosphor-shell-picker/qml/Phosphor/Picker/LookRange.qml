@@ -26,15 +26,31 @@ Design.SettingRow {
         snapMode: Style.Slider.SnapAlways
         suffix: root.unit
         format: root.format
-        value: Appearance.settings[root.setting]
+        readonly property real _shown: Math.max(from, Math.min(to, Appearance.settings[root.setting]))
+        value: _shown
         Accessible.name: root.text
         function commit(): void {
             const next = Math.round(value);
             // The move replaced the binding, and the store can refuse the change.
-            value = Qt.binding(() => Appearance.settings[root.setting]);
+            value = Qt.binding(() => _shown);
             AppearanceStore.setValue(root.setting, next);
         }
-        onMoved: if (!pressed)
+        // A screen reader can set the value with no moved signal, also of a disabled slider. Each
+        // other value than the shown one comes from the user. `_told` stops a second call when the
+        // moved signal comes after it.
+        property bool _told: false
+        onValueChanged: {
+            _told = false;
+            if (pressed || value === _shown)
+                return;
+            if (enabled) {
+                commit();
+                _told = true;
+            } else {
+                value = Qt.binding(() => _shown);
+            }
+        }
+        onMoved: if (!pressed && !_told)
             commit()
         onPressedChanged: if (!pressed)
             commit()

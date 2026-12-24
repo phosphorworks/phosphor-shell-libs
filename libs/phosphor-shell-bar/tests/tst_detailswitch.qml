@@ -48,10 +48,12 @@ TestCase {
                 property var volumes: [0.14]
                 property real volumeLevel: 0.52
                 property bool muted: false
+                property int calls: 0
                 function setMuted(value) {
                     muted = value;
                 }
                 function setVolumeLevel(value) {
+                    ++calls;
                     volumeLevel = value;
                 }
             }
@@ -87,9 +89,21 @@ TestCase {
         verify(screenReader.decrease(slider));
         verify(screenReader.decrease(slider));
         fuzzyCompare(volume.node.volumeLevel, 0.51, 0.001);
-        // The slider still follows the node.
+        compare(volume.node.calls, 3, "one call for each step");
+        verify(screenReader.setValue(slider, 0.8));
+        fuzzyCompare(volume.node.volumeLevel, 0.8, 0.001);
+        compare(volume.node.calls, 4);
+        // The slider still follows the node, and the node gets no call for its own change.
         volume.node.volumeLevel = 0.2;
         fuzzyCompare(slider.value, 0.2, 0.001);
+        compare(volume.node.calls, 4);
+        // A node with no volume: the slider goes back.
+        volume.node.volumes = [];
+        verify(screenReader.setValue(slider, 0.9));
+        fuzzyCompare(slider.value, 0.2, 0.001);
+        compare(volume.node.calls, 4);
+        volume.node.volumeLevel = 0.3;
+        fuzzyCompare(slider.value, 0.3, 0.001);
     }
 
     // The slider and the mute button drive the node, and each has a ring.

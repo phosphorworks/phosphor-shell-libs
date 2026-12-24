@@ -491,6 +491,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-control-center: a `Tile` shows the pointer, except when a click on it does nothing.
 - phosphor-shell-bar: the play button and the position of `MediaPanel` show the pointer.
 - phosphor-shell-dashboard, phosphor-shell-polkit: the search of `Cheatsheet` and the password field show the pointer.
+- phosphor-shell-bar, phosphor-shell-picker: a screen reader can move the volume sliders, the slider of the night light
+  and the sliders of the look settings. Before, the slider moved and nothing else changed.
 - phosphor-shell-dashboard: a shortcut with no placement mode, or with an unknown one, is in the section "General" of
   `Cheatsheet`. Before, only "All shortcuts" and the search could show it.
 - phosphor-shell-lock: with two monitors, each `LockSurface` covers the monitor of its `screen`. A `LockSurface` that QML

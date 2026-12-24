@@ -291,6 +291,14 @@ TestCase {
         verify(screenReader.increase(slider));
         compare(mockController.lastAction, "temperature");
         compare(mockController.lastArguments, [4400]);
+        // 3500 K is 3000 steps of 1 K from the coldest end.
+        verify(screenReader.setValue(slider, 3000));
+        compare(mockController.lastArguments, [3500]);
+        // A temperature out of the range comes from the service, so it gets no call.
+        mockController.lastAction = "";
+        mockController.nightLightTemperature = 900;
+        compare(slider.value, 5500);
+        compare(mockController.lastAction, "");
     }
 
     function test_the_power_page_shows_the_battery() {
