@@ -205,6 +205,17 @@ Item {
             property real _asked: -1
             readonly property real _at: root.player ? root.player.position : 0
             readonly property real _length: root.player ? Math.max(1, root.player.length) : 1
+            // The value that the panel gives the slider.
+            readonly property real _shown: _asked >= 0 ? _asked : _at
+            // Before that, the slider does not limit its value to the length.
+            property bool _ready: false
+            // The player at the start of a drag. The value is no position of another one.
+            property var _pressedPlayer: null
+
+            // Not a property: a new length changes `value` before a binding on `to`.
+            function _isShown(): bool {
+                return value === Math.max(from, Math.min(to, _shown));
+            }
 
             function _send(): void {
                 root._keepPlayer();
@@ -222,13 +233,26 @@ Item {
             to: _length
             stepSize: 5
             snapMode: T.Slider.NoSnap
-            onMoved: if (!pressed)
-                _send()
-            onPressedChanged: if (!pressed && root.player && value !== _at)
-                _send()
+            // A screen reader changes the value with no moved signal, also of a disabled slider. Each other
+            // value than the shown one comes from the user.
+            onValueChanged: {
+                if (pressed || !_ready || _isShown())
+                    return;
+                if (enabled)
+                    _send();
+                else
+                    value = _shown;
+            }
+            onPressedChanged: {
+                if (pressed)
+                    _pressedPlayer = root.player;
+                else if (enabled && root.player === _pressedPlayer && !_isShown())
+                    _send();
+            }
+            Component.onCompleted: _ready = true
             // The old length can limit the position of a new player.
             onToChanged: if (!pressed)
-                value = _asked >= 0 ? _asked : _at
+                value = _shown
             on_AtChanged: if (!settle.running)
                 _asked = -1
 
@@ -239,7 +263,7 @@ Item {
             Binding {
                 target: seek
                 property: "value"
-                value: seek._asked >= 0 ? seek._asked : seek._at
+                value: seek._shown
                 when: !seek.pressed
                 restoreMode: Binding.RestoreNone
             }

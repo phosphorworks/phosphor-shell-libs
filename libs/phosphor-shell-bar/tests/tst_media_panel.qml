@@ -128,6 +128,88 @@ TestCase {
         slider.forceActiveFocus();
         keyClick(Qt.Key_Right);
         compare(one.calls, [35]);
+        // Back to the old position, which the player still reports.
+        keyClick(Qt.Key_Left);
+        compare(one.calls, [35, 30]);
+    }
+
+    function test_a_screen_reader_seeks() {
+        const one = player();
+        const item = panel([one]);
+        const slider = findChild(item, "mediaPosition");
+        // Qt changes the value by the step for the actions of a screen reader, with no moved signal.
+        slider.increase();
+        compare(one.calls, [35]);
+        compare(slider.value, 35);
+        slider.decrease();
+        compare(one.calls, [35, 30]);
+        // And this for a value that it sets.
+        slider.value = 60;
+        compare(one.calls, [35, 30, 60]);
+        compare(slider.value, 60);
+        slider.value = 120;
+        slider.increase();
+        compare(one.calls, [35, 30, 60, 120], "no call at the end of the track");
+    }
+
+    function test_the_player_gets_no_call_for_its_own_changes() {
+        const one = player();
+        const item = panel([one]);
+        const slider = findChild(item, "mediaPosition");
+        one.position = 100;
+        one.length = 80;
+        compare(slider.value, 80);
+        one.length = 200;
+        compare(slider.value, 100);
+        one.canSeek = false;
+        slider.increase();
+        compare(one.calls, []);
+        compare(slider.value, 100, "a disabled slider keeps the position");
+    }
+
+    function test_a_position_after_the_end_sends_nothing() {
+        const one = player({
+            "position": 100,
+            "length": 80
+        });
+        const slider = findChild(panel([one]), "mediaPosition");
+        compare(slider.value, 80);
+        slider.forceActiveFocus();
+        keyClick(Qt.Key_Right);
+        compare(one.calls, []);
+    }
+
+    function test_a_drag_ends_with_its_player_data() {
+        return [
+            {
+                "tag": "the player cannot seek any more",
+                "act": (item, one, two) => one.canSeek = false,
+                "expected": 30
+            },
+            {
+                "tag": "another player shows",
+                "act": (item, one, two) => item.selectedPlayer = two,
+                "expected": 10
+            }
+        ];
+    }
+
+    function test_a_drag_ends_with_its_player(data) {
+        const one = player();
+        const two = player({
+            "position": 10
+        });
+        const item = panel([one, two]);
+        item.selectedPlayer = one;
+        const slider = findChild(item, "mediaPosition");
+        mousePress(slider, slider.width / 2, slider.height / 2);
+        mouseMove(slider, slider.width * 0.75, slider.height / 2);
+        verify(slider.pressed && slider.value > 80);
+        data.act(item, one, two);
+        mouseRelease(slider, slider.width * 0.75, slider.height / 2);
+        compare(one.calls, []);
+        compare(two.calls, []);
+        compare(slider.value, data.expected);
     }
 
     function test_a_stream_has_no_position() {
