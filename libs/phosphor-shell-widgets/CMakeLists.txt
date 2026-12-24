@@ -79,14 +79,11 @@ set(_phosphor_widgets_qml_files
     qml/Phosphor/Widgets/ShellSurface.qml
     qml/Phosphor/Widgets/FocusRing.qml
     qml/Phosphor/Widgets/ThemeSync.qml
-    qml/Phosphor/Widgets/ShellButton.qml
-    qml/Phosphor/Widgets/ShellComboBox.qml
     qml/Phosphor/Widgets/ShellIcon.qml
     qml/Phosphor/Widgets/NotificationIcon.qml
     qml/Phosphor/Widgets/PhosphorMark.qml
     qml/Phosphor/Widgets/Keycap.qml
     qml/Phosphor/Widgets/WindowMapCard.qml
-    qml/Phosphor/Widgets/MediaCard.qml
     qml/Phosphor/Widgets/RoundClip.qml
     qml/Phosphor/Widgets/SpectrumVisualizer.qml
     qml/Phosphor/Widgets/PhosphorRipple.qml

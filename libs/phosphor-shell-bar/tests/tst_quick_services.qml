@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtTest
+import Phosphor.Theme
 import Phosphor.Service.UPower
 import Phosphor.Bar
 import Phosphor.Design as Design
@@ -901,6 +902,23 @@ TestCase {
         verify(host.calls.includes("disconnect"));
         host.connectivity = NetworkHost.Portal;
         verify(findChild(item, "wifiSignIn").visible);
+    }
+
+    // The box of the adapters follows the text size of the shell.
+    function test_the_adapter_box_follows_the_text_size() {
+        failOnWarning(/ReferenceError/);
+        const item = createTemporaryObject(bluetoothPanelComponent, testCase.parent);
+        item.serviceHost = createTemporaryObject(bluetoothHostComponent, testCase, {
+            adapterList: [createTemporaryObject(adapterComponent, testCase), createTemporaryObject(adapterComponent, testCase)]
+        });
+        const box = findChild(item, "bluetoothAdapter");
+        verify(box.visible);
+        AppearanceStore.setValue("textScale", 100);
+        const size = box.font.pixelSize;
+        AppearanceStore.setValue("textScale", 115);
+        const larger = box.font.pixelSize;
+        AppearanceStore.setValue("textScale", 100);
+        verify(larger > size, "the size is " + larger);
     }
 
     // A computer with no Wi-Fi adapter: the page says it and has no list.

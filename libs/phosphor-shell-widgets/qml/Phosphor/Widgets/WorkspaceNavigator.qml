@@ -393,9 +393,9 @@ Control {
             Layout.columnSpan: root.wide ? 2 : 1
             Layout.preferredHeight: 32
             visible: root.scrolling
-            ShellButton {
+            Design.PushButton {
                 text: qsTr("← Previous")
-                labelSize: 10
+                font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
                 enabled: root.selectedIndex > 0
                 onClicked: {
                     root._keyCursor = false;
@@ -412,9 +412,9 @@ Control {
                 font.weight: Design.Metrics.weightBody
                 elide: Text.ElideRight
             }
-            ShellButton {
+            Design.PushButton {
                 text: qsTr("Next →")
-                labelSize: 10
+                font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
                 enabled: root.selectedIndex >= 0 && root.selectedIndex < root.windows.length - 1
                 onClicked: {
                     root._keyCursor = false;

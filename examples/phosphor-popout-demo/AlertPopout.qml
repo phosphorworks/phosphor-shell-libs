@@ -4,8 +4,8 @@
 // cooperative popouts open while this is up are rejected by the
 // controller.
 
+import Phosphor.Design as Design
 import Phosphor.Theme
-import Phosphor.Widgets
 import QtQuick
 import QtQuick.Layouts
 
@@ -50,12 +50,9 @@ Rectangle {
             horizontalAlignment: Text.AlignHCenter
         }
 
-        ShellButton {
+        Design.PushButton {
             Layout.alignment: Qt.AlignHCenter
             text: qsTr("Dismiss")
-            flat: true
-            outlined: true
-            foreground: Appearance.danger
             onClicked: {
                 if (root._popoutHost)
                     root._popoutHost.dismiss();

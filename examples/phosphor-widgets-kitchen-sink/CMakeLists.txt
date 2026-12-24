@@ -31,6 +31,7 @@ qt_add_qml_module(phosphor_widgets_kitchen_sink_qml
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Phosphor/WidgetsKitchenSink
     DEPENDENCIES
+        Phosphor.Design
         Phosphor.Theme
         Phosphor.Widgets
         QtQuick.Controls

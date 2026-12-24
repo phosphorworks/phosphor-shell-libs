@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Phosphor.Design as Design
+import Phosphor.Style as Style
 import Phosphor.Theme
 import Phosphor.Widgets
 
@@ -120,12 +121,12 @@ FocusScope {
                     font.pixelSize: 10
                     font.weight: Design.Metrics.weightBody
                 }
-                ShellComboBox {
+                Style.ComboBox {
                     id: placementBox
 
                     objectName: "placementBox"
+                    font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
                     implicitWidth: Math.max(91, Math.ceil(allNames.implicitWidth) + leftPadding + rightPadding)
-                    implicitHeight: 33
                     model: [qsTr("Snapping"), qsTr("Tiling"), qsTr("Scrolling")]
                     currentIndex: root.map ? root.map.mode : -1
                     displayText: currentIndex < 0 ? qsTr("Off") : currentText
@@ -140,28 +141,24 @@ FocusScope {
                         visible: false
                         text: placementBox.model.join("\n")
                         textFormat: Text.PlainText
-                        font: placementBox.font
+                        font.family: Design.Metrics.fontUi
+                        font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+                        font.weight: Design.Metrics.weightStrong
                     }
                 }
-                ShellButton {
+                Design.PushButton {
                     text: qsTr("Full overview")
-                    iconName: "view-grid"
-                    outlined: true
-                    flat: true
-                    labelSize: 10
+                    font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+                    icon.name: "grid"
                     Accessible.name: qsTr("Open full workspace overview")
                     onClicked: root.overviewRequested()
                 }
                 Item {
                     Layout.fillWidth: true
                 }
-                ShellButton {
-                    text: root.menuFocused ? "‹" : "×"
-                    label: root.menuFocused ? qsTr("Back to windows") : qsTr("Close navigator")
-                    implicitWidth: 30
-                    outlined: true
-                    flat: true
-                    labelSize: 17
+                Design.IconButton {
+                    iconName: root.menuFocused ? "back" : "close"
+                    text: root.menuFocused ? qsTr("Back to windows") : qsTr("Close navigator")
                     onClicked: if (root.menuFocused)
                         root.menuFocused = false
                     else
@@ -214,13 +211,14 @@ FocusScope {
                     required property var modelData
                     width: menuList.width
                     height: menuChoice.height
-                    ShellButton {
+                    Design.ListRow {
                         id: menuChoice
                         objectName: "map-pane-menu-choice"
                         x: menuList.room
                         width: parent.width - 2 * menuList.room
                         text: menuCell.modelData.kind === "verb" ? root.verbLabel(menuCell.modelData.id) : menuCell.modelData.name || menuCell.modelData.id
-                        highlighted: !!menuCell.modelData.current
+                        selected: !!menuCell.modelData.current
+                        font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
                         onClicked: {
                             root.map.applyMenuChoice(menuCell.modelData.kind, menuCell.modelData.id);
                             root.menuFocused = false;

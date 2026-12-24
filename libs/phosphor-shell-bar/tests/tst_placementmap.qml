@@ -884,8 +884,9 @@ TestCase {
         tryVerify(() => box.popup.opened);
         const rows = box.popup.contentItem;
         tryVerify(() => rows.itemAtIndex(2) !== null);
-        compare(rows.itemAtIndex(2).contentItem.text, "Scrolling");
-        verify(!rows.itemAtIndex(2).contentItem.truncated, "the name in the list is not cut");
+        const row = rows.itemAtIndex(2);
+        compare(row.text, "Scrolling");
+        verify(row.contentItem.implicitWidth <= row.availableWidth, "the name in the list is not cut");
         box.popup.close();
     }
 
@@ -970,9 +971,10 @@ TestCase {
         waitForRendering(pane);
         const rowAt = i => findChild(menu.itemAtIndex(i), "map-pane-menu-choice");
         for (const i of [0, 1]) {
-            const row = rowAt(i);
-            row.forceActiveFocus(Qt.TabFocusReason);
-            const ring = findChild(row, "shell-button-focus-ring");
+            // The button of the row takes the focus.
+            const button = rowAt(i).children[0];
+            button.forceActiveFocus(Qt.TabFocusReason);
+            const ring = FocusChecks.itemsUnder(button, node => node.target === button && node.border !== undefined)[0];
             verify(ring.visible);
             verify(FocusChecks.ringInside(ring, menu), "the ring of menu row " + i + " is inside the clip");
         }

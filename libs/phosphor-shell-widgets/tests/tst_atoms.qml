@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Smoke + contract tests for the Phosphor.Widgets atoms. These pin each
 // atom's default property surface and the small amount of pure logic the
-// atoms carry (keyboard activation, the ripple sweep), so a renamed
+// atoms carry (the ripple sweep), so a renamed
 // property or a broken default fails the build rather than surfacing as
 // a silent UI bug. Visual behavior (hover tint, ripple sweep, retinting)
 // is exercised by the kitchen-sink demo, not here.
@@ -15,46 +15,17 @@ TestCase {
     id: testCase
 
     name: "PhosphorAtoms"
-    // Shown and sized to match tst_ripple_clip.qml beside it, so the cases
-    // that drive forceActiveFocus() and keyClick() run against a real window
-    // rather than relying on the offscreen platform's implicit focus. They do
-    // pass either way under the harness's QT_QPA_PLATFORM=offscreen — this is
-    // about not depending on that, not about repairing a broken assertion.
+    // Shown and sized to match tst_ripple_clip.qml beside it, so the sweep
+    // runs in a real window.
     when: windowShown
     visible: true
     width: 200
     height: 60
 
     Component {
-        id: buttonComp
-
-        ShellButton {}
-    }
-
-    Component {
         id: rippleComp
 
         PhosphorRipple {}
-    }
-
-    function test_button_defaults() {
-        const b = createTemporaryObject(buttonComp, testCase);
-        verify(b, "ShellButton instantiates");
-        compare(b.text, "", "default text empty");
-        verify(b.implicitHeight > 0, "has an implicit height");
-    }
-
-    function test_button_clicked_signal() {
-        const b = createTemporaryObject(buttonComp, testCase);
-        const spy = createTemporaryObject(signalSpyComp, testCase, {
-            "target": b,
-            "signalName": "clicked"
-        });
-        verify(spy.valid, "clicked signal exists");
-        b.forceActiveFocus();
-        verify(b.activeFocus, "button takes keyboard focus");
-        keyClick(Qt.Key_Space);
-        compare(spy.count, 1, "clicked actually fires on activation");
     }
 
     function test_ripple_defaults() {
@@ -83,25 +54,5 @@ TestCase {
         tryVerify(function () {
             return !r.rippling;
         }, 3000, "the sweep finishes");
-    }
-
-    function test_button_space_activates() {
-        const b = createTemporaryObject(buttonComp, testCase, {
-            "text": "Go"
-        });
-        const spy = createTemporaryObject(signalSpyComp, testCase, {
-            "target": b,
-            "signalName": "clicked"
-        });
-        b.forceActiveFocus();
-        verify(b.activeFocus, "button takes keyboard focus");
-        keyClick(Qt.Key_Space);
-        compare(spy.count, 1, "Space activates the button");
-    }
-
-    Component {
-        id: signalSpyComp
-
-        SignalSpy {}
     }
 }

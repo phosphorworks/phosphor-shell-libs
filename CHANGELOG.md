@@ -364,8 +364,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   a full disk, runs again on the next change.
 - phosphor-shell-launcher: `tools/generate_emoji_data.py` requires an explicit `--input` path instead of assuming a
   Plasma emoji dictionary path.
-- examples: `phosphor-popout-demo` uses `ShellButton` and `ThemeSync` from `Phosphor.Widgets` and removes its local
-  `PhosphorButton.qml` copy.
+- examples: `phosphor-popout-demo` uses `PushButton` of `Phosphor.Design` and `ThemeSync` from `Phosphor.Widgets` and
+  removes its local `PhosphorButton.qml` copy.
 - examples: `phosphor-widgets-kitchen-sink` showcases the active `Phosphor.Widgets` components with live polarity,
   palette, and focus controls.
 
@@ -375,6 +375,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   notifications and for "mark all as read", the property `unreadOnly`, the headings, and the unread mark of a card. The
   design has no read state in the list. The visible list calls `markAllRead()` of the backend, and a backend gives no
   rows of the kind `section`. Quick settings has do not disturb.
+- **Breaking:** phosphor-shell-widgets: `ShellButton` and `ShellComboBox`. Use `PushButton`, `IconButton` or `ListRow`
+  of `Phosphor.Design`, and `ComboBox` of `Phosphor.Style`. The window map, the overview, the shortcuts, the settings
+  of the tray and the status icons, the Bluetooth panel, the numbers of the system and the authentication dialog use
+  them.
+- **Breaking:** phosphor-shell-widgets: `MediaCard`. Only an example and a storybook page used it. The media panel of
+  the bar shows the player.
+- **Breaking:** phosphor-shell-launcher: the filter "Actions" of `Launcher` and the filter `actions` of `LauncherModel`.
+  The user finds an action by its name, and each action has its own place in the shell.
 - **Breaking:** the library phosphor-shell-osd, with `OSDHost`, `OSDCard`, `VolumeOSD`, `BrightnessOSD`,
   `MicOSD` and `CapsLockOSD`. Use `OsdDrawerPanel` of phosphor-shell-bar, in the drawer of the bar.
 - **Breaking:** phosphor-shell-notifications: `Toast`, `ToastHost` and `NotificationCard.arrival`. Use
@@ -390,7 +398,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `ShellSurface`.
 - **Breaking:** phosphor-shell-bar: the unused QML components `BarIconButton`, `StatusIcon` and `TrayButton`. Use
   `BarChip` of Phosphor.Design for a chip of the bar and `Icon` of Phosphor.Design for a glyph of the design. Use
-  `ShellIcon` of Phosphor.Widgets for an icon of the icon theme, and `ShellButton` for a flat button.
+  `ShellIcon` of Phosphor.Widgets for an icon of the icon theme, and `PushButton` of Phosphor.Design for a flat button.
 - **Breaking:** phosphor-popout: the unused QML component `PaneHost`, the root item of a pane that a placement engine
   puts on the desktop. Use `PopoutHost`.
 - **Breaking:** phosphor-shell-dashboard: the unused script `ChordLayout.js`. `Cheatsheet` shows the shortcuts in
@@ -453,15 +461,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   "Scrolling".
 - The percentage of the battery in the bar and the text of the launcher with no open windows use the selected interface
   font. Before, they used the font of the system.
-- The pictures of the Appearance window, the open picture of a notification, the cover of `MediaCard` and the live
+- The pictures of the Appearance window, the open picture of a notification and the live
   previews of the window map and the overview have the full corner radius with a smooth edge. Before, the mask filled
   each pixel that a corner touches, so the edge had steps and covered its border line.
 - phosphor-shell-bar: `ToastDrawerCard` shows the picture of a notification, such as a screenshot, as the notification
   center does. Before, the popup showed no picture. A hidden preview also hides the picture.
 - phosphor-shell-notifications: an open picture that is not as wide as the card has round corners. Before, the round
   corners were at the edge of the card, and the picture had square ones.
-- The pictures of the Appearance window, the open picture of a notification and the cover of `MediaCard` show with the
-  software renderer. Before, it drew none of them.
+- The pictures of the Appearance window and the open picture of a notification show with the software renderer. Before,
+  it drew none of them.
 - The texts of the window map, the overview, the launcher and the older widgets have a weight of 500 or more, as the
   design says. They set no weight, so they showed at 400.
 - phosphor-service-brightness: a `BrightnessHost` that goes away no longer waits for the thread that talks to the
@@ -504,9 +512,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-bar: the tray settings say that the number of bar icons is a maximum and which apps fill it.
 - phosphor-shell-bar: a drawer that opens at the end of the closing motion of another drawer keeps its content. It was
   empty before.
-- phosphor-shell-launcher: a filter stays when its provider has no results, and the actions filter lists its actions
-  before the user types. The home columns keep their share of the width, and an emoji name uses the free width of its
-  row.
+- phosphor-shell-launcher: a filter stays when its provider has no results. The home columns keep their share of the
+  width, and an emoji name uses the free width of its row.
 - phosphor-shell-dashboard: the shortcut list shows readable names for the media keys, such as "Volume up", and not
   their XF86 names.
 - phosphor-theme: the danger, the success and the warning of the light Phosphor palette are darker tones of the brand

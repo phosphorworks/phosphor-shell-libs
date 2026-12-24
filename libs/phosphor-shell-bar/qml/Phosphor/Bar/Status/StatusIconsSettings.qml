@@ -179,6 +179,7 @@ Column {
                 first: index === 0
                 last: index + 1 === rows.count
                 choices: [i18n("Always"), modelData.condition, i18n("Hidden")]
+                listChoices: [i18n("Always"), i18n("Hidden")].concat((root.controller?.icons ?? []).map(icon => icon.condition))
                 choice: policies.indexOf(modelData.visibility)
                 onChosen: (index, reason) => {
                     // The change can make this row again.

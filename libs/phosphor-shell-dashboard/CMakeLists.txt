@@ -46,6 +46,9 @@ endif()
 if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
     find_package(PhosphorDesign CONFIG QUIET)
 endif()
+if(NOT TARGET PhosphorStyle::PhosphorStyleQml)
+    find_package(PhosphorStyle CONFIG QUIET)
+endif()
 # ShortcutCatalog speaks to the daemon by the protocol library's service
 # constants; nothing here links the daemon itself.
 if(NOT TARGET PhosphorProtocol::PhosphorProtocol)
@@ -100,6 +103,7 @@ qt_add_qml_module(PhosphorShellDashboardQml
     # singleton.
     DEPENDENCIES
         Phosphor.Design
+        Phosphor.Style
         Phosphor.Theme
         Phosphor.Widgets
         QtQuick.Effects
@@ -165,6 +169,12 @@ endif()
 if(TARGET PhosphorDesignQmlplugin)
     target_link_libraries(PhosphorShellDashboardQml PUBLIC PhosphorDesignQmlplugin)
 endif()
+if(TARGET PhosphorStyle::PhosphorStyleQml)
+    target_link_libraries(PhosphorShellDashboardQml PUBLIC PhosphorStyle::PhosphorStyleQml)
+endif()
+if(TARGET PhosphorStyleQmlplugin)
+    target_link_libraries(PhosphorShellDashboardQml PUBLIC PhosphorStyleQmlplugin)
+endif()
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Install
@@ -179,7 +189,7 @@ phosphor_shell_libs_install_qml_package(PhosphorShellDashboardQml
     PACKAGE PhosphorShellDashboard
     VERSION ${PHOSPHORSHELLDASHBOARD_VERSION}
     QT_COMPONENTS Core Gui Qml Quick QuickShapes QuickControls2 DBus
-    PACKAGES PhosphorProtocol PhosphorDesign PhosphorTheme PhosphorShellWidgets
+    PACKAGES PhosphorProtocol PhosphorDesign PhosphorStyle PhosphorTheme PhosphorShellWidgets
 )
 
 # ═══════════════════════════════════════════════════════════════════════════════

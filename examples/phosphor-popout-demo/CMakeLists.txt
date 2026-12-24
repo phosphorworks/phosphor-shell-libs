@@ -35,6 +35,7 @@ qt_add_qml_module(phosphor_popout_demo_qml
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Phosphor/PopoutDemo
     DEPENDENCIES
+        Phosphor.Design
         Phosphor.Popout
         Phosphor.Theme
         Phosphor.Widgets

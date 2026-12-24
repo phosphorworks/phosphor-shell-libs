@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import Phosphor.Design as Design
+import Phosphor.Style as Style
 import Phosphor.Shell
 import Phosphor.Theme
-import Phosphor.Widgets
 
 // The details of one resource, in its row: its history if it does not fill, one
 // meter for each of its parts, and its other values. A value that the computer does not report
@@ -227,8 +227,9 @@ Column {
         }
     }
 
-    ShellComboBox {
+    Style.ComboBox {
         objectName: "statsGpu"
+        font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
         width: parent.width
         visible: root.metric === "gpu" && StatsModel.gpus.length > 1
         model: root.metric === "gpu" ? StatsModel.gpus : []

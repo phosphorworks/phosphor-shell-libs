@@ -373,13 +373,12 @@ FocusScope {
                             muted: true
                             text: qsTr("The shortcut service couldn’t be reached. Try reconnecting to load your bindings.")
                         }
-                        ShellButton {
+                        Design.PushButton {
                             objectName: "shortcutRecover"
                             visible: !root.catalogLoading && (root.unavailable || root.filter.length || root.assignedOnly)
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: root.unavailable ? qsTr("Try again") : root.filter.length ? qsTr("Clear search") : qsTr("Show unassigned actions")
-                            outlined: true
-                            implicitHeight: 36
+                            font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
                             onClicked: {
                                 if (root.unavailable)
                                     root.retryRequested();

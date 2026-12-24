@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import Phosphor.Design as Design
-import Phosphor.Widgets
+import Phosphor.Style as Style
+import Phosphor.Theme
 import Phosphor.Service.Bluetooth
 import "DesignIcons.js" as DesignIcons
 
@@ -336,8 +337,9 @@ QuickDetailFrame {
         objectName: "bluetoothUnavailable"
         text: root.adapter ? "" : qsTr("This computer has no Bluetooth.")
     }
-    ShellComboBox {
+    Style.ComboBox {
         objectName: "bluetoothAdapter"
+        font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
         visible: root.serviceHost.adapterCount > 1
         width: parent.width
         model: {
