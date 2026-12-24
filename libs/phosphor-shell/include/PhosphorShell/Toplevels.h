@@ -69,6 +69,9 @@ private Q_SLOTS:
     void onToplevelRemoved(PhosphorWayland::ForeignToplevel* toplevel);
 
 private:
+    /// Announces a new title or app id of the toplevel as a change of its row.
+    void relayChanges(PhosphorWayland::ForeignToplevel* toplevel);
+
     QPointer<PhosphorWayland::ForeignToplevelManager> m_manager;
     // QPointer rows — a toplevel can be deleteLater'd between `closed`
     // and the actual delete; storing QPointer means a stale row never
@@ -198,9 +201,8 @@ private:
     void scheduleFullscreen();
     /// Process-wide ForeignToplevelManager. Lazily constructed on first
     /// access and parented to qApp so it dies at process exit. Sharing
-    /// across engines avoids two protocol bindings to the same global
-    /// (which the wlroots protocol does not support — see
-    /// `ForeignToplevelManager` docs: "Construct one per process").
+    /// across engines avoids a second binding, which gets an event stream
+    /// of its own with the same windows.
     static PhosphorWayland::ForeignToplevelManager* sharedManager();
 
     // Per-engine model owned by this Toplevels wrapper. Reads from the

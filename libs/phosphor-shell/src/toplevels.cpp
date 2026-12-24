@@ -65,6 +65,7 @@ ToplevelListModel::ToplevelListModel(ForeignToplevelManager* manager, QObject* p
     m_rows.reserve(seed.size());
     for (auto* tl : seed) {
         m_rows.append(QPointer<ForeignToplevel>(tl));
+        relayChanges(tl);
     }
 }
 
@@ -108,7 +109,11 @@ void ToplevelListModel::onToplevelAdded(ForeignToplevel* toplevel)
     beginInsertRows({}, row, row);
     m_rows.append(QPointer<ForeignToplevel>(toplevel));
     endInsertRows();
+    relayChanges(toplevel);
+}
 
+void ToplevelListModel::relayChanges(ForeignToplevel* toplevel)
+{
     // Relay the per-toplevel change signals as dataChanged. The model exposes
     // each toplevel through one role, so a consumer that caches anything READ
     // off that object (a title, an app id) has no other way to learn it
@@ -162,9 +167,7 @@ ForeignToplevelManager* Toplevels::sharedManager()
                "must be called from the GUI thread");
     // Release-build pair for the assert above. Without it the contract
     // vanishes in release and a worker-thread caller races on the unguarded
-    // function-static below — two ForeignToplevelManagers means two protocol
-    // bindings to a global the wlroots protocol only allows one of. Every
-    // caller already handles a null return.
+    // function-static below. Every caller already handles a null return.
     if (!qApp || QThread::currentThread() != qApp->thread()) {
         qCCritical(lcToplevels) << "sharedManager() called off the GUI thread; refusing to construct";
         return nullptr;
@@ -172,9 +175,8 @@ ForeignToplevelManager* Toplevels::sharedManager()
 
     // Process-wide singleton. Parent to qApp so the manager is destroyed
     // exactly once, at QCoreApplication teardown — never during a hot-
-    // reload's engine swap. Two managers cannot coexist because the
-    // wlroots protocol's `add_listener` call is one-time per proxy and
-    // double-binding produces duplicate event streams.
+    // reload's engine swap. One manager for all, because each one gets an
+    // event stream of its own with the same windows.
     // QPointer, not a raw pointer: the manager is parented to qApp, but
     // this static outlives it. After ~QCoreApplication a raw pointer
     // would be non-null and dangling, and `!instance` could never
