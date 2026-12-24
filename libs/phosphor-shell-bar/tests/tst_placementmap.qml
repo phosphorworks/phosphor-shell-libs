@@ -1202,6 +1202,14 @@ TestCase {
         // The keyboard brings a workspace into view.
         findChild(list.itemAtIndex(8), "desktop-choice")?.forceActiveFocus(Qt.TabFocusReason);
         tryVerify(() => inside(8));
+        // At each end of the view, the focus ring shows whole.
+        for (const i of [7, 6, 5, 6, 7, 8, 9, 10, 11, 12, 13]) {
+            tryVerify(() => list.itemAtIndex(i) !== null);
+            const choice = findChild(list.itemAtIndex(i), "desktop-choice");
+            choice.forceActiveFocus(Qt.TabFocusReason);
+            const ring = findChild(choice, "desktop-choice-focus-ring");
+            tryVerify(() => ring.visible && FocusChecks.ringInside(ring, list), 1000, "the ring of workspace " + i + " shows whole");
+        }
     }
 
     // A drag from the picture to a workspace moves the window there.
