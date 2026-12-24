@@ -12,11 +12,13 @@ Flickable {
 
     property real pad: Design.Metrics.pad
     property real topPad: Design.Metrics.gap
+    // The space below the last row.
+    property real bottomPad: pad
     property real spacing: Design.Metrics.gap
     default property alias content: body.data
     readonly property alias body: body
 
-    implicitHeight: topPad + body.implicitHeight + pad
+    implicitHeight: topPad + body.implicitHeight + bottomPad
     contentWidth: width
     contentHeight: implicitHeight
     clip: true

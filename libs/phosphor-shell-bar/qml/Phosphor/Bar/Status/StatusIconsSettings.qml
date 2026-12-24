@@ -35,6 +35,8 @@ Column {
         height: Math.max(caption.implicitHeight, preview.height) + 2 * Design.Metrics.space12
         radius: Design.Metrics.radiusCard
         color: Design.Theme.card
+        border.width: Design.Metrics.lineWidth
+        border.color: Design.Theme.line
 
         DetailText {
             id: caption
@@ -58,6 +60,8 @@ Column {
             height: Design.Metrics.controlHeight
             radius: Design.Metrics.radiusControl
             color: Design.Theme.field
+            border.width: Design.Metrics.lineWidth
+            border.color: Design.Theme.line
 
             Row {
                 id: icons
@@ -106,41 +110,39 @@ Column {
         text: root.controller ? root.controller.error || "" : ""
     }
 
-    Column {
-        width: parent.width
+    // No column around the two rows: a row draws no line when it is the first of its column.
+    Design.SettingRow {
+        objectName: "statusVisibleIcons"
+        text: i18n("Visible icons")
 
-        Design.SettingRow {
-            text: i18n("Visible icons")
+        Design.Segmented {
+            id: limit
 
-            Design.Segmented {
-                id: limit
-
-                objectName: "statusLimit"
-                enabled: root.controller !== null
-                label: i18n("Most visible status icons")
-                Accessible.description: String(value)
-                options: [2, 3, 4, 5, 6].map(value => ({
-                            value: value,
-                            text: String(value)
-                        }))
-                value: root.controller ? root.controller.maxVisible : 4
-                onPicked: value => {
-                    root.controller.setMaxVisible(value);
-                    // The control wrote its own value. The controller decides it.
-                    limit.value = Qt.binding(() => root.controller ? root.controller.maxVisible : 4);
-                }
+            objectName: "statusLimit"
+            enabled: root.controller !== null
+            label: i18n("Most visible status icons")
+            Accessible.description: String(value)
+            options: [2, 3, 4, 5, 6].map(value => ({
+                        value: value,
+                        text: String(value)
+                    }))
+            value: root.controller ? root.controller.maxVisible : 4
+            onPicked: value => {
+                root.controller.setMaxVisible(value);
+                // The control wrote its own value. The controller decides it.
+                limit.value = Qt.binding(() => root.controller ? root.controller.maxVisible : 4);
             }
         }
-        Design.SettingRow {
-            text: i18n("Battery percentage")
+    }
+    Design.SettingRow {
+        text: i18n("Battery percentage")
 
-            DetailSwitch {
-                objectName: "statusBatteryPercentage"
-                on: root.controller && root.controller.showBatteryPercentage
-                enabled: root.controller !== null
-                Accessible.name: i18n("Battery percentage")
-                onClicked: root.controller.setShowBatteryPercentage(!on)
-            }
+        DetailSwitch {
+            objectName: "statusBatteryPercentage"
+            on: root.controller && root.controller.showBatteryPercentage
+            enabled: root.controller !== null
+            Accessible.name: i18n("Battery percentage")
+            onClicked: root.controller.setShowBatteryPercentage(!on)
         }
     }
 
@@ -157,7 +159,9 @@ Column {
         }
     }
     Column {
+        objectName: "statusRows"
         width: parent.width
+        spacing: Design.Metrics.space2
 
         Repeater {
             id: rows
@@ -178,6 +182,7 @@ Column {
                 description: modelData.description
                 first: index === 0
                 last: index + 1 === rows.count
+                closed: true
                 choices: [i18n("Always"), modelData.condition, i18n("Hidden")]
                 listChoices: [i18n("Always"), i18n("Hidden")].concat((root.controller?.icons ?? []).map(icon => icon.condition))
                 choice: policies.indexOf(modelData.visibility)

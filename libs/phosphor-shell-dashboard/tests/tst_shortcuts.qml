@@ -452,6 +452,37 @@ Item {
             tryCompare(sheet, "actionCount", 2);
         }
 
+        // A search with no match has no button below the picture. The button in the field and Escape remove the text.
+        function test_noMatchIsClearedInTheField() {
+            const sheet = scene();
+            const recover = child(sheet, "shortcutRecover");
+            const clear = child(sheet, "shortcutClearSearch");
+            const field = child(sheet, "shortcutSearch");
+            const search = () => {
+                sheet.filter = "no such shortcut";
+                tryCompare(sheet, "actionCount", 0);
+                verify(child(sheet, "shortcutEmpty").visible);
+                verify(!recover.visible);
+                verify(clear.visible);
+            };
+            search();
+            click(sheet, "shortcutClearSearch");
+            compare(sheet.filter, "");
+            tryCompare(field, "activeFocus", true);
+            search();
+            clear.forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_Space);
+            compare(sheet.filter, "", "the key works on the button");
+            search();
+            sheet.focusSearch();
+            tryCompare(field, "activeFocus", true);
+            keyClick(Qt.Key_Escape);
+            compare(sheet.filter, "", "Escape removes the text");
+            verify(sheet.visible);
+            sheet.assignedOnly = true;
+            search();
+        }
+
         function test_unavailableRetryLoadingAndValidEmpty() {
             const sheet = scene({
                 catalogAvailable: false

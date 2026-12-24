@@ -847,18 +847,18 @@ private Q_SLOTS:
     void statusPreferencesDefaultsAndPartialVisibility()
     {
         const auto defaults = AppearanceStore::defaults();
-        const QVariantList order{QStringLiteral("wifi"),    QStringLiteral("audio"),      QStringLiteral("bluetooth"),
-                                 QStringLiteral("battery"), QStringLiteral("microphone"), QStringLiteral("nightlight"),
-                                 QStringLiteral("focus"),   QStringLiteral("airplane"),   QStringLiteral("power")};
+        const QVariantList order{QStringLiteral("wifi"),      QStringLiteral("audio"),      QStringLiteral("battery"),
+                                 QStringLiteral("bluetooth"), QStringLiteral("microphone"), QStringLiteral("power"),
+                                 QStringLiteral("focus"),     QStringLiteral("nightlight"), QStringLiteral("airplane")};
         const QVariantMap visibility{{QStringLiteral("wifi"), QStringLiteral("always")},
                                      {QStringLiteral("audio"), QStringLiteral("always")},
-                                     {QStringLiteral("bluetooth"), QStringLiteral("hidden")},
+                                     {QStringLiteral("bluetooth"), QStringLiteral("auto")},
                                      {QStringLiteral("battery"), QStringLiteral("auto")},
                                      {QStringLiteral("microphone"), QStringLiteral("auto")},
                                      {QStringLiteral("nightlight"), QStringLiteral("hidden")},
-                                     {QStringLiteral("focus"), QStringLiteral("auto")},
+                                     {QStringLiteral("focus"), QStringLiteral("hidden")},
                                      {QStringLiteral("airplane"), QStringLiteral("auto")},
-                                     {QStringLiteral("power"), QStringLiteral("hidden")}};
+                                     {QStringLiteral("power"), QStringLiteral("auto")}};
         QCOMPARE(defaults.value(QStringLiteral("statusOrder")).toList(), order);
         QCOMPARE(defaults.value(QStringLiteral("statusVisibility")).toMap(), visibility);
         QCOMPARE(defaults.value(QStringLiteral("statusLimit")).toInt(), 4);
@@ -877,6 +877,28 @@ private Q_SLOTS:
             normalized));
         QCOMPARE(normalized.value(QStringLiteral("statusVisibility")).toMap(), visibility);
         QCOMPARE(normalized.value(QStringLiteral("statusLimit")).toInt(), 6);
+    }
+    /// A new default does not change the order and the choices in a saved file.
+    void savedStatusPreferencesWinOverNewDefaults()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        const QVariantList order{QStringLiteral("wifi"),    QStringLiteral("audio"),      QStringLiteral("bluetooth"),
+                                 QStringLiteral("battery"), QStringLiteral("microphone"), QStringLiteral("nightlight"),
+                                 QStringLiteral("focus"),   QStringLiteral("airplane"),   QStringLiteral("power")};
+        auto visibility = AppearanceStore::defaults().value(QStringLiteral("statusVisibility")).toMap();
+        visibility[QStringLiteral("bluetooth")] = QStringLiteral("hidden");
+        visibility[QStringLiteral("focus")] = QStringLiteral("auto");
+        {
+            AppearanceStore store(path);
+            auto next = store.values();
+            next[QStringLiteral("statusOrder")] = order;
+            next[QStringLiteral("statusVisibility")] = visibility;
+            QVERIFY(store.setValues(next));
+        }
+        const auto loaded = AppearanceStore(path).values();
+        QCOMPARE(loaded.value(QStringLiteral("statusOrder")).toList(), order);
+        QCOMPARE(loaded.value(QStringLiteral("statusVisibility")).toMap(), visibility);
     }
     void statusPreferencesPersistAndSharePreviewTransaction()
     {

@@ -18,9 +18,9 @@ function glyph(entry) {
     case "microphone":
         return entry.off ? "micOff" : "microphone";
     case "nightlight":
-        return "moon";
+        return "bulb";
     case "focus":
-        return entry.off ? "bell" : "bellOff";
+        return "moon";
     case "airplane":
         return "airplane";
     case "power":
@@ -32,5 +32,5 @@ function glyph(entry) {
 
 // The set has no picture for the off state of these, so the icon is dim.
 function dim(entry) {
-    return !!entry.off && ["bluetooth", "nightlight", "airplane"].includes(entry.id);
+    return !!entry.off && ["bluetooth", "nightlight", "focus", "airplane"].includes(entry.id);
 }
