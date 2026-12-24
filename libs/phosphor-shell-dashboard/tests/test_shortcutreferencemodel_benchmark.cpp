@@ -143,7 +143,7 @@ private Q_SLOTS:
     void queryKeystrokeChurn()
     {
         ShortcutReferenceModel model;
-        model.setScope(QStringLiteral("all"));
+        model.setEverywhere(true);
         model.setRows(m_rows);
 
         const std::array<QString, 10> queries{
@@ -195,9 +195,9 @@ private Q_SLOTS:
         ShortcutReferenceModel model;
         model.setRows(m_rows);
 
-        const std::array<QString, 6> scopes{
+        const std::array<QString, 5> scopes{
             QStringLiteral("tiling"),  QStringLiteral("scrolling"), QStringLiteral("snapping"),
-            QStringLiteral("general"), QStringLiteral("shell"),     QStringLiteral("all"),
+            QStringLiteral("general"), QStringLiteral("shell"),
         };
 
         auto run = [&]() {

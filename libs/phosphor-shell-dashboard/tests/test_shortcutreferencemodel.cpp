@@ -121,9 +121,45 @@ private Q_SLOTS:
         QCOMPARE(model.groups().size(), 2);
         QCOMPARE(model.groups()[0].toMap().value(QLatin1String("id")).toString(), QStringLiteral("general"));
         QCOMPARE(model.groups()[1].toMap().value(QLatin1String("id")).toString(), QStringLiteral("virtual-screens"));
-        model.setScope(QStringLiteral("all"));
+        model.setEverywhere(true);
         QCOMPARE(model.count(), 18); // ten applicable native actions + eight external
         QVERIFY(!ids(model).contains(QStringLiteral("layout_picker")));
+    }
+
+    void eachActionIsInOneOfTheScopes()
+    {
+        // One id for each group, with each mode that a catalog can send.
+        QVariantList rows;
+        for (const auto* mode : {"all", "layouts", "snapping", "tiling", "autotile", "managed", "scrolling", "general",
+                                 "", "a-later-mode"}) {
+            for (const auto* id : {"focus_%1", "move_window_%1", "span_window_%1", "scroll_%1", "scroll_focus_tab_%1",
+                                   "%1_column_width", "%1_window_height", "scroll_view_%1", "%1_master_ratio",
+                                   "next_layout_%1", "swap_virtual_screen_%1", "compositor:%1"}) {
+                rows.append(action(QString::fromLatin1(id).arg(QLatin1String(mode)), QString::fromLatin1(mode)));
+            }
+        }
+        ShortcutReferenceModel model;
+        model.setRows(rows);
+        model.setEverywhere(true);
+        const QStringList all = ids(model);
+        QCOMPARE(all.size(), rows.size() + 8);
+        model.setEverywhere(false);
+        QStringList missing = all;
+        for (const auto* scope : {"tiling", "scrolling", "snapping", "general", "shell"}) {
+            model.setScope(QString::fromLatin1(scope));
+            QCOMPARE(model.scope(), QString::fromLatin1(scope));
+            const QStringList inScope = ids(model);
+            QVERIFY(!inScope.isEmpty());
+            missing.removeIf([&inScope](const QString& id) {
+                return inScope.contains(id);
+            });
+        }
+        QCOMPARE(missing, QStringList{});
+        // An action with no placement mode does not show in the modes.
+        model.setScope(QStringLiteral("general"));
+        QVERIFY(ids(model).contains(QStringLiteral("general_column_width")));
+        model.setScope(QStringLiteral("tiling"));
+        QVERIFY(!ids(model).contains(QStringLiteral("general_column_width")));
     }
 
     void shellCommandsAreExternalAndNeverInventBindings()
@@ -235,9 +271,10 @@ private Q_SLOTS:
         QVERIFY(launcherAfterRows.value(QLatin1String("external")).toBool());
         QCOMPARE(launcherAfterRows.value(QLatin1String("triggers")).toStringList(),
                  (QStringList{QStringLiteral("Meta"), QStringLiteral("Alt+Space")}));
-        model.setScope(QStringLiteral("all"));
+        model.setEverywhere(true);
         QCOMPARE(model.count(), 9);
         QVERIFY(ids(model).contains(QStringLiteral("focus_master")));
+        model.setEverywhere(false);
         model.setScope(QStringLiteral("shell"));
 
         // assignedOnly filters down to bound shell actions.
@@ -523,7 +560,7 @@ private Q_SLOTS:
             const QVariantList rows = displayed(model);
             return rows.size() == 1 ? rows.first().toMap().value(QLatin1String("description")).toString() : QString();
         };
-        for (const QString& scope : {QStringLiteral("scrolling"), QStringLiteral("tiling"), QStringLiteral("all")}) {
+        for (const QString& scope : {QStringLiteral("scrolling"), QStringLiteral("tiling")}) {
             model.setScope(scope);
             model.setQuery(QStringLiteral("column template"));
             QCOMPARE(description(), QStringLiteral("Pick a column template"));
@@ -544,7 +581,7 @@ private Q_SLOTS:
     void primaryControlsFollowReferenceOrderWithoutChangingBindings()
     {
         ShortcutReferenceModel model;
-        model.setScope(QStringLiteral("all"));
+        model.setEverywhere(true);
         // The daemon registers shared actions ahead of its direction/master
         // controls. Reversing family members also exercises child ordering.
         QVariantList rows{
@@ -594,7 +631,7 @@ private Q_SLOTS:
     void referenceSizingAndUnknownExtensionsKeepStableOrder()
     {
         ShortcutReferenceModel model;
-        model.setScope(QStringLiteral("all"));
+        model.setEverywhere(true);
         QVariantList rows{
             action(QStringLiteral("retile"), QStringLiteral("managed")),
             action(QStringLiteral("decrease_master_count"), QStringLiteral("autotile")),

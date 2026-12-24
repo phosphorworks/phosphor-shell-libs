@@ -22,7 +22,6 @@ enum class ShortcutScope : uint8_t {
     Snapping = 2,
     General = 3,
     Shell = 4,
-    All = 5,
 };
 
 enum class ShortcutGroup : uint8_t {
@@ -74,7 +73,7 @@ public:
     ShortcutReferenceStore(ShortcutReferenceStore&&) noexcept = default;
     ShortcutReferenceStore& operator=(ShortcutReferenceStore&&) noexcept = default;
 
-    // Parses a scope name ("tiling", "scrolling", "snapping", "general", "shell", "all").
+    // Parses a scope name ("tiling", "scrolling", "snapping", "general", "shell").
     [[nodiscard]] static std::optional<ShortcutScope> parseScope(const QString& scope) noexcept;
 
     // Splits and translates a shortcut trigger into display keycap labels.

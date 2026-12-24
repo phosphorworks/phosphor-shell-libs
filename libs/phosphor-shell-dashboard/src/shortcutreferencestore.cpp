@@ -67,7 +67,7 @@ QString translated(const char* source)
 
 constexpr uint8_t scopeBit(ShortcutScope scope) noexcept
 {
-    static_assert(static_cast<uint8_t>(ShortcutScope::All) < 8, "ShortcutScope mask must fit in uint8_t");
+    static_assert(static_cast<uint8_t>(ShortcutScope::Shell) < 8, "ShortcutScope mask must fit in uint8_t");
     return static_cast<uint8_t>(1u << static_cast<uint8_t>(scope));
 }
 
@@ -203,18 +203,17 @@ ShortcutGroup groupFor(const QVariantMap& row, const QString& id, bool isExterna
     return ShortcutGroup::General;
 }
 
+// Each action is in one scope at least, because the sheet shows one scope at a time.
 uint8_t computeScopeMask(const QString& mode, ShortcutGroup group) noexcept
 {
-    uint8_t mask = scopeBit(ShortcutScope::All);
     if (group == ShortcutGroup::Shell) {
-        mask |= scopeBit(ShortcutScope::Shell);
-        return mask;
+        return scopeBit(ShortcutScope::Shell);
     }
     if (group == ShortcutGroup::General || group == ShortcutGroup::VirtualScreens) {
-        mask |= scopeBit(ShortcutScope::General);
-        return mask;
+        return scopeBit(ShortcutScope::General);
     }
 
+    uint8_t mask = 0;
     const bool modeAllOrLayouts = (mode == QLatin1String("all") || mode == QLatin1String("layouts"));
     if (modeAllOrLayouts || mode == QLatin1String("tiling") || mode == QLatin1String("autotile")
         || mode == QLatin1String("managed")) {
@@ -226,7 +225,8 @@ uint8_t computeScopeMask(const QString& mode, ShortcutGroup group) noexcept
     if (modeAllOrLayouts || mode == QLatin1String("snapping")) {
         mask |= scopeBit(ShortcutScope::Snapping);
     }
-    return mask;
+    // An action with no placement mode, or with one that is not known here, does not belong to a mode.
+    return mask != 0 ? mask : scopeBit(ShortcutScope::General);
 }
 
 QString fallbackDescription(const QString& mode, ShortcutGroup group)
@@ -552,9 +552,6 @@ std::optional<ShortcutScope> ShortcutReferenceStore::parseScope(const QString& s
     }
     if (scope == QLatin1String("shell")) {
         return ShortcutScope::Shell;
-    }
-    if (scope == QLatin1String("all")) {
-        return ShortcutScope::All;
     }
     return std::nullopt;
 }
@@ -1070,8 +1067,7 @@ void ShortcutReferenceStore::filterIndices(ShortcutScope scope, const ShortcutPa
                                            bool everywhere) const
 {
     outIndices.clear();
-    everywhere = everywhere || scope == ShortcutScope::All;
-    const uint8_t wantedScopeBit = scopeBit(everywhere ? ShortcutScope::All : scope);
+    const uint8_t wantedScopeBit = scopeBit(scope);
     const bool scrolling = scope == ShortcutScope::Scrolling;
     const auto& haystacks = scrolling ? m_haystackScrolling : m_haystackDefault;
     const auto& otherHaystacks = scrolling ? m_haystackDefault : m_haystackScrolling;
@@ -1081,7 +1077,7 @@ void ShortcutReferenceStore::filterIndices(ShortcutScope scope, const ShortcutPa
         if (!layoutsAvailable && (flags & FlagLayoutsMode) != 0) {
             continue;
         }
-        if ((m_scopeMask[i] & wantedScopeBit) == 0) {
+        if (!everywhere && (m_scopeMask[i] & wantedScopeBit) == 0) {
             continue;
         }
         if (assignedOnly && (flags & FlagAssigned) == 0) {
