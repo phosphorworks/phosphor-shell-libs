@@ -624,6 +624,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-widgets: `ShellIcon` falls back to its built-in fallback vector when a theme icon is unavailable.
 - phosphor-shell-widgets: `WindowMapCard` removes hardcoded app icon heuristics and renders `iconName` or `appId` through
   `ThemeIcon`.
+- A configure tries the download of CPM.cmake again after a network fault, and the fetch script
+  (`-DPHOSPHOR_DEPS_FETCH=<dir>`) does the same for each archive. Each makes three tries at most. A 404 or a wrong
+  hash still stops it at once.
 
 ### Removed
 
