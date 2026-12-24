@@ -380,6 +380,7 @@ public:
     static int dispatchRouteWrite(struct spa_loop*, bool, uint32_t, const void*, size_t, void*);
     void doRouteWrite(const RouteWriteRequest& request);
     void reportOperationFailure(const QString& message);
+    void reportWriteFailure(quint32 nodeId, bool volume);
 
     /// Submit a heap-allocated loop request via pw_loop_invoke.
     /// Centralizes the running/loop guard, the rc < 0 check, the

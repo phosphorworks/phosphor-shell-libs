@@ -220,29 +220,7 @@ Item {
         T.Slider {
             id: seek
 
-            // The player publishes its position with a delay. The slider keeps the
-            // value of the user until then.
-            property real _asked: -1
-            readonly property real _at: root.player ? root.player.position : 0
             readonly property real _length: root.player ? Math.max(1, root.player.length) : 1
-            // The value that the panel gives the slider.
-            readonly property real _shown: _asked >= 0 ? _asked : _at
-            // Before that, the slider does not limit its value to the length.
-            property bool _ready: false
-            // The player at the start of a drag. The value is no position of another one.
-            property var _pressedPlayer: null
-
-            // Not a property: a new length changes `value` before a binding on `to`.
-            function _isShown(): bool {
-                return value === Math.max(from, Math.min(to, _shown));
-            }
-
-            function _send(): void {
-                root._keepPlayer();
-                _asked = value;
-                settle.restart();
-                root.player.setPosition(value);
-            }
 
             objectName: "mediaPosition"
             width: root._inner
@@ -253,53 +231,22 @@ Item {
             to: _length
             stepSize: 5
             snapMode: T.Slider.NoSnap
-            // A screen reader changes the value with no moved signal, also of a disabled slider. Each other
-            // value than the shown one comes from the user.
-            onValueChanged: {
-                if (pressed || !_ready || _isShown())
-                    return;
-                if (enabled)
-                    _send();
-                else
-                    value = _shown;
-            }
-            onPressedChanged: {
-                if (pressed)
-                    _pressedPlayer = root.player;
-                else if (enabled && root.player === _pressedPlayer && !_isShown())
-                    _send();
-            }
-            Component.onCompleted: _ready = true
-            // The old length can limit the position of a new player.
-            onToChanged: if (!pressed)
-                value = _shown
-            on_AtChanged: if (!settle.running)
-                _asked = -1
 
             Accessible.name: qsTr("Position")
             // Not from `to`: its new value changes `value`, and the text would then change while it is read.
             Accessible.description: qsTr("%1 of %2").arg(root._time(value)).arg(root._time(_length))
 
-            Binding {
-                target: seek
-                property: "value"
-                value: seek._shown
-                when: !seek.pressed
-                restoreMode: Binding.RestoreNone
-            }
-
-            Timer {
-                id: settle
-
-                interval: 1000
-                onTriggered: seek._asked = -1
-            }
-
-            Connections {
-                target: root
-                function onPlayerChanged(): void {
-                    settle.stop();
-                    seek._asked = -1;
+            // The player publishes its position with a delay.
+            SliderLink {
+                slider: seek
+                host: root.player ? root.player.position : 0
+                subject: root.player
+                live: false
+                runs: true
+                patience: 1000
+                onAsked: value => {
+                    root._keepPlayer();
+                    root.player.setPosition(value);
                 }
             }
 

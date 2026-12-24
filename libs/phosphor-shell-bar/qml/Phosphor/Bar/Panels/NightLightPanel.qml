@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import Phosphor.Design as Design
+import Phosphor.Widgets
 
 QuickDetailFrame {
     id: root
@@ -106,39 +107,20 @@ QuickDetailFrame {
         from: 0
         to: temperature.coldest - temperature.warmest
         stepSize: 100
-        value: _shown()
         enabled: root.available && !root.pending
         opacity: enabled && root.controller.nightLightEnabled ? 1 : Design.Theme.disabled
         Accessible.name: i18n("Warmth")
         Accessible.description: i18n("%1 K").arg(temperature.kelvin)
-        onPressedChanged: {
-            if (!pressed && temperature.kelvin !== root.controller.nightLightTemperature)
-                root.controller.setNightLightTemperature(temperature.kelvin);
-        }
-        // A screen reader can set the value with no moved signal, also of a disabled slider. Each
-        // other value than the shown one comes from the user. `_told` stops a second call when the
-        // moved signal comes after it.
-        property bool _told: false
-        // Not a property: a service that refuses a value tells its old temperature again, and a
-        // property would not pass that on.
-        function _shown(): real {
-            return Math.max(from, Math.min(to, temperature.coldest - root.controller.nightLightTemperature));
-        }
-        onValueChanged: {
-            _told = false;
-            if (pressed || value === _shown())
-                return;
-            if (enabled) {
-                // `kelvin` can still have the old value here.
-                root.controller.setNightLightTemperature(temperature.coldest - Math.round(value));
-                _told = true;
-            } else {
-                value = Qt.binding(() => _shown());
-            }
-        }
-        onMoved: {
-            if (!pressed && !_told)
-                root.controller.setNightLightTemperature(temperature.kelvin);
+
+        SliderLink {
+            slider: temperature
+            host: temperature.coldest - root.controller.nightLightTemperature
+            subject: root.controller
+            live: false
+            // The controller takes or refuses the temperature in the call.
+            patience: 0
+            // `kelvin` can still have the old value here.
+            onAsked: value => root.controller.setNightLightTemperature(temperature.coldest - Math.round(value))
         }
     }
     Design.Segmented {

@@ -18,6 +18,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   fills, also when another window is in front of it.
 - phosphor-shell-widgets: `HoverCover` is the look of the pointer on a control. A `WindowMapTile` has `takesWindow` for an
   empty zone that a click fills.
+- phosphor-service-pipewire: `PwNode::writeFailed` tells that a write of a volume or a mute state failed.
+  `PipeWireConnection::operationFailed` then has the sentence for the user.
+- phosphor-service-brightness: `BrightnessDevice::writeFailed` tells that the device did not confirm a brightness.
+- phosphor-shell-control-center: `SliderTile.subject` is the device of the level, `patience` is the longest time that it
+  needs to answer, and `refuse()` shows its level again.
+- phosphor-shell-widgets: `SliderLink` links a slider to a host that can answer late. The slider shows the newest value
+  of the user until the host answers it.
 - phosphor-shell-widgets: `AppIcon` shows the icon of an app in its own colors.
 - phosphor-shell-bar: the window map shows the windows that float, also while no placement is on. A drag moves a window
   to a workspace, and a drag from the list of the names moves a window that is not on the picture.
@@ -502,6 +509,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-widgets: a `WindowMapCard` in a row has the ground, the line and the corners of a card of the design.
   The selected one has an edge in the accent color.
 - phosphor-shell-dashboard, phosphor-shell-polkit: the search of `Cheatsheet` and the password field show the pointer.
+- phosphor-shell-bar, phosphor-shell-control-center: a slider keeps a value that goes back to the old one while an
+  earlier value is on its way. Before, the service did not get the second value. A slider also goes back at once when
+  the service reports that it did not take a value, and after a short time when the service gives no answer.
+- phosphor-shell-bar, phosphor-shell-control-center: a new sound device or display ends a drag on its slider. Before,
+  the new device got the level of the drag.
 - phosphor-shell-bar, phosphor-shell-picker: a screen reader can move the volume sliders, the slider of the night light
   and the sliders of the look settings. Before, the slider moved and nothing else changed.
 - phosphor-shell-dashboard: a shortcut with no placement mode, or with an unknown one, is in the section "General" of

@@ -164,6 +164,9 @@ public Q_SLOTS:
 Q_SIGNALS:
     void infoChanged();
     void propsChanged();
+    /// A write of the volume or the mute state did not reach the daemon, so
+    /// no `propsChanged` follows it.
+    void writeFailed();
 
 private:
     friend class PipeWireConnection;

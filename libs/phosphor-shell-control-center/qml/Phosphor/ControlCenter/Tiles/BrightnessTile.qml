@@ -47,6 +47,17 @@ SliderTile {
     label: qsTr("Brightness")
     from: 0
     to: 100
+    subject: root._device
+    // A write to a monitor over DDC/CI has retries, and the monitor then reports its level. That can
+    // take seconds.
+    readonly property int _monitorPatience: 5000
+    patience: root._device && root._device.kind === BrightnessDevice.ExternalDisplay ? root._monitorPatience : 500
+    Connections {
+        target: root._device
+        function onWriteFailed(): void {
+            root.refuse();
+        }
+    }
     // percentage is 0..1 from the service; the tile works in whole percent
     // so the readout and the slider share one scale.
     value: root._device ? Math.round(root._device.percentage * 100) : 0

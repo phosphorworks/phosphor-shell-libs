@@ -22,6 +22,7 @@ TestCase {
         property bool nightLightInhibited: false
         property bool nightLightPaused: false
         property int nightLightTemperature: 4500
+        property bool refusesTemperature: false
         property string nightLightSchedule: "automatic"
         property string nightLightMorning: "07:00"
         property string nightLightEvening: "21:00"
@@ -60,6 +61,9 @@ TestCase {
         }
         function setNightLightTemperature(value) {
             record("temperature", [value]);
+            // As the service, it answers in the call.
+            if (!refusesTemperature)
+                nightLightTemperature = value;
         }
         function setNightLightSchedule(value) {
             record("schedule", [value]);
@@ -143,6 +147,7 @@ TestCase {
         mockController.nightLightInhibited = false;
         mockController.nightLightPaused = false;
         mockController.nightLightTemperature = 4500;
+        mockController.refusesTemperature = false;
         mockController.nightLightSchedule = "automatic";
         mockController.nightLightMorning = "07:00";
         mockController.nightLightEvening = "21:00";
@@ -299,6 +304,16 @@ TestCase {
         mockController.nightLightTemperature = 900;
         compare(slider.value, 5500);
         compare(mockController.lastAction, "");
+    }
+
+    function test_a_refused_temperature_goes_back_at_once() {
+        const item = panel(nightLightComponent);
+        const slider = findChild(item, "nightLightTemperature");
+        const before = slider.value;
+        mockController.refusesTemperature = true;
+        verify(screenReader.setValue(slider, 3000));
+        compare(mockController.lastArguments, [3500]);
+        compare(slider.value, before);
     }
 
     function test_the_power_page_shows_the_battery() {

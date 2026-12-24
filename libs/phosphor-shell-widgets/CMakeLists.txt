@@ -94,6 +94,7 @@ set(_phosphor_widgets_qml_files
     qml/Phosphor/Widgets/SpectrumRail.qml
     qml/Phosphor/Widgets/SpectrumStroke.qml
     qml/Phosphor/Widgets/SpectrumUnderline.qml
+    qml/Phosphor/Widgets/SliderLink.qml
     qml/Phosphor/Widgets/TabularText.qml
     qml/Phosphor/Widgets/SettleAnimation.qml
     qml/Phosphor/Widgets/DecorationSlot.qml

@@ -6,9 +6,9 @@
 // default sink's linear amplitude. The details button opens the sound page,
 // which has the mute button and the devices.
 //
-// PipeWire echoes a volume write back through propsChanged, so the handle
-// follows what the server actually applied rather than where the pointer
-// was released. That is the whole reason SliderTile does not latch.
+// PipeWire echoes a volume write back through propsChanged. SliderTile keeps
+// the level of the user until then, and after it the handle follows what the
+// server actually applied.
 
 import QtQuick
 import Phosphor.ControlCenter
@@ -31,6 +31,20 @@ SliderTile {
     // rest of the session. Same reasoning as the bar's Audio widget.
     readonly property PwNode node: PipeWireHost.defaultSink ? PipeWireHost.defaultSink : sinks.firstNode
 
+    Connections {
+        target: root.node
+        function onWriteFailed(): void {
+            root.refuse();
+        }
+    }
+    // The daemon reports a refusal as an error of the connection.
+    Connections {
+        target: PipeWireHost
+        function onError(): void {
+            root.refuse();
+        }
+    }
+
     PwSinkModel {
         id: sinks
 
@@ -47,6 +61,7 @@ SliderTile {
     readout: root.node?.muted ? qsTr("Muted") : ""
     from: 0
     to: 100
+    subject: root.node
     value: Math.round((root.node?.volumeLevel ?? 0) * 100)
     // Gate on a RESOLVED sink, not merely a live PipeWire connection: with
     // no sink there is nothing to drive, and a slider sitting at zero would

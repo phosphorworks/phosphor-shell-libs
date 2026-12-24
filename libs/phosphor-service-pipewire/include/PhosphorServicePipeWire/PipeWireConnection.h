@@ -178,6 +178,10 @@ public Q_SLOTS:
     void writeMuted(quint32 nodeId, bool muted);
 
 Q_SIGNALS:
+    /// A change that a caller asked for failed: a route, a default device, or
+    /// a write to a node of `nodes()`. That node also emits
+    /// `PwNode::writeFailed`. An error that the daemon reports later comes as
+    /// `error`. @p message is a sentence for the user.
     void operationFailed(const QString& message);
     void connectedChanged();
     void daemonAvailableChanged();

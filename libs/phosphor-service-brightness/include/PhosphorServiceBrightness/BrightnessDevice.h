@@ -105,6 +105,10 @@ public:
 
 Q_SIGNALS:
     void brightnessChanged();
+    /// The device did not confirm a value of `setBrightness`: it refused the
+    /// value, the value did not reach it, or it gave no answer. `brightness` is
+    /// the last level that the device reported.
+    void writeFailed();
 
 private:
     friend struct BrightnessHostInternal;

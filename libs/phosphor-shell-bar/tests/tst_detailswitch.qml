@@ -60,6 +60,22 @@ TestCase {
         }
     }
 
+    // A node that gives no answer.
+    Component {
+        id: lateVolumeComponent
+        PanelVolume {
+            width: 180
+            node: QtObject {
+                property var volumes: [0.125]
+                property real volumeLevel: 0.5
+                property bool muted: false
+                signal writeFailed
+                function setVolumeLevel(value) {
+                }
+            }
+        }
+    }
+
     Component {
         id: volumeWithButtonComponent
         PanelVolume {
@@ -79,6 +95,33 @@ TestCase {
                 height: 38
             }
         }
+    }
+
+    function test_aNewNodeEndsTheDrag() {
+        const other = createTemporaryObject(volumeComponent, testCase).node;
+        other.volumeLevel = 0.3;
+        // The last item is the one below the pointer.
+        const volume = createTemporaryObject(volumeComponent, testCase);
+        waitForRendering(volume);
+        const slider = findChild(volume, "detailVolumeSlider");
+        const y = slider.height / 2;
+        mousePress(slider, slider.width / 2, y);
+        mouseMove(slider, slider.width * 0.7, y);
+        verify(volume.node.calls > 0);
+        volume.node = other;
+        mouseMove(slider, slider.width * 0.8, y);
+        mouseRelease(slider, slider.width * 0.8, y);
+        compare(other.calls, 0);
+        fuzzyCompare(slider.value, 0.3, 0.001);
+    }
+
+    function test_aRefusedVolumeGoesBackAtOnce() {
+        const volume = createTemporaryObject(lateVolumeComponent, testCase);
+        const slider = findChild(volume, "detailVolumeSlider");
+        verify(screenReader.setValue(slider, 0.8));
+        fuzzyCompare(slider.value, 0.8, 0.001);
+        volume.node.writeFailed();
+        fuzzyCompare(slider.value, 0.5, 0.001);
     }
 
     function test_aScreenReaderChangesTheVolume() {

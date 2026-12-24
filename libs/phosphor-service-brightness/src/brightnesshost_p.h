@@ -45,6 +45,7 @@ struct BrightnessHostInternal
     static BrightnessDevice* createHostFacade(BrightnessHost* host, BrightnessDeviceHandle handle);
     static void detachFacade(BrightnessDevice* device);
     static void emitFacadeBrightnessChanged(BrightnessDevice* device);
+    static void emitFacadeWriteFailed(BrightnessDevice* device);
 };
 
 } // namespace PhosphorServiceBrightness

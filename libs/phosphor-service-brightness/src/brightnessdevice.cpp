@@ -8,6 +8,8 @@
 #include <PhosphorDBus/Client.h>
 
 #include <QDBusConnection>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QFileSystemWatcher>
 #include <QLoggingCategory>
 #include <QPointer>
@@ -271,11 +273,21 @@ void BrightnessDevice::setBrightness(int value)
     }
     if (d->sessionPath.isEmpty() || !d->bus.isConnected()) {
         qCDebug(lcBrightnessDevice) << "no logind session; brightness write inert for" << d->name;
+        Q_EMIT writeFailed();
         return;
     }
     PhosphorDBus::Client session(d->bus, d->service, d->sessionPath, &lcBrightnessDevice());
-    session.fireAndForget(this, QLatin1String(kSessionIface), QStringLiteral("SetBrightness"),
-                          {d->subsystem(), d->name, static_cast<uint>(clamped)}, QStringLiteral("SetBrightness"));
+    auto* reply =
+        new QDBusPendingCallWatcher(session.asyncCall(QLatin1String(kSessionIface), QStringLiteral("SetBrightness"),
+                                                      {d->subsystem(), d->name, static_cast<uint>(clamped)}),
+                                    this);
+    connect(reply, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher* call) {
+        call->deleteLater();
+        if (call->isError()) {
+            qCWarning(lcBrightnessDevice) << "SetBrightness failed:" << call->error().message();
+            Q_EMIT writeFailed();
+        }
+    });
 }
 
 void BrightnessDevice::setPercentage(qreal percentage)
@@ -341,6 +353,13 @@ void BrightnessHostInternal::emitFacadeBrightnessChanged(BrightnessDevice* devic
 {
     if (device) {
         Q_EMIT device->brightnessChanged();
+    }
+}
+
+void BrightnessHostInternal::emitFacadeWriteFailed(BrightnessDevice* device)
+{
+    if (device) {
+        Q_EMIT device->writeFailed();
     }
 }
 
