@@ -128,7 +128,7 @@ FocusScope {
                 field.text = field.text.trim().replace(/^:+/, "").trim();
             return;
         }
-        const filters = emojiProvider !== null ? ["", "apps", "windows", "actions", "emoji"] : ["", "apps", "windows", "actions"];
+        const filters = emojiProvider !== null ? ["", "apps", "windows", "emoji"] : ["", "apps", "windows"];
         const current = emojiMode ? "emoji" : results.providerFilter;
         filter(filters[(filters.indexOf(current) + delta + filters.length) % filters.length]);
     }
@@ -317,10 +317,6 @@ FocusScope {
                                 {
                                     id: "windows",
                                     name: qsTr("Windows")
-                                },
-                                {
-                                    id: "actions",
-                                    name: qsTr("Actions")
                                 }
                             ];
                             if (root.emojiProvider !== null) {
@@ -555,12 +551,11 @@ FocusScope {
             }
         }
     }
-    component ProviderLabel: ShellButton {
+    component ProviderLabel: AbstractButton {
         id: providerLabel
         property bool selected: false
         implicitHeight: pills.height
         implicitWidth: pills.pillWidth
-        highlighted: selected
         Accessible.selected: selected
         onSelectedChanged: {
             if (selected)
@@ -571,8 +566,6 @@ FocusScope {
         Component.onCompleted: if (selected)
             pills.current = providerLabel
         background: Item {
-            // This background replaces the one of ShellButton: it takes its
-            // focus ring along.
             FocusRing {
                 objectName: "provider-focus-ring"
                 control: providerLabel

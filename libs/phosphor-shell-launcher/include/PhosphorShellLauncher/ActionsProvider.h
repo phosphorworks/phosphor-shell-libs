@@ -39,8 +39,8 @@ public:
 
     void setQuery(const QString& query) override;
     // An empty query gives all the actions, in the order of the host.
-    // listsOnEmptyQuery() stays false, so only the "actions" filter of
-    // LauncherModel shows them, and the unfiltered list does not.
+    // listsOnEmptyQuery() stays false, so LauncherModel shows an action only
+    // when the user types a part of its name.
     [[nodiscard]] QList<PhosphorRegistry::LauncherResult> results() const override;
     [[nodiscard]] bool activate(const QString& resultId, Activation activation) override;
 

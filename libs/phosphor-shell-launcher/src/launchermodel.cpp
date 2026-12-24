@@ -17,14 +17,6 @@ namespace {
 // Every provider logs its own activation refusals. Without this category,
 // model-level refusals would leave no trace when activation does nothing.
 Q_LOGGING_CATEGORY(lcLauncherModel, "phosphor.launcher.model")
-
-// The "actions" filter shows results that do something. A clip of the
-// clipboard is not one, and its history would come before the actions.
-bool isActionExcludedId(const QString& id)
-{
-    return id == QLatin1String("apps") || id == QLatin1String("windows") || id == QLatin1String("emoji")
-        || id == QLatin1String("clipboard");
-}
 } // namespace
 
 namespace PhosphorShellLauncher {
@@ -52,9 +44,8 @@ void LauncherModel::addProvider(ILauncherProvider* provider)
     }
 
     QString id = provider->id();
-    const bool excluded = isActionExcludedId(id);
     m_providers.push_back(
-        ProviderEntry{provider, std::move(id), provider->displayName(), provider->iconName(), 0, excluded, false});
+        ProviderEntry{provider, std::move(id), provider->displayName(), provider->iconName(), 0, false});
     connect(provider, &ILauncherProvider::resultsChanged, this, [this] {
         rebuild();
     });
@@ -288,7 +279,6 @@ void LauncherModel::rebuild(bool force, bool forceProvidersChanged)
             QString displayName;
             QString iconName;
             int count = 0;
-            bool isActionExcluded = false;
         };
         struct Group
         {
@@ -309,9 +299,6 @@ void LauncherModel::rebuild(bool force, bool forceProvidersChanged)
         };
 
         const bool emptyQuery = m_query.isEmpty();
-        // The "actions" filter shows the actions before the user types. The
-        // unfiltered list shows only the providers that list on an empty query.
-        const bool filterIsActions = (m_providerFilter == QLatin1String("actions"));
         bool hasPendingRemovals = false;
         bool providersDidChange = forceProvidersChanged;
         for (std::size_t i = 0; i < rawProviderCount; ++i) {
@@ -328,13 +315,12 @@ void LauncherModel::rebuild(bool force, bool forceProvidersChanged)
             QString id = entry.provider->id();
             QString displayName = entry.provider->displayName();
             QString iconName = entry.provider->iconName();
-            const bool excluded = isActionExcludedId(id);
             if (id != entry.id || displayName != entry.displayName || iconName != entry.iconName) {
                 providersDidChange = true;
             }
 
             int resultCount = 0;
-            if (!emptyQuery || (filterIsActions && !excluded) || entry.provider->listsOnEmptyQuery()) {
+            if (!emptyQuery || entry.provider->listsOnEmptyQuery()) {
                 QList<LauncherResult> results = entry.provider->results();
                 resultCount = static_cast<int>(results.size());
                 if (!results.isEmpty()) {
@@ -348,8 +334,7 @@ void LauncherModel::rebuild(bool force, bool forceProvidersChanged)
             if (entry.count != resultCount) {
                 providersDidChange = true;
             }
-            staged.push_back(
-                StagedProvider{std::move(id), std::move(displayName), std::move(iconName), resultCount, excluded});
+            staged.push_back(StagedProvider{std::move(id), std::move(displayName), std::move(iconName), resultCount});
         }
 
         std::sort(groups.begin(), groups.end(), [](const Group& a, const Group& b) {
@@ -364,7 +349,7 @@ void LauncherModel::rebuild(bool force, bool forceProvidersChanged)
         // when its provider is gone, so the surface falls back to "all". Apply the clear inside beginResetModel so
         // modelAboutToBeReset observers still see pre-reset state.
         bool filterCleared = false;
-        if (!m_providerFilter.isEmpty() && !filterIsActions) {
+        if (!m_providerFilter.isEmpty()) {
             filterCleared = std::none_of(staged.cbegin(), staged.cend(), [this](const StagedProvider& p) {
                 return p.id == m_providerFilter;
             });
@@ -399,7 +384,7 @@ void LauncherModel::rebuild(bool force, bool forceProvidersChanged)
         qsizetype totalRows = 0;
         for (const Group& group : groups) {
             const StagedProvider& p = staged[group.newProviderIndex];
-            if (filterIsActions ? p.isActionExcluded : (!effectiveFilterEmpty && p.id != m_providerFilter)) {
+            if (!effectiveFilterEmpty && p.id != m_providerFilter) {
                 continue;
             }
             totalRows += group.results.size();
@@ -409,7 +394,7 @@ void LauncherModel::rebuild(bool force, bool forceProvidersChanged)
         rows.reserve(totalRows);
         for (Group& group : groups) {
             const StagedProvider& p = staged[group.newProviderIndex];
-            if (filterIsActions ? p.isActionExcluded : (!effectiveFilterEmpty && p.id != m_providerFilter)) {
+            if (!effectiveFilterEmpty && p.id != m_providerFilter) {
                 continue;
             }
             for (LauncherResult& result : group.results) {
@@ -437,7 +422,6 @@ void LauncherModel::rebuild(bool force, bool forceProvidersChanged)
             m_providers[i].displayName = std::move(staged[i].displayName);
             m_providers[i].iconName = std::move(staged[i].iconName);
             m_providers[i].count = staged[i].count;
-            m_providers[i].isActionExcluded = staged[i].isActionExcluded;
         }
         m_hasDeadProviders = std::any_of(m_providers.cbegin(), m_providers.cend(), [](const ProviderEntry& entry) {
             return entry.provider == nullptr;

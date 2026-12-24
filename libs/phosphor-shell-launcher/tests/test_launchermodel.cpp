@@ -106,7 +106,6 @@ class TestLauncherModel : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
-    void actionFilterIncludesActionProvidersOnly();
     void queryIsPushedToEveryProvider();
     void rowsAreGroupedAndProvidersOrderedByBestRow();
     void emptyQueryShowsOnlyProvidersThatListOnEmpty();
@@ -115,7 +114,6 @@ private Q_SLOTS:
     void providersPropertyReportsUnfilteredCounts();
     void aDestroyedProviderDropsOut();
     void aFilterOnAnEmptyProviderStays();
-    void theActionsFilterHasNoClips();
     void theStartPageHasThePinnedApps();
     void countAndProvidersNotifyOnRealChangesOnly();
     void aProviderAddedAfterAQueryIsGivenIt();
@@ -217,19 +215,6 @@ void TestLauncherModel::everyRebuildKeepsTheModelSignalsWellFormed()
     model.setQuery(QString());
     delete b;
     model.setQuery(QStringLiteral("y"));
-}
-
-void TestLauncherModel::theActionsFilterHasNoClips()
-{
-    LauncherModel model;
-    auto* clips = new FakeProvider(QStringLiteral("clipboard"), true, &model);
-    auto* actions = new FakeProvider(QStringLiteral("shell-actions"), false, &model);
-    clips->rows = {FakeProvider::row(QStringLiteral("clip"), 0)};
-    actions->rows = {FakeProvider::row(QStringLiteral("lock"), 0)};
-    model.addProvider(clips);
-    model.addProvider(actions);
-    model.setProviderFilter(QStringLiteral("actions"));
-    QCOMPARE(titles(model), QStringList{QStringLiteral("lock")});
 }
 
 void TestLauncherModel::theStartPageHasThePinnedApps()
@@ -538,22 +523,6 @@ void TestLauncherModel::aDestroyedProviderDropsOut()
     QCOMPARE(model.rowCount(), 1);
     QCOMPARE(titles(model), QStringList{QStringLiteral("b1")});
     QCOMPARE(model.providers().size(), 1);
-}
-
-void TestLauncherModel::actionFilterIncludesActionProvidersOnly()
-{
-    LauncherModel model;
-    for (const auto& id :
-         {QStringLiteral("apps"), QStringLiteral("windows"), QStringLiteral("calculator"), QStringLiteral("command")}) {
-        auto* provider = new FakeProvider(id, true, &model);
-        provider->rows = {FakeProvider::row(id, 1)};
-        model.addProvider(provider);
-    }
-    model.setProviderFilter(QStringLiteral("actions"));
-    QCOMPARE(titles(model), (QStringList{QStringLiteral("calculator"), QStringLiteral("command")}));
-    QVERIFY(model.activate(0, false));
-    model.setProviderFilter(QStringLiteral("apps"));
-    QCOMPARE(titles(model), QStringList{QStringLiteral("apps")});
 }
 
 void TestLauncherModel::reentrantProviderChangesDuringModelAboutToBeResetStayBalanced()
