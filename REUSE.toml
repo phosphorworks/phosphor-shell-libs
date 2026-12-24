@@ -18,10 +18,10 @@ path = ["libs/phosphor-shell-picker/tests/fixtures/**", "libs/phosphor-theme/tes
 SPDX-FileCopyrightText = "2026 Phosphor Works Team"
 SPDX-License-Identifier = "LGPL-2.1-or-later"
 
-# The fixture names its license in a "_comment" string, which REUSE does not
+# Each fixture names its license in a "_comment" string, which REUSE does not
 # read as a tag.
 [[annotations]]
-path = "libs/phosphor-shell/tests/two-screens.json"
+path = ["libs/phosphor-shell/tests/two-screens.json", "libs/phosphor-shell-lock/tests/two-screens.json"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 Phosphor Works Team"
 SPDX-License-Identifier = "LGPL-2.1-or-later"
