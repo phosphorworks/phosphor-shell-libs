@@ -476,6 +476,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   the windows. Before, a map that was open during a change of the workspace selected the first window.
 - phosphor-shell: after a reload of the shell, `ToplevelListModel` announces a new title or app id also for the windows
   that were open before the reload.
+- phosphor-shell-bar: a screen reader can move the position slider of `MediaPanel`. Before, the slider moved and the
+  player got no call.
 - phosphor-shell-bar: the position slider of `MediaPanel` tells a screen reader the correct time when the panel opens. It
   gives no "Binding loop" warning any more.
 - phosphor-shell-bar, phosphor-shell-notifications: the switches of the detail panels show the pointer, and the switch of
