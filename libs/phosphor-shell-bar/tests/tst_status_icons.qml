@@ -588,6 +588,12 @@ Item {
             mouseClick(control(item, "statusDetails"));
             compare(item.requestedDetail, "audio");
         }
+        function test_aScreenReaderChangesTheVolume() {
+            const item = panel("audio");
+            verify(screenReader.increase(control(item, "statusVolume")));
+            compare(service.lastAction, "volume");
+            compare(service.lastArguments, [65]);
+        }
         function test_audioFocusDoesNotChangePage() {
             const item = panel("audio");
             tryCompare(control(item, "statusVolume"), "activeFocus", true);

@@ -8,9 +8,40 @@
 #include <PhosphorControl/LocalizedContext.h>
 #include <PhosphorServiceBluetooth/QmlRegistration.h>
 #include <PhosphorServiceNetwork/QmlRegistration.h>
+#include <QAccessible>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QtQuickTest/quicktest.h>
+
+// The actions that a screen reader calls on an item, through the same interface.
+class ScreenReader : public QObject
+{
+    Q_OBJECT
+
+public:
+    using QObject::QObject;
+
+    Q_INVOKABLE bool increase(QObject* item) const
+    {
+        return act(item, QAccessibleActionInterface::increaseAction());
+    }
+
+    Q_INVOKABLE bool decrease(QObject* item) const
+    {
+        return act(item, QAccessibleActionInterface::decreaseAction());
+    }
+
+private:
+    static bool act(QObject* item, const QString& action)
+    {
+        QAccessibleInterface* face = item ? QAccessible::queryAccessibleInterface(item) : nullptr;
+        QAccessibleActionInterface* actions = face ? face->actionInterface() : nullptr;
+        if (!actions || !actions->actionNames().contains(action))
+            return false;
+        actions->doAction(action);
+        return true;
+    }
+};
 
 class Setup : public QObject
 {
@@ -26,7 +57,11 @@ public Q_SLOTS:
         auto* context = new PhosphorControl::LocalizedContext(engine);
         context->setTranslationContext(QStringLiteral("phosphorshell"));
         engine->rootContext()->setContextObject(context);
+        engine->rootContext()->setContextProperty(QStringLiteral("screenReader"), &m_screenReader);
     }
+
+private:
+    ScreenReader m_screenReader;
 };
 QUICK_TEST_MAIN_WITH_SETUP(phosphor_shell_control_center, Setup)
 #include "tst_controlcenter.moc"
