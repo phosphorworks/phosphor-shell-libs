@@ -793,6 +793,10 @@ private Q_SLOTS:
         QVERIFY(face && face->actionInterface());
         face->actionInterface()->doAction(QAccessibleActionInterface::increaseAction());
         QCOMPARE(store->values().value(QStringLiteral("radius")).toInt(), 21);
+        // And it can set a value.
+        QVERIFY(face->valueInterface());
+        face->valueInterface()->setCurrentValue(16);
+        QCOMPARE(store->values().value(QStringLiteral("radius")).toInt(), 16);
         QVERIFY(store->setValue(QStringLiteral("radius"), 20));
         QCOMPARE(slider->property("value").toInt(), 20);
     }

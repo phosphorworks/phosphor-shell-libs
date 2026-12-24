@@ -131,6 +131,16 @@ public:
         return act(item, QAccessibleActionInterface::decreaseAction());
     }
 
+    Q_INVOKABLE bool setValue(QObject* item, double value) const
+    {
+        QAccessibleInterface* face = item ? QAccessible::queryAccessibleInterface(item) : nullptr;
+        QAccessibleValueInterface* values = face ? face->valueInterface() : nullptr;
+        if (!values)
+            return false;
+        values->setCurrentValue(value);
+        return true;
+    }
+
 private:
     static bool act(QObject* item, const QString& action)
     {

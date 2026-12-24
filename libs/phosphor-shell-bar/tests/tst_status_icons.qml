@@ -593,6 +593,16 @@ Item {
             verify(screenReader.increase(control(item, "statusVolume")));
             compare(service.lastAction, "volume");
             compare(service.lastArguments, [65]);
+            verify(screenReader.setValue(control(item, "statusVolume"), 30));
+            compare(service.lastArguments, [30]);
+            // The service refuses the value: it tells its old volume again.
+            service.volumeChanged();
+            compare(control(item, "statusVolume").value, 64);
+            // A volume of more than 100 % comes from the service, so it gets no call.
+            service.lastAction = "";
+            service.volume = 150;
+            compare(control(item, "statusVolume").value, 100);
+            compare(service.lastAction, "");
         }
         function test_audioFocusDoesNotChangePage() {
             const item = panel("audio");
