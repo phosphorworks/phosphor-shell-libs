@@ -547,9 +547,13 @@ private Q_SLOTS:
                 .value(QString::fromLatin1(key))
                 .toString();
         };
-        QVERIFY(QMetaObject::invokeMethod(itemNamed(item, QStringLiteral("status-bluetooth")), "toggled",
-                                          Q_ARG(bool, true)));
-        QCOMPARE(policy("statusVisibility", "bluetooth"), QStringLiteral("always"));
+        // Off and on again gives the default of the icon back.
+        const QString bluetooth = policy("statusVisibility", "bluetooth");
+        for (const bool on : {false, true})
+            QVERIFY(QMetaObject::invokeMethod(itemNamed(item, QStringLiteral("status-bluetooth")), "toggled",
+                                              Q_ARG(bool, on)));
+        QCOMPARE(bluetooth, QStringLiteral("auto"));
+        QCOMPARE(policy("statusVisibility", "bluetooth"), bluetooth);
         QVERIFY(
             QMetaObject::invokeMethod(itemNamed(item, QStringLiteral("status-wifi")), "toggled", Q_ARG(bool, false)));
         QCOMPARE(policy("statusVisibility", "wifi"), QStringLiteral("hidden"));

@@ -227,6 +227,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `statsMetrics` with the processor only, and `statusBatteryPercent` and `trayAttention` off. An app that needs
   attention then puts a mark on the tray chip. A saved setting keeps its value.
 - phosphor-theme: the setting `visualizer` is `bars` by default.
+- phosphor-theme: new defaults of the status icons, as in the design. The order is Wi-Fi, Sound, Battery, Bluetooth,
+  Microphone, Power profile, Do not disturb, Night light and Airplane mode. Bluetooth shows when a device is connected,
+  and the power profile when it is not Balanced. Do not disturb is hidden, because the bell shows it. A saved order or
+  choice stays.
+- phosphor-shell-bar: the page of the status icons has the lines and the distances of the design. The icon of Do not
+  disturb is a moon and the icon of Night light is a bulb, as in the quick settings.
+- phosphor-shell-dashboard: a search for a shortcut with no match has no button "Clear search". The button in the
+  search field and Escape remove the text.
 - **Breaking:** phosphor-shell-control-center: quick settings has eight tiles, two sliders, the media player and one row
   for the battery and Appearance, built on Phosphor.Design. A state is a color, and its text is in the tooltip and for a
   screen reader. A page opens in the same panel at the same width. The host sets `batteryCharging`, `batteryTime` and

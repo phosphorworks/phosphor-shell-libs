@@ -115,7 +115,7 @@ Item {
         name: "StatusIcons"
         when: windowShown
         function init() {
-            const ids = ["wifi", "audio", "bluetooth", "battery", "microphone", "nightlight", "focus", "airplane", "power"];
+            const ids = ["wifi", "audio", "battery", "bluetooth", "microphone", "power", "focus", "nightlight", "airplane"];
             service.icons = ids.map(id => ({
                         id,
                         title: id,
@@ -254,8 +254,9 @@ Item {
             };
             for (const id of ["wifi", "audio", "bluetooth", "microphone", "nightlight", "focus", "airplane"])
                 verify(picture(id, true) !== picture(id, false), id);
-            compare(picture("focus", true), "bell 1", "notifications come");
-            compare(picture("focus", false), "bellOff 1");
+            // The same pictures as the tiles of the quick settings.
+            compare(picture("focus", false), "moon 1");
+            compare(picture("nightlight", false), "bulb 1");
         }
         function test_aChipWithNoIconStaysReachable() {
             service.shownIcons = [];
@@ -373,6 +374,9 @@ Item {
             mouseClick(control(item, "statusArrange"));
             tryCompare(item, "page", "settings");
             const old = control(item, "statusLater-wifi");
+            // The rows of the new page have their positions after the next frame.
+            waitForItemPolished(findChild(item, "statusRows").parent);
+            waitForItemPolished(findChild(item, "statusRows"));
             mouseClick(old);
             tryVerify(() => {
                 const again = findChild(item, "statusLater-wifi");
@@ -488,6 +492,24 @@ Item {
             keyClick(Qt.Key_Escape);
             compare(item.closes, 1);
         }
+        // The page has the lines and the distances of its story.
+        function test_theSettingsHaveTheLinesOfTheStory() {
+            const item = panel("settings");
+            // Room for the whole page, so that it does not scroll.
+            item.maximumHeight = 1000;
+            const preview = control(item, "statusPreview");
+            compare(preview.border.width, 1);
+            compare(preview.parent.border.width, 1);
+            compare(control(item, "statusVisibility-wifi").width, 159);
+            const line = control(item, "statusVisibleIcons").children[0];
+            verify(line.visible, "a line is below the preview");
+            const rows = control(item, "statusRows");
+            const reset = control(item, "statusReset");
+            tryVerify(() => reset.mapToItem(item, 0, 0).y - rows.mapToItem(item, 0, rows.height).y === 8, 5000, "the button is one gap below the list");
+            compare(item.height - reset.mapToItem(item, 0, reset.height).y, 12);
+            const last = control(item, "statusLine-" + service.icons[service.icons.length - 1].id);
+            verify(last.visible, "a line closes the list");
+        }
         // At the end of the list, the button that still works gets the focus.
         function test_theLastStepFocusesTheOtherButton() {
             const item = panel("settings");
@@ -562,6 +584,8 @@ Item {
         // The card shows what the bar shows now.
         function test_thePreviewFollowsTheIcons() {
             const item = panel("settings");
+            // Room for the whole page, so that it does not scroll.
+            item.maximumHeight = 1000;
             const preview = control(item, "statusPreview");
             const wide = preview.width;
             service.shownIcons = service.icons.slice(0, 2);

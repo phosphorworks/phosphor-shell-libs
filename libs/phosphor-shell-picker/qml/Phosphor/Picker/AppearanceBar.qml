@@ -335,8 +335,9 @@ Column {
                 objectName: "status-" + modelData[0]
                 text: modelData[1]
                 checked: Appearance.settings.statusVisibility[modelData[0]] !== "hidden"
-                // The battery icon comes only on a computer that has one.
-                onToggled: on => root.setPolicy("statusVisibility", modelData[0], !on ? "hidden" : modelData[0] === "battery" ? "auto" : "always")
+                // The defaults: the battery icon comes only on a computer that has one, and the
+                // Bluetooth icon only with a connected device.
+                onToggled: on => root.setPolicy("statusVisibility", modelData[0], !on ? "hidden" : ["battery", "bluetooth"].includes(modelData[0]) ? "auto" : "always")
             }
         }
         LookToggle {

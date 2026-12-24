@@ -375,15 +375,14 @@ FocusScope {
                         }
                         Design.PushButton {
                             objectName: "shortcutRecover"
-                            visible: !root.catalogLoading && (root.unavailable || root.filter.length || root.assignedOnly)
+                            // The search field has its own button that removes the text.
+                            visible: !root.catalogLoading && (root.unavailable || !root.filter.length && root.assignedOnly)
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: root.unavailable ? qsTr("Try again") : root.filter.length ? qsTr("Clear search") : qsTr("Show unassigned actions")
+                            text: root.unavailable ? qsTr("Try again") : qsTr("Show unassigned actions")
                             font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
                             onClicked: {
                                 if (root.unavailable)
                                     root.retryRequested();
-                                else if (root.filter.length)
-                                    root.filter = "";
                                 else
                                     root.assignedOnly = false;
                                 root.focusSearch();

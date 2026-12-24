@@ -19,6 +19,8 @@ Item {
     property string description: ""
     property bool first: false
     property bool last: false
+    // True for a list with a line below its last row.
+    property bool closed: false
     property alias choices: policy.model
     property alias choice: policy.currentIndex
     // The choices of all rows of the list, so that their boxes have one width.
@@ -42,11 +44,12 @@ Item {
     implicitHeight: Math.max(Design.Metrics.rowHeight, names.implicitHeight + Design.Metrics.space12)
 
     Rectangle {
+        objectName: root.prefix + "Line-" + root.key
         anchors.bottom: parent.bottom
         width: parent.width
         height: Design.Metrics.lineWidth
         color: Design.Theme.line
-        visible: !root.last
+        visible: root.closed || !root.last
     }
 
     DropArea {
@@ -139,6 +142,7 @@ Item {
         DetailText {
             width: parent.width
             text: root.title
+            font.weight: Design.Metrics.weightStrong
             maximumLineCount: 1
             wrapMode: Text.NoWrap
             elide: Text.ElideRight
@@ -176,7 +180,7 @@ Item {
         anchors.rightMargin: Design.Metrics.space6
         anchors.verticalCenter: parent.verticalCenter
         // The widest choice of the list shows whole.
-        width: Math.max(140, Math.ceil(allChoices.implicitWidth) + leftPadding + rightPadding)
+        width: Math.max(159, Math.ceil(allChoices.implicitWidth) + leftPadding + rightPadding)
         font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
         Accessible.name: qsTr("%1 visibility").arg(root.title)
         Keys.onPressed: event => mark(event)

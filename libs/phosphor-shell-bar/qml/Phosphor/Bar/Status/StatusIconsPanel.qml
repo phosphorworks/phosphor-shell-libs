@@ -31,7 +31,7 @@ FocusScope {
     signal closeRequested
 
     implicitWidth: Math.min(settingsPage ? 508 : 316, Math.max(1, (Screen.width || 1440) - Design.Metrics.space48))
-    implicitHeight: Math.min(maximumHeight, header.y + header.height + Design.Metrics.space12 + scroller.implicitHeight + footer.height + Design.Metrics.space8)
+    implicitHeight: Math.min(maximumHeight, header.y + header.height + Design.Metrics.space12 + scroller.implicitHeight + footer.height + footer.anchors.bottomMargin)
     focus: true
     Accessible.role: Accessible.Dialog
     Accessible.name: heading
@@ -112,7 +112,7 @@ FocusScope {
             id: names
 
             anchors.left: back.visible ? back.right : parent.left
-            anchors.leftMargin: Design.Metrics.space8
+            anchors.leftMargin: back.visible ? Design.Metrics.space8 : Design.Metrics.space4
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             spacing: Design.Metrics.space2
@@ -149,6 +149,8 @@ FocusScope {
         anchors.bottom: footer.top
         width: parent.width
         topPad: 0
+        // The button of the settings page has the distance of a row.
+        bottomPad: root.settingsPage ? Design.Metrics.gap : pad
 
         Loader {
             id: body
@@ -164,9 +166,9 @@ FocusScope {
 
         x: Design.Metrics.pad
         width: root.width - 2 * x
-        height: Design.Metrics.controlHeight + Design.Metrics.space8
+        height: Design.Metrics.controlHeight + (root.settingsPage ? 0 : Design.Metrics.space8)
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: Design.Metrics.space8
+        anchors.bottomMargin: root.settingsPage ? Design.Metrics.pad : Design.Metrics.space8
 
         Rectangle {
             visible: !root.settingsPage
