@@ -54,7 +54,8 @@ Flickable {
         target: root.Window.window
 
         function onActiveFocusItemChanged(): void {
-            const item = root.Window.window.activeFocusItem;
+            // The window gives up its focus also while this panel goes away.
+            const item = root?.Window.window?.activeFocusItem;
             let ancestor = item;
             while (ancestor && ancestor !== body)
                 ancestor = ancestor.parent;
