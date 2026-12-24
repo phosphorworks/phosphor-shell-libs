@@ -187,35 +187,43 @@ TestCase {
         verify(!findChild(card, "card-selection-bar").visible);
         verify(findChild(card, "card-focus-ring").visible);
     }
-    // The selection keeps its edge below the pointer.
+    // The selection keeps its edge below the pointer. A card in a row has the roles of the design.
     function test_theCardShowsThePointer_data() {
-        return [
-            {
-                "tag": "column",
-                "row": false
-            },
-            {
-                "tag": "row",
-                "row": true
-            }
-        ];
+        const rows = [];
+        for (const row of [false, true])
+            for (const selected of [false, true])
+                rows.push({
+                    "tag": (row ? "row" : "column") + (selected ? ", selected" : ""),
+                    "row": row,
+                    "selected": selected
+                });
+        return rows;
     }
     function test_theCardShowsThePointer(data) {
         const card = createTemporaryObject(cardComponent, testCase, {
-            selected: true,
+            selected: data.selected,
             row: data.row
         });
         const cover = findChild(card, "card-hover");
+        const look = () => {
+            const ground = card.background;
+            compare(ground.border.width, data.selected ? 2 : 1);
+            if (data.row) {
+                compare(ground.radius, Design.Metrics.radiusControl);
+                verify(Qt.colorEqual(ground.color, data.selected ? Design.Theme.card : Design.Theme.surface));
+                verify(Qt.colorEqual(ground.border.color, data.selected ? Design.Theme.accent : Design.Theme.line));
+            } else if (data.selected) {
+                verify(Qt.colorEqual(ground.border.color, Appearance.text));
+            }
+        };
         card.hoverEnabled = true;
         mouseMove(testCase, testCase.width - 1, testCase.height - 1);
         tryVerify(() => cover.color.a === 0);
+        verify(!cover.shown);
+        look();
         mouseMove(card, card.width / 2, card.height / 2);
         tryVerify(() => Qt.colorEqual(cover.color, Design.Theme.hover));
-        compare(card.background.border.width, data.row ? 0 : 2);
-        verify(Qt.colorEqual(card.background.border.color, Appearance.text));
-        card.selected = false;
-        verify(cover.shown);
-        compare(card.background.border.width, data.row ? 0 : 1);
+        look();
     }
     Component {
         id: iconCardComponent
