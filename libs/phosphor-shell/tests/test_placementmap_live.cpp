@@ -23,6 +23,7 @@
 #include <QTest>
 
 #include <limits>
+#include <optional>
 
 using namespace PhosphorProtocol::Service;
 using namespace PhosphorShell;
@@ -90,6 +91,20 @@ public:
         QDBusMessage sig =
             QDBusMessage::createSignal(ObjectPath, Interface::WindowTracking, QStringLiteral("windowStateChanged"));
         sig.setArguments({entry.windowId, QVariant::fromValue(entry)});
+        return bus.send(sig);
+    }
+    bool emitFocusWindowRequested(const QString& windowId)
+    {
+        QDBusMessage sig =
+            QDBusMessage::createSignal(ObjectPath, Interface::Tiling, QStringLiteral("focusWindowRequested"));
+        sig.setArguments({windowId});
+        return bus.send(sig);
+    }
+    bool emitFocusedWindowChanged(const QString& screenId, const QString& windowId)
+    {
+        QDBusMessage sig =
+            QDBusMessage::createSignal(ObjectPath, Interface::Tiling, QStringLiteral("focusedWindowChanged"));
+        sig.setArguments({screenId, windowId});
         return bus.send(sig);
     }
     bool emitScreenStatesChanged()
@@ -181,6 +196,10 @@ public:
                 connection.send(
                     message.createErrorReply(QDBusError::UnknownMethod, QStringLiteral("Not used by this fixture")));
             }
+        } else if (message.interface() == Interface::Tiling && message.member() == QLatin1String("managedFocusedWindow")
+                   && managedFocus.has_value()) {
+            ++managedFocusReads;
+            connection.send(message.createReply(QVariantList{*managedFocus}));
         } else if (message.interface() == Interface::Scrolling && message.member() == QLatin1String("stripModelJson")) {
             connection.send(message.createReply(QVariantList{stripModelJson}));
         } else if (message.interface() == Interface::WindowTracking
@@ -282,6 +301,9 @@ public:
     int failedDropProxyAttempts = 0;
     QString snappingLayoutJson;
     QString stripModelJson;
+    // The answer of Tiling.managedFocusedWindow, or a daemon that does not know the method.
+    std::optional<QString> managedFocus;
+    int managedFocusReads = 0;
     PhosphorProtocol::WindowStateList windowStates;
     QList<QPair<QString, int>> movedWindows;
     QList<QPair<QString, QString>> registeredDropProxies;
@@ -1337,6 +1359,114 @@ private Q_SLOTS:
         service.flushDeferredDesktopReads();
         QTest::qWait(50);
         QCOMPARE(windowIds(), ofSecond);
+    }
+
+    /// The daemon has no focused window for a snapping screen. The map takes the one of the host then.
+    void aSnappingMapShowsTheFocusOfTheHost()
+    {
+        const auto bus = QDBusConnection::sessionBus();
+        QVERIFY(bus.isConnected());
+        if (bus.interface()->isServiceRegistered(Name))
+            QSKIP("Requires the isolated test bus; never replace a running daemon");
+
+        const QString screen = QStringLiteral("DP-1");
+        const auto entry = [&screen](const QString& id, const QString& zone = QString()) {
+            PhosphorProtocol::WindowStateEntry e;
+            e.windowId = id;
+            e.screenId = screen;
+            e.zoneId = zone;
+            return e;
+        };
+        PlacementService service;
+        service.dp1Mode = PlacementMapScreen::Snapping;
+        service.virtualDesktop = 1;
+        service.screenGeometries.insert(screen, QRect(0, 0, 1920, 1080));
+        service.availableGeometries.insert(screen, QRect(0, 0, 1920, 1080));
+        // No tiling engine owns a snapping screen, so the daemon has no focused window for it.
+        service.managedFocus = QString();
+        service.snappingLayoutJson = QStringLiteral(R"({"zones":[
+            {"id":"zone-1","zoneNumber":1,"name":"Left","relativeGeometry":{"x":0,"y":0,"width":0.5,"height":1}},
+            {"id":"zone-2","zoneNumber":2,"name":"Right","relativeGeometry":{"x":0.5,"y":0,"width":0.5,"height":1}}
+        ]})");
+        const auto a = entry(QStringLiteral("app|a"), QStringLiteral("zone-1"));
+        const auto b = entry(QStringLiteral("app|b"), QStringLiteral("zone-2"));
+        service.windowStates = {a, b};
+        service.desktopWindowStates.insert({screen, 1}, {a, b, entry(QStringLiteral("app|free"))});
+        QVERIFY(service.publish());
+
+        FakeWorkspaceBackend backend;
+        backend.entries = {WorkspaceEntry{QStringLiteral("d1"), QString(), true, false}};
+        Workspaces workspaces(&backend);
+        PlacementMap map(&workspaces, nullptr);
+        auto* live = map.forScreen(screen);
+        const auto focusedOf = [](const QVariantList& entries) {
+            QStringList ids;
+            for (const QVariant& item : entries) {
+                const QVariantMap window = item.toMap();
+                if (window.value(QStringLiteral("focused")).toBool())
+                    ids.append(window.value(QStringLiteral("windowId")).toString());
+            }
+            return ids;
+        };
+        // A host gives each window under more than one id, and the daemon knows only one of them.
+        const auto snapshot = [](const QString& focused) {
+            QVariantList entries;
+            for (const QString& name : {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("free")}) {
+                for (const QString& id : QStringList{name, QStringLiteral("app|") + name}) {
+                    entries.append(QVariantMap{{QStringLiteral("windowId"), id},
+                                               {QStringLiteral("title"), name},
+                                               {QStringLiteral("focused"), name == focused}});
+                }
+            }
+            return entries;
+        };
+        QTRY_COMPARE(live->windows().size(), 3);
+        QTRY_VERIFY(service.managedFocusReads > 0);
+
+        map.setWindowMetadataSnapshot(snapshot(QStringLiteral("a")));
+        QTRY_COMPARE(focusedOf(live->windows()), QStringList{QStringLiteral("app|a")});
+        QCOMPARE(focusedOf(live->cells()), QStringList{QStringLiteral("app|a")});
+
+        // Only the focus changes, and nothing else of a window.
+        map.setWindowMetadataSnapshot(snapshot(QStringLiteral("b")));
+        QTRY_COMPARE(focusedOf(live->windows()), QStringList{QStringLiteral("app|b")});
+        QCOMPARE(focusedOf(live->cells()), QStringList{QStringLiteral("app|b")});
+
+        // A window in no zone.
+        map.setWindowMetadataSnapshot(snapshot(QStringLiteral("free")));
+        QTRY_COMPARE(focusedOf(live->windows()), QStringList{QStringLiteral("app|free")});
+        QCOMPARE(focusedOf(live->cells()), QStringList());
+
+        // The app id of `a` changed after the daemon saw the window.
+        map.setWindowMetadataSnapshot(
+            {QVariantMap{{QStringLiteral("windowId"), QStringLiteral("new|a")}, {QStringLiteral("focused"), true}},
+             QVariantMap{{QStringLiteral("windowId"), QStringLiteral("a")}, {QStringLiteral("focused"), true}}});
+        QTRY_COMPARE(focusedOf(live->windows()), QStringList{QStringLiteral("app|a")});
+
+        // No window has the focus, and then the host is gone. A focus request of the daemon can be old, and it
+        // does not stand in for the host.
+        map.setWindowMetadataSnapshot(snapshot(QString()));
+        QTRY_COMPARE(focusedOf(live->windows()), QStringList());
+        QVERIFY(service.emitFocusWindowRequested(QStringLiteral("app|a")));
+        QTRY_COMPARE(map.focusedWindowId(), QStringLiteral("app|a"));
+        map.setWindowMetadataSnapshot({});
+        QTest::qWait(50);
+        QCOMPARE(focusedOf(live->windows()), QStringList());
+
+        // A tiling screen has the focus of its engine, and not the one of the host.
+        map.setWindowMetadataSnapshot(snapshot(QStringLiteral("a")));
+        QTRY_COMPARE(focusedOf(live->windows()), QStringList{QStringLiteral("app|a")});
+        service.managedFocus = QStringLiteral("app|b");
+        service.dp1Mode = PlacementMapScreen::Tiling;
+        service.currentTilesByScreen.insert(
+            screen,
+            QStringLiteral(R"([{"windowId":"app|a","x":0,"y":0,"width":960,"height":1080,"screenId":"DP-1"},)"
+                           R"({"windowId":"app|b","x":960,"y":0,"width":960,"height":1080,"screenId":"DP-1"}])"));
+        QVERIFY(service.emitScreenStatesChanged());
+        QTRY_COMPARE(live->mode(), int(PlacementMapScreen::Tiling));
+        QTRY_COMPARE(live->windows().size(), 2);
+        QVERIFY(service.emitFocusedWindowChanged(screen, service.managedFocus.value()));
+        QTRY_COMPARE(focusedOf(live->windows()), QStringList{QStringLiteral("app|b")});
     }
 
     /// A floating window is on no zone. Its workspace is still not empty: the
