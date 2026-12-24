@@ -20,6 +20,8 @@
 
 #include <QQmlEngine>
 
+#include <algorithm>
+
 namespace PhosphorShell {
 
 using namespace PlacementMapParser;
@@ -45,12 +47,33 @@ bool PlacementMapScreen::hasPinnedWindow(const QString& windowId) const
     return m_pinnedWindowIds.contains(windowId);
 }
 
+void PlacementMapScreen::forgetDesktopWindows()
+{
+    m_desktopWindowIds.clear();
+    m_knowsDesktopWindows = false;
+}
+
+QList<Occupant> PlacementMapScreen::snappingOccupants() const
+{
+    if (isPinned()) {
+        return m_pinnedOccupants;
+    }
+    QList<Occupant> occupants = m_map->occupantsForScreen(m_screenId);
+    if (m_knowsDesktopWindows) {
+        occupants.removeIf([this](const Occupant& occupant) {
+            return !m_desktopWindowIds.contains(occupant.windowId);
+        });
+    }
+    return occupants;
+}
+
 void PlacementMapScreen::clearPinnedSource()
 {
     m_pinnedOccupants.clear();
     m_pinnedWindowIds.clear();
+    forgetDesktopWindows();
     m_pinnedHasWindow = false;
-    m_pinnedRefetch.stop();
+    m_desktopRefetch.stop();
 }
 
 void PlacementMapScreen::fetchPinnedMode()
@@ -110,36 +133,53 @@ void PlacementMapScreen::fetchPinnedSnappingLayout()
 
 void PlacementMapScreen::fetchDesktopWindows()
 {
-    if (!isPinned() || m_screenId.isEmpty()) {
+    // The live map of a tiling or scrolling desktop has its windows from the
+    // tiles or the strip.
+    if (m_screenId.isEmpty() || (!isPinned() && m_mode != Snapping)) {
         return;
     }
-    // Older daemon: no per-desktop read. Nothing to draw for this desktop
-    // beyond the snapping layout's empty cells; the live screen's
-    // occupancy is the current desktop's and would mislabel this one.
+    // Older daemon: no per-desktop read. A pinned map has nothing to draw
+    // beyond the snapping layout's empty cells: the singleton's table does
+    // not tell the desktop of a window. The live map keeps that table.
     if (!m_map->m_caps.windowStatesForDesktop) {
-        applyDesktopWindows({});
+        applyDesktopWindows({}, false);
         return;
     }
-    const int desktop = m_pinnedDesktop + 1;
+    const int desktop = wireDesktop();
+    const QString activity = m_map->m_activity;
     call<PhosphorProtocol::WindowStateList>(
         Iface::WindowTracking, QStringLiteral("getWindowStatesForDesktop"), {m_screenId, desktop},
-        [this](const PhosphorProtocol::WindowStateList& states) {
-            applyDesktopWindows(states);
+        [this, desktop, activity](const PhosphorProtocol::WindowStateList& states) {
+            // Not a late answer for the desktop before a change.
+            if (desktop == wireDesktop()) {
+                m_desktopOfWindows = desktop;
+                m_activityOfWindows = activity;
+                applyDesktopWindows(states);
+            }
         },
-        [this](const QDBusError& error) {
+        [this, desktop, activity](const QDBusError& error) {
             latchUnknownMethod(m_map->m_caps.windowStatesForDesktop, error);
-            applyDesktopWindows({});
+            // One read that fails does not make the last answer for this desktop wrong.
+            const bool keepsLast = m_map->m_caps.windowStatesForDesktop && m_knowsDesktopWindows
+                && m_desktopOfWindows == desktop && m_activityOfWindows == activity;
+            if (desktop == wireDesktop() && !keepsLast) {
+                applyDesktopWindows({}, false);
+            }
         });
 }
 
-void PlacementMapScreen::applyDesktopWindows(const PhosphorProtocol::WindowStateList& states)
+void PlacementMapScreen::applyDesktopWindows(const PhosphorProtocol::WindowStateList& states, bool answered)
 {
+    if (!isPinned() && m_mode != Snapping) {
+        return;
+    }
     // Snapping: the desktop's non-floating windows, in the daemon's order
     // (the last row of a zone is drawn as its topmost occupant, the same
     // convention the singleton's table keeps). Tiling and scrolling: the
     // same windows as the cells themselves.
     QList<Occupant> occupants;
     QStringList windowIds;
+    QStringList desktopWindowIds;
     const QSet<QString>& urgent = m_map->urgentWindows();
     m_pinnedHasWindow = false;
     for (const auto& e : states) {
@@ -147,6 +187,7 @@ void PlacementMapScreen::applyDesktopWindows(const PhosphorProtocol::WindowState
             continue;
         }
         m_pinnedHasWindow = true;
+        desktopWindowIds.append(e.windowId);
         if (e.isFloating) {
             continue;
         }
@@ -162,8 +203,23 @@ void PlacementMapScreen::applyDesktopWindows(const PhosphorProtocol::WindowState
         }
         windowIds.append(e.windowId);
     }
-    m_pinnedOccupants = occupants;
-    m_pinnedWindowIds = windowIds;
+    // The windows that the map knows keep their order: the service has no order for the floating ones.
+    std::stable_sort(desktopWindowIds.begin(), desktopWindowIds.end(), [this](const QString& a, const QString& b) {
+        const auto place = [this](const QString& id) {
+            const qsizetype index = m_desktopWindowIds.indexOf(id);
+            return index < 0 ? m_desktopWindowIds.size() : index;
+        };
+        return place(a) < place(b);
+    });
+    m_desktopWindowIds = desktopWindowIds;
+    m_knowsDesktopWindows = answered;
+    if (isPinned()) {
+        m_pinnedOccupants = occupants;
+        m_pinnedWindowIds = windowIds;
+    } else {
+        // The occupants and the windows of the live map are those of the singleton's table.
+        m_pinnedHasWindow = false;
+    }
     rebuildFromSource();
 }
 
@@ -179,14 +235,27 @@ void PlacementMapScreen::rebuildPinnedSource()
     m_sourceStripExtentPx = 0;
 }
 
+void PlacementMapScreen::windowStateChanged(const PhosphorProtocol::WindowStateEntry& entry)
+{
+    // The next read of the desktop settles which windows it has: an entry does
+    // not name its desktop. Until then, a window that leaves its zone stays on
+    // the map, and one that closes or goes to a different screen does not.
+    if (entry.changeType == QLatin1String("closed") || (!entry.screenId.isEmpty() && entry.screenId != m_screenId)) {
+        m_desktopWindowIds.removeOne(entry.windowId);
+    }
+    windowStatesChanged();
+}
+
 void PlacementMapScreen::windowStatesChanged()
 {
     if (!isPinned()) {
         occupancyChanged();
-        return;
+        if (m_mode != Snapping) {
+            return;
+        }
     }
     // Coalesced: a seed lands one edge per window.
-    m_pinnedRefetch.start();
+    m_desktopRefetch.start();
 }
 
 // =====================================================================

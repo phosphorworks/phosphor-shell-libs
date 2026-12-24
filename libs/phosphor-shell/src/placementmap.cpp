@@ -113,9 +113,9 @@ PlacementMapScreen::PlacementMapScreen(const QString& screenName, int desktopInd
     m_coalesce.setSingleShot(true);
     m_coalesce.setInterval(0);
     connect(&m_coalesce, &QTimer::timeout, this, &PlacementMapScreen::publish);
-    m_pinnedRefetch.setSingleShot(true);
-    m_pinnedRefetch.setInterval(0);
-    connect(&m_pinnedRefetch, &QTimer::timeout, this, &PlacementMapScreen::fetchDesktopWindows);
+    m_desktopRefetch.setSingleShot(true);
+    m_desktopRefetch.setInterval(0);
+    connect(&m_desktopRefetch, &QTimer::timeout, this, &PlacementMapScreen::fetchDesktopWindows);
     m_stripRefetch.setSingleShot(true);
     m_stripRefetch.setInterval(kStripRefetchSettleMs);
     connect(&m_stripRefetch, &QTimer::timeout, this, &PlacementMapScreen::fetchStrip);
@@ -349,6 +349,21 @@ void PlacementMapScreen::refreshMode()
     });
 }
 
+void PlacementMapScreen::screenStatesChanged()
+{
+    if (m_screenId.isEmpty() || isPinned()) {
+        return;
+    }
+    call<QString>(Iface::LayoutRegistry, QStringLiteral("getScreenStates"), {}, [this](const QString& json) {
+        // The signal is for all screens, and each count of tiled windows sends it.
+        const ScreenState state = screenStateFor(json, m_screenId);
+        if (state != m_state) {
+            setState(state);
+            fetchModeData();
+        }
+    });
+}
+
 void PlacementMapScreen::setState(const ScreenState& state)
 {
     const bool layoutsChanged = state.layoutsAvailable != m_state.layoutsAvailable;
@@ -372,6 +387,7 @@ void PlacementMapScreen::setMode(int mode)
     }
     m_mode = mode;
     m_sourceWindows.clear();
+    forgetDesktopWindows();
     // Drop proxies are active across snapping, tiling, and scrolling. Withdraw
     // when leaving placement modes altogether.
     if (mode < Snapping || mode > Scrolling) {
@@ -446,7 +462,7 @@ void PlacementMapScreen::stripChanged()
     if (isPinned()) {
         // A pinned snapping or tiling desktop cannot change from a strip step.
         if (m_mode == Scrolling) {
-            m_pinnedRefetch.start();
+            m_desktopRefetch.start();
         }
         return;
     }
@@ -503,7 +519,7 @@ void PlacementMapScreen::rebuildFromSource()
     const QString focused = isPinned() ? QString() : effectiveFocusedWindowId();
     switch (m_mode) {
     case Snapping:
-        applyOccupancy(m_resolved, isPinned() ? m_pinnedOccupants : m_map->occupantsForScreen(m_screenId), focused);
+        applyOccupancy(m_resolved, snappingOccupants(), focused);
         break;
     case Tiling:
         applyFocusByWindowId(m_resolved, focused);
@@ -524,8 +540,9 @@ void PlacementMapScreen::rebuildFromSource()
     applyMetadata(m_resolved, m_map->windowMetadata());
     m_resolvedWindows = m_sourceWindows.isEmpty() ? m_resolved : m_sourceWindows;
     if (m_mode == Snapping) {
-        const auto occupants = isPinned() ? m_pinnedOccupants : m_map->occupantsForScreen(m_screenId);
+        const auto occupants = snappingOccupants();
         m_resolvedWindows.clear();
+        QSet<QString> placed;
         for (const auto& occupant : occupants) {
             Cell window;
             for (const auto& cell : std::as_const(m_resolved)) {
@@ -538,6 +555,19 @@ void PlacementMapScreen::rebuildFromSource()
             window.windowId = occupant.windowId;
             window.occupied = true;
             window.focused = occupant.windowId == focused;
+            m_resolvedWindows.append(window);
+            placed.insert(occupant.windowId);
+        }
+        // A window in no zone is on no cell, and it is still a window of the desktop.
+        for (const QString& windowId : std::as_const(m_desktopWindowIds)) {
+            if (placed.contains(windowId)) {
+                continue;
+            }
+            Cell window;
+            window.id = windowId;
+            window.windowId = windowId;
+            window.occupied = true;
+            window.focused = windowId == focused;
             m_resolvedWindows.append(window);
         }
     } else if (m_mode == Tiling) {
@@ -609,9 +639,12 @@ void PlacementMapScreen::publish()
         Q_EMIT aspectChanged();
         anyChanged = true;
     }
-    const bool urgent = std::any_of(m_resolved.cbegin(), m_resolved.cend(), [](const Cell& c) {
+    // A window in no zone is on no cell, and it can need attention too.
+    const auto isUrgentCell = [](const Cell& c) {
         return c.urgent;
-    });
+    };
+    const bool urgent = std::any_of(m_resolved.cbegin(), m_resolved.cend(), isUrgentCell)
+        || std::any_of(m_resolvedWindows.cbegin(), m_resolvedWindows.cend(), isUrgentCell);
     if (urgent != m_urgent) {
         m_urgent = urgent;
         Q_EMIT urgentChanged();
@@ -697,7 +730,14 @@ PlacementMap::PlacementMap(Workspaces* workspaces, QObject* parent)
     });
     connect(m_bus, &PlacementMapBus::windowStateChanged, this, [this](const PhosphorProtocol::WindowStateEntry& e) {
         applyWindowState(e.windowId, e.screenId, e.zoneIds.isEmpty() ? QStringList{e.zoneId} : e.zoneIds, e.isFloating);
-        forEachScreen(&PlacementMapScreen::windowStatesChanged);
+        for (PlacementMapScreen* s : std::as_const(m_screens)) {
+            s->windowStateChanged(e);
+        }
+    });
+    connect(m_bus, &PlacementMapBus::screenStatesChanged, this, [this] {
+        if (isAvailable()) {
+            forEachScreen(&PlacementMapScreen::screenStatesChanged);
+        }
     });
     connect(m_bus, &PlacementMapBus::windowMetadataChanged, this,
             [this](const QString& windowId, const QString& appId, const QString& title) {

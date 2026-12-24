@@ -61,6 +61,10 @@ public:
                     SLOT(onAssignmentsApplied(QStringList)));
         bus.connect(Name, ObjectPath, Iface::LayoutRegistry, QStringLiteral("currentActivityChanged"), this,
                     SLOT(onCurrentActivityChanged(QString)));
+        // A desktop switch can keep the layout of a screen, and then only this signal tells of it. An
+        // older daemon never emits it, which is harmless.
+        bus.connect(Name, ObjectPath, Iface::LayoutRegistry, QStringLiteral("screenStatesChanged"), this,
+                    SIGNAL(screenStatesChanged()));
         bus.connect(Name, ObjectPath, Iface::Settings, QStringLiteral("settingsChanged"), this,
                     SLOT(onSettingsChanged()));
         bus.connect(Name, ObjectPath, Iface::WindowTracking, QStringLiteral("windowStateChanged"), this,
@@ -103,6 +107,7 @@ public:
 
 Q_SIGNALS:
     void layoutChanged(const QString& screenId);
+    void screenStatesChanged();
     void currentActivityChanged(const QString& activityId);
     void windowStateChanged(const PhosphorProtocol::WindowStateEntry& entry);
     void windowMetadataChanged(const QString& windowId, const QString& appId, const QString& title);

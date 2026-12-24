@@ -63,8 +63,8 @@ QtObject {
             "mode": "",
             "occupied": false,
             "urgent": entry.urgent,
-            // The windows of the live controller. The placement map has no
-            // floating windows, and these are all of them.
+            // The windows of the live controller. The placement map does not
+            // have all floating windows, and these are all of them.
             "windows": []
         };
         if (_connected) {

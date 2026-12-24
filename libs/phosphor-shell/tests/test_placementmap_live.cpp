@@ -84,6 +84,32 @@ public:
         sig.setArguments({windowId, appId, title});
         return bus.send(sig);
     }
+    bool emitWindowStateChanged(const PhosphorProtocol::WindowStateEntry& entry)
+    {
+        QDBusMessage sig =
+            QDBusMessage::createSignal(ObjectPath, Interface::WindowTracking, QStringLiteral("windowStateChanged"));
+        sig.setArguments({entry.windowId, QVariant::fromValue(entry)});
+        return bus.send(sig);
+    }
+    bool emitScreenStatesChanged()
+    {
+        return bus.send(
+            QDBusMessage::createSignal(ObjectPath, Interface::LayoutRegistry, QStringLiteral("screenStatesChanged")));
+    }
+    /// Sends the answers that `deferDesktopReads` held, with the windows that the desktops had then.
+    void flushDeferredDesktopReads()
+    {
+        for (const QDBusMessage& reply : std::exchange(deferredDesktopReplies, {})) {
+            bus.send(reply);
+        }
+    }
+    bool emitWindowUrgencyChanged(const QString& windowId, bool urgent)
+    {
+        QDBusMessage sig =
+            QDBusMessage::createSignal(ObjectPath, Interface::WindowTracking, QStringLiteral("windowUrgencyChanged"));
+        sig.setArguments({windowId, urgent});
+        return bus.send(sig);
+    }
     void flushDeferredMetadataReplies()
     {
         const QList<QDBusMessage> pending = std::exchange(deferredMetadataCalls, {});
@@ -164,8 +190,18 @@ public:
             const QString id = message.arguments().value(0).toString();
             const int desktop = message.arguments().value(1).toInt();
             const auto it = desktopWindowStates.constFind({id, desktop});
+            if (failNextDesktopRead) {
+                failNextDesktopRead = false;
+                connection.send(message.createErrorReply(QDBusError::NoReply, QStringLiteral("Transient failure")));
+                return true;
+            }
             if (it != desktopWindowStates.cend()) {
-                connection.send(message.createReply(QVariantList{QVariant::fromValue(*it)}));
+                const QDBusMessage reply = message.createReply(QVariantList{QVariant::fromValue(*it)});
+                if (deferDesktopReads) {
+                    deferredDesktopReplies.append(reply);
+                } else {
+                    connection.send(reply);
+                }
             } else {
                 connection.send(
                     message.createErrorReply(QDBusError::UnknownMethod, QStringLiteral("Not used by this fixture")));
@@ -257,6 +293,9 @@ public:
     QHash<QString, QString> currentTilesByScreen;
     QHash<QPair<QString, int>, int> desktopModes;
     QHash<QPair<QString, int>, PhosphorProtocol::WindowStateList> desktopWindowStates;
+    bool deferDesktopReads = false;
+    bool failNextDesktopRead = false;
+    QList<QDBusMessage> deferredDesktopReplies;
 
 private:
     QDBusConnection bus;
@@ -1037,9 +1076,208 @@ private Q_SLOTS:
         QVERIFY(qFuzzyCompare(inactive->cells()[0].toMap().value(QStringLiteral("h")).toDouble(), 0.5));
     }
 
-    /// A floating window is on no zone, so `windows` does not have it. Its
-    /// workspace is still not empty: the dot of the workspace in the bar must
-    /// tell so.
+    /// The windows that are open when a desktop changes to snapping are in no
+    /// zone. The map still has them, and a zone takes one only once.
+    void aWindowWithNoZoneStaysOnASnappingMap()
+    {
+        const auto bus = QDBusConnection::sessionBus();
+        QVERIFY(bus.isConnected());
+        if (bus.interface()->isServiceRegistered(Name))
+            QSKIP("Requires the isolated test bus; never replace a running daemon");
+
+        const QString screen = QStringLiteral("DP-1");
+        const auto entry = [&screen](const QString& id, const QString& zone = QString()) {
+            PhosphorProtocol::WindowStateEntry e;
+            e.windowId = id;
+            e.screenId = screen;
+            e.zoneId = zone;
+            return e;
+        };
+        PlacementService service;
+        service.dp1Mode = PlacementMapScreen::Snapping;
+        service.virtualDesktop = 1;
+        service.snappingLayoutJson = QStringLiteral(R"({"zones":[
+            {"id":"zone-1","zoneNumber":1,"name":"Left","relativeGeometry":{"x":0,"y":0,"width":0.5,"height":1}},
+            {"id":"zone-2","zoneNumber":2,"name":"Right","relativeGeometry":{"x":0.5,"y":0,"width":0.5,"height":1}}
+        ]})");
+        service.desktopWindowStates.insert({screen, 1}, {entry(QStringLiteral("a")), entry(QStringLiteral("b"))});
+        QVERIFY(service.publish());
+
+        FakeWorkspaceBackend backend;
+        backend.entries = {WorkspaceEntry{QStringLiteral("d1"), QString(), true, false}};
+        Workspaces workspaces(&backend);
+        PlacementMap map(&workspaces, nullptr);
+        auto* live = map.forScreen(screen);
+        const auto windowIds = [live] {
+            QStringList ids;
+            const auto windows = live->windows();
+            for (const QVariant& window : windows)
+                ids.append(window.toMap().value(QStringLiteral("windowId")).toString());
+            ids.sort();
+            return ids;
+        };
+        const QStringList both{QStringLiteral("a"), QStringLiteral("b")};
+        QTRY_COMPARE(windowIds(), both);
+        QTRY_COMPARE(live->cells().size(), 2);
+        QVERIFY(live->isOccupied());
+        for (const QVariant& cell : live->cells())
+            QVERIFY(!cell.toMap().value(QStringLiteral("occupied")).toBool());
+
+        // `a` goes to a zone before the desktop is read again.
+        service.deferDesktopReads = true;
+        QVERIFY(service.emitWindowStateChanged(entry(QStringLiteral("a"), QStringLiteral("zone-1"))));
+        QTRY_VERIFY(live->cells().first().toMap().value(QStringLiteral("occupied")).toBool());
+        QCOMPARE(windowIds(), both);
+        service.deferDesktopReads = false;
+
+        // `b` closes. The notice names no screen, and the map does not wait for the next read.
+        service.deferDesktopReads = true;
+        PhosphorProtocol::WindowStateEntry closed;
+        closed.windowId = QStringLiteral("b");
+        closed.changeType = QStringLiteral("closed");
+        QVERIFY(service.emitWindowStateChanged(closed));
+        QTRY_COMPARE(windowIds(), QStringList{QStringLiteral("a")});
+        service.deferDesktopReads = false;
+
+        // A new window opens with no zone.
+        service.desktopWindowStates.insert(
+            {screen, 1}, {entry(QStringLiteral("a"), QStringLiteral("zone-1")), entry(QStringLiteral("c"))});
+        QVERIFY(service.emitWindowStateChanged(entry(QStringLiteral("c"))));
+        QTRY_COMPARE(windowIds(), (QStringList{QStringLiteral("a"), QStringLiteral("c")}));
+
+        // `a` leaves its zone. It stays on the map until the next read tells of it.
+        service.deferDesktopReads = true;
+        QVERIFY(service.emitWindowStateChanged(entry(QStringLiteral("a"))));
+        QTRY_VERIFY(!live->cells().first().toMap().value(QStringLiteral("occupied")).toBool());
+        QCOMPARE(windowIds(), (QStringList{QStringLiteral("a"), QStringLiteral("c")}));
+        service.deferDesktopReads = false;
+
+        // The map tells of a window that needs attention, also when it is in no zone.
+        QVERIFY(!live->isUrgent());
+        QVERIFY(service.emitWindowUrgencyChanged(QStringLiteral("c"), true));
+        QTRY_VERIFY(live->isUrgent());
+        QVERIFY(service.emitWindowUrgencyChanged(QStringLiteral("c"), false));
+        QTRY_VERIFY(!live->isUrgent());
+    }
+
+    /// The live map has the windows of the current desktop only: not those that are in a zone of
+    /// the same screen on another desktop, and after a desktop switch not those of the old desktop.
+    void aSnappingMapHasTheWindowsOfItsDesktop()
+    {
+        const auto bus = QDBusConnection::sessionBus();
+        QVERIFY(bus.isConnected());
+        if (bus.interface()->isServiceRegistered(Name))
+            QSKIP("Requires the isolated test bus; never replace a running daemon");
+
+        const QString screen = QStringLiteral("DP-1");
+        const auto entry = [&screen](const QString& id, const QString& zone = QString()) {
+            PhosphorProtocol::WindowStateEntry e;
+            e.windowId = id;
+            e.screenId = screen;
+            e.zoneId = zone;
+            return e;
+        };
+        const auto first = entry(QStringLiteral("first"), QStringLiteral("zone-1"));
+        const auto second = entry(QStringLiteral("second"), QStringLiteral("zone-2"));
+        PlacementService service;
+        service.dp1Mode = PlacementMapScreen::Snapping;
+        service.virtualDesktop = 1;
+        service.snappingLayoutJson = QStringLiteral(R"({"zones":[
+            {"id":"zone-1","zoneNumber":1,"name":"Left","relativeGeometry":{"x":0,"y":0,"width":0.5,"height":1}},
+            {"id":"zone-2","zoneNumber":2,"name":"Right","relativeGeometry":{"x":0.5,"y":0,"width":0.5,"height":1}}
+        ]})");
+        service.windowStates = {first, second};
+        service.desktopWindowStates.insert({screen, 1}, {first, entry(QStringLiteral("free"))});
+        service.desktopWindowStates.insert({screen, 2}, {second});
+        QVERIFY(service.publish());
+
+        FakeWorkspaceBackend backend;
+        backend.entries = {WorkspaceEntry{QStringLiteral("d1"), QString(), true, false}};
+        Workspaces workspaces(&backend);
+        PlacementMap map(&workspaces, nullptr);
+        auto* live = map.forScreen(screen);
+        const auto windowIds = [live] {
+            QStringList ids;
+            const auto windows = live->windows();
+            for (const QVariant& window : windows)
+                ids.append(window.toMap().value(QStringLiteral("windowId")).toString());
+            ids.sort();
+            return ids;
+        };
+        const auto occupied = [live](int cell) {
+            return live->cells().value(cell).toMap().value(QStringLiteral("occupied")).toBool();
+        };
+        const QStringList ofFirst{QStringLiteral("first"), QStringLiteral("free")};
+        QTRY_COMPARE(live->cells().size(), 2);
+        QTRY_COMPARE(windowIds(), ofFirst);
+        QVERIFY(occupied(0));
+        QVERIFY(!occupied(1));
+
+        // A window of the other desktop goes to a zone of the same screen.
+        QSignalSpy cellsChanged(live, &PlacementMapScreen::cellsChanged);
+        QVERIFY(service.emitWindowStateChanged(entry(QStringLiteral("second"), QStringLiteral("zone-1"))));
+        QVERIFY(service.emitWindowStateChanged(second));
+        QTest::qWait(100);
+        QCOMPARE(cellsChanged.size(), 0);
+        QCOMPARE(windowIds(), ofFirst);
+
+        // A read that fails keeps the last answer.
+        service.failNextDesktopRead = true;
+        QVERIFY(service.emitWindowStateChanged(first));
+        QTRY_VERIFY(!service.failNextDesktopRead);
+        QTest::qWait(50);
+        QCOMPARE(windowIds(), ofFirst);
+        QVERIFY(!occupied(1));
+
+        // The windows keep their order when the service gives them in a different one.
+        const auto order = [live] {
+            QStringList ids;
+            const auto windows = live->windows();
+            for (const QVariant& window : windows)
+                ids.append(window.toMap().value(QStringLiteral("windowId")).toString());
+            return ids;
+        };
+        const auto free = entry(QStringLiteral("free"));
+        const auto other = entry(QStringLiteral("other"));
+        const auto late = entry(QStringLiteral("late"));
+        service.desktopWindowStates[{screen, 1}] = {first, free, other};
+        QVERIFY(service.emitWindowStateChanged(other));
+        const QStringList three{QStringLiteral("first"), QStringLiteral("free"), QStringLiteral("other")};
+        QTRY_COMPARE(order(), three);
+        service.desktopWindowStates[{screen, 1}] = {late, other, free, first};
+        QVERIFY(service.emitWindowStateChanged(late));
+        QTRY_COMPARE(order(), three + QStringList{QStringLiteral("late")});
+
+        // A window that goes to a different screen leaves the map before the next read.
+        service.deferDesktopReads = true;
+        auto away = late;
+        away.screenId = QStringLiteral("DP-2");
+        away.changeType = QStringLiteral("screen_changed");
+        QVERIFY(service.emitWindowStateChanged(away));
+        QTRY_COMPARE(order(), three);
+        QTRY_COMPARE(service.deferredDesktopReplies.size(), 1);
+        service.deferredDesktopReplies.clear();
+        service.deferDesktopReads = false;
+
+        // A read of the old desktop is on its way when the desktop changes. Both have the same layout,
+        // so only screenStatesChanged tells of the switch. The late answer changes nothing.
+        service.deferDesktopReads = true;
+        QVERIFY(service.emitWindowStateChanged(first));
+        QTRY_COMPARE(service.deferredDesktopReplies.size(), 1);
+        service.deferDesktopReads = false;
+        service.virtualDesktop = 2;
+        QVERIFY(service.emitScreenStatesChanged());
+        const QStringList ofSecond{QStringLiteral("second")};
+        QTRY_COMPARE(windowIds(), ofSecond);
+        QVERIFY(!occupied(0));
+        QVERIFY(occupied(1));
+        service.flushDeferredDesktopReads();
+        QTest::qWait(50);
+        QCOMPARE(windowIds(), ofSecond);
+    }
+
+    /// A floating window is on no zone. Its workspace is still not empty: the
+    /// dot of the workspace in the bar must tell so.
     void aFloatingWindowOccupiesItsDesktop()
     {
         const auto bus = QDBusConnection::sessionBus();
@@ -1077,7 +1315,7 @@ private Q_SLOTS:
         auto* second = map.forScreenDesktop(QStringLiteral("DP-1"), 1);
         auto* third = map.forScreenDesktop(QStringLiteral("DP-1"), 2);
         QTRY_VERIFY(second->isOccupied());
-        QVERIFY(second->windows().isEmpty());
+        QCOMPARE(second->windows().size(), 1);
         QVERIFY(!third->isOccupied());
     }
 };

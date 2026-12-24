@@ -97,8 +97,9 @@ BarWidget {
         const height = area && area.height > 0 ? area.height : root.Screen.height;
         const left = root.Screen.virtualX + (area ? area.x : 0);
         const top = root.Screen.virtualY + (area ? area.y : 0);
-        // A zone can have more windows than the one that its cell names.
-        const placed = (root.cells.length > 0 ? root.cells.concat(Array.from(root.map?.windows ?? [])) : []).map(entry => String(entry?.windowId ?? "")).filter(id => id !== "");
+        // A zone can have more windows than the one that its cell names. An entry with no size is a
+        // window in no zone.
+        const placed = (root.cells.length > 0 ? root.cells.concat(Array.from(root.map?.windows ?? []).filter(entry => entry.w > 0)) : []).map(entry => String(entry?.windowId ?? "")).filter(id => id !== "");
         const isPlaced = id => placed.some(cell => cell === id || cell.endsWith("|" + id));
         const strict = placed.length > 0 && ["tiling", "scrolling", "custom"].includes(root.mode);
         const out = [];

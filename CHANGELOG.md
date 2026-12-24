@@ -444,6 +444,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-shell`: the map of a desktop in snapping has its windows that are in no zone. Before, it told that the
+  workspace had no windows after a change from tiling to snapping. This needs a phosphor-engine-libs that gives these
+  windows in `getWindowStatesForDesktop` and tells when one closes.
+- `phosphor-shell`: the map of the current desktop in snapping has only the windows of this desktop. Before, it also had
+  the windows in the zones of the other desktops of the screen. It now also follows a switch between two desktops that
+  have the same layout.
 - phosphor-shell-notifications, phosphor-shell-bar: each icon in the tile of a notification is as large as in the design.
   Before, some drawings and the icons of the icon theme were larger. `NotificationIcon` of phosphor-shell-widgets draws
   them in the notification center and in the popup.
