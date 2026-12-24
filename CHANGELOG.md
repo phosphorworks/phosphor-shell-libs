@@ -394,8 +394,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   hue can be the focus color. The cursor of the arrow keys is keyboard focus. On a placement map it is 2 px of the
   ground (`PlacementMiniature.ground`) and then 2 px of the focus inside the cell. On a window map it is the ring
   outside the card (`WindowMapCard.cursor`). `WindowMapCard.ringRoom` insets the card in its list cell, so a list
-  that clips shows the whole ring. A selection that is not the cursor takes the text role. An urgent cell
-  pulses in `Appearance.danger` after 1 px of the ground, because a hue can be the danger color.
+  that clips shows the whole ring. A selection that is not the cursor takes the text role, except on a card in a row. An
+  urgent cell pulses in `Appearance.danger` after 1 px of the ground, because a hue can be the danger color.
 - phosphor-shell-lock: the password field shows the accent while a check runs without keyboard focus. The focus color
   shows only keyboard focus.
 - phosphor-shell-picker: a cache that the app writes in the background no longer ends a wallpaper choice or an
@@ -499,6 +499,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   of the launcher, the password field of the lock screen, a notification that opens, the workspace cards and the windows
   of a map show the pointer. The emoji and the pinned apps have the same cover, and a selected one keeps its look.
 - phosphor-shell-bar: the keyboard and a screen reader can change the style of the visualizer in `MediaPanel`.
+- phosphor-shell-widgets: a `WindowMapCard` in a row has the ground, the line and the corners of a card of the design.
+  The selected one has an edge in the accent color.
 - phosphor-shell-dashboard, phosphor-shell-polkit: the search of `Cheatsheet` and the password field show the pointer.
 - phosphor-shell-bar, phosphor-shell-picker: a screen reader can move the volume sliders, the slider of the night light
   and the sliders of the look settings. Before, the slider moved and nothing else changed.

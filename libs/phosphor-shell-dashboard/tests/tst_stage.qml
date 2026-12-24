@@ -364,7 +364,7 @@ TestCase {
         });
         waitForRendering(stage);
         const strip = findChild(stage, "stage-window-list");
-        // On open, the selection is in the text role, with no ring.
+        // On open, the selection has no ring.
         tryVerify(() => strip.itemAtIndex(0) !== null);
         verify(!findChild(strip.itemAtIndex(0), "card-focus-ring").visible, "no ring on open");
         verify(strip.itemAtIndex(0).selected);

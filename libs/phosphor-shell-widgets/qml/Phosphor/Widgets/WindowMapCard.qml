@@ -12,7 +12,7 @@ AbstractButton {
     property bool livePreview: !row
     property bool row: false
     // A selection that stays when the cursor moves: a 2 px edge and a top
-    // bar in the text role.
+    // bar in the text role, or in a row a 2 px edge in the accent color.
     property bool selected: false
     // The cursor of the arrow keys: keyboard focus, so the focus ring
     // outside the card, as for the visual focus of the card itself.
@@ -67,14 +67,15 @@ AbstractButton {
     }
     background: Rectangle {
         id: bg
-        radius: root.row ? 8 : Appearance.radius * 0.45
-        color: root.tabDropTarget ? Qt.tint(root.row ? Appearance.card : Appearance.recess, Qt.alpha(Appearance.accent, StateLayer.dragged)) : root.row ? (root.selected || root.cursor ? Appearance.card : "transparent") : Qt.tint(Appearance.recess, Qt.alpha(root.hue, root.selected || root.cursor ? 0.22 : 0.12))
+        radius: root.row ? Design.Metrics.radiusControl : Appearance.radius * 0.45
+        color: root.tabDropTarget ? Qt.tint(root.row ? Appearance.card : Appearance.recess, Qt.alpha(Appearance.accent, StateLayer.dragged)) : root.row ? (root.selected || root.cursor ? Design.Theme.card : Design.Theme.surface) : Qt.tint(Appearance.recess, Qt.alpha(root.hue, root.selected || root.cursor ? 0.22 : 0.12))
         // A selection that is not the cursor is a state of the window: a 2 px
-        // edge and a top bar in the text role. The cursor and the visual
-        // focus are keyboard focus: the ring outside the card.
+        // edge and a top bar in the text role, and in a row an edge of the
+        // accent alone. The cursor and the visual focus are keyboard focus:
+        // the ring outside the card.
         readonly property bool showsSelection: root.selected && !root.cursor && !root.tabDropTarget
-        border.width: root.tabDropTarget || (showsSelection && !root.row) ? 2 : root.row ? 0 : 1
-        border.color: root.tabDropTarget ? Appearance.accent : showsSelection ? Appearance.text : Qt.alpha(root.hue, 0.44)
+        border.width: root.tabDropTarget || showsSelection ? 2 : 1
+        border.color: root.tabDropTarget ? Appearance.accent : root.row ? (showsSelection ? Design.Theme.accent : Design.Theme.line) : showsSelection ? Appearance.text : Qt.alpha(root.hue, 0.44)
         RoundClip {
             anchors.fill: parent
             anchors.margins: bg.border.width

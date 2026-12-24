@@ -172,7 +172,7 @@ Control {
     // True when the keyboard put the cursor on the selection: Tab or Backtab
     // back to the overview, or an arrow key, Home or End. Then it has the
     // focus ring. A click, the first selection, a new opening and the loss of
-    // focus make it a selection in the text role. The window cards are one
+    // focus make it a selection with no ring. The window cards are one
     // Tab stop: they take no focus, and the ring shows only while the
     // overview itself has the focus. Tab to another control hides it.
     property bool _keyCursor: false
@@ -1000,7 +1000,7 @@ Control {
             iconName: modelData.iconName || ""
             colorIndex: modelData.colorIndex >= 0 ? modelData.colorIndex : index
             // The selection is the cursor of the keyboard after an arrow
-            // key, and a selection in the text role otherwise.
+            // key, and a selection with no ring otherwise.
             cursor: root._cursorShown && root.selectedId === modelData.windowId
             selected: !root._cursorShown && root.selectedId === modelData.windowId
             draggable: !!(modelData.windowId || modelData.id)
