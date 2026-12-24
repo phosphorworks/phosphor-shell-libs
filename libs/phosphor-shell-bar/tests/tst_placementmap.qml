@@ -414,7 +414,16 @@ TestCase {
             "workArea": Qt.rect(0, 50, 800, 400),
             "windows": [
                 {
-                    "windowId": "app|below"
+                    "windowId": "app|below",
+                    "w": 0.5
+                },
+                {
+                    "windowId": "app|front",
+                    "w": 0
+                },
+                {
+                    "windowId": "app|back",
+                    "w": 0
                 }
             ],
             "cells": sampleCells().slice(0, 1)
@@ -462,6 +471,22 @@ TestCase {
         live.windows[0].frameX = 200;
         live.windowFramesSettled();
         fuzzyCompare(findChild(widget, "placement-picture").windows[2].x, (200 - origin) / 800, 0.001);
+        // After a change from tiling to snapping, no zone has a window and all windows show.
+        const [zones, rows] = [map.cells, map.windows];
+        map.cells = zones.map(cell => Object.assign({}, cell, {
+                "occupied": false,
+                "windowId": ""
+            }));
+        map.windows = rows.map(row => Object.assign({}, row, {
+                "w": 0
+            }));
+        map.changed();
+        compare(picture.windows.length, 4);
+        verify(picture.windows.every(shown => shown.floating));
+        map.cells = zones;
+        map.windows = rows;
+        map.changed();
+        compare(picture.windows.length, 3);
         // A tiling layout can have windows off the screen.
         map.mode = 1;
         compare(picture.windows.length, 1);

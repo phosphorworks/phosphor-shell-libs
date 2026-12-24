@@ -35,6 +35,8 @@ void PlacementMapScreen::fetchModeData()
             fetchPinnedSnappingLayout();
         } else {
             fetchSnappingLayout();
+            // The windows in no zone.
+            fetchDesktopWindows();
         }
         break;
     case Tiling:

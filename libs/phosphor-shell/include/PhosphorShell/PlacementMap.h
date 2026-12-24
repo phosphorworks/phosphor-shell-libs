@@ -49,8 +49,12 @@ class Workspaces;
  * 0..1 of the work area and `t` is the hue axis. `lens` is `{x, w}` in
  * scrolling mode and empty otherwise; `stripExtentPx` is the strip's
  * length in scrolling mode (0 against a daemon without `stripModelJson`).
- * `urgent` is true while any cell demands attention (it drives the rail
- * thickening over the map chip).
+ * `urgent` is true while any cell or window demands attention (it drives
+ * the rail thickening over the map chip).
+ *
+ * `windows` has the same keys, one entry per window. In snapping, an entry
+ * of a window in no zone has an empty rect and `zoneNumber` 0: the window
+ * is on no cell, and the map does not know where it is on the screen.
  *
  * `menuModel` is the right-click menu: after `refreshMenu()` it
  * holds one `{kind, id, name, current}` map per choice for this mode
@@ -95,9 +99,11 @@ class PHOSPHORSHELL_EXPORT PlacementMapScreen : public QObject
     Q_PROPERTY(int desktopCount READ desktopCount NOTIFY desktopCountChanged)
     Q_PROPERTY(int currentDesktop READ currentDesktop NOTIFY currentDesktopChanged)
     Q_PROPERTY(bool urgent READ isUrgent NOTIFY urgentChanged)
-    /// The desktop of this map has a window. On a map of another desktop, a
-    /// floating window counts too, and `windows` does not have it. The live
-    /// map of the current desktop knows only the windows of its layout.
+    /// The desktop of this map has a window. In snapping, `windows` also has the
+    /// windows with no zone, such as a floating window. On a map of another
+    /// desktop in tiling or scrolling, a floating window counts here, and
+    /// `windows` does not have it. The live map of such a desktop knows only
+    /// the windows of its layout.
     Q_PROPERTY(bool occupied READ isOccupied NOTIFY occupiedChanged)
     Q_PROPERTY(QVariantList menuModel READ menuModel NOTIFY menuModelChanged)
     Q_PROPERTY(bool layoutsAvailable READ layoutsAvailable NOTIFY layoutsAvailableChanged)
@@ -223,9 +229,14 @@ public:
     /// `Tiling.tilingChanged` for this screen.
     void tilingChanged();
     /// `WindowTracking.windowStateChanged` landed in the singleton's table
-    /// (or the table was re-seeded). The live screen rebuilds from it; a
-    /// pinned screen re-reads its desktop's states instead.
+    /// (or the table was re-seeded). The live screen rebuilds from it. A
+    /// pinned screen and a live one in snapping read the states of their desktop.
     void windowStatesChanged();
+    /// One `WindowTracking.windowStateChanged`, after the singleton's table took it.
+    void windowStateChanged(const PhosphorProtocol::WindowStateEntry& entry);
+    /// `LayoutRegistry.screenStatesChanged`: the desktop of a live screen can
+    /// have changed while its layout stays the same.
+    void screenStatesChanged();
     /// `Scrolling.stripChanged` / `stripContextChanged` for this screen.
     void stripChanged();
     /// `Tiling.focusedWindowChanged` for this screen: the engine's own
@@ -284,12 +295,18 @@ private:
     void fetchPinnedMode();
     void fetchPinnedSnappingLayout();
     void fetchDesktopWindows();
-    void applyDesktopWindows(const PhosphorProtocol::WindowStateList& states);
+    /// `answered` is false for an older daemon, and for an error with no earlier
+    /// answer for this desktop: the live map then keeps the windows of the
+    /// singleton's table.
+    void applyDesktopWindows(const PhosphorProtocol::WindowStateList& states, bool answered = true);
     void rebuildPinnedSource();
     void clearPinnedSource();
     void sendDropProxy(const QString& json);
     [[nodiscard]] int wireDesktop() const;
     [[nodiscard]] const PlacementMapParser::Cell* cellById(const QString& id) const;
+    /// Snapping: the windows of this desktop that are in a zone.
+    [[nodiscard]] QList<PlacementMapParser::Occupant> snappingOccupants() const;
+    void forgetDesktopWindows();
     [[nodiscard]] QString effectiveFocusedWindowId() const;
     /// Async daemon call whose reply is dropped if the screen has been
     /// reseeded since it was sent. `onError` runs for a D-Bus error (an
@@ -305,12 +322,21 @@ private:
     QString m_screenId;
     // -1 for the live screen; the 0-based desktop for a pinned one.
     int m_pinnedDesktop = -1;
-    // Pinned screens only: the desktop's occupants (snapping) or window ids
-    // (tiling / scrolling) from getWindowStatesForDesktop, and the
-    // coalescer behind windowStatesChanged.
+    // Pinned screens: the desktop's occupants (snapping) or window ids
+    // (tiling / scrolling) from getWindowStatesForDesktop.
     QList<PlacementMapParser::Occupant> m_pinnedOccupants;
     QStringList m_pinnedWindowIds;
-    QTimer m_pinnedRefetch;
+    // Snapping: the windows of the desktop at the last getWindowStatesForDesktop.
+    // The singleton's table has the windows of all desktops of the screen, so
+    // these decide which of them the live map has. False while there is no
+    // answer for the desktop: the live map then has the whole table.
+    QStringList m_desktopWindowIds;
+    bool m_knowsDesktopWindows = false;
+    // The desktop and the activity of that read.
+    int m_desktopOfWindows = 0;
+    QString m_activityOfWindows;
+    // The coalescer behind windowStatesChanged.
+    QTimer m_desktopRefetch;
     // Scrolling.stripChanged is a wake-up per placement change, and a drag or
     // the edge auto-scroll emits one per step. The settle timer folds a burst
     // into one stripModelJson read (a daemon-side relayout each), and a

@@ -99,6 +99,8 @@ struct PHOSPHORSHELL_EXPORT ScreenState
     QString algorithmId;
     QString scrollingTemplateId;
     bool layoutsAvailable = false;
+
+    bool operator==(const ScreenState&) const = default;
 };
 
 /// A tile from a `Tiling.windowsTileRequested` batch, reduced to what the
