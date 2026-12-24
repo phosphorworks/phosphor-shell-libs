@@ -444,6 +444,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-lock: with two monitors, each `LockSurface` covers the monitor of its `screen`. A `LockSurface` that QML
+  creates now shows after all its properties are set. `LockSurfaceWindow` has a new base class, so build its C++ users
+  again.
 - `phosphor-shell`: the map of a desktop in snapping has its windows that are in no zone. Before, it told that the
   workspace had no windows after a change from tiling to snapping. This needs a phosphor-engine-libs that gives these
   windows in `getWindowStatesForDesktop` and tells when one closes.

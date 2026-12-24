@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <QPointer>
+#include <QQmlParserStatus>
 #include <QQuickWindow>
 #include <QtQml/qqmlregistration.h>
 
@@ -43,22 +45,40 @@ namespace PhosphorShellLock {
  * itself) rather than mapped as some other kind of window. The lock's
  * release unmaps every lock surface at the compositor, so the composer
  * binds `visible` to the lock state and lets the window go with it.
+ *
+ * A window that QML creates shows only after all its properties are set, as
+ * `Window` does. The output is fixed at the show, and QML can set `visible`
+ * before `screen`. Show it only with
+ * `visible` (setWindowVisible() in C++), which puts the window over its screen
+ * first. `visibility` and QWindow::show() do not, and the surface can then
+ * cover the wrong output.
  */
-class LockSurfaceWindow : public QQuickWindow
+class LockSurfaceWindow : public QQuickWindow, public QQmlParserStatus
 {
     Q_OBJECT
+    Q_INTERFACES(QQmlParserStatus)
     QML_NAMED_ELEMENT(LockSurface)
     Q_PROPERTY(QScreen* screen READ screen WRITE setScreen NOTIFY screenChanged)
+    Q_PROPERTY(bool visible READ isVisible WRITE setWindowVisible NOTIFY visibleChanged OVERRIDE)
     Q_PROPERTY(bool configured READ isConfigured NOTIFY configuredChanged)
 
 public:
     explicit LockSurfaceWindow(QWindow* parent = nullptr);
     ~LockSurfaceWindow() override;
 
-    /// The output this surface covers. Set before the first show; a null
-    /// screen resolves to the primary one.
+    /// The output this surface covers. A screen that is set while the surface
+    /// is visible counts from the next show. A null screen resolves to the
+    /// primary one, except after the screen that was set is gone. The surface
+    /// then stays without a screen and does not show.
     [[nodiscard]] QScreen* screen() const;
     void setScreen(QScreen* screen);
+
+    /// The QML `visible`. While QML creates the window, or while its screen is
+    /// gone, it keeps the value, and the window shows later.
+    void setWindowVisible(bool visible);
+
+    void classBegin() override;
+    void componentComplete() override;
 
     /// True once the compositor has sized the surface.
     [[nodiscard]] bool isConfigured() const;
@@ -77,7 +97,16 @@ protected:
     void showEvent(QShowEvent* event) override;
 
 private:
+    /// Put the hidden window over the screen of setScreen(). False when that screen is gone.
+    bool coverScreen();
+
     PhosphorWayland::LockSurface* m_surface = nullptr;
+    /// The screen of setScreen(). Unlike screen(), Qt does not change it.
+    QPointer<QScreen> m_chosenScreen;
+    bool m_screenChosen = false;
+    bool m_building = false;
+    /// A show that waits for the end of the creation or for a screen.
+    bool m_visibleWanted = false;
 };
 
 } // namespace PhosphorShellLock
