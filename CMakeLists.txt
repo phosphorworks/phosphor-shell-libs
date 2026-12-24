@@ -21,9 +21,9 @@
 # idempotent or runs only at the top level, so the app's settings are the ones
 # in force.
 
-# 3.23: the phosphor-libs tree added below asks for it (target_sources with
-# FILE_SET). The presets (CMakePresets.json) need 3.25.
-cmake_minimum_required(VERSION 3.23)
+# 3.24: the phosphor-components tree added below asks for it (find_package with
+# GLOBAL). The presets (CMakePresets.json) need 3.25.
+cmake_minimum_required(VERSION 3.24)
 
 project(PhosphorShellLibs VERSION 0.2.0 LANGUAGES C CXX)
 

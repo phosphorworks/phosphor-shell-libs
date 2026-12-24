@@ -178,6 +178,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- The build needs CMake 3.24 or later, because phosphor-components needs it. Before, it needed 3.23. A project that builds
+  a library of this repository from source needs the same version.
 - phosphor-shell-bar: `MapPane` has the new design of the window map: the screen in its real shape, the names of the
   windows, and a small picture of each workspace. It is 640 px wide. Screen readers get the keys and the state of each
   window, because the key hints are not on the screen. The owner sets `menuFocused`, and `windowsRequested` tells it
