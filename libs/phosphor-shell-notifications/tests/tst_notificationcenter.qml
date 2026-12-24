@@ -221,7 +221,8 @@ TestCase {
         tryVerify(() => list.itemAtIndex(0) && list.itemAtIndex(0).children[0].mapToItem(list, 0, 0).y >= room);
     }
 
-    function test_the_list_follows_the_keyboard_into_the_reply() {
+    // A center with 12 cards that have a reply. It is lower than its cards.
+    function replyCenter(): Item {
         const cards = [];
         for (let id = 1; id <= 12; ++id)
             cards.push(card(id, {
@@ -239,8 +240,12 @@ TestCase {
                 "rows": cards
             })
         });
-        const list = findChild(center, "notificationHistory");
         waitForRendering(center);
+        return center;
+    }
+
+    function test_the_list_follows_the_keyboard_into_the_reply() {
+        const list = findChild(replyCenter(), "notificationHistory");
         const last = list.itemAtIndex(11);
         findChild(last, "notificationOpener").forceActiveFocus(Qt.TabFocusReason);
         keyClick(Qt.Key_Return);
@@ -250,10 +255,75 @@ TestCase {
         keyClick(Qt.Key_Space);
         const field = findChild(last, "notificationReply");
         tryVerify(() => field.activeFocus && field.height > 0);
+        verify(waitForRendering(list));
         tryVerify(() => {
             const y = field.mapToItem(list, 0, 0).y;
             return y >= 0 && y + field.height <= list.height;
         }, 2000, "the field shows whole");
+
+        // A press on a different card opens that card, and it stays under the pointer.
+        const other = Array.from({
+            length: 11
+        }, (_, index) => list.itemAtIndex(index)).find(item => item && item.mapToItem(list, 0, 0).y >= 0);
+        verify(other, "a card above shows whole");
+        const y = other.mapToItem(list, 0, 0).y;
+        const height = other.height;
+        mouseClick(findChild(other, "notificationTitle"));
+        tryVerify(() => other.height > height);
+        verify(waitForRendering(list));
+        verify(field.activeFocus);
+        compare(other.mapToItem(list, 0, 0).y, y);
+
+        // The next letter shows the field again.
+        list.contentY = list.originY - list.topMargin;
+        verify(field.mapToItem(list, 0, 0).y > list.height);
+        keyClick("a");
+        const at = field.mapToItem(list, 0, 0).y;
+        verify(at >= 0 && at + field.height <= list.height, "the field shows whole at " + at);
+    }
+
+    // The focus of the keyboard on "Reply" does not make a press of the pointer a key.
+    function test_a_press_on_a_focused_reply_button_keeps_the_place_data() {
+        return [
+            {
+                "tag": "after Return",
+                "held": false
+            },
+            {
+                "tag": "with a key that the user releases during the press",
+                "held": true
+            }
+        ];
+    }
+
+    function test_a_press_on_a_focused_reply_button_keeps_the_place(data) {
+        const list = findChild(replyCenter(), "notificationHistory");
+        const last = list.itemAtIndex(11);
+        findChild(last, "notificationOpener").forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Return);
+        const button = findChild(last, "notificationReplyAction");
+        tryVerify(() => button.visible);
+        button.forceActiveFocus(Qt.TabFocusReason);
+        verify(waitForRendering(list));
+        const y = button.mapToItem(list, 0, 0).y;
+        // On most platforms, Return does not press a button.
+        keyClick(Qt.Key_Return);
+        if (findChild(last, "notificationReply").activeFocus)
+            skip("Return presses a button on this platform");
+        if (data.held) {
+            keyPress(Qt.Key_Shift);
+            mousePress(button);
+            keyRelease(Qt.Key_Shift);
+            wait(0);
+            mouseRelease(button);
+        } else {
+            mouseClick(button);
+        }
+        const field = findChild(last, "notificationReply");
+        tryVerify(() => field.activeFocus && field.height > 0);
+        verify(waitForRendering(list));
+        compare(field.focusReason, Qt.OtherFocusReason);
+        compare(button.mapToItem(list, 0, 0).y, y);
     }
 
     // The list does not move under a press, or the button would miss its click.

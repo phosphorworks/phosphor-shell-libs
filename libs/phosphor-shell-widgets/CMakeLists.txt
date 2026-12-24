@@ -82,6 +82,7 @@ set(_phosphor_widgets_qml_files
     qml/Phosphor/Widgets/ShellButton.qml
     qml/Phosphor/Widgets/ShellComboBox.qml
     qml/Phosphor/Widgets/ShellIcon.qml
+    qml/Phosphor/Widgets/NotificationIcon.qml
     qml/Phosphor/Widgets/PhosphorMark.qml
     qml/Phosphor/Widgets/Keycap.qml
     qml/Phosphor/Widgets/WindowMapCard.qml

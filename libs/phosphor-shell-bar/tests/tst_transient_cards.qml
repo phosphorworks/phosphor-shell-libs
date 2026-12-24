@@ -235,12 +235,24 @@ TestCase {
         const icon = findChild(toast({
             "appIcon": "org.example.Backup"
         }), "toastAppIcon");
-        verify(icon.visible);
         compare(icon.source, "org.example.Backup");
         // A word in the name of the app selects no icon.
-        verify(!findChild(toast({
+        const none = findChild(toast({
             "appName": "Screenshot"
-        }), "toastAppIcon").visible);
+        }), "toastAppIcon");
+        compare(none.source, "");
+        compare(none.glyph, "bell");
+        compare(findChild(toast({
+            "urgency": 2
+        }), "toastAppIcon").glyph, "warning");
+        // The icon has the size of the design, in the middle of the plate of 32 px.
+        const disk = toast({
+            "appIcon": "drive-harddisk"
+        });
+        const tile = findChild(disk, "toastAppIcon");
+        compare(tile.glyph, "disk");
+        compare(tile.width, Design.Metrics.iconSize);
+        compare(tile.mapToItem(disk, tile.width / 2, tile.height / 2), Qt.point(Design.Metrics.pad + 18, Design.Metrics.space8 + 22));
     }
 
     function test_osd_data() {

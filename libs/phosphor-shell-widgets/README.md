@@ -32,6 +32,7 @@ The library owns presentation only. It holds no business logic and no service bi
 | `ShellSurface` | The ground of a shell surface, with its border and its shadow. The host gives the size. |
 | `ShellButton` | Button with an icon, a text or both. `flat` and `outlined` change its background. |
 | `ShellIcon` | Icon by name or URL. `isMask` draws it in `color`. |
+| `NotificationIcon` | The icon of the sender in the tile of a notification. Each icon looks as large as the icons of `Phosphor.Design`. |
 | `FocusRing` | The keyboard focus of a filled control: a ring outside it, with a gap of the ground. |
 | `RoundClip` | Cuts its content to a rounded rectangle with a smooth edge. With the software renderer, the corners are square. |
 | `PhosphorRipple` | Shared interaction layer: the hover / press tint and the press ripple. |

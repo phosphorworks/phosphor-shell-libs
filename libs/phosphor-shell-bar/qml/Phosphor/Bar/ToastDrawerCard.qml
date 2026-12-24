@@ -87,7 +87,6 @@ Item {
                 flat: true
                 // The buttons need a decision, so the text above them is complete.
                 expanded: root._actions.length > 0
-                icon: root._appIcon !== "" ? "" : root._critical ? "warning" : "bell"
                 tone: root._tone
                 title: root._summary
                 body: root._body
@@ -97,17 +96,13 @@ Item {
                 onDismissed: root.dismissRequested(root._id)
             }
 
-            // The icon of the app fills the empty plate of the card.
-            ShellIcon {
+            // The card has no icon of its own, and this one is in the middle of its empty plate.
+            NotificationIcon {
                 objectName: "toastAppIcon"
-                visible: root._appIcon !== ""
-                x: 8
-                y: 12
-                width: 20
-                height: 20
+                x: 9
+                y: 13
                 source: root._appIcon
-                isMask: false
-                fallback: "notifications"
+                fallback: root._critical ? "warning" : "bell"
                 color: root._tone
             }
 
