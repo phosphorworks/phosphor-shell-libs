@@ -18,7 +18,7 @@ Design.BarChip {
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
         name: "phosphor"
         size: Design.Metrics.iconLarge - 2
-        color: Design.Theme.cyan
+        color: Design.Theme.logo
     }
 
     BarTip {

@@ -26,7 +26,7 @@ TestCase {
     }
 
     function themeColors(): var {
-        const names = ["desktop", "sidebar", "surface", "card", "field", "track", "text", "muted", "ink", "line", "hover", "shade", "accent", "selected", "focus", "target", "danger", "success", "warning", "shellSurface"];
+        const names = ["desktop", "sidebar", "surface", "card", "field", "track", "text", "muted", "ink", "line", "hover", "shade", "accent", "selected", "focus", "target", "danger", "success", "warning", "logo", "shellSurface"];
         return names.map(name => name + " " + Design.Theme[name]).concat(Array.from(Design.Theme.spectrum).map(String));
     }
 
