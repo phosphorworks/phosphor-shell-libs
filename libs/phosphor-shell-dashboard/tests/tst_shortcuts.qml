@@ -262,6 +262,20 @@ Item {
             tryCompare(sheet, "assignedOnly", true);
         }
 
+        function test_searchShowsThePointer() {
+            const sheet = scene();
+            const search = child(sheet, "shortcutSearch");
+            const ground = child(sheet, "shortcutSearchGround");
+            search.hoverEnabled = true;
+            mouseMove(sheet, 1, 1);
+            tryVerify(() => Qt.colorEqual(ground.color, Design.Theme.field));
+            mouseMove(search, search.width / 2, search.height / 2);
+            tryVerify(() => Qt.colorEqual(ground.color, Design.Theme.track));
+            sheet.open = false;
+            verify(!search.enabled);
+            tryVerify(() => Qt.colorEqual(ground.color, Design.Theme.field));
+        }
+
         // The sheet fades. Its controls are not dim for the first frame.
         function test_aSheetThatClosesKeepsItsControls() {
             const sheet = scene();

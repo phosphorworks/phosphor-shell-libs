@@ -74,6 +74,8 @@ FocusScope {
 
     Component.onCompleted: {
         const body = root._body;
+        // Without a service and a details page, a click does nothing.
+        body.hoverEnabled = Qt.binding(() => root.available || root.hasDetail);
         body.Accessible.name = Qt.binding(() => root.label);
         body.Accessible.description = Qt.binding(() => root.Accessible.description);
         body.Accessible.role = Qt.binding(() => root.opensDetails ? Accessible.Button : Accessible.CheckBox);

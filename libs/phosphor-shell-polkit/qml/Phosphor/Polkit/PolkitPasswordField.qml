@@ -32,11 +32,15 @@ Item {
     onEnabledChanged: if (!enabled)
         clear()
     Rectangle {
+        objectName: "polkitFieldGround"
         anchors.fill: parent
         radius: Design.Metrics.radiusControl + 2
-        color: Design.Theme.field
+        color: field.enabled && field.hovered ? Design.Theme.track : Design.Theme.field
         border.width: field.activeFocus || root.invalid ? Design.Metrics.focusWidth : 0
         border.color: root.edgeColor
+        Behavior on color {
+            Design.Tint {}
+        }
     }
     TextField {
         id: field

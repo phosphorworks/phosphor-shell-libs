@@ -107,6 +107,29 @@ TestCase {
         verify(chevronRing.visible, "Tab shows the ring of the details button");
         verify(!ring.visible);
     }
+    // A tile shows the pointer when a click on it does something.
+    function test_theTileShowsThePointerWhenAClickDoesSomething() {
+        const tile = createTemporaryObject(toggleComp, testCase, {
+            width: 320,
+            label: "Wi-Fi",
+            detailPanelId: "network"
+        });
+        const body = partsOf(tile).body;
+        verify(body.hoverEnabled);
+        tile.available = false;
+        verify(body.hoverEnabled, "a click opens the page that says why");
+        tile.detailPanelId = "";
+        verify(!body.hoverEnabled, "a click does nothing");
+        tile.available = true;
+        verify(body.hoverEnabled);
+
+        // The service disappears below the pointer.
+        mouseMove(body, body.width / 2, body.height / 2);
+        tryCompare(body, "hovered", true);
+        tile.available = false;
+        mouseMove(body, body.width / 2 + 2, body.height / 2);
+        tryCompare(body, "hovered", false);
+    }
     // The focus comes back to the button that opened the detail view. It has
     // its ring only when the keyboard opened the view.
     function test_theFocusComesBackWithItsRingForTheKeyboardOnly() {
