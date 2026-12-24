@@ -21,6 +21,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-lock: with two monitors, each `LockSurface` covers the monitor of its `screen`. Before, both lock
   surfaces went to one monitor, and the compositor ended the shell while the session was locked.
 - phosphor-shell-bar: `PanelFrame` shows its scroll bar only when the content is taller than the frame.
+- A configure tries the download of CPM.cmake again after a network fault, and the fetch script
+  (`-DPHOSPHOR_DEPS_FETCH=<dir>`) does the same for each archive. Each makes three tries at most. A 404 or a wrong
+  hash still stops it at once.
 
 ## [0.2.0] - 2026-12-04
 
