@@ -13,11 +13,16 @@
 #include <PhosphorWayland/LockSurface.h>
 #include <PhosphorWayland/SessionLock.h>
 
+#include <QGuiApplication>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickWindow>
+#include <QScopeGuard>
+#include <QScreen>
 #include <QSignalSpy>
 #include <QTest>
+// Private Qt GUI: Qt has no public API that moves a screen.
+#include <qpa/qwindowsysteminterface.h>
 
 using PhosphorShellLock::LockSurfaceWindow;
 
@@ -30,6 +35,8 @@ private Q_SLOTS:
     void windowIsMarkedAsALockSurface();
     void showIsRefusedWithoutALock();
     void qmlTypeBuildsAndRefuses();
+    void eachScreenReachesTheLockSurface();
+    void screensMoveBeforeTheShow();
 };
 
 void TestLockSurfaceWindow::noLockIsHeldOffscreen()
@@ -73,6 +80,48 @@ void TestLockSurfaceWindow::qmlTypeBuildsAndRefuses()
     auto* window = qobject_cast<LockSurfaceWindow*>(object.get());
     QVERIFY(window);
     QTRY_VERIFY(!window->isVisible());
+}
+
+/// The screen that the window already has must reach the lock surface too. Without it, the lock surface requests the
+/// output where Qt puts the window.
+void TestLockSurfaceWindow::eachScreenReachesTheLockSurface()
+{
+    const QList<QScreen*> screens = QGuiApplication::screens();
+    QCOMPARE(screens.size(), 2);
+    for (QScreen* const screen : screens) {
+        LockSurfaceWindow window;
+        window.setScreen(screen);
+        QCOMPARE(PhosphorWayland::LockSurface::find(&window)->screen(), screen);
+        QCOMPARE(window.screen(), screen);
+        // Qt chooses the screen again when it creates the window.
+        window.create();
+        QCOMPARE(window.screen(), screen);
+    }
+}
+
+/// The screens change places between setScreen() and the show.
+void TestLockSurfaceWindow::screensMoveBeforeTheShow()
+{
+    QScreen* const first = QGuiApplication::screens().first();
+    QScreen* const last = QGuiApplication::screens().last();
+    const QRect firstGeometry = first->geometry();
+    const QRect lastGeometry = last->geometry();
+    const auto move = [](QScreen* screen, const QRect& geometry) {
+        QWindowSystemInterface::handleScreenGeometryChange(screen, geometry, geometry);
+        QCoreApplication::processEvents();
+    };
+    const auto restore = qScopeGuard([&]() {
+        move(first, firstGeometry);
+        move(last, lastGeometry);
+    });
+    LockSurfaceWindow window;
+    window.setScreen(last);
+    move(first, QRect(lastGeometry.width(), 0, firstGeometry.width(), firstGeometry.height()));
+    move(last, QRect(0, 0, lastGeometry.width(), lastGeometry.height()));
+    QCOMPARE(last->geometry().topLeft(), QPoint(0, 0));
+    window.show();
+    QCOMPARE(window.screen(), last);
+    QTRY_VERIFY(!window.isVisible());
 }
 
 QTEST_MAIN(TestLockSurfaceWindow)
