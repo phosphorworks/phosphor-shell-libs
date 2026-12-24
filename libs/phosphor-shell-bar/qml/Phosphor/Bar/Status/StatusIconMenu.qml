@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import Phosphor.Design as Design
+import Phosphor.Widgets
 import "StatusGlyphs.js" as StatusGlyphs
 
 // The controls of one status indicator.
@@ -63,32 +64,33 @@ Column {
         from: 0
         to: 100
         stepSize: 1
-        value: _shown()
         iconName: muted || value === 0 ? "volumeMute" : value < 50 ? "volumeLow" : "volume"
         label: muted ? i18n("Muted") : i18n("%1%").arg(Math.round(value))
         Accessible.name: i18n("Volume")
-        // A screen reader can set the value with no moved signal, also of a disabled slider. Each
-        // other value than the shown one comes from the user. `_told` stops a second call when the
-        // moved signal comes after it.
-        property bool _told: false
-        // The volume can be more than 100 %. Not a property: a service that refuses a value tells its
-        // old volume again, and a property would not pass that on.
-        function _shown(): real {
-            return root.controller ? Math.max(0, Math.min(100, root.controller.volume)) : 0;
-        }
-        onValueChanged: {
-            _told = false;
-            if (pressed || value === _shown())
-                return;
-            if (enabled) {
-                root.controller.setVolume(Math.round(value));
-                _told = true;
-            } else {
-                value = Qt.binding(() => _shown());
+
+        // The service tells the cause when it refuses a volume, and it clears it at the next change. An
+        // error of another change can also be here. The slider then shows the volume of the service.
+        readonly property string failure: root.entry.error || ""
+        onFailureChanged: if (failure !== "")
+            link.refuse()
+
+        readonly property string output: root.controller?.outputs?.find(output => output.selected)?.id ?? ""
+
+        SliderLink {
+            id: link
+
+            slider: volume
+            // It can be more than 100 %.
+            host: root.controller ? root.controller.volume : 0
+            // The controller is the same object for each output. A string, so that a new list with the
+            // same output is no new subject.
+            subject: volume.output
+            tolerance: 0.5
+            onAsked: value => {
+                if (root.controller.setVolume(Math.round(value)) === false)
+                    link.refuse();
             }
         }
-        onMoved: if (!_told)
-            root.controller.setVolume(Math.round(value))
     }
 
     Design.Meter {

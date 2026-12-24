@@ -64,8 +64,10 @@ Item {
         function toggle(id) {
             record("toggle", [id]);
         }
+        property bool refuses: false
         function setVolume(value) {
             record("volume", [value]);
+            return !refuses;
         }
         function selectOutput(id) {
             record("output", [id]);
@@ -595,9 +597,30 @@ Item {
             compare(service.lastArguments, [65]);
             verify(screenReader.setValue(control(item, "statusVolume"), 30));
             compare(service.lastArguments, [30]);
-            // The service refuses the value: it tells its old volume again.
-            service.volumeChanged();
+            // Back to the old volume, which the service still reports.
+            verify(screenReader.setValue(control(item, "statusVolume"), 64));
+            compare(service.lastArguments, [64]);
+            service.volume = 30;
             compare(control(item, "statusVolume").value, 64);
+            service.volume = 64;
+            // The service gives no answer.
+            verify(screenReader.setValue(control(item, "statusVolume"), 30));
+            compare(control(item, "statusVolume").value, 30);
+            tryCompare(control(item, "statusVolume"), "value", 64, 1000);
+            // The service refuses the value.
+            service.refuses = true;
+            verify(screenReader.setValue(control(item, "statusVolume"), 30));
+            compare(control(item, "statusVolume").value, 64);
+            service.refuses = false;
+            // The service tells an error after the call.
+            verify(screenReader.setValue(control(item, "statusVolume"), 30));
+            compare(control(item, "statusVolume").value, 30);
+            const icons = service.icons;
+            service.icons = icons.map(icon => icon.id === "audio" ? Object.assign({}, icon, {
+                    error: "The audio service is unavailable."
+                }) : icon);
+            compare(control(item, "statusVolume").value, 64);
+            service.icons = icons;
             // A volume of more than 100 % comes from the service, so it gets no call.
             service.lastAction = "";
             service.volume = 150;
@@ -645,6 +668,26 @@ Item {
             compare(service.lastAction, "volume");
             verify(service.lastArguments[0] > 65);
             compare(slider.pressed, false);
+        }
+        function test_aNewOutputEndsTheDrag() {
+            const outputs = service.outputs;
+            const item = panel("audio");
+            const slider = control(item, "statusVolume");
+            mousePress(slider, slider.width / 2, slider.height / 2);
+            mouseMove(slider, slider.width * 0.7, slider.height / 2);
+            const level = service.lastArguments[0];
+            service.outputs = outputs.map(output => Object.assign({}, output));
+            mouseMove(slider, slider.width * 0.8, slider.height / 2);
+            verify(service.lastArguments[0] > level, "the same output goes on");
+            service.lastArguments = [];
+            service.outputs = outputs.map(output => Object.assign({}, output, {
+                    selected: output.id === "headphones"
+                }));
+            mouseMove(slider, slider.width * 0.9, slider.height / 2);
+            mouseRelease(slider, slider.width * 0.9, slider.height / 2);
+            compare(service.lastArguments, [], "the new output does not get the level of the drag");
+            compare(slider.value, service.volume);
+            service.outputs = outputs;
         }
         function test_powerMenuUsesOnlySupportedProfiles() {
             service.powerProfiles = ["balanced", "power-saver"];

@@ -805,18 +805,61 @@ TestCase {
         tile.value = 60;
         compare(slider.value, 60);
         compare(moves, []);
-        // A write from JavaScript removes the binding of the slider to the
-        // level, and a write of a screen reader from C++ does not. Only the
-        // path from the value to the host is under test, so the binding
-        // comes back after the write.
-        slider.value = 70;
-        slider.value = Qt.binding(() => tile.value);
+        verify(screenReader.setValue(slider, 70));
         compare(moves, [70]);
         // The tile sent 70, so the next step adds to it.
         slider.Accessible.increaseAction();
         compare(moves, [70, 75]);
         tile.value = 75;
         compare(slider.value, 75);
+        // Back to the old level before the host answers.
+        verify(screenReader.setValue(slider, 40));
+        verify(screenReader.setValue(slider, 75));
+        compare(moves, [70, 75, 40, 75]);
+        tile.value = 40;
+        compare(slider.value, 75);
+    }
+
+    function test_aRefusedLevelGoesBack() {
+        const tile = createTemporaryObject(sliderComp, testCase, {
+            width: 220,
+            height: 100,
+            value: 50
+        });
+        const slider = findChild(tile, "sliderTileSlider");
+        verify(screenReader.setValue(slider, 70));
+        compare(slider.value, 70);
+        compare(slider.Accessible.description, "70%");
+        tile.refuse();
+        compare(slider.value, 50);
+        // No answer.
+        verify(screenReader.setValue(slider, 70));
+        tryCompare(slider, "value", 50, 1000);
+    }
+
+    // The headphones go away during a drag. The level of the drag is not for the speakers.
+    function test_aNewDeviceEndsTheDrag() {
+        const tile = createTemporaryObject(sliderComp, testCase, {
+            width: 220,
+            height: 100,
+            value: 50,
+            subject: "headphones"
+        });
+        waitForRendering(tile);
+        const moves = [];
+        tile.moved.connect(value => moves.push(value));
+        const slider = findChild(tile, "sliderTileSlider");
+        const y = slider.height / 2;
+        mousePress(slider, slider.width / 2, y);
+        mouseMove(slider, slider.width * 0.7, y);
+        const count = moves.length;
+        verify(count > 0);
+        tile.subject = "speakers";
+        tile.value = 30;
+        mouseMove(slider, slider.width * 0.8, y);
+        mouseRelease(slider, slider.width * 0.8, y);
+        compare(moves.length, count);
+        compare(slider.value, 30);
     }
 
     // An unavailable tile sends no value that a screen reader sets.
@@ -831,10 +874,9 @@ TestCase {
         const moves = [];
         tile.moved.connect(value => moves.push(value));
         const slider = findChild(tile, "sliderTileSlider");
-        // As above, only the path from the value to the host is under test.
-        slider.value = 70;
-        slider.value = Qt.binding(() => tile.value);
+        verify(screenReader.setValue(slider, 70));
         compare(moves, []);
+        compare(slider.value, 50);
         slider.Accessible.increaseAction();
         compare(moves, []);
     }

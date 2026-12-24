@@ -146,6 +146,15 @@ public:
         }
     }
 
+    void notifyWriteFailed(BrightnessDeviceHandle handle)
+    {
+        if (!tearingDown && handle.index < slotFacades.size() && store.isValid(handle)) {
+            if (BrightnessDevice* dev = slotFacades[handle.index].data(); dev && dev->handle() == handle) {
+                BrightnessHostInternal::emitFacadeWriteFailed(dev);
+            }
+        }
+    }
+
     void setupWatcher()
     {
         if (!store.hasSysfsDevices()) {
@@ -239,6 +248,9 @@ public:
             if (store.applyExternalBrightness(handle, brightness)) {
                 notifyBrightnessChanged(handle);
             }
+        });
+        QObject::connect(worker, &MonitorWorker::brightnessRefused, owner, [this](const QString& id) {
+            notifyWriteFailed(store.findById(id));
         });
         firstProbe = worker->requestProbe();
     }
@@ -495,13 +507,23 @@ void BrightnessHostInternal::setDeviceBrightness(BrightnessHost* host, Brightnes
     const QString& effectiveSession = sessionPathOverride ? *sessionPathOverride : host->d->sessionPath;
     if (effectiveSession.isEmpty() || !host->d->bus.isConnected()) {
         qCDebug(lcBrightnessHost) << "no logind session; brightness write inert for" << cold->name;
+        host->d->notifyWriteFailed(handle);
         return;
     }
     const QString subsystem =
         hot->kind == BrightnessKind::Keyboard ? QStringLiteral("leds") : QStringLiteral("backlight");
     PhosphorDBus::Client session(host->d->bus, host->d->service, effectiveSession, &lcBrightnessHost());
-    session.fireAndForget(host, QLatin1String(kSessionIface), QStringLiteral("SetBrightness"),
-                          {subsystem, cold->name, static_cast<uint>(clamped)}, QStringLiteral("SetBrightness"));
+    auto* reply =
+        new QDBusPendingCallWatcher(session.asyncCall(QLatin1String(kSessionIface), QStringLiteral("SetBrightness"),
+                                                      {subsystem, cold->name, static_cast<uint>(clamped)}),
+                                    host);
+    QObject::connect(reply, &QDBusPendingCallWatcher::finished, host, [host, handle](QDBusPendingCallWatcher* call) {
+        call->deleteLater();
+        if (call->isError()) {
+            qCWarning(lcBrightnessHost) << "SetBrightness failed:" << call->error().message();
+            host->d->notifyWriteFailed(handle);
+        }
+    });
 }
 
 void BrightnessHostInternal::startMonitors(BrightnessHost* host, MonitorWorker* worker)

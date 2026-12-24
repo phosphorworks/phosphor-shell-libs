@@ -4,6 +4,7 @@ import QtQuick
 import Phosphor.Theme
 import Phosphor.Design as Design
 import Phosphor.Style as Style
+import Phosphor.Widgets
 
 // A setting with a number. The store gets the value at the end of a drag and at each key.
 Design.SettingRow {
@@ -26,33 +27,16 @@ Design.SettingRow {
         snapMode: Style.Slider.SnapAlways
         suffix: root.unit
         format: root.format
-        readonly property real _shown: Math.max(from, Math.min(to, Appearance.settings[root.setting]))
-        value: _shown
         Accessible.name: root.text
-        function commit(): void {
-            const next = Math.round(value);
-            // The move replaced the binding, and the store can refuse the change.
-            value = Qt.binding(() => _shown);
-            AppearanceStore.setValue(root.setting, next);
+
+        SliderLink {
+            slider: slider
+            host: Appearance.settings[root.setting]
+            subject: root.setting
+            live: false
+            // The store takes or refuses the value in the call.
+            patience: 0
+            onAsked: value => AppearanceStore.setValue(root.setting, Math.round(value))
         }
-        // A screen reader can set the value with no moved signal, also of a disabled slider. Each
-        // other value than the shown one comes from the user. `_told` stops a second call when the
-        // moved signal comes after it.
-        property bool _told: false
-        onValueChanged: {
-            _told = false;
-            if (pressed || value === _shown)
-                return;
-            if (enabled) {
-                commit();
-                _told = true;
-            } else {
-                value = Qt.binding(() => _shown);
-            }
-        }
-        onMoved: if (!pressed && !_told)
-            commit()
-        onPressedChanged: if (!pressed)
-            commit()
     }
 }

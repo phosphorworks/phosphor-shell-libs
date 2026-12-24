@@ -8,6 +8,8 @@
 
 #include <QAbstractItemModel>
 #include <QDBusConnection>
+#include <QDBusContext>
+#include <QDBusError>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -71,7 +73,7 @@ BrightnessDevice* findByName(const BrightnessHost& host, const QString& name)
 
 // In-process fake logind session recording SetBrightness, so the write path can
 // be exercised over a session bus without a real org.freedesktop.login1.
-class FakeLogindSession : public QObject
+class FakeLogindSession : public QObject, protected QDBusContext
 {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.freedesktop.login1.Session")
@@ -80,6 +82,7 @@ public:
     QString lastSubsystem;
     QString lastName;
     uint lastValue = 0;
+    bool refuses = false;
 
 public Q_SLOTS:
     void SetBrightness(const QString& subsystem, const QString& name, uint value)
@@ -87,6 +90,8 @@ public Q_SLOTS:
         lastSubsystem = subsystem;
         lastName = name;
         lastValue = value;
+        if (refuses)
+            sendErrorReply(QDBusError::AccessDenied, QStringLiteral("No"));
     }
 };
 
@@ -345,6 +350,28 @@ private Q_SLOTS:
         QTRY_COMPARE(fake.lastName, QStringLiteral("dell::kbd_backlight"));
         QCOMPARE(fake.lastSubsystem, QStringLiteral("leds"));
         QCOMPARE(fake.lastValue, 2U);
+
+        QSignalSpy failures(display, &BrightnessDevice::writeFailed);
+        QSignalSpy otherFailures(keyboard, &BrightnessDevice::writeFailed);
+        fake.refuses = true;
+        display->setBrightness(50);
+        QTRY_COMPARE(failures.count(), 1);
+        QCOMPARE(otherFailures.count(), 0);
+        QCOMPARE(display->brightness(), 100);
+
+        BrightnessDevice alone(bus, service, sessionPath, BrightnessDevice::Display, QStringLiteral("intel_backlight"),
+                               root.path() + QStringLiteral("/class/backlight/intel_backlight"));
+        QSignalSpy aloneFailures(&alone, &BrightnessDevice::writeFailed);
+        alone.setBrightness(50);
+        QTRY_COMPARE(aloneFailures.count(), 1);
+        fake.refuses = false;
+        alone.setBrightness(60);
+        QTRY_COMPARE(fake.lastValue, 60U);
+        QTest::qWait(50);
+        QCOMPARE(aloneFailures.count(), 1);
+        alone.setSessionPath(QString());
+        alone.setBrightness(70);
+        QCOMPARE(aloneFailures.count(), 2);
 
         bus.unregisterObject(sessionPath);
         bus.unregisterService(service);

@@ -76,6 +76,9 @@ Q_SIGNALS:
     /// a host asked for and that has started.
     void probed(quint64 number, const QList<PhosphorServiceBrightness::MonitorReading>& monitors);
     void brightnessRead(const QString& id, int brightness);
+    /// The monitor did not confirm the brightness of the newest request. A
+    /// `brightnessRead` with the level of the monitor comes first, when it answers.
+    void brightnessRefused(const QString& id);
 
 private Q_SLOTS:
     // Runs on the worker thread.

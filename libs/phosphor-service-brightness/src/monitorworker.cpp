@@ -239,13 +239,23 @@ void MonitorWorker::applyBrightness(const QString& id)
         const QMutexLocker locker(&m_requestMutex);
         value = m_pendingBrightness.take(id);
     }
-    if (!ensureBackend()) {
+    const std::optional<int> brightness = ensureBackend() ? m_backend->setBrightness(id, value) : std::nullopt;
+    if (m_stopping.load()) {
         return;
     }
-    const std::optional<int> brightness = m_backend->setBrightness(id, value);
-    if (brightness && !m_stopping.load()) {
+    if (brightness) {
         Q_EMIT brightnessRead(id, *brightness);
     }
+    if (brightness == value) {
+        return;
+    }
+    {
+        const QMutexLocker locker(&m_requestMutex);
+        if (m_pendingBrightness.contains(id)) {
+            return; // the newer request has its own answer
+        }
+    }
+    Q_EMIT brightnessRefused(id);
 }
 
 bool MonitorWorker::ensureBackend()

@@ -4,6 +4,7 @@
 
 import QtQuick
 import Phosphor.Design as Design
+import Phosphor.Widgets
 
 Item {
     id: root
@@ -13,6 +14,10 @@ Item {
     // The name of the level, for a screen reader.
     property string label: ""
     property real value: 0
+    // The device that has the level. A new one ends a drag.
+    property var subject: null
+    // The longest time in ms that the device needs to answer. See SliderLink.
+    property alias patience: link.patience
     property real from: 0
     property real to: 100
     property string readout: ""
@@ -63,53 +68,13 @@ Item {
     // match a neighbor of its value, and the oldest match is taken.
     property real echoTolerance: Math.abs(root.to - root.from) * 0.005
 
-    // The values that the tile sent and the host did not echo yet, oldest
-    // first. A step adds to the newest. Thus a host that echoes late does not
-    // stall the level, and a key after a drag starts from the drag.
-    property list<real> _pending: []
-
-    // A millionth of the range more than the tolerance, so that an echo
-    // exactly at the tolerance matches also when the host stores floats.
-    function _matches(a: real, b: real): bool {
-        return Math.abs(a - b) <= root.echoTolerance + 1e-6 * Math.abs(root.to - root.from);
+    // The device refused a level, so the slider shows the level of the device at once.
+    function refuse(): void {
+        link.refuse();
     }
 
-    // With no value on its way, a value that matches the level of the host
-    // gets no echo, because the level does not change. Thus it does not
-    // wait. Each other value waits for its echo, also a value that goes
-    // back to the level of the host.
-    function _send(value: real): void {
-        if (root._pending.length > 0 || !root._matches(value, root.value)) {
-            const pending = root._pending.slice(-63);
-            pending.push(value);
-            root._pending = pending;
-        }
-        root.moved(value);
-    }
-
-    function _clamp(value: real): real {
-        return Math.max(root.from, Math.min(root.to, value));
-    }
-
-    // A step starts from the newest value on its way, or else from the
-    // level of the host in the range. A step that gives no new value, at an
-    // end of the range, sends nothing. Thus a step up never lowers a level
-    // past the end, such as a boosted volume.
     function _step(direction: int): void {
-        if (!root.available)
-            return;
-        const span = root.to - root.from;
-        const base = root._pending.length > 0 ? root._pending[root._pending.length - 1] : root._clamp(root.value);
-        const next = root._clamp(base + direction * span / 20);
-        if (next !== base)
-            root._send(next);
-    }
-
-    // An echo removes its value and the older values. A value that the tile
-    // did not send comes from the host, and the next step adds to it.
-    onValueChanged: {
-        const echo = root._pending.findIndex(sent => root._matches(sent, root.value));
-        root._pending = echo >= 0 ? root._pending.slice(echo + 1) : [];
+        link.step(direction * (root.to - root.from) / 20);
     }
 
     // The wheel starts a new sum when the tile becomes available or not.
@@ -124,21 +89,10 @@ Item {
         iconName: root.iconName
         from: root.from
         to: root.to
-        value: root.value
         enabled: root.available
         Accessible.name: root.label
-        Accessible.description: root._readout
-        onMoved: root._send(value)
-        // A screen reader can set the value through the value interface,
-        // with no moved signal. Send such a value to the host. A drag sends
-        // with moved, and a value equal to the clamped level of the host
-        // comes from the binding. An unavailable tile sends nothing.
-        onValueChanged: {
-            if (slider.pressed || !root.available)
-                return;
-            if (!root._matches(slider.value, root._clamp(root.value)))
-                root._send(slider.value);
-        }
+        // While the device is late, this is the level that the slider shows.
+        Accessible.description: root.readout !== "" || root.to <= root.from ? root._readout : Math.round(100 * slider.position) + "%"
         // No stepSize: it would also round a drag to the step. The arrow keys
         // step here instead, and Right moves toward the end of the layout.
         // Increase gives a higher value in each layout direction.
@@ -151,6 +105,17 @@ Item {
         Keys.onRightPressed: event => {
             root._step(slider.mirrored ? -1 : 1);
             event.accepted = true;
+        }
+        // A step starts from the newest value that the user asked for. Thus a
+        // host that echoes late does not stall the level.
+        SliderLink {
+            id: link
+
+            slider: slider
+            host: root.value
+            subject: root.subject
+            tolerance: root.echoTolerance
+            onAsked: value => root.moved(value)
         }
         // The wheel steps once for each 120 units, a notch of a common
         // wheel. Smaller events from a touchpad or a high-resolution wheel

@@ -33,6 +33,7 @@ The library owns presentation only. It holds no business logic and no service bi
 | `ShellIcon` | Icon by name or URL. `isMask` draws it in `color`. |
 | `NotificationIcon` | The icon of the sender in the tile of a notification. Each icon looks as large as the icons of `Phosphor.Design`. |
 | `FocusRing` | The keyboard focus of a filled control: a ring outside it, with a gap of the ground. |
+| `SliderLink` | Links a slider to a host that can answer late. The slider shows the newest value of the user until the host answers it, refuses it, or gives no answer. |
 | `RoundClip` | Cuts its content to a rounded rectangle with a smooth edge. With the software renderer, the corners are square. |
 | `PhosphorRipple` | Shared interaction layer: the hover / press tint and the press ripple. |
 | `AudioSpectrum` | Shared QML singleton for audio spectrum capture. Thin adapter over `AudioSpectrumStore`. |

@@ -3,6 +3,7 @@
 
 #include "pipewireconnection_p.h"
 
+#include <QPointer>
 #include <QJsonDocument>
 #include <QJsonObject>
 
@@ -95,6 +96,25 @@ void PipeWireConnection::Private::reportOperationFailure(const QString& message)
         },
         Qt::QueuedConnection);
 }
+
+// A node that is gone tells its users so itself, and its write fails with no report.
+void PipeWireConnection::Private::reportWriteFailure(quint32 nodeId, bool volume)
+{
+    QMetaObject::invokeMethod(
+        q,
+        [this, nodeId, volume] {
+            PwNode* node = nodeObject(store.findByPwId(nodeId));
+            if (!node)
+                return;
+            const QPointer<PipeWireConnection> guard(q);
+            Q_EMIT node->writeFailed();
+            if (guard)
+                Q_EMIT guard->operationFailed(volume ? PipeWireConnection::tr("Couldn’t change the volume.")
+                                                     : PipeWireConnection::tr("Couldn’t change the mute state."));
+        },
+        Qt::QueuedConnection);
+}
+
 int PipeWireConnection::Private::dispatchRouteWrite(struct spa_loop*, bool, uint32_t, const void*, size_t, void* data)
 {
     std::unique_ptr<RouteWriteRequest> request(static_cast<RouteWriteRequest*>(data));
@@ -219,6 +239,7 @@ void PipeWireConnection::Private::doParamWrite(const ParamWriteRequest& req)
     auto it = loopNodes.find(req.nodeId);
     if (it == loopNodes.end() || !it->second || !it->second->proxy) {
         qCDebug(lcPipeWire) << "param write for unknown / detached node" << req.nodeId;
+        reportWriteFailure(req.nodeId, req.writeVolumes);
         return;
     }
     auto* node = reinterpret_cast<pw_node*>(it->second->proxy);
@@ -267,15 +288,17 @@ void PipeWireConnection::Private::doParamWrite(const ParamWriteRequest& req)
     auto* pod = static_cast<spa_pod*>(spa_pod_builder_pop(&b, &frame));
     if (!pod) {
         qCWarning(lcPipeWire) << "spa_pod_builder_pop returned null for node" << req.nodeId;
+        reportWriteFailure(req.nodeId, req.writeVolumes);
         return;
     }
     const int rc = pw_node_set_param(node, SPA_PARAM_Props, 0, pod);
     // Fire-and-forget per the public contract (the result surfaces via
     // propsChanged once the daemon echoes the param), but a negative
-    // errno means the param never landed — log it at debug so a write
-    // rejected by a stale proxy or busy daemon isn't completely silent.
+    // errno means the param never landed. Report it, so that a slider
+    // does not wait for the echo.
     if (rc < 0) {
         qCDebug(lcPipeWire) << "pw_node_set_param failed for node" << req.nodeId << "rc" << rc;
+        reportWriteFailure(req.nodeId, req.writeVolumes);
     }
 }
 
@@ -300,7 +323,8 @@ void PipeWireConnection::writeVolumes(quint32 nodeId, const QList<qreal>& volume
         .volumes = volumes,
         .muted = false,
     });
-    d->submitLoopRequest(std::move(req), &Private::dispatchParamWrite, "writeVolumes");
+    if (!d->submitLoopRequest(std::move(req), &Private::dispatchParamWrite, "writeVolumes"))
+        d->reportWriteFailure(nodeId, true);
 }
 
 void PipeWireConnection::writeMuted(quint32 nodeId, bool muted)
@@ -313,7 +337,8 @@ void PipeWireConnection::writeMuted(quint32 nodeId, bool muted)
         .volumes = {},
         .muted = muted,
     });
-    d->submitLoopRequest(std::move(req), &Private::dispatchParamWrite, "writeMuted");
+    if (!d->submitLoopRequest(std::move(req), &Private::dispatchParamWrite, "writeMuted"))
+        d->reportWriteFailure(nodeId, false);
 }
 
 void PipeWireConnection::setDefaultSink(const QString& nodeName)

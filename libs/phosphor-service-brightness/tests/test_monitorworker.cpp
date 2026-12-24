@@ -60,6 +60,7 @@ struct FakeState
     std::atomic_bool initializeFails = false;
     std::atomic_bool accessDenied = false;
     std::atomic_bool detectFails = false;
+    std::atomic_bool refusesBrightness = false;
     std::atomic_bool hanging = false;
     std::atomic_int initializeCalls = 0;
     std::atomic_int detectCalls = 0;
@@ -199,6 +200,9 @@ public:
     {
         ++m_state->setCalls;
         const QMutexLocker locker(&m_state->mutex);
+        if (m_state->refusesBrightness) {
+            return m_state->brightness.contains(id) ? std::optional(m_state->brightness.value(id)) : std::nullopt;
+        }
         m_state->brightness[id] = value;
         return value;
     }
@@ -307,6 +311,7 @@ private Q_SLOTS:
     void closeWhileTheWorkerHangs();
     void brightnessAskedBeforeTheCloseStillHappens();
     void onlyTheNewestBrightnessOfAQueueHappens();
+    void aMonitorThatRefusesABrightnessTellsIt();
     void aHandlerCanDestroyTheHost();
     void nextHostGetsTheMonitorsWithNoSecondInitialize();
     void aProbeOfAGoneHostDoesNotReachTheNextHost();
@@ -409,6 +414,34 @@ void TestMonitorWorker::onlyTheNewestBrightnessOfAQueueHappens()
     // A later request is a new one.
     host->deviceAt(0)->setBrightness(31);
     QTRY_COMPARE(host->deviceAt(0)->brightness(), 31);
+}
+
+void TestMonitorWorker::aMonitorThatRefusesABrightnessTellsIt()
+{
+    const auto state = std::make_shared<FakeState>();
+    MonitorWorker* worker = createWorker(state);
+    const auto host = createHost(m_root.path(), worker);
+    QTRY_COMPARE(host->deviceCount(), 2);
+    BrightnessDevice* device = host->deviceAt(0);
+    QSignalSpy failures(device, &BrightnessDevice::writeFailed);
+    QSignalSpy otherFailures(host->deviceAt(1), &BrightnessDevice::writeFailed);
+    device->setBrightness(80);
+    QTRY_COMPARE(device->brightness(), 80);
+    QCOMPARE(failures.count(), 0);
+    // The monitor answers with its old level.
+    state->refusesBrightness = true;
+    device->setBrightness(20);
+    QTRY_COMPARE(failures.count(), 1);
+    QCOMPARE(device->brightness(), 80);
+    // The monitor gives no answer.
+    {
+        const QMutexLocker locker(&state->mutex);
+        state->brightness.remove(QStringLiteral("i2c-1"));
+    }
+    device->setBrightness(30);
+    QTRY_COMPARE(failures.count(), 2);
+    QCOMPARE(device->brightness(), 80);
+    QCOMPARE(otherFailures.count(), 0);
 }
 
 void TestMonitorWorker::aHandlerCanDestroyTheHost()
