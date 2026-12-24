@@ -87,10 +87,13 @@ target_compile_features(test_phosphor_shell_lock_surface PRIVATE cxx_std_20)
 target_link_libraries(test_phosphor_shell_lock_surface
     PRIVATE
         ${_phosphorshelllock_test_libs}
+        Qt6::GuiPrivate
         Qt6::Test
 )
 add_test(NAME test_phosphor_shell_lock_surface COMMAND test_phosphor_shell_lock_surface)
 phosphorshelllock_isolate_test(test_phosphor_shell_lock_surface)
+set_property(TEST test_phosphor_shell_lock_surface APPEND PROPERTY ENVIRONMENT
+    "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/two-screens.json")
 
 # LockKeyboard against a seat served by a libwayland server in the test
 # process; KeyboardState against keymaps compiled from the system's xkb data.

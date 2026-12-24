@@ -6,6 +6,7 @@
 #include <PhosphorWayland/LockSurface.h>
 #include <PhosphorWayland/SessionLock.h>
 
+#include <QGuiApplication>
 #include <QColor>
 #include <QLoggingCategory>
 #include <QScreen>
@@ -37,14 +38,73 @@ QScreen* LockSurfaceWindow::screen() const
     return QWindow::screen();
 }
 
+/// Qt takes a screen out of screens() first, and deletes it later.
+static bool isConnected(const QScreen* screen)
+{
+    return screen && QGuiApplication::screens().contains(screen);
+}
+
 void LockSurfaceWindow::setScreen(QScreen* screen)
 {
-    if (QWindow::screen() == screen && screen)
+    // QML writes null when the screen that it bound is destroyed. The primary
+    // screen has a lock surface of its own, so it must not take over here.
+    if (!screen && m_screenChosen && !isConnected(m_chosenScreen))
         return;
-    if (m_surface)
-        m_surface->setScreen(screen);
+    m_screenChosen = true;
+    m_chosenScreen = screen ? screen : QGuiApplication::primaryScreen();
+    if (m_visibleWanted && !m_building)
+        setWindowVisible(true);
     else
-        QWindow::setScreen(screen);
+        coverScreen();
+}
+
+bool LockSurfaceWindow::coverScreen()
+{
+    // The output of a visible lock surface is fixed.
+    if (!m_screenChosen || isVisible())
+        return true;
+    if (!isConnected(m_chosenScreen))
+        return false;
+    if (m_surface)
+        m_surface->setScreen(m_chosenScreen);
+    QWindow::setScreen(m_chosenScreen);
+    // Qt creates a window on the screen that holds the center of its geometry,
+    // whatever setScreen() said. A window without a position thus goes to the
+    // screen at 0,0, and its lock surface to that output.
+    setGeometry(m_chosenScreen->geometry());
+    return true;
+}
+
+void LockSurfaceWindow::setWindowVisible(bool visible)
+{
+    m_visibleWanted = visible;
+    if (m_building)
+        return;
+    // The screens can have changed since setScreen().
+    if (visible && !coverScreen()) {
+        // Qt would show the window on another output, which has a lock surface
+        // of its own. A second one there ends the client.
+        qCWarning(lcLockSurfaceWindow) << "The screen of the LockSurface is gone; not showing it";
+        return;
+    }
+    // coverScreen() changes the screen and the geometry, and a binding on them
+    // can write `visible` again. That later value is done already.
+    if (m_visibleWanted != visible)
+        return;
+    m_visibleWanted = false;
+    setVisible(visible);
+}
+
+void LockSurfaceWindow::classBegin()
+{
+    m_building = true;
+}
+
+void LockSurfaceWindow::componentComplete()
+{
+    m_building = false;
+    if (m_visibleWanted)
+        setWindowVisible(true);
 }
 
 bool LockSurfaceWindow::isConfigured() const

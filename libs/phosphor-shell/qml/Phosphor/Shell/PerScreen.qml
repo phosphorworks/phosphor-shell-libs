@@ -28,7 +28,7 @@
 //     correctly typed QQuickScreenInfo* is accepted there without complaint.
 //   - `screen: phosphorScreen` works only for a delegate whose C++ root
 //     DECLARES ITS OWN `Q_PROPERTY(QScreen* screen ...)`. LockSurfaceWindow
-//     does (LockSurfaceWindow.h:51), which is why the lock surface can bind
+//     does, which is why the lock surface can bind
 //     it. QWindow itself declares no `screen` property — it has only the
 //     plain screen()/setScreen() accessor pair — so a bare QQuickWindow
 //     subclass exposes nothing to QML here and the binding is an unknown
