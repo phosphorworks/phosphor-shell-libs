@@ -313,6 +313,21 @@ TestCase {
         }, properties ?? {}));
     }
 
+    // Without an icon of the sender, the card has the bell, or the warning when it is critical.
+    function test_theIconOfTheSender() {
+        const glyph = over => findChild(listed(over), "notificationIcon").glyph;
+        compare(glyph({
+            "appIcon": "drive-harddisk"
+        }), "disk");
+        compare(glyph({
+            "appIcon": ""
+        }), "bell");
+        compare(glyph({
+            "appIcon": "",
+            "urgency": 2
+        }), "warning");
+    }
+
     // The icon of a sender has the tone of the app, and a critical one is red.
     function test_theIconHasTheToneOfTheSender() {
         verify(!Qt.colorEqual(Design.Theme.purple, Design.Theme.accent));

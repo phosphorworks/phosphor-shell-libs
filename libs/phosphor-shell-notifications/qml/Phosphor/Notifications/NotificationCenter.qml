@@ -156,15 +156,34 @@ FocusScope {
             // The list follows the keyboard. It stays under a press of the pointer,
             // or the button that the user presses would move away.
             readonly property Item focused: Window.activeFocusItem
-            onFocusedChanged: Qt.callLater(_reveal)
-            // The field for a reply gets the focus before its card is higher.
-            onContentHeightChanged: if (focused && focused.cursorPosition !== undefined)
-                Qt.callLater(_reveal)
+            property bool _focusMoved: false
+            onFocusedChanged: {
+                _focusMoved = true;
+                Window.window?.update();
+            }
+            // The field for a reply gets the focus before its card is higher. This
+            // signal comes when the items of the frame have their places.
+            Connections {
+                target: inbox.Window.window
+                enabled: inbox._focusMoved
+                function onAfterAnimating(): void {
+                    inbox._focusMoved = false;
+                    const item = inbox.focused;
+                    if (item && (item.visualFocus === true || item.focusReason === Qt.TabFocusReason || item.focusReason === Qt.BacktabFocusReason))
+                        inbox._reveal();
+                }
+            }
+            // The user sees the text that they write, also when new cards moved the field.
+            Connections {
+                target: inbox.focused
+                ignoreUnknownSignals: true
+                function onTextEdited(): void {
+                    inbox._reveal();
+                }
+            }
             function _reveal(): void {
                 const item = focused;
-                if (!item || !(item.visualFocus === true || item.focusReason === Qt.TabFocusReason || item.focusReason === Qt.BacktabFocusReason))
-                    return;
-                let parent = item.parent;
+                let parent = item ? item.parent : null;
                 while (parent && parent !== contentItem)
                     parent = parent.parent;
                 if (!parent)

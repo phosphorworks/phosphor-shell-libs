@@ -422,6 +422,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-notifications, phosphor-shell-bar: each icon in the tile of a notification is as large as in the design.
+  Before, some drawings and the icons of the icon theme were larger. `NotificationIcon` of phosphor-shell-widgets draws
+  them in the notification center and in the popup.
 - phosphor-shell-notifications: the text of a closed card always ends with "…" when it is longer than the card. Before,
   it could stop after a word or a line break with no sign.
 - phosphor-shell-dashboard: `StageOverview` keeps the selected window when another window opens or closes before it.

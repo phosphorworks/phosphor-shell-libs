@@ -175,14 +175,11 @@ FocusScope {
                 Layout.alignment: Qt.AlignTop
                 radius: Design.Metrics.radiusControl
                 color: Design.Theme.tint(root.appColor, 0.18)
-                ShellIcon {
+                NotificationIcon {
                     anchors.centerIn: parent
                     objectName: "notificationIcon"
-                    width: Design.Metrics.iconSize
-                    height: width
-                    source: root.notification.appIcon || (root.critical ? "dialog-warning" : "notifications")
-                    isMask: !root.notification.appIcon
-                    fallback: "notifications"
+                    source: root.notification.appIcon ?? ""
+                    fallback: root.critical ? "warning" : "bell"
                     color: root.appColor
                 }
             }
@@ -350,11 +347,23 @@ FocusScope {
                     text: label.replace(/&/g, "&&")
                     font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
                     Accessible.name: label
+                    // A button with the focus of the keyboard can get a press of the pointer.
+                    property bool byKey: false
+                    // The platform sets the keys that press a button. The click comes after this signal.
+                    Keys.onReleased: event => {
+                        byKey = down;
+                        Qt.callLater(_forgetKey);
+                        event.accepted = false;
+                    }
+                    // The button is also down while the pointer holds it, and the click of the pointer comes later.
+                    function _forgetKey(): void {
+                        byKey = false;
+                    }
                     onClicked: {
                         if (modelData.key === "inline-reply") {
                             root.replying = !root.replying;
                             if (root.replying)
-                                replyInput.forceActiveFocus(visualFocus ? Qt.TabFocusReason : Qt.OtherFocusReason);
+                                replyInput.forceActiveFocus(byKey ? Qt.TabFocusReason : Qt.OtherFocusReason);
                         } else if (root.backend) {
                             root.backend.activate(root.notification.id, modelData.key, root.Window.window);
                         }
