@@ -228,6 +228,16 @@ StripParse parseVisibleStrip(const QString& stripJson)
     return parse;
 }
 
+namespace {
+/// The size of a tile across the strip, which a minimized tile does not have.
+/// 1 for a tile of a sender that gives no size, so that such tiles are equal.
+qreal tileCross(const QJsonObject& tile)
+{
+    using namespace StripModelKey;
+    return tile[Minimized].toBool(false) ? 0.0 : std::max(0.0, tile[CrossPx].toDouble(1.0));
+}
+} // namespace
+
 StripParse parseStripModel(const QString& modelJson)
 {
     using namespace StripModelKey;
@@ -243,7 +253,7 @@ StripParse parseStripModel(const QString& modelJson)
     const int activeColumn = model[ActiveColumn].toInt(-1);
     const bool vertical = model[Axis].toInt(0) == 1;
     parse.vertical = vertical;
-    if (extent <= 0 || viewport <= 0) {
+    if (viewport <= 0) {
         return parse;
     }
     parse.viewOffsetPx = viewOffset;
@@ -263,19 +273,36 @@ StripParse parseStripModel(const QString& modelJson)
             continue;
         }
         const int pos = column[StripPosPx].toInt(0);
-        const int len = column[ExtentPx].toInt(0);
-        if (len <= 0) {
-            continue;
-        }
+        // A column with only minimized windows has no extent, and no cell.
+        const int len = std::max(0, column[ExtentPx].toInt(0));
         // Strip axis relative to the viewport window: 0..1 is what is on
         // screen, so a column entirely before or after it is off-lens.
         const qreal start = qreal(pos - viewOffset) / viewport;
         const qreal length = qreal(len) / viewport;
         const int columnIndex = column[Index].toInt(-1);
         const int activeTile = column[QLatin1String("activeTile")].toInt(0);
-        const qreal stripT = std::clamp(qreal(pos) / extent, 0.0, 1.0);
-        const bool offscreen = start + length <= 0.0 || start >= 1.0;
+        const qreal stripT = extent > 0 ? std::clamp(qreal(pos) / extent, 0.0, 1.0) : 0.0;
+        const bool offscreen = len > 0 && (start + length <= 0.0 || start >= 1.0);
         const QRectF rawRect = vertical ? QRectF(0.0, start, 1.0, length) : QRectF(start, 0.0, length, 1.0);
+        const bool tabbed = column[StripModelKey::Display].toInt(0) == 1;
+        qreal crossTotal = 0.0;
+        for (const QJsonValue& tile : tiles) {
+            crossTotal += tileCross(tile.toObject());
+        }
+        // The active window, which is the tab on the screen. A minimized window
+        // is on no screen and has no focus, and the first other one is active
+        // then.
+        const auto isShown = [&tiles](int index) {
+            return index >= 0 && index < tiles.size() && !tiles.at(index).toObject()[Minimized].toBool(false);
+        };
+        int shownTab = activeTile;
+        if (!isShown(shownTab)) {
+            shownTab = 0;
+            while (shownTab < tiles.size() && !isShown(shownTab)) {
+                ++shownTab;
+            }
+        }
+        qreal crossStart = 0.0;
         int shown = 0;
         // Keep a separate, complete navigation model. The miniature still
         // depicts only the viewport, independent of how long the strip grows.
@@ -286,20 +313,30 @@ StripParse parseStripModel(const QString& modelJson)
                 ++shown;
             }
             const QString windowId = tile[WindowId].toString();
-            if (windowId.isEmpty()) {
+            if (windowId.isEmpty() || (len == 0 && !minimized)) {
                 continue;
             }
             Cell window = makeCell(windowId, rawRect);
+            if (!tabbed && !minimized && crossTotal > 0.0) {
+                const qreal share = tileCross(tile) / crossTotal;
+                window.rect =
+                    vertical ? QRectF(crossStart, start, share, length) : QRectF(start, crossStart, length, share);
+                crossStart += share;
+            }
+            window.hidden = tabbed && !minimized && tileIndex != shownTab;
             window.windowId = windowId;
             window.columnIndex = columnIndex;
             window.stripT = stripT;
             window.t = stripT;
             window.stack = tiles.size();
             window.occupied = true;
-            window.focused = columnIndex == activeColumn && tileIndex == activeTile;
+            window.focused = columnIndex == activeColumn && tileIndex == shownTab;
             window.offscreen = offscreen;
             window.minimized = minimized;
             parse.windows.append(std::move(window));
+        }
+        if (len == 0) {
+            continue;
         }
         if (start + length <= 0.0) {
             ++parse.overflowLeft;
@@ -323,7 +360,11 @@ StripParse parseStripModel(const QString& modelJson)
         cell.stack = std::max(1, shown);
         parse.cells.append(std::move(cell));
     }
-    // The lens is the viewport's window onto the strip's structure axis.
+    // The lens is the viewport's window onto the strip's structure axis. A strip
+    // with only minimized windows has no extent, and no lens.
+    if (extent <= 0) {
+        return parse;
+    }
     if (extent <= viewport) {
         parse.lens = QRectF(0.0, 0.0, 1.0, 1.0);
     } else {
@@ -564,6 +605,7 @@ QVariantList toVariantList(const QList<Cell>& cells)
     static const QString kFocused = QStringLiteral("focused");
     static const QString kLabel = QStringLiteral("label");
     static const QString kZoneNumber = QStringLiteral("zoneNumber");
+    static const QString kZoneIds = QStringLiteral("zoneIds");
     static const QString kStack = QStringLiteral("stack");
     static const QString kStripT = QStringLiteral("stripT");
     static const QString kColumnIndex = QStringLiteral("columnIndex");
@@ -574,6 +616,7 @@ QVariantList toVariantList(const QList<Cell>& cells)
     static const QString kUrgent = QStringLiteral("urgent");
     static const QString kOffscreen = QStringLiteral("offscreen");
     static const QString kMinimized = QStringLiteral("minimized");
+    static const QString kHidden = QStringLiteral("hidden");
 
     QVariantList list;
     list.reserve(cells.size());
@@ -589,6 +632,7 @@ QVariantList toVariantList(const QList<Cell>& cells)
         map.insert(kFocused, cell.focused);
         map.insert(kLabel, cell.label);
         map.insert(kZoneNumber, cell.zoneNumber);
+        map.insert(kZoneIds, cell.zoneIds);
         map.insert(kStack, cell.stack);
         map.insert(kStripT, cell.stripT);
         map.insert(kColumnIndex, cell.columnIndex);
@@ -599,6 +643,7 @@ QVariantList toVariantList(const QList<Cell>& cells)
         map.insert(kUrgent, cell.urgent);
         map.insert(kOffscreen, cell.offscreen);
         map.insert(kMinimized, cell.minimized);
+        map.insert(kHidden, cell.hidden);
         list.append(std::move(map));
     }
     return list;

@@ -383,7 +383,11 @@ ApplicationWindow {
                 "offscreen": false,
                 "minimized": false,
                 "colorIndex": 0,
-                "columnIndex": 0
+                "columnIndex": 0,
+                "x": 0.0,
+                "y": 0,
+                "w": 0.45,
+                "h": 1
             },
             {
                 "id": "tile-2",
@@ -397,7 +401,11 @@ ApplicationWindow {
                 "offscreen": false,
                 "minimized": false,
                 "colorIndex": 1,
-                "columnIndex": 1
+                "columnIndex": 1,
+                "x": 0.45,
+                "y": 0,
+                "w": 0.45,
+                "h": 1
             },
             {
                 "id": "tile-3",
@@ -411,7 +419,11 @@ ApplicationWindow {
                 "offscreen": false,
                 "minimized": false,
                 "colorIndex": 2,
-                "columnIndex": 2
+                "columnIndex": 2,
+                "x": 0.9,
+                "y": 0,
+                "w": 0.45,
+                "h": 1
             },
             {
                 "id": "tile-4",
@@ -425,7 +437,11 @@ ApplicationWindow {
                 "offscreen": true,
                 "minimized": false,
                 "colorIndex": 3,
-                "columnIndex": 3
+                "columnIndex": 3,
+                "x": 1.35,
+                "y": 0,
+                "w": 0.45,
+                "h": 1
             }
         ]
         readonly property var lens: mode === 2 ? ({

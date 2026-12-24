@@ -390,8 +390,12 @@ TestCase {
                 }
             ]
             property var windows: []
+            property string focused: ""
 
             signal windowFramesSettled
+            function focusWindow(id) {
+                focused = id;
+            }
         }
     }
     Component {
@@ -441,6 +445,7 @@ TestCase {
         });
         const facts = createTemporaryObject(floatingFactsComponent, testCase, {
             "live": live,
+            "screenName": "TEST-1",
             "mapFor": () => map,
             "entries": [
                 {
@@ -804,6 +809,8 @@ TestCase {
             property var lens: null
             property real aspect: 16 / 9
             property var menuModel: []
+            property var calls: []
+            property rect workArea
             property var windows: [0, 1, 2].map(i => ({
                         "id": "z" + i,
                         "windowId": "win-" + i,
@@ -821,53 +828,25 @@ TestCase {
             function refreshMenu() {
             }
             function setPlacementMode(mode) {
+                calls = calls.concat([["mode", mode]]);
             }
-            function applyMenuChoice(id) {
+            function applyMenuChoice(kind, id) {
+                calls = calls.concat([[kind, id]]);
             }
             function activateNavigationWindow(id) {
+                calls = calls.concat([["activate", id]]);
+            }
+            function moveNavigationWindowToDesktop(id, index) {
+                calls = calls.concat([["desktop", id, index]]);
             }
         }
     }
     Component {
         id: mapPaneComponent
-        MapPane {}
-    }
-    // The pane clips its content. The ring of a title row reaches out by the
-    // room of the ring, and shows whole in a wide and in a narrow pane.
-    function test_theMapPaneShowsTheWholeRingOfATitleRow() {
-        for (const width of [700, 480]) {
-            const map = createTemporaryObject(paneMapComponent, testCase);
-            const pane = createTemporaryObject(mapPaneComponent, testCase, {
-                "map": map,
-                "width": width,
-                "height": 640
-            });
-            waitForRendering(pane);
-            const view = findChild(pane, "map-pane-view");
-            const titles = findChild(pane, "windowTitles");
-            verify(view !== null && titles !== null);
-            keyClick(Qt.Key_Down);
-            tryVerify(() => titles.itemAtIndex(1) !== null && titles.itemAtIndex(1).cursor, 1000, "the cursor moves in a pane of " + width + " px");
-            const ring = findChild(titles.itemAtIndex(1), "card-focus-ring");
-            verify(ring.visible);
-            verify(FocusChecks.ringInside(ring, view), "the ring of a title row is inside the clip of a pane of " + width + " px");
+        MapPane {
+            onWindowsRequested: menuFocused = false
         }
     }
-
-    // The longest name of a placement shows whole, also in a wide font.
-    function test_thePlacementBoxShowsTheWholeName_data() {
-        return [
-            {
-                "tag": "the design font",
-                "family": ""
-            },
-            {
-                "tag": "a wide font",
-                "family": "JetBrains Mono"
-            }
-        ];
-    }
-
     // The shell sets the token from the font of the user (ThemeSync), which this test does not have.
     function selectFont(family) {
         Design.Metrics.uiFont = family;
@@ -875,206 +854,627 @@ TestCase {
     }
 
     property string familyBefore
+    property size windowBefore
 
     function init() {
         familyBefore = Tokens.font_family_ui;
+        windowBefore = Qt.size(testCase.Window.window.width, testCase.Window.window.height);
     }
 
     function cleanup() {
         Design.Metrics.uiFont = "";
+        Design.Metrics.density = "comfortable";
         Tokens.font_family_ui = familyBefore;
-    }
-
-    function test_thePlacementBoxShowsTheWholeName(data) {
-        selectFont(data.family);
-        const map = createTemporaryObject(paneMapComponent, testCase);
-        map.mode = 2;
-        const pane = createTemporaryObject(mapPaneComponent, testCase, {
-            "map": map,
-            "width": 700,
-            "height": 640
-        });
-        waitForRendering(pane);
-        const box = findChild(pane, "placementBox");
-        verify(box !== null);
-        compare(box.displayText, "Scrolling");
-        compare(box.contentItem.font.family, Design.Metrics.fontUi);
-        verify(!box.contentItem.truncated, "the name is not cut");
-        // The list has the width of the box, also while a shorter name is selected.
-        const width = box.width;
-        map.mode = 1;
-        compare(box.displayText, "Tiling");
-        compare(box.width, width, "the box keeps its width");
-        box.popup.open();
-        tryVerify(() => box.popup.opened);
-        const rows = box.popup.contentItem;
-        tryVerify(() => rows.itemAtIndex(2) !== null);
-        const row = rows.itemAtIndex(2);
-        compare(row.text, "Scrolling");
-        verify(row.contentItem.implicitWidth <= row.availableWidth, "the name in the list is not cut");
-        box.popup.close();
-    }
-
-    // The box that shows takes the width of a font that the user selects now.
-    function test_thePlacementBoxFollowsTheFont() {
-        selectFont("");
-        const map = createTemporaryObject(paneMapComponent, testCase);
-        map.mode = 2;
-        const pane = createTemporaryObject(mapPaneComponent, testCase, {
-            "map": map,
-            "width": 700,
-            "height": 640
-        });
-        waitForRendering(pane);
-        const box = findChild(pane, "placementBox");
-        verify(box !== null);
-        const width = box.width;
-        selectFont("JetBrains Mono");
-        tryVerify(() => box.width > width);
-        verify(!box.contentItem.truncated, "the name is not cut");
-        selectFont("");
-        tryCompare(box, "width", width);
+        testCase.Window.window.width = windowBefore.width;
+        testCase.Window.window.height = windowBefore.height;
     }
 
     Component {
         id: paneWorkspacesComponent
         QtObject {
-            property var model: [0, 1, 2].map(i => ({
-                        "name": "Desk " + i,
-                        "workspaceId": "desk-" + i,
-                        "isActive": i === 0
+            property int count: 3
+            property int active: 0
+            property var names: ["Code", "", ""]
+            property var urgent: []
+            property var model: entries.map((entry, i) => ({
+                        "name": entry.name || String(i + 1),
+                        "workspaceId": entry.id,
+                        "isActive": entry.active
                     }))
-            property string activeName: "Desk 0"
+            property var entries: Array.from({
+                "length": count
+            }, (unused, i) => ({
+                        "id": "desk-" + i,
+                        "name": names[i] ?? "",
+                        "active": i === active,
+                        "urgent": urgent.includes(i)
+                    }))
+            property string switchedTo: ""
             function switchTo(id) {
+                switchedTo = id;
             }
         }
     }
-    // The menu rows and the desktop choices of the pane are in lists that
-    // clip. Each list reaches one ring room past its rows, so the ring of a
-    // row shows whole. The rows keep the places of the content.
-    function test_theListsOfTheMapPaneShowTheWholeRingOfARow() {
+    function paneOf(map, workspaces, properties) {
+        const pane = createTemporaryObject(mapPaneComponent, testCase, Object.assign({
+            "map": map,
+            "workspaces": workspaces,
+            "mapFor": () => map,
+            "width": 640
+        }, properties ?? {}));
+        pane.height = Qt.binding(() => pane.implicitHeight);
+        // A pointer handler takes no event outside of its window, but a button does.
+        const window = testCase.Window.window;
+        window.width = Math.max(window.width, 700);
+        window.height = Math.max(window.height, 700);
+        waitForRendering(pane);
+        return pane;
+    }
+    function rightOf(item, pane) {
+        return item.mapToItem(pane, item.width, 0).x;
+    }
+
+    // The name of the workspace gives way to the controls, also in a wide font and in compact density.
+    function test_theHeaderOfTheMapPaneFits_data() {
+        return [
+            {
+                "tag": "the design font",
+                "family": "",
+                "density": "comfortable",
+                "width": 640
+            },
+            {
+                "tag": "a wide font",
+                "family": "JetBrains Mono",
+                "density": "comfortable",
+                "width": 640
+            },
+            {
+                "tag": "compact",
+                "family": "",
+                "density": "compact",
+                "width": 640
+            },
+            {
+                "tag": "a narrow pane",
+                "family": "JetBrains Mono",
+                "density": "comfortable",
+                "width": 360
+            }
+        ];
+    }
+    function test_theHeaderOfTheMapPaneFits(data) {
+        selectFont(data.family);
+        Design.Metrics.density = data.density;
+        const map = createTemporaryObject(paneMapComponent, testCase);
+        const workspaces = createTemporaryObject(paneWorkspacesComponent, testCase, {
+            "names": ["A workspace with a name that is much too long for the header of a panel"]
+        });
+        const pane = paneOf(map, workspaces, {
+            "width": data.width
+        });
+        const header = findChild(pane, "map-pane-header");
+        compare(header.text, workspaces.names[0]);
+        const label = FocusChecks.itemsUnder(header, node => node.text === header.text && node.elide !== undefined)[0];
+        const placement = findChild(pane, "map-pane-placement");
+        const overview = findChild(pane, "map-pane-overview");
+        const close = findChild(pane, "map-pane-close");
+        verify(label.width > 40, "the name has " + label.width + " px");
+        verify(rightOf(label, pane) <= overview.mapToItem(pane, 0, 0).x);
+        verify(rightOf(close, pane) <= pane.width - Design.Metrics.pad + 0.5);
+        verify(placement.mapToItem(pane, 0, 0).x >= Design.Metrics.pad - 0.5);
+        verify(rightOf(placement, pane) <= pane.width - Design.Metrics.pad + 0.5);
+        if (data.width === 640)
+            verify(rightOf(placement, pane) <= overview.mapToItem(pane, 0, 0).x);
+        const navigator = findChild(pane, "map-pane-navigator");
+        verify(rightOf(navigator, pane) <= pane.width - Design.Metrics.pad + 0.5);
+        workspaces.names = [""];
+        compare(header.text, "Windows");
+    }
+
+    function test_theMapPaneChoosesThePlacement() {
+        const map = createTemporaryObject(paneMapComponent, testCase);
+        const pane = paneOf(map, createTemporaryObject(paneWorkspacesComponent, testCase));
+        const placement = findChild(pane, "map-pane-placement");
+        compare(placement.value, 0);
+        compare(placement.Accessible.name, "Placement");
+        compare(placement.Accessible.description, "Snapping");
+        placement.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Right);
+        compare(map.calls, [["mode", 1]]);
+        compare(placement.value, 0, "the service did not take the mode yet");
+        map.mode = 1;
+        compare(placement.value, 1);
+        map.mode = -1;
+        compare(placement.value, -1);
+        compare(placement.Accessible.description, "Placement off");
+    }
+
+    // The menu shows the layouts, a line and the actions of the mode.
+    function test_theMenuOfTheMapPane() {
         const map = createTemporaryObject(paneMapComponent, testCase, {
             "menuModel": [
                 {
-                    "kind": "mode",
-                    "id": "snapping",
-                    "name": "Snapping"
+                    "kind": "layout",
+                    "id": "grid",
+                    "name": "Grid",
+                    "current": true
                 },
                 {
-                    "kind": "mode",
-                    "id": "tiling",
-                    "name": "Tiling"
+                    "kind": "layout",
+                    "id": "columns",
+                    "name": "Columns"
+                },
+                {
+                    "kind": "verb",
+                    "id": "snapAll"
                 }
             ]
         });
-        const workspaces = createTemporaryObject(paneWorkspacesComponent, testCase);
-        const pane = createTemporaryObject(mapPaneComponent, testCase, {
-            "map": map,
-            "workspaces": workspaces,
-            "width": 480,
-            "height": 640
+        const pane = paneOf(map, createTemporaryObject(paneWorkspacesComponent, testCase), {
+            "menuFocused": true
         });
-        waitForRendering(pane);
-        const view = findChild(pane, "map-pane-view");
-        const room = Design.Metrics.focusOffset;
-        const desktops = findChild(pane, "map-pane-desktops");
-        tryVerify(() => desktops.itemAtIndex(2) !== null);
-        const choiceAt = i => findChild(desktops.itemAtIndex(i), "desktop-choice");
-        for (const i of [0, 2]) {
-            const choice = choiceAt(i);
-            choice.forceActiveFocus(Qt.TabFocusReason);
-            const ring = findChild(choice, "desktop-choice-focus-ring");
-            verify(ring !== null && ring.visible, "a desktop choice shows keyboard focus");
-            verify(FocusChecks.ringInside(ring, desktops), "the ring of desktop choice " + i + " is inside the clip");
-        }
-        fuzzyCompare(choiceAt(0).mapToItem(view, 0, 0).x, room, 0.5);
-        const last = choiceAt(2);
-        fuzzyCompare(last.mapToItem(view, 0, 0).x + last.width, view.width - room, 0.5);
-        pane.menuFocused = true;
         const menu = findChild(pane, "map-pane-menu");
-        tryVerify(() => menu.visible && menu.itemAtIndex(1) !== null);
-        waitForRendering(pane);
-        const rowAt = i => findChild(menu.itemAtIndex(i), "map-pane-menu-choice");
-        for (const i of [0, 1]) {
-            // The button of the row takes the focus.
-            const button = rowAt(i).children[0];
+        const navigator = findChild(pane, "map-pane-navigator");
+        const rows = () => FocusChecks.itemsUnder(menu, node => node.objectName === "map-pane-menu-choice");
+        verify(menu.visible && !navigator.visible);
+        compare(findChild(pane, "map-pane-header").text, "Layout");
+        compare(rows().map(row => row.text), ["Grid", "Columns", "Snap all windows"]);
+        compare(rows().map(row => row.selected), [true, false, false]);
+        const last = rows()[2];
+        verify(last.mapToItem(menu, 0, 0).y > rows()[1].mapToItem(menu, 0, 0).y + rows()[1].height + Design.Metrics.space8, "a line before the actions");
+        const view = findChild(pane, "map-pane-view");
+        for (const row of rows()) {
+            const button = row.children[0];
             button.forceActiveFocus(Qt.TabFocusReason);
             const ring = FocusChecks.itemsUnder(button, node => node.target === button && node.border !== undefined)[0];
-            verify(ring.visible);
-            verify(FocusChecks.ringInside(ring, menu), "the ring of menu row " + i + " is inside the clip");
+            verify(ring.visible && FocusChecks.ringInside(ring, view), "the ring of " + row.text + " shows whole");
         }
-        const first = rowAt(0).mapToItem(view, 0, 0);
-        fuzzyCompare(first.x, room, 0.5);
-        fuzzyCompare(rowAt(0).width, view.width - 2 * room, 0.5);
-    }
-    // The clips of the pane and of its menu reach one ring room past the
-    // content. Their scroll bars keep their places at the edge of the
-    // content.
-    function test_theScrollBarsOfTheMapPaneKeepTheirPlaces() {
-        const map = createTemporaryObject(paneMapComponent, testCase, {
-            "menuModel": [
-                {
-                    "kind": "mode",
-                    "id": "snapping",
-                    "name": "Snapping"
-                }
-            ]
-        });
-        const workspaces = createTemporaryObject(paneWorkspacesComponent, testCase);
-        const pane = createTemporaryObject(mapPaneComponent, testCase, {
-            "map": map,
-            "workspaces": workspaces,
-            "width": 480,
-            "height": 640
-        });
-        waitForRendering(pane);
-        const room = Design.Metrics.focusOffset;
-        const view = findChild(pane, "map-pane-view");
-        const viewBar = view.ScrollBar.vertical;
-        const v = viewBar.mapToItem(view, 0, 0);
-        fuzzyCompare(v.x + viewBar.width, view.width - room, 0.5);
-        fuzzyCompare(v.y, 0, 0.5);
-        fuzzyCompare(viewBar.height, view.height, 0.5);
+        mouseClick(rows()[1]);
+        compare(map.calls, [["layout", "columns"]]);
+        verify(!menu.visible && navigator.visible);
+        tryVerify(() => navigator.activeFocus);
+        // The back button, and a mode with no layouts.
         pane.menuFocused = true;
-        const menu = findChild(pane, "map-pane-menu");
-        tryVerify(() => menu.visible);
-        waitForRendering(pane);
-        const menuBar = menu.ScrollBar.vertical;
-        const m = menuBar.mapToItem(menu, 0, 0);
-        fuzzyCompare(m.x + menuBar.width, menu.width - room, 0.5);
-        fuzzyCompare(m.y, room, 0.5);
-        fuzzyCompare(menuBar.height, menu.height - 2 * room, 0.5);
-        verify(menuBar.visible);
-        pane.menuFocused = false;
-        verify(!menuBar.visible, "the bar of the menu goes with the menu");
+        tryVerify(() => testCase.Window.activeFocusItem?.Accessible.name === "Back", 1000, "a screen reader has a name to say");
+        findChild(pane, "map-pane-header").back();
+        verify(navigator.visible);
+        map.menuModel = [];
+        pane.menuFocused = true;
+        const empty = FocusChecks.itemsUnder(menu, node => node.text === "No layouts" && node.iconName !== undefined)[0];
+        verify(empty.visible);
+        // The actions stay when a mode has no layouts, and a strip has none.
+        map.menuModel = [
+            {
+                "kind": "verb",
+                "id": "snapAll"
+            }
+        ];
+        verify(empty.visible);
+        compare(rows().map(row => row.text), ["Snap all windows"]);
+        map.mode = 2;
+        verify(!empty.visible);
     }
-    // Tab leaves the navigator and comes back to it, and then its cursor
-    // shows the ring: the window list is one Tab stop, not zero.
+    // A long list of layouts scrolls, and the actions stay in view.
+    function test_aLongListOfLayoutsScrolls() {
+        const layouts = Array.from({
+            "length": 12
+        }, (unused, i) => ({
+                    "kind": "layout",
+                    "id": "layout-" + i,
+                    "name": "Layout " + i
+                }));
+        const map = createTemporaryObject(paneMapComponent, testCase, {
+            "menuModel": layouts.concat([
+                {
+                    "kind": "verb",
+                    "id": "snapAll"
+                }
+            ])
+        });
+        const pane = paneOf(map, createTemporaryObject(paneWorkspacesComponent, testCase), {
+            "menuFocused": true
+        });
+        const list = findChild(pane, "map-pane-layouts");
+        const rows = FocusChecks.itemsUnder(list, node => node.objectName === "map-pane-menu-choice");
+        compare(rows.length, 12);
+        verify(list.interactive);
+        compare(list.height, 8 * Design.Metrics.listRowHeight + 2 * list.room);
+        const shows = row => {
+            const ring = FocusChecks.itemsUnder(row, node => node.target === row.children[0] && node.border !== undefined)[0];
+            return ring.visible && FocusChecks.ringInside(ring, list) && FocusChecks.ringInside(ring, pane);
+        };
+        for (const height of [pane.height, 260]) {
+            pane.height = height;
+            waitForRendering(pane);
+            for (const i of [11, 0]) {
+                rows[i].children[0].forceActiveFocus(Qt.TabFocusReason);
+                tryVerify(() => shows(rows[i]), 1000, "row " + i + " shows at the height " + height);
+            }
+        }
+        map.menuModel = layouts.slice(0, 8);
+        tryCompare(list, "interactive", false, 1000, "8 layouts fit");
+    }
+
+    // Each workspace shows its windows and its name, or its number.
+    function test_theWorkspacesOfTheMapPane() {
+        const map = createTemporaryObject(paneMapComponent, testCase);
+        const other = createTemporaryObject(paneMapComponent, testCase);
+        other.windows = other.windows.slice(0, 1);
+        const workspaces = createTemporaryObject(paneWorkspacesComponent, testCase);
+        const pane = paneOf(map, workspaces, {
+            "mapFor": index => index === 1 ? other : null
+        });
+        const list = findChild(pane, "map-pane-desktops");
+        tryVerify(() => list.itemAtIndex(2) !== null);
+        const choice = i => findChild(list.itemAtIndex(i), "desktop-choice");
+        compare(choice(0).Accessible.name, "Code, 3 window(s)");
+        compare(choice(1).Accessible.name, "Workspace 2, 1 window(s)");
+        compare(choice(2).Accessible.name, "Workspace 3, 0 window(s)");
+        verify(choice(0).Accessible.selected && !choice(1).Accessible.selected);
+        // Another workspace tells that it needs the user. The current one shows its window.
+        workspaces.urgent = [0, 1];
+        tryVerify(() => choice(1)?.urgent === true);
+        compare([0, 1, 2].map(i => choice(i).urgent), [false, true, false]);
+        compare(choice(1).Accessible.description, "Needs attention, goes to this workspace");
+        compare([0, 1, 2].map(i => findChild(choice(i), "desktop-urgent").visible), [false, true, false]);
+        workspaces.urgent = [];
+        tryVerify(() => choice(1)?.urgent === false);
+        const picture = i => findChild(choice(i), "desktop-picture").windows;
+        compare([0, 1, 2].map(i => picture(i).length), [3, 1, 0]);
+        compare(picture(0).map(window => window.focused), [true, false, false]);
+        verify(picture(1).every(window => !window.focused));
+        const navigator = findChild(pane, "map-pane-navigator");
+        navigator.select(2);
+        compare(picture(0).map(window => window.focused), [false, false, true]);
+        for (const i of [0, 2]) {
+            choice(i).forceActiveFocus(Qt.TabFocusReason);
+            const ring = findChild(choice(i), "desktop-choice-focus-ring");
+            verify(ring.visible && FocusChecks.ringInside(ring, list), "the ring of workspace " + i + " shows whole");
+        }
+        fuzzyCompare(choice(0).mapToItem(pane, 0, 0).x, Design.Metrics.pad, 0.5);
+        fuzzyCompare(rightOf(choice(2), pane), pane.width - Design.Metrics.pad, 0.5);
+        mouseClick(choice(1));
+        compare(workspaces.switchedTo, "desk-1");
+    }
+    function test_manyWorkspacesOfTheMapPaneScroll() {
+        const map = createTemporaryObject(paneMapComponent, testCase);
+        const workspaces = createTemporaryObject(paneWorkspacesComponent, testCase, {
+            "count": 14,
+            "active": 9
+        });
+        const pane = paneOf(map, workspaces);
+        const list = findChild(pane, "map-pane-desktops");
+        const inside = i => {
+            const cell = list.itemAtIndex(i);
+            if (!cell)
+                return false;
+            const x = cell.mapToItem(list, 0, 0).x;
+            return x >= -0.5 && x + cell.width <= list.width + 0.5;
+        };
+        tryVerify(() => inside(9), 1000, "the current workspace shows");
+        verify(list.itemAtIndex(9).width >= 96);
+        const before = list.contentX;
+        const at = list.mapToItem(pane, 100, 40);
+        mouseWheel(pane, at.x, at.y, 0, 120);
+        tryVerify(() => list.contentX < before);
+        for (let i = 0; i < 40; ++i)
+            mouseWheel(pane, at.x, at.y, 0, 120);
+        tryVerify(() => inside(0));
+        const first = findChild(list.itemAtIndex(0), "desktop-choice");
+        fuzzyCompare(first.mapToItem(pane, 0, 0).x, Design.Metrics.pad, 0.5);
+    }
+    // The list keeps its items when another workspace becomes the current one.
+    function test_theCurrentWorkspaceComesIntoView() {
+        const rows = createTemporaryQmlObject("import QtQml.Models; ListModel {}", testCase);
+        const workspaces = createTemporaryObject(paneWorkspacesComponent, testCase, {
+            "count": 14
+        });
+        workspaces.entries.forEach((entry, i) => rows.append({
+                "name": entry.name || String(i + 1),
+                "workspaceId": entry.id,
+                "isActive": entry.active
+            }));
+        workspaces.model = rows;
+        const pane = paneOf(createTemporaryObject(paneMapComponent, testCase), workspaces);
+        const list = findChild(pane, "map-pane-desktops");
+        const inside = i => {
+            const cell = list.itemAtIndex(i);
+            const x = cell ? cell.mapToItem(list, 0, 0).x : -1;
+            return cell !== null && x >= -0.5 && x + cell.width <= list.width + 0.5;
+        };
+        tryVerify(() => inside(0));
+        workspaces.active = 12;
+        rows.setProperty(0, "isActive", false);
+        rows.setProperty(12, "isActive", true);
+        tryVerify(() => inside(12), 1000, "the current workspace shows");
+        // A drop on a list that is not at its start goes to the workspace below the pointer.
+        const map = pane.map;
+        const tile = FocusChecks.itemsUnder(pane, node => node.objectName === "window-map-tile")[1];
+        const from = tile.mapToItem(pane, 30, 30);
+        const target = findChild(list.itemAtIndex(11), "desktop-choice");
+        const to = target.mapToItem(pane, target.width / 2, target.height / 2);
+        mousePress(pane, from.x, from.y);
+        mouseMove(pane, from.x, from.y + 30, -1, Qt.LeftButton);
+        mouseMove(pane, to.x, to.y, -1, Qt.LeftButton);
+        mouseRelease(pane, to.x, to.y);
+        compare(map.calls, [["desktop", "win-1", 11]]);
+        // The keyboard brings a workspace into view.
+        findChild(list.itemAtIndex(8), "desktop-choice")?.forceActiveFocus(Qt.TabFocusReason);
+        tryVerify(() => inside(8));
+    }
+
+    // A drag from the picture to a workspace moves the window there.
+    function test_aDragMovesAWindowToAWorkspaceOfTheMapPane() {
+        const map = createTemporaryObject(paneMapComponent, testCase);
+        const pane = paneOf(map, createTemporaryObject(paneWorkspacesComponent, testCase));
+        const tile = FocusChecks.itemsUnder(pane, node => node.objectName === "window-map-tile")[1];
+        const list = findChild(pane, "map-pane-desktops");
+        const choice = i => findChild(list.itemAtIndex(i), "desktop-choice");
+        const mark = i => findChild(choice(i), "desktop-drop").visible;
+        const from = tile.mapToItem(pane, 30, 30);
+        const at = i => choice(i).mapToItem(pane, choice(i).width / 2, choice(i).height / 2);
+        mousePress(pane, from.x, from.y);
+        mouseMove(pane, from.x, from.y + 30, -1, Qt.LeftButton);
+        verify(![0, 1, 2].some(mark));
+        mouseMove(pane, at(0).x, at(0).y, -1, Qt.LeftButton);
+        verify(![0, 1, 2].some(mark), "the window is on this workspace now");
+        mouseMove(pane, at(2).x, at(2).y, -1, Qt.LeftButton);
+        compare([0, 1, 2].map(mark), [false, false, true]);
+        // The pointer is on the target, and its color is only the one of a target.
+        tryVerify(() => choice(2).hovered);
+        wait(300);
+        verify(Qt.colorEqual(choice(2).background.color, Design.Theme.card), choice(2).background.color);
+        const card = findChild(choice(2), "desktop-drag-card");
+        verify(card.visible && !findChild(pane, "window-map-drag-card").visible);
+        compare(card.text, "Document 1");
+        verify(card.width <= card.parent.width);
+        mouseRelease(pane, at(2).x, at(2).y);
+        compare(map.calls, [["desktop", "win-1", 2]]);
+        verify(![0, 1, 2].some(mark));
+        compare(pane.workspaces.switchedTo, "");
+    }
+
+    // The icon of an app can have a different name than the app. The list of the apps tells it.
+    Component {
+        id: appsComponent
+        QtObject {
+            property var items: []
+            // A change in this object tells nobody, as in the real list.
+            readonly property var icons: ({
+                    "org.example.console": "utilities-terminal"
+                })
+            function appById(id) {
+                return icons[id] ? {
+                    "desktopIcon": icons[id]
+                } : {};
+            }
+        }
+    }
+    function test_theMapPaneTakesTheIconsOfTheApps() {
+        const map = createTemporaryObject(paneMapComponent, testCase);
+        map.windows = map.windows.map((window, i) => Object.assign({}, window, {
+                "appId": ["org.example.console", "other", "org.example.console"][i],
+                // The service gives the name of the desktop file as the name of the icon.
+                "iconName": ["", "", "org.example.console"][i]
+            }));
+        map.cells = map.windows;
+        const apps = createTemporaryObject(appsComponent, testCase);
+        const pane = paneOf(map, createTemporaryObject(paneWorkspacesComponent, testCase), {
+            "appsModel": apps
+        });
+        const tiles = FocusChecks.itemsUnder(pane, node => node.objectName === "window-map-tile");
+        compare(tiles[0].iconSource, "utilities-terminal");
+        compare(tiles[1].iconSource, "other");
+        compare(tiles[2].iconSource, "utilities-terminal");
+        // The list of the apps can come later than the window.
+        apps.icons["org.example.console"] = "system-file-manager";
+        compare(tiles[0].iconSource, "utilities-terminal");
+        apps.items = [1];
+        compare(tiles[0].iconSource, "system-file-manager");
+        // The name of the desktop file has its own capital letters, and the id of the app does not.
+        const iconOf = (appId, iconName) => findChild(pane, "map-pane-navigator").iconOf({
+                "appId": appId,
+                "iconName": iconName
+            });
+        compare(iconOf("org.example.console", "org.example.Console"), "system-file-manager");
+        compare(iconOf("org.example.console", "org.example.Console.desktop"), "system-file-manager");
+        // An app that is not in the list, and a real name of an icon.
+        compare(iconOf("org.example.other", "org.example.Other"), "org.example.Other");
+        compare(iconOf("org.example.console", "console-with-tabs"), "console-with-tabs");
+    }
+
+    // In a panel that scrolls, a drag from the list moves the window and not the panel.
+    function test_aDragFromTheListInALowMapPane() {
+        const map = createTemporaryObject(paneMapComponent, testCase);
+        const pane = paneOf(map, createTemporaryObject(paneWorkspacesComponent, testCase));
+        pane.height = 240;
+        waitForRendering(pane);
+        const view = findChild(pane, "map-pane-view");
+        verify(view.interactive);
+        const navigator = findChild(pane, "map-pane-navigator");
+        const row = findChild(pane, "windowTitles").itemAtIndex(2);
+        const from = row.mapToItem(pane, 40, 10);
+        mousePress(pane, from.x, from.y);
+        for (let i = 1; i < 8; ++i)
+            mouseMove(pane, from.x, from.y - 10 * i, -1, Qt.LeftButton);
+        compare(navigator.draggedId, "win-2");
+        compare(view.contentY, 0);
+        mouseRelease(pane, from.x, from.y - 70);
+        compare(navigator.draggedId, "");
+    }
+
+    // A workspace that the panel cuts away takes no window.
+    function test_aDropBelowALowMapPane() {
+        const map = createTemporaryObject(paneMapComponent, testCase);
+        const pane = paneOf(map, createTemporaryObject(paneWorkspacesComponent, testCase));
+        const desktops = findChild(pane, "map-pane-desktops");
+        const tile = FocusChecks.itemsUnder(pane, node => node.objectName === "window-map-tile")[1];
+        pane.height = 240;
+        waitForRendering(pane);
+        const from = tile.mapToItem(pane, 30, 30);
+        const choice = findChild(desktops.itemAtIndex(2), "desktop-choice");
+        const to = choice.mapToItem(pane, choice.width / 2, choice.height / 2);
+        verify(to.y > pane.height);
+        mousePress(pane, from.x, from.y);
+        mouseMove(pane, from.x, from.y + 30, -1, Qt.LeftButton);
+        mouseMove(pane, to.x, to.y, -1, Qt.LeftButton);
+        compare(findChild(pane, "map-pane-navigator").draggedId, "win-1");
+        mouseRelease(pane, to.x, to.y);
+        compare(map.calls, []);
+    }
+
+    // A zone that the panel cuts away takes no window. The panel stays where it is when a drag takes the
+    // focus, and the target follows when the user scrolls the panel below the pointer.
+    function test_aDragInALowMapPaneFollowsThePicture() {
+        const map = createTemporaryObject(paneMapComponent, testCase);
+        const pane = paneOf(map, createTemporaryObject(paneWorkspacesComponent, testCase));
+        const navigator = findChild(pane, "map-pane-navigator");
+        const view = findChild(pane, "map-pane-view");
+        const tiles = FocusChecks.itemsUnder(pane, node => node.objectName === "window-map-tile");
+        pane.height = 200;
+        waitForRendering(pane);
+        findChild(findChild(pane, "map-pane-desktops").itemAtIndex(0), "desktop-choice").forceActiveFocus(Qt.TabFocusReason);
+        const most = view.contentHeight - view.height;
+        view.contentY = Math.min(most, 80);
+        const at = view.contentY;
+        verify(at > 40);
+        const from = tiles[1].mapToItem(pane, 30, tiles[1].height - 20);
+        const to = tiles[0].mapToItem(pane, 30, tiles[0].height - 20);
+        verify(to.y > 0 && to.y < pane.height);
+        mousePress(pane, from.x, from.y);
+        mouseMove(pane, from.x, from.y - 20, -1, Qt.LeftButton);
+        mouseMove(pane, to.x, to.y, -1, Qt.LeftButton);
+        verify(navigator.activeFocus);
+        compare(view.contentY, at, "the panel stays");
+        verify(tiles[0].dropTarget);
+        // The tile goes up, out of the pointer.
+        view.contentY = most;
+        const now = tiles[0].mapToItem(pane, 0, 0);
+        compare(tiles[0].dropTarget, to.y >= now.y && to.y < now.y + tiles[0].height);
+        const point = navigator.mapFromItem(pane, to.x, to.y);
+        fuzzyCompare(navigator.dragPoint.y, point.y, 1);
+        view.contentY = 0;
+        // Below the panel, where the picture still is.
+        const cut = tiles[0].mapToItem(pane, 30, tiles[0].height - 4);
+        verify(cut.y > pane.height);
+        mouseMove(pane, cut.x, cut.y, -1, Qt.LeftButton);
+        verify(!tiles[0].dropTarget);
+        mouseRelease(pane, cut.x, cut.y);
+        compare(map.calls, []);
+    }
+
+    // Tab leaves the navigator and comes back to it, and then its cursor shows: the windows are one
+    // Tab stop. Each control has a name.
     function test_tabComesBackToTheNavigatorWithItsRing() {
         const map = createTemporaryObject(paneMapComponent, testCase);
-        const workspaces = createTemporaryObject(paneWorkspacesComponent, testCase);
-        const pane = createTemporaryObject(mapPaneComponent, testCase, {
-            "map": map,
-            "workspaces": workspaces,
-            "width": 700,
-            "height": 640
-        });
-        waitForRendering(pane);
+        const pane = paneOf(map, createTemporaryObject(paneWorkspacesComponent, testCase));
         const navigator = findChild(pane, "map-pane-navigator");
         tryVerify(() => navigator.activeFocus);
-        const titles = findChild(pane, "windowTitles");
-        tryVerify(() => titles.itemAtIndex(0) !== null);
-        verify(!findChild(titles.itemAtIndex(0), "card-focus-ring").visible, "no ring when the pane opens");
-        keyClick(Qt.Key_Tab);
-        verify(!navigator.activeFocus, "Tab leaves the navigator");
-        let steps = 0;
-        while (!navigator.activeFocus && steps < 30) {
+        const cursors = () => FocusChecks.itemsUnder(navigator, node => node.objectName === "window-map-tile-cursor" && node.visible).length;
+        compare(cursors(), 0, "no ring when the pane opens");
+        const names = [];
+        for (let i = 0; i < 30; ++i) {
             keyClick(Qt.Key_Tab);
-            ++steps;
+            if (navigator.activeFocus)
+                break;
+            const item = testCase.Window.activeFocusItem;
+            names.push(item.Accessible.name);
         }
         verify(navigator.activeFocus, "Tab comes back to the navigator");
-        const selected = titles.itemAtIndex(navigator.selectedIndex);
-        verify(findChild(selected, "card-focus-ring").visible, "the cursor shows its ring after Tab");
+        compare(names, ["Code, 3 window(s)", "Workspace 2, 3 window(s)", "Workspace 3, 3 window(s)", "Placement", "Open the overview", "Close"]);
+        compare(cursors(), 1, "the cursor shows its ring after Tab");
+    }
+    function test_theMapPaneClosesAndOpensTheOverview() {
+        const map = createTemporaryObject(paneMapComponent, testCase);
+        const pane = paneOf(map, createTemporaryObject(paneWorkspacesComponent, testCase));
+        const closed = [];
+        let overview = 0;
+        pane.closeRequested.connect(restoreFocus => closed.push(restoreFocus));
+        pane.overviewRequested.connect(() => ++overview);
+        keyClick(Qt.Key_Escape);
+        compare(closed, [true]);
+        mouseClick(findChild(pane, "map-pane-close"));
+        compare(closed, [true, true]);
+        // The click gave the button the focus.
+        findChild(pane, "map-pane-navigator").forceActiveFocus();
+        keyClick(Qt.Key_Right);
+        keyClick(Qt.Key_Return);
+        compare(map.calls, [["activate", "win-1"]]);
+        compare(closed, [true, true, false], "the window gets the focus");
+        mouseClick(findChild(pane, "map-pane-overview"));
+        compare(overview, 1);
+    }
+    // A low screen makes the pane shorter than its content, which then scrolls.
+    function test_aLowMapPaneScrolls() {
+        const map = createTemporaryObject(paneMapComponent, testCase);
+        const pane = paneOf(map, createTemporaryObject(paneWorkspacesComponent, testCase));
+        const view = findChild(pane, "map-pane-view");
+        verify(!view.interactive, "the pane has the height of its content");
+        pane.height = 240;
+        waitForRendering(pane);
+        verify(view.interactive);
+        const last = findChild(findChild(pane, "map-pane-desktops").itemAtIndex(2), "desktop-choice");
+        last.forceActiveFocus(Qt.TabFocusReason);
+        tryVerify(() => FocusChecks.ringInside(findChild(last, "desktop-choice-focus-ring"), pane), 1000, "the focus comes into view");
+    }
+    // With no placement, the windows come from the compositor, and it gives the focus.
+    function test_theMapPaneShowsTheWindowsWithNoPlacement() {
+        const map = createTemporaryObject(paneMapComponent, testCase, {
+            "mode": -1,
+            "windows": [],
+            "cells": [],
+            "workArea": Qt.rect(0, 0, 800, 400)
+        });
+        const window = (id, workspace, x) => ({
+                    "stableId": id,
+                    "title": "Window " + id,
+                    "appId": "org.example.app",
+                    "workspace": workspace,
+                    "frameX": testCase.Screen.virtualX + x,
+                    "frameY": testCase.Screen.virtualY + 100,
+                    "frameWidth": 400,
+                    "frameHeight": 200
+                });
+        const live = createTemporaryObject(floatingLiveComponent, testCase, {
+            "windows": [window("one", 1, 0), window("two", 1, 200), window("three", 2, 0), Object.assign(window("four", 2, 0), {
+                    "minimized": true
+                })]
+        });
+        const workspaces = createTemporaryObject(paneWorkspacesComponent, testCase);
+        const pane = paneOf(map, workspaces);
+        pane.facts.live = live;
+        const navigator = findChild(pane, "map-pane-navigator");
+        tryCompare(navigator.windows, "length", 2);
+        const tiles = FocusChecks.itemsUnder(navigator, node => node.objectName === "window-map-tile");
+        compare(tiles.map(tile => tile.label), ["Window one", "Window two"]);
+        // The focus moves no row, and the picture of the workspace has the focused window on top.
+        const names = () => navigator.windows.map(window => window.title);
+        live.windows = live.windows.map(window => Object.assign({}, window, {
+                "focused": window.stableId === "one"
+            }));
+        compare(names(), ["Window one", "Window two"]);
+        const desktop = findChild(findChild(pane, "map-pane-desktops").itemAtIndex(0), "desktop-picture");
+        compare(desktop.windows.map(window => window.x), [0.25, 0]);
+        verify(tiles[0].z > tiles[1].z);
+        compare(findChild(pane, "map-pane-placement").Accessible.description, "Placement off");
+        const list = findChild(pane, "map-pane-desktops");
+        compare([0, 1, 2].map(i => findChild(list.itemAtIndex(i), "desktop-picture").windows.length), [2, 1, 0]);
+        compare(pane.facts.minimizedWindows(1).map(window => window.windowId), ["four"]);
+        compare(pane.facts.screenName, pane.screenName);
+        // A minimized window of this workspace is in the list and not on the picture.
+        live.windows = live.windows.concat([Object.assign(window("five", 1, 0), {
+                "minimized": true
+            })]);
+        tryCompare(navigator.windows, "length", 3);
+        tryVerify(() => findChild(navigator, "windowTitles").itemAtIndex(2)?.place === "minimized");
+        compare(FocusChecks.itemsUnder(navigator, node => node.objectName === "window-map-tile").length, 2);
+        verify(findChild(list.itemAtIndex(1), "desktop-choice").Accessible.name.endsWith("2 window(s)"));
+        mouseClick(tiles[1], tiles[1].width - 5, 5);
+        compare(live.focused, "two");
+        compare(map.calls, []);
+        pane.destroy();
+        wait(0);
     }
 
     // A map in a picture of the bar leaves the drop area of the real bar alone.

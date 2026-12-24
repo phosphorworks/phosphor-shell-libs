@@ -553,6 +553,7 @@ void PlacementMapScreen::rebuildFromSource()
             }
             window.id = occupant.windowId;
             window.windowId = occupant.windowId;
+            window.zoneIds = occupant.zoneIds;
             window.occupied = true;
             window.focused = occupant.windowId == focused;
             m_resolvedWindows.append(window);

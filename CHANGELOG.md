@@ -12,6 +12,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell: a window of a scrolling map has its own part of its column, and the key `hidden` for a tab that is
+  behind another tab. A column with only minimized windows has them in `windows`.
+- phosphor-shell: `PlacementMapScreen::windows` has `zoneIds` for each window of a snapping map: all the zones that it
+  fills, also when another window is in front of it.
+- phosphor-shell-widgets: `AppIcon` shows the icon of an app in its own colors.
+- phosphor-shell-bar: the window map shows the windows that float, also while no placement is on. A drag moves a window
+  to a workspace, and a drag from the list of the names moves a window that is not on the picture.
+- phosphor-shell-bar: the window map marks an urgent window, also on its workspace and in the list. The list shows
+  which windows are minimized, and on which side of the screen the other hidden ones are. A drag has a card with the
+  name of the window, and the zones show their numbers. A frame shows the screen while the user moves the strip.
+- phosphor-shell-widgets: `WorkspaceNavigator` has `appsModel`, the list of the apps that tells the icon of each window.
+  `MapPane` of phosphor-shell-bar sets it to `AppRegistry`.
 - phosphor-service-icontheme: `IconThemeResolver::followsTextColor()` tells that an icon leaves its text color to the
   desktop.
 - phosphor-service-sni: `StatusNotifierItemModel` has the roles `iconIsMask`, `overlayIconIsMask` and
@@ -166,6 +178,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-shell-bar: `MapPane` has the new design of the window map: the screen in its real shape, the names of the
+  windows, and a small picture of each workspace. It is 640 px wide. Screen readers get the keys and the state of each
+  window, because the key hints are not on the screen. The owner sets `menuFocused`, and `windowsRequested` tells it
+  that the user goes back to the windows.
+- phosphor-shell-bar: a right click on the layout chip opens the page of the layouts again after the user went back to
+  the windows. Before, it did nothing until the map closed.
+- phosphor-shell-widgets: `WorkspaceNavigator` shows the strip of a scrolling workspace in the sizes of the screen. The
+  mouse moves a window, and the wheel, a finger and the buttons move the strip. It takes the windows that float in
+  `floating`, and the workspace below a drag in `dropDesktop`.
 - phosphor-shell-notifications: the spaces of a card are those of the design. A closed card has only the button that
   dismisses it. A press, Enter or Space opens it. Undo is in the middle of the bottom row.
 - phosphor-shell-widgets: `ThemeSync` gives the settings `uiFont` and `monoFont` to `Metrics` of `Phosphor.Design`, and
@@ -762,8 +783,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell: `WorkspaceListModel` and `Workspaces` add `m_canRemove`, `m_reloadGeneration`, and
   `m_canCreateWorkspace` data members, breaking ABI. Rebuild code that links `PhosphorShell`.
 - phosphor-shell: `PlacementMap`, `PlacementMapScreen`, `PlacementMapParser::Cell`, and
-  `PlacementMapParser::WindowMeta` add data members for `iconName` and `frameGeometry` metadata, availability
-  tracking, and publish gating, breaking ABI. Rebuild code that links `PhosphorShell`.
+  `PlacementMapParser::WindowMeta` add data members for `iconName` and `frameGeometry` metadata, `hidden`,
+  `zoneIds`, availability tracking, and publish gating, breaking ABI. Rebuild code that links `PhosphorShell`.
 - phosphor-shell-dashboard: `StageOverview` and `StageBackdrop` dim the full screen behind the schematic preview without
   window aperture cutouts while keeping the bar region clear.
 - phosphor-shell-bar: `CalendarPanel` removes duplicate clock, time-zone, and key-hint text from its drawer layout.

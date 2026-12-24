@@ -93,6 +93,66 @@ QtObject {
         return row;
     }
 
+    function _isHere(window: var): bool {
+        return !window.output || screenName === "" || window.output === screenName;
+    }
+
+    // The minimized windows of a workspace. The placement map tells them only for a strip.
+    function minimizedWindows(index: int): var {
+        return (rows[index]?.windows ?? []).filter(window => window.minimized === true && _isHere(window)).map(window => ({
+                    "windowId": String(window.stableId ?? ""),
+                    "title": String(window.title ?? ""),
+                    "appId": String(window.appId ?? ""),
+                    "urgent": window.urgent === true,
+                    "minimized": true
+                }));
+    }
+
+    // The windows that no cell of a workspace has, as parts of the work area. A
+    // tiling or a scrolling layout can have windows off the screen, so only its
+    // windows that are marked as floating count. While no cell has a window yet,
+    // all of them count. The order is the one of the workspace.
+    function floatingWindows(index: int, map: var, screen: rect): var {
+        const area = map?.workArea;
+        const width = area && area.width > 0 ? area.width : screen.width;
+        const height = area && area.height > 0 ? area.height : screen.height;
+        const left = screen.x + (area ? area.x : 0);
+        const top = screen.y + (area ? area.y : 0);
+        // A zone can have more windows than the one that its cell names. An entry with no size is a
+        // window in no zone.
+        const cells = Array.from(map?.cells ?? []);
+        const placed = (cells.length > 0 ? cells.concat(Array.from(map?.windows ?? []).filter(entry => entry.w > 0)) : []).map(entry => String(entry?.windowId ?? "")).filter(id => id !== "");
+        const isPlaced = id => placed.some(cell => cell === id || cell.endsWith("|" + id));
+        const mode = rows[index]?.kind || kindOf(map ? map.mode : -1);
+        const strict = placed.length > 0 && ["tiling", "scrolling", "custom"].includes(mode);
+        const out = [];
+        for (const window of rows[index]?.windows ?? []) {
+            if (window.minimized === true || !(window.frameWidth > 0) || !(window.frameHeight > 0) || !_isHere(window))
+                continue;
+            const id = String(window.stableId ?? "");
+            if (strict && window.floating !== true || isPlaced(id))
+                continue;
+            const x = Math.max(0, (window.frameX - left) / width);
+            const y = Math.max(0, (window.frameY - top) / height);
+            const w = Math.min(1, (window.frameX + window.frameWidth - left) / width) - x;
+            const h = Math.min(1, (window.frameY + window.frameHeight - top) / height) - y;
+            if (w > 0 && h > 0)
+                out.push({
+                    "windowId": id,
+                    "title": String(window.title ?? ""),
+                    "appId": String(window.appId ?? ""),
+                    "urgent": window.urgent === true,
+                    "x": x,
+                    "y": y,
+                    "w": w,
+                    "h": h,
+                    "focused": window.focused === true,
+                    "floating": true
+                });
+        }
+        return out;
+    }
+
     // A mode comes as the word of the compositor or as the number of the
     // placement map. The default mode has no layout, and its windows float.
     function kindOf(mode: var): string {

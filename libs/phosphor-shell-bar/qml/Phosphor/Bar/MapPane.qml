@@ -1,31 +1,67 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
+import QtQuick.Templates as T
 import Phosphor.Design as Design
-import Phosphor.Style as Style
-import Phosphor.Theme
 import Phosphor.Widgets
 
+// The window map: the windows of a workspace in their positions, and the workspaces below them.
+//
+// The layout chip of the bar opens this panel. A press on a window gives it the focus and closes the
+// panel. A drag moves a window to a zone or to a workspace. The other button of the chip opens the
+// page of the layouts and the actions. The owner sets the page with `menuFocused`, and sets it to false
+// after `windowsRequested`.
 FocusScope {
     id: root
+
     property var map: null
     property var workspaces: null
     property var mapFor: null
+    property string screenName: ""
     property bool menuFocused: false
+    property QtObject appsModel: typeof AppRegistry !== "undefined" ? AppRegistry : null
+    property WorkspaceFacts facts: WorkspaceFacts {
+        screenName: root.screenName
+        entries: root.workspaces?.entries ?? []
+        mapFor: index => root.mapFor ? root.mapFor(index) : null
+    }
+
+    readonly property bool _wide: width >= 480
+    readonly property var _row: facts.rows[facts.current] ?? null
+    readonly property var _menu: Array.from(map?.menuModel ?? [])
+    readonly property var _layouts: _menu.filter(entry => entry.kind !== "verb")
+    readonly property var _actions: _menu.filter(entry => entry.kind === "verb")
+
     signal closeRequested(bool restoreFocus)
+    // The user goes back to the windows from the page of the layouts.
+    signal windowsRequested
     signal overviewRequested
-    implicitWidth: 700
-    implicitHeight: layout.implicitHeight + (Appearance.padding + 1) * 2
+
+    implicitWidth: 640
+    implicitHeight: view.implicitHeight
     focus: true
+
     Component.onCompleted: {
         if (map)
             map.refreshMenu();
-        navigator.forceActiveFocus();
+        _focusPage();
     }
+    // Later, when the back button shows. An item that does not show takes no focus.
+    onMenuFocusedChanged: Qt.callLater(_focusPage)
     Keys.onEscapePressed: root.closeRequested(true)
-    function verbLabel(id) {
+
+    function _focusPage() {
+        // The first control of the header is the back button, which has a name for a screen reader.
+        if (menuFocused)
+            (header.nextItemInFocusChain(true) ?? header).forceActiveFocus();
+        else
+            navigator.forceActiveFocus();
+    }
+    function _floatingOf(index: int, map: var): var {
+        return facts.floatingWindows(index, map, Qt.rect(root.Screen.virtualX, root.Screen.virtualY, root.Screen.width, root.Screen.height));
+    }
+
+    function verbLabel(id: string): string {
         switch (id) {
         case "editLayout":
             return qsTr("Edit layout");
@@ -42,330 +78,350 @@ FocusScope {
         }
     }
 
-    function modeLabel(mode) {
-        switch (mode) {
-        case 0:
-            return qsTr("Snapping");
-        case 1:
-            return qsTr("Tiling");
-        case 2:
-            return qsTr("Scrolling");
-        default:
-            return qsTr("Placement off");
+    component Placement: Design.Segmented {
+        id: placement
+
+        readonly property var current: root.map ? root.map.mode : -1
+
+        objectName: "map-pane-placement"
+        label: qsTr("Placement")
+        options: [
+            {
+                "value": 0,
+                "text": qsTr("Snapping")
+            },
+            {
+                "value": 1,
+                "text": qsTr("Tiling")
+            },
+            {
+                "value": 2,
+                "text": qsTr("Scrolling")
+            }
+        ]
+        value: current
+        Accessible.description: options.find(option => option.value === current)?.text ?? qsTr("Placement off")
+        onPicked: next => {
+            // The press replaced the binding, and the placement service can refuse the change.
+            value = Qt.binding(() => placement.current);
+            root.map?.setPlacementMode(next);
         }
     }
 
-    Flickable {
-        id: view
-        objectName: "map-pane-view"
-        anchors.fill: parent
-        anchors.margins: Appearance.padding + 1
-        // The clip reaches out by the room of a focus ring on each side, and
-        // the content keeps its place: a ring at a side edge shows whole.
-        anchors.leftMargin: Appearance.padding + 1 - Design.Metrics.focusOffset
-        anchors.rightMargin: Appearance.padding + 1 - Design.Metrics.focusOffset
-        anchors.bottomMargin: Appearance.padding - 2
-        contentWidth: width
-        contentHeight: layout.implicitHeight + 3
-        interactive: contentHeight > height
-        boundsBehavior: Flickable.StopAtBounds
-        clip: true
-        // Outside the Flickable, which would put the bar at the edge of the
-        // clip. The bar stays at the edge of the content.
-        ScrollBar.vertical: ScrollBar {
-            objectName: "map-pane-scroll-bar"
-            parent: view.parent
-            anchors.top: view.top
-            anchors.bottom: view.bottom
-            anchors.right: view.right
-            anchors.rightMargin: Design.Metrics.focusOffset
-            policy: ScrollBar.AsNeeded
+    component MenuRow: Design.ListRow {
+        required property var modelData
+
+        objectName: "map-pane-menu-choice"
+        text: modelData.kind === "verb" ? root.verbLabel(modelData.id) : modelData.name || modelData.id
+        selected: modelData.current === true
+        onClicked: {
+            root.map.applyMenuChoice(modelData.kind, modelData.id);
+            root.windowsRequested();
         }
-        ColumnLayout {
-            id: layout
-            x: Design.Metrics.focusOffset
-            width: parent.width - 2 * Design.Metrics.focusOffset
-            spacing: 0
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 53
-                spacing: 12
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 5
-                    Text {
-                        Layout.fillWidth: true
-                        elide: Text.ElideRight
-                        text: qsTr("WORKSPACE %1 / %2").arg(String(root.map ? root.map.currentDesktop + 1 : 1).padStart(2, "0")).arg(root.workspaces ? root.workspaces.activeName.toUpperCase() : "")
-                        color: Appearance.muted
-                        font.family: Tokens.font_family_ui
-                        font.pixelSize: 9
-                        font.weight: Design.Metrics.weightBody
-                        font.letterSpacing: 1.3
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        elide: Text.ElideRight
-                        text: qsTr("Your windows, within reach.")
-                        color: Appearance.text
-                        font.family: Tokens.font_family_ui
-                        font.pixelSize: 18
-                        font.weight: Font.Medium
-                    }
-                }
-                Text {
-                    visible: root.width > 620
-                    text: qsTr("Placement")
-                    color: Appearance.muted
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: 10
-                    font.weight: Design.Metrics.weightBody
-                }
-                Style.ComboBox {
-                    id: placementBox
+    }
 
-                    objectName: "placementBox"
-                    font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
-                    implicitWidth: Math.max(91, Math.ceil(allNames.implicitWidth) + leftPadding + rightPadding)
-                    model: [qsTr("Snapping"), qsTr("Tiling"), qsTr("Scrolling")]
-                    currentIndex: root.map ? root.map.mode : -1
-                    displayText: currentIndex < 0 ? qsTr("Off") : currentText
-                    Accessible.name: qsTr("Placement")
-                    onActivated: root.map.setPlacementMode(currentIndex)
+    component Line: Rectangle {
+        width: parent.width
+        height: Design.Metrics.lineWidth
+        color: Design.Theme.line
+    }
 
-                    // The list is as wide as the box, so the box has room for the widest name. Each name is on a
-                    // line of its own here.
-                    Text {
-                        id: allNames
+    PanelScroll {
+        id: view
 
-                        visible: false
-                        text: placementBox.model.join("\n")
-                        textFormat: Text.PlainText
-                        font.family: Design.Metrics.fontUi
-                        font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
-                        font.weight: Design.Metrics.weightStrong
+        objectName: "map-pane-view"
+        still: navigator.draggedId !== ""
+        anchors.fill: parent
+        topPad: Design.Metrics.space8
+        spacing: Design.Metrics.gapLoose
+
+        Design.PanelHeader {
+            id: header
+
+            objectName: "map-pane-header"
+            width: parent.width
+            text: root.menuFocused ? qsTr("Layout") : root._row?.name || qsTr("Windows")
+            canGoBack: root.menuFocused
+            onBack: root.windowsRequested()
+
+            Loader {
+                anchors.verticalCenter: parent.verticalCenter
+                active: root._wide
+                visible: active
+                sourceComponent: Placement {}
+            }
+
+            Design.IconButton {
+                objectName: "map-pane-overview"
+                anchors.verticalCenter: parent.verticalCenter
+                iconName: "grid"
+                text: qsTr("Open the overview")
+                Accessible.description: qsTr("Shows all workspaces on the full screen")
+                onClicked: root.overviewRequested()
+            }
+
+            Design.IconButton {
+                objectName: "map-pane-close"
+                anchors.verticalCenter: parent.verticalCenter
+                iconName: "close"
+                text: qsTr("Close")
+                Accessible.description: qsTr("The Escape key closes the window map too")
+                onClicked: root.closeRequested(true)
+            }
+        }
+
+        // A narrow panel has no room for the modes beside the name.
+        Loader {
+            active: !root._wide
+            visible: active
+            sourceComponent: Placement {}
+        }
+
+        // The layouts and the actions of the mode.
+        Column {
+            objectName: "map-pane-menu"
+            visible: root.menuFocused
+            width: parent.width
+
+            // A long list scrolls, and the actions stay in view.
+            Item {
+                visible: root._layouts.length > 0
+                width: parent.width
+                height: Math.min(8, root._layouts.length) * Design.Metrics.listRowHeight
+
+                PanelScroll {
+                    // The room of a focus ring above and below the rows, inside the clip.
+                    readonly property real room: Design.Metrics.focusOffset
+
+                    objectName: "map-pane-layouts"
+                    x: -pad
+                    y: -room
+                    width: parent.width + 2 * pad
+                    height: parent.height + 2 * room
+                    topPad: room
+                    bottomPad: room
+                    spacing: 0
+
+                    Repeater {
+                        model: root._layouts
+
+                        MenuRow {}
                     }
-                }
-                Design.PushButton {
-                    text: qsTr("Full overview")
-                    font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
-                    icon.name: "grid"
-                    Accessible.name: qsTr("Open full workspace overview")
-                    onClicked: root.overviewRequested()
-                }
-                Item {
-                    Layout.fillWidth: true
-                }
-                Design.IconButton {
-                    iconName: root.menuFocused ? "back" : "close"
-                    text: root.menuFocused ? qsTr("Back to windows") : qsTr("Close navigator")
-                    onClicked: if (root.menuFocused)
-                        root.menuFocused = false
-                    else
-                        root.closeRequested(true)
                 }
             }
-            WorkspaceNavigator {
-                id: navigator
-                objectName: "map-pane-navigator"
-                Layout.fillWidth: true
-                Layout.topMargin: 19
-                Layout.preferredHeight: implicitHeight
-                map: root.map
-                visible: !root.menuFocused
-                onActivated: root.closeRequested(false)
+
+            // A mode with no layouts and no actions, or a mode whose layouts the user deleted.
+            Design.EmptyState {
+                visible: root._layouts.length === 0 && (root.map?.mode !== 2 || root._actions.length === 0)
+                width: parent.width
+                iconName: "zones"
+                text: qsTr("No layouts")
             }
+
+            Item {
+                visible: root._actions.length > 0 && (root._layouts.length > 0 || root.map?.mode !== 2)
+                width: parent.width
+                height: 2 * Design.Metrics.space8 + Design.Metrics.lineWidth
+
+                Line {
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+
+            Repeater {
+                model: root._actions
+
+                MenuRow {}
+            }
+        }
+
+        WorkspaceNavigator {
+            id: navigator
+
+            objectName: "map-pane-navigator"
+            width: parent.width
+            visible: !root.menuFocused
+            map: root.map
+            appsModel: root.appsModel
+            floating: root._floatingOf(root.facts.current, root.map)
+            minimized: root.facts.minimizedWindows(root.facts.current)
+            viewport: view
+            dropDesktop: {
+                if (draggedId === "" || !view.contains(navigator.mapToItem(view, dragPoint)))
+                    return -1;
+                const point = navigator.mapToItem(desktops, dragPoint);
+                return desktops.contains(point) ? desktops.indexAt(point.x + desktops.contentX, point.y + desktops.contentY) : -1;
+            }
+            onActivated: root.closeRequested(false)
+            onWindowRequested: windowId => {
+                const live = root.facts.live;
+                if (live && typeof live.focusWindow === "function")
+                    live.focusWindow(windowId);
+            }
+        }
+
+        Line {}
+
+        // The workspaces. The current one has the selected color, as in the stage.
+        // The room of the focus ring takes no space from the panel.
+        Item {
+            width: parent.width
+            height: desktops.height - 2 * desktops.room
+
             ListView {
-                id: menuList
-                objectName: "map-pane-menu"
-                // The list reaches one ring room past its rows on each side,
-                // so the clip leaves the focus ring of a row whole. The rows
-                // keep their places.
+                id: desktops
+
+                // The room of a focus ring around each workspace, inside the clip.
                 readonly property real room: Design.Metrics.focusOffset
-                visible: root.menuFocused
-                Layout.fillWidth: true
-                Layout.leftMargin: -room
-                Layout.rightMargin: -room
-                Layout.topMargin: 19 - room
-                Layout.preferredHeight: 222 + 2 * room
-                topMargin: room
-                bottomMargin: room
-                clip: true
-                spacing: 5
-                model: root.map ? root.map.menuModel : []
-                // In the content of the pane, beside the list: the list
-                // would put the bar at the edge of its clip. The bar stays at
-                // the edge of the rows.
-                ScrollBar.vertical: ScrollBar {
-                    objectName: "map-pane-menu-scroll-bar"
-                    parent: layout.parent
-                    x: layout.x + menuList.x + (mirrored ? menuList.room : menuList.width - width - menuList.room)
-                    y: layout.y + menuList.y + menuList.room
-                    height: menuList.height - 2 * menuList.room
-                    visible: menuList.visible && policy !== ScrollBar.AlwaysOff
-                }
-                // A list places its rows at x 0: each row is a cell with the
-                // room at its sides.
-                delegate: Item {
-                    id: menuCell
-                    required property var modelData
-                    width: menuList.width
-                    height: menuChoice.height
-                    Design.ListRow {
-                        id: menuChoice
-                        objectName: "map-pane-menu-choice"
-                        x: menuList.room
-                        width: parent.width - 2 * menuList.room
-                        text: menuCell.modelData.kind === "verb" ? root.verbLabel(menuCell.modelData.id) : menuCell.modelData.name || menuCell.modelData.id
-                        selected: !!menuCell.modelData.current
-                        font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
-                        onClicked: {
-                            root.map.applyMenuChoice(menuCell.modelData.kind, menuCell.modelData.id);
-                            root.menuFocused = false;
-                        }
-                    }
-                }
-            }
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.topMargin: root.menuFocused ? 20 - menuList.room : 20
-                height: 1
-                color: Appearance.outline
-            }
-            ListView {
-                id: desktopList
+                readonly property real shared: (width - 2 * room - (count - 1) * spacing) / Math.max(1, count)
+
                 objectName: "map-pane-desktops"
-                // The room of a focus ring around the choices, as in the
-                // menu list. The choices keep their places.
-                readonly property real room: Design.Metrics.focusOffset
-                Layout.fillWidth: true
-                Layout.leftMargin: -room
-                Layout.rightMargin: -room
-                Layout.topMargin: 15 - room
-                Layout.preferredHeight: 34 + 2 * room
-                // The margins give the room at the ends. A horizontal list
-                // places its rows at y 0, so each row is a cell with the
-                // room above and below its choice.
+                x: -room
+                y: -room
+                width: parent.width + 2 * room
+                height: 2 * room + 2 * Design.Metrics.space6 + 56 + Design.Metrics.space4 + Design.Metrics.lineCaption
                 leftMargin: room
                 rightMargin: room
                 orientation: ListView.Horizontal
+                spacing: Design.Metrics.gap
                 clip: true
-                spacing: 8
+                interactive: contentWidth > width - 2 * room + 1
+                boundsBehavior: Flickable.StopAtBounds
                 model: root.workspaces ? root.workspaces.model : null
+                onCountChanged: Qt.callLater(showCurrent)
+                Component.onCompleted: Qt.callLater(showCurrent)
+
+                function showCurrent() {
+                    if (root.facts.current >= 0)
+                        positionViewAtIndex(root.facts.current, ListView.Contain);
+                }
+
+                Connections {
+                    target: root.facts
+
+                    function onCurrentChanged() {
+                        Qt.callLater(desktops.showCurrent);
+                    }
+                }
+
+                WheelHandler {
+                    enabled: desktops.interactive
+                    acceptedDevices: PointerDevice.Mouse
+                    onWheel: event => {
+                        const least = desktops.originX - desktops.leftMargin;
+                        const most = Math.max(least, desktops.originX + desktops.contentWidth + desktops.rightMargin - desktops.width);
+                        desktops.contentX = Math.max(least, Math.min(most, desktops.contentX - (event.angleDelta.x || event.angleDelta.y) / 2));
+                    }
+                }
+
                 delegate: Item {
-                    id: desktopCell
+                    id: cell
+
                     required property int index
                     required property string name
                     required property string workspaceId
                     required property bool isActive
-                    width: Math.max(110, (desktopList.width - 2 * desktopList.room - 8 * Math.max(0, desktopList.count - 1)) / Math.max(1, desktopList.count))
-                    height: desktopList.height
-                    AbstractButton {
-                        id: desktopChoice
+                    readonly property bool isTarget: navigator.draggedId !== "" && navigator.dropDesktop === index && !isActive
+
+                    width: Math.max(96, desktops.shared)
+                    height: desktops.height
+
+                    T.AbstractButton {
+                        id: space
+
+                        readonly property var map: cell.isActive ? root.map : root.mapFor ? root.mapFor(cell.index) : null
+                        readonly property var floating: root._floatingOf(cell.index, map)
+                        readonly property var minimized: root.facts.minimizedWindows(cell.index)
+                        // The number of the windows. In some modes the map does not have the floating ones.
+                        readonly property int windowCount: cell.isActive ? navigator.windows.length : navigator.windowsOf(map, floating, minimized).length
+
+                        // The current workspace shows its urgent window itself.
+                        readonly property bool urgent: !cell.isActive && root.facts.rows[cell.index]?.urgent === true
+
                         objectName: "desktop-choice"
-                        readonly property int index: desktopCell.index
-                        readonly property string name: desktopCell.name
-                        readonly property bool isActive: desktopCell.isActive
-                        readonly property var map: root.mapFor ? root.mapFor(index) : null
-                        y: desktopList.room
+                        y: desktops.room
                         width: parent.width
-                        height: 34
-                        padding: 11
-                        Accessible.name: name
-                        onClicked: root.workspaces.switchTo(desktopCell.workspaceId)
-                        background: Rectangle {
-                            radius: 8
-                            color: desktopChoice.isActive ? Appearance.card : "transparent"
-                            border.width: 1
-                            border.color: desktopChoice.isActive ? Appearance.accent : Appearance.outline
-                            FocusRing {
-                                objectName: "desktop-choice-focus-ring"
-                                control: desktopChoice
-                                controlRadius: parent.radius
+                        height: parent.height - 2 * desktops.room
+                        padding: Design.Metrics.space6
+                        hoverEnabled: true
+                        onClicked: root.workspaces.switchTo(cell.workspaceId)
+                        onActiveFocusChanged: if (activeFocus)
+                            desktops.positionViewAtIndex(cell.index, ListView.Contain)
+
+                        Accessible.name: [root.facts.rows[cell.index]?.name || qsTr("Workspace %1").arg(cell.index + 1), qsTr("%n window(s)", "", windowCount)].join(", ")
+                        Accessible.description: cell.isActive ? qsTr("Current workspace") : urgent ? qsTr("Needs attention, goes to this workspace") : qsTr("Goes to this workspace")
+                        Accessible.selected: cell.isActive
+
+                        contentItem: Column {
+                            spacing: Design.Metrics.space4
+
+                            Design.LayoutPreview {
+                                objectName: "desktop-picture"
+                                width: parent.width
+                                height: 56
+                                Accessible.ignored: true
+                                windows: navigator.pictureOf(space.map, space.floating, space.minimized, cell.isActive ? navigator.selectedId : "")
+                                art: AppIcon {
+                                    source: parent.window?.source ?? ""
+                                }
+
+                                WindowDragCard {
+                                    objectName: "desktop-drag-card"
+                                    anchors.centerIn: parent
+                                    visible: cell.isTarget
+                                    room: parent.width - Design.Metrics.space16
+                                    text: navigator.draggedWindow ? navigator.titleOf(navigator.draggedWindow) : ""
+                                    iconSource: navigator.draggedWindow ? navigator.iconOf(navigator.draggedWindow) : ""
+                                }
                             }
-                        }
-                        contentItem: RowLayout {
-                            spacing: 8
+
                             Text {
-                                text: String(desktopChoice.index + 1).padStart(2, "0")
-                                font.family: Tokens.font_family_mono
-                                font.pixelSize: 10
-                                font.weight: Design.Metrics.weightBody
-                                color: Appearance.muted
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                text: desktopChoice.name
-                                font.family: Tokens.font_family_ui
-                                font.pixelSize: 10
-                                font.weight: Design.Metrics.weightBody
-                                color: desktopChoice.isActive ? Appearance.text : Appearance.muted
+                                width: parent.width
+                                horizontalAlignment: Text.AlignHCenter
+                                text: root.facts.rows[cell.index]?.name || String(cell.index + 1)
+                                textFormat: Text.PlainText
                                 elide: Text.ElideRight
-                            }
-                            Text {
-                                text: desktopChoice.map ? desktopChoice.map.windows.length : ""
-                                font.family: Tokens.font_family_ui
-                                font.pixelSize: 10
-                                font.weight: Design.Metrics.weightBody
-                                color: Appearance.muted
+                                color: cell.isActive ? Design.Theme.text : Design.Theme.muted
+                                font.family: Design.Metrics.fontUi
+                                font.pixelSize: Design.Metrics.textCaption
+                                font.weight: cell.isActive ? Design.Metrics.weightStrong : Design.Metrics.weightBody
                             }
                         }
+
+                        background: Rectangle {
+                            radius: Design.Metrics.radiusCard
+                            // The color of a target covers this one only in part.
+                            color: cell.isActive ? Design.Theme.selected : space.hovered && !cell.isTarget ? Design.Theme.hover : Design.Theme.card
+
+                            Behavior on color {
+                                Design.Tint {}
+                            }
+
+                            Design.ZoneFrame {
+                                objectName: "desktop-drop"
+                                anchors.fill: parent
+                                visible: cell.isTarget
+                                active: true
+                                Accessible.ignored: true
+                            }
+
+                            Design.FocusRing {
+                                objectName: "desktop-choice-focus-ring"
+                                target: space
+                                around: parent.radius
+                            }
+                        }
+
+                        // Above the picture.
+                        Design.Badge {
+                            objectName: "desktop-urgent"
+                            z: 1
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: Design.Metrics.space4
+                            visible: space.urgent
+                        }
                     }
-                }
-            }
-            Item {
-                Layout.fillWidth: true
-                Layout.topMargin: 16 - desktopList.room
-                Layout.preferredHeight: 14
-                Row {
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 4
-                    Keycap {
-                        text: "←"
-                    }
-                    Keycap {
-                        text: "→"
-                    }
-                    Text {
-                        text: qsTr("Select")
-                        color: Appearance.muted
-                        font.family: Tokens.font_family_ui
-                        font.pixelSize: 10
-                        font.weight: Design.Metrics.weightBody
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                    Keycap {
-                        text: "Enter"
-                    }
-                    Text {
-                        text: qsTr("Focus")
-                        color: Appearance.muted
-                        font.family: Tokens.font_family_ui
-                        font.pixelSize: 10
-                        font.weight: Design.Metrics.weightBody
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                    Keycap {
-                        text: "Esc"
-                    }
-                    Text {
-                        text: qsTr("Close")
-                        color: Appearance.muted
-                        font.family: Tokens.font_family_ui
-                        font.pixelSize: 10
-                        font.weight: Design.Metrics.weightBody
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                }
-                Text {
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: root.width >= 620
-                    text: qsTr("Click a window to focus it")
-                    color: Appearance.muted
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: 10
-                    font.weight: Design.Metrics.weightBody
                 }
             }
         }

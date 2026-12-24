@@ -187,8 +187,9 @@ private Q_SLOTS:
         model[QLatin1String("columns")] = columns;
         const auto tabs = parseStripModel(QString::fromUtf8(QJsonDocument(model).toJson()));
         QCOMPARE(tabs.windows.size(), 11);
-        QVERIFY(!tabs.windows[4].focused);
-        QVERIFY(tabs.windows[5].focused);
+        // The active tab is minimized, so the other one has the focus.
+        QVERIFY(tabs.windows[4].focused);
+        QVERIFY(!tabs.windows[5].focused);
         QVERIFY(tabs.windows[5].minimized);
         QCOMPARE(tabs.windows[5].columnIndex, 4);
     }
@@ -254,12 +255,111 @@ private Q_SLOTS:
         QCOMPARE(whole.overflowRight, 0);
         // A fully minimized column takes no strip position and no cell.
         QCOMPARE(whole.cells.size(), 2);
+        // Its window is still in the list of the windows.
+        QCOMPARE(whole.windows.size(), 5);
+        QCOMPARE(whole.windows[4].windowId, QStringLiteral("gone"));
+        QVERIFY(whole.windows[4].minimized);
+        QVERIFY(whole.windows[4].rect.isEmpty());
+        QVERIFY(!whole.windows[4].offscreen);
         // A tabbed column is one cell keyed by its first tile, stacked by
         // its SHOWN tiles: the minimized tab is not drawn.
         QCOMPARE(whole.cells[0].id, QStringLiteral("a"));
         QCOMPARE(whole.cells[0].stack, 2);
         QCOMPARE(whole.cells[0].rect, QRectF(0, 0, 0.2, 1));
         QCOMPARE(whole.cells[1].stripT, 0.5);
+    }
+
+    // A minimized window has no place and no focus, also when it is the only one
+    // of the strip or the active one.
+    void minimizedStripWindowsStayInTheList()
+    {
+        const StripParse alone = parseStripModel(
+            QStringLiteral(R"({"axis":0,"viewOffsetPx":0,"viewportPx":1000,"stripExtentPx":0,"activeColumn":0,)"
+                           R"("columns":[{"index":0,"stripPosPx":0,"extentPx":0,"display":0,"activeTile":0,)"
+                           R"("tiles":[{"windowId":"m","crossPx":0,"minimized":true}]}]})"));
+        QCOMPARE(alone.windows.size(), 1);
+        QCOMPARE(alone.windows[0].windowId, QStringLiteral("m"));
+        QVERIFY(alone.windows[0].minimized);
+        QVERIFY(alone.windows[0].rect.isEmpty());
+        QVERIFY(!alone.windows[0].offscreen);
+        QVERIFY(!alone.windows[0].focused);
+        QCOMPARE(alone.windows[0].stripT, 0.0);
+        QVERIFY(alone.cells.isEmpty());
+        QVERIFY(alone.lens.isNull());
+        QCOMPARE(alone.overflowLeft, 0);
+        QCOMPARE(alone.overflowRight, 0);
+
+        // The active tile is minimized, and the other window of its column has
+        // the focus.
+        const StripParse pair = parseStripModel(QStringLiteral(
+            R"({"axis":0,"viewOffsetPx":0,"viewportPx":1000,"stripExtentPx":500,"activeColumn":0,)"
+            R"("columns":[{"index":0,"stripPosPx":0,"extentPx":500,"display":0,"activeTile":0,)"
+            R"("tiles":[{"windowId":"m","crossPx":0,"minimized":true},{"windowId":"a","crossPx":9,"minimized":false}]}]})"));
+        QCOMPARE(pair.windows.size(), 2);
+        QVERIFY(!pair.windows[0].focused);
+        QVERIFY(pair.windows[1].focused);
+    }
+
+    // The windows of a column have their places on the screen, and a column of
+    // tabs shows one window.
+    void stripWindowsShareTheirColumn_data()
+    {
+        QTest::addColumn<int>("axis");
+        QTest::newRow("horizontal") << 0;
+        QTest::newRow("vertical") << 1;
+    }
+    void stripWindowsShareTheirColumn()
+    {
+        QFETCH(int, axis);
+        const auto strip = [axis](const QString& display, int activeTile, const QString& tiles) {
+            return parseStripModel(QStringLiteral(R"({"axis":%1,"viewOffsetPx":0,"viewportPx":100,"stripExtentPx":100,)"
+                                                  R"("activeColumn":0,"columns":[{"index":0,"stripPosPx":50,)"
+                                                  R"("extentPx":50,"display":%2,"activeTile":%3,"tiles":[%4]}]})")
+                                       .arg(axis)
+                                       .arg(display)
+                                       .arg(activeTile)
+                                       .arg(tiles));
+        };
+        const auto rect = [axis](qreal start, qreal share) {
+            return axis == 1 ? QRectF(start, 0.5, share, 0.5) : QRectF(0.5, start, 0.5, share);
+        };
+        const QString stacked = QStringLiteral(
+            R"({"windowId":"a","crossPx":100,"minimized":false},{"windowId":"m","crossPx":0,"minimized":true},)"
+            R"({"windowId":"b","crossPx":300,"minimized":false})");
+        const StripParse column = strip(QStringLiteral("0"), 0, stacked);
+        QCOMPARE(column.windows.size(), 3);
+        QCOMPARE(column.windows[0].rect, rect(0.0, 0.25));
+        QVERIFY(column.windows[1].minimized);
+        QCOMPARE(column.windows[1].rect, rect(0.0, 1.0));
+        QCOMPARE(column.windows[2].rect, rect(0.25, 0.75));
+        for (const Cell& window : column.windows) {
+            QVERIFY(!window.hidden);
+        }
+        QCOMPARE(column.cells.size(), 1);
+        QCOMPARE(column.cells[0].rect, rect(0.0, 1.0));
+
+        const StripParse tabs = strip(QStringLiteral("1"), 2, stacked);
+        QCOMPARE(tabs.windows[0].rect, rect(0.0, 1.0));
+        QVERIFY(tabs.windows[0].hidden);
+        QVERIFY(!tabs.windows[1].hidden);
+        QVERIFY(!tabs.windows[2].hidden);
+        QVERIFY(toVariantList(tabs.windows)[0].toMap().value(QStringLiteral("hidden")).toBool());
+        // The active tab is minimized, so the first other one shows.
+        const StripParse minimized = strip(QStringLiteral("1"), 1, stacked);
+        QVERIFY(!minimized.windows[0].hidden);
+        QVERIFY(minimized.windows[2].hidden);
+        // An active tab that the column does not have.
+        const StripParse outOfRange = strip(QStringLiteral("1"), 9, stacked);
+        QVERIFY(!outOfRange.windows[0].hidden);
+        QVERIFY(outOfRange.windows[2].hidden);
+        // Only minimized windows, from a sender that gives the column an extent.
+        const StripParse none = strip(QStringLiteral("0"), 0, QStringLiteral(R"({"windowId":"m","minimized":true})"));
+        QCOMPARE(none.windows.size(), 1);
+        QCOMPARE(none.windows[0].rect, rect(0.0, 1.0));
+
+        // A sender that gives no sizes.
+        const StripParse equal = strip(QStringLiteral("0"), 0, QStringLiteral(R"({"windowId":"a"},{"windowId":"b"})"));
+        QCOMPARE(equal.windows[1].rect, rect(0.5, 0.5));
     }
 
     void stripModelVerticalAxisAndGarbage()
@@ -520,15 +620,17 @@ private Q_SLOTS:
         c.rect = QRectF(0.1, 0.2, 0.3, 0.4);
         c.t = 0.25;
         c.occupied = true;
+        c.zoneIds = {QStringLiteral("z"), QStringLiteral("y")};
         const QVariantList list = toVariantList({c});
         QCOMPARE(list.size(), 1);
         const QVariantMap m = list[0].toMap();
         for (const char* key : {"id", "x", "y", "w", "h", "t", "occupied", "focused", "label", "zoneNumber", "stack",
-                                "stripT", "columnIndex"}) {
+                                "stripT", "columnIndex", "hidden", "offscreen", "minimized"}) {
             QVERIFY2(m.contains(QLatin1String(key)), key);
         }
         QCOMPARE(m.value(QStringLiteral("w")).toDouble(), 0.3);
         QCOMPARE(m.value(QStringLiteral("columnIndex")).toInt(), -1);
+        QCOMPARE(m.value(QStringLiteral("zoneIds")).toStringList(), c.zoneIds);
     }
 
     // The screen-pixel helpers a surface uses to sit on a cell:
