@@ -57,7 +57,9 @@ BarWidget {
     // go through all the cells, so the picture has them all then, and only them.
     readonly property var picture: {
         const shown = root.cells.filter(cell => cell && (root.visualFocus || cell.occupied !== false));
-        const floating = root.visualFocus && shown.length > 0 ? [] : root._floating();
+        const loose = root.visualFocus && shown.length > 0 ? [] : root._floating();
+        // The last one is on top.
+        const floating = loose.filter(window => !window.focused).concat(loose.filter(window => window.focused));
         return shown.concat(shown.length > 0 ? floating : floating.map(root._onScreen)).map(cell => ({
                     "x": cell.x,
                     "y": cell.y,
@@ -87,44 +89,8 @@ BarWidget {
             "h": h
         });
     }
-    // The windows that no cell has, as parts of the work area. A tiling or a
-    // scrolling layout can have windows off the screen, so only its windows that
-    // are marked as floating count. While no cell has a window yet, all of them
-    // count. The focused window is the last one, on top.
     function _floating(): var {
-        const area = root.map?.workArea;
-        const width = area && area.width > 0 ? area.width : root.Screen.width;
-        const height = area && area.height > 0 ? area.height : root.Screen.height;
-        const left = root.Screen.virtualX + (area ? area.x : 0);
-        const top = root.Screen.virtualY + (area ? area.y : 0);
-        // A zone can have more windows than the one that its cell names. An entry with no size is a
-        // window in no zone.
-        const placed = (root.cells.length > 0 ? root.cells.concat(Array.from(root.map?.windows ?? []).filter(entry => entry.w > 0)) : []).map(entry => String(entry?.windowId ?? "")).filter(id => id !== "");
-        const isPlaced = id => placed.some(cell => cell === id || cell.endsWith("|" + id));
-        const strict = placed.length > 0 && ["tiling", "scrolling", "custom"].includes(root.mode);
-        const out = [];
-        for (const window of facts.rows[facts.current]?.windows ?? []) {
-            if (window.minimized === true || !(window.frameWidth > 0) || !(window.frameHeight > 0))
-                continue;
-            if (window.output && root.screenName !== "" && window.output !== root.screenName)
-                continue;
-            if (strict && window.floating !== true || isPlaced(String(window.stableId ?? "")))
-                continue;
-            const x = Math.max(0, (window.frameX - left) / width);
-            const y = Math.max(0, (window.frameY - top) / height);
-            const w = Math.min(1, (window.frameX + window.frameWidth - left) / width) - x;
-            const h = Math.min(1, (window.frameY + window.frameHeight - top) / height) - y;
-            if (w > 0 && h > 0)
-                out.push({
-                    "x": x,
-                    "y": y,
-                    "w": w,
-                    "h": h,
-                    "focused": window.focused === true,
-                    "floating": true
-                });
-        }
-        return out.sort((a, b) => Number(a.focused) - Number(b.focused));
+        return facts.floatingWindows(facts.current, root.map, Qt.rect(root.Screen.virtualX, root.Screen.virtualY, root.Screen.width, root.Screen.height));
     }
     // The mode that the dots tell too. With no mode at all, nothing places the
     // windows.

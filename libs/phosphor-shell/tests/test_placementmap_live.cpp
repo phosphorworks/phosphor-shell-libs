@@ -13,6 +13,7 @@
 #include <QDBusError>
 #include <QDBusMessage>
 #include <QDBusVirtualObject>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -427,6 +428,68 @@ private Q_SLOTS:
         scrollScreen->moveNavigationWindowToDesktop(QStringLiteral("w-offscreen"), 3);
         QTest::qWait(50);
         QCOMPARE(service.movedWindows.size(), 2);
+    }
+
+    /// A window fills two zones, and another window is in front of it in each.
+    void aSnappedWindowTellsAllOfItsZones()
+    {
+        const auto bus = QDBusConnection::sessionBus();
+        QVERIFY(bus.isConnected());
+        if (bus.interface()->isServiceRegistered(Name))
+            QSKIP("Requires the isolated test bus; never replace a running daemon");
+
+        PlacementService service;
+        service.dp1Mode = PlacementMapScreen::Snapping;
+        service.snappingLayoutJson = QStringLiteral(R"({"zones":[
+            {"id":"zone-1","zoneNumber":1,"name":"Left","relativeGeometry":{"x":0,"y":0,"width":0.5,"height":1}},
+            {"id":"zone-2","zoneNumber":2,"name":"Right","relativeGeometry":{"x":0.5,"y":0,"width":0.5,"height":1}}
+        ]})");
+        const auto entry = [](const QString& windowId, const QStringList& zones) {
+            PhosphorProtocol::WindowStateEntry state;
+            state.windowId = windowId;
+            state.zoneId = zones.first();
+            state.zoneIds = zones;
+            state.screenId = QStringLiteral("DP-1");
+            return state;
+        };
+        const QString first = QStringLiteral("zone-1");
+        const QString second = QStringLiteral("zone-2");
+        service.windowStates = {entry(QStringLiteral("wide"), {second, first}), entry(QStringLiteral("left"), {first}),
+                                entry(QStringLiteral("right"), {second})};
+        QVERIFY(service.publish());
+        FakeWorkspaceBackend backend;
+        backend.entries = {WorkspaceEntry{QStringLiteral("d1"), QStringLiteral("One"), true, false}};
+        Workspaces workspaces(&backend);
+        PlacementMap map(&workspaces, nullptr);
+        auto* screen = map.forScreen(QStringLiteral("DP-1"));
+        QTRY_COMPARE(screen->windows().size(), 3);
+        const auto valueOf = [screen](const QString& windowId, const QString& key) {
+            const QVariantList windows = screen->windows();
+            for (const QVariant& window : windows) {
+                const QVariantMap values = window.toMap();
+                if (values.value(QStringLiteral("windowId")).toString() == windowId)
+                    return values.value(key);
+            }
+            return QVariant();
+        };
+        const QString wide = QStringLiteral("wide");
+        const QString right = QStringLiteral("right");
+        const QString zoneIds = QStringLiteral("zoneIds");
+        QCOMPARE(valueOf(wide, zoneIds).toStringList(), QStringList({second, first}));
+        QCOMPARE(valueOf(right, zoneIds).toStringList(), QStringList{second});
+        QTRY_COMPARE(screen->cells().size(), 2);
+        const QVariantList cells = screen->cells();
+        for (const QVariant& cell : cells) {
+            QVERIFY(cell.toMap().value(QStringLiteral("windowId")).toString() != QLatin1String("wide"));
+        }
+        // The number and the rect are those of the first zone of the layout.
+        QTRY_COMPARE(valueOf(wide, QStringLiteral("zoneNumber")).toInt(), 1);
+        QCOMPARE(valueOf(wide, QStringLiteral("x")).toDouble(), 0.0);
+
+        // The window leaves one of its zones.
+        QVERIFY(service.emitWindowStateChanged(entry(wide, {second})));
+        QTRY_COMPARE(valueOf(wide, zoneIds).toStringList(), QStringList{second});
+        QCOMPARE(valueOf(wide, QStringLiteral("zoneNumber")).toInt(), 2);
     }
 
     void dropProxyRegistersAcrossSnappingTilingAndScrolling()

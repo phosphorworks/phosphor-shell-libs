@@ -118,6 +118,21 @@ TestCase {
         verify(host._paneOpenEff);
     }
 
+    // The user goes back to the windows, and a right click on the chip opens the layouts again.
+    function test_the_layouts_open_again_after_the_back_button() {
+        const host = makeHost().host;
+        host._openMap(true);
+        tryCompare(host, "_mapPaneDisplayed", true);
+        const menu = findChild(host, "map-pane-menu");
+        verify(menu, "the map shows");
+        const shows = () => findChild(host, "map-pane-header").canGoBack;
+        verify(shows());
+        findChild(host, "map-pane-header").back();
+        verify(!shows());
+        host._openMap(true);
+        verify(shows());
+    }
+
     function test_map_width_stays_latched_during_close() {
         const host = makeHost().host;
         host.mapPaneOpen = true;

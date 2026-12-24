@@ -240,7 +240,7 @@ PanelWindow {
     }
 
     property bool mapPaneMenuFocused: false
-    property int mapPaneWidth: 700
+    property int mapPaneWidth: 640
     readonly property rect mapBlurRect: panel._bodyOpenHere ? panel._drawerScreenRect : Qt.rect(0, 0, 0, 0)
 
     readonly property bool _hasDrawer: panel._effDrawerId !== "" && panel._effDrawerContent !== null
@@ -1027,10 +1027,12 @@ PanelWindow {
             sourceComponent: MapPane {
                 map: panel.placementMap
                 workspaces: Shell.Workspaces
+                screenName: panel.screen ? panel.screen.name : ""
                 mapFor: index => Shell.PlacementMap.forScreenDesktop(panel.screen ? panel.screen.name : "", index)
                 menuFocused: panel.mapPaneMenuFocused
                 onCloseRequested: restoreFocus => panel.closeMapPane(restoreFocus)
                 onOverviewRequested: panel.requestOverview()
+                onWindowsRequested: panel.mapPaneMenuFocused = false
             }
         }
     }

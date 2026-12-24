@@ -83,7 +83,10 @@ set(_phosphor_widgets_qml_files
     qml/Phosphor/Widgets/NotificationIcon.qml
     qml/Phosphor/Widgets/PhosphorMark.qml
     qml/Phosphor/Widgets/Keycap.qml
+    qml/Phosphor/Widgets/AppIcon.qml
     qml/Phosphor/Widgets/WindowMapCard.qml
+    qml/Phosphor/Widgets/WindowDragCard.qml
+    qml/Phosphor/Widgets/WindowMapTile.qml
     qml/Phosphor/Widgets/RoundClip.qml
     qml/Phosphor/Widgets/SpectrumVisualizer.qml
     qml/Phosphor/Widgets/PhosphorRipple.qml

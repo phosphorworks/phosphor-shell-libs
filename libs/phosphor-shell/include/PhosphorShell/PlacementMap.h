@@ -44,8 +44,9 @@ class Workspaces;
  *
  * `mode` is 0 snapping, 1 tiling, 2 scrolling, and -1 when the daemon is
  * absent or does not list this screen. `cells` is a list of maps with
- * `id, x, y, w, h, t, occupied, focused, label, zoneNumber, stack, stripT,
- * columnIndex, windowId, appId, title, iconName, urgent`, where the rect is
+ * `id, x, y, w, h, t, occupied, focused, label, zoneNumber, zoneIds,
+ * stack, stripT, columnIndex, windowId, appId, title, iconName, urgent,
+ * offscreen, minimized, hidden`, where the rect is
  * 0..1 of the work area and `t` is the hue axis. `lens` is `{x, w}` in
  * scrolling mode and empty otherwise; `stripExtentPx` is the strip's
  * length in scrolling mode (0 against a daemon without `stripModelJson`).
@@ -55,6 +56,18 @@ class Workspaces;
  * `windows` has the same keys, one entry per window. In snapping, an entry
  * of a window in no zone has an empty rect and `zoneNumber` 0: the window
  * is on no cell, and the map does not know where it is on the screen.
+ * `zoneIds` has the ids of all the zones that a window fills there, also when
+ * another window is in front of it. The rect and `zoneNumber` are those of the
+ * zone that comes first in the layout. `zoneIds` is empty in `cells`.
+ * In scrolling on a live screen, `x` and `w` count along the strip in parts of
+ * the screen (`y` and `h` on a vertical strip), so a window off the screen has
+ * them below 0 or past 1. The windows of a column fill its other side, in
+ * proportion to their sizes. A tab that is not the active one is `hidden`. It
+ * has the rect of its column, and so does a `minimized` window, which is on no
+ * screen. A column with only minimized windows is on no cell, and its windows
+ * have an empty rect. On a pinned screen, a window that is partly on the
+ * screen is cut to it. A window fully off the screen is `offscreen` and keeps
+ * its full rect. No window there is `hidden` or `minimized`.
  *
  * `menuModel` is the right-click menu: after `refreshMenu()` it
  * holds one `{kind, id, name, current}` map per choice for this mode

@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Controls.Basic as Basic
 import Phosphor.Design as Design
+import Phosphor.Style as Style
 
 // The rows of a panel. They scroll only when the screen is too low for them,
 // and an item that gets the focus comes into view. The scroll bar is in the
@@ -15,6 +16,8 @@ Flickable {
     // The space below the last row.
     property real bottomPad: pad
     property real spacing: Design.Metrics.gap
+    // The rows stay where they are when an item gets the focus, for example while a drag goes on.
+    property bool still: false
     default property alias content: body.data
     readonly property alias body: body
 
@@ -25,7 +28,7 @@ Flickable {
     boundsBehavior: Flickable.StopAtBounds
     interactive: contentHeight > height + 2
 
-    Basic.ScrollBar.vertical: Basic.ScrollBar {
+    Basic.ScrollBar.vertical: Style.ScrollBar {
         width: root.pad - Design.Metrics.space2
         padding: Design.Metrics.space2
         policy: root.interactive ? Basic.ScrollBar.AlwaysOn : Basic.ScrollBar.AlwaysOff
@@ -59,7 +62,7 @@ Flickable {
             let ancestor = item;
             while (ancestor && ancestor !== body)
                 ancestor = ancestor.parent;
-            if (!ancestor || !item)
+            if (!ancestor || !item || root.still)
                 return;
             root.place(body);
             const position = item.mapToItem(root, 0, 0);

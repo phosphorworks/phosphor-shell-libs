@@ -36,6 +36,10 @@ struct PHOSPHORSHELL_EXPORT Cell
     /// Snapping only: the zone's 1-based number, used by the click path
     /// (`Snap.snapToZoneByNumber`). 0 for tiling and scrolling cells.
     int zoneNumber = 0;
+    /// A window of the snapping mode only: the ids of all the zones that it
+    /// fills, in the order of the daemon. `rect` and `zoneNumber` are those of
+    /// the zone that comes first in the layout. Empty for a zone.
+    QStringList zoneIds;
     /// Tiling monocle and scrolling columns: how many windows share this
     /// rect (a tabbed or stacked column's tile count). 1 otherwise.
     int stack = 1;
@@ -65,6 +69,9 @@ struct PHOSPHORSHELL_EXPORT Cell
     bool urgent = false;
     bool offscreen = false;
     bool minimized = false;
+    /// Scrolling windows only: a tab that is not the active one of its column,
+    /// so another window is on the screen in its place.
+    bool hidden = false;
 };
 
 /// One non-floating window on a screen, for `applyOccupancy`: the zones
@@ -190,6 +197,12 @@ PHOSPHORSHELL_EXPORT StripParse parseVisibleStrip(const QString& stripJson);
  * the strip axis on y. An empty object (`{}`, the daemon's answer for a
  * screen that is not scrolling) or a malformed document parses to
  * nothing.
+ *
+ * `windows` has every window, with its strip axis not cut. The windows of
+ * a stacked column share the cross axis in proportion to `crossPx`. Each
+ * tab has the full rect of its column. A column with only minimized
+ * windows has no cell. Its windows have an empty rect and are not
+ * `offscreen`. A minimized window is never `focused`.
  */
 PHOSPHORSHELL_EXPORT StripParse parseStripModel(const QString& modelJson);
 
@@ -292,8 +305,9 @@ PHOSPHORSHELL_EXPORT void applyUrgency(QList<Cell>& cells, const QSet<QString>& 
 PHOSPHORSHELL_EXPORT void applyFocusByWindowId(QList<Cell>& cells, const QString& windowId);
 
 /// The QML-facing shape: one QVariantMap per cell with the documented keys
-/// (id, x, y, w, h, t, occupied, focused, label, zoneNumber, stack,
-/// stripT, columnIndex, windowId, appId, title, iconName, urgent).
+/// (id, x, y, w, h, t, occupied, focused, label, zoneNumber, zoneIds, stack,
+/// stripT, columnIndex, windowId, appId, title, iconName, urgent, offscreen,
+/// minimized, hidden).
 PHOSPHORSHELL_EXPORT QVariantList toVariantList(const QList<Cell>& cells);
 
 /// `{x, y, w, h, vertical}` for a lens band, or an empty map for a null rect.
