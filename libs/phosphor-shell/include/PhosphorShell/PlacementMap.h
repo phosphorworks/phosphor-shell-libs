@@ -490,6 +490,11 @@ public:
     /// activate, or empty. The focus proxy a screen falls back on until
     /// `Tiling.managedFocusedWindow` has answered for it; see the .cpp.
     [[nodiscard]] QString focusedWindowId() const;
+    /// Whether the last snapshot of the host told the focus of its windows.
+    [[nodiscard]] bool hasHostFocus() const;
+    /// The one of `windowIds` that has the focus in the last snapshot of the
+    /// host, or empty.
+    [[nodiscard]] QString hostFocusAmong(const QStringList& windowIds) const;
     /// `WindowTracking.getWindowMetadata` answers plus any shell-supplied
     /// overrides, by window id.
     [[nodiscard]] const QHash<QString, PlacementMapParser::WindowMeta>& windowMetadata() const;
@@ -512,6 +517,10 @@ public:
     /// `{windowId, appId, title, iconName, frameGeometry}` maps (or
     /// `frameX`, `frameY`, `frameWidth`, `frameHeight` in global logical
     /// coordinates). Keys omitted from a map leave the daemon's value intact.
+    ///
+    /// The `focused` key of a map tells whether the window has the keyboard
+    /// focus of the compositor. A snapping screen shows this focus, because the
+    /// daemon has none for it. When no map has the key, the focus of the host is unknown.
     Q_INVOKABLE void setWindowMetadataSnapshot(const QVariantList& entries);
     /// Remove shell-supplied metadata overrides for `windowId`.
     Q_INVOKABLE void removeWindowMetadata(const QString& windowId);
@@ -615,6 +624,9 @@ private:
     QHash<QString, PlacementMapParser::WindowMeta> m_dbusMetadata;
     QHash<QString, ExternalWindowMeta> m_externalMetadata;
     quint64 m_availabilityGeneration = 0;
+    // The ids of the focused window in the last snapshot of the host. Nothing
+    // when the snapshot did not tell the focus.
+    std::optional<QSet<QString>> m_hostFocus;
 };
 
 } // namespace PhosphorShell

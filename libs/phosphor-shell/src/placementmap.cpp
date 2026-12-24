@@ -416,6 +416,16 @@ void PlacementMapScreen::focusedWindowChanged(const QString& windowId)
 
 QString PlacementMapScreen::effectiveFocusedWindowId() const
 {
+    if (m_mode == Snapping && m_map->hasHostFocus()) {
+        // Tiling.managedFocusedWindow is empty for a snapping screen, which no
+        // tiling engine owns. That answer does not mean that no window has the focus.
+        QStringList windowIds;
+        const auto occupants = snappingOccupants();
+        for (const auto& occupant : occupants) {
+            windowIds.append(occupant.windowId);
+        }
+        return m_map->hostFocusAmong(windowIds + m_desktopWindowIds);
+    }
     return m_focusFromDaemon ? m_focusedWindowId : m_map->focusedWindowId();
 }
 
@@ -935,6 +945,27 @@ QString PlacementMap::focusedWindowId() const
     return m_focusedWindowId;
 }
 
+bool PlacementMap::hasHostFocus() const
+{
+    return m_hostFocus.has_value();
+}
+
+QString PlacementMap::hostFocusAmong(const QStringList& windowIds) const
+{
+    if (!m_hostFocus) {
+        return {};
+    }
+    for (const QString& windowId : windowIds) {
+        // The daemon keeps the first `appId|instance` of a window. The app id can change after that, and the host then
+        // has the new one, so the instance alone also names the window.
+        if (m_hostFocus->contains(windowId)
+            || m_hostFocus->contains(windowId.mid(windowId.indexOf(QLatin1Char('|')) + 1))) {
+            return windowId;
+        }
+    }
+    return {};
+}
+
 const QHash<QString, WindowMeta>& PlacementMap::windowMetadata() const
 {
     return m_metadata;
@@ -1025,13 +1056,24 @@ void PlacementMap::setWindowMetadataSnapshot(const QVariantList& entries)
     static const QString kTitle = QStringLiteral("title");
     static const QString kIconName = QStringLiteral("iconName");
 
+    static const QString kFocused = QStringLiteral("focused");
+
     QHash<QString, ExternalWindowMeta> next;
     next.reserve(entries.size());
+    std::optional<QSet<QString>> focus;
     for (const QVariant& item : entries) {
         const QVariantMap map = item.toMap();
         const QString windowId = map.value(kWindowId).toString();
         if (windowId.isEmpty()) {
             continue;
+        }
+        if (const auto focused = map.constFind(kFocused); focused != map.cend()) {
+            if (!focus) {
+                focus.emplace();
+            }
+            if (focused->toBool()) {
+                focus->insert(windowId);
+            }
         }
         ExternalWindowMeta ext;
         if (map.contains(kAppId)) {
@@ -1050,7 +1092,11 @@ void PlacementMap::setWindowMetadataSnapshot(const QVariantList& entries)
         }
     }
     m_externalMetadata = std::move(next);
-    notifyMetadataChanged(rebuildMergedMetadata());
+    const bool focusChanged = focus != m_hostFocus;
+    m_hostFocus = std::move(focus);
+    MetadataDiff diff = rebuildMergedMetadata();
+    diff.labelsChanged = diff.labelsChanged || focusChanged;
+    notifyMetadataChanged(diff);
 }
 
 void PlacementMap::removeWindowMetadata(const QString& windowId)

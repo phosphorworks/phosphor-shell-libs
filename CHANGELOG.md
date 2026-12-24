@@ -470,6 +470,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell: the map of a snapping screen shows which window has the focus. Before, it showed none, and the window
+  map marked the first window. `PlacementMap::setWindowMetadataSnapshot` takes the key `focused` for this.
 - phosphor-shell-bar: the position slider of `MediaPanel` tells a screen reader the correct time when the panel opens. It
   gives no "Binding loop" warning any more.
 - phosphor-shell-bar, phosphor-shell-notifications: the switches of the detail panels show the pointer, and the switch of
