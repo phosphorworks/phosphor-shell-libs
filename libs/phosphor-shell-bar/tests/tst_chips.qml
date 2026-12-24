@@ -3,7 +3,9 @@
 import QtQuick
 import QtTest
 import Phosphor.Bar
+import Phosphor.Design as Design
 import Phosphor.Theme
+import "../../../tests/qml/FocusChecks.js" as FocusChecks
 
 // The default look of the chips: a picture or an icon with one short value, and
 // the rest in the accessible name.
@@ -17,6 +19,11 @@ Item {
         id: clockComp
 
         Clock {}
+    }
+    Component {
+        id: launcherComp
+
+        LauncherButton {}
     }
     Component {
         id: statsComp
@@ -127,6 +134,45 @@ Item {
             bar.tip.text = "<b>Files</b>";
             compare(bar.tip.contentItem.textFormat, Text.PlainText);
             verify(bar.tip.contentItem.implicitWidth > plain * 1.5);
+        }
+
+        // The logo is the cyan of the brand, or the color of the wallpaper with its palette.
+        function test_theLogoFollowsThePalette_data(): var {
+            return [
+                {
+                    tag: "dark",
+                    dark: true,
+                    brand: "#22d3ee",
+                    primary: "#ffb786"
+                },
+                {
+                    tag: "light",
+                    dark: false,
+                    brand: "#0e7490",
+                    primary: "#8b5023"
+                }
+            ];
+        }
+        function test_theLogoFollowsThePalette(data): void {
+            const palette = Design.Theme.palette;
+            const button = createTemporaryObject(launcherComp, root);
+            const logo = FocusChecks.itemsUnder(button, node => node.name === "phosphor")[0];
+            verify(logo);
+            Design.Theme.palette = {
+                dark: data.dark,
+                primary: "#2563eb",
+                brand_stop_0: "#22d3ee"
+            };
+            const brand = logo.color.toString();
+            Design.Theme.palette = {
+                dark: data.dark,
+                primary: data.primary,
+                brand_stop_0: data.primary
+            };
+            const wallpaper = logo.color.toString();
+            Design.Theme.palette = palette;
+            compare(brand, data.brand);
+            compare(wallpaper, data.primary);
         }
 
         // The tooltip has the text that the chips do not draw. It never covers a

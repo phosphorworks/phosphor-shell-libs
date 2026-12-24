@@ -178,6 +178,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-shell-bar: the logo of `LauncherButton` has the color of the wallpaper with a wallpaper palette, and the color
+  of any other palette that is not the brand. Before, it was always cyan.
 - The build needs CMake 3.24 or later, because phosphor-components needs it. Before, it needed 3.23. A project that builds
   a library of this repository from source needs the same version.
 - phosphor-shell-bar: `MapPane` has the new design of the window map: the screen in its real shape, the names of the
