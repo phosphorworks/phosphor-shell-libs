@@ -165,13 +165,16 @@ QtObject {
 
     // ── The picture ─────────────────────────────────────────────────────────
 
+    function _isOnStrip(window: var): bool {
+        return !window.minimized && !window.floating && window.w > 0 && window.h > 0;
+    }
     // The windows of a strip that are on it. A column of tabs shows one window: the first one of `fronts`,
     // or its active one.
     function _stripOf(windows: var, fronts: var): var {
         const tabs = fronts.map(id => windows.find(window => window.windowId === id && window.hidden)).filter(tab => tab);
         return windows.filter(window => {
             const tab = tabs.find(entry => entry.columnIndex === window.columnIndex);
-            return !window.minimized && !window.floating && window.w > 0 && window.h > 0 && (tab ? window === tab : !window.hidden);
+            return _isOnStrip(window) && (tab ? window === tab : !window.hidden);
         });
     }
     // Where a strip starts and how long it is, in parts of the screen.
@@ -256,8 +259,11 @@ QtObject {
         return Array.from(map?.windows ?? cells).some(window => window?.windowId === windowId);
     }
 
-    // A cell or a position of the picture has the window. In a zone, it can be behind another window.
+    // A cell, the strip or a position of the picture has the window. It can be behind another window of its zone or
+    // its column, and it can be on a part of the strip that the screen does not show.
     function hasPlace(window: var): bool {
+        if (scrolling)
+            return _isOnStrip(window);
         return cells.some(cell => _holds(cell, window.windowId)) || Array.from(floating).some(entry => isSame(window, entry));
     }
     // The windows of the tab group that shows this window, or an empty list.

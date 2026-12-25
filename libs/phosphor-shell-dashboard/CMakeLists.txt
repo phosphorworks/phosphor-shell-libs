@@ -11,7 +11,7 @@
 #               .Control.getShortcutsJson plus its shortcutsChanged relay.
 #
 # Themed through phosphor-theme and Phosphor.Design, drawn with the
-# phosphor-shell-widgets atoms (PlacementMiniature, TabularText, SpectrumUnderline).
+# phosphor-shell-widgets atoms (WindowPlaces, WindowMapCard, TabularText, SpectrumUnderline).
 
 cmake_minimum_required(VERSION 3.20)
 
@@ -64,8 +64,13 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # ═══════════════════════════════════════════════════════════════════════════════
 
 set(_phosphor_dashboard_qml_files
+    qml/Phosphor/Dashboard/LongTouch.qml
     qml/Phosphor/Dashboard/StageOverview.qml
     qml/Phosphor/Dashboard/StageBackdrop.qml
+    qml/Phosphor/Dashboard/StageMenu.qml
+    qml/Phosphor/Dashboard/StageScreen.qml
+    qml/Phosphor/Dashboard/StageWindow.qml
+    qml/Phosphor/Dashboard/StageWorkspace.qml
     qml/Phosphor/Dashboard/Cheatsheet.qml
     qml/Phosphor/Dashboard/ShortcutText.qml
     qml/Phosphor/Dashboard/ShortcutKeys.qml

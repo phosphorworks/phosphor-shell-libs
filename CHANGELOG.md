@@ -19,6 +19,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-theme: `AppearanceStore::checkSetting()` tells why a setting does not take a value. `error()` now names the
   setting and, for most settings, the values that it takes, in place of "Invalid appearance settings.".
 - phosphor-shell: `ShellEngine::setReloadHeld()` makes each reload wait, for example while the session is locked.
+- phosphor-shell-widgets: `WindowPlaces` tells the windows of a placement map, their places in a picture of the screen,
+  and where a drag puts them. `WorkspaceNavigator` and `StageOverview` use it. `PlacementChoice` is the choice of the
+  placement mode. `WindowMapCard.dragShift` tells that Shift is down in the drag of the card.
+- phosphor-shell: `PlacementMapScreen::windows` has the windows of the desktop also with placement off. They have no
+  place, as a window in no zone. `moveCell` moves no column of a strip onto itself.
+- phosphor-shell-dashboard: a drag in `StageOverview` moves each window that shows, also one with no zone and one off the
+  screen. A column of tabs shows its tabs, and a press on a tab selects it. `appsModel` tells the icons of the apps.
 - phosphor-shell: a window of a scrolling map has its own part of its column, and the key `hidden` for a tab that is
   behind another tab. A column with only minimized windows has them in `windows`.
 - phosphor-shell: `PlacementMapScreen::windows` has `zoneIds` for each window of a snapping map: all the zones that it
@@ -201,6 +208,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - **Breaking:** phosphor-shell-dashboard: the rows of `ShortcutReferenceStore` for the panels have new IDs, which
   `shellBindings` uses too. `control-center.toggle` is `panels.quick-settings`, `notify.toggle` is
   `panels.notifications`, `power.toggle` is `panels.power` and `picker.toggle` is `panels.appearance`.
+- **Breaking:** phosphor-shell-dashboard: `StageOverview` has the look of its story: an opaque ground, windows with title
+  bars, the strip with its bar, and one control for the placement mode. The names in its API for the old look and for
+  the drag are gone. The title is gone, and the names of the workspaces are below their pictures. The side panel is
+  gone. The context menu of a window moves it to a workspace or a zone. The key hints and the button "Return to desktop"
+  are gone too: Escape or a press on the ground closes the overview. The cards below the screen are only for the windows
+  that the picture cannot show, so a strip has no second list of its windows.
+- phosphor-shell-widgets: `WindowMapCard` shows the icon of an app as the other parts do, with the same fallback. A row
+  has no arrow for a window outside of the screen.
 - phosphor-shell-bar: the logo of `LauncherButton` has the color of the wallpaper with a wallpaper palette, and the color
   of any other palette that is not the brand. Before, it was always cyan.
 - The build needs CMake 3.24 or later, because phosphor-components needs it. Before, it needed 3.23. A project that builds
@@ -507,6 +522,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   reload of a shell. The lock screen comes back and asks for the password. Before, the service started unlocked while
   the session was locked, so no lock screen showed and nobody could unlock the session. An answer of the compositor in
   the time between the two services is not lost.
+- phosphor-shell-dashboard: `StageOverview` shows the selected window and the keyboard cursor in each mode. A window that
+  has no place on the screen has a card below it, so the selection is never on a window that does not show. With
+  placement off, the text no longer tells about tiles.
+- phosphor-shell-dashboard: a new title of a window no longer ends the drag of its card in `StageOverview`, and the
+  overview uses the space of a portrait screen.
 - phosphor-shell-dashboard, phosphor-shell-bar: with no list of workspaces, as on KWin, the overview shows no number of a
   workspace and no "Move to workspace" section, and the map pane shows no row of workspaces. Before, the overview showed
   "WORKSPACE 00" and an empty section, the pane had an empty row, and the tooltip and the accessible name of the
