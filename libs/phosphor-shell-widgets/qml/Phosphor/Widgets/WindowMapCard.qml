@@ -20,6 +20,8 @@ AbstractButton {
     property bool draggable: false
     property int dragAcceptedModifiers: Qt.KeyboardModifierMask
     property bool tabDropTarget: false
+    // Shift is down in the drag of this card.
+    readonly property bool dragShift: drag._shiftHeld
     property int colorIndex: 0
     readonly property string windowId: windowInfo && windowInfo.windowId ? String(windowInfo.windowId) : ""
     readonly property bool hasLiveFrame: thumbnail.hasFrame

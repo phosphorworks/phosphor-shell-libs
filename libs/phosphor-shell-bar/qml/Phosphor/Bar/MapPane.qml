@@ -78,34 +78,9 @@ FocusScope {
         }
     }
 
-    component Placement: Design.Segmented {
-        id: placement
-
-        readonly property var current: root.map ? root.map.mode : -1
-
+    component Placement: PlacementChoice {
         objectName: "map-pane-placement"
-        label: qsTr("Placement")
-        options: [
-            {
-                "value": 0,
-                "text": qsTr("Snapping")
-            },
-            {
-                "value": 1,
-                "text": qsTr("Tiling")
-            },
-            {
-                "value": 2,
-                "text": qsTr("Scrolling")
-            }
-        ]
-        value: current
-        Accessible.description: options.find(option => option.value === current)?.text ?? qsTr("Placement off")
-        onPicked: next => {
-            // The press replaced the binding, and the placement service can refuse the change.
-            value = Qt.binding(() => placement.current);
-            root.map?.setPlacementMode(next);
-        }
+        map: root.map
     }
 
     component MenuRow: Design.ListRow {
