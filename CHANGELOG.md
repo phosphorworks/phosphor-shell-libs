@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell: `ShellEngine::setReloadHeld()` makes each reload wait, for example while the session is locked.
 - phosphor-shell: a window of a scrolling map has its own part of its column, and the key `hidden` for a tab that is
   behind another tab. A column with only minimized windows has them in `windows`.
 - phosphor-shell: `PlacementMapScreen::windows` has `zoneIds` for each window of a snapping map: all the zones that it
@@ -484,6 +485,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-service-lock: a new `LockService` takes over the session lock that the process still holds, as after a hot
+  reload of a shell. The lock screen comes back and asks for the password. Before, the service started unlocked while
+  the session was locked, so no lock screen showed and nobody could unlock the session. An answer of the compositor in
+  the time between the two services is not lost.
 - phosphor-shell-dashboard, phosphor-shell-bar: with no list of workspaces, as on KWin, the overview shows no number of a
   workspace and no "Move to workspace" section, and the map pane shows no row of workspaces. Before, the overview showed
   "WORKSPACE 00" and an empty section, the pane had an empty row, and the tooltip and the accessible name of the

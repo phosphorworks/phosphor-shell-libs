@@ -38,15 +38,21 @@ public:
     void lock() override
     {
         ++lockCalls;
+        m_held = true;
     }
     void unlockAndDestroy() override
     {
         ++unlockCalls;
         m_locked = false;
+        m_held = false;
     }
     [[nodiscard]] bool isLocked() const override
     {
         return m_locked;
+    }
+    [[nodiscard]] bool isHeld() const override
+    {
+        return m_held;
     }
 
     // Test drivers simulating the compositor.
@@ -58,6 +64,7 @@ public:
     void end()
     {
         m_locked = false;
+        m_held = false;
         Q_EMIT finished();
     }
 
@@ -66,6 +73,7 @@ public:
 
 private:
     bool m_locked = false;
+    bool m_held = false;
 };
 
 // A backend that cannot reach the compositor at all: no manager global, no
@@ -124,6 +132,10 @@ private Q_SLOTS:
     void startsUnlocked();
     void requestLockReachesLocked();
     void lockRefusalReturnsToUnlocked();
+    void reloadWhileLockedKeepsTheLock_data();
+    void reloadWhileLockedKeepsTheLock();
+    void reloadWhileLockingWaitsForTheCompositor();
+    void reloadAfterUnlockStartsUnlocked();
     void authenticateIgnoredUntilLocked();
     void successfulAuthUnlocks();
     void releaseFailsafeUnlocksWithoutFinish();
@@ -220,6 +232,95 @@ void LockStateMachineTest::authenticateIgnoredUntilLocked()
     machine.authenticate(QStringLiteral("pw"));
     QCOMPARE(auth.calls, 0);
     QCOMPARE(n(machine.state()), n(State::Locking));
+}
+
+// A hot reload destroys the machine and builds a new one over the lock that the
+// process still holds. The session must stay locked until the password is right.
+void LockStateMachineTest::reloadWhileLockedKeepsTheLock_data()
+{
+    QTest::addColumn<int>("before");
+    QTest::newRow("locked") << n(State::Locked);
+    QTest::newRow("password check in progress") << n(State::Authenticating);
+    QTest::newRow("unlock fade") << n(State::Releasing);
+}
+
+void LockStateMachineTest::reloadWhileLockedKeepsTheLock()
+{
+    QFETCH(int, before);
+    FakeSessionLock lock;
+    {
+        FakeAuthenticator auth;
+        LockStateMachine machine(&lock, &auth, QStringLiteral("testuser"));
+        machine.requestLock();
+        lock.grant();
+        if (before != n(State::Locked)) {
+            machine.authenticate(QStringLiteral("hunter2"));
+        }
+        if (before == n(State::Releasing)) {
+            auth.resolveSuccess();
+        }
+        QCOMPARE(n(machine.state()), before);
+    }
+    QCOMPARE(lock.unlockCalls, 0);
+
+    FakeAuthenticator auth;
+    LockStateMachine machine(&lock, &auth, QStringLiteral("testuser"));
+    QCOMPARE(n(machine.state()), n(State::Locked));
+    QVERIFY(machine.store().isLocked());
+
+    // It has the lock, so it asks for no second one.
+    machine.requestLock();
+    QCOMPARE(lock.lockCalls, 1);
+    // Nothing releases the lock without a password.
+    machine.finishUnlock();
+    QCOMPARE(lock.unlockCalls, 0);
+    machine.authenticate(QStringLiteral("wrong"));
+    auth.resolveFailure();
+    QCOMPARE(n(machine.state()), n(State::Locked));
+    QCOMPARE(lock.unlockCalls, 0);
+
+    machine.authenticate(QStringLiteral("hunter2"));
+    auth.resolveSuccess();
+    machine.finishUnlock();
+    QCOMPARE(n(machine.state()), n(State::Unlocked));
+    QCOMPARE(lock.unlockCalls, 1);
+}
+
+void LockStateMachineTest::reloadWhileLockingWaitsForTheCompositor()
+{
+    FakeSessionLock lock;
+    FakeAuthenticator auth;
+    {
+        LockStateMachine machine(&lock, &auth, QStringLiteral("testuser"));
+        machine.requestLock();
+    }
+    {
+        LockStateMachine machine(&lock, &auth, QStringLiteral("testuser"));
+        QCOMPARE(n(machine.state()), n(State::Locking));
+        QCOMPARE(lock.lockCalls, 1);
+    }
+    LockStateMachine machine(&lock, &auth, QStringLiteral("testuser"));
+    lock.grant();
+    QCOMPARE(n(machine.state()), n(State::Locked));
+    // The compositor can end the lock, also one that a machine took over.
+    lock.end();
+    QCOMPARE(n(machine.state()), n(State::Unlocked));
+}
+
+void LockStateMachineTest::reloadAfterUnlockStartsUnlocked()
+{
+    FakeSessionLock lock;
+    FakeAuthenticator auth;
+    {
+        LockStateMachine machine(&lock, &auth, QStringLiteral("testuser"));
+        machine.requestLock();
+        lock.grant();
+        machine.authenticate(QStringLiteral("hunter2"));
+        auth.resolveSuccess();
+        machine.finishUnlock();
+    }
+    LockStateMachine machine(&lock, &auth, QStringLiteral("testuser"));
+    QCOMPARE(n(machine.state()), n(State::Unlocked));
 }
 
 void LockStateMachineTest::successfulAuthUnlocks()

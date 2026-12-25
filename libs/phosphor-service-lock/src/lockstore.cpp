@@ -43,6 +43,17 @@ LockTransition LockStore::requestLock() noexcept
     return tx;
 }
 
+LockTransition LockStore::adoptCompositorLock(bool granted) noexcept
+{
+    LockTransition tx = requestLock();
+    // The process has the lock object, so there is nothing to request.
+    tx.requestCompositorLock = false;
+    if (tx.stateChanged && granted) {
+        m_hot.state = LockState::Locked;
+    }
+    return tx;
+}
+
 LockTransition LockStore::onCompositorLocked() noexcept
 {
     LockTransition tx;

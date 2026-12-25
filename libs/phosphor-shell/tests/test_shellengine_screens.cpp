@@ -254,6 +254,9 @@ private Q_SLOTS:
     void thePanelsOfALostOutputHideAtOnceAndComeBackWithIt();
     void aRaisedPanelStacksOnTheOverlayLayerAndKeepsItsZone_data();
     void aRaisedPanelStacksOnTheOverlayLayerAndKeepsItsZone();
+    void aHeldReloadWaits();
+    void aHeldReloadKeepsTheOtherPanelsOnTheirOutputs();
+    void aWaitingReloadRunsWhenTheShellFails();
 };
 
 void TestShellEngineScreens::aModeChangeKeepsTheEngineAndResizesThePanels_data()
@@ -809,6 +812,131 @@ void TestShellEngineScreens::aRaisedPanelStacksOnTheOverlayLayerAndKeepsItsZone(
     QCOMPARE(handle->m_layer, PhosphorLayer::Layer::Top);
     QCOMPARE(handle->m_exclusiveZone, zoneBefore);
     QCOMPARE(rig.transport.m_attachCount, 1);
+}
+
+void TestShellEngineScreens::aHeldReloadWaits()
+{
+    Rig rig;
+    rig.screens.setScreens({QGuiApplication::screens().at(0)});
+    QVERIFY(rig.load(kStaticShell));
+    const QPointer<QQmlEngine> before = rig.engine->engine();
+    QSignalSpy reloaded(rig.engine.get(), &ShellEngine::reloaded);
+    QSignalSpy failed(rig.engine.get(), &ShellEngine::failed);
+
+    // The end of a hold with no waiting reload starts none.
+    rig.engine->setReloadHeld(true);
+    rig.engine->setReloadHeld(false);
+    QTest::qWait(300);
+    QCOMPARE(reloaded.count(), 0);
+
+    // Two requests in the hold make one reload after it.
+    rig.engine->setReloadHeld(true);
+    rig.engine->requestReload();
+    QTest::qWait(300);
+    rig.engine->requestReload();
+    QTest::qWait(300);
+    QCOMPARE(reloaded.count(), 0);
+    QCOMPARE(rig.engine->engine(), before.data());
+    rig.engine->setReloadHeld(false);
+    QTRY_COMPARE(reloaded.count(), 1);
+    QVERIFY(!before);
+    QTest::qWait(300);
+    QCOMPARE(reloaded.count(), 1);
+
+    // A hold does not stop the repair of a shell whose build failed.
+    QFile file(rig.dir.filePath(QStringLiteral("shell.qml")));
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    file.write("import QtQuick\nItem { broken");
+    file.close();
+    QTRY_COMPARE_GE(failed.count(), 1);
+    rig.engine->setReloadHeld(true);
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    file.write(kStaticShell);
+    file.close();
+    QTRY_COMPARE_GE(reloaded.count(), 2);
+}
+
+void TestShellEngineScreens::aHeldReloadKeepsTheOtherPanelsOnTheirOutputs()
+{
+    constexpr auto kMixedShell = R"(
+import QtQuick
+import Phosphor.Shell
+
+Item {
+    PanelWindow {
+        objectName: "static"
+        edge: PanelWindow.Bottom
+        thickness: 20
+    }
+    PerScreenPanels {
+        model: PhosphorShell.screens
+        delegate: PanelWindow {
+            objectName: "bar"
+            edge: PanelWindow.Top
+            thickness: 30
+        }
+    }
+}
+)";
+    QScreen* const first = QGuiApplication::screens().at(0);
+    QScreen* const second = QGuiApplication::screens().at(1);
+    Rig rig;
+    rig.screens.setScreens({first});
+    QVERIFY(rig.load(kMixedShell));
+    QCOMPARE(materializedPanels(QStringLiteral("static")).size(), 1);
+    const QPointer<PanelWindow> fixed = materializedPanels(QStringLiteral("static")).constFirst();
+    QVERIFY(fixed->window()->isVisible());
+    QSignalSpy reloaded(rig.engine.get(), &ShellEngine::reloaded);
+    QSignalSpy synced(rig.engine.get(), &ShellEngine::screensSynced);
+
+    // The output of the static panel goes away in the hold. That panel hides,
+    // and the new output still gets its bar.
+    rig.engine->setReloadHeld(true);
+    rig.screens.setScreens({second});
+    QVERIFY(synced.wait(2000));
+    QCOMPARE(reloaded.count(), 0);
+    QVERIFY(fixed);
+    QVERIFY(!fixed->window()->isVisible());
+    QVERIFY(panelOn(QStringLiteral("bar"), second));
+    QTRY_COMPARE(materializedPanels(QStringLiteral("bar")).size(), 1);
+
+    // The end of the hold places the static panel again.
+    rig.engine->setReloadHeld(false);
+    QTRY_COMPARE(reloaded.count(), 1);
+    QTRY_VERIFY(!fixed);
+    QCOMPARE(materializedPanels(QStringLiteral("static")).size(), 1);
+    QVERIFY(materializedPanels(QStringLiteral("static")).constFirst()->window()->isVisible());
+    QCOMPARE(rig.engine->reservedMarginsFor(second).bottom(), 20);
+}
+
+void TestShellEngineScreens::aWaitingReloadRunsWhenTheShellFails()
+{
+    constexpr auto kUnmappedRootShell = R"(
+import QtQuick
+import Phosphor.Shell
+
+PanelWindow {
+    objectName: "bar"
+    edge: PanelWindow.Top
+    thickness: 30
+    mapped: testState.open
+}
+)";
+    Rig rig;
+    QVERIFY(rig.load(kUnmappedRootShell));
+    QSignalSpy failed(rig.engine.get(), &ShellEngine::failed);
+    QSignalSpy reloaded(rig.engine.get(), &ShellEngine::reloaded);
+    rig.engine->setReloadHeld(true);
+    rig.engine->requestReload();
+    QTest::qWait(300);
+    QCOMPARE(reloaded.count(), 0);
+
+    // The scene that would end the hold goes, so the reload does not wait.
+    rig.transport.rejectNextAttach();
+    rig.state.setOpen(true);
+    QTRY_COMPARE(failed.count(), 1);
+    QTRY_COMPARE(reloaded.count(), 1);
+    QCOMPARE(materializedPanels(QStringLiteral("bar")).size(), 1);
 }
 
 QTEST_MAIN(TestShellEngineScreens)

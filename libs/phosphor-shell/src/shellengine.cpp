@@ -380,17 +380,22 @@ void ShellEngine::syncScreens()
     // 1. Outputs that went away. A per-screen panel goes with its output. A
     //    panel that the shell declared once cannot move to another output:
     //    its surface is bound to the output it was created on, so only a
-    //    rebuild can place it again.
-    for (const PanelRecord& record : m_records) {
-        const bool lost = !record.screen || !screens.contains(record.screen.data());
-        if (lost && !record.perScreen) {
+    //    rebuild can place it again. While the reload is held, that panel
+    //    stays hidden and the others follow their outputs.
+    for (std::size_t i = 0; i < m_records.size(); ++i) {
+        if (outputLeft(i) && !m_records[i].perScreen) {
             qCDebug(lcShellEngine) << "The output of a panel that is not per-screen went away, reloading the shell";
+            // Read first: a handler of failed() may replace the engine.
+            const bool held = m_reloadHeld;
             reload();
-            return;
+            if (!held) {
+                return;
+            }
+            break;
         }
     }
     for (std::size_t i = m_records.size(); i-- > 0;) {
-        if (!m_records[i].screen || !screens.contains(m_records[i].screen.data())) {
+        if (outputLeft(i) && m_records[i].perScreen) {
             removePanelAt(i);
         }
     }
@@ -400,6 +405,9 @@ void ShellEngine::syncScreens()
     //    reason), which closes the window. A panel that still wants its
     //    surface gets a new one here.
     for (std::size_t i = 0; i < m_records.size(); ++i) {
+        if (outputLeft(i)) {
+            continue;
+        }
         applyPanelGeometry(i);
         PhosphorLayer::Surface* const surface = m_surfaces[i].get();
         const QQuickWindow* const window = surface->window();
@@ -483,6 +491,10 @@ bool ShellEngine::materializePendingPanels()
             // failed() is the last touch of `this`: a handler may replace
             // the engine.
             teardown();
+            // Nothing is left that could end the hold.
+            if (m_reloadPending) {
+                requestReload();
+            }
             Q_EMIT failed(failure);
             return false;
         }
@@ -554,7 +566,7 @@ void ShellEngine::applyPanelGeometry(std::size_t index)
 
 bool ShellEngine::outputLeft(std::size_t index) const
 {
-    if (index >= m_records.size() || !m_records[index].perScreen || !m_deps.screenProvider) {
+    if (index >= m_records.size() || !m_deps.screenProvider) {
         return false;
     }
     const QList<QScreen*> screens = m_deps.screenProvider->screens();
@@ -578,8 +590,7 @@ void ShellEngine::onPanelMappedChanged()
         // of the new layer surface carries the size of today's output.
         if (panel->mapped()) {
             // Not a panel that onScreensChanged() hid because its output
-            // left: the sync removes it, and a show before that would map
-            // it on another output.
+            // left: a show would map it on another output.
             if (!outputLeft(i)) {
                 applyPanelGeometry(i);
                 m_surfaces[i]->show();
@@ -603,10 +614,25 @@ void ShellEngine::requestReload()
     m_reloadTimer->start();
 }
 
+void ShellEngine::setReloadHeld(bool held)
+{
+    m_reloadHeld = held;
+    if (!held && m_reloadPending) {
+        requestReload();
+    }
+}
+
 void ShellEngine::reload()
 {
     // One rebuild serves every request that is still waiting for one.
     m_reloadTimer->stop();
+
+    if (m_reloadHeld && m_engine && m_rootRef) {
+        qCDebug(lcShellEngine) << "Reload waits for the end of the hold";
+        m_reloadPending = true;
+        return;
+    }
+    m_reloadPending = false;
 
     // Triggered by the file watcher, by requestReload() and by the loss of
     // the output of a panel that is not per-screen, so the message stays

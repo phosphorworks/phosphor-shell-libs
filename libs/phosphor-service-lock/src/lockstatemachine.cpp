@@ -41,6 +41,13 @@ LockStateMachine::LockStateMachine(ISessionLock* lock, IAuthenticator* authentic
     connect(m_lock, &ISessionLock::finished, this, &LockStateMachine::onFinished);
     connect(m_authenticator, &IAuthenticator::succeeded, this, &LockStateMachine::onAuthSucceeded);
     connect(m_authenticator, &IAuthenticator::failed, this, &LockStateMachine::onAuthFailed);
+
+    // A hot reload destroys the last machine while the compositor lock stays.
+    // Without this, the session is locked and nothing asks for the password.
+    // Nobody listens to this object yet, so the state needs no signal.
+    if (m_lock->isHeld()) {
+        (void)m_store.adoptCompositorLock(m_lock->isLocked());
+    }
 }
 
 LockService::State LockStateMachine::state() const

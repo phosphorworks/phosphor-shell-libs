@@ -81,6 +81,10 @@ public:
     {
         return m_locked;
     }
+    [[nodiscard]] bool isHeld() const override
+    {
+        return m_locked;
+    }
     void grant()
     {
         m_locked = true;

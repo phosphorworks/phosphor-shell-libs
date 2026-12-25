@@ -120,6 +120,11 @@ public:
     /// Request a compositor lock. Only valid from `Unlocked`.
     [[nodiscard]] LockTransition requestLock() noexcept;
 
+    /// Take over a compositor lock that the process already holds, as after a hot
+    /// reload. @p granted tells whether the compositor confirmed it: `Locked`,
+    /// else `Locking`. Only valid from `Unlocked`.
+    [[nodiscard]] LockTransition adoptCompositorLock(bool granted) noexcept;
+
     /// Compositor confirmed the lock. Only valid from `Locking`.
     [[nodiscard]] LockTransition onCompositorLocked() noexcept;
 
