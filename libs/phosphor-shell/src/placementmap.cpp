@@ -213,6 +213,7 @@ QVariantList PlacementMapScreen::menuModel() const
 void PlacementMapScreen::reseed()
 {
     ++m_generation;
+    m_modeKnown = false;
     m_source.clear();
     m_sourceWindows.clear();
     m_lastBatch.clear();
@@ -238,6 +239,7 @@ void PlacementMapScreen::reseed()
 void PlacementMapScreen::serviceLost()
 {
     ++m_generation;
+    m_modeKnown = false;
     m_source.clear();
     m_sourceWindows.clear();
     m_lastBatch.clear();
@@ -344,6 +346,7 @@ void PlacementMapScreen::refreshMode()
         return;
     }
     call<QString>(Iface::LayoutRegistry, QStringLiteral("getScreenStates"), {}, [this](const QString& json) {
+        m_modeKnown = true;
         setState(screenStateFor(json, m_screenId));
         fetchModeData();
     });
@@ -357,7 +360,8 @@ void PlacementMapScreen::screenStatesChanged()
     call<QString>(Iface::LayoutRegistry, QStringLiteral("getScreenStates"), {}, [this](const QString& json) {
         // The signal is for all screens, and each count of tiled windows sends it.
         const ScreenState state = screenStateFor(json, m_screenId);
-        if (state != m_state) {
+        const bool isFirst = !std::exchange(m_modeKnown, true);
+        if (isFirst || state != m_state) {
             setState(state);
             fetchModeData();
         }
@@ -385,9 +389,17 @@ void PlacementMapScreen::setMode(int mode)
     if (mode == m_mode) {
         return;
     }
+    const auto hasFreeWindows = [](int value) {
+        return value == Snapping || value == None;
+    };
+    // The windows of the desktop stay when only the zones come or go, so the map is not empty for a moment.
+    const bool keepsWindows = hasFreeWindows(m_mode) && hasFreeWindows(mode) && m_knowsDesktopWindows
+        && m_desktopOfWindows == wireDesktop() && m_activityOfWindows == m_map->currentActivity();
     m_mode = mode;
     m_sourceWindows.clear();
-    forgetDesktopWindows();
+    if (!keepsWindows) {
+        forgetDesktopWindows();
+    }
     // Drop proxies are active across snapping, tiling, and scrolling. Withdraw
     // when leaving placement modes altogether.
     if (mode < Snapping || mode > Scrolling) {
@@ -416,8 +428,8 @@ void PlacementMapScreen::focusedWindowChanged(const QString& windowId)
 
 QString PlacementMapScreen::effectiveFocusedWindowId() const
 {
-    if (m_mode == Snapping && m_map->hasHostFocus()) {
-        // Tiling.managedFocusedWindow is empty for a snapping screen, which no
+    if ((m_mode == Snapping || m_mode == None) && m_map->hasHostFocus()) {
+        // Tiling.managedFocusedWindow is empty for a screen with no tiling, which no
         // tiling engine owns. That answer does not mean that no window has the focus.
         QStringList windowIds;
         const auto occupants = snappingOccupants();
@@ -549,8 +561,9 @@ void PlacementMapScreen::rebuildFromSource()
     // published unlabeled and re-resolved when the answer lands.
     applyMetadata(m_resolved, m_map->windowMetadata());
     m_resolvedWindows = m_sourceWindows.isEmpty() ? m_resolved : m_sourceWindows;
-    if (m_mode == Snapping) {
-        const auto occupants = snappingOccupants();
+    if (m_mode == Snapping || (m_mode == None && m_modeKnown)) {
+        // With no mode, no window has a place.
+        const auto occupants = m_mode == Snapping ? snappingOccupants() : QList<Occupant>();
         m_resolvedWindows.clear();
         QSet<QString> placed;
         for (const auto& occupant : occupants) {

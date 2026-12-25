@@ -209,6 +209,7 @@ public:
                    && message.member() == QLatin1String("getWindowStatesForDesktop")) {
             const QString id = message.arguments().value(0).toString();
             const int desktop = message.arguments().value(1).toInt();
+            ++desktopWindowReads;
             const auto it = desktopWindowStates.constFind({id, desktop});
             if (failNextDesktopRead) {
                 failNextDesktopRead = false;
@@ -255,6 +256,9 @@ public:
                                       message.arguments().value(2).toInt()});
                 connection.send(message.createReply(QVariantList{true}));
             }
+        } else if (message.interface() == Interface::Scrolling && message.member() == QLatin1String("moveColumnTo")) {
+            movedColumns.append({message.arguments().value(1).toInt(), message.arguments().value(2).toInt()});
+            connection.send(message.createReply());
         } else if (message.interface() == Interface::WindowTracking
                    && message.member() == QLatin1String("getWindowMetadata")) {
             const QString id = message.arguments().value(0).toString();
@@ -309,6 +313,8 @@ public:
     QList<QPair<QString, QString>> registeredDropProxies;
     QStringList unregisteredDropProxies;
     QList<TabCall> tabbedWindows;
+    /// The columns of each moveColumnTo call: from, to.
+    QList<std::pair<int, int>> movedColumns;
     QHash<QString, QVariantList> metadataReplies;
     QList<QDBusMessage> deferredMetadataCalls;
     QHash<QString, QRect> screenGeometries;
@@ -317,6 +323,7 @@ public:
     QHash<QPair<QString, int>, int> desktopModes;
     QHash<QPair<QString, int>, PhosphorProtocol::WindowStateList> desktopWindowStates;
     bool deferDesktopReads = false;
+    int desktopWindowReads = 0;
     bool failNextDesktopRead = false;
     QList<QDBusMessage> deferredDesktopReplies;
 
@@ -675,6 +682,17 @@ private Q_SLOTS:
         scrollScreen->tabCell(QStringLiteral("w-vis-0a"), QStringLiteral("missing"));
         QTest::qWait(50);
         QCOMPARE(service.tabbedWindows.size(), 2);
+
+        // A column moves to the place of another one, also from a place off the screen.
+        scrollScreen->moveCell(QStringLiteral("w-vis-1"), QStringLiteral("w-vis-0a"));
+        scrollScreen->moveCell(QStringLiteral("w-offscreen"), QStringLiteral("w-vis-1"));
+        QTRY_COMPARE(service.movedColumns.size(), 2);
+        QCOMPARE(service.movedColumns.constFirst(), std::pair(1, 0));
+        QCOMPARE(service.movedColumns.constLast(), std::pair(2, 1));
+        scrollScreen->moveCell(QStringLiteral("w-vis-0a"), QStringLiteral("w-vis-0b"));
+        scrollScreen->moveCell(QStringLiteral("missing"), QStringLiteral("w-vis-1"));
+        QTest::qWait(50);
+        QCOMPARE(service.movedColumns.size(), 2);
 
         // UnknownMethod latches capability off until service restart.
         service.supportMoveWindowToColumnAsTab = false;
@@ -1245,6 +1263,109 @@ private Q_SLOTS:
         QTRY_VERIFY(!live->isUrgent());
     }
 
+    /// With placement off, the desktop still has its windows. The map tells them with no place.
+    void aMapWithNoModeHasTheWindowsOfItsDesktop()
+    {
+        const auto bus = QDBusConnection::sessionBus();
+        QVERIFY(bus.isConnected());
+        if (bus.interface()->isServiceRegistered(Name))
+            QSKIP("Requires the isolated test bus; never replace a running daemon");
+
+        const QString screen = QStringLiteral("DP-1");
+        const auto entry = [&screen](const QString& id, const QString& zone = QString()) {
+            PhosphorProtocol::WindowStateEntry e;
+            e.windowId = id;
+            e.screenId = screen;
+            e.zoneId = zone;
+            return e;
+        };
+        PlacementService service;
+        service.dp1Mode = PlacementMapScreen::None;
+        service.virtualDesktop = 1;
+        // The service can still know the zone that a window had.
+        service.windowStates = {entry(QStringLiteral("a"), QStringLiteral("zone-1"))};
+        service.desktopWindowStates.insert(
+            {screen, 1}, {entry(QStringLiteral("a"), QStringLiteral("zone-1")), entry(QStringLiteral("b"))});
+        QVERIFY(service.publish());
+
+        FakeWorkspaceBackend backend;
+        backend.entries = {WorkspaceEntry{QStringLiteral("d1"), QString(), true, false}};
+        Workspaces workspaces(&backend);
+        PlacementMap map(&workspaces, nullptr);
+        auto* live = map.forScreen(screen);
+        const auto windowIds = [live] {
+            QStringList ids;
+            const auto windows = live->windows();
+            for (const QVariant& window : windows)
+                ids.append(window.toMap().value(QStringLiteral("windowId")).toString());
+            ids.sort();
+            return ids;
+        };
+        QTRY_COMPARE(windowIds(), (QStringList{QStringLiteral("a"), QStringLiteral("b")}));
+        QCOMPARE(live->mode(), int(PlacementMapScreen::None));
+        QVERIFY(live->cells().isEmpty());
+        QVERIFY(live->isOccupied());
+        for (const QVariant& window : live->windows()) {
+            QCOMPARE(window.toMap().value(QStringLiteral("w")).toReal(), 0.0);
+            QVERIFY(window.toMap().value(QStringLiteral("zoneIds")).toStringList().isEmpty());
+        }
+
+        // A window closes, and a new one opens.
+        service.desktopWindowStates.insert({screen, 1}, {entry(QStringLiteral("b")), entry(QStringLiteral("c"))});
+        PhosphorProtocol::WindowStateEntry closed;
+        closed.windowId = QStringLiteral("a");
+        closed.changeType = QStringLiteral("closed");
+        QVERIFY(service.emitWindowStateChanged(closed));
+        QTRY_COMPARE(windowIds(), (QStringList{QStringLiteral("b"), QStringLiteral("c")}));
+
+        // A new start of the service. Its mode is not known yet, so the map does not show windows with no
+        // place for a moment.
+        service.dp1Mode = PlacementMapScreen::Snapping;
+        bool shownWithNoMode = false;
+        connect(live, &PlacementMapScreen::windowsChanged, this, [live, &shownWithNoMode] {
+            shownWithNoMode =
+                shownWithNoMode || (live->mode() == PlacementMapScreen::None && !live->windows().isEmpty());
+        });
+        live->serviceLost();
+        QTRY_VERIFY(live->windows().isEmpty());
+        const int readsBefore = service.desktopWindowReads;
+        QVERIFY(service.emitWindowStateChanged(entry(QStringLiteral("c"))));
+        QTest::qWait(100);
+        QVERIFY(live->windows().isEmpty());
+        QCOMPARE(service.desktopWindowReads, readsBefore);
+        live->refreshMode();
+        QTRY_COMPARE(live->windows().size(), 2);
+        QCOMPARE(live->mode(), int(PlacementMapScreen::Snapping));
+        QVERIFY(!shownWithNoMode);
+
+        // The user turns placement off. The windows stay, with no empty map before the answer of the service.
+        disconnect(live, &PlacementMapScreen::windowsChanged, this, nullptr);
+        bool shownEmpty = false;
+        connect(live, &PlacementMapScreen::windowsChanged, this, [live, &shownEmpty] {
+            shownEmpty = shownEmpty || live->windows().isEmpty();
+        });
+        service.dp1Mode = PlacementMapScreen::None;
+        int reads = service.desktopWindowReads;
+        live->refreshMode();
+        QTRY_VERIFY(service.desktopWindowReads > reads);
+        QTest::qWait(50);
+        QCOMPARE(live->mode(), int(PlacementMapScreen::None));
+        QCOMPARE(windowIds(), (QStringList{QStringLiteral("b"), QStringLiteral("c")}));
+        QVERIFY(!shownEmpty);
+        disconnect(live, &PlacementMapScreen::windowsChanged, this, nullptr);
+
+        // The windows of the strip or of the tiles do not come from this read.
+        service.dp1Mode = PlacementMapScreen::Tiling;
+        live->refreshMode();
+        QTRY_COMPARE(live->mode(), int(PlacementMapScreen::Tiling));
+        QTRY_VERIFY(live->windows().isEmpty());
+        QTest::qWait(50);
+        reads = service.desktopWindowReads;
+        QVERIFY(service.emitWindowStateChanged(entry(QStringLiteral("c"))));
+        QTest::qWait(100);
+        QCOMPARE(service.desktopWindowReads, reads);
+    }
+
     /// The live map has the windows of the current desktop only: not those that are in a zone of
     /// the same screen on another desktop, and after a desktop switch not those of the old desktop.
     void aSnappingMapHasTheWindowsOfItsDesktop()
@@ -1421,6 +1542,8 @@ private Q_SLOTS:
             return entries;
         };
         QTRY_COMPARE(live->windows().size(), 3);
+        // The zones need one more answer of the service than the windows.
+        QTRY_COMPARE(live->cells().size(), 2);
         QTRY_VERIFY(service.managedFocusReads > 0);
 
         map.setWindowMetadataSnapshot(snapshot(QStringLiteral("a")));
@@ -1505,6 +1628,8 @@ private Q_SLOTS:
         auto* fourth = map.forScreenDesktop(QStringLiteral("DP-1"), 3);
         QTRY_VERIFY(fourth->isOccupied());
         QCOMPARE(fourth->mode(), PlacementMapScreen::None);
+        QTRY_COMPARE(fourth->windows().size(), 1);
+        QVERIFY(fourth->cells().isEmpty());
         auto* second = map.forScreenDesktop(QStringLiteral("DP-1"), 1);
         auto* third = map.forScreenDesktop(QStringLiteral("DP-1"), 2);
         QTRY_VERIFY(second->isOccupied());

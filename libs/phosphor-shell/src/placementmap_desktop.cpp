@@ -47,6 +47,11 @@ bool PlacementMapScreen::hasPinnedWindow(const QString& windowId) const
     return m_pinnedWindowIds.contains(windowId);
 }
 
+bool PlacementMapScreen::readsDesktopWindows() const
+{
+    return isPinned() || m_mode == Snapping || (m_mode == None && m_modeKnown);
+}
+
 void PlacementMapScreen::forgetDesktopWindows()
 {
     m_desktopWindowIds.clear();
@@ -83,6 +88,7 @@ void PlacementMapScreen::fetchPinnedMode()
     const int desktop = m_pinnedDesktop + 1;
     call<int>(Iface::LayoutRegistry, QStringLiteral("getModeForScreenDesktop"), {m_screenId, desktop},
               [this, desktop](int mode) {
+                  m_modeKnown = true;
                   ScreenState state;
                   state.mode = mode >= Snapping && mode <= Scrolling ? mode : None;
                   state.virtualDesktop = desktop;
@@ -133,9 +139,7 @@ void PlacementMapScreen::fetchPinnedSnappingLayout()
 
 void PlacementMapScreen::fetchDesktopWindows()
 {
-    // The live map of a tiling or scrolling desktop has its windows from the
-    // tiles or the strip.
-    if (m_screenId.isEmpty() || (!isPinned() && m_mode != Snapping)) {
+    if (m_screenId.isEmpty() || !readsDesktopWindows()) {
         return;
     }
     // Older daemon: no per-desktop read. A pinned map has nothing to draw
@@ -170,7 +174,7 @@ void PlacementMapScreen::fetchDesktopWindows()
 
 void PlacementMapScreen::applyDesktopWindows(const PhosphorProtocol::WindowStateList& states, bool answered)
 {
-    if (!isPinned() && m_mode != Snapping) {
+    if (!readsDesktopWindows()) {
         return;
     }
     // Snapping: the desktop's non-floating windows, in the daemon's order
@@ -250,7 +254,7 @@ void PlacementMapScreen::windowStatesChanged()
 {
     if (!isPinned()) {
         occupancyChanged();
-        if (m_mode != Snapping) {
+        if (!readsDesktopWindows()) {
             return;
         }
     }
