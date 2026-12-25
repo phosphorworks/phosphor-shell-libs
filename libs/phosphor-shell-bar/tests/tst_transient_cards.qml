@@ -297,6 +297,14 @@ TestCase {
                 "width": 280
             },
             {
+                "tag": "microphone level",
+                "props": {
+                    "kind": "micLevel",
+                    "value": 64
+                },
+                "level": true
+            },
+            {
                 "tag": "microphone on",
                 "props": {
                     "kind": "mic",
@@ -445,7 +453,24 @@ TestCase {
         verify(String(findChild(item, "osdIcon").color) !== off);
     }
 
-    // Only the volume has a mute state. A brightness of 0 is a level.
+    function test_the_level_of_a_microphone_that_is_off_is_quiet() {
+        const item = createTemporaryObject(osdComponent, testCase, {
+            "kind": "micLevel",
+            "value": 64
+        });
+        const icon = findChild(item, "osdIcon");
+        compare(icon.name, "microphone");
+        compare(findChild(item, "osdNumber").text, "64");
+        verify(Qt.colorEqual(icon.color, Design.Theme.text));
+        item.value = 0;
+        compare(icon.name, "micOff");
+        verify(Qt.colorEqual(icon.color, Design.Theme.muted));
+        verify(Qt.colorEqual(findChild(item, "osdNumber").color, Design.Theme.muted));
+        compare(findChild(item, "osdNumber").text, "0");
+        compare(findChild(item, "osdMeter").value, 0);
+    }
+
+    // Only a sound has a mute state. A brightness of 0 is a level.
     function test_a_muted_volume_has_the_muted_color() {
         verify(!Qt.colorEqual(Design.Theme.muted, Design.Theme.text), "the two colors differ");
         const item = createTemporaryObject(osdComponent, testCase, {

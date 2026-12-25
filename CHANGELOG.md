@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell-bar: `OsdDrawerPanel` has the kind `micLevel`, the level of the microphone.
+  (phosphorworks/workspace#205)
 - phosphor-service-mpris: `MprisHost::currentPlayer` is the player that a shell shows and that a command without a name
   means. A selection and the start of a player change it. (phosphorworks/workspace#205)
 - phosphor-service-mpris: `MprisPlayer::hasVolume()`, `hasShuffle()`, `hasLoopState()` and `canSetPosition()` tell
