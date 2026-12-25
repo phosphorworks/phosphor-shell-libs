@@ -38,6 +38,9 @@ Item {
     // The leading edge of the part in view and its size, as parts of the strip.
     readonly property real viewStart: layout.vertical ? strip.contentY / Math.max(1, strip.contentHeight) : strip.contentX / Math.max(1, strip.contentWidth)
     readonly property real viewSize: 1 / layout.extent.length
+    // The windows of a strip that want attention. `from` and `to` are the edges of the part that has the dot, as
+    // parts of the strip: the corner of the window, or the full window when the dot is on one of its tabs.
+    readonly property var attention: overflows ? [].concat(...layout.places.map(place => _attentionOf(place))) : []
     // A button or a finger is down on a window.
     readonly property bool held: _held !== null && _held.down
 
@@ -68,6 +71,27 @@ Item {
         if (_followsScreen)
             _view = _viewWith(waitsForClick ? "" : selectedId, -layout.extent.first);
         _apply();
+    }
+    function _attentionOf(place: var): var {
+        const front = place.window, asking = place.asking;
+        if (front?.urgent !== true && asking.length === 0)
+            return [];
+        const frame = _frameOf(place), vertical = layout.vertical;
+        const size = Math.max(1, vertical ? strip.contentHeight : strip.contentWidth);
+        const start = vertical ? frame.y : frame.x, end = vertical ? frame.y + frame.height : frame.x + frame.width;
+        const corner = vertical ? start + Design.Metrics.space12 : end - Design.Metrics.space12 - Design.Metrics.space8;
+        const marks = asking.map(tab => ({
+                    "title": layout.titleOf(tab),
+                    "from": start / size,
+                    "to": end / size
+                }));
+        if (front.urgent === true)
+            marks.push({
+                "title": layout.titleOf(front),
+                "from": corner / size,
+                "to": (corner + Design.Metrics.space8) / size
+            });
+        return marks;
     }
     // Shows the part of the strip that the screen shows.
     function followScreen() {
@@ -194,7 +218,9 @@ Item {
                         "h": 0,
                         "window": null,
                         "cellId": "",
-                        "number": ""
+                        "number": "",
+                        "asking": [],
+                        "urgent": false
                     })
                 readonly property string windowId: String(place.window?.windowId ?? "")
                 readonly property rect frame: root._frameOf(place)
@@ -210,11 +236,11 @@ Item {
                 windowInfo: place.window
                 number: place.number
                 label: place.window ? root.layout.titleOf(place.window) : place.number !== "" ? qsTr("Zone %1, empty").arg(place.number) : qsTr("Empty zone")
-                description: place.window ? root.layout.stateOf(place.window) : root.canPlace ? qsTr("Puts the selected window here") : ""
+                description: place.window ? root.layout.describePlace(place) : root.canPlace ? qsTr("Puts the selected window here") : ""
                 iconSource: root.layout.iconOf(place.window)
                 tabs: root.layout.tabsOf(place.window)
                 titleOf: window => root.layout.titleOf(window)
-                urgent: place.window?.urgent === true
+                urgent: place.urgent === true
                 selected: windowId !== "" && windowId === root.selectedId
                 cursor: selected && root.cursorShown
                 dragged: windowId !== "" && windowId === root.draggedId

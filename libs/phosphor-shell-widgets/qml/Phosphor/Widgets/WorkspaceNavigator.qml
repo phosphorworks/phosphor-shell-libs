@@ -81,7 +81,7 @@ T.Control {
         if (!selectedWindow)
             return "";
         const place = qsTr("%1 of %2", "the position of a window in the list").arg(selectedIndex + 1).arg(windows.length);
-        return [titleOf(selectedWindow), stateOf(selectedWindow), place, keys].filter(part => part !== "").join(", ");
+        return [titleOf(selectedWindow), layout.describe(selectedWindow), place, keys].filter(part => part !== "").join(", ");
     }
 
     // ── Names ───────────────────────────────────────────────────────────────
@@ -551,8 +551,8 @@ T.Control {
                                 number: place.number
                                 iconSource: root.iconOf(place.window)
                                 label: place.window ? root.titleOf(place.window) : place.number !== "" ? qsTr("Zone %1, empty").arg(place.number) : qsTr("Empty zone")
-                                urgent: place.window?.urgent === true
-                                description: place.window ? root.stateOf(place.window) : root._canPlace ? qsTr("Puts the selected window here") : ""
+                                urgent: place.urgent === true
+                                description: place.window ? layout.describePlace(place) : root._canPlace ? qsTr("Puts the selected window here") : ""
                                 selected: chosen && !root._cursorShown
                                 cursor: chosen && root._cursorShown
                                 dragged: windowId !== "" && windowId === root._dragId

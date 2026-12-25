@@ -109,7 +109,7 @@ Control {
     // tells the title and the state of the selected window.
     Accessible.role: Accessible.List
     Accessible.name: qsTr("Windows")
-    Accessible.description: selectedWindow ? [places.titleOf(selectedWindow), places.stateOf(selectedWindow)].filter(part => part !== "").join(", ") : ""
+    Accessible.description: selectedWindow ? [places.titleOf(selectedWindow), places.describe(selectedWindow)].filter(part => part !== "").join(", ") : ""
     opacity: progress
     onOpenChanged: {
         progress = open ? 1 : 0;
@@ -860,6 +860,38 @@ Control {
                     height: parent.height
                     radius: 2
                     color: Design.Theme.accent
+                }
+
+                // A window that wants attention and whose dot is not in view has it here, at its place in the strip.
+                // The dot is higher than the bar, and a space around it cuts the bar, so it does not need its color.
+                Repeater {
+                    model: stageScreen.attention
+
+                    Rectangle {
+                        id: mark
+
+                        required property var modelData
+                        readonly property bool before: modelData.from < stageScreen.viewStart
+                        readonly property real at: before ? modelData.from : modelData.to
+
+                        objectName: "stage-strip-urgent"
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: Math.max(0, Math.min(parent.width - dot.width, parent.width * at - dot.width / 2)) - Design.Metrics.space2
+                        width: dot.width + 2 * Design.Metrics.space2
+                        height: width
+                        radius: width / 2
+                        color: Design.Theme.desktop
+                        visible: before || modelData.to > stageScreen.viewStart + stageScreen.viewSize
+
+                        Accessible.role: Accessible.Indicator
+                        Accessible.name: qsTr("%1 needs attention").arg(modelData.title)
+
+                        Design.Badge {
+                            id: dot
+
+                            anchors.centerIn: parent
+                        }
+                    }
                 }
             }
 

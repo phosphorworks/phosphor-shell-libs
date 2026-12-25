@@ -1921,6 +1921,169 @@ TestCase {
         mouseRelease(stage, first.x, first.y);
         compare(stage.selectedId, "a");
     }
+    // A window that wants attention has a dot. When its dot is not in view, the bar of the strip has one.
+    function test_theBarTellsAWindowThatWantsAttention() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        map.mode = 2;
+        const asking = ids => strip(["a", "b", "c", "d"]).map(window => Object.assign(window, {
+                    urgent: ids.includes(window.id)
+                }));
+        map.windows = asking(["d"]);
+        const stage = makeStage(map);
+        const view = findChild(stage, "stage-strip"), bar = findChild(stage, "stage-strip-bar"), part = findChild(stage, "stage-strip-view");
+        const marks = () => FocusChecks.itemsUnder(bar, node => node.objectName === "stage-strip-urgent" && node.visible);
+        tryVerify(() => marks().length === 1);
+        const last = marks()[0];
+        verify(last.x > part.x + part.width, "it is at the place of the window");
+        verify(last.x + last.width <= bar.width + 2 * Design.Metrics.space2);
+        verify(last.height > bar.height, "it is a mark of its own");
+        compare(last.Accessible.name, "Window d needs attention");
+        compare(placeOf(stage, "d").Accessible.description, "Window, needs attention");
+        // The window comes into view, and its own dot shows.
+        keyClick(Qt.Key_End);
+        tryVerify(() => Math.abs(view.contentX - view.width) < 1, 3000);
+        compare(marks().length, 0);
+        verify(findChild(placeOf(stage, "d"), "stage-window-urgent").visible);
+        // The window can also be before the part in view, and each window has its dot at its own place.
+        map.windows = asking(["a", "b", "d"]);
+        tryVerify(() => marks().length === 2);
+        marks().forEach((mark, at) => {
+            fuzzyCompare(mark.x + mark.width / 2, bar.width * (at + 1) / 4, 8);
+            verify(mark.x + mark.width / 2 < part.x);
+        });
+        map.windows = asking([]);
+        tryVerify(() => marks().length === 0);
+    }
+    // The start of a strip can be before the screen, and a strip can go down.
+    function test_theBarHasThePlaceOfAWindowInEachStrip_data() {
+        return [
+            {
+                tag: "horizontal",
+                vertical: false
+            },
+            {
+                tag: "vertical",
+                vertical: true
+            }
+        ];
+    }
+    function test_theBarHasThePlaceOfAWindowInEachStrip(data) {
+        const map = createTemporaryObject(mapComponent, testCase);
+        map.mode = 2;
+        map.lens = {
+            vertical: data.vertical
+        };
+        // The screen shows b and c.
+        const windows = strip(["a", "b", "c", "d", "e"], -0.5).map(window => Object.assign(window, {
+                urgent: ["a", "d", "e"].includes(window.id),
+                focused: window.id === "b"
+            }));
+        map.windows = data.vertical ? windows.map(window => Object.assign(window, {
+                y: window.x,
+                x: 0,
+                w: 1,
+                h: 0.5
+            })) : windows;
+        const stage = makeStage(map);
+        const view = findChild(stage, "stage-strip"), bar = findChild(stage, "stage-strip-bar");
+        const marks = () => FocusChecks.itemsUnder(bar, node => node.objectName === "stage-strip-urgent" && node.visible);
+        tryVerify(() => Math.abs((data.vertical ? view.contentY / view.contentHeight : view.contentX / view.contentWidth) - 0.2) < 0.001, 3000);
+        // The dot of a window is at its right top corner: at the end of its part of a horizontal strip, and at the
+        // start of its part of a vertical one.
+        const expected = data.vertical ? [0, 0.6, 0.8] : [0.2, 0.8, 1];
+        compare(marks().length, 3);
+        marks().forEach((mark, index) => fuzzyCompare(mark.x + mark.width / 2, bar.width * expected[index], 10));
+    }
+    // A window behind the front one of its zone has no dot of its own, so the front one has it. The map tells for the
+    // zone that one of its windows asks, and the text tells which one.
+    function test_aZoneTellsThatAWindowBehindWantsAttention() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        map.mode = 0;
+        const inZones = (id, zones, urgent) => ({
+                    windowId: id,
+                    title: "Window " + id,
+                    appId: "org.editor",
+                    zoneNumber: 1,
+                    zoneIds: zones,
+                    x: 0,
+                    y: 0,
+                    w: 0.5,
+                    h: 1,
+                    urgent: urgent
+                });
+        const zones = (second, urgent) => halves("a", second).map((cell, at) => Object.assign(cell, {
+                    appId: "org.editor",
+                    urgent: urgent[at]
+                }));
+        const dot = tile => findChild(tile, "stage-window-urgent").visible;
+        const behindB = "Editor, windows behind it that need attention: Window b";
+
+        // The zone names the window in front, and only the one behind it asks.
+        map.cells = zones("", [true, false]);
+        map.windows = [inZones("a", ["zone-1"], false), inZones("b", ["zone-1"], true)];
+        const stage = makeStage(map);
+        stage.selectedId = "a";
+        verify(dot(placeOf(stage, "a")));
+        compare(placeOf(stage, "a").Accessible.description, behindB);
+        compare(stage.Accessible.description, "Window a, " + behindB);
+
+        // The window that asks comes to the front.
+        stage.selectedId = "b";
+        tryVerify(() => placeOf(stage, "b") !== null);
+        verify(dot(placeOf(stage, "b")));
+        compare(placeOf(stage, "b").Accessible.description, "Editor, needs attention");
+
+        // Both ask.
+        map.windows = [inZones("a", ["zone-1"], true), inZones("b", ["zone-1"], true)];
+        stage.selectedId = "a";
+        tryVerify(() => placeOf(stage, "a") !== null);
+        compare(placeOf(stage, "a").Accessible.description, "Editor, needs attention, windows behind it that need attention: Window b");
+
+        // A window in two zones, with the other one behind it in the second zone only.
+        map.windows = [inZones("a", ["zone-1", "zone-2"], false), inZones("b", ["zone-2"], true)];
+        map.cells = zones("b", [false, true]);
+        const both = () => FocusChecks.itemsUnder(stage, node => node.objectName === "stage-window" && node.windowId === "a" && node.visible);
+        tryVerify(() => both().length === 2);
+        const tiles = both().sort((one, other) => one.x - other.x);
+        compare(tiles.map(tile => dot(tile)), [false, true]);
+        compare(tiles.map(tile => tile.Accessible.description), ["Editor", behindB]);
+        compare(stage.Accessible.description, "Window a, " + behindB);
+    }
+    // The dot of a window behind a tab is on its tab.
+    function test_aTabTellsThatItsWindowWantsAttention() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        map.mode = 2;
+        const asking = ids => strip(["a", "b", "c", "d", "e"]).map((window, at) => Object.assign(window, {
+                    urgent: ids.includes(window.id),
+                    columnIndex: Math.max(0, at - 1),
+                    x: Math.max(0, at - 1) / 2,
+                    hidden: at === 1
+                }));
+        map.windows = asking(["b"]);
+        const stage = makeStage(map);
+        const view = findChild(stage, "stage-strip");
+        const dots = () => FocusChecks.itemsUnder(findChild(stage, "stage-screen"), node => node.objectName === "stage-window-tab-urgent").map(dot => dot.visible);
+        const marks = () => FocusChecks.itemsUnder(findChild(stage, "stage-strip-bar"), node => node.objectName === "stage-strip-urgent" && node.visible);
+        const group = placeOf(stage, "a");
+        compare(dots(), [false, true]);
+        compare(marks().length, 0);
+        const tab = FocusChecks.itemsUnder(group, node => node.objectName === "stage-window-tab")[1];
+        compare(tab.Accessible.description, "Needs attention");
+        compare(group.Accessible.description, "Window, tabs that need attention: Window b");
+        verify(!findChild(group, "stage-window-urgent").visible);
+        // The bar of the tabs does not cut the dot.
+        const dot = findChild(tab, "stage-window-tab-urgent"), tabs = findChild(group, "stage-window-tabs");
+        verify(dot.mapToItem(tabs, 0, 0).y >= 0);
+        verify(dot.mapToItem(tabs, dot.width, 0).x <= tabs.width);
+        // The column goes out of view, so the bar of the strip tells it.
+        keyClick(Qt.Key_End);
+        tryVerify(() => Math.abs(view.contentX - view.width) < 1, 3000);
+        compare(marks().map(mark => mark.Accessible.name), ["Window b needs attention"]);
+        // The window in front has the dot itself.
+        map.windows = asking(["a"]);
+        compare(dots(), [false, false]);
+        verify(findChild(placeOf(stage, "a"), "stage-window-urgent").visible);
+    }
     // The menu of a tab is the menu of its window, not of the one that shows.
     function test_aTabHasTheMenuOfItsWindow_data() {
         return [
