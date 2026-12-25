@@ -49,7 +49,7 @@ int usage()
           << "  list sources                        list every Audio/Source node\n"
           << "  list streams                        list every audio stream node\n"
           << "  default                             print current default sink + source names\n"
-          << "  set-volume <target> <pct>           set every channel of <target> to <pct> (0..100)\n"
+          << "  set-volume <target> <pct>           set the volume of <target> to <pct> (0..100)\n"
           << "  mute <target>                       mute node\n"
           << "  unmute <target>                     unmute node\n"
           << "  set-default-sink <target>           write default.configured.audio.sink\n"
@@ -164,12 +164,11 @@ int cmdSetVolume(PhosphorServicePipeWire::PipeWireConnection& conn, const QStrin
         const auto echoed = nodePtr->volumes();
         if (echoed.isEmpty())
             return false;
-        for (const qreal v : echoed) {
-            // On the scale of the user, so that the tolerance is the same
-            // at a low volume.
-            if (std::fabs(std::cbrt(v) - level) > volumeEpsilon)
-                return false;
-        }
+        // On the scale of the user, so that the tolerance is the same at a
+        // low volume. It is the loudest channel, and the others keep their
+        // balance.
+        if (std::fabs(nodePtr->volumeLevel() - level) > volumeEpsilon)
+            return false;
         matchedVolumes = echoed;
         return true;
     };
