@@ -265,7 +265,8 @@ void PlacementMapScreen::moveCell(const QString& fromId, const QString& toId)
     case Scrolling:
         // No column reorder exists on an older daemon; the drag is inert
         // there rather than approximated.
-        if (from->columnIndex < 0 || to->columnIndex < 0 || !m_map->m_caps.moveColumnTo) {
+        if (from->columnIndex < 0 || to->columnIndex < 0 || from->columnIndex == to->columnIndex
+            || !m_map->m_caps.moveColumnTo) {
             return;
         }
         call<void>(

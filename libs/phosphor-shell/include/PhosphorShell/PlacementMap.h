@@ -61,6 +61,7 @@ class Workspaces;
  * `windows` has the same keys, one entry per window. In snapping, an entry
  * of a window in no zone has an empty rect and `zoneNumber` 0: the window
  * is on no cell, and the map does not know where it is on the screen.
+ * With no placement mode, each window is such an entry.
  * `zoneIds` has the ids of all the zones that a window fills there, also when
  * another window is in front of it. The rect and `zoneNumber` are those of the
  * zone that comes first in the layout. `zoneIds` is empty in `cells`.
@@ -117,7 +118,7 @@ class PHOSPHORSHELL_EXPORT PlacementMapScreen : public QObject
     Q_PROPERTY(int desktopCount READ desktopCount NOTIFY desktopCountChanged)
     Q_PROPERTY(int currentDesktop READ currentDesktop NOTIFY currentDesktopChanged)
     Q_PROPERTY(bool urgent READ isUrgent NOTIFY urgentChanged)
-    /// The desktop of this map has a window. In snapping, `windows` also has the
+    /// The desktop of this map has a window. In snapping and with no mode, `windows` also has the
     /// windows with no zone, such as a floating window. On a map of another
     /// desktop in tiling or scrolling, a floating window counts here, and
     /// `windows` does not have it. The live map of such a desktop knows only
@@ -185,7 +186,8 @@ public:
     /// Drag of one cell onto another. Snapping:
     /// `Snap.swapWindowsById` when the target is occupied, else
     /// `Snap.moveWindowToZone`. Tiling: `Autotile.swapWindows`. Scrolling:
-    /// `Scrolling.moveColumnTo`, inert on a daemon without it.
+    /// `Scrolling.moveColumnTo`, inert on a daemon without it. In scrolling,
+    /// the ids can be the ones of windows off the screen.
     Q_INVOKABLE void moveCell(const QString& fromId, const QString& toId);
     /// Shift-drag of one cell onto another in scrolling mode: move the
     /// dragged window into the target column as a tab
@@ -248,7 +250,8 @@ public:
     void tilingChanged();
     /// `WindowTracking.windowStateChanged` landed in the singleton's table
     /// (or the table was re-seeded). The live screen rebuilds from it. A
-    /// pinned screen and a live one in snapping read the states of their desktop.
+    /// pinned screen and a live one in snapping or with no mode read the states of
+    /// their desktop.
     void windowStatesChanged();
     /// One `WindowTracking.windowStateChanged`, after the singleton's table took it.
     void windowStateChanged(const PhosphorProtocol::WindowStateEntry& entry);
@@ -314,8 +317,8 @@ private:
     void fetchPinnedSnappingLayout();
     void fetchDesktopWindows();
     /// `answered` is false for an older daemon, and for an error with no earlier
-    /// answer for this desktop: the live map then keeps the windows of the
-    /// singleton's table.
+    /// answer for this desktop: the live map in snapping then keeps the windows
+    /// of the singleton's table.
     void applyDesktopWindows(const PhosphorProtocol::WindowStateList& states, bool answered = true);
     void rebuildPinnedSource();
     void clearPinnedSource();
@@ -325,6 +328,10 @@ private:
     /// Snapping: the windows of this desktop that are in a zone.
     [[nodiscard]] QList<PlacementMapParser::Occupant> snappingOccupants() const;
     void forgetDesktopWindows();
+    /// The windows come from the read of the desktop: on a pinned map, in
+    /// snapping and with placement off. A live map in tiling or scrolling has
+    /// them from the tiles or the strip.
+    [[nodiscard]] bool readsDesktopWindows() const;
     [[nodiscard]] QString effectiveFocusedWindowId() const;
     /// Async daemon call whose reply is dropped if the screen has been
     /// reseeded since it was sent. `onError` runs for a D-Bus error (an
@@ -344,10 +351,10 @@ private:
     // (tiling / scrolling) from getWindowStatesForDesktop.
     QList<PlacementMapParser::Occupant> m_pinnedOccupants;
     QStringList m_pinnedWindowIds;
-    // Snapping: the windows of the desktop at the last getWindowStatesForDesktop.
+    // Snapping and no mode: the windows of the desktop at the last getWindowStatesForDesktop.
     // The singleton's table has the windows of all desktops of the screen, so
-    // these decide which of them the live map has. False while there is no
-    // answer for the desktop: the live map then has the whole table.
+    // these decide which of them the live map has in snapping. False while there
+    // is no answer for the desktop: that map then has the whole table.
     QStringList m_desktopWindowIds;
     bool m_knowsDesktopWindows = false;
     // The desktop and the activity of that read.
@@ -372,6 +379,9 @@ private:
     QRect m_workArea;
     QRect m_screenGeometry;
     int m_mode = None;
+    // The service answered for the mode. Before that, None does not mean that
+    // placement is off.
+    bool m_modeKnown = false;
     // The engine's own focus for this screen (Tiling.managedFocusedWindow
     // / focusedWindowChanged). Authoritative once the daemon has answered;
     // until then the singleton's focus-request proxy stands in.
