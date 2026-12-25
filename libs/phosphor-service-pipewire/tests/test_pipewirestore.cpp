@@ -323,6 +323,13 @@ private Q_SLOTS:
         QVERIFY(store.hot(h)->muted());
         QCOMPARE(store.cold(h)->volumes, (QList<qreal>{0.25, 0.5}));
         QCOMPARE(store.updateProps(h, 2, {0.25, 0.5}, true), PwNodeChangeNone);
+
+        // A volume of 0 has no balance, so the last one stays.
+        QCOMPARE(store.cold(h)->balance, (QList<qreal>{0.25, 0.5}));
+        QCOMPARE(store.updateProps(h, 2, {0, 0}, true), PwNodeChangeProps);
+        QCOMPARE(store.cold(h)->balance, (QList<qreal>{0.25, 0.5}));
+        QCOMPARE(store.updateProps(h, 2, {0, 0.5}, true), PwNodeChangeProps);
+        QCOMPARE(store.cold(h)->balance, (QList<qreal>{0, 0.5}));
     }
 
     void defaultResolutionAndQueries()
@@ -450,11 +457,7 @@ private Q_SLOTS:
         QTemporaryDir sandbox;
         QVERIFY(sandbox.isValid());
         const QString config = sandbox.path() + QStringLiteral("/config");
-        QVERIFY(QDir().mkpath(config + QStringLiteral("/pipewire/pipewire.conf.d")));
-        QFile fragment(config + QStringLiteral("/pipewire/pipewire.conf.d/99-store-test.conf"));
-        QVERIFY(fragment.open(QIODevice::WriteOnly));
-        fragment.write("context.spa-libs = { audiotestsrc = audiotestsrc/libspa-audiotestsrc }\n");
-        fragment.close();
+        QVERIFY(QDir().mkpath(config));
 
         auto captureEnv = [](const char* key) -> std::optional<QByteArray> {
             return qEnvironmentVariableIsSet(key) ? std::optional<QByteArray>(qgetenv(key)) : std::nullopt;
@@ -520,10 +523,11 @@ private Q_SLOTS:
                                            "media.class=Audio/Sink audio.position=[FL FR] object.linger=true }"),
                             errMsg),
                  qPrintable(errMsg));
-        QVERIFY2(createNode(QStringLiteral("{ factory.name=audiotestsrc node.name=reent_src_1 "
-                                           "media.class=Audio/Source audio.position=[MONO] object.linger=true }"),
-                            errMsg),
-                 qPrintable(errMsg));
+        QVERIFY2(
+            createNode(QStringLiteral("{ factory.name=support.null-audio-sink node.name=reent_src_1 "
+                                      "media.class=Audio/Source/Virtual audio.position=[MONO] object.linger=true }"),
+                       errMsg),
+            qPrintable(errMsg));
 
         auto connA = std::make_unique<PipeWireConnection>();
         auto connB = std::make_unique<PipeWireConnection>();
