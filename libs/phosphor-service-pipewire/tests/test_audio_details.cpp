@@ -146,6 +146,41 @@ private Q_SLOTS:
         QTRY_VERIFY(!sink->muted());
         QVERIFY(errors.isEmpty());
     }
+    // A change of the volume keeps the balance of the channels, also over 0.
+    void theVolumeKeepsTheBalance()
+    {
+        auto* sink = node(QStringLiteral("fixture_b"));
+        QVERIFY(sink);
+        const auto has = [sink](double left, double right) {
+            const auto volumes = sink->volumes();
+            return volumes.size() == 2 && qAbs(volumes.at(0) - left) < 0.0001 && qAbs(volumes.at(1) - right) < 0.0001;
+        };
+        // The level is the one of the louder channel, on each side.
+        sink->setVolumes({0.0625, 0.125});
+        QTRY_VERIFY(has(0.0625, 0.125));
+        QCOMPARE(qRound(sink->volumeLevel() * 100), 50);
+        sink->setVolumeLevel(1);
+        QTRY_VERIFY(has(0.5, 1));
+        QCOMPARE(qRound(sink->volumeLevel() * 100), 100);
+        sink->setVolumeLevel(0);
+        QTRY_VERIFY(has(0, 0));
+        QCOMPARE(sink->volumeLevel(), 0.0);
+        // Two steps before the server answers.
+        sink->setVolumeLevel(0.2);
+        sink->setVolumeLevel(0.5);
+        QTRY_VERIFY(has(0.0625, 0.125));
+        // A channel that is off stays off, and it does not hide the other one.
+        sink->setVolumes({0, 0.125});
+        QTRY_VERIFY(has(0, 0.125));
+        QCOMPARE(qRound(sink->volumeLevel() * 100), 50);
+        sink->setVolumeLevel(1);
+        QTRY_VERIFY(has(0, 1));
+        // Another program sets the channels to one value.
+        sink->setVolume(0.125);
+        QTRY_VERIFY(has(0.125, 0.125));
+        sink->setVolumeLevel(1);
+        QTRY_VERIFY(has(1, 1));
+    }
     void streamRoutingChangesLinksAndCanFollowDefault()
     {
         auto* stream = node(QStringLiteral("fixture_player"));

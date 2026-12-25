@@ -9,6 +9,7 @@
 #include <QtGlobal>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <utility>
 
@@ -283,6 +284,17 @@ PwNodeChangeMask applyHotColdInfo(PwNodeHot& hotRecord, PwNodeCold& coldRecord, 
     return changes;
 }
 
+qreal loudestChannel(const QList<qreal>& volumes)
+{
+    qreal loudest = 0.0;
+    for (const qreal volume : volumes) {
+        if (std::isfinite(volume)) {
+            loudest = std::max(loudest, volume);
+        }
+    }
+    return loudest;
+}
+
 PwNodeChangeMask applyHotColdProps(PwNodeHot& hotRecord, PwNodeCold& coldRecord, int channelCount, QList<qreal> volumes,
                                    bool muted)
 {
@@ -297,6 +309,9 @@ PwNodeChangeMask applyHotColdProps(PwNodeHot& hotRecord, PwNodeCold& coldRecord,
     }
     if (coldRecord.volumes != volumes) {
         coldRecord.volumes = std::move(volumes);
+        if (loudestChannel(coldRecord.volumes) > 0.0) {
+            coldRecord.balance = coldRecord.volumes;
+        }
         changes |= PwNodeChangeProps;
     }
     if (hotRecord.muted() != muted) {
