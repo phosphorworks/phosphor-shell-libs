@@ -36,10 +36,10 @@ T.Control {
     property QtObject appsModel: null
     property string selectedId: ""
 
-    readonly property bool scrolling: map !== null && map.mode === 2
-    readonly property bool verticalScrolling: scrolling && map.lens?.vertical === true
+    readonly property bool scrolling: layout.scrolling
+    readonly property bool verticalScrolling: layout.vertical
     // The windows of the map, and then the other ones.
-    readonly property var windows: windowsOf(map, floating, minimized)
+    readonly property var windows: layout.windows
     readonly property int selectedIndex: windows.findIndex(window => window.windowId === selectedId)
     readonly property var selectedWindow: selectedIndex >= 0 ? windows[selectedIndex] : null
     readonly property bool wide: width >= 480
@@ -57,7 +57,18 @@ T.Control {
     // The user opens a window that the map does not have.
     signal windowRequested(string windowId)
 
-    readonly property var _cells: Array.from(map?.cells ?? []).filter(cell => cell)
+    // The places of the windows. The window of a drag stays in front until the drag ends.
+    readonly property WindowPlaces _layout: WindowPlaces {
+        id: layout
+
+        map: root.map
+        floating: root.floating
+        minimized: root.minimized
+        appsModel: root.appsModel
+        fronts: [root._dragId, root.selectedId]
+    }
+    readonly property var _places: layout.places
+    readonly property var _extent: layout.extent
 
     implicitWidth: 616
     implicitHeight: body.implicitHeight
@@ -76,218 +87,29 @@ T.Control {
     // ── Names ───────────────────────────────────────────────────────────────
 
     function appNameOf(entry: var): string {
-        const id = String(entry?.appId || entry?.label || "").replace(/\.desktop$/, "").split(".").pop();
-        return id ? id.charAt(0).toUpperCase() + id.slice(1).replace(/[-_]/g, " ") : qsTr("Window");
+        return layout.appNameOf(entry);
     }
     function titleOf(entry: var): string {
-        return String(entry?.title || "") || appNameOf(entry);
+        return layout.titleOf(entry);
     }
-    // The icon of an app can have a different name than the app. The placement service gives the name of the
-    // desktop file as the name of the icon. That is the id of the app, which can have other capital letters.
     function iconOf(entry: var): string {
-        const id = String(entry?.appId ?? ""), icon = String(entry?.iconName ?? "").replace(/\.desktop$/i, "");
-        void appsModel?.items;
-        if (icon !== "" && icon.toLowerCase() !== id.replace(/\.desktop$/i, "").toLowerCase())
-            return icon;
-        const app = id !== "" && typeof appsModel?.appById === "function" ? appsModel.appById(id) : null;
-        return String(app?.desktopIcon || icon || id);
+        return layout.iconOf(entry);
     }
-    // What the picture does not say in words.
     function stateOf(entry: var): string {
-        const parts = [entry?.title ? appNameOf(entry) : ""];
-        if (entry?.urgent)
-            parts.push(qsTr("needs attention"));
-        if (entry?.minimized)
-            parts.push(qsTr("minimized"));
-        else if (entry?.offscreen)
-            parts.push(qsTr("off the screen"));
-        else if (entry?.hidden)
-            parts.push(qsTr("behind another tab"));
-        // The picture of a strip has no place for a window that floats.
-        if (entry?.floating && scrolling)
-            parts.push(qsTr("floating"));
-        return parts.filter(part => part !== "").join(", ");
+        return layout.stateOf(entry);
     }
-
-    // Where a window is when it is not on the screen: "minimized", or "before" or "after" the part that
-    // the screen shows. A window can also be urgent there, so that is a value of its own.
-    function placeOf(entry: var): string {
-        if (entry?.minimized)
-            return "minimized";
-        if (!entry?.offscreen)
-            return "";
-        return entry.x + entry.w <= 0 || entry.y + entry.h <= 0 ? "before" : "after";
-    }
-
-    // The map gives a window the id "app|window", and another source can give only the last part.
-    function _isSame(window: var, entry: var): bool {
-        const id = String(window?.windowId ?? ""), other = String(entry?.windowId ?? "");
-        return id !== "" && other !== "" && (id === other || id.endsWith("|" + other) || other.endsWith("|" + id));
-    }
-
-    function _isDown(window: var, minimized: var): bool {
-        return window?.minimized === true || Array.from(minimized ?? []).some(entry => _isSame(window, entry));
-    }
-
     function windowsOf(map: var, floating: var, minimized: var): var {
-        // A window with no id cannot be opened or moved, so it has no row.
-        const own = Array.from(map?.windows ?? Array.from(map?.cells ?? []).filter(cell => cell?.occupied)).filter(window => window?.windowId);
-        // More than one cell can name a window.
-        const all = own.filter((window, at) => own.findIndex(other => other.windowId === window.windowId) === at).map(window => window.minimized !== true && _isDown(window, minimized) ? Object.assign({}, window, {
-                "minimized": true
-            }) : window);
-        for (const entry of [...(floating ?? []), ...(minimized ?? [])]) {
-            if (String(entry?.windowId ?? "") !== "" && !all.some(window => _isSame(window, entry)))
-                all.push(entry);
-        }
-        return all;
+        return layout.windowsOf(map, floating, minimized);
     }
-
-    // ── The picture ─────────────────────────────────────────────────────────
-
-    // The windows of a strip that are on it. A column of tabs shows one window: the first one of `fronts`,
-    // or its active one.
-    function _stripOf(windows: var, fronts: var): var {
-        const tabs = fronts.map(id => windows.find(window => window.windowId === id && window.hidden)).filter(tab => tab);
-        return windows.filter(window => {
-            const tab = tabs.find(entry => entry.columnIndex === window.columnIndex);
-            return !window.minimized && !window.floating && window.w > 0 && window.h > 0 && (tab ? window === tab : !window.hidden);
-        });
-    }
-    // Where a strip starts and how long it is, in parts of the screen.
-    function _extentOf(strip: var, vertical: bool): var {
-        const first = Math.min(0, ...strip.map(window => vertical ? window.y : window.x));
-        const end = Math.max(1, ...strip.map(window => vertical ? window.y + window.h : window.x + window.w));
-        return {
-            "first": first,
-            "length": end - first
-        };
-    }
-    // The window that a cell shows. A zone can have more windows than the one that its cell names, and
-    // the first one of `fronts` is in front. A minimized one is not in it.
-    //
-    // A window that a cell of `cells` names is in that cell only. When two windows change places, the
-    // cells are new before the windows are, and one window must not take both places then. A window that
-    // fills more than one zone can be named by one of them and be behind another window in the next one.
-    function _windowIn(cell: var, cells: var, windows: var, minimized: var, fronts: var): var {
-        const own = cell.occupied !== false && cell.windowId && !_isDown(cell, minimized) ? cell : null;
-        const others = windows.filter(window => _isIn(window, cell) && !_isDown(window, minimized));
-        const front = fronts.map(id => others.find(window => window.windowId === id)).find(window => window?.windowId && (window.zoneIds?.length > 1 || !cells.some(entry => entry.windowId === window.windowId)));
-        return front ?? own ?? others[0] ?? null;
-    }
-    // The windows of a map for a LayoutPreview. A strip shows all of its columns.
     function pictureOf(map: var, floating: var, minimized: var, selectedId: string): var {
-        let shown = [];
-        if (map?.mode === 2) {
-            const vertical = map.lens?.vertical === true;
-            const strip = _stripOf(Array.from(map.windows ?? []).filter(window => !_isDown(window, minimized)), [selectedId]);
-            const extent = _extentOf(strip, vertical);
-            shown = strip.map(window => Object.assign({}, window, vertical ? {
-                    "y": (window.y - extent.first) / extent.length,
-                    "h": window.h / extent.length
-                } : {
-                    "x": (window.x - extent.first) / extent.length,
-                    "w": window.w / extent.length
-                }));
-        } else {
-            const all = Array.from(map?.windows ?? []);
-            const cells = Array.from(map?.cells ?? []).filter(cell => cell);
-            for (const cell of cells) {
-                const window = _windowIn(cell, cells, all, minimized, [selectedId]);
-                if (window)
-                    shown.push(Object.assign({}, window, {
-                        "x": cell.x,
-                        "y": cell.y,
-                        "w": cell.w,
-                        "h": cell.h
-                    }));
-            }
-        }
-        // The last one is on top: the window of the cursor, and below it the focused one, as in the map.
-        const rankOf = window => _isSame(window, {
-                "windowId": selectedId
-            }) ? 2 : window.focused ? 1 : 0;
-        const loose = map?.mode === 2 ? [] : Array.from(floating ?? []);
-        // Not with sort(), which does not keep the order of equal entries here.
-        return shown.concat(...[0, 1, 2].map(rank => loose.filter(window => rankOf(window) === rank))).map(window => ({
-                    "x": window.x,
-                    "y": window.y,
-                    "w": window.w,
-                    "h": window.h,
-                    "source": iconOf(window),
-                    "focused": selectedId !== "" && _isSame(window, {
-                        "windowId": selectedId
-                    })
-                }));
+        return layout.pictureOf(map, floating, minimized, selectedId);
     }
 
-    // The windows in front of the other ones of their place. The window of a drag stays there until the
-    // drag ends.
-    readonly property var _fronts: [_dragId, selectedId]
-    // A map can have the columns of a strip and not know their windows. They are only in the picture.
-    readonly property var _nameless: Array.from(map?.windows ?? []).filter(window => window && !window.windowId)
-    // The places of the picture: `window` is null for an empty zone, and `cellId` is empty for a window
-    // that is in no cell.
-    // `key` stays with the window, or with the cell when it has none.
-    readonly property var _places: {
-        const keys = new Set();
-        const keyOf = (window, cell) => {
-            const name = window ? "window:" + window.windowId : "cell:" + cell.id;
-            let key = name;
-            for (let next = 2; keys.has(key); ++next)
-                key = name + "#" + next;
-            keys.add(key);
-            return key;
-        };
-        const place = (rect, window, cell) => ({
-                    "x": rect.x,
-                    "y": rect.y,
-                    "w": rect.w,
-                    "h": rect.h,
-                    "window": window,
-                    "key": keyOf(window, cell),
-                    "cellId": cell ? String(cell.id) : "",
-                    "number": map?.mode === 0 && cell?.zoneNumber > 0 ? String(cell.zoneNumber) : ""
-                });
-        if (scrolling)
-            return _stripOf(windows.concat(_nameless), _fronts).map(window => place(window, window, null));
-        const cells = _cells.map(cell => [cell, _windowIn(cell, _cells, windows, minimized, _fronts)]).filter(entry => entry[1] !== null || map.mode === 0).map(entry => place(entry[0], entry[1], entry[0]));
-        return cells.concat(Array.from(floating).map(entry => place(entry, Object.assign({}, entry, {
-                "windowId": windows.find(window => _isSame(window, entry))?.windowId ?? entry.windowId
-            }), null)));
-    }
-    // The keys of the places and of the rows. A Repeater makes all of its items again when an array
-    // or a number changes, and a press or a drag then ends. A change here touches only its own item.
-    ListModel {
-        id: placeKeys
-    }
+    // The keys of the rows, as WindowPlaces.keys for the places.
     ListModel {
         id: rowKeys
     }
-    function _sync(model: ListModel, keys: var) {
-        for (let at = model.count - 1; at >= 0; --at) {
-            if (!keys.includes(model.get(at).key))
-                model.remove(at);
-        }
-        keys.forEach((key, at) => {
-            for (let from = at; from < model.count; ++from) {
-                if (model.get(from).key === key) {
-                    if (from !== at)
-                        model.move(from, at, 1);
-                    return;
-                }
-            }
-            model.insert(at, {
-                "key": key
-            });
-        });
-    }
-    on_PlacesChanged: _sync(placeKeys, _places.map(place => place.key))
 
-    readonly property var _extent: scrolling ? _extentOf(_places, verticalScrolling) : ({
-            "first": 0,
-            "length": 1
-        })
     // The leading edge of the part in view, from the start of the strip. It is the part on the screen,
     // until the user moves it.
     property real _view: 0
@@ -355,16 +177,13 @@ T.Control {
         if (selectedIndex >= 0 && _dragId === "" && titles.height > 0)
             titles.positionViewAtIndex(selectedIndex, ListView.Contain);
     }
-    function _isInMap(windowId: string): bool {
-        return Array.from(map?.windows ?? _cells).some(window => window?.windowId === windowId);
-    }
     // An empty zone takes the window of the cursor. It cannot show a minimized one, so it does not take it.
-    readonly property bool _canPlace: selectedWindow !== null && selectedWindow.minimized !== true && _isInMap(selectedId)
+    readonly property bool _canPlace: selectedWindow !== null && selectedWindow.minimized !== true && layout.isInMap(selectedId)
     function openSelection() {
         if (!selectedWindow || !map)
             return;
         const id = selectedId;
-        if (!_isInMap(id))
+        if (!layout.isInMap(id))
             windowRequested(id);
         else if (typeof map.activateNavigationWindow === "function")
             map.activateNavigationWindow(id);
@@ -437,7 +256,7 @@ T.Control {
         reconcileLater.restart();
     }
     onWindowsChanged: {
-        _sync(rowKeys, windows.map(window => String(window.windowId)));
+        layout.sync(rowKeys, windows.map(window => String(window.windowId)));
         if (_dragId !== "" && !windows.some(window => window.windowId === _dragId))
             cancelDrag();
         reconcileLater.restart();
@@ -465,8 +284,7 @@ T.Control {
         reconcileLater.restart();
     }
     Component.onCompleted: {
-        _sync(placeKeys, _places.map(place => place.key));
-        _sync(rowKeys, windows.map(window => String(window.windowId)));
+        layout.sync(rowKeys, windows.map(window => String(window.windowId)));
         reconcile();
     }
 
@@ -495,34 +313,9 @@ T.Control {
         const point = root.mapToItem(strip, _dragPoint);
         const x = (point.x + strip.contentX - screen.x) / screen.width + (scrolling && !verticalScrolling ? _extent.first : 0);
         const y = (point.y + strip.contentY - screen.y) / screen.height + (verticalScrolling ? _extent.first : 0);
-        const under = _places.find(place => (scrolling || place.cellId !== "") && x >= place.x && x < place.x + place.w && y >= place.y && y < place.y + place.h);
-        if (!under)
-            return nowhere;
-        if (scrolling) {
-            const from = Number(windows.find(window => window.windowId === _dragId)?.columnIndex ?? -1);
-            const to = Number(under.window.columnIndex ?? -1);
-            return _dragShift && under.window.windowId && under.window.windowId !== _dragId && to >= 0 && to !== from ? {
-                "kind": "tab",
-                "id": String(under.window.windowId)
-            } : nowhere;
-        }
-        // A tile layout swaps two of its windows. A zone also takes a window that is in no zone.
-        const own = _cells.filter(cell => _holds(cell, _dragId)).map(cell => String(cell.id));
-        return !own.includes(under.cellId) && (own.length > 0 || map.mode === 0) ? {
-            "kind": "cell",
-            "id": under.cellId
-        } : nowhere;
+        return layout.dropAt(_dragId, x, y, _dragShift);
     }
 
-    // A zone can have more windows than the one that its cell names, and a window can fill more than one
-    // zone. A map that tells only the first zone of a window has no `zoneIds`.
-    function _isIn(window: var, cell: var): bool {
-        const zones = Array.from(window?.zoneIds ?? []);
-        return zones.length > 0 ? zones.includes(cell.id) : cell.zoneNumber > 0 && window?.zoneNumber === cell.zoneNumber;
-    }
-    function _holds(cell: var, windowId: string): bool {
-        return cell.windowId === windowId || _isIn(windows.find(window => window.windowId === windowId), cell);
-    }
     // The panel can scroll below a pointer that does not move.
     Connections {
         target: root._drag ? root.viewport : null
@@ -533,30 +326,18 @@ T.Control {
         }
     }
 
-    function _cellOf(windowId: string): string {
-        return String(_cells.find(cell => cell.windowId === windowId)?.id ?? "");
-    }
     function cancelDrag() {
         _drag = null;
         _dragId = "";
         _dragShift = false;
     }
     function _finishDrag() {
-        const drop = _drop, id = _dragId, own = _cellOf(id);
-        // A cell can name a window that its place does not show, for example a minimized one. The two
-        // do not change places then.
-        const cell = _cells.find(entry => String(entry.id) === drop.id);
-        const shown = _places.find(entry => entry.cellId === drop.id)?.window;
-        const swaps = String(shown?.windowId ?? "") === (cell?.occupied !== false ? String(cell?.windowId ?? "") : "");
+        const drop = _drop, id = _dragId;
         cancelDrag();
         if (drop.kind === "desktop")
             map.moveNavigationWindowToDesktop(id, Number(drop.id));
-        else if (drop.kind === "tab")
-            map.tabCell(id, drop.id);
-        else if (drop.kind === "cell" && own !== "" && (swaps || map.mode !== 0))
-            map.moveCell(own, drop.id);
-        else if (drop.kind === "cell")
-            map.placeNavigationWindowInZone(id, drop.id);
+        else
+            layout.drop(id, drop);
     }
 
     // The handler tells its end before it tells the reason.
@@ -585,7 +366,7 @@ T.Control {
         }
 
         target: null
-        enabled: windowId !== "" && root._isInMap(windowId)
+        enabled: windowId !== "" && layout.isInMap(windowId)
         acceptedDevices: scrolls ? PointerDevice.AllDevices & ~PointerDevice.TouchScreen : PointerDevice.AllDevices
         onCentroidChanged: if (active && root._drag === handler)
             _read()
@@ -739,7 +520,7 @@ T.Control {
                             id: places
 
                             objectName: "window-map-places"
-                            model: placeKeys
+                            model: layout.keys
 
                             WindowMapTile {
                                 id: tile
@@ -775,7 +556,7 @@ T.Control {
                                 selected: chosen && !root._cursorShown
                                 cursor: chosen && root._cursorShown
                                 dragged: windowId !== "" && windowId === root._dragId
-                                away: root.scrolling && root.placeOf(place.window) !== ""
+                                away: root.scrolling && layout.placeOf(place.window) !== ""
                                 addsTab: root._drop.kind === "tab"
                                 zoneShown: root.map?.mode === 0 && place.cellId !== "" && root._overPicture
                                 hasTip: root._dragId === ""
@@ -928,7 +709,7 @@ T.Control {
                     readonly property alias text: line.text
                     readonly property alias description: line.description
                     readonly property bool urgent: entry.urgent === true
-                    readonly property string place: root.placeOf(entry)
+                    readonly property string place: layout.placeOf(entry)
 
                     width: ListView.view.width
                     height: line.height
@@ -988,7 +769,7 @@ T.Control {
         z: 1
         // At the lower edge of the target, or below the pointer.
         readonly property rect target: {
-            const place = root._places.find(entry => root._drop.kind === "cell" ? entry.cellId === root._drop.id : root._drop.kind === "tab" && entry.window.windowId === root._drop.id);
+            const place = layout.placeOfDrop(root._drop);
             if (!place)
                 return Qt.rect(0, 0, 0, 0);
             const at = root.mapFromItem(canvas, strip.x + screen.x - strip.contentX, strip.y + screen.y - strip.contentY);

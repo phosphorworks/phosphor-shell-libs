@@ -88,6 +88,8 @@ set(_phosphor_widgets_qml_files
     qml/Phosphor/Widgets/WindowMapCard.qml
     qml/Phosphor/Widgets/WindowDragCard.qml
     qml/Phosphor/Widgets/WindowMapTile.qml
+    qml/Phosphor/Widgets/WindowPlaces.qml
+    qml/Phosphor/Widgets/PlacementChoice.qml
     qml/Phosphor/Widgets/RoundClip.qml
     qml/Phosphor/Widgets/SpectrumVisualizer.qml
     qml/Phosphor/Widgets/PhosphorRipple.qml
