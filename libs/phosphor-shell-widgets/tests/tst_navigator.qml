@@ -670,6 +670,82 @@ TestCase {
         tryVerify(() => tiles(nav).length === 0);
         verify(FocusChecks.itemsUnder(nav, node => node.text === "No windows on the screen" && node.visible).length > 0);
     }
+    // The map tells for a zone that one of its windows asks. The window in front has the dot for one behind it. A
+    // minimized window is only in the list, so its zone has no dot.
+    function test_aZoneHasTheDotOfItsWindows() {
+        const map = zones(["app|a", "app|b"]);
+        map.cells = map.cells.map((cell, at) => Object.assign({}, cell, {
+                "urgent": at === 0
+            }));
+        const ask = Object.assign({}, map.cells[0], {
+            "id": "c",
+            "windowId": "app|c",
+            "title": "Title c",
+            "zoneNumber": 1,
+            "zoneIds": [map.cells[0].id],
+            "urgent": true
+        });
+        map.windows = map.cells.map(cell => Object.assign({}, cell, {
+                "zoneIds": [cell.id],
+                "urgent": false
+            })).concat([ask]);
+        const nav = navigatorOf(map);
+        const dots = () => tiles(nav).map(tile => findChild(tile, "window-map-tile-urgent").visible);
+        compare(tiles(nav).map(tile => tile.windowId), ["app|a", "app|b"]);
+        compare(dots(), [true, false]);
+        verify(tiles(nav)[0].description.endsWith("windows behind it that need attention: Title c"), tiles(nav)[0].description);
+        nav.minimized = [
+            {
+                "windowId": "c",
+                "title": "Title c",
+                "minimized": true,
+                "urgent": true
+            }
+        ];
+        tryVerify(() => !dots()[0]);
+        verify(!tiles(nav)[0].description.includes("attention"), tiles(nav)[0].description);
+        // The zone is empty when all of its windows are minimized.
+        nav.minimized = ["a", "c"].map(id => ({
+                    "windowId": id,
+                    "title": id,
+                    "minimized": true,
+                    "urgent": id === "c"
+                }));
+        tryCompare(tiles(nav)[0], "windowId", "");
+        compare(dots(), [false, false]);
+    }
+    // The owner tells about a floating window, also when the map has the window with no urgency.
+    function test_aFloatingWindowKeepsItsDot() {
+        const map = zones(["app|a", ""]);
+        map.windows = map.windows.concat([
+            {
+                "id": "app|f",
+                "windowId": "app|f",
+                "title": "Title f",
+                "appId": "editor",
+                "zoneNumber": 0,
+                "zoneIds": [],
+                "urgent": false
+            }
+        ]);
+        const nav = navigatorOf(map, {
+            "floating": [
+                {
+                    "windowId": "f",
+                    "title": "Title f",
+                    "x": 0.2,
+                    "y": 0.2,
+                    "w": 0.3,
+                    "h": 0.3,
+                    "urgent": true
+                }
+            ]
+        });
+        const tile = tiles(nav).find(item => item.windowId === "app|f");
+        verify(tile);
+        verify(findChild(tile, "window-map-tile-urgent").visible);
+        verify(tile.description.includes("needs attention"), tile.description);
+    }
     // While the strip shows a different part, a frame shows the screen.
     function test_theFrameOfTheScreen() {
         const map = populate(6);

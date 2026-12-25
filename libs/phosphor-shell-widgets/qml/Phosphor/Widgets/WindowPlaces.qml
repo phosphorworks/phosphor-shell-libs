@@ -34,6 +34,9 @@ QtObject {
     readonly property var _nameless: Array.from(map?.windows ?? []).filter(window => window && !window.windowId)
     // The places of the picture: `window` is null for an empty zone, and `cellId` is empty for a window
     // that is in no cell.
+    // `asking` has the windows behind this one, in its zone or its tab group, that want attention. `urgent` tells that
+    // the window or one behind it in its zone wants attention. It does not tell about a tab, whose own dot is on
+    // the tab or in the list of the windows.
     // `key` stays with the window, or with the cell when it has none.
     readonly property var places: {
         const keys = new Set();
@@ -45,16 +48,21 @@ QtObject {
             keys.add(key);
             return key;
         };
-        const place = (rect, window, cell) => ({
-                    "x": rect.x,
-                    "y": rect.y,
-                    "w": rect.w,
-                    "h": rect.h,
-                    "window": window,
-                    "key": keyOf(window, cell),
-                    "cellId": cell ? String(cell.id) : "",
-                    "number": map?.mode === 0 && cell?.zoneNumber > 0 ? String(cell.zoneNumber) : ""
-                });
+        const place = (rect, shown, cell) => {
+            const window = cell ? _withOwnUrgency(shown) : shown, asking = window ? _askingBehind(window, cell) : [];
+            return {
+                "x": rect.x,
+                "y": rect.y,
+                "w": rect.w,
+                "h": rect.h,
+                "window": window,
+                "asking": asking,
+                "urgent": window?.urgent === true || !scrolling && asking.length > 0,
+                "key": keyOf(window, cell),
+                "cellId": cell ? String(cell.id) : "",
+                "number": map?.mode === 0 && cell?.zoneNumber > 0 ? String(cell.zoneNumber) : ""
+            };
+        };
         if (scrolling)
             return _stripOf(windows.concat(_nameless), fronts).map(window => place(window, window, null));
         const zones = cells.map(cell => [cell, _windowIn(cell, cells, windows, minimized, fronts)]).filter(entry => entry[1] !== null || map?.mode === 0).map(entry => place(entry[0], entry[1], entry[0]));
@@ -127,6 +135,21 @@ QtObject {
         if (entry?.floating && scrolling)
             parts.push(qsTr("floating"));
         return parts.filter(part => part !== "").join(", ");
+    }
+
+    // The state of a window, and which windows behind it want attention. Those have no place of their own.
+    function _describe(window: var, asking: var): string {
+        const behind = scrolling ? qsTr("tabs that need attention: %1") : qsTr("windows behind it that need attention: %1");
+        return [stateOf(window), asking.length > 0 ? behind.arg(asking.map(entry => titleOf(entry)).join(", ")) : ""].filter(part => part !== "").join(", ");
+    }
+    function describePlace(place: var): string {
+        return _describe(place.window, place.asking);
+    }
+    // A window can fill more than one zone, with a different window behind it in each.
+    function describe(window: var): string {
+        const own = places.filter(place => place.window && place.window.windowId === window?.windowId);
+        const asking = [].concat(...own.map(place => place.asking));
+        return _describe(window, asking.filter((entry, at) => asking.findIndex(other => other.windowId === entry.windowId) === at));
     }
 
     // Where a window is when it is not on the screen: "minimized", or "before" or "after" the part that
@@ -251,6 +274,17 @@ QtObject {
     function _isIn(window: var, cell: var): bool {
         const zones = Array.from(window?.zoneIds ?? []);
         return zones.length > 0 ? zones.includes(cell.id) : cell.zoneNumber > 0 && window?.zoneNumber === cell.zoneNumber;
+    }
+    // The map tells for a zone that one of its windows wants attention, not which one.
+    function _withOwnUrgency(shown: var): var {
+        const own = shown?.windowId ? windows.find(window => window.windowId === shown.windowId) : null;
+        return own && (own.urgent === true) !== (shown.urgent === true) ? Object.assign({}, shown, {
+            "urgent": own.urgent === true
+        }) : shown;
+    }
+    function _askingBehind(front: var, cell: var): var {
+        const behind = cell ? windows.filter(window => _isIn(window, cell) && !_isDown(window, minimized)) : tabsOf(front);
+        return behind.filter(window => window.urgent === true && window.windowId !== front.windowId);
     }
     function _holds(cell: var, windowId: string): bool {
         return cell.windowId === windowId || _isIn(windows.find(window => window.windowId === windowId), cell);

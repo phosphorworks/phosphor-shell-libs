@@ -121,6 +121,19 @@ T.AbstractButton {
                             tone: windowId === root.windowInfo?.windowId ? "accent" : "neutral"
                             hovered: tabHover.hovered && tone === "neutral"
 
+                            Accessible.description: tabUrgent.visible ? qsTr("Needs attention") : ""
+
+                            // At the corner, as on an app in the dock. The window in front has the dot itself.
+                            Design.Badge {
+                                id: tabUrgent
+
+                                objectName: "stage-window-tab-urgent"
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: -Design.Metrics.space2
+                                visible: tab.window?.urgent === true && tab.windowId !== root.windowInfo?.windowId
+                            }
+
                             HoverHandler {
                                 id: tabHover
                             }
