@@ -528,6 +528,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 ### Fixed
 
 - phosphor-shell-bar: the message of a panel follows the text size of the shell. Before, it kept the normal size.
+- phosphor-shell-widgets: a tab group keeps its place in `WorkspaceNavigator` when only `minimized` tells that its
+  active tab is minimized. Before, the group was not in the picture.
 - phosphor-shell-bar: `OsdDrawerPanel` tells a screen reader which level the number belongs to, and that a sound is off.
 - phosphor-service-pipewire: `PwNode::setVolumeLevel()` keeps the balance of the channels, also from and to 0. Before, each
   change of the volume set all channels to one value. `volumeLevel` is now the level of the loudest channel. Before, it

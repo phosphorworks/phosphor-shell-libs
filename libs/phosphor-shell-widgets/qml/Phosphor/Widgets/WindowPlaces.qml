@@ -183,7 +183,7 @@ QtObject {
             if (String(entry?.windowId ?? "") !== "" && !all.some(window => isSame(window, entry)))
                 all.push(entry);
         }
-        return all;
+        return _withActiveTabs(all);
     }
 
     // ── The picture ─────────────────────────────────────────────────────────
@@ -194,10 +194,22 @@ QtObject {
     // The windows of a strip that are on it. A column of tabs shows one window: the first one of `fronts`,
     // or its active one.
     function _stripOf(windows: var, fronts: var): var {
-        const tabs = fronts.map(id => windows.find(window => window.windowId === id && window.hidden)).filter(tab => tab);
-        return windows.filter(window => {
+        const shown = windows.filter(window => _isOnStrip(window));
+        const tabs = fronts.map(id => shown.find(window => window.windowId === id && window.hidden)).filter(tab => tab);
+        return shown.filter(window => {
             const tab = tabs.find(entry => entry.columnIndex === window.columnIndex);
-            return _isOnStrip(window) && (tab ? window === tab : !window.hidden);
+            return tab ? window === tab : !window.hidden;
+        });
+    }
+    // The map can miss that the active tab of a column is minimized. The first other tab is the active one then,
+    // as in the map.
+    function _withActiveTabs(windows: var): var {
+        const shown = windows.filter(window => _isOnStrip(window));
+        return windows.map(window => {
+            const column = window.hidden ? shown.filter(entry => entry.columnIndex === window.columnIndex) : [];
+            return column[0] === window && column.every(entry => entry.hidden) ? Object.assign({}, window, {
+                "hidden": false
+            }) : window;
         });
     }
     // Where a strip starts and how long it is, in parts of the screen.
@@ -226,7 +238,7 @@ QtObject {
         let shown = [];
         if (map?.mode === 2) {
             const vertical = map.lens?.vertical === true;
-            const strip = _stripOf(Array.from(map.windows ?? []).filter(window => !_isDown(window, minimized)), [selectedId]);
+            const strip = _stripOf(_withActiveTabs(Array.from(map.windows ?? []).filter(window => !_isDown(window, minimized))), [selectedId]);
             const extent = _extentOf(strip, vertical);
             shown = strip.map(window => Object.assign({}, window, vertical ? {
                     "y": (window.y - extent.first) / extent.length,
