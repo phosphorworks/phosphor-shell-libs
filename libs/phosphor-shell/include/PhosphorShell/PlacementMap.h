@@ -105,7 +105,7 @@ class PHOSPHORSHELL_EXPORT PlacementMapScreen : public QObject
     Q_PROPERTY(QString screenId READ screenId NOTIFY screenIdChanged)
     Q_PROPERTY(int mode READ mode NOTIFY modeChanged)
     /// Why the placement service refused the last choice of a mode: `mode_off`, `screen_off`, `activity_off`,
-    /// `mode_rule`, `not_saved` or `wrong_value`. A D-Bus error is `not_saved` too. Empty when there is no refusal, and
+    /// `mode_rule`, `not_saved` or `wrong_value`. A lost call is `not_saved` too. Empty when there is no refusal, and
     /// after a switch to another desktop or activity. refusedMode is the mode of the refused choice, or None.
     Q_PROPERTY(QString modeFault READ modeFault NOTIFY modeFaultChanged)
     Q_PROPERTY(int refusedMode READ refusedMode NOTIFY modeFaultChanged)
@@ -187,43 +187,33 @@ public:
     /// The id of the cell holding the focused window, or empty.
     Q_INVOKABLE QString focusedCellId() const;
 
-    /// Click on a cell. Snapping: activate the zone's topmost window
-    /// (`WindowTracking.activateWindow`), or snap the focused window into
-    /// an empty zone. Tiling: activate that window. Scrolling:
-    /// `Scrolling.focusColumnAt`, stepping one column at a time toward the
-    /// cell on a daemon without it.
+    /// Click on a cell. Snapping: activate the zone's topmost window, or put
+    /// the window with the focus into an empty zone. Tiling: activate that
+    /// window. Scrolling: give its column the focus.
     Q_INVOKABLE void activate(const QString& id);
-    /// Drag of one cell onto another. Snapping:
-    /// `Snap.swapWindowsById` when the target is occupied, else
-    /// `Snap.moveWindowToZone`. Tiling: `Autotile.swapWindows`. Scrolling:
-    /// `Scrolling.moveColumnTo`, inert on a daemon without it. In scrolling,
+    /// Drag of one cell onto another. Snapping: the two windows change places,
+    /// or the window goes to the empty zone. Tiling: the two windows change
+    /// places. Scrolling: the column goes to the place of the other one. There,
     /// the ids can be the ones of windows off the screen.
     Q_INVOKABLE void moveCell(const QString& fromId, const QString& toId);
     /// Shift-drag of one cell onto another in scrolling mode: move the
-    /// dragged window into the target column as a tab
-    /// (`Scrolling.moveWindowToColumnAsTab`). Accepts visible cell ids or
-    /// navigation window ids. Inert outside scrolling mode, on the same
-    /// column, or on a daemon without it.
+    /// dragged window into the target column as a tab. Accepts visible cell
+    /// ids or navigation window ids. Inert outside scrolling mode and on the
+    /// same column.
     Q_INVOKABLE void tabCell(const QString& fromId, const QString& toId);
-    /// Middle-click: float the cell's window. Snapping:
-    /// `Snap.toggleFloatForWindow`. Tiling and scrolling:
-    /// `WindowTracking.setWindowFloatingForScreen`, falling back to the
-    /// Snap verb on a daemon without it.
+    /// Middle-click: the cell's window floats.
     Q_INVOKABLE void toggleFloat(const QString& id);
     /// Move the window in this cell or navigation entry to the desktop at this
-    /// 0-based row of `Workspaces.model` (`WindowTracking.moveWindowToDesktop`,
-    /// 1-based on the wire). Accepts a visible cell id or a navigation window
-    /// id (including offscreen scrolling columns). Ignores the current desktop
-    /// and is inert on a daemon without the method.
+    /// 0-based row of `Workspaces.model`. Accepts a visible cell id or a
+    /// navigation window id (including offscreen scrolling columns). Ignores
+    /// the current desktop.
     Q_INVOKABLE void moveToDesktop(const QString& id, int index);
-    /// Register the miniature as a drop proxy for the compositor's own
-    /// window drag (`WindowDrag.registerDropProxy`). `miniatureScreenRect`
-    /// is the miniature's rect and `cellScreenRects` one `{id, x, y, w, h}`
-    /// map per cell, both in this screen's logical coordinates with its
-    /// top-left as origin, as the daemon reads them. Active in snapping,
-    /// tiling, and scrolling modes. A no-op otherwise, on a pinned desktop,
-    /// or on a daemon without it. Change-gated: re-sent only when the
-    /// payload differs.
+    /// Register the miniature as a drop proxy for the compositor's own window
+    /// drag. `miniatureScreenRect` is the miniature's rect and
+    /// `cellScreenRects` one `{id, x, y, w, h}` map per cell, both in this
+    /// screen's logical coordinates with its top-left as origin. Active in
+    /// snapping, tiling, and scrolling modes. A no-op otherwise and on a pinned
+    /// desktop. Sent again only when the payload differs, or after a refusal.
     Q_INVOKABLE void registerDropProxy(const QRect& miniatureScreenRect, const QVariantList& cellScreenRects);
     /// Withdraw the drop proxy, if one is registered.
     Q_INVOKABLE void unregisterDropProxy();
@@ -242,8 +232,8 @@ public:
     /// Wheel over the map. Scrolling pans the strip; snapping and tiling
     /// move focus one cell in reading order.
     Q_INVOKABLE void scrollView(int delta);
-    /// Drag of the lens: pan the strip's view by `px` in strip space
-    /// (`Scrolling.scrollViewByPx`). Scrolling only.
+    /// Drag of the lens: pan the strip's view by `px` in strip space.
+    /// Scrolling only.
     Q_INVOKABLE void scrollViewByPx(int px);
     /// Switch to the desktop at this 0-based row of `Workspaces.model`.
     Q_INVOKABLE void switchDesktop(int index);
@@ -298,7 +288,6 @@ private:
     void fetchTiles();
     void applyStrip(const PlacementMapParser::StripParse& parse);
     void applyTiles();
-    void stepFocusToward(const PlacementMapParser::Cell* cell);
     void clearSource();
     void rebuildFromSource();
     void setMode(int mode);
@@ -306,19 +295,18 @@ private:
     void schedulePublish();
     void publish();
     // placementmap_actions.cpp
+    void act(QLatin1StringView target, const QString& function, const QJsonArray& args);
     void activateWindow(const QString& windowId);
-    void setWindowFloating(const QString& windowId);
     void sendMoveWindowToDesktop(const QString& windowId, int index);
-    void fetchSnappingMenu();
-    void fetchTilingMenu();
-    void fetchScrollingMenu();
+    /// @p wireKind is a kind of layouts.list().
+    void fetchMenu(QLatin1StringView wireKind);
     void setMenu(const QVariantList& menu);
     void runVerb(const QString& id);
     [[nodiscard]] QString verbTargetWindowId() const;
     // placementmap_desktop.cpp
     void fetchPinnedMode();
     void rebuildPinnedSource();
-    void sendDropProxy(const QString& json);
+    void sendDropProxy(const QJsonObject& proxy);
     [[nodiscard]] int wireDesktop() const;
     /// Ask the placement service for @p mode with @p layoutId, or with the layout that the desktop has. For @p
     /// activity, or for all of them when it is empty.
@@ -326,14 +314,6 @@ private:
     void setModeFault(const QString& fault, int mode);
     [[nodiscard]] const PlacementMapParser::Cell* cellById(const QString& id) const;
     [[nodiscard]] QString effectiveFocusedWindowId() const;
-    /// D-Bus call of an action. Its reply is dropped when the connection to the
-    /// host was lost since it was sent. `onError` runs for a D-Bus error (an
-    /// older daemon without the method, typically) under the same
-    /// generation guard.
-    template<typename Reply, typename Fn, typename ErrFn>
-    void call(const QString& interface, const QString& method, const QVariantList& args, Fn&& onReply, ErrFn&& onError);
-    template<typename Reply, typename Fn>
-    void call(const QString& interface, const QString& method, const QVariantList& args, Fn&& onReply);
 
     PlacementMap* m_map = nullptr;
     QString m_screenName;
@@ -374,16 +354,20 @@ private:
     // publishes nothing.
     int m_menuGeneration = 0;
     // The last drop-proxy payload sent, empty while none is registered.
-    QString m_dropProxyJson;
+    QJsonObject m_dropProxy;
 
     // Source data, before occupancy and focus are layered on.
     QList<PlacementMapParser::Cell> m_source;
     QList<PlacementMapParser::Cell> m_sourceWindows;
     QList<PlacementMapParser::Cell> m_resolvedWindows;
     QList<PlacementMapParser::TileRect> m_tiles;
-    // The snapping layout, and its id. The id is empty when a read is due.
+    // The snapping layout, and its id. The id is empty when there is none.
     QJsonObject m_layout;
     QString m_layoutId;
+    /// The number of changes of the layout, now and at the start of the read of m_layout. The read is old when they
+    /// differ.
+    int m_layoutChanges = 0;
+    int m_readLayoutChanges = 0;
     QRectF m_sourceLens;
     bool m_sourceVertical = false;
     int m_sourceOverflowLeft = 0;
@@ -555,21 +539,6 @@ private:
         bool operator==(const WindowRow&) const = default;
     };
 
-    /// The D-Bus methods of the actions, each assumed present until a call fails
-    /// with UnknownMethod. Reset when the host comes back, since it may have been
-    /// upgraded.
-    struct Capabilities
-    {
-        bool focusColumnAt = true;
-        bool scrollViewByPx = true;
-        bool activateWindow = true;
-        bool setWindowFloatingForScreen = true;
-        bool moveWindowToDesktop = true;
-        bool moveColumnTo = true;
-        bool moveWindowToColumnAsTab = true;
-        bool dropProxy = true;
-    };
-
     struct ExternalWindowMeta
     {
         std::optional<QString> appId;
@@ -598,6 +567,8 @@ private:
     [[nodiscard]] QList<WindowRow> windowsOn(const QString& screenId, int desktop) const;
     void updateScreens();
     void notifyMetadataChanged(const MetadataDiff& diff, const QString& singleWindowId = {});
+    /// A copy of the screens, because a receiver of a signal can ask for a new one during a walk.
+    [[nodiscard]] QList<PlacementMapScreen*> screens() const;
     /// The `m_screens` key for a live (-1) or pinned screen.
     [[nodiscard]] static QString screenKey(const QString& screenName, int desktopIndex);
     /// Recompute `m_metadata[windowId]` from the table of the windows and the overrides.
@@ -626,7 +597,6 @@ private:
     // The labels of `m_windows` with the overrides of the shell.
     QHash<QString, PlacementMapParser::WindowMeta> m_metadata;
     QHash<QString, ExternalWindowMeta> m_externalMetadata;
-    Capabilities m_caps;
     bool m_available = false;
     // The ids of the focused window in the last snapshot of the shell. Nothing
     // when the snapshot did not tell the focus.

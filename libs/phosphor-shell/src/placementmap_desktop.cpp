@@ -22,7 +22,6 @@
 namespace PhosphorShell {
 
 using namespace PlacementMapParser;
-using namespace PlacementMapIface;
 
 int PlacementMapScreen::pinnedDesktop() const
 {
@@ -48,28 +47,38 @@ void PlacementMapScreen::fetchPinnedMode()
 {
     const int desktop = m_pinnedDesktop + 1;
     const int generation = m_generation;
-    m_map->m_bus->read(this, PlacementMapWire::Assignments, QStringLiteral("resolve"), {m_screenId, desktop},
-                       [this, generation, desktop](const QJsonValue& result) {
-                           if (generation != m_generation) {
-                               return;
-                           }
-                           const QJsonObject assignment = result.toObject();
-                           ScreenState state;
-                           state.virtualDesktop = desktop;
-                           state.activity = assignment[QLatin1String("activity")].toString();
-                           // A host of an older version does not tell it. The placement is on there.
-                           if (assignment[QLatin1String("enabled")].toBool(true)) {
-                               state.mode = modeFromName(assignment[QLatin1String("mode")].toString());
-                           }
-                           if (state.mode == Snapping) {
-                               state.layoutId = assignment[QLatin1String("layout")].toString();
-                           } else if (state.mode == Scrolling) {
-                               state.scrollingTemplateId = assignment[QLatin1String("template")].toString();
-                           }
-                           m_modeKnown = true;
-                           setState(state);
-                           fetchModeData();
-                       });
+    const auto apply = [this, generation](const ScreenState& state) {
+        if (generation == m_generation) {
+            m_modeKnown = true;
+            setState(state);
+            fetchModeData();
+        }
+    };
+    m_map->m_bus->call(
+        this, PlacementMapWire::Assignments, QStringLiteral("resolve"), {m_screenId, desktop},
+        [apply, desktop](const QJsonValue& result) {
+            const QJsonObject assignment = result.toObject();
+            ScreenState state;
+            state.virtualDesktop = desktop;
+            state.activity = assignment[QLatin1String("activity")].toString();
+            // A host of an older version does not tell it. The placement is on there.
+            if (assignment[QLatin1String("enabled")].toBool(true)) {
+                state.mode = modeFromName(assignment[QLatin1String("mode")].toString());
+            }
+            if (state.mode == Snapping) {
+                state.layoutId = assignment[QLatin1String("layout")].toString();
+            } else if (state.mode == Scrolling) {
+                state.scrollingTemplateId = assignment[QLatin1String("template")].toString();
+            }
+            apply(state);
+        },
+        [apply](const PhosphorIpc::IpcReply& reply) {
+            // A monitor in parts has no mode of its own. After another error, such as a timeout, the map keeps its
+            // mode.
+            if (reply.errorCode == PlacementMapWire::NoScreen) {
+                apply({});
+            }
+        });
 }
 
 void PlacementMapScreen::rebuildPinnedSource()

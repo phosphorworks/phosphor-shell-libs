@@ -87,10 +87,9 @@ constexpr int kStripRefetchSettleMs = 40;
 namespace PhosphorShell {
 
 using namespace PlacementMapParser;
-using namespace PlacementMapIface;
 
-// The bus, the call template and the verbs live in placementmap_p.h and
-// placementmap_actions.cpp, and the per-mode daemon reads in
+// The connection is in placementmap_p.h, the verbs are in
+// placementmap_actions.cpp, and the reads for each mode are in
 // placementmap_fetch.cpp, with the tables of the singleton. This file is the
 // screen's data flow and the metadata.
 
@@ -226,7 +225,7 @@ void PlacementMapScreen::hostLost()
     clearSource();
     m_modeKnown = false;
     // A restarted host has no proxy for us. The bar registers again on its next geometry pass.
-    m_dropProxyJson.clear();
+    m_dropProxy = QJsonObject();
     setState(ScreenState());
     clearModeFault();
     setMenu({});
@@ -246,10 +245,17 @@ void PlacementMapScreen::screensChanged()
     }
     const PlacementMap::ScreenRow& row = *found;
     const bool isNewScreen = row.screenId != m_screenId;
+    bool hadOtherId = false;
     if (isNewScreen) {
-        // An answer for the old id is not for this screen.
+        // An answer for the old id is not for this screen, and the host has the drop proxy under that id.
+        const QJsonObject proxy = m_dropProxy;
+        unregisterDropProxy();
         clearSource();
+        hadOtherId = !m_screenId.isEmpty();
         m_screenId = row.screenId;
+        if (!proxy.isEmpty()) {
+            sendDropProxy(proxy);
+        }
         Q_EMIT screenIdChanged();
     }
     const bool areaChanged = row.workArea != m_workArea;
@@ -258,7 +264,11 @@ void PlacementMapScreen::screensChanged()
     m_workArea = row.workArea;
     m_screenGeometry = row.geometry;
     m_deviceScale = row.deviceScale;
-    if (isNewScreen) {
+    if (hadOtherId && !isPinned()) {
+        // The states can be older than the id. Until the new ones are here, the mode stays.
+        m_modeKnown = false;
+        m_map->readStates(false);
+    } else if (isNewScreen) {
         if (m_map->m_statesKnown) {
             statesChanged(true);
         }
@@ -285,7 +295,7 @@ void PlacementMapScreen::statesChanged(bool readsAll)
         return;
     }
     if (readsAll) {
-        m_layoutId.clear();
+        ++m_layoutChanges;
     }
     if (isPinned()) {
         fetchPinnedMode();
@@ -361,8 +371,11 @@ QString PlacementMapScreen::effectiveFocusedWindowId() const
 
 void PlacementMapScreen::layoutsChanged(const QStringList& layoutIds)
 {
+    // The screen can come back to the layout from another mode.
+    if (layoutIds.contains(m_layoutId) || layoutIds.contains(m_state.layoutId)) {
+        ++m_layoutChanges;
+    }
     if (m_mode == Snapping && layoutIds.contains(m_state.layoutId)) {
-        m_layoutId.clear();
         fetchLayout();
     }
 }
@@ -631,20 +644,23 @@ PlacementMap::PlacementMap(Workspaces* workspaces, QObject* parent, const QStrin
     connect(m_bus, &PlacementMapBus::focusChanged, this, &PlacementMap::setFocusedWindow);
     connect(m_bus, &PlacementMapBus::assignmentsChanged, this, [this](const QStringList& screenIds) {
         readStates(false);
-        for (PlacementMapScreen* s : std::as_const(m_screens)) {
+        const auto all = screens();
+        for (PlacementMapScreen* s : all) {
             if (s->isPinned() && screenIds.contains(s->screenId())) {
                 s->statesChanged(false);
             }
         }
     });
     connect(m_bus, &PlacementMapBus::layoutsChanged, this, [this](const QStringList& layoutIds) {
-        for (PlacementMapScreen* s : std::as_const(m_screens)) {
+        const auto all = screens();
+        for (PlacementMapScreen* s : all) {
             s->layoutsChanged(layoutIds);
         }
     });
     const auto forScreenId = [this](void (PlacementMapScreen::*fn)()) {
         return [this, fn](const QString& screenId) {
-            for (PlacementMapScreen* s : std::as_const(m_screens)) {
+            const auto all = screens();
+            for (PlacementMapScreen* s : all) {
                 if (s->screenId() == screenId) {
                     (s->*fn)();
                 }
@@ -660,7 +676,7 @@ PlacementMap::~PlacementMap()
 {
     // The screens have to die BEFORE this object's own members and before
     // ~QObject reaps the children. Every PlacementMapScreen destructor calls
-    // unregisterDropProxy(), which reads m_caps and calls through m_bus — and
+    // unregisterDropProxy(), which calls through m_bus, and
     // m_bus is built in the init list, so it is child index 0 and ~QObject
     // would delete it first, leaving those reads pointing at freed memory.
     // Only reachable with a proxy registered (snapping with the bar up), which
@@ -732,8 +748,8 @@ QString PlacementMap::hostFocusAmong(const QStringList& windowIds) const
         return {};
     }
     for (const QString& windowId : windowIds) {
-        // The daemon keeps the first `appId|instance` of a window. The app id can change after that, and the host then
-        // has the new one, so the instance alone also names the window.
+        // The placement host keeps the first `appId|instance` of a window. The app id can change after that, and the
+        // shell then has the new one, so the instance alone also names the window.
         if (m_hostFocus->contains(windowId)
             || m_hostFocus->contains(windowId.mid(windowId.indexOf(QLatin1Char('|')) + 1))) {
             return windowId;
@@ -892,7 +908,8 @@ void PlacementMap::notifyMetadataChanged(const MetadataDiff& diff, const QString
     if (!diff.frameGeometryChanged) {
         return;
     }
-    for (PlacementMapScreen* s : std::as_const(m_screens)) {
+    const auto all = screens();
+    for (PlacementMapScreen* s : all) {
         if (!s->usesPinnedFrameGeometry()) {
             continue;
         }
@@ -1029,8 +1046,6 @@ QString PlacementMap::currentActivity() const
 
 void PlacementMap::hostReady()
 {
-    // The host can be another version now.
-    m_caps = Capabilities();
     if (!std::exchange(m_available, true)) {
         Q_EMIT availableChanged();
     }
@@ -1055,14 +1070,21 @@ void PlacementMap::hostLost()
     m_activity.clear();
     rebuildMergedMetadata();
     Q_EMIT availableChanged();
-    for (PlacementMapScreen* s : std::as_const(m_screens)) {
+    const auto all = screens();
+    for (PlacementMapScreen* s : all) {
         s->hostLost();
     }
 }
 
+QList<PlacementMapScreen*> PlacementMap::screens() const
+{
+    return m_screens.values();
+}
+
 void PlacementMap::updateScreens()
 {
-    for (PlacementMapScreen* s : std::as_const(m_screens)) {
+    const auto all = screens();
+    for (PlacementMapScreen* s : all) {
         s->windowsUpdated();
     }
 }

@@ -13,7 +13,6 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
-#include <limits>
 #include <utility>
 
 namespace PhosphorShellDashboard {
@@ -157,8 +156,8 @@ ShortcutGroup groupFor(const QVariantMap& row, const QString& id, bool isExterna
     if (isExternal) {
         return ShortcutGroup::Shell;
     }
-    if (id.startsWith(QLatin1String("swap_virtual_screen_")) || id.startsWith(QLatin1String("rotate_virtual_screens_"))
-        || row.value(QLatin1String("categoryOrder"), -1).toInt() == 8) {
+    if (id.startsWith(QLatin1String("swap_virtual_screen_"))
+        || id.startsWith(QLatin1String("rotate_virtual_screens_"))) {
         return ShortcutGroup::VirtualScreens;
     }
     if (id.startsWith(QLatin1String("scroll_focus_tab_")) || id.startsWith(QLatin1String("scroll_cycle_tab"))
@@ -196,8 +195,8 @@ ShortcutGroup groupFor(const QVariantMap& row, const QString& id, bool isExterna
         return ShortcutGroup::Columns;
     }
     if (row.value(QLatin1String("mode")).toString() == QLatin1String("layouts")
-        || row.value(QLatin1String("categoryOrder"), -1).toInt() == 1 || id == QLatin1String("toggle_autotile")
-        || id == QLatin1String("resnap_to_new_layout") || id == QLatin1String("snap_all_windows")) {
+        || id == QLatin1String("toggle_autotile") || id == QLatin1String("resnap_to_new_layout")
+        || id == QLatin1String("snap_all_windows")) {
         return ShortcutGroup::Layouts;
     }
     return ShortcutGroup::General;
@@ -823,7 +822,6 @@ void ShortcutReferenceStore::rebuildIndex()
         QString haystackScrolling;
         QStringList triggers;
         int refOrder = -1;
-        int rowOrder = (std::numeric_limits<int>::max)();
         uint32_t compressMods = 0;
         QStringList compressPrefix;
         uint8_t group = 0;
@@ -933,8 +931,6 @@ void ShortcutReferenceStore::rebuildIndex()
         entry.haystackScrolling = haystackScrolling;
         entry.triggers = std::move(triggers);
         entry.refOrder = referenceOrder(id);
-        entry.rowOrder =
-            entry.rowMapDefault.value(QLatin1String("rowOrder"), (std::numeric_limits<int>::max)()).toInt();
         entry.compressMods = compressMods;
         entry.compressPrefix = std::move(compressPrefix);
         entry.group = static_cast<uint8_t>(group);
@@ -944,7 +940,7 @@ void ShortcutReferenceStore::rebuildIndex()
         staged.push_back(std::move(entry));
     }
 
-    // Sort once by (group, referenceOrder, rowOrder, arrivalOrder) so every
+    // Sort once by (group, referenceOrder, arrivalOrder) so every
     // filter pass produces pre-sorted results with no per-query sorting.
     std::stable_sort(staged.begin(), staged.end(), [](const RawEntry& a, const RawEntry& b) {
         if (a.group != b.group) {
@@ -953,10 +949,7 @@ void ShortcutReferenceStore::rebuildIndex()
         if (a.refOrder >= 0 && b.refOrder >= 0) {
             return a.refOrder < b.refOrder;
         }
-        if (a.refOrder >= 0 || b.refOrder >= 0) {
-            return a.refOrder >= 0;
-        }
-        return a.rowOrder < b.rowOrder;
+        return a.refOrder >= 0 && b.refOrder < 0;
     });
 
     const std::size_t count = staged.size();

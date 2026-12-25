@@ -12,7 +12,7 @@
 //
 // The picture is also the compositor's DROP PROXY: whenever its screen rect or
 // the cells change, the bar registers the rect and one rect per cell with the
-// daemon (coalesced to one call per turn), so a window dragged onto the picture
+// placement host (coalesced to one call per turn), so a window dragged onto the picture
 // lands in the real zone, tile slot, or scrolling column (with Shift creating a
 // tab). Withdrawn when the widget goes.
 
@@ -246,7 +246,7 @@ BarWidget {
     }
 
     // Drop proxy: re-registered whenever the window rect of the picture, the
-    // placement of the bar or the cells change, one daemon call per event-loop
+    // placement of the bar or the cells change, one call per event-loop
     // turn. The bar window spans the screen, so mapping the picture into the
     // window gives screen-local coordinates on top or bottom edges.
     Timer {

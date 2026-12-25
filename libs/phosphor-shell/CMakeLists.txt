@@ -89,7 +89,7 @@ if(NOT TARGET PhosphorIpc::PhosphorIpcCore)
     find_package(PhosphorIpc CONFIG REQUIRED)
 endif()
 
-# the D-Bus contract types
+# the JSON keys of a strip and of a drop proxy
 if(NOT TARGET PhosphorProtocol::PhosphorProtocol)
     find_package(PhosphorProtocol CONFIG REQUIRED)
 endif()
@@ -236,12 +236,11 @@ target_link_libraries(PhosphorShell
         PhosphorRendering::PhosphorRendering
         PhosphorWayland::PhosphorWayland
     PRIVATE
-        # PlacementMap: the socket of the placement host, the JSON keys of a
-        # layout, and D-Bus for the actions.
+        # PlacementMap: the socket of the placement host, and the JSON
+        # keys of a layout.
         PhosphorIpc::PhosphorIpcCore
         PhosphorProtocol::PhosphorProtocol
         PhosphorLayoutApi::PhosphorLayoutApi
-        Qt6::DBus
         # WaylandClient + private headers needed by popupwindow.cpp to call
         # xdg_popup.reposition directly. Qt's xdg-shell client plugin owns
         # the xdg_popup proxy lifecycle, but reposition is just a stateless

@@ -58,6 +58,8 @@ set(ENV{DBUS_SESSION_BUS_ADDRESS} "unix:path=${PHOSPHOR_WORK_DIR}/no-bus")
 # The consumer loads the theme of the design module, which follows the
 # desktop shell. The socket names no shell.
 set(ENV{PHOSPHOR_APPEARANCE_SOCKET} "${PHOSPHOR_WORK_DIR}/no-appearance.sock")
+# The placement map and the shortcuts read the placement host of the user.
+set(ENV{PHOSPHOR_PLACEMENT_SOCKET} "${PHOSPHOR_WORK_DIR}/no-placement.sock")
 unset(ENV{QML_IMPORT_PATH})
 unset(ENV{QML2_IMPORT_PATH})
 foreach(program IN ITEMS static_qml_direct_link static_qml_import_scan)

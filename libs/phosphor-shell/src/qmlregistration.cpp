@@ -81,7 +81,7 @@ void registerQmlTypes()
         // global once per process.
         qmlRegisterSingletonType<Workspaces>("Phosphor.Shell", 1, 0, "Workspaces", &Workspaces::create);
         // The placement engine's geometry per screen (the bar's live map).
-        // One set of daemon subscriptions per engine, screens vended by
+        // One connection to the placement host per engine, screens vended by
         // forScreen() under C++ ownership.
         qmlRegisterSingletonType<PlacementMap>("Phosphor.Shell", 1, 0, "PlacementMap", &PlacementMap::create);
         qmlRegisterUncreatableType<PlacementMapScreen>("Phosphor.Shell", 1, 0, "PlacementMapScreen",

@@ -53,7 +53,6 @@ PlacementMapBus::PlacementMapBus(const QString& socketPath, QObject* parent)
     : QObject(parent)
 {
     using namespace PlacementMapWire;
-    PhosphorProtocol::registerWireTypes();
     if (socketPath.isEmpty()) {
         return;
     }
@@ -103,7 +102,7 @@ void PlacementMapBus::receive(const QString& target, const QString& signalName, 
     }
 }
 
-void PlacementMapBus::read(const QObject* context, QLatin1StringView target, const QString& function,
+void PlacementMapBus::call(const QObject* context, QLatin1StringView target, const QString& function,
                            const QJsonArray& args, OnResult onResult, OnError onError)
 {
     if (!m_client) {
@@ -122,7 +121,7 @@ void PlacementMapBus::read(const QObject* context, QLatin1StringView target, con
                        }
                        qCDebug(lcPlacementMap) << name << reply.errorCode << reply.errorMessage;
                        if (onError) {
-                           onError(reply.errorCode);
+                           onError(reply);
                        }
                    });
 }
@@ -169,26 +168,35 @@ void PlacementMapScreen::fetchLayout()
         applyLayout();
         return;
     }
-    if (layoutId == m_layoutId) {
+    if (layoutId == m_layoutId && m_readLayoutChanges == m_layoutChanges) {
         applyLayout();
         return;
     }
     const int generation = m_generation;
-    const auto apply = [this, generation, layoutId](const QJsonObject& layout) {
-        // A late answer must not show the zones of another layout or under another mode.
-        if (generation == m_generation && m_mode == Snapping && layoutId == m_state.layoutId) {
-            m_layout = layout;
-            m_layoutId = layout.isEmpty() ? QString() : layoutId;
-            applyLayout();
-        }
+    // A late answer must not show the zones of another layout or under another mode.
+    const auto isWanted = [this, generation, layoutId] {
+        return generation == m_generation && m_mode == Snapping && layoutId == m_state.layoutId;
     };
-    m_map->m_bus->read(
+    m_map->m_bus->call(
         this, PlacementMapWire::Layouts, QStringLiteral("get"), {layoutId},
-        [apply](const QJsonValue& result) {
-            apply(result.toObject());
+        [this, isWanted, layoutId, changes = m_layoutChanges](const QJsonValue& result) {
+            if (isWanted()) {
+                m_layout = result.toObject();
+                m_layoutId = layoutId;
+                m_readLayoutChanges = changes;
+                applyLayout();
+            }
         },
-        [apply](const QString&) {
-            apply({});
+        [this, isWanted, layoutId](const PhosphorIpc::IpcReply& reply) {
+            if (!isWanted()) {
+                return;
+            }
+            // After another error, such as a timeout, the map keeps the zones that it has of this layout.
+            if (reply.errorCode == PlacementMapWire::NoLayout || layoutId != m_layoutId) {
+                m_layout = QJsonObject();
+                m_layoutId.clear();
+            }
+            applyLayout();
         });
 }
 
@@ -215,7 +223,7 @@ void PlacementMapScreen::fetchStrip()
     }
     m_stripFetchInFlight = true;
     const int generation = m_generation;
-    m_map->m_bus->read(
+    m_map->m_bus->call(
         this, PlacementMapWire::Strip, QStringLiteral("get"), {m_screenId},
         [this, generation](const QJsonValue& result) {
             if (generation == m_generation) {
@@ -223,7 +231,7 @@ void PlacementMapScreen::fetchStrip()
                 applyStrip(parseStripModel(result.toObject()[QLatin1String("model")].toObject()));
             }
         },
-        [this, generation](const QString&) {
+        [this, generation](const PhosphorIpc::IpcReply&) {
             // The screen does not scroll yet or any more, and an event tells the rest.
             if (generation == m_generation) {
                 stripFetchFinished();
@@ -259,7 +267,7 @@ void PlacementMapScreen::applyStrip(const StripParse& parse)
 void PlacementMapScreen::fetchTiles()
 {
     const int generation = m_generation;
-    m_map->m_bus->read(this, PlacementMapWire::Placement, QStringLiteral("tiles"), {m_screenId},
+    m_map->m_bus->call(this, PlacementMapWire::Placement, QStringLiteral("tiles"), {m_screenId},
                        [this, generation](const QJsonValue& result) {
                            if (generation == m_generation && m_mode == Tiling) {
                                m_tiles = tileRectsFromJson(result.toArray(), m_screenId);
@@ -292,7 +300,7 @@ void PlacementMap::readScreens()
     if (!m_available) {
         return;
     }
-    m_bus->read(this, PlacementMapWire::Screens, QStringLiteral("list"), {}, [this](const QJsonValue& result) {
+    m_bus->call(this, PlacementMapWire::Screens, QStringLiteral("list"), {}, [this](const QJsonValue& result) {
         m_screenRows.clear();
         const QJsonArray monitors = result.toArray();
         for (const QJsonValue& value : monitors) {
@@ -312,7 +320,8 @@ void PlacementMap::readScreens()
             }
             m_screenRows.insert(output, row);
         }
-        for (PlacementMapScreen* s : std::as_const(m_screens)) {
+        const auto all = screens();
+        for (PlacementMapScreen* s : all) {
             s->screensChanged();
         }
     });
@@ -320,13 +329,14 @@ void PlacementMap::readScreens()
 
 void PlacementMap::readStates(bool readsAll)
 {
-    m_bus->read(this, PlacementMapWire::Assignments, QStringLiteral("states"), {},
+    m_bus->call(this, PlacementMapWire::Assignments, QStringLiteral("states"), {},
                 [this, readsAll](const QJsonValue& result) {
                     m_states = result.toArray();
                     m_statesKnown = true;
                     const QString activity = m_states.at(0)[QLatin1String("activity")].toString();
                     const bool isOtherActivity = std::exchange(m_activity, activity) != activity;
-                    for (PlacementMapScreen* s : std::as_const(m_screens)) {
+                    const auto all = screens();
+                    for (PlacementMapScreen* s : all) {
                         s->forgetOldModeFault();
                         // An event names the screens of the other desktops that changed.
                         if (!s->isPinned() || readsAll || isOtherActivity) {
@@ -338,7 +348,7 @@ void PlacementMap::readStates(bool readsAll)
 
 void PlacementMap::readFocus()
 {
-    m_bus->read(this, PlacementMapWire::Placement, QStringLiteral("status"), {}, [this](const QJsonValue& result) {
+    m_bus->call(this, PlacementMapWire::Placement, QStringLiteral("status"), {}, [this](const QJsonValue& result) {
         setFocusedWindow(result[QLatin1String("focusedWindow")].toString());
     });
 }
@@ -353,7 +363,7 @@ void PlacementMap::setFocusedWindow(const QString& windowId)
 
 void PlacementMap::readWindows()
 {
-    m_bus->read(this, PlacementMapWire::Placement, QStringLiteral("windows"), {}, [this](const QJsonValue& result) {
+    m_bus->call(this, PlacementMapWire::Placement, QStringLiteral("windows"), {}, [this](const QJsonValue& result) {
         // A window that the map knows keeps its order.
         const QHash<QString, WindowRow> known = std::exchange(m_windows, {});
         m_urgent.clear();

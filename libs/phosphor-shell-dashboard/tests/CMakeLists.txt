@@ -5,13 +5,13 @@
 # tst_dashboard.cpp is the QUICK_TEST_MAIN entry point. The test links
 # the module + the modules it imports (Phosphor.Design, Phosphor.Widgets,
 # Phosphor.Theme) and their plugin registrars so the QML engine can resolve
-# every import. No daemon and no PlacementMap singleton: the cases bind fakes.
+# every import. No placement host and no PlacementMap singleton: the cases bind fakes.
 
 find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes QuickTest Test)
 
-# Shared test isolation: a private D-Bus session (ShortcutCatalog opens a
-# service watcher on construction, and nothing here may activate the
-# INSTALLED daemon) plus a per-target XDG sandbox.
+# Shared test isolation: a placement socket where nothing listens (ShortcutCatalog
+# connects on construction, and no test may read from the host of the developer),
+# a private D-Bus session and a per-target XDG sandbox.
 # The module lives in phosphor-libs, whose top-level CMakeLists names its cmake/
 # directory PHOSPHOR_LIBS_CMAKE_DIR. The guard covers a configure of this
 # library on its own, where nothing has set it.
@@ -25,12 +25,13 @@ else()
     # there would break them rather than merely un-isolate them. The isolation
     # helper degrades to nothing: its private D-Bus session and XDG sandbox need
     # module-level state that does not exist without the module. The tests
-    # load Phosphor.Design. Each test still gets an appearance socket where
-    # nothing listens, so the theme never follows the desktop shell of the
-    # machine.
+    # load Phosphor.Design. Each test still gets an appearance socket and a
+    # placement socket where nothing listens, so nothing follows the desktop
+    # shell or the shortcuts of the machine.
     function(phosphor_apply_test_isolation _target)
         set_property(TEST ${_target} APPEND PROPERTY ENVIRONMENT
-            "PHOSPHOR_APPEARANCE_SOCKET=${CMAKE_CURRENT_BINARY_DIR}/${_target}-appearance.sock")
+            "PHOSPHOR_APPEARANCE_SOCKET=${CMAKE_CURRENT_BINARY_DIR}/${_target}-appearance.sock"
+            "PHOSPHOR_PLACEMENT_SOCKET=${CMAKE_CURRENT_BINARY_DIR}/${_target}-placement.sock")
     endfunction()
     function(phosphor_append_test_environment _test_name)
         set_property(TEST ${_test_name} APPEND PROPERTY ENVIRONMENT ${ARGN})
@@ -86,7 +87,7 @@ phosphor_apply_test_isolation(test_shortcutreferencestore)
 set_property(TEST test_shortcutreferencestore APPEND PROPERTY LABELS "phosphorshelldashboard")
 
 qt_add_executable(test_shortcutcatalog test_shortcutcatalog.cpp ../src/shortcutcatalog.cpp)
-target_link_libraries(test_shortcutcatalog PRIVATE Qt6::Test Qt6::Qml Qt6::DBus PhosphorProtocol::PhosphorProtocol)
+target_link_libraries(test_shortcutcatalog PRIVATE Qt6::Test Qt6::Qml PhosphorIpc::PhosphorIpcCore)
 add_test(NAME test_shortcutcatalog COMMAND test_shortcutcatalog)
 phosphor_apply_test_isolation(test_shortcutcatalog)
 set_property(TEST test_shortcutcatalog APPEND PROPERTY LABELS "phosphorshelldashboard")
@@ -102,8 +103,7 @@ target_link_libraries(test_shortcutreferencemodel_benchmark
         Qt6::Test
         Qt6::Gui
         Qt6::Qml
-        Qt6::DBus
-        PhosphorProtocol::PhosphorProtocol
+        PhosphorIpc::PhosphorIpcCore
 )
 add_test(NAME test_shortcutreferencemodel_benchmark COMMAND test_shortcutreferencemodel_benchmark)
 phosphor_apply_test_isolation(test_shortcutreferencemodel_benchmark)

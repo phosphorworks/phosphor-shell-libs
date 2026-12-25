@@ -18,7 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   panel or the overview turns the placement of the desktop on again. A message near the choice tells when the mode is
   off for all screens, the whole screen or the activity, when a rule sets another mode, or when it cannot be saved.
   `PlacementMapScreen` has `modeFault`, `refusedMode` and `clearModeFault()` for that, and `PlacementChoice` has the
-  text in `refusal`. A choice needs a placement service that has the call `chooseMode`.
+  text in `refusal`. A choice needs a placement host that has the call `assignments.choose`.
 - phosphor-service-mpris: `MprisHost::currentPlayer` is the player that a shell shows and that a command without a name
   means. A selection and the start of a player change it. (phosphorworks/workspace#205)
 - phosphor-service-mpris: `MprisPlayer::hasVolume()`, `hasShuffle()`, `hasLoopState()` and `canSetPosition()` tell
@@ -215,12 +215,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
-- phosphor-shell: `PlacementMap` reads the placement host over its socket (`phosphor-placement`) and not over D-Bus, so
-  it works with each host of that socket. The actions still use D-Bus. A new windows table takes the place of the reads
-  per desktop. Without a snapshot of the shell, a screen with zones shows the focus of the host.
-  (phosphorworks/workspace#200)
-- phosphor-shell: `PlacementMapParser` takes `QJsonObject` and `QJsonArray` and no text, in the form of the placement
-  host. `tileRectsFromJson()` needs the screen, and `PlacementMap.h` no longer includes `PhosphorProtocol`.
+- **Breaking:** phosphor-shell: `PlacementMap` uses the placement host over its socket (`phosphor-placement`) and not
+  over D-Bus, so it works with each host of that socket. A host that has only the D-Bus service gives no map. The reads,
+  the actions, the menus and the drop proxy use the socket. The choice of a mode or a layout needs `assignments.choose`,
+  which the host has from version 1.3 of the interface. A new windows table takes the place of the reads per desktop.
+  Without a snapshot of the shell, a screen with zones shows the focus of the host. (phosphorworks/workspace#200)
+- **Breaking:** phosphor-shell: `PlacementMapParser` takes `QJsonObject` and `QJsonArray` and no text, in the form of the
+  placement host. `tileRectsFromJson()` needs the screen. `dropProxy()` gives a `QJsonObject` and takes the place of
+  `dropProxyJson()`.
+- **Breaking:** phosphor-shell: `PlacementMap.h` no longer includes `PhosphorProtocol`, and the CMake package does not
+  find or link it for its users. A project that uses `PhosphorProtocol` must find and link it itself.
+- **Breaking:** phosphor-shell-dashboard: `ShortcutCatalog` reads the shortcuts with `placement.shortcuts()` from the
+  socket of the placement host, and not over D-Bus. A host that has only the D-Bus service gives no shortcuts. The rows
+  no longer have `categoryOrder` and `rowOrder`. (phosphorworks/workspace#200)
 - **Breaking:** phosphor-shell-bar: `MediaPanel` and the widget `Media` have no `MprisHost` of their own. They show the
   current player of the `MprisHost` that the program gives them, in `mpris` or as the context property `MprisRegistry`.
   `MediaPanel.selectedPlayer` is gone, and `players` is read-only. The widget now shows the same player as the panel.
@@ -467,7 +474,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
-- phosphor-shell: `PlacementMap::occupancyForScreen()` and `occupantsForScreen()`, `PlacementMapParser::modeForScreen()`,
+- **Breaking:** phosphor-shell: `PlacementMap::occupancyForScreen()` and `occupantsForScreen()`, `PlacementMapParser::modeForScreen()`,
   `parseCurrentTiles()` and `parseVisibleStrip()`, and the methods of `PlacementMapScreen` that only the map calls. The
   labels of the host have no icon, so an icon comes only from the shell.
 - **Breaking:** phosphor-shell-widgets: the property `showLens` of `PlacementMiniature`, and the frame that it showed on

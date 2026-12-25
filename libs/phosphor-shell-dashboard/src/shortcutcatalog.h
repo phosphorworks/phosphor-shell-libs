@@ -3,38 +3,39 @@
 
 #pragma once
 
+#include <QJsonValue>
 #include <QObject>
 #include <QString>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
-QT_BEGIN_NAMESPACE
-class QDBusServiceWatcher;
-QT_END_NAMESPACE
+#include <memory>
+#include <optional>
+
+namespace PhosphorIpc {
+class IpcReconnectingClient;
+}
 
 namespace PhosphorShellDashboard {
 
 /**
- * @brief The daemon's bound chords, for the cheatsheet.
+ * @brief The shortcuts of the placement host, for the cheatsheet.
  *
  *     import Phosphor.Dashboard
  *     ShortcutCatalog { id: chords }
  *     Cheatsheet { catalog: chords.rows }
  *
- * Reads `org.phosphor_works.Placement.Control.getShortcutsJson` when the daemon is on
- * the bus and again on its `shortcutsChanged`, so a rebind (in the
- * settings or through the compositor) reaches an open sheet live. `rows`
- * is the JSON array as a list of maps, one per action: `id, label,
- * description, category, categoryOrder, rowOrder, triggers (string
- * list), assigned, mode`. Empty while the daemon is absent or on an
- * older daemon without the method.
+ * Reads `placement.shortcuts()` from the socket `phosphor-placement` when the host is there, and again on its event
+ * `placement.shortcutsChanged`. So a new key of the user reaches an open sheet at once. `rows` has one map for each
+ * action, in the order of the host: `id, label, description, templatesDescription, category, mode, assigned,
+ * triggers (string list)`. It is empty while no host runs.
  */
 class ShortcutCatalog : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
 
-    /// Whether the daemon is on the session bus right now.
+    /// Whether a placement host answers now.
     Q_PROPERTY(bool available READ isAvailable NOTIFY availableChanged)
     Q_PROPERTY(QVariantList rows READ rows NOTIFY rowsChanged)
     Q_PROPERTY(bool loading READ isLoading NOTIFY loadingChanged)
@@ -56,16 +57,11 @@ public:
     }
     Q_INVOKABLE void retry();
 
-public Q_SLOTS:
-    /// Re-read the catalog now. Async; `rowsChanged` fires when it differs.
-    /// A slot, so the daemon's `shortcutsChanged` can be wired to it by name.
-    void refresh();
+    /// Reads the shortcuts again. `rowsChanged` comes when they differ.
+    Q_INVOKABLE void refresh();
 
-public:
-    /// The wire document as rows: a JSON array of objects, each kept as a
-    /// map with `triggers` normalized to a string list. Anything else
-    /// (a malformed document, a non-object entry) parses to nothing.
-    [[nodiscard]] static QVariantList parseRows(const QString& json);
+    /// The answer of `placement.shortcuts()` as `rows`. Nothing when an entry is wrong or two have the same id.
+    [[nodiscard]] static std::optional<QVariantList> readRows(const QJsonValue& answer);
 
 Q_SIGNALS:
     void availableChanged();
@@ -74,19 +70,24 @@ Q_SIGNALS:
     void errorChanged();
 
 private:
-    void setOwner(const QString& owner);
-    void finishRequest(quint64 generation, const QVariantList& rows, const QString& error);
-    void setLoading(bool loading);
-    void setError(const QString& error);
+    struct State
+    {
+        QVariantList rows;
+        bool available = false;
+        bool loading = false;
+        QString error;
+    };
+    /// Takes all of @p state, and then tells what changed.
+    void publish(const State& state);
 
-    QDBusServiceWatcher* m_watcher = nullptr;
     QVariantList m_rows;
     bool m_available = false;
     bool m_loading = false;
     QString m_error;
-    QString m_owner;
-    // Bumped per refresh(); a reply from an older read is dropped.
+    // Each read has a new one, and an answer to an older read does not count.
     quint64 m_generation = 0;
+    // Last, so no callback of it finds a member gone. Nothing without a runtime directory.
+    std::unique_ptr<PhosphorIpc::IpcReconnectingClient> m_client;
 };
 
 } // namespace PhosphorShellDashboard

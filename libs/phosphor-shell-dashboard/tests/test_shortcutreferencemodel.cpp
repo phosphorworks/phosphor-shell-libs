@@ -582,7 +582,7 @@ private Q_SLOTS:
     {
         ShortcutReferenceModel model;
         model.setEverywhere(true);
-        // The daemon registers shared actions ahead of its direction/master
+        // The host registers shared actions ahead of its direction/master
         // controls. Reversing family members also exercises child ordering.
         QVariantList rows{
             action(QStringLiteral("toggle_window_float"), QStringLiteral("all")),
@@ -641,14 +641,8 @@ private Q_SLOTS:
             action(QStringLiteral("scroll_increase_window_height"), QStringLiteral("scrolling")),
             action(QStringLiteral("scroll_cycle_window_height"), QStringLiteral("scrolling")),
         };
-        constexpr std::pair<const char*, int> extensions[] = {{"focus_extension_late", 50},
-                                                              {"focus_extension_first", 10},
-                                                              {"focus_extension_second", 10}};
-        for (const auto& [id, order] : extensions) {
-            auto row = action(QString::fromLatin1(id), QStringLiteral("all"));
-            row.insert(QStringLiteral("rowOrder"), order);
-            rows.append(row);
-        }
+        rows.append(action(QStringLiteral("focus_extension_b"), QStringLiteral("all")));
+        rows.append(action(QStringLiteral("focus_extension_a"), QStringLiteral("all")));
         rows.append(action(QStringLiteral("focus_master"), QStringLiteral("autotile")));
         rows.append(action(QStringLiteral("focus_new_a"), QStringLiteral("all")));
         rows.append(action(QStringLiteral("focus_new_b"), QStringLiteral("all")));
@@ -661,9 +655,9 @@ private Q_SLOTS:
             (QStringList{QStringLiteral("scroll_cycle_window_height"), QStringLiteral("scroll_increase_window_height"),
                          QStringLiteral("scroll_equalize_window_heights")}));
         QCOMPARE(rowIds(groupRows(model, QStringLiteral("focus"))),
-                 (QStringList{QStringLiteral("focus_master"), QStringLiteral("focus_extension_first"),
-                              QStringLiteral("focus_extension_second"), QStringLiteral("focus_extension_late"),
-                              QStringLiteral("focus_new_a"), QStringLiteral("focus_new_b")}));
+                 (QStringList{QStringLiteral("focus_master"), QStringLiteral("focus_extension_b"),
+                              QStringLiteral("focus_extension_a"), QStringLiteral("focus_new_a"),
+                              QStringLiteral("focus_new_b")}));
     }
 
     void notificationsDuplicatesAndTranslation()

@@ -7,8 +7,8 @@
 #   StageOverview  workspace overview over the placement map.
 #   Cheatsheet     searchable shortcut reference with grouped keycaps,
 #                  alternatives, and shared shell appearance.
-#   ShortcutCatalog  the C++ reader behind the sheet: org.phosphor_works.Placement
-#               .Control.getShortcutsJson plus its shortcutsChanged relay.
+#   ShortcutCatalog  the C++ reader behind the sheet: placement.shortcuts() of
+#                  the placement host, and its event shortcutsChanged.
 #
 # Themed through phosphor-theme and Phosphor.Design, drawn with the
 # phosphor-shell-widgets atoms (WindowPlaces, WindowMapCard, TabularText, SpectrumUnderline).
@@ -32,7 +32,7 @@ endif()
 # too (its PhosphorRipple Shape). It is found here in THIS directory scope so
 # the static plugin's dependency walk resolves Qt6::QuickShapes without a
 # configure warning.
-find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes QuickControls2 DBus)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes QuickControls2)
 
 # The surfaces import Phosphor.Design, Phosphor.Theme (tokens), and
 # Phosphor.Widgets (the miniature and the text atoms). In-tree builds always
@@ -49,10 +49,9 @@ endif()
 if(NOT TARGET PhosphorStyle::PhosphorStyleQml)
     find_package(PhosphorStyle CONFIG QUIET)
 endif()
-# ShortcutCatalog speaks to the daemon by the protocol library's service
-# constants; nothing here links the daemon itself.
-if(NOT TARGET PhosphorProtocol::PhosphorProtocol)
-    find_package(PhosphorProtocol CONFIG REQUIRED)
+# ShortcutCatalog reads from the socket of the placement host.
+if(NOT TARGET PhosphorIpc::PhosphorIpcCore)
+    find_package(PhosphorIpc CONFIG REQUIRED)
 endif()
 
 qt_policy(SET QTP0001 NEW)
@@ -150,8 +149,7 @@ target_link_libraries(PhosphorShellDashboardQml
         Qt6::QuickShapes
         Qt6::QuickControls2
     PRIVATE
-        Qt6::DBus
-        PhosphorProtocol::PhosphorProtocol
+        PhosphorIpc::PhosphorIpcCore
 )
 
 # Link the sibling QML modules + their plugin registrars so the
@@ -193,8 +191,8 @@ endif()
 phosphor_shell_libs_install_qml_package(PhosphorShellDashboardQml
     PACKAGE PhosphorShellDashboard
     VERSION ${PHOSPHORSHELLDASHBOARD_VERSION}
-    QT_COMPONENTS Core Gui Qml Quick QuickShapes QuickControls2 DBus
-    PACKAGES PhosphorProtocol PhosphorDesign PhosphorStyle PhosphorTheme PhosphorShellWidgets
+    QT_COMPONENTS Core Gui Qml Quick QuickShapes QuickControls2
+    PACKAGES PhosphorIpc PhosphorDesign PhosphorStyle PhosphorTheme PhosphorShellWidgets
 )
 
 # ═══════════════════════════════════════════════════════════════════════════════

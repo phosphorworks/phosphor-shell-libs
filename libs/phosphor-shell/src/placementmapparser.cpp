@@ -8,7 +8,6 @@
 #include <PhosphorLayoutApi/ZoneJsonKeys.h>
 
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
 
@@ -32,18 +31,16 @@ constexpr QLatin1String TemplateId("scrollingTemplateId");
 constexpr QLatin1String LayoutsAvailable("layoutsAvailable");
 } // namespace ScreenStateKey
 
-// WindowDrag.registerDropProxy payload keys (the phase-3 daemon contract):
-// the miniature's rect and one entry per zone cell, both in screen-local
-// pixels. The protocol's own definition, which the daemon's parser reads
-// through as well.
+// The keys of placement.setDropProxy(): the miniature's rect and one entry per zone cell, both in screen-local
+// pixels. The definition of the protocol, which the host reads through too.
 namespace DropProxyKey = PhosphorProtocol::Service::DropProxyKey;
 
 // Zone::fromJson's ZoneGeometryMode: 0 relative, 1 fixed.
 constexpr int GeometryModeFixed = 1;
 
 // The keys of the member `model` of strip.get(): a straight serialization of the scroll
-// engine's strip. The protocol's own definition, which the daemon's
-// serializer writes through as well.
+// engine's strip. The protocol's own definition, which the
+// serializer of the placement host uses too.
 namespace StripModelKey = PhosphorProtocol::Service::StripModelKey;
 
 // The keys of placement.tiles().
@@ -99,7 +96,7 @@ QList<Cell> parseSnappingLayout(const QJsonObject& layout, const QSize& workArea
     using namespace PhosphorLayout::ZoneJsonKeys;
     QList<Cell> cells;
     // A layout can count its fixed zones in the output's DEVICE pixels, which
-    // the daemon divides by the output's scale before laying them out. The
+    // the host divides by the output's scale before laying them out. The
     // work area is logical, so the same division has to happen here, or the
     // zones are drawn and hit-tested the scale's factor too large.
     const bool devicePixels = layout[FixedGeometryInDevicePixels].toBool(false);
@@ -317,11 +314,22 @@ StripParse parseStripModel(const QJsonObject& model)
     return parse;
 }
 
+namespace {
+const QStringList& modeNames()
+{
+    static const QStringList names{QStringLiteral("snapping"), QStringLiteral("tiling"), QStringLiteral("scrolling")};
+    return names;
+}
+} // namespace
+
 int modeFromName(const QString& name)
 {
-    // The modes of the target `assignments`, in the order of PlacementMapScreen::Mode. `off` is none of them.
-    static const QStringList names{QStringLiteral("snapping"), QStringLiteral("tiling"), QStringLiteral("scrolling")};
-    return static_cast<int>(names.indexOf(name));
+    return static_cast<int>(modeNames().indexOf(name));
+}
+
+QString nameOfMode(int mode)
+{
+    return modeNames().value(mode);
 }
 
 QList<TileRect> tileRectsFromJson(const QJsonArray& entries, const QString& screenId)
@@ -633,7 +641,7 @@ ScreenState screenStateFor(const QJsonArray& states, const QString& screenId)
     return out;
 }
 
-QString dropProxyJson(const QRect& rect, const QVariantList& cells)
+QJsonObject dropProxy(const QRect& rect, const QVariantList& cells)
 {
     const auto rectArray = [](const QRect& r) {
         return QJsonArray{r.x(), r.y(), r.width(), r.height()};
@@ -655,7 +663,7 @@ QString dropProxyJson(const QRect& rect, const QVariantList& cells)
     QJsonObject root;
     root[DropProxyKey::Rect] = rectArray(rect);
     root[DropProxyKey::Cells] = entries;
-    return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
+    return root;
 }
 
 } // namespace PhosphorShell::PlacementMapParser

@@ -34,11 +34,11 @@ struct PHOSPHORSHELL_EXPORT Cell
     bool occupied = false;
     bool focused = false;
     QString label;
-    /// Snapping only: the zone's 1-based number, used by the click path
-    /// (`Snap.snapToZoneByNumber`). 0 for tiling and scrolling cells.
+    /// Snapping only: the zone's 1-based number. 0 for tiling and scrolling
+    /// cells.
     int zoneNumber = 0;
     /// A window of the snapping mode only: the ids of all the zones that it
-    /// fills, in the order of the daemon. `rect` and `zoneNumber` are those of
+    /// fills, in the order of the host. `rect` and `zoneNumber` are those of
     /// the zone that comes first in the layout. Empty for a zone.
     QStringList zoneIds;
     /// Tiling monocle and scrolling columns: how many windows share this
@@ -50,12 +50,12 @@ struct PHOSPHORSHELL_EXPORT Cell
     /// is the hue for a strip cell. 0 for snapping and tiling cells.
     qreal stripT = 0.0;
     /// Scrolling only: the column's index in the strip, the argument to
-    /// `Scrolling.focusColumnAt`. -1 for every other cell.
+    /// `strip.focus()`. -1 for every other cell.
     int columnIndex = -1;
     /// The window this cell stands for: the tile's window (tiling), the
     /// column's first tile (scrolling), or the TOPMOST occupant of the
     /// zone (snapping; empty for an empty zone). The argument to
-    /// `WindowTracking.activateWindow` and the float / desktop verbs.
+    /// `placement.activate()` and the float / desktop verbs.
     QString windowId;
     /// The app and the title of `windowId`, as `placement.windows()` gives them.
     QString appId;
@@ -194,6 +194,8 @@ PHOSPHORSHELL_EXPORT StripParse parseStripModel(const QJsonObject& model);
 /// The mode of a name of the target `assignments`: 0 `snapping`, 1 `tiling`,
 /// 2 `scrolling`, and -1 for each other one, such as `off`.
 PHOSPHORSHELL_EXPORT int modeFromName(const QString& name);
+/// The name of a mode for the target `assignments`, and empty for no mode.
+PHOSPHORSHELL_EXPORT QString nameOfMode(int mode);
 
 /// The entries of `placement.tiles(screenId)`. An entry without a window id is dropped.
 PHOSPHORSHELL_EXPORT QList<TileRect> tileRectsFromJson(const QJsonArray& entries, const QString& screenId);
@@ -296,13 +298,13 @@ PHOSPHORSHELL_EXPORT QVariantMap lensToVariant(const QRectF& lens, bool vertical
 PHOSPHORSHELL_EXPORT ScreenState screenStateFor(const QJsonArray& states, const QString& screenId);
 
 /**
- * @brief Build the `WindowDrag.registerDropProxy` payload.
+ * @brief The argument `proxy` of `placement.setDropProxy()`.
  *
  * `rect` is the miniature's rect in screen-local pixels and `cells` a list
  * of `{id, x, y, w, h}` maps, one per zone cell, in the same space. The
  * document is `{"rect":[x,y,w,h],"cells":[{"id":..,"rect":[x,y,w,h]},..]}`.
  * Entries without an id or with an empty rect are dropped.
  */
-PHOSPHORSHELL_EXPORT QString dropProxyJson(const QRect& rect, const QVariantList& cells);
+PHOSPHORSHELL_EXPORT QJsonObject dropProxy(const QRect& rect, const QVariantList& cells);
 
 } // namespace PhosphorShell::PlacementMapParser
