@@ -418,6 +418,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
+- **Breaking:** phosphor-shell-widgets: the property `showLens` of `PlacementMiniature`, and the frame that it showed on
+  a strip. The cells are parts of the screen and the frame was a part of the strip, so it covered the wrong area. The
+  cells are only the visible columns, and no frame is necessary. `PlacementMapScreen::lens` stays.
 - **Breaking:** phosphor-shell-dashboard: the section "All shortcuts" of `Cheatsheet` and the scope `all` of
   `ShortcutReferenceModel`. Each shortcut is in one of the other sections, and the search still looks in all of them.
 - **Breaking:** phosphor-shell-notifications: the buttons of `NotificationCenter` for do not disturb, for the unread

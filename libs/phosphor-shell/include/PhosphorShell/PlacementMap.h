@@ -47,9 +47,14 @@ class Workspaces;
  * `id, x, y, w, h, t, occupied, focused, label, zoneNumber, zoneIds,
  * stack, stripT, columnIndex, windowId, appId, title, iconName, urgent,
  * offscreen, minimized, hidden`, where the rect is
- * 0..1 of the work area and `t` is the hue axis. `lens` is `{x, w}` in
- * scrolling mode and empty otherwise; `stripExtentPx` is the strip's
- * length in scrolling mode (0 against a daemon without `stripModelJson`).
+ * 0..1 of the work area and `t` is the hue axis. `lens` is the part of
+ * the strip that is on the screen: `{x, y, w, h, vertical}` with the rect
+ * 0..1 of the whole strip, not of the work area as in `cells`. It is empty
+ * outside scrolling mode, for a pinned screen and for a strip with no
+ * length. `stripExtentPx` is the strip's length in scrolling mode. A
+ * daemon without `stripModelJson` does not tell the length and the axis:
+ * `stripExtentPx` is then 0, and `lens` is the full rect with `vertical`
+ * false.
  * `urgent` is true while any cell or window demands attention (it drives
  * the rail thickening over the map chip).
  *
