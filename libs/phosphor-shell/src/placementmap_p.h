@@ -38,6 +38,10 @@ inline constexpr QLatin1StringView FocusChanged("focusChanged");
 inline constexpr QLatin1StringView TilesChanged("tilesChanged");
 inline constexpr QLatin1StringView NoScreen("NO_SCREEN");
 inline constexpr QLatin1StringView NoLayout("NO_LAYOUT");
+/// The ID of an algorithm starts with this.
+inline constexpr QLatin1StringView AlgorithmPrefix("autotile:");
+/// The reason of `assignments.choose` for a mode that is saved, but has no layout to use.
+inline constexpr QLatin1StringView NoLayoutForMode("no_layout");
 } // namespace PlacementMapWire
 
 /**

@@ -27,6 +27,7 @@ constexpr QLatin1String Desktop("desktop");
 constexpr QLatin1String Activity("activity");
 constexpr QLatin1String LayoutId("layoutId");
 constexpr QLatin1String AlgorithmId("algorithmId");
+constexpr QLatin1String ActiveAlgorithmId("activeAlgorithmId");
 constexpr QLatin1String TemplateId("scrollingTemplateId");
 constexpr QLatin1String LayoutsAvailable("layoutsAvailable");
 } // namespace ScreenStateKey
@@ -634,6 +635,7 @@ ScreenState screenStateFor(const QJsonArray& states, const QString& screenId)
         out.activity = state[Activity].toString();
         out.layoutId = state[LayoutId].toString();
         out.algorithmId = state[AlgorithmId].toString();
+        out.activeAlgorithmId = state[ActiveAlgorithmId].toString();
         out.scrollingTemplateId = state[TemplateId].toString();
         out.layoutsAvailable = state[LayoutsAvailable].toBool(false);
         return out;

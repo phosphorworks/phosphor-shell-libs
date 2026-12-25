@@ -67,6 +67,14 @@ void PlacementMapScreen::fetchPinnedMode()
             }
             if (state.mode == Snapping) {
                 state.layoutId = assignment[QLatin1String("layout")].toString();
+            } else if (state.mode == Tiling) {
+                state.algorithmId = assignment[QLatin1String("layout")].toString();
+                if (state.algorithmId.startsWith(PlacementMapWire::AlgorithmPrefix)) {
+                    state.algorithmId.remove(0, PlacementMapWire::AlgorithmPrefix.size());
+                }
+                if (state.algorithmId != QLatin1String("none")) {
+                    state.activeAlgorithmId = state.algorithmId;
+                }
             } else if (state.mode == Scrolling) {
                 state.scrollingTemplateId = assignment[QLatin1String("template")].toString();
             }

@@ -20,8 +20,6 @@ namespace {
 constexpr QLatin1String WireZones("zones");
 constexpr QLatin1String WireAlgorithm("algorithm");
 constexpr QLatin1String WireTemplate("template");
-// The ID of an algorithm in the target `layouts` starts with this.
-constexpr QLatin1String AlgorithmPrefix("autotile:");
 // The window with the focus of the host.
 constexpr QLatin1String ActiveWindow("active");
 
@@ -383,6 +381,7 @@ void PlacementMapScreen::setMenu(const QVariantList& menu)
 void PlacementMapScreen::refreshMenu()
 {
     ++m_menuGeneration;
+    m_isMenuInUse = true;
     if (!m_map->isAvailable() || m_screenId.isEmpty()) {
         setMenu({});
         return;
@@ -421,8 +420,8 @@ void PlacementMapScreen::fetchMenu(QLatin1StringView wireKind)
                            const QJsonArray layouts = result.toArray();
                            for (const QJsonValue& layout : layouts) {
                                QString id = layout[KeyId].toString();
-                               if (isAlgorithm && id.startsWith(AlgorithmPrefix)) {
-                                   id.remove(0, AlgorithmPrefix.size());
+                               if (isAlgorithm && id.startsWith(PlacementMapWire::AlgorithmPrefix)) {
+                                   id.remove(0, PlacementMapWire::AlgorithmPrefix.size());
                                }
                                if (!id.isEmpty()) {
                                    menu.append(choice(kind, id, layout[KeyName].toString(), id == current));
@@ -467,7 +466,8 @@ void PlacementMapScreen::chooseMode(int mode, const QString& layoutId, const QSt
         }
     };
     // The host names an algorithm as in its list of layouts.
-    const QString wireId = mode == Tiling && !layoutId.isEmpty() ? AlgorithmPrefix + layoutId : layoutId;
+    const QString wireId =
+        mode == Tiling && !layoutId.isEmpty() ? PlacementMapWire::AlgorithmPrefix + layoutId : layoutId;
     m_map->m_bus->call(
         this, PlacementMapWire::Assignments, QStringLiteral("choose"),
         {m_screenId, desktop, activity, nameOfMode(mode), wireId},
