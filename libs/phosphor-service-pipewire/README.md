@@ -96,7 +96,8 @@ Its subcommands include `phosphor-service-pipewire-cli list sinks`, `set-volume 
   own include set.
 - **Linear amplitude on the surface.** `PwNode::volumes` is the linear amplitude of each channel, `[0.0, 1.0]` (the
   storage format of PipeWire). A slider or a percent uses `volumeLevel` and `setVolumeLevel()`, the cubic scale that
-  `wpctl` and other mixers show.
+  `wpctl` and other mixers show. The level is the one of the loudest channel. `setVolumeLevel()` keeps the balance of
+  the channels, and `setVolume()` sets all of them to one value.
 - **No automatic reconnect.** A daemon restart (driver hotplug, kernel module reload) emits `error(QString)` and sets
   `connected` to false. The shell decides on a backoff and calls `connectToDaemon()` again. In QML,
   `PipeWireHost.reconnect()` does this in one call.

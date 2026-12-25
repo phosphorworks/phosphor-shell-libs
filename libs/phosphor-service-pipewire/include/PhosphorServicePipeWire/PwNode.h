@@ -43,7 +43,7 @@ struct NodeAccess;
 /// `pw_node` has been removed (between the daemon's `global_remove`
 /// event and the GUI's `nodeRemoved` firing, plus any tail where a
 /// QML binding still holds a stale pointer), `setVolume` /
-/// `setVolumes` / `setMuted` route the write through the owning
+/// `setVolumeLevel` / `setVolumes` / `setMuted` route the write through the owning
 /// `PipeWireConnection` to the loop thread. There, the registry
 /// lookup for the (now-gone) node id misses and the write is
 /// silently dropped — no error, no signal, no crash. Treat these
@@ -130,8 +130,8 @@ public:
     void applyProps(int channelCount, QList<qreal> volumes, bool muted);
 
 public Q_SLOTS:
-    /// Set every channel's linear amplitude to `value`. Convenience
-    /// for QML sliders that drive a single bar across the whole node.
+    /// Set every channel's linear amplitude to `value`, which removes the
+    /// balance. A slider uses `setVolumeLevel`.
     /// The write is asynchronous: `propsChanged` fires after the
     /// daemon echoes the new SPA_PARAM_Props pod, not immediately.
     ///
@@ -146,7 +146,8 @@ public Q_SLOTS:
     /// invoking; the slot forwards `value` to the daemon verbatim.
     void setVolume(qreal value);
     /// Set the loudest channel to `level` on the scale of `volumeLevel`, and
-    /// scale the others with it. The balance stays, also after a level of 0.
+    /// scale the others with it. The balance stays, also after a level of 0,
+    /// for as long as the node is there.
     /// A level that is negative or not a number is 0. The caller limits a
     /// boost.
     void setVolumeLevel(qreal level);
