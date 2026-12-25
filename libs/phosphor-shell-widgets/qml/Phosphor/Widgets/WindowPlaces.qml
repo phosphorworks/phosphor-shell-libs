@@ -35,8 +35,8 @@ QtObject {
     // The places of the picture: `window` is null for an empty zone, and `cellId` is empty for a window
     // that is in no cell.
     // `asking` has the windows behind this one, in its zone or its tab group, that want attention. `urgent` tells that
-    // the window or one behind it in its zone wants attention. It does not tell about a tab, whose own dot is on
-    // the tab or in the list of the windows.
+    // the window or one behind it in its zone wants attention. It does not tell about a tab, because a view
+    // can show the tabs with their own dots.
     // `key` stays with the window, or with the cell when it has none.
     readonly property var places: {
         const keys = new Set();

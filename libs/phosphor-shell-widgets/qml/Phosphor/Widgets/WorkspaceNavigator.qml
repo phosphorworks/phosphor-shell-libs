@@ -551,7 +551,8 @@ T.Control {
                                 number: place.number
                                 iconSource: root.iconOf(place.window)
                                 label: place.window ? root.titleOf(place.window) : place.number !== "" ? qsTr("Zone %1, empty").arg(place.number) : qsTr("Empty zone")
-                                urgent: place.urgent === true
+                                // The picture has no tabs, so the window in front has the dot of its tab group.
+                                urgent: place.urgent === true || place.asking?.length > 0
                                 description: place.window ? layout.describePlace(place) : root._canPlace ? qsTr("Puts the selected window here") : ""
                                 selected: chosen && !root._cursorShown
                                 cursor: chosen && root._cursorShown
