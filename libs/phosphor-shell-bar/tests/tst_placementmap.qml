@@ -291,6 +291,25 @@ TestCase {
         compare(selected(), "00");
     }
 
+    // A compositor can give no list of its workspaces. The map then has no current workspace.
+    function test_theDescriptionHasNoNumberWithoutAWorkspace() {
+        const map = createTemporaryObject(fakeMapComponent, testCase, {
+            "mode": 2,
+            "desktopCount": 0,
+            "currentDesktop": -1
+        });
+        const widget = createTemporaryObject(widgetComponent, testCase, {
+            "map": map
+        });
+        compare(widget.description, "Scrolling");
+        map.desktopCount = 2;
+        map.currentDesktop = 1;
+        compare(widget.description, "Workspace 2, Scrolling");
+        map.desktopCount = 0;
+        map.currentDesktop = -1;
+        compare(widget.description, "Scrolling");
+    }
+
     // BAR-02 and BAR-03: the chip is a small picture with no text. The tooltip and
     // the accessible name have the workspace and the mode.
     function test_theChipIsAPictureWithADescription() {
@@ -1094,6 +1113,26 @@ TestCase {
         }
         map.menuModel = layouts.slice(0, 8);
         tryCompare(list, "interactive", false, 1000, "8 layouts fit");
+    }
+
+    // A compositor can give no list of its workspaces. The pane then ends with the map of the windows.
+    function test_theMapPaneHasNoEmptyRowOfWorkspaces() {
+        const map = createTemporaryObject(paneMapComponent, testCase);
+        const workspaces = createTemporaryObject(paneWorkspacesComponent, testCase);
+        const pane = paneOf(map, workspaces);
+        const list = findChild(pane, "map-pane-desktops");
+        const line = findChild(pane, "map-pane-desktops-line");
+        tryCompare(list, "count", 3);
+        verify(list.visible && line.visible);
+        const tall = pane.implicitHeight;
+        workspaces.count = 0;
+        tryCompare(list, "count", 0);
+        verify(!list.visible);
+        verify(!line.visible);
+        tryVerify(() => pane.implicitHeight < tall - list.parent.height, 1000, "the pane is " + pane.implicitHeight + " high, and was " + tall);
+        workspaces.count = 3;
+        tryVerify(() => list.visible && line.visible);
+        tryCompare(pane, "implicitHeight", tall);
     }
 
     // Each workspace shows its windows and its name, or its number.

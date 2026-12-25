@@ -98,7 +98,9 @@ BarWidget {
     readonly property string description: {
         const row = facts.rows[facts.current];
         const mode = facts.modeName(root.mode);
-        const parts = [qsTr("Workspace %1").arg(row ? row.number : root.map ? root.map.currentDesktop + 1 : 1), row ? row.name : "", mode];
+        // 0 when the compositor gives no list of its workspaces.
+        const number = row ? row.number : root.map ? root.map.currentDesktop + 1 : 0;
+        const parts = [number > 0 ? qsTr("Workspace %1").arg(number) : "", row ? row.name : "", mode];
         const offscreen = root.map ? root.map.overflowLeft + root.map.overflowRight : 0;
         if (offscreen > 0)
             parts.push(qsTr("%n window(s) off the screen", "", offscreen));
