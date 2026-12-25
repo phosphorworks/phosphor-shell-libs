@@ -255,6 +255,20 @@ void MprisStoreTest::rootAndPlayerSanitization()
     QVERIFY(vol.changed);
     QCOMPARE(vol.clamped, 0.0);
     QCOMPARE(store.volume(h), std::optional<double>{0.0});
+
+    // A partial change keeps the other properties. GetAll has all of them, so
+    // what it leaves out is gone, also when it has none.
+    constexpr uint16_t optional = MprisCapHasVolume | MprisCapHasShuffle | MprisCapHasLoopStatus | MprisCapShuffle;
+    for (const QVariantMap& left :
+         {QVariantMap{{QStringLiteral("PlaybackStatus"), QStringLiteral("Playing")}}, QVariantMap{}}) {
+        (void)store.applyPlayer(h, props, true);
+        QCOMPARE(store.applyPlayer(h, left, false), MprisChangeNone);
+        QCOMPARE(*store.capabilities(h) & optional, optional);
+        QCOMPARE(store.applyPlayer(h, left, true), MprisChangeVolume | MprisChangeShuffle | MprisChangeLoopState);
+        QCOMPARE(*store.capabilities(h) & optional, 0);
+        QCOMPARE(store.volume(h), std::optional<double>{0.0});
+        QCOMPARE(store.loopState(h), std::optional<MprisLoopState>{MprisLoopState::LoopNone});
+    }
 }
 
 void MprisStoreTest::metadataTrackChangeAndArtUrlPolicy()

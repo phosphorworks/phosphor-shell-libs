@@ -93,6 +93,29 @@ public:
         return nullptr;
     }
 
+    [[nodiscard]] bool hasFlag(MprisCapabilityFlag flag) const
+    {
+        MprisPlayerHandle h;
+        if (const MprisStore* store = activeStore(h)) {
+            if (const auto caps = store->capabilities(h))
+                return (*caps & flag) != 0;
+        }
+        return detached && (detached->flags & flag) != 0;
+    }
+
+    /// Empty when the last metadata has no usable ID, and without a connection to
+    /// the player: only a call to it needs the ID.
+    [[nodiscard]] QString trackId() const
+    {
+        MprisPlayerHandle h;
+        if (const MprisStore* store = activeStore(h)) {
+            const MprisPlayerCold* c = store->cold(h);
+            if (c && hasFlag(MprisCapHasTrackId))
+                return c->trackId;
+        }
+        return {};
+    }
+
     [[nodiscard]] QDBusConnection* activeBus() noexcept
     {
         if (host && handle.isValid())
@@ -498,72 +521,57 @@ MprisPlayer::LoopState MprisPlayer::loopState() const
 
 bool MprisPlayer::shuffle() const
 {
-    MprisPlayerHandle h;
-    if (const MprisStore* store = d->activeStore(h)) {
-        if (const auto caps = store->capabilities(h))
-            return (*caps & MprisCapShuffle) != 0;
-    }
-    return d->detached ? (d->detached->flags & MprisCapShuffle) != 0 : false;
+    return d->hasFlag(MprisCapShuffle);
 }
 
 bool MprisPlayer::canPlay() const
 {
-    MprisPlayerHandle h;
-    if (const MprisStore* store = d->activeStore(h)) {
-        if (const auto caps = store->capabilities(h))
-            return (*caps & MprisCapCanPlay) != 0;
-    }
-    return d->detached ? (d->detached->flags & MprisCapCanPlay) != 0 : false;
+    return d->hasFlag(MprisCapCanPlay);
 }
 
 bool MprisPlayer::canPause() const
 {
-    MprisPlayerHandle h;
-    if (const MprisStore* store = d->activeStore(h)) {
-        if (const auto caps = store->capabilities(h))
-            return (*caps & MprisCapCanPause) != 0;
-    }
-    return d->detached ? (d->detached->flags & MprisCapCanPause) != 0 : false;
+    return d->hasFlag(MprisCapCanPause);
 }
 
 bool MprisPlayer::canSeek() const
 {
-    MprisPlayerHandle h;
-    if (const MprisStore* store = d->activeStore(h)) {
-        if (const auto caps = store->capabilities(h))
-            return (*caps & MprisCapCanSeek) != 0;
-    }
-    return d->detached ? (d->detached->flags & MprisCapCanSeek) != 0 : false;
+    return d->hasFlag(MprisCapCanSeek);
 }
 
 bool MprisPlayer::canGoNext() const
 {
-    MprisPlayerHandle h;
-    if (const MprisStore* store = d->activeStore(h)) {
-        if (const auto caps = store->capabilities(h))
-            return (*caps & MprisCapCanGoNext) != 0;
-    }
-    return d->detached ? (d->detached->flags & MprisCapCanGoNext) != 0 : false;
+    return d->hasFlag(MprisCapCanGoNext);
 }
 
 bool MprisPlayer::canGoPrevious() const
 {
-    MprisPlayerHandle h;
-    if (const MprisStore* store = d->activeStore(h)) {
-        if (const auto caps = store->capabilities(h))
-            return (*caps & MprisCapCanGoPrevious) != 0;
-    }
-    return d->detached ? (d->detached->flags & MprisCapCanGoPrevious) != 0 : false;
+    return d->hasFlag(MprisCapCanGoPrevious);
 }
 
 bool MprisPlayer::canControl() const
 {
-    MprisPlayerHandle h;
-    if (const MprisStore* store = d->activeStore(h)) {
-        if (const auto caps = store->capabilities(h))
-            return (*caps & MprisCapCanControl) != 0;
-    }
-    return d->detached ? (d->detached->flags & MprisCapCanControl) != 0 : false;
+    return d->hasFlag(MprisCapCanControl);
+}
+
+bool MprisPlayer::hasVolume() const
+{
+    return d->hasFlag(MprisCapHasVolume);
+}
+
+bool MprisPlayer::hasShuffle() const
+{
+    return d->hasFlag(MprisCapHasShuffle);
+}
+
+bool MprisPlayer::hasLoopState() const
+{
+    return d->hasFlag(MprisCapHasLoopStatus);
+}
+
+bool MprisPlayer::canSetPosition() const
+{
+    return canSeek() && d->hasFlag(MprisCapHasTrackId);
 }
 
 void MprisPlayer::setVolume(qreal v)
@@ -577,7 +585,11 @@ void MprisPlayer::setVolume(qreal v)
         if (!update.valid)
             return;
         if (d->standalone->busConnected)
-            dbusMprisSetProperty(d->standalone->bus, this, d->serviceName, kPlayerIface, "Volume", update.clamped);
+            dbusMprisSetProperty(
+                d->standalone->bus, this, d->serviceName, kPlayerIface, "Volume", update.clamped, [this] {
+                    if (d->standalone && d->standalone->store.tryBeginPlayerRefresh(d->standalone->handle))
+                        d->standaloneGetAll(false, true);
+                });
         if (update.changed)
             emitChanges(MprisChangeVolume);
     }
@@ -647,13 +659,7 @@ void MprisPlayer::setPosition(qreal absoluteSeconds)
     QDBusConnection* bus = d->activeBus();
     if (!bus)
         return;
-    QString trackId;
-    MprisPlayerHandle h;
-    if (const MprisStore* store = d->activeStore(h)) {
-        if (const MprisPlayerCold* c = store->cold(h))
-            trackId = c->trackId;
-    }
-    dbusMprisSetPosition(*bus, this, d->serviceName, trackId, absoluteSeconds);
+    dbusMprisSetPosition(*bus, this, d->serviceName, d->trackId(), absoluteSeconds);
 }
 
 void MprisPlayer::raise()

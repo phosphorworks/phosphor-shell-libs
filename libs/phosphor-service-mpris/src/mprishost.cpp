@@ -16,25 +16,29 @@ Q_LOGGING_CATEGORY(lcMprisHost, "phosphor.service.mpris.host")
 
 namespace PhosphorServiceMpris {
 
-void watchMprisPendingCall(const QDBusPendingCall& call, QObject* receiver, const QString& service, const char* tag)
+void watchMprisPendingCall(const QDBusPendingCall& call, QObject* receiver, const QString& service, const char* tag,
+                           std::function<void()> refused)
 {
     auto* watcher = new QDBusPendingCallWatcher(call, receiver);
-    QObject::connect(watcher, &QDBusPendingCallWatcher::finished, receiver, [service, tag](QDBusPendingCallWatcher* w) {
-        w->deleteLater();
-        const QDBusPendingReply<> reply = *w;
-        if (reply.isError()) {
-            qCDebug(lcMprisPlayer) << tag << "failed for" << service << ":" << reply.error().message();
-        }
-    });
+    QObject::connect(watcher, &QDBusPendingCallWatcher::finished, receiver,
+                     [service, tag, refused = std::move(refused)](QDBusPendingCallWatcher* w) {
+                         w->deleteLater();
+                         const QDBusPendingReply<> reply = *w;
+                         if (reply.isError()) {
+                             qCDebug(lcMprisPlayer) << tag << "failed for" << service << ":" << reply.error().message();
+                             if (refused)
+                                 refused();
+                         }
+                     });
 }
 
 void dbusMprisSetProperty(QDBusConnection& bus, QObject* receiver, const QString& service, const char* iface,
-                          const char* prop, const QVariant& value)
+                          const char* prop, const QVariant& value, std::function<void()> refused)
 {
     QDBusMessage msg = QDBusMessage::createMethodCall(service, QLatin1String(kMprisPath), QLatin1String(kPropsIface),
                                                       QStringLiteral("Set"));
     msg << QLatin1String(iface) << QLatin1String(prop) << QVariant::fromValue(QDBusVariant(value));
-    watchMprisPendingCall(bus.asyncCall(msg), receiver, service, prop);
+    watchMprisPendingCall(bus.asyncCall(msg), receiver, service, prop, std::move(refused));
 }
 
 void dbusMprisCall(QDBusConnection& bus, QObject* receiver, const QString& service, const char* iface,
@@ -453,7 +457,10 @@ void MprisHost::Private::setOptimisticVolume(MprisPlayerHandle handle, qreal vol
     if (!update.valid)
         return;
     // Issue D-Bus write before emitting volumeChanged so re-entrant writes preserve bus order.
-    dbusMprisSetProperty(bus, owner, service, kPlayerIface, "Volume", update.clamped);
+    dbusMprisSetProperty(bus, owner, service, kPlayerIface, "Volume", update.clamped, [this, handle, service] {
+        if (store.tryBeginPlayerRefresh(handle))
+            sendGetAll(handle, service, false, true);
+    });
     if (update.changed)
         dispatchChanges(handle, MprisChangeVolume);
 }

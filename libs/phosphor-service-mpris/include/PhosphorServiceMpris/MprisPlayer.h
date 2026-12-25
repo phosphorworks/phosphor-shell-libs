@@ -73,6 +73,8 @@ public:
     [[nodiscard]] qreal position() const;
     [[nodiscard]] qreal length() const;
     [[nodiscard]] qreal volume() const;
+    /// volume() has the new value at once. When the player refuses the write,
+    /// it gets the value of the player again, or 0 when the player has none.
     void setVolume(qreal volume);
     [[nodiscard]] qreal rate() const;
     [[nodiscard]] LoopState loopState() const;
@@ -85,6 +87,17 @@ public:
     [[nodiscard]] bool canGoNext() const;
     [[nodiscard]] bool canGoPrevious() const;
     [[nodiscard]] bool canControl() const;
+
+    /// Whether the player has the property. MPRIS makes the shuffle and the
+    /// loop state optional, and some players have no volume. A player ignores or
+    /// refuses a write to a property that it does not have. These are false until
+    /// the player has told its properties.
+    [[nodiscard]] bool hasVolume() const;
+    [[nodiscard]] bool hasShuffle() const;
+    [[nodiscard]] bool hasLoopState() const;
+    /// Whether setPosition() can work: the player can seek, and its track has
+    /// the ID that the call needs. seek() needs no ID.
+    [[nodiscard]] bool canSetPosition() const;
 
     Q_INVOKABLE void play();
     Q_INVOKABLE void pause();

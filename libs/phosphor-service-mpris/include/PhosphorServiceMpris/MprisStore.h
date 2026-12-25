@@ -65,6 +65,13 @@ enum MprisCapabilityFlag : uint16_t {
     MprisFlagArtUrlResolved = 1u << 7,
     MprisFlagRefreshPendingRoot = 1u << 8,
     MprisFlagRefreshPendingPlayer = 1u << 9,
+    // The player has the property. MPRIS makes Shuffle and LoopStatus optional,
+    // and some players leave out Volume too.
+    MprisCapHasVolume = 1u << 10,
+    MprisCapHasShuffle = 1u << 11,
+    MprisCapHasLoopStatus = 1u << 12,
+    // The last metadata has the ID of a track, as SetPosition needs it.
+    MprisCapHasTrackId = 1u << 13,
 };
 
 /// Bitmask describing which fields changed during a store mutation.
