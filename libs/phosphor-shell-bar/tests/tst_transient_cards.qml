@@ -263,7 +263,24 @@ TestCase {
                     "kind": "volume",
                     "value": 62
                 },
-                "level": true
+                "level": true,
+                "accessible": "Volume, 62"
+            },
+            {
+                "tag": "muted volume",
+                "props": {
+                    "kind": "volume"
+                },
+                "level": true,
+                "accessible": "Volume, off"
+            },
+            {
+                "tag": "brightness at 0",
+                "props": {
+                    "kind": "brightness"
+                },
+                "level": true,
+                "accessible": "Brightness, 0"
             },
             {
                 "tag": "keyboard",
@@ -271,7 +288,8 @@ TestCase {
                     "kind": "keyboard",
                     "value": 50
                 },
-                "level": true
+                "level": true,
+                "accessible": "Keyboard light, 50"
             },
             {
                 "tag": "profile",
@@ -302,7 +320,8 @@ TestCase {
                     "kind": "micLevel",
                     "value": 64
                 },
-                "level": true
+                "level": true,
+                "accessible": "Microphone, 64"
             },
             {
                 "tag": "microphone on",
@@ -331,8 +350,10 @@ TestCase {
         verify(item);
         compare(findChild(item, "osdMeter").visible, data.level);
         compare(findChild(item, "osdChip").visible, data.chip !== undefined);
-        if (data.level)
+        if (data.level) {
+            compare(findChild(item, "osdNumber").Accessible.name, data.accessible);
             return;
+        }
         if (data.chip)
             compare(findChild(item, "osdChip").text, data.chip);
         if (data.name)
