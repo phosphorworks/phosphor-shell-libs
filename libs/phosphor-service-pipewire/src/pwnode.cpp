@@ -229,11 +229,7 @@ QList<qreal> PwNode::volumes() const
 qreal PwNode::volumeLevel() const
 {
     const PwNodeCold* cold = d->liveCold();
-    if (!cold || cold->volumes.isEmpty()) {
-        return 0.0;
-    }
-    const qreal amplitude = cold->volumes.constFirst();
-    return std::isfinite(amplitude) && amplitude > 0.0 ? std::cbrt(amplitude) : 0.0;
+    return cold ? std::cbrt(Detail::loudestChannel(cold->volumes)) : 0.0;
 }
 
 bool PwNode::muted() const
@@ -287,7 +283,20 @@ void PwNode::setVolume(qreal value)
 void PwNode::setVolumeLevel(qreal level)
 {
     const qreal bounded = std::isfinite(level) && level > 0.0 ? level : 0.0;
-    setVolume(bounded * bounded * bounded);
+    const qreal amplitude = bounded * bounded * bounded;
+    const PwNodeCold* cold = d->liveCold();
+    const QList<qreal> balance = cold ? cold->balance : QList<qreal>();
+    const qreal loudest = Detail::loudestChannel(balance);
+    if (loudest <= 0.0 || balance.size() != static_cast<qsizetype>(channelCount())) {
+        setVolume(amplitude);
+        return;
+    }
+    QList<qreal> values;
+    values.reserve(balance.size());
+    for (const qreal channel : balance) {
+        values.append(std::isfinite(channel) && channel > 0.0 ? channel / loudest * amplitude : 0.0);
+    }
+    setVolumes(values);
 }
 
 void PwNode::setVolumes(const QList<qreal>& values)

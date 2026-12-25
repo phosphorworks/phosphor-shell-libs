@@ -89,7 +89,7 @@ public:
     void applyTarget(const QString& target, bool present);
     [[nodiscard]] quint32 channelCount() const;
     [[nodiscard]] QList<qreal> volumes() const;
-    /// The volume of the first channel as a user sees it: the cube root of
+    /// The volume of the loudest channel as a user sees it: the cube root of
     /// its amplitude. 0 when the node has no volume, and above 1 for a boost.
     [[nodiscard]] qreal volumeLevel() const;
     [[nodiscard]] bool muted() const;
@@ -145,8 +145,10 @@ public Q_SLOTS:
     /// clamp to `[0.0, expected upper bound]` at the UI layer before
     /// invoking; the slot forwards `value` to the daemon verbatim.
     void setVolume(qreal value);
-    /// Set every channel to `level` on the scale of `volumeLevel`. A level
-    /// that is negative or not a number is 0. The caller limits a boost.
+    /// Set the loudest channel to `level` on the scale of `volumeLevel`, and
+    /// scale the others with it. The balance stays, also after a level of 0.
+    /// A level that is negative or not a number is 0. The caller limits a
+    /// boost.
     void setVolumeLevel(qreal level);
     /// Per-channel write. Forwards verbatim to
     /// `PipeWireConnection::writeVolumes`. PipeWire clamps the array

@@ -64,6 +64,9 @@ struct NodeAccess
     [[nodiscard]] static PwNodeHandle handle(const PwNode* node) noexcept;
 };
 
+/// The amplitude of the loudest channel, or 0.
+[[nodiscard]] qreal loudestChannel(const QList<qreal>& volumes);
+
 /// Shared in-place hot/cold record mutators used by `PipeWireStore` and detached `PwNode` snapshots.
 [[nodiscard]] PwNodeChangeMask applyHotColdInfo(PwNodeHot& hotRecord, PwNodeCold& coldRecord,
                                                 QHash<QString, QString> props);

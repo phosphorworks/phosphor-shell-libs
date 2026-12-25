@@ -496,6 +496,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-service-pipewire: `PwNode::setVolumeLevel()` keeps the balance of the channels, also from and to 0. Before, each
+  change of the volume set all channels to one value. `volumeLevel` is now the level of the loudest channel. Before, it
+  was the first one, so a device with only its right channel on had the volume 0. (phosphorworks/workspace#205)
 - phosphor-service-lock: a new `LockService` takes over the session lock that the process still holds, as after a hot
   reload of a shell. The lock screen comes back and asks for the password. Before, the service started unlocked while
   the session was locked, so no lock screen showed and nobody could unlock the session. An answer of the compositor in

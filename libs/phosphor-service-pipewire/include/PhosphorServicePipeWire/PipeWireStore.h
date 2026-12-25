@@ -158,6 +158,9 @@ struct PwNodeCold
     QString target;
     QString effectiveTarget;
     QList<qreal> volumes;
+    /// The last `volumes` with a channel that is not 0. Their ratio is the
+    /// balance, which a volume of 0 does not have.
+    QList<qreal> balance;
     QHash<QString, QString> properties;
 };
 
