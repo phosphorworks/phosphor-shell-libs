@@ -682,7 +682,7 @@ QString PlacementMapScreen::verbTargetWindowId() const
     // not looking at. A pinned screen has none for the same reason: the
     // relayed focus is the current desktop's, not the pinned desktop the map
     // shows (rebuildFromSource draws no focus there either).
-    if (isPinned() || !m_focusFromDaemon) {
+    if (isPinned()) {
         return QString();
     }
     return m_focusedWindowId;

@@ -10,7 +10,6 @@ include(CMakeFindDependencyMacro)
 # file can wire transitively.
 find_dependency(Qt6 @PHOSPHORSHELL_QT_MIN@ COMPONENTS Core Gui Quick Qml WaylandClient)
 find_dependency(PhosphorLayer)
-find_dependency(PhosphorProtocol)
 find_dependency(PhosphorRendering)
 find_dependency(PhosphorWayland)
 

@@ -7,9 +7,8 @@
 
 #include <PhosphorShell/Workspaces.h>
 
-#include <QDBusConnectionInterface>
-#include <QDBusServiceWatcher>
-#include <QJsonDocument>
+#include <PhosphorIpc/IpcRouter.h>
+
 #include <QJsonObject>
 #include <QQmlEngine>
 #include <QSize>
@@ -21,7 +20,7 @@
 Q_LOGGING_CATEGORY(lcPlacementMap, "phosphorshell.placementmap")
 
 namespace {
-// Settle window for Scrolling.stripChanged wake-ups: long enough to fold a
+// Settle window for the wake-ups of strip.changed: long enough to fold a
 // drag or auto-scroll step burst into one read, short enough to feel live.
 constexpr int kStripRefetchSettleMs = 40;
 
@@ -92,8 +91,8 @@ using namespace PlacementMapIface;
 
 // The bus, the call template and the verbs live in placementmap_p.h and
 // placementmap_actions.cpp, and the per-mode daemon reads in
-// placementmap_fetch.cpp; this file is the screen's data flow and the
-// singleton's shared tables.
+// placementmap_fetch.cpp, with the tables of the singleton. This file is the
+// screen's data flow and the metadata.
 
 // =====================================================================
 // PlacementMapScreen
@@ -113,24 +112,17 @@ PlacementMapScreen::PlacementMapScreen(const QString& screenName, int desktopInd
     m_coalesce.setSingleShot(true);
     m_coalesce.setInterval(0);
     connect(&m_coalesce, &QTimer::timeout, this, &PlacementMapScreen::publish);
-    m_desktopRefetch.setSingleShot(true);
-    m_desktopRefetch.setInterval(0);
-    connect(&m_desktopRefetch, &QTimer::timeout, this, &PlacementMapScreen::fetchDesktopWindows);
     m_stripRefetch.setSingleShot(true);
     m_stripRefetch.setInterval(kStripRefetchSettleMs);
     connect(&m_stripRefetch, &QTimer::timeout, this, &PlacementMapScreen::fetchStrip);
-    m_modeRefetch.setSingleShot(true);
-    m_modeRefetch.setInterval(kStripRefetchSettleMs);
-    connect(&m_modeRefetch, &QTimer::timeout, this, &PlacementMapScreen::refreshMode);
-
     if (Workspaces* ws = m_map->workspaces()) {
         connect(ws, &Workspaces::activeChanged, this, &PlacementMapScreen::desktopsChanged);
         connect(ws, &Workspaces::countChanged, this, &PlacementMapScreen::desktopsChanged);
     }
-    if (m_map->isAvailable()) {
-        reseed();
-    }
     desktopsChanged();
+    if (m_map->isAvailable()) {
+        screensChanged();
+    }
 }
 
 PlacementMapScreen::~PlacementMapScreen()
@@ -210,52 +202,30 @@ QVariantList PlacementMapScreen::menuModel() const
     return m_menu;
 }
 
-void PlacementMapScreen::reseed()
+void PlacementMapScreen::clearSource()
 {
     ++m_generation;
-    m_modeKnown = false;
     m_source.clear();
     m_sourceWindows.clear();
-    m_lastBatch.clear();
+    m_tiles.clear();
+    m_layout = QJsonObject();
+    m_layoutId.clear();
     m_sourceLens = QRectF();
     m_sourceOverflowLeft = 0;
     m_sourceOverflowRight = 0;
     m_sourceStripExtentPx = 0;
-    // In-flight strip replies carry the old generation and are dropped, so
-    // the read they would have finished has to be forgotten here.
+    // The answer to a read of the strip is dropped now, so it cannot end the read.
     m_stripRefetch.stop();
-    m_modeRefetch.stop();
     m_stripFetchInFlight = false;
     m_stripRefetchWanted = false;
     m_focusedWindowId.clear();
-    m_focusFromDaemon = false;
-    clearPinnedSource();
-    // A restarted daemon has no proxy for us; the bar re-registers on its
-    // next geometry pass.
-    m_dropProxyJson.clear();
-    resolveScreenId();
 }
 
-void PlacementMapScreen::serviceLost()
+void PlacementMapScreen::hostLost()
 {
-    ++m_generation;
+    clearSource();
     m_modeKnown = false;
-    m_source.clear();
-    m_sourceWindows.clear();
-    m_lastBatch.clear();
-    m_sourceLens = QRectF();
-    m_sourceStripExtentPx = 0;
-    m_stripRefetch.stop();
-    m_modeRefetch.stop();
-    m_stripFetchInFlight = false;
-    m_stripRefetchWanted = false;
-    // Same reset reseed() performs. Left out here, the strip keeps drawing
-    // the overflow arrows of the strip the dead daemon last described.
-    m_sourceOverflowLeft = 0;
-    m_sourceOverflowRight = 0;
-    m_focusedWindowId.clear();
-    m_focusFromDaemon = false;
-    clearPinnedSource();
+    // A restarted host has no proxy for us. The bar registers again on its next geometry pass.
     m_dropProxyJson.clear();
     setState(ScreenState());
     clearModeFault();
@@ -263,110 +233,70 @@ void PlacementMapScreen::serviceLost()
     rebuildFromSource();
 }
 
-void PlacementMapScreen::resolveScreenId()
+void PlacementMapScreen::refreshGeometry()
 {
-    // The daemon keys screens by an EDID-based id; the bar only knows the
-    // connector name. Screen.getScreenId accepts the connector.
-    call<QString>(Iface::Screen, QStringLiteral("getScreenId"), {m_screenName}, [this](const QString& id) {
-        if (id != m_screenId) {
-            m_screenId = id;
-            Q_EMIT screenIdChanged();
-        }
-        refreshGeometry();
-        refreshMode();
-        fetchFocus();
-    });
+    m_map->readScreens();
 }
 
-void PlacementMapScreen::refreshGeometry()
+void PlacementMapScreen::screensChanged()
+{
+    const auto found = m_map->m_screenRows.constFind(m_screenName);
+    if (found == m_map->m_screenRows.cend()) {
+        return;
+    }
+    const PlacementMap::ScreenRow& row = *found;
+    const bool isNewScreen = row.screenId != m_screenId;
+    if (isNewScreen) {
+        // An answer for the old id is not for this screen.
+        clearSource();
+        m_screenId = row.screenId;
+        Q_EMIT screenIdChanged();
+    }
+    const bool areaChanged = row.workArea != m_workArea;
+    const bool originChanged = row.geometry != m_screenGeometry;
+    const bool scaleChanged = !qFuzzyCompare(1.0 + row.deviceScale, 1.0 + m_deviceScale);
+    m_workArea = row.workArea;
+    m_screenGeometry = row.geometry;
+    m_deviceScale = row.deviceScale;
+    if (isNewScreen) {
+        if (m_map->m_statesKnown) {
+            statesChanged(true);
+        }
+    } else if (m_mode == Snapping) {
+        // Zones of a fixed size are in parts of the work area on the map.
+        if (areaChanged || scaleChanged) {
+            applyLayout();
+        }
+    } else if (usesPinnedFrameGeometry()) {
+        if (areaChanged || originChanged) {
+            rebuildFromSource();
+        }
+    } else if (areaChanged && m_mode == Tiling) {
+        applyTiles();
+    } else if (areaChanged && m_mode == Scrolling) {
+        stripChanged();
+    }
+    schedulePublish();
+}
+
+void PlacementMapScreen::statesChanged(bool readsAll)
 {
     if (m_screenId.isEmpty()) {
         return;
     }
-    // The screen origin, so workArea and cellRect() can be screen-local.
-    call<QRect>(Iface::Screen, QStringLiteral("getScreenGeometry"), {m_screenId}, [this](const QRect& rect) {
-        if (rect == m_screenGeometry) {
-            return;
-        }
-        m_screenGeometry = rect;
-        if (isPinned() && m_workArea.isEmpty() && (m_mode == Tiling || m_mode == Scrolling)) {
-            rebuildFromSource();
-        } else {
-            schedulePublish();
-        }
-    });
-    call<QRect>(Iface::Screen, QStringLiteral("getAvailableGeometry"), {m_screenId}, [this](const QRect& rect) {
-        if (rect == m_workArea) {
-            return;
-        }
-        m_workArea = rect;
-        // A tiling batch is in screen pixels, so re-normalize it against the new
-        // work area. Snapping layouts are relative already. Scrolling re-reads
-        // its strip, and a pinned tiling or scrolling desktop re-normalizes any
-        // supplied frame geometry against the new work area.
-        if (m_mode == Tiling && !isPinned()) {
-            applyTiles(m_lastBatch);
-        } else if (isPinned() && (m_mode == Tiling || m_mode == Scrolling)) {
-            rebuildFromSource();
-        } else {
-            fetchModeData();
-        }
-        schedulePublish();
-    });
-    fetchDeviceScale();
-}
-
-void PlacementMapScreen::fetchDeviceScale()
-{
-    // The output's logical scale as the daemon's geometry sensor sees it, for
-    // a snapping layout that counts its fixed zones in device pixels. The
-    // daemon's answer, not QScreen's: on Wayland QScreen reports the integer
-    // buffer scale (2 for a 1.15 output).
-    call<QString>(Iface::Screen, QStringLiteral("getScreenInfo"), {m_screenId}, [this](const QString& json) {
-        const qreal scale =
-            QJsonDocument::fromJson(json.toUtf8()).object().value(QLatin1String("devicePixelRatio")).toDouble(0.0);
-        const qreal usable = (std::isfinite(scale) && scale > 0.0) ? scale : 0.0;
-        if (qFuzzyCompare(1.0 + usable, 1.0 + m_deviceScale)) {
-            return;
-        }
-        m_deviceScale = usable;
-        // Only a snapping layout's cells depend on it.
-        if (m_mode == Snapping) {
-            fetchModeData();
-        }
-    });
-}
-
-void PlacementMapScreen::refreshMode()
-{
-    if (m_screenId.isEmpty()) {
-        return;
+    if (readsAll) {
+        m_layoutId.clear();
     }
     if (isPinned()) {
         fetchPinnedMode();
         return;
     }
-    call<QString>(Iface::LayoutRegistry, QStringLiteral("getScreenStates"), {}, [this](const QString& json) {
-        m_modeKnown = true;
-        setState(screenStateFor(json, m_screenId));
+    const ScreenState state = screenStateFor(m_map->m_states, m_screenId);
+    const bool isFirst = !std::exchange(m_modeKnown, true);
+    if (readsAll || isFirst || state != m_state) {
+        setState(state);
         fetchModeData();
-    });
-}
-
-void PlacementMapScreen::screenStatesChanged()
-{
-    if (m_screenId.isEmpty() || isPinned()) {
-        return;
     }
-    call<QString>(Iface::LayoutRegistry, QStringLiteral("getScreenStates"), {}, [this](const QString& json) {
-        // The signal is for all screens, and each count of tiled windows sends it.
-        const ScreenState state = screenStateFor(json, m_screenId);
-        const bool isFirst = !std::exchange(m_modeKnown, true);
-        if (isFirst || state != m_state) {
-            setState(state);
-            fetchModeData();
-        }
-    });
 }
 
 void PlacementMapScreen::setState(const ScreenState& state)
@@ -391,20 +321,12 @@ void PlacementMapScreen::setMode(int mode)
     if (mode == m_mode) {
         return;
     }
-    const auto hasFreeWindows = [](int value) {
-        return value == Snapping || value == None;
-    };
-    // The windows of the desktop stay when only the zones come or go, so the map is not empty for a moment.
-    const bool keepsWindows = hasFreeWindows(m_mode) && hasFreeWindows(mode) && m_knowsDesktopWindows
-        && m_desktopOfWindows == wireDesktop() && m_activityOfWindows == m_map->currentActivity();
     m_mode = mode;
     if (!m_modeFault.isEmpty() && mode == m_refusedMode) {
         clearModeFault(); // The user turned the mode on in another way.
     }
     m_sourceWindows.clear();
-    if (!keepsWindows) {
-        forgetDesktopWindows();
-    }
+    m_focusedWindowId.clear();
     // Drop proxies are active across snapping, tiling, and scrolling. Withdraw
     // when leaving placement modes altogether.
     if (mode < Snapping || mode > Scrolling) {
@@ -421,87 +343,45 @@ void PlacementMapScreen::setMode(int mode)
     schedulePublish();
 }
 
-void PlacementMapScreen::focusedWindowChanged(const QString& windowId)
-{
-    const bool changed = !m_focusFromDaemon || windowId != m_focusedWindowId;
-    m_focusFromDaemon = true;
-    m_focusedWindowId = windowId;
-    if (changed) {
-        rebuildFromSource();
-    }
-}
-
 QString PlacementMapScreen::effectiveFocusedWindowId() const
 {
-    if ((m_mode == Snapping || m_mode == None) && m_map->hasHostFocus()) {
-        // Tiling.managedFocusedWindow is empty for a screen with no tiling, which no
-        // tiling engine owns. That answer does not mean that no window has the focus.
-        QStringList windowIds;
-        const auto occupants = snappingOccupants();
-        for (const auto& occupant : occupants) {
-            windowIds.append(occupant.windowId);
-        }
-        return m_map->hostFocusAmong(windowIds + m_desktopWindowIds);
+    if (m_mode == Tiling || m_mode == Scrolling) {
+        return m_focusedWindowId;
     }
-    return m_focusFromDaemon ? m_focusedWindowId : m_map->focusedWindowId();
+    if (!m_map->hasHostFocus()) {
+        return m_map->focusedWindowId();
+    }
+    QStringList windowIds;
+    const auto windows = m_map->windowsOn(m_screenId, wireDesktop());
+    for (const auto& window : windows) {
+        windowIds.append(window.windowId);
+    }
+    return m_map->hostFocusAmong(windowIds);
 }
 
-void PlacementMapScreen::tileBatchReceived(const QList<TileRect>& tiles)
+void PlacementMapScreen::layoutsChanged(const QStringList& layoutIds)
 {
-    // Keep every batch that names this screen, even while another mode is
-    // resolved: a mode switch to tiling then has something to draw.
-    bool namesUs = false;
-    for (const TileRect& t : tiles) {
-        if (t.screenId == m_screenId) {
-            namesUs = true;
-            break;
-        }
+    if (m_mode == Snapping && layoutIds.contains(m_state.layoutId)) {
+        m_layoutId.clear();
+        fetchLayout();
     }
-    if (namesUs) {
-        m_lastBatch = tiles;
-    }
-    applyTiles(m_lastBatch);
 }
 
-void PlacementMapScreen::tilingChanged()
+void PlacementMapScreen::tilesChanged()
 {
-    if (m_mode != Tiling) {
-        return;
-    }
-    if (isPinned()) {
-        // A retile on this screen may be a window arriving on or leaving
-        // the pinned desktop; the desktop read is what settles it.
-        fetchDesktopWindows();
-    } else {
-        fetchCurrentTiles();
+    if (m_mode == Tiling && !isPinned()) {
+        fetchTiles();
     }
 }
 
 void PlacementMapScreen::stripChanged()
 {
-    // A wake-up, not a payload (see the signal's contract). The live arm
-    // coalesces on the settle timer; the pinned arm re-reads on the next
-    // event-loop turn, which folds a burst delivered in one turn.
     if (m_mode == Scrolling && !isPinned()) {
         m_stripRefetch.start();
-        return;
     }
-    if (isPinned()) {
-        // A pinned snapping or tiling desktop cannot change from a strip step.
-        if (m_mode == Scrolling) {
-            m_desktopRefetch.start();
-        }
-        return;
-    }
-    // A context epoch change can mean the desktop switched onto a scrolling
-    // context; the mode read is what settles it. Coalesced like the strip
-    // read: PlacementMap fans a strip signal out to every map of that screen
-    // id (its pinned-desktop maps included), so a drag step must not cost
-    // each of them a mode round trip per step.
-    m_modeRefetch.start();
 }
 
-void PlacementMapScreen::occupancyChanged()
+void PlacementMapScreen::windowsUpdated()
 {
     rebuildFromSource();
 }
@@ -523,11 +403,9 @@ void PlacementMapScreen::desktopsChanged()
         m_changedSincePublish = true;
         Q_EMIT currentDesktopChanged();
         changed = true;
-        // Assignments resolve per desktop; the mode may differ over there.
-        // A pinned screen's desktop never moves, so it has nothing to
-        // re-read.
-        if (m_map->isAvailable() && !m_screenId.isEmpty() && !isPinned()) {
-            refreshMode();
+        // Without a desktop from the host, the row of the workspaces tells the desktop of the windows.
+        if (!isPinned() && m_state.virtualDesktop <= 0) {
+            rebuildFromSource();
         }
     }
     if (changed) {
@@ -537,8 +415,26 @@ void PlacementMapScreen::desktopsChanged()
 
 void PlacementMapScreen::rebuildFromSource()
 {
-    if (isPinned() && (m_mode == Tiling || m_mode == Scrolling)) {
+    if (usesPinnedFrameGeometry()) {
         rebuildPinnedSource();
+    }
+    const auto windows = m_modeKnown ? m_map->windowsOn(m_screenId, wireDesktop()) : QList<PlacementMap::WindowRow>();
+    // The live map in tiling and scrolling has its windows from the tiles or the strip. On another desktop, a window
+    // that floats counts too, and one in no zone is not of a desktop that tiles or scrolls.
+    m_hasWindow = isPinned() && std::ranges::any_of(windows, [this](const PlacementMap::WindowRow& window) {
+                      return !window.free || !usesPinnedFrameGeometry();
+                  });
+    // The windows in a zone. The last one that came is on top.
+    QList<Occupant> occupants;
+    if (m_mode == Snapping) {
+        QList<PlacementMap::WindowRow> placed = windows;
+        placed.removeIf([](const PlacementMap::WindowRow& window) {
+            return window.floating || window.zoneIds.isEmpty();
+        });
+        std::ranges::stable_sort(placed, {}, &PlacementMap::WindowRow::placed);
+        for (const auto& window : std::as_const(placed)) {
+            occupants.append(Occupant{window.windowId, window.zoneIds, window.urgent});
+        }
     }
     m_resolved = m_source;
     // The engine's focus is the current desktop's; a pinned screen shows
@@ -546,32 +442,26 @@ void PlacementMapScreen::rebuildFromSource()
     const QString focused = isPinned() ? QString() : effectiveFocusedWindowId();
     switch (m_mode) {
     case Snapping:
-        applyOccupancy(m_resolved, snappingOccupants(), focused);
+        applyOccupancy(m_resolved, occupants, focused);
         break;
     case Tiling:
         applyFocusByWindowId(m_resolved, focused);
         applyUrgency(m_resolved, m_map->urgentWindows());
         break;
     case Scrolling:
-        // The strip model marks activeColumn focused itself, and the
-        // visible-cut fallback carries no window id to match, so the
-        // source focus stands either way.
+        // The strip model marks the active column itself.
         applyUrgency(m_resolved, m_map->urgentWindows());
         break;
     default:
         break;
     }
-    // Labels: app id and title per window, fetched once per window and
-    // shared across screens. Cells whose window has not answered yet are
-    // published unlabeled and re-resolved when the answer lands.
     applyMetadata(m_resolved, m_map->windowMetadata());
     m_resolvedWindows = m_sourceWindows.isEmpty() ? m_resolved : m_sourceWindows;
     if (m_mode == Snapping || (m_mode == None && m_modeKnown)) {
         // With no mode, no window has a place.
-        const auto occupants = m_mode == Snapping ? snappingOccupants() : QList<Occupant>();
         m_resolvedWindows.clear();
         QSet<QString> placed;
-        for (const auto& occupant : occupants) {
+        for (const auto& occupant : std::as_const(occupants)) {
             Cell window;
             for (const auto& cell : std::as_const(m_resolved)) {
                 if (occupant.zoneIds.contains(cell.id)) {
@@ -588,15 +478,15 @@ void PlacementMapScreen::rebuildFromSource()
             placed.insert(occupant.windowId);
         }
         // A window in no zone is on no cell, and it is still a window of the desktop.
-        for (const QString& windowId : std::as_const(m_desktopWindowIds)) {
-            if (placed.contains(windowId)) {
+        for (const auto& row : windows) {
+            if (placed.contains(row.windowId)) {
                 continue;
             }
             Cell window;
-            window.id = windowId;
-            window.windowId = windowId;
+            window.id = row.windowId;
+            window.windowId = row.windowId;
             window.occupied = true;
-            window.focused = windowId == focused;
+            window.focused = row.windowId == focused;
             m_resolvedWindows.append(window);
         }
     } else if (m_mode == Tiling) {
@@ -604,15 +494,6 @@ void PlacementMapScreen::rebuildFromSource()
     }
     applyMetadata(m_resolvedWindows, m_map->windowMetadata());
     applyUrgency(m_resolvedWindows, m_map->urgentWindows());
-    QSet<QString> referenced;
-    const auto referencedCells = m_resolved + m_resolvedWindows;
-    for (const Cell& cell : referencedCells) {
-        if (!cell.windowId.isEmpty()) {
-            referenced.insert(cell.windowId);
-            m_map->requestMetadata(cell.windowId);
-        }
-    }
-    m_map->noteReferencedWindows(this, referenced);
     schedulePublish();
 }
 
@@ -679,7 +560,7 @@ void PlacementMapScreen::publish()
         Q_EMIT urgentChanged();
         anyChanged = true;
     }
-    const bool occupied = m_pinnedHasWindow || !m_resolvedWindows.isEmpty();
+    const bool occupied = m_hasWindow || !m_resolvedWindows.isEmpty();
     if (occupied != m_occupied) {
         m_occupied = occupied;
         Q_EMIT occupiedChanged();
@@ -731,146 +612,48 @@ QString PlacementMapScreen::focusedCellId() const
 // =====================================================================
 
 PlacementMap::PlacementMap(QObject* parent)
-    : PlacementMap(nullptr, parent)
+    : PlacementMap(nullptr, parent, {})
 {
 }
 
-PlacementMap::PlacementMap(Workspaces* workspaces, QObject* parent)
+PlacementMap::PlacementMap(Workspaces* workspaces, QObject* parent, const QString& socketPath)
     : QObject(parent)
-    , m_bus(new PlacementMapBus(this))
-    , m_watcher(new QDBusServiceWatcher(
-          Name, QDBusConnection::sessionBus(),
-          QDBusServiceWatcher::WatchForRegistration | QDBusServiceWatcher::WatchForUnregistration, this))
+    , m_bus(new PlacementMapBus(socketPath.isEmpty()
+                                    ? PhosphorIpc::IpcRouter::displaySocketPathForApp(QString(PlacementMapWire::Role))
+                                    : socketPath,
+                                this))
     , m_workspaces(workspaces ? workspaces : new Workspaces(this))
 {
-    connect(m_watcher, &QDBusServiceWatcher::serviceRegistered, this, [this] {
-        setAvailable(true);
-    });
-    connect(m_watcher, &QDBusServiceWatcher::serviceUnregistered, this, [this] {
-        setAvailable(false);
-    });
-
-    connect(m_bus, &PlacementMapBus::layoutChanged, this, [this](const QString& screenId) {
+    connect(m_bus, &PlacementMapBus::ready, this, &PlacementMap::hostReady);
+    connect(m_bus, &PlacementMapBus::lost, this, &PlacementMap::hostLost);
+    connect(m_bus, &PlacementMapBus::screensChanged, this, &PlacementMap::readScreens);
+    connect(m_bus, &PlacementMapBus::windowsChanged, this, &PlacementMap::changeWindows);
+    connect(m_bus, &PlacementMapBus::focusChanged, this, &PlacementMap::setFocusedWindow);
+    connect(m_bus, &PlacementMapBus::assignmentsChanged, this, [this](const QStringList& screenIds) {
+        readStates(false);
         for (PlacementMapScreen* s : std::as_const(m_screens)) {
-            if (s->screenId() == screenId || screenId.isEmpty()) {
-                s->refreshMode();
+            if (s->isPinned() && screenIds.contains(s->screenId())) {
+                s->statesChanged(false);
             }
         }
     });
-    connect(m_bus, &PlacementMapBus::windowStateChanged, this, [this](const PhosphorProtocol::WindowStateEntry& e) {
-        applyWindowState(e.windowId, e.screenId, e.zoneIds.isEmpty() ? QStringList{e.zoneId} : e.zoneIds, e.isFloating);
+    connect(m_bus, &PlacementMapBus::layoutsChanged, this, [this](const QStringList& layoutIds) {
         for (PlacementMapScreen* s : std::as_const(m_screens)) {
-            s->windowStateChanged(e);
+            s->layoutsChanged(layoutIds);
         }
     });
-    connect(m_bus, &PlacementMapBus::screenStatesChanged, this, [this] {
-        if (isAvailable()) {
-            forEachScreen(&PlacementMapScreen::screenStatesChanged);
-        }
-    });
-    connect(m_bus, &PlacementMapBus::windowMetadataChanged, this,
-            [this](const QString& windowId, const QString& appId, const QString& title) {
-                m_metadataPending.remove(windowId);
-                auto it = m_dbusMetadata.find(windowId);
-                if (it != m_dbusMetadata.end()) {
-                    if (it->appId == appId && it->title == title) {
-                        return;
-                    }
-                    it->appId = appId;
-                    it->title = title;
-                } else {
-                    m_dbusMetadata.insert(windowId, WindowMeta{appId, title, {}});
+    const auto forScreenId = [this](void (PlacementMapScreen::*fn)()) {
+        return [this, fn](const QString& screenId) {
+            for (PlacementMapScreen* s : std::as_const(m_screens)) {
+                if (s->screenId() == screenId) {
+                    (s->*fn)();
                 }
-                notifyMetadataChanged(updateMergedMetadata(windowId), windowId);
-            });
-    connect(m_bus, &PlacementMapBus::windowUrgencyChanged, this, [this](const QString& windowId, bool urgent) {
-        const bool was = m_urgent.contains(windowId);
-        if (was == urgent) {
-            return;
-        }
-        if (urgent) {
-            m_urgent.insert(windowId);
-        } else {
-            m_urgent.remove(windowId);
-        }
-        forEachScreen(&PlacementMapScreen::occupancyChanged);
-    });
-    connect(m_bus, &PlacementMapBus::currentActivityChanged, this, [this](const QString& activityId) {
-        if (m_activity == activityId) {
-            return;
-        }
-        m_activity = activityId;
-        // Assignments resolve per (screen, desktop, activity), so the mode can
-        // differ in the activity we just switched to. Nothing else tells us:
-        // screenLayoutChanged is emitted from onLayoutAssigned, which fires
-        // when an assignment is WRITTEN, and switching activity writes none.
-        // Recording the id without re-reading left the map drawing the
-        // previous activity's mode. Same refresh the desktop switch does.
-        if (!isAvailable()) {
-            return;
-        }
-        for (PlacementMapScreen* s : std::as_const(m_screens)) {
-            s->forgetOldModeFault();
-            s->refreshMode();
-        }
-    });
-    // Metadata for windows no screen draws any more is dropped once the
-    // burst of rebuilds that dereferenced them has settled.
-    m_prune.setSingleShot(true);
-    m_prune.setInterval(0);
-    connect(&m_prune, &QTimer::timeout, this, &PlacementMap::pruneMetadata);
-    connect(m_bus, &PlacementMapBus::tileBatch, this, [this](const QList<TileRect>& tiles) {
-        for (PlacementMapScreen* s : std::as_const(m_screens)) {
-            s->tileBatchReceived(tiles);
-        }
-    });
-    connect(m_bus, &PlacementMapBus::tilingChanged, this, [this](const QString& screenId) {
-        for (PlacementMapScreen* s : std::as_const(m_screens)) {
-            if (s->screenId() == screenId) {
-                s->tilingChanged();
             }
-        }
-    });
-    connect(m_bus, &PlacementMapBus::stripChanged, this, [this](const QString& screenId) {
-        for (PlacementMapScreen* s : std::as_const(m_screens)) {
-            if (s->screenId() == screenId) {
-                s->stripChanged();
-            }
-        }
-    });
-    // A screen's geometry, work area or scale moved (the bus folds
-    // Screen.availableGeometryChanged into this signal). The signal names an
-    // EFFECTIVE id (a virtual screen on a subdivided output) while a map knows
-    // its output's, and a change to one output can move the work area of
-    // another, so every screen re-reads. These signals are rare, and the
-    // re-read is a few async calls per screen.
-    connect(m_bus, &PlacementMapBus::screenGeometryChanged, this, [this](const QString&) {
-        if (!isAvailable()) {
-            return;
-        }
-        forEachScreen(&PlacementMapScreen::refreshGeometry);
-    });
-    // The engine's own focus per screen (Tiling.focusedWindowChanged).
-    connect(m_bus, &PlacementMapBus::focusedWindowChanged, this,
-            [this](const QString& screenId, const QString& windowId) {
-                for (PlacementMapScreen* s : std::as_const(m_screens)) {
-                    if (s->screenId() == screenId) {
-                        s->focusedWindowChanged(windowId);
-                    }
-                }
-            });
-    // Focus proxy for a daemon without focusedWindowChanged: the window it
-    // asks the compositor to focus. It misses focus changes the user makes
-    // with the pointer. A screen that has heard from the daemon ignores it.
-    connect(m_bus, &PlacementMapBus::focusRequested, this, [this](const QString& windowId) {
-        if (windowId == m_focusedWindowId) {
-            return;
-        }
-        m_focusedWindowId = windowId;
-        forEachScreen(&PlacementMapScreen::occupancyChanged);
-    });
-
-    setAvailable(QDBusConnection::sessionBus().interface()->isServiceRegistered(Name));
+        };
+    };
+    connect(m_bus, &PlacementMapBus::tilesChanged, this, forScreenId(&PlacementMapScreen::tilesChanged));
+    connect(m_bus, &PlacementMapBus::stripChanged, this, forScreenId(&PlacementMapScreen::stripChanged));
+    m_bus->start();
 }
 
 PlacementMap::~PlacementMap()
@@ -886,11 +669,6 @@ PlacementMap::~PlacementMap()
         delete screen;
     }
     m_screens.clear();
-    // Keyed by raw PlacementMapScreen*, so it must not outlive them. The prune
-    // timer cannot fire from inside a destructor, but unregisterDropProxy above
-    // reaches D-Bus, and anything that ever spins an event loop there would
-    // otherwise let pruneMetadata walk freed pointers.
-    m_referenced.clear();
 }
 
 PlacementMap* PlacementMap::create(QQmlEngine* engine, QJSEngine* scriptEngine)
@@ -924,39 +702,18 @@ Workspaces* PlacementMap::workspaces() const
     return m_workspaces;
 }
 
-QHash<QString, QStringList> PlacementMap::occupancyForScreen(const QString& screenId) const
+QList<PlacementMap::WindowRow> PlacementMap::windowsOn(const QString& screenId, int desktop) const
 {
-    QHash<QString, QStringList> out;
-    for (auto it = m_occupancy.cbegin(); it != m_occupancy.cend(); ++it) {
-        if (it.value().screenId == screenId) {
-            out.insert(it.key(), it.value().zoneIds);
+    QList<WindowRow> rows;
+    for (const WindowRow& row : m_windows) {
+        const bool isOnDesktop =
+            desktop <= 0 || row.desktop == 0 || row.desktop == desktop || row.desktops.contains(desktop);
+        if (row.screenId == screenId && isOnDesktop) {
+            rows.append(row);
         }
     }
-    return out;
-}
-
-QList<Occupant> PlacementMap::occupantsForScreen(const QString& screenId) const
-{
-    struct Ranked
-    {
-        quint64 seq;
-        Occupant occupant;
-    };
-    QList<Ranked> ranked;
-    for (auto it = m_occupancy.cbegin(); it != m_occupancy.cend(); ++it) {
-        if (it.value().screenId == screenId) {
-            ranked.append(Ranked{it.value().seq, Occupant{it.key(), it.value().zoneIds, m_urgent.contains(it.key())}});
-        }
-    }
-    std::sort(ranked.begin(), ranked.end(), [](const Ranked& a, const Ranked& b) {
-        return a.seq < b.seq;
-    });
-    QList<Occupant> out;
-    out.reserve(ranked.size());
-    for (const Ranked& r : std::as_const(ranked)) {
-        out.append(r.occupant);
-    }
-    return out;
+    std::ranges::sort(rows, {}, &WindowRow::order);
+    return rows;
 }
 
 QString PlacementMap::focusedWindowId() const
@@ -1129,7 +886,7 @@ void PlacementMap::removeWindowMetadata(const QString& windowId)
 void PlacementMap::notifyMetadataChanged(const MetadataDiff& diff, const QString& singleWindowId)
 {
     if (diff.labelsChanged) {
-        forEachScreen(&PlacementMapScreen::occupancyChanged);
+        updateScreens();
         return;
     }
     if (!diff.frameGeometryChanged) {
@@ -1142,15 +899,15 @@ void PlacementMap::notifyMetadataChanged(const MetadataDiff& diff, const QString
         if (!singleWindowId.isEmpty() && !s->hasPinnedWindow(singleWindowId)) {
             continue;
         }
-        s->occupancyChanged();
+        s->windowsUpdated();
     }
 }
 
 PlacementMap::MetadataDiff PlacementMap::updateMergedMetadata(const QString& windowId)
 {
-    const auto dbusIt = m_dbusMetadata.constFind(windowId);
+    const auto row = m_windows.constFind(windowId);
     const auto extIt = m_externalMetadata.constFind(windowId);
-    if (dbusIt == m_dbusMetadata.cend() && extIt == m_externalMetadata.cend()) {
+    if (row == m_windows.cend() && extIt == m_externalMetadata.cend()) {
         const auto prev = m_metadata.find(windowId);
         if (prev == m_metadata.end()) {
             return {};
@@ -1162,7 +919,7 @@ PlacementMap::MetadataDiff PlacementMap::updateMergedMetadata(const QString& win
         m_metadata.erase(prev);
         return diff;
     }
-    WindowMeta merged = (dbusIt != m_dbusMetadata.cend()) ? *dbusIt : WindowMeta{};
+    WindowMeta merged = row != m_windows.cend() ? WindowMeta{row->appId, row->title} : WindowMeta{};
     if (extIt != m_externalMetadata.cend()) {
         if (extIt->appId.has_value()) {
             merged.appId = *extIt->appId;
@@ -1199,9 +956,9 @@ PlacementMap::MetadataDiff PlacementMap::updateMergedMetadata(const QString& win
 PlacementMap::MetadataDiff PlacementMap::rebuildMergedMetadata()
 {
     QHash<QString, WindowMeta> next;
-    next.reserve(m_dbusMetadata.size() + m_externalMetadata.size());
-    for (auto it = m_dbusMetadata.cbegin(); it != m_dbusMetadata.cend(); ++it) {
-        next.insert(it.key(), it.value());
+    next.reserve(m_windows.size() + m_externalMetadata.size());
+    for (const WindowRow& row : std::as_const(m_windows)) {
+        next.insert(row.windowId, WindowMeta{row.appId, row.title});
     }
     for (auto it = m_externalMetadata.cbegin(); it != m_externalMetadata.cend(); ++it) {
         WindowMeta& merged = next[it.key()];
@@ -1270,197 +1027,43 @@ QString PlacementMap::currentActivity() const
     return m_activity;
 }
 
-void PlacementMap::setAvailable(bool available)
+void PlacementMap::hostReady()
 {
-    if (available == m_available) {
+    // The host can be another version now.
+    m_caps = Capabilities();
+    if (!std::exchange(m_available, true)) {
+        Q_EMIT availableChanged();
+    }
+    // The answers come in this order. The mode is the last one, so a map does not show its windows with no place first.
+    readScreens();
+    readFocus();
+    readWindows();
+    readStates(true);
+}
+
+void PlacementMap::hostLost()
+{
+    if (!std::exchange(m_available, false)) {
         return;
     }
-    ++m_availabilityGeneration;
-    m_available = available;
+    m_statesKnown = false;
+    m_windowsKnown = false;
+    m_states = QJsonArray();
+    m_windows.clear();
+    m_urgent.clear();
+    m_focusedWindowId.clear();
+    m_activity.clear();
+    rebuildMergedMetadata();
     Q_EMIT availableChanged();
-    if (available) {
-        // A restarted daemon may be a newer one: probe every surface again.
-        m_caps = Capabilities();
-        m_dbusMetadata.clear();
-        m_metadataPending.clear();
-        rebuildMergedMetadata();
-        m_urgent.clear();
-        seedWindowStates();
-        seedUrgentWindows();
-        seedActivity();
-        forEachScreen(&PlacementMapScreen::reseed);
-    } else {
-        m_occupancy.clear();
-        m_focusedWindowId.clear();
-        m_activity.clear();
-        m_dbusMetadata.clear();
-        m_metadataPending.clear();
-        rebuildMergedMetadata();
-        m_urgent.clear();
-        forEachScreen(&PlacementMapScreen::serviceLost);
+    for (PlacementMapScreen* s : std::as_const(m_screens)) {
+        s->hostLost();
     }
 }
 
-void PlacementMap::seedUrgentWindows()
-{
-    if (!m_caps.urgentWindows) {
-        return;
-    }
-    auto* watcher =
-        new QDBusPendingCallWatcher(m_bus->call(Iface::WindowTracking, QStringLiteral("getUrgentWindows"), {}), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher* w) {
-        w->deleteLater();
-        QDBusPendingReply<QStringList> reply = *w;
-        if (reply.isError()) {
-            // Older daemon: urgency never fires.
-            latchUnknownMethod(m_caps.urgentWindows, reply.error());
-            return;
-        }
-        const QStringList ids = reply.value();
-        QSet<QString> urgent(ids.cbegin(), ids.cend());
-        urgent.remove(QString());
-        if (urgent == m_urgent) {
-            return;
-        }
-        m_urgent = urgent;
-        forEachScreen(&PlacementMapScreen::occupancyChanged);
-    });
-}
-
-void PlacementMap::seedActivity()
-{
-    auto* watcher =
-        new QDBusPendingCallWatcher(m_bus->call(Iface::LayoutRegistry, QStringLiteral("getCurrentActivity"), {}), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher* w) {
-        w->deleteLater();
-        QDBusPendingReply<QString> reply = *w;
-        if (reply.isError()) {
-            qCDebug(lcPlacementMap) << "getCurrentActivity:" << reply.error().message();
-            return;
-        }
-        m_activity = reply.value();
-    });
-}
-
-void PlacementMap::requestMetadata(const QString& windowId)
-{
-    if (!m_available || !m_caps.windowMetadata || windowId.isEmpty() || m_dbusMetadata.contains(windowId)
-        || m_metadataPending.contains(windowId)) {
-        return;
-    }
-    const quint64 gen = m_availabilityGeneration;
-    m_metadataPending.insert(windowId);
-    auto* watcher = new QDBusPendingCallWatcher(
-        m_bus->call(Iface::WindowTracking, QStringLiteral("getWindowMetadata"), {windowId}), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, windowId, gen](QDBusPendingCallWatcher* w) {
-        w->deleteLater();
-        if (gen != m_availabilityGeneration || !m_available || !m_metadataPending.remove(windowId)) {
-            return;
-        }
-        // (appId, title), plus an optional iconName if a later daemon appends it.
-        const QDBusMessage msg = w->reply();
-        if (msg.type() == QDBusMessage::ErrorMessage) {
-            // Older daemon: cells stay unlabeled, and nothing is asked again.
-            latchUnknownMethod(m_caps.windowMetadata, QDBusError(msg));
-            return;
-        }
-        const QVariantList args = msg.arguments();
-        if (args.size() < 2) {
-            return;
-        }
-        const QString appId = args.at(0).toString();
-        const QString title = args.at(1).toString();
-        const QString iconName = args.size() >= 3 ? args.at(2).toString() : QString();
-        m_dbusMetadata.insert(windowId, WindowMeta{appId, title, iconName});
-        notifyMetadataChanged(updateMergedMetadata(windowId), windowId);
-    });
-}
-
-void PlacementMap::noteReferencedWindows(PlacementMapScreen* screen, const QSet<QString>& windowIds)
-{
-    m_referenced.insert(screen, windowIds);
-    m_prune.start();
-}
-
-void PlacementMap::pruneMetadata()
-{
-    // Liveness is pointer identity against the screens the map owns, not a
-    // key rebuilt by dereferencing the entry. Rebuilding it has to read
-    // through the key to ask whether the key is safe to read, and it silently
-    // drops a screen whose name or pin no longer hashes to the slot it was
-    // inserted under — which would prune the metadata of live windows.
-    const QSet<PlacementMapScreen*> live(m_screens.cbegin(), m_screens.cend());
-    QSet<QString> keep;
-    for (auto it = m_referenced.begin(); it != m_referenced.end();) {
-        if (!live.contains(it.key())) {
-            it = m_referenced.erase(it);
-            continue;
-        }
-        keep.unite(it.value());
-        ++it;
-    }
-    for (auto it = m_occupancy.cbegin(); it != m_occupancy.cend(); ++it) {
-        keep.insert(it.key());
-    }
-    for (auto it = m_dbusMetadata.begin(); it != m_dbusMetadata.end();) {
-        if (keep.contains(it.key())) {
-            ++it;
-        } else {
-            const QString removedId = it.key();
-            it = m_dbusMetadata.erase(it);
-            updateMergedMetadata(removedId);
-        }
-    }
-}
-
-void PlacementMap::seedWindowStates()
-{
-    auto* watcher =
-        new QDBusPendingCallWatcher(m_bus->call(Iface::WindowTracking, QStringLiteral("getAllWindowStates"), {}), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher* w) {
-        w->deleteLater();
-        QDBusPendingReply<PhosphorProtocol::WindowStateList> reply = *w;
-        if (reply.isError()) {
-            qCDebug(lcPlacementMap) << "getAllWindowStates:" << reply.error().message();
-            return;
-        }
-        m_occupancy.clear();
-        const auto states = reply.value();
-        for (const auto& e : states) {
-            if (!e.validationError().isEmpty()) {
-                continue;
-            }
-            applyWindowState(e.windowId, e.screenId, e.zoneIds.isEmpty() ? QStringList{e.zoneId} : e.zoneIds,
-                             e.isFloating);
-        }
-        forEachScreen(&PlacementMapScreen::windowStatesChanged);
-    });
-}
-
-void PlacementMap::applyWindowState(const QString& windowId, const QString& screenId, const QStringList& zoneIds,
-                                    bool floating)
-{
-    QStringList zones;
-    for (const QString& z : zoneIds) {
-        if (!z.isEmpty()) {
-            zones.append(z);
-        }
-    }
-    // Float is per-mode state and the map is the engine's view: a floating
-    // window occupies nothing.
-    if (floating || zones.isEmpty()) {
-        m_occupancy.remove(windowId);
-        return;
-    }
-    // The latest state change ranks topmost in its zone (the
-    // label is the topmost window's).
-    m_occupancy.insert(windowId, WindowOccupancy{screenId, zones, ++m_occupancySeq});
-}
-
-void PlacementMap::forEachScreen(void (PlacementMapScreen::*fn)())
+void PlacementMap::updateScreens()
 {
     for (PlacementMapScreen* s : std::as_const(m_screens)) {
-        (s->*fn)();
+        s->windowsUpdated();
     }
 }
 

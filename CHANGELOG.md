@@ -215,6 +215,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-shell: `PlacementMap` reads the placement host over its socket (`phosphor-placement`) and not over D-Bus, so
+  it works with each host of that socket. The actions still use D-Bus. A new windows table takes the place of the reads
+  per desktop. Without a snapshot of the shell, a screen with zones shows the focus of the host.
+  (phosphorworks/workspace#200)
+- phosphor-shell: `PlacementMapParser` takes `QJsonObject` and `QJsonArray` and no text, in the form of the placement
+  host. `tileRectsFromJson()` needs the screen, and `PlacementMap.h` no longer includes `PhosphorProtocol`.
 - **Breaking:** phosphor-shell-bar: `MediaPanel` and the widget `Media` have no `MprisHost` of their own. They show the
   current player of the `MprisHost` that the program gives them, in `mpris` or as the context property `MprisRegistry`.
   `MediaPanel.selectedPlayer` is gone, and `players` is read-only. The widget now shows the same player as the panel.
@@ -461,6 +467,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
+- phosphor-shell: `PlacementMap::occupancyForScreen()` and `occupantsForScreen()`, `PlacementMapParser::modeForScreen()`,
+  `parseCurrentTiles()` and `parseVisibleStrip()`, and the methods of `PlacementMapScreen` that only the map calls. The
+  labels of the host have no icon, so an icon comes only from the shell.
 - **Breaking:** phosphor-shell-widgets: the property `showLens` of `PlacementMiniature`, and the frame that it showed on
   a strip. The cells are parts of the screen and the frame was a part of the strip, so it covered the wrong area. The
   cells are only the visible columns, and no frame is necessary. `PlacementMapScreen::lens` stays.
