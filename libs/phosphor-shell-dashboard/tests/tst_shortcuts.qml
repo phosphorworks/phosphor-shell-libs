@@ -852,10 +852,10 @@ Item {
             compare(JSON.stringify(lockKeys.bindings), JSON.stringify([["Meta", "L"]]));
             verify(lockKeys.visible);
 
-            const powerKeys = child(sheet, "shortcutBindings:power.toggle");
+            const powerKeys = child(sheet, "shortcutBindings:panels.power");
             compare(powerKeys.bindings.length, 0);
             verify(!powerKeys.visible);
-            compare(child(sheet, "shortcutSummary:power.toggle").Accessible.description, qsTr("Set in compositor"));
+            compare(child(sheet, "shortcutSummary:panels.power").Accessible.description, qsTr("Set in compositor"));
 
             sheet.assignedOnly = true;
             tryCompare(sheet, "actionCount", 2);

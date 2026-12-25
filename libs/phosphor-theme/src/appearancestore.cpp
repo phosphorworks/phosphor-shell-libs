@@ -70,13 +70,57 @@ const QHash<QString, QStringList>& enumSchema()
     return kEnums;
 }
 
+struct NumberRange
+{
+    QLatin1StringView key;
+    int minimum;
+    int maximum;
+};
+
+// The settings that are a whole number.
+constexpr std::array<NumberRange, 10> kNumberRanges{{
+    {QLatin1StringView("barInset"), 6, 30},
+    {QLatin1StringView("dockIconSize"), 32, 64},
+    {QLatin1StringView("dockMagnify"), 100, 200},
+    {QLatin1StringView("focusStop"), -1, 3},
+    {QLatin1StringView("gap"), 0, 200},
+    {QLatin1StringView("radius"), 4, 30},
+    {QLatin1StringView("statsInterval"), 1, 10},
+    {QLatin1StringView("statusLimit"), 2, 6},
+    {QLatin1StringView("textScale"), 90, 115},
+    {QLatin1StringView("trayLimit"), 0, 4},
+}};
+
+const NumberRange* numberRange(const QString& key) noexcept
+{
+    const auto it = std::ranges::find_if(kNumberRanges, [&key](const NumberRange& range) {
+        return key == range.key;
+    });
+    return it == kNumberRanges.end() ? nullptr : &*it;
+}
+
+constexpr std::array<QLatin1StringView, 9> kStatusIds{
+    QLatin1StringView("wifi"),    QLatin1StringView("audio"),      QLatin1StringView("bluetooth"),
+    QLatin1StringView("battery"), QLatin1StringView("microphone"), QLatin1StringView("nightlight"),
+    QLatin1StringView("focus"),   QLatin1StringView("airplane"),   QLatin1StringView("power"),
+};
+
+constexpr std::array<QLatin1StringView, 5> kMetrics{
+    QLatin1StringView("cpu"),     QLatin1StringView("gpu"),     QLatin1StringView("memory"),
+    QLatin1StringView("network"), QLatin1StringView("storage"),
+};
+
+template<std::size_t Size>
+QString namesOf(const std::array<QLatin1StringView, Size>& ids)
+{
+    QStringList names;
+    for (const QLatin1StringView id : ids)
+        names.append(id);
+    return names.join(QLatin1StringView(", "));
+}
+
 int statusIdIndex(QStringView id) noexcept
 {
-    static constexpr std::array<QLatin1StringView, 9> kStatusIds{
-        QLatin1StringView("wifi"),    QLatin1StringView("audio"),      QLatin1StringView("bluetooth"),
-        QLatin1StringView("battery"), QLatin1StringView("microphone"), QLatin1StringView("nightlight"),
-        QLatin1StringView("focus"),   QLatin1StringView("airplane"),   QLatin1StringView("power"),
-    };
     for (int i = 0; i < static_cast<int>(kStatusIds.size()); ++i) {
         if (id == kStatusIds[static_cast<std::size_t>(i)]) {
             return i;
@@ -87,10 +131,6 @@ int statusIdIndex(QStringView id) noexcept
 
 int statsMetricIndex(QStringView metric) noexcept
 {
-    static constexpr std::array<QLatin1StringView, 5> kMetrics{
-        QLatin1StringView("cpu"),     QLatin1StringView("gpu"),     QLatin1StringView("memory"),
-        QLatin1StringView("network"), QLatin1StringView("storage"),
-    };
     for (int i = 0; i < static_cast<int>(kMetrics.size()); ++i) {
         if (metric == kMetrics[static_cast<std::size_t>(i)]) {
             return i;
@@ -135,6 +175,33 @@ bool validTokens(const QVariant& value, qsizetype& jsonUpperBound)
         jsonUpperBound += 64 + (token.key().size() + colorText.size()) * 6;
     }
     return true;
+}
+
+// True when each entry of a tray setting is valid, and no icon is there twice.
+bool hasValidTrayEntries(const QString& key, const QVariant& value)
+{
+    if (key == QLatin1String("trayOrder") && value.metaType().id() == QMetaType::QVariantList) {
+        const auto list = value.toList();
+        QSet<QString> seen;
+        for (const auto& entry : list) {
+            const QString name = entry.toString();
+            if (entry.metaType().id() != QMetaType::QString || !ThemeCore::isValidTrayPreferenceKey(name))
+                return false;
+            seen.insert(name);
+        }
+        return list.size() <= 256 && seen.size() == list.size();
+    }
+    if (key == QLatin1String("trayVisibility") && value.metaType().id() == QMetaType::QVariantMap) {
+        const auto policies = value.toMap();
+        for (auto policy = policies.cbegin(); policy != policies.cend(); ++policy) {
+            if (!ThemeCore::isValidTrayPreferenceKey(policy.key())
+                || policy.value().metaType().id() != QMetaType::QString
+                || !isValidTrayPolicy(policy.value().toString()))
+                return false;
+        }
+        return policies.size() <= 256;
+    }
+    return false;
 }
 
 struct PresetSignature
@@ -466,15 +533,6 @@ bool AppearanceStore::validate(const QVariantMap& values, QVariantMap& result)
             }
             result[it.key()] = normalized;
             continue;
-        } else if (it.key() == QLatin1String("statusLimit")) {
-            const auto type = it.value().metaType().id();
-            if (type != QMetaType::Int && type != QMetaType::Double && type != QMetaType::LongLong)
-                return false;
-            const double limit = it.value().toDouble();
-            if (!std::isfinite(limit) || std::floor(limit) != limit || limit < 2 || limit > 6)
-                return false;
-            result[it.key()] = int(limit);
-            continue;
         } else if (it.key() == QLatin1String("trayOrder")) {
             if (it.value().metaType().id() != QMetaType::QVariantList)
                 return false;
@@ -509,13 +567,6 @@ bool AppearanceStore::validate(const QVariantMap& values, QVariantMap& result)
                 trayKeys.insert(policy.key());
                 variableJsonUpperBound += 48 + (policy.key().size() + policyValue.size()) * 6;
             }
-        } else if (it.key() == QLatin1String("trayLimit")) {
-            const auto type = it.value().metaType().id();
-            if (type != QMetaType::Int && type != QMetaType::Double && type != QMetaType::LongLong)
-                return false;
-            const auto limit = it.value().toDouble();
-            if (!std::isfinite(limit) || std::floor(limit) != limit || limit < 0 || limit > 4)
-                return false;
         } else if (it.key() == QLatin1String("statsMetrics")) {
             if (it.value().metaType().id() != QMetaType::QVariantList)
                 return false;
@@ -533,13 +584,6 @@ bool AppearanceStore::validate(const QVariantMap& values, QVariantMap& result)
             }
         } else if (it.key() == QLatin1String("statsGpuId")) {
             if (it.value().metaType().id() != QMetaType::QString || !ThemeCore::isValidGpuId(it.value().toString()))
-                return false;
-        } else if (it.key() == QLatin1String("statsInterval")) {
-            const auto type = it.value().metaType().id();
-            if (type != QMetaType::Int && type != QMetaType::Double && type != QMetaType::LongLong)
-                return false;
-            const auto interval = it.value().toDouble();
-            if (std::floor(interval) != interval || interval < 1 || interval > 10)
                 return false;
         } else if (it.key() == QLatin1String("wallpapers")) {
             if (it.value().metaType().id() != QMetaType::QVariantMap)
@@ -632,17 +676,6 @@ bool AppearanceStore::validate(const QVariantMap& values, QVariantMap& result)
                 seen.insert(idText);
                 variableJsonUpperBound += 32 + idText.size() * 6;
             }
-        } else if (it.key() == QLatin1String("dockIconSize") || it.key() == QLatin1String("dockMagnify")) {
-            const auto type = it.value().metaType().id();
-            if (type != QMetaType::Int && type != QMetaType::Double && type != QMetaType::LongLong)
-                return false;
-            const double number = it.value().toDouble();
-            const int minimum = it.key() == QLatin1String("dockIconSize") ? 32 : 100;
-            const int maximum = it.key() == QLatin1String("dockIconSize") ? 64 : 200;
-            if (!std::isfinite(number) || std::floor(number) != number || number < minimum || number > maximum)
-                return false;
-            result[it.key()] = int(number);
-            continue;
         } else if (it.key() == QLatin1String("uiFont") || it.key() == QLatin1String("monoFont")) {
             if (it.value().metaType().id() != QMetaType::QString
                 || !ThemeCore::isPrintableLimited(it.value().toString(), 80))
@@ -655,17 +688,12 @@ bool AppearanceStore::validate(const QVariantMap& values, QVariantMap& result)
             if (type != QMetaType::Int && type != QMetaType::Double && type != QMetaType::LongLong)
                 return false;
             const double number = it.value().toDouble();
-            const int minimum = it.key() == QLatin1String("focusStop") ? -1
-                : it.key() == QLatin1String("textScale")               ? 90
-                : it.key() == QLatin1String("radius")                  ? 4
-                : it.key() == QLatin1String("gap")                     ? 0
-                                                                       : 6;
-            const int maximum = it.key() == QLatin1String("focusStop") ? 3
-                : it.key() == QLatin1String("textScale")               ? 115
-                : it.key() == QLatin1String("gap")                     ? 200
-                                                                       : 30;
-            if (!std::isfinite(number) || std::floor(number) != number || number < minimum || number > maximum)
+            const NumberRange* const range = numberRange(it.key());
+            if (!range || !std::isfinite(number) || std::floor(number) != number || number < range->minimum
+                || number > range->maximum)
                 return false;
+            result[it.key()] = int(number);
+            continue;
         }
         result[it.key()] = it.value();
     }
@@ -694,6 +722,90 @@ bool AppearanceStore::validate(const QVariantMap& values, QVariantMap& result)
                .toJson()
                .size()
         <= 65536;
+}
+std::expected<void, QString> AppearanceStore::checkSetting(const QString& key, const QVariant& value)
+{
+    if (!defaults().contains(key))
+        return std::unexpected(tr("There is no setting \"%1\".").arg(someNames({key})));
+    QVariantMap ignored;
+    if (validate({{key, value}}, ignored))
+        return {};
+    if (const auto choices = enumSchema().constFind(key); choices != enumSchema().constEnd()) {
+        // "library" is a palette, but it needs the saved one beside it.
+        if (value.metaType().id() == QMetaType::QString && choices->contains(value.toString()))
+            return {};
+        return std::unexpected(tr("%1 must be one of: %2.").arg(key, choices->join(QStringLiteral(", "))));
+    }
+    if (const NumberRange* const range = numberRange(key))
+        return std::unexpected(
+            tr("%1 must be a whole number from %2 to %3.").arg(key).arg(range->minimum).arg(range->maximum));
+    if (defaults().value(key).metaType().id() == QMetaType::Bool)
+        return std::unexpected(tr("%1 must be true or false.").arg(key));
+    if (key == QLatin1String("uiFont") || key == QLatin1String("monoFont"))
+        return std::unexpected(tr("%1 must be a text with the name of a font family, 80 characters at most.").arg(key));
+    if (key == QLatin1String("statsMetrics"))
+        return std::unexpected(
+            tr("%1 must be a list of one to three different metrics of: %2.").arg(key, namesOf(kMetrics)));
+    if (key == QLatin1String("statusOrder"))
+        return std::unexpected(tr("%1 must be a list with each of these one time: %2.").arg(key, namesOf(kStatusIds)));
+    if (key == QLatin1String("statusVisibility"))
+        return std::unexpected(
+            tr("%1 must be an object that gives always, auto or hidden to some of: %2.").arg(key, namesOf(kStatusIds)));
+    // Each entry is valid, so only the size of the file is left.
+    if (hasValidTrayEntries(key, value))
+        return std::unexpected(tr("%1 holds too much data.").arg(key));
+    if (key == QLatin1String("trayVisibility"))
+        return std::unexpected(
+            tr("%1 must be an object that gives pinned, auto, overflow or hidden to tray icons, such "
+               "as \"id:Example\", 256 at most. A name has 512 characters at most.")
+                .arg(key));
+    if (key == QLatin1String("trayOrder"))
+        return std::unexpected(
+            tr("%1 must be a list of different tray icons, such as \"id:Example\", 256 at most. A name has 512 "
+               "characters at most.")
+                .arg(key));
+    if (key == QLatin1String("pinnedApps"))
+        return std::unexpected(
+            tr("%1 must be a list of different app IDs, 64 at most. An ID has 128 characters at most, and no space "
+               "at its start or end.")
+                .arg(key));
+    if (key == QLatin1String("barLayout"))
+        return std::unexpected(
+            tr("%1 must be an object with left, center and right. Each is a list of groups of widget IDs. No group is "
+               "empty, a widget is there one time at most, and there are 24 widgets at most. An ID has 80 "
+               "characters at most: letters, digits, \"_\", \".\" and \"-\", and no sign is the first one.")
+                .arg(key));
+    if (key == QLatin1String("statsGpuId"))
+        return std::unexpected(
+            tr("%1 must be a text with 80 characters at most: letters, digits, \"_\", \".\", \":\" and \"-\".")
+                .arg(key));
+    if (key == QLatin1String("libraryPaletteName"))
+        return std::unexpected(tr("%1 must be a text with 80 characters at most.").arg(key));
+    if (key == QLatin1String("libraryPalette"))
+        return std::unexpected(
+            tr("%1 must be an object that gives colors, such as \"#336699\", to roles of a palette, %2 at most. A role "
+               "starts with a lowercase letter and has 64 characters at most: lowercase letters, digits and \"_\".")
+                .arg(key)
+                .arg(MaxPaletteTokens));
+    return std::unexpected(tr("The value of %1 is not valid.").arg(key));
+}
+QString AppearanceStore::whyInvalid(const QVariantMap& values)
+{
+    for (auto it = values.cbegin(); it != values.cend(); ++it) {
+        if (const auto checked = checkSetting(it.key(), it.value()); !checked)
+            return checked.error();
+    }
+    if (values.value(QStringLiteral("palette")).toString() == QLatin1String("library")
+        && !isCompleteLibraryPalette(values))
+        return tr("The palette \"library\" needs a saved palette with a name, a surface and a primary color.");
+    QSet<QString> trayKeys;
+    for (const auto& entry : values.value(QStringLiteral("trayOrder")).toList())
+        trayKeys.insert(entry.toString());
+    for (const auto& key : values.value(QStringLiteral("trayVisibility")).toMap().keys())
+        trayKeys.insert(key);
+    if (trayKeys.size() > 256)
+        return tr("trayOrder and trayVisibility must have 256 different tray icons together at most.");
+    return tr("The appearance settings hold too much data.");
 }
 bool AppearanceStore::fail(const QString& error)
 {
@@ -1097,7 +1209,7 @@ bool AppearanceStore::commit(const QVariantMap& values)
 {
     QVariantMap validated;
     if (!validate(values, validated))
-        return fail(tr("Invalid appearance settings."));
+        return fail(whyInvalid(values));
     const QString before = notice();
     if (!m_editing && !write(validated)) {
         noticeIfChanged(before);

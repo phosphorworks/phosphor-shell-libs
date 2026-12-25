@@ -9,6 +9,7 @@
 #include <QVariantMap>
 #include <QUrl>
 #include <QtQmlIntegration/qqmlintegration.h>
+#include <expected>
 #include <memory>
 
 class QQmlEngine;
@@ -90,6 +91,11 @@ public:
     static AppearanceStore* create(QQmlEngine* engine, QJSEngine* scriptEngine);
     static QVariantMap defaults();
     static bool validate(const QVariantMap& values, QVariantMap& result);
+    /// Checks one setting, whose value has a type that JSON gives. The error is
+    /// a sentence that names the key and the values that it takes. For what
+    /// only the shell writes, such as `wallpapers`, it names only the key. A value that is only wrong beside another
+    /// setting passes, such as the palette "library" with no saved palette.
+    static std::expected<void, QString> checkSetting(const QString& key, const QVariant& value);
     /// The valid settings of `settings`, with defaults for the rest. A value
     /// that is not valid takes its default, and its key goes to `dropped`.
     /// Values that need other values are checked after them (the palette
@@ -241,6 +247,8 @@ private:
     // one changes.
     void refreshDerived();
     bool commit(const QVariantMap& values);
+    // The reason that validate() refused `values`.
+    static QString whyInvalid(const QVariantMap& values);
     bool fail(const QString& error);
     QString m_path;
     QString m_error;
