@@ -82,6 +82,7 @@ set(_phosphor_widgets_qml_files
     qml/Phosphor/Widgets/ThemeSync.qml
     qml/Phosphor/Widgets/ShellIcon.qml
     qml/Phosphor/Widgets/NotificationIcon.qml
+    qml/Phosphor/Widgets/IconNames.qml
     qml/Phosphor/Widgets/PhosphorMark.qml
     qml/Phosphor/Widgets/Keycap.qml
     qml/Phosphor/Widgets/AppIcon.qml
@@ -117,6 +118,7 @@ foreach(_qml_file IN LISTS _phosphor_widgets_qml_files)
             QT_RESOURCE_ALIAS ${_qml_basename}
     )
 endforeach()
+set_source_files_properties(qml/Phosphor/Widgets/IconNames.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 # Directory-scope suppression of -Wmissing-include-dirs for the targets
 # qt_add_qml_module generates here: Qt adds <target>_autogen/include to each

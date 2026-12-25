@@ -6,9 +6,12 @@
 // Stateful kinds (mic, caps) show an icon and a name. The color of the icon shows on and off.
 // A power profile shows its name (`text`) in a chip.
 // A track that starts shows its title (`text`) and its artist (`subtext`).
+// The kind `text` shows one line (`text`) with an `icon`.
 
 import QtQuick
 import Phosphor.Design as Design
+import Phosphor.Widgets as Widgets
+import "DesignIcons.js" as DesignIcons
 
 Item {
     id: root
@@ -18,11 +21,14 @@ Item {
     property bool active: false
     property string text
     property string subtext
+    // The icon of the kind `text`: a name of Phosphor.Design, or one that a
+    // service gives, such as "audio-headphones".
+    property string icon
     // The identifier of a power profile, for its icon.
     property string profile
 
-    readonly property bool _named: kind === "mic" || kind === "caps" || kind === "profile" || kind === "track"
-    readonly property bool _wide: kind === "profile" || kind === "track"
+    readonly property bool _named: kind === "mic" || kind === "caps" || kind === "profile" || kind === "track" || kind === "text"
+    readonly property bool _wide: kind === "profile" || kind === "track" || kind === "text"
     // The sound is off: the display is quiet, as the meter is empty.
     readonly property bool _muted: _iconName === "volumeMute"
     readonly property real _fraction: Math.max(0, Math.min(1, value / 100))
@@ -38,6 +44,8 @@ Item {
             return "capsLock";
         case "track":
             return "music";
+        case "text":
+            return Object.prototype.hasOwnProperty.call(Design.Icons.set, icon) ? icon : Widgets.IconNames.ofDesign(icon) || DesignIcons.named(icon, "info");
         case "profile":
             return profile === "power-saver" ? "leaf" : profile === "performance" ? "bolt" : "battery";
         }
@@ -45,7 +53,9 @@ Item {
             return "volumeMute";
         return value < 50 ? "volumeLow" : "volume";
     }
-    readonly property string _name: kind === "mic" ? qsTr("Microphone") : kind === "caps" ? qsTr("Caps Lock") : kind === "profile" ? qsTr("Power profile") : text
+    readonly property string _name: kind === "mic" ? qsTr("Microphone") : kind === "caps" ? qsTr("Caps Lock") : kind === "profile" ? qsTr("Power profile") : kind === "text" ? _line : text
+    // The row has one line, and a script can give a text with more.
+    readonly property string _line: text.replace(/\s+/g, " ").trim()
     readonly property bool _stateful: kind === "mic" || kind === "caps"
     readonly property string _chipTone: profile === "power-saver" ? "success" : profile === "performance" ? "accent" : "neutral"
     readonly property color _iconColor: {
@@ -55,7 +65,7 @@ Item {
             return active ? Design.Theme.accent : Design.Theme.muted;
         if (kind === "profile")
             return profile === "power-saver" ? Design.Theme.success : Design.Theme.accent;
-        if (kind === "track")
+        if (kind === "track" || kind === "text")
             return Design.Theme.accent;
         return _muted ? Design.Theme.muted : Design.Theme.text;
     }

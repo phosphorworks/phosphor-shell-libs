@@ -15,11 +15,12 @@ const parts = [
     ["gaming", "game"],
     ["joystick", "game"],
     ["gamepad", "game"],
-    ["phone", "phone"],
-    ["pda", "phone"],
-    ["camera", "camera"],
     ["microphone", "microphone"],
     ["input-audio", "microphone"],
+    ["phone", "phone"],
+    // Not a part of "update".
+    [/\bpda\b/, "phone"],
+    ["camera", "camera"],
     ["video-display", "screen"],
     ["hdmi", "screen"],
     ["monitor", "screen"],
@@ -38,6 +39,6 @@ const parts = [
 
 function named(name, fallback) {
     const key = String(name || "").toLowerCase();
-    const match = parts.find(part => key.includes(part[0]));
+    const match = parts.find(part => key.search(part[0]) >= 0);
     return match ? match[1] : fallback;
 }

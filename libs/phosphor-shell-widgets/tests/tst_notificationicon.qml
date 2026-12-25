@@ -48,13 +48,14 @@ TestCase {
     }
 
     function test_a_known_name_is_an_icon_of_the_design() {
-        const names = icon("")._names;
+        const names = IconNames._names;
         for (const name in names)
             verify(Design.Icons.has(names[name]), name);
         compare(icon("drive-harddisk").glyph, "disk");
         compare(icon("drive-harddisk-symbolic").glyph, "disk");
         compare(icon("internet-chat").glyph, "chat");
         compare(icon("dialog-error").glyph, "error");
+        compare(IconNames.ofDesign("toString"), "");
     }
 
     function test_no_icon_shows_the_fallback() {
