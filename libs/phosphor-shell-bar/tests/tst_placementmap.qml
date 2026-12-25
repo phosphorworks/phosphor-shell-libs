@@ -1033,7 +1033,7 @@ TestCase {
         });
         const message = findChild(pane, "map-pane-refusal");
         verify(!message.visible, "a refusal from before the pane opened");
-        const texts = [["mode_off", 2, "Scrolling is off in the settings"], ["screen_off", 1, "Tiling is off for this screen"], ["activity_off", 2, "Scrolling is off for this activity"], ["mode_rule", 1, "A rule sets the mode"], ["not_saved", 0, "Could not save the mode"]];
+        const texts = [["mode_off", 2, "Scrolling is off in the settings"], ["screen_off", 1, "Tiling is off for this screen"], ["activity_off", 2, "Scrolling is off for this activity"], ["mode_rule", 1, "A rule sets the mode"], ["no_layout", 1, "No layout for this mode"], ["not_saved", 0, "Could not save the mode"]];
         for (const [fault, mode, text] of texts) {
             map.refusedMode = mode;
             map.modeFault = fault;

@@ -312,16 +312,25 @@ void PlacementMapScreen::statesChanged(bool readsAll)
 void PlacementMapScreen::setState(const ScreenState& state)
 {
     const bool layoutsChanged = state.layoutsAvailable != m_state.layoutsAvailable;
-    const bool idsChanged = state.layoutId != m_state.layoutId || state.algorithmId != m_state.algorithmId
+    const bool algorithmChanged =
+        state.algorithmId != m_state.algorithmId || state.activeAlgorithmId != m_state.activeAlgorithmId;
+    const bool idsChanged = algorithmChanged || state.layoutId != m_state.layoutId
         || state.scrollingTemplateId != m_state.scrollingTemplateId;
+    const bool modeChanged = state.mode != m_mode;
+    // Without a layout, the desktop has the refused mode all the same. The reason goes with another mode or algorithm.
+    const bool tiles = state.mode == Tiling && !state.activeAlgorithmId.isEmpty();
+    if (m_modeFault == PlacementMapWire::NoLayoutForMode
+        && (tiles || (modeChanged ? state.mode != m_refusedMode : algorithmChanged))) {
+        setModeFault(QString(), None);
+    }
     m_state = state;
     if (layoutsChanged)
         Q_EMIT layoutsAvailableChanged();
     setMode(state.mode);
     forgetOldModeFault();
-    // A menu that is being shown re-reads so its `current` mark follows
-    // the assignment; an empty menu is nobody's and stays empty.
-    if (idsChanged && !m_menu.isEmpty()) {
+    // A menu that somebody asked for re-reads so its `current` mark follows
+    // the assignment. Another mode has other choices, and "off" has none.
+    if ((modeChanged || idsChanged) && m_isMenuInUse) {
         refreshMenu();
     }
 }
@@ -332,8 +341,9 @@ void PlacementMapScreen::setMode(int mode)
         return;
     }
     m_mode = mode;
-    if (!m_modeFault.isEmpty() && mode == m_refusedMode) {
-        clearModeFault(); // The user turned the mode on in another way.
+    if (!m_modeFault.isEmpty() && m_modeFault != PlacementMapWire::NoLayoutForMode && mode == m_refusedMode) {
+        // The user turned the mode on in another way. The answer to a choice that still runs counts.
+        setModeFault(QString(), None);
     }
     m_sourceWindows.clear();
     m_focusedWindowId.clear();

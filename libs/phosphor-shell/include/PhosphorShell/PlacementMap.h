@@ -105,8 +105,10 @@ class PHOSPHORSHELL_EXPORT PlacementMapScreen : public QObject
     Q_PROPERTY(QString screenId READ screenId NOTIFY screenIdChanged)
     Q_PROPERTY(int mode READ mode NOTIFY modeChanged)
     /// Why the placement service refused the last choice of a mode: `mode_off`, `screen_off`, `activity_off`,
-    /// `mode_rule`, `not_saved` or `wrong_value`. A lost call is `not_saved` too. Empty when there is no refusal, and
-    /// after a switch to another desktop or activity. refusedMode is the mode of the refused choice, or None.
+    /// `mode_rule`, `no_layout`, `not_saved` or `wrong_value`. A lost call is `not_saved` too. Empty when there is no
+    /// refusal, and after a switch to another desktop or activity. refusedMode is the mode of the refused choice, or
+    /// None. With `no_layout`, the desktop has the refused mode, but no algorithm. After a refreshMenu(), menuModel
+    /// then has the algorithms.
     Q_PROPERTY(QString modeFault READ modeFault NOTIFY modeFaultChanged)
     Q_PROPERTY(int refusedMode READ refusedMode NOTIFY modeFaultChanged)
     Q_PROPERTY(qreal aspect READ aspect NOTIFY aspectChanged)
@@ -393,6 +395,8 @@ private:
     // The desktop of the map has a window, also one that floats and is on no cell.
     bool m_hasWindow = false;
     QVariantList m_menu;
+    /// True after the first refreshMenu().
+    bool m_isMenuInUse = false;
 
     QTimer m_coalesce;
 

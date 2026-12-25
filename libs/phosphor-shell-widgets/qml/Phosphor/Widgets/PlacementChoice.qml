@@ -26,6 +26,8 @@ Design.Segmented {
             return qsTr("%1 is off for this activity").arg(name);
         case "mode_rule":
             return qsTr("A rule sets the mode");
+        case "no_layout":
+            return qsTr("No layout for this mode");
         default:
             return qsTr("Could not save the mode");
         }

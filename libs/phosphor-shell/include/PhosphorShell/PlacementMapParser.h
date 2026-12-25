@@ -102,6 +102,8 @@ struct PHOSPHORSHELL_EXPORT ScreenState
     QString activity;
     QString layoutId;
     QString algorithmId;
+    /// The algorithm that tiles. Empty when nothing tiles.
+    QString activeAlgorithmId;
     QString scrollingTemplateId;
     bool layoutsAvailable = false;
 

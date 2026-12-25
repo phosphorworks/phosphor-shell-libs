@@ -111,6 +111,8 @@ struct HostState
     int dp2Mode = 1;
     int virtualDesktop = 1;
     int layoutReads = 0;
+    /// The reads of the modes, with states() or resolve().
+    int modeReads = 0;
     /// Each action as `function argument argument`.
     QStringList actions;
     bool failNextDropProxy = false;
@@ -121,6 +123,9 @@ struct HostState
     /// Runs one time, before the answer to a read of a layout.
     std::function<void()> onLayoutRead;
     QString layoutId = QStringLiteral("layout-1");
+    QString algorithmId = QStringLiteral("grid");
+    /// The algorithm that tiles when `algorithmId` is empty.
+    QString activeAlgorithmId;
     QString snappingLayoutJson;
     QString stripModelJson;
     QString focusedWindow;
@@ -155,6 +160,10 @@ struct HostState
     QString idOf(const QString& output) const
     {
         return screenIds.value(output, output);
+    }
+    QString algorithmInUse() const
+    {
+        return algorithmId.isEmpty() ? activeAlgorithmId : algorithmId;
     }
     int modeOf(const QString& screen) const
     {
@@ -299,6 +308,7 @@ public:
     }
     Q_INVOKABLE QJsonArray states()
     {
+        ++m_host->modeReads;
         QJsonArray list;
         for (const QString& screen : kScreens) {
             if (m_host->splitScreens.contains(screen)) {
@@ -309,7 +319,8 @@ public:
                                     {QStringLiteral("desktop"), m_host->virtualDesktop},
                                     {QStringLiteral("activity"), m_host->activity},
                                     {QStringLiteral("layoutId"), m_host->layoutId},
-                                    {QStringLiteral("algorithmId"), QStringLiteral("grid")},
+                                    {QStringLiteral("algorithmId"), m_host->algorithmId},
+                                    {QStringLiteral("activeAlgorithmId"), m_host->algorithmInUse()},
                                     {QStringLiteral("scrollingTemplateId"), QStringLiteral("layout-2")},
                                     {QStringLiteral("layoutsAvailable"), m_host->layoutsAvailable}});
         }
@@ -328,6 +339,7 @@ public:
     }
     Q_INVOKABLE QJsonObject resolve(const QString& screen, int desktop)
     {
+        ++m_host->modeReads;
         if (m_host->isBusy) {
             sendErrorReply(QStringLiteral("TIMEOUT"), QStringLiteral("no answer in time"));
             return {};
@@ -342,7 +354,10 @@ public:
         return {{QStringLiteral("screen"), screen},
                 {QStringLiteral("desktop"), desktop},
                 {QStringLiteral("mode"), modeName(isOff ? int(PlacementMapScreen::Tiling) : mode)},
-                {QStringLiteral("layout"), QStringLiteral("layout-1")},
+                {QStringLiteral("layout"),
+                 mode != PlacementMapScreen::Tiling       ? QStringLiteral("layout-1")
+                     : m_host->algorithmInUse().isEmpty() ? QStringLiteral("none")
+                                                          : QStringLiteral("autotile:") + m_host->algorithmInUse()},
                 {QStringLiteral("enabled"), !isOff}};
     }
 Q_SIGNALS:
@@ -839,6 +854,125 @@ private Q_SLOTS:
         QTRY_COMPARE(pinned->modeFault(), service.modeFault);
         service.withdraw();
         QTRY_COMPARE(pinned->modeFault(), QString());
+    }
+
+    /// The desktop has the mode tiling but no algorithm. The map shows the text and the algorithms at the same time.
+    /// The change can come before the answer, and a map can show one desktop only.
+    void tilingWithoutAnAlgorithmListsTheAlgorithms_data()
+    {
+        QTest::addColumn<bool>("isPinned");
+        QTest::addColumn<bool>("answersFirst");
+        QTest::addColumn<int>("before");
+        const int snapping = PlacementMapScreen::Snapping;
+        const int off = PlacementMapScreen::None;
+        QTest::newRow("answer, then change") << false << true << snapping;
+        QTest::newRow("change, then answer") << false << false << snapping;
+        QTest::newRow("off, answer, then change") << false << true << off;
+        QTest::newRow("off, change, then answer") << false << false << off;
+        QTest::newRow("one desktop, answer, then change") << true << true << snapping;
+        QTest::newRow("one desktop, change, then answer") << true << false << snapping;
+    }
+    void tilingWithoutAnAlgorithmListsTheAlgorithms()
+    {
+        QFETCH(const bool, isPinned);
+        QFETCH(const bool, answersFirst);
+        QFETCH(const int, before);
+        PlacementService service;
+        service.dp1Mode = PlacementMapScreen::Scrolling;
+        service.algorithmId = QString();
+        QVERIFY(service.publish());
+        PlacementMap map(nullptr, nullptr, service.socketPath());
+        auto* const screen =
+            isPinned ? map.forScreenDesktop(QStringLiteral("DP-1"), 0) : map.forScreen(QStringLiteral("DP-1"));
+        QTRY_COMPARE(screen->mode(), int(PlacementMapScreen::Scrolling));
+        const auto change = [&](int mode) {
+            service.dp1Mode = mode;
+            service.assignmentsChanged();
+            return QTest::qWaitFor([&] {
+                return screen->mode() == mode;
+            });
+        };
+        const auto kind = [&] {
+            const QVariantList menu = screen->menuModel();
+            return menu.isEmpty() ? QString() : menu.first().toMap().value(QStringLiteral("kind")).toString();
+        };
+        QVERIFY(change(before));
+        screen->refreshMenu();
+        QTRY_COMPARE(kind(), before == PlacementMapScreen::None ? QString() : QStringLiteral("layout"));
+        const auto answers = [&](const QString& fault) {
+            return QTest::qWaitFor([&] {
+                return screen->modeFault() == fault;
+            });
+        };
+        // A refusal from before shows until the mode comes on.
+        service.modeFault = QStringLiteral("screen_off");
+        screen->setPlacementMode(PlacementMapScreen::Tiling);
+        QVERIFY(answers(QStringLiteral("screen_off")));
+
+        const QString fault = QStringLiteral("no_layout");
+        service.modeFault = fault;
+        service.deferModeChoices = true;
+        const qsizetype choices = service.modeChoices.size();
+        screen->setPlacementMode(PlacementMapScreen::Tiling);
+        QTRY_COMPARE(service.modeChoices.size(), choices + 1);
+        if (answersFirst) {
+            service.flushDeferredModeChoices();
+            QVERIFY(answers(fault));
+            QVERIFY(change(PlacementMapScreen::Tiling));
+        } else {
+            QVERIFY(change(PlacementMapScreen::Tiling));
+            service.flushDeferredModeChoices();
+            QVERIFY(answers(fault));
+        }
+        service.deferModeChoices = false;
+        QTRY_COMPARE(kind(), QStringLiteral("algorithm"));
+        QCOMPARE(screen->modeFault(), fault);
+        // The answers come in the order of the reads.
+        const auto readsAgain = [&] {
+            const int reads = service.modeReads;
+            service.assignmentsChanged();
+            return QTest::qWaitFor([&] {
+                return service.modeReads > reads;
+            });
+        };
+        // An event that changes nothing here keeps the text.
+        QVERIFY(readsAgain());
+        QTest::qWait(50);
+        QCOMPARE(screen->modeFault(), fault);
+
+        // The default algorithm comes on. The assignment still names none.
+        service.activeAlgorithmId = QStringLiteral("grid");
+        service.assignmentsChanged();
+        QVERIFY(answers(QString()));
+
+        // The text also goes with another mode.
+        service.activeAlgorithmId = QString();
+        QVERIFY(readsAgain());
+        screen->setPlacementMode(PlacementMapScreen::Tiling);
+        QVERIFY(answers(fault));
+        QVERIFY(change(PlacementMapScreen::Scrolling));
+        QVERIFY(answers(QString()));
+    }
+
+    /// The map of one desktop marks the algorithm that the desktop uses.
+    void theMapOfOneDesktopMarksItsAlgorithm()
+    {
+        PlacementService service;
+        service.dp1Mode = PlacementMapScreen::Tiling;
+        QVERIFY(service.publish());
+        PlacementMap map(nullptr, nullptr, service.socketPath());
+        auto* const screen = map.forScreenDesktop(QStringLiteral("DP-1"), 0);
+        QTRY_COMPARE(screen->mode(), int(PlacementMapScreen::Tiling));
+        screen->refreshMenu();
+        QTRY_VERIFY(!screen->menuModel().isEmpty());
+        QStringList current;
+        const QVariantList menu = screen->menuModel();
+        for (const QVariant& entry : menu) {
+            if (entry.toMap().value(QStringLiteral("current")).toBool()) {
+                current.append(entry.toMap().value(QStringLiteral("id")).toString());
+            }
+        }
+        QCOMPARE(current, QStringList{QStringLiteral("grid")});
     }
 
     /// A window fills two zones, and another window is in front of it in each.
