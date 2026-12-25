@@ -18,6 +18,7 @@
 #include <QPointer>
 #include <QTimer>
 
+#include <functional>
 #include <vector>
 
 Q_DECLARE_LOGGING_CATEGORY(lcMprisHost)
@@ -32,9 +33,11 @@ inline constexpr auto kPropsIface = "org.freedesktop.DBus.Properties";
 inline constexpr int kPositionPollMs = 1000;
 inline constexpr uint16_t kArtRetryPollMs = 500;
 
-void watchMprisPendingCall(const QDBusPendingCall& call, QObject* receiver, const QString& service, const char* tag);
+/// @p refused runs when the call fails and @p receiver is still there.
+void watchMprisPendingCall(const QDBusPendingCall& call, QObject* receiver, const QString& service, const char* tag,
+                           std::function<void()> refused = {});
 void dbusMprisSetProperty(QDBusConnection& bus, QObject* receiver, const QString& service, const char* iface,
-                          const char* prop, const QVariant& value);
+                          const char* prop, const QVariant& value, std::function<void()> refused = {});
 void dbusMprisCall(QDBusConnection& bus, QObject* receiver, const QString& service, const char* iface,
                    const char* method);
 void dbusMprisSeek(QDBusConnection& bus, QObject* receiver, const QString& service, qreal offsetSeconds);

@@ -56,6 +56,18 @@ constexpr uint8_t kArtRetryDoneStage = static_cast<uint8_t>(kArtRetryThresholdsM
     return inner.toString();
 }
 
+/// Whether SetPosition takes @p id: a D-Bus object path of a track. Some players
+/// have another text in it.
+[[nodiscard]] bool isTrackId(QStringView id)
+{
+    if (id.size() < 2 || !id.startsWith(u'/') || id.endsWith(u'/') || id.contains(QLatin1String("//"))
+        || id == QLatin1String("/org/mpris/MediaPlayer2/TrackList/NoTrack"))
+        return false;
+    return std::ranges::all_of(id, [](QChar c) {
+        return c == u'/' || c == u'_' || (c.unicode() < 128 && c.isLetterOrNumber());
+    });
+}
+
 [[nodiscard]] int64_t metaInt64(const QVariant& val)
 {
     if (val.canConvert<QDBusVariant>())
@@ -106,7 +118,7 @@ constexpr uint8_t kArtRetryDoneStage = static_cast<uint8_t>(kArtRetryThresholdsM
     return artistVar.toString();
 }
 
-[[nodiscard]] bool setFlagBit(uint16_t& flags, uint16_t mask, bool enabled) noexcept
+bool setFlagBit(uint16_t& flags, uint16_t mask, bool enabled) noexcept
 {
     const bool wasEnabled = (flags & mask) != 0;
     if (wasEnabled == enabled)
@@ -522,12 +534,14 @@ void MprisStore::completeArtRetryAtDense(uint32_t dense) noexcept
 
 bool MprisStore::applyMetadataAtDense(uint32_t dense, const QVariantMap& meta)
 {
+    // The metadata is always of the whole track, so an ID that is not in it is gone.
+    uint16_t& flags = m_flags[dense];
+    setFlagBit(flags, MprisCapHasTrackId, isTrackId(metaObjectPath(meta.value(QStringLiteral("mpris:trackid")))));
     if (meta.isEmpty())
         return false;
 
     bool changed = false;
     MprisPlayerCold& cold = m_cold[dense];
-    uint16_t& flags = m_flags[dense];
 
     // Check mpris:trackid first so stale fields clear before applying the new track's values.
     const auto trackIt = meta.constFind(QStringLiteral("mpris:trackid"));
@@ -619,11 +633,28 @@ bool MprisStore::applyMetadata(MprisPlayerHandle handle, const QVariantMap& meta
 MprisChangeFlags MprisStore::applyPlayer(MprisPlayerHandle handle, const QVariantMap& props, bool fromGetAll)
 {
     const uint32_t dense = resolveAliveDense(handle);
-    if (dense == MprisPlayerHandle::kInvalidIndex || props.isEmpty())
+    if (dense == MprisPlayerHandle::kInvalidIndex || (props.isEmpty() && !fromGetAll))
         return MprisChangeNone;
 
     MprisChangeFlags changes = MprisChangeNone;
     uint16_t& flags = m_flags[dense];
+    if (fromGetAll) {
+        // These are all the properties that the player has. The others go back to
+        // their first values, also a volume that was set but refused.
+        flags = static_cast<uint16_t>(
+            flags & ~(MprisCapHasVolume | MprisCapHasShuffle | MprisCapHasLoopStatus | MprisCapHasTrackId));
+        if (!props.contains(QStringLiteral("Volume")) && m_volume[dense] != 0.0) {
+            m_volume[dense] = 0.0;
+            changes |= MprisChangeVolume;
+        }
+        if (!props.contains(QStringLiteral("Shuffle")) && setFlagBit(flags, MprisCapShuffle, false))
+            changes |= MprisChangeShuffle;
+        const auto noLoop = static_cast<uint8_t>(MprisLoopState::LoopNone);
+        if (!props.contains(QStringLiteral("LoopStatus")) && m_loopState[dense] != noLoop) {
+            m_loopState[dense] = noLoop;
+            changes |= MprisChangeLoopState;
+        }
+    }
 
     for (auto it = props.cbegin(); it != props.cend(); ++it) {
         const QString& key = it.key();
@@ -651,6 +682,7 @@ MprisChangeFlags MprisStore::applyPlayer(MprisPlayerHandle handle, const QVarian
             if (applyMetadataAtDense(dense, demarshallMetadata(val)))
                 changes |= MprisChangeMetadata;
         } else if (key == QLatin1String("Volume")) {
+            setFlagBit(flags, MprisCapHasVolume, true);
             const double v = val.toDouble();
             if (std::isfinite(v)) {
                 const double clamped = std::clamp(v, 0.0, 1.0);
@@ -669,9 +701,11 @@ MprisChangeFlags MprisStore::applyPlayer(MprisPlayerHandle handle, const QVarian
                 }
             }
         } else if (key == QLatin1String("Shuffle")) {
+            setFlagBit(flags, MprisCapHasShuffle, true);
             if (setFlagBit(flags, MprisCapShuffle, val.toBool()))
                 changes |= MprisChangeShuffle;
         } else if (key == QLatin1String("LoopStatus")) {
+            setFlagBit(flags, MprisCapHasLoopStatus, true);
             const QString ls = val.toString();
             uint8_t nextLoop = static_cast<uint8_t>(MprisLoopState::LoopNone);
             if (ls == QLatin1String("Track"))
