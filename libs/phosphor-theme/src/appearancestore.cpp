@@ -1254,19 +1254,26 @@ bool AppearanceStore::beginPreview()
 }
 bool AppearanceStore::applyPreview()
 {
+    // The first write after a cleaned load keeps the copy, and the notice
+    // names it. A later apply, after the user saw that, clears the notice.
+    return savePreview(m_original.isEmpty());
+}
+bool AppearanceStore::saveProgramChange()
+{
+    return savePreview(false);
+}
+bool AppearanceStore::savePreview(bool clearsNotice)
+{
     if (!m_editing)
         return fail(tr("No preview is open."));
     const QString before = notice();
-    // The first write after a cleaned load keeps the copy, and the notice
-    // names it. A later apply, after the user saw that, clears the notice.
-    const bool copyPending = !m_original.isEmpty();
     if (!write(m_values)) {
         noticeIfChanged(before);
         return false;
     }
     // The file now holds the values that a revert carried.
     m_derivedUnwritten = false;
-    if (!copyPending && !m_dropped.isEmpty()) {
+    if (clearsNotice && !m_dropped.isEmpty()) {
         m_dropped.clear();
         m_backup.clear();
         m_copyError.clear();

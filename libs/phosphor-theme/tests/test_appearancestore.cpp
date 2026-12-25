@@ -2279,6 +2279,34 @@ private Q_SLOTS:
         QCOMPARE(notice.count(), 2);
         store.endPreview();
     }
+    // A change that the program saves in an open preview is no apply of the
+    // user, so the notice of the copy stays until the user applies.
+    void aChangeOfTheProgramKeepsTheNotice()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        writeFile(path, R"({"version":1,"settings":{"radius":20,"edge":"botom"}})");
+        AppearanceStore store(path);
+        QVERIFY(!store.saveProgramChange());
+        QVERIFY(store.beginPreview());
+        QVERIFY(store.setValue(QStringLiteral("gap"), 10));
+        QVERIFY(store.saveProgramChange());
+        QVERIFY(!store.dirty());
+        // As an apply does, the first write keeps the copy and names it.
+        const auto copies = QDir(dir.path()).entryList({QStringLiteral("appearance.json.*.bak")});
+        QCOMPARE(copies.size(), 1);
+        const QString notice = store.notice();
+        QVERIFY2(notice.contains(dir.filePath(copies.first())), qPrintable(notice));
+        QVERIFY(store.setValue(QStringLiteral("gap"), 12));
+        QVERIFY(store.saveProgramChange());
+        QCOMPARE(store.notice(), notice);
+        QCOMPARE(AppearanceStore(path).values().value(QStringLiteral("gap")).toInt(), 12);
+        QCOMPARE(store.savedValues().value(QStringLiteral("gap")).toInt(), 12);
+        QVERIFY(store.setValue(QStringLiteral("gap"), 14));
+        QVERIFY(store.applyPreview());
+        QVERIFY(store.notice().isEmpty());
+        store.endPreview();
+    }
     // A handler of the notice that changes a setting builds on the change
     // that made the notice, in memory and in the file.
     void aNoticeHandlerBuildsOnTheNewValues()
