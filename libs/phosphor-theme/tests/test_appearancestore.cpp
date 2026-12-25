@@ -1015,6 +1015,168 @@ private Q_SLOTS:
         store.endPreview();
         QCOMPARE(AppearanceStore(path).values().value(QStringLiteral("statusLimit")).toInt(), 5);
     }
+    void aRefusedSettingTellsWhy_data()
+    {
+        QTest::addColumn<QString>("key");
+        QTest::addColumn<QVariant>("value");
+        QTest::addColumn<QString>("reason");
+        int count = 0;
+        const auto row = [&count](const char* key, const QVariant& value, const char* reason) {
+            QTest::addRow("%s %d", key, ++count) << QString::fromLatin1(key) << value << QString::fromLatin1(reason);
+        };
+        const auto names = [](int count, int size = 1) {
+            QVariantList list;
+            for (int i = 0; i < count; ++i)
+                list.append(QStringLiteral("id:%1").arg(i, size, 10, QLatin1Char('0')));
+            return list;
+        };
+        row("none-such", 1, "There is no setting \"none-such\".");
+        row("edge", QStringLiteral("left"), "edge must be one of: top, bottom.");
+        row("glow", 1, "glow must be true or false.");
+        row("dockIconSize", 31, "dockIconSize must be a whole number from 32 to 64.");
+        row("trayLimit", 5, "trayLimit must be a whole number from 0 to 4.");
+        row("statsInterval", 1.5, "statsInterval must be a whole number from 1 to 10.");
+        row("barInset", QStringLiteral("8"), "barInset must be a whole number from 6 to 30.");
+        row("uiFont", 12, "uiFont must be a text with the name of a font family, 80 characters at most.");
+        row("statsMetrics", QVariantList{},
+            "statsMetrics must be a list of one to three different metrics of: cpu, gpu, memory, network, storage.");
+        row("statusOrder", QVariantList{},
+            "statusOrder must be a list with each of these one time: wifi, audio, bluetooth, battery, microphone, "
+            "nightlight, focus, airplane, power.");
+        row("statsMetrics", QVariantList{QStringLiteral("cpu"), QStringLiteral("cpu")},
+            "statsMetrics must be a list of one to three different metrics of: cpu, gpu, memory, network, storage.");
+        row("statusVisibility", QVariantMap{{QStringLiteral("wifi"), QStringLiteral("no")}},
+            "statusVisibility must be an object that gives always, auto or hidden to some of: wifi, audio, bluetooth, "
+            "battery, microphone, nightlight, focus, airplane, power.");
+        row("trayVisibility", QVariant::fromValue(nullptr),
+            "trayVisibility must be an object that gives pinned, auto, overflow or hidden to tray icons, such as "
+            "\"id:Example\", 256 at most. A name has 512 characters at most.");
+        row("trayOrder", names(257),
+            "trayOrder must be a list of different tray icons, such as \"id:Example\", 256 at most. A name has 512 "
+            "characters at most.");
+        // A fault of an entry comes before the size.
+        row("trayOrder", names(255, 400) + names(1, 400),
+            "trayOrder must be a list of different tray icons, such as \"id:Example\", 256 at most. A name has 512 "
+            "characters at most.");
+        row("trayOrder", names(256, 400), "trayOrder holds too much data.");
+        row("pinnedApps", names(65),
+            "pinnedApps must be a list of different app IDs, 64 at most. An ID has 128 characters at most, and no "
+            "space at "
+            "its start or end.");
+        row("barLayout",
+            QVariantMap{{QStringLiteral("left"), QVariantList{QVariant(QVariantList{})}},
+                        {QStringLiteral("center"), QVariantList{}},
+                        {QStringLiteral("right"), QVariantList{}}},
+            "barLayout must be an object with left, center and right. Each is a list of groups of widget IDs. No "
+            "group is empty, a widget is there one time at most, and there are 24 widgets at most. An ID has 80 "
+            "characters "
+            "at most: letters, digits, \"_\", \".\" and \"-\", and no sign is the first one.");
+        row("statsGpuId", QStringLiteral("card 0"),
+            "statsGpuId must be a text with 80 characters at most: letters, digits, \"_\", \".\", \":\" and \"-\".");
+        row("libraryPaletteName", 1, "libraryPaletteName must be a text with 80 characters at most.");
+        row("libraryPalette", QVariantMap{{QStringLiteral("surface"), 1}},
+            "libraryPalette must be an object that gives colors, such as \"#336699\", to roles of a palette, 96 at "
+            "most. "
+            "A role starts with a lowercase letter and has 64 characters at most: lowercase letters, digits and "
+            "\"_\".");
+        row("wallpaperColors", QVariantList{}, "The value of wallpaperColors is not valid.");
+    }
+    void aRefusedSettingTellsWhy()
+    {
+        QFETCH(QString, key);
+        QFETCH(QVariant, value);
+        QFETCH(QString, reason);
+        const auto checked = AppearanceStore::checkSetting(key, value);
+        QVERIFY(!checked);
+        QCOMPARE(checked.error(), reason);
+        // The store gives the same reason.
+        AppearanceStore store(QString{});
+        QVERIFY(!store.setValue(key, value));
+        QCOMPARE(store.error(), reason);
+    }
+    // Each end of a range is valid, and the next number is not. The type is
+    // always the same, also for the number types of JSON.
+    void aNumberIsInItsRange_data()
+    {
+        QTest::addColumn<int>("minimum");
+        QTest::addColumn<int>("maximum");
+        QTest::newRow("focusStop") << -1 << 3;
+        QTest::newRow("textScale") << 90 << 115;
+        QTest::newRow("barInset") << 6 << 30;
+        QTest::newRow("dockIconSize") << 32 << 64;
+        QTest::newRow("dockMagnify") << 100 << 200;
+        QTest::newRow("radius") << 4 << 30;
+        QTest::newRow("gap") << 0 << 200;
+        QTest::newRow("statsInterval") << 1 << 10;
+        QTest::newRow("trayLimit") << 0 << 4;
+        QTest::newRow("statusLimit") << 2 << 6;
+    }
+    void aNumberIsInItsRange()
+    {
+        QFETCH(int, minimum);
+        QFETCH(int, maximum);
+        const QString key = QString::fromLatin1(QTest::currentDataTag());
+        for (const QVariant& value : {QVariant(minimum), QVariant(double(maximum)), QVariant(qlonglong(maximum))}) {
+            QVERIFY(AppearanceStore::checkSetting(key, value));
+            QVariantMap result;
+            QVERIFY(AppearanceStore::validate({{key, value}}, result));
+            QCOMPARE(result.value(key).metaType().id(), int(QMetaType::Int));
+            QCOMPARE(result.value(key).toInt(), value.toInt());
+        }
+        for (const QVariant& value :
+             {QVariant(minimum - 1), QVariant(maximum + 1), QVariant(), QVariant::fromValue(nullptr)})
+            QVERIFY(!AppearanceStore::checkSetting(key, value));
+    }
+    void theTrayIconsHaveOneLimitTogether()
+    {
+        AppearanceStore store(QString{});
+        QVariantMap visibility;
+        for (int i = 0; i < 200; ++i)
+            visibility.insert(QStringLiteral("id:a%1").arg(i), QStringLiteral("auto"));
+        QVERIFY(store.setValue(QStringLiteral("trayVisibility"), visibility));
+        QVariantList order;
+        for (int i = 0; i < 100; ++i)
+            order.append(QStringLiteral("id:b%1").arg(i));
+        QVERIFY(!store.setValue(QStringLiteral("trayOrder"), order));
+        QVERIFY2(store.error().contains(QLatin1String("256 different tray icons together")), qPrintable(store.error()));
+    }
+    // The name comes from a file, so a long one or a control character does
+    // not go into the error.
+    void anImportNamesTheWrongSetting()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(QString{});
+        const auto import = [&](const QJsonObject& settings) {
+            const QString path = dir.filePath(QStringLiteral("look.json"));
+            QFile file(path);
+            if (!file.open(QIODevice::WriteOnly))
+                return QString();
+            file.write(
+                QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("settings"), settings}})
+                    .toJson());
+            file.close();
+            return store.importPreset(QUrl::fromLocalFile(path)) ? QString() : store.error();
+        };
+        QCOMPARE(import({{QStringLiteral("edge"), QStringLiteral("left")}}),
+                 QStringLiteral("edge must be one of: top, bottom."));
+        QCOMPARE(import({{QString(5000, QLatin1Char('x')), 1}}),
+                 QStringLiteral("There is no setting \"a name that cannot be shown\"."));
+    }
+    void eachDefaultSettingPassesTheCheck()
+    {
+        const auto defaults = AppearanceStore::defaults();
+        for (auto it = defaults.cbegin(); it != defaults.cend(); ++it) {
+            const auto checked = AppearanceStore::checkSetting(it.key(), it.value());
+            QVERIFY2(checked, qPrintable(checked ? QString() : checked.error()));
+        }
+    }
+    void aLibraryPaletteThatIsNotSavedTellsWhy()
+    {
+        AppearanceStore store(QString{});
+        QVERIFY(AppearanceStore::checkSetting(QStringLiteral("palette"), QStringLiteral("library")));
+        QVERIFY(!store.setValue(QStringLiteral("palette"), QStringLiteral("library")));
+        QVERIFY2(store.error().contains(QLatin1String("needs a saved palette")), qPrintable(store.error()));
+    }
     void statusPreferencesRejectInvalidValues_data()
     {
         QTest::addColumn<QString>("key");

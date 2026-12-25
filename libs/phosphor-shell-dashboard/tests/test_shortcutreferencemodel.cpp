@@ -181,7 +181,7 @@ private Q_SLOTS:
         QCOMPARE(model.count(), 0);
         model.setAssignedOnly(false);
         model.setQuery(QStringLiteral("quick settings"));
-        QCOMPARE(ids(model), QStringList{QStringLiteral("control-center.toggle")});
+        QCOMPARE(ids(model), QStringList{QStringLiteral("panels.quick-settings")});
     }
 
     void shellBindingsPopulateShellRowsAndFilterCorrectly()
@@ -199,8 +199,8 @@ private Q_SLOTS:
                          QStringLiteral("Alt+Space")}},
             {QStringLiteral("lock.lock"),
              QVariantList{QStringLiteral("Meta+L"), QStringLiteral("  "), QStringLiteral("Meta+L"), 123}},
-            {QStringLiteral("notify.toggle"), QStringLiteral("Meta+N")},
-            {QStringLiteral("power.toggle"), 42},
+            {QStringLiteral("panels.notifications"), QStringLiteral("Meta+N")},
+            {QStringLiteral("panels.power"), 42},
             {QStringLiteral("unknown.action"), QStringList{QStringLiteral("Meta+X")}},
         };
         model.setShellBindings(bindings);

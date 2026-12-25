@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-theme: `AppearanceStore::checkSetting()` tells why a setting does not take a value. `error()` now names the
+  setting and, for most settings, the values that it takes, in place of "Invalid appearance settings.".
 - phosphor-shell: `ShellEngine::setReloadHeld()` makes each reload wait, for example while the session is locked.
 - phosphor-shell: a window of a scrolling map has its own part of its column, and the key `hidden` for a tab that is
   behind another tab. A column with only minimized windows has them in `windows`.
@@ -188,6 +190,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- **Breaking:** phosphor-shell-dashboard: the rows of `ShortcutReferenceStore` for the panels have new IDs, which
+  `shellBindings` uses too. `control-center.toggle` is `panels.quick-settings`, `notify.toggle` is
+  `panels.notifications`, `power.toggle` is `panels.power` and `picker.toggle` is `panels.appearance`.
 - phosphor-shell-bar: the logo of `LauncherButton` has the color of the wallpaper with a wallpaper palette, and the color
   of any other palette that is not the brand. Before, it was always cyan.
 - The build needs CMake 3.24 or later, because phosphor-components needs it. Before, it needed 3.23. A project that builds
