@@ -5,11 +5,12 @@
 //
 // Draws one screen's placement state from a PlacementMapScreen model:
 // the work-area outline, one cell per zone / tile / column in the ramp
-// color of its `t`, the white lens over the visible part of a scrolling
-// strip, and 1 px gutter columns at the ends for the columns scrolled
-// off either side. This is the bar's live map, the launcher's viewfinder
-// and the dashboard's grid cell, so it is pure QML over the model and
-// nothing else. The live map is the shell's identifying feature.
+// color of its `t`, and 1 px gutter columns at the ends for the columns
+// of a strip that are scrolled off either side. The cells of a strip are
+// only its visible part, in parts of the screen, so no frame marks it.
+// This is the bar's live map, the launcher's viewfinder and the
+// dashboard's grid cell, so it is pure QML over the model and nothing
+// else. The live map is the shell's identifying feature.
 //
 // The map is drawn in two layers. FILLS are per cell, keyed by id: a cell
 // that appears enters (scale 0.7 → 1 on the reveal curve and duration,
@@ -58,10 +59,12 @@
 // 1 tiling, 2 scrolling, -1 none), real aspect, var cells (list of {id,
 // x, y, w, h, t, occupied, focused, urgent, label, appId, title,
 // windowId, stack, stripT, columnIndex} with x/y/w/h as fractions of the
-// map), var lens ({x, w} fractions, scrolling only), int overflowLeft,
-// int overflowRight (columns wholly off either end of the lens), int
+// map), var lens (scrolling only: its key `vertical` tells a strip that goes
+// down, and its other keys are parts of the strip, not of the map), int
+// overflowLeft, int overflowRight (columns wholly off the screen), int
 // stripExtentPx, int desktopCount, int currentDesktop, signal changed().
-// The miniature reads none of the pixel members; the bar's lens drag does.
+// The miniature reads none of the pixel members. The overview does, to move
+// the strip to a window.
 
 import QtQuick
 import Phosphor.Theme
@@ -72,7 +75,6 @@ Item {
 
     property var model: null
     property real cellRadius: Tokens.radius_mini
-    property bool showLens: true
     property bool interactive: false
     // Separate cards share the window palette with the expanded navigator.
     // Composers can retain the continuous, matched-edge map with false.
@@ -117,12 +119,7 @@ Item {
     readonly property int _overflowLeft: model ? model.overflowLeft : 0
     readonly property int _overflowRight: model ? model.overflowRight : 0
     readonly property bool _scrolling: model ? model.mode === 2 : false
-    // The C++ side sends an EMPTY map, not a null, when the strip has no
-    // valid lens. An empty object is truthy in JS, so this has to key off
-    // content: a bare `model.lens` test leaves a zero-width rect whose
-    // 1 px border still paints a stray line down the left edge.
-    readonly property var _lens: model && model.lens && Number(model.lens.w) > 0 ? model.lens : null
-    readonly property bool vertical: _scrolling && !!(_lens && _lens.vertical)
+    readonly property bool vertical: _scrolling && model.lens?.vertical === true
     // Live cell count, for hosts and tests. Retiring cells are excluded.
     readonly property int liveCount: cellModel.count - _retiring.length
     // Ids currently releasing, kept out of `liveCount` and re-adopted if
@@ -907,34 +904,6 @@ Item {
                     duration: Motion.duration_release
                     easing: Motion.release
                 }
-            }
-        }
-    }
-
-    // Scrolling: the viewport lens, a text-colored edge at 70 %.
-    Rectangle {
-        objectName: "viewport-lens"
-        visible: root.showLens && root._scrolling && root._lens !== null
-        x: root._lens ? (Number(root._lens.x) || 0) * root.width : 0
-        width: root._lens ? (Number(root._lens.w) || 0) * root.width : 0
-        y: root._lens ? (Number(root._lens.y) || 0) * root.height : 0
-        height: root._lens ? Number(root._lens.h ?? 1) * root.height : root.height
-        radius: root.cellRadius
-        color: "transparent"
-        border.width: 1
-        border.color: Appearance.text
-        opacity: 0.7
-
-        Behavior on x {
-            NumberAnimation {
-                duration: Motion.duration_release
-                easing: Motion.release
-            }
-        }
-        Behavior on width {
-            NumberAnimation {
-                duration: Motion.duration_release
-                easing: Motion.release
             }
         }
     }

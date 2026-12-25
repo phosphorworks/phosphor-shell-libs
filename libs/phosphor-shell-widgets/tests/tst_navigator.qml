@@ -97,36 +97,72 @@ TestCase {
             height: 80
         }
     }
-    function test_viewportMarkerFollowsTheScrollingAxis() {
-        const map = populate(4);
-        map.lens = {
+    // A strip of 1.5 screens: three columns, each half a screen, and two of them are in view. The cells are
+    // parts of the screen, and the lens is a part of the strip. The miniature draws only the cells.
+    function test_aWideStripFillsTheMiniatureWithItsVisibleColumns_data() {
+        return [
+            {
+                tag: "across",
+                vertical: false
+            },
+            {
+                tag: "down",
+                vertical: true
+            }
+        ];
+    }
+    function test_aWideStripFillsTheMiniatureWithItsVisibleColumns(data) {
+        const map = populate(3);
+        const place = i => data.vertical ? {
+                x: 0,
+                y: i / 2,
+                w: 1,
+                h: 1 / 2
+            } : {
+                x: i / 2,
+                y: 0,
+                w: 1 / 2,
+                h: 1
+            };
+        map.windows = map.windows.map((window, i) => Object.assign({}, window, place(i), {
+                stripT: i / 3,
+                offscreen: i > 1
+            }));
+        map.cells = map.windows.slice(0, 2);
+        map.lens = data.vertical ? {
             x: 0,
-            y: 0.5,
+            y: 0,
             w: 1,
-            h: 0.5,
+            h: 2 / 3,
             vertical: true
+        } : {
+            x: 0,
+            y: 0,
+            w: 2 / 3,
+            h: 1,
+            vertical: false
         };
         const mini = createTemporaryObject(miniatureComponent, testCase, {
             model: map
         });
-        const lens = findChild(mini, "viewport-lens");
-        verify(mini.vertical);
-        compare(lens.x, 0);
-        compare(lens.y, 40);
-        compare(lens.width, 140);
-        compare(lens.height, 40);
+        compare(mini.vertical, data.vertical);
+        const items = Array.from(mini.children).filter(item => item.visible && item.width > 0 && item.height > 0);
+        const cells = items.filter(item => item.cellId !== undefined);
+        compare(cells.length, 2);
+        // The length of an item along the strip, as a part of the miniature.
+        const lengthOf = item => data.vertical ? item.height / mini.height : item.width / mini.width;
+        for (const cell of cells)
+            tryVerify(() => Math.abs(lengthOf(cell) - 1 / 2) < 0.05, 2000, "a column has half of the miniature: " + lengthOf(cell));
+        verify(!items.some(item => Math.abs(lengthOf(item) - 2 / 3) < 0.05), "nothing has the length of the lens");
+        // The strip can turn while the miniature shows it.
         map.lens = {
-            x: 0.5,
+            x: 0,
             y: 0,
-            w: 0.5,
-            h: 1,
-            vertical: false
+            w: data.vertical ? 2 / 3 : 1,
+            h: data.vertical ? 1 : 2 / 3,
+            vertical: !data.vertical
         };
-        tryCompare(mini, "vertical", false);
-        tryCompare(lens, "x", 70);
-        tryCompare(lens, "y", 0);
-        tryCompare(lens, "width", 70);
-        tryCompare(lens, "height", 80);
+        compare(mini.vertical, !data.vertical);
     }
     Component {
         id: cardComponent
