@@ -6,6 +6,8 @@
 #include <PhosphorShell/phosphorshell_export.h>
 
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QList>
 #include <QRect>
 #include <QRectF>
@@ -22,8 +24,7 @@ namespace PhosphorShell::PlacementMapParser {
  *
  * `rect` is 0..1 of the work area on both axes. `t` is the hue axis:
  * the cell's horizontal center in work-area space for snapping
- * and tiling, and the visible-cut fallback for scrolling until the daemon
- * exposes the strip extent.
+ * and tiling. For scrolling, it is `stripT`.
  */
 struct PHOSPHORSHELL_EXPORT Cell
 {
@@ -46,9 +47,7 @@ struct PHOSPHORSHELL_EXPORT Cell
     /// Scrolling only: the column's start as a fraction of the whole strip
     /// (`stripPosPx / stripExtentPx`), the structure axis: the first column
     /// is cyan and the last rose, whatever is visible. It
-    /// is the hue for a strip cell, kept apart from `t` so a reader can
-    /// tell a real strip position from the visible-cut fallback. 0 for
-    /// snapping and tiling cells.
+    /// is the hue for a strip cell. 0 for snapping and tiling cells.
     qreal stripT = 0.0;
     /// Scrolling only: the column's index in the strip, the argument to
     /// `Scrolling.focusColumnAt`. -1 for every other cell.
@@ -58,8 +57,7 @@ struct PHOSPHORSHELL_EXPORT Cell
     /// zone (snapping; empty for an empty zone). The argument to
     /// `WindowTracking.activateWindow` and the float / desktop verbs.
     QString windowId;
-    /// `WindowTracking.getWindowMetadata` for `windowId`, empty until it
-    /// has answered.
+    /// The app and the title of `windowId`, as `placement.windows()` gives them.
     QString appId;
     QString title;
     /// Resolved icon name or path for `windowId`, empty when unknown.
@@ -84,7 +82,7 @@ struct PHOSPHORSHELL_EXPORT Occupant
     bool urgent = false;
 };
 
-/// `WindowTracking.getWindowMetadata` plus optional shell-supplied overrides.
+/// What `placement.windows()` tells of a window, with the overrides of the shell.
 struct PHOSPHORSHELL_EXPORT WindowMeta
 {
     QString appId;
@@ -94,12 +92,12 @@ struct PHOSPHORSHELL_EXPORT WindowMeta
     QRectF frameGeometry = {};
 };
 
-/// One screen's row of `LayoutRegistry.getScreenStates`.
+/// One screen's row of `assignments.states()`.
 struct PHOSPHORSHELL_EXPORT ScreenState
 {
-    /// 0 snapping, 1 tiling, 2 scrolling, -1 when the screen is not listed.
+    /// 0 snapping, 1 tiling, 2 scrolling, -1 when the screen is not listed or the placement is off.
     int mode = -1;
-    /// The daemon's resolved desktop for this screen, 1-based; 0 unknown.
+    /// The desktop that the screen shows, 1-based; 0 unknown.
     int virtualDesktop = 0;
     QString activity;
     QString layoutId;
@@ -110,8 +108,7 @@ struct PHOSPHORSHELL_EXPORT ScreenState
     bool operator==(const ScreenState&) const = default;
 };
 
-/// A tile from a `Tiling.windowsTileRequested` batch, reduced to what the
-/// map needs so the parser stays free of the D-Bus wire types.
+/// One entry of `placement.tiles()`, with the screen of the call.
 struct PHOSPHORSHELL_EXPORT TileRect
 {
     QString windowId;
@@ -119,11 +116,10 @@ struct PHOSPHORSHELL_EXPORT TileRect
     QRect rect;
     bool floating = false;
     bool monocle = false;
+    bool focused = false;
 };
 
 /// The scrolling parse: the visible columns as cells plus the lens band.
-/// The three pixel fields come from `stripModelJson` only; the
-/// `visibleStripJson` fallback leaves them 0.
 struct PHOSPHORSHELL_EXPORT StripParse
 {
     QList<Cell> cells;
@@ -142,7 +138,7 @@ struct PHOSPHORSHELL_EXPORT StripParse
 PHOSPHORSHELL_EXPORT qreal hueFor(const QRectF& rect);
 
 /**
- * @brief Parse a `LayoutRegistry.getLayout` JSON document into cells.
+ * @brief Parse a layout of `layouts.get()` into cells.
  *
  * Relative zones (`relativeGeometry`) map straight through. Fixed-mode
  * zones (`geometryMode` 1 with `fixedGeometry` in px) are scaled by the
@@ -152,13 +148,13 @@ PHOSPHORSHELL_EXPORT qreal hueFor(const QRectF& rect);
  *
  * A layout with `fixedGeometryInDevicePixels` set counts its fixed zones in
  * the output's device pixels, and `deviceScale` is that output's logical
- * scale (the daemon's `Screen.getScreenInfo` `devicePixelRatio`, not the
- * QScreen ratio, which is the integer buffer scale on Wayland). Its fixed
+ * scale (from `screens.list()`, not the QScreen ratio, which is the integer
+ * buffer scale on Wayland). Its fixed
  * zones are divided by the scale before the work area normalizes them, and
  * dropped while the scale is unknown (0, the default). The scale is ignored
  * for every other layout.
  */
-PHOSPHORSHELL_EXPORT QList<Cell> parseSnappingLayout(const QString& layoutJson, const QSize& workAreaSize,
+PHOSPHORSHELL_EXPORT QList<Cell> parseSnappingLayout(const QJsonObject& layout, const QSize& workAreaSize,
                                                      qreal deviceScale = 0.0);
 
 /**
@@ -173,16 +169,7 @@ PHOSPHORSHELL_EXPORT QList<Cell> parseTileBatch(const QList<TileRect>& tiles, co
                                                 const QRect& workArea);
 
 /**
- * @brief Parse `Scrolling.visibleStripJson` into cells plus the lens.
- *
- * The payload only carries the visible cut (0..1 rects with `zoneNumber`),
- * so the lens is the whole band and the hue axis is the visible cut.
- * That is the fallback for a daemon without `stripModelJson`.
- */
-PHOSPHORSHELL_EXPORT StripParse parseVisibleStrip(const QString& stripJson);
-
-/**
- * @brief Parse `Scrolling.stripModelJson` into cells plus the lens.
+ * @brief Parse the member `model` of `strip.get()` into cells plus the lens.
  *
  * One cell per column, keyed by the column's first tile window id, with
  * `stack` the tile count and `focused` for `activeColumn`. The rect's
@@ -194,9 +181,7 @@ PHOSPHORSHELL_EXPORT StripParse parseVisibleStrip(const QString& stripJson);
  * start over the whole strip extent, the structure axis. The
  * lens is `{0, 1}` when the whole strip fits the viewport and the
  * viewport's fraction of the strip otherwise. `axis` 1 (vertical) puts
- * the strip axis on y. An empty object (`{}`, the daemon's answer for a
- * screen that is not scrolling) or a malformed document parses to
- * nothing.
+ * the strip axis on y. An empty object parses to nothing.
  *
  * `windows` has every window, with its strip axis not cut. The windows of
  * a stacked column share the cross axis in proportion to `crossPx`. Each
@@ -204,17 +189,14 @@ PHOSPHORSHELL_EXPORT StripParse parseVisibleStrip(const QString& stripJson);
  * windows has no cell. Its windows have an empty rect and are not
  * `offscreen`. A minimized window is never `focused`.
  */
-PHOSPHORSHELL_EXPORT StripParse parseStripModel(const QString& modelJson);
+PHOSPHORSHELL_EXPORT StripParse parseStripModel(const QJsonObject& model);
 
-/**
- * @brief Read a `Tiling.currentTilesJson` array into tile rects.
- *
- * Entries are `{windowId, x, y, width, height, screenId, monocle,
- * floating, zoneId}` in screen pixels, the same shape as a
- * `windowsTileRequested` batch. Entries without a window id are dropped;
- * nothing else is filtered here so the result can stand in for a batch.
- */
-PHOSPHORSHELL_EXPORT QList<TileRect> tileRectsFromJson(const QString& tilesJson);
+/// The mode of a name of the target `assignments`: 0 `snapping`, 1 `tiling`,
+/// 2 `scrolling`, and -1 for each other one, such as `off`.
+PHOSPHORSHELL_EXPORT int modeFromName(const QString& name);
+
+/// The entries of `placement.tiles(screenId)`. An entry without a window id is dropped.
+PHOSPHORSHELL_EXPORT QList<TileRect> tileRectsFromJson(const QJsonArray& entries, const QString& screenId);
 
 /// Check that `rect` has finite coordinates, positive size, and non-zero
 /// extent after floating-point rounding (`right() > left()` and
@@ -265,10 +247,6 @@ PHOSPHORSHELL_EXPORT DesktopGeometryParse parseDesktopWindows(const QStringList&
                                                               const QHash<QString, WindowMeta>& meta,
                                                               const QRect& workArea);
 
-/// `parseTileBatch(tileRectsFromJson(tilesJson), screenId, workArea)`.
-PHOSPHORSHELL_EXPORT QList<Cell> parseCurrentTiles(const QString& tilesJson, const QString& screenId,
-                                                   const QRect& workArea);
-
 /**
  * @brief Mark cells occupied from a window → zone-ids map.
  *
@@ -313,15 +291,9 @@ PHOSPHORSHELL_EXPORT QVariantList toVariantList(const QList<Cell>& cells);
 /// `{x, y, w, h, vertical}` for a lens band, or an empty map for a null rect.
 PHOSPHORSHELL_EXPORT QVariantMap lensToVariant(const QRectF& lens, bool vertical = false);
 
-/// Look up one screen's `mode` in a `getScreenStates` JSON array.
-/// Returns -1 when the screen is not listed or the document is malformed.
-PHOSPHORSHELL_EXPORT int modeForScreen(const QString& statesJson, const QString& screenId);
-
-/// One screen's full row of a `getScreenStates` JSON array: the mode plus
-/// the resolved layout / algorithm / template ids and the daemon's own
-/// (desktop, activity) for the screen. `mode` is -1 when the screen is
-/// not listed or the document is malformed.
-PHOSPHORSHELL_EXPORT ScreenState screenStateFor(const QString& statesJson, const QString& screenId);
+/// One screen's row of `assignments.states()`. `mode` is -1 when the screen is
+/// not listed or its placement is off.
+PHOSPHORSHELL_EXPORT ScreenState screenStateFor(const QJsonArray& states, const QString& screenId);
 
 /**
  * @brief Build the `WindowDrag.registerDropProxy` payload.

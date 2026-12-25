@@ -15,6 +15,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -339,14 +341,15 @@ private Q_SLOTS:
 
     void placementMapStripAndVariants()
     {
-        const PMP::StripParse warm = PMP::parseStripModel(m_stripJson);
+        const PMP::StripParse warm = PMP::parseStripModel(QJsonDocument::fromJson(m_stripJson.toUtf8()).object());
         QCOMPARE(warm.cells.size(), qsizetype{4});
 
         constexpr int kOps = 500;
         auto run = [&]() {
             qsizetype total = 0;
             for (int i = 0; i < kOps; ++i) {
-                const PMP::StripParse parsed = PMP::parseStripModel(m_stripJson);
+                const PMP::StripParse parsed =
+                    PMP::parseStripModel(QJsonDocument::fromJson(m_stripJson.toUtf8()).object());
                 total += PMP::toVariantList(parsed.cells).size();
             }
             return total;

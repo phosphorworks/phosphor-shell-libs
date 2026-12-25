@@ -24,6 +24,15 @@ class TestPlacementMapParser : public QObject
 {
     Q_OBJECT
 
+    static QJsonObject objectOf(const QString& json)
+    {
+        return QJsonDocument::fromJson(json.toUtf8()).object();
+    }
+    static QJsonArray arrayOf(const QString& json)
+    {
+        return QJsonDocument::fromJson(json.toUtf8()).array();
+    }
+
 private Q_SLOTS:
     void snappingLayoutParsesRelativeZones()
     {
@@ -32,7 +41,7 @@ private Q_SLOTS:
             {"id":"b","zoneNumber":2,"relativeGeometry":{"x":0.5,"y":0,"width":0.5,"height":0.5}},
             {"id":"c","zoneNumber":3,"relativeGeometry":{"x":0.5,"y":0.5,"width":0.5,"height":0.5}}
         ]})");
-        const auto cells = parseSnappingLayout(json, QSize(1920, 1052));
+        const auto cells = parseSnappingLayout(objectOf(json), QSize(1920, 1052));
         QCOMPARE(cells.size(), 3);
         QCOMPARE(cells[0].id, QStringLiteral("a"));
         QCOMPARE(cells[0].zoneNumber, 1);
@@ -50,11 +59,11 @@ private Q_SLOTS:
             {"id":"f","zoneNumber":1,"geometryMode":1,"fixedGeometry":{"x":0,"y":0,"width":960,"height":526},
              "relativeGeometry":{"x":0,"y":0,"width":0.1,"height":0.1}}
         ]})");
-        const auto scaled = parseSnappingLayout(json, QSize(1920, 1052));
+        const auto scaled = parseSnappingLayout(objectOf(json), QSize(1920, 1052));
         QCOMPARE(scaled.size(), 1);
         QCOMPARE(scaled[0].rect, QRectF(0, 0, 0.5, 0.5));
         // No work area, no scale: the fixed zone cannot be placed.
-        QCOMPARE(parseSnappingLayout(json, QSize()).size(), 0);
+        QCOMPARE(parseSnappingLayout(objectOf(json), QSize()).size(), 0);
     }
 
     // A layout counting its fixed zones in device pixels (#1160) is divided by
@@ -68,33 +77,35 @@ private Q_SLOTS:
             {"id":"d","zoneNumber":1,"geometryMode":1,"fixedGeometry":{"x":0,"y":0,"width":1200,"height":1315},
              "relativeGeometry":{"x":0,"y":0,"width":0.1,"height":0.1}}
         ]})");
-        const auto scaled = parseSnappingLayout(device, QSize(1920, 1052), 1.25);
+        const auto scaled = parseSnappingLayout(objectOf(device), QSize(1920, 1052), 1.25);
         QCOMPARE(scaled.size(), 1);
         QCOMPARE(scaled[0].rect, QRectF(0, 0, 0.5, 1.0));
-        QCOMPARE(parseSnappingLayout(device, QSize(1920, 1052)).size(), 0);
+        QCOMPARE(parseSnappingLayout(objectOf(device), QSize(1920, 1052)).size(), 0);
 
         const QString logical = QStringLiteral(R"({"zones":[
             {"id":"l","zoneNumber":1,"geometryMode":1,"fixedGeometry":{"x":0,"y":0,"width":960,"height":526},
              "relativeGeometry":{"x":0,"y":0,"width":0.1,"height":0.1}}
         ]})");
-        const auto plain = parseSnappingLayout(logical, QSize(1920, 1052), 1.25);
+        const auto plain = parseSnappingLayout(objectOf(logical), QSize(1920, 1052), 1.25);
         QCOMPARE(plain.size(), 1);
         QCOMPARE(plain[0].rect, QRectF(0, 0, 0.5, 0.5));
     }
 
     void snappingLayoutRejectsGarbage()
     {
-        QCOMPARE(parseSnappingLayout(QStringLiteral("not json"), QSize(10, 10)).size(), 0);
-        QCOMPARE(parseSnappingLayout(
-                     QStringLiteral(R"({"zones":[{"id":"","relativeGeometry":{"x":0,"y":0,"width":1,"height":1}}]})"),
-                     QSize(10, 10))
-                     .size(),
-                 0);
-        QCOMPARE(parseSnappingLayout(
-                     QStringLiteral(R"({"zones":[{"id":"z","relativeGeometry":{"x":0,"y":0,"width":0,"height":1}}]})"),
-                     QSize(10, 10))
-                     .size(),
-                 0);
+        QCOMPARE(parseSnappingLayout(objectOf(QStringLiteral("not json")), QSize(10, 10)).size(), 0);
+        QCOMPARE(
+            parseSnappingLayout(objectOf(QStringLiteral(
+                                    R"({"zones":[{"id":"","relativeGeometry":{"x":0,"y":0,"width":1,"height":1}}]})")),
+                                QSize(10, 10))
+                .size(),
+            0);
+        QCOMPARE(
+            parseSnappingLayout(objectOf(QStringLiteral(
+                                    R"({"zones":[{"id":"z","relativeGeometry":{"x":0,"y":0,"width":0,"height":1}}]})")),
+                                QSize(10, 10))
+                .size(),
+            0);
     }
 
     void tileBatchNormalisesAgainstTheWorkAreaAndFiltersScreens()
@@ -126,21 +137,9 @@ private Q_SLOTS:
         QCOMPARE(cells[0].stack, 3);
     }
 
-    void visibleStripParsesColumnsAndFallsBackToAFullLens()
+    void aLensWithNoRectIsEmpty()
     {
-        const QString json = QStringLiteral(R"([
-            {"x":0,"y":0,"width":0.4,"height":1,"zoneNumber":1},
-            {"x":0.4,"y":0,"width":0.6,"height":1,"zoneNumber":2,"tabCount":3}
-        ])");
-        const StripParse parse = parseVisibleStrip(json);
-        QCOMPARE(parse.cells.size(), 2);
-        QCOMPARE(parse.cells[0].id, QStringLiteral("strip:1"));
-        QCOMPARE(parse.cells[1].stack, 3);
-        QVERIFY(parse.cells[1].occupied);
-        // The lens is the whole visible cut.
-        QCOMPARE(parse.lens, QRectF(0, 0, 1, 1));
-        QCOMPARE(parse.overflowLeft, 0);
-        QCOMPARE(lensToVariant(parse.lens).value(QStringLiteral("w")).toDouble(), 1.0);
+        QCOMPARE(lensToVariant(QRectF(0, 0, 1, 1)).value(QStringLiteral("w")).toDouble(), 1.0);
         QVERIFY(lensToVariant(QRectF()).isEmpty());
     }
 
@@ -167,7 +166,7 @@ private Q_SLOTS:
 
     void navigationRetainsEveryColumnAndInactiveTab()
     {
-        const auto strip = parseStripModel(tenColumnStrip(300, 4));
+        const auto strip = parseStripModel(objectOf(tenColumnStrip(300, 4)));
         QCOMPARE(strip.cells.size(), 3);
         QCOMPARE(strip.windows.size(), 10);
         QVERIFY(strip.windows[0].offscreen);
@@ -185,7 +184,7 @@ private Q_SLOTS:
         column[QLatin1String("activeTile")] = 1;
         columns[4] = column;
         model[QLatin1String("columns")] = columns;
-        const auto tabs = parseStripModel(QString::fromUtf8(QJsonDocument(model).toJson()));
+        const auto tabs = parseStripModel(objectOf(QString::fromUtf8(QJsonDocument(model).toJson())));
         QCOMPARE(tabs.windows.size(), 11);
         // The active tab is minimized, so the other one has the focus.
         QVERIFY(tabs.windows[4].focused);
@@ -196,7 +195,7 @@ private Q_SLOTS:
 
     void stripModelGivesLensOverflowAndStructureAxis()
     {
-        const StripParse parse = parseStripModel(tenColumnStrip(300, 4));
+        const StripParse parse = parseStripModel(objectOf(tenColumnStrip(300, 4)));
         QCOMPARE(parse.viewOffsetPx, 300);
         QCOMPARE(parse.viewportPx, 300);
         QCOMPARE(parse.stripExtentPx, 1000);
@@ -228,7 +227,7 @@ private Q_SLOTS:
     {
         // Panned to 250: column 2 (200..300) straddles the left edge and is
         // cut to the lens; column 5 (500..600) straddles the right edge.
-        const StripParse straddle = parseStripModel(tenColumnStrip(250, 0));
+        const StripParse straddle = parseStripModel(objectOf(tenColumnStrip(250, 0)));
         QCOMPARE(straddle.overflowLeft, 2);
         QCOMPARE(straddle.overflowRight, 4);
         QCOMPARE(straddle.cells.size(), 4);
@@ -249,7 +248,7 @@ private Q_SLOTS:
             R"("tiles":[{"windowId":"c","crossPx":1,"minimized":false}]},)"
             R"({"index":2,"stripPosPx":400,"extentPx":0,"display":0,"activeTile":0,"maximized":false,)"
             R"("tiles":[{"windowId":"gone","crossPx":0,"minimized":true}]}]})");
-        const StripParse whole = parseStripModel(fits);
+        const StripParse whole = parseStripModel(objectOf(fits));
         QCOMPARE(whole.lens, QRectF(0, 0, 1, 1));
         QCOMPARE(whole.overflowLeft, 0);
         QCOMPARE(whole.overflowRight, 0);
@@ -273,10 +272,10 @@ private Q_SLOTS:
     // of the strip or the active one.
     void minimizedStripWindowsStayInTheList()
     {
-        const StripParse alone = parseStripModel(
+        const StripParse alone = parseStripModel(objectOf(
             QStringLiteral(R"({"axis":0,"viewOffsetPx":0,"viewportPx":1000,"stripExtentPx":0,"activeColumn":0,)"
                            R"("columns":[{"index":0,"stripPosPx":0,"extentPx":0,"display":0,"activeTile":0,)"
-                           R"("tiles":[{"windowId":"m","crossPx":0,"minimized":true}]}]})"));
+                           R"("tiles":[{"windowId":"m","crossPx":0,"minimized":true}]}]})")));
         QCOMPARE(alone.windows.size(), 1);
         QCOMPARE(alone.windows[0].windowId, QStringLiteral("m"));
         QVERIFY(alone.windows[0].minimized);
@@ -291,10 +290,10 @@ private Q_SLOTS:
 
         // The active tile is minimized, and the other window of its column has
         // the focus.
-        const StripParse pair = parseStripModel(QStringLiteral(
+        const StripParse pair = parseStripModel(objectOf(QStringLiteral(
             R"({"axis":0,"viewOffsetPx":0,"viewportPx":1000,"stripExtentPx":500,"activeColumn":0,)"
             R"("columns":[{"index":0,"stripPosPx":0,"extentPx":500,"display":0,"activeTile":0,)"
-            R"("tiles":[{"windowId":"m","crossPx":0,"minimized":true},{"windowId":"a","crossPx":9,"minimized":false}]}]})"));
+            R"("tiles":[{"windowId":"m","crossPx":0,"minimized":true},{"windowId":"a","crossPx":9,"minimized":false}]}]})")));
         QCOMPARE(pair.windows.size(), 2);
         QVERIFY(!pair.windows[0].focused);
         QVERIFY(pair.windows[1].focused);
@@ -312,13 +311,14 @@ private Q_SLOTS:
     {
         QFETCH(int, axis);
         const auto strip = [axis](const QString& display, int activeTile, const QString& tiles) {
-            return parseStripModel(QStringLiteral(R"({"axis":%1,"viewOffsetPx":0,"viewportPx":100,"stripExtentPx":100,)"
-                                                  R"("activeColumn":0,"columns":[{"index":0,"stripPosPx":50,)"
-                                                  R"("extentPx":50,"display":%2,"activeTile":%3,"tiles":[%4]}]})")
-                                       .arg(axis)
-                                       .arg(display)
-                                       .arg(activeTile)
-                                       .arg(tiles));
+            return parseStripModel(
+                objectOf(QStringLiteral(R"({"axis":%1,"viewOffsetPx":0,"viewportPx":100,"stripExtentPx":100,)"
+                                        R"("activeColumn":0,"columns":[{"index":0,"stripPosPx":50,)"
+                                        R"("extentPx":50,"display":%2,"activeTile":%3,"tiles":[%4]}]})")
+                             .arg(axis)
+                             .arg(display)
+                             .arg(activeTile)
+                             .arg(tiles)));
         };
         const auto rect = [axis](qreal start, qreal share) {
             return axis == 1 ? QRectF(start, 0.5, share, 0.5) : QRectF(0.5, start, 0.5, share);
@@ -368,7 +368,7 @@ private Q_SLOTS:
             R"({"axis":1,"viewOffsetPx":0,"viewportPx":100,"stripExtentPx":200,"activeColumn":0,"columns":[)"
             R"({"index":0,"stripPosPx":0,"extentPx":50,"display":0,"activeTile":0,"maximized":false,)"
             R"("tiles":[{"windowId":"v","crossPx":1,"minimized":false}]}]})");
-        const StripParse parse = parseStripModel(vertical);
+        const StripParse parse = parseStripModel(objectOf(vertical));
         QCOMPARE(parse.cells.size(), 1);
         QCOMPARE(parse.cells[0].rect, QRectF(0, 0, 1, 0.5));
         QVERIFY(parse.vertical);
@@ -379,36 +379,40 @@ private Q_SLOTS:
         QVERIFY(lens.value(QStringLiteral("vertical")).toBool());
         auto panned = QJsonDocument::fromJson(tenColumnStrip(300, 4).toUtf8()).object();
         panned[QStringLiteral("axis")] = 1;
-        const auto scroll = parseStripModel(QString::fromUtf8(QJsonDocument(panned).toJson()));
+        const auto scroll = parseStripModel(objectOf(QString::fromUtf8(QJsonDocument(panned).toJson())));
         QCOMPARE(scroll.lens, QRectF(0, 0.3, 1, 0.3));
         QCOMPARE(scroll.overflowLeft, 3);
         QCOMPARE(scroll.overflowRight, 4);
         // The daemon's answer for a screen that is not scrolling.
-        QVERIFY(parseStripModel(QStringLiteral("{}")).cells.isEmpty());
-        QVERIFY(parseStripModel(QStringLiteral("{}")).lens.isNull());
-        QVERIFY(parseStripModel(QStringLiteral("junk")).cells.isEmpty());
+        QVERIFY(parseStripModel(objectOf(QStringLiteral("{}"))).cells.isEmpty());
+        QVERIFY(parseStripModel(objectOf(QStringLiteral("{}"))).lens.isNull());
+        QVERIFY(parseStripModel(objectOf(QStringLiteral("junk"))).cells.isEmpty());
         // No viewport: nothing to place against.
-        QVERIFY(parseStripModel(QStringLiteral(R"({"viewportPx":0,"stripExtentPx":10,"columns":[]})")).cells.isEmpty());
+        QVERIFY(parseStripModel(objectOf(QStringLiteral(R"({"viewportPx":0,"stripExtentPx":10,"columns":[]})")))
+                    .cells.isEmpty());
     }
 
-    void currentTilesJsonParsesLikeABatch()
+    void theTilesOfAScreenParseLikeABatch()
     {
-        const QString json = QStringLiteral(R"([
-            {"windowId":"w1","x":0,"y":28,"width":500,"height":500,"screenId":"S","monocle":false,"floating":false,"zoneId":""},
-            {"windowId":"w2","x":500,"y":28,"width":500,"height":250,"screenId":"S","monocle":false,"floating":false,"zoneId":""},
-            {"windowId":"f","x":0,"y":0,"width":10,"height":10,"screenId":"S","monocle":false,"floating":true,"zoneId":""},
-            {"windowId":"","x":0,"y":0,"width":10,"height":10,"screenId":"S","monocle":false,"floating":false,"zoneId":""}
-        ])");
-        const auto tiles = tileRectsFromJson(json);
+        const QJsonArray json = arrayOf(QStringLiteral(R"([
+            {"windowId":"w1","geometry":{"x":0,"y":28,"width":500,"height":500},"monocle":false,"floating":false},
+            {"windowId":"w2","geometry":{"x":500,"y":28,"width":500,"height":250},"monocle":true,"focused":true},
+            {"windowId":"f","geometry":{"x":0,"y":0,"width":10,"height":10},"monocle":false,"floating":true},
+            {"windowId":"","geometry":{"x":0,"y":0,"width":10,"height":10},"monocle":false,"floating":false}
+        ])"));
+        const auto tiles = tileRectsFromJson(json, QStringLiteral("S"));
         QCOMPARE(tiles.size(), 3);
         QCOMPARE(tiles[0].rect, QRect(0, 28, 500, 500));
+        QCOMPARE(tiles[0].screenId, QStringLiteral("S"));
+        QVERIFY(!tiles[0].focused);
+        QVERIFY(tiles[1].focused);
+        QVERIFY(tiles[1].monocle);
         QVERIFY(tiles[2].floating);
-        const auto cells = parseCurrentTiles(json, QStringLiteral("S"), QRect(0, 28, 1000, 500));
+        const auto cells = parseTileBatch(tiles, QStringLiteral("S"), QRect(0, 28, 1000, 500));
         QCOMPARE(cells.size(), 2);
         QCOMPARE(cells[0].rect, QRectF(0, 0, 0.5, 1));
         QCOMPARE(cells[1].rect, QRectF(0.5, 0, 0.5, 0.5));
-        QVERIFY(tileRectsFromJson(QStringLiteral("[]")).isEmpty());
-        QVERIFY(tileRectsFromJson(QStringLiteral("nope")).isEmpty());
+        QVERIFY(tileRectsFromJson({}, QStringLiteral("S")).isEmpty());
     }
 
     void occupancyMarksZonesAndFocus()
@@ -533,9 +537,10 @@ private Q_SLOTS:
 
     void screenStateCarriesTheResolvedIds()
     {
-        const QString json = QStringLiteral(
-            R"([{"screenId":"A","virtualDesktop":3,"activity":"act","mode":1,"layoutId":"","algorithmId":"bsp",)"
-            R"("scrollingTemplateId":"{t}"},{"screenId":"B","mode":0,"layoutId":"{l}"}])");
+        const QJsonArray json = arrayOf(QStringLiteral(
+            R"([{"screen":"A","desktop":3,"activity":"act","mode":"tiling","layoutId":"","algorithmId":"bsp",)"
+            R"("scrollingTemplateId":"{t}"},{"screen":"B","mode":"snapping","layoutId":"{l}"},)"
+            R"({"screen":"D","mode":"off"},{"screen":"E","mode":"scrolling"},{"screen":"F","mode":"other"}])"));
         const ScreenState a = screenStateFor(json, QStringLiteral("A"));
         QCOMPARE(a.mode, 1);
         QCOMPARE(a.virtualDesktop, 3);
@@ -543,22 +548,25 @@ private Q_SLOTS:
         QCOMPARE(a.algorithmId, QStringLiteral("bsp"));
         QCOMPARE(a.scrollingTemplateId, QStringLiteral("{t}"));
         const ScreenState b = screenStateFor(json, QStringLiteral("B"));
+        QCOMPARE(b.mode, 0);
         QCOMPARE(b.layoutId, QStringLiteral("{l}"));
         QCOMPARE(b.virtualDesktop, 0);
         QCOMPARE(screenStateFor(json, QStringLiteral("C")).mode, -1);
-        QCOMPARE(screenStateFor(QStringLiteral("junk"), QStringLiteral("A")).mode, -1);
+        QCOMPARE(screenStateFor(json, QStringLiteral("D")).mode, -1);
+        QCOMPARE(screenStateFor(json, QStringLiteral("E")).mode, 2);
+        QCOMPARE(screenStateFor(json, QStringLiteral("F")).mode, -1);
+        QCOMPARE(screenStateFor({}, QStringLiteral("A")).mode, -1);
+        QCOMPARE(screenStateFor(json, QString()).mode, -1);
     }
 
     void screenStateUsesTheReportedLayoutCapability()
     {
-        const QString json = QStringLiteral(R"([{"screenId":"A","mode":1,"layoutsAvailable":true},)"
-                                            R"({"screenId":"B","mode":0,"layoutsAvailable":false},)"
-                                            R"({"screenId":"C","mode":2},)"
-                                            R"({"screenId":"D","mode":0,"layoutsAvailable":"true"}])");
+        const QJsonArray json = arrayOf(QStringLiteral(R"([{"screen":"A","mode":"tiling","layoutsAvailable":true},)"
+                                                       R"({"screen":"B","mode":"snapping","layoutsAvailable":false},)"
+                                                       R"({"screen":"C","mode":"scrolling"}])"));
         QVERIFY(screenStateFor(json, QStringLiteral("A")).layoutsAvailable);
         QVERIFY(!screenStateFor(json, QStringLiteral("B")).layoutsAvailable);
         QVERIFY(!screenStateFor(json, QStringLiteral("C")).layoutsAvailable);
-        QVERIFY(!screenStateFor(json, QStringLiteral("D")).layoutsAvailable);
         QVERIFY(!screenStateFor(json, QStringLiteral("missing")).layoutsAvailable);
     }
 
@@ -643,16 +651,6 @@ private Q_SLOTS:
         QVERIFY(s->focusedCellId().isEmpty());
         QVERIFY(s->workArea().isNull());
         QCOMPARE(s->stripExtentPx(), 0);
-    }
-
-    void modeForScreenReadsTheStatesArray()
-    {
-        const QString json = QStringLiteral(R"([{"screenId":"A","mode":2},{"screenId":"B","mode":0}])");
-        QCOMPARE(modeForScreen(json, QStringLiteral("A")), 2);
-        QCOMPARE(modeForScreen(json, QStringLiteral("B")), 0);
-        QCOMPARE(modeForScreen(json, QStringLiteral("C")), -1);
-        QCOMPARE(modeForScreen(QStringLiteral("[{\"screenId\":\"A\",\"mode\":9}]"), QStringLiteral("A")), -1);
-        QCOMPARE(modeForScreen(QStringLiteral("junk"), QStringLiteral("A")), -1);
     }
 
     // The ownership trap: a Q_INVOKABLE returning a parentless QObject is

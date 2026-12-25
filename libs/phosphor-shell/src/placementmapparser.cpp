@@ -20,17 +20,17 @@ namespace PhosphorShell::PlacementMapParser {
 
 namespace {
 
-// getScreenStates keys. The daemon writes these inline in
-// LayoutAdaptor::getScreenStates (src/dbus/layoutadaptor/assignment.cpp)
-// and the XML docstring is the contract; there is no shared header for
-// them, so they are pinned here beside the only reader in this library.
-constexpr QLatin1String ScreenStatesScreenId("screenId");
-constexpr QLatin1String ScreenStatesMode("mode");
-constexpr QLatin1String ScreenStatesDesktop("virtualDesktop");
-constexpr QLatin1String ScreenStatesActivity("activity");
-constexpr QLatin1String ScreenStatesLayoutId("layoutId");
-constexpr QLatin1String ScreenStatesAlgorithmId("algorithmId");
-constexpr QLatin1String ScreenStatesTemplateId("scrollingTemplateId");
+// The keys of assignments.states().
+namespace ScreenStateKey {
+constexpr QLatin1String Screen("screen");
+constexpr QLatin1String Mode("mode");
+constexpr QLatin1String Desktop("desktop");
+constexpr QLatin1String Activity("activity");
+constexpr QLatin1String LayoutId("layoutId");
+constexpr QLatin1String AlgorithmId("algorithmId");
+constexpr QLatin1String TemplateId("scrollingTemplateId");
+constexpr QLatin1String LayoutsAvailable("layoutsAvailable");
+} // namespace ScreenStateKey
 
 // WindowDrag.registerDropProxy payload keys (the phase-3 daemon contract):
 // the miniature's rect and one entry per zone cell, both in screen-local
@@ -41,23 +41,19 @@ namespace DropProxyKey = PhosphorProtocol::Service::DropProxyKey;
 // Zone::fromJson's ZoneGeometryMode: 0 relative, 1 fixed.
 constexpr int GeometryModeFixed = 1;
 
-// Scrolling.stripModelJson keys: a straight serialization of the scroll
+// The keys of the member `model` of strip.get(): a straight serialization of the scroll
 // engine's strip. The protocol's own definition, which the daemon's
 // serializer writes through as well.
 namespace StripModelKey = PhosphorProtocol::Service::StripModelKey;
 
-// Tiling.currentTilesJson keys: one entry per tile in screen pixels, the
-// wire shape of a windowsTileRequested batch.
-namespace CurrentTilesKey {
+// The keys of placement.tiles().
+namespace TileKey {
 constexpr QLatin1String WindowId("windowId");
-constexpr QLatin1String ScreenId("screenId");
-constexpr QLatin1String X("x");
-constexpr QLatin1String Y("y");
-constexpr QLatin1String Width("width");
-constexpr QLatin1String Height("height");
+constexpr QLatin1String Geometry("geometry");
 constexpr QLatin1String Monocle("monocle");
 constexpr QLatin1String Floating("floating");
-} // namespace CurrentTilesKey
+constexpr QLatin1String Focused("focused");
+} // namespace TileKey
 
 QRectF readRect(const QJsonObject& obj)
 {
@@ -98,21 +94,16 @@ qreal hueFor(const QRectF& rect)
     return std::clamp(rect.center().x(), 0.0, 1.0);
 }
 
-QList<Cell> parseSnappingLayout(const QString& layoutJson, const QSize& workAreaSize, qreal deviceScale)
+QList<Cell> parseSnappingLayout(const QJsonObject& layout, const QSize& workAreaSize, qreal deviceScale)
 {
     using namespace PhosphorLayout::ZoneJsonKeys;
     QList<Cell> cells;
-    const QJsonDocument doc = QJsonDocument::fromJson(layoutJson.toUtf8());
-    if (!doc.isObject()) {
-        return cells;
-    }
     // A layout can count its fixed zones in the output's DEVICE pixels, which
     // the daemon divides by the output's scale before laying them out. The
     // work area is logical, so the same division has to happen here, or the
     // zones are drawn and hit-tested the scale's factor too large.
-    const QJsonObject root = doc.object();
-    const bool devicePixels = root[FixedGeometryInDevicePixels].toBool(false);
-    const QJsonArray zones = root[Zones].toArray();
+    const bool devicePixels = layout[FixedGeometryInDevicePixels].toBool(false);
+    const QJsonArray zones = layout[Zones].toArray();
     cells.reserve(zones.size());
     for (const QJsonValue& value : zones) {
         const QJsonObject zone = value.toObject();
@@ -184,50 +175,6 @@ QList<Cell> parseTileBatch(const QList<TileRect>& tiles, const QString& screenId
     return cells;
 }
 
-StripParse parseVisibleStrip(const QString& stripJson)
-{
-    using namespace PhosphorLayout::ZoneJsonKeys;
-    StripParse parse;
-    const QJsonDocument doc = QJsonDocument::fromJson(stripJson.toUtf8());
-    if (!doc.isArray()) {
-        return parse;
-    }
-    const QJsonArray tiles = doc.array();
-    parse.cells.reserve(tiles.size());
-    int index = -1;
-    for (const QJsonValue& value : tiles) {
-        ++index;
-        const QJsonObject tile = value.toObject();
-        const QRectF rect = clampUnit(readRect(tile));
-        if (!usable(rect)) {
-            continue;
-        }
-        // visibleStripJson carries no window id; the zone number is the only
-        // stable handle the payload offers, so it keys the cell. It defaults
-        // to 0 when absent, though, and two such tiles would both key
-        // "strip:0" — cellById returns the first, so a click on the second
-        // acts on the first, and the change gate sees a list that looks
-        // legitimate. Fall back to the position in the payload, which is
-        // unique by construction.
-        const int zoneNumber = tile[ZoneNumber].toInt(0);
-        const QString cellId =
-            zoneNumber > 0 ? QStringLiteral("strip:%1").arg(zoneNumber) : QStringLiteral("strip:@%1").arg(index);
-        Cell cell = makeCell(cellId, rect);
-        cell.occupied = true;
-        cell.stack = std::max(1, tile[PhosphorProtocol::Service::StripPreviewKey::TabCount].toInt(0));
-        parse.cells.append(cell);
-    }
-    if (!parse.cells.isEmpty()) {
-        // Older daemon without stripModelJson: no strip extent or view
-        // offset, so the lens is the whole visible cut and the hue axis is
-        // sampled inside it (the visible-cut fallback). Overflow counts
-        // stay 0 for
-        // the same reason.
-        parse.lens = QRectF(0.0, 0.0, 1.0, 1.0);
-    }
-    return parse;
-}
-
 namespace {
 /// The size of a tile across the strip, which a minimized tile does not have.
 /// 1 for a tile of a sender that gives no size, so that such tiles are equal.
@@ -238,15 +185,10 @@ qreal tileCross(const QJsonObject& tile)
 }
 } // namespace
 
-StripParse parseStripModel(const QString& modelJson)
+StripParse parseStripModel(const QJsonObject& model)
 {
     using namespace StripModelKey;
     StripParse parse;
-    const QJsonDocument doc = QJsonDocument::fromJson(modelJson.toUtf8());
-    if (!doc.isObject()) {
-        return parse;
-    }
-    const QJsonObject model = doc.object();
     const int extent = model[StripExtentPx].toInt(0);
     const int viewport = model[ViewportPx].toInt(0);
     const int viewOffset = model[ViewOffsetPx].toInt(0);
@@ -375,15 +317,17 @@ StripParse parseStripModel(const QString& modelJson)
     return parse;
 }
 
-QList<TileRect> tileRectsFromJson(const QString& tilesJson)
+int modeFromName(const QString& name)
 {
-    using namespace CurrentTilesKey;
+    // The modes of the target `assignments`, in the order of PlacementMapScreen::Mode. `off` is none of them.
+    static const QStringList names{QStringLiteral("snapping"), QStringLiteral("tiling"), QStringLiteral("scrolling")};
+    return static_cast<int>(names.indexOf(name));
+}
+
+QList<TileRect> tileRectsFromJson(const QJsonArray& entries, const QString& screenId)
+{
+    using namespace TileKey;
     QList<TileRect> tiles;
-    const QJsonDocument doc = QJsonDocument::fromJson(tilesJson.toUtf8());
-    if (!doc.isArray()) {
-        return tiles;
-    }
-    const QJsonArray entries = doc.array();
     tiles.reserve(entries.size());
     for (const QJsonValue& value : entries) {
         const QJsonObject entry = value.toObject();
@@ -392,10 +336,11 @@ QList<TileRect> tileRectsFromJson(const QString& tilesJson)
         if (tile.windowId.isEmpty()) {
             continue;
         }
-        tile.screenId = entry[ScreenId].toString();
-        tile.rect = QRect(entry[X].toInt(0), entry[Y].toInt(0), entry[Width].toInt(0), entry[Height].toInt(0));
+        tile.screenId = screenId;
+        tile.rect = readRect(entry[Geometry].toObject()).toRect();
         tile.floating = entry[Floating].toBool(false);
         tile.monocle = entry[Monocle].toBool(false);
+        tile.focused = entry[Focused].toBool(false);
         tiles.append(tile);
     }
     return tiles;
@@ -492,11 +437,6 @@ DesktopGeometryParse parseDesktopWindows(const QStringList& windowIds, const QHa
     }
     parse.usedFrameGeometry = true;
     return parse;
-}
-
-QList<Cell> parseCurrentTiles(const QString& tilesJson, const QString& screenId, const QRect& workArea)
-{
-    return parseTileBatch(tileRectsFromJson(tilesJson), screenId, workArea);
 }
 
 void applyOccupancy(QList<Cell>& cells, const QHash<QString, QStringList>& occupancy, const QString& focusedWindowId)
@@ -669,32 +609,25 @@ QVariantMap lensToVariant(const QRectF& lens, bool vertical)
     return map;
 }
 
-int modeForScreen(const QString& statesJson, const QString& screenId)
+ScreenState screenStateFor(const QJsonArray& states, const QString& screenId)
 {
-    return screenStateFor(statesJson, screenId).mode;
-}
-
-ScreenState screenStateFor(const QString& statesJson, const QString& screenId)
-{
+    using namespace ScreenStateKey;
     ScreenState out;
-    const QJsonDocument doc = QJsonDocument::fromJson(statesJson.toUtf8());
-    if (!doc.isArray() || screenId.isEmpty()) {
+    if (screenId.isEmpty()) {
         return out;
     }
-    const QJsonArray states = doc.array();
     for (const QJsonValue& value : states) {
         const QJsonObject state = value.toObject();
-        if (state[ScreenStatesScreenId].toString() != screenId) {
+        if (state[Screen].toString() != screenId) {
             continue;
         }
-        const int mode = state[ScreenStatesMode].toInt(-1);
-        out.mode = (mode >= 0 && mode <= 2) ? mode : -1;
-        out.virtualDesktop = std::max(0, state[ScreenStatesDesktop].toInt(0));
-        out.activity = state[ScreenStatesActivity].toString();
-        out.layoutId = state[ScreenStatesLayoutId].toString();
-        out.algorithmId = state[ScreenStatesAlgorithmId].toString();
-        out.scrollingTemplateId = state[ScreenStatesTemplateId].toString();
-        out.layoutsAvailable = state[QLatin1String("layoutsAvailable")].toBool(false);
+        out.mode = modeFromName(state[Mode].toString());
+        out.virtualDesktop = std::max(0, state[Desktop].toInt(0));
+        out.activity = state[Activity].toString();
+        out.layoutId = state[LayoutId].toString();
+        out.algorithmId = state[AlgorithmId].toString();
+        out.scrollingTemplateId = state[TemplateId].toString();
+        out.layoutsAvailable = state[LayoutsAvailable].toBool(false);
         return out;
     }
     return out;
