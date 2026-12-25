@@ -17,7 +17,7 @@ media pop-out.
 | --- | --- |
 | `MprisStore` | QObject-free player state store backed by a generational slot map (`MprisPlayerHandle`) and dense hot/cold arrays. Runs property sanitization, metadata updates, coalesced position ticks, and artwork retries using caller-provided `std::pmr` scratch buffers. |
 | `MprisPlayer` | Thin QObject facade for one player. Reads identity, track metadata, playback state, position, volume, loop, shuffle, and capabilities from `MprisStore`. Sends transport controls over D-Bus. |
-| `MprisHost` | Watches the session bus with global `NameOwnerChanged`, `PropertiesChanged`, and `Seeked` subscriptions. Owns `MprisStore`, runs coalesced timers, materializes `MprisPlayer` facades lazily, and exposes `store()`. |
+| `MprisHost` | Watches the session bus with global `NameOwnerChanged`, `PropertiesChanged`, and `Seeked` subscriptions. Owns `MprisStore`, runs coalesced timers, materializes `MprisPlayer` facades lazily, and exposes `store()`. `currentPlayer` is the player that the shell shows and that a command without a name means. Use one host for each program, so that all surfaces show the same player. |
 | `MprisPlayerModel` | `QAbstractListModel` reading directly from `MprisStore` through `MprisPlayerHandle` entries. Roles `player`, `identity`, `playbackState`, `trackTitle`, `trackArtist`, `artUrl`. |
 
 ## Use
@@ -42,6 +42,8 @@ import Phosphor.Service.Mpris 1.0
 
 MprisHost { id: mpris }
 MprisPlayerModel { id: players; host: mpris }
+
+Label { text: mpris.currentPlayer?.trackTitle ?? "" }
 
 Repeater {
     model: players

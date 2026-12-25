@@ -68,9 +68,27 @@ TestCase {
         return createTemporaryObject(playerComponent, testCase, values ?? {});
     }
 
+    // The host selects the current player. test_current_player has its rule.
+    Component {
+        id: hostComponent
+
+        QtObject {
+            property var list: []
+            readonly property int playerCount: list.length
+            property QtObject currentPlayer: null
+
+            function playerAt(index: int): var {
+                return list[index];
+            }
+        }
+    }
+
     function panel(players: var): var {
         const item = createTemporaryObject(panelComponent, testCase, {
-            "players": players
+            "mpris": createTemporaryObject(hostComponent, testCase, {
+                "list": players,
+                "currentPlayer": players.find(item => item.isPlaying) ?? players[0] ?? null
+            })
         });
         verify(item);
         waitForRendering(item);
@@ -268,7 +286,7 @@ TestCase {
             },
             {
                 "tag": "another player shows",
-                "act": (item, one, two) => item.selectedPlayer = two,
+                "act": (item, one, two) => item.mpris.currentPlayer = two,
                 "expected": 10
             }
         ];
@@ -280,7 +298,7 @@ TestCase {
             "position": 10
         });
         const item = panel([one, two]);
-        item.selectedPlayer = one;
+        item.mpris.currentPlayer = one;
         const slider = findChild(item, "mediaPosition");
         mousePress(slider, slider.width / 2, slider.height / 2);
         mouseMove(slider, slider.width * 0.75, slider.height / 2);
@@ -324,27 +342,13 @@ TestCase {
         mouseClick(findChild(item, "mediaNext"));
         compare(one.calls, ["next"]);
         compare(two.calls, []);
-        // The panel falls back when the selected player goes away.
-        item.players = [two];
+        compare(item.mpris.currentPlayer, one);
+        // The selected player goes away.
+        item.mpris.currentPlayer = two;
+        item.mpris.list = [two];
+        compare(selector.value, 0);
         compare(findChild(item, "mediaTitle").text, "Second");
         verify(!selector.visible);
-    }
-
-    function test_a_pause_keeps_the_player() {
-        const one = player({
-            "trackTitle": "First"
-        });
-        const two = player({
-            "trackTitle": "Second",
-            "isPlaying": true
-        });
-        const item = panel([one, two]);
-        mouseClick(findChild(item, "mediaPlay"));
-        two.isPlaying = false;
-        compare(findChild(item, "mediaTitle").text, "Second");
-        mouseClick(findChild(item, "mediaPlay"));
-        compare(two.calls, ["toggle", "toggle"]);
-        compare(one.calls, []);
     }
 
     function test_a_longer_player_shows_its_position() {
@@ -359,10 +363,19 @@ TestCase {
         const slider = findChild(item, "mediaPosition");
         compare(slider.value, 30);
         compare(slider.Accessible.description, "0:30 of 2:00");
-        item.selectedPlayer = two;
+        item.mpris.currentPlayer = two;
         compare(slider.to, 300);
         compare(slider.value, 200);
         compare(slider.Accessible.description, "3:20 of 5:00");
+    }
+
+    function test_the_last_player_goes_away() {
+        failOnWarning(/TypeError/);
+        const item = panel([player()]);
+        verify(!findChild(item, "mediaEmpty").visible);
+        item.mpris.currentPlayer = null;
+        item.mpris.list = [];
+        verify(findChild(item, "mediaEmpty").visible);
     }
 
     function test_no_player_shows_the_dim_icon() {
