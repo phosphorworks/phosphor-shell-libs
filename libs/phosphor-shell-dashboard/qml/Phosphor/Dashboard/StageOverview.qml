@@ -2,12 +2,25 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Layouts
 import Phosphor.Design as Design
-import Phosphor.Style as Style
 import Phosphor.Theme
 import Phosphor.Widgets
 
+// The stage: the desktop becomes smaller, and the workspaces are at its side.
+//
+// The windows in the middle are the ones of the current workspace, with their live pictures. A press selects a
+// window, and Enter or a double-click opens it. The arrow keys, Home and End move the selection. A press on an
+// empty zone puts the selected window there. In the scrolling mode the strip is wider than the screen, and the
+// bar below it shows the part in view. The cards below the screen are the windows that have no place on it, for
+// example the minimized ones, the ones in no zone, and each window with placement off.
+//
+// A drag moves a window: to a zone, to the place of another window, with Shift into the tabs of a column, or to
+// a workspace. In a strip, a drag to another column moves the whole column, also when it starts on a tab. Escape ends
+// the drag, and then the stage. A press on the ground also closes the stage.
+//
+// The other button of the mouse, a long press of a finger and the Menu key open the menu of a window, which moves
+// it with no drag.
+//
 // A Control, not a FocusScope: the focus reason tells Tab from a click.
 Control {
     id: root
@@ -15,49 +28,67 @@ Control {
     property var mapFor: null
     property var surfaceEffects: null
     property string screenName: ""
+    // The list of the apps, which tells the icon of each window.
+    property QtObject appsModel: typeof AppRegistry !== "undefined" ? AppRegistry : null
     property bool open: false
     readonly property string activeScreenName: root.screenName !== "" ? root.screenName : (root.map && root.map.screenName ? String(root.map.screenName) : "")
     readonly property bool fullScreen: true
     readonly property int desktopCount: workspaces ? workspaces.count : 0
     readonly property int currentDesktop: workspaces ? workspaces.activeIndex - 1 : 0
-    // A compositor can give no list of its workspaces, and a list can have no current one. The overview
-    // then tells no number.
-    readonly property bool hasCurrentDesktop: desktopCount > 0 && currentDesktop >= 0
     readonly property var map: mapFor ? mapFor(currentDesktop) : null
-    readonly property var windows: map ? (map.windows ?? []) : []
+    readonly property var windows: places.windows
     property string selectedId: ""
     readonly property int selectedIndex: windows.findIndex(w => w.windowId === selectedId)
     readonly property var selectedWindow: selectedIndex >= 0 ? windows[selectedIndex] : null
-    property string dragCellId: ""
+    readonly property bool scrolling: places.scrolling
+    // The windows of the cards below the screen: the ones that the picture cannot show. The strip shows the others,
+    // so they have no second list.
+    readonly property var cardWindows: windows.filter(window => !places.hasPlace(window))
+    // A change of a window does not make its card again, so a drag of the card goes on.
+    onCardWindowsChanged: places.sync(cardKeys, cardWindows.map(window => String(window.windowId)))
+    // An empty zone takes the selected window. It cannot show a minimized one.
+    readonly property bool canPlace: map !== null && map.mode === 0 && selectedWindow !== null && selectedWindow.minimized !== true
+
+    // The window of the drag, and the position of the pointer.
     property string dragWindowId: ""
-    property string dragLabel: ""
-    property color dragHue: Appearance.accent
     property real dragX: 0
     property real dragY: 0
-    property int dropDesktopIndex: -1
-    property Item _dragCard: null
-    readonly property bool draggingWindow: dragCellId !== "" || dragWindowId !== ""
-    readonly property bool compact: width < 1100
-    readonly property real sideWidth: compact ? 112 : 170
-    readonly property real inspectorWidth: compact ? 180 : 210
-    readonly property real inset: compact ? 18 : 30
-    readonly property real previewLeft: compact ? 150 : 228
-    readonly property real previewTop: Math.min(174, height * 0.22)
-    readonly property rect previewRect: Qt.rect(previewLeft, previewTop, Math.max(100, width - previewLeft - inspectorWidth - (compact ? 40 : 54)), Math.max(120, height - previewTop - Math.min(178, height * 0.2)))
-    readonly property rect barRect: Qt.rect(Appearance.barInset, Appearance.bottom ? height - Appearance.barOffset - Appearance.barHeight : Appearance.barOffset, width - Appearance.barInset * 2, Appearance.barHeight)
-    readonly property real footerY: {
-        const defaultY = height - Math.min(130, height * 0.14);
-        if (!scrolling)
-            return defaultY;
-        // The scrolling strip is an extra row below the preview. Keep the
-        // keyboard legend below that row instead of letting it sit on top of
-        // the card bottoms on shorter outputs.
-        // 20 px below the cards of the window list, which end one ring room
-        // above the end of the list.
-        return Math.min(height - 32, Math.max(defaultY, windowList.y + windowList.height - Design.Metrics.focusOffset + 20));
+    property bool _dragShift: false
+    // The window that the place of the drag shows. A tab of it can be the window of the drag.
+    property string _dragFront: ""
+    // The handler or the card that has the drag.
+    property QtObject _dragSource: null
+    readonly property bool draggingWindow: dragWindowId !== ""
+    readonly property var dragWindow: draggingWindow ? windows.find(w => w.windowId === dragWindowId) ?? null : null
+    readonly property int dropDesktopIndex: {
+        const index = draggingWindow ? desktopAtPoint(dragX, dragY) : -1;
+        return index !== currentDesktop ? index : -1;
     }
-    readonly property bool scrolling: map && map.mode === 2
-    readonly property string selectedApp: selectedWindow ? appName(selectedWindow.appId) : qsTr("No window selected")
+    // The target of the drag on the screen, as WindowPlaces.dropAt() gives it.
+    readonly property var dropTarget: draggingWindow ? stageScreen.targetAt(dragWindowId, root.mapToItem(stageScreen, dragX, dragY), _dragShift) : ({
+            "kind": "",
+            "id": ""
+        })
+
+    readonly property real sideWidth: 140
+    readonly property rect barRect: Qt.rect(Appearance.barInset, Appearance.bottom ? height - Appearance.barOffset - Appearance.barHeight : Appearance.barOffset, width - Appearance.barInset * 2, Appearance.barHeight)
+    // The part of the screen beside the bar.
+    readonly property rect area: {
+        const bar = Appearance.barOffset + Appearance.barHeight;
+        return Qt.rect(0, Appearance.bottom ? 0 : bar, width, Math.max(0, height - bar));
+    }
+    // The parts around the screen get their space first. The screen has the shape of the real one. A wide screen
+    // keeps its width when the height is too small for that shape.
+    readonly property rect previewRect: {
+        const margin = Design.Metrics.pageMargin;
+        const left = margin + (side.visible ? sideWidth + margin : 0);
+        const below = Design.Metrics.gapSection + footer.height + (windowList.visible ? windowList.cardHeight + Design.Metrics.gap : 0);
+        const aspect = map && map.aspect > 0 ? map.aspect : 1.6;
+        const room = Math.max(100, width - left - margin);
+        const high = Math.max(100, Math.min(area.height - 2 * margin - below, room / aspect));
+        const wide = aspect < 1 ? Math.min(room, high * aspect) : room;
+        return Qt.rect(Math.round(left + (room - wide) / 2), Math.round(area.y + (area.height - high - below) / 2), Math.round(wide), Math.round(high));
+    }
     signal closeRequested
     signal released
     property real progress: 0
@@ -72,23 +103,23 @@ Control {
     visible: open || progress > 0
     enabled: open
     focus: true
-    // The window list is one Tab stop: Tab and Backtab come back to it.
+    // The windows are one Tab stop: Tab and Backtab come back to them.
     focusPolicy: Qt.TabFocus
     // The Tab stop is a list of windows for a screen reader. The description
-    // tells the title of the selected window.
+    // tells the title and the state of the selected window.
     Accessible.role: Accessible.List
     Accessible.name: qsTr("Windows")
-    Accessible.description: selectedWindow ? (selectedWindow.title || "") : ""
+    Accessible.description: selectedWindow ? [places.titleOf(selectedWindow), places.stateOf(selectedWindow)].filter(part => part !== "").join(", ") : ""
     opacity: progress
     onOpenChanged: {
         progress = open ? 1 : 0;
         _keyCursor = false;
         if (open) {
-            refreshPreview();
-            forceActiveFocus();
+            _show();
         } else {
             mapReveal.stop();
             cancelWindowDrag();
+            menu.shown = false;
             release.restart();
         }
     }
@@ -102,11 +133,16 @@ Control {
         refreshSurface();
         if (open) {
             progress = 1;
-            refreshPreview();
-            forceActiveFocus();
+            _show();
         }
     }
-    onWindowsChanged: reconcile()
+    onWindowsChanged: {
+        if (draggingWindow && !windows.some(w => w.windowId === dragWindowId))
+            cancelWindowDrag();
+        if (menu.shown && !windows.some(w => w.windowId === menu.windowId))
+            menu.close();
+        reconcile();
+    }
     onSelectedIndexChanged: {
         Qt.callLater(revealSelection);
         // The strip moves only after the time of a double-click. Before that, the
@@ -118,15 +154,18 @@ Control {
             Qt.callLater(revealMapSelection);
         }
     }
-    // The windows of the last two clicks in the preview, "" for a click that placed a window.
-    property var _mapClicks: ["", ""]
+    // The window and the time of the last click on the screen.
+    property var _lastClick: ({
+            "id": "",
+            "at": 0
+        })
     property bool _clickInMap: false
     Timer {
         id: mapReveal
         interval: Application.styleHints.mouseDoubleClickInterval
         // The strip does not move under a button that is down.
         onTriggered: {
-            if (previewMiniature.pressedCellId !== "")
+            if (stageScreen.held)
                 restart();
             else
                 root.revealMapSelection();
@@ -136,32 +175,46 @@ Control {
     // selection then. A check here ran while the overview was made, before
     // the windows had a value.
     onMapChanged: {
-        mapReveal.stop();
-        cancelWindowDrag();
-        if (map)
-            map.refreshMenu();
+        _leaveMap();
     }
     // The map of the current workspace is one object, so a switch does not change it.
     onCurrentDesktopChanged: {
-        mapReveal.stop();
-        cancelWindowDrag();
+        _leaveMap();
+        if (open)
+            Qt.callLater(() => side.show(root.currentDesktop));
     }
     Timer {
         id: release
         interval: Motion.reducedMotion ? 0 : 270
         onTriggered: root.released()
     }
-    function refreshPreview() {
-        if (open && map && typeof map.refreshGeometry === "function")
+    // The parts get their sizes while the stage opens. They move with a spring only after that.
+    property bool _settled: false
+    Timer {
+        id: settle
+        interval: 270
+        onTriggered: root._settled = true
+    }
+    function _show() {
+        _settled = false;
+        settle.restart();
+        if (map && typeof map.refreshGeometry === "function")
             map.refreshGeometry();
+        stageScreen.followScreen();
+        // The cards get their places first.
+        Qt.callLater(() => side.show(root.currentDesktop));
+        forceActiveFocus();
+    }
+    function _leaveMap() {
+        mapReveal.stop();
+        cancelWindowDrag();
+        if (menu.shown)
+            menu.close();
+        stageScreen.followScreen();
     }
     function refreshSurface() {
         if (surfaceEffects)
             surfaceEffects.setOverviewRegions(root, barRect, Qt.rect(0, 0, 0, 0), [], Appearance.radius);
-    }
-    function appName(id) {
-        const name = String(id || "").replace(/\.desktop$/, "").split(".").pop();
-        return name ? name.charAt(0).toUpperCase() + name.slice(1).replace(/[-_]/g, " ") : qsTr("Window");
     }
     function reconcile() {
         // The window of the cursor went. While the overview has the focus,
@@ -184,6 +237,18 @@ Control {
         if (!activeFocus)
             _keyCursor = false;
     }
+    // The menu closes when the window loses the focus, for example to a password prompt. Then no item has the
+    // focus when the window gets it back.
+    Window.onActiveChanged: if (Window.active)
+        Qt.callLater(_takeFocus)
+    function _takeFocus() {
+        if (!open || !Window.active)
+            return;
+        for (let item = parent; item; item = item.parent) {
+            if (item === Window.activeFocusItem)
+                forceActiveFocus();
+        }
+    }
     onVisualFocusChanged: {
         if (visualFocus)
             _keyCursor = true;
@@ -191,18 +256,23 @@ Control {
     function _moveByKey(index) {
         _keyCursor = true;
         select(index);
+        // The list can be at a different part of the cards.
+        Qt.callLater(revealSelection);
     }
     function revealSelection() {
-        if (!scrolling || selectedIndex < 0 || windowList.count <= selectedIndex)
-            return;
-        windowList.positionViewAtIndex(selectedIndex, ListView.Contain);
+        const card = cardWindows.findIndex(w => w.windowId === selectedId);
+        if (windowList.visible && card >= 0 && card < windowList.count)
+            windowList.positionViewAtIndex(card, ListView.Contain);
     }
     // The scrolling engine's lens is the desktop viewport. Selecting a card
     // outside it must pan that lens and reveal the card in the overview list.
     // Otherwise the selection points at a window the viewport cannot show.
     function revealMapSelection() {
         // The strip does not move behind a closed overview or under a drag.
-        if (!open || draggingWindow || !scrolling || !map || selectedIndex < 0 || typeof map.scrollViewByPx !== "function")
+        if (!open || draggingWindow || !scrolling || !map || selectedIndex < 0)
+            return;
+        stageScreen.reveal(selectedId);
+        if (typeof map.scrollViewByPx !== "function")
             return;
         const lens = map.lens || {};
         const extent = Number(map.stripExtentPx || 0);
@@ -227,7 +297,6 @@ Control {
         }
         const i = Math.max(0, Math.min(windows.length - 1, index));
         selectedId = windows[i].windowId;
-        Qt.callLater(revealSelection);
     }
     function openSelected() {
         // The placement engine moves the strip to the window that opens.
@@ -236,96 +305,142 @@ Control {
             map.activateNavigationWindow(selectedId);
         closeRequested();
     }
-    function desktopAtPoint(stageX, stageY) {
-        if (!workspaceList.visible || root.desktopCount <= 0)
-            return -1;
-        const local = root.mapToItem(workspaceList, stageX, stageY);
-        if (local.x < 0 || local.x > workspaceList.width || local.y < 0 || local.y > workspaceList.height)
-            return -1;
-        const idx = workspaceList.indexAt(local.x + workspaceList.contentX, local.y + workspaceList.contentY);
-        if (idx < 0 || idx >= root.desktopCount)
-            return -1;
-        return idx;
+    // A click on a window of the screen selects it, and a second one opens it. The second click of the mouse
+    // and of a finger can be on a window that came there after the first one, so the window must be the same.
+    function _clickWindow(windowId) {
+        const now = Date.now();
+        const again = windowId === _lastClick.id && now - _lastClick.at <= mapReveal.interval;
+        _lastClick = {
+            "id": again ? "" : windowId,
+            "at": now
+        };
+        _pick(windowId);
+        if (again)
+            openSelected();
     }
-    function startWindowDrag(cellId, windowId, label, hue, stageX, stageY) {
-        const cId = cellId ? String(cellId) : "";
-        const wId = windowId ? String(windowId) : "";
-        if (!cId && !wId)
+    function _pick(windowId) {
+        _keyCursor = false;
+        _clickInMap = true;
+        selectedId = windowId;
+        _clickInMap = false;
+        forceActiveFocus(Qt.MouseFocusReason);
+    }
+    function _clickZone(cellId) {
+        _lastClick = {
+            "id": "",
+            "at": 0
+        };
+        if (canPlace)
+            map.placeNavigationWindowInZone(selectedId, cellId);
+        else if (!selectedWindow)
+            map.activate(cellId);
+    }
+    // `position` is a position of the stage. With no position, the menu is on the selected window.
+    function _openMenu(windowId, position) {
+        if (!open || draggingWindow)
             return;
-        if (!wId && root.map && root.map.cells) {
-            const cell = root.map.cells.find(c => String(c.id) === cId);
-            if (!cell || !cell.occupied)
-                return;
-        }
-        mapReveal.stop();
-        dragCellId = cId;
-        dragWindowId = wId;
-        dragLabel = label ? String(label) : "";
-        dragHue = hue || Appearance.accent;
-        updateWindowDrag(stageX, stageY);
+        menu.byKey = position === undefined;
+        if (!menu.byKey)
+            _pick(windowId);
+        const window = selectedWindow;
+        if (!window)
+            return;
+        const card = windowList.itemAtIndex(cardWindows.findIndex(w => w.windowId === selectedId));
+        const place = stageScreen.windowItem(selectedId) ?? card ?? stageScreen;
+        const at = position ?? place.mapToItem(root, place.width / 2, place.height / 2);
+        const names = [];
+        for (let i = 0; i < workspaceCards.count; ++i)
+            names.push(workspaceCards.itemAt(i)?.label ?? "");
+        menu.madeFor = _menuPlaces();
+        menu.openFor(window, places.titleOf(window), Qt.point(at.x, at.y), names, currentDesktop, canPlace ? map.cells : []);
     }
-    function updateWindowDrag(stageX, stageY) {
-        if (!draggingWindow)
+    // The workspaces and the zones can change while the menu is open, and its entries are then wrong.
+    function _menuPlaces(): string {
+        const ids = [];
+        for (let i = 0; i < workspaceCards.count; ++i)
+            ids.push(workspaceCards.itemAt(i)?.model.workspaceId ?? "");
+        return JSON.stringify([currentDesktop, ids, canPlace ? places.cells.map(cell => cell.id) : []]);
+    }
+    function _checkMenu() {
+        if (menu.shown && menu.madeFor !== _menuPlaces())
+            menu.close();
+    }
+    function desktopAtPoint(stageX, stageY) {
+        if (!side.visible)
+            return -1;
+        return side.indexAt(root.mapToItem(side, stageX, stageY));
+    }
+    function startWindowDrag(source, windowId, stageX, stageY, shift, front) {
+        if (!open || !windowId || !windows.some(w => w.windowId === windowId))
+            return;
+        mapReveal.stop();
+        menu.shown = false;
+        dragX = stageX;
+        dragY = stageY;
+        _dragShift = shift;
+        _dragSource = source;
+        _dragFront = front ?? "";
+        dragWindowId = windowId;
+        // Escape and Shift are keys of the drag.
+        forceActiveFocus(Qt.MouseFocusReason);
+    }
+    function updateWindowDrag(source, stageX, stageY, shift) {
+        if (!draggingWindow || source !== _dragSource)
             return;
         dragX = stageX;
         dragY = stageY;
-        const idx = desktopAtPoint(stageX, stageY);
-        dropDesktopIndex = idx >= 0 && idx < root.desktopCount && idx !== root.currentDesktop ? idx : -1;
+        _dragShift = shift;
+    }
+    // A window can lose its place while the places change. The drag, which is a part of them, ends after that.
+    Timer {
+        id: lostDrag
+        interval: 0
+        onTriggered: root.cancelWindowDrag()
     }
     function cancelWindowDrag() {
-        const card = _dragCard;
-        _dragCard = null;
-        dragCellId = "";
+        lostDrag.stop();
+        const source = _dragSource;
+        _dragSource = null;
         dragWindowId = "";
-        dragLabel = "";
-        dropDesktopIndex = -1;
-        if (card && typeof card.cancelDrag === "function")
-            card.cancelDrag();
-        if (typeof previewMiniature !== "undefined" && previewMiniature)
-            previewMiniature.cancelDrag();
+        _dragFront = "";
+        _dragShift = false;
+        if (source && typeof source.cancelDrag === "function")
+            source.cancelDrag();
     }
-    function moveDraggedWindowToDesktop(cellId, windowId, desktopIndex) {
-        if (!root.map || desktopIndex < 0 || desktopIndex >= root.desktopCount || desktopIndex === root.currentDesktop)
-            return false;
-        const targetId = cellId ? String(cellId) : (windowId ? String(windowId) : "");
-        if (!targetId)
-            return false;
-        if (typeof root.map.moveToDesktop === "function") {
-            root.map.moveToDesktop(targetId, desktopIndex);
-            return true;
-        }
-        if (windowId && typeof root.map.moveNavigationWindowToDesktop === "function") {
-            root.map.moveNavigationWindowToDesktop(String(windowId), desktopIndex);
-            return true;
-        }
-        return false;
+    function finishWindowDrag(source) {
+        if (!draggingWindow || source !== _dragSource)
+            return;
+        const id = dragWindowId, desktop = dropDesktopIndex, target = dropTarget;
+        cancelWindowDrag();
+        if (desktop >= 0)
+            moveToDesktop(id, desktop);
+        else
+            places.drop(id, target);
     }
-    function finishWindowDrag(stageX, stageY) {
-        if (!draggingWindow || !open) {
-            cancelWindowDrag();
-            return false;
-        }
-        const cId = dragCellId;
-        const wId = dragWindowId;
-        const idx = desktopAtPoint(stageX, stageY);
-        _dragCard = null;
-        dragCellId = "";
-        dragWindowId = "";
-        dragLabel = "";
-        dropDesktopIndex = -1;
-        return moveDraggedWindowToDesktop(cId, wId, idx);
-    }
-    function modeName(mode) {
-        return mode === 0 ? qsTr("Snapping") : mode === 1 ? qsTr("Tiling") : mode === 2 ? qsTr("Scrolling") : qsTr("Placement off");
+    function moveToDesktop(windowId, index) {
+        if (map && index >= 0 && index < desktopCount && index !== currentDesktop)
+            map.moveNavigationWindowToDesktop(windowId, index);
     }
     Keys.onPressed: event => {
-        switch (event.key) {
-        case Qt.Key_Shift:
-            if (previewMiniature._dragId !== "") {
-                previewMiniature.setDragShift(true);
-                break;
-            }
+        // The other keys wait until the drag ends.
+        if (draggingWindow && [Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Home, Qt.Key_End, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Tab, Qt.Key_Backtab].includes(event.key)) {
+            event.accepted = true;
             return;
+        }
+        switch (event.key) {
+        case Qt.Key_Menu:
+            _openMenu();
+            break;
+        case Qt.Key_F10:
+            if (!(event.modifiers & Qt.ShiftModifier))
+                return;
+            _openMenu();
+            break;
+        case Qt.Key_Shift:
+            if (!draggingWindow)
+                return;
+            _dragShift = true;
+            break;
         case Qt.Key_Escape:
             if (draggingWindow)
                 cancelWindowDrag();
@@ -356,622 +471,277 @@ Control {
         event.accepted = true;
     }
     Keys.onReleased: event => {
-        if (event.key === Qt.Key_Shift && previewMiniature._dragId !== "") {
-            previewMiniature.setDragShift(false);
+        if (event.key === Qt.Key_Shift && draggingWindow) {
+            _dragShift = false;
             event.accepted = true;
         }
     }
 
-    // Dim the desktop behind the schematic Stage overview while keeping the
-    // bar clear. The matching input region lets clicks reach the bar's own
-    // layer surface.
+    WindowPlaces {
+        id: places
+
+        map: root.map
+        appsModel: root.appsModel
+        // The window of a drag stays in front until the drag ends.
+        fronts: [root._dragFront, root.selectedId]
+        movesColumns: true
+        onCellsChanged: Qt.callLater(root._checkMenu)
+    }
+
+    // The last pointer on the stage was a finger, until the mouse moves.
+    property bool _touched: false
+
+    // The matching input region lets clicks reach the bar's own layer surface.
     StageBackdrop {
         anchors.fill: parent
         bar: root.barRect
     }
     MouseArea {
+        objectName: "stage-ground"
         anchors.fill: parent
         onClicked: root.closeRequested()
     }
-    Column {
-        x: root.previewRect.x + 2
-        y: root.previewRect.y - 72
-        spacing: 8
-        Text {
-            objectName: "stage-title"
-            readonly property string mode: root.modeName(root.map ? root.map.mode : -1).toUpperCase()
-            text: root.hasCurrentDesktop ? qsTr("WORKSPACE %1 / %2").arg(String(root.currentDesktop + 1).padStart(2, "0")).arg(mode) : mode
-            color: Appearance.muted
-            font.family: Tokens.font_family_ui
-            font.pixelSize: 9
-            font.letterSpacing: 2
-            font.weight: Design.Metrics.weightStrong
-        }
-        Text {
-            objectName: "stage-workspace-name"
-            visible: root.hasCurrentDesktop
-            text: root.workspaces ? root.workspaces.activeName : ""
-            color: Appearance.text
-            font.family: Tokens.font_family_ui
-            font.pixelSize: 28
-            font.weight: Font.Medium
-        }
-    }
-    Text {
-        x: root.previewRect.x
-        y: root.previewRect.y - 50
-        width: root.previewRect.width - 4
-        horizontalAlignment: Text.AlignRight
-        visible: !root.compact
-        text: qsTr("Click to select · Enter or double-click to open")
-        color: Appearance.muted
-        font.family: Tokens.font_family_ui
-        font.pixelSize: 11
-        font.weight: Design.Metrics.weightBody
-    }
-    Column {
-        id: filmstripColumn
-        readonly property real maxHeight: Math.max(0, root.height - y - 80)
-        x: root.inset
-        y: root.previewRect.y
-        width: root.sideWidth
-        spacing: Tokens.spacing_m
 
-        ListView {
+    // The workspaces. A list that is longer than the screen scrolls.
+    Item {
+        id: side
+
+        readonly property real maxHeight: root.area.height - 2 * Design.Metrics.pageMargin
+        readonly property real room: Design.Metrics.focusOffset
+
+        function indexAt(position: point): int {
+            if (!workspaceList.contains(side.mapToItem(workspaceList, position)))
+                return -1;
+            // Not with mapToItem(), which does not tell a binding that the list scrolls.
+            const at = Qt.point(position.x, position.y + workspaceList.contentY);
+            for (let i = 0; i < workspaceCards.count; ++i) {
+                const card = workspaceCards.itemAt(i);
+                if (card && at.x >= card.x && at.x <= card.x + card.width && at.y >= card.y && at.y <= card.y + card.height)
+                    return i;
+            }
+            return -1;
+        }
+        function show(index: int) {
+            const card = workspaceCards.itemAt(index);
+            if (card)
+                workspaceList.contentY = Math.max(0, Math.min(card.y, Math.max(workspaceList.contentY, card.y + card.height + 2 * room - workspaceList.height)));
+        }
+
+        x: Design.Metrics.pageMargin
+        y: root.area.y + (root.area.height - height) / 2
+        width: root.sideWidth
+        height: workspaceList.height - 2 * room + (addWorkspace.visible ? addWorkspace.height + Design.Metrics.gap : 0)
+        visible: root.desktopCount > 0 || addWorkspace.visible
+
+        Flickable {
             id: workspaceList
-            readonly property real cardHeight: root.compact ? 98 : 116
-            readonly property real reservedBottom: addWorkspaceButton.visible ? addWorkspaceButton.implicitHeight + filmstripColumn.spacing : 0
-            // Each cell holds the card and the room of its focus ring.
-            readonly property real cellHeight: cardHeight + 2 * Design.Metrics.focusOffset
-            readonly property real fullContentHeight: count > 0 ? count * cellHeight + (count - 1) * spacing : 0
-            // The list reaches out by the room of a ring on each side, so a
-            // card keeps the width of the column and its ring shows whole.
-            x: -Design.Metrics.focusOffset
-            width: filmstripColumn.width + 2 * Design.Metrics.focusOffset
-            height: Math.min(fullContentHeight, Math.max(0, filmstripColumn.maxHeight - reservedBottom))
-            visible: count > 0
-            clip: true
-            // 14 px between the cards.
-            spacing: 14 - 2 * Design.Metrics.focusOffset
-            model: root.workspaces ? root.workspaces.model : null
+
+            objectName: "stage-workspaces"
+            // The list reaches out by the room of a focus ring on each side.
+            x: -side.room
+            y: -side.room
+            width: side.width + 2 * side.room
+            height: Math.min(contentHeight, side.maxHeight - (addWorkspace.visible ? addWorkspace.height + Design.Metrics.gap : 0) + 2 * side.room)
+            contentWidth: width
+            contentHeight: workspaceColumn.height + 2 * side.room
+            interactive: contentHeight > height + 1
+            clip: interactive
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
-            delegate: AbstractButton {
-                id: workspace
-                required property int index
-                required property string name
-                required property string workspaceId
-                required property bool isActive
-                required property bool canRemove
-                // The factory returns the shared live map for the current desktop.
-                // Re-resolve every card when that desktop changes.
-                readonly property var map: root.currentDesktop >= 0 && root.mapFor ? root.mapFor(index) : null
-                readonly property bool dropTarget: root.draggingWindow && workspace.index !== root.currentDesktop && root.dropDesktopIndex === workspace.index
-                readonly property bool inViewport: workspace.y + workspace.height > workspaceList.contentY && workspace.y < workspaceList.contentY + workspaceList.height
-                objectName: "stage-workspace-" + index
-                width: workspaceList.width
-                height: workspaceList.cellHeight
-                // The background is the card, after the room of its ring.
-                topInset: Design.Metrics.focusOffset
-                bottomInset: Design.Metrics.focusOffset
-                leftInset: Design.Metrics.focusOffset
-                rightInset: Design.Metrics.focusOffset
-                padding: Tokens.spacing_m + Design.Metrics.focusOffset
-                hoverEnabled: true
-                Accessible.role: Accessible.Button
-                Accessible.name: name
-                Keys.onReturnPressed: event => {
-                    event.accepted = true;
-                    if (!event.isAutoRepeat && enabled)
-                        click();
-                }
-                Keys.onEnterPressed: event => {
-                    event.accepted = true;
-                    if (!event.isAutoRepeat && enabled)
-                        click();
-                }
-                onClicked: {
-                    if (root.workspaces && typeof root.workspaces.switchTo === "function")
-                        root.workspaces.switchTo(workspaceId);
-                }
-                background: Rectangle {
-                    radius: Appearance.radius * 0.7
-                    color: workspace.dropTarget ? Qt.tint(Appearance.surface, Qt.alpha(Appearance.accent, StateLayer.dragged)) : Appearance.surface
-                    border.width: workspace.dropTarget ? 2 : 1
-                    border.color: workspace.dropTarget ? Spectrum.target : workspace.isActive ? Appearance.accent : Appearance.outline
-                    Behavior on border.color {
-                        ColorAnimation {
-                            duration: Motion.duration_enter
-                            easing: Motion.enter
-                        }
-                    }
-                    HoverCover {
-                        objectName: "stageWorkspaceHover"
-                        radius: parent.radius
-                        // A click on the active workspace changes nothing.
-                        shown: workspace.enabled && workspace.hovered && !workspace.isActive && !root.draggingWindow
-                    }
-                    // The state border stays, and keyboard focus is the ring outside it.
-                    Design.FocusRing {
-                        target: workspace
-                        around: parent.radius
-                    }
-                }
-                contentItem: ColumnLayout {
-                    spacing: 9
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        radius: 5
-                        clip: true
-                        color: Appearance.recess
-                        RoundClip {
-                            anchors.fill: parent
-                            radius: parent.radius
-                            active: workspaceOutputThumb.hasFrame
-                            WindowThumbnail {
-                                id: workspaceOutputThumb
-                                objectName: "stage-workspace-output-thumbnail-" + workspace.index
-                                anchors.fill: parent
-                                screenName: workspace.isActive ? root.activeScreenName : ""
-                                active: root.open && root.visible && workspace.isActive && workspace.inViewport && screenName !== ""
-                                visible: active
-                                fillMode: WindowThumbnail.PreserveAspectCrop
+
+            Column {
+                id: workspaceColumn
+
+                x: side.room
+                y: side.room
+                spacing: Design.Metrics.gap
+
+                Repeater {
+                    id: workspaceCards
+
+                    model: root.workspaces ? root.workspaces.model : null
+                    onItemAdded: Qt.callLater(root._checkMenu)
+                    onItemRemoved: Qt.callLater(root._checkMenu)
+
+                    StageWorkspace {
+                        id: workspace
+
+                        required property int index
+                        required property var model
+                        // The factory returns the shared live map for the current desktop.
+                        // Re-resolve every card when that desktop changes.
+                        readonly property var map: root.currentDesktop >= 0 && root.mapFor ? root.mapFor(index) : null
+
+                        objectName: "stage-workspace-" + index
+                        width: root.sideWidth
+                        // The list gives a workspace with no name of its own a name with its number. Only the name
+                        // from the user shows.
+                        name: root.workspaces.entries ? root.workspaces.entries[index]?.name ?? "" : model.name
+                        label: model.name
+                        current: model.isActive
+                        canRemove: model.canRemove
+                        dropTarget: root.dropDesktopIndex === index
+                        dragging: root.draggingWindow
+                        touched: root._touched
+                        windows: places.pictureOf(map, [], [], current ? root.selectedId : "")
+                        windowCount: places.windowsOf(map, [], []).length
+                        screenName: current ? root.activeScreenName : ""
+                        livePreview: root.open && root.visible
+                        onClicked: root.workspaces.switchTo(model.workspaceId)
+                        onRemoveRequested: root.workspaces.removeWorkspace(model.workspaceId)
+
+                        Connections {
+                            target: workspace.button
+
+                            function onActiveFocusChanged() {
+                                if (workspace.button.activeFocus)
+                                    side.show(workspace.index);
                             }
-                        }
-                        PlacementMiniature {
-                            anchors.fill: parent
-                            anchors.margins: 3
-                            ground: Appearance.recess
-                            model: workspace.map
-                            interactive: false
-                            visible: !workspaceOutputThumb.hasFrame
-                        }
-                    }
-                    RowLayout {
-                        spacing: 9
-                        Text {
-                            text: String(workspace.index + 1).padStart(2, "0")
-                            font.family: Tokens.font_family_ui
-                            font.pixelSize: 11
-                            font.weight: Design.Metrics.weightBody
-                            color: Appearance.muted
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            text: workspace.name
-                            font.family: Tokens.font_family_ui
-                            font.pixelSize: 11
-                            font.weight: Design.Metrics.weightBody
-                            color: workspace.isActive ? Appearance.text : Appearance.muted
-                            elide: Text.ElideRight
-                        }
-                        Text {
-                            text: workspace.map ? workspace.map.windows.length : ""
-                            font.family: Tokens.font_family_ui
-                            font.pixelSize: 11
-                            font.weight: Design.Metrics.weightBody
-                            color: Appearance.muted
-                        }
-                    }
-                }
-                AbstractButton {
-                    id: removeWorkspaceButton
-                    objectName: "stage-remove-workspace-" + workspace.index
-                    anchors.top: parent.top
-                    anchors.right: parent.right
-                    anchors.margins: Tokens.spacing_xs
-                    z: 2
-                    width: Design.Metrics.targetMin
-                    height: Design.Metrics.targetMin
-                    visible: workspace.canRemove
-                    enabled: workspace.canRemove && !root.draggingWindow
-                    opacity: root.draggingWindow ? 0 : ((removeWorkspaceButton.enabled && removeWorkspaceButton.hovered) || removeWorkspaceButton.visualFocus || workspace.hovered ? 1 : 0.72)
-                    hoverEnabled: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Remove %1").arg(workspace.name)
-                    Keys.onReturnPressed: event => {
-                        event.accepted = true;
-                        if (!event.isAutoRepeat && enabled)
-                            click();
-                    }
-                    Keys.onEnterPressed: event => {
-                        event.accepted = true;
-                        if (!event.isAutoRepeat && enabled)
-                            click();
-                    }
-                    onClicked: {
-                        if (root.workspaces && typeof root.workspaces.removeWorkspace === "function")
-                            root.workspaces.removeWorkspace(workspace.workspaceId);
-                    }
-                    background: Rectangle {
-                        radius: Design.Metrics.radiusInner
-                        color: removeWorkspaceButton.down ? Qt.tint(Appearance.surface, Qt.alpha(Design.Theme.danger, StateLayer.pressed)) : removeWorkspaceButton.enabled && removeWorkspaceButton.hovered ? Qt.tint(Appearance.surface, Qt.alpha(Design.Theme.danger, StateLayer.hover)) : Qt.alpha(Appearance.surface, 0.85)
-                        border.width: Design.Metrics.lineWidth
-                        border.color: (removeWorkspaceButton.enabled && removeWorkspaceButton.hovered) || removeWorkspaceButton.down ? Qt.alpha(Design.Theme.danger, 0.6) : Appearance.outline
-                        Design.FocusRing {
-                            target: removeWorkspaceButton
-                            around: parent.radius
-                        }
-                    }
-                    contentItem: Item {
-                        Design.Icon {
-                            anchors.centerIn: parent
-                            name: "close"
-                            size: Design.Metrics.iconSmall - Tokens.spacing_xs
-                            color: (removeWorkspaceButton.enabled && removeWorkspaceButton.hovered) || removeWorkspaceButton.down ? Design.Theme.danger : Appearance.muted
                         }
                     }
                 }
             }
         }
 
+        // Only a compositor with fixed workspaces has this button.
         AbstractButton {
-            id: addWorkspaceButton
+            id: addWorkspace
+
             objectName: "stage-add-workspace"
-            width: filmstripColumn.width
-            implicitHeight: Design.Metrics.fieldHeight
-            horizontalPadding: Tokens.spacing_s
-            visible: Boolean(root.workspaces && root.workspaces.canCreateWorkspace)
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: Design.Metrics.fieldHeight
+            visible: root.workspaces?.canCreateWorkspace === true
             enabled: visible && !root.draggingWindow
-            opacity: Design.Theme.disabledOpacity(addWorkspaceButton)
+            opacity: Design.Theme.disabledOpacity(addWorkspace)
             hoverEnabled: true
+            scale: down ? Design.Metrics.pressScale : 1
+            onClicked: root.workspaces.createWorkspace()
+
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("New workspace")
+
+            Behavior on scale {
+                Design.SnapSpring {
+                    epsilon: 0.002
+                }
+            }
+
             Keys.onReturnPressed: event => {
-                event.accepted = true;
-                if (!event.isAutoRepeat && enabled)
+                if (!event.isAutoRepeat)
                     click();
             }
             Keys.onEnterPressed: event => {
-                event.accepted = true;
-                if (!event.isAutoRepeat && enabled)
+                if (!event.isAutoRepeat)
                     click();
             }
-            onClicked: {
-                if (root.workspaces && typeof root.workspaces.createWorkspace === "function")
-                    root.workspaces.createWorkspace();
-            }
+
             background: Rectangle {
-                radius: Appearance.radius * 0.7
-                color: addWorkspaceButton.down ? Qt.tint(Appearance.surface, Qt.alpha(Appearance.accent, StateLayer.pressed)) : addWorkspaceButton.enabled && addWorkspaceButton.hovered ? Qt.tint(Appearance.surface, Qt.alpha(Appearance.text, StateLayer.hover)) : Appearance.surface
-                border.width: Design.Metrics.lineWidth
-                border.color: addWorkspaceButton.enabled && addWorkspaceButton.hovered ? Appearance.accent : Appearance.outline
-                Behavior on border.color {
-                    ColorAnimation {
-                        duration: Motion.duration_enter
-                        easing: Motion.enter
-                    }
+                radius: Design.Metrics.radiusCard
+                color: addWorkspace.enabled && addWorkspace.hovered ? Design.Theme.hover : Design.Theme.card
+
+                Behavior on color {
+                    Design.Tint {}
                 }
+
                 Design.FocusRing {
-                    target: addWorkspaceButton
+                    target: addWorkspace
                     around: parent.radius
                 }
             }
-            contentItem: RowLayout {
-                id: addWorkspaceRow
-                spacing: Tokens.spacing_xs
-                Item {
-                    Layout.fillWidth: true
-                }
-                Design.Icon {
-                    id: addWorkspaceIcon
-                    name: "plus"
-                    size: Design.Metrics.iconSmall
-                    color: (addWorkspaceButton.enabled && addWorkspaceButton.hovered) || addWorkspaceButton.visualFocus ? Appearance.text : Appearance.muted
-                }
-                Text {
-                    Layout.maximumWidth: Math.max(0, addWorkspaceButton.availableWidth - addWorkspaceIcon.implicitWidth - addWorkspaceRow.spacing)
-                    text: root.compact ? qsTr("New") : qsTr("New workspace")
-                    textFormat: Text.PlainText
-                    color: (addWorkspaceButton.enabled && addWorkspaceButton.hovered) || addWorkspaceButton.visualFocus ? Appearance.text : Appearance.muted
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: Tokens.font_size_label_s
-                    font.weight: Tokens.font_weight_medium
-                    elide: Text.ElideRight
-                }
-                Item {
-                    Layout.fillWidth: true
+            contentItem: Item {
+                Row {
+                    anchors.centerIn: parent
+                    spacing: Design.Metrics.space6
+
+                    Design.Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "plus"
+                        size: Design.Metrics.iconSmall
+                        color: Design.Theme.muted
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, addWorkspace.width - Design.Metrics.iconSmall - 3 * Design.Metrics.space6)
+                        elide: Text.ElideRight
+                        text: qsTr("New workspace")
+                        textFormat: Text.PlainText
+                        color: Design.Theme.muted
+                        font.family: Design.Metrics.fontUi
+                        font.pixelSize: Design.Metrics.textCaption
+                        font.weight: Design.Metrics.weightBody
+                    }
                 }
             }
         }
     }
-    Item {
+
+    StageScreen {
+        id: stageScreen
+
+        objectName: "stage-screen"
         x: root.previewRect.x
         y: root.previewRect.y
         width: root.previewRect.width
         height: root.previewRect.height
-        clip: true
-        // A touch also comes as a click of the mouse. On a cell it stays here, or the area
-        // behind the overview would take it and close the overview.
-        MouseArea {
-            anchors.fill: parent
-            onPressed: mouse => mouse.accepted = previewMiniature._cellAt(mouse.x, mouse.y, "") !== ""
+        layout: places
+        selectedId: root.selectedId
+        cursorShown: root._cursorShown
+        canPlace: root.canPlace
+        waitsForClick: mapReveal.running
+        draggable: !menu.holdsPress
+        livePreviews: root.open && root.visible
+        animated: root.open && root._settled && !Motion.reducedMotion
+        draggedId: root.dragWindowId
+        target: root.dropDesktopIndex >= 0 ? {
+            "kind": "",
+            "id": ""
+        } : root.dropTarget
+        onWindowClicked: windowId => root._clickWindow(windowId)
+        onTabPicked: windowId => root._pick(windowId)
+        onZoneClicked: cellId => root._clickZone(cellId)
+        onMenuRequested: (windowId, position) => root._openMenu(windowId, root.mapFromItem(null, position))
+        onDragStarted: (handler, windowId, front, position, shift) => {
+            const p = root.mapFromItem(null, position);
+            root.startWindowDrag(handler, windowId, p.x, p.y, shift, front);
         }
-        PlacementMiniature {
-            id: previewMiniature
-            objectName: "stage-preview-miniature"
-            anchors.fill: parent
-            // The dimmed backdrop of the stage is the recess.
-            ground: Appearance.recess
-            model: root.map
-            interactive: true
-            labels: true
-            livePreviews: root.open && root.visible
-            showDragGhost: false
-            onCellClicked: id => {
-                const cell = root.map ? root.map.cells.find(c => c.id === id) : null;
-                root._mapClicks = [root._mapClicks[1], cell && cell.windowId ? cell.windowId : ""];
-                if (cell && cell.windowId) {
-                    root._keyCursor = false;
-                    root._clickInMap = true;
-                    root.selectedId = cell.windowId;
-                    root._clickInMap = false;
-                } else if (root.selectedWindow && root.map)
-                    root.map.placeNavigationWindowInZone(root.selectedId, id);
-                else if (root.map)
-                    root.map.activate(id);
-            }
-            // A first click on an empty zone puts the selected window there, and does not open it.
-            onCellDoubleClicked: {
-                const [first, second] = root._mapClicks;
-                if (second !== "" && first === second && second === root.selectedId)
-                    root.openSelected();
-            }
-            onCellMoved: (fromId, toId) => {
-                if (root.map && typeof root.map.moveCell === "function")
-                    root.map.moveCell(fromId, toId);
-            }
-            onCellTabbed: (fromId, toId) => {
-                if (root.map && typeof root.map.tabCell === "function")
-                    root.map.tabCell(fromId, toId);
-            }
-            onCellDragStarted: (id, x, y) => {
-                const cells = root.map && root.map.cells ? root.map.cells : [];
-                const cellIndex = cells.findIndex(c => c && String(c.id) === id);
-                const cell = cellIndex >= 0 ? cells[cellIndex] : null;
-                if (!cell || !cell.occupied)
-                    return;
-                const p = previewMiniature.mapToItem(root, x, y);
-                const hue = Appearance.windowColor(cell.colorIndex >= 0 ? cell.colorIndex : cellIndex);
-                root.startWindowDrag(id, cell.windowId || "", cell.title || root.appName(cell.appId), hue, p.x, p.y);
-            }
-            onCellDragMoved: (id, x, y) => {
-                const p = previewMiniature.mapToItem(root, x, y);
-                root.updateWindowDrag(p.x, p.y);
-            }
-            onCellDragEnded: (id, x, y, committed) => {
-                if (!committed) {
-                    root.cancelWindowDrag();
-                    return;
-                }
-                const p = previewMiniature.mapToItem(root, x, y);
-                root.finishWindowDrag(p.x, p.y);
-            }
+        onDragMoved: (handler, position, shift) => {
+            const p = root.mapFromItem(null, position);
+            root.updateWindowDrag(handler, p.x, p.y, shift);
+        }
+        onDragFinished: handler => root.finishWindowDrag(handler)
+        onDragCanceled: handler => {
+            if (handler === root._dragSource)
+                lostDrag.restart();
         }
     }
-    ShellSurface {
-        objectName: "stage-inspector-surface"
-        x: root.width - root.inspectorWidth - root.inset + (root.compact ? 0 : 2)
-        y: root.previewRect.y
-        width: root.inspectorWidth
-        height: Math.min(inspector.implicitHeight + 40, root.height - y - 80)
-        railT: 0.82
-        Flickable {
-            id: inspectorView
-            objectName: "stage-inspector"
-            anchors.fill: parent
-            // The clip reaches one ring room past the controls at the sides
-            // and the end, so the focus ring of a control at an edge shows
-            // whole. The controls keep their places, 20 px in.
-            anchors.margins: 20 - Design.Metrics.focusOffset
-            anchors.topMargin: 20
-            contentWidth: width
-            contentHeight: inspector.implicitHeight + Design.Metrics.focusOffset
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            // Outside the Flickable, which would put the bar at the edge of
-            // the clip. The bar stays at the edge of the controls.
-            ScrollBar.vertical: ScrollBar {
-                objectName: "stage-inspector-scroll-bar"
-                parent: inspectorView.parent
-                anchors.top: inspectorView.top
-                anchors.bottom: inspectorView.bottom
-                anchors.right: inspectorView.right
-                anchors.rightMargin: Design.Metrics.focusOffset
-                anchors.bottomMargin: Design.Metrics.focusOffset
-            }
-            ColumnLayout {
-                id: inspector
-                x: Design.Metrics.focusOffset
-                width: parent.width - 2 * Design.Metrics.focusOffset
-                spacing: 0
-                Text {
-                    text: qsTr("THIS WORKSPACE")
-                    color: Appearance.muted
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: 9
-                    font.letterSpacing: 2
-                    font.weight: Design.Metrics.weightStrong
-                }
-                Text {
-                    Layout.topMargin: 8
-                    text: qsTr("Shape the space")
-                    color: Appearance.text
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: 15
-                    font.weight: Font.Medium
-                }
-                Text {
-                    Layout.topMargin: 18
-                    text: qsTr("Placement")
-                    color: Appearance.muted
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: 10
-                    font.weight: Design.Metrics.weightBody
-                }
-                Style.ComboBox {
-                    objectName: "stage-placement"
-                    font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
-                    Layout.fillWidth: true
-                    Layout.topMargin: 8
-                    model: [qsTr("Snapping"), qsTr("Tiling"), qsTr("Scrolling")]
-                    currentIndex: root.map ? root.map.mode : -1
-                    displayText: currentIndex < 0 ? qsTr("Off") : currentText
-                    Accessible.name: qsTr("Placement")
-                    onActivated: root.map.setPlacementMode(currentIndex)
-                }
-                Text {
-                    Layout.fillWidth: true
-                    Layout.topMargin: 20
-                    text: root.map && root.map.mode === 0 ? qsTr("Place windows into the zones you choose.") : root.scrolling ? qsTr("Windows flow across an open strip. Scroll to find your place.") : qsTr("A main window with a supporting stack.")
-                    color: Appearance.muted
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: 11
-                    font.weight: Design.Metrics.weightBody
-                    lineHeightMode: Text.FixedHeight
-                    lineHeight: 17.6
-                    wrapMode: Text.WordWrap
-                }
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.topMargin: 17
-                    Layout.bottomMargin: 17
-                    height: 1
-                    color: Appearance.outline
-                }
-                Text {
-                    text: qsTr("SELECTED WINDOW")
-                    color: Appearance.muted
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: 9
-                    font.weight: Design.Metrics.weightBody
-                    font.letterSpacing: 0.8
-                }
-                Text {
-                    Layout.fillWidth: true
-                    Layout.topMargin: 12
-                    text: root.selectedApp
-                    color: Appearance.text
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: 12
-                    font.weight: Design.Metrics.weightBody
-                    elide: Text.ElideRight
-                }
-                Text {
-                    Layout.fillWidth: true
-                    Layout.topMargin: 7
-                    text: root.selectedWindow ? root.selectedWindow.title || "" : ""
-                    color: Appearance.muted
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: 10
-                    font.weight: Design.Metrics.weightBody
-                    elide: Text.ElideRight
-                }
-                ColumnLayout {
-                    objectName: "stage-move-section"
-                    visible: root.desktopCount > 0
-                    Layout.fillWidth: true
-                    spacing: 0
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.topMargin: 17
-                        Layout.bottomMargin: 17
-                        height: 1
-                        color: Appearance.outline
-                    }
-                    Text {
-                        text: qsTr("MOVE TO WORKSPACE")
-                        color: Appearance.muted
-                        font.family: Tokens.font_family_ui
-                        font.pixelSize: 9
-                        font.weight: Design.Metrics.weightBody
-                        font.letterSpacing: 0.8
-                    }
-                    Flow {
-                        Layout.fillWidth: true
-                        Layout.topMargin: 12
-                        spacing: 7
-                        Repeater {
-                            model: root.desktopCount
-                            Design.PushButton {
-                                required property int index
-                                objectName: "stage-move-" + index
-                                width: 50
-                                height: 34
-                                horizontalPadding: 0
-                                text: String(index + 1).padStart(2, "0")
-                                font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
-                                Accessible.name: qsTr("Move to workspace %1").arg(index + 1)
-                                enabled: !!root.selectedWindow && index !== root.currentDesktop
-                                onClicked: root.map.moveNavigationWindowToDesktop(root.selectedId, index)
-                            }
-                        }
-                    }
-                }
-                Rectangle {
-                    visible: root.map && root.map.mode === 0
-                    Layout.fillWidth: true
-                    Layout.topMargin: 17
-                    Layout.bottomMargin: 17
-                    height: 1
-                    color: Appearance.outline
-                }
-                Text {
-                    visible: root.map && root.map.mode === 0
-                    text: qsTr("PLACE IN ZONE")
-                    color: Appearance.muted
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: 9
-                    font.weight: Design.Metrics.weightBody
-                    font.letterSpacing: 0.8
-                }
-                Flow {
-                    visible: root.map && root.map.mode === 0
-                    Layout.fillWidth: true
-                    Layout.topMargin: 12
-                    spacing: 7
-                    Repeater {
-                        model: root.map && root.map.mode === 0 ? root.map.cells : []
-                        Design.PushButton {
-                            required property var modelData
-                            width: 36
-                            height: 34
-                            objectName: "stage-zone-" + modelData.zoneNumber
-                            // The button has the width of a number with two digits.
-                            horizontalPadding: 0
-                            text: String(modelData.zoneNumber)
-                            font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
-                            Accessible.name: qsTr("Place selected window in zone %1").arg(modelData.zoneNumber)
-                            enabled: !!root.selectedWindow
-                            onClicked: root.map.placeNavigationWindowInZone(root.selectedId, modelData.id)
-                        }
-                    }
-                }
-            }
-        }
-    }
+
     ListView {
         id: windowList
         objectName: "stage-window-list"
-        onWidthChanged: Qt.callLater(root.reconcile)
-        // The list reaches one ring room past the cards on each side, so the
-        // cards keep their places: 8 px below the preview, 48 px high.
-        x: root.previewRect.x - Design.Metrics.focusOffset
-        y: root.previewRect.y + root.previewRect.height + 8 - Design.Metrics.focusOffset
-        width: root.previewRect.width + 2 * Design.Metrics.focusOffset
-        height: 48 + 2 * Design.Metrics.focusOffset
-        visible: root.scrolling
+        readonly property real cardHeight: 48
+        readonly property real cardWidth: Math.max(150, Math.min(220, root.previewRect.width))
+        readonly property real cardsWidth: count * (cardWidth + Design.Metrics.gap) - Design.Metrics.gap
+        // The list reaches one ring room past the cards on each side. The cards are 8 px below the screen,
+        // in its middle.
+        width: Math.min(cardsWidth, root.previewRect.width) + 2 * Design.Metrics.focusOffset
+        height: cardHeight + 2 * Design.Metrics.focusOffset
+        x: Math.round(root.previewRect.x + (root.previewRect.width - width) / 2)
+        y: root.previewRect.y + root.previewRect.height + Design.Metrics.gap - Design.Metrics.focusOffset
+        visible: count > 0
+        onWidthChanged: Qt.callLater(root.revealSelection)
         orientation: ListView.Horizontal
         // 8 px between the cards: each cell holds the room of a ring.
         spacing: 8 - 2 * Design.Metrics.focusOffset
         clip: true
         keyNavigationEnabled: false
         // ScrollBar and WheelHandler scroll this strip so horizontal card drags
-        // toward the desktop filmstrip are not stolen by Flickable panning.
+        // toward the workspaces are not stolen by Flickable panning.
         interactive: false
         boundsBehavior: Flickable.StopAtBounds
-        model: root.windows
+        model: ListModel {
+            id: cardKeys
+        }
         // Outside the list, which would put the bar at the edge of the clip.
         // The bar keeps its place below the cards: one ring room inside the
         // list at the sides, and one ring room past its end.
@@ -1002,127 +772,244 @@ Control {
         }
         delegate: WindowMapCard {
             id: windowCard
-            required property var modelData
+            required property string key
             required property int index
+            readonly property var window: root.cardWindows.find(entry => entry.windowId === key) ?? ({})
             ringRoom: Design.Metrics.focusOffset
-            width: Math.max(150, Math.min(220, root.previewRect.width)) + 2 * ringRoom
+            width: windowList.cardWidth + 2 * ringRoom
             height: windowList.height
             focusPolicy: Qt.NoFocus
             row: true
-            windowInfo: modelData
-            iconName: modelData.iconName || ""
-            colorIndex: modelData.colorIndex >= 0 ? modelData.colorIndex : index
+            windowInfo: window
+            Accessible.name: places.titleOf(window)
+            Accessible.description: places.stateOf(window)
+            Accessible.selected: root.selectedId === key
+            iconName: places.iconOf(window)
+            colorIndex: window.colorIndex >= 0 ? window.colorIndex : index
             // The selection is the cursor of the keyboard after an arrow
             // key, and a selection with no ring otherwise.
-            cursor: root._cursorShown && root.selectedId === modelData.windowId
-            selected: !root._cursorShown && root.selectedId === modelData.windowId
-            draggable: !!(modelData.windowId || modelData.id)
+            cursor: root._cursorShown && root.selectedId === key
+            selected: !root._cursorShown && root.selectedId === key
+            draggable: !menu.holdsPress
+            onPressed: cardHold.reset()
+            onCanceled: cardHold.reset()
             onClicked: {
+                if (cardHold.takesClick())
+                    return;
                 root._keyCursor = false;
-                root.select(index);
+                root.selectedId = windowId;
                 root.forceActiveFocus();
             }
             onDoubleClicked: root.openSelected()
+            TapHandler {
+                acceptedButtons: Qt.RightButton
+                acceptedDevices: PointerDevice.AllDevices & ~PointerDevice.TouchScreen
+                onTapped: point => root._openMenu(windowCard.windowId, root.mapFromItem(null, point.scenePosition))
+            }
+            LongTouch {
+                id: cardHold
+                onHeld: position => root._openMenu(windowCard.windowId, root.mapFromItem(null, position))
+            }
             onDragStarted: (localX, localY) => {
                 const p = windowCard.mapToItem(root, localX, localY);
-                root._dragCard = windowCard;
-                root.startWindowDrag(modelData.id || "", modelData.windowId || "", modelData.title || root.appName(modelData.appId), windowCard.hue, p.x, p.y);
+                root.startWindowDrag(windowCard, windowId, p.x, p.y, dragShift, "");
             }
             onDragMoved: (localX, localY) => {
                 const p = windowCard.mapToItem(root, localX, localY);
-                root.updateWindowDrag(p.x, p.y);
+                root.updateWindowDrag(windowCard, p.x, p.y, dragShift);
             }
-            onDragFinished: (localX, localY) => {
-                const p = windowCard.mapToItem(root, localX, localY);
-                root.finishWindowDrag(p.x, p.y);
-            }
-            onDragCanceled: root.cancelWindowDrag()
+            onDragFinished: root.finishWindowDrag(windowCard)
+            onDragCanceled: if (root._dragSource === windowCard)
+                root.cancelWindowDrag()
         }
     }
+
     Item {
+        id: footer
+
         objectName: "stage-footer"
-        x: root.previewRect.x + 2
-        y: root.footerY
-        width: root.previewRect.width - 4
-        height: 20
-        Row {
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 4
-            Keycap {
-                text: "←"
+        x: root.previewRect.x
+        y: (windowList.visible ? windowList.y + windowList.height - Design.Metrics.focusOffset : root.previewRect.y + root.previewRect.height) + Design.Metrics.gapSection
+        width: root.previewRect.width
+        height: controls.height
+
+        Column {
+            id: controls
+
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: Design.Metrics.gapLoose
+
+            // The part of the strip in view.
+            Rectangle {
+                objectName: "stage-strip-bar"
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 200
+                height: 4
+                radius: 2
+                color: Design.Theme.track
+                opacity: stageScreen.overflows ? 1 : 0
+
+                Behavior on opacity {
+                    Design.Fade {}
+                }
+
+                Rectangle {
+                    objectName: "stage-strip-view"
+                    x: parent.width * stageScreen.viewStart
+                    width: parent.width * stageScreen.viewSize
+                    height: parent.height
+                    radius: 2
+                    color: Design.Theme.accent
+                }
             }
-            Keycap {
-                text: "→"
+
+            // A press on the choice does not go to the ground. The choice lets a finger through.
+            MouseArea {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: placement.width
+                height: placement.height
+
+                PlacementChoice {
+                    id: placement
+
+                    objectName: "stage-placement"
+                    map: root.map
+                }
             }
-            Text {
-                text: qsTr("Select window")
-                color: Appearance.muted
-                font.family: Tokens.font_family_ui
-                font.pixelSize: 11
-                font.weight: Design.Metrics.weightBody
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Keycap {
-                text: "Enter"
-            }
-            Text {
-                text: qsTr("Open")
-                color: Appearance.muted
-                font.family: Tokens.font_family_ui
-                font.pixelSize: 11
-                font.weight: Design.Metrics.weightBody
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Keycap {
-                text: "Esc"
-            }
-            Text {
-                text: qsTr("Return")
-                color: Appearance.muted
-                font.family: Tokens.font_family_ui
-                font.pixelSize: 11
-                font.weight: Design.Metrics.weightBody
-                anchors.verticalCenter: parent.verticalCenter
-            }
-        }
-        Design.PushButton {
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            visible: !root.compact
-            text: qsTr("Return to desktop")
-            font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
-            flat: true
-            onClicked: root.closeRequested()
         }
     }
-    Rectangle {
-        id: dragGhost
+
+    component Finger: PointHandler {
+        acceptedDevices: PointerDevice.TouchScreen
+        onPointChanged: if (active)
+            mouse.last = point.scenePosition
+        // At the end of the touch, because a button that shows takes the press as its own.
+        onActiveChanged: if (!active)
+            root._touched = true
+    }
+
+    HoverHandler {
+        id: mouse
+
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        // A pointer that stands still also gives points, and Qt gives the place of a finger as a hover of the mouse.
+        property point last
+        onPointChanged: {
+            if (!hovered || firstFinger.active || secondFinger.active || point.scenePosition === last)
+                return;
+            last = point.scenePosition;
+            root._touched = false;
+        }
+    }
+
+    // Above the buttons, because a button takes the press from an item below it. A hover handler here would
+    // take the hover from the buttons.
+    Item {
+        anchors.fill: parent
+
+        // A handler follows one finger. The second handler takes the finger that comes while the first one is down.
+        Finger {
+            id: firstFinger
+        }
+        Finger {
+            id: secondFinger
+        }
+    }
+
+    StageMenu {
+        id: menu
+
+        // The Menu key opened it, so the cursor of the keyboard comes back.
+        property bool byKey: false
+        // The menu has the press. A press beside the menu closes it, and that press must not start a drag.
+        property bool holdsPress: false
+
+        function _release() {
+            holdsPress = shown;
+        }
+
+        onShownChanged: {
+            if (shown)
+                holdsPress = true;
+            else
+                Qt.callLater(_release);
+        }
+
+        objectName: "stage-menu"
+        anchors.fill: parent
+        boundsMargin: Design.Metrics.space8
+        onOpenRequested: root.openSelected()
+        onMoveRequested: (windowId, index) => {
+            if (madeFor === root._menuPlaces())
+                root.moveToDesktop(windowId, index);
+        }
+        onPlaceRequested: (windowId, zoneId) => {
+            if (madeFor === root._menuPlaces())
+                root.map.placeNavigationWindowInZone(windowId, zoneId);
+        }
+        onClosed: if (root.open)
+            root.forceActiveFocus(byKey ? Qt.TabFocusReason : Qt.OtherFocusReason)
+    }
+
+    // The window of the drag, below the pointer.
+    Item {
+        id: ghost
+
         objectName: "stage-drag-ghost"
+        readonly property bool addsTab: stageScreen.target.kind === "tab"
+
         visible: root.draggingWindow
-        z: 50
-        width: Math.min(200, Math.max(88, dragGhostLabel.implicitWidth + Tokens.spacing_m * 2))
-        height: 32
-        x: root.dragX - width / 2
-        y: root.dragY - height / 2
-        radius: Tokens.radius_s
-        color: Qt.tint(Appearance.card, Qt.alpha(previewMiniature.dropAsTab ? Appearance.accent : root.dragHue, StateLayer.dragged))
-        border.width: previewMiniature.dropAsTab ? 2 : 1
-        border.color: previewMiniature.dropAsTab ? Appearance.accent : root.dropDesktopIndex >= 0 ? Spectrum.target : root.dragHue
-        opacity: 0.92
-        Text {
-            id: dragGhostLabel
-            anchors.fill: parent
-            anchors.leftMargin: Tokens.spacing_m
-            anchors.rightMargin: Tokens.spacing_m
-            text: previewMiniature.dropAsTab ? qsTr("Add %1 as tab").arg(root.dragLabel || qsTr("Window")) : (root.dragLabel || qsTr("Window"))
-            textFormat: Text.PlainText
-            color: Appearance.text
-            font.family: Tokens.font_family_ui
-            font.pixelSize: Tokens.font_size_label_s
-            font.weight: Design.Metrics.weightBody
-            verticalAlignment: Text.AlignVCenter
-            horizontalAlignment: Text.AlignHCenter
-            elide: Text.ElideRight
+        width: addsTab ? tabPill.width : dragCard.width
+        height: addsTab ? tabPill.height : dragCard.height
+        x: Math.max(0, Math.min(root.width - width, root.dragX - width / 2))
+        y: Math.max(0, Math.min(root.height - height, root.dragY + Design.Metrics.space12))
+
+        WindowDragCard {
+            id: dragCard
+
+            visible: !ghost.addsTab
+            text: root.dragWindow ? places.titleOf(root.dragWindow) : ""
+            iconSource: places.iconOf(root.dragWindow)
+        }
+
+        Rectangle {
+            id: tabPill
+
+            objectName: "stage-tab-pill"
+            visible: ghost.addsTab
+            width: tabRow.implicitWidth + 2 * Design.Metrics.space12
+            height: Design.Metrics.controlHeight
+            radius: Design.Metrics.radiusControl
+            color: Design.Theme.surface
+            border.width: Design.Metrics.focusWidth
+            border.color: Design.Theme.accent
+
+            Row {
+                id: tabRow
+
+                anchors.centerIn: parent
+                spacing: Design.Metrics.space6
+
+                Design.Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "tabs"
+                    size: Design.Metrics.iconSmall
+                    color: Design.Theme.accent
+                }
+
+                Text {
+                    objectName: "stage-tab-text"
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(implicitWidth, 320)
+                    text: qsTr("Add %1 as tab").arg(dragCard.text)
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: Design.Theme.text
+                    font.family: Design.Metrics.fontUi
+                    font.pixelSize: Design.Metrics.textLabel
+                    font.weight: Design.Metrics.weightStrong
+                }
+            }
         }
     }
 }

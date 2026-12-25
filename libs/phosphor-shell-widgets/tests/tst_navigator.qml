@@ -302,6 +302,24 @@ TestCase {
         verify(iconItem !== null);
         compare(iconItem.source, "org.kde.konsole");
     }
+    function test_theUrgentMarkOfARowCoversNoText() {
+        const card = createTemporaryObject(cardComponent, testCase, {
+            row: true,
+            width: 160,
+            height: 48,
+            windowInfo: {
+                windowId: "w1",
+                title: "A long title that does not fit in the row of this card",
+                urgent: true,
+                occupied: true
+            }
+        });
+        waitForRendering(card);
+        const mark = findChild(card, "window-map-card-urgent"), labels = findChild(card, "window-map-card-labels");
+        verify(mark.visible);
+        verify(labels.width > 0);
+        verify(labels.x + labels.width <= mark.x);
+    }
     function test_placementMiniaturePropagatesIconNameAndGatesLivePreviews() {
         const map = createTemporaryObject(mapComponent, testCase);
         map.mode = 1;

@@ -57,6 +57,8 @@ AbstractButton {
     // ring.
     containmentMask: background
     padding: 10 + ringRoom
+    // Two lines of text fit in a row of 48 px.
+    verticalPadding: (row ? 6 : 10) + ringRoom
     topInset: ringRoom
     bottomInset: ringRoom
     leftInset: ringRoom
@@ -165,27 +167,19 @@ AbstractButton {
             y: root.compactOverlay ? Math.max(0, labels.y + (labels.height - height) / 2) : (root.horizontal ? (parent.height - height) / 2 : Math.max(0, (parent.height - labels.height - height - 9) / 2))
             width: root.compactOverlay || root.horizontal ? 19 : 24
             height: width
-            ThemeIcon {
-                id: icon
+            AppIcon {
                 objectName: "window-map-card-icon"
                 anchors.fill: parent
                 source: root.appIcon
-                fallback: "application-x-executable"
-                color: root.hue
-                visible: valid
-            }
-            ShellIcon {
-                anchors.fill: parent
-                visible: !icon.valid
-                source: "application-x-executable"
-                color: root.hue
             }
         }
         Column {
             id: labels
+
+            objectName: "window-map-card-labels"
             x: root.compactOverlay || root.horizontal ? iconSlot.width + 8 : 0
             y: root.compactOverlay ? Math.max(0, parent.height - height) : (root.horizontal ? (parent.height - height) / 2 : iconSlot.y + iconSlot.height + 9)
-            width: Math.max(0, parent.width - x)
+            width: Math.max(0, parent.width - x - (urgentBadge.visible ? urgentBadge.width + 8 : 0))
             spacing: root.compactOverlay || root.horizontal ? 1 : 7
             Text {
                 width: parent.width
@@ -202,7 +196,7 @@ AbstractButton {
                 text: root.windowInfo.title || (root.windowInfo.occupied === false ? qsTr("Place selected window") : root.windowInfo.minimized ? qsTr("Minimized") : qsTr("Untitled window"))
                 textFormat: Text.PlainText
                 font.family: Tokens.font_family_ui
-                font.pixelSize: 9
+                font.pixelSize: root.row ? Design.Metrics.textCaption : 9
                 font.weight: Design.Metrics.weightBody
                 color: Appearance.muted
                 elide: Text.ElideRight
@@ -210,14 +204,13 @@ AbstractButton {
                 wrapMode: root.row || root.compactOverlay ? Text.NoWrap : Text.WrapAnywhere
             }
         }
-        Text {
-            // No weight: a symbol has none.
-            visible: root.row && !!(root.windowInfo.urgent || root.windowInfo.offscreen)
+        Design.Badge {
+            id: urgentBadge
+
+            objectName: "window-map-card-urgent"
+            visible: root.row && root.windowInfo.urgent === true
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            text: root.windowInfo.urgent ? "●" : "↗"
-            color: root.hue
-            font.pixelSize: 10
         }
     }
     function cancelDrag() {
