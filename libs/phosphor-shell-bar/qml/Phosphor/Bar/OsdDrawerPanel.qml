@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Chip-anchored OSD content inside the bar drawer.
 //
-// Level kinds (volume, brightness, keyboard) show an icon, a meter and a number.
+// Level kinds (volume, brightness, keyboard, micLevel) show an icon, a meter and a number.
 // Stateful kinds (mic, caps) show an icon and a name. The color of the icon shows on and off.
 // A power profile shows its name (`text`) in a chip.
 // A track that starts shows its title (`text`) and its artist (`subtext`).
@@ -30,7 +30,7 @@ Item {
     readonly property bool _named: kind === "mic" || kind === "caps" || kind === "profile" || kind === "track" || kind === "text"
     readonly property bool _wide: kind === "profile" || kind === "track" || kind === "text"
     // The sound is off: the display is quiet, as the meter is empty.
-    readonly property bool _muted: _iconName === "volumeMute"
+    readonly property bool _muted: _iconName === "volumeMute" || kind === "micLevel" && value <= 0
     readonly property real _fraction: Math.max(0, Math.min(1, value / 100))
     readonly property string _iconName: {
         switch (kind) {
@@ -40,6 +40,8 @@ Item {
             return "keyboard";
         case "mic":
             return active ? "microphone" : "micOff";
+        case "micLevel":
+            return value > 0 ? "microphone" : "micOff";
         case "caps":
             return "capsLock";
         case "track":

@@ -26,7 +26,7 @@ ApplicationWindow {
     property bool micOn: true
     property bool capsOn: false
 
-    readonly property list<string> kinds: ["volume", "brightness", "keyboard", "mic", "caps"]
+    readonly property list<string> kinds: ["volume", "brightness", "keyboard", "mic", "micLevel", "caps"]
 
     // Shows one display. The same kind again refreshes it and starts the time again.
     function show(kind: string, value: int, active: bool): bool {
