@@ -109,6 +109,22 @@ TestCase {
         }
     }
     Component {
+        id: refusingMapComponent
+        QtObject {
+            property var windows: []
+            property var cells: []
+            property int mode: 0
+            property real aspect: 1.6
+            property string modeFault: "screen_off"
+            property int refusedMode: 2
+            signal changed
+            function clearModeFault() {
+                modeFault = "";
+                refusedMode = -1;
+            }
+        }
+    }
+    Component {
         id: stageComponent
         StageOverview {
             width: testCase.width
@@ -1758,6 +1774,27 @@ TestCase {
         // A switch with a shortcut also shows its workspace.
         workspaces.activeIndex = 1;
         tryVerify(() => list.contentY < 1);
+    }
+    // The placement service refuses a mode that stays off, and the choice tells why.
+    function test_theStageTellsWhyAModeIsRefused() {
+        const map = createTemporaryObject(refusingMapComponent, testCase);
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            open: true,
+            mapFor: () => map
+        });
+        const message = findChild(stage, "stage-refusal");
+        compare(map.modeFault, "", "a refusal from before the stage opened");
+        verify(!message.visible);
+        map.refusedMode = 1;
+        map.modeFault = "screen_off";
+        verify(message.visible);
+        compare(message.text, "Tiling is off for this screen");
+        const choice = findChild(stage, "stage-placement");
+        waitForRendering(stage);
+        verify(message.mapToItem(stage, 0, message.height).y <= choice.mapToItem(stage, 0, 0).y);
+        verify(choice.mapToItem(stage, 0, choice.height).y <= stage.height);
+        map.modeFault = "";
+        verify(!message.visible);
     }
     // With placement off, no mode is on. The service can refuse a mode, and the choice then stays.
     function test_theChoiceShowsTheModeOfTheMap() {

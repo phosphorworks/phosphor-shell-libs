@@ -604,14 +604,56 @@ void PlacementMapScreen::fetchScrollingMenu()
 
 void PlacementMapScreen::setPlacementMode(int mode)
 {
+    if (mode >= Snapping && mode <= Scrolling) {
+        chooseMode(mode, QString(), m_map->currentActivity());
+    }
+}
+
+void PlacementMapScreen::chooseMode(int mode, const QString& layoutId, const QString& activity)
+{
     const int desktop = wireDesktop();
-    if (!m_map->isAvailable() || m_screenId.isEmpty() || desktop <= 0 || mode < Snapping || mode > Scrolling
-        || mode == m_mode) {
+    if (!m_map->isAvailable() || m_screenId.isEmpty() || desktop <= 0) {
         return;
     }
-    m_map->m_bus->call(Iface::LayoutRegistry, QStringLiteral("setAssignmentEntry"),
-                       {m_screenId, desktop, m_map->currentActivity(), mode, m_state.layoutId, m_state.algorithmId});
-    m_map->m_bus->call(Iface::LayoutRegistry, QStringLiteral("applyAssignmentChanges"), {});
+    // The answer to an earlier choice does not count after this one.
+    const int choice = ++m_modeChoice;
+    m_choiceDesktop = desktop;
+    m_choiceActivity = m_map->currentActivity();
+    const auto answered = [this, choice, mode](const QString& fault) {
+        forgetOldModeFault();
+        if (choice == m_modeChoice) {
+            // The same refusal again is a new one, so the shell tells it again.
+            setModeFault(QString(), None);
+            setModeFault(fault, mode);
+        }
+    };
+    call<QString>(Iface::LayoutRegistry, QStringLiteral("chooseMode"), {m_screenId, desktop, activity, mode, layoutId},
+                  answered, [answered](const QDBusError&) {
+                      answered(QStringLiteral("not_saved"));
+                  });
+}
+
+void PlacementMapScreen::clearModeFault()
+{
+    ++m_modeChoice;
+    setModeFault(QString(), None);
+}
+
+void PlacementMapScreen::forgetOldModeFault()
+{
+    if (m_choiceDesktop != wireDesktop() || m_choiceActivity != m_map->currentActivity()) {
+        clearModeFault();
+    }
+}
+
+void PlacementMapScreen::setModeFault(const QString& fault, int mode)
+{
+    const int refused = fault.isEmpty() ? int(None) : mode;
+    if (m_modeFault != fault || m_refusedMode != refused) {
+        m_modeFault = fault;
+        m_refusedMode = refused;
+        Q_EMIT modeFaultChanged();
+    }
 }
 
 void PlacementMapScreen::applyMenuChoice(const QString& kind, const QString& id)
@@ -621,29 +663,14 @@ void PlacementMapScreen::applyMenuChoice(const QString& kind, const QString& id)
     }
     if (kind == KindVerb) {
         runVerb(id);
-        return;
-    }
-    const int desktop = wireDesktop();
-    if (desktop <= 0) {
-        return;
-    }
-    // Each assignment verb stages the screen; applyAssignmentChanges is
-    // the documented close that resnaps and announces it.
-    if (kind == KindLayout) {
-        m_map->m_bus->call(Iface::LayoutRegistry, QStringLiteral("assignLayoutToScreenDesktop"),
-                           {m_screenId, desktop, id});
+    } else if (kind == KindLayout) {
+        // The zones of a desktop are for all activities, except where one has its own.
+        chooseMode(Snapping, id, QString());
     } else if (kind == KindAlgorithm) {
-        // Mode 1 (tiling). The snapping layout is left to inherit the
-        // default; the stored scrolling template survives the call.
-        m_map->m_bus->call(Iface::LayoutRegistry, QStringLiteral("setAssignmentEntry"),
-                           {m_screenId, desktop, m_map->currentActivity(), int(Tiling), QString(), id});
+        chooseMode(Tiling, id, m_map->currentActivity());
     } else if (kind == KindTemplate) {
-        m_map->m_bus->call(Iface::LayoutRegistry, QStringLiteral("setScrollingTemplateLayout"),
-                           {m_screenId, desktop, m_map->currentActivity(), id});
-    } else {
-        return;
+        chooseMode(Scrolling, id, m_map->currentActivity());
     }
-    m_map->m_bus->call(Iface::LayoutRegistry, QStringLiteral("applyAssignmentChanges"), {});
 }
 
 QString PlacementMapScreen::verbTargetWindowId() const

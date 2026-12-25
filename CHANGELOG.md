@@ -14,6 +14,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - phosphor-shell-bar: `OsdDrawerPanel` has the kind `micLevel`, the level of the microphone.
   (phosphorworks/workspace#205)
+- phosphor-shell, phosphor-shell-bar, phosphor-shell-dashboard: a choice of the mode, or of a layout for it, in the map
+  panel or the overview turns the placement of the desktop on again. A message near the choice tells when the mode is
+  off for all screens, the whole screen or the activity, when a rule sets another mode, or when it cannot be saved.
+  `PlacementMapScreen` has `modeFault`, `refusedMode` and `clearModeFault()` for that, and `PlacementChoice` has the
+  text in `refusal`. A choice needs a placement service that has the call `chooseMode`.
 - phosphor-service-mpris: `MprisHost::currentPlayer` is the player that a shell shows and that a command without a name
   means. A selection and the start of a player change it. (phosphorworks/workspace#205)
 - phosphor-service-mpris: `MprisPlayer::hasVolume()`, `hasShuffle()`, `hasLoopState()` and `canSetPosition()` tell
@@ -522,6 +527,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-bar: the message of a panel follows the text size of the shell. Before, it kept the normal size.
 - phosphor-shell-bar: `OsdDrawerPanel` tells a screen reader which level the number belongs to, and that a sound is off.
 - phosphor-service-pipewire: `PwNode::setVolumeLevel()` keeps the balance of the channels, also from and to 0. Before, each
   change of the volume set all channels to one value. `volumeLevel` is now the level of the loudest channel. Before, it

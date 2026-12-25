@@ -42,8 +42,12 @@ FocusScope {
     focus: true
 
     Component.onCompleted: {
-        if (map)
+        if (map) {
             map.refreshMenu();
+            // A refusal from before belongs to a choice that the user does not see.
+            map.clearModeFault?.();
+        }
+        _tellsRefusal = true;
         _focusPage();
     }
     // Later, when the back button shows. An item that does not show takes no focus.
@@ -77,6 +81,10 @@ FocusScope {
             return id;
         }
     }
+
+    readonly property Item _choice: wideChoice.item ?? narrowChoice.item
+    // Not before a refusal from an earlier choice is cleared.
+    property bool _tellsRefusal: false
 
     component Placement: PlacementChoice {
         objectName: "map-pane-placement"
@@ -120,6 +128,8 @@ FocusScope {
             onBack: root.windowsRequested()
 
             Loader {
+                id: wideChoice
+
                 anchors.verticalCenter: parent.verticalCenter
                 active: root._wide
                 visible: active
@@ -147,9 +157,29 @@ FocusScope {
 
         // A narrow panel has no room for the modes beside the name.
         Loader {
+            id: narrowChoice
+
             active: !root._wide
             visible: active
             sourceComponent: Placement {}
+        }
+
+        PanelMessage {
+            id: refusalMessage
+
+            objectName: "map-pane-refusal"
+            kind: "error"
+            text: root._tellsRefusal ? root._choice?.refusal ?? "" : ""
+            dismissable: true
+            onDismissed: root.map.clearModeFault()
+            // An item that does not show keeps the focus. The message can also go because the desktop changed.
+            onVisibleChanged: {
+                const button = Window.activeFocusItem;
+                for (let item = text === "" ? button : null; item; item = item.parent) {
+                    if (item === refusalMessage)
+                        root._choice?.forceActiveFocus(button.visualFocus ? Qt.TabFocusReason : Qt.OtherFocusReason);
+                }
+            }
         }
 
         // The layouts and the actions of the mode.

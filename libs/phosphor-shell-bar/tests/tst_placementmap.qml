@@ -846,8 +846,14 @@ TestCase {
             signal changed
             function refreshMenu() {
             }
+            property string modeFault
+            property int refusedMode: -1
             function setPlacementMode(mode) {
                 calls = calls.concat([["mode", mode]]);
+            }
+            function clearModeFault() {
+                modeFault = "";
+                refusedMode = -1;
             }
             function applyMenuChoice(kind, id) {
                 calls = calls.concat([[kind, id]]);
@@ -881,6 +887,7 @@ TestCase {
     }
 
     function cleanup() {
+        AppearanceStore.setValue("textScale", 100);
         Design.Metrics.uiFont = "";
         Design.Metrics.density = "comfortable";
         Tokens.font_family_ui = familyBefore;
@@ -1007,6 +1014,76 @@ TestCase {
         map.mode = -1;
         compare(placement.value, -1);
         compare(placement.Accessible.description, "Placement off");
+    }
+
+    // The placement service refuses a mode that the user turned off for more than this desktop.
+    function test_theMapPaneTellsWhyAModeIsRefused_data() {
+        return [640, 360].map(width => ({
+                    "tag": width + " px",
+                    "width": width
+                }));
+    }
+    function test_theMapPaneTellsWhyAModeIsRefused(data) {
+        const map = createTemporaryObject(paneMapComponent, testCase, {
+            "modeFault": "screen_off",
+            "refusedMode": 1
+        });
+        const pane = paneOf(map, createTemporaryObject(paneWorkspacesComponent, testCase), {
+            "width": data.width
+        });
+        const message = findChild(pane, "map-pane-refusal");
+        verify(!message.visible, "a refusal from before the pane opened");
+        const texts = [["mode_off", 2, "Scrolling is off in the settings"], ["screen_off", 1, "Tiling is off for this screen"], ["activity_off", 2, "Scrolling is off for this activity"], ["mode_rule", 1, "A rule sets the mode"], ["not_saved", 0, "Could not save the mode"]];
+        for (const [fault, mode, text] of texts) {
+            map.refusedMode = mode;
+            map.modeFault = fault;
+            compare(message.text, text);
+            verify(message.visible);
+            const label = FocusChecks.itemsUnder(message, node => node.text === text && node.lineCount !== undefined)[0];
+            compare(label.lineCount, 1);
+            verify(label.implicitWidth <= label.width);
+        }
+        const dismiss = FocusChecks.itemsUnder(message, node => node.text === "Dismiss" && node.clicked !== undefined)[0];
+        const choice = findChild(pane, "map-pane-placement");
+        dismiss.forceActiveFocus(Qt.TabFocusReason);
+        message.dismissed();
+        verify(!message.visible);
+        verify(choice.activeFocus);
+        verify(choice.visualFocus);
+        // The message also goes when the desktop changes.
+        map.modeFault = "not_saved";
+        dismiss.forceActiveFocus(Qt.TabFocusReason);
+        map.modeFault = "";
+        verify(!message.visible);
+        verify(choice.activeFocus);
+    }
+
+    // Text of another language can be longer. It wraps, and the panel grows.
+    function test_aLongRefusalIsNotCut_data() {
+        return [640, 360].map(width => ({
+                    "tag": width + " px",
+                    "width": width
+                }));
+    }
+    function test_aLongRefusalIsNotCut(data) {
+        verify(AppearanceStore.setValue("textScale", 115));
+        const map = createTemporaryObject(paneMapComponent, testCase);
+        const pane = paneOf(map, createTemporaryObject(paneWorkspacesComponent, testCase), {
+            "width": data.width
+        });
+        const before = pane.implicitHeight;
+        const message = findChild(pane, "map-pane-refusal");
+        const text = "Das Kacheln der Fenster ist für diese Aktivität ausgeschaltet";
+        message.text = text;
+        verify(message.visible);
+        const label = FocusChecks.itemsUnder(message, node => node.text === text && node.lineCount !== undefined)[0];
+        compare(label.font.pixelSize, Math.round(Design.Metrics.textBody * 1.15));
+        compare(label.lineCount, data.width === 360 ? 2 : 1);
+        verify(!label.truncated);
+        verify(label.contentWidth <= label.width);
+        verify(label.height >= label.contentHeight);
+        verify(message.height >= label.height + 2 * Design.Metrics.space12);
+        tryVerify(() => pane.implicitHeight >= before + message.height);
     }
 
     // The menu shows the layouts, a line and the actions of the mode.
