@@ -32,6 +32,7 @@ The library owns presentation only. It holds no business logic and no service bi
 | `ShellSurface` | The ground of a shell surface, with its border and its shadow. The host gives the size. |
 | `ShellIcon` | Icon by name or URL. `isMask` draws it in `color`. |
 | `NotificationIcon` | The icon of the sender in the tile of a notification. Each icon looks as large as the icons of `Phosphor.Design`. |
+| `IconNames` | QML singleton. `ofDesign()` gives the icon of `Phosphor.Design` for a name of freedesktop. |
 | `FocusRing` | The keyboard focus of a filled control: a ring outside it, with a gap of the ground. |
 | `SliderLink` | Links a slider to a host that can answer late. The slider shows the newest value of the user until the host answers it, refuses it, or gives no answer. |
 | `RoundClip` | Cuts its content to a rounded rectangle with a smooth edge. With the software renderer, the corners are square. |

@@ -356,6 +356,85 @@ TestCase {
         compare(emoji._body, "a" + "😀".repeat(139) + "…");
     }
 
+    function test_a_text_has_its_own_icon_data(): var {
+        return [
+            {
+                "tag": "a name of the design",
+                "icon": "camera",
+                "shown": "camera"
+            },
+            {
+                "tag": "a name of a service",
+                "icon": "audio-headphones",
+                "shown": "headphones"
+            },
+            {
+                "tag": "a warning",
+                "icon": "dialog-warning-symbolic",
+                "shown": "warning"
+            },
+            {
+                "tag": "a microphone is no phone",
+                "icon": "audio-input-microphone",
+                "shown": "microphone"
+            },
+            {
+                "tag": "an update is no pda",
+                "icon": "software-update-available",
+                "shown": "info"
+            },
+            {
+                "tag": "a pda",
+                "icon": "pda",
+                "shown": "phone"
+            },
+            {
+                "tag": "an unknown name",
+                "icon": "nothing-like-this",
+                "shown": "info"
+            },
+            {
+                "tag": "a name of each object",
+                "icon": "toString",
+                "shown": "info"
+            },
+            {
+                "tag": "no name",
+                "icon": "",
+                "shown": "info"
+            }
+        ];
+    }
+
+    function test_a_text_has_its_own_icon(data: var): void {
+        const item = createTemporaryObject(osdComponent, testCase, {
+            "kind": "text",
+            "icon": data.icon,
+            "text": "Screenshot saved"
+        });
+        compare(findChild(item, "osdIcon").name, data.shown);
+        compare(findChild(item, "osdName").text, "Screenshot saved");
+        verify(!findChild(item, "osdSubtext").visible);
+        verify(findChild(item, "osdName").visible);
+        verify(!findChild(item, "osdNumber").visible);
+    }
+
+    function test_a_text_is_one_line(): void {
+        const item = createTemporaryObject(osdComponent, testCase, {
+            "kind": "text",
+            "text": "Saved"
+        });
+        const height = item.implicitHeight;
+        item.text = "\n Saved\n2 files\n";
+        compare(findChild(item, "osdName").text, "Saved 2 files");
+        compare(item.implicitHeight, height);
+        verify(!findChild(item, "osdName").truncated);
+        item.text = "The second monitor shows the same picture as the first one";
+        verify(findChild(item, "osdName").truncated);
+        compare(item.implicitHeight, height);
+        compare(item.implicitWidth, 280);
+    }
+
     // No word tells on and off, so the color of the icon must.
     function test_the_icon_shows_on_and_off() {
         const item = createTemporaryObject(osdComponent, testCase, {

@@ -16,6 +16,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   means. A selection and the start of a player change it. (phosphorworks/workspace#205)
 - phosphor-service-mpris: `MprisPlayer::hasVolume()`, `hasShuffle()`, `hasLoopState()` and `canSetPosition()` tell
   what a player can do. Some players do not have these properties. (phosphorworks/workspace#205)
+- phosphor-shell-bar: `OsdDrawerPanel` has the kind `text`, a line of text with an `icon`. (phosphorworks/workspace#205)
+- phosphor-shell-widgets: `IconNames.ofDesign()` gives the icon of `Phosphor.Design` for a name of freedesktop.
 - phosphor-theme: `AppearanceStore::checkSetting()` tells why a setting does not take a value. `error()` now names the
   setting and, for most settings, the values that it takes, in place of "Invalid appearance settings.".
 - phosphor-shell: `ShellEngine::setReloadHeld()` makes each reload wait, for example while the session is locked.
@@ -518,6 +520,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   was the first one, so a device with only its right channel on had the volume 0. (phosphorworks/workspace#205)
 - phosphor-service-mpris: `MprisPlayer::volume` gets the value of the player again when the player refuses a write. Before,
   it kept the refused value. (phosphorworks/workspace#205)
+- phosphor-shell-bar: a microphone, and a name with "update" in it, no longer show the icon of a phone.
 - phosphor-service-lock: a new `LockService` takes over the session lock that the process still holds, as after a hot
   reload of a shell. The lock screen comes back and asks for the password. Before, the service started unlocked while
   the session was locked, so no lock screen showed and nobody could unlock the session. An answer of the compositor in
