@@ -13,6 +13,25 @@ class TestLockStore : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void adoptsALockThatTheProcessHolds()
+    {
+        LockStore granted;
+        const LockTransition tx = granted.adoptCompositorLock(true);
+        QVERIFY(tx.stateChanged);
+        QVERIFY(!tx.requestCompositorLock);
+        QCOMPARE(granted.state(), LockState::Locked);
+        QVERIFY(granted.lockGeneration() != 0);
+        // Only the start of a store can adopt.
+        QVERIFY(!granted.adoptCompositorLock(false).stateChanged);
+        QCOMPARE(granted.state(), LockState::Locked);
+
+        LockStore requested;
+        QVERIFY(!requested.adoptCompositorLock(false).requestCompositorLock);
+        QCOMPARE(requested.state(), LockState::Locking);
+        QVERIFY(requested.onCompositorLocked().stateChanged);
+        QCOMPARE(requested.state(), LockState::Locked);
+    }
+
     void initialAndUserNameState()
     {
         LockStore store(QStringLiteral("alice"));

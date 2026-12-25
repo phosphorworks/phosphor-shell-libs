@@ -31,6 +31,8 @@ class LockStateMachine : public QObject
 public:
     /// @p lock and @p authenticator are borrowed (not owned); they must outlive
     /// this machine. @p username is the user authenticated on an unlock attempt.
+    /// When @p lock already holds a session lock, the machine starts with it:
+    /// `Locked`, or `Locking` while the compositor did not confirm it.
     LockStateMachine(ISessionLock* lock, IAuthenticator* authenticator, QString username, QObject* parent = nullptr);
 
     [[nodiscard]] LockService::State state() const;

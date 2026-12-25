@@ -134,6 +134,14 @@ public:
     /// the next open.
     [[nodiscard]] QMargins reservedMarginsFor(QScreen* screen) const;
 
+    /// While @p held is true, a reload waits, whatever asks for it. It runs when
+    /// the hold ends. A reload destroys each surface first, so a shell holds it
+    /// while the session is locked: a build that fails would leave no lock
+    /// screen. A shell whose last build failed reloads at once, because it has
+    /// nothing to lose. The hold is a state of this engine and stays over a
+    /// rebuild, so set it again from the current lock state on `reloaded`.
+    void setReloadHeld(bool held);
+
 Q_SIGNALS:
     /// Emitted at the very top of a hot reload, BEFORE any teardown.
     ///
@@ -167,7 +175,9 @@ Q_SIGNALS:
     /// went away is gone, a panel whose output changed its mode or scale has
     /// its new geometry, and the panels of a new output have their surfaces.
     /// Not emitted when the sync had to reload instead, which happens only
-    /// when a panel that is not per-screen lost its output.
+    /// when a panel that is not per-screen lost its output. While a reload is
+    /// held, the signal is emitted then too, and that panel stays hidden until
+    /// the reload.
     void screensSynced();
     /// Something went wrong, with a human-readable reason.
     ///
@@ -223,8 +233,8 @@ private:
     void materializeQueuedPanels();
     /// Push the geometry of panel `index` again when its output changed.
     void applyPanelGeometry(std::size_t index);
-    /// True for a per-screen panel whose output is no longer in the list of
-    /// the screen provider. The sync removes such a panel.
+    /// True for a panel whose output is no longer in the list of the screen
+    /// provider. The sync removes a per-screen panel and reloads for another.
     [[nodiscard]] bool outputLeft(std::size_t index) const;
     /// Destroy the surface of panel `index`, and the panel with it.
     void removePanelAt(std::size_t index);
@@ -295,6 +305,8 @@ private:
     std::vector<PanelRecord> m_records;
     QFileSystemWatcher* m_watcher = nullptr;
     QTimer* m_reloadTimer = nullptr;
+    bool m_reloadHeld = false;
+    bool m_reloadPending = false; ///< A reload waits for the end of the hold
     QTimer* m_screenSyncTimer = nullptr;
     ScreenModel* m_screenModel = nullptr;
     ShellGlobal* m_shellGlobal = nullptr;

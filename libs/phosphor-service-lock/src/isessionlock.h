@@ -40,6 +40,11 @@ public:
     /// True between `locked` and release (or a compositor-driven `finished`).
     [[nodiscard]] virtual bool isLocked() const = 0;
 
+    /// True while this object has a lock that the compositor did not end: from
+    /// `lock()` to the release. It is true at construction when the process
+    /// still holds the lock of an earlier object, as after a hot reload.
+    [[nodiscard]] virtual bool isHeld() const = 0;
+
 Q_SIGNALS:
     /// The compositor granted the lock; the session is now locked.
     void locked();

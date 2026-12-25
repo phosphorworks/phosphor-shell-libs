@@ -51,6 +51,12 @@ public:
     };
     Q_ENUM(State)
 
+    /// A process can destroy its service while the session is locked, as a hot
+    /// reload of a shell does. The session stays locked, and the next service
+    /// starts with that lock: `Locked`, or `Locking` while the compositor did
+    /// not confirm it. The user must give the password again.
+    /// Only one service at a time can lock: a second one beside it stays
+    /// `Unlocked`, also after the first one is gone.
     explicit LockService(QObject* parent = nullptr);
     ~LockService() override;
 

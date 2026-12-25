@@ -92,6 +92,16 @@ set_tests_properties(test_phosphorservicelock_statemachine PROPERTIES
     LABELS "phosphorservicelock"
 )
 
+# Which lock service drives the session lock of the process. Compiles the internal
+# backend directly, because the library does not export it.
+_phosphorservicelock_test(test_phosphorservicelock_wayland test_waylandsessionlock.cpp)
+target_sources(test_phosphorservicelock_wayland PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/waylandsessionlock.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/isessionlock.cpp
+)
+target_include_directories(test_phosphorservicelock_wayland PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+target_link_libraries(test_phosphorservicelock_wayland PRIVATE PhosphorWayland::PhosphorWayland)
+
 # QObject-free LockStore unit tests: transitions, generational epochs, and LockService::store().
 _phosphorservicelock_test(test_phosphorservicelock_store test_lockstore.cpp)
 

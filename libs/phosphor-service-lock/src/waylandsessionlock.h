@@ -10,10 +10,18 @@
 
 #include "isessionlock.h"
 
-#include <PhosphorWayland/SessionLock.h>
-
 namespace PhosphorServiceLock {
 
+/// The session lock of the process, as one lock service sees it.
+///
+/// The SessionLock below belongs to the process and not to this object. A hot
+/// reload destroys the lock service while the session can be locked, and a
+/// reload that fails leaves the process without one. The compositor can answer
+/// in that time, and it does not repeat `locked` or `finished`. So something
+/// must always listen, and the next service then reads the true state.
+///
+/// One object drives the lock at a time. Another one that exists beside it holds
+/// nothing, and its lock() ends with `finished`.
 class WaylandSessionLock : public ISessionLock
 {
     Q_OBJECT
@@ -21,13 +29,15 @@ class WaylandSessionLock : public ISessionLock
 
 public:
     explicit WaylandSessionLock(QObject* parent = nullptr);
+    ~WaylandSessionLock() override;
 
     void lock() override;
     void unlockAndDestroy() override;
     [[nodiscard]] bool isLocked() const override;
+    [[nodiscard]] bool isHeld() const override;
 
 private:
-    PhosphorWayland::SessionLock m_lock;
+    const bool m_drivesTheLock;
 };
 
 } // namespace PhosphorServiceLock
