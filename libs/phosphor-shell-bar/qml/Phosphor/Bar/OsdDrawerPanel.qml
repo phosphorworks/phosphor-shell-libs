@@ -58,6 +58,18 @@ Item {
     readonly property string _name: kind === "mic" ? qsTr("Microphone") : kind === "caps" ? qsTr("Caps Lock") : kind === "profile" ? qsTr("Power profile") : kind === "text" ? _line : text
     // The row has one line, and a script can give a text with more.
     readonly property string _line: text.replace(/\s+/g, " ").trim()
+    // The name of a level for a screen reader, which cannot see the icon.
+    readonly property string _levelName: {
+        switch (kind) {
+        case "brightness":
+            return qsTr("Brightness");
+        case "keyboard":
+            return qsTr("Keyboard light");
+        case "micLevel":
+            return qsTr("Microphone");
+        }
+        return qsTr("Volume");
+    }
     readonly property bool _stateful: kind === "mic" || kind === "caps"
     readonly property string _chipTone: profile === "power-saver" ? "success" : profile === "performance" ? "accent" : "neutral"
     readonly property color _iconColor: {
@@ -153,6 +165,7 @@ Item {
             width: 28
             horizontalAlignment: Text.AlignRight
             objectName: "osdNumber"
+            Accessible.name: root._muted ? qsTr("%1, off").arg(root._levelName) : qsTr("%1, %2").arg(root._levelName).arg(text)
             text: Math.round(root._fraction * 100)
             color: root._muted ? Design.Theme.muted : Design.Theme.text
             font.family: Design.Metrics.fontMono
