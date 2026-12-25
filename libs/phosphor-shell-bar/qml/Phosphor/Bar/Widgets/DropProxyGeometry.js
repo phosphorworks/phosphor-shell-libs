@@ -9,13 +9,13 @@
 
 // Phosphor.Bar.DropProxyGeometry, the placement map's drop-proxy rects.
 //
-// The bar registers its miniature with the daemon as a drop proxy for the
-// compositor's own window drag (WindowDrag.registerDropProxy):
+// The bar registers its miniature with the placement host as a drop
+// proxy for the compositor's own window drag (placement.setDropProxy):
 // the miniature's rect in screen pixels plus one rect per cell, so a
 // drag ending over a cell of the miniature commits to the real zone,
 // tile slot, or scrolling column. The cell rects are the model's 0..1
 // fractions scaled onto the miniature. Pure so the bar test can check
-// the mapping without a daemon.
+// the mapping without a host.
 
 // `miniRect` is {x, y, width, height} in screen pixels; `cells` the model's
 // cell list. Returns one {id, x, y, w, h} per cell with a non-empty id and

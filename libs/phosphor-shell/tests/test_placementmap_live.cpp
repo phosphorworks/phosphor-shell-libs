@@ -2,37 +2,35 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorIpc/IpcCallContext.h>
+#include <PhosphorIpc/IpcPendingReply.h>
 #include <PhosphorIpc/IpcRouter.h>
-#include <PhosphorProtocol/ServiceConstants.h>
 #include <PhosphorShell/PlacementMap.h>
 #include <PhosphorShell/Workspaces.h>
 
 #include "workspacebackend_p.h"
 
-#include <QDBusConnection>
-#include <QDBusConnectionInterface>
-#include <QDBusError>
-#include <QDBusMessage>
-#include <QDBusVirtualObject>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QList>
 #include <QPair>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <tuple>
 #include <utility>
+#include <vector>
 
-using namespace PhosphorProtocol::Service;
 using namespace PhosphorShell;
 
 namespace {
@@ -113,6 +111,16 @@ struct HostState
     int dp2Mode = 1;
     int virtualDesktop = 1;
     int layoutReads = 0;
+    /// Each action as `function argument argument`.
+    QStringList actions;
+    bool failNextDropProxy = false;
+    /// The reads of a layout and of a mode end with a timeout.
+    bool isBusy = false;
+    /// The number of the only read of a layout that ends with a timeout.
+    int lostLayoutRead = 0;
+    /// Runs one time, before the answer to a read of a layout.
+    std::function<void()> onLayoutRead;
+    QString layoutId = QStringLiteral("layout-1");
     QString snappingLayoutJson;
     QString stripModelJson;
     QString focusedWindow;
@@ -123,14 +131,51 @@ struct HostState
     QHash<QString, QSize> pixelSizes;
     QHash<QString, QJsonArray> tilesByScreen;
     QHash<QPair<QString, int>, int> desktopModes;
+    /// The IDs of the outputs whose ID is not their name.
+    QHash<QString, QString> screenIds;
+    /// A monitor in parts is no screen for `assignments`.
+    QStringList splitScreens;
+    /// The arguments of each choice of a mode.
+    QList<QJsonArray> modeChoices;
+    bool deferModeChoices = false;
+    std::vector<std::pair<PhosphorIpc::IpcPendingReply, std::optional<QString>>> deferredModeReplies;
+    /// The reason of a refusal, empty for a choice that works, or nothing for an error without a reason.
+    std::optional<QString> modeFault = QString();
 
+    void did(const char* function, const QJsonArray& args)
+    {
+        QStringList parts{QString::fromLatin1(function)};
+        for (const QJsonValue& arg : args) {
+            parts.append(arg.isObject()
+                             ? QString::fromUtf8(QJsonDocument(arg.toObject()).toJson(QJsonDocument::Compact))
+                             : arg.toVariant().toString());
+        }
+        actions.append(parts.join(QLatin1Char(' ')));
+    }
+    QString idOf(const QString& output) const
+    {
+        return screenIds.value(output, output);
+    }
     int modeOf(const QString& screen) const
     {
         return screen == QLatin1String("DP-2") ? dp2Mode : dp1Mode;
     }
 };
 
-class PlacementTargetFake : public QObject
+void answerModeChoice(PhosphorIpc::IpcPendingReply& reply, const std::optional<QString>& fault)
+{
+    if (!fault) {
+        reply.fail(QStringLiteral("SESSION_LOCKED"), QStringLiteral("no reason"));
+    } else if (*fault == QLatin1String("wrong_value")) {
+        reply.fail(QStringLiteral("INVALID_ARG"), QStringLiteral("no such mode"));
+    } else if (!fault->isEmpty()) {
+        reply.fail(QStringLiteral("REFUSED"), QStringLiteral("refused"), {{QStringLiteral("reason"), *fault}});
+    } else {
+        reply.finish(QJsonObject());
+    }
+}
+
+class PlacementTargetFake : public QObject, protected PhosphorIpc::IpcCallContext
 {
     Q_OBJECT
 public:
@@ -153,6 +198,57 @@ public:
     Q_INVOKABLE QJsonArray tiles(const QString& screen)
     {
         return m_host->tilesByScreen.value(screen);
+    }
+    Q_INVOKABLE void activate(const QString& windowId)
+    {
+        m_host->did("activate", {windowId});
+    }
+    Q_INVOKABLE void setFloating(const QString& windowId, bool floating)
+    {
+        m_host->did("setFloating", {windowId, floating});
+    }
+    Q_INVOKABLE void toggleFloating(const QString& windowId)
+    {
+        m_host->did("toggleFloating", {windowId});
+    }
+    Q_INVOKABLE void moveToZone(const QString& windowId, const QVariant& zone, const QString& screen)
+    {
+        m_host->did("moveToZone", {windowId, zone.toString(), screen});
+    }
+    Q_INVOKABLE void moveToDesktop(const QString& windowId, int desktop)
+    {
+        m_host->did("moveToDesktop", {windowId, desktop});
+    }
+    Q_INVOKABLE void swap(const QString& windowId, const QString& otherWindowId)
+    {
+        m_host->did("swap", {windowId, otherWindowId});
+    }
+    Q_INVOKABLE void promote(const QString& windowId)
+    {
+        m_host->did("promote", {windowId});
+    }
+    Q_INVOKABLE void focusDirection(const QString& direction, const QString& screen)
+    {
+        m_host->did("focusDirection", {direction, screen});
+    }
+    Q_INVOKABLE void snapAll(const QString& screen)
+    {
+        m_host->did("snapAll", {screen});
+    }
+    Q_INVOKABLE void retile(const QString& screen)
+    {
+        m_host->did("retile", {screen});
+    }
+    Q_INVOKABLE void setDropProxy(const QString& screen, const QJsonObject& proxy)
+    {
+        m_host->did("setDropProxy", {screen, proxy});
+        if (std::exchange(m_host->failNextDropProxy, false)) {
+            sendErrorReply(QStringLiteral("ACCESS_DENIED"), QStringLiteral("another client has it"));
+        }
+    }
+    Q_INVOKABLE void clearDropProxy(const QString& screen)
+    {
+        m_host->did("clearDropProxy", {screen});
     }
 Q_SIGNALS:
     void windowsChanged();
@@ -177,7 +273,7 @@ public:
         for (const QString& screen : kScreens) {
             const QSize pixels = m_host->pixelSizes.value(screen);
             list.append(QJsonObject{
-                {QStringLiteral("screen"), screen},
+                {QStringLiteral("screen"), m_host->idOf(screen)},
                 {QStringLiteral("output"), screen},
                 {QStringLiteral("geometry"), rectJson(m_host->screenGeometries.value(screen))},
                 {QStringLiteral("availableGeometry"), rectJson(m_host->availableGeometries.value(screen))},
@@ -193,7 +289,7 @@ private:
     HostState* m_host;
 };
 
-class AssignmentsTargetFake : public QObject
+class AssignmentsTargetFake : public QObject, protected PhosphorIpc::IpcCallContext
 {
     Q_OBJECT
 public:
@@ -205,17 +301,41 @@ public:
     {
         QJsonArray list;
         for (const QString& screen : kScreens) {
-            list.append(QJsonObject{{QStringLiteral("screen"), screen},
+            if (m_host->splitScreens.contains(screen)) {
+                continue;
+            }
+            list.append(QJsonObject{{QStringLiteral("screen"), m_host->idOf(screen)},
                                     {QStringLiteral("mode"), modeName(m_host->modeOf(screen))},
                                     {QStringLiteral("desktop"), m_host->virtualDesktop},
                                     {QStringLiteral("activity"), m_host->activity},
-                                    {QStringLiteral("layoutId"), QStringLiteral("layout-1")},
+                                    {QStringLiteral("layoutId"), m_host->layoutId},
+                                    {QStringLiteral("algorithmId"), QStringLiteral("grid")},
+                                    {QStringLiteral("scrollingTemplateId"), QStringLiteral("layout-2")},
                                     {QStringLiteral("layoutsAvailable"), m_host->layoutsAvailable}});
         }
         return list;
     }
+    Q_INVOKABLE void choose(const QString& screen, int desktop, const QString& activity, const QString& mode,
+                            const QString& layout)
+    {
+        m_host->modeChoices.append({screen, desktop, activity, mode, layout});
+        PhosphorIpc::IpcPendingReply reply = deferReply();
+        if (m_host->deferModeChoices) {
+            m_host->deferredModeReplies.emplace_back(std::move(reply), m_host->modeFault);
+        } else {
+            answerModeChoice(reply, m_host->modeFault);
+        }
+    }
     Q_INVOKABLE QJsonObject resolve(const QString& screen, int desktop)
     {
+        if (m_host->isBusy) {
+            sendErrorReply(QStringLiteral("TIMEOUT"), QStringLiteral("no answer in time"));
+            return {};
+        }
+        if (m_host->splitScreens.contains(screen)) {
+            sendErrorReply(QStringLiteral("NO_SCREEN"), QStringLiteral("no such screen"));
+            return {};
+        }
         const int mode = m_host->desktopModes.value({screen, desktop}, m_host->modeOf(screen));
         // The mode of the assignment stays when the placement is off.
         const bool isOff = mode == PlacementMapScreen::None;
@@ -243,11 +363,34 @@ public:
     Q_INVOKABLE QJsonObject get(const QString& id)
     {
         ++m_host->layoutReads;
-        if (id != QLatin1String("layout-1") || m_host->snappingLayoutJson.isEmpty()) {
+        if (const auto run = std::exchange(m_host->onLayoutRead, {})) {
+            run();
+        }
+        if (m_host->isBusy || m_host->layoutReads == m_host->lostLayoutRead) {
+            sendErrorReply(QStringLiteral("TIMEOUT"), QStringLiteral("no answer in time"));
+            return {};
+        }
+        if ((id != QLatin1String("layout-1") && id != m_host->layoutId) || m_host->snappingLayoutJson.isEmpty()) {
             sendErrorReply(QStringLiteral("NO_LAYOUT"), QStringLiteral("no layout"));
             return {};
         }
         return QJsonDocument::fromJson(m_host->snappingLayoutJson.toUtf8()).object();
+    }
+    Q_INVOKABLE QJsonArray list(const QString& kind)
+    {
+        const bool isAlgorithm = kind == QLatin1String("algorithm");
+        const auto layout = [&kind](const QString& id, const QString& name) {
+            return QJsonObject{{QStringLiteral("id"), id},
+                               {QStringLiteral("name"), name},
+                               {QStringLiteral("kind"), kind}};
+        };
+        return {
+            layout(isAlgorithm ? QStringLiteral("autotile:bsp") : QStringLiteral("layout-1"), QStringLiteral("One")),
+            layout(isAlgorithm ? QStringLiteral("autotile:grid") : QStringLiteral("layout-2"), QStringLiteral("Two"))};
+    }
+    Q_INVOKABLE void edit(const QString& id, const QString& screen)
+    {
+        m_host->did("edit", {id, screen});
     }
 Q_SIGNALS:
     void changed();
@@ -273,6 +416,30 @@ public:
         return {{QStringLiteral("screen"), screen},
                 {QStringLiteral("model"), QJsonDocument::fromJson(m_host->stripModelJson.toUtf8()).object()}};
     }
+    Q_INVOKABLE void focus(int column, const QString& screen)
+    {
+        m_host->did("focus", {column, screen});
+    }
+    Q_INVOKABLE void moveColumn(int from, int to, const QString& screen)
+    {
+        m_host->did("moveColumn", {from, to, screen});
+    }
+    Q_INVOKABLE void moveToTab(const QString& windowId, int column)
+    {
+        m_host->did("moveToTab", {windowId, column});
+    }
+    Q_INVOKABLE void scroll(int delta, const QString& screen)
+    {
+        m_host->did("scroll", {delta, screen});
+    }
+    Q_INVOKABLE void scrollPixels(int pixels, const QString& screen)
+    {
+        m_host->did("scrollPixels", {pixels, screen});
+    }
+    Q_INVOKABLE void toggleMaximizeColumn(const QString& windowId)
+    {
+        m_host->did("toggleMaximizeColumn", {windowId});
+    }
 Q_SIGNALS:
     void changed();
 
@@ -280,32 +447,18 @@ private:
     HostState* m_host;
 };
 
-/// A placement host: its socket for the reads and the events, and its D-Bus service for the actions.
-class PlacementService : public QDBusVirtualObject, public HostState
+/// A placement host with its socket.
+class PlacementService : public HostState
 {
 public:
-    PlacementService()
-        : bus(QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("placement-map-fixture")))
-    {
-    }
-    ~PlacementService() override
-    {
-        withdraw();
-        bus.unregisterObject(ObjectPath);
-        QDBusConnection::disconnectFromBus(QStringLiteral("placement-map-fixture"));
-    }
     QString socketPath() const
     {
         return directory.filePath(QStringLiteral("placement.sock"));
     }
     bool publish()
     {
-        if (!objectRegistered) {
-            objectRegistered = bus.registerVirtualObject(ObjectPath, this);
-        }
-        published = objectRegistered && bus.registerService(Name);
         router = std::make_unique<PhosphorIpc::IpcRouter>();
-        return published && router->registerTarget(QStringLiteral("placement"), &placement)
+        return router->registerTarget(QStringLiteral("placement"), &placement)
             && router->registerTarget(QStringLiteral("screens"), &screens)
             && router->registerTarget(QStringLiteral("assignments"), &assignments)
             && router->registerTarget(QStringLiteral("layouts"), &layouts)
@@ -314,9 +467,6 @@ public:
     void withdraw()
     {
         router.reset();
-        if (published)
-            bus.unregisterService(Name);
-        published = false;
     }
     void send(const char* target, const char* event, const QJsonObject& change)
     {
@@ -333,8 +483,11 @@ public:
     }
     void flushDeferredModeChoices()
     {
-        for (const QDBusMessage& reply : std::exchange(deferredModeReplies, {})) {
-            bus.send(reply);
+        // The last choice first.
+        std::vector<std::pair<PhosphorIpc::IpcPendingReply, std::optional<QString>>> replies;
+        std::swap(replies, deferredModeReplies);
+        for (auto& [reply, fault] : replies | std::views::reverse) {
+            answerModeChoice(reply, fault);
         }
     }
     /// Adds a window or changes it, and tells it.
@@ -362,85 +515,6 @@ public:
         focusedWindow = windowId;
         send("placement", "focusChanged", {{QStringLiteral("windowId"), windowId}});
     }
-    QString introspect(const QString&) const override
-    {
-        return {};
-    }
-    bool handleMessage(const QDBusMessage& message, const QDBusConnection& connection) override
-    {
-        if (message.interface() == Interface::WindowTracking
-            && message.member() == QLatin1String("moveWindowToDesktop")) {
-            movedWindows.append({message.arguments().value(0).toString(), message.arguments().value(1).toInt()});
-            connection.send(message.createReply());
-        } else if (message.interface() == Interface::LayoutRegistry
-                   && message.member() == QLatin1String("chooseMode")) {
-            modeChoices.append(message.arguments());
-            const QDBusMessage reply = modeFault
-                ? message.createReply(QVariantList{*modeFault})
-                : message.createErrorReply(QDBusError::Failed, QStringLiteral("Refused"));
-            if (deferModeChoices) {
-                // The last choice first.
-                deferredModeReplies.prepend(reply);
-            } else {
-                connection.send(reply);
-            }
-        } else if (message.interface() == Interface::WindowDrag
-                   && message.member() == QLatin1String("registerDropProxy")) {
-            if (failNextDropProxy) {
-                failNextDropProxy = false;
-                ++failedDropProxyAttempts;
-                connection.send(message.createErrorReply(QDBusError::Failed, QStringLiteral("Transient failure")));
-                return true;
-            }
-            registeredDropProxies.append(
-                {message.arguments().value(0).toString(), message.arguments().value(1).toString()});
-            connection.send(message.createReply());
-        } else if (message.interface() == Interface::WindowDrag
-                   && message.member() == QLatin1String("unregisterDropProxy")) {
-            unregisteredDropProxies.append(message.arguments().value(0).toString());
-            connection.send(message.createReply());
-        } else if (message.interface() == Interface::Scrolling
-                   && message.member() == QLatin1String("moveWindowToColumnAsTab")) {
-            ++tabCallAttempts;
-            if (!supportMoveWindowToColumnAsTab) {
-                connection.send(message.createErrorReply(QDBusError::UnknownMethod, QStringLiteral("Unsupported")));
-            } else {
-                tabbedWindows.append({message.arguments().value(0).toString(), message.arguments().value(1).toString(),
-                                      message.arguments().value(2).toInt()});
-                connection.send(message.createReply(QVariantList{true}));
-            }
-        } else if (message.interface() == Interface::Scrolling && message.member() == QLatin1String("moveColumnTo")) {
-            movedColumns.append({message.arguments().value(1).toInt(), message.arguments().value(2).toInt()});
-            connection.send(message.createReply());
-        } else {
-            connection.send(
-                message.createErrorReply(QDBusError::UnknownMethod, QStringLiteral("Not used by this fixture")));
-        }
-        return true;
-    }
-
-    struct TabCall
-    {
-        QString screenId;
-        QString windowId;
-        int targetColumn = -1;
-    };
-
-    QList<QVariantList> modeChoices;
-    bool deferModeChoices = false;
-    QList<QDBusMessage> deferredModeReplies;
-    /// The answer of chooseMode, or an error.
-    std::optional<QString> modeFault = QString();
-    bool supportMoveWindowToColumnAsTab = true;
-    bool failNextDropProxy = false;
-    int tabCallAttempts = 0;
-    int failedDropProxyAttempts = 0;
-    QList<QPair<QString, int>> movedWindows;
-    QList<QPair<QString, QString>> registeredDropProxies;
-    QStringList unregisteredDropProxies;
-    QList<TabCall> tabbedWindows;
-    /// The columns of each moveColumnTo call: from, to.
-    QList<std::pair<int, int>> movedColumns;
 
 private:
     QTemporaryDir directory;
@@ -450,9 +524,6 @@ private:
     LayoutsTargetFake layouts{this};
     StripTargetFake strip{this};
     std::unique_ptr<PhosphorIpc::IpcRouter> router;
-    QDBusConnection bus;
-    bool objectRegistered = false;
-    bool published = false;
 };
 
 class TestPlacementMapLive : public QObject
@@ -480,12 +551,53 @@ class TestPlacementMapLive : public QObject
     }
 
 private Q_SLOTS:
+    // A second monitor of the same type gives the first one another ID while the host runs.
+    void aNewScreenIdKeepsTheModeAndMovesTheDropProxy()
+    {
+        PlacementService service;
+        const QString output = QStringLiteral("DP-1");
+        const QString newId = QStringLiteral("DP-1/2");
+        service.availableGeometries = {{output, QRect(0, 0, 1000, 500)}};
+        service.screenGeometries = service.availableGeometries;
+        service.tilesByScreen = {{output, {tileJson(QStringLiteral("before"), QRect(0, 0, 1000, 500))}},
+                                 {newId, {tileJson(QStringLiteral("after"), QRect(0, 0, 1000, 500))}}};
+        QVERIFY(service.publish());
+        PlacementMap map(nullptr, nullptr, service.socketPath());
+        auto* screen = map.forScreen(output);
+        QTRY_COMPARE(windowIds(screen), QStringList{QStringLiteral("before")});
+        screen->registerDropProxy(QRect(0, 0, 100, 50), {});
+        QTRY_COMPARE(service.actions.size(), 1);
+        service.actions.clear();
+        QSignalSpy modes(screen, &PlacementMapScreen::modeChanged);
+
+        service.screenIds = {{output, newId}};
+        service.send("screens", "changed", {});
+        QTRY_COMPARE(windowIds(screen), QStringList{QStringLiteral("after")});
+        QCOMPARE(screen->screenId(), newId);
+        QCOMPARE(modes.count(), 0);
+        QCOMPARE(service.actions.size(), 2);
+        QCOMPARE(service.actions.at(0), QStringLiteral("clearDropProxy DP-1"));
+        QVERIFY(service.actions.at(1).startsWith(QStringLiteral("setDropProxy DP-1/2 ")));
+    }
+
+    void aPinnedMapOfAMonitorInPartsHasNoMode()
+    {
+        PlacementService service;
+        service.dp1Mode = PlacementMapScreen::Snapping;
+        service.snappingLayoutJson = twoZones();
+        QVERIFY(service.publish());
+        PlacementMap map(nullptr, nullptr, service.socketPath());
+        auto* pinned = map.forScreenDesktop(QStringLiteral("DP-1"), 1);
+        QTRY_COMPARE(pinned->cells().size(), 2);
+
+        service.splitScreens = {QStringLiteral("DP-1")};
+        service.assignmentsChanged();
+        QTRY_COMPARE(pinned->mode(), int(PlacementMapScreen::None));
+        QTRY_VERIFY(pinned->cells().isEmpty());
+    }
+
     void settingsRefreshCapabilitiesOnEveryOutputAndOwnerLossClearsThem()
     {
-        const auto bus = QDBusConnection::sessionBus();
-        QVERIFY(bus.isConnected());
-        if (bus.interface()->isServiceRegistered(Name))
-            QSKIP("Requires the isolated test bus; never replace a running daemon");
         PlacementService service;
         QVERIFY(service.publish());
         PlacementMap map(nullptr, nullptr, service.socketPath());
@@ -522,11 +634,6 @@ private Q_SLOTS:
 
     void moveToDesktopResolvesCellsAndOffscreenWindowsAndGuardsInvalidTargets()
     {
-        const auto bus = QDBusConnection::sessionBus();
-        QVERIFY(bus.isConnected());
-        if (bus.interface()->isServiceRegistered(Name))
-            QSKIP("Requires the isolated test bus; never replace a running daemon");
-
         PlacementService service;
         service.dp1Mode = 0;
         service.dp2Mode = 2;
@@ -572,15 +679,13 @@ private Q_SLOTS:
 
         // Occupied snapping zone resolves zone id to topmost occupant window id, 1-based on wire.
         snapScreen->moveToDesktop(QStringLiteral("zone-1"), 1);
-        QTRY_COMPARE(service.movedWindows.size(), 1);
-        QCOMPARE(service.movedWindows.constLast().first, QStringLiteral("win-topmost"));
-        QCOMPARE(service.movedWindows.constLast().second, 2);
+        QTRY_COMPARE(service.actions, QStringList{QStringLiteral("moveToDesktop win-topmost 2")});
+        service.actions.clear();
 
         // Offscreen scrolling window not in cells() still resolves through navigation windows.
         scrollScreen->moveToDesktop(QStringLiteral("w-offscreen"), 2);
-        QTRY_COMPARE(service.movedWindows.size(), 2);
-        QCOMPARE(service.movedWindows.constLast().first, QStringLiteral("w-offscreen"));
-        QCOMPARE(service.movedWindows.constLast().second, 3);
+        QTRY_COMPARE(service.actions, QStringList{QStringLiteral("moveToDesktop w-offscreen 3")});
+        service.actions.clear();
 
         // Empty zone, empty/unknown ids, out-of-range desktop indices, and same-desktop moves do nothing.
         snapScreen->moveToDesktop(QStringLiteral("zone-2"), 1);
@@ -593,16 +698,12 @@ private Q_SLOTS:
         scrollScreen->moveNavigationWindowToDesktop(QStringLiteral("w-offscreen"), -1);
         scrollScreen->moveNavigationWindowToDesktop(QStringLiteral("w-offscreen"), 3);
         QTest::qWait(50);
-        QCOMPARE(service.movedWindows.size(), 2);
+        QCOMPARE(service.actions, QStringList());
     }
 
     /// The service decides about each choice, also with the placement off and with the mode that the map shows.
     void aChoiceOfAModeTellsWhyItIsRefused()
     {
-        const auto bus = QDBusConnection::sessionBus();
-        QVERIFY(bus.isConnected());
-        if (bus.interface()->isServiceRegistered(Name))
-            QSKIP("Requires the isolated test bus; never replace a running daemon");
         PlacementService service;
         service.dp2Mode = -1;
         QVERIFY(service.publish());
@@ -616,7 +717,8 @@ private Q_SLOTS:
 
         off->setPlacementMode(1);
         QTRY_COMPARE(service.modeChoices.size(), 1);
-        QCOMPARE(service.modeChoices.constLast(), (QVariantList{QStringLiteral("DP-2"), 1, QString(), 1, QString()}));
+        QCOMPARE(service.modeChoices.constLast(),
+                 (QJsonArray{QStringLiteral("DP-2"), 1, QString(), modeName(1), QString()}));
         screen->setPlacementMode(1);
         QTRY_COMPARE(service.modeChoices.size(), 2);
 
@@ -636,23 +738,22 @@ private Q_SLOTS:
         QTRY_COMPARE(screen->modeFault(), QString());
         QCOMPARE(screen->refusedMode(), -1);
         QCOMPARE(service.modeChoices.constLast(),
-                 (QVariantList{QStringLiteral("DP-1"), 1, QString(), 1, QStringLiteral("bsp")}));
+                 (QJsonArray{QStringLiteral("DP-1"), 1, QString(), modeName(1), QStringLiteral("autotile:bsp")}));
 
+        service.modeFault = QStringLiteral("wrong_value");
+        screen->setPlacementMode(0);
+        QTRY_COMPARE(screen->modeFault(), QStringLiteral("wrong_value"));
         service.modeFault.reset();
         screen->setPlacementMode(0);
         QTRY_COMPARE(screen->modeFault(), QStringLiteral("not_saved"));
         screen->clearModeFault();
         QCOMPARE(screen->modeFault(), QString());
-        QCOMPARE(changes.count(), 6);
+        QCOMPARE(changes.count(), 8);
     }
 
     /// A refusal is about one desktop in one activity, and about the last choice.
     void aRefusalGoesWithItsDesktop()
     {
-        const auto bus = QDBusConnection::sessionBus();
-        QVERIFY(bus.isConnected());
-        if (bus.interface()->isServiceRegistered(Name))
-            QSKIP("Requires the isolated test bus; never replace a running daemon");
         const QString work = QStringLiteral("work");
         PlacementService service;
         service.activity = work;
@@ -678,7 +779,8 @@ private Q_SLOTS:
         QTRY_COMPARE(screen->modeFault(), QString());
         // Another activity.
         QVERIFY(choose(QStringLiteral("activity_off")));
-        QCOMPARE(service.modeChoices.constLast(), (QVariantList{QStringLiteral("DP-1"), 2, work, 2, QString()}));
+        QCOMPARE(service.modeChoices.constLast(),
+                 (QJsonArray{QStringLiteral("DP-1"), 2, work, modeName(2), QString()}));
         service.switchActivity(QStringLiteral("home"));
         QTRY_COMPARE(screen->modeFault(), QString());
         // The mode came on in another way.
@@ -711,15 +813,15 @@ private Q_SLOTS:
 
         // Each kind of the menu has its mode. A layout is for all activities, as the zones are.
         service.modeFault = QString();
-        const std::array kinds{std::tuple(QStringLiteral("layout"), 0, QString()),
-                               std::tuple(QStringLiteral("algorithm"), 1, work),
-                               std::tuple(QStringLiteral("template"), 2, work)};
-        for (const auto& [kind, mode, activity] : kinds) {
+        const std::array kinds{std::tuple(QStringLiteral("layout"), 0, QString(), QStringLiteral("id")),
+                               std::tuple(QStringLiteral("algorithm"), 1, work, QStringLiteral("autotile:id")),
+                               std::tuple(QStringLiteral("template"), 2, work, QStringLiteral("id"))};
+        for (const auto& [kind, mode, activity, wireId] : kinds) {
             const qsizetype before = service.modeChoices.size();
             screen->applyMenuChoice(kind, QStringLiteral("id"));
             QTRY_COMPARE(service.modeChoices.size(), before + 1);
             QCOMPARE(service.modeChoices.constLast(),
-                     (QVariantList{QStringLiteral("DP-1"), 2, activity, mode, QStringLiteral("id")}));
+                     (QJsonArray{QStringLiteral("DP-1"), 2, activity, modeName(mode), wireId}));
         }
         // A map of one desktop sends its own.
         auto* const pinned = map.forScreenDesktop(QStringLiteral("DP-1"), 3);
@@ -742,11 +844,6 @@ private Q_SLOTS:
     /// A window fills two zones, and another window is in front of it in each.
     void aSnappedWindowTellsAllOfItsZones()
     {
-        const auto bus = QDBusConnection::sessionBus();
-        QVERIFY(bus.isConnected());
-        if (bus.interface()->isServiceRegistered(Name))
-            QSKIP("Requires the isolated test bus; never replace a running daemon");
-
         PlacementService service;
         service.dp1Mode = PlacementMapScreen::Snapping;
         service.snappingLayoutJson = QStringLiteral(R"({"zones":[
@@ -798,11 +895,6 @@ private Q_SLOTS:
 
     void dropProxyRegistersAcrossSnappingTilingAndScrolling()
     {
-        const auto bus = QDBusConnection::sessionBus();
-        QVERIFY(bus.isConnected());
-        if (bus.interface()->isServiceRegistered(Name))
-            QSKIP("Requires the isolated test bus; never replace a running daemon");
-
         PlacementService service;
         service.dp1Mode = PlacementMapScreen::Snapping;
         QVERIFY(service.publish());
@@ -829,24 +921,30 @@ private Q_SLOTS:
                         {QStringLiteral("h"), 32}},
         };
 
+        const auto sent = [&service](const char* function) {
+            return service.actions.filter(QRegularExpression(QLatin1Char('^') + QString::fromLatin1(function)));
+        };
+
         // Pinned screens never register a drop proxy.
         pinned->registerDropProxy(miniRect, snapCells);
         QTest::qWait(40);
-        QVERIFY(service.registeredDropProxies.isEmpty());
+        QVERIFY(sent("setDropProxy").isEmpty());
 
         // Snapping mode registers and change-gates duplicate payloads.
         live->registerDropProxy(miniRect, snapCells);
-        QTRY_COMPARE(service.registeredDropProxies.size(), 1);
-        QCOMPARE(service.registeredDropProxies.constLast().first, QStringLiteral("DP-1"));
+        QTRY_COMPARE(sent("setDropProxy").size(), 1);
+        QCOMPARE(
+            sent("setDropProxy").constLast(),
+            QStringLiteral(R"(setDropProxy DP-1 {"cells":[{"id":"zone-1","rect":[10,4,40,32]}],"rect":[10,4,80,32]})"));
         live->registerDropProxy(miniRect, snapCells);
         QTest::qWait(40);
-        QCOMPARE(service.registeredDropProxies.size(), 1);
+        QCOMPARE(sent("setDropProxy").size(), 1);
 
         // Switching to Tiling keeps drop proxy support active without withdrawing.
         service.dp1Mode = PlacementMapScreen::Tiling;
         service.assignmentsChanged();
         QTRY_COMPARE(live->mode(), int(PlacementMapScreen::Tiling));
-        QVERIFY(service.unregisteredDropProxies.isEmpty());
+        QVERIFY(sent("clearDropProxy").isEmpty());
 
         const QVariantList tileCells = {
             QVariantMap{{QStringLiteral("id"), QStringLiteral("tile-1")},
@@ -856,14 +954,14 @@ private Q_SLOTS:
                         {QStringLiteral("h"), 32}},
         };
         live->registerDropProxy(miniRect, tileCells);
-        QTRY_COMPARE(service.registeredDropProxies.size(), 2);
-        QVERIFY(service.registeredDropProxies.constLast().second.contains(QStringLiteral("tile-1")));
+        QTRY_COMPARE(sent("setDropProxy").size(), 2);
+        QVERIFY(sent("setDropProxy").constLast().contains(QStringLiteral("tile-1")));
 
         // Switching to Scrolling keeps drop proxy support active and registers column cells.
         service.dp1Mode = PlacementMapScreen::Scrolling;
         service.assignmentsChanged();
         QTRY_COMPARE(live->mode(), int(PlacementMapScreen::Scrolling));
-        QVERIFY(service.unregisteredDropProxies.isEmpty());
+        QVERIFY(sent("clearDropProxy").isEmpty());
 
         const QVariantList scrollCells = {
             QVariantMap{{QStringLiteral("id"), QStringLiteral("col-win-1")},
@@ -873,37 +971,32 @@ private Q_SLOTS:
                         {QStringLiteral("h"), 32}},
         };
         live->registerDropProxy(miniRect, scrollCells);
-        QTRY_COMPARE(service.registeredDropProxies.size(), 3);
-        QVERIFY(service.registeredDropProxies.constLast().second.contains(QStringLiteral("col-win-1")));
+        QTRY_COMPARE(sent("setDropProxy").size(), 3);
+        QVERIFY(sent("setDropProxy").constLast().contains(QStringLiteral("col-win-1")));
 
         // An empty rect withdraws the active registration.
         live->registerDropProxy(QRect(), {});
-        QTRY_COMPARE(service.unregisteredDropProxies.size(), 1);
-        QCOMPARE(service.unregisteredDropProxies.constLast(), QStringLiteral("DP-1"));
+        QTRY_COMPARE(sent("clearDropProxy").size(), 1);
+        QCOMPARE(sent("clearDropProxy").constLast(), QStringLiteral("clearDropProxy DP-1"));
 
-        // A transient D-Bus error clears the dedupe cache so the same payload retries.
+        // After a refusal, the same picture goes again.
         service.failNextDropProxy = true;
         live->registerDropProxy(miniRect, scrollCells);
-        QTRY_COMPARE(service.failedDropProxyAttempts, 1);
-        QCOMPARE(service.registeredDropProxies.size(), 3);
+        QTRY_VERIFY(!service.failNextDropProxy);
+        QCOMPARE(sent("setDropProxy").size(), 4);
         QTest::qWait(30);
         live->registerDropProxy(miniRect, scrollCells);
-        QTRY_COMPARE(service.registeredDropProxies.size(), 4);
+        QTRY_COMPARE(sent("setDropProxy").size(), 5);
 
         // Leaving placement modes withdraws automatically.
         service.dp1Mode = PlacementMapScreen::None;
         service.assignmentsChanged();
         QTRY_COMPARE(live->mode(), int(PlacementMapScreen::None));
-        QTRY_COMPARE(service.unregisteredDropProxies.size(), 2);
+        QTRY_COMPARE(sent("clearDropProxy").size(), 2);
     }
 
-    void tabCellCallsScrollingMoveWindowToColumnAsTabAndGuards()
+    void tabCellMovesAWindowToAColumnAndGuards()
     {
-        const auto bus = QDBusConnection::sessionBus();
-        QVERIFY(bus.isConnected());
-        if (bus.interface()->isServiceRegistered(Name))
-            QSKIP("Requires the isolated test bus; never replace a running daemon");
-
         PlacementService service;
         service.dp1Mode = PlacementMapScreen::Snapping;
         service.dp2Mode = PlacementMapScreen::Scrolling;
@@ -934,18 +1027,15 @@ private Q_SLOTS:
         QTRY_COMPARE(scrollScreen->cells().size(), 2);
         QTRY_COMPARE(scrollScreen->windows().size(), 4);
 
-        // Visible scrolling cell onto another column dispatches moveWindowToColumnAsTab.
+        // Visible scrolling cell onto another column moves it there as a tab.
         scrollScreen->tabCell(QStringLiteral("w-vis-0a"), QStringLiteral("w-vis-1"));
-        QTRY_COMPARE(service.tabbedWindows.size(), 1);
-        QCOMPARE(service.tabbedWindows.constLast().screenId, QStringLiteral("DP-2"));
-        QCOMPARE(service.tabbedWindows.constLast().windowId, QStringLiteral("w-vis-0a"));
-        QCOMPARE(service.tabbedWindows.constLast().targetColumn, 1);
+        QTRY_COMPARE(service.actions, QStringList{QStringLiteral("moveToTab w-vis-0a 1")});
+        service.actions.clear();
 
         // Offscreen scrolling window resolves through navigation windows.
         scrollScreen->tabCell(QStringLiteral("w-offscreen"), QStringLiteral("w-vis-0a"));
-        QTRY_COMPARE(service.tabbedWindows.size(), 2);
-        QCOMPARE(service.tabbedWindows.constLast().windowId, QStringLiteral("w-offscreen"));
-        QCOMPARE(service.tabbedWindows.constLast().targetColumn, 0);
+        QTRY_COMPARE(service.actions, QStringList{QStringLiteral("moveToTab w-offscreen 0")});
+        service.actions.clear();
 
         // Guards: non-scrolling screen, same cell, same column, empty or unknown ids do nothing.
         snapScreen->tabCell(QStringLiteral("zone-1"), QStringLiteral("zone-2"));
@@ -956,36 +1046,181 @@ private Q_SLOTS:
         scrollScreen->tabCell(QStringLiteral("missing"), QStringLiteral("w-vis-1"));
         scrollScreen->tabCell(QStringLiteral("w-vis-0a"), QStringLiteral("missing"));
         QTest::qWait(50);
-        QCOMPARE(service.tabbedWindows.size(), 2);
+        QCOMPARE(service.actions, QStringList());
 
         // A column moves to the place of another one, also from a place off the screen.
         scrollScreen->moveCell(QStringLiteral("w-vis-1"), QStringLiteral("w-vis-0a"));
         scrollScreen->moveCell(QStringLiteral("w-offscreen"), QStringLiteral("w-vis-1"));
-        QTRY_COMPARE(service.movedColumns.size(), 2);
-        QCOMPARE(service.movedColumns.constFirst(), std::pair(1, 0));
-        QCOMPARE(service.movedColumns.constLast(), std::pair(2, 1));
+        const QStringList moves{QStringLiteral("moveColumn 1 0 DP-2"), QStringLiteral("moveColumn 2 1 DP-2")};
+        QTRY_COMPARE(service.actions, moves);
         scrollScreen->moveCell(QStringLiteral("w-vis-0a"), QStringLiteral("w-vis-0b"));
         scrollScreen->moveCell(QStringLiteral("missing"), QStringLiteral("w-vis-1"));
         QTest::qWait(50);
-        QCOMPARE(service.movedColumns.size(), 2);
+        QCOMPARE(service.actions, moves);
+    }
 
-        // UnknownMethod latches capability off until service restart.
-        service.supportMoveWindowToColumnAsTab = false;
-        const int beforeLatch = service.tabCallAttempts;
-        scrollScreen->tabCell(QStringLiteral("w-vis-1"), QStringLiteral("w-vis-0a"));
-        QTRY_COMPARE(service.tabCallAttempts, beforeLatch + 1);
-        QTest::qWait(40);
-        scrollScreen->tabCell(QStringLiteral("w-vis-1"), QStringLiteral("w-vis-0a"));
-        QTest::qWait(40);
-        QCOMPARE(service.tabCallAttempts, beforeLatch + 1);
+    void eachActionOfASnappingMapGoesToTheHost()
+    {
+        PlacementService service;
+        service.dp1Mode = PlacementMapScreen::Snapping;
+        service.snappingLayoutJson = twoZones();
+        service.windows = {windowJson(QStringLiteral("left"), QStringLiteral("DP-1"), 1, {QStringLiteral("zone-1")})};
+        service.focusedWindow = QStringLiteral("left");
+        QVERIFY(service.publish());
+        PlacementMap map(nullptr, nullptr, service.socketPath());
+        auto* screen = map.forScreen(QStringLiteral("DP-1"));
+        QTRY_VERIFY(isOccupied(screen, 0));
+
+        screen->activate(QStringLiteral("zone-1"));
+        // An empty zone takes the window with the focus.
+        screen->activate(QStringLiteral("zone-2"));
+        screen->moveCell(QStringLiteral("zone-1"), QStringLiteral("zone-2"));
+        screen->placeNavigationWindowInZone(QStringLiteral("left"), QStringLiteral("zone-2"));
+        screen->toggleFloat(QStringLiteral("zone-1"));
+        screen->scrollView(5);
+        screen->scrollView(-1);
+        screen->applyMenuChoice(QStringLiteral("verb"), QStringLiteral("editLayout"));
+        screen->applyMenuChoice(QStringLiteral("verb"), QStringLiteral("snapAll"));
+        const QStringList expected{
+            QStringLiteral("activate left"),
+            QStringLiteral("moveToZone active zone-2 DP-1"),
+            QStringLiteral("moveToZone left zone-2 DP-1"),
+            QStringLiteral("moveToZone left zone-2 DP-1"),
+            QStringLiteral("toggleFloating left"),
+            QStringLiteral("focusDirection right DP-1"),
+            QStringLiteral("focusDirection left DP-1"),
+            QStringLiteral("edit layout-1 DP-1"),
+            QStringLiteral("snapAll DP-1"),
+        };
+        QTRY_COMPARE(service.actions, expected);
+
+        service.actions.clear();
+        service.put(windowJson(QStringLiteral("right"), QStringLiteral("DP-1"), 1, {QStringLiteral("zone-2")}));
+        QTRY_VERIFY(isOccupied(screen, 1));
+        screen->moveCell(QStringLiteral("zone-1"), QStringLiteral("zone-2"));
+        QTRY_COMPARE(service.actions, QStringList{QStringLiteral("swap left right")});
+    }
+
+    void eachActionOfATilingMapGoesToTheHost()
+    {
+        PlacementService service;
+        service.availableGeometries.insert(QStringLiteral("DP-1"), QRect(0, 0, 1000, 1000));
+        service.tilesByScreen[QStringLiteral("DP-1")] = {
+            tileJson(QStringLiteral("a"), QRect(0, 0, 500, 1000), true),
+            tileJson(QStringLiteral("b"), QRect(500, 0, 500, 1000)),
+        };
+        service.windows = {windowJson(QStringLiteral("a"), QStringLiteral("DP-1"), 1, {}, QStringLiteral("tiled")),
+                           windowJson(QStringLiteral("b"), QStringLiteral("DP-1"), 1, {}, QStringLiteral("tiled"))};
+        service.focusedWindow = QStringLiteral("a");
+        QVERIFY(service.publish());
+        PlacementMap map(nullptr, nullptr, service.socketPath());
+        auto* screen = map.forScreen(QStringLiteral("DP-1"));
+        QTRY_COMPARE(screen->cells().size(), 2);
+        QTRY_COMPARE(screen->focusedCellId(), QStringLiteral("a"));
+
+        screen->activate(QStringLiteral("b"));
+        screen->moveCell(QStringLiteral("a"), QStringLiteral("b"));
+        screen->toggleFloat(QStringLiteral("b"));
+        screen->scrollView(1);
+        screen->scrollView(-1);
+        screen->scrollViewByPx(20); // Only a strip moves.
+        screen->applyMenuChoice(QStringLiteral("verb"), QStringLiteral("retile"));
+        screen->applyMenuChoice(QStringLiteral("verb"), QStringLiteral("promoteToMaster"));
+        const QStringList expected{
+            QStringLiteral("activate b"),
+            QStringLiteral("swap a b"),
+            QStringLiteral("setFloating b true"),
+            QStringLiteral("focusDirection next DP-1"),
+            QStringLiteral("focusDirection previous DP-1"),
+            QStringLiteral("retile DP-1"),
+            QStringLiteral("promote a"),
+        };
+        QTRY_COMPARE(service.actions, expected);
+    }
+
+    void eachActionOfAScrollingMapGoesToTheHost()
+    {
+        PlacementService service;
+        service.dp1Mode = PlacementMapScreen::Scrolling;
+        service.stripModelJson = QStringLiteral(R"({
+            "axis":0,"viewOffsetPx":0,"viewportPx":200,"stripExtentPx":200,"activeColumn":0,
+            "columns":[
+                {"index":0,"stripPosPx":0,"extentPx":100,"display":0,"activeTile":0,"maximized":false,
+                 "tiles":[{"windowId":"a","crossPx":500,"minimized":false}]},
+                {"index":1,"stripPosPx":100,"extentPx":100,"display":0,"activeTile":0,"maximized":false,
+                 "tiles":[{"windowId":"b","crossPx":500,"minimized":false}]}
+            ]
+        })");
+        service.focusedWindow = QStringLiteral("a");
+        QVERIFY(service.publish());
+        PlacementMap map(nullptr, nullptr, service.socketPath());
+        auto* screen = map.forScreen(QStringLiteral("DP-1"));
+        QTRY_COMPARE(screen->cells().size(), 2);
+        QTRY_COMPARE(screen->focusedCellId(), QStringLiteral("a"));
+
+        screen->activate(QStringLiteral("a")); // It has the focus.
+        screen->activate(QStringLiteral("b"));
+        screen->activateNavigationWindow(QStringLiteral("b"));
+        screen->toggleFloat(QStringLiteral("b"));
+        screen->scrollView(3);
+        screen->scrollViewByPx(-40);
+        screen->applyMenuChoice(QStringLiteral("verb"), QStringLiteral("toggleMaximizeColumn"));
+        const QStringList expected{
+            QStringLiteral("focus 1 DP-1"),          QStringLiteral("activate b"),
+            QStringLiteral("setFloating b true"),    QStringLiteral("scroll 1 DP-1"),
+            QStringLiteral("scrollPixels -40 DP-1"), QStringLiteral("toggleMaximizeColumn a"),
+        };
+        QTRY_COMPARE(service.actions, expected);
+    }
+
+    /// The choices of each mode, with a mark at the one of the screen.
+    void theMenuHasTheLayoutsOfTheMode()
+    {
+        PlacementService service;
+        service.dp1Mode = PlacementMapScreen::Snapping;
+        QVERIFY(service.publish());
+        PlacementMap map(nullptr, nullptr, service.socketPath());
+        auto* screen = map.forScreen(QStringLiteral("DP-1"));
+        const auto menu = [screen] {
+            QStringList entries;
+            const QVariantList model = screen->menuModel();
+            for (const QVariant& value : model) {
+                const QVariantMap entry = value.toMap();
+                entries.append(entry.value(QStringLiteral("kind")).toString() + QLatin1Char(' ')
+                               + entry.value(QStringLiteral("id")).toString()
+                               + (entry.value(QStringLiteral("current")).toBool() ? QStringLiteral(" *") : QString()));
+            }
+            return entries;
+        };
+        const auto use = [&](int mode) {
+            service.dp1Mode = mode;
+            service.assignmentsChanged();
+        };
+        QTRY_COMPARE(screen->mode(), int(PlacementMapScreen::Snapping));
+        QTRY_COMPARE(screen->screenId(), QStringLiteral("DP-1"));
+        screen->refreshMenu();
+        QTRY_COMPARE(menu(),
+                     QStringList({QStringLiteral("layout layout-1 *"), QStringLiteral("layout layout-2"),
+                                  QStringLiteral("verb editLayout"), QStringLiteral("verb snapAll")}));
+        QCOMPARE(screen->menuModel().first().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("One"));
+
+        use(PlacementMapScreen::Tiling);
+        QTRY_COMPARE(screen->mode(), int(PlacementMapScreen::Tiling));
+        screen->refreshMenu();
+        QTRY_COMPARE(menu(),
+                     QStringList({QStringLiteral("algorithm bsp"), QStringLiteral("algorithm grid *"),
+                                  QStringLiteral("verb retile"), QStringLiteral("verb promoteToMaster")}));
+
+        use(PlacementMapScreen::Scrolling);
+        QTRY_COMPARE(screen->mode(), int(PlacementMapScreen::Scrolling));
+        screen->refreshMenu();
+        QTRY_COMPARE(menu(),
+                     QStringList({QStringLiteral("template layout-1"), QStringLiteral("template layout-2 *"),
+                                  QStringLiteral("verb toggleMaximizeColumn")}));
     }
 
     void windowIconNameOverridesMergeWithHostLabelsAndSurviveTitleUpdates()
     {
-        const auto bus = QDBusConnection::sessionBus();
-        QVERIFY(bus.isConnected());
-        if (bus.interface()->isServiceRegistered(Name))
-            QSKIP("Requires the isolated test bus; never replace a running daemon");
         PlacementService service;
         service.dp1Mode = 2;
         service.stripModelJson = QStringLiteral(R"({
@@ -1023,10 +1258,6 @@ private Q_SLOTS:
 
     void anIconOverrideIsClearedByAnEmptyName()
     {
-        const auto bus = QDBusConnection::sessionBus();
-        QVERIFY(bus.isConnected());
-        if (bus.interface()->isServiceRegistered(Name))
-            QSKIP("Requires the isolated test bus; never replace a running daemon");
         PlacementService service;
         service.dp1Mode = 2;
         service.stripModelJson = QStringLiteral(R"({
@@ -1155,6 +1386,109 @@ private Q_SLOTS:
         service.send("screens", "changed", {});
         QTRY_COMPARE(width(), 0.25);
         QCOMPARE(service.layoutReads, readsNow);
+
+        // The layout changes while the screen has another mode.
+        service.dp1Mode = PlacementMapScreen::Tiling;
+        service.assignmentsChanged();
+        QTRY_COMPARE(live->mode(), int(PlacementMapScreen::Tiling));
+        service.snappingLayoutJson = layout(500);
+        service.send("layouts", "changed", {{QStringLiteral("changed"), QJsonArray{QStringLiteral("layout-1")}}});
+        service.dp1Mode = PlacementMapScreen::Snapping;
+        service.assignmentsChanged();
+        QTRY_COMPARE(width(), 0.5);
+    }
+
+    void aReadWithoutAnAnswerKeepsTheMap()
+    {
+        PlacementService service;
+        service.dp1Mode = PlacementMapScreen::Snapping;
+        service.snappingLayoutJson = twoZones();
+        QVERIFY(service.publish());
+        PlacementMap map(nullptr, nullptr, service.socketPath());
+        auto* live = map.forScreen(QStringLiteral("DP-1"));
+        auto* pinned = map.forScreenDesktop(QStringLiteral("DP-1"), 1);
+        QTRY_COMPARE(live->cells().size(), 2);
+        QTRY_COMPARE(pinned->cells().size(), 2);
+
+        service.isBusy = true;
+        const int reads = service.layoutReads;
+        service.send("layouts", "changed", {{QStringLiteral("changed"), QJsonArray{QStringLiteral("layout-1")}}});
+        service.assignmentsChanged();
+        QTRY_VERIFY(service.layoutReads >= reads + 2);
+        QTest::qWait(50);
+        QCOMPARE(live->cells().size(), 2);
+        QCOMPARE(pinned->mode(), int(PlacementMapScreen::Snapping));
+        QCOMPARE(pinned->cells().size(), 2);
+
+        // But not the zones of another layout.
+        service.layoutId = QStringLiteral("layout-2");
+        service.assignmentsChanged();
+        QTRY_VERIFY(live->cells().isEmpty());
+    }
+
+    void aLostReadOfALayoutIsMadeUpLater_data()
+    {
+        QTest::addColumn<QString>("layout");
+        QTest::newRow("the same layout") << QStringLiteral("layout-1");
+        QTest::newRow("another layout") << QStringLiteral("layout-2");
+    }
+    void aLostReadOfALayoutIsMadeUpLater()
+    {
+        QFETCH(QString, layout);
+        PlacementService service;
+        service.dp1Mode = PlacementMapScreen::Snapping;
+        service.snappingLayoutJson = twoZones();
+        QVERIFY(service.publish());
+        PlacementMap map(nullptr, nullptr, service.socketPath());
+        auto* screen = map.forScreen(QStringLiteral("DP-1"));
+        QTRY_COMPARE(screen->cells().size(), 2);
+
+        // The layout changes during a read, and the read after it gets no answer.
+        const int reads = service.layoutReads;
+        service.lostLayoutRead = reads + 2;
+        const auto change = [&service, layout] {
+            service.send("layouts", "changed", {{QStringLiteral("changed"), QJsonArray{layout}}});
+        };
+        service.onLayoutRead = change;
+        if (service.layoutId == layout) {
+            change();
+        } else {
+            service.layoutId = layout;
+            service.assignmentsChanged();
+        }
+        QTRY_COMPARE(service.layoutReads, reads + 2);
+        service.snappingLayoutJson = QStringLiteral(
+            R"({"zones":[{"id":"zone-1","zoneNumber":1,"relativeGeometry":{"x":0,"y":0,"width":1,"height":1}}]})");
+        service.dp1Mode = PlacementMapScreen::Tiling;
+        service.assignmentsChanged();
+        QTRY_COMPARE(screen->mode(), int(PlacementMapScreen::Tiling));
+        service.dp1Mode = PlacementMapScreen::Snapping;
+        service.assignmentsChanged();
+        QTRY_COMPARE(screen->cells().size(), 1);
+    }
+
+    void aLayoutWithoutAnAnswerShowsNoTilesAsZones()
+    {
+        PlacementService service;
+        service.dp1Mode = PlacementMapScreen::Tiling;
+        service.snappingLayoutJson = twoZones();
+        service.availableGeometries.insert(QStringLiteral("DP-1"), QRect(0, 0, 1000, 500));
+        service.tilesByScreen.insert(QStringLiteral("DP-1"),
+                                     {tileJson(QStringLiteral("a"), QRect(0, 0, 1000, 500), true)});
+        QVERIFY(service.publish());
+        PlacementMap map(nullptr, nullptr, service.socketPath());
+        auto* screen = map.forScreen(QStringLiteral("DP-1"));
+        QTRY_COMPARE(screen->cells().size(), 1);
+
+        service.isBusy = true;
+        service.dp1Mode = PlacementMapScreen::Snapping;
+        service.assignmentsChanged();
+        QTRY_COMPARE(service.layoutReads, 1);
+        QTRY_VERIFY(screen->cells().isEmpty());
+
+        service.isBusy = false;
+        service.send("layouts", "changed", {{QStringLiteral("changed"), QJsonArray{QStringLiteral("layout-1")}}});
+        QTRY_COMPARE(screen->cells().size(), 2);
     }
 
     /// The tiles and the strip follow their events, with the focus of the engine.
@@ -1195,11 +1529,6 @@ private Q_SLOTS:
 
     void inactiveTilingAndScrollingDesktopsUseRealFrameGeometryAndFallbackCleanly()
     {
-        const auto bus = QDBusConnection::sessionBus();
-        QVERIFY(bus.isConnected());
-        if (bus.interface()->isServiceRegistered(Name))
-            QSKIP("Requires the isolated test bus; never replace a running daemon");
-
         PlacementService service;
         service.dp1Mode = PlacementMapScreen::Tiling;
         service.dp2Mode = PlacementMapScreen::Scrolling;
@@ -1335,11 +1664,6 @@ private Q_SLOTS:
 
     void inactiveDesktopPartialCoverageAndActiveAndSnappingUnaffected()
     {
-        const auto bus = QDBusConnection::sessionBus();
-        QVERIFY(bus.isConnected());
-        if (bus.interface()->isServiceRegistered(Name))
-            QSKIP("Requires the isolated test bus; never replace a running daemon");
-
         const double nan = std::numeric_limits<double>::quiet_NaN();
         PlacementService service;
         service.dp1Mode = PlacementMapScreen::Tiling;
@@ -1444,11 +1768,6 @@ private Q_SLOTS:
 
     void inactiveDesktopFallsBackToScreenGeometryAndPreservesFrameAcrossHostLabelsAndGeometryRefresh()
     {
-        const auto bus = QDBusConnection::sessionBus();
-        QVERIFY(bus.isConnected());
-        if (bus.interface()->isServiceRegistered(Name))
-            QSKIP("Requires the isolated test bus; never replace a running daemon");
-
         PlacementService service;
         service.dp1Mode = PlacementMapScreen::Tiling;
         service.virtualDesktop = 1;
@@ -1780,11 +2099,6 @@ private Q_SLOTS:
     /// dot of the workspace in the bar must tell so.
     void aFloatingWindowOccupiesItsDesktop()
     {
-        const auto bus = QDBusConnection::sessionBus();
-        QVERIFY(bus.isConnected());
-        if (bus.interface()->isServiceRegistered(Name))
-            QSKIP("Requires the isolated test bus; never replace a running daemon");
-
         PlacementService service;
         service.dp1Mode = PlacementMapScreen::Snapping;
         service.virtualDesktop = 1;

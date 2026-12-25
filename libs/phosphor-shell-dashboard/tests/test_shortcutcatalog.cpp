@@ -3,86 +3,117 @@
 
 #include "../src/shortcutcatalog.h"
 
-#include <PhosphorProtocol/ServiceConstants.h>
+#include <PhosphorIpc/IpcCallContext.h>
+#include <PhosphorIpc/IpcPendingReply.h>
+#include <PhosphorIpc/IpcRouter.h>
 
-#include <QDBusConnection>
-#include <QDBusContext>
-#include <QDBusMessage>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 
-using PhosphorProtocol::Service::Name;
-using PhosphorProtocol::Service::ObjectPath;
+#include <memory>
+#include <vector>
+
 using PhosphorShellDashboard::ShortcutCatalog;
 
 namespace {
-QString document(const QString& id)
+QJsonArray answer(const QString& id)
 {
-    return QStringLiteral(
-               "[{\"id\":\"%1\",\"label\":\"An action\",\"mode\":\"all\",\"triggers\":[\"Meta+H\",\"Alt+Left\"]}]")
-        .arg(id);
+    return {
+        QJsonObject{{QStringLiteral("id"), id},
+                    {QStringLiteral("group"), QStringLiteral("Focus")},
+                    {QStringLiteral("label"), QStringLiteral("An action")},
+                    {QStringLiteral("description"), QStringLiteral("What it does")},
+                    {QStringLiteral("templateDescription"), QStringLiteral("What it does in a strip")},
+                    {QStringLiteral("mode"), QStringLiteral("all")},
+                    {QStringLiteral("sequences"), QJsonArray{QStringLiteral("Meta+H"), QStringLiteral("Alt+Left")}}}};
 }
+
 QString firstId(const ShortcutCatalog& catalog)
 {
     return catalog.rows().isEmpty() ? QString() : catalog.rows().first().toMap().value(QLatin1String("id")).toString();
 }
-}
+} // namespace
 
-class ShortcutService : public QObject, protected QDBusContext
+/// The target `placement` of a host, with its socket.
+class PlacementHost : public QObject, protected PhosphorIpc::IpcCallContext
 {
     Q_OBJECT
-    Q_CLASSINFO("D-Bus Interface", "org.phosphor_works.Placement.Control")
 public:
     bool delayed = false;
     bool fail = false;
-    QString payload = document(QStringLiteral("first"));
-    QList<QDBusMessage> pending;
-    QDBusConnection bus;
+    QJsonArray payload = answer(QStringLiteral("first"));
+    std::vector<PhosphorIpc::IpcPendingReply> pending;
 
-    explicit ShortcutService(const QDBusConnection& connection)
-        : bus(connection)
+    explicit PlacementHost(const QString& socketPath)
+        : m_socketPath(socketPath)
     {
     }
-
+    ~PlacementHost() override
+    {
+        withdraw();
+    }
     bool publish()
     {
-        return bus.registerObject(ObjectPath, this, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals)
-            && bus.registerService(Name);
+        m_router = std::make_unique<PhosphorIpc::IpcRouter>();
+        return m_router->registerTarget(QStringLiteral("placement"), this) && m_router->start(m_socketPath);
     }
     void withdraw()
     {
-        bus.unregisterService(Name);
-        bus.unregisterObject(ObjectPath);
+        pending.clear();
+        m_router.reset();
     }
-    void reply(qsizetype index, const QString& value)
+    void tellChange()
     {
-        const auto request = pending.takeAt(index);
-        bus.send(request.createReply(QVariantList{value}));
+        m_router->broadcastEvent(QStringLiteral("placement"), QStringLiteral("shortcutsChanged"), {});
+    }
+    void reply(std::size_t index, const QJsonArray& value)
+    {
+        PhosphorIpc::IpcPendingReply request = std::move(pending.at(index));
+        pending.erase(pending.begin() + static_cast<std::ptrdiff_t>(index));
+        request.finish(value);
     }
 
-public Q_SLOTS:
-    QString getShortcutsJson()
+    Q_INVOKABLE QJsonArray shortcuts()
     {
         if (delayed) {
-            setDelayedReply(true);
-            pending.append(message());
+            pending.push_back(deferReply());
             return {};
         }
         if (fail) {
-            sendErrorReply(QStringLiteral("org.phosphor_works.Placement.Error.Unavailable"),
-                           QStringLiteral("Test failure"));
+            sendErrorReply(QStringLiteral("UNAVAILABLE"), QStringLiteral("Test failure"));
             return {};
         }
         return payload;
     }
 Q_SIGNALS:
     void shortcutsChanged();
+
+private:
+    QString m_socketPath;
+    std::unique_ptr<PhosphorIpc::IpcRouter> m_router;
 };
 
 class TestShortcutCatalog : public QObject
 {
     Q_OBJECT
+
+    std::unique_ptr<QTemporaryDir> m_directory;
+    QString m_socketPath;
+
 private Q_SLOTS:
+    void init()
+    {
+        m_directory = std::make_unique<QTemporaryDir>();
+        QVERIFY(m_directory->isValid());
+        m_socketPath = m_directory->filePath(QStringLiteral("placement.sock"));
+        const QString variable =
+            PhosphorIpc::IpcRouter::socketEnvironmentVariable(QStringLiteral("phosphor-placement"));
+        QVERIFY(qputenv(variable.toLatin1().constData(), m_socketPath.toUtf8()));
+    }
+
     void initialAbsenceLoadingAndRetry()
     {
         ShortcutCatalog catalog;
@@ -92,141 +123,130 @@ private Q_SLOTS:
         QVERIFY(!catalog.error().isEmpty());
         QVERIFY(catalog.rows().isEmpty());
 
-        const auto connection =
-            QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("shortcut-fixture-absence"));
-        QVERIFY(connection.isConnected());
-        {
-            ShortcutService service(connection);
-            QVERIFY(service.publish());
-            QTRY_COMPARE(firstId(catalog), QStringLiteral("first"));
-            QVERIFY(catalog.isAvailable());
-            QVERIFY(!catalog.isLoading());
-            QVERIFY(catalog.error().isEmpty());
-            QCOMPARE(catalog.rows().first().toMap().value(QLatin1String("triggers")).toStringList().size(), 2);
-            service.withdraw();
-            QTRY_VERIFY(!catalog.isAvailable());
-            QVERIFY(catalog.rows().isEmpty());
-            QVERIFY(!catalog.error().isEmpty());
-            catalog.retry();
-            QTRY_VERIFY(!catalog.isLoading());
-            QVERIFY(!catalog.isAvailable());
-        }
-        QDBusConnection::disconnectFromBus(QStringLiteral("shortcut-fixture-absence"));
+        PlacementHost host(m_socketPath);
+        QVERIFY(host.publish());
+        QTRY_COMPARE(firstId(catalog), QStringLiteral("first"));
+        QVERIFY(catalog.isAvailable());
+        QVERIFY(!catalog.isLoading());
+        QVERIFY(catalog.error().isEmpty());
+        // The names that the cheatsheet reads.
+        const QVariantMap expected{
+            {QStringLiteral("id"), QStringLiteral("first")},
+            {QStringLiteral("label"), QStringLiteral("An action")},
+            {QStringLiteral("description"), QStringLiteral("What it does")},
+            {QStringLiteral("templatesDescription"), QStringLiteral("What it does in a strip")},
+            {QStringLiteral("category"), QStringLiteral("Focus")},
+            {QStringLiteral("mode"), QStringLiteral("all")},
+            {QStringLiteral("assigned"), true},
+            {QStringLiteral("triggers"), QStringList{QStringLiteral("Meta+H"), QStringLiteral("Alt+Left")}}};
+        QCOMPARE(catalog.rows().first().toMap(), expected);
+
+        host.withdraw();
+        QTRY_VERIFY(!catalog.isAvailable());
+        QVERIFY(catalog.rows().isEmpty());
+        QVERIFY(!catalog.error().isEmpty());
+        catalog.retry();
+        QVERIFY(catalog.isLoading());
+        QTRY_VERIFY(!catalog.isLoading());
+        QVERIFY(!catalog.isAvailable());
+        QVERIFY(!catalog.error().isEmpty());
     }
 
     void failureMalformedEmptyAndRecoveryAreDistinct()
     {
-        const auto connection =
-            QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("shortcut-fixture-failure"));
-        {
-            ShortcutService service(connection);
-            service.fail = true;
-            QVERIFY(service.publish());
-            ShortcutCatalog catalog;
-            QTRY_VERIFY(catalog.isAvailable());
-            QTRY_VERIFY(!catalog.isLoading());
-            QVERIFY(!catalog.error().isEmpty());
-            service.fail = false;
-            service.payload = QStringLiteral("[]");
-            catalog.retry();
-            QTRY_VERIFY(!catalog.isLoading());
-            QVERIFY(catalog.error().isEmpty());
-            QVERIFY(catalog.rows().isEmpty());
-            for (const auto& invalid : {QStringLiteral("not json"), QStringLiteral("{}"), QStringLiteral("[7]"),
-                                        QStringLiteral("[{\"id\":\"x\",\"triggers\":[12]}]")}) {
-                service.payload = invalid;
-                catalog.refresh();
-                QTRY_VERIFY(!catalog.isLoading());
-                QVERIFY(!catalog.error().isEmpty());
-                QVERIFY(catalog.rows().isEmpty());
-            }
-            service.payload = document(QStringLiteral("recovered"));
-            Q_EMIT service.shortcutsChanged();
-            QTRY_COMPARE(firstId(catalog), QStringLiteral("recovered"));
-            QVERIFY(catalog.error().isEmpty());
-            QSignalSpy rows(&catalog, &ShortcutCatalog::rowsChanged);
+        PlacementHost host(m_socketPath);
+        host.fail = true;
+        QVERIFY(host.publish());
+        ShortcutCatalog catalog;
+        QTRY_VERIFY(catalog.isAvailable());
+        QTRY_VERIFY(!catalog.isLoading());
+        QVERIFY(!catalog.error().isEmpty());
+        host.fail = false;
+        host.payload = {};
+        catalog.retry();
+        QTRY_VERIFY(!catalog.isLoading());
+        QVERIFY(catalog.error().isEmpty());
+        QVERIFY(catalog.rows().isEmpty());
+        QJsonArray twice = answer(QStringLiteral("x"));
+        twice.append(twice.first());
+        for (const QJsonArray& invalid :
+             {QJsonArray{7}, QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("x")}}},
+              QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("x")},
+                                     {QStringLiteral("sequences"), QJsonArray{12}}}},
+              twice}) {
+            host.payload = invalid;
             catalog.refresh();
             QTRY_VERIFY(!catalog.isLoading());
-            QCOMPARE(rows.count(), 0); // Same bindings do not rebuild the UI.
-            service.withdraw();
+            QVERIFY(!catalog.error().isEmpty());
+            QVERIFY(catalog.rows().isEmpty());
         }
-        QDBusConnection::disconnectFromBus(QStringLiteral("shortcut-fixture-failure"));
+        host.payload = answer(QStringLiteral("recovered"));
+        host.tellChange();
+        QTRY_COMPARE(firstId(catalog), QStringLiteral("recovered"));
+        QVERIFY(catalog.error().isEmpty());
+        QSignalSpy rows(&catalog, &ShortcutCatalog::rowsChanged);
+        catalog.refresh();
+        QTRY_VERIFY(!catalog.isLoading());
+        QCOMPARE(rows.count(), 0); // The same shortcuts do not build the sheet again.
     }
 
-    void staleFetchAndOwnerReplacementCannotRestoreOldBindings()
+    void anOldAnswerAndAnotherHostCannotRestoreOldBindings()
     {
-        const auto firstConnection =
-            QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("shortcut-fixture-first"));
-        const auto secondConnection =
-            QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("shortcut-fixture-second"));
-        {
-            ShortcutService first(firstConnection);
-            first.delayed = true;
-            QVERIFY(first.publish());
-            ShortcutCatalog catalog;
-            QTRY_COMPARE(first.pending.size(), 1);
-            catalog.refresh();
-            QTRY_COMPARE(first.pending.size(), 2);
-            first.reply(1, document(QStringLiteral("newer")));
-            QTRY_COMPARE(firstId(catalog), QStringLiteral("newer"));
-            first.reply(0, document(QStringLiteral("stale")));
-            // Wait for a subsequent roundtrip on the same connection to ensure
-            // the stale reply has been delivered before checking its effect.
-            catalog.refresh();
-            QTRY_COMPARE(first.pending.size(), 1);
-            QCOMPARE(firstId(catalog), QStringLiteral("newer"));
+        PlacementHost first(m_socketPath);
+        first.delayed = true;
+        QVERIFY(first.publish());
+        ShortcutCatalog catalog;
+        QTRY_COMPARE(first.pending.size(), 1u);
+        catalog.refresh();
+        QTRY_COMPARE(first.pending.size(), 2u);
+        first.reply(1, answer(QStringLiteral("newer")));
+        QTRY_COMPARE(firstId(catalog), QStringLiteral("newer"));
+        QSignalSpy rows(&catalog, &ShortcutCatalog::rowsChanged);
+        first.reply(0, answer(QStringLiteral("stale")));
+        // The next answer on the same connection comes after the old one.
+        catalog.refresh();
+        QTRY_COMPARE(first.pending.size(), 1u);
+        first.reply(0, answer(QStringLiteral("newer")));
+        QTRY_VERIFY(!catalog.isLoading());
+        QCOMPARE(firstId(catalog), QStringLiteral("newer"));
+        QCOMPARE(rows.count(), 0);
 
-            first.withdraw();
-            ShortcutService second(secondConnection);
-            second.payload = document(QStringLiteral("replacement"));
-            QVERIFY(second.publish());
-            QTRY_COMPARE(firstId(catalog), QStringLiteral("replacement"));
-            QVERIFY(catalog.error().isEmpty());
-            first.reply(0, document(QStringLiteral("departed")));
-            second.delayed = true;
-            catalog.refresh();
-            QTRY_COMPARE(second.pending.size(), 1);
-            QCOMPARE(firstId(catalog), QStringLiteral("replacement"));
-            second.withdraw();
-            QTRY_VERIFY(!catalog.isAvailable());
-            QVERIFY(catalog.rows().isEmpty());
-            second.reply(0, document(QStringLiteral("withdrawn")));
-            catalog.retry();
-            QTRY_VERIFY(!catalog.isLoading());
-            QVERIFY(catalog.rows().isEmpty());
-            QVERIFY(!catalog.error().isEmpty());
-        }
-        QDBusConnection::disconnectFromBus(QStringLiteral("shortcut-fixture-first"));
-        QDBusConnection::disconnectFromBus(QStringLiteral("shortcut-fixture-second"));
+        // The host goes during a read.
+        catalog.refresh();
+        QTRY_COMPARE(first.pending.size(), 1u);
+        first.withdraw();
+        QTRY_VERIFY(!catalog.isAvailable());
+        QVERIFY(catalog.rows().isEmpty());
+        QVERIFY(!catalog.isLoading());
+
+        PlacementHost second(m_socketPath);
+        second.payload = answer(QStringLiteral("replacement"));
+        QVERIFY(second.publish());
+        QTRY_COMPARE(firstId(catalog), QStringLiteral("replacement"));
+        QVERIFY(catalog.error().isEmpty());
     }
 
     void refreshFromResponseNotificationKeepsLoadingState()
     {
-        const auto connection =
-            QDBusConnection::connectToBus(QDBusConnection::SessionBus, QStringLiteral("shortcut-fixture-reentrant"));
-        {
-            ShortcutService service(connection);
-            service.delayed = true;
-            QVERIFY(service.publish());
-            ShortcutCatalog catalog;
-            QTRY_COMPARE(service.pending.size(), 1);
-            bool refreshed = false;
-            connect(&catalog, &ShortcutCatalog::rowsChanged, &catalog, [&catalog, &refreshed] {
-                if (!refreshed && !catalog.rows().isEmpty()) {
-                    refreshed = true;
-                    catalog.refresh();
-                }
-            });
-            service.reply(0, document(QStringLiteral("first")));
-            QTRY_COMPARE(service.pending.size(), 1);
-            QVERIFY(catalog.isLoading());
-            QCOMPARE(firstId(catalog), QStringLiteral("first"));
-            service.reply(0, document(QStringLiteral("second")));
-            QTRY_VERIFY(!catalog.isLoading());
-            QCOMPARE(firstId(catalog), QStringLiteral("second"));
-            service.withdraw();
-        }
-        QDBusConnection::disconnectFromBus(QStringLiteral("shortcut-fixture-reentrant"));
+        PlacementHost host(m_socketPath);
+        host.delayed = true;
+        QVERIFY(host.publish());
+        ShortcutCatalog catalog;
+        QTRY_COMPARE(host.pending.size(), 1u);
+        bool refreshed = false;
+        connect(&catalog, &ShortcutCatalog::rowsChanged, &catalog, [&catalog, &refreshed] {
+            if (!refreshed && !catalog.rows().isEmpty()) {
+                refreshed = true;
+                catalog.refresh();
+            }
+        });
+        host.reply(0, answer(QStringLiteral("first")));
+        QTRY_COMPARE(host.pending.size(), 1u);
+        QVERIFY(catalog.isLoading());
+        QCOMPARE(firstId(catalog), QStringLiteral("first"));
+        host.reply(0, answer(QStringLiteral("second")));
+        QTRY_VERIFY(!catalog.isLoading());
+        QCOMPARE(firstId(catalog), QStringLiteral("second"));
     }
 };
 QTEST_GUILESS_MAIN(TestShortcutCatalog)

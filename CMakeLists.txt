@@ -171,7 +171,7 @@ add_subdirectory(libs/phosphor-shell-control-center) # Phosphor.ControlCenter ti
 add_subdirectory(libs/phosphor-shell-launcher)       # Launcher core: ILauncherProvider implementations, fzf-style matcher, .desktop scanner; depends on registry
 add_subdirectory(libs/phosphor-shell-bar)      # Phosphor.Bar connected-corner bar surface; depends on theme + widgets
 add_subdirectory(libs/phosphor-shell-power)    # Phosphor.Power session menu; depends on theme + widgets
-add_subdirectory(libs/phosphor-shell-dashboard) # Phosphor.Dashboard: dashboard grid + keybind cheatsheet on the placement map; depends on theme + widgets + protocol
+add_subdirectory(libs/phosphor-shell-dashboard) # Phosphor.Dashboard: dashboard grid + keybind cheatsheet on the placement map; depends on theme + widgets + phosphor-ipc
 add_subdirectory(libs/phosphor-shell-picker)   # Phosphor.Picker wallpaper and theme strip; depends on theme + widgets
 add_subdirectory(libs/phosphor-shell-filepicker) # FilePickerModel filesystem and places model for shell file pickers
 add_subdirectory(libs/phosphor-shell-polkit)   # Phosphor.Polkit authentication prompt; depends on theme + widgets

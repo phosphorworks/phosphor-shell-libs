@@ -45,6 +45,7 @@ Where it matters, the API is the same as the Quickshell API (`PanelWindow`, `Var
 | `ShellGlobal`            | QML context object (`PhosphorShell`) with shell-wide config and runtime state. |
 | `ScreenModel`            | Reactive list of physical screens, for `Variants` for each screen. |
 | `Toplevels`              | `zwlr-foreign-toplevel-management-v1` consumer (window list for taskbars). |
+| `PlacementMap`           | The windows, zones, tiles and strip of each screen, and the actions on them. It uses the socket `phosphor-placement` of the placement host. `PHOSPHOR_PLACEMENT_SOCKET` gives another path. |
 | `Workspaces`             | `ext-workspace-v1` consumer (workspace list and switching for pagers). `supported` follows the global. |
 
 ## Use
@@ -99,6 +100,8 @@ QML needs only one import:
 
 - `Qt6::Core`, `Qt6::Gui`, `Qt6::Quick`, `Qt6::Qml`
 - [`phosphor-paths`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-paths/README.md): the location of the app's shell tree and wallpaper store
+- [`phosphor-ipc`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-ipc/README.md): the connection to the placement host
+- [`phosphor-protocol`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-protocol/README.md), [`phosphor-layout-api`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-layout-api/README.md): the names and types of the placement data
 - [`phosphor-layer`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-layer/README.md), [`phosphor-rendering`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-rendering/README.md), [`phosphor-wayland`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-wayland/README.md)
 
 An app names its folder with `PhosphorPaths::setAppDirectoryName()` at the top of `main()`. `ShellLoader` and the

@@ -113,8 +113,6 @@ Item {
                 triggers: triggers,
                 assigned: triggers.length > 0,
                 category: qsTr("Test actions"),
-                categoryOrder: 4,
-                rowOrder: 0,
                 description: description || ""
             };
         }

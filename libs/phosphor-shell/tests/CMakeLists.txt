@@ -34,7 +34,9 @@ function(phosphorshell_isolate_test name env)
         phosphor_apply_test_isolation(${name})
         phosphor_append_test_environment(${name} "${env}")
     else()
-        set_tests_properties(${name} PROPERTIES ENVIRONMENT "${env}")
+        # Nothing listens there, so a PlacementMap never finds the host of the machine.
+        set_tests_properties(${name} PROPERTIES ENVIRONMENT
+            "${env};PHOSPHOR_PLACEMENT_SOCKET=${CMAKE_CURRENT_BINARY_DIR}/${name}-placement.sock")
     endif()
 endfunction()
 
@@ -166,8 +168,7 @@ add_executable(test_phosphorshell_placementmap_live test_placementmap_live.cpp)
 target_include_directories(test_phosphorshell_placementmap_live PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 target_link_libraries(test_phosphorshell_placementmap_live PRIVATE
-    Qt6::Test Qt6::DBus PhosphorIpc::PhosphorIpcCore PhosphorProtocol::PhosphorProtocol
-    PhosphorShell::PhosphorShell)
+    Qt6::Test PhosphorIpc::PhosphorIpcCore PhosphorShell::PhosphorShell)
 add_test(NAME test_phosphorshell_placementmap_live COMMAND test_phosphorshell_placementmap_live)
 phosphorshell_isolate_test(test_phosphorshell_placementmap_live "QT_QPA_PLATFORM=offscreen")
 set_tests_properties(test_phosphorshell_placementmap_live PROPERTIES LABELS "phosphorshell")

@@ -3,19 +3,15 @@
 
 #include "shortcutcatalog.h"
 
-#include <PhosphorProtocol/ServiceConstants.h>
+#include <PhosphorIpc/IpcClient.h>
+#include <PhosphorIpc/IpcReconnectingClient.h>
+#include <PhosphorIpc/IpcRouter.h>
 
 #include <QCoreApplication>
-#include <QDBusConnection>
-#include <QDBusMessage>
-#include <QDBusPendingCallWatcher>
-#include <QDBusPendingReply>
-#include <QDBusServiceWatcher>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonValue>
 #include <QLoggingCategory>
-#include <QPointer>
 #include <QSet>
 #include <QStringList>
 
@@ -25,66 +21,38 @@ Q_LOGGING_CATEGORY(lcShortcutCatalog, "phosphordashboard.shortcuts")
 
 namespace PhosphorShellDashboard {
 namespace {
-using PhosphorProtocol::Service::Name;
-using PhosphorProtocol::Service::ObjectPath;
-constexpr QLatin1String KeyTriggers("triggers");
+constexpr QLatin1StringView Target("placement");
+constexpr QLatin1StringView ShortcutsChanged("shortcutsChanged");
 
-bool parseValidatedRows(const QString& json, QVariantList& outRows)
+QString unreachable()
 {
-    outRows.clear();
-    const auto document = QJsonDocument::fromJson(json.toUtf8());
-    if (!document.isArray()) {
-        return false;
-    }
-    const QJsonArray array = document.array();
-    outRows.reserve(array.size());
-    QSet<QString> ids;
-    ids.reserve(array.size());
-    for (const auto& value : array) {
-        if (!value.isObject()) {
-            outRows.clear();
-            return false;
-        }
-        const QJsonObject obj = value.toObject();
-        const QString id = obj.value(QLatin1String("id")).toString();
-        const QJsonValue triggersVal = obj.value(KeyTriggers);
-        if (id.isEmpty() || ids.contains(id) || !triggersVal.isArray()) {
-            outRows.clear();
-            return false;
-        }
-        ids.insert(id);
-
-        const QJsonArray triggersArr = triggersVal.toArray();
-        QStringList triggers;
-        triggers.reserve(triggersArr.size());
-        for (const auto& trigger : triggersArr) {
-            if (!trigger.isString()) {
-                outRows.clear();
-                return false;
-            }
-            triggers.append(trigger.toString());
-        }
-
-        QVariantMap row = obj.toVariantMap();
-        row.insert(KeyTriggers, std::move(triggers));
-        outRows.append(std::move(row));
-    }
-    return true;
+    return QCoreApplication::translate("PhosphorShellDashboard", "The shortcut service could not be reached.");
 }
 } // namespace
 
 ShortcutCatalog::ShortcutCatalog(QObject* parent)
     : QObject(parent)
-    , m_watcher(
-          new QDBusServiceWatcher(Name, QDBusConnection::sessionBus(), QDBusServiceWatcher::WatchForOwnerChange, this))
 {
-    connect(m_watcher, &QDBusServiceWatcher::serviceOwnerChanged, this,
-            [this](const QString&, const QString&, const QString& owner) {
-                setOwner(owner);
-            });
-    QDBusConnection::sessionBus().connect(Name, ObjectPath, PhosphorProtocol::Service::Interface::Control,
-                                          QStringLiteral("shortcutsChanged"), this, SLOT(refresh()));
-    retry();
+    const QString path = PhosphorIpc::IpcRouter::displaySocketPathForApp(QStringLiteral("phosphor-placement"));
+    if (path.isEmpty()) {
+        m_error = unreachable();
+        return;
+    }
+    m_client = std::make_unique<PhosphorIpc::IpcReconnectingClient>(path);
+    m_client->subscribe(QString(Target), QString(ShortcutsChanged));
+    connect(m_client.get(), &PhosphorIpc::IpcReconnectingClient::ready, this, [this] {
+        // It can be another host now, so the rows of the one before are wrong.
+        ++m_generation;
+        publish({.rows = {}, .available = true, .loading = true, .error = {}});
+        refresh();
+    });
+    connect(m_client.get(), &PhosphorIpc::IpcReconnectingClient::disconnected, this, [this] {
+        ++m_generation;
+        publish({.rows = {}, .available = false, .loading = false, .error = unreachable()});
+    });
+    connect(m_client.get(), &PhosphorIpc::IpcReconnectingClient::eventReceived, this, &ShortcutCatalog::refresh);
+    m_loading = true;
+    m_client->start();
 }
 
 ShortcutCatalog::~ShortcutCatalog() = default;
@@ -93,161 +61,123 @@ bool ShortcutCatalog::isAvailable() const
 {
     return m_available;
 }
+
 QVariantList ShortcutCatalog::rows() const
 {
     return m_rows;
 }
 
-void ShortcutCatalog::setLoading(bool loading)
+std::optional<QVariantList> ShortcutCatalog::readRows(const QJsonValue& answer)
 {
-    if (m_loading == loading)
-        return;
-    m_loading = loading;
-    Q_EMIT loadingChanged();
+    if (!answer.isArray()) {
+        return std::nullopt;
+    }
+    const QJsonArray array = answer.toArray();
+    QVariantList rows;
+    rows.reserve(array.size());
+    QSet<QString> ids;
+    ids.reserve(array.size());
+    for (const QJsonValue& value : array) {
+        const QString id = value[QLatin1StringView("id")].toString();
+        const QJsonValue sequences = value[QLatin1StringView("sequences")];
+        if (id.isEmpty() || ids.contains(id) || !sequences.isArray()) {
+            return std::nullopt;
+        }
+        ids.insert(id);
+        QStringList triggers;
+        const QJsonArray list = sequences.toArray();
+        triggers.reserve(list.size());
+        for (const QJsonValue& sequence : list) {
+            if (!sequence.isString()) {
+                return std::nullopt;
+            }
+            triggers.append(sequence.toString());
+        }
+        const auto text = [&value](QLatin1StringView key) {
+            return value[key].toString();
+        };
+        rows.append(QVariantMap{
+            {QStringLiteral("id"), id},
+            {QStringLiteral("label"), text(QLatin1StringView("label"))},
+            {QStringLiteral("description"), text(QLatin1StringView("description"))},
+            {QStringLiteral("templatesDescription"), text(QLatin1StringView("templateDescription"))},
+            {QStringLiteral("category"), text(QLatin1StringView("group"))},
+            {QStringLiteral("mode"), text(QLatin1StringView("mode"))},
+            {QStringLiteral("assigned"), !triggers.isEmpty()},
+            {QStringLiteral("triggers"), triggers},
+        });
+    }
+    return rows;
 }
 
-void ShortcutCatalog::setError(const QString& error)
+void ShortcutCatalog::publish(const State& state)
 {
-    if (m_error == error)
-        return;
-    m_error = error;
-    Q_EMIT errorChanged();
-}
-
-void ShortcutCatalog::setOwner(const QString& owner)
-{
-    // An owner replacement can leave available=true. It must still discard
-    // the former daemon's bindings and invalidate every outstanding reply.
-    const auto generation = ++m_generation;
-    const bool available = !owner.isEmpty();
-    const auto error = available
-        ? QString()
-        : QCoreApplication::translate("PhosphorShellDashboard", "The shortcut service could not be reached.");
-    const bool availabilityChanged = m_available != available;
-    const bool rowsDiffer = !m_rows.isEmpty();
-    const bool loadingDiffers = m_loading != available;
-    const bool errorDiffers = m_error != error;
-    m_owner = owner;
-    m_rows.clear();
-    m_available = available;
-    m_loading = available;
-    m_error = error;
-    const QPointer<ShortcutCatalog> self(this);
-    if (availabilityChanged)
+    // All of it is in place before the first signal. A handler can start another read, and its state must stay.
+    const bool availableDiffers = std::exchange(m_available, state.available) != state.available;
+    const bool rowsDiffer = m_rows != state.rows;
+    m_rows = state.rows;
+    const bool loadingDiffers = std::exchange(m_loading, state.loading) != state.loading;
+    const bool errorDiffers = m_error != state.error;
+    m_error = state.error;
+    if (availableDiffers) {
         Q_EMIT availableChanged();
-    if (self && rowsDiffer)
+    }
+    if (rowsDiffer) {
         Q_EMIT rowsChanged();
-    if (self && loadingDiffers)
+    }
+    if (loadingDiffers) {
         Q_EMIT loadingChanged();
-    if (self && errorDiffers)
+    }
+    if (errorDiffers) {
         Q_EMIT errorChanged();
-    if (self && available && generation == m_generation)
-        refresh();
-}
-
-void ShortcutCatalog::finishRequest(quint64 generation, const QVariantList& rows, const QString& error)
-{
-    if (generation != m_generation)
-        return;
-    const bool rowsDiffer = m_rows != rows;
-    const bool loadingDiffers = m_loading;
-    const bool errorDiffers = m_error != error;
-    m_rows = rows;
-    m_loading = false;
-    m_error = error;
-    // Notify only after committing the complete response. A rowsChanged
-    // handler may start another fetch, whose loading state must survive.
-    const QPointer<ShortcutCatalog> self(this);
-    if (rowsDiffer)
-        Q_EMIT rowsChanged();
-    if (self && loadingDiffers)
-        Q_EMIT loadingChanged();
-    if (self && errorDiffers)
-        Q_EMIT errorChanged();
+    }
 }
 
 void ShortcutCatalog::retry()
 {
-    const auto generation = ++m_generation;
-    setLoading(true);
-    setError({});
-    if (generation != m_generation)
+    if (m_available) {
+        refresh();
         return;
-    // Resolve without activation, including on explicit retry. This cannot
-    // launch an installed daemon when a nested shell or test has none.
-    auto message =
-        QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
-                                       QStringLiteral("org.freedesktop.DBus"), QStringLiteral("GetNameOwner"));
-    message.setArguments({Name});
-    message.setAutoStartService(false);
-    auto* watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(message), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, generation](QDBusPendingCallWatcher* call) {
-        call->deleteLater();
-        if (generation != m_generation)
-            return;
-        const QDBusPendingReply<QString> reply = *call;
-        setOwner(reply.isError() ? QString() : reply.value());
-    });
+    }
+    if (!m_client) {
+        return;
+    }
+    // The client also connects on its own. This tells the result of one more try now.
+    ++m_generation;
+    m_client->stop();
+    publish({.rows = {}, .available = false, .loading = true, .error = {}});
+    m_client->start();
 }
 
 void ShortcutCatalog::refresh()
 {
-    if (m_owner.isEmpty()) {
+    if (!m_available) {
         retry();
         return;
     }
-    const auto generation = ++m_generation;
-    setLoading(true);
-    setError({});
-    if (generation != m_generation)
+    const quint64 generation = ++m_generation;
+    publish({.rows = m_rows, .available = true, .loading = true, .error = {}});
+    if (generation != m_generation) {
         return;
-    // Address the unique owner so a delayed call cannot silently reach its
-    // replacement under the same well-known name.
-    auto message = QDBusMessage::createMethodCall(m_owner, ObjectPath, PhosphorProtocol::Service::Interface::Control,
-                                                  QStringLiteral("getShortcutsJson"));
-    message.setAutoStartService(false);
-    auto* watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(message), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, generation](QDBusPendingCallWatcher* call) {
-        call->deleteLater();
-        if (generation != m_generation)
-            return;
-        const QDBusPendingReply<QString> reply = *call;
-        if (reply.isError()) {
-            qCDebug(lcShortcutCatalog) << "getShortcutsJson:" << reply.error().message();
-            finishRequest(generation, {},
-                          QCoreApplication::translate("PhosphorShellDashboard",
-                                                      "Your shortcuts could not be loaded. Try again."));
-        } else {
-            QVariantList parsed;
-            if (!parseValidatedRows(reply.value(), parsed)) {
-                finishRequest(generation, {},
-                              QCoreApplication::translate("PhosphorShellDashboard",
-                                                          "The shortcut service returned an invalid catalog."));
-            } else {
-                finishRequest(generation, parsed, {});
-            }
-        }
-    });
+    }
+    m_client->call(QString(Target), QStringLiteral("shortcuts"), {},
+                   [this, generation](const PhosphorIpc::IpcReply& reply) {
+                       if (generation != m_generation) {
+                           return;
+                       }
+                       State state{.rows = {}, .available = true, .loading = false, .error = {}};
+                       if (reply.isError()) {
+                           qCDebug(lcShortcutCatalog) << "shortcuts:" << reply.errorCode << reply.errorMessage;
+                           state.error = QCoreApplication::translate("PhosphorShellDashboard",
+                                                                     "Your shortcuts could not be loaded. Try again.");
+                       } else if (const auto rows = readRows(reply.result)) {
+                           state.rows = *rows;
+                       } else {
+                           state.error = QCoreApplication::translate(
+                               "PhosphorShellDashboard", "The shortcut service returned an invalid catalog.");
+                       }
+                       publish(state);
+                   });
 }
 
-QVariantList ShortcutCatalog::parseRows(const QString& json)
-{
-    QVariantList rows;
-    const auto document = QJsonDocument::fromJson(json.toUtf8());
-    if (!document.isArray()) {
-        return rows;
-    }
-    const QJsonArray array = document.array();
-    rows.reserve(array.size());
-    for (const auto& value : array) {
-        if (!value.isObject()) {
-            continue;
-        }
-        const QJsonObject obj = value.toObject();
-        QVariantMap row = obj.toVariantMap();
-        row.insert(KeyTriggers, row.value(KeyTriggers).toStringList());
-        rows.append(std::move(row));
-    }
-    return rows;
-}
 } // namespace PhosphorShellDashboard

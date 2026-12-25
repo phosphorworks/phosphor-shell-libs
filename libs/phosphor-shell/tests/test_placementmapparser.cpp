@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // PlacementMapParser: the bus-free half of the bar's placement map. Every
-// case feeds the parser the JSON / struct shapes the daemon actually
+// case feeds the parser the JSON / struct shapes the host actually
 // serializes and checks the cells the map would draw.
 
 #include <PhosphorShell/PlacementMap.h>
@@ -383,7 +383,7 @@ private Q_SLOTS:
         QCOMPARE(scroll.lens, QRectF(0, 0.3, 1, 0.3));
         QCOMPARE(scroll.overflowLeft, 3);
         QCOMPARE(scroll.overflowRight, 4);
-        // The daemon's answer for a screen that is not scrolling.
+        // The host's answer for a screen that is not scrolling.
         QVERIFY(parseStripModel(objectOf(QStringLiteral("{}"))).cells.isEmpty());
         QVERIFY(parseStripModel(objectOf(QStringLiteral("{}"))).lens.isNull());
         QVERIFY(parseStripModel(objectOf(QStringLiteral("junk"))).cells.isEmpty());
@@ -570,10 +570,10 @@ private Q_SLOTS:
         QVERIFY(!screenStateFor(json, QStringLiteral("missing")).layoutsAvailable);
     }
 
-    // The WindowDrag.registerDropProxy payload: the miniature's rect and
+    // The picture for placement.setDropProxy(): the miniature's rect and
     // one entry per cell, both in screen pixels; empty and unnamed cells
     // are dropped.
-    void dropProxyJsonCarriesRectAndCells()
+    void dropProxyCarriesRectAndCells()
     {
         QVariantList cells;
         cells.append(QVariantMap{{QStringLiteral("id"), QStringLiteral("z1")},
@@ -591,8 +591,7 @@ private Q_SLOTS:
                                  {QStringLiteral("y"), 0},
                                  {QStringLiteral("w"), 0},
                                  {QStringLiteral("h"), 5}});
-        const QString json = dropProxyJson(QRect(10, 4, 32, 18), cells);
-        const QJsonObject root = QJsonDocument::fromJson(json.toUtf8()).object();
+        const QJsonObject root = dropProxy(QRect(10, 4, 32, 18), cells);
         QCOMPARE(root[QLatin1String("rect")].toArray(), (QJsonArray{10, 4, 32, 18}));
         const QJsonArray entries = root[QLatin1String("cells")].toArray();
         QCOMPARE(entries.size(), 1);
@@ -600,8 +599,8 @@ private Q_SLOTS:
         QCOMPARE(entries[0].toObject()[QLatin1String("rect")].toArray(), (QJsonArray{10, 4, 16, 18}));
     }
 
-    // Without a daemon every verb is inert and the menu stays empty.
-    void menuAndVerbsAreInertWithoutADaemon()
+    // Without a host every verb is inert and the menu stays empty.
+    void menuAndVerbsAreInertWithoutAHost()
     {
         PlacementMap map;
         PlacementMapScreen* s = map.forScreen(QStringLiteral("DP-1"));
@@ -642,8 +641,8 @@ private Q_SLOTS:
     }
 
     // The screen-pixel helpers a surface uses to sit on a cell:
-    // no daemon, so no work area, so no rect and no focused cell.
-    void cellRectAndFocusedCellIdAreEmptyWithoutADaemon()
+    // no host, so no work area, so no rect and no focused cell.
+    void cellRectAndFocusedCellIdAreEmptyWithoutAHost()
     {
         PlacementMap map;
         PlacementMapScreen* s = map.forScreen(QStringLiteral("DP-1"));
@@ -666,7 +665,7 @@ private Q_SLOTS:
         QCOMPARE(map.forScreen(QStringLiteral("DP-1")), a);
         QVERIFY(map.forScreen(QStringLiteral("DP-2")) != a);
         QCOMPARE(a->screenName(), QStringLiteral("DP-1"));
-        // No daemon on this bus: the screen reads as none, with no cells.
+        // No placement host on the socket: the screen reads as none, with no cells.
         QCOMPARE(a->mode(), -1);
         QVERIFY(a->cells().isEmpty());
     }
@@ -717,7 +716,7 @@ private Q_SLOTS:
         QVERIFY(map.forScreenDesktop(QStringLiteral("DP-2"), 1) != second);
         // The live one is untouched by the pinned ones.
         QCOMPARE(map.forScreen(QStringLiteral("DP-1")), live);
-        // No daemon: a pinned screen reads as none, with no cells, and its
+        // No host: a pinned screen reads as none, with no cells, and its
         // verbs are inert like the live screen's.
         QCOMPARE(second->mode(), -1);
         QVERIFY(second->cells().isEmpty());

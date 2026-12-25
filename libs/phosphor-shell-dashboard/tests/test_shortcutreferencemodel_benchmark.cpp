@@ -9,7 +9,6 @@
 #include "../src/shortcutreferencemodel.h"
 
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QStringList>
 #include <QTest>
@@ -118,13 +117,16 @@ QVariantList buildRealisticCatalog()
     return rows;
 }
 
-QString serializeCatalogJson(const QVariantList& rows)
+/// The rows as the placement host sends them.
+QJsonArray toAnswer(const QVariantList& rows)
 {
     QJsonArray array;
     for (const auto& entry : rows) {
-        array.append(QJsonObject::fromVariantMap(entry.toMap()));
+        QVariantMap row = entry.toMap();
+        row.insert(QStringLiteral("sequences"), row.take(QStringLiteral("triggers")));
+        array.append(QJsonObject::fromVariantMap(row));
     }
-    return QString::fromUtf8(QJsonDocument(array).toJson(QJsonDocument::Compact));
+    return array;
 }
 
 } // namespace
@@ -137,7 +139,7 @@ private Q_SLOTS:
     void initTestCase()
     {
         m_rows = buildRealisticCatalog();
-        m_json = serializeCatalogJson(m_rows);
+        m_answer = toAnswer(m_rows);
     }
 
     void queryKeystrokeChurn()
@@ -233,16 +235,17 @@ private Q_SLOTS:
         QVERIFY(total > 0);
     }
 
-    void catalogParseRows()
+    void catalogReadRows()
     {
-        const auto warm = ShortcutCatalog::parseRows(m_json);
-        QCOMPARE(warm.size(), m_rows.size());
+        const auto warm = ShortcutCatalog::readRows(m_answer);
+        QVERIFY(warm);
+        QCOMPARE(warm->size(), m_rows.size());
 
         constexpr int kIters = 50;
         auto run = [&]() {
             qsizetype total = 0;
             for (int i = 0; i < kIters; ++i) {
-                total += ShortcutCatalog::parseRows(m_json).size();
+                total += ShortcutCatalog::readRows(m_answer)->size();
             }
             return total;
         };
@@ -255,7 +258,7 @@ private Q_SLOTS:
             const auto us = static_cast<long long>(
                 std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
             QCOMPARE(total, m_rows.size() * kIters);
-            qInfo("[bench] catalogParseRows (%d parses): %lld us", kIters, us);
+            qInfo("[bench] catalogReadRows (%d reads): %lld us", kIters, us);
         }
 
         qsizetype total = 0;
@@ -267,7 +270,7 @@ private Q_SLOTS:
 
 private:
     QVariantList m_rows;
-    QString m_json;
+    QJsonArray m_answer;
 };
 
 QTEST_GUILESS_MAIN(TestShortcutReferenceBenchmark)
