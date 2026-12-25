@@ -72,16 +72,12 @@ class TestAudioDetails : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
-        for (const auto& executable : {"pipewire", "wireplumber", "pw-cli", "pw-cat", "pw-dump"})
+        for (const auto& executable : {"pipewire", "wireplumber", "pw-cli", "pw-cat", "pw-dump", "pw-link"})
             if (QStandardPaths::findExecutable(QString::fromLatin1(executable)).isEmpty())
                 QSKIP("Private PipeWire integration requires PipeWire tools and WirePlumber");
         QVERIFY(sandbox.isValid());
         const auto config = sandbox.path() + QStringLiteral("/config");
-        QVERIFY(QDir().mkpath(config + QStringLiteral("/pipewire/pipewire.conf.d")));
-        QFile fragment(config + QStringLiteral("/pipewire/pipewire.conf.d/99-audio-test.conf"));
-        QVERIFY(fragment.open(QIODevice::WriteOnly));
-        fragment.write("context.spa-libs = { audiotestsrc = audiotestsrc/libspa-audiotestsrc }\n");
-        fragment.close();
+        QVERIFY(QDir().mkpath(config));
         qputenv("PIPEWIRE_RUNTIME_DIR", sandbox.path().toUtf8());
         qputenv("PIPEWIRE_REMOTE", "pipewire-0");
         qputenv("XDG_CONFIG_HOME", config.toUtf8());
@@ -100,9 +96,12 @@ private Q_SLOTS:
                                     "audio.position=[FL FR] object.linger=true }")
                          .arg(name)});
         }
+        // Not each package of PipeWire has the plugin audiotestsrc. A virtual
+        // source has the sound that a program plays into it.
         command(QStringLiteral("pw-cli"),
                 {QStringLiteral("create-node"), QStringLiteral("adapter"),
-                 QStringLiteral("{ factory.name=audiotestsrc node.name=fixture_mic media.class=Audio/Source "
+                 QStringLiteral("{ factory.name=support.null-audio-sink node.name=fixture_mic "
+                                "media.class=Audio/Source/Virtual "
                                 "audio.position=[MONO] object.linger=true }")});
         connection = std::make_unique<PipeWireConnection>();
         connection->connectToDaemon();
@@ -180,6 +179,11 @@ private Q_SLOTS:
         QTRY_VERIFY(has(0.125, 0.125));
         sink->setVolumeLevel(1);
         QTRY_VERIFY(has(1, 1));
+        // A boost keeps the balance too.
+        sink->setVolumes({0.5, 1});
+        QTRY_VERIFY(has(0.5, 1));
+        sink->setVolumeLevel(1.5);
+        QTRY_VERIFY(has(1.6875, 3.375));
     }
     void streamRoutingChangesLinksAndCanFollowDefault()
     {
@@ -208,6 +212,27 @@ private Q_SLOTS:
     }
     void audioTestsUseRealSamplesAndStopCleanly()
     {
+        // Noise is the sound of the microphone.
+        QProcess voice;
+        const auto end = qScopeGuard([&voice] {
+            stop(voice);
+        });
+        voice.start(QStringLiteral("pw-cat"),
+                    {QStringLiteral("--playback"), QStringLiteral("--raw"), QStringLiteral("--format=s16"),
+                     QStringLiteral("--channels=1"), QStringLiteral("--channel-map=mono"), QStringLiteral("--target=0"),
+                     QStringLiteral("--properties"), QStringLiteral("{ node.name=fixture_voice }"),
+                     QStringLiteral("/dev/urandom")});
+        QVERIFY(voice.waitForStarted());
+        // The ports come after the node. A second link of the same ports fails,
+        // so this stops at the first one that works.
+        QVERIFY(QTest::qWaitFor(
+            [] {
+                return QProcess::execute(
+                           QStringLiteral("pw-link"),
+                           {QStringLiteral("fixture_voice:output_MONO"), QStringLiteral("fixture_mic:input_MONO")})
+                    == 0;
+            },
+            5000));
         PwAudioProbe probe;
         QSignalSpy errors(&probe, &PwAudioProbe::error);
         QVERIFY(!probe.listening());

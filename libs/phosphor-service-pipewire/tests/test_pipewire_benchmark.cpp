@@ -240,12 +240,13 @@ class TestPipeWireBenchmark : public QObject
             }
         }
         for (int i = 0; i < kSourceCount; ++i) {
-            if (!createNode(QStringLiteral("{ factory.name=audiotestsrc "
-                                           "node.name=bench_source_%1 node.nick=\"Bench Source %1\" "
-                                           "node.description=\"Benchmark Virtual Source %1\" "
-                                           "media.class=Audio/Source audio.position=[MONO] object.linger=true }")
-                                .arg(i),
-                            errOut)) {
+            if (!createNode(
+                    QStringLiteral("{ factory.name=support.null-audio-sink "
+                                   "node.name=bench_source_%1 node.nick=\"Bench Source %1\" "
+                                   "node.description=\"Benchmark Virtual Source %1\" "
+                                   "media.class=Audio/Source/Virtual audio.position=[MONO] object.linger=true }")
+                        .arg(i),
+                    errOut)) {
                 return false;
             }
         }
@@ -262,11 +263,7 @@ private Q_SLOTS:
         }
         QVERIFY(m_sandbox.isValid());
         const QString config = m_sandbox.path() + QStringLiteral("/config");
-        QVERIFY(QDir().mkpath(config + QStringLiteral("/pipewire/pipewire.conf.d")));
-        QFile fragment(config + QStringLiteral("/pipewire/pipewire.conf.d/99-bench.conf"));
-        QVERIFY(fragment.open(QIODevice::WriteOnly));
-        fragment.write("context.spa-libs = { audiotestsrc = audiotestsrc/libspa-audiotestsrc }\n");
-        fragment.close();
+        QVERIFY(QDir().mkpath(config));
 
         saveEnv("PIPEWIRE_RUNTIME_DIR");
         saveEnv("PIPEWIRE_REMOTE");
