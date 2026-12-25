@@ -16,36 +16,29 @@ import QtQuick.Templates as T
 import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
-import Phosphor.Service.Mpris
 
 Item {
     id: root
 
     property real railT: 0.5
     property bool inDrawer: false
-    // The players on the bus. A test gives its own list.
-    property var players: {
+    // The MprisHost of the program. The bar and the commands use the same one,
+    // so its current player is the one that they all mean.
+    property QtObject mpris: typeof MprisRegistry !== "undefined" ? MprisRegistry : null
+    readonly property var players: {
         const list = [];
-        for (let i = 0; i < mprisHost.playerCount; ++i)
-            list.push(mprisHost.playerAt(i));
+        for (let i = 0; i < (root.mpris?.playerCount ?? 0); ++i)
+            list.push(root.mpris.playerAt(i));
         return list;
     }
     property var spectrum: AudioSpectrum
-    // The player that the user selected. Until then, the panel shows the first
-    // player that plays, or the first player.
-    property QtObject selectedPlayer: null
-    readonly property QtObject player: root.players.indexOf(root.selectedPlayer) >= 0 ? root.selectedPlayer : (root.players.find(item => item.isPlaying) ?? root.players[0] ?? null)
+    readonly property QtObject player: root.mpris?.currentPlayer ?? null
     readonly property bool playing: root.player !== null && root.player.isPlaying
     readonly property bool _controllable: root.player !== null && root.player.canControl
     readonly property string _style: Appearance.visualizer
     readonly property real _inner: root.width - 2 * Design.Metrics.pad
     readonly property bool _analyzing: root.playing && picture.visible && Appearance.motion
     property var _registeredSpectrum: null
-
-    // Keep the player that the user operates. A pause must not show another player.
-    function _keepPlayer(): void {
-        root.selectedPlayer = root.player;
-    }
 
     // The time as minutes and seconds, for a screen reader.
     function _time(seconds: real): string {
@@ -68,12 +61,6 @@ Item {
     Component.onCompleted: _updateAnalyzer()
     Component.onDestruction: if (root._registeredSpectrum)
         root._registeredSpectrum.setActive(root, false)
-
-    // Named mprisHost, not host, so that no binding of a child finds a `host`
-    // property of its own.
-    MprisHost {
-        id: mprisHost
-    }
 
     ShellSurface {
         anchors.fill: parent
@@ -108,7 +95,7 @@ Item {
                             "value": index,
                             "text": item.identity || qsTr("Player")
                         }))
-                onPicked: index => root.selectedPlayer = root.players[index]
+                onPicked: index => root.mpris.currentPlayer = root.players[index]
 
                 // Segmented writes `value` when the user picks an option.
                 Binding {
@@ -244,10 +231,7 @@ Item {
                 live: false
                 runs: true
                 patience: 1000
-                onAsked: value => {
-                    root._keepPlayer();
-                    root.player.setPosition(value);
-                }
+                onAsked: value => root.player.setPosition(value)
             }
 
             background: Rectangle {
@@ -300,10 +284,7 @@ Item {
                 iconName: "previous"
                 text: qsTr("Previous")
                 enabled: root._controllable && root.player.canGoPrevious
-                onClicked: {
-                    root._keepPlayer();
-                    root.player.previous();
-                }
+                onClicked: root.player.previous()
             }
 
             // The button is a circle while the track plays, and a rounded square
@@ -318,10 +299,7 @@ Item {
                 text: root.playing ? qsTr("Pause") : qsTr("Play")
                 enabled: root._controllable && (root.playing ? root.player.canPause : root.player.canPlay)
                 opacity: enabled ? 1 : Design.Theme.disabled
-                onClicked: {
-                    root._keepPlayer();
-                    root.player.togglePlaying();
-                }
+                onClicked: root.player.togglePlaying()
 
                 Accessible.role: Accessible.Button
                 Accessible.name: text
@@ -371,10 +349,7 @@ Item {
                 iconName: "next"
                 text: qsTr("Next")
                 enabled: root._controllable && root.player.canGoNext
-                onClicked: {
-                    root._keepPlayer();
-                    root.player.next();
-                }
+                onClicked: root.player.next()
             }
         }
 

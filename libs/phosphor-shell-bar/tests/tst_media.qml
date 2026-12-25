@@ -29,6 +29,50 @@ TestCase {
         compare(button.text, "Media");
     }
 
+    Component {
+        id: hostComp
+
+        QtObject {
+            property QtObject currentPlayer: null
+        }
+    }
+    Component {
+        id: playerComp
+
+        QtObject {
+            property string trackTitle
+            property string trackArtist: "Tycho"
+            property string trackArtUrl
+            property bool isPlaying: true
+            property int playbackState: 1
+        }
+    }
+
+    // The widget shows the player that the media panel shows.
+    function test_theWidgetFollowsTheCurrentPlayer() {
+        const first = createTemporaryObject(playerComp, testCase, {
+            "trackTitle": "Awake"
+        });
+        const second = createTemporaryObject(playerComp, testCase, {
+            "trackTitle": "Epoch",
+            "isPlaying": false,
+            "playbackState": 2
+        });
+        const host = createTemporaryObject(hostComp, testCase);
+        const media = createTemporaryObject(mediaComp, testCase, {
+            "mpris": host
+        });
+        const button = findChild(media, "mediaButton");
+        verify(!media.available);
+        host.currentPlayer = first;
+        verify(media.available);
+        compare(button.Accessible.name, "Media, Playing: Tycho \u00b7 Awake");
+        host.currentPlayer = second;
+        compare(button.Accessible.name, "Media, Paused: Tycho \u00b7 Epoch");
+        host.currentPlayer = null;
+        verify(!media.available);
+    }
+
     SignalSpy {
         id: activatedSpy
 

@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Phosphor.Bar.Media, now-playing from MPRIS.
 //
-// Self-contained: owns an MprisHost and follows the first player (MPRIS
-// exposes no "active player", so player 0 is used). Shows the artwork and a
-// small visualizer. The tooltip and the accessible name have the track. A click
-// with either button opens the media panel, which has the transport of each
-// player. Collapses to zero width when no player is present or it has no track
+// Follows the current player of the MprisHost of the program, which is the
+// player that the media panel shows. Shows the artwork and a small visualizer.
+// The tooltip and the accessible name have the track. A click with either
+// button opens the media panel, which has the transport of each player.
+// Collapses to zero width when no player is present or it has no track
 // metadata.
 
 import QtQuick
@@ -62,18 +62,9 @@ BarWidget {
     Component.onDestruction: if (_registeredSpectrum)
         _registeredSpectrum.setActive(root, false)
 
-    MprisHost {
-        id: host
-    }
-
-    // Re-evaluated when playerCount changes; the metadata properties below
-    // carry their own NOTIFY so the readout tracks the current track.
-    // Typed so QML nulls it automatically if the player is destroyed.
-    // Safe against count-neutral replacement (unlike a nodeAt(0) pattern):
-    // MprisHost emits playerCountChanged on every add AND remove
-    // individually, so even an ownership transfer (remove+add, count
-    // N->N-1->N) notifies twice and this binding re-resolves each time.
-    readonly property MprisPlayer player: host.playerCount > 0 ? host.playerAt(0) : null
+    // The MprisHost of the program, which the media panel uses too.
+    property QtObject mpris: typeof MprisRegistry !== "undefined" ? MprisRegistry : null
+    readonly property QtObject player: root.mpris?.currentPlayer ?? null
     property string trackTitle: root.player ? root.player.trackTitle : ""
     property string trackArtist: root.player ? root.player.trackArtist : ""
     property bool isPlaying: root.player ? root.player.isPlaying : false

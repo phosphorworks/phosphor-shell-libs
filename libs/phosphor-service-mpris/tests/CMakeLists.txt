@@ -54,4 +54,5 @@ _phosphorservicempris_test(test_phosphorservicempris_store test_mprisstore.cpp)
 # suite had only a smoke test, so nothing checked that a player's metadata
 # actually reaches MprisPlayer.
 _phosphorservicempris_test(test_phosphorservicempris_wire test_wire.cpp)
+_phosphorservicempris_test(test_phosphorservicempris_current_player test_current_player.cpp)
 _phosphorservicempris_test(test_phosphorservicempris_benchmark test_mpris_benchmark.cpp)

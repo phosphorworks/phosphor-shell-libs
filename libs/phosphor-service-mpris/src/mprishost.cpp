@@ -149,6 +149,23 @@ void MprisHost::Private::clearFacadeSlot(MprisPlayerHandle handle, const MprisPl
         facades[handle.index] = nullptr;
 }
 
+MprisPlayerHandle MprisHost::Private::firstPlayer() const noexcept
+{
+    for (const MprisPlayerHandle handle : store.ordered()) {
+        if (store.playbackState(handle) == MprisPlaybackState::Playing)
+            return handle;
+    }
+    return store.isEmpty() ? MprisPlayerHandle{} : store.handleAtRow(0);
+}
+
+void MprisHost::Private::setCurrent(MprisPlayerHandle handle)
+{
+    if (current == handle)
+        return;
+    current = handle;
+    Q_EMIT owner->currentPlayerChanged();
+}
+
 void MprisHost::Private::addModel(MprisPlayerModel* model)
 {
     if (!model)
@@ -288,6 +305,11 @@ void MprisHost::Private::addService(const QString& service, const QString& busOw
                 return;
         }
     }
+    if (!store.isAlive(current)) {
+        setCurrent(firstPlayer());
+        if (!hostGuard)
+            return;
+    }
     Q_EMIT owner->playerCountChanged();
 }
 
@@ -350,6 +372,11 @@ void MprisHost::Private::removeService(const QString& service)
             facadeGuard = removingEntry.facade;
     }
 
+    if (!store.isAlive(current)) {
+        setCurrent(firstPlayer());
+        if (!hostGuard)
+            return;
+    }
     if (facadeGuard) {
         Q_EMIT owner->playerRemoved(facadeGuard.data());
         if (!hostGuard)
@@ -366,6 +393,14 @@ void MprisHost::Private::dispatchChanges(MprisPlayerHandle handle, MprisChangeFl
         return;
 
     const QPointer<MprisHost> hostGuard(owner);
+    // First, so that an observer of the playback sees the new current player,
+    // and its own selection stays.
+    if ((changes & MprisChangePlaybackState) != 0 && store.playbackState(handle) == MprisPlaybackState::Playing
+        && store.playbackState(current) != MprisPlaybackState::Playing) {
+        setCurrent(handle);
+        if (!hostGuard)
+            return;
+    }
     if (MprisPlayer* facade = facadeFor(handle)) {
         facade->emitChanges(changes);
         if (!hostGuard)
@@ -570,10 +605,16 @@ void MprisHost::_q_nameOwnerChanged(const QString& service, const QString& oldOw
     } else if (oldOwner.isEmpty()) {
         d->addService(service, newOwner);
     } else {
+        // The same player with another connection, so a selection stays.
+        const bool wasCurrent = d->store.isAlive(d->current) && d->store.findByService(service) == d->current;
         d->removeService(service);
         if (!hostGuard)
             return;
         d->addService(service, newOwner);
+        if (!hostGuard || !wasCurrent)
+            return;
+        if (const MprisPlayerHandle handle = d->store.findByService(service); handle.isValid())
+            d->setCurrent(handle);
     }
 }
 
@@ -641,6 +682,20 @@ MprisPlayer* MprisHost::playerAt(int index) const
         return nullptr;
     const MprisPlayerHandle handle = d->store.handleAtRow(static_cast<uint32_t>(index));
     return d->ensureFacade(handle);
+}
+
+MprisPlayer* MprisHost::currentPlayer() const
+{
+    return d->ensureFacade(d->current);
+}
+
+void MprisHost::setCurrentPlayer(MprisPlayer* player)
+{
+    if (!player)
+        return;
+    const MprisPlayerHandle handle = d->store.findByService(player->serviceName());
+    if (d->facadeFor(handle) == player)
+        d->setCurrent(handle);
 }
 
 const MprisStore& MprisHost::store() const noexcept

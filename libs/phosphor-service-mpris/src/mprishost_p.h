@@ -62,6 +62,7 @@ public:
     MprisHost* owner = nullptr;
     QDBusConnection bus = QDBusConnection::sessionBus();
     MprisStore store;
+    MprisPlayerHandle current;
     std::vector<MprisPlayer*> facades;
     std::vector<QPointer<MprisPlayerModel>> models;
     RemovingEntry* removingHead = nullptr;
@@ -77,6 +78,11 @@ public:
     [[nodiscard]] RemovingEntry* findRemoving(MprisPlayerHandle handle) const noexcept;
     [[nodiscard]] MprisPlayer* ensureRemovingFacade(RemovingEntry* entry);
     void clearFacadeSlot(MprisPlayerHandle handle, const MprisPlayer* expected) noexcept;
+
+    /// Emits the change. The host can be gone after it.
+    void setCurrent(MprisPlayerHandle handle);
+    /// The first player that plays, or else the first one.
+    [[nodiscard]] MprisPlayerHandle firstPlayer() const noexcept;
 
     void addModel(MprisPlayerModel* model);
     void removeModel(MprisPlayerModel* model) noexcept;

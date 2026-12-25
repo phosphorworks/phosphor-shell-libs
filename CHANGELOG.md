@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-service-mpris: `MprisHost::currentPlayer` is the player that a shell shows and that a command without a name
+  means. A selection and the start of a player change it. (phosphorworks/workspace#205)
 - phosphor-theme: `AppearanceStore::checkSetting()` tells why a setting does not take a value. `error()` now names the
   setting and, for most settings, the values that it takes, in place of "Invalid appearance settings.".
 - phosphor-shell: `ShellEngine::setReloadHeld()` makes each reload wait, for example while the session is locked.
@@ -190,6 +192,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- **Breaking:** phosphor-shell-bar: `MediaPanel` and the widget `Media` have no `MprisHost` of their own. They show the
+  current player of the `MprisHost` that the program gives them, in `mpris` or as the context property `MprisRegistry`.
+  `MediaPanel.selectedPlayer` is gone, and `players` is read-only. The widget now shows the same player as the panel.
+  Before, it always showed the first one. (phosphorworks/workspace#205)
 - **Breaking:** phosphor-shell-dashboard: the rows of `ShortcutReferenceStore` for the panels have new IDs, which
   `shellBindings` uses too. `control-center.toggle` is `panels.quick-settings`, `notify.toggle` is
   `panels.notifications`, `power.toggle` is `panels.power` and `picker.toggle` is `panels.appearance`.
