@@ -33,6 +33,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-dashboard: `StageOverview` has a dot for a window that wants attention also when the user cannot see it.
   The bar of the strip has the dot for a window out of view, and a tab has it for a window behind another tab.
   A window has it too when a window behind it in its zone wants attention, also in `WorkspaceNavigator`.
+- phosphor-shell-widgets: the picture of `WorkspaceNavigator` has the dot on the front window of a tab group for a window
+  behind it that wants attention.
 - phosphor-shell: a window of a scrolling map has its own part of its column, and the key `hidden` for a tab that is
   behind another tab. A column with only minimized windows has them in `windows`.
 - phosphor-shell: `PlacementMapScreen::windows` has `zoneIds` for each window of a snapping map: all the zones that it

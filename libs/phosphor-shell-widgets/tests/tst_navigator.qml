@@ -714,6 +714,29 @@ TestCase {
         tryCompare(tiles(nav)[0], "windowId", "");
         compare(dots(), [false, false]);
     }
+    // The picture has no tabs, so the window in front of a tab group has the dot for the other ones.
+    function test_aTabGroupHasTheDotOfItsWindows() {
+        const map = populate(3);
+        const group = asking => map.windows.slice(0, 3).map((window, at) => Object.assign({}, window, {
+                    "columnIndex": at === 2 ? 1 : 0,
+                    "hidden": at === 1,
+                    "x": at === 2 ? 1 / 3 : 0,
+                    "offscreen": false,
+                    "urgent": at === asking
+                }));
+        map.windows = group(1);
+        const nav = navigatorOf(map);
+        const dots = () => tiles(nav).map(tile => findChild(tile, "window-map-tile-urgent").visible);
+        compare(tiles(nav).map(tile => tile.windowId), ["w0", "w2"]);
+        compare(dots(), [true, false]);
+        verify(tiles(nav)[0].description.endsWith("tabs that need attention: Document 1"), tiles(nav)[0].description);
+        map.windows = group(2);
+        tryVerify(() => !dots()[0]);
+        compare(dots(), [false, true]);
+        map.windows = group(-1);
+        tryVerify(() => !dots()[1]);
+        compare(dots(), [false, false]);
+    }
     // The owner tells about a floating window, also when the map has the window with no urgency.
     function test_aFloatingWindowKeepsItsDot() {
         const map = zones(["app|a", ""]);
