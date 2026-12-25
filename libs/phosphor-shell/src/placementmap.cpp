@@ -258,6 +258,7 @@ void PlacementMapScreen::serviceLost()
     clearPinnedSource();
     m_dropProxyJson.clear();
     setState(ScreenState());
+    clearModeFault();
     setMenu({});
     rebuildFromSource();
 }
@@ -377,6 +378,7 @@ void PlacementMapScreen::setState(const ScreenState& state)
     if (layoutsChanged)
         Q_EMIT layoutsAvailableChanged();
     setMode(state.mode);
+    forgetOldModeFault();
     // A menu that is being shown re-reads so its `current` mark follows
     // the assignment; an empty menu is nobody's and stays empty.
     if (idsChanged && !m_menu.isEmpty()) {
@@ -396,6 +398,9 @@ void PlacementMapScreen::setMode(int mode)
     const bool keepsWindows = hasFreeWindows(m_mode) && hasFreeWindows(mode) && m_knowsDesktopWindows
         && m_desktopOfWindows == wireDesktop() && m_activityOfWindows == m_map->currentActivity();
     m_mode = mode;
+    if (!m_modeFault.isEmpty() && mode == m_refusedMode) {
+        clearModeFault(); // The user turned the mode on in another way.
+    }
     m_sourceWindows.clear();
     if (!keepsWindows) {
         forgetDesktopWindows();
@@ -805,6 +810,7 @@ PlacementMap::PlacementMap(Workspaces* workspaces, QObject* parent)
             return;
         }
         for (PlacementMapScreen* s : std::as_const(m_screens)) {
+            s->forgetOldModeFault();
             s->refreshMode();
         }
     });

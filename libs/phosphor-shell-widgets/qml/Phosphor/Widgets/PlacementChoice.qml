@@ -10,6 +10,26 @@ Design.Segmented {
     // Duck-typed: a PlacementMapScreen.
     property var map: null
     readonly property var current: map ? map.mode : -1
+    // Why the placement service refused the last choice. The owner shows it near the choice.
+    readonly property string refusal: refusalText(map?.modeFault ?? "", map?.refusedMode ?? -1)
+
+    function refusalText(fault: string, mode: int): string {
+        const name = options.find(option => option.value === mode)?.text ?? qsTr("Placement");
+        switch (fault) {
+        case "":
+            return "";
+        case "mode_off":
+            return qsTr("%1 is off in the settings").arg(name);
+        case "screen_off":
+            return qsTr("%1 is off for this screen").arg(name);
+        case "activity_off":
+            return qsTr("%1 is off for this activity").arg(name);
+        case "mode_rule":
+            return qsTr("A rule sets the mode");
+        default:
+            return qsTr("Could not save the mode");
+        }
+    }
 
     label: qsTr("Placement")
     options: [

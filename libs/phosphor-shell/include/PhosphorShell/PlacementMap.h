@@ -80,7 +80,9 @@ class Workspaces;
  * (`kind` "layout", "algorithm" or "template") followed by `{kind:
  * "verb", id}` entries (snapping: editLayout, snapAll; tiling: retile,
  * promoteToMaster; scrolling: toggleMaximizeColumn). `applyMenuChoice`
- * assigns the choice for this screen and desktop, or runs the verb.
+ * assigns the choice for this screen and desktop, or runs the verb. A
+ * choice also sets its mode and turns the placement of the desktop on, and
+ * it can be refused (`modeFault`).
  * promoteToMaster and toggleMaximizeColumn act on the screen's own
  * daemon-reported focus, and do nothing without one or on a pinned screen.
  *
@@ -107,6 +109,11 @@ class PHOSPHORSHELL_EXPORT PlacementMapScreen : public QObject
     Q_PROPERTY(QString screenName READ screenName CONSTANT)
     Q_PROPERTY(QString screenId READ screenId NOTIFY screenIdChanged)
     Q_PROPERTY(int mode READ mode NOTIFY modeChanged)
+    /// Why the placement service refused the last choice of a mode: `mode_off`, `screen_off`, `activity_off`,
+    /// `mode_rule`, `not_saved` or `wrong_value`. A D-Bus error is `not_saved` too. Empty when there is no refusal, and
+    /// after a switch to another desktop or activity. refusedMode is the mode of the refused choice, or None.
+    Q_PROPERTY(QString modeFault READ modeFault NOTIFY modeFaultChanged)
+    Q_PROPERTY(int refusedMode READ refusedMode NOTIFY modeFaultChanged)
     Q_PROPERTY(qreal aspect READ aspect NOTIFY aspectChanged)
     Q_PROPERTY(QRect workArea READ workArea NOTIFY workAreaChanged)
     Q_PROPERTY(QVariantList cells READ cells NOTIFY cellsChanged)
@@ -150,6 +157,14 @@ public:
     [[nodiscard]] QString screenName() const;
     [[nodiscard]] QString screenId() const;
     [[nodiscard]] int mode() const;
+    [[nodiscard]] QString modeFault() const
+    {
+        return m_modeFault;
+    }
+    [[nodiscard]] int refusedMode() const
+    {
+        return m_refusedMode;
+    }
     [[nodiscard]] bool layoutsAvailable() const;
     [[nodiscard]] qreal aspect() const;
     [[nodiscard]] QRect workArea() const;
@@ -220,7 +235,12 @@ public:
     /// Re-fetch `menuModel` for the current mode. Async; `menuModelChanged`
     /// fires when the list is in.
     Q_INVOKABLE void refreshMenu();
+    /// Give this desktop the mode that the user picks. The placement also goes on where the user turned it off for
+    /// this desktop. See `modeFault` for a refusal.
     Q_INVOKABLE void setPlacementMode(int mode);
+    /// The user saw the refusal, or opens a view that must not show one from before. An answer that is on its way does
+    /// not count any more.
+    Q_INVOKABLE void clearModeFault();
     /// Apply one `menuModel` entry: assign the layout / algorithm /
     /// template to this screen and desktop, or run the verb.
     Q_INVOKABLE void applyMenuChoice(const QString& kind, const QString& id);
@@ -240,6 +260,8 @@ public:
     void serviceLost();
     /// Re-read the mode for the current (screen, desktop, activity).
     void refreshMode();
+    /// Clear a refusal of a choice for another desktop or activity than the current one.
+    void forgetOldModeFault();
     /// Re-read the work area, the screen origin and the output's scale.
     Q_INVOKABLE void refreshGeometry();
     /// Occupancy (snapping) or focus (any mode) changed upstream.
@@ -268,6 +290,7 @@ public:
 Q_SIGNALS:
     void screenIdChanged();
     void modeChanged();
+    void modeFaultChanged();
     void layoutsAvailableChanged();
     void aspectChanged();
     void workAreaChanged();
@@ -324,6 +347,10 @@ private:
     void clearPinnedSource();
     void sendDropProxy(const QString& json);
     [[nodiscard]] int wireDesktop() const;
+    /// Ask the placement service for @p mode with @p layoutId, or with the layout that the desktop has. For @p
+    /// activity, or for all of them when it is empty.
+    void chooseMode(int mode, const QString& layoutId, const QString& activity);
+    void setModeFault(const QString& fault, int mode);
     [[nodiscard]] const PlacementMapParser::Cell* cellById(const QString& id) const;
     /// Snapping: the windows of this desktop that are in a zone.
     [[nodiscard]] QList<PlacementMapParser::Occupant> snappingOccupants() const;
@@ -379,6 +406,11 @@ private:
     QRect m_workArea;
     QRect m_screenGeometry;
     int m_mode = None;
+    QString m_modeFault;
+    int m_refusedMode = None;
+    int m_modeChoice = 0; ///< The number of the last choice
+    int m_choiceDesktop = 0;
+    QString m_choiceActivity;
     // The service answered for the mode. Before that, None does not mean that
     // placement is off.
     bool m_modeKnown = false;

@@ -22,8 +22,11 @@
 #include <QSignalSpy>
 #include <QTest>
 
+#include <array>
 #include <limits>
 #include <optional>
+#include <tuple>
+#include <utility>
 
 using namespace PhosphorProtocol::Service;
 using namespace PhosphorShell;
@@ -112,6 +115,20 @@ public:
         return bus.send(
             QDBusMessage::createSignal(ObjectPath, Interface::LayoutRegistry, QStringLiteral("screenStatesChanged")));
     }
+    bool switchActivity(const QString& id)
+    {
+        activity = id;
+        QDBusMessage sig =
+            QDBusMessage::createSignal(ObjectPath, Interface::LayoutRegistry, QStringLiteral("currentActivityChanged"));
+        sig.setArguments({id});
+        return bus.send(sig);
+    }
+    void flushDeferredModeChoices()
+    {
+        for (const QDBusMessage& reply : std::exchange(deferredModeReplies, {})) {
+            bus.send(reply);
+        }
+    }
     /// Sends the answers that `deferDesktopReads` held, with the windows that the desktops had then.
     void flushDeferredDesktopReads()
     {
@@ -179,6 +196,21 @@ public:
                                       {QStringLiteral("layoutsAvailable"), layoutsAvailable}});
             connection.send(message.createReply(
                 QVariantList{QString::fromUtf8(QJsonDocument(states).toJson(QJsonDocument::Compact))}));
+        } else if (message.interface() == Interface::LayoutRegistry
+                   && message.member() == QLatin1String("chooseMode")) {
+            modeChoices.append(message.arguments());
+            const QDBusMessage reply = modeFault
+                ? message.createReply(QVariantList{*modeFault})
+                : message.createErrorReply(QDBusError::Failed, QStringLiteral("Refused"));
+            if (deferModeChoices) {
+                // The last choice first.
+                deferredModeReplies.prepend(reply);
+            } else {
+                connection.send(reply);
+            }
+        } else if (message.interface() == Interface::LayoutRegistry
+                   && message.member() == QLatin1String("getCurrentActivity")) {
+            connection.send(message.createReply(QVariantList{activity}));
         } else if (message.interface() == Interface::LayoutRegistry
                    && message.member() == QLatin1String("getLayoutForScreen")) {
             connection.send(message.createReply(QVariantList{QStringLiteral("layout-1")}));
@@ -295,6 +327,12 @@ public:
     };
 
     bool layoutsAvailable = true;
+    QString activity;
+    QList<QVariantList> modeChoices;
+    bool deferModeChoices = false;
+    QList<QDBusMessage> deferredModeReplies;
+    /// The answer of chooseMode, or an error.
+    std::optional<QString> modeFault = QString();
     bool supportMoveWindowToColumnAsTab = true;
     bool failNextDropProxy = false;
     bool deferMetadataReplies = false;
@@ -457,6 +495,149 @@ private Q_SLOTS:
         scrollScreen->moveNavigationWindowToDesktop(QStringLiteral("w-offscreen"), 3);
         QTest::qWait(50);
         QCOMPARE(service.movedWindows.size(), 2);
+    }
+
+    /// The service decides about each choice, also with the placement off and with the mode that the map shows.
+    void aChoiceOfAModeTellsWhyItIsRefused()
+    {
+        const auto bus = QDBusConnection::sessionBus();
+        QVERIFY(bus.isConnected());
+        if (bus.interface()->isServiceRegistered(Name))
+            QSKIP("Requires the isolated test bus; never replace a running daemon");
+        PlacementService service;
+        service.dp2Mode = -1;
+        QVERIFY(service.publish());
+        PlacementMap map;
+        auto* const screen = map.forScreen(QStringLiteral("DP-1"));
+        auto* const off = map.forScreen(QStringLiteral("DP-2"));
+        QTRY_COMPARE(screen->mode(), 1);
+        QTRY_VERIFY(off->layoutsAvailable());
+        QCOMPARE(off->mode(), -1);
+        const QSignalSpy changes(screen, &PlacementMapScreen::modeFaultChanged);
+
+        off->setPlacementMode(1);
+        QTRY_COMPARE(service.modeChoices.size(), 1);
+        QCOMPARE(service.modeChoices.constLast(), (QVariantList{QStringLiteral("DP-2"), 1, QString(), 1, QString()}));
+        screen->setPlacementMode(1);
+        QTRY_COMPARE(service.modeChoices.size(), 2);
+
+        service.modeFault = QStringLiteral("screen_off");
+        screen->setPlacementMode(2);
+        QTRY_COMPARE(screen->modeFault(), QStringLiteral("screen_off"));
+        QCOMPARE(screen->refusedMode(), 2);
+        QCOMPARE(changes.count(), 1);
+        // The same refusal again goes and comes, so that the shell tells it again.
+        screen->setPlacementMode(2);
+        QTRY_COMPARE(changes.count(), 3);
+        QCOMPARE(screen->modeFault(), QStringLiteral("screen_off"));
+
+        // A layout, an algorithm and a template belong to a mode.
+        service.modeFault = QString();
+        screen->applyMenuChoice(QStringLiteral("algorithm"), QStringLiteral("bsp"));
+        QTRY_COMPARE(screen->modeFault(), QString());
+        QCOMPARE(screen->refusedMode(), -1);
+        QCOMPARE(service.modeChoices.constLast(),
+                 (QVariantList{QStringLiteral("DP-1"), 1, QString(), 1, QStringLiteral("bsp")}));
+
+        service.modeFault.reset();
+        screen->setPlacementMode(0);
+        QTRY_COMPARE(screen->modeFault(), QStringLiteral("not_saved"));
+        screen->clearModeFault();
+        QCOMPARE(screen->modeFault(), QString());
+        QCOMPARE(changes.count(), 6);
+    }
+
+    /// A refusal is about one desktop in one activity, and about the last choice.
+    void aRefusalGoesWithItsDesktop()
+    {
+        const auto bus = QDBusConnection::sessionBus();
+        QVERIFY(bus.isConnected());
+        if (bus.interface()->isServiceRegistered(Name))
+            QSKIP("Requires the isolated test bus; never replace a running daemon");
+        const QString work = QStringLiteral("work");
+        PlacementService service;
+        service.activity = work;
+        QVERIFY(service.publish());
+        PlacementMap map;
+        auto* const screen = map.forScreen(QStringLiteral("DP-1"));
+        QTRY_COMPARE(screen->mode(), 1);
+        QTRY_COMPARE(map.currentActivity(), work);
+        const auto choose = [&](const QString& fault) {
+            service.modeFault = fault;
+            const qsizetype before = service.modeChoices.size();
+            screen->setPlacementMode(2);
+            return QTest::qWaitFor([&] {
+                return service.modeChoices.size() > before
+                    && (service.deferModeChoices || screen->modeFault() == fault);
+            });
+        };
+
+        // Another desktop.
+        QVERIFY(choose(QStringLiteral("screen_off")));
+        service.virtualDesktop = 2;
+        QVERIFY(service.emitScreenStatesChanged());
+        QTRY_COMPARE(screen->modeFault(), QString());
+        // Another activity.
+        QVERIFY(choose(QStringLiteral("activity_off")));
+        QCOMPARE(service.modeChoices.constLast(), (QVariantList{QStringLiteral("DP-1"), 2, work, 2, QString()}));
+        QVERIFY(service.switchActivity(QStringLiteral("home")));
+        QTRY_COMPARE(screen->modeFault(), QString());
+        // The mode came on in another way.
+        QVERIFY(choose(QStringLiteral("mode_off")));
+        service.dp1Mode = 2;
+        QVERIFY(service.emitScreenStatesChanged());
+        QTRY_COMPARE(screen->modeFault(), QString());
+        service.dp1Mode = 1;
+        QVERIFY(service.emitScreenStatesChanged());
+        QTRY_COMPARE(screen->mode(), 1);
+
+        // Late answers: to the first of two choices, to one before a switch, and to one before clearModeFault().
+        service.deferModeChoices = true;
+        const auto isQuietAfterLateAnswer = [&] {
+            service.flushDeferredModeChoices();
+            QTest::qWait(50);
+            return screen->modeFault().isEmpty();
+        };
+        QVERIFY(choose(QStringLiteral("screen_off")));
+        QVERIFY(choose(QString()));
+        QVERIFY(isQuietAfterLateAnswer());
+        QVERIFY(choose(QStringLiteral("screen_off")));
+        QVERIFY(service.switchActivity(work));
+        QTRY_COMPARE(map.currentActivity(), work);
+        QVERIFY(isQuietAfterLateAnswer());
+        QVERIFY(choose(QStringLiteral("screen_off")));
+        screen->clearModeFault();
+        QVERIFY(isQuietAfterLateAnswer());
+        service.deferModeChoices = false;
+
+        // Each kind of the menu has its mode. A layout is for all activities, as the zones are.
+        service.modeFault = QString();
+        const std::array kinds{std::tuple(QStringLiteral("layout"), 0, QString()),
+                               std::tuple(QStringLiteral("algorithm"), 1, work),
+                               std::tuple(QStringLiteral("template"), 2, work)};
+        for (const auto& [kind, mode, activity] : kinds) {
+            const qsizetype before = service.modeChoices.size();
+            screen->applyMenuChoice(kind, QStringLiteral("id"));
+            QTRY_COMPARE(service.modeChoices.size(), before + 1);
+            QCOMPARE(service.modeChoices.constLast(),
+                     (QVariantList{QStringLiteral("DP-1"), 2, activity, mode, QStringLiteral("id")}));
+        }
+        // A map of one desktop sends its own.
+        auto* const pinned = map.forScreenDesktop(QStringLiteral("DP-1"), 3);
+        QTRY_COMPARE(pinned->screenId(), QStringLiteral("DP-1"));
+        const qsizetype before = service.modeChoices.size();
+        pinned->setPlacementMode(0);
+        QTRY_COMPARE(service.modeChoices.size(), before + 1);
+        QCOMPARE(service.modeChoices.constLast().at(1).toInt(), 4);
+
+        // The desktop of this map stays, and so does the activity, which is not known.
+        QVERIFY(service.switchActivity(QString()));
+        QTRY_COMPARE(map.currentActivity(), QString());
+        service.modeFault = QStringLiteral("screen_off");
+        pinned->setPlacementMode(0);
+        QTRY_COMPARE(pinned->modeFault(), service.modeFault);
+        service.withdraw();
+        QTRY_COMPARE(pinned->modeFault(), QString());
     }
 
     /// A window fills two zones, and another window is in front of it in each.

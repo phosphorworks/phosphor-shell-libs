@@ -196,6 +196,7 @@ Control {
         onTriggered: root._settled = true
     }
     function _show() {
+        map?.clearModeFault?.();
         _settled = false;
         settle.restart();
         if (map && typeof map.refreshGeometry === "function")
@@ -893,6 +894,18 @@ Control {
                         }
                     }
                 }
+            }
+
+            // The next choice or a change of the desktop removes it.
+            Design.InlineMessage {
+                objectName: "stage-refusal"
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.max(placement.width, 320)
+                visible: text !== ""
+                kind: "error"
+                text: placement.refusal
+                onTextChanged: if (text && root._settled)
+                    Accessible.announce(text, Accessible.Polite)
             }
 
             // A press on the choice does not go to the ground. The choice lets a finger through.
