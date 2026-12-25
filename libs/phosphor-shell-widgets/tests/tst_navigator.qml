@@ -737,6 +737,39 @@ TestCase {
         tryVerify(() => !dots()[1]);
         compare(dots(), [false, false]);
     }
+    // The map can miss that a tab is minimized, and only the owner tells it. The group keeps its place, with
+    // a tab that is not minimized.
+    function test_aTabGroupWithAMinimizedTabKeepsItsPlace() {
+        const map = populate(4);
+        map.windows = map.windows.slice(0, 4).map((window, at) => Object.assign({}, window, {
+                "columnIndex": at === 3 ? 1 : 0,
+                "hidden": at === 1 || at === 2,
+                "x": at === 3 ? 1 / 3 : 0,
+                "offscreen": false,
+                "urgent": at === 2
+            }));
+        const down = ids => ids.map(id => ({
+                        "windowId": id,
+                        "minimized": true
+                    }));
+        const nav = navigatorOf(map, {
+            "minimized": down(["w0"])
+        });
+        const shown = () => tiles(nav).map(tile => tile.windowId);
+        nav.select(3);
+        compare(shown(), ["w1", "w3"]);
+        verify(findChild(tiles(nav)[0], "window-map-tile-urgent").visible);
+        verify(!tiles(nav)[0].description.includes("behind another tab"), tiles(nav)[0].description);
+        compare([1, 2].map(i => rowOf(nav, i).description.includes("behind another tab")), [false, true]);
+        compare(nav.pictureOf(map, [], nav.minimized, "").length, 2);
+        // The cursor is on a minimized tab, which cannot be in front.
+        nav.minimized = down(["w1"]);
+        nav.select(1);
+        compare(shown(), ["w0", "w3"]);
+        nav.minimized = down(["w0", "w1", "w2"]);
+        tryVerify(() => shown().length === 1);
+        compare(shown(), ["w3"]);
+    }
     // The owner tells about a floating window, also when the map has the window with no urgency.
     function test_aFloatingWindowKeepsItsDot() {
         const map = zones(["app|a", ""]);
