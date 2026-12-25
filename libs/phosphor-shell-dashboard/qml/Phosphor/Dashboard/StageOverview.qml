@@ -20,6 +20,9 @@ Control {
     readonly property bool fullScreen: true
     readonly property int desktopCount: workspaces ? workspaces.count : 0
     readonly property int currentDesktop: workspaces ? workspaces.activeIndex - 1 : 0
+    // A compositor can give no list of its workspaces, and a list can have no current one. The overview
+    // then tells no number.
+    readonly property bool hasCurrentDesktop: desktopCount > 0 && currentDesktop >= 0
     readonly property var map: mapFor ? mapFor(currentDesktop) : null
     readonly property var windows: map ? (map.windows ?? []) : []
     property string selectedId: ""
@@ -375,7 +378,9 @@ Control {
         y: root.previewRect.y - 72
         spacing: 8
         Text {
-            text: qsTr("WORKSPACE %1 / %2").arg(String(root.currentDesktop + 1).padStart(2, "0")).arg(root.modeName(root.map ? root.map.mode : -1).toUpperCase())
+            objectName: "stage-title"
+            readonly property string mode: root.modeName(root.map ? root.map.mode : -1).toUpperCase()
+            text: root.hasCurrentDesktop ? qsTr("WORKSPACE %1 / %2").arg(String(root.currentDesktop + 1).padStart(2, "0")).arg(mode) : mode
             color: Appearance.muted
             font.family: Tokens.font_family_ui
             font.pixelSize: 9
@@ -383,7 +388,9 @@ Control {
             font.weight: Design.Metrics.weightStrong
         }
         Text {
-            text: root.workspaces ? root.workspaces.activeName : qsTr("Workspace %1").arg(root.currentDesktop + 1)
+            objectName: "stage-workspace-name"
+            visible: root.hasCurrentDesktop
+            text: root.workspaces ? root.workspaces.activeName : ""
             color: Appearance.text
             font.family: Tokens.font_family_ui
             font.pixelSize: 28
@@ -861,38 +868,44 @@ Control {
                     font.weight: Design.Metrics.weightBody
                     elide: Text.ElideRight
                 }
-                Rectangle {
+                ColumnLayout {
+                    objectName: "stage-move-section"
+                    visible: root.desktopCount > 0
                     Layout.fillWidth: true
-                    Layout.topMargin: 17
-                    Layout.bottomMargin: 17
-                    height: 1
-                    color: Appearance.outline
-                }
-                Text {
-                    text: qsTr("MOVE TO WORKSPACE")
-                    color: Appearance.muted
-                    font.family: Tokens.font_family_ui
-                    font.pixelSize: 9
-                    font.weight: Design.Metrics.weightBody
-                    font.letterSpacing: 0.8
-                }
-                Flow {
-                    Layout.fillWidth: true
-                    Layout.topMargin: 12
-                    spacing: 7
-                    Repeater {
-                        model: root.desktopCount
-                        Design.PushButton {
-                            required property int index
-                            objectName: "stage-move-" + index
-                            width: 50
-                            height: 34
-                            horizontalPadding: 0
-                            text: String(index + 1).padStart(2, "0")
-                            font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
-                            Accessible.name: qsTr("Move to workspace %1").arg(index + 1)
-                            enabled: !!root.selectedWindow && index !== root.currentDesktop
-                            onClicked: root.map.moveNavigationWindowToDesktop(root.selectedId, index)
+                    spacing: 0
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 17
+                        Layout.bottomMargin: 17
+                        height: 1
+                        color: Appearance.outline
+                    }
+                    Text {
+                        text: qsTr("MOVE TO WORKSPACE")
+                        color: Appearance.muted
+                        font.family: Tokens.font_family_ui
+                        font.pixelSize: 9
+                        font.weight: Design.Metrics.weightBody
+                        font.letterSpacing: 0.8
+                    }
+                    Flow {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 12
+                        spacing: 7
+                        Repeater {
+                            model: root.desktopCount
+                            Design.PushButton {
+                                required property int index
+                                objectName: "stage-move-" + index
+                                width: 50
+                                height: 34
+                                horizontalPadding: 0
+                                text: String(index + 1).padStart(2, "0")
+                                font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+                                Accessible.name: qsTr("Move to workspace %1").arg(index + 1)
+                                enabled: !!root.selectedWindow && index !== root.currentDesktop
+                                onClicked: root.map.moveNavigationWindowToDesktop(root.selectedId, index)
+                            }
                         }
                     }
                 }

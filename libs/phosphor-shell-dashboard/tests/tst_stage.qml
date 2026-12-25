@@ -136,6 +136,50 @@ TestCase {
             }
         }
     }
+    // A compositor can give no list of its workspaces, and the list can come or go later.
+    function test_theOverviewTellsWorkspacesOnlyWithAList() {
+        const map = createTemporaryObject(mapComponent, testCase);
+        const workspaces = createTemporaryObject(workspacesComponent, testCase);
+        const listed = workspaces.model;
+        workspaces.model = [];
+        workspaces.activeIndex = 0;
+        workspaces.activeName = "";
+        const stage = createTemporaryObject(stageComponent, testCase, {
+            workspaces: workspaces,
+            mapFor: () => map,
+            open: true
+        });
+        waitForRendering(stage);
+        const title = findChild(stage, "stage-title");
+        const name = findChild(stage, "stage-workspace-name");
+        const section = findChild(stage, "stage-move-section");
+        compare(title.text, "TILING");
+        verify(!name.visible);
+        verify(!section.visible);
+        const inspector = section.parent;
+        const shortHeight = inspector.implicitHeight;
+
+        workspaces.model = listed;
+        workspaces.activeIndex = 2;
+        workspaces.activeName = "Build";
+        compare(title.text, "WORKSPACE 02 / TILING");
+        verify(name.visible);
+        compare(name.text, "Build");
+        verify(section.visible);
+        tryVerify(() => findChild(stage, "stage-move-1") !== null);
+        tryVerify(() => inspector.implicitHeight > shortHeight);
+
+        // A list with no current workspace has no number to tell.
+        workspaces.activeIndex = 0;
+        workspaces.activeName = "";
+        compare(title.text, "TILING");
+        verify(!name.visible);
+        verify(section.visible);
+
+        workspaces.model = [];
+        verify(!section.visible);
+        tryCompare(inspector, "implicitHeight", shortHeight);
+    }
     // The active workspace keeps its accent border when it has keyboard
     // focus, and the focus is the ring outside it, whole inside the list.
     function test_theActiveWorkspaceKeepsItsBorderWithFocus() {

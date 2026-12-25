@@ -484,6 +484,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-dashboard, phosphor-shell-bar: with no list of workspaces, as on KWin, the overview shows no number of a
+  workspace and no "Move to workspace" section, and the map pane shows no row of workspaces. Before, the overview showed
+  "WORKSPACE 00" and an empty section, the pane had an empty row, and the tooltip and the accessible name of the
+  placement map told "Workspace 0".
 - phosphor-shell: the map of a snapping screen shows which window has the focus. Before, it showed none, and the window
   map marked the first window. `PlacementMap::setWindowMetadataSnapshot` takes the key `focused` for this.
 - phosphor-shell-widgets: the first selection of the window map goes to the focused window also when the focus comes after

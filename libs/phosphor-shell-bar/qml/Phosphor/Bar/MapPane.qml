@@ -260,11 +260,15 @@ FocusScope {
             }
         }
 
-        Line {}
+        Line {
+            objectName: "map-pane-desktops-line"
+            visible: desktops.count > 0
+        }
 
         // The workspaces. The current one has the selected color, as in the stage.
-        // The room of the focus ring takes no space from the panel.
+        // The room of the focus ring takes no space from the panel. A compositor can give no list of them.
         Item {
+            visible: desktops.count > 0
             width: parent.width
             height: desktops.height - 2 * desktops.room
 
