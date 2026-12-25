@@ -154,7 +154,12 @@ public:
     /// True when text on `ground` is dark (ShellPalette::isLightGround).
     Q_INVOKABLE bool isLightGround(const QColor& ground) const;
     Q_INVOKABLE bool beginPreview();
+    /// Saves the preview, because the user applied it.
     Q_INVOKABLE bool applyPreview();
+    /// Saves the preview as applyPreview() does, after a change that the program made and not the user, such as the
+    /// mode of the system. The notice stays, because the user may not have seen it. The whole preview goes to the
+    /// file, so call it only for a preview that had no change of the user (`dirty`) before that change.
+    bool saveProgramChange();
     Q_INVOKABLE void revertPreview();
     Q_INVOKABLE void endPreview();
     Q_INVOKABLE bool setValues(const QVariantMap& values);
@@ -240,6 +245,7 @@ private:
     // Emits noticeChanged when the notice is not `before`.
     void noticeIfChanged(const QString& before);
     QString unreadableMessage() const;
+    bool savePreview(bool clearsNotice);
     bool write(const QVariantMap& values);
     bool writeDocument(const QString& path, const QVariantMap& values);
     void publish(const QVariantMap& values);
