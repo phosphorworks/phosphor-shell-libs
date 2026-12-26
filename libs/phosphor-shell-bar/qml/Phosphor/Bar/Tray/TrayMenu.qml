@@ -44,10 +44,12 @@ QuickDetailFrame {
         pendingFocus = true;
         menuModel.rootId = stack.length ? stack[stack.length - 1].id : 0;
     }
+    // It reads `itemVisible` of the model and not `visible` of the row. The menu can load before the bar has opened the
+    // panel, and then no row is visible.
     function navigate(from: int, direction: int, reason: int): void {
         for (let step = 1; step <= rows.count; ++step) {
             const row = rows.itemAt((from + direction * step + rows.count * 2) % rows.count);
-            if (row && row.visible && row.actionable) {
+            if (row && row.model.itemVisible && row.actionable) {
                 row.focusButton(reason);
                 return;
             }
