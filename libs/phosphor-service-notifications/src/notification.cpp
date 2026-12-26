@@ -78,6 +78,12 @@ QString Notification::desktopEntry() const
     return c ? c->desktopEntry : QString();
 }
 
+QString Notification::sender() const
+{
+    const NotificationCold* c = m_store ? m_store->cold(m_handle) : nullptr;
+    return c ? c->sender : QString();
+}
+
 QImage Notification::image() const
 {
     const NotificationCold* c = m_store ? m_store->cold(m_handle) : nullptr;

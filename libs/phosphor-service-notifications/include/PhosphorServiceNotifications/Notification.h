@@ -84,6 +84,9 @@ public:
     /// When the notification was first received (does not move on replace).
     [[nodiscard]] QDateTime timestamp() const;
     [[nodiscard]] QVariantMap hints() const;
+    /// The unique bus name of the program that sent it. The bus gives this name, and the program cannot choose it. It
+    /// is empty for a call without a bus.
+    [[nodiscard]] QString sender() const;
 
 Q_SIGNALS:
     /// Emitted once per `replaces_id` update: the server re-applies the full

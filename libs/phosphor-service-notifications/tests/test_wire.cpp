@@ -77,6 +77,7 @@ class NotificationsWireTest : public QObject
 
 private Q_SLOTS:
     void initTestCase();
+    void theHostReadsTheSender();
     void getServerInformationOverWire();
     void notifyDecodesImageDataStructOverWire();
     void notifyRejectsOversizedImageData();
@@ -146,6 +147,16 @@ Notification* NotificationsWireTest::findById(uint id) const
             return n;
     }
     return nullptr;
+}
+
+void NotificationsWireTest::theHostReadsTheSender()
+{
+    // A hint cannot name the sender.
+    const uint id = m_server->Notify(QStringLiteral("app"), 0, {}, QStringLiteral("Hello"), {}, {},
+                                     {{QStringLiteral("sender"), QStringLiteral(":1.1")}}, 0, QStringLiteral(":1.10"));
+    QVERIFY(findById(id) != nullptr);
+    QCOMPARE(findById(id)->sender(), QStringLiteral(":1.10"));
+    m_server->CloseNotification(id);
 }
 
 void NotificationsWireTest::getServerInformationOverWire()
