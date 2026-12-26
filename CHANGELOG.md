@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-service-notifications: `Notification::sender()` gives the bus name of the program that sent a notification.
+  A host can find out with it whether the message is from a program of the session itself. (phosphorworks/workspace#251)
 - phosphor-shell-bar: `ToastDrawerCard.fromSystem` shows up to three lines of the text, for a message of the shell
   itself. The host sets it from what it knows, and never from the data of a notification.
 - phosphor-shell: `ShellEngine::isReloadPending()` tells that a reload waits, so that a message can come after it.
