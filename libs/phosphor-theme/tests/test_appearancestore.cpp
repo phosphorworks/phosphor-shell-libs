@@ -2307,6 +2307,174 @@ private Q_SLOTS:
         QVERIFY(store.notice().isEmpty());
         store.endPreview();
     }
+    // A change of the program can clean the file before the user sees the
+    // notice. The next start shows it again, until the user applies.
+    void theNoticeStaysUntilTheUserApplies()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        writeFile(path, R"({"version":1,"settings":{"radius":20,"edge":"botom","colour":1}})");
+        QString notice;
+        {
+            AppearanceStore store(path);
+            QVERIFY(store.setValue(QStringLiteral("gap"), 10));
+            notice = store.notice();
+            QVERIFY2(notice.contains(QStringLiteral(".bak")), qPrintable(notice));
+        }
+        {
+            AppearanceStore store(path);
+            QCOMPARE(store.notice(), notice);
+            // It is about the file before, so no new copy is made.
+            QVERIFY(store.setValue(QStringLiteral("gap"), 12));
+            QVERIFY(store.beginPreview());
+            QVERIFY(store.setValue(QStringLiteral("gap"), 14));
+            QVERIFY(store.saveProgramChange());
+            QCOMPARE(store.notice(), notice);
+            QCOMPARE(QDir(dir.path()).entryList({QStringLiteral("appearance.json.*.bak")}).size(), 1);
+        }
+        {
+            AppearanceStore store(path);
+            QCOMPARE(store.notice(), notice);
+            QVERIFY(store.beginPreview());
+            QVERIFY(store.setValue(QStringLiteral("gap"), 16));
+            QVERIFY(store.applyPreview());
+            QVERIFY(store.notice().isEmpty());
+        }
+        QVERIFY2(AppearanceStore(path).notice().isEmpty(), qPrintable(AppearanceStore(path).notice()));
+        QVERIFY(!QFile::exists(path + QStringLiteral(".notice")));
+        // The copy is the user's to remove.
+        QCOMPARE(QDir(dir.path()).entryList({QStringLiteral("appearance.json.*.bak")}).size(), 1);
+    }
+    // A notice must not name a copy that is gone, also when a copy comes back.
+    void aRemovedCopyEndsTheNotice()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        writeFile(path, R"({"version":1,"settings":{"radius":20,"edge":"botom"}})");
+        {
+            AppearanceStore store(path);
+            QVERIFY(store.setValue(QStringLiteral("gap"), 10));
+        }
+        const auto copies = QDir(dir.path()).entryList({QStringLiteral("appearance.json.*.bak")});
+        QCOMPARE(copies.size(), 1);
+        QVERIFY(!AppearanceStore(path).notice().isEmpty());
+        QVERIFY(QFile::remove(dir.filePath(copies.first())));
+        QVERIFY2(AppearanceStore(path).notice().isEmpty(), qPrintable(AppearanceStore(path).notice()));
+        writeFile(dir.filePath(copies.first()), "{}");
+        QVERIFY(AppearanceStore(path).notice().isEmpty());
+    }
+    // The user can remove the settings file, before the start or because it
+    // cannot be read. The notice shows then too, and an apply ends it.
+    void theNoticeStaysWithoutTheSettingsFile_data()
+    {
+        QTest::addColumn<bool>("unreadable");
+        QTest::addColumn<bool>("repaired");
+        QTest::newRow("gone before the start") << false << false;
+        QTest::newRow("removed after a read that failed") << true << false;
+        QTest::newRow("repaired after a read that failed") << true << true;
+    }
+    void theNoticeStaysWithoutTheSettingsFile()
+    {
+        QFETCH(bool, unreadable);
+        QFETCH(bool, repaired);
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        writeFile(path, R"({"version":1,"settings":{"radius":20,"edge":"botom"}})");
+        QString notice;
+        {
+            AppearanceStore store(path);
+            QVERIFY(store.setValue(QStringLiteral("gap"), 10));
+            notice = store.notice();
+        }
+        QVERIFY(QFile::remove(path));
+        if (unreadable)
+            writeFile(path, "{");
+        AppearanceStore store(path);
+        if (unreadable) {
+            QVERIFY(!store.error().isEmpty());
+            QVERIFY(QFile::remove(path));
+            if (repaired)
+                writeFile(path, R"({"version":1,"settings":{"radius":20}})");
+        }
+        QVERIFY(store.beginPreview());
+        QCOMPARE(store.notice(), notice);
+        QVERIFY(store.setValue(QStringLiteral("gap"), 12));
+        QVERIFY(store.applyPreview());
+        QVERIFY(store.notice().isEmpty());
+        store.endPreview();
+        QVERIFY(AppearanceStore(path).notice().isEmpty());
+    }
+    // The notice of a file with very many unknown settings is longer than the
+    // settings file can be, because control characters become escapes in it.
+    void aLongNoticeComesBack()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        QByteArray settings;
+        for (int i = 0; i < 1500; ++i)
+            settings +=
+                QByteArrayLiteral("\"\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01") + QByteArray::number(i) + "\":1,";
+        writeFile(path, "{\"version\":1,\"settings\":{" + settings + "\"radius\":20}}");
+        QVERIFY(QFileInfo(path).size() < 65536);
+        QString notice;
+        {
+            AppearanceStore store(path);
+            QVERIFY(store.setValue(QStringLiteral("gap"), 10));
+            notice = store.notice();
+        }
+        QVERIFY(!notice.isEmpty());
+        QVERIFY(QFileInfo(path + QStringLiteral(".notice")).size() > 65536);
+        QCOMPARE(AppearanceStore(path).notice(), notice);
+    }
+    // A new load with values that are not valid has the word: its notice
+    // takes the place of the one before.
+    void aNewCleanedLoadReplacesTheKeptNotice()
+    {
+        QTemporaryDir dir;
+        const auto path = dir.filePath(QStringLiteral("appearance.json"));
+        writeFile(path, R"({"version":1,"settings":{"edge":"botom"}})");
+        QVERIFY(AppearanceStore(path).setValue(QStringLiteral("gap"), 10));
+        writeFile(path, R"({"version":1,"settings":{"colour":1}})");
+        {
+            AppearanceStore store(path);
+            QVERIFY2(store.notice().contains(QStringLiteral("colour")), qPrintable(store.notice()));
+            QVERIFY(!store.notice().contains(QStringLiteral("edge")));
+            QVERIFY(store.setValue(QStringLiteral("gap"), 12));
+        }
+        const QString notice = AppearanceStore(path).notice();
+        QVERIFY2(notice.contains(QStringLiteral("colour")), qPrintable(notice));
+        QVERIFY(!notice.contains(QStringLiteral("edge")));
+    }
+    void aNoticeFileThatIsNotValidIsIgnored_data()
+    {
+        QTest::addColumn<QByteArray>("content");
+        QTest::newRow("no JSON") << QByteArray("{");
+        QTest::newRow("no copy") << QByteArray(R"({"settings":["edge"]})");
+        QTest::newRow("no settings") << QByteArray(R"({"copy":"appearance.json.mine.bak"})");
+        QTest::newRow("a settings value of another type")
+            << QByteArray(R"({"copy":"appearance.json.mine.bak","settings":[1]})");
+        QTest::newRow("a path") << QByteArray(R"({"copy":"../appearance.json.mine.bak","settings":["edge"]})");
+        QTest::newRow("a path with the name")
+            << QByteArray(R"({"copy":"appearance.json.d/x.bak","settings":["edge"]})");
+    }
+    void aNoticeFileThatIsNotValidIsIgnored()
+    {
+        QFETCH(QByteArray, content);
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkdir(QStringLiteral("config")));
+        const auto path = dir.filePath(QStringLiteral("config/appearance.json"));
+        writeFile(path, R"({"version":1,"settings":{"radius":20}})");
+        writeFile(path + QStringLiteral(".mine.bak"), "{}");
+        writeFile(dir.filePath(QStringLiteral("appearance.json.mine.bak")), "{}");
+        QVERIFY(QDir(dir.path()).mkdir(QStringLiteral("config/appearance.json.d")));
+        writeFile(path + QStringLiteral(".d/x.bak"), "{}");
+        writeFile(path + QStringLiteral(".notice"), content);
+        AppearanceStore store(path);
+        QVERIFY2(store.notice().isEmpty(), qPrintable(store.notice()));
+        QVERIFY(store.error().isEmpty());
+        QVERIFY(!QFile::exists(path + QStringLiteral(".notice")));
+        QCOMPARE(store.values().value(QStringLiteral("radius")).toInt(), 20);
+    }
     // A handler of the notice that changes a setting builds on the change
     // that made the notice, in memory and in the file.
     void aNoticeHandlerBuildsOnTheNewValues()
@@ -2458,14 +2626,21 @@ private Q_SLOTS:
         const auto path = folder + QStringLiteral("/appearance.json");
         QVERIFY(QFile::link(target, path));
         AppearanceStore store(path);
-        ReadOnlyFolder locked(real);
-        QVERIFY(locked.isSet());
         QSignalSpy notice(&store, &AppearanceStore::noticeChanged);
-        QVERIFY(!store.setValue(QStringLiteral("gap"), 10));
+        {
+            ReadOnlyFolder locked(real);
+            QVERIFY(locked.isSet());
+            QVERIFY(!store.setValue(QStringLiteral("gap"), 10));
+        }
         QCOMPARE(notice.count(), 1);
         const auto copies = QDir(folder).entryList({QStringLiteral("appearance.json.*.bak")});
         QCOMPARE(copies.size(), 1);
         QVERIFY2(store.notice().contains(folder + u'/' + copies.first()), qPrintable(store.notice()));
+        // The file still has its values, so the next start has nothing to
+        // tell but what that load finds. The save that works keeps the notice.
+        QVERIFY(!QFile::exists(path + QStringLiteral(".notice")));
+        QVERIFY2(store.setValue(QStringLiteral("gap"), 10), qPrintable(store.error()));
+        QCOMPARE(AppearanceStore(path).notice(), store.notice());
     }
     // A change after the user removed a file that could not be read has
     // nothing to put over: it goes on.
