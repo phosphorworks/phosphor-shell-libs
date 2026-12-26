@@ -841,7 +841,7 @@ NotificationRulesModel::Parsed NotificationRulesModel::parse(const QJsonArray& a
             rule.unknownIcon = icon;
         for (const QLatin1String name : {QLatin1String("appName"), QLatin1String("icon")}) {
             if (obj.contains(name) && !obj.value(name).isString())
-                parsed.reasons.append(tr("%1 of %2 must be a text").arg(name, appId));
+                parsed.reasons.append(tr("%1 of %2 must be text").arg(name, appId));
         }
         const auto isWrongText = [&obj](QLatin1String name) {
             return obj.contains(name) && !obj.value(name).isString();
