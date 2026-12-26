@@ -420,8 +420,10 @@ bool NotificationRulesModel::addRule(const QString& appId, const QString& appNam
     if (!self)
         return false;
     const QString key = normalizeKey(sanitizeName(appId));
-    if (key.isEmpty() || m_rules.size() >= kMaxRules || indexOfKey(key) >= 0)
+    if (key.isEmpty() || m_rules.size() >= kMaxRules || indexOfKey(key) >= 0) {
+        saveAgain();
         return false;
+    }
     insertRule(newRule(appId, appName, suppress, timeout, icon), &NotificationRulesModel::persistIfConfigured);
     return true;
 }
@@ -471,8 +473,10 @@ bool NotificationRulesModel::setSuppress(const QString& appId, bool suppress)
     if (!self)
         return false;
     const int idx = indexOfKey(normalizeKey(sanitizeName(appId)));
-    if (idx < 0)
+    if (idx < 0) {
+        saveAgain();
         return false;
+    }
     replaceRule(idx, suppress, m_rules.at(idx).timeout, &NotificationRulesModel::persistIfConfigured);
     return true;
 }
@@ -484,8 +488,10 @@ bool NotificationRulesModel::setTimeout(const QString& appId, int timeout)
     if (!self)
         return false;
     const int idx = indexOfKey(normalizeKey(sanitizeName(appId)));
-    if (idx < 0)
+    if (idx < 0) {
+        saveAgain();
         return false;
+    }
     replaceRule(idx, m_rules.at(idx).suppress, sanitizeTimeout(timeout), &NotificationRulesModel::persistIfConfigured);
     return true;
 }
@@ -497,8 +503,10 @@ bool NotificationRulesModel::updateRule(const QString& appId, bool suppress, int
     if (!self)
         return false;
     const int idx = indexOfKey(normalizeKey(sanitizeName(appId)));
-    if (idx < 0)
+    if (idx < 0) {
+        saveAgain();
         return false;
+    }
 
     replaceRule(idx, suppress, sanitizeTimeout(timeout), &NotificationRulesModel::persistIfConfigured);
     return true;
@@ -508,8 +516,8 @@ void NotificationRulesModel::replaceRule(int row, bool suppress, int timeout, Pe
 {
     Rule& rule = m_rules[row];
     if (rule.suppress == suppress && rule.timeout == timeout) {
-        if (persist && m_isUnsaved)
-            (this->*persist)();
+        if (persist)
+            saveAgain();
         return;
     }
 
@@ -538,8 +546,10 @@ bool NotificationRulesModel::removeRule(const QString& appId)
     if (!self)
         return false;
     const int idx = indexOfKey(normalizeKey(sanitizeName(appId)));
-    if (idx < 0)
+    if (idx < 0) {
+        saveAgain();
         return false;
+    }
 
     eraseRule(idx, &NotificationRulesModel::persistIfConfigured);
     return true;
@@ -576,11 +586,15 @@ std::expected<void, NotificationRulesModel::SaveError> NotificationRulesModel::s
         return std::unexpected(SaveError::NotSaved);
     const Rule rule = newRule(appId, {}, suppress, timeout, {});
     const QString key = normalizeKey(rule.appId);
-    if (key.isEmpty())
+    if (key.isEmpty()) {
+        saveAgain();
         return std::unexpected(SaveError::NoRule);
+    }
     const int row = indexOfKey(key);
-    if (row < 0 && m_rules.size() >= kMaxRules)
+    if (row < 0 && m_rules.size() >= kMaxRules) {
+        saveAgain();
         return std::unexpected(SaveError::TooManyRules);
+    }
 
     QList<Rule> next = m_rules;
     if (row < 0) {
@@ -605,8 +619,14 @@ std::expected<void, NotificationRulesModel::SaveError> NotificationRulesModel::s
     if (!self)
         return std::unexpected(SaveError::NotSaved);
     const int row = indexOfKey(normalizeKey(sanitizeName(appId)));
-    if (row < 0)
+    if (row < 0) {
+        // The rule can still be in the file, because its removal was not saved.
+        if (m_isUnsaved) {
+            if (const auto written = write(m_rules); !written)
+                return written;
+        }
         return std::unexpected(SaveError::NoRule);
+    }
     QList<Rule> next = m_rules;
     next.removeAt(row);
     if (const auto written = write(next); !written)
@@ -632,8 +652,12 @@ void NotificationRulesModel::clear()
 {
     QPointer<NotificationRulesModel> guard(this);
     loadIfChanged();
-    if (!guard || m_rules.isEmpty())
+    if (!guard)
         return;
+    if (m_rules.isEmpty()) {
+        saveAgain();
+        return;
+    }
 
     beginResetModel();
     m_rules.clear();
@@ -957,6 +981,12 @@ void NotificationRulesModel::persistIfConfigured()
 {
     if (!m_stateFilePath.isEmpty())
         m_isUnsaved = !save();
+}
+
+void NotificationRulesModel::saveAgain()
+{
+    if (m_isUnsaved)
+        persistIfConfigured();
 }
 
 } // namespace PhosphorShellNotifications

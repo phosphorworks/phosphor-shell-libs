@@ -553,6 +553,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-notifications: after a failed save of the notification rules, the next call tries the save again, also
+  when it changes nothing. Before, a removed rule could come back at the next start. (phosphorworks/workspace#207)
 - phosphor-shell-notifications: a change of the notification rules keeps what the user edited in the rules file, and does
   not replace a file that has a mistake. Before, these rules were lost. (phosphorworks/workspace#207)
 - phosphor-shell-bar: the message of a panel follows the text size of the shell. Before, it kept the normal size.
