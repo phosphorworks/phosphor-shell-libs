@@ -12,6 +12,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell: `ShellEngine::isReloadPending()` tells that a reload waits, so that a message can come after it.
+  (phosphorworks/workspace#251)
+- phosphor-shell-picker: `AppearanceLibrary` has `storePreset()`, `addPresetFile()`, `writePresetFile()`,
+  `deletePreset()` and `refreshPresets()` for a caller that shows no dialog. They give the reason of a failure, and
+  replace a look or a file only on request. `chooseWallpaper()` can tell its result to the caller.
+  (phosphorworks/workspace#207)
 - phosphor-theme: `AppearanceStore` follows the edits of the user in its file after `followFile()`. A file that cannot
   be read changes no setting. A value that is not valid keeps the value from before, and the other changes count.
   `fileMistake()` gives a message with the reason in both cases. `setFileHeld()` keeps the changes of the file for

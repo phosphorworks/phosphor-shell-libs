@@ -20,9 +20,13 @@
 #include <QUuid>
 #include <QtTest>
 
+#include <expected>
+#include <optional>
 #include <unistd.h>
 using PhosphorShellPicker::AppearanceLibrary;
 namespace WallpaperScheme = PhosphorTheme::WallpaperScheme;
+using PhosphorShellPicker::PresetProblem;
+using PhosphorShellPicker::WallpaperProblem;
 using PhosphorTheme::AppearanceStore;
 
 class FakeSchemeRunner : public QObject
@@ -1541,6 +1545,244 @@ private Q_SLOTS:
         library.rescan();
         QVERIFY(!library.savePreset(QStringLiteral("Evening look"), false, false));
         QVERIFY(QDir(dir.path()).isEmpty(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot));
+    }
+
+    // Each choice tells its end to the one who asked, one time.
+    void aChoiceTellsItsResult()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, QString());
+        const auto red = sampleImage(dir, QStringLiteral("red.png"), QColor(0xc0, 0x30, 0x30));
+        const auto blue = sampleImage(dir, QStringLiteral("blue.png"), QColor(0x30, 0x40, 0xc0));
+        const auto notAnImage = dir.filePath(QStringLiteral("notes.png"));
+        writeFile(notAnImage, "not an image");
+        using Results = QList<std::optional<WallpaperProblem>>;
+        const auto choose = [&library](const QString& path, Results& results) {
+            library.chooseWallpaper(path, QString(), QStringLiteral("fill"),
+                                    [&results](const std::expected<void, PhosphorShellPicker::WallpaperError>& result) {
+                                        QVERIFY(result || !result.error().message.isEmpty());
+                                        results.append(result ? std::nullopt : std::optional(result.error().problem));
+                                    });
+        };
+        // At the result, the store has the wallpaper.
+        QVariantMap atResult;
+        library.chooseWallpaper(red, QString(), QStringLiteral("fill"), [&store, &atResult](const auto& result) {
+            QVERIFY(result);
+            atResult = store.values().value(QStringLiteral("wallpapers")).toMap();
+        });
+        QTRY_COMPARE(atResult, wallpaperOf(red));
+
+        // The file that is not an image leaves the choice before it alone.
+        Results first, second, bad;
+        choose(blue, first);
+        choose(notAnImage, bad);
+        QCOMPARE(bad, Results{WallpaperProblem::NotAnImage});
+        QVERIFY(first.isEmpty());
+        choose(red, second);
+        QCOMPARE(first, Results{WallpaperProblem::Replaced});
+        QTRY_COMPARE(second, Results{std::nullopt});
+        QCOMPARE(first.size(), 1);
+
+        // A wallpaper that comes another way, and cancel().
+        Results third, fourth;
+        choose(red, third);
+        QVERIFY(store.setValue(QStringLiteral("wallpapers"), wallpaperOf(blue)));
+        QCOMPARE(third, Results{WallpaperProblem::Replaced});
+        choose(red, fourth);
+        library.cancel();
+        QCOMPARE(fourth, Results{WallpaperProblem::Replaced});
+
+        // The store refuses a fit that does not exist.
+        std::optional<WallpaperProblem> problem;
+        library.chooseWallpaper(red, QString(), QStringLiteral("round"), [&problem](const auto& result) {
+            QVERIFY(!result);
+            problem = result.error().problem;
+        });
+        QTRY_COMPARE(problem, WallpaperProblem::NotSaved);
+        QCOMPARE(store.values().value(QStringLiteral("wallpapers")).toMap(), wallpaperOf(blue));
+    }
+
+    // Without `replace`, no look and no file that exists changes. With it, a look keeps its ID.
+    void aLookAndItsFileAreReplacedOnlyOnRequest()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        const QString directory = dir.filePath(QStringLiteral("library"));
+        AppearanceLibrary library(&store, directory);
+        const auto radiusOf = [&library](const QString& id) {
+            for (const auto& value : library.presets()) {
+                if (value.toMap().value(QStringLiteral("id")).toString() == id)
+                    return value.toMap()
+                        .value(QStringLiteral("settings"))
+                        .toMap()
+                        .value(QStringLiteral("radius"))
+                        .toInt();
+            }
+            return -1;
+        };
+        const auto problemOf = [](const auto& result) {
+            return result ? std::nullopt : std::optional(result.error().problem);
+        };
+        QVERIFY(store.setValue(QStringLiteral("radius"), 12));
+        const auto saved = library.storePreset(QStringLiteral("Evening"), true, true, false);
+        QVERIFY(saved);
+        QCOMPARE(radiusOf(*saved), 12);
+
+        const QString file = dir.filePath(QStringLiteral("evening.json"));
+        QVERIFY(library.writePresetFile(*saved, file, false));
+        const auto bytesOf = [&file] {
+            QFile look(file);
+            return look.open(QIODevice::ReadOnly) ? look.readAll() : QByteArray();
+        };
+        const QByteArray exported = bytesOf();
+        QVERIFY(!exported.isEmpty());
+
+        QVERIFY(store.setValue(QStringLiteral("radius"), 16));
+        QCOMPARE(problemOf(library.storePreset(QStringLiteral("EVENING"), true, true, false)),
+                 PresetProblem::NameTaken);
+        QCOMPARE(radiusOf(*saved), 12);
+        const auto replaced = library.storePreset(QStringLiteral("EVENING"), true, true, true);
+        QVERIFY(replaced);
+        QCOMPARE(*replaced, *saved);
+        QCOMPARE(radiusOf(*saved), 16);
+        QCOMPARE(library.presets().size(), 4);
+
+        QCOMPARE(problemOf(library.writePresetFile(*saved, file, false)), PresetProblem::FileExists);
+        QCOMPARE(bytesOf(), exported);
+        QCOMPARE(problemOf(library.addPresetFile(file, false)), PresetProblem::NameTaken);
+        QCOMPARE(radiusOf(*saved), 16);
+        const auto added = library.addPresetFile(file, true);
+        QVERIFY(added);
+        QCOMPARE(*added, *saved);
+        QCOMPARE(radiusOf(*saved), 12);
+        QVERIFY(library.writePresetFile(QStringLiteral("ember"), file, true));
+        QVERIFY(bytesOf() != exported);
+
+        // The name and the ID of an included look stay, also with `replace`.
+        QCOMPARE(problemOf(library.storePreset(QStringLiteral("ember"), true, true, true)), PresetProblem::Included);
+        QCOMPARE(problemOf(library.addPresetFile(file, true)), PresetProblem::Included);
+        QCOMPARE(problemOf(library.deletePreset(QStringLiteral("ember"))), PresetProblem::Included);
+        QCOMPARE(problemOf(library.storePreset(QString(), true, true, true)), PresetProblem::NotValid);
+        QCOMPARE(problemOf(library.addPresetFile(dir.path(), true)), PresetProblem::NotValid);
+        QCOMPARE(problemOf(library.addPresetFile(dir.filePath(QStringLiteral("none.json")), true)),
+                 PresetProblem::NotValid);
+        QCOMPARE(problemOf(library.writePresetFile(*saved, dir.path(), true)), PresetProblem::NotValid);
+        QCOMPARE(problemOf(library.writePresetFile(*saved, dir.filePath(QStringLiteral("none/look.json")), true)),
+                 PresetProblem::NotSaved);
+        for (const auto& id : {QStringLiteral("none"), QStringLiteral("imported")}) {
+            QCOMPARE(problemOf(library.writePresetFile(id, file, true)), PresetProblem::NotFound);
+            QCOMPARE(problemOf(library.deletePreset(id)), PresetProblem::NotFound);
+        }
+        // Appearance shows neither the reasons nor the look that was read.
+        QVERIFY2(library.error().isEmpty(), qPrintable(library.error()));
+        QVERIFY(library.imported().isEmpty());
+
+        // A write that fails changes nothing.
+        QVERIFY(store.setValue(QStringLiteral("radius"), 20));
+        // A folder in the place of the file stops each write, also one of root.
+        const QString looks = directory + QStringLiteral("/presets.json");
+        QVERIFY(QFile::rename(looks, looks + QStringLiteral(".good")));
+        QVERIFY(QDir().mkdir(looks));
+        QCOMPARE(problemOf(library.storePreset(QStringLiteral("Evening"), true, true, true)), PresetProblem::NotSaved);
+        QCOMPARE(problemOf(library.deletePreset(*saved)), PresetProblem::NotSaved);
+        QCOMPARE(radiusOf(*saved), 12);
+        QVERIFY(QDir().rmdir(looks));
+        QVERIFY(QFile::rename(looks + QStringLiteral(".good"), looks));
+        QVERIFY(library.deletePreset(*saved));
+        QCOMPARE(library.presets().size(), 3);
+    }
+
+    // The new functions say that the saved looks cannot be read. After the user fixed the file, a function that then
+    // refuses its work leaves no old error behind.
+    void aFixedFileOfLooksIsReadByTheNextCommand()
+    {
+        QTemporaryDir dir;
+        const QString directory = dir.filePath(QStringLiteral("library"));
+        const QString file = directory + QStringLiteral("/presets.json");
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        QString id;
+        {
+            AppearanceLibrary before(&store, directory);
+            const auto saved = before.storePreset(QStringLiteral("Evening"), true, true, false);
+            QVERIFY(saved);
+            id = *saved;
+        }
+        QVERIFY(QFile::rename(file, file + QStringLiteral(".good")));
+        writeFile(file, "{");
+        AppearanceLibrary library(&store, directory);
+        QVERIFY(!library.error().isEmpty());
+        const auto problemOf = [](const auto& result) {
+            return result ? std::nullopt : std::optional(result.error().problem);
+        };
+        const QString target = dir.filePath(QStringLiteral("look.json"));
+        QCOMPARE(problemOf(library.writePresetFile(id, target, false)), PresetProblem::NotSaved);
+        QCOMPARE(problemOf(library.deletePreset(id)), PresetProblem::NotSaved);
+        QCOMPARE(problemOf(library.storePreset(QStringLiteral("Night"), true, true, true)), PresetProblem::NotSaved);
+        AppearanceLibrary reader(&store, directory);
+        QCOMPARE(problemOf(reader.refreshPresets()), PresetProblem::NotSaved);
+        const qsizetype included = reader.presets().size();
+        QVERIFY(QFile::remove(file));
+        QVERIFY(QFile::rename(file + QStringLiteral(".good"), file));
+        QVERIFY(reader.refreshPresets());
+        QCOMPARE(reader.presets().size(), included + 1);
+        QCOMPARE(problemOf(library.storePreset(QStringLiteral("evening"), true, true, false)),
+                 PresetProblem::NameTaken);
+        QVERIFY2(library.error().isEmpty(), qPrintable(library.error()));
+        QVERIFY(library.writePresetFile(id, target, false));
+    }
+
+    // A handler of busyChanged that chooses again gets the result of its own choice.
+    void aChoiceFromAHandlerIsNotTheOneThatEnded()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, QString());
+        const auto red = sampleImage(dir, QStringLiteral("red.png"), QColor(0xc0, 0x30, 0x30));
+        const auto blue = sampleImage(dir, QStringLiteral("blue.png"), QColor(0x30, 0x40, 0xc0));
+        QStringList results;
+        const auto choose = [&library, &results](const QString& name, const QString& path) {
+            library.chooseWallpaper(path, QString(), QStringLiteral("fill"), [&results, name](const auto& result) {
+                results.append(name + (result ? QStringLiteral(" done") : QStringLiteral(" ended")));
+            });
+        };
+        choose(QStringLiteral("red"), red);
+        const auto once = connect(
+            &library, &AppearanceLibrary::busyChanged, &library,
+            [&] {
+                if (!library.busy() && results.isEmpty())
+                    choose(QStringLiteral("blue"), blue);
+            },
+            Qt::SingleShotConnection);
+        QVERIFY(once);
+        library.cancel();
+        QTRY_COMPARE(results, (QStringList{QStringLiteral("red ended"), QStringLiteral("blue done")}));
+        QCOMPARE(store.values().value(QStringLiteral("wallpapers")).toMap(), wallpaperOf(blue));
+    }
+
+    // The defaults of a settings file that was never read do not replace a look of the user.
+    void aLookIsNotSavedFromAFileThatWasNeverRead()
+    {
+        QTemporaryDir dir;
+        const QString settings = dir.filePath(QStringLiteral("appearance.json"));
+        const QString directory = dir.filePath(QStringLiteral("library"));
+        QVariantList before;
+        {
+            AppearanceStore store(settings);
+            QVERIFY(store.setValue(QStringLiteral("radius"), 12));
+            AppearanceLibrary library(&store, directory);
+            QVERIFY(library.storePreset(QStringLiteral("Evening"), true, true, false));
+            before = library.presets();
+        }
+        writeFile(settings, "{");
+        AppearanceStore store(settings);
+        QVERIFY(store.neverRead());
+        AppearanceLibrary library(&store, directory);
+        const auto saved = library.storePreset(QStringLiteral("Evening"), true, true, true);
+        QVERIFY(!saved);
+        QCOMPARE(saved.error().problem, PresetProblem::NotSaved);
+        QCOMPARE(saved.error().message, store.error());
+        QCOMPARE(library.presets(), before);
     }
 };
 QTEST_MAIN(TestAppearanceLibrary)

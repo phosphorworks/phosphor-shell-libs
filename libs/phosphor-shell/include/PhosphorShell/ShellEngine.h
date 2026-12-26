@@ -142,6 +142,10 @@ public:
     /// rebuild, so set it again from the current lock state on `reloaded`.
     void setReloadHeld(bool held);
 
+    /// True from the request of a reload until it runs, also while a hold keeps it. A surface that opens now closes
+    /// with that reload, so a message to the user can wait for `reloaded`.
+    [[nodiscard]] bool isReloadPending() const;
+
 Q_SIGNALS:
     /// Emitted at the very top of a hot reload, BEFORE any teardown.
     ///

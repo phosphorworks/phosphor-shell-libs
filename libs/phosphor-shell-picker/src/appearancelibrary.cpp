@@ -57,6 +57,11 @@ QString unreadableImageMessage()
     return AppearanceLibrary::tr(
         "This image could not be opened. Choose an image up to 64 MB and 16384 × 16384 pixels.");
 }
+WallpaperError replacedChoice()
+{
+    return {WallpaperProblem::Replaced,
+            AppearanceLibrary::tr("The choice of the wallpaper ended before the image was read.")};
+}
 const QString Path = QStringLiteral("path"), Colors = QStringLiteral("colors"), Name = QStringLiteral("name");
 QString& singletonDirectoryStorage()
 {
@@ -314,7 +319,11 @@ void AppearanceLibrary::setWork(bool choosing, bool importing)
 void AppearanceLibrary::cancel()
 {
     ++m_choiceGeneration;
+    // A handler of busyChanged, or the caller, can choose again at once, so the member is free before that.
+    WallpaperDone done = std::exchange(m_choiceDone, nullptr);
     setWork(false, m_importing);
+    if (done)
+        done(std::unexpected(replacedChoice()));
 }
 void AppearanceLibrary::rescan()
 {
@@ -527,16 +536,29 @@ bool AppearanceLibrary::clearWallpaper(const QString& screen, const QStringList&
     }
     return true;
 }
-bool AppearanceLibrary::chooseWallpaper(const QString& wallpaperPath, const QString& screen, const QString& fit)
+bool AppearanceLibrary::chooseWallpaper(const QString& path, const QString& screen, const QString& fit)
+{
+    return startChoice(path, screen, fit, {});
+}
+void AppearanceLibrary::chooseWallpaper(const QString& path, const QString& screen, const QString& fit,
+                                        WallpaperDone done)
+{
+    startChoice(path, screen, fit, std::move(done));
+}
+bool AppearanceLibrary::startChoice(const QString& wallpaperPath, const QString& screen, const QString& fit,
+                                    WallpaperDone done)
 {
     // The library and the store compare paths as text: one file has one path.
     const QString path =
         wallpaperPath.isEmpty() ? QString() : QDir::cleanPath(QFileInfo(wallpaperPath).absoluteFilePath());
     if (!acceptedImage(path)) {
         fail(unreadableImageMessage());
+        if (done)
+            done(std::unexpected(WallpaperError{WallpaperProblem::NotAnImage, unreadableImageMessage()}));
         return false;
     }
     const auto generation = ++m_choiceGeneration;
+    WallpaperDone replaced = std::exchange(m_choiceDone, std::move(done));
     fail(QString());
     setWork(true, m_importing);
     const auto known = wallpaper(path);
@@ -550,9 +572,16 @@ bool AppearanceLibrary::chooseWallpaper(const QString& wallpaperPath, const QStr
             [guard, generation, path, screen, fit, details] {
                 if (!guard || generation != guard->m_choiceGeneration)
                     return;
+                // The choice is over here: the change of the settings below must not end it as replaced.
+                WallpaperDone done = std::exchange(guard->m_choiceDone, nullptr);
+                const auto end = [&done](std::expected<void, WallpaperError> result) {
+                    if (done)
+                        done(std::move(result));
+                };
                 guard->setWork(false, guard->m_importing);
                 if (details.isEmpty()) {
                     guard->fail(unreadableImageMessage());
+                    end(std::unexpected(WallpaperError{WallpaperProblem::NotAnImage, unreadableImageMessage()}));
                     return;
                 }
                 auto next = guard->m_store->values();
@@ -569,8 +598,10 @@ bool AppearanceLibrary::chooseWallpaper(const QString& wallpaperPath, const QStr
                                     {QStringLiteral("luminance"), details.value(QStringLiteral("luminance"))},
                                     {QStringLiteral("luminanceLow"), details.value(QStringLiteral("luminanceLow"))},
                                     {QStringLiteral("luminanceHigh"), details.value(QStringLiteral("luminanceHigh"))}};
-                if (!guard->m_store->setValues(next))
+                if (!guard->m_store->setValues(next)) {
+                    end(std::unexpected(WallpaperError{WallpaperProblem::NotSaved, guard->m_store->error()}));
                     return;
+                }
                 for (auto& value : guard->m_wallpapers) {
                     auto entry = value.toMap();
                     if (entry.value(Path).toString() == path) {
@@ -579,9 +610,12 @@ bool AppearanceLibrary::chooseWallpaper(const QString& wallpaperPath, const QStr
                     }
                 }
                 Q_EMIT guard->wallpapersChanged();
+                end({});
             },
             Qt::QueuedConnection);
     });
+    if (replaced)
+        replaced(std::unexpected(replacedChoice()));
     return true;
 }
 void AppearanceLibrary::importImages(const QList<QUrl>& urls)
