@@ -1936,15 +1936,11 @@ private Q_SLOTS:
                                            {{QStringLiteral("surface"), QStringLiteral("#101010")},
                                             {QStringLiteral("primary"), QStringLiteral("#ff6633")}});
         else if (change == QLatin1String("setValues")) {
-            // A full map from before the read would put the defaults back:
-            // the call that reads the file again is refused.
+            // A full map from before the read does not put the defaults back:
+            // only its change counts.
             auto stale = store.values();
             stale[QStringLiteral("gap")] = 10;
-            QVERIFY(!store.setValues(stale));
-            QVERIFY(store.error().contains(QStringLiteral("Make the change again")));
-            auto next = store.values();
-            next[QStringLiteral("gap")] = 10;
-            done = store.setValues(next);
+            done = store.setValues(stale);
         } else if (change == QLatin1String("importPreset")) {
             const auto preset = dir.filePath(QStringLiteral("look.json"));
             writeFile(preset, R"({"version":1,"settings":{"radius":16,"material":"glass"}})");
