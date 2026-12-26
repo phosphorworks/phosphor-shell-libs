@@ -249,6 +249,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-theme: in the light mode, the glass of each palette except the wallpaper palette has the opacity 0.99, not
+  0.93. A dark wallpaper made the bar and its panels gray, and a resting button on them was almost not visible.
+  (phosphorworks/workspace#251)
 - phosphor-service-clipboard: `ClipboardService::clear()` and `remove()` return false and keep the entries when they cannot
   change the files. Before, a failure had no message, and the text stayed on the disk. (phosphorworks/workspace#207)
 - phosphor-shell-notifications: `NotificationCard` has no tooltip with the date and the time. The tooltip was above the
@@ -334,7 +337,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   and the light mode. The accent is `#3b82f6`, or `#2563eb` in the light mode. In the dark mode, the tracks, the fields
   and the resting buttons are navy, not gray. Before, the shell mixed these roles from a few colors of its own.
 - phosphor-theme: only the wallpaper palette follows the wallpaper. With each other palette, a translucent surface keeps
-  its color over any wallpaper, at the opacity of the design (0.93). It is more opaque only when the text needs that.
+  its color over any wallpaper, at the opacity of the design: 0.93 in the dark mode, 0.99 in the light mode. It is more
+  opaque only when the text needs that.
   `ShellPalette::followsWallpaper()` tells which palettes follow.
 - phosphor-theme: `Appearance.spectrum` is the spectrum of the design, for an edge and the visualizer.
   `Appearance.stops` are the colors of a mark. The two differ only in the light mode of the default palette.

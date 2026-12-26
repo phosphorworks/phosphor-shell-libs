@@ -17,6 +17,19 @@ TestCase {
         ThemeSync {}
     }
 
+    // The opacity that the design has with no host, for each mode
+    property var designOpacity: ({})
+
+    // Before the first ThemeSync, because its values stay after it goes
+    function initTestCase() {
+        const saved = Design.Theme.scheme;
+        for (const mode of ["dark", "light"]) {
+            Design.Theme.scheme = mode;
+            designOpacity[mode] = Design.Theme.glassOpacity;
+        }
+        Design.Theme.scheme = saved;
+    }
+
     function cleanup() {
         AppearanceStore.setValue("uiFont", "");
         AppearanceStore.setValue("monoFont", "");
@@ -51,8 +64,16 @@ TestCase {
         // The lines of the shell's own surfaces are the lines of the design.
         verify(Qt.colorEqual(Appearance.outline, Design.Theme.line), Appearance.outline + " " + Design.Theme.line);
         verify(Qt.colorEqual(Appearance.accent, Design.Theme.accent));
-        // The opacity of the design (Theme.glassOpacity), which ThemeSync replaces.
-        fuzzyCompare(Appearance.surfaceOpacity, 0.93, 0.001);
+        // In the dark mode, the opacity of the design (Theme.glassOpacity), which ThemeSync
+        // replaces. Light glass is almost opaque, so that a dark wallpaper does not make it gray.
+        fuzzyCompare(Appearance.surfaceOpacity, data.tag === "dark" ? 0.93 : 0.99, 0.001);
+        fuzzyCompare(Appearance.surfaceOpacity, designOpacity[data.tag], 0.001);
+        if (data.tag === "light") {
+            // A resting button stays visible on a panel above a black wallpaper.
+            const seen = Qt.tint("black", Design.Theme.shellSurface);
+            verify(seen.hslLightness > Design.Theme.field.hslLightness, "the button on " + seen);
+            verify(Design.Theme.contrast(Design.Theme.field, seen) >= 1.07, "the button on " + seen);
+        }
         compare(Array.from(Appearance.spectrum).map(String), Array.from(Design.Theme.spectrum).map(String));
         verify(Qt.colorEqual(Appearance.glassSurface, Design.Theme.shellSurface));
         compare(Array.from(Appearance.stops).map(String), [Design.Theme.cyan, Design.Theme.blue, Design.Theme.purple, Design.Theme.rose].map(String));

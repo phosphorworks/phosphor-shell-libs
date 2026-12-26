@@ -870,13 +870,15 @@ ShellPalette ShellPalette::fromRoles(const QVariantMap& roles, const QString& pa
     // The glass of the wallpaper palette lets the wallpaper show through:
     // fromSettings() keeps the text readable over it. The other palettes have
     // the opacity of the design (Theme.glassOpacity), and more when their text
-    // needs it. They know nothing of the wallpaper.
+    // needs it. They know nothing of the wallpaper. Light glass is almost
+    // opaque: a dark wallpaper or window behind it makes it gray, and a resting
+    // button then has almost the color of the panel.
     if (material == QLatin1String("solid")) {
         p.opacity = 1.0;
     } else if (palette == QLatin1String("wallpaper")) {
         p.opacity = 0.78;
     } else {
-        p.opacity = readableOpacity(p, 0.93);
+        p.opacity = readableOpacity(p, dark ? 0.93 : 0.99);
     }
     p.glass = p.surface;
     p.glass.setAlphaF(static_cast<float>(p.opacity));
