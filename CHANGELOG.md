@@ -238,6 +238,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-shell-notifications: `NotificationCard` has no tooltip with the date and the time. The tooltip was above the
+  whole card. A screen reader still gets the date and the time.
 - phosphor-theme: `AppearanceStore::error()` tells the reason when the file cannot be read, and the line if there is
   one. `setValues()` with a map from before a read of the file makes only its changes. (phosphorworks/workspace#207)
 - **Breaking:** phosphor-shell: `PlacementMap` uses the placement host over its socket (`phosphor-placement`) and not
