@@ -284,7 +284,7 @@ private Q_SLOTS:
                                               {QStringLiteral("palette"), QStringLiteral("library")},
                                               {kRadius, 14}}
                                << QStringLiteral(
-                                      "edge must be one of: top, bottom and 2 more. Keeping the current values.");
+                                      "edge must be one of: top, bottom. 2 more mistakes. Keeping the current values.");
         // The gap has the wrong name: it is missing, and it keeps its value too.
         QTest::newRow("name") << QVariantMap{{QStringLiteral("gapp"), 30}, {kRadius, 14}}
                               << QStringLiteral("there is no setting \"gapp\". Keeping the current value.");
