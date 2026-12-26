@@ -4,7 +4,10 @@
 #include <PhosphorShellNotifications/NotificationRulesModel.h>
 
 #include <QAbstractListModel>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSignalSpy>
@@ -14,6 +17,7 @@
 #include <QVariantMap>
 
 #include <memory>
+#include <optional>
 
 using PhosphorShellNotifications::NotificationRulesModel;
 
@@ -77,6 +81,16 @@ private Q_SLOTS:
     void theToneFollowsTheKindOfTheApp();
     void aStoredToneIsIgnored();
     void destroyInsideSignalSlotIsSafe();
+    void aSavedRuleIsInTheFile();
+    void aRuleThatIsNotSavedChangesNothing_data();
+    void aRuleThatIsNotSavedChangesNothing();
+    void thePanelDoesNotReplaceAFaultyFile();
+    void aChangeKeepsWhatTheUserEdited();
+    void aMistakeInOneRuleKeepsTheFile_data();
+    void aMistakeInOneRuleKeepsTheFile();
+    void anIconOfAnotherVersionStaysInTheFile();
+    void aRefusalNamesAFaultyFile();
+    void theNextCallSavesAChangeThatWasNotSaved();
 };
 
 void TestNotificationRules::evaluateEmptyAndUnmatched()
@@ -495,6 +509,345 @@ void TestNotificationRules::destroyInsideSignalSlotIsSafe()
         model->clear();
         QVERIFY(model == nullptr);
     }
+}
+
+void TestNotificationRules::aSavedRuleIsInTheFile()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    // An empty file has nothing to lose.
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly) && file.write("\n") == 1);
+    file.close();
+    NotificationRulesModel model;
+    model.setStateFilePath(path);
+    QSignalSpy added(&model, &NotificationRulesModel::ruleAdded);
+    QSignalSpy changed(&model, &NotificationRulesModel::ruleChanged);
+    QSignalSpy removed(&model, &NotificationRulesModel::ruleRemoved);
+    const auto isInTheFile = [&] {
+        NotificationRulesModel reader;
+        reader.setStateFilePath(path);
+        return reader.rules() == model.rules();
+    };
+    QVERIFY(model.saveRule(QStringLiteral("org.example.App"), true));
+    QCOMPARE(added.count(), 1);
+    QVERIFY(isInTheFile());
+    QVERIFY(model.saveRule(QStringLiteral("ORG.example.app.desktop"), false, 4000));
+    QCOMPARE(changed.count(), 1);
+    QCOMPARE(model.rowCount(), 1);
+    QCOMPARE(model.ruleFor(QStringLiteral("org.example.App")).value(QStringLiteral("timeout")).toInt(), 4000);
+    QVERIFY(isInTheFile());
+    // The same rule again gives no signal.
+    QVERIFY(model.saveRule(QStringLiteral("org.example.App"), false, 4000));
+    QCOMPARE(changed.count(), 1);
+    QCOMPARE(model.saveRemoval(QStringLiteral("other")).error(), NotificationRulesModel::SaveError::NoRule);
+    QCOMPARE(model.saveRule(QStringLiteral(" "), true).error(), NotificationRulesModel::SaveError::NoRule);
+    QVERIFY(model.saveRemoval(QStringLiteral("org.example.App")));
+    QCOMPARE(removed.count(), 1);
+    QCOMPARE(model.rowCount(), 0);
+    QVERIFY(isInTheFile());
+
+    for (int i = 0; i < NotificationRulesModel::kMaxRules; ++i)
+        QVERIFY(model.addRule(QStringLiteral("app%1").arg(i)));
+    QCOMPARE(model.saveRule(QStringLiteral("one more"), true).error(), NotificationRulesModel::SaveError::TooManyRules);
+    QVERIFY(model.saveRule(QStringLiteral("app7"), true));
+}
+
+void TestNotificationRules::aRuleThatIsNotSavedChangesNothing_data()
+{
+    QTest::addColumn<QString>("fault");
+    for (const char* fault : {"no path", "link", "faulty", "folder in place of the file", "no place for the folder"})
+        QTest::newRow(fault) << QString::fromLatin1(fault);
+}
+
+void TestNotificationRules::aRuleThatIsNotSavedChangesNothing()
+{
+    QFETCH(QString, fault);
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("sub/rules.json"));
+    NotificationRulesModel model;
+    if (fault != QLatin1String("no path"))
+        model.setStateFilePath(path);
+    QVERIFY(model.addRule(QStringLiteral("a"), QStringLiteral("A"), false, 3000));
+    if (fault == QLatin1String("link")) {
+        QVERIFY(QFile::rename(path, dir.filePath(QStringLiteral("real.json"))));
+        QVERIFY(QFile::link(dir.filePath(QStringLiteral("real.json")), path));
+    } else if (fault == QLatin1String("faulty")) {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("{\"rules\": [");
+    } else if (fault == QLatin1String("folder in place of the file")) {
+        QVERIFY(QFile::remove(path));
+        QVERIFY(QDir().mkpath(path));
+    } else if (fault == QLatin1String("no place for the folder")) {
+        // A file has the name of the folder. The rules file is thus missing.
+        QVERIFY(QDir(dir.filePath(QStringLiteral("sub"))).removeRecursively());
+        QFile file(dir.filePath(QStringLiteral("sub")));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+    }
+    const QVariantList before = model.rules();
+    QCOMPARE(before.size(), 1);
+    QSignalSpy changed(&model, &NotificationRulesModel::rulesChanged);
+    const auto error = fault == QLatin1String("faulty") ? NotificationRulesModel::SaveError::FaultyFile
+                                                        : NotificationRulesModel::SaveError::NotSaved;
+    const auto errorOf = [](const auto& result) {
+        return result ? std::optional<NotificationRulesModel::SaveError>() : result.error();
+    };
+    QVERIFY(errorOf(model.saveRule(QStringLiteral("a"), true)) == error);
+    QVERIFY(errorOf(model.saveRule(QStringLiteral("b"), true)) == error);
+    QVERIFY(errorOf(model.saveRemoval(QStringLiteral("a"))) == error);
+    QCOMPARE(model.rules(), before);
+    QCOMPARE(changed.count(), 0);
+}
+
+// The rules in a file with a mistake are not in memory, so a change in the
+// panel must not write its rules over them.
+void TestNotificationRules::thePanelDoesNotReplaceAFaultyFile()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    const QByteArray faulty = QByteArrayLiteral(R"({"version": 1, "rules": [{"appId": "a"} {"appId": "b"}]})");
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(faulty);
+    file.close();
+    NotificationRulesModel model;
+    model.setStateFilePath(path);
+    QVERIFY(model.addRule(QStringLiteral("c")));
+    QVERIFY(model.hasRule(QStringLiteral("c")));
+    QVERIFY(!model.save());
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QCOMPARE(file.readAll(), faulty);
+}
+
+// The user repairs or edits the file while the program runs. The next change
+// starts from the file.
+void TestNotificationRules::aChangeKeepsWhatTheUserEdited()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    const auto edit = [&path](const QByteArray& rules) {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly) && file.write("{\"version\": 1, \"rules\": " + rules + "}") > 0;
+    };
+    const auto ids = [](const NotificationRulesModel& model) {
+        QStringList ids;
+        for (const QVariant& rule : model.rules())
+            ids.append(rule.toMap().value(QStringLiteral("appId")).toString());
+        return ids.join(u' ');
+    };
+    QVERIFY(edit(R"([{"appId": "a"} {"appId": "b"}])"));
+    NotificationRulesModel model;
+    model.setStateFilePath(path);
+    QVERIFY(!model.saveRule(QStringLiteral("c"), true));
+    QVERIFY(edit(R"([{"appId": "a"}, {"appId": "b"}])"));
+    QVERIFY(model.saveRule(QStringLiteral("c"), true));
+    QCOMPARE(ids(model), QStringLiteral("c a b"));
+    // The functions of the panel too.
+    QVERIFY(edit(R"([{"appId": "d"}, {"appId": "a", "suppress": true}])"));
+    QVERIFY(model.setTimeout(QStringLiteral("a"), 5000));
+    QCOMPARE(ids(model), QStringLiteral("d a"));
+    QCOMPARE(model.ruleFor(QStringLiteral("a")).value(QStringLiteral("suppress")).toBool(), true);
+    NotificationRulesModel reader;
+    reader.setStateFilePath(path);
+    QCOMPARE(reader.rules(), model.rules());
+    // save() does not write old rules over an edit.
+    QVERIFY(edit(R"([{"appId": "d"}, {"appId": "a"}, {"appId": "e"}])"));
+    QVERIFY(!model.save());
+    reader.loadIfChanged();
+    QCOMPARE(ids(reader), QStringLiteral("d a e"));
+    QVERIFY(model.saveRemoval(QStringLiteral("e")));
+    // A file with a new mistake stays, and so do the rules in memory.
+    QVERIFY(edit("["));
+    QVERIFY(!model.saveRemoval(QStringLiteral("d")));
+    QCOMPARE(ids(model), QStringLiteral("d a"));
+    // An empty file is a mistake too. It has nothing to lose, so the next change
+    // writes the rules in memory.
+    QFile emptied(path);
+    QVERIFY(emptied.open(QIODevice::WriteOnly));
+    emptied.close();
+    QVERIFY(model.setTimeout(QStringLiteral("a"), 6000));
+    QCOMPARE(ids(model), QStringLiteral("d a"));
+    NotificationRulesModel again;
+    again.setStateFilePath(path);
+    QCOMPARE(again.rules(), model.rules());
+    // A file that is gone comes back with the rules in memory.
+    QVERIFY(QFile::remove(path));
+    QVERIFY(model.saveRemoval(QStringLiteral("d")));
+    QCOMPARE(ids(model), QStringLiteral("a"));
+    QVERIFY(QFile::exists(path));
+    // An ID that is too long is cut in the same way each time.
+    const QString longId(NotificationRulesModel::kMaxNameLength + 20, u'x');
+    QVERIFY(model.saveRule(longId, true));
+    QVERIFY(model.saveRemoval(longId));
+    QCOMPARE(ids(model), QStringLiteral("a"));
+}
+
+void TestNotificationRules::aMistakeInOneRuleKeepsTheFile_data()
+{
+    QTest::addColumn<QByteArray>("rules");
+    QTest::addColumn<bool>("isSaved");
+    QTest::newRow("name of the key") << QByteArrayLiteral(R"([{"appID": "slack", "suppress": true}, {"appId": "a"}])")
+                                     << false;
+    QTest::newRow("no object") << QByteArrayLiteral(R"(["slack", {"appId": "a"}])") << false;
+    QTest::newRow("suppress") << QByteArrayLiteral(R"([{"appId": "a", "suppress": "true"}])") << false;
+    QTest::newRow("timeout") << QByteArrayLiteral(R"([{"appId": "a", "timeout": "5000"}])") << false;
+    QByteArray many = QByteArrayLiteral(R"([{"appId": "a"})");
+    for (int i = 0; i < NotificationRulesModel::kMaxRules; ++i)
+        many += QByteArrayLiteral(R"(, {"appId": "app)") + QByteArray::number(i) + QByteArrayLiteral(R"("})");
+    QTest::newRow("too many") << many + "]" << false;
+    QTest::newRow("misspelled key") << QByteArrayLiteral(R"([{"appId": "a", "supress": true}])") << false;
+    QTest::newRow("misspelled time") << QByteArrayLiteral(R"([{"appId": "a", "timeOut": 5000}])") << false;
+    QTest::newRow("timeout with a fraction") << QByteArrayLiteral(R"([{"appId": "a", "timeout": 2500.5}])") << false;
+    QTest::newRow("timeout too large") << QByteArrayLiteral(R"([{"appId": "a", "timeout": 7200000}])") << false;
+    QTest::newRow("timeout larger than an int")
+        << QByteArrayLiteral(R"([{"appId": "a", "timeout": 3000000000}])") << false;
+    QTest::newRow("name that is no text") << QByteArrayLiteral(R"([{"appId": "a", "appName": 5}])") << false;
+    QTest::newRow("icon that is no text") << QByteArrayLiteral(R"([{"appId": "a", "icon": 5}])") << false;
+    QTest::newRow("icon of another version") << QByteArrayLiteral(R"([{"appId": "a", "icon": "comet"}])") << true;
+    QTest::newRow("negative timeout") << QByteArrayLiteral(R"([{"appId": "a", "timeout": -5}])") << true;
+    QTest::newRow("empty name and spaces")
+        << QByteArrayLiteral(R"([{"appId": "a", "appName": " ", "icon": ""}])") << true;
+    QTest::newRow("name that is too long")
+        << "[{\"appId\": \"a\", \"appName\": \"" + QByteArray(NotificationRulesModel::kMaxNameLength + 1, 'x') + "\"}]"
+        << false;
+    const QByteArray full(NotificationRulesModel::kMaxNameLength, 'x');
+    QTest::newRow("IDs that are the same after the cut")
+        << "[{\"appId\": \"a\"}, {\"appId\": \"" + full + "\"}, {\"appId\": \"" + full + "y\"}]" << false;
+    QByteArray repeated = QByteArrayLiteral(R"([{"appId": "a"})");
+    for (int i = 1; i < NotificationRulesModel::kMaxRules; ++i)
+        repeated += QByteArrayLiteral(R"(, {"appId": "app)") + QByteArray::number(i) + QByteArrayLiteral(R"("})");
+    QTest::newRow("a second rule after the last one") << repeated + R"(, {"appId": "a"}])" << true;
+    QTest::newRow("two rules in one object")
+        << QByteArrayLiteral(R"([{"appId": "slack", "suppress": true, "appId": "a", "timeout": 5000}])") << false;
+    QTest::newRow("two lists of rules") << QByteArrayLiteral(R"([{"appId": "b"}], "rules": [{"appId": "a"}])") << false;
+    QTest::newRow("a name with a colon and a quotation mark")
+        << QByteArrayLiteral(R"([{"appId": "a", "appName": "x: \"y\": z\\"}])") << true;
+    QByteArray large = QByteArrayLiteral(R"([{"appId": "a"})");
+    for (int i = 100; i < 310; ++i)
+        large += "," + QByteArrayLiteral(R"({"appId": ")") + QByteArray(80, 'x') + QByteArray::number(i) + "\"}";
+    QTest::newRow("many long names") << large + "]" << true;
+    QTest::newRow("another key beside the rules") << QByteArrayLiteral(R"([{"appId": "a"}], "mine": 1)") << false;
+    QTest::newRow("a newer version") << QByteArrayLiteral(R"([{"appId": "a"}], "version": 2)") << false;
+    QTest::newRow("an older file with a tone") << QByteArrayLiteral(R"([{"appId": "a", "tone": "green"}])") << true;
+    QTest::newRow("two rules of one app") << QByteArrayLiteral(R"([{"appId": "a"}, {"appId": "A"}])") << true;
+    QTest::newRow("two rules of one app with other values")
+        << QByteArrayLiteral(R"([{"appId": "a"}, {"appId": "A", "suppress": true, "timeout": 5000}])") << false;
+    QTest::newRow("two rules of one app with other names")
+        << QByteArrayLiteral(R"([{"appId": "a"}, {"appId": "A", "appName": "Work chat"}])") << false;
+    QTest::newRow("two rules of one app with other icons")
+        << QByteArrayLiteral(R"([{"appId": "a"}, {"appId": "A", "icon": "comet"}])") << false;
+    QTest::newRow("two rules of one app with the same name and icon") << QByteArrayLiteral(
+        R"([{"appId": "a", "appName": "Chat", "icon": "comet"}, {"appId": "A", "appName": "Chat", "icon": "comet"}])")
+                                                                      << true;
+    QTest::newRow("a second rule with a key that is not known")
+        << QByteArrayLiteral(R"([{"appId": "a"}, {"appId": "a", "supress": true}])") << false;
+}
+
+// The rules that can be read count, but no save drops the others.
+void TestNotificationRules::aMistakeInOneRuleKeepsTheFile()
+{
+    QFETCH(QByteArray, rules);
+    QFETCH(bool, isSaved);
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    const QByteArray text = "{\"rules\": " + rules + "}";
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly) && file.write(text) == text.size());
+    file.close();
+    NotificationRulesModel model;
+    model.setStateFilePath(path);
+    QVERIFY(model.hasRule(QStringLiteral("a")));
+    const QVariantMap before = model.ruleFor(QStringLiteral("a"));
+    QCOMPARE(model.saveRule(QStringLiteral("a"), true, 4000).has_value(), isSaved);
+    const QVariantMap after = model.ruleFor(QStringLiteral("a"));
+    if (isSaved)
+        QCOMPARE(after.value(QStringLiteral("timeout")).toInt(), 4000);
+    else
+        QCOMPARE(after, before);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QCOMPARE(file.readAll() == text, !isSaved);
+}
+
+void TestNotificationRules::anIconOfAnotherVersionStaysInTheFile()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(R"({"rules": [{"appId": "a", "icon": "comet"}, {"appId": "b", "icon": "clock"}]})");
+    file.close();
+    NotificationRulesModel model;
+    model.setStateFilePath(path);
+    const QString shown = model.ruleFor(QStringLiteral("a")).value(QStringLiteral("icon")).toString();
+    QCOMPARE(shown, NotificationRulesModel::inferIcon(QStringLiteral("a"), QStringLiteral("a")));
+    QVERIFY(model.saveRule(QStringLiteral("a"), true, 4000).has_value());
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const QJsonArray saved = QJsonDocument::fromJson(file.readAll()).object().value(QLatin1String("rules")).toArray();
+    QCOMPARE(saved.at(0).toObject().value(QLatin1String("icon")).toString(), QStringLiteral("comet"));
+    QCOMPARE(saved.at(1).toObject().value(QLatin1String("icon")).toString(), QStringLiteral("clock"));
+    file.close();
+
+    // Another icon that this version does not know shows no change. The next
+    // save keeps the new one.
+    QSignalSpy changes(&model, &NotificationRulesModel::rulesChanged);
+    QSignalSpy resets(&model, &QAbstractItemModel::modelReset);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(R"({"rules": [{"appId": "a", "icon": "nova", "suppress": true, "timeout": 4000},
+                             {"appId": "b", "icon": "clock"}]})");
+    file.close();
+    model.loadIfChanged();
+    QCOMPARE(changes.count(), 0);
+    QCOMPARE(resets.count(), 0);
+    QVERIFY(model.saveRule(QStringLiteral("a"), true, 5000).has_value());
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QVERIFY(file.readAll().contains("nova"));
+}
+
+void TestNotificationRules::aRefusalNamesAFaultyFile()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(R"({"rules": [{"appId": "a", "supress": true}]})");
+    file.close();
+    NotificationRulesModel model;
+    model.setStateFilePath(path);
+    const auto refused = model.saveRule(QStringLiteral("a"), true);
+    QVERIFY(!refused);
+    QCOMPARE(refused.error(), NotificationRulesModel::SaveError::FaultyFile);
+    const auto kept = model.saveRemoval(QStringLiteral("a"));
+    QVERIFY(!kept);
+    QCOMPARE(kept.error(), NotificationRulesModel::SaveError::FaultyFile);
+}
+
+void TestNotificationRules::theNextCallSavesAChangeThatWasNotSaved()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    // A file in the place of the folder makes each save fail.
+    const QString folder = dir.filePath(QStringLiteral("folder"));
+    QFile block(folder);
+    QVERIFY(block.open(QIODevice::WriteOnly));
+    block.close();
+    const QString path = folder + QStringLiteral("/rules.json");
+    NotificationRulesModel model;
+    model.setStateFilePath(path);
+    QVERIFY(model.addRule(QStringLiteral("a"), {}, true));
+    const auto refused = model.saveRule(QStringLiteral("a"), false);
+    QVERIFY(!refused);
+    QCOMPARE(refused.error(), NotificationRulesModel::SaveError::NotSaved);
+    QVERIFY(block.remove());
+    QVERIFY(model.setSuppress(QStringLiteral("a"), true));
+    QVERIFY(QFileInfo::exists(path));
 }
 
 QTEST_MAIN(TestNotificationRules)

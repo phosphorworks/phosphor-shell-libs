@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell-notifications: `NotificationRulesModel` has `saveRule()` and `saveRemoval()`. They write the file
+  first, and change nothing when that fails. `loadIfChanged()` takes the edits of the user from the file.
+  (phosphorworks/workspace#207)
 - phosphor-shell-bar: `OsdDrawerPanel` has the kind `micLevel`, the level of the microphone.
   (phosphorworks/workspace#205)
 - phosphor-shell, phosphor-shell-bar, phosphor-shell-dashboard: a choice of the mode, or of a layout for it, in the map
@@ -550,6 +553,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-notifications: a change of the notification rules keeps what the user edited in the rules file, and does
+  not replace a file that has a mistake. Before, these rules were lost. (phosphorworks/workspace#207)
 - phosphor-shell-bar: the message of a panel follows the text size of the shell. Before, it kept the normal size.
 - phosphor-shell-widgets: a tab group keeps its place in `WorkspaceNavigator` when only `minimized` tells that its
   active tab is minimized. Before, the group was not in the picture.

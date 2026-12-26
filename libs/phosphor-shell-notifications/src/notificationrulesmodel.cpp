@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 
 namespace PhosphorShellNotifications {
 
@@ -82,6 +83,98 @@ QString appNameOf(const QVariantMap& map)
 {
     return firstNonEmpty(
         map, {QLatin1String("appName"), QLatin1String("app"), QLatin1String("appKey"), QLatin1String("appId")});
+}
+
+// The text of a rules file. No value, and a line in the log, when it is no
+// regular file, too large or not readable.
+std::optional<QByteArray> readText(const QString& path)
+{
+    const QFileInfo info(path);
+    if (info.isSymLink() || !info.isFile()) {
+        qCWarning(lcNotificationRules) << "refusing non-regular notification rules file:" << path;
+        return std::nullopt;
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        qCWarning(lcNotificationRules) << "failed to open notification rules file:" << path << file.errorString();
+        return std::nullopt;
+    }
+    QByteArray text = file.read(NotificationRulesModel::kMaxStateBytes + 1);
+    if (text.size() > NotificationRulesModel::kMaxStateBytes) {
+        qCWarning(lcNotificationRules) << "refusing oversized notification rules file:" << path << info.size();
+        return std::nullopt;
+    }
+    // Without this, a file that cannot be read looks empty, and a save replaces it.
+    if (file.error() != QFileDevice::NoError) {
+        qCWarning(lcNotificationRules) << "failed to read notification rules file:" << path << file.errorString();
+        return std::nullopt;
+    }
+    return text;
+}
+
+// The rules in @p text. No value, and a line in the log, when it is no rules file.
+std::optional<QJsonArray> readRules(const QByteArray& text, const QString& path)
+{
+    QJsonParseError parseError;
+    const QJsonDocument doc = QJsonDocument::fromJson(text, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
+        qCWarning(lcNotificationRules) << "invalid notification rules JSON:" << path << parseError.errorString();
+        return std::nullopt;
+    }
+    const QJsonValue rules = doc.object().value(QLatin1String("rules"));
+    if (!rules.isArray()) {
+        qCWarning(lcNotificationRules) << "notification rules JSON missing rules array:" << path;
+        return std::nullopt;
+    }
+    return rules.toArray();
+}
+
+// The members of each object in @p value.
+qsizetype memberCount(const QJsonValue& value)
+{
+    qsizetype count = 0;
+    if (value.isObject()) {
+        const QJsonObject object = value.toObject();
+        count = object.size();
+        for (const QJsonValue& member : object)
+            count += memberCount(member);
+    } else if (value.isArray()) {
+        const QJsonArray array = value.toArray();
+        for (const QJsonValue& item : array)
+            count += memberCount(item);
+    }
+    return count;
+}
+
+// The members in a valid JSON text: each has one colon outside the strings.
+qsizetype memberCount(const QByteArray& text)
+{
+    qsizetype count = 0;
+    bool isInString = false;
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        const char c = text.at(i);
+        if (isInString && c == '\\')
+            ++i;
+        else if (c == '"')
+            isInString = !isInString;
+        else if (c == ':' && !isInString)
+            ++count;
+    }
+    return count;
+}
+
+// False when a save would drop a key beside the rules, change the version, or
+// drop a key that an object has two times. The reader keeps only the last one,
+// for example when "}, {" is missing between two rules.
+bool isRootKept(const QByteArray& text)
+{
+    const QJsonObject root = QJsonDocument::fromJson(text).object();
+    for (auto it = root.begin(); it != root.end(); ++it) {
+        if (it.key() != QLatin1String("rules")
+            && (it.key() != QLatin1String("version") || it.value() != QJsonValue(kSchemaVersion)))
+            return false;
+    }
+    return memberCount(text) == memberCount(QJsonValue(root));
 }
 
 } // namespace
@@ -322,11 +415,21 @@ QString NotificationRulesModel::toneFor(const QVariantMap& toast) const
 bool NotificationRulesModel::addRule(const QString& appId, const QString& appName, bool suppress, int timeout,
                                      const QString& icon)
 {
-    const QString trimmedId = sanitizeName(appId);
-    const QString key = normalizeKey(trimmedId);
+    QPointer<NotificationRulesModel> self(this);
+    loadIfChanged();
+    if (!self)
+        return false;
+    const QString key = normalizeKey(sanitizeName(appId));
     if (key.isEmpty() || m_rules.size() >= kMaxRules || indexOfKey(key) >= 0)
         return false;
+    insertRule(newRule(appId, appName, suppress, timeout, icon), &NotificationRulesModel::persistIfConfigured);
+    return true;
+}
 
+NotificationRulesModel::Rule NotificationRulesModel::newRule(const QString& appId, const QString& appName,
+                                                             bool suppress, int timeout, const QString& icon)
+{
+    const QString trimmedId = sanitizeName(appId);
     const QString trimmedName = sanitizeName(appName);
     const QString displayName = trimmedName.isEmpty() ? trimmedId : trimmedName;
     Rule rule;
@@ -335,6 +438,11 @@ bool NotificationRulesModel::addRule(const QString& appId, const QString& appNam
     rule.icon = sanitizeIcon(icon, trimmedId, displayName);
     rule.suppress = suppress;
     rule.timeout = sanitizeTimeout(timeout);
+    return rule;
+}
+
+void NotificationRulesModel::insertRule(const Rule& rule, Persist persist)
+{
     const QString canonicalId = rule.appId;
 
     QPointer<NotificationRulesModel> guard(this);
@@ -342,99 +450,179 @@ bool NotificationRulesModel::addRule(const QString& appId, const QString& appNam
     m_rules.prepend(rule);
     endInsertRows();
     if (!guard)
-        return true;
+        return;
 
-    persistIfConfigured();
+    if (persist)
+        (this->*persist)();
 
     Q_EMIT countChanged();
     if (!guard)
-        return true;
+        return;
     Q_EMIT rulesChanged();
     if (!guard)
-        return true;
+        return;
     Q_EMIT ruleAdded(canonicalId);
-    return true;
 }
 
 bool NotificationRulesModel::setSuppress(const QString& appId, bool suppress)
 {
-    const int idx = indexOfKey(normalizeKey(appId));
+    QPointer<NotificationRulesModel> self(this);
+    loadIfChanged();
+    if (!self)
+        return false;
+    const int idx = indexOfKey(normalizeKey(sanitizeName(appId)));
     if (idx < 0)
         return false;
-    return updateRule(m_rules.at(idx).appId, suppress, m_rules.at(idx).timeout);
+    replaceRule(idx, suppress, m_rules.at(idx).timeout, &NotificationRulesModel::persistIfConfigured);
+    return true;
 }
 
 bool NotificationRulesModel::setTimeout(const QString& appId, int timeout)
 {
-    const int idx = indexOfKey(normalizeKey(appId));
+    QPointer<NotificationRulesModel> self(this);
+    loadIfChanged();
+    if (!self)
+        return false;
+    const int idx = indexOfKey(normalizeKey(sanitizeName(appId)));
     if (idx < 0)
         return false;
-    return updateRule(m_rules.at(idx).appId, m_rules.at(idx).suppress, timeout);
+    replaceRule(idx, m_rules.at(idx).suppress, sanitizeTimeout(timeout), &NotificationRulesModel::persistIfConfigured);
+    return true;
 }
 
 bool NotificationRulesModel::updateRule(const QString& appId, bool suppress, int timeout)
 {
-    const int idx = indexOfKey(normalizeKey(appId));
+    QPointer<NotificationRulesModel> self(this);
+    loadIfChanged();
+    if (!self)
+        return false;
+    const int idx = indexOfKey(normalizeKey(sanitizeName(appId)));
     if (idx < 0)
         return false;
 
-    const int cleanTimeout = sanitizeTimeout(timeout);
-    Rule& rule = m_rules[idx];
-    if (rule.suppress == suppress && rule.timeout == cleanTimeout)
-        return true;
+    replaceRule(idx, suppress, sanitizeTimeout(timeout), &NotificationRulesModel::persistIfConfigured);
+    return true;
+}
+
+void NotificationRulesModel::replaceRule(int row, bool suppress, int timeout, Persist persist)
+{
+    Rule& rule = m_rules[row];
+    if (rule.suppress == suppress && rule.timeout == timeout) {
+        if (persist && m_isUnsaved)
+            (this->*persist)();
+        return;
+    }
 
     rule.suppress = suppress;
-    rule.timeout = cleanTimeout;
+    rule.timeout = timeout;
     const QString canonicalId = rule.appId;
 
-    persistIfConfigured();
+    if (persist)
+        (this->*persist)();
 
     QPointer<NotificationRulesModel> guard(this);
-    const QModelIndex modelIdx = index(idx, 0);
+    const QModelIndex modelIdx = index(row, 0);
     Q_EMIT dataChanged(modelIdx, modelIdx, {SuppressRole, TimeoutRole});
     if (!guard)
-        return true;
+        return;
     Q_EMIT rulesChanged();
     if (!guard)
-        return true;
-    Q_EMIT ruleChanged(canonicalId, suppress, cleanTimeout);
-    return true;
+        return;
+    Q_EMIT ruleChanged(canonicalId, suppress, timeout);
 }
 
 bool NotificationRulesModel::removeRule(const QString& appId)
 {
-    const int idx = indexOfKey(normalizeKey(appId));
+    QPointer<NotificationRulesModel> self(this);
+    loadIfChanged();
+    if (!self)
+        return false;
+    const int idx = indexOfKey(normalizeKey(sanitizeName(appId)));
     if (idx < 0)
         return false;
 
-    const QString canonicalId = m_rules.at(idx).appId;
+    eraseRule(idx, &NotificationRulesModel::persistIfConfigured);
+    return true;
+}
+
+void NotificationRulesModel::eraseRule(int row, Persist persist)
+{
+    const QString canonicalId = m_rules.at(row).appId;
     QPointer<NotificationRulesModel> guard(this);
-    beginRemoveRows({}, idx, idx);
-    m_rules.removeAt(idx);
+    beginRemoveRows({}, row, row);
+    m_rules.removeAt(row);
     endRemoveRows();
     if (!guard)
-        return true;
+        return;
 
-    persistIfConfigured();
+    if (persist)
+        (this->*persist)();
 
     Q_EMIT countChanged();
     if (!guard)
-        return true;
+        return;
     Q_EMIT rulesChanged();
     if (!guard)
-        return true;
+        return;
     Q_EMIT ruleRemoved(canonicalId);
-    return true;
+}
+
+std::expected<void, NotificationRulesModel::SaveError> NotificationRulesModel::saveRule(const QString& appId,
+                                                                                        bool suppress, int timeout)
+{
+    QPointer<NotificationRulesModel> self(this);
+    loadIfChanged();
+    if (!self)
+        return std::unexpected(SaveError::NotSaved);
+    const Rule rule = newRule(appId, {}, suppress, timeout, {});
+    const QString key = normalizeKey(rule.appId);
+    if (key.isEmpty())
+        return std::unexpected(SaveError::NoRule);
+    const int row = indexOfKey(key);
+    if (row < 0 && m_rules.size() >= kMaxRules)
+        return std::unexpected(SaveError::TooManyRules);
+
+    QList<Rule> next = m_rules;
+    if (row < 0) {
+        next.prepend(rule);
+    } else {
+        next[row].suppress = rule.suppress;
+        next[row].timeout = rule.timeout;
+    }
+    if (const auto written = write(next); !written)
+        return written;
+    if (row < 0)
+        insertRule(rule, nullptr);
+    else
+        replaceRule(row, rule.suppress, rule.timeout, nullptr);
+    return {};
+}
+
+std::expected<void, NotificationRulesModel::SaveError> NotificationRulesModel::saveRemoval(const QString& appId)
+{
+    QPointer<NotificationRulesModel> self(this);
+    loadIfChanged();
+    if (!self)
+        return std::unexpected(SaveError::NotSaved);
+    const int row = indexOfKey(normalizeKey(sanitizeName(appId)));
+    if (row < 0)
+        return std::unexpected(SaveError::NoRule);
+    QList<Rule> next = m_rules;
+    next.removeAt(row);
+    if (const auto written = write(next); !written)
+        return written;
+    eraseRule(row, nullptr);
+    return {};
 }
 
 bool NotificationRulesModel::hasRule(const QString& appId) const
 {
-    return indexOfKey(normalizeKey(appId)) >= 0;
+    return indexOfKey(normalizeKey(sanitizeName(appId))) >= 0;
 }
 
 QVariantMap NotificationRulesModel::ruleFor(const QString& appId) const
 {
-    const int idx = indexOfKey(normalizeKey(appId));
+    const int idx = indexOfKey(normalizeKey(sanitizeName(appId)));
     if (idx < 0)
         return {};
     return toVariantMap(m_rules.at(idx));
@@ -442,10 +630,11 @@ QVariantMap NotificationRulesModel::ruleFor(const QString& appId) const
 
 void NotificationRulesModel::clear()
 {
-    if (m_rules.isEmpty())
+    QPointer<NotificationRulesModel> guard(this);
+    loadIfChanged();
+    if (!guard || m_rules.isEmpty())
         return;
 
-    QPointer<NotificationRulesModel> guard(this);
     beginResetModel();
     m_rules.clear();
     endResetModel();
@@ -543,18 +732,95 @@ QVariantList NotificationRulesModel::recentAppsFromEntries(const QVariantList& e
     return result;
 }
 
+QJsonObject NotificationRulesModel::toJson(const Rule& rule)
+{
+    return {
+        {QLatin1String("appId"), rule.appId},
+        {QLatin1String("appName"), rule.appName},
+        {QLatin1String("icon"), rule.unknownIcon.isEmpty() ? rule.icon : rule.unknownIcon},
+        {QLatin1String("suppress"), rule.suppress},
+        {QLatin1String("timeout"), rule.timeout},
+    };
+}
+
+bool NotificationRulesModel::isKept(const QJsonObject& entry, const Rule& rule)
+{
+    const QJsonObject saved = toJson(rule);
+    for (auto it = entry.begin(); it != entry.end(); ++it) {
+        const QJsonValue value = it.value();
+        // An older version wrote the tone, which the kind of the app gives now.
+        if (it.key() == QLatin1String("tone") || saved.value(it.key()) == value)
+            continue;
+        const bool isText = value.isString() && saved.value(it.key()).isString();
+        const QString text = value.toString().trimmed();
+        if (isText && (text.isEmpty() || text == saved.value(it.key()).toString()))
+            continue;
+        // Each negative time is the time of the app.
+        if (it.key() == QLatin1String("timeout") && value.isDouble() && value.toDouble() < 0)
+            continue;
+        return false;
+    }
+    return true;
+}
+
+NotificationRulesModel::Parsed NotificationRulesModel::parse(const QJsonArray& array)
+{
+    Parsed parsed;
+    QSet<QString> seen;
+    for (const QJsonValue& value : array) {
+        const QJsonObject obj = value.toObject();
+        const QString rawId = obj.value(QLatin1String("appId")).toString().trimmed();
+        const QString appId = sanitizeName(rawId);
+        const QString key = normalizeKey(appId);
+        const bool isRepeated = seen.contains(key);
+        if (key.isEmpty() || (!isRepeated && parsed.rules.size() >= kMaxRules)) {
+            parsed.isComplete = false;
+            continue;
+        }
+
+        const QJsonValue suppress = obj.value(QLatin1String("suppress"));
+        const QJsonValue timeout = obj.value(QLatin1String("timeout"));
+        const QString rawName = sanitizeName(obj.value(QLatin1String("appName")).toString());
+        Rule rule;
+        rule.appId = appId;
+        rule.appName = rawName.isEmpty() ? appId : rawName;
+        const QString icon = obj.value(QLatin1String("icon")).toString().trimmed();
+        rule.icon = sanitizeIcon(icon, rule.appId, rule.appName);
+        if (rule.icon != icon)
+            rule.unknownIcon = icon;
+        rule.suppress = suppress.toBool(false);
+        rule.timeout = timeout.isDouble() ? sanitizeTimeout(timeout.toInt(-1)) : -1;
+        parsed.isComplete = parsed.isComplete && isKept(obj, rule);
+        if (isRepeated) {
+            // Only the first rule of an app has an effect, so a save drops this
+            // one. An ID that was cut can be the one of another app.
+            const auto first = std::ranges::find(parsed.rules, key, [](const Rule& other) {
+                return normalizeKey(other.appId);
+            });
+            QJsonObject names;
+            for (const QLatin1String name : {QLatin1String("appName"), QLatin1String("icon")}) {
+                if (obj.contains(name))
+                    names.insert(name, obj.value(name));
+            }
+            parsed.isComplete = parsed.isComplete && rawId == appId && first->suppress == rule.suppress
+                && first->timeout == rule.timeout && isKept(names, *first);
+            continue;
+        }
+        seen.insert(key);
+        parsed.rules.append(std::move(rule));
+    }
+    return parsed;
+}
+
 bool NotificationRulesModel::load()
 {
     if (m_stateFilePath.isEmpty())
         return false;
 
     const QFileInfo info(m_stateFilePath);
-    if (info.isSymLink()) {
-        qCWarning(lcNotificationRules) << "refusing symlink notification rules file:" << m_stateFilePath;
-        return false;
-    }
-
-    if (!info.exists()) {
+    if (!info.isSymLink() && !info.exists()) {
+        m_fileText.reset();
+        m_isUnsaved = false;
         if (!m_rules.isEmpty()) {
             QPointer<NotificationRulesModel> guard(this);
             beginResetModel();
@@ -569,73 +835,19 @@ bool NotificationRulesModel::load()
         return true;
     }
 
-    if (!info.isFile()) {
-        qCWarning(lcNotificationRules) << "refusing non-regular notification rules file:" << m_stateFilePath;
+    m_fileText = readText(m_stateFilePath);
+    const auto array = m_fileText ? readRules(*m_fileText, m_stateFilePath) : std::nullopt;
+    if (!array)
         return false;
-    }
 
-    if (info.size() > kMaxStateBytes) {
-        qCWarning(lcNotificationRules) << "refusing oversized notification rules file:" << m_stateFilePath
-                                       << info.size();
-        return false;
-    }
-
-    QFile file(m_stateFilePath);
-    if (!file.open(QIODevice::ReadOnly)) {
-        qCWarning(lcNotificationRules) << "failed to open notification rules file:" << m_stateFilePath
-                                       << file.errorString();
-        return false;
-    }
-
-    const QByteArray bytes = file.read(kMaxStateBytes + 1);
-    if (bytes.size() > kMaxStateBytes) {
-        qCWarning(lcNotificationRules) << "refusing oversized notification rules payload:" << m_stateFilePath;
-        return false;
-    }
-
-    QJsonParseError parseError;
-    const QJsonDocument doc = QJsonDocument::fromJson(bytes, &parseError);
-    if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
-        qCWarning(lcNotificationRules) << "invalid notification rules JSON:" << m_stateFilePath
-                                       << parseError.errorString();
-        return false;
-    }
-
-    const QJsonObject root = doc.object();
-    const QJsonValue rulesValue = root.value(QLatin1String("rules"));
-    if (!rulesValue.isArray()) {
-        qCWarning(lcNotificationRules) << "notification rules JSON missing rules array:" << m_stateFilePath;
-        return false;
-    }
-
-    QList<Rule> loaded;
-    QSet<QString> seen;
-    const QJsonArray array = rulesValue.toArray();
-    for (const QJsonValue& value : array) {
-        if (loaded.size() >= kMaxRules)
-            break;
-        if (!value.isObject())
-            continue;
-        const QJsonObject obj = value.toObject();
-        const QString appId = sanitizeName(obj.value(QLatin1String("appId")).toString());
-        const QString key = normalizeKey(appId);
-        if (key.isEmpty() || seen.contains(key))
-            continue;
-        seen.insert(key);
-
-        const QString rawName = sanitizeName(obj.value(QLatin1String("appName")).toString());
-        Rule rule;
-        rule.appId = appId;
-        rule.appName = rawName.isEmpty() ? appId : rawName;
-        rule.icon = sanitizeIcon(obj.value(QLatin1String("icon")).toString(), rule.appId, rule.appName);
-        rule.suppress = obj.value(QLatin1String("suppress")).toBool(false);
-        const QJsonValue timeoutVal = obj.value(QLatin1String("timeout"));
-        rule.timeout = timeoutVal.isDouble() ? sanitizeTimeout(timeoutVal.toInt(-1)) : -1;
-        loaded.append(std::move(rule));
-    }
-
-    if (loaded == m_rules)
+    QList<Rule> loaded = parse(*array).rules;
+    m_isUnsaved = false;
+    // The icon of another version can change with no effect on what shows.
+    if (std::ranges::equal(loaded, m_rules, {}, &NotificationRulesModel::toVariantMap,
+                           &NotificationRulesModel::toVariantMap)) {
+        m_rules = std::move(loaded);
         return true;
+    }
 
     const int previousCount = static_cast<int>(m_rules.size());
     QPointer<NotificationRulesModel> guard(this);
@@ -654,70 +866,97 @@ bool NotificationRulesModel::load()
     return true;
 }
 
-bool NotificationRulesModel::save() const
+void NotificationRulesModel::loadIfChanged()
+{
+    const QFileInfo info(m_stateFilePath);
+    if (m_stateFilePath.isEmpty() || info.isSymLink() || !info.exists())
+        return;
+    if (const auto text = readText(m_stateFilePath); text && text != m_fileText)
+        load();
+}
+
+bool NotificationRulesModel::save()
+{
+    return write(m_rules).has_value();
+}
+
+std::expected<void, NotificationRulesModel::SaveError> NotificationRulesModel::write(const QList<Rule>& rules)
 {
     if (m_stateFilePath.isEmpty())
-        return false;
+        return std::unexpected(SaveError::NotSaved);
 
     const QFileInfo info(m_stateFilePath);
     if (info.isSymLink() || (info.exists() && !info.isFile())) {
         qCWarning(lcNotificationRules) << "refusing non-regular notification rules path:" << m_stateFilePath;
-        return false;
+        return std::unexpected(SaveError::NotSaved);
+    }
+    const auto text = info.exists() ? readText(m_stateFilePath) : QByteArray();
+    const auto onDisk = text && !text->trimmed().isEmpty() ? readRules(*text, m_stateFilePath) : QJsonArray();
+    if (!text) {
+        qCWarning(lcNotificationRules) << "not replacing a rules file that cannot be read:" << m_stateFilePath;
+        return std::unexpected(SaveError::NotSaved);
+    }
+    if (!onDisk || !parse(*onDisk).isComplete || !isRootKept(*text)) {
+        qCWarning(lcNotificationRules) << "not replacing a rules file with a mistake:" << m_stateFilePath;
+        return std::unexpected(SaveError::FaultyFile);
+    }
+    if (!text->trimmed().isEmpty() && text != m_fileText) {
+        qCWarning(lcNotificationRules) << "not replacing a rules file that changed:" << m_stateFilePath;
+        return std::unexpected(SaveError::NotSaved);
     }
 
     QJsonArray array;
-    for (const Rule& rule : m_rules) {
-        QJsonObject obj;
-        obj.insert(QLatin1String("appId"), rule.appId);
-        obj.insert(QLatin1String("appName"), rule.appName);
-        obj.insert(QLatin1String("icon"), rule.icon);
-        obj.insert(QLatin1String("suppress"), rule.suppress);
-        obj.insert(QLatin1String("timeout"), rule.timeout);
-        array.append(obj);
+    for (const Rule& rule : rules) {
+        array.append(toJson(rule));
     }
 
     QJsonObject root;
     root.insert(QLatin1String("version"), kSchemaVersion);
     root.insert(QLatin1String("rules"), array);
 
-    const QByteArray payload = QJsonDocument(root).toJson(QJsonDocument::Indented);
+    QByteArray payload = QJsonDocument(root).toJson(QJsonDocument::Indented);
+    // Many rules with long names fit only without the spaces.
+    if (payload.size() > kMaxStateBytes)
+        payload = QJsonDocument(root).toJson(QJsonDocument::Compact);
     if (payload.size() > kMaxStateBytes) {
         qCWarning(lcNotificationRules) << "refusing oversized notification rules payload:" << payload.size();
-        return false;
+        return std::unexpected(SaveError::NotSaved);
     }
 
     if (!QDir().mkpath(info.absolutePath())) {
         qCWarning(lcNotificationRules) << "failed to create directory for notification rules:" << info.absolutePath();
-        return false;
+        return std::unexpected(SaveError::NotSaved);
     }
 
     QSaveFile out(m_stateFilePath);
     if (!out.open(QIODevice::WriteOnly)) {
         qCWarning(lcNotificationRules) << "failed to open notification rules for writing:" << m_stateFilePath
                                        << out.errorString();
-        return false;
+        return std::unexpected(SaveError::NotSaved);
     }
 
     const qint64 written = out.write(payload);
     if (written != payload.size()) {
         out.cancelWriting();
         qCWarning(lcNotificationRules) << "short write saving notification rules:" << m_stateFilePath;
-        return false;
+        return std::unexpected(SaveError::NotSaved);
     }
 
     if (!out.commit()) {
         qCWarning(lcNotificationRules) << "failed to commit notification rules:" << m_stateFilePath
                                        << out.errorString();
-        return false;
+        return std::unexpected(SaveError::NotSaved);
     }
 
-    return true;
+    m_fileText = payload;
+    m_isUnsaved = false;
+    return {};
 }
 
-void NotificationRulesModel::persistIfConfigured() const
+void NotificationRulesModel::persistIfConfigured()
 {
     if (!m_stateFilePath.isEmpty())
-        save();
+        m_isUnsaved = !save();
 }
 
 } // namespace PhosphorShellNotifications
