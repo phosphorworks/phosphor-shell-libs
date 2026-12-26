@@ -32,6 +32,15 @@ Item {
             onCloseRequested: closeCount++
         }
     }
+    // The bar shows the content of a drawer only when the drawer has started to open.
+    Component {
+        id: closedDrawerComponent
+        FocusScope {
+            width: 400
+            height: 600
+            visible: false
+        }
+    }
     Component {
         id: barHostComponent
         BarHost {
@@ -267,6 +276,28 @@ Item {
             verify(!app.visualFocus, "a click goes back with no ring");
             keyClick(Qt.Key_Return);
             tryVerify(() => findChild(panel, "trayMenuItem-1")?.visualFocus ?? false, busTimeout, "a key opens the menu with the ring");
+        }
+
+        // The app can send its menu before the drawer opens. The keys work in that case too.
+        function test_aMenuThatLoadsBeforeThePanelShowsTakesTheKeys() {
+            const drawer = createTemporaryObject(closedDrawerComponent, root);
+            const panel = panelComponent.createObject(drawer, {
+                initialMenuKey: entry("steam").instanceKey
+            });
+            tryVerify(() => !!findChild(panel, "trayMenuItem-1"), busTimeout);
+            tryCompare(control(panel, "trayMenu"), "pendingFocus", false, busTimeout);
+            drawer.visible = true;
+            panel.forceActiveFocus();
+            rendered(panel);
+            const first = control(panel, "trayMenuItem-1");
+            verify(first.activeFocus, "the first entry has the focus");
+            verify(!first.visualFocus, "no key came yet, so no ring shows");
+            keyClick(Qt.Key_Down);
+            verify(!first.activeFocus);
+            keyClick(Qt.Key_Up);
+            verify(first.visualFocus);
+            keyClick(Qt.Key_Return);
+            tryVerify(() => recorded("menu-event", "steam").some(event => event.menu === 1 && event.event === "clicked"), busTimeout);
         }
 
         // The press in the bar gives the panel its reason.

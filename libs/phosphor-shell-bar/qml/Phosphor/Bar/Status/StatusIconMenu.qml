@@ -25,14 +25,16 @@ Column {
         if (items.length)
             items[0].forceActiveFocus(reason);
     }
+    // It reads `offered` and not `visible`, because no control is visible before the bar has opened the panel.
     function focusItems(): var {
-        const items = [volume, toggle, saver];
+        const items = [volume, toggle, saver].filter(item => item.offered);
         for (let i = 0; i < outputs.count; ++i)
             items.push(outputs.itemAt(i));
         for (let i = 0; i < profiles.count; ++i)
             items.push(profiles.itemAt(i));
-        items.push(details);
-        return items.filter(item => item && item.visible && item.enabled);
+        if (details.offered)
+            items.push(details);
+        return items.filter(item => item && item.enabled);
     }
     Keys.onPressed: event => {
         if (![Qt.Key_Up, Qt.Key_Down, Qt.Key_Home, Qt.Key_End].includes(event.key))
@@ -54,11 +56,12 @@ Column {
     Design.BigSlider {
         id: volume
 
+        readonly property bool offered: root.iconId === "audio"
         readonly property bool muted: root.controller !== null && root.controller.muted
 
         objectName: "statusVolume"
         width: parent.width
-        visible: root.iconId === "audio"
+        visible: offered
         enabled: root.controller && root.controller.audioAvailable
         opacity: enabled ? 1 : Design.Theme.disabled
         from: 0
@@ -108,8 +111,10 @@ Column {
         PanelRow {
             id: toggle
 
+            readonly property bool offered: root.iconId !== "battery" && root.iconId !== "power" && root.iconId !== ""
+
             objectName: "statusToggle-" + root.iconId
-            visible: root.iconId !== "battery" && root.iconId !== "power" && root.iconId !== ""
+            visible: offered
             icon: root.iconId === "audio" ? "volumeMute" : root.iconId === "microphone" ? "micOff" : StatusGlyphs.glyph(root.entry)
             text: root.iconId === "audio" ? i18n("Mute sound") : root.iconId === "microphone" ? i18n("Mute microphone") : root.entry.title || ""
             checkable: true
@@ -120,8 +125,10 @@ Column {
         PanelRow {
             id: saver
 
+            readonly property bool offered: root.iconId === "battery"
+
             objectName: "statusUsePowerSaver"
-            visible: root.iconId === "battery"
+            visible: offered
             icon: "leaf"
             text: i18n("Use Power saver")
             selected: root.controller !== null && root.controller.powerProfile === "power-saver"
@@ -187,8 +194,10 @@ Column {
     PanelRow {
         id: details
 
+        readonly property bool offered: !!root.entry.detailId
+
         objectName: "statusDetails"
-        visible: !!root.entry.detailId
+        visible: offered
         icon: "chevronRight"
         text: root.detailLabel
         onClicked: root.detailRequested(root.entry.detailId)

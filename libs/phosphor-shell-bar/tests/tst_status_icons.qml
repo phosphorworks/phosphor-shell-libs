@@ -139,6 +139,15 @@ Item {
             onDetailRequested: panelId => requestedDetail = panelId
         }
     }
+    // The bar shows the content of a drawer only when the drawer has started to open.
+    Component {
+        id: closedDrawerComponent
+        FocusScope {
+            width: 400
+            height: 600
+            visible: false
+        }
+    }
     SignalSpy {
         id: bellSpy
         signalName: "bellChanged"
@@ -196,6 +205,44 @@ Item {
             verify(item);
             verify(waitForRendering(item));
             return item;
+        }
+        // The page is ready before the drawer opens. The keys work in that case too.
+        function test_aPageThatLoadsBeforeThePanelShowsTakesTheKeys_data() {
+            return [
+                {
+                    tag: "audio",
+                    first: "statusVolume",
+                    next: "statusToggle-audio"
+                },
+                {
+                    tag: "battery",
+                    first: "statusUsePowerSaver",
+                    next: "statusDetails"
+                },
+                {
+                    tag: "power",
+                    first: "statusProfile-power-saver",
+                    next: "statusProfile-balanced"
+                },
+                {
+                    tag: "wifi",
+                    first: "statusToggle-wifi",
+                    next: "statusDetails"
+                }
+            ];
+        }
+        function test_aPageThatLoadsBeforeThePanelShowsTakesTheKeys(data) {
+            const drawer = createTemporaryObject(closedDrawerComponent, root);
+            const item = panelComponent.createObject(drawer, {
+                page: data.tag
+            });
+            wait(0); // the page asks for the focus after it loads
+            drawer.visible = true;
+            item.forceActiveFocus();
+            verify(waitForRendering(item));
+            verify(control(item, data.first).activeFocus);
+            keyClick(Qt.Key_Down);
+            verify(control(item, data.next).activeFocus);
         }
         // Do not disturb with the setting "When on". As in the app, it is first and is not in the limit.
         function quietState(active) {
