@@ -1784,6 +1784,160 @@ private Q_SLOTS:
         QCOMPARE(saved.error().message, store.error());
         QCOMPARE(library.presets(), before);
     }
+
+    // The user edits the file while the library runs. A save goes onto the edit and does not lose it.
+    void anEditOfTheFileOfLooksStays()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        const QString directory = dir.filePath(QStringLiteral("library"));
+        const QString file = directory + QStringLiteral("/presets.json");
+        AppearanceLibrary library(&store, directory);
+        QVERIFY(library.storePreset(QStringLiteral("Evening"), true, true, false));
+        const auto bytesOf = [&file] {
+            QFile looks(file);
+            return looks.open(QIODevice::ReadOnly) ? looks.readAll() : QByteArray();
+        };
+        const auto namesOf = [](const AppearanceLibrary& from) {
+            QStringList names;
+            for (const auto& value : from.presets()) {
+                if (!value.toMap().value(QStringLiteral("builtIn")).toBool())
+                    names.append(value.toMap().value(QStringLiteral("name")).toString());
+            }
+            return names;
+        };
+        const QByteArray good = bytesOf();
+        const QByteArray renamed = QByteArray(good).replace("Evening", "Night");
+        QVERIFY(renamed != good);
+
+        // A valid edit.
+        writeFile(file, renamed);
+        QSignalSpy changed(&library, &AppearanceLibrary::presetsChanged);
+        QVERIFY(library.refreshPresets());
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(namesOf(library), QStringList{QStringLiteral("Night")});
+        QVERIFY(library.refreshPresets());
+        QCOMPARE(changed.count(), 1);
+
+        // A look with a mistake is left out. Its correction counts at the next save.
+        writeFile(file, QByteArray(good).replace("Evening", ""));
+        QVERIFY(library.refreshPresets());
+        QCOMPARE(namesOf(library), QStringList{});
+        QVERIFY(!library.notice().isEmpty());
+        writeFile(file, renamed);
+        QVERIFY(library.storePreset(QStringLiteral("Morning"), true, true, false));
+        QCOMPARE(namesOf(library), (QStringList{QStringLiteral("Night"), QStringLiteral("Morning")}));
+        QVERIFY2(library.notice().isEmpty(), qPrintable(library.notice()));
+        AppearanceLibrary later(&store, directory);
+        QCOMPARE(namesOf(later), namesOf(library));
+
+        // A file that breaks is not written over, and the looks stay.
+        writeFile(file, "{");
+        const auto saved = library.storePreset(QStringLiteral("Noon"), true, true, false);
+        QVERIFY(!saved);
+        QCOMPARE(saved.error().problem, PresetProblem::NotSaved);
+        QCOMPARE(bytesOf(), QByteArray("{"));
+        QCOMPARE(namesOf(library).size(), 2);
+
+        // Without the file, the next save writes the looks again.
+        QVERIFY(QFile::remove(file));
+        QVERIFY(library.storePreset(QStringLiteral("Noon"), true, true, false));
+        AppearanceLibrary last(&store, directory);
+        QCOMPARE(namesOf(last).size(), 3);
+    }
+
+    // An export has the look as it is in the file, and a look that the library has goes out while the file is broken.
+    void anExportHasTheEditOfTheFile()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        const QString directory = dir.filePath(QStringLiteral("library"));
+        const QString file = directory + QStringLiteral("/presets.json");
+        const QString target = dir.filePath(QStringLiteral("look.json"));
+        AppearanceLibrary library(&store, directory);
+        const auto id = library.storePreset(QStringLiteral("Evening"), true, true, false);
+        QVERIFY(id);
+        const auto read = [](const QString& path) {
+            QFile from(path);
+            return from.open(QIODevice::ReadOnly) ? from.readAll() : QByteArray();
+        };
+        writeFile(file, read(file).replace("Evening", "Night"));
+        const QUrl dialogTarget = QUrl::fromLocalFile(dir.filePath(QStringLiteral("dialog.json")));
+        QVERIFY(library.exportPreset(*id, dialogTarget));
+        QVERIFY(read(dialogTarget.toLocalFile()).contains("Night"));
+        writeFile(file, read(file).replace("Night", "Dusk"));
+        QVERIFY(library.writePresetFile(*id, target, false));
+        QVERIFY(read(target).contains("Dusk"));
+        writeFile(file, "{");
+        QVERIFY(library.writePresetFile(*id, target, true));
+        QVERIFY(read(target).contains("Dusk"));
+        QVERIFY(library.exportPreset(*id, dialogTarget));
+        writeFile(file, R"({"version": 1, "presets": []})");
+        const auto gone = library.writePresetFile(*id, target, true);
+        QVERIFY(!gone);
+        QCOMPARE(gone.error().problem, PresetProblem::NotFound);
+        QVERIFY(!library.exportPreset(*id, dialogTarget));
+    }
+
+    // An edit of the file does not clear an error about something else.
+    void anEditOfTheFileKeepsAnotherError()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        const QString directory = dir.filePath(QStringLiteral("library"));
+        AppearanceLibrary library(&store, directory);
+        QVERIFY(library.storePreset(QStringLiteral("Evening"), true, true, false));
+        QVERIFY(!library.previewPreset(QStringLiteral("no-look"), true, true));
+        const QString error = library.error();
+        QVERIFY(!error.isEmpty());
+        writeFile(directory + QStringLiteral("/presets.json"), R"({"version": 1, "presets": []})");
+        const auto withoutEvening = library.presets().size() - 1;
+        QVERIFY(library.refreshPresets());
+        QCOMPARE(library.presets().size(), withoutEvening);
+        QCOMPARE(library.error(), error);
+
+        // Also when the file was broken in between.
+        writeFile(directory + QStringLiteral("/presets.json"), "{");
+        QVERIFY(!library.refreshPresets());
+        QVERIFY(library.error() != error);
+        QVERIFY(!library.previewPreset(QStringLiteral("no-look"), true, true));
+        writeFile(directory + QStringLiteral("/presets.json"), R"({"version": 1, "presets": []})");
+        QVERIFY(library.refreshPresets());
+        QCOMPARE(library.error(), error);
+
+        // The error about the file goes away with its correction.
+        writeFile(directory + QStringLiteral("/presets.json"), "{");
+        QVERIFY(!library.refreshPresets());
+        writeFile(directory + QStringLiteral("/presets.json"), R"({"version": 1, "presets": []})");
+        QVERIFY(library.refreshPresets());
+        QCOMPARE(library.error(), QString());
+    }
+
+    // The copy that the notice promises comes also when the user breaks and then removes the file.
+    void theCopyOfBadLooksOutlivesTheFile()
+    {
+        QTemporaryDir dir;
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        const QString directory = dir.filePath(QStringLiteral("library"));
+        const QString file = directory + QStringLiteral("/presets.json");
+        const QByteArray bad = R"({"version": 1, "presets": [{"id": "wrong", "name": "Lost"}]})";
+        QVERIFY(QDir().mkpath(directory));
+        writeFile(file, bad);
+        AppearanceLibrary library(&store, directory);
+        const QString notice = library.notice();
+        QVERIFY(!notice.isEmpty());
+        writeFile(file, "{");
+        QVERIFY(!library.storePreset(QStringLiteral("Evening"), true, true, false));
+        QCOMPARE(library.notice(), notice);
+        QVERIFY(QDir(directory).removeRecursively());
+        QVERIFY(library.storePreset(QStringLiteral("Evening"), true, true, false));
+        const QDir folder(directory);
+        const auto copies = folder.entryList({QStringLiteral("presets.json.*.bak")});
+        QCOMPARE(copies.size(), 1);
+        QFile copy(folder.filePath(copies.constFirst()));
+        QVERIFY(copy.open(QIODevice::ReadOnly));
+        QCOMPARE(copy.readAll(), bad);
+    }
 };
 QTEST_MAIN(TestAppearanceLibrary)
 #include "test_appearancelibrary.moc"

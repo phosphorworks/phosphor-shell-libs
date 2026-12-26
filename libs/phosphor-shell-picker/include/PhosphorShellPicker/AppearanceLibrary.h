@@ -10,6 +10,7 @@
 #include <expected>
 #include <functional>
 #include <memory>
+#include <optional>
 class QQmlEngine;
 class QJSEngine;
 namespace PhosphorTheme {
@@ -134,9 +135,10 @@ public:
     /// Writes the look into a file. Only with `replace`, it writes over a file that exists.
     std::expected<void, PresetError> writePresetFile(const QString& id, const QString& path, bool replace);
     std::expected<void, PresetError> deletePreset(const QString& id);
-    /// Reads the file of the saved looks again when it could not be read before. The functions above do this too. Call
-    /// it before `presets()` to list the looks of a file that the user corrected. An error tells that the file still
-    /// cannot be read.
+    /// Reads the file of the saved looks again when it is not the one that the library read or wrote last. The
+    /// functions that save, remove or write a look do this too. Call it before `presets()` to list the looks of a file
+    /// that the user edited. An error tells that the file cannot be read. The library then keeps the looks that it has
+    /// and does not write over the file.
     std::expected<void, PresetError> refreshPresets();
     // The colors, the size, the colorfulness and the mean luminance of an
     // image (WallpaperScheme::measure), or an empty map.
@@ -198,6 +200,10 @@ private:
     bool readPresets();
     QString unreadablePresetsMessage() const;
     QString presetsPath() const;
+    // refreshPresets() before a look goes out. An error only when the look is not in memory.
+    std::expected<void, PresetError> refreshFor(const QString& id);
+    // The file as it is now, up to one byte more than a file of looks can have.
+    std::optional<QByteArray> presetsBytes() const;
     // Starts the work that the wallpaper settings need, if any: see the
     // class comment.
     void refreshWallpaperScheme();
@@ -206,6 +212,8 @@ private:
     QVariantList m_wallpapers;
     QVariantList m_saved;
     bool m_presetsUnreadable = false;
+    // The presets.json of the last read or write, and nothing when there was no file that opens.
+    std::optional<QByteArray> m_presetsBytes;
     QStringList m_removedLooks;
     QStringList m_cleanedLooks;
     // The copy that the first write after such a load made.

@@ -566,6 +566,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-picker: a save of a look does not lose an edit of `presets.json` that the user made while the program
+  runs. When the edit has a mistake, the save fails and the file stays. An export has the edited look.
+  (phosphorworks/workspace#251)
 - phosphor-shell-notifications: after a failed save of the notification rules, the next call tries the save again, also
   when it changes nothing. Before, a removed rule could come back at the next start. (phosphorworks/workspace#207)
 - phosphor-shell-notifications: a change of the notification rules keeps what the user edited in the rules file, and does

@@ -223,6 +223,8 @@ bool isIncluded(const QString& id)
         return id == QLatin1StringView(spec.id);
     });
 }
+constexpr qsizetype MaximumPresetsSize = 1024 * 1024;
+
 bool saveJson(const QString& path, const QJsonObject& object, qsizetype maximum = 65536)
 {
     QSaveFile file(path);
@@ -305,14 +307,17 @@ QString AppearanceLibrary::unreadablePresetsMessage() const
 {
     return tr("Your saved looks cannot be read, so they are not overwritten. Fix or remove %1.").arg(presetsPath());
 }
+std::optional<QByteArray> AppearanceLibrary::presetsBytes() const
+{
+    QFile file(presetsPath());
+    if (m_directory.isEmpty() || QFileInfo(file).isDir() || !file.open(QIODevice::ReadOnly))
+        return std::nullopt;
+    return file.read(MaximumPresetsSize + 1);
+}
 bool AppearanceLibrary::readPresets()
 {
+    m_presetsBytes.reset();
     m_presetsUnreadable = false;
-    m_presetsOriginal.clear();
-    m_removedLooks.clear();
-    m_cleanedLooks.clear();
-    m_presetsCopy.clear();
-    m_presetsCopyError.clear();
     if (m_directory.isEmpty())
         return true;
     // A directory is not a file of looks, and a write cannot replace it.
@@ -325,14 +330,22 @@ bool AppearanceLibrary::readPresets()
         m_presetsUnreadable = true;
         return fail(unreadablePresetsMessage());
     };
-    if (!file.open(QIODevice::ReadOnly) || file.size() > 1024 * 1024)
+    m_presetsBytes = presetsBytes();
+    if (!m_presetsBytes || m_presetsBytes->size() > MaximumPresetsSize)
         return unreadable();
-    const QByteArray bytes = file.readAll();
+    const QByteArray bytes = *m_presetsBytes;
     const auto root = QJsonDocument::fromJson(bytes).object();
     const auto entries = root.value(QStringLiteral("presets")).toArray();
     if (root.value(QStringLiteral("version")).toInt() != 1 || !root.value(QStringLiteral("presets")).isArray()
         || entries.size() > 64)
         return unreadable();
+    // Until here, the notice and the original of the file before stay: when the
+    // user breaks or removes that file, the next write still keeps the copy.
+    m_presetsOriginal.clear();
+    m_removedLooks.clear();
+    m_cleanedLooks.clear();
+    m_presetsCopy.clear();
+    m_presetsCopyError.clear();
     // One bad look, or one bad value in a look, costs only that look or that
     // value. The first write keeps the original file as a copy.
     QSet<QString> ids, names;
@@ -375,26 +388,25 @@ QString AppearanceLibrary::notice() const
     if (parts.isEmpty())
         return {};
     if (!m_presetsCopyError.isEmpty() && !m_presetsOriginal.isEmpty())
-        parts.append(tr("A copy of the original file could not be kept (%1). The file still has those looks and "
-                        "values, and the next change tries the copy again.")
+        parts.append(tr("A copy of the original file could not be kept (%1). The next change tries the copy again.")
                          .arg(m_presetsCopyError));
     else if (!m_presetsCopyError.isEmpty())
         parts.append(tr("A copy of the original file could not be kept (%1), so those looks and values are lost.")
                          .arg(m_presetsCopyError));
     else if (m_presetsCopy.isEmpty())
-        parts.append(tr("The next change keeps a copy of the file."));
+        parts.append(tr("The next change keeps a copy of the original file."));
     else
         parts.append(tr("A copy of the original file is %1.").arg(m_presetsCopy));
     return parts.join(u' ');
 }
 std::expected<void, PresetError> AppearanceLibrary::refreshPresets()
 {
-    // The user fixed or removed a file that could not be read: its looks
-    // load first, so that a change goes onto them.
-    if (m_presetsUnreadable) {
+    // The user edited the file, or fixed or removed one that could not be
+    // read: its looks load first, so that a change goes onto them.
+    if (m_presetsUnreadable || presetsBytes() != m_presetsBytes) {
         const auto before = m_saved;
-        // The error of the file from before is over.
-        if (loadPresets())
+        // The error of the file from before is over. Another error stays.
+        if (loadPresets() && m_error == unreadablePresetsMessage())
             fail(QString());
         if (m_saved != before)
             Q_EMIT presetsChanged();
@@ -403,12 +415,24 @@ std::expected<void, PresetError> AppearanceLibrary::refreshPresets()
         return refused(PresetProblem::NotSaved, unreadablePresetsMessage());
     return {};
 }
+std::expected<void, PresetError> AppearanceLibrary::refreshFor(const QString& id)
+{
+    // The user can have edited the look in the file. A look that the library
+    // has can go out while the file is broken.
+    if (isIncluded(id))
+        return {};
+    if (const auto readable = refreshPresets(); !readable && recipe(id).isEmpty())
+        return readable;
+    return {};
+}
 std::expected<void, PresetError> AppearanceLibrary::writePresets(const QVariantList& presets)
 {
     if (presets.size() > 64)
         return refused(PresetProblem::NotSaved, tr("You can save up to 64 looks. Remove one before adding another."));
     const QString before = notice();
     if (!m_presetsOriginal.isEmpty() && !m_directory.isEmpty()) {
+        // The user can have removed the folder too.
+        QDir().mkpath(m_directory);
         // A copy that fails does not stop the save. The original bytes stay
         // until a save replaces the file, so a save that also fails tries the
         // copy again the next time.
@@ -421,17 +445,17 @@ std::expected<void, PresetError> AppearanceLibrary::writePresets(const QVariantL
             m_presetsCopyError.clear();
         }
     }
+    const QJsonObject document{{QStringLiteral("version"), 1},
+                               {QStringLiteral("presets"), QJsonArray::fromVariantList(presets)}};
     if (m_directory.isEmpty() || !QDir().mkpath(m_directory)
-        || !saveJson(
-            presetsPath(),
-            {{QStringLiteral("version"), 1}, {QStringLiteral("presets"), QJsonArray::fromVariantList(presets)}},
-            1024 * 1024)) {
+        || !saveJson(presetsPath(), document, MaximumPresetsSize)) {
         if (notice() != before)
             Q_EMIT noticeChanged();
         return refused(PresetProblem::NotSaved,
                        tr("Could not save your looks. Check the folder permissions and available space."));
     }
     m_presetsOriginal.clear();
+    m_presetsBytes = QJsonDocument(document).toJson();
     m_saved = presets;
     fail(QString());
     Q_EMIT presetsChanged();
@@ -606,11 +630,8 @@ std::expected<void, PresetError> AppearanceLibrary::exportRecipe(const QString& 
 std::expected<void, PresetError> AppearanceLibrary::writePresetFile(const QString& id, const QString& path,
                                                                     bool replace)
 {
-    // The look can be in a file of looks that the user fixed, or that cannot be read.
-    if (recipe(id).isEmpty()) {
-        if (const auto readable = refreshPresets(); !readable)
-            return readable;
-    }
+    if (const auto readable = refreshFor(id); !readable)
+        return readable;
     // "imported" is the look of the import dialog, which is not saved.
     if (id == QLatin1String("imported") || recipe(id).isEmpty())
         return refused(PresetProblem::NotFound, tr("This look is no longer available."));
@@ -625,6 +646,8 @@ bool AppearanceLibrary::exportPreset(const QString& id, const QUrl& url)
 {
     if (!url.isLocalFile())
         return fail(tr("Choose a saved look and a local destination."));
+    if (const auto readable = refreshFor(id); !readable)
+        return report(readable);
     return report(exportRecipe(id, url.toLocalFile()));
 }
 }
