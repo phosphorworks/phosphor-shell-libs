@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
+import QtQuick.Controls
 import QtTest
 import Phosphor.Design as Design
 import Phosphor.Notifications
@@ -411,24 +412,26 @@ TestCase {
             "timestamp": timestamp
         });
         compare(findChild(card, "notificationTime").text, data.text);
-        // The date and the time stay in the tooltip and for a screen reader.
+        // A screen reader gets the date and the time.
         const full = timestamp.toLocaleString(Qt.locale(), Locale.ShortFormat);
-        compare(findChild(card, "notificationTimeTip").text, full);
         verify(card.Accessible.description.includes(full));
     }
-    function test_theTooltipOfTheTimeOpens() {
+    // A tooltip would cover what is above the card, and a press shows all of the text.
+    function test_noTooltipOpensOverTheCard() {
         const card = listed({
             "timestamp": new Date(Date.now() - 3600000)
         });
         verify(waitForRendering(card));
-        const title = findChild(card, "notificationTitle");
-        const tip = findChild(card, "notificationTimeTip");
-        verify(!tip.visible);
-        mouseMove(title, 5, 5);
-        tryVerify(() => tip.visible);
-        compare(tip.contentItem.font.weight, Design.Metrics.weightBody);
-        mouseMove(testCase, testCase.width - 1, testCase.height - 1);
-        tryVerify(() => !tip.visible);
+        const popups = () => Array.from(testCase.Overlay.overlay.children).filter(item => item.visible).length;
+        for (const name of ["notificationTitle", "notificationMessage", "notificationIcon"]) {
+            mouseMove(findChild(card, name), 5, 5);
+            tryCompare(findChild(card, "notificationHover"), "shown", true);
+            wait(1000);
+            compare(popups(), 0, name);
+            mouseMove(testCase, testCase.width - 1, testCase.height - 1);
+        }
+        verify(findChild(card, "notificationMessage").truncated);
+        compare(findChild(card, "notificationOpener").text, "Read full message");
     }
     // The clock of a hidden card stops, so the card reads it when it shows again.
     function test_theTimeIsRightWhenTheCardShowsAgain() {

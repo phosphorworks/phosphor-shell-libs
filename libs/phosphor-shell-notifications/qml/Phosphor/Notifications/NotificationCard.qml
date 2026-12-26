@@ -55,7 +55,7 @@ FocusScope {
             return qsTr("%1h", "hours, as short as possible").arg(Math.floor(minutes / 60));
         return qsTr("%1d", "days, as short as possible").arg(Math.floor(minutes / (24 * 60)));
     }
-    // The date and the time, for the tooltip and a screen reader.
+    // The date and the time, for a screen reader.
     readonly property string fullTime: !notification.timestamp ? "" : new Date(notification.timestamp).toLocaleString(Qt.locale(), Locale.ShortFormat)
     Timer {
         interval: 60000
@@ -194,17 +194,6 @@ FocusScope {
                 // 12 px after the icon, and 10 px before the picture and the time.
                 Layout.leftMargin: Design.Metrics.space2
                 spacing: 0
-                // The buttons take the place of the time under the pointer, so
-                // the text has the tooltip.
-                PlainToolTip {
-                    objectName: "notificationTimeTip"
-                    shown: textHover.hovered
-                    text: root.fullTime
-                }
-                HoverHandler {
-                    id: textHover
-                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad | PointerDevice.Stylus
-                }
                 NotificationLabel {
                     id: title
                     objectName: "notificationTitle"
