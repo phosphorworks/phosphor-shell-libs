@@ -89,10 +89,10 @@ ReadStatus readRegularFileNoFollow(const QString& path, qint64 maxBytes, QByteAr
             return ReadStatus::Missing;
         }
         if (err == ELOOP) {
-            outError = QStringLiteral("refusing symlink file: %1").arg(path);
+            outError = TemplateFanout::tr("the file must not be a symbolic link");
             return ReadStatus::Error;
         }
-        outError = QStringLiteral("cannot open %1: %2").arg(path, errnoString(err));
+        outError = TemplateFanout::tr("the file cannot be read: %1").arg(errnoString(err));
         return ReadStatus::Error;
     }
 
@@ -100,37 +100,37 @@ ReadStatus readRegularFileNoFollow(const QString& path, qint64 maxBytes, QByteAr
     if (::fstat(fd, &st) != 0) {
         const int err = errno;
         ::close(fd);
-        outError = QStringLiteral("cannot stat %1: %2").arg(path, errnoString(err));
+        outError = TemplateFanout::tr("the file cannot be read: %1").arg(errnoString(err));
         return ReadStatus::Error;
     }
 
     if (!S_ISREG(st.st_mode)) {
         ::close(fd);
-        outError = QStringLiteral("not a regular file: %1").arg(path);
+        outError = TemplateFanout::tr("the file must be a regular file");
         return ReadStatus::Error;
     }
 
     if (st.st_size > maxBytes) {
         ::close(fd);
-        outError = QStringLiteral("file exceeds %1 byte limit: %2").arg(maxBytes).arg(path);
+        outError = TemplateFanout::tr("the file has more than %1 KiB").arg(maxBytes / 1024);
         return ReadStatus::Error;
     }
 
     QFile file;
     if (!file.open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle)) {
         ::close(fd);
-        outError = QStringLiteral("cannot wrap file descriptor for %1").arg(path);
+        outError = TemplateFanout::tr("the file cannot be read: %1").arg(file.errorString());
         return ReadStatus::Error;
     }
 
     outBytes = file.read(maxBytes + 1);
     if (file.error() != QFileDevice::NoError) {
-        outError = QStringLiteral("read error on %1: %2").arg(path, file.errorString());
+        outError = TemplateFanout::tr("the file cannot be read: %1").arg(file.errorString());
         return ReadStatus::Error;
     }
     if (outBytes.size() > maxBytes) {
         outBytes.clear();
-        outError = QStringLiteral("file exceeds %1 byte limit: %2").arg(maxBytes).arg(path);
+        outError = TemplateFanout::tr("the file has more than %1 KiB").arg(maxBytes / 1024);
         return ReadStatus::Error;
     }
     return ReadStatus::Ok;
@@ -158,17 +158,17 @@ bool isNonRegularExistingTarget(const QString& path) noexcept
 bool hasUnsafeOutputSymlink(const QString& cleanOutPath, QString& outError)
 {
     if (isSymlinkPath(cleanOutPath)) {
-        outError = QStringLiteral("refusing symlink output path: %1").arg(cleanOutPath);
+        outError = TemplateFanout::tr("the output %1 must not be a symbolic link").arg(cleanOutPath);
         return true;
     }
     if (isNonRegularExistingTarget(cleanOutPath)) {
-        outError = QStringLiteral("output path exists and is not a regular file: %1").arg(cleanOutPath);
+        outError = TemplateFanout::tr("the output %1 is no regular file").arg(cleanOutPath);
         return true;
     }
 
     const QString parentDir = QFileInfo(cleanOutPath).path();
     if (isSymlinkPath(parentDir)) {
-        outError = QStringLiteral("refusing symlink parent directory for output: %1").arg(cleanOutPath);
+        outError = TemplateFanout::tr("the folder of the output %1 must not be a symbolic link").arg(cleanOutPath);
         return true;
     }
 
@@ -201,8 +201,8 @@ bool hasUnsafeOutputSymlink(const QString& cleanOutPath, QString& outError)
         QString cur = parentDir;
         while (cur.size() > stopAt.size() && cur.startsWith(stopAt + u'/')) {
             if (isSymlinkPath(cur)) {
-                outError =
-                    QStringLiteral("refusing symlink directory component %1 for output %2").arg(cur, cleanOutPath);
+                outError = TemplateFanout::tr("the folder %1 of the output %2 must not be a symbolic link")
+                               .arg(cur, cleanOutPath);
                 return true;
             }
             const QString next = QFileInfo(cur).path();
@@ -223,7 +223,7 @@ bool writeRenderedAtomic(const QString& cleanOutPath, const QByteArray& payload,
 
     const QString parentDir = QFileInfo(cleanOutPath).path();
     if (!QDir().mkpath(parentDir)) {
-        outError = QStringLiteral("cannot create output directory %1").arg(parentDir);
+        outError = TemplateFanout::tr("the folder %1 cannot be made").arg(parentDir);
         return false;
     }
 
@@ -236,13 +236,13 @@ bool writeRenderedAtomic(const QString& cleanOutPath, const QByteArray& payload,
     // strictly preserved.
     out.setDirectWriteFallback(false);
     if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        outError = QStringLiteral("cannot open %1 for writing: %2").arg(cleanOutPath, out.errorString());
+        outError = TemplateFanout::tr("%1 cannot be written: %2").arg(cleanOutPath, out.errorString());
         return false;
     }
     const qint64 written = out.write(payload);
     if (written != payload.size()) {
         out.cancelWriting();
-        outError = QStringLiteral("short write on %1: %2").arg(cleanOutPath, out.errorString());
+        outError = TemplateFanout::tr("%1 cannot be written: %2").arg(cleanOutPath, out.errorString());
         return false;
     }
     if (hasUnsafeOutputSymlink(cleanOutPath, outError)) {
@@ -250,7 +250,7 @@ bool writeRenderedAtomic(const QString& cleanOutPath, const QByteArray& payload,
         return false;
     }
     if (!out.commit()) {
-        outError = QStringLiteral("atomic commit failed on %1: %2").arg(cleanOutPath, out.errorString());
+        outError = TemplateFanout::tr("%1 cannot be written: %2").arg(cleanOutPath, out.errorString());
         return false;
     }
     return true;
@@ -267,78 +267,76 @@ QString TemplateFanout::defaultManifestPath()
     return QDir(configRoot).filePath(QStringLiteral("phosphor-works/templates.json"));
 }
 
+QString TemplateFanout::manifestMistake(const QJsonObject& manifest)
+{
+    const QJsonValue templates = manifest.value(QLatin1String("templates"));
+    if (!templates.isArray()) {
+        return tr("templates must be a list");
+    }
+    return templates.toArray().size() > MaxEntries ? tr("templates must have at most %1 entries").arg(MaxEntries)
+                                                   : QString();
+}
+
 FanoutResult TemplateFanout::run(const QVariantMap& tokens, const QString& manifestPath)
 {
-    FanoutResult result;
     if (manifestPath.isEmpty()) {
-        return result;
+        return {};
     }
+
+    const auto refuse = [&manifestPath](const QString& reason) {
+        qCWarning(lcPhosphorTheme).noquote() << "phosphor-theme: template manifest" << manifestPath << ":" << reason;
+        return FanoutResult{.failed = 1, .errors = {reason}};
+    };
 
     QByteArray manifestBytes;
     QString readErr;
     const ReadStatus status = readRegularFileNoFollow(manifestPath, MaxManifestBytes, manifestBytes, readErr);
     if (status == ReadStatus::Missing) {
-        return result;
+        return {};
     }
     if (status == ReadStatus::Error) {
-        qCWarning(lcPhosphorTheme).noquote() << "phosphor-theme: template fan-out manifest error:" << readErr;
-        ++result.failed;
-        result.errors.append(readErr);
-        return result;
+        return refuse(readErr);
     }
 
     QJsonParseError parseError{};
     const QJsonDocument doc = QJsonDocument::fromJson(manifestBytes, &parseError);
-    if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
-        const QString msg =
-            QStringLiteral("malformed template manifest %1: %2").arg(manifestPath, parseError.errorString());
-        qCWarning(lcPhosphorTheme).noquote() << "phosphor-theme:" << msg;
+    if (parseError.error != QJsonParseError::NoError) {
+        return refuse(tr("the file is no valid JSON: %1").arg(parseError.errorString()));
+    }
+    if (!doc.isObject()) {
+        return refuse(tr("the file must hold an object"));
+    }
+    return run(tokens, doc.object(), QDir(QFileInfo(manifestPath).absolutePath()));
+}
+
+FanoutResult TemplateFanout::run(const QVariantMap& tokens, const QJsonObject& manifest, const QDir& folder)
+{
+    FanoutResult result;
+    const auto fail = [&result](const QString& reason) {
+        qCWarning(lcPhosphorTheme).noquote() << "phosphor-theme: template manifest:" << reason;
         ++result.failed;
-        result.errors.append(msg);
+        result.errors.append(reason);
+    };
+    if (const QString mistake = manifestMistake(manifest); !mistake.isEmpty()) {
+        fail(mistake);
         return result;
     }
 
-    const QJsonObject root = doc.object();
-    const QJsonValue templatesVal = root.value(QLatin1String("templates"));
-    if (!templatesVal.isArray()) {
-        const QString msg = QStringLiteral("template manifest %1 is missing a 'templates' array").arg(manifestPath);
-        qCWarning(lcPhosphorTheme).noquote() << "phosphor-theme:" << msg;
-        ++result.failed;
-        result.errors.append(msg);
-        return result;
-    }
-
-    const QJsonArray entries = templatesVal.toArray();
-    if (entries.size() > MaxEntries) {
-        const QString msg = QStringLiteral("template manifest %1 has %2 entries (max %3)")
-                                .arg(manifestPath)
-                                .arg(entries.size())
-                                .arg(MaxEntries);
-        qCWarning(lcPhosphorTheme).noquote() << "phosphor-theme:" << msg;
-        ++result.failed;
-        result.errors.append(msg);
-        return result;
-    }
-
-    const QDir manifestDir(QFileInfo(manifestPath).absolutePath());
-
+    const QJsonArray entries = manifest.value(QLatin1String("templates")).toArray();
     for (qsizetype i = 0; i < entries.size(); ++i) {
+        const auto failEntry = [&fail, i](const QString& reason) {
+            fail(tr("in template %1, %2").arg(i + 1).arg(reason));
+        };
         const QJsonValue& val = entries.at(i);
         if (!val.isObject()) {
-            const QString msg = QStringLiteral("template entry %1 is not an object").arg(i);
-            qCWarning(lcPhosphorTheme).noquote() << "phosphor-theme:" << msg;
-            ++result.failed;
-            result.errors.append(msg);
+            fail(tr("template %1 must be an object").arg(i + 1));
             continue;
         }
         const QJsonObject obj = val.toObject();
         const QJsonValue enabledVal = obj.value(QLatin1String("enabled"));
         if (!enabledVal.isUndefined()) {
             if (!enabledVal.isBool()) {
-                const QString msg = QStringLiteral("template entry %1 has non-boolean 'enabled'").arg(i);
-                qCWarning(lcPhosphorTheme).noquote() << "phosphor-theme:" << msg;
-                ++result.failed;
-                result.errors.append(msg);
+                failEntry(tr("enabled must be true or false"));
                 continue;
             }
             if (!enabledVal.toBool()) {
@@ -350,41 +348,29 @@ FanoutResult TemplateFanout::run(const QVariantMap& tokens, const QString& manif
         const QJsonValue inputVal = obj.value(QLatin1String("input"));
         const QJsonValue outputVal = obj.value(QLatin1String("output"));
         if (!inputVal.isString() || !outputVal.isString()) {
-            const QString msg = QStringLiteral("template entry %1 requires string 'input' and 'output'").arg(i);
-            qCWarning(lcPhosphorTheme).noquote() << "phosphor-theme:" << msg;
-            ++result.failed;
-            result.errors.append(msg);
+            failEntry(
+                tr("%1 must be text").arg(inputVal.isString() ? QStringLiteral("output") : QStringLiteral("input")));
             continue;
         }
 
         const QString rawInput = inputVal.toString();
         const QString rawOutput = outputVal.toString();
         if (hasUnsafePathCharsOrTraversal(rawInput)) {
-            const QString msg = QStringLiteral("template entry %1 has unsafe input path: %2").arg(i).arg(rawInput);
-            qCWarning(lcPhosphorTheme).noquote() << "phosphor-theme:" << msg;
-            ++result.failed;
-            result.errors.append(msg);
+            failEntry(tr("input must be a path without \"..\" and without a backslash"));
             continue;
         }
         if (hasUnsafePathCharsOrTraversal(rawOutput)) {
-            const QString msg = QStringLiteral("template entry %1 has unsafe output path: %2").arg(i).arg(rawOutput);
-            qCWarning(lcPhosphorTheme).noquote() << "phosphor-theme:" << msg;
-            ++result.failed;
-            result.errors.append(msg);
+            failEntry(tr("output must be a path without \"..\" and without a backslash"));
             continue;
         }
 
         const QString expandedInput = expandHomePrefix(rawInput);
-        const QString resolvedInput = QDir::cleanPath(
-            QFileInfo(expandedInput).isAbsolute() ? expandedInput : manifestDir.filePath(expandedInput));
+        const QString resolvedInput =
+            QDir::cleanPath(QFileInfo(expandedInput).isAbsolute() ? expandedInput : folder.filePath(expandedInput));
 
         const QString expandedOutput = expandHomePrefix(rawOutput);
         if (!QFileInfo(expandedOutput).isAbsolute()) {
-            const QString msg =
-                QStringLiteral("template entry %1 output path must be absolute: %2").arg(i).arg(rawOutput);
-            qCWarning(lcPhosphorTheme).noquote() << "phosphor-theme:" << msg;
-            ++result.failed;
-            result.errors.append(msg);
+            failEntry(tr("output must be an absolute path, or start with \"~/\""));
             continue;
         }
         const QString resolvedOutput = QDir::cleanPath(expandedOutput);
@@ -394,22 +380,15 @@ FanoutResult TemplateFanout::run(const QVariantMap& tokens, const QString& manif
         const ReadStatus tplStatus =
             readRegularFileNoFollow(resolvedInput, MaxTemplateBytes, templateBytes, templateErr);
         if (tplStatus != ReadStatus::Ok) {
-            const QString msg = tplStatus == ReadStatus::Missing
-                ? QStringLiteral("template entry %1 input does not exist: %2").arg(i).arg(resolvedInput)
-                : QStringLiteral("template entry %1: %2").arg(i).arg(templateErr);
-            qCWarning(lcPhosphorTheme).noquote() << "phosphor-theme:" << msg;
-            ++result.failed;
-            result.errors.append(msg);
+            failEntry(tplStatus == ReadStatus::Missing ? tr("there is no file %1").arg(resolvedInput)
+                                                       : tr("%1: %2").arg(resolvedInput, templateErr));
             continue;
         }
 
         const QString rendered = TemplateEngine::render(QString::fromUtf8(templateBytes), tokens);
         QString writeErr;
         if (!writeRenderedAtomic(resolvedOutput, rendered.toUtf8(), writeErr)) {
-            const QString msg = QStringLiteral("template entry %1: %2").arg(i).arg(writeErr);
-            qCWarning(lcPhosphorTheme).noquote() << "phosphor-theme:" << msg;
-            ++result.failed;
-            result.errors.append(msg);
+            failEntry(writeErr);
             continue;
         }
 
