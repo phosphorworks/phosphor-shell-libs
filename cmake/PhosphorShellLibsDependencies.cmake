@@ -180,9 +180,9 @@ option(PHOSPHOR_LIBS_INSTALLED
 # visible only in the directory that finds it and below, and the targets of one
 # library reach the link of another (a static QML module passes its links on).
 set(PHOSPHOR_SHELL_LIBS_PHOSPHOR_PACKAGES
-    PhosphorAnimation PhosphorAudio PhosphorControl PhosphorDBus PhosphorIdentity PhosphorIpc PhosphorLayer
-    PhosphorLayoutApi PhosphorPaths PhosphorProtocol PhosphorRegistry PhosphorRendering PhosphorServiceIdle
-    PhosphorWayland)
+    PhosphorAnimation PhosphorAudio PhosphorControl PhosphorDBus PhosphorFsLoader PhosphorIdentity PhosphorIpc
+    PhosphorLayer PhosphorLayoutApi PhosphorPaths PhosphorProtocol PhosphorRegistry PhosphorRendering
+    PhosphorServiceIdle PhosphorWayland)
 
 # phosphor_shell_libs_add_phosphor_libs()
 #

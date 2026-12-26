@@ -11,10 +11,16 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <expected>
 #include <memory>
+#include <optional>
 
 class QQmlEngine;
 class QJSEngine;
 class QLockFile;
+
+namespace PhosphorFsLoader {
+class SettingsFileWatcher;
+struct SettingsFileMistake;
+}
 
 namespace PhosphorTheme {
 class PHOSPHORTHEME_EXPORT AppearanceStore : public QObject
@@ -75,13 +81,34 @@ public:
     {
         return m_error;
     }
-    // True while the last read of the file failed: the values are the
-    // defaults, and no write replaces the file of the user. A change loads
-    // the file again when it is readable again.
+    // True while the last read of the file failed: the values are the last
+    // good ones, or the defaults when there are none (neverRead()), and no
+    // write replaces the file of the user. A change loads the file again when
+    // it is readable again.
     bool unreadable() const
     {
         return m_unreadable;
     }
+    // True while the values are the defaults because the file could not be
+    // read since the start.
+    bool neverRead() const
+    {
+        return m_neverRead;
+    }
+    /// Follows the edits of the user in the file from now on. Without this call, the store reads the file only when it
+    /// starts. Connect to fileMistake() first: a mistake that is in the file now is told too.
+    ///   - A setting that the file does not hold takes its default. A file that is removed gives every default.
+    ///   - A file that cannot be read changes no setting, and error() tells why. A value that is not valid keeps the
+    ///     value from before, and the other changes count. With a name that is not known, the settings that the file
+    ///     does not hold keep their values too, because one of them can have the wrong name.
+    ///   - During a preview the store does not read the file, but applyPreview() keeps the changes in the file. For the
+    ///     same setting, the preview wins. After the preview, the store takes the file.
+    /// A store with no file does nothing.
+    void followFile();
+    /// While the file is held, for example because the session is locked, a change of the file changes no setting and
+    /// gives no message. When the hold ends, the store reads the file one time if it changed. A change of a setting
+    /// during the hold is saved, and the file keeps its other changes.
+    void setFileHeld(bool held);
     QString notice() const;
     // The file the process-wide instance create() returns reads and writes,
     // such as `<config>/<app>/appearance.json`. Set it once at startup,
@@ -102,7 +129,10 @@ public:
     /// that is not valid takes its default, and its key goes to `dropped`.
     /// Values that need other values are checked after them (the palette
     /// after the library palette), and the caches of the app come last.
-    static QVariantMap sanitize(const QVariantMap& settings, QStringList* dropped = nullptr);
+    /// With `current`, a value that is not valid takes the value there. When a
+    /// name is not known, the settings that are missing take theirs too.
+    static QVariantMap sanitize(const QVariantMap& settings, QStringList* dropped = nullptr,
+                                const QVariantMap* current = nullptr);
     /// The name of a setting for a message: "surfaceTint" is "surface tint".
     static QString settingLabel(const QString& key);
     /// About three of `names`, then "and N more": the list of a notice. A
@@ -164,6 +194,7 @@ public:
     bool saveProgramChange();
     Q_INVOKABLE void revertPreview();
     Q_INVOKABLE void endPreview();
+    /// Makes the changes of `values` from values(). A setting that `values` does not hold takes its default.
     Q_INVOKABLE bool setValues(const QVariantMap& values);
     Q_INVOKABLE bool setWallpaper(const QString& path, const QString& screen, const QString& fit);
 
@@ -215,6 +246,10 @@ Q_SIGNALS:
     void errorChanged();
     void noticeChanged();
     void paletteChanged();
+    /// The followed file has a mistake: one signal for each save with one. The message is ready to show, with the name
+    /// of the file and the reason, and its title is PhosphorFsLoader::settingsFileMessageTitle(). A second save of the
+    /// same bytes has no signal of its own when a preview, a hold or a write of the store covers it.
+    void fileMistake(const QString& message);
 
 private:
     explicit AppearanceStore(QObject* parent = nullptr);
@@ -222,25 +257,41 @@ private:
     // wallpaper during a preview into the saved values.
     void keepDerivedForSaved();
     static QVariantMap presetValues(const QString& preset);
-    // Reads a settings document into `result` with sanitize(). False when
-    // the document is not a settings document.
-    static bool readDocument(const QByteArray& bytes, QVariantMap& result, QStringList* dropped = nullptr);
     enum class FileState {
         Missing,
         Read,
-        Unreadable, // it exists, but it cannot be opened or it is not a settings document
+        NotSettings, // it holds a whole JSON object, but it is not a settings document
+        Unreadable, // it exists, but it cannot be opened or it holds no JSON object
     };
-    static FileState readFile(const QString& path, QVariantMap& result, QStringList* dropped = nullptr,
-                              QByteArray* original = nullptr);
-    enum class Recovery {
-        Clean, // the file was readable at load
-        Recovered, // the file was unreadable and is readable or gone now: it is loaded
-        Unreadable, // it is still unreadable: the error says so
-    };
+    struct FileRead;
+    static FileRead readFile(const QString& path);
     // Each public mutator runs this first, so that it builds its change from
-    // the values of a file that the user fixed, not from the defaults of the
-    // failed load.
-    Recovery reloadIfRecovered();
+    // the file as it is now: a file that the user fixed after a failed load,
+    // or an edit that the watch did not tell yet. False when the file cannot
+    // be read: the error says so.
+    bool takeFileChanges();
+    // Makes the settings of the file the settings of the store. The message
+    // about its wrong values, or an empty string.
+    QString adoptFile(const FileRead& read);
+    // What the watch of the file tells.
+    void onFileChanged();
+    void onFileRemoved();
+    void onFileMistake(const PhosphorFsLoader::SettingsFileMistake& mistake);
+    void updateFileHold();
+    // `values` with the changes that the followed file has and the store does
+    // not. The changes of the store win. Nothing after a failure.
+    struct Merged
+    {
+        QVariantMap values;
+        // About the wrong values of the file that the write replaces.
+        QString message;
+    };
+    std::optional<Merged> mergedWithFile(const QVariantMap& values);
+    // The message about the settings that sanitize() dropped, or an empty
+    // string.
+    QString wrongValuesMessage(const FileRead& read, const QStringList& dropped) const;
+    // Not during a hold or a preview.
+    void tellPendingMistake();
     // The warnings, the notice and the copy of a load that dropped values.
     // It sets the state only: the caller emits noticeChanged.
     void adoptLoad(const QStringList& dropped, const QByteArray& bytes);
@@ -251,10 +302,15 @@ private:
     void restoreNotice();
     // Emits noticeChanged when the notice is not `before`.
     void noticeIfChanged(const QString& before);
-    QString unreadableMessage() const;
-    bool savePreview(bool clearsNotice);
-    bool write(const QVariantMap& values);
-    bool writeDocument(const QString& path, const QVariantMap& values);
+    QString unreadableMessage(const QString& reason) const;
+    bool failUnreadable(const QString& reason);
+    void clearFileError();
+    bool savePreview(bool isApply);
+    // Saves `values`, with the changes in the followed file. The settings
+    // that the store has after it, or nothing after a failure.
+    std::optional<QVariantMap> write(const QVariantMap& values);
+    static QByteArray documentOf(const QVariantMap& values);
+    bool writeDocument(const QString& path, const QByteArray& document);
     void publish(const QVariantMap& values);
     // Computes the values that come from the settings, and tells when each
     // one changes.
@@ -262,6 +318,8 @@ private:
     bool commit(const QVariantMap& values);
     // The reason that validate() refused `values`.
     static QString whyInvalid(const QVariantMap& values);
+    // The reasons that sanitize() dropped these settings, for a message.
+    static QStringList whyDropped(const QVariantMap& settings, const QStringList& dropped);
     bool fail(const QString& error);
     QString m_path;
     QString m_error;
@@ -280,6 +338,26 @@ private:
     bool m_derivedUnwritten = false;
     // The file exists but is not a settings document: it is not overwritten.
     bool m_unreadable = false;
+    bool m_neverRead = false;
+    // The reason of m_unreadable.
+    QString m_mistake;
+    // The last error about a file that cannot be read, until it can be read.
+    QString m_fileError;
+    // The messages about wrong values that a write replaced.
+    QStringList m_pendingMistakes;
+    // Only after followFile().
+    std::unique_ptr<PhosphorFsLoader::SettingsFileWatcher> m_watcher;
+    bool m_isFileHeld = false;
+    // The watch told its first result.
+    bool m_hasFollowed = false;
+    // A change of a setting read a save with wrong values before the watch
+    // told it, and gave its message.
+    bool m_isMistakeTold = false;
+    // The bytes of the file at its last read or write: empty with no file,
+    // and nothing when the file has changes that the store did not take.
+    std::optional<QByteArray> m_fileBytes = QByteArray();
+    // The settings of the store at that time.
+    QVariantMap m_fileValues;
     // The keys that took their defaults at load, and the bytes of that file
     // until a copy of them is kept or a save replaces the file.
     QStringList m_dropped;

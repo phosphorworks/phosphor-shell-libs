@@ -80,6 +80,10 @@ if(NOT COMMAND phosphor_install_targets)
     # Configured on its own: the install functions come with phosphor-libs.
     find_package(PhosphorPaths REQUIRED)
 endif()
+# AppearanceStore follows the settings file with it.
+if(NOT TARGET PhosphorFsLoader::PhosphorFsLoader)
+    find_package(PhosphorFsLoader CONFIG REQUIRED)
+endif()
 add_library(PhosphorTheme SHARED
     ${phosphortheme_public_HDRS}
     ${phosphortheme_SRCS}
@@ -122,6 +126,8 @@ target_link_libraries(PhosphorTheme
         # is shell-side, not engine-side, so the engine-QML firewall
         # in the top-level CMakeLists doesn't apply here.
         Qt6::Qml
+    PRIVATE
+        PhosphorFsLoader::PhosphorFsLoader
 )
 
 set_target_properties(PhosphorTheme PROPERTIES

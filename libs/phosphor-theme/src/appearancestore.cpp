@@ -4,6 +4,8 @@
 #include <PhosphorTheme/IThemeService.h>
 #include <PhosphorTheme/ShellPalette.h>
 #include <PhosphorTheme/WallpaperScheme.h>
+#include <PhosphorFsLoader/SettingsFile.h>
+#include <PhosphorFsLoader/SettingsFileWatcher.h>
 #include "phosphortheme_logging.h"
 #include "themecore.h"
 #include <QDateTime>
@@ -227,6 +229,31 @@ constexpr std::array<PresetSignature, 3> kPresetSignatures{{
      QLatin1StringView("compact"), 8, false, false, QLatin1StringView("bottom")},
 }};
 
+// `values` with each change from `before` to `after`. A setting that `after`
+// does not hold goes, so it takes its default.
+QVariantMap withChanges(QVariantMap values, const QVariantMap& before, const QVariantMap& after)
+{
+    for (auto it = after.cbegin(); it != after.cend(); ++it) {
+        if (!before.contains(it.key()) || before.value(it.key()) != it.value())
+            values[it.key()] = it.value();
+    }
+    for (auto it = before.cbegin(); it != before.cend(); ++it) {
+        if (!after.contains(it.key()))
+            values.remove(it.key());
+    }
+    // One choice in two settings: the mode of the shell, or the one of the
+    // system.
+    static const QString kMode = QStringLiteral("colorMode");
+    static const QString kFollows = QStringLiteral("followSystemColorScheme");
+    if (before.value(kMode) != after.value(kMode) || before.value(kFollows) != after.value(kFollows)) {
+        for (const QString& key : {kMode, kFollows}) {
+            if (after.contains(key))
+                values[key] = after.value(key);
+        }
+    }
+    return values;
+}
+
 QVariantMap buildPresetMap(const PresetSignature& sig, const QVariantMap& base)
 {
     QVariantMap next = base;
@@ -365,6 +392,29 @@ bool isCompleteLibraryPalette(const QVariantMap& settings)
         && tokens.contains(QStringLiteral("surface")) && tokens.contains(QStringLiteral("primary"));
 }
 }
+struct AppearanceStore::FileRead
+{
+    FileState state = FileState::Missing;
+    QByteArray bytes;
+    // The settings of the file in the current keys, before sanitize().
+    QVariantMap settings;
+    // Only for NotSettings and Unreadable.
+    PhosphorFsLoader::SettingsFileMistake mistake;
+
+    bool isUsable() const
+    {
+        return state == FileState::Missing || state == FileState::Read;
+    }
+};
+namespace {
+// "line 12: a comma is missing", or only the reason.
+QString mistakeText(const PhosphorFsLoader::SettingsFileMistake& mistake)
+{
+    if (mistake.line <= 0)
+        return mistake.reason;
+    return AppearanceStore::tr("line %1: %2").arg(mistake.line).arg(mistake.reason);
+}
+}
 AppearanceStore::AppearanceStore(QObject* parent)
     : AppearanceStore(singletonPath(), parent)
 {
@@ -379,25 +429,23 @@ AppearanceStore::AppearanceStore(const QString& path, QObject* parent)
     if (!path.isEmpty()) {
         m_previewLock = std::make_unique<QLockFile>(path + QStringLiteral(".preview.lock"));
         m_previewLock->setStaleLockTime(0);
-        QVariantMap loaded;
-        QStringList dropped;
-        QByteArray bytes;
-        switch (readFile(path, loaded, &dropped, &bytes)) {
-        case FileState::Missing:
-            restoreNotice();
-            break;
-        case FileState::Unreadable:
+        const FileRead read = readFile(path);
+        if (!read.isUsable()) {
             // The file stays as it is: a write would put defaults over every
             // choice of the user. A write refuses until the file is readable.
             m_unreadable = true;
-            fail(unreadableMessage());
-            break;
-        case FileState::Read:
-            m_values = loaded;
-            adoptLoad(dropped, bytes);
-            break;
+            m_neverRead = true;
+            m_mistake = mistakeText(read.mistake);
+            failUnreadable(m_mistake);
+        } else {
+            QStringList dropped;
+            if (read.state == FileState::Read)
+                m_values = sanitize(read.settings, &dropped);
+            adoptLoad(dropped, read.bytes);
+            m_fileBytes = read.bytes;
         }
     }
+    m_fileValues = m_values;
     refreshDerived();
 }
 AppearanceStore::~AppearanceStore()
@@ -409,19 +457,21 @@ QVariantMap AppearanceStore::effectiveValues(const QString& path, bool* previewA
 {
     if (previewActive)
         *previewActive = false;
-    QVariantMap values;
     const QString lockPath = path + QStringLiteral(".preview.lock");
     if (QFileInfo::exists(lockPath)) {
         QLockFile lock(lockPath);
         lock.setStaleLockTime(0);
-        if (!lock.tryLock() && lock.error() == QLockFile::LockFailedError
-            && readFile(path + QStringLiteral(".preview"), values) == FileState::Read) {
-            if (previewActive)
-                *previewActive = true;
-            return values;
+        if (!lock.tryLock() && lock.error() == QLockFile::LockFailedError) {
+            const FileRead preview = readFile(path + QStringLiteral(".preview"));
+            if (preview.state == FileState::Read) {
+                if (previewActive)
+                    *previewActive = true;
+                return sanitize(preview.settings);
+            }
         }
     }
-    return readFile(path, values) == FileState::Read ? values : defaults();
+    const FileRead read = readFile(path);
+    return read.state == FileState::Read ? sanitize(read.settings) : defaults();
 }
 QVariantMap AppearanceStore::paletteFor(const QVariantMap& settings) const
 {
@@ -791,6 +841,46 @@ std::expected<void, QString> AppearanceStore::checkSetting(const QString& key, c
                 .arg(MaxPaletteTokens));
     return std::unexpected(tr("The value of %1 is not valid.").arg(key));
 }
+namespace {
+QString libraryPaletteRule()
+{
+    return AppearanceStore::tr(
+        "The palette \"library\" needs a saved palette with a name, a surface and a primary color.");
+}
+QString trayIconsRule()
+{
+    return AppearanceStore::tr("trayOrder and trayVisibility must have 256 different tray icons together at most.");
+}
+QString dataRule()
+{
+    return AppearanceStore::tr("The appearance settings hold too much data.");
+}
+}
+QStringList AppearanceStore::whyDropped(const QVariantMap& settings, const QStringList& dropped)
+{
+    QStringList reasons;
+    for (const QString& key : dropped) {
+        if (!defaults().contains(key)) {
+            reasons.append(tr("there is no setting \"%1\"").arg(someNames({key})));
+            continue;
+        }
+        const auto checked = checkSetting(key, settings.value(key));
+        QString reason;
+        if (!checked)
+            reason = checked.error();
+        // The value is good, but not beside the other ones.
+        else if (key == QLatin1String("palette"))
+            reason = libraryPaletteRule();
+        else if (key == QLatin1String("trayOrder") || key == QLatin1String("trayVisibility"))
+            reason = trayIconsRule();
+        else
+            reason = dataRule();
+        if (reason.endsWith(u'.'))
+            reason.chop(1);
+        reasons.append(reason);
+    }
+    return reasons;
+}
 QString AppearanceStore::whyInvalid(const QVariantMap& values)
 {
     for (auto it = values.cbegin(); it != values.cend(); ++it) {
@@ -799,15 +889,15 @@ QString AppearanceStore::whyInvalid(const QVariantMap& values)
     }
     if (values.value(QStringLiteral("palette")).toString() == QLatin1String("library")
         && !isCompleteLibraryPalette(values))
-        return tr("The palette \"library\" needs a saved palette with a name, a surface and a primary color.");
+        return libraryPaletteRule();
     QSet<QString> trayKeys;
     for (const auto& entry : values.value(QStringLiteral("trayOrder")).toList())
         trayKeys.insert(entry.toString());
     for (const auto& key : values.value(QStringLiteral("trayVisibility")).toMap().keys())
         trayKeys.insert(key);
     if (trayKeys.size() > 256)
-        return tr("trayOrder and trayVisibility must have 256 different tray icons together at most.");
-    return tr("The appearance settings hold too much data.");
+        return trayIconsRule();
+    return dataRule();
 }
 bool AppearanceStore::fail(const QString& error)
 {
@@ -816,14 +906,6 @@ bool AppearanceStore::fail(const QString& error)
         Q_EMIT errorChanged();
     }
     return false;
-}
-bool AppearanceStore::readDocument(const QByteArray& bytes, QVariantMap& result, QStringList* dropped)
-{
-    const auto root = QJsonDocument::fromJson(bytes).object();
-    if (root.value(QStringLiteral("version")).toInt() != 1 || !root.value(QStringLiteral("settings")).isObject())
-        return false;
-    result = sanitize(upgrade(root.value(QStringLiteral("settings")).toObject().toVariantMap()), dropped);
-    return true;
 }
 namespace {
 // The order of the status icons in a file from a shell with other icons, for the icons of this one: the
@@ -870,7 +952,7 @@ void adoptStatusIcons(QVariantMap& settings)
     adoptStatusVisibility(settings);
 }
 }
-QVariantMap AppearanceStore::sanitize(const QVariantMap& saved, QStringList* dropped)
+QVariantMap AppearanceStore::sanitize(const QVariantMap& saved, QStringList* dropped, const QVariantMap* current)
 {
     QVariantMap settings = saved;
     adoptStatusIcons(settings);
@@ -899,37 +981,105 @@ QVariantMap AppearanceStore::sanitize(const QVariantMap& saved, QStringList* dro
     }
     QVariantMap kept;
     QVariantMap checked;
-    for (const QString& key : std::as_const(order)) {
+    const auto keepIfValid = [&kept, &checked](const QString& key, const QVariant& value) {
         QVariantMap candidate = kept;
-        candidate.insert(key, settings.value(key));
-        if (validate(candidate, checked))
-            kept = std::move(candidate);
-        else if (dropped)
-            dropped->append(key);
+        candidate.insert(key, value);
+        if (!validate(candidate, checked))
+            return false;
+        kept = std::move(candidate);
+        return true;
+    };
+    QStringList refused;
+    for (const QString& key : std::as_const(order)) {
+        if (!keepIfValid(key, settings.value(key)))
+            refused.append(key);
     }
+    if (current) {
+        const bool hasUnknownName = std::ranges::any_of(refused, [](const QString& key) {
+            return !defaults().contains(key);
+        });
+        if (hasUnknownName) {
+            // One of the missing settings can have the wrong name.
+            for (auto it = current->cbegin(); it != current->cend(); ++it) {
+                if (!settings.contains(it.key()) && !kLast.contains(it.key()))
+                    keepIfValid(it.key(), it.value());
+            }
+        }
+        for (const QString& key : kLast) {
+            if (hasUnknownName && !settings.contains(key) && current->contains(key))
+                keepIfValid(key, current->value(key));
+        }
+        // The palette "library" of the file is good again after its colors
+        // took the ones from before.
+        refused.removeIf([&](const QString& key) {
+            if (keepIfValid(key, settings.value(key)))
+                return true;
+            if (current->contains(key))
+                keepIfValid(key, current->value(key));
+            return false;
+        });
+    }
+    if (dropped)
+        dropped->append(refused);
     if (!validate(kept, result))
         result = defaults();
     return result;
 }
-AppearanceStore::FileState AppearanceStore::readFile(const QString& path, QVariantMap& result, QStringList* dropped,
-                                                     QByteArray* original)
+AppearanceStore::FileRead AppearanceStore::readFile(const QString& path)
 {
+    FileRead read;
     // A directory is not a file of the user, and a write cannot replace it.
     QFile file(path);
     if (!file.exists() || QFileInfo(path).isDir())
-        return FileState::Missing;
-    if (!file.open(QIODevice::ReadOnly))
-        return FileState::Unreadable;
-    const QByteArray bytes = file.read(65537);
-    if (bytes.size() > 65536 || !readDocument(bytes, result, dropped))
-        return FileState::Unreadable;
-    if (original)
-        *original = bytes;
-    return FileState::Read;
+        return read;
+    if (!file.open(QIODevice::ReadOnly)) {
+        read.state = FileState::Unreadable;
+        read.mistake.reason = tr("the file cannot be opened");
+        return read;
+    }
+    read.bytes = file.read(65537);
+    if (read.bytes.size() > 65536) {
+        read.state = FileState::NotSettings;
+        read.mistake.reason = tr("the file has more than 64 KiB");
+        return read;
+    }
+    const auto root = PhosphorFsLoader::parseSettings(read.bytes);
+    if (!root) {
+        read.state = FileState::Unreadable;
+        read.mistake = root.error();
+        return read;
+    }
+    if (root->value(QStringLiteral("version")).toInt() != 1) {
+        read.state = FileState::NotSettings;
+        read.mistake.reason = tr("version must be 1");
+        return read;
+    }
+    const auto settings = root->value(QStringLiteral("settings"));
+    if (!settings.isObject()) {
+        read.state = FileState::NotSettings;
+        read.mistake.reason = tr("settings must be an object");
+        return read;
+    }
+    read.settings = upgrade(settings.toObject().toVariantMap());
+    read.state = FileState::Read;
+    return read;
 }
-QString AppearanceStore::unreadableMessage() const
+QString AppearanceStore::unreadableMessage(const QString& reason) const
 {
-    return tr("The appearance settings file cannot be read, so it is not overwritten. Fix or remove %1.").arg(m_path);
+    return tr("The appearance settings file cannot be read (%1), so it is not overwritten. Fix or remove %2.")
+        .arg(reason, m_path);
+}
+bool AppearanceStore::failUnreadable(const QString& reason)
+{
+    m_fileError = unreadableMessage(reason);
+    return fail(m_fileError);
+}
+void AppearanceStore::clearFileError()
+{
+    // Another error can be the newer one.
+    const QString fileError = std::exchange(m_fileError, QString());
+    if (!fileError.isEmpty() && m_error == fileError)
+        fail(QString());
 }
 QString AppearanceStore::settingLabel(const QString& key)
 {
@@ -978,7 +1128,8 @@ void AppearanceStore::adoptLoad(const QStringList& dropped, const QByteArray& by
     for (const QString& key : dropped) {
         if (defaults().contains(key))
             qCWarning(lcPhosphorTheme) << "AppearanceStore: the saved value of" << key
-                                       << "is not valid, so it takes its default";
+                                       << (m_watcher ? "is not valid, so it does not count"
+                                                     : "is not valid, so it takes its default");
         else
             qCWarning(lcPhosphorTheme) << "AppearanceStore: the saved setting" << key
                                        << "is not known, so it is left out";
@@ -1106,14 +1257,85 @@ QString AppearanceStore::keepCopy(const QString& path, const QByteArray& bytes, 
         directory.remove(older.at(i));
     return copyPath;
 }
-bool AppearanceStore::write(const QVariantMap& values)
+std::optional<AppearanceStore::Merged> AppearanceStore::mergedWithFile(const QVariantMap& values)
+{
+    const FileRead read = readFile(m_path);
+    if (!read.isUsable()) {
+        failUnreadable(mistakeText(read.mistake));
+        return std::nullopt;
+    }
+    // A file that is gone can come back in a moment, because some editors
+    // remove it before they write it. onFileRemoved() is for one that stays
+    // away.
+    if (read.state == FileState::Missing)
+        return Merged{.values = values, .message = {}};
+    if (read.bytes == m_fileBytes) {
+        // The wrong values from the start, when the watch could not tell
+        // them before this write replaces them.
+        const bool isUntold = !m_original.isEmpty() && !m_hasFollowed;
+        return Merged{.values = values, .message = isUntold ? wrongValuesMessage(read, m_dropped) : QString()};
+    }
+    QStringList dropped;
+    const QVariantMap file = sanitize(read.settings, &dropped, &m_fileValues);
+    QVariantMap wanted = withChanges(file, m_fileValues, values);
+    QVariantMap merged;
+    if (!validate(wanted, merged)) {
+        // The palette "library" of the store, and a file that has no saved
+        // palette any more.
+        for (const QString& key : {QStringLiteral("libraryPalette"), QStringLiteral("libraryPaletteName"),
+                                   QStringLiteral("libraryPaletteFormat")})
+            wanted[key] = values.value(key);
+        if (!validate(wanted, merged)) {
+            fail(whyInvalid(wanted));
+            return std::nullopt;
+        }
+    }
+    const QString message = wrongValuesMessage(read, dropped);
+    adoptLoad(dropped, read.bytes);
+    return Merged{.values = merged, .message = message};
+}
+QString AppearanceStore::wrongValuesMessage(const FileRead& read, const QStringList& dropped) const
+{
+    if (dropped.isEmpty())
+        return {};
+    // At the start, the store has no value from before.
+    const bool isStart = m_neverRead || (!m_hasFollowed && read.bytes == m_fileBytes);
+    return PhosphorFsLoader::settingsFileMessage(m_path, whyDropped(read.settings, dropped),
+                                                 isStart ? PhosphorFsLoader::SettingsFallback::Defaults
+                                                         : PhosphorFsLoader::SettingsFallback::Current);
+}
+void AppearanceStore::tellPendingMistake()
+{
+    if (m_isFileHeld || m_editing)
+        return;
+    const QStringList messages = std::exchange(m_pendingMistakes, {});
+    for (const QString& message : messages)
+        Q_EMIT fileMistake(message);
+}
+std::optional<QVariantMap> AppearanceStore::write(const QVariantMap& values)
 {
     // A mutator loads a file that is readable again before it builds its
-    // change (reloadIfRecovered), so only a file that is still unreadable
-    // comes here with the flag. write() emits no signal: the caller emits
-    // after it has published the values.
-    if (m_unreadable)
-        return fail(unreadableMessage());
+    // change (takeFileChanges), so only a file that is still unreadable
+    // comes here with the flag. write() emits no signal but the one of the
+    // error: the caller emits after it has published the values.
+    // During a hold or a preview, the store does not know that the user
+    // corrected it. So with a watch, the merge below reads the file again.
+    if (m_unreadable && !m_watcher) {
+        failUnreadable(m_mistake);
+        return std::nullopt;
+    }
+    // A store without a file keeps its values in memory only.
+    if (m_path.isEmpty())
+        return values;
+    QVariantMap merged = values;
+    QString message;
+    if (m_watcher) {
+        auto wanted = mergedWithFile(values);
+        if (!wanted)
+            return std::nullopt;
+        merged = std::move(wanted->values);
+        message = std::move(wanted->message);
+    }
     if (!m_original.isEmpty()) {
         // A copy that fails does not stop the save. The original bytes stay
         // until a save replaces the file, so a save that also fails tries the
@@ -1130,44 +1352,167 @@ bool AppearanceStore::write(const QVariantMap& values)
             m_noticeUnkept = true;
         }
     }
-    if (!writeDocument(m_path, values))
-        return false;
+    const QByteArray document = documentOf(merged);
+    if (!writeDocument(m_path, document))
+        return std::nullopt;
     // Only now: until a save works, the file itself tells the next start which
     // values are not valid, and the user can still correct them there.
     if (std::exchange(m_noticeUnkept, false))
         keepNotice();
     m_original.clear();
+    // The file has no mistake now, so the watch does not tell the old one.
+    if (!message.isEmpty())
+        m_pendingMistakes.append(message);
+    m_unreadable = false;
+    if (m_isFileHeld && merged != values) {
+        // The other changes of the file wait for the end of the hold.
+        m_fileBytes.reset();
+        m_fileValues = values;
+        return values;
+    }
+    m_neverRead = false;
+    m_fileBytes = document;
+    m_fileValues = merged;
+    return merged;
+}
+bool AppearanceStore::takeFileChanges()
+{
+    // A preview takes the changes of the file when it is applied or ends.
+    if (m_editing || (!m_unreadable && !m_watcher))
+        return true;
+    // write() merges the changes of a held file.
+    if (m_isFileHeld && m_watcher && !m_unreadable)
+        return true;
+    const FileRead read = readFile(m_path);
+    if (!read.isUsable()) {
+        m_unreadable = true;
+        m_mistake = mistakeText(read.mistake);
+        return failUnreadable(m_mistake);
+    }
+    if (m_isFileHeld && m_watcher)
+        return true;
+    if (m_watcher && read.state == FileState::Missing) {
+        // As in mergedWithFile(): the watch tells when it stays away.
+        m_unreadable = false;
+        m_neverRead = false;
+        clearFileError();
+        return true;
+    }
+    if (!m_unreadable && read.bytes == m_fileBytes) {
+        clearFileError();
+        return true;
+    }
+    if (const QString message = adoptFile(read); m_watcher && !message.isEmpty()) {
+        m_isMistakeTold = true;
+        Q_EMIT fileMistake(message);
+    }
     return true;
 }
-AppearanceStore::Recovery AppearanceStore::reloadIfRecovered()
+QString AppearanceStore::adoptFile(const FileRead& read)
 {
-    if (!m_unreadable)
-        return Recovery::Clean;
-    QVariantMap loaded;
-    QStringList dropped;
-    QByteArray bytes;
     const QString before = notice();
-    switch (readFile(m_path, loaded, &dropped, &bytes)) {
-    case FileState::Unreadable:
-        fail(unreadableMessage());
-        return Recovery::Unreadable;
-    case FileState::Missing:
-        loaded = m_values;
-        restoreNotice();
-        break;
-    case FileState::Read:
-        adoptLoad(dropped, bytes);
-        break;
-    }
+    QStringList dropped;
+    const QVariantMap values =
+        read.state == FileState::Read ? sanitize(read.settings, &dropped, &m_values) : defaults();
+    const QString message = wrongValuesMessage(read, dropped);
+    adoptLoad(dropped, read.bytes);
     // All the state first, then the signals: a handler that changes a
     // setting finds a readable store with the values of the file.
-    m_unreadable = false;
-    publish(loaded);
-    fail(QString());
+    m_fileBytes = read.bytes;
+    m_fileValues = values;
+    m_neverRead = false;
+    // Its message is made, so a handler that writes makes no second one.
+    m_hasFollowed = m_watcher != nullptr;
+    const bool wasUnreadable = std::exchange(m_unreadable, false);
+    publish(values);
+    if (wasUnreadable)
+        fail(QString());
+    clearFileError();
     noticeIfChanged(before);
-    return Recovery::Recovered;
+    return message;
 }
-bool AppearanceStore::writeDocument(const QString& path, const QVariantMap& values)
+void AppearanceStore::followFile()
+{
+    if (m_path.isEmpty() || m_watcher)
+        return;
+    m_watcher = std::make_unique<PhosphorFsLoader::SettingsFileWatcher>(m_path);
+    connect(m_watcher.get(), &PhosphorFsLoader::SettingsFileWatcher::settingsRead, this,
+            &AppearanceStore::onFileChanged);
+    connect(m_watcher.get(), &PhosphorFsLoader::SettingsFileWatcher::fileRemoved, this,
+            &AppearanceStore::onFileRemoved);
+    connect(m_watcher.get(), &PhosphorFsLoader::SettingsFileWatcher::mistakeFound, this,
+            &AppearanceStore::onFileMistake);
+    updateFileHold();
+    // The file can have changed since the store read it, and a mistake from
+    // then has no message yet.
+    m_watcher->recheck();
+}
+void AppearanceStore::setFileHeld(bool held)
+{
+    m_isFileHeld = held;
+    // Before the message of a newer save.
+    tellPendingMistake();
+    updateFileHold();
+}
+void AppearanceStore::updateFileHold()
+{
+    if (m_watcher)
+        m_watcher->setHeld(m_isFileHeld || m_editing);
+}
+void AppearanceStore::onFileChanged()
+{
+    const FileRead read = readFile(m_path);
+    // The file changed again since the watch read it, and the watch tells
+    // that too.
+    if (read.state == FileState::Missing || read.state == FileState::Unreadable)
+        return;
+    if (read.state == FileState::NotSettings) {
+        onFileMistake(read.mistake);
+        return;
+    }
+    const bool isTold = std::exchange(m_isMistakeTold, false);
+    // A write of the store itself, or the same bytes again. The second one
+    // has a message when a value is wrong.
+    const bool isKnown = !m_unreadable && read.bytes == m_fileBytes && (m_original.isEmpty() || isTold);
+    QString message;
+    if (isKnown)
+        clearFileError();
+    else
+        message = adoptFile(read);
+    m_hasFollowed = true;
+    if (!message.isEmpty())
+        Q_EMIT fileMistake(message);
+}
+void AppearanceStore::onFileRemoved()
+{
+    m_hasFollowed = true;
+    const FileRead read = readFile(m_path);
+    if (read.state != FileState::Missing)
+        return;
+    if (!m_unreadable && read.bytes == m_fileBytes) {
+        clearFileError();
+        return;
+    }
+    adoptFile(read);
+}
+void AppearanceStore::onFileMistake(const PhosphorFsLoader::SettingsFileMistake& mistake)
+{
+    m_hasFollowed = true;
+    m_unreadable = true;
+    m_mistake = mistakeText(mistake);
+    const QString message = PhosphorFsLoader::settingsFileMessage(
+        m_path, mistake,
+        m_neverRead ? PhosphorFsLoader::SettingsFallback::Defaults : PhosphorFsLoader::SettingsFallback::Current);
+    failUnreadable(m_mistake);
+    Q_EMIT fileMistake(message);
+}
+QByteArray AppearanceStore::documentOf(const QVariantMap& values)
+{
+    return QJsonDocument(QJsonObject{{QStringLiteral("version"), 1},
+                                     {QStringLiteral("settings"), QJsonObject::fromVariantMap(values)}})
+        .toJson();
+}
+bool AppearanceStore::writeDocument(const QString& path, const QByteArray& document)
 {
     // A store without a file keeps its values in memory only. A success
     // does not clear the error: the caller clears it after it has published
@@ -1177,10 +1522,7 @@ bool AppearanceStore::writeDocument(const QString& path, const QVariantMap& valu
     if (!QDir().mkpath(QFileInfo(path).absolutePath()))
         return fail(tr("Cannot create the appearance settings directory."));
     QSaveFile file(path);
-    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1},
-                                                 {QStringLiteral("settings"), QJsonObject::fromVariantMap(values)}})
-                           .toJson();
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+    if (!file.open(QIODevice::WriteOnly) || file.write(document) != document.size() || !file.commit())
         return fail(file.errorString());
     return true;
 }
@@ -1263,17 +1605,23 @@ bool AppearanceStore::commit(const QVariantMap& values)
     if (!validate(values, validated))
         return fail(whyInvalid(values));
     const QString before = notice();
-    if (!m_editing && !write(validated)) {
-        noticeIfChanged(before);
-        return false;
+    if (m_editing) {
+        if (!writeDocument(m_path + QStringLiteral(".preview"), documentOf(validated)))
+            return false;
+    } else {
+        const auto written = write(validated);
+        if (!written) {
+            noticeIfChanged(before);
+            return false;
+        }
+        validated = *written;
     }
-    if (m_editing && !writeDocument(m_path + QStringLiteral(".preview"), validated))
-        return false;
     publish(validated);
     fail(QString());
     // After the values are in memory: a handler of the notice that changes
     // a setting builds on them.
     noticeIfChanged(before);
+    tellPendingMistake();
     return true;
 }
 double AppearanceStore::contrast(const QColor& a, const QColor& b) const
@@ -1289,49 +1637,60 @@ bool AppearanceStore::beginPreview()
     if (m_editing)
         return true;
     // A preview of defaults would hide that the file cannot be saved.
-    if (reloadIfRecovered() == Recovery::Unreadable)
+    if (!takeFileChanges())
         return false;
+    // The user corrected it during a hold, and the store reads it after that.
+    if (m_neverRead)
+        return failUnreadable(m_mistake);
     if (m_previewLock && (!QDir().mkpath(QFileInfo(m_path).absolutePath()) || !m_previewLock->tryLock()))
         return fail(tr("Cannot start a preview. Another Appearance window may be using these settings."));
-    if (!writeDocument(m_path + QStringLiteral(".preview"), m_values)) {
+    if (!writeDocument(m_path + QStringLiteral(".preview"), documentOf(m_values))) {
         if (m_previewLock)
             m_previewLock->unlock();
         return false;
     }
     m_saved = m_values;
     m_editing = true;
+    updateFileHold();
     Q_EMIT changed();
     fail(QString());
     return true;
 }
 bool AppearanceStore::applyPreview()
 {
-    // The first write after a cleaned load keeps the copy, and the notice
-    // names it. A later apply, after the user saw that, clears the notice.
-    return savePreview(m_original.isEmpty());
+    return savePreview(true);
 }
 bool AppearanceStore::saveProgramChange()
 {
     return savePreview(false);
 }
-bool AppearanceStore::savePreview(bool clearsNotice)
+bool AppearanceStore::savePreview(bool isApply)
 {
     if (!m_editing)
         return fail(tr("No preview is open."));
     const QString before = notice();
-    if (!write(m_values)) {
+    const bool hadOriginal = !m_original.isEmpty();
+    const auto written = write(m_values);
+    if (!written) {
         noticeIfChanged(before);
         return false;
     }
     // The file now holds the values that a revert carried.
     m_derivedUnwritten = false;
-    if (clearsNotice && !m_dropped.isEmpty()) {
+    // The first write after a cleaned load keeps the copy, and the notice
+    // names it. A later apply, after the user saw that, clears the notice.
+    if (isApply && !hadOriginal && notice() == before && !m_dropped.isEmpty()) {
         QFile::remove(noticePath());
         m_dropped.clear();
         m_backup.clear();
         m_copyError.clear();
     }
-    m_saved = m_values;
+    // With the changes that came from the file, also in the draft that other
+    // processes read.
+    m_saved = *written;
+    if (*written != m_values)
+        writeDocument(m_path + QStringLiteral(".preview"), documentOf(*written));
+    publish(*written);
     Q_EMIT changed();
     fail(QString());
     noticeIfChanged(before);
@@ -1379,40 +1738,42 @@ void AppearanceStore::endPreview()
     // The file holds the carried values too, as after a change outside a
     // preview: else the next start does the work again. A failed write
     // keeps them in memory, and the next save writes them. As an apply does,
-    // the write puts the values of this store over the file: a write of
-    // another process during the preview goes.
+    // the write of a store that does not follow the file puts its values over
+    // the file: a write of another process during the preview goes.
     const QString before = notice();
-    if (std::exchange(m_derivedUnwritten, false))
-        write(m_saved);
+    bool isWritten = false;
+    if (std::exchange(m_derivedUnwritten, false)) {
+        if (const auto written = write(m_saved)) {
+            m_saved = *written;
+            isWritten = true;
+        }
+    }
     publish(m_saved);
+    if (isWritten)
+        clearFileError();
     m_editing = false;
     m_saved.clear();
     Q_EMIT changed();
     // The write can keep the copy of a cleaned load, and the notice names it.
     noticeIfChanged(before);
+    // Before the message of a newer save.
+    tellPendingMistake();
+    // Last, because it can read the file.
+    updateFileHold();
 }
 bool AppearanceStore::setValues(const QVariantMap& values)
 {
     // The caller built the map from the values before the file was read
-    // again: when the file had other values, it would put the old values
-    // over the file of the user.
+    // again. Only its changes go over the values of the file.
     const QVariantMap before = m_values;
-    switch (reloadIfRecovered()) {
-    case Recovery::Unreadable:
+    if (!takeFileChanges())
         return false;
-    case Recovery::Recovered:
-        if (m_values != before)
-            return fail(tr("The appearance settings file was read again. Make the change again."));
-        break;
-    case Recovery::Clean:
-        break;
-    }
-    return commit(values);
+    return commit(m_values == before ? values : withChanges(m_values, before, values));
 }
 bool AppearanceStore::setWallpaper(const QString& path, const QString& screen, const QString& fit)
 {
     // A file that the user fixed loads first: the change builds on it.
-    if (reloadIfRecovered() == Recovery::Unreadable)
+    if (!takeFileChanges())
         return false;
     const QFileInfo info(path);
     QImageReader reader(path);
@@ -1430,7 +1791,7 @@ bool AppearanceStore::setWallpaper(const QString& path, const QString& screen, c
 bool AppearanceStore::setValue(const QString& key, const QVariant& value)
 {
     // A file that the user fixed loads first: the change builds on it.
-    if (reloadIfRecovered() == Recovery::Unreadable)
+    if (!takeFileChanges())
         return false;
     auto next = m_values;
     // QML passes arrays/objects through QVariant as QJSValue. Normalize at
@@ -1443,7 +1804,7 @@ bool AppearanceStore::setValue(const QString& key, const QVariant& value)
 bool AppearanceStore::setLibraryPalette(const QString& name, const QVariantMap& tokens)
 {
     // A file that the user fixed loads first: the change builds on it.
-    if (reloadIfRecovered() == Recovery::Unreadable)
+    if (!takeFileChanges())
         return false;
     if (tokens.size() > MaxPaletteTokens)
         return fail(tr("This palette has too many colors."));
@@ -1474,7 +1835,7 @@ bool AppearanceStore::setLibraryPalette(const QString& name, const QVariantMap& 
 bool AppearanceStore::choosePalette(const QString& id)
 {
     // A file that the user fixed loads first: the change builds on it.
-    if (reloadIfRecovered() == Recovery::Unreadable)
+    if (!takeFileChanges())
         return false;
     const bool included = ShellPalette::includedPalettes().contains(id);
     if (!included && id != QLatin1String("spectrum") && id != QLatin1String("ember"))
@@ -1493,7 +1854,7 @@ bool AppearanceStore::choosePalette(const QString& id)
 bool AppearanceStore::choosePaletteSource(const QString& source)
 {
     // A file that the user fixed loads first: the change builds on it.
-    if (reloadIfRecovered() == Recovery::Unreadable)
+    if (!takeFileChanges())
         return false;
     static const QString kPalette = QStringLiteral("palette");
     static const QString kIncludedPalette = QStringLiteral("includedPalette");
@@ -1534,7 +1895,7 @@ QVariantMap AppearanceStore::savedValues() const
 bool AppearanceStore::setColorMode(const QString& mode, bool systemDark)
 {
     // A file that the user fixed loads first: the change builds on it.
-    if (reloadIfRecovered() == Recovery::Unreadable)
+    if (!takeFileChanges())
         return false;
     if (mode != QLatin1String("system") && mode != QLatin1String("light") && mode != QLatin1String("dark"))
         return false;
@@ -1547,7 +1908,7 @@ bool AppearanceStore::setColorMode(const QString& mode, bool systemDark)
 bool AppearanceStore::updateSystemColorScheme(bool dark)
 {
     // A file that the user fixed loads first: the change builds on it.
-    if (reloadIfRecovered() == Recovery::Unreadable)
+    if (!takeFileChanges())
         return false;
     // Environmental updates must not alter the saved baseline or the user's
     // draft while an Appearance transaction is open. The controller retries
@@ -1564,7 +1925,7 @@ bool AppearanceStore::updateSystemColorScheme(bool dark)
 bool AppearanceStore::moveWidget(const QString& id, const QString& region, int index)
 {
     // A file that the user fixed loads first: the change builds on it.
-    if (reloadIfRecovered() == Recovery::Unreadable)
+    if (!takeFileChanges())
         return false;
     if (!region.isEmpty() && region != QLatin1String("left") && region != QLatin1String("center")
         && region != QLatin1String("right"))
@@ -1604,7 +1965,7 @@ bool AppearanceStore::moveWidget(const QString& id, const QString& region, int i
 bool AppearanceStore::resetBarLayout()
 {
     // A file that the user fixed loads first: the change builds on it.
-    if (reloadIfRecovered() == Recovery::Unreadable)
+    if (!takeFileChanges())
         return false;
     return setValue(QStringLiteral("barLayout"), defaults().value(QStringLiteral("barLayout")));
 }
@@ -1625,7 +1986,7 @@ QVariantMap AppearanceStore::presetValues(const QString& preset)
 bool AppearanceStore::applyPreset(const QString& preset)
 {
     // A file that the user fixed loads first: the change builds on it.
-    if (reloadIfRecovered() == Recovery::Unreadable)
+    if (!takeFileChanges())
         return false;
     auto next = presetValues(preset);
     if (next.isEmpty()) {
@@ -1854,7 +2215,7 @@ QString AppearanceStore::currentPreset() const
 bool AppearanceStore::importPreset(const QUrl& url)
 {
     // A file that the user fixed loads first: the change builds on it.
-    if (reloadIfRecovered() == Recovery::Unreadable)
+    if (!takeFileChanges())
         return false;
     if (!url.isLocalFile())
         return fail(tr("Choose a local preset file."));
@@ -1877,12 +2238,12 @@ bool AppearanceStore::exportPreset(const QUrl& url)
     if (!url.isLocalFile())
         return fail(tr("Choose a local preset file."));
     // Not the defaults of a failed load: the values of the user.
-    if (reloadIfRecovered() == Recovery::Unreadable)
+    if (!takeFileChanges())
         return false;
+    if (m_neverRead)
+        return failUnreadable(m_mistake);
     QSaveFile file(url.toLocalFile());
-    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1},
-                                                 {QStringLiteral("settings"), QJsonObject::fromVariantMap(m_values)}})
-                           .toJson();
+    const auto bytes = documentOf(m_values);
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
         return fail(file.errorString());
     fail(QString());
