@@ -220,7 +220,8 @@ const PhosphorTheme::FanoutResult result =
 
 ## Dependencies
 
-- `QtCore`, `QtGui`, `QtQml`. No Phosphor dependencies. This is a leaf library.
+- `QtCore`, `QtGui`, `QtQml`.
+- `phosphor-fsloader` for the settings file of `AppearanceStore`.
 - An optional runtime dependency is the external `matugen` binary on `$PATH`. Only `MatugenRunner` needs it. The
   library never starts matugen on its own.
 

@@ -3,6 +3,8 @@
 
 #include <PhosphorShellNotifications/NotificationRulesModel.h>
 
+#include <PhosphorFsLoader/SettingsFileWatcher.h>
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -17,7 +19,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <optional>
+#include <utility>
 
 namespace PhosphorShellNotifications {
 
@@ -85,48 +89,50 @@ QString appNameOf(const QVariantMap& map)
         map, {QLatin1String("appName"), QLatin1String("app"), QLatin1String("appKey"), QLatin1String("appId")});
 }
 
-// The text of a rules file. No value, and a line in the log, when it is no
-// regular file, too large or not readable.
-std::optional<QByteArray> readText(const QString& path)
+using PhosphorFsLoader::SettingsFileMistake;
+using Mistake = std::unexpected<SettingsFileMistake>;
+
+Mistake mistake(const QString& reason)
+{
+    return Mistake(SettingsFileMistake{0, reason});
+}
+
+// The text of a rules file, or why it is no regular file, too large or not
+// readable.
+std::expected<QByteArray, SettingsFileMistake> readText(const QString& path)
 {
     const QFileInfo info(path);
-    if (info.isSymLink() || !info.isFile()) {
-        qCWarning(lcNotificationRules) << "refusing non-regular notification rules file:" << path;
-        return std::nullopt;
-    }
+    if (info.isSymLink() || !info.isFile())
+        return mistake(NotificationRulesModel::tr("it is not a regular file"));
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        qCWarning(lcNotificationRules) << "failed to open notification rules file:" << path << file.errorString();
-        return std::nullopt;
-    }
+    if (!file.open(QIODevice::ReadOnly))
+        return mistake(NotificationRulesModel::tr("the file cannot be opened"));
     QByteArray text = file.read(NotificationRulesModel::kMaxStateBytes + 1);
-    if (text.size() > NotificationRulesModel::kMaxStateBytes) {
-        qCWarning(lcNotificationRules) << "refusing oversized notification rules file:" << path << info.size();
-        return std::nullopt;
-    }
+    if (text.size() > NotificationRulesModel::kMaxStateBytes)
+        return mistake(NotificationRulesModel::tr("the file has more than 64 KiB"));
     // Without this, a file that cannot be read looks empty, and a save replaces it.
-    if (file.error() != QFileDevice::NoError) {
-        qCWarning(lcNotificationRules) << "failed to read notification rules file:" << path << file.errorString();
-        return std::nullopt;
-    }
+    if (file.error() != QFileDevice::NoError)
+        return mistake(NotificationRulesModel::tr("the file cannot be read"));
     return text;
 }
 
-// The rules in @p text. No value, and a line in the log, when it is no rules file.
-std::optional<QJsonArray> readRules(const QByteArray& text, const QString& path)
+// The rules in @p text, or why it is no rules file.
+std::expected<QJsonArray, SettingsFileMistake> readRules(const QByteArray& text)
 {
-    QJsonParseError parseError;
-    const QJsonDocument doc = QJsonDocument::fromJson(text, &parseError);
-    if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
-        qCWarning(lcNotificationRules) << "invalid notification rules JSON:" << path << parseError.errorString();
-        return std::nullopt;
-    }
-    const QJsonValue rules = doc.object().value(QLatin1String("rules"));
-    if (!rules.isArray()) {
-        qCWarning(lcNotificationRules) << "notification rules JSON missing rules array:" << path;
-        return std::nullopt;
-    }
+    const auto root = PhosphorFsLoader::parseSettings(text);
+    if (!root)
+        return Mistake(root.error());
+    const QJsonValue rules = root->value(QLatin1String("rules"));
+    if (!rules.isArray())
+        return mistake(NotificationRulesModel::tr("rules must be a list"));
     return rules.toArray();
+}
+
+// The full path goes only into the log.
+void logMistake(const QString& path, const SettingsFileMistake& mistake)
+{
+    qCWarning(lcNotificationRules) << "a mistake in the notification rules file" << path << "line" << mistake.line
+                                   << mistake.reason;
 }
 
 // The members of each object in @p value.
@@ -234,8 +240,20 @@ void NotificationRulesModel::setStateFilePath(const QString& path)
         return;
     m_stateFilePath = trimmed;
     QPointer<NotificationRulesModel> guard(this);
+    if (m_watcher) {
+        // This call can come from a signal of the watcher.
+        disconnect(m_watcher.get(), nullptr, this, nullptr);
+        m_watcher.release()->deleteLater();
+    }
+    m_mistakes.clear();
+    m_isUnreadable = false;
+    m_fileText.reset();
     if (!m_stateFilePath.isEmpty()) {
         load();
+        if (!guard)
+            return;
+        if (m_isFollowing)
+            followFile();
         if (!guard)
             return;
     }
@@ -787,21 +805,30 @@ bool NotificationRulesModel::isKept(const QJsonObject& entry, const Rule& rule)
     return true;
 }
 
-NotificationRulesModel::Parsed NotificationRulesModel::parse(const QJsonArray& array)
+NotificationRulesModel::Parsed NotificationRulesModel::parse(const QJsonArray& array, const QList<Rule>& before)
 {
     Parsed parsed;
+    bool isListFull = false;
     QSet<QString> seen;
-    for (const QJsonValue& value : array) {
-        const QJsonObject obj = value.toObject();
+    for (qsizetype i = 0; i < array.size(); ++i) {
+        const QJsonObject obj = array.at(i).toObject();
         const QString rawId = obj.value(QLatin1String("appId")).toString().trimmed();
         const QString appId = sanitizeName(rawId);
         const QString key = normalizeKey(appId);
         const bool isRepeated = seen.contains(key);
         if (key.isEmpty() || (!isRepeated && parsed.rules.size() >= kMaxRules)) {
             parsed.isComplete = false;
+            if (key.isEmpty())
+                parsed.reasons.append(tr("rule %1 must be an object with an appId").arg(i + 1));
+            else if (!std::exchange(isListFull, true))
+                parsed.reasons.append(tr("there can be %1 rules at most").arg(kMaxRules));
             continue;
         }
 
+        const auto old = std::ranges::find(before, key, [](const Rule& other) {
+            return normalizeKey(other.appId);
+        });
+        const Rule known = old != before.end() ? *old : Rule();
         const QJsonValue suppress = obj.value(QLatin1String("suppress"));
         const QJsonValue timeout = obj.value(QLatin1String("timeout"));
         const QString rawName = sanitizeName(obj.value(QLatin1String("appName")).toString());
@@ -812,8 +839,31 @@ NotificationRulesModel::Parsed NotificationRulesModel::parse(const QJsonArray& a
         rule.icon = sanitizeIcon(icon, rule.appId, rule.appName);
         if (rule.icon != icon)
             rule.unknownIcon = icon;
+        for (const QLatin1String name : {QLatin1String("appName"), QLatin1String("icon")}) {
+            if (obj.contains(name) && !obj.value(name).isString())
+                parsed.reasons.append(tr("%1 of %2 must be a text").arg(name, appId));
+        }
+        const auto isWrongText = [&obj](QLatin1String name) {
+            return obj.contains(name) && !obj.value(name).isString();
+        };
+        if (old != before.end() && isWrongText(QLatin1String("appName")))
+            rule.appName = known.appName;
+        if (old != before.end() && isWrongText(QLatin1String("icon"))) {
+            rule.icon = known.icon;
+            rule.unknownIcon = known.unknownIcon;
+        }
         rule.suppress = suppress.toBool(false);
-        rule.timeout = timeout.isDouble() ? sanitizeTimeout(timeout.toInt(-1)) : -1;
+        if (!suppress.isUndefined() && !suppress.isBool()) {
+            rule.suppress = known.suppress;
+            parsed.reasons.append(tr("suppress of %1 must be true or false").arg(appId));
+        }
+        const double time = timeout.toDouble(-1);
+        rule.timeout = time < 0 ? -1 : int(std::min(time, double(kMaxTimeoutMs)));
+        if ((!timeout.isUndefined() && !timeout.isDouble()) || time > kMaxTimeoutMs || time != std::trunc(time)) {
+            rule.timeout = known.timeout;
+            parsed.reasons.append(
+                tr("timeout of %1 must be a whole number from -1 to %2").arg(appId).arg(kMaxTimeoutMs));
+        }
         parsed.isComplete = parsed.isComplete && isKept(obj, rule);
         if (isRepeated) {
             // Only the first rule of an app has an effect, so a save drops this
@@ -826,13 +876,18 @@ NotificationRulesModel::Parsed NotificationRulesModel::parse(const QJsonArray& a
                 if (obj.contains(name))
                     names.insert(name, obj.value(name));
             }
-            parsed.isComplete = parsed.isComplete && rawId == appId && first->suppress == rule.suppress
-                && first->timeout == rule.timeout && isKept(names, *first);
+            const bool isSame = rawId == appId && first->suppress == rule.suppress && first->timeout == rule.timeout
+                && isKept(names, *first);
+            if (!isSame)
+                parsed.reasons.append(tr("%1 has more than one rule, and only the first one counts").arg(appId));
+            parsed.isComplete = parsed.isComplete && isSame;
             continue;
         }
         seen.insert(key);
         parsed.rules.append(std::move(rule));
     }
+    // The user corrects a mistake. A save must not take its place.
+    parsed.isComplete = parsed.isComplete && parsed.reasons.isEmpty();
     return parsed;
 }
 
@@ -844,6 +899,9 @@ bool NotificationRulesModel::load()
     const QFileInfo info(m_stateFilePath);
     if (!info.isSymLink() && !info.exists()) {
         m_fileText.reset();
+        m_mistakes.clear();
+        m_isUnreadable = false;
+        m_hasRules = true;
         m_isUnsaved = false;
         if (!m_rules.isEmpty()) {
             QPointer<NotificationRulesModel> guard(this);
@@ -859,12 +917,24 @@ bool NotificationRulesModel::load()
         return true;
     }
 
-    m_fileText = readText(m_stateFilePath);
-    const auto array = m_fileText ? readRules(*m_fileText, m_stateFilePath) : std::nullopt;
-    if (!array)
+    auto text = readText(m_stateFilePath);
+    const auto array = text.and_then(&readRules);
+    m_fileText = text ? std::optional(*std::move(text)) : std::nullopt;
+    m_isUnreadable = !array;
+    if (!array) {
+        m_mistakes = {array.error()};
+        logMistake(m_stateFilePath, array.error());
         return false;
+    }
 
-    QList<Rule> loaded = parse(*array).rules;
+    Parsed parsed = parse(*array, m_rules);
+    m_mistakes.clear();
+    for (const QString& reason : std::as_const(parsed.reasons)) {
+        m_mistakes.append({0, reason});
+        logMistake(m_stateFilePath, m_mistakes.constLast());
+    }
+    m_hasRules = true;
+    QList<Rule> loaded = std::move(parsed.rules);
     m_isUnsaved = false;
     // The icon of another version can change with no effect on what shows.
     if (std::ranges::equal(loaded, m_rules, {}, &NotificationRulesModel::toVariantMap,
@@ -895,7 +965,7 @@ void NotificationRulesModel::loadIfChanged()
     const QFileInfo info(m_stateFilePath);
     if (m_stateFilePath.isEmpty() || info.isSymLink() || !info.exists())
         return;
-    if (const auto text = readText(m_stateFilePath); text && text != m_fileText)
+    if (const auto text = readText(m_stateFilePath); text && *text != m_fileText)
         load();
 }
 
@@ -915,16 +985,17 @@ std::expected<void, NotificationRulesModel::SaveError> NotificationRulesModel::w
         return std::unexpected(SaveError::NotSaved);
     }
     const auto text = info.exists() ? readText(m_stateFilePath) : QByteArray();
-    const auto onDisk = text && !text->trimmed().isEmpty() ? readRules(*text, m_stateFilePath) : QJsonArray();
     if (!text) {
+        logMistake(m_stateFilePath, text.error());
         qCWarning(lcNotificationRules) << "not replacing a rules file that cannot be read:" << m_stateFilePath;
         return std::unexpected(SaveError::NotSaved);
     }
-    if (!onDisk || !parse(*onDisk).isComplete || !isRootKept(*text)) {
+    const auto onDisk = text->trimmed().isEmpty() ? QJsonArray() : readRules(*text);
+    if (!onDisk || !parse(*onDisk, m_rules).isComplete || !isRootKept(*text)) {
         qCWarning(lcNotificationRules) << "not replacing a rules file with a mistake:" << m_stateFilePath;
         return std::unexpected(SaveError::FaultyFile);
     }
-    if (!text->trimmed().isEmpty() && text != m_fileText) {
+    if (!text->trimmed().isEmpty() && *text != m_fileText) {
         qCWarning(lcNotificationRules) << "not replacing a rules file that changed:" << m_stateFilePath;
         return std::unexpected(SaveError::NotSaved);
     }
@@ -973,6 +1044,9 @@ std::expected<void, NotificationRulesModel::SaveError> NotificationRulesModel::w
     }
 
     m_fileText = payload;
+    m_mistakes.clear();
+    m_isUnreadable = false;
+    m_hasRules = true;
     m_isUnsaved = false;
     return {};
 }
@@ -987,6 +1061,106 @@ void NotificationRulesModel::saveAgain()
 {
     if (m_isUnsaved)
         persistIfConfigured();
+}
+
+void NotificationRulesModel::followFile()
+{
+    m_isFollowing = true;
+    if (m_stateFilePath.isEmpty() || m_watcher)
+        return;
+    m_watcher = std::make_unique<PhosphorFsLoader::SettingsFileWatcher>(m_stateFilePath);
+    connect(m_watcher.get(), &PhosphorFsLoader::SettingsFileWatcher::settingsRead, this,
+            &NotificationRulesModel::onFileRead);
+    connect(m_watcher.get(), &PhosphorFsLoader::SettingsFileWatcher::fileRemoved, this,
+            &NotificationRulesModel::onFileRemoved);
+    connect(m_watcher.get(), &PhosphorFsLoader::SettingsFileWatcher::mistakeFound, this,
+            &NotificationRulesModel::onFileMistake);
+    m_watcher->setHeld(m_isFileHeld);
+    // A mistake from the start has no message yet, and the file can have
+    // changed since then.
+    m_hasFollowed = m_mistakes.isEmpty();
+    m_watcher->recheck();
+}
+
+void NotificationRulesModel::setFileHeld(bool held)
+{
+    m_isFileHeld = held;
+    if (m_watcher)
+        m_watcher->setHeld(held);
+}
+
+QList<PhosphorFsLoader::SettingsFileMistake> NotificationRulesModel::fileMistakes() const
+{
+    return m_mistakes;
+}
+
+QList<PhosphorFsLoader::SettingsFileMistake> NotificationRulesModel::checkFile() const
+{
+    const QFileInfo info(m_stateFilePath);
+    if (m_stateFilePath.isEmpty() || (!info.isSymLink() && !info.exists()))
+        return {};
+    const auto array = readText(m_stateFilePath).and_then(&readRules);
+    if (!array)
+        return {array.error()};
+    QList<PhosphorFsLoader::SettingsFileMistake> mistakes;
+    for (const QString& reason : parse(*array, m_rules).reasons)
+        mistakes.append({0, reason});
+    return mistakes;
+}
+
+void NotificationRulesModel::onFileRead()
+{
+    const auto text = readText(m_stateFilePath);
+    // The file changed again since the watch read it, and the watch tells that
+    // too.
+    if (!QFileInfo::exists(m_stateFilePath) || (text && !PhosphorFsLoader::parseSettings(*text)))
+        return;
+    const QPointer<NotificationRulesModel> guard(this);
+    const auto* const watcher = m_watcher.get();
+    // The same text again keeps a change that is only in memory. A write of
+    // this model comes here too: it changes no rule, and it has no mistake.
+    if (!text || *text != m_fileText || !m_isUnsaved)
+        load();
+    // With another path, the mistakes are those of the other file.
+    if (guard && watcher == m_watcher.get())
+        tellMistakes();
+}
+
+void NotificationRulesModel::onFileRemoved()
+{
+    m_hasFollowed = true;
+    // Without a file from before, a change that is only in memory stays.
+    if (!QFileInfo::exists(m_stateFilePath) && (m_fileText || m_isUnreadable || !m_isUnsaved))
+        load();
+}
+
+void NotificationRulesModel::onFileMistake(const PhosphorFsLoader::SettingsFileMistake& mistake)
+{
+    logMistake(m_stateFilePath, mistake);
+    m_mistakes = {mistake};
+    m_isUnreadable = true;
+    // The next text counts, also when it is the one from before.
+    m_fileText.reset();
+    tellMistakes();
+}
+
+void NotificationRulesModel::tellMistakes()
+{
+    using PhosphorFsLoader::SettingsFallback;
+    const bool isEdit = std::exchange(m_hasFollowed, true);
+    if (m_mistakes.isEmpty())
+        return;
+    if (m_isUnreadable) {
+        Q_EMIT fileMistake(
+            PhosphorFsLoader::settingsFileMessage(m_stateFilePath, m_mistakes.constFirst(),
+                                                  m_hasRules ? SettingsFallback::Current : SettingsFallback::Defaults));
+        return;
+    }
+    QStringList reasons;
+    for (const auto& mistake : std::as_const(m_mistakes))
+        reasons.append(mistake.reason);
+    Q_EMIT fileMistake(PhosphorFsLoader::settingsFileMessage(
+        m_stateFilePath, reasons, isEdit ? SettingsFallback::Current : SettingsFallback::Defaults));
 }
 
 } // namespace PhosphorShellNotifications

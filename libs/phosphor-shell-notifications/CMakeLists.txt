@@ -29,6 +29,9 @@ find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes QuickCo
 # (the atoms). The import scanner needs them visible at build time,
 # and consumers need their runtime plugins linked. In-tree builds always
 # have the sibling targets; fall back to installed packages.
+if(NOT TARGET PhosphorFsLoader::PhosphorFsLoader)
+    find_package(PhosphorFsLoader CONFIG REQUIRED)
+endif()
 if(NOT TARGET PhosphorTheme::PhosphorThemeQml)
     find_package(PhosphorTheme CONFIG QUIET)
 endif()
@@ -111,6 +114,8 @@ target_include_directories(PhosphorShellNotificationsQml
 
 target_link_libraries(PhosphorShellNotificationsQml
     PUBLIC
+        # The reason and the watch of a settings file, also in the header.
+        PhosphorFsLoader::PhosphorFsLoader
         Qt6::Core
         Qt6::Gui
         Qt6::Qml
@@ -161,7 +166,7 @@ phosphor_shell_libs_install_qml_package(PhosphorShellNotificationsQml
     PACKAGE PhosphorShellNotifications
     VERSION ${PHOSPHORSHELLNOTIFICATIONS_VERSION}
     QT_COMPONENTS Core Gui Qml Quick QuickShapes QuickControls2
-    PACKAGES PhosphorDesign PhosphorStyle PhosphorTheme PhosphorShellWidgets
+    PACKAGES PhosphorFsLoader PhosphorDesign PhosphorStyle PhosphorTheme PhosphorShellWidgets
 )
 
 # ═══════════════════════════════════════════════════════════════════════════════
