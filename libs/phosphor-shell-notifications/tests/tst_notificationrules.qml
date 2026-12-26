@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+import QtCore
 import QtQuick
 import QtTest
 import Phosphor.Notifications
@@ -97,6 +98,49 @@ TestCase {
         compare(model.count, 2);
         verify(model.hasRule("org.mozilla.Thunderbird"));
         compare(panel.editing, "org.mozilla.Thunderbird");
+    }
+
+    // Another writer changes the file while the panel shows the old values. A
+    // change in the panel keeps the value that it does not name.
+    function test_change_keeps_the_edited_file() {
+        // The tests of each build have a folder of their own for it.
+        const folder = StandardPaths.writableLocation(StandardPaths.GenericConfigLocation).toString().replace("file://", "");
+        const path = folder + "/tst_notificationrules-edited.json";
+        const editor = createTemporaryObject(rulesModelComp, testCase, {
+            "stateFilePath": path
+        });
+        editor.clear();
+        verify(editor.addRule("chat", "Chat"));
+        const model = createTemporaryObject(rulesModelComp, testCase, {
+            "stateFilePath": path
+        });
+        const panel = createTemporaryObject(panelComp, testCase, {
+            "rulesModel": model
+        });
+        const spy = createTemporaryObject(spyComp, testCase, {
+            "target": panel,
+            "signalName": "ruleChanged"
+        });
+        const repeater = findChild(panel, "rulesRepeater");
+        compare(repeater.count, 1);
+
+        verify(editor.setTimeout("chat", 5000));
+        const popupSwitch = findChild(repeater.itemAt(0), "rulePopupSwitch");
+        popupSwitch.toggle();
+        popupSwitch.toggled();
+        compare(model.ruleFor("chat").suppress, true);
+        compare(model.ruleFor("chat").timeout, 5000);
+        compare(spy.count, 1);
+        compare(spy.signalArguments[0][2], 5000);
+
+        verify(editor.setSuppress("chat", false));
+        findChild(repeater.itemAt(0), "ruleRowButton").clicked();
+        const loader = findChild(repeater.itemAt(0), "ruleEditorLoader");
+        tryVerify(() => loader.item !== null);
+        findChild(loader.item, "ruleDurationSegmented").picked(10000);
+        compare(model.ruleFor("chat").suppress, false);
+        compare(model.ruleFor("chat").timeout, 10000);
+        verify(editor.removeRule("chat"));
     }
 
     function test_quick_switch_inline_editor_and_remove() {

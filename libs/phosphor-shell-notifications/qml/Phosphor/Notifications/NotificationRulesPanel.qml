@@ -207,13 +207,26 @@ FocusScope {
         return qsTr("Default");
     }
 
+    // The model changes only the named value. The other one on the card can be
+    // older than the file. The card can be gone after the change.
+    function _setSuppress(card: var, suppress: bool): void {
+        const key = card.ruleKey;
+        if (!rulesModel)
+            _setRule(key, suppress, card.timeoutMs);
+        else if (rulesModel.setSuppress(key, suppress))
+            root.ruleChanged(key, suppress, rulesModel.ruleFor(key).timeout);
+    }
+
+    function _setTimeout(card: var, timeout: int): void {
+        const key = card.ruleKey;
+        if (!rulesModel)
+            _setRule(key, card.suppressed, timeout);
+        else if (rulesModel.setTimeout(key, timeout))
+            root.ruleChanged(key, rulesModel.ruleFor(key).suppress, timeout);
+    }
+
+    // For the list of a host that has no model.
     function _setRule(appId: string, suppress: bool, timeout: int): void {
-        if (rulesModel && typeof rulesModel.updateRule === "function") {
-            if (!rulesModel.updateRule(appId, suppress, timeout))
-                return;
-            root.ruleChanged(appId, suppress, timeout);
-            return;
-        }
         const key = _normKey(appId);
         const list = rules || [];
         const next = [];
@@ -561,7 +574,7 @@ FocusScope {
                                     anchors.rightMargin: Design.Metrics.iconSmall + Design.Metrics.space8
                                     anchors.verticalCenter: parent.verticalCenter
                                     hoverEnabled: true
-                                    onToggled: root._setRule(card.ruleKey, !checked, card.timeoutMs)
+                                    onToggled: root._setSuppress(card, !checked)
 
                                     Accessible.name: qsTr("%1 popups").arg(card.appLabel)
 
@@ -622,7 +635,7 @@ FocusScope {
                                                     "text": qsTr("Silent (history only)")
                                                 }
                                             ]
-                                            onPicked: value => root._setRule(card.ruleKey, value === true, card.timeoutMs)
+                                            onPicked: value => root._setSuppress(card, value === true)
 
                                             Binding {
                                                 target: deliverySegmented
@@ -683,7 +696,7 @@ FocusScope {
                                                     "text": qsTr("Stay")
                                                 }
                                             ]
-                                            onPicked: value => root._setRule(card.ruleKey, card.suppressed, Number(value))
+                                            onPicked: value => root._setTimeout(card, Number(value))
 
                                             Binding {
                                                 target: durationSegmented
