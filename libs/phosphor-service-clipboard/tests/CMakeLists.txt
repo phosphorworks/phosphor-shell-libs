@@ -57,6 +57,7 @@ endfunction()
 # tests below; the live clipboard read / write path is exercised by the CLI demo
 # against a real session.
 _phosphorserviceclipboard_test(test_phosphorserviceclipboard_smoke test_smoke.cpp)
+target_link_libraries(test_phosphorserviceclipboard_smoke PRIVATE PhosphorPaths::PhosphorPaths)
 
 # QML facade test: a real QQmlEngine imports the module and proves the imperative
 # registration yields a usable facade (ClipboardService instantiates, its

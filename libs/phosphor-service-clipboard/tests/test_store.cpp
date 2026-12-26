@@ -39,6 +39,7 @@ private Q_SLOTS:
     void sensitiveEntryNotPersisted();
     void prunesOrphanBlobs();
     void emptySaveClearsHistory();
+    void aBlobThatStaysIsAFailure();
     void corruptIndexLoadsEmpty();
     void offeredTypesRoundTrip();
     void tamperedBlobReferenceIsSkipped();
@@ -141,6 +142,21 @@ void ClipboardStoreTest::emptySaveClearsHistory()
     QVERIFY(store.save({}));
     QVERIFY(store.load().isEmpty());
     QCOMPARE(blobs.entryList(QDir::Files).size(), 0);
+}
+
+void ClipboardStoreTest::aBlobThatStaysIsAFailure()
+{
+    // No user can remove a file there, also not root.
+    const QString fixedFiles = QStringLiteral("/proc/self/fdinfo");
+    if (QDir(fixedFiles).entryList(QDir::Files).isEmpty())
+        QSKIP("needs /proc");
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("store"));
+    QVERIFY(QDir().mkpath(path));
+    QVERIFY(QFile::link(fixedFiles, QDir(path).filePath(QStringLiteral("blobs"))));
+    QVERIFY(!ClipboardStore(path).save({}));
+    // The index is written, so the blob is what failed.
+    QVERIFY(QFile::exists(QDir(path).filePath(QStringLiteral("index.json"))));
 }
 
 void ClipboardStoreTest::corruptIndexLoadsEmpty()

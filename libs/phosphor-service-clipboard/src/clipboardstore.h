@@ -27,7 +27,8 @@ public:
 
     /// Persist @p entries (most-recent first), replacing the prior contents.
     /// Sensitive entries are skipped. Writes are atomic (temp file + rename) and
-    /// orphaned content blobs are pruned. Returns false on a write failure.
+    /// orphaned content blobs are pruned. Returns false when a write or the
+    /// removal of a blob fails.
     bool save(const QList<ClipboardEntry>& entries) const;
 
     /// The default user data directory, `~/.local/share/phosphor-works/clipboard`.
