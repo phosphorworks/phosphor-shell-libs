@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell-bar: `ToastDrawerCard.fromSystem` shows up to three lines of the text, for a message of the shell
+  itself. The host sets it from what it knows, and never from the data of a notification.
 - phosphor-shell: `ShellEngine::isReloadPending()` tells that a reload waits, so that a message can come after it.
   (phosphorworks/workspace#251)
 - phosphor-shell-picker: `AppearanceLibrary` has `storePreset()`, `addPresetFile()`, `writePresetFile()`,

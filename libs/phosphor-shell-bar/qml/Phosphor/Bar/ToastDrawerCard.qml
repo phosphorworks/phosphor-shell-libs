@@ -16,6 +16,10 @@ Item {
 
     property var notification: ({})
     property bool hidePreview: false
+    // The message is from the shell itself. The text then has up to three lines, because no app has
+    // the rest of it. The owner sets this only from what it knows itself: an app can give each name
+    // and each hint of a notification.
+    property bool fromSystem: false
     // The part of the time that is left, from 1 to 0. A value below 0 hides the line.
     property real timeoutProgress: -1
     property bool paused: false
@@ -87,6 +91,7 @@ Item {
                 flat: true
                 // The buttons need a decision, so the text above them is complete.
                 expanded: root._actions.length > 0
+                bodyLines: root.fromSystem ? 3 : 1
                 tone: root._tone
                 title: root._summary
                 body: root._body
