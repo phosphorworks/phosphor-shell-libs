@@ -226,6 +226,22 @@ Item {
             compare(panel.closeCount, 1);
         }
 
+        // The host keeps the panel, and gives it the menu of an app while the settings show.
+        function test_aRequestForAMenuLeavesTheSettings() {
+            const panel = panelFor("steam");
+            panel.showSettings(true);
+            verify(!panel.hasMenu);
+            panel.openRevision += 1;
+            verify(panel.hasMenu, "the same app again");
+            verify(!panel.settingsOpen);
+            verify(panel.directMenu);
+            panel.showSettings(true);
+            panel.initialMenuKey = entry("kdeconnect").instanceKey;
+            compare(panel.selectedKey, panel.initialMenuKey);
+            verify(!panel.settingsOpen);
+            compare(panel.closeCount, 0);
+        }
+
         // Only a key shows the ring of the focus.
         function test_thePointerShowsNoRing() {
             const panel = panelFor();
