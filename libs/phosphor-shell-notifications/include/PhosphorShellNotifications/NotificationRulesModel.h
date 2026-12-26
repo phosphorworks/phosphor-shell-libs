@@ -131,7 +131,8 @@ public:
     // faulty changes no rule.
     Q_INVOKABLE void loadIfChanged();
     // Does not replace a file that changed since the last read, or a file with a mistake, also when only one entry has
-    // it: the save would drop what the user wrote there. An empty file has nothing to lose.
+    // it: the save would drop what the user wrote there. An empty file is a mistake too, and a missing one is a new
+    // start.
     Q_INVOKABLE bool save();
 
     // Follows the edits of the user in the file from now on, with one

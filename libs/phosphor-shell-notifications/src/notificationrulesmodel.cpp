@@ -990,12 +990,12 @@ std::expected<void, NotificationRulesModel::SaveError> NotificationRulesModel::w
         qCWarning(lcNotificationRules) << "not replacing a rules file that cannot be read:" << m_stateFilePath;
         return std::unexpected(SaveError::NotSaved);
     }
-    const auto onDisk = text->trimmed().isEmpty() ? QJsonArray() : readRules(*text);
-    if (!onDisk || !parse(*onDisk, m_rules).isComplete || !isRootKept(*text)) {
+    const auto onDisk = info.exists() ? readRules(*text) : QJsonArray();
+    if (!onDisk || !parse(*onDisk, m_rules).isComplete || (info.exists() && !isRootKept(*text))) {
         qCWarning(lcNotificationRules) << "not replacing a rules file with a mistake:" << m_stateFilePath;
         return std::unexpected(SaveError::FaultyFile);
     }
-    if (!text->trimmed().isEmpty() && *text != m_fileText) {
+    if (info.exists() && *text != m_fileText) {
         qCWarning(lcNotificationRules) << "not replacing a rules file that changed:" << m_stateFilePath;
         return std::unexpected(SaveError::NotSaved);
     }
