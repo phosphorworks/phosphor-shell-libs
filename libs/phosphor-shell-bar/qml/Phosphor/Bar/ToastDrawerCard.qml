@@ -85,7 +85,7 @@ Item {
         Item {
             width: parent.width
             height: implicitHeight
-            implicitHeight: card.implicitHeight + (actions.visible ? actions.implicitHeight + Design.Metrics.space4 : 0)
+            implicitHeight: card.implicitHeight
 
             Design.NotificationCard {
                 id: card
@@ -95,6 +95,7 @@ Item {
                 flat: true
                 // The buttons need a decision, so the text above them is complete.
                 expanded: root._actions.length > 0
+                showsActions: expanded || root._hasMore
                 bodyLines: root.fromSystem ? 3 : 1
                 tone: root._tone
                 title: root._summary
@@ -103,6 +104,41 @@ Item {
                 time: qsTr("now")
                 onPressed: root.openInboxRequested()
                 onDismissed: root.dismissRequested(root._id)
+
+                // A Flow, because long names of actions need a second line.
+                Flow {
+                    id: actions
+
+                    objectName: "toastActions"
+                    // The card has 2 px at each side of its content.
+                    width: card.width - 4
+                    spacing: Design.Metrics.space6
+                    visible: card.showsActions
+
+                    Design.PushButton {
+                        objectName: "toastFullMessage"
+                        visible: root._hasMore
+                        width: Math.min(implicitWidth, actions.width)
+                        text: qsTr("Read full message")
+                        onClicked: root.fullMessageRequested(root._id)
+                    }
+
+                    Repeater {
+                        model: root._actions
+
+                        Design.PushButton {
+                            required property var modelData
+                            required property int index
+
+                            objectName: "toastAction-" + modelData.key
+                            width: Math.min(implicitWidth, actions.width)
+                            highlighted: index === 0 && root._critical
+                            text: root._label(modelData).replace(/&/g, "&&")
+                            Accessible.name: root._label(modelData)
+                            onClicked: root._trigger(modelData.key)
+                        }
+                    }
+                }
             }
 
             // The card has no icon of its own, and this one is in the middle of its empty plate.
@@ -113,43 +149,6 @@ Item {
                 source: root._appIcon
                 fallback: root._critical ? "warning" : "bell"
                 color: root._tone
-            }
-
-            // A Flow, because long names of actions need a second line.
-            Flow {
-                id: actions
-
-                objectName: "toastActions"
-                anchors.top: card.bottom
-                anchors.topMargin: Design.Metrics.space4
-                x: 2
-                width: parent.width - 4
-                spacing: Design.Metrics.space6
-                visible: root._actions.length > 0 || root._hasMore
-
-                Design.PushButton {
-                    objectName: "toastFullMessage"
-                    visible: root._hasMore
-                    width: Math.min(implicitWidth, actions.width)
-                    text: qsTr("Read full message")
-                    onClicked: root.fullMessageRequested(root._id)
-                }
-
-                Repeater {
-                    model: root._actions
-
-                    Design.PushButton {
-                        required property var modelData
-                        required property int index
-
-                        objectName: "toastAction-" + modelData.key
-                        width: Math.min(implicitWidth, actions.width)
-                        highlighted: index === 0 && root._critical
-                        text: root._label(modelData).replace(/&/g, "&&")
-                        Accessible.name: root._label(modelData)
-                        onClicked: root._trigger(modelData.key)
-                    }
-                }
             }
         }
 

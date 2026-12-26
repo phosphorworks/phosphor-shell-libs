@@ -265,6 +265,43 @@ TestCase {
         compare(inboxSpy.count, 0);
     }
 
+    function test_the_distances_around_the_buttons_data() {
+        return [
+            {
+                "tag": "of an app",
+                "actions": [testCase._view],
+                "button": "toastAction-view"
+            },
+            {
+                "tag": "full message",
+                "fromSystem": true,
+                "button": "toastFullMessage"
+            }
+        ];
+    }
+
+    // The card of the design has these distances: 8 px above the buttons, 6 px below them to its edge, and 8 px from
+    // there to the line of the time.
+    function test_the_distances_around_the_buttons(data) {
+        const item = toast({
+            "body": "appearance.json, line 4: a comma is missing after the value. ".repeat(6),
+            "actions": data.actions ?? []
+        }, {
+            "fromSystem": data.fromSystem === true,
+            "timeoutProgress": 0.5
+        });
+        const button = findChild(item, data.button);
+        tryCompare(button, "visible", true);
+        const body = findChild(item, "notificationBody");
+        const line = findChild(item, "toastTime");
+        const top = button.mapToItem(item, 0, 0).y;
+        fuzzyCompare(top - body.mapToItem(item, 0, body.height).y, 8, 0.01);
+        fuzzyCompare(line.mapToItem(item, 0, 0).y - top - button.height, 14, 0.01);
+        // The space beside the buttons belongs to the card, and a press on the card opens the notification center.
+        mouseClick(item, button.mapToItem(item, button.width, 0).x + 20, top + button.height / 2);
+        compare(inboxSpy.count, 1);
+    }
+
     function test_long_actions_stay_in_the_card() {
         const item = toast({
             "actions": [1, 2, 3, 4].map(index => ({
