@@ -13,6 +13,7 @@
 #include <QSet>
 #include <QUuid>
 
+#include <algorithm>
 #include <array>
 #include <utility>
 namespace PhosphorShellPicker {
@@ -208,6 +209,20 @@ bool validName(const QString& name)
 {
     return PhosphorTheme::AppearanceStore::validName(name);
 }
+std::unexpected<PresetError> refused(PresetProblem problem, const QString& message)
+{
+    return std::unexpected(PresetError{problem, message});
+}
+QString badNameMessage()
+{
+    return AppearanceLibrary::tr("Choose a unique name using 1–60 printable characters.");
+}
+bool isIncluded(const QString& id)
+{
+    return std::ranges::any_of(kBuiltInPresets, [&id](const BuiltInPresetSpec& spec) {
+        return id == QLatin1StringView(spec.id);
+    });
+}
 bool saveJson(const QString& path, const QJsonObject& object, qsizetype maximum = 65536)
 {
     QSaveFile file(path);
@@ -286,6 +301,10 @@ bool AppearanceLibrary::loadPresets()
         Q_EMIT noticeChanged();
     return loaded;
 }
+QString AppearanceLibrary::unreadablePresetsMessage() const
+{
+    return tr("Your saved looks cannot be read, so they are not overwritten. Fix or remove %1.").arg(presetsPath());
+}
 bool AppearanceLibrary::readPresets()
 {
     m_presetsUnreadable = false;
@@ -304,8 +323,7 @@ bool AppearanceLibrary::readPresets()
     // would lose every look in it.
     const auto unreadable = [this] {
         m_presetsUnreadable = true;
-        return fail(
-            tr("Your saved looks cannot be read, so they are not overwritten. Fix or remove %1.").arg(presetsPath()));
+        return fail(unreadablePresetsMessage());
     };
     if (!file.open(QIODevice::ReadOnly) || file.size() > 1024 * 1024)
         return unreadable();
@@ -369,22 +387,26 @@ QString AppearanceLibrary::notice() const
         parts.append(tr("A copy of the original file is %1.").arg(m_presetsCopy));
     return parts.join(u' ');
 }
-bool AppearanceLibrary::presetsWritable()
+std::expected<void, PresetError> AppearanceLibrary::refreshPresets()
 {
     // The user fixed or removed a file that could not be read: its looks
     // load first, so that a change goes onto them.
     if (m_presetsUnreadable) {
         const auto before = m_saved;
-        loadPresets();
+        // The error of the file from before is over.
+        if (loadPresets())
+            fail(QString());
         if (m_saved != before)
             Q_EMIT presetsChanged();
     }
-    return !m_presetsUnreadable;
+    if (m_presetsUnreadable)
+        return refused(PresetProblem::NotSaved, unreadablePresetsMessage());
+    return {};
 }
-bool AppearanceLibrary::writePresets(const QVariantList& presets)
+std::expected<void, PresetError> AppearanceLibrary::writePresets(const QVariantList& presets)
 {
     if (presets.size() > 64)
-        return fail(tr("You can save up to 64 looks. Remove one before adding another."));
+        return refused(PresetProblem::NotSaved, tr("You can save up to 64 looks. Remove one before adding another."));
     const QString before = notice();
     if (!m_presetsOriginal.isEmpty() && !m_directory.isEmpty()) {
         // A copy that fails does not stop the save. The original bytes stay
@@ -406,7 +428,8 @@ bool AppearanceLibrary::writePresets(const QVariantList& presets)
             1024 * 1024)) {
         if (notice() != before)
             Q_EMIT noticeChanged();
-        return fail(tr("Could not save your looks. Check the folder permissions and available space."));
+        return refused(PresetProblem::NotSaved,
+                       tr("Could not save your looks. Check the folder permissions and available space."));
     }
     m_presetsOriginal.clear();
     m_saved = presets;
@@ -414,61 +437,82 @@ bool AppearanceLibrary::writePresets(const QVariantList& presets)
     Q_EMIT presetsChanged();
     if (notice() != before)
         Q_EMIT noticeChanged();
-    return true;
+    return {};
 }
-QString AppearanceLibrary::uniqueName(const QString& name) const
+std::expected<QString, PresetError> AppearanceLibrary::keepRecipe(const QString& name, QVariantMap recipe, bool replace)
 {
+    if (const auto writable = refreshPresets(); !writable)
+        return std::unexpected(writable.error());
     if (!validName(name))
-        return {};
+        return refused(PresetProblem::NotValid, badNameMessage());
     const QString trimmed = name.trimmed();
     for (const auto& spec : kBuiltInPresets) {
-        if (tr(spec.name).compare(trimmed, Qt::CaseInsensitive) == 0) {
-            return {};
-        }
+        if (tr(spec.name).compare(trimmed, Qt::CaseInsensitive) == 0)
+            return refused(PresetProblem::Included, badNameMessage());
     }
-    for (const auto& value : m_saved) {
-        if (value.toMap().value(RecipeName).toString().compare(trimmed, Qt::CaseInsensitive) == 0)
-            return {};
-    }
-    return trimmed;
+    auto next = m_saved;
+    const auto same = std::ranges::find_if(next, [&trimmed](const QVariant& value) {
+        return value.toMap().value(RecipeName).toString().compare(trimmed, Qt::CaseInsensitive) == 0;
+    });
+    const bool isNew = same == next.end();
+    if (!isNew && !replace)
+        return refused(PresetProblem::NameTaken, badNameMessage());
+    const QString id = isNew ? QUuid::createUuid().toString() : same->toMap().value(Id).toString();
+    recipe[Id] = id;
+    recipe[RecipeName] = trimmed;
+    if (isNew)
+        next.append(recipe);
+    else
+        *same = recipe;
+    return writePresets(next).transform([&id] {
+        return id;
+    });
+}
+std::expected<QString, PresetError> AppearanceLibrary::storePreset(const QString& name, bool wallpaper, bool bar,
+                                                                   bool replace)
+{
+    // Not the defaults of a failed load: the values of the user.
+    if (m_store->neverRead())
+        return refused(PresetProblem::NotSaved, m_store->error());
+    return keepRecipe(name, {{Settings, scopedSettings(m_store->values(), wallpaper, bar)}}, replace);
 }
 bool AppearanceLibrary::savePreset(const QString& name, bool wallpaper, bool bar)
 {
-    if (!presetsWritable())
-        return false;
-    const auto valid = uniqueName(name);
-    if (valid.isEmpty())
-        return fail(tr("Choose a unique name using 1–60 printable characters."));
+    return report(storePreset(name, wallpaper, bar, false));
+}
+std::expected<void, PresetError> AppearanceLibrary::deletePreset(const QString& id)
+{
+    const QString missing = tr("This saved look is no longer available.");
+    if (const auto writable = refreshPresets(); !writable)
+        return writable;
+    if (isIncluded(id))
+        return refused(PresetProblem::Included, missing);
     auto next = m_saved;
-    next.append(QVariantMap{{Id, QUuid::createUuid().toString()},
-                            {RecipeName, valid},
-                            {Settings, scopedSettings(m_store->values(), wallpaper, bar)}});
+    const auto removed = next.removeIf([&id](const QVariant& value) {
+        return value.toMap().value(Id).toString() == id;
+    });
+    if (removed == 0)
+        return refused(PresetProblem::NotFound, missing);
     return writePresets(next);
 }
 bool AppearanceLibrary::removePreset(const QString& id)
 {
-    if (!presetsWritable())
-        return false;
-    auto next = m_saved;
-    for (qsizetype i = 0; i < next.size(); ++i) {
-        if (next[i].toMap().value(Id).toString() == id) {
-            next.removeAt(i);
-            return writePresets(next);
-        }
-    }
-    return fail(tr("This saved look is no longer available."));
+    return report(deletePreset(id));
 }
-bool AppearanceLibrary::inspectImport(const QUrl& url)
+std::expected<QVariantMap, PresetError> AppearanceLibrary::readRecipe(const QString& path)
 {
-    m_imported.clear();
-    Q_EMIT importedChanged();
-    if (!url.isLocalFile())
-        return fail(tr("Choose a local preset file."));
-    QFile file(url.toLocalFile());
+    const auto notValid = [](const QString& message) {
+        return refused(PresetProblem::NotValid, message);
+    };
+    // A read of a pipe or a device can wait without an end.
+    const QFileInfo info(path);
+    if (info.exists() && !info.isFile())
+        return notValid(tr("Choose a local preset file."));
+    QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
-        return fail(file.errorString());
+        return notValid(file.errorString());
     if (file.size() > 65536)
-        return fail(tr("The preset is too large."));
+        return notValid(tr("The preset is too large."));
     auto root = QJsonDocument::fromJson(file.readAll()).object();
     const auto kind = root.value(QStringLiteral("kind")).toString();
     // Accept the existing native version-1 settings export as well as named
@@ -476,22 +520,39 @@ bool AppearanceLibrary::inspectImport(const QUrl& url)
     if (root.value(QStringLiteral("version")).toInt() != 1
         || (root.contains(QStringLiteral("kind")) && !root.value(QStringLiteral("kind")).isString())
         || (!kind.isEmpty() && kind != QStringLiteral("phosphor-appearance")))
-        return fail(tr("Choose a Phosphor appearance preset (version 1)."));
+        return notValid(tr("Choose a Phosphor appearance preset (version 1)."));
     if (kind.isEmpty() && !root.contains(RecipeName))
-        root[RecipeName] = QFileInfo(url.toLocalFile()).completeBaseName();
+        root[RecipeName] = info.completeBaseName();
     // An import refuses a preset with a bad value and names it: nothing is
     // lost, and the user can fix the file.
     QStringList bad;
     const auto normalized = normalizeRecipe(root.toVariantMap(), bad);
     if (!bad.isEmpty())
-        return fail(tr("This preset has an invalid value for %1.")
-                        .arg(PhosphorTheme::AppearanceStore::settingLabel(bad.first())));
+        return notValid(tr("This preset has an invalid value for %1.")
+                            .arg(PhosphorTheme::AppearanceStore::settingLabel(bad.first())));
     if (normalized.isEmpty())
-        return fail(tr("This preset contains invalid appearance settings."));
-    m_imported = normalized;
+        return notValid(tr("This preset contains invalid appearance settings."));
+    return normalized;
+}
+bool AppearanceLibrary::inspectImport(const QUrl& url)
+{
+    m_imported.clear();
+    Q_EMIT importedChanged();
+    if (!url.isLocalFile())
+        return fail(tr("Choose a local preset file."));
+    const auto recipe = readRecipe(url.toLocalFile());
+    if (!recipe)
+        return report(recipe);
+    m_imported = *recipe;
     fail(QString());
     Q_EMIT importedChanged();
     return true;
+}
+std::expected<QString, PresetError> AppearanceLibrary::addPresetFile(const QString& path, bool replace)
+{
+    return readRecipe(path).and_then([this, replace](const QVariantMap& recipe) {
+        return keepRecipe(recipe.value(RecipeName).toString(), recipe, replace);
+    });
 }
 bool AppearanceLibrary::previewPreset(const QString& id, bool wallpaper, bool bar)
 {
@@ -523,30 +584,47 @@ bool AppearanceLibrary::previewPreset(const QString& id, bool wallpaper, bool ba
 }
 bool AppearanceLibrary::saveImported(const QString& name)
 {
-    if (!presetsWritable())
-        return false;
-    const auto valid = uniqueName(name);
-    if (valid.isEmpty() || m_imported.isEmpty())
-        return fail(tr("Choose a unique name using 1–60 printable characters."));
-    auto value = m_imported;
-    value[Id] = QUuid::createUuid().toString();
-    value[RecipeName] = valid;
-    auto next = m_saved;
-    next.append(value);
-    return writePresets(next);
+    if (const auto writable = refreshPresets(); !writable)
+        return report(writable);
+    if (m_imported.isEmpty())
+        return fail(badNameMessage());
+    return report(keepRecipe(name, m_imported, false));
 }
-bool AppearanceLibrary::exportPreset(const QString& id, const QUrl& url)
+std::expected<void, PresetError> AppearanceLibrary::exportRecipe(const QString& id, const QString& path) const
 {
     auto selected = recipe(id);
-    if (selected.isEmpty() || !url.isLocalFile())
-        return fail(tr("Choose a saved look and a local destination."));
+    if (selected.isEmpty())
+        return refused(PresetProblem::NotFound, tr("Choose a saved look and a local destination."));
     selected.remove(Id);
     selected.remove(QStringLiteral("builtIn"));
     selected[QStringLiteral("kind")] = QStringLiteral("phosphor-appearance");
     selected[QStringLiteral("version")] = 1;
-    if (!saveJson(url.toLocalFile(), QJsonObject::fromVariantMap(selected)))
-        return fail(tr("Could not export this look."));
-    fail(QString());
-    return true;
+    if (!saveJson(path, QJsonObject::fromVariantMap(selected)))
+        return refused(PresetProblem::NotSaved, tr("Could not export this look."));
+    return {};
+}
+std::expected<void, PresetError> AppearanceLibrary::writePresetFile(const QString& id, const QString& path,
+                                                                    bool replace)
+{
+    // The look can be in a file of looks that the user fixed, or that cannot be read.
+    if (recipe(id).isEmpty()) {
+        if (const auto readable = refreshPresets(); !readable)
+            return readable;
+    }
+    // "imported" is the look of the import dialog, which is not saved.
+    if (id == QLatin1String("imported") || recipe(id).isEmpty())
+        return refused(PresetProblem::NotFound, tr("This look is no longer available."));
+    const QFileInfo file(path);
+    if (file.exists() && !file.isFile())
+        return refused(PresetProblem::NotValid, tr("Choose a saved look and a local destination."));
+    if (file.exists() && !replace)
+        return refused(PresetProblem::FileExists, tr("The file exists."));
+    return exportRecipe(id, path);
+}
+bool AppearanceLibrary::exportPreset(const QString& id, const QUrl& url)
+{
+    if (!url.isLocalFile())
+        return fail(tr("Choose a saved look and a local destination."));
+    return report(exportRecipe(id, url.toLocalFile()));
 }
 }

@@ -622,6 +622,11 @@ void ShellEngine::setReloadHeld(bool held)
     }
 }
 
+bool ShellEngine::isReloadPending() const
+{
+    return m_reloadPending || m_reloadTimer->isActive();
+}
+
 void ShellEngine::reload()
 {
     // One rebuild serves every request that is still waiting for one.

@@ -7,6 +7,8 @@
 #include <QUrl>
 #include <QtQmlIntegration/qqmlintegration.h>
 
+#include <expected>
+#include <functional>
 #include <memory>
 class QQmlEngine;
 class QJSEngine;
@@ -15,6 +17,31 @@ class AppearanceStore;
 class PaletteGenerator;
 }
 namespace PhosphorShellPicker {
+/// Why a wallpaper choice ended without its picture.
+enum class WallpaperProblem {
+    NotAnImage, // the library does not take the file
+    Replaced, // another wallpaper, the end of a preview or cancel() came first
+    NotSaved, // the store refused the settings or could not write them
+};
+struct WallpaperError
+{
+    WallpaperProblem problem;
+    QString message;
+};
+/// Why the library did not change, read or write a look.
+enum class PresetProblem {
+    NotFound, // no look has the ID
+    Included, // the look, or the look with that name, is a part of the program
+    NameTaken, // the user has a look with that name
+    FileExists, // the file to write exists
+    NotValid, // the name, the path or the look in the file is not valid
+    NotSaved, // a file could not be written, the saved looks cannot be read, or there are too many
+};
+struct PresetError
+{
+    PresetProblem problem;
+    QString message;
+};
 // The wallpaper catalog and portable look recipes. Selection/decoding happens
 // off the GUI thread; AppearanceStore owns the single Apply/Revert transaction.
 // The library also keeps the wallpaper's own settings up to date: its mean
@@ -78,6 +105,10 @@ public:
     // change of another setting does not, and neither does an import.
     // The palette follows the new picture.
     Q_INVOKABLE bool chooseWallpaper(const QString& path, const QString& screen, const QString& fit);
+    /// As above, and calls `done` one time with the result: before the return when the file is not an
+    /// image, else later. It does not come when the library is destroyed first.
+    using WallpaperDone = std::move_only_function<void(std::expected<void, WallpaperError>)>;
+    void chooseWallpaper(const QString& path, const QString& screen, const QString& fit, WallpaperDone done);
     // Goes back to the picture that the shell draws while the user chose none,
     // for `screen`, or for all the displays when it is empty. The wallpaper
     // of all the displays stays on the others of `screens`.
@@ -92,6 +123,21 @@ public:
     Q_INVOKABLE bool previewPreset(const QString& id, bool wallpaper, bool bar);
     Q_INVOKABLE bool saveImported(const QString& name);
     Q_INVOKABLE bool exportPreset(const QString& id, const QUrl& file);
+    // The same work for a caller that needs the reason and shows no dialog. These functions leave `imported` alone.
+    // Their failures do not set `error`, except for saved looks that cannot be read. A change that is saved clears it.
+    // Two names are the same when only their case differs.
+    /// Saves the settings as a look and gives its ID. With `replace`, a saved look with that name gets the settings and
+    /// keeps its ID.
+    std::expected<QString, PresetError> storePreset(const QString& name, bool wallpaper, bool bar, bool replace);
+    /// Adds the look in the file under the name that the file has, and gives its ID. `replace` as above.
+    std::expected<QString, PresetError> addPresetFile(const QString& path, bool replace);
+    /// Writes the look into a file. Only with `replace`, it writes over a file that exists.
+    std::expected<void, PresetError> writePresetFile(const QString& id, const QString& path, bool replace);
+    std::expected<void, PresetError> deletePreset(const QString& id);
+    /// Reads the file of the saved looks again when it could not be read before. The functions above do this too. Call
+    /// it before `presets()` to list the looks of a file that the user corrected. An error tells that the file still
+    /// cannot be read.
+    std::expected<void, PresetError> refreshPresets();
     // The colors, the size, the colorfulness and the mean luminance of an
     // image (WallpaperScheme::measure), or an empty map.
     static QVariantMap inspectImage(const QString& path);
@@ -124,14 +170,25 @@ private:
     bool fail(const QString& error);
     // Sets the work in flight. `busy` is true while either runs.
     void setWork(bool choosing, bool importing);
-    bool writePresets(const QVariantList& presets);
+    // Sends the result of a function to `error`, for QML.
+    template<typename Value>
+    bool report(const std::expected<Value, PresetError>& result)
+    {
+        return fail(result ? QString() : result.error().message) || result.has_value();
+    }
+    // False, with the error, when `path` is not an image. `done` can be empty.
+    bool startChoice(const QString& path, const QString& screen, const QString& fit, WallpaperDone done);
+    std::expected<void, PresetError> writePresets(const QVariantList& presets);
+    // Adds `recipe` under `name` to the saved looks, or puts it in the place of the look with that name.
+    std::expected<QString, PresetError> keepRecipe(const QString& name, QVariantMap recipe, bool replace);
+    std::expected<void, PresetError> exportRecipe(const QString& id, const QString& path) const;
+    static std::expected<QVariantMap, PresetError> readRecipe(const QString& path);
     QVariantMap recipe(const QString& id) const;
     // The recipe with its name and the settings of the keys that a look
     // applies, or an empty map. A value that is not valid goes to `dropped`
     // and is left out.
     static QVariantMap normalizeRecipe(const QVariantMap& value, QStringList& dropped);
     static QVariantMap scopedSettings(const QVariantMap& values, bool wallpaper, bool bar);
-    QString uniqueName(const QString& name) const;
     // Reads presets.json. False, with the error, when it is not a file of
     // looks: then it is not written until it is readable or gone. The looks
     // that it leaves out or cleans go to the notice.
@@ -139,7 +196,7 @@ private:
     // The state of loadPresets, with no noticeChanged or presetsChanged. An
     // unreadable file sets the error, which emits errorChanged.
     bool readPresets();
-    bool presetsWritable();
+    QString unreadablePresetsMessage() const;
     QString presetsPath() const;
     // Starts the work that the wallpaper settings need, if any: see the
     // class comment.
@@ -168,6 +225,8 @@ private:
     bool m_choosing = false;
     bool m_importing = false;
     quint64 m_choiceGeneration = 0;
+    // Waits for the choice in flight, and is empty when nobody asked.
+    WallpaperDone m_choiceDone;
     quint64 m_importGeneration = 0;
     std::unique_ptr<PhosphorTheme::PaletteGenerator> m_generator;
     QPointer<QObject> m_schemeRunner;
