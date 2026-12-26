@@ -152,6 +152,9 @@ private:
     void replaceRule(int row, bool suppress, int timeout, Persist persist);
     void eraseRule(int row, Persist persist);
     void persistIfConfigured();
+    // For a call that changes nothing: the change before can still wait for its
+    // save.
+    void saveAgain();
     struct Parsed
     {
         QList<Rule> rules;

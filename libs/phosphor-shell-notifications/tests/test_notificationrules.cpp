@@ -91,6 +91,8 @@ private Q_SLOTS:
     void anIconOfAnotherVersionStaysInTheFile();
     void aRefusalNamesAFaultyFile();
     void theNextCallSavesAChangeThatWasNotSaved();
+    void theNextCallSavesARemovalThatWasNotSaved_data();
+    void theNextCallSavesARemovalThatWasNotSaved();
 };
 
 void TestNotificationRules::evaluateEmptyAndUnmatched()
@@ -848,6 +850,72 @@ void TestNotificationRules::theNextCallSavesAChangeThatWasNotSaved()
     QVERIFY(block.remove());
     QVERIFY(model.setSuppress(QStringLiteral("a"), true));
     QVERIFY(QFileInfo::exists(path));
+}
+
+void TestNotificationRules::theNextCallSavesARemovalThatWasNotSaved_data()
+{
+    QTest::addColumn<QString>("call");
+    for (const char* call : {"clear", "removeRule", "saveRemoval", "addRule", "setSuppress", "setTimeout", "updateRule",
+                             "saveRule with no ID", "saveRule with too many rules"})
+        QTest::newRow(call) << QString::fromLatin1(call);
+}
+
+void TestNotificationRules::theNextCallSavesARemovalThatWasNotSaved()
+{
+    QFETCH(QString, call);
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString folder = dir.filePath(QStringLiteral("folder"));
+    const QString path = folder + QStringLiteral("/rules.json");
+    NotificationRulesModel model;
+    model.setStateFilePath(path);
+    QVERIFY(model.addRule(QStringLiteral("a")));
+    QVERIFY(model.addRule(QStringLiteral("b")));
+    if (call == QLatin1String("saveRule with too many rules")) {
+        for (int i = model.rowCount(); i < NotificationRulesModel::kMaxRules; ++i)
+            QVERIFY(model.addRule(QStringLiteral("app%1").arg(i)));
+    }
+    // A file in the place of the folder makes the save fail. Then the folder
+    // comes back with its old rules.
+    const QString aside = dir.filePath(QStringLiteral("aside"));
+    QVERIFY(QDir().rename(folder, aside));
+    QFile block(folder);
+    QVERIFY(block.open(QIODevice::WriteOnly));
+    block.close();
+    const QString a = QStringLiteral("a");
+    if (call == QLatin1String("clear"))
+        model.clear();
+    else
+        QVERIFY(model.removeRule(a));
+    if (call == QLatin1String("saveRule with too many rules"))
+        QVERIFY(model.addRule(QStringLiteral("one more")));
+    using SaveError = NotificationRulesModel::SaveError;
+    if (call == QLatin1String("saveRemoval"))
+        QCOMPARE(model.saveRemoval(a).error(), SaveError::NotSaved);
+    QVERIFY(block.remove());
+    QVERIFY(QDir().rename(aside, folder));
+
+    if (call == QLatin1String("clear"))
+        model.clear();
+    else if (call == QLatin1String("removeRule"))
+        QVERIFY(!model.removeRule(a));
+    else if (call == QLatin1String("saveRemoval"))
+        QCOMPARE(model.saveRemoval(a).error(), SaveError::NoRule);
+    else if (call == QLatin1String("setSuppress"))
+        QVERIFY(!model.setSuppress(a, true));
+    else if (call == QLatin1String("setTimeout"))
+        QVERIFY(!model.setTimeout(a, 4000));
+    else if (call == QLatin1String("updateRule"))
+        QVERIFY(!model.updateRule(a, true, 4000));
+    else if (call == QLatin1String("saveRule with no ID"))
+        QCOMPARE(model.saveRule(QStringLiteral(" "), true).error(), SaveError::NoRule);
+    else if (call == QLatin1String("saveRule with too many rules"))
+        QCOMPARE(model.saveRule(QStringLiteral("another"), true).error(), SaveError::TooManyRules);
+    else
+        QVERIFY(!model.addRule(QStringLiteral("b")));
+    NotificationRulesModel next;
+    next.setStateFilePath(path);
+    QVERIFY(!next.hasRule(a));
 }
 
 QTEST_MAIN(TestNotificationRules)
