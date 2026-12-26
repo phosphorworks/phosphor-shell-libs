@@ -583,6 +583,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-bar: the buttons in `ToastDrawerCard` have the distances of the design. They were 2 px too far below
+  the text, and 6 px too near to the line of the time. They are now in the card, so a press beside them opens the
+  notification center, as each press on the card does. (phosphorworks/workspace#251)
 - phosphor-shell-bar: the arrow keys and Enter work in the menu of a tray app that opens directly, for example from the
   bar or from a command. The first entry got no focus when the app sent its menu before the drawer opened. The page of
   a status icon had the same fault. (phosphorworks/workspace#207)
