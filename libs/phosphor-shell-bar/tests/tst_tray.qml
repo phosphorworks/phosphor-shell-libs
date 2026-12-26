@@ -42,6 +42,25 @@ Item {
         }
     }
     Component {
+        id: menuComponent
+        TrayMenu {
+            property int closeCount: 0
+            width: 400
+            height: 600
+            direct: true
+            onCloseRequested: closeCount++
+        }
+    }
+    Component {
+        id: fakeItemComponent
+        QtObject {
+            property var clicks: []
+            function clickMenuEntry(menuId, window) {
+                clicks.push([menuId, window]);
+            }
+        }
+    }
+    Component {
         id: barHostComponent
         BarHost {
             width: 1100
@@ -298,6 +317,40 @@ Item {
             verify(first.visualFocus);
             keyClick(Qt.Key_Return);
             tryVerify(() => recorded("menu-event", "steam").some(event => event.menu === 1 && event.event === "clicked"), busTimeout);
+        }
+
+        // The first entry that shows takes the focus.
+        function test_theFocusSkipsAHiddenEntry() {
+            verify(trayFixture.call("SetMenuProperty", ["steam", 1, "visible", false]));
+            const drawer = createTemporaryObject(closedDrawerComponent, root);
+            const panel = panelComponent.createObject(drawer, {
+                initialMenuKey: entry("steam").instanceKey
+            });
+            tryVerify(() => !!findChild(panel, "trayMenuItem-2"), busTimeout);
+            tryCompare(control(panel, "trayMenu"), "pendingFocus", false, busTimeout);
+            drawer.visible = true;
+            panel.forceActiveFocus();
+            rendered(panel);
+            const hidden = findChild(panel, "trayMenuItem-1");
+            verify(!hidden || (!hidden.visible && !hidden.activeFocus));
+            verify(control(panel, "trayMenuItem-2").activeFocus);
+            verify(trayFixture.call("SetMenuProperty", ["steam", 1, "visible", true]));
+        }
+
+        // The item sends the click, because it gives the app an activation token first.
+        function test_aClickGoesThroughTheItem() {
+            const fake = createTemporaryObject(fakeItemComponent, root);
+            const menu = createTemporaryObject(menuComponent, root, {
+                entry: Object.assign({}, entry("steam"), {
+                    item: fake
+                })
+            });
+            tryVerify(() => !!findChild(menu, "trayMenuItem-1"), busTimeout);
+            tryCompare(menu, "pendingFocus", false, busTimeout);
+            rendered(menu);
+            mouseClick(control(menu, "trayMenuItem-1"));
+            compare(fake.clicks, [[1, root.Window.window]]);
+            compare(menu.closeCount, 1);
         }
 
         // The press in the bar gives the panel its reason.

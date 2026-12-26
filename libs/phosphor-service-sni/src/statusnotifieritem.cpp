@@ -7,6 +7,7 @@
 #include <PhosphorServiceSni/SniStore.h>
 #include <PhosphorWayland/XdgActivation.h>
 
+#include "dbusmenuhelpers.h"
 #include "dbustypes.h"
 #include "sniinternal_p.h"
 #include "statusnotifieritem_interface.h"
@@ -118,6 +119,17 @@ public:
         Activate,
         SecondaryActivate,
         ContextMenu,
+        /// `x` is the ID of the entry.
+        MenuEntry,
+    };
+    struct Action
+    {
+        ActionKind kind;
+        int x = 0;
+        int y = 0;
+        /// The menu of a MenuEntry at the time of the click. The app can give another menu while the token is on its
+        /// way, and the ID can be another entry there.
+        QString menuPath;
     };
 
     ActivationTokenSource tokenSource;
@@ -165,9 +177,9 @@ public:
     [[nodiscard]] qint32 readWindowId() const;
     [[nodiscard]] std::optional<QFuture<QString>> requestActivationToken(QWindow* window);
     void cancelPendingActivations();
-    void dispatchAction(ActionKind kind, int x, int y, const QString& token);
-    void invokeAction(ActionKind kind, int x, int y, QWindow* window);
-    void finishActivation(quint64 generation, ActionKind kind, int x, int y, const QString& token);
+    void dispatchAction(const Action& action, const QString& token);
+    void invokeAction(const Action& action, QWindow* window);
+    void finishActivation(quint64 generation, const Action& action, const QString& token);
 
     void refreshAll();
     void refreshIcons();
@@ -219,7 +231,7 @@ void StatusNotifierItem::Private::cancelPendingActivations()
     }
 }
 
-void StatusNotifierItem::Private::dispatchAction(ActionKind kind, int x, int y, const QString& token)
+void StatusNotifierItem::Private::dispatchAction(const Action& action, const QString& token)
 {
     if (!proxy) {
         return;
@@ -227,20 +239,27 @@ void StatusNotifierItem::Private::dispatchAction(ActionKind kind, int x, int y, 
     if (!token.isEmpty()) {
         proxy->ProvideXdgActivationToken(token);
     }
-    switch (kind) {
+    switch (action.kind) {
     case ActionKind::Activate:
-        proxy->Activate(x, y);
+        proxy->Activate(action.x, action.y);
         break;
     case ActionKind::SecondaryActivate:
-        proxy->SecondaryActivate(x, y);
+        proxy->SecondaryActivate(action.x, action.y);
         break;
     case ActionKind::ContextMenu:
-        proxy->ContextMenu(x, y);
+        proxy->ContextMenu(action.x, action.y);
         break;
+    case ActionKind::MenuEntry: {
+        QDBusMessage click = QDBusMessage::createMethodCall(
+            service, action.menuPath, QStringLiteral("com.canonical.dbusmenu"), QStringLiteral("Event"));
+        click << action.x << QStringLiteral("clicked") << QVariant::fromValue(QDBusVariant(0)) << dbusmenuTimestamp();
+        proxy->connection().asyncCall(click);
+        break;
+    }
     }
 }
 
-void StatusNotifierItem::Private::invokeAction(ActionKind kind, int x, int y, QWindow* window)
+void StatusNotifierItem::Private::invokeAction(const Action& action, QWindow* window)
 {
     if (!proxy) {
         return;
@@ -251,7 +270,7 @@ void StatusNotifierItem::Private::invokeAction(ActionKind kind, int x, int y, QW
         return;
     }
     if (!futureOpt.has_value()) {
-        dispatchAction(kind, x, y, QString());
+        dispatchAction(action, QString());
         return;
     }
 
@@ -278,17 +297,17 @@ void StatusNotifierItem::Private::invokeAction(ActionKind kind, int x, int y, QW
     const quint64 generation = ++nextActivationGeneration;
     pendingActivations.insert(generation, request);
 
-    const auto scheduleFinish = [this, guard, generation, kind, x, y](const QString& token) {
+    const auto scheduleFinish = [this, guard, generation, action](const QString& token) {
         if (!guard) {
             return;
         }
         QMetaObject::invokeMethod(
             q,
-            [this, guard, generation, kind, x, y, token] {
+            [this, guard, generation, action, token] {
                 if (!guard) {
                     return;
                 }
-                finishActivation(generation, kind, x, y, token);
+                finishActivation(generation, action, token);
             },
             Qt::QueuedConnection);
     };
@@ -304,7 +323,7 @@ void StatusNotifierItem::Private::invokeAction(ActionKind kind, int x, int y, QW
             scheduleFinish(QString());
         });
 
-    QTimer::singleShot(activationTimeout, q, [this, guard, generation, kind, x, y] {
+    QTimer::singleShot(activationTimeout, q, [this, guard, generation, action] {
         if (!guard) {
             return;
         }
@@ -318,19 +337,18 @@ void StatusNotifierItem::Private::invokeAction(ActionKind kind, int x, int y, QW
         if (!guard) {
             return;
         }
-        dispatchAction(kind, x, y, QString());
+        dispatchAction(action, QString());
     });
 }
 
-void StatusNotifierItem::Private::finishActivation(quint64 generation, ActionKind kind, int x, int y,
-                                                   const QString& token)
+void StatusNotifierItem::Private::finishActivation(quint64 generation, const Action& action, const QString& token)
 {
     const auto it = pendingActivations.find(generation);
     if (it == pendingActivations.end()) {
         return;
     }
     pendingActivations.erase(it);
-    dispatchAction(kind, x, y, token);
+    dispatchAction(action, token);
 }
 
 void StatusNotifierItem::Private::refreshAll()
@@ -821,32 +839,39 @@ void StatusNotifierItem::setActivationTimeout(std::chrono::milliseconds timeout)
 
 void StatusNotifierItem::activate(int x, int y, QWindow* window)
 {
-    d->invokeAction(Private::ActionKind::Activate, x, y, window);
+    d->invokeAction({Private::ActionKind::Activate, x, y, {}}, window);
 }
 
 void StatusNotifierItem::secondaryActivate(int x, int y, QWindow* window)
 {
-    d->invokeAction(Private::ActionKind::SecondaryActivate, x, y, window);
+    d->invokeAction({Private::ActionKind::SecondaryActivate, x, y, {}}, window);
 }
 
 void StatusNotifierItem::contextMenu(int x, int y, QWindow* window)
 {
-    d->invokeAction(Private::ActionKind::ContextMenu, x, y, window);
+    d->invokeAction({Private::ActionKind::ContextMenu, x, y, {}}, window);
 }
 
 void StatusNotifierItem::activateWithToken(int x, int y, const QString& activationToken)
 {
-    d->dispatchAction(Private::ActionKind::Activate, x, y, activationToken);
+    d->dispatchAction({Private::ActionKind::Activate, x, y, {}}, activationToken);
 }
 
 void StatusNotifierItem::secondaryActivateWithToken(int x, int y, const QString& activationToken)
 {
-    d->dispatchAction(Private::ActionKind::SecondaryActivate, x, y, activationToken);
+    d->dispatchAction({Private::ActionKind::SecondaryActivate, x, y, {}}, activationToken);
 }
 
 void StatusNotifierItem::contextMenuWithToken(int x, int y, const QString& activationToken)
 {
-    d->dispatchAction(Private::ActionKind::ContextMenu, x, y, activationToken);
+    d->dispatchAction({Private::ActionKind::ContextMenu, x, y, {}}, activationToken);
+}
+
+void StatusNotifierItem::clickMenuEntry(int menuId, QWindow* window)
+{
+    if (!d->menuPath.isEmpty() && d->menuPath != QLatin1String("/")) {
+        d->invokeAction({Private::ActionKind::MenuEntry, menuId, 0, d->menuPath}, window);
+    }
 }
 
 void StatusNotifierItem::scroll(int delta, const QString& orientation)

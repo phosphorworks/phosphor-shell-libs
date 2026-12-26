@@ -114,6 +114,9 @@ public Q_SLOTS:
     void activateWithToken(int x, int y, const QString& activationToken);
     void secondaryActivateWithToken(int x, int y, const QString& activationToken);
     void contextMenuWithToken(int x, int y, const QString& activationToken);
+    /// Clicks the entry @p menuId of the menu of the item. The app gets an activation token first, so that the entry
+    /// can give the focus to a window. DBusMenuModel::triggerItem() sends no token.
+    void clickMenuEntry(int menuId, QWindow* window = nullptr);
     void scroll(int delta, const QString& orientation);
 
 Q_SIGNALS:
