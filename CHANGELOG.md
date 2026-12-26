@@ -30,6 +30,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-widgets: `IconNames.ofDesign()` gives the icon of `Phosphor.Design` for a name of freedesktop.
 - phosphor-theme: `AppearanceStore::saveProgramChange()` saves a change that the program makes in an open preview. The
   notice about the settings that were not valid stays, and only an apply of the user clears it.
+- phosphor-theme: the notice about the settings that were not valid and the copy of the original file comes back at the
+  next start, until the user applies a change. `<path>.notice` holds it. It does not come back when the copy is gone.
 - phosphor-theme: `AppearanceStore::checkSetting()` tells why a setting does not take a value. `error()` now names the
   setting and, for most settings, the values that it takes, in place of "Invalid appearance settings.".
 - phosphor-shell: `ShellEngine::setReloadHeld()` makes each reload wait, for example while the session is locked.

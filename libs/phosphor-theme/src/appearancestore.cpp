@@ -17,6 +17,7 @@
 #include <QImageReader>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJSValue>
@@ -383,6 +384,7 @@ AppearanceStore::AppearanceStore(const QString& path, QObject* parent)
         QByteArray bytes;
         switch (readFile(path, loaded, &dropped, &bytes)) {
         case FileState::Missing:
+            restoreNotice();
             break;
         case FileState::Unreadable:
             // The file stays as it is: a write would put defaults over every
@@ -969,7 +971,10 @@ void AppearanceStore::adoptLoad(const QStringList& dropped, const QByteArray& by
     m_dropped = dropped;
     m_original = dropped.isEmpty() ? QByteArray() : bytes;
     m_backup.clear();
+    m_noticeUnkept = false;
     m_copyError.clear();
+    if (dropped.isEmpty())
+        restoreNotice();
     for (const QString& key : dropped) {
         if (defaults().contains(key))
             qCWarning(lcPhosphorTheme) << "AppearanceStore: the saved value of" << key
@@ -978,6 +983,47 @@ void AppearanceStore::adoptLoad(const QStringList& dropped, const QByteArray& by
             qCWarning(lcPhosphorTheme) << "AppearanceStore: the saved setting" << key
                                        << "is not known, so it is left out";
     }
+}
+QString AppearanceStore::noticePath() const
+{
+    return m_path + QStringLiteral(".notice");
+}
+void AppearanceStore::keepNotice() const
+{
+    QSaveFile file(noticePath());
+    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("copy"), QFileInfo(m_backup).fileName()},
+                                                 {QStringLiteral("settings"), QJsonArray::fromStringList(m_dropped)}})
+                           .toJson(QJsonDocument::Compact);
+    // The save of the settings goes on: without this file, only the next
+    // start does not show the notice.
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+        qCWarning(lcPhosphorTheme) << "AppearanceStore: cannot keep the notice for the next start:"
+                                   << file.errorString();
+}
+void AppearanceStore::restoreNotice()
+{
+    QFile file(noticePath());
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+    // The settings file has at most 65536 bytes. An escape can make a name in
+    // it six times as long here.
+    const QJsonObject kept = QJsonDocument::fromJson(file.read(8 * 65536)).object();
+    file.close();
+    const QString copy = kept.value(QLatin1String("copy")).toString();
+    const QString copyPath = m_path + copy.sliced(std::min(copy.size(), QFileInfo(m_path).fileName().size()));
+    QStringList settings;
+    for (const QJsonValue& key : kept.value(QLatin1String("settings")).toArray()) {
+        if (key.isString())
+            settings.append(key.toString());
+    }
+    // Only a copy beside the settings file, and only while it is there.
+    if (settings.isEmpty() || !copy.startsWith(QFileInfo(m_path).fileName() + u'.') || copy.contains(u'/')
+        || !QFileInfo(copyPath).isFile()) {
+        QFile::remove(noticePath());
+        return;
+    }
+    m_dropped = settings;
+    m_backup = copyPath;
 }
 QString AppearanceStore::notice() const
 {
@@ -1081,10 +1127,15 @@ bool AppearanceStore::write(const QVariantMap& values)
             m_original.clear();
             m_backup = copy;
             m_copyError.clear();
+            m_noticeUnkept = true;
         }
     }
     if (!writeDocument(m_path, values))
         return false;
+    // Only now: until a save works, the file itself tells the next start which
+    // values are not valid, and the user can still correct them there.
+    if (std::exchange(m_noticeUnkept, false))
+        keepNotice();
     m_original.clear();
     return true;
 }
@@ -1102,6 +1153,7 @@ AppearanceStore::Recovery AppearanceStore::reloadIfRecovered()
         return Recovery::Unreadable;
     case FileState::Missing:
         loaded = m_values;
+        restoreNotice();
         break;
     case FileState::Read:
         adoptLoad(dropped, bytes);
@@ -1274,6 +1326,7 @@ bool AppearanceStore::savePreview(bool clearsNotice)
     // The file now holds the values that a revert carried.
     m_derivedUnwritten = false;
     if (clearsNotice && !m_dropped.isEmpty()) {
+        QFile::remove(noticePath());
         m_dropped.clear();
         m_backup.clear();
         m_copyError.clear();

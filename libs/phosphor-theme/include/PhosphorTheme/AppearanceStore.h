@@ -28,6 +28,8 @@ class PHOSPHORTHEME_EXPORT AppearanceStore : public QObject
     /// or not known and took their defaults, and the copy of the original
     /// file (`<path>.<time>.bak`) that the first write after such a load
     /// keeps. It clears when the user applies a preview after that write.
+    /// Until then `<path>.notice` holds it for the next start. A notice whose
+    /// copy is gone does not come back.
     Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
     Q_PROPERTY(QString currentPreset READ currentPreset NOTIFY changed)
     Q_PROPERTY(QVariantMap palette READ palette NOTIFY paletteChanged)
@@ -242,6 +244,11 @@ private:
     // The warnings, the notice and the copy of a load that dropped values.
     // It sets the state only: the caller emits noticeChanged.
     void adoptLoad(const QStringList& dropped, const QByteArray& bytes);
+    // The file that keeps the notice of the copy for the next start, until
+    // the user applies.
+    QString noticePath() const;
+    void keepNotice() const;
+    void restoreNotice();
     // Emits noticeChanged when the notice is not `before`.
     void noticeIfChanged(const QString& before);
     QString unreadableMessage() const;
@@ -280,6 +287,8 @@ private:
     // The copy that the first write made, for the notice, or why it failed.
     QString m_backup;
     QString m_copyError;
+    // The copy was made, and no save has worked since: the notice file waits.
+    bool m_noticeUnkept = false;
     std::unique_ptr<QLockFile> m_previewLock;
 };
 }
