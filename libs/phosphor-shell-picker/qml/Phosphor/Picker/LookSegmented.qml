@@ -10,8 +10,6 @@ Design.Segmented {
     property var current
     signal chosen(var value)
     value: current
-    // The control gives a screen reader its label only.
-    Accessible.description: (options.find(option => option.value === current) || {}).text || ""
     onPicked: next => {
         // The press replaced the binding, and the owner can refuse the change.
         value = Qt.binding(() => root.current);
