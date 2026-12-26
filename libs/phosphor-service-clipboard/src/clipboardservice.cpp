@@ -84,13 +84,21 @@ bool ClipboardService::remove(int index)
 {
     if (index < 0 || index >= d->model.rowCount())
         return false;
+    // The files first, so that no text stays there without the user knowing.
+    QList<ClipboardEntry> entries = d->model.entries();
+    entries.removeAt(index);
+    if (!d->store.save(entries))
+        return false;
     d->model.removeAt(index);
     return true;
 }
 
-void ClipboardService::clear()
+bool ClipboardService::clear()
 {
+    if (!d->store.save({}))
+        return false;
     d->model.clear();
+    return true;
 }
 
 } // namespace PhosphorServiceClipboard

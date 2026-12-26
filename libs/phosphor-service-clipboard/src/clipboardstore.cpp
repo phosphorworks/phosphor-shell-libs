@@ -173,12 +173,13 @@ bool ClipboardStore::save(const QList<ClipboardEntry>& entries) const
 
     // Prune blobs no longer referenced by the current index.
     const QStringList existing = blobs.entryList(QDir::Files | QDir::NoDotAndDotDot);
+    bool isPruned = true;
     for (const QString& name : existing) {
         if (!liveHashes.contains(name))
-            QFile::remove(blobs.filePath(name));
+            isPruned = QFile::remove(blobs.filePath(name)) && isPruned;
     }
 
-    return true;
+    return isPruned;
 }
 
 } // namespace PhosphorServiceClipboard

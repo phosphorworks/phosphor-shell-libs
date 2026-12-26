@@ -64,10 +64,13 @@ public:
     /// unavailable.
     Q_INVOKABLE bool copyText(const QString& text);
     /// Remove the entry at @p index from the history (and disk). Returns
-    /// false when the index is out of range.
+    /// false when the index is out of range or the files could not be changed,
+    /// and then the history keeps the entry.
     Q_INVOKABLE bool remove(int index);
-    /// Clear the entire history (and disk).
-    Q_INVOKABLE void clear();
+    /// Clear the entire history (and disk). Returns false when the files could
+    /// not be cleared, and then the history keeps its entries. A part of the
+    /// files can be gone then, and the next call tries the rest.
+    Q_INVOKABLE bool clear();
 
 Q_SIGNALS:
     void countChanged();

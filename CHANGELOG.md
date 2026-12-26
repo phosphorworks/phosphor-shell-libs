@@ -243,6 +243,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-service-clipboard: `ClipboardService::clear()` and `remove()` return false and keep the entries when they cannot
+  change the files. Before, a failure had no message, and the text stayed on the disk. (phosphorworks/workspace#207)
 - phosphor-shell-notifications: `NotificationCard` has no tooltip with the date and the time. The tooltip was above the
   whole card. A screen reader still gets the date and the time.
 - phosphor-theme: `AppearanceStore::error()` tells the reason when the file cannot be read, and the line if there is

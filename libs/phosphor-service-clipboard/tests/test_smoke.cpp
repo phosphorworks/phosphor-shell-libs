@@ -11,6 +11,15 @@
 #include <PhosphorServiceClipboard/ClipboardService.h>
 #include <PhosphorServiceClipboard/QmlRegistration.h>
 
+#include <PhosphorPaths/SuiteDirectories.h>
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QStandardPaths>
 #include <QTest>
 
 using namespace PhosphorServiceClipboard;
@@ -23,6 +32,7 @@ private Q_SLOTS:
     void registerQmlTypesIsIdempotent();
     void constructsInert();
     void supportedIsQueryableWithoutCompositor();
+    void aRemovalTellsAFailure();
 };
 
 void ClipboardSmokeTest::registerQmlTypesIsIdempotent()
@@ -49,6 +59,50 @@ void ClipboardSmokeTest::supportedIsQueryableWithoutCompositor()
     QVERIFY(!service.isSupported());
     QVERIFY(!service.copyText(QString()));
     QVERIFY(!service.copyText(QStringLiteral("🔥")));
+}
+
+// The history on the disk is the one of the sandbox of the test.
+void ClipboardSmokeTest::aRemovalTellsAFailure()
+{
+    QVERIFY(!qEnvironmentVariable("XDG_DATA_HOME").isEmpty());
+    const QDir store(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QLatin1Char('/')
+                     + PhosphorPaths::commonDataSubdir(QStringLiteral("clipboard")));
+    const QByteArray text("copied text");
+    const QString hash = QString::fromLatin1(QCryptographicHash::hash(text, QCryptographicHash::Sha256).toHex());
+    const auto write = [&store](const QString& name, const QByteArray& bytes) {
+        QFile file(store.filePath(name));
+        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+    };
+    const QString index = QStringLiteral("index.json");
+    const QString blob = QStringLiteral("blobs/") + hash;
+    const auto writeHistory = [&] {
+        const QJsonObject entry{{QStringLiteral("mime"), QStringLiteral("text/plain")},
+                                {QStringLiteral("preview"), QString::fromLatin1(text)},
+                                {QStringLiteral("blob"), hash}};
+        return store.mkpath(QStringLiteral("blobs")) && write(blob, text)
+            && write(index, QJsonDocument(QJsonArray{entry}).toJson());
+    };
+    QVERIFY(writeHistory());
+    ClipboardService service;
+    QCOMPARE(service.count(), 1);
+
+    // A directory in the place of the file refuses the write.
+    QVERIFY(QFile::remove(store.filePath(index)));
+    QVERIFY(store.mkpath(index));
+    QVERIFY(!service.clear());
+    QVERIFY(!service.remove(0));
+    QCOMPARE(service.count(), 1);
+    QVERIFY(store.rmdir(index));
+    QVERIFY(service.remove(0));
+    QCOMPARE(service.count(), 0);
+    QVERIFY(!store.exists(blob));
+
+    QVERIFY(writeHistory());
+    ClipboardService next;
+    QCOMPARE(next.count(), 1);
+    QVERIFY(next.clear());
+    QCOMPARE(next.count(), 0);
+    QVERIFY(!store.exists(blob));
 }
 
 QTEST_GUILESS_MAIN(ClipboardSmokeTest)
