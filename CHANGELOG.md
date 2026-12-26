@@ -577,6 +577,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-bar: a request for the menu of a tray app shows it also while the panel is open on its settings. A host
+  that keeps the panel changes `TrayPanel.openRevision` for each request. (phosphorworks/workspace#207)
 - phosphor-shell-picker: a save of a look does not lose an edit of `presets.json` that the user made while the program
   runs. When the edit has a mistake, the save fails and the file stays. An export has the edited look.
   (phosphorworks/workspace#251)

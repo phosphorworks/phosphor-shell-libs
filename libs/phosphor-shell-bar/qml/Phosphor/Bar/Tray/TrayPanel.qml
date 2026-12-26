@@ -15,6 +15,8 @@ FocusScope {
     property bool inDrawer: false
     property Item sourceWidget: null
     property string initialMenuKey: ""
+    // A host that keeps the panel changes it for each request, so that a request for the same menu shows it again.
+    property int openRevision: 0
     property string initialPage: "overflow"
     property string selectedKey: initialMenuKey
     // The panel opened with the menu of one app, from the bar.
@@ -52,11 +54,16 @@ FocusScope {
     LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
     LayoutMirroring.childrenInherit: true
 
-    onInitialMenuKeyChanged: {
+    onInitialMenuKeyChanged: root._showInitialMenu()
+    onOpenRevisionChanged: if (initialMenuKey && (settingsOpen || selectedKey !== initialMenuKey))
+        root._showInitialMenu()
+    function _showInitialMenu(): void {
         if (root._ready)
             root._takeReason();
         root.selectedKey = initialMenuKey;
         root.directMenu = initialMenuKey.length > 0;
+        if (directMenu)
+            root.settingsOpen = false;
     }
     onSelectedEntryChanged: if (selectedKey && !selectedEntry.instanceKey) {
         if (directMenu)
