@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell-bar: `ToastDrawerCard` has the button "Read full message" when the text or the title of a message of the
+  shell does not fit. `fullMessageRequested()` tells the host which message the user wants. (phosphorworks/workspace#251)
+- phosphor-shell-notifications: `NotificationCenter.openId` opens the card of one notification with the center, and
+  gives it the keyboard. (phosphorworks/workspace#251)
 - phosphor-service-notifications: `Notification::sender()` gives the bus name of the program that sent a notification.
   A host can find out with it whether the message is from a program of the session itself. (phosphorworks/workspace#251)
 - phosphor-shell-bar: `ToastDrawerCard.fromSystem` shows up to three lines of the text, for a message of the shell

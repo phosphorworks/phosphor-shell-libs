@@ -70,6 +70,13 @@ FocusScope {
     implicitHeight: plate.height + (stacked ? Design.Metrics.space8 : 0)
     implicitWidth: 320
     onHeldChanged: pauseRequested(held)
+    // Opens the card for its full text, with the keyboard on it.
+    function open(): void {
+        if (!previews)
+            return;
+        expanded = true;
+        opener.forceActiveFocus(Qt.OtherFocusReason);
+    }
     // The card gets the focus, so that no key goes to the field that hides.
     function closeReply(): void {
         const active = replyInput.activeFocus;
