@@ -92,6 +92,7 @@ private Q_SLOTS:
     void aMistakeInOneRuleKeepsTheFile();
     void anIconOfAnotherVersionStaysInTheFile();
     void aRefusalNamesAFaultyFile();
+    void anEmptyFileIsNotReplaced();
     void theNextCallSavesAChangeThatWasNotSaved();
     void theNextCallSavesARemovalThatWasNotSaved_data();
     void theNextCallSavesARemovalThatWasNotSaved();
@@ -529,10 +530,6 @@ void TestNotificationRules::aSavedRuleIsInTheFile()
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     const QString path = dir.filePath(QStringLiteral("rules.json"));
-    // An empty file has nothing to lose.
-    QFile file(path);
-    QVERIFY(file.open(QIODevice::WriteOnly) && file.write("\n") == 1);
-    file.close();
     NotificationRulesModel model;
     model.setStateFilePath(path);
     QSignalSpy added(&model, &NotificationRulesModel::ruleAdded);
@@ -678,16 +675,14 @@ void TestNotificationRules::aChangeKeepsWhatTheUserEdited()
     QVERIFY(edit("["));
     QVERIFY(!model.saveRemoval(QStringLiteral("d")));
     QCOMPARE(ids(model), QStringLiteral("d a"));
-    // An empty file is a mistake too. It has nothing to lose, so the next change
-    // writes the rules in memory.
+    // An empty file is a mistake too. It stays, and so do the rules in memory.
     QFile emptied(path);
     QVERIFY(emptied.open(QIODevice::WriteOnly));
     emptied.close();
-    QVERIFY(model.setTimeout(QStringLiteral("a"), 6000));
-    QCOMPARE(ids(model), QStringLiteral("d a"));
-    NotificationRulesModel again;
-    again.setStateFilePath(path);
-    QCOMPARE(again.rules(), model.rules());
+    const QVariantList inUse = model.rules();
+    QVERIFY(!model.saveRule(QStringLiteral("a"), true, 6000));
+    QCOMPARE(model.rules(), inUse);
+    QCOMPARE(QFileInfo(path).size(), 0);
     // A file that is gone comes back with the rules in memory.
     QVERIFY(QFile::remove(path));
     QVERIFY(model.saveRemoval(QStringLiteral("d")));
@@ -821,6 +816,51 @@ void TestNotificationRules::anIconOfAnotherVersionStaysInTheFile()
     QVERIFY(model.saveRule(QStringLiteral("a"), true, 5000).has_value());
     QVERIFY(file.open(QIODevice::ReadOnly));
     QVERIFY(file.readAll().contains("nova"));
+}
+
+// An empty file is a mistake like any other: a save neither replaces it nor
+// changes the rules in use. A removed file is a new start.
+void TestNotificationRules::anEmptyFileIsNotReplaced()
+{
+    for (const QByteArray& blank : {QByteArray(), QByteArrayLiteral(" \n")}) {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("rules.json"));
+        const auto write = [&path](const QByteArray& text) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly) && file.write(text) == text.size();
+        };
+        const auto read = [&path] {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray("cannot open");
+        };
+        NotificationRulesModel running;
+        running.setStateFilePath(path);
+        QVERIFY(running.saveRule(QStringLiteral("a"), true));
+        QVERIFY(write(blank));
+        const auto refused = running.saveRule(QStringLiteral("b"), true);
+        QVERIFY(!refused);
+        QCOMPARE(refused.error(), NotificationRulesModel::SaveError::FaultyFile);
+        QCOMPARE(running.rules().size(), 1);
+
+        NotificationRulesModel started;
+        started.setStateFilePath(path);
+        QCOMPARE(started.fileMistakes().size(), 1);
+        QCOMPARE(started.fileMistakes().constFirst().reason, QStringLiteral("the file is empty"));
+        QVERIFY(!started.saveRule(QStringLiteral("b"), true));
+        QCOMPARE(read(), blank);
+        // The user corrects the file, and the next save keeps the rules in it.
+        QVERIFY(write(R"({"rules": [{"appId": "c"}]})"));
+        QVERIFY(started.saveRule(QStringLiteral("b"), true));
+        QCOMPARE(started.rules().size(), 2);
+        QVERIFY(read().contains("\"c\""));
+
+        QVERIFY(write(blank));
+        QVERIFY(!started.saveRule(QStringLiteral("d"), true));
+        QVERIFY(QFile::remove(path));
+        QVERIFY(started.saveRule(QStringLiteral("b"), true));
+        QVERIFY(read().contains("\"b\""));
+    }
 }
 
 void TestNotificationRules::aRefusalNamesAFaultyFile()

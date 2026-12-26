@@ -587,6 +587,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-notifications: a save of `NotificationRulesModel` does not write over an empty file. It is refused like
+  one over any other file with a mistake. (phosphorworks/workspace#251)
 - phosphor-shell-bar: the buttons in `ToastDrawerCard` have the distances of the design. They were 2 px too far below
   the text, and 6 px too near to the line of the time. They are now in the card, so a press beside them opens the
   notification center, as each press on the card does. (phosphorworks/workspace#251)
