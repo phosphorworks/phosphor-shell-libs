@@ -252,6 +252,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-theme: in the light mode, the glass of each palette except the wallpaper palette has the opacity 0.99, not
   0.93. A dark wallpaper made the bar and its panels gray, and a resting button on them was almost not visible.
   (phosphorworks/workspace#251)
+- phosphor-theme: each entry in `FanoutResult::errors` is a reason that a host can show to the user, such as
+  `in template 2, output must be text`. The name of the manifest is only in the log. `TemplateFanout::run()` also takes
+  a manifest that the host read itself, and `manifestMistake()` tells why it can render nothing.
+  (phosphorworks/workspace#251)
 - phosphor-service-clipboard: `ClipboardService::clear()` and `remove()` return false and keep the entries when they cannot
   change the files. Before, a failure had no message, and the text stayed on the disk. (phosphorworks/workspace#207)
 - phosphor-shell-notifications: `NotificationCard` has no tooltip with the date and the time. The tooltip was above the

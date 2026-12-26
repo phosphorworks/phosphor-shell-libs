@@ -877,7 +877,7 @@ private Q_SLOTS:
         // 1. Malformed JSON manifest.
         const QString badJson = dir.filePath(QStringLiteral("bad.json"));
         QVERIFY(writeTextFile(badJson, "{ not valid json"));
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("malformed template manifest")));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("no valid JSON")));
         const FanoutResult badRes = TemplateFanout::run(tokens, badJson);
         QVERIFY(!badRes.ok());
         QCOMPARE(badRes.failed, 1);
@@ -888,7 +888,7 @@ private Q_SLOTS:
         QByteArray oversized(TemplateFanout::MaxManifestBytes + 64, ' ');
         oversized.prepend("{\"templates\":[]}");
         QVERIFY(writeTextFile(bigJson, oversized));
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("manifest error")));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("more than 64 KiB")));
         const FanoutResult bigRes = TemplateFanout::run(tokens, bigJson);
         QVERIFY(!bigRes.ok());
         QCOMPARE(bigRes.failed, 1);
@@ -899,10 +899,15 @@ private Q_SLOTS:
         const QString linkManifest = dir.filePath(QStringLiteral("link.json"));
         QVERIFY(::symlink(QFile::encodeName(realManifest).constData(), QFile::encodeName(linkManifest).constData())
                 == 0);
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("refusing symlink")));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("must not be a symbolic link")));
         const FanoutResult linkRes = TemplateFanout::run(tokens, linkManifest);
         QVERIFY(!linkRes.ok());
         QCOMPARE(linkRes.failed, 1);
+
+        // The reasons are for the user, and only the log names the manifest.
+        QCOMPARE(bigRes.errors, QStringList{QStringLiteral("the file has more than 64 KiB")});
+        QCOMPARE(linkRes.errors, QStringList{QStringLiteral("the file must not be a symbolic link")});
+        QVERIFY(!badRes.errors.at(0).contains(badJson));
 
         // 4. Relative output, `..` traversal, symlink output file, and symlink output directory.
         const QString tpl = dir.filePath(QStringLiteral("safe.template"));
@@ -936,18 +941,75 @@ private Q_SLOTS:
         QVERIFY(writeTextFile(hostileManifest, QJsonDocument(hostile).toJson()));
 
         for (int i = 0; i < 5; ++i) {
-            QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("template entry")));
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("in template %1").arg(i + 1)));
         }
         const FanoutResult res = TemplateFanout::run(tokens, hostileManifest);
         QVERIFY(!res.ok());
         QCOMPARE(res.rendered, 0);
         QCOMPARE(res.failed, 5);
+        QCOMPARE(res.errors.size(), 5);
+        QCOMPARE(res.errors.at(0),
+                 QStringLiteral("in template 1, output must be an absolute path, or start with \"~/\""));
+        QCOMPARE(res.errors.at(1),
+                 QStringLiteral("in template 2, input must be a path without \"..\" and without a backslash"));
 
         // Victim file and symlinked directory were never written.
         QFile fVictim(victim);
         QVERIFY(fVictim.open(QIODevice::ReadOnly));
         QCOMPARE(fVictim.readAll(), QByteArray("ORIGINAL"));
         QVERIFY(!QFileInfo::exists(realDir + QStringLiteral("/nested.css")));
+    }
+
+    void templateFanout_tellsTheReasonOfEachMistake_data()
+    {
+        QTest::addColumn<QByteArray>("text");
+        QTest::addColumn<QString>("reason");
+        QTest::newRow("no list") << QByteArray(R"({"templates": {}})") << QStringLiteral("templates must be a list");
+        QTest::newRow("no object") << QByteArray(R"({"templates": [1]})")
+                                   << QStringLiteral("template 1 must be an object");
+        QTest::newRow("enabled") << QByteArray(R"({"templates": [{"enabled": 1}]})")
+                                 << QStringLiteral("in template 1, enabled must be true or false");
+        QTest::newRow("input") << QByteArray(R"({"templates": [{"output": "/a"}]})")
+                               << QStringLiteral("in template 1, input must be text");
+        QTest::newRow("output") << QByteArray(R"({"templates": [{"input": "a"}]})")
+                                << QStringLiteral("in template 1, output must be text");
+        QTest::newRow("root") << QByteArray("[]") << QStringLiteral("the file must hold an object");
+    }
+
+    void templateFanout_tellsTheReasonOfEachMistake()
+    {
+        QFETCH(const QByteArray, text);
+        QFETCH(const QString, reason);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("templates.json"));
+        QVERIFY(writeTextFile(path, text));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QRegularExpression::escape(reason)));
+        QCOMPARE(TemplateFanout::run(PaletteStore::defaultPalette(), path).errors, QStringList{reason});
+    }
+
+    void templateFanout_rendersAManifestThatTheHostRead()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QVERIFY(writeTextFile(dir.filePath(QStringLiteral("a.template")), "{{primary}}"));
+        const QString output = dir.filePath(QStringLiteral("a.out"));
+        const QJsonObject good{{QStringLiteral("input"), QStringLiteral("a.template")},
+                               {QStringLiteral("output"), output}};
+        const QJsonObject manifest{{QStringLiteral("templates"), QJsonArray{good}}};
+        const FanoutResult res = TemplateFanout::run(PaletteStore::defaultPalette(), manifest, QDir(dir.path()));
+        QVERIFY2(res.ok(), qPrintable(res.errors.join(QStringLiteral("; "))));
+        QCOMPARE(res.rendered, 1);
+        QVERIFY(QFileInfo::exists(output));
+
+        QCOMPARE(TemplateFanout::manifestMistake(manifest), QString());
+        QCOMPARE(TemplateFanout::manifestMistake({}), QStringLiteral("templates must be a list"));
+        QJsonArray many;
+        for (int i = 0; i <= TemplateFanout::MaxEntries; ++i) {
+            many.append(good);
+        }
+        QCOMPARE(TemplateFanout::manifestMistake({{QStringLiteral("templates"), many}}),
+                 QStringLiteral("templates must have at most 64 entries"));
     }
 
     void templateFanout_rejectsSymlinkGrandparentUnderXdgConfigHome()
@@ -1010,7 +1072,8 @@ private Q_SLOTS:
              QJsonArray{QJsonObject{{QStringLiteral("input"), tpl}, {QStringLiteral("output"), escapedOut}}}}};
         QVERIFY(writeTextFile(manifestPath, QJsonDocument(manifest).toJson()));
 
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("refusing symlink directory component")));
+        QTest::ignoreMessage(QtWarningMsg,
+                             QRegularExpression(QStringLiteral("the folder .* must not be a symbolic link")));
         const FanoutResult res = TemplateFanout::run(PaletteStore::defaultPalette(), manifestPath);
         QVERIFY(!res.ok());
         QCOMPARE(res.rendered, 0);
