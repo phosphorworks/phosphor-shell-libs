@@ -13,6 +13,10 @@ FocusScope {
     property var rulesModel: null
     property bool showingRules: false
     property var expandedGroups: []
+    // The notification that opens with the center, with the keyboard on it. 0 opens none.
+    property int openId: 0
+    // The same, until its card exists.
+    property int _toOpen: 0
     property real railT: 0.8
     property bool inDrawer: false
     property bool previews: Appearance.notificationPreviews
@@ -34,7 +38,10 @@ FocusScope {
         sync();
         _markSeen();
         forceActiveFocus();
+        _openMessage();
     }
+    onOpenIdChanged: if (_complete)
+        _openMessage()
     Keys.onEscapePressed: event => {
         if (root.showingRules) {
             root.showingRules = false;
@@ -61,6 +68,8 @@ FocusScope {
     onBackendChanged: {
         sync();
         _markSeen();
+        if (_toOpen !== 0)
+            _openMessage();
     }
     // A notification has no read state of its own. The user sees them all here, so
     // the mark of the bell goes away.
@@ -69,6 +78,38 @@ FocusScope {
     function _markSeen(): void {
         if (_complete && visible && !showingRules && backend && backend.serverActive && backend.unreadCount > 0)
             backend.markAllRead();
+    }
+    function _openMessage(): void {
+        _toOpen = openId;
+        if (openId === 0)
+            return;
+        // The message can be below the top of its stack.
+        for (let i = 0; i < rows.count; ++i) {
+            const payload = rows.get(i).payload;
+            if (payload.groupIds && payload.groupIds.length > 1 && payload.groupIds.includes(openId) && !expandedGroups.includes(payload.groupKey)) {
+                expandedGroups = expandedGroups.concat([payload.groupKey]);
+                break;
+            }
+        }
+        Qt.callLater(_openCard);
+    }
+    function _openCard(): void {
+        if (_toOpen === 0 || !backend)
+            return;
+        for (let i = 0; i < rows.count; ++i) {
+            if (rows.get(i).payload.id !== _toOpen)
+                continue;
+            inbox.positionViewAtIndex(i, ListView.Contain);
+            const item = inbox.itemAtIndex(i);
+            if (!item)
+                return;
+            _toOpen = 0;
+            inbox.revealNext();
+            item.card.open();
+            return;
+        }
+        // The message is gone.
+        _toOpen = 0;
     }
     // The rules know the tone of each app, for this list and for their own page.
     function _toneOf(payload: var, revision: int): string {
@@ -157,6 +198,13 @@ FocusScope {
             // or the button that the user presses would move away.
             readonly property Item focused: Window.activeFocusItem
             property bool _focusMoved: false
+            // The next item with the focus shows, also when the keyboard did not move the focus to it.
+            property bool _revealNext: false
+            function revealNext(): void {
+                _revealNext = true;
+                _focusMoved = true;
+                Window.window?.update();
+            }
             onFocusedChanged: {
                 _focusMoved = true;
                 Window.window?.update();
@@ -169,8 +217,9 @@ FocusScope {
                 function onAfterAnimating(): void {
                     inbox._focusMoved = false;
                     const item = inbox.focused;
-                    if (item && (item.visualFocus === true || item.focusReason === Qt.TabFocusReason || item.focusReason === Qt.BacktabFocusReason))
+                    if (item && (inbox._revealNext || item.visualFocus === true || item.focusReason === Qt.TabFocusReason || item.focusReason === Qt.BacktabFocusReason))
                         inbox._reveal();
+                    inbox._revealNext = false;
                 }
             }
             // The user sees the text that they write, also when new cards moved the field.
@@ -208,6 +257,9 @@ FocusScope {
                 required property int index
                 required property var payload
                 required property bool joined
+                readonly property alias card: content
+                Component.onCompleted: if (root._toOpen !== 0 && row.payload.id === root._toOpen)
+                    Qt.callLater(root._openCard)
                 readonly property real gapAbove: index === 0 ? 0 : joined ? Design.Metrics.space6 : Design.Metrics.gap
                 objectName: "notificationRow"
                 width: inbox.width

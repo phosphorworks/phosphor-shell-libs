@@ -55,6 +55,28 @@ TestCase {
     }
 
     Component {
+        id: stackComp
+
+        QtObject {
+            property var closed: []
+            property var open: []
+            property int count: 0
+            property int unreadCount: 0
+            property bool doNotDisturb: false
+            property bool serverActive: true
+            property bool canUndo: false
+
+            signal entriesChanged
+
+            function setExpiryPaused(id: int, paused: bool, holder: string): void {
+            }
+            function presentation(unreadOnly: bool, byApp: bool, expandedGroups: var): var {
+                return expandedGroups.length > 0 ? open : closed;
+            }
+        }
+    }
+
+    Component {
         id: rulesComp
 
         NotificationRulesModel {}
@@ -551,6 +573,114 @@ TestCase {
         verify(action.visible);
         mouseClick(message);
         tryCompare(message, "lineCount", 1);
+    }
+
+    function test_the_center_opens_at_a_message_data() {
+        return [
+            {
+                "tag": "first",
+                "id": 1
+            },
+            {
+                "tag": "far below",
+                "id": 40
+            },
+            {
+                "tag": "gone",
+                "id": 99
+            },
+            {
+                "tag": "hidden preview",
+                "id": 1,
+                "hidden": true
+            }
+        ];
+    }
+
+    function test_the_center_opens_at_a_message(data) {
+        const rows = [];
+        for (let id = 1; id <= 40; ++id) {
+            rows.push(card(id, {
+                "body": "Archive drive disconnected. Reconnect it to finish the backup that started at 14:02. ".repeat(3)
+            }));
+        }
+        const backend = createTemporaryObject(backendComp, testCase, {
+            "count": rows.length,
+            "rows": rows
+        });
+        const center = createTemporaryObject(centerComp, testCase, {
+            "backend": backend,
+            "previews": data.hidden !== true,
+            "openId": data.id
+        });
+        tryVerify(() => findChild(center, "notificationMessage") !== null);
+        verify(waitForRendering(center));
+        const list = findChild(center, "notificationHistory");
+        if (data.id === 99 || data.hidden) {
+            wait(50);
+            verify(!list.itemAtIndex(0).card.expanded);
+            // A message that comes back later does not open.
+            backend.rows = [card(99, {})].concat(rows);
+            backend.entriesChanged();
+            wait(50);
+            verify(!list.itemAtIndex(0).card.expanded);
+            return;
+        }
+        tryVerify(() => list.itemAtIndex(data.id - 1)?.card.expanded === true);
+        const row = list.itemAtIndex(data.id - 1);
+        tryVerify(() => row.card.activeFocus);
+        verify(findChild(row, "notificationMessage").lineCount > 1);
+        tryVerify(() => row.y >= list.contentY - 1 && row.y + row.height <= list.contentY + list.height + 1, 5000, "the whole message shows");
+        // The user can close it, and it stays closed.
+        keyClick(Qt.Key_Return);
+        verify(!row.card.expanded);
+        backend.entriesChanged();
+        wait(20);
+        verify(!row.card.expanded);
+    }
+
+    function test_the_center_opens_a_message_when_its_backend_comes_later() {
+        const center = createTemporaryObject(centerComp, testCase, {
+            "backend": null,
+            "openId": 2
+        });
+        wait(20);
+        const text = "Archive drive disconnected. Reconnect it to finish the backup that started at 14:02. ".repeat(3);
+        center.backend = createTemporaryObject(backendComp, testCase, {
+            "count": 2,
+            "rows": [card(1, {
+                    "body": text
+                }), card(2, {
+                    "body": text
+                })]
+        });
+        const list = findChild(center, "notificationHistory");
+        tryVerify(() => list.itemAtIndex(1)?.card.expanded === true);
+        verify(!list.itemAtIndex(0).card.expanded);
+    }
+
+    function test_the_center_opens_the_stack_of_a_message() {
+        const top = card(3, {
+            "groupKey": "today/shell",
+            "groupIds": [3, 2]
+        });
+        const below = card(2, {
+            "body": "Archive drive disconnected. Reconnect it to finish the backup that started at 14:02. ".repeat(3)
+        });
+        const backend = createTemporaryObject(stackComp, testCase, {
+            "count": 2,
+            "closed": [top],
+            "open": [top, below]
+        });
+        const center = createTemporaryObject(centerComp, testCase, {
+            "backend": backend,
+            "openId": 2
+        });
+        const list = findChild(center, "notificationHistory");
+        tryVerify(() => list.itemAtIndex(1)?.card.expanded === true);
+        compare(center.expandedGroups, ["today/shell"]);
+        tryVerify(() => list.itemAtIndex(1).card.activeFocus);
+        verify(!list.itemAtIndex(0).card.expanded);
     }
 
     // A long title is also a reason to open a card, and a finger on the time

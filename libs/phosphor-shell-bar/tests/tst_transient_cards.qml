@@ -32,6 +32,12 @@ TestCase {
     }
 
     SignalSpy {
+        id: fullSpy
+
+        signalName: "fullMessageRequested"
+    }
+
+    SignalSpy {
         id: actionSpy
 
         signalName: "actionRequested"
@@ -149,6 +155,85 @@ TestCase {
             "fromSystem": true,
             "hidePreview": true
         }).implicitHeight, low, "a hidden preview keeps the height");
+    }
+
+    function test_the_rest_of_a_message_has_a_button_data() {
+        const long = "appearance.json, line 4: a comma is missing after the value. ".repeat(6);
+        return [
+            {
+                "tag": "cut",
+                "body": long,
+                "shown": true
+            },
+            {
+                "tag": "whole",
+                "body": "idle.json: the file is empty.",
+                "shown": false
+            },
+            {
+                "tag": "of an app",
+                "body": long,
+                "app": true,
+                "shown": false
+            },
+            {
+                "tag": "hidden preview",
+                "body": long,
+                "hidden": true,
+                "shown": false
+            },
+            {
+                "tag": "with actions",
+                "body": long,
+                "actions": true,
+                "shown": true
+            },
+            {
+                "tag": "four lines with actions",
+                "body": "appearance.json, line 4: a comma is missing after the value. ".repeat(4),
+                "actions": true,
+                "shown": false
+            },
+            {
+                "tag": "cut title",
+                "summary": "Mistake in a settings file ".repeat(6),
+                "body": "idle.json: the file is empty.",
+                "shown": true
+            },
+            {
+                "tag": "whole with actions",
+                "body": "idle.json: the file is empty.",
+                "actions": true,
+                "shown": false
+            }
+        ];
+    }
+
+    function test_the_rest_of_a_message_has_a_button(data) {
+        const item = toast({
+            "id": 7,
+            "summary": data.summary ?? "Mistake in a settings file",
+            "body": data.body,
+            "actions": data.actions ? [testCase._view] : []
+        }, {
+            "fromSystem": !data.app,
+            "hidePreview": data.hidden === true
+        });
+        const button = findChild(item, "toastFullMessage");
+        tryCompare(button, "visible", data.shown);
+        if (!data.shown)
+            return;
+        verify(item.implicitHeight >= button.mapToItem(item, 0, button.height).y);
+        fullSpy.clear();
+        fullSpy.target = item;
+        mouseClick(button);
+        compare(fullSpy.count, 1);
+        compare(fullSpy.signalArguments[0][0], 7);
+        // A card that is not as wide as the text of the button cuts the button.
+        const wide = button.width;
+        item.width = Math.round(wide * 0.8);
+        tryVerify(() => button.width < wide);
+        verify(button.mapToItem(item, button.width, 0).x <= item.width);
     }
 
     function test_an_action_is_sent_data() {

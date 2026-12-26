@@ -26,6 +26,8 @@ Item {
     readonly property alias hovered: pointer.hovered
 
     signal openInboxRequested
+    // The user wants the rest of a message of the shell. The owner opens the notification center with it.
+    signal fullMessageRequested(int notificationId)
     signal dismissRequested(int notificationId)
     signal actionRequested(int notificationId, string key)
 
@@ -42,6 +44,8 @@ Item {
         const start = text.slice(0, _longest).replace(/[\uD800-\uDBFF]$/, "").split("\n").slice(0, 6).join("\n");
         return start.length < text.length ? start.replace(/\s+$/, "") + "…" : text;
     }
+    // The popup of an app has no button for the rest of the text, because the app has it.
+    readonly property bool _hasMore: fromSystem && !hidePreview && (card.textCut || _body !== String(notification?.body ?? ""))
     readonly property bool _critical: Number(notification?.urgency ?? 1) >= 2
     readonly property string _appIcon: String(notification?.appIcon ?? "")
     readonly property color _tone: _critical ? Design.Theme.danger : Design.Theme.accent
@@ -121,7 +125,15 @@ Item {
                 x: 2
                 width: parent.width - 4
                 spacing: Design.Metrics.space6
-                visible: root._actions.length > 0
+                visible: root._actions.length > 0 || root._hasMore
+
+                Design.PushButton {
+                    objectName: "toastFullMessage"
+                    visible: root._hasMore
+                    width: Math.min(implicitWidth, actions.width)
+                    text: qsTr("Read full message")
+                    onClicked: root.fullMessageRequested(root._id)
+                }
 
                 Repeater {
                     model: root._actions
