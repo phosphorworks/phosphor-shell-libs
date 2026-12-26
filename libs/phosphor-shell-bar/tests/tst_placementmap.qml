@@ -1086,6 +1086,34 @@ TestCase {
         tryVerify(() => pane.implicitHeight >= before + message.height);
     }
 
+    // The bar shows the pane only when the drawer has started to open.
+    Component {
+        id: closedDrawerComponent
+        FocusScope {
+            width: 640
+            height: 600
+            visible: false
+        }
+    }
+    function test_aMenuThatLoadsBeforeThePaneShowsTakesTheKeys() {
+        const drawer = createTemporaryObject(closedDrawerComponent, testCase);
+        const map = createTemporaryObject(paneMapComponent, testCase);
+        const pane = mapPaneComponent.createObject(drawer, {
+            "map": map,
+            "workspaces": createTemporaryObject(paneWorkspacesComponent, testCase),
+            "mapFor": () => map,
+            "width": 640,
+            "height": 600,
+            "menuFocused": true
+        });
+        drawer.visible = true;
+        pane.forceActiveFocus();
+        waitForRendering(pane);
+        compare(testCase.Window.activeFocusItem?.Accessible.name, "Back");
+        findChild(pane, "map-pane-header").back();
+        tryVerify(() => findChild(pane, "map-pane-navigator").activeFocus);
+    }
+
     // The menu shows the layouts, a line and the actions of the mode.
     function test_theMenuOfTheMapPane() {
         const map = createTemporaryObject(paneMapComponent, testCase, {

@@ -55,9 +55,10 @@ FocusScope {
     Keys.onEscapePressed: root.closeRequested(true)
 
     function _focusPage() {
-        // The first control of the header is the back button, which has a name for a screen reader.
+        // The back button has a name for a screen reader. PanelHeader has no name for it. The focus chain does not lead
+        // to it when the pane loads before the bar has opened the panel, because no item is visible then.
         if (menuFocused)
-            (header.nextItemInFocusChain(true) ?? header).forceActiveFocus();
+            (Array.from(header.children).find(item => item.iconName === "back") ?? header).forceActiveFocus();
         else
             navigator.forceActiveFocus();
     }
