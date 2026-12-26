@@ -580,6 +580,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-bar: the arrow keys and Enter work in the menu of a tray app that opens directly, for example from the
   bar or from a command. The first entry got no focus when the app sent its menu before the drawer opened. The page of
   a status icon had the same fault. (phosphorworks/workspace#207)
+- phosphor-service-sni, phosphor-shell-bar: an entry in the menu of a tray app can bring a window of the app to the
+  front. `StatusNotifierItem::clickMenuEntry()` gives the app an activation token before the click. Before, a window that
+  was open behind another one only asked for attention. (phosphorworks/workspace#207)
 - phosphor-shell-bar: a request for the menu of a tray app shows it also while the panel is open on its settings. A host
   that keeps the panel changes `TrayPanel.openRevision` for each request. (phosphorworks/workspace#207)
 - phosphor-shell-picker: a save of a look does not lose an edit of `presets.json` that the user made while the program

@@ -143,6 +143,13 @@ public:
             return true;
         }
 
+        if (message.interface() == QLatin1String("com.canonical.dbusmenu")) {
+            QMutexLocker lock(&m_mutex);
+            m_calls.append(QStringLiteral("%1 %2:%3")
+                               .arg(message.path(), message.arguments().value(1).toString())
+                               .arg(message.arguments().value(0).toInt()));
+        }
+
         bus.send(message.createReply());
         return true;
     }
@@ -304,6 +311,16 @@ private Q_SLOTS:
             peerThread.peer()->takeCalls(),
             (QStringList{QStringLiteral("ProvideXdgActivationToken:xdg-tok-3"), QStringLiteral("ContextMenu:50,60")}));
 
+        // The path of the menu comes from the item.
+        peerThread.peer()->setMenuState(QStringLiteral("/SniProto/Menu"), false);
+        peerThread.emitNewMenu(itemPath);
+        QTRY_COMPARE_WITH_TIMEOUT(item->menuPath(), QStringLiteral("/SniProto/Menu"), 3000);
+        item->clickMenuEntry(42);
+        QTRY_COMPARE_WITH_TIMEOUT(peerThread.peer()->callsSnapshot().size(), 2, 3000);
+        QCOMPARE(peerThread.peer()->takeCalls(),
+                 (QStringList{QStringLiteral("ProvideXdgActivationToken:xdg-tok-4"),
+                              QStringLiteral("/SniProto/Menu clicked:42")}));
+
         // 2. Explicit *WithToken sends the token before the action. An empty token skips ProvideXdgActivationToken.
         item->activateWithToken(7, 8, QStringLiteral("explicit-tok"));
         QTRY_COMPARE_WITH_TIMEOUT(peerThread.peer()->callsSnapshot().size(), 2, 3000);
@@ -347,6 +364,25 @@ private Q_SLOTS:
         item->secondaryActivate(21, 22);
         QTRY_COMPARE_WITH_TIMEOUT(peerThread.peer()->callsSnapshot().size(), 1, 3000);
         QCOMPARE(peerThread.peer()->takeCalls(), (QStringList{QStringLiteral("SecondaryActivate:21,22")}));
+
+        // 4c. The app gives another menu while the token is on its way. The click goes to the menu of the click.
+        auto latePromise = std::make_shared<QPromise<QString>>();
+        latePromise->start();
+        host.setActivationTokenSource([latePromise](QWindow*, const QString&) {
+            return latePromise->future();
+        });
+        item->setActivationTimeout(std::chrono::seconds(20));
+        item->clickMenuEntry(43);
+        peerThread.peer()->setMenuState(QStringLiteral("/SniProto/OtherMenu"), false);
+        peerThread.emitNewMenu(itemPath);
+        QTRY_COMPARE_WITH_TIMEOUT(item->menuPath(), QStringLiteral("/SniProto/OtherMenu"), 3000);
+        QCOMPARE(peerThread.peer()->takeCalls(), QStringList());
+        latePromise->addResult(QStringLiteral("late"));
+        latePromise->finish();
+        QTRY_COMPARE_WITH_TIMEOUT(peerThread.peer()->callsSnapshot().size(), 2, 3000);
+        QCOMPARE(peerThread.peer()->takeCalls(),
+                 (QStringList{QStringLiteral("ProvideXdgActivationToken:late"),
+                              QStringLiteral("/SniProto/Menu clicked:43")}));
 
         // 5. Stalled future times out and falls back without ProvideXdgActivationToken.
         item->setActivationTimeout(std::chrono::milliseconds(40));

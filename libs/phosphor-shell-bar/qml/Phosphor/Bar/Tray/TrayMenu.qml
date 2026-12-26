@@ -55,7 +55,7 @@ QuickDetailFrame {
             }
         }
     }
-    function activate(row: int, title: string, submenu: bool, toggle: bool): void {
+    function activate(row: int, menuId: int, title: string, submenu: bool, toggle: bool): void {
         if (submenu) {
             const id = menuModel.aboutToShowSubmenu(row);
             if (id < 0)
@@ -70,7 +70,7 @@ QuickDetailFrame {
             pendingFocus = true;
             menuModel.rootId = id;
         } else {
-            menuModel.triggerItem(row);
+            root.entry.item.clickMenuEntry(menuId, root.Window.window);
             if (!toggle)
                 root.closeRequested();
         }
@@ -211,7 +211,7 @@ QuickDetailFrame {
                     opens: row.opens
                     toggle: row.model.toggleType || ""
                     toggleState: row.model.toggleState
-                    onClicked: root.activate(row.index, row.model.label, row.opens, !!row.model.toggleType)
+                    onClicked: root.activate(row.index, row.model.menuId, row.model.label, row.opens, !!row.model.toggleType)
                     Keys.onDownPressed: root.navigate(row.index, 1, Qt.TabFocusReason)
                     Keys.onUpPressed: root.navigate(row.index, -1, Qt.TabFocusReason)
                     Keys.onRightPressed: if (row.opens)
