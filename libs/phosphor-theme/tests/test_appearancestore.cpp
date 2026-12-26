@@ -2936,6 +2936,27 @@ private Q_SLOTS:
                  PhosphorTheme::WallpaperScheme::openGlassSurface(lightGlass.surface, lightGlass.opacity, 0.25, 0.01,
                                                                   lightGlass.text, lightGlass.muted, 0.12));
     }
+    // Light glass is almost opaque, so that a dark wallpaper does not make it
+    // gray. The dark mode and the wallpaper palette let more show through.
+    void onlyLightGlassIsAlmostOpaque()
+    {
+        QStringList palettes = PhosphorTheme::ShellPalette::includedPalettes();
+        palettes << QStringLiteral("spectrum") << QStringLiteral("ember") << QStringLiteral("wallpaper");
+        for (const QString& palette : std::as_const(palettes)) {
+            for (const QString& mode : {QStringLiteral("dark"), QStringLiteral("light")}) {
+                auto settings = AppearanceStore::defaults();
+                settings[QStringLiteral("palette")] = palette;
+                settings[QStringLiteral("colorMode")] = mode;
+                const auto glass = PhosphorTheme::ShellPalette::fromRoles(PhosphorTheme::ShellPalette::roles(settings),
+                                                                          palette, QStringLiteral("glass"));
+                const double expected = palette == QLatin1String("wallpaper") ? 0.78
+                    : mode == QLatin1String("light")                          ? 0.99
+                                                                              : 0.93;
+                QVERIFY2(qFuzzyCompare(glass.opacity, expected),
+                         qPrintable(QStringLiteral("%1 %2: %3").arg(palette, mode).arg(glass.opacity)));
+            }
+        }
+    }
     // Only the wallpaper palette follows the wallpaper. The colors of each
     // other palette, the glass included, stay the same over any picture, and
     // the text keeps 4.5 to 1 over a white and over a black one.
