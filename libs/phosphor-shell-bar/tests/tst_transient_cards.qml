@@ -123,6 +123,34 @@ TestCase {
         tryVerify(() => !shown(live), 5000, "a hidden preview also hides the picture");
     }
 
+    function test_a_message_of_the_system_has_three_lines() {
+        const long = {
+            "body": "appearance.json, line 4: a comma is missing after the value. ".repeat(6)
+        };
+        const low = toast({}).implicitHeight;
+        // Nothing that an app sends gives it the lines.
+        const app = toast(Object.assign({
+            "fromSystem": true,
+            "appName": "Phosphor"
+        }, long));
+        compare(app.implicitHeight, low, "a popup of an app has one line");
+        const system = toast(long, {
+            "fromSystem": true
+        });
+        const text = findChild(system, "notificationBody");
+        compare(text.lineCount, 3);
+        verify(text.truncated, "a longer text ends with an ellipsis");
+        verify(system.implicitHeight > low);
+        compare(findChild(app, "notificationBody").lineCount, 1);
+        compare(toast({}, {
+            "fromSystem": true
+        }).implicitHeight, low, "a short text keeps the height");
+        compare(toast(long, {
+            "fromSystem": true,
+            "hidePreview": true
+        }).implicitHeight, low, "a hidden preview keeps the height");
+    }
+
     function test_an_action_is_sent_data() {
         return [
             {
