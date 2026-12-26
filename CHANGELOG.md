@@ -25,6 +25,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `fileMistake()` gives a message with the reason in both cases. `setFileHeld()` keeps the changes of the file for
   later, for example while the session is locked. After `followFile()`, `applyPreview()` also keeps the changes that
   the file got during the preview. (phosphorworks/workspace#207, phosphorworks/workspace#251)
+- phosphor-shell-notifications: `NotificationRulesModel` follows the edits of the user in its file after `followFile()`.
+  A file that cannot be read changes no rule. A value that is not valid keeps the one from before, and the other
+  changes count. `fileMistake()` gives a message with the reason, and `setFileHeld()` keeps the changes for later.
+  `load()` treats a wrong value in the same way, so a time that is too large is no longer the largest time.
+  (phosphorworks/workspace#207, phosphorworks/workspace#251)
 - phosphor-shell-notifications: `NotificationRulesModel` has `saveRule()` and `saveRemoval()`. They write the file
   first, and change nothing when that fails. `loadIfChanged()` takes the edits of the user from the file.
   (phosphorworks/workspace#207)

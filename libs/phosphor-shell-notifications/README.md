@@ -27,7 +27,7 @@ host gives a `backend` object to the center.
 | --- | --- |
 | `NotificationCenter` | The inbox drawer: the stacks of cards, clear and undo, and a button that opens `NotificationRulesPanel`. |
 | `NotificationCard` | One notification of the inbox: icon, title, text, time, picture, actions and reply. |
-| `NotificationRulesModel` | C++ list model and JSON store for per-app popup suppression and popup duration. `evaluate(notification)` gives the rule, and the model collects recent apps. |
+| `NotificationRulesModel` | C++ list model and JSON store for per-app popup suppression and popup duration. `evaluate(notification)` gives the rule, and the model collects recent apps. With `followFile()`, it takes the edits of the user in the file, and `fileMistake` has the text for each save with a mistake. `setFileHeld(true)` makes the edits wait. |
 | `NotificationRulesPanel` | Rules editor for each app: quick silent switch, inline delivery and duration controls, recent-app picker, and custom desktop ID entry. |
 
 ## Use
@@ -65,6 +65,7 @@ JSON persistence. The demo `../../examples/phosphor-toast-demo/` uses the rules 
 
 - Qt6 ≥ 6.11 Core, Gui, Qml, Quick, `QuickShapes` (`Qt6::QuickShapes`), and `QuickControls2` (`Qt6::QuickControls2`).
 - `phosphor-components` (`Phosphor.Design`) for the rules editor primitives, icons, and tokens.
+- `phosphor-fsloader` for the watch of the rules file and the texts of its mistakes.
 - `phosphor-theme` (`Phosphor.Theme`) for the appearance and the theme tokens.
 - `phosphor-shell-widgets` (`Phosphor.Widgets`) for `ShellSurface`, `ShellIcon` and `RoundClip`.
 - In-tree and installed builds link the static QML plugins through the `PhosphorShellNotifications` CMake package.

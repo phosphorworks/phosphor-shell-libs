@@ -3,18 +3,26 @@
 
 #pragma once
 
+#include <PhosphorFsLoader/SettingsFile.h>
+
 #include <QAbstractListModel>
 #include <QByteArray>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 #include <expected>
+#include <memory>
 #include <optional>
+
+namespace PhosphorFsLoader {
+class SettingsFileWatcher;
+}
 
 namespace PhosphorShellNotifications {
 
@@ -126,6 +134,24 @@ public:
     // it: the save would drop what the user wrote there. An empty file has nothing to lose.
     Q_INVOKABLE bool save();
 
+    // Follows the edits of the user in the file from now on, with one
+    // fileMistake() for each save with a mistake. Set the path first. A mistake
+    // that is in the file now is told too, so connect to the signal before.
+    //   - A file that cannot be read, or that has no list of rules, changes no
+    //     rule.
+    //   - A value that is not valid keeps the one that the rule of the app had,
+    //     and the other changes count.
+    //   - When the file goes away, the rules go too.
+    void followFile();
+    // While the file is held, for example because the session is locked, its
+    // changes and their messages wait. Only a call of loadIfChanged(), and so
+    // of a function that changes rules, takes the changes before that.
+    void setFileHeld(bool held);
+    // What is wrong in the file since the last read. Each one has the line, or 0.
+    [[nodiscard]] QList<PhosphorFsLoader::SettingsFileMistake> fileMistakes() const;
+    // What is wrong in the file now. It changes no rule.
+    [[nodiscard]] QList<PhosphorFsLoader::SettingsFileMistake> checkFile() const;
+
     [[nodiscard]] static QString normalizeKey(const QString& raw);
     [[nodiscard]] static QString inferIcon(const QString& appId, const QString& appName);
     [[nodiscard]] static QString inferTone(const QString& appId, const QString& appName = {});
@@ -137,6 +163,8 @@ Q_SIGNALS:
     void ruleAdded(const QString& appId);
     void ruleChanged(const QString& appId, bool suppress, int timeout);
     void ruleRemoved(const QString& appId);
+    // A translated text for the user, with the name of the file and the reason.
+    void fileMistake(const QString& message);
 
 private:
     [[nodiscard]] int indexOfKey(const QString& normalizedKey) const;
@@ -161,8 +189,15 @@ private:
         // False: a save of these rules drops something that the user wrote. A
         // second rule of the same app with the same values does not count.
         bool isComplete = true;
+        // One reason for each value that is not valid.
+        QStringList reasons;
     };
-    [[nodiscard]] static Parsed parse(const QJsonArray& array);
+    // A value that is not valid is the one of the same app in @p before.
+    [[nodiscard]] static Parsed parse(const QJsonArray& array, const QList<Rule>& before);
+    void onFileRead();
+    void onFileRemoved();
+    void onFileMistake(const PhosphorFsLoader::SettingsFileMistake& mistake);
+    void tellMistakes();
     [[nodiscard]] static QJsonObject toJson(const Rule& rule);
     [[nodiscard]] static bool isKept(const QJsonObject& entry, const Rule& rule);
     [[nodiscard]] std::expected<void, SaveError> write(const QList<Rule>& rules);
@@ -174,6 +209,17 @@ private:
     std::optional<QByteArray> m_fileText;
     // A change is only in memory, because its save failed.
     bool m_isUnsaved = false;
+    std::unique_ptr<PhosphorFsLoader::SettingsFileWatcher> m_watcher;
+    QList<PhosphorFsLoader::SettingsFileMistake> m_mistakes;
+    // The file has no list of rules that can be read.
+    bool m_isUnreadable = false;
+    // The rules come from a file, or from a file that was not there.
+    bool m_hasRules = false;
+    // followFile() was called, so each path gets a watch.
+    bool m_isFollowing = false;
+    // The first read of the watch is over, so a mistake is an edit.
+    bool m_hasFollowed = false;
+    bool m_isFileHeld = false;
 };
 
 } // namespace PhosphorShellNotifications
