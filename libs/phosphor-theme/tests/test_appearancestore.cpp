@@ -1037,7 +1037,7 @@ private Q_SLOTS:
         row("trayLimit", 5, "trayLimit must be a whole number from 0 to 4.");
         row("statsInterval", 1.5, "statsInterval must be a whole number from 1 to 10.");
         row("barInset", QStringLiteral("8"), "barInset must be a whole number from 6 to 30.");
-        row("uiFont", 12, "uiFont must be a text with the name of a font family, 80 characters at most.");
+        row("uiFont", 12, "uiFont must be text with the name of a font family, at most 80 characters.");
         row("statsMetrics", QVariantList{},
             "statsMetrics must be a list of one to three different metrics of: cpu, gpu, memory, network, storage.");
         row("statusOrder", QVariantList{},
@@ -1050,17 +1050,17 @@ private Q_SLOTS:
             "battery, microphone, nightlight, focus, airplane, power.");
         row("trayVisibility", QVariant::fromValue(nullptr),
             "trayVisibility must be an object that gives pinned, auto, overflow or hidden to tray icons, such as "
-            "\"id:Example\", 256 at most. A name has 512 characters at most.");
+            "\"id:Example\", 256 at most. A name has at most 512 characters.");
         row("trayOrder", names(257),
-            "trayOrder must be a list of different tray icons, such as \"id:Example\", 256 at most. A name has 512 "
-            "characters at most.");
+            "trayOrder must be a list of different tray icons, such as \"id:Example\", 256 at most. A name has at most "
+            "512 characters.");
         // A fault of an entry comes before the size.
         row("trayOrder", names(255, 400) + names(1, 400),
-            "trayOrder must be a list of different tray icons, such as \"id:Example\", 256 at most. A name has 512 "
-            "characters at most.");
+            "trayOrder must be a list of different tray icons, such as \"id:Example\", 256 at most. A name has at most "
+            "512 characters.");
         row("trayOrder", names(256, 400), "trayOrder holds too much data.");
         row("pinnedApps", names(65),
-            "pinnedApps must be a list of different app IDs, 64 at most. An ID has 128 characters at most, and no "
+            "pinnedApps must be a list of different app IDs, 64 at most. An ID has at most 128 characters, and no "
             "space at "
             "its start or end.");
         row("barLayout",
@@ -1068,16 +1068,15 @@ private Q_SLOTS:
                         {QStringLiteral("center"), QVariantList{}},
                         {QStringLiteral("right"), QVariantList{}}},
             "barLayout must be an object with left, center and right. Each is a list of groups of widget IDs. No "
-            "group is empty, a widget is there one time at most, and there are 24 widgets at most. An ID has 80 "
-            "characters "
-            "at most: letters, digits, \"_\", \".\" and \"-\", and no sign is the first one.");
+            "group is empty, a widget is there one time at most, and there are 24 widgets at most. An ID has at most "
+            "80 characters: letters, digits, \"_\", \".\" and \"-\", and no sign is the first one.");
         row("statsGpuId", QStringLiteral("card 0"),
-            "statsGpuId must be a text with 80 characters at most: letters, digits, \"_\", \".\", \":\" and \"-\".");
-        row("libraryPaletteName", 1, "libraryPaletteName must be a text with 80 characters at most.");
+            "statsGpuId must be text with at most 80 characters: letters, digits, \"_\", \".\", \":\" and \"-\".");
+        row("libraryPaletteName", 1, "libraryPaletteName must be text with at most 80 characters.");
         row("libraryPalette", QVariantMap{{QStringLiteral("surface"), 1}},
             "libraryPalette must be an object that gives colors, such as \"#336699\", to roles of a palette, 96 at "
             "most. "
-            "A role starts with a lowercase letter and has 64 characters at most: lowercase letters, digits and "
+            "A role starts with a lowercase letter and has at most 64 characters: lowercase letters, digits and "
             "\"_\".");
         row("wallpaperColors", QVariantList{}, "The value of wallpaperColors is not valid.");
     }

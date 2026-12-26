@@ -140,7 +140,7 @@ public:
     /// name is cut at about 40 characters.
     static QString someNames(const QStringList& names);
     /// True when `name`, which comes from a file, can show in a message: not
-    /// empty, 60 characters at most, and with no control characters.
+    /// empty, at most 60 characters, and with no control characters.
     static bool validName(const QString& name);
     /// Writes `bytes` to `<path>.<yyyyMMdd-HHmmss-zzz>-<NNN>.bak`, with the
     /// time in UTC and a counter, and keeps the last three copies with names

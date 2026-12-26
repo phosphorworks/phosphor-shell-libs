@@ -794,7 +794,7 @@ std::expected<void, QString> AppearanceStore::checkSetting(const QString& key, c
     if (defaults().value(key).metaType().id() == QMetaType::Bool)
         return std::unexpected(tr("%1 must be true or false.").arg(key));
     if (key == QLatin1String("uiFont") || key == QLatin1String("monoFont"))
-        return std::unexpected(tr("%1 must be a text with the name of a font family, 80 characters at most.").arg(key));
+        return std::unexpected(tr("%1 must be text with the name of a font family, at most 80 characters.").arg(key));
     if (key == QLatin1String("statsMetrics"))
         return std::unexpected(
             tr("%1 must be a list of one to three different metrics of: %2.").arg(key, namesOf(kMetrics)));
@@ -809,34 +809,33 @@ std::expected<void, QString> AppearanceStore::checkSetting(const QString& key, c
     if (key == QLatin1String("trayVisibility"))
         return std::unexpected(
             tr("%1 must be an object that gives pinned, auto, overflow or hidden to tray icons, such "
-               "as \"id:Example\", 256 at most. A name has 512 characters at most.")
+               "as \"id:Example\", 256 at most. A name has at most 512 characters.")
                 .arg(key));
     if (key == QLatin1String("trayOrder"))
         return std::unexpected(
-            tr("%1 must be a list of different tray icons, such as \"id:Example\", 256 at most. A name has 512 "
-               "characters at most.")
+            tr("%1 must be a list of different tray icons, such as \"id:Example\", 256 at most. A name has at most 512 "
+               "characters.")
                 .arg(key));
     if (key == QLatin1String("pinnedApps"))
         return std::unexpected(
-            tr("%1 must be a list of different app IDs, 64 at most. An ID has 128 characters at most, and no space "
+            tr("%1 must be a list of different app IDs, 64 at most. An ID has at most 128 characters, and no space "
                "at its start or end.")
                 .arg(key));
     if (key == QLatin1String("barLayout"))
         return std::unexpected(
             tr("%1 must be an object with left, center and right. Each is a list of groups of widget IDs. No group is "
-               "empty, a widget is there one time at most, and there are 24 widgets at most. An ID has 80 "
-               "characters at most: letters, digits, \"_\", \".\" and \"-\", and no sign is the first one.")
+               "empty, a widget is there one time at most, and there are 24 widgets at most. An ID has at most 80 "
+               "characters: letters, digits, \"_\", \".\" and \"-\", and no sign is the first one.")
                 .arg(key));
     if (key == QLatin1String("statsGpuId"))
         return std::unexpected(
-            tr("%1 must be a text with 80 characters at most: letters, digits, \"_\", \".\", \":\" and \"-\".")
-                .arg(key));
+            tr("%1 must be text with at most 80 characters: letters, digits, \"_\", \".\", \":\" and \"-\".").arg(key));
     if (key == QLatin1String("libraryPaletteName"))
-        return std::unexpected(tr("%1 must be a text with 80 characters at most.").arg(key));
+        return std::unexpected(tr("%1 must be text with at most 80 characters.").arg(key));
     if (key == QLatin1String("libraryPalette"))
         return std::unexpected(
             tr("%1 must be an object that gives colors, such as \"#336699\", to roles of a palette, %2 at most. A role "
-               "starts with a lowercase letter and has 64 characters at most: lowercase letters, digits and \"_\".")
+               "starts with a lowercase letter and has at most 64 characters: lowercase letters, digits and \"_\".")
                 .arg(key)
                 .arg(MaxPaletteTokens));
     return std::unexpected(tr("The value of %1 is not valid.").arg(key));
