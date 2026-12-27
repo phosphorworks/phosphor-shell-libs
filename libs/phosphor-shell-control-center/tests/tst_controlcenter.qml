@@ -304,6 +304,84 @@ TestCase {
         compare(seen.length, 4);
     }
 
+    function test_a_setting_with_an_end_shows_it() {
+        const cc = createTemporaryObject(controlCenterComp, testCase.parent, {
+            detailPanels: {
+                focus: servicePanelComp,
+                awake: servicePanelComp,
+                wallpaper: servicePanelComp
+            }
+        });
+        const seen = [];
+        cc.focusToggled.connect(() => seen.push("focus"));
+        cc.awakeToggled.connect(() => seen.push("awake"));
+        for (const row of [["focus", "Do not disturb"], ["awake", "Keep awake"]]) {
+            const [id, name] = row;
+            const tile = findChild(cc, "quickSettings-" + id);
+            const text = () => findChild(tile, "tileBody").text;
+            const body = buttonsOf(tile)[0];
+            compare(text(), name);
+            // An end of a setting that is off is no end.
+            cc[id + "Until"] = new Date(2026, 11, 27, 9, 5);
+            compare(text(), name);
+            cc[id + "Enabled"] = true;
+            compare(text(), "Until 09:05");
+            compare(body.Accessible.name, name);
+            compare(body.Accessible.checked, true);
+            compare(body.Accessible.description, "Until 09:05, On");
+            cc[id + "Until"] = new Date(NaN);
+            compare(text(), name);
+            body.clicked();
+            compare(seen.pop(), id);
+            compare(cc.detailPanelId, "");
+            buttonsOf(tile)[1].clicked();
+            compare(cc.detailPanelId, id);
+            cc.closeDetail();
+        }
+    }
+
+    // While another app shows the notifications, do not disturb has no effect. So its tile offers no times.
+    function test_a_do_not_disturb_with_no_effect_has_no_page() {
+        const cc = createTemporaryObject(controlCenterComp, testCase.parent, {
+            focusAvailable: false,
+            focusEnabled: true,
+            focusUntil: new Date(2026, 11, 27, 9, 5),
+            detailPanels: {
+                focus: servicePanelComp
+            }
+        });
+        const tile = findChild(cc, "quickSettings-focus");
+        compare(findChild(tile, "tileBody").text, "Do not disturb");
+        compare(buttonsOf(tile)[1].visible, false);
+        buttonsOf(tile)[0].clicked();
+        compare(cc.detailPanelId, "");
+        cc.focusAvailable = true;
+        compare(findChild(tile, "tileBody").text, "Until 09:05");
+        compare(buttonsOf(tile)[1].visible, true);
+    }
+
+    // A tile with nothing behind it does not show, and the last tile fills a row that has no other one.
+    function test_the_tiles_fill_their_rows() {
+        const without = createTemporaryObject(controlCenterComp, testCase.parent);
+        compare(findChild(without, "quickSettings-awake"), null);
+        compare(buttonsOf(findChild(without, "quickSettings-focus"))[1].visible, false);
+        const pair = findChild(without, "quickSettings-wallpaper");
+        tryVerify(() => pair.width > 0 && pair.width === findChild(without, "quickSettings-power").width);
+        const cc = createTemporaryObject(controlCenterComp, testCase.parent, {
+            detailPanels: {
+                awake: servicePanelComp
+            }
+        });
+        compare(cc.serviceItems.map(service => service.id), ["focus", "awake", "nightlight", "darkmode", "airplane", "power", "wallpaper"]);
+        const last = findChild(cc, "quickSettings-wallpaper");
+        const grid = findChild(cc, "servicesGrid");
+        tryVerify(() => last.width > 0 && last.width === grid.width);
+        const awake = findChild(cc, "quickSettings-awake");
+        const focus = findChild(cc, "quickSettings-focus");
+        compare(awake.y, focus.y);
+        compare(awake.width, focus.width);
+    }
+
     // A new state keeps the tiles, so a press or the focus on one stays.
     function test_a_new_state_keeps_the_tiles() {
         const cc = createTemporaryObject(controlCenterComp, testCase.parent);

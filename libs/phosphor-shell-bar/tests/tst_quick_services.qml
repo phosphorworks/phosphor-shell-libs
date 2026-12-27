@@ -118,6 +118,16 @@ TestCase {
         }
     }
     Component {
+        id: timedComponent
+        TimedPanel {
+            title: "Do not disturb"
+            offersTomorrow: true
+            property var asked: []
+            onToggled: on => asked = asked.concat([on])
+            onPicked: choice => asked = asked.concat([choice])
+        }
+    }
+    Component {
         id: powerComponent
         PowerProfilesPanel {
             controller: mockController
@@ -346,6 +356,65 @@ TestCase {
         verify(!line.visible, "a computer with no battery has no line");
         compare(details.value, "");
         mockBattery.displayDevice = reading;
+    }
+    // The page asks, and it shows only the state of the host.
+    function test_the_times_of_a_setting() {
+        const item = panel(timedComponent);
+        const row = choice => findChild(item, "timedChoice-" + choice);
+        const choices = ["30", "60", "120", "tomorrow", "always"];
+        const state = () => choices.concat(["other"]).filter(choice => row(choice).visible && row(choice).selected).map(choice => row(choice).text + "|" + row(choice).value);
+        const toggle = findChild(item, "timedToggle");
+        compare(toggle.Accessible.name, "Do not disturb");
+        compare(state(), []);
+        // A press goes to the place of a row, so the column must have placed them.
+        tryVerify(() => row("always").mapToItem(item, 0, 0).y > row("tomorrow").mapToItem(item, 0, 0).y);
+        mouseClick(toggle);
+        for (const choice of choices)
+            mouseClick(row(choice));
+        compare(item.asked, [true].concat(choices));
+        compare(toggle.on, false);
+        compare(state(), []);
+
+        item.on = true;
+        compare(state(), ["Until I turn it off|"]);
+        item.asked = [];
+        mouseClick(toggle);
+        compare(item.asked, [false]);
+        item.until = new Date(2026, 11, 27, 12, 24);
+        item.choice = "120";
+        compare(state(), ["2 hours|Ends 12:24"]);
+        item.choice = "tomorrow";
+        compare(state(), ["Until tomorrow|Ends 12:24"]);
+        // A command gave 45 minutes.
+        item.choice = "45";
+        compare(state(), ["Until 12:24|"]);
+        // Off has no row, also when the host still has the end.
+        item.on = false;
+        compare(state(), []);
+
+        item.offersTomorrow = false;
+        compare(findChild(item, "timedChoice-tomorrow"), null);
+    }
+    function test_the_arrow_keys_move_between_the_times() {
+        const item = panel(timedComponent);
+        const row = choice => findChild(item, "timedChoice-" + choice);
+        row("30").forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Up);
+        verify(row("30").activeFocus);
+        keyClick(Qt.Key_Down);
+        verify(row("60").activeFocus);
+        verify(row("60").visualFocus);
+        keyClick(Qt.Key_Space);
+        compare(item.asked, ["60"]);
+        // The row of another time is one of them.
+        item.on = true;
+        item.choice = "45";
+        item.until = new Date(2026, 11, 27, 12, 24);
+        keyClick(Qt.Key_Up);
+        keyClick(Qt.Key_Up);
+        verify(row("other").activeFocus);
+        keyClick(Qt.Key_Down);
+        verify(row("30").activeFocus);
     }
     function test_degraded_performance_remains_selectable() {
         mockController.performanceDegraded = "high-operating-temperature";

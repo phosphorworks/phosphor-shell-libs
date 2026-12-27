@@ -4,8 +4,8 @@
 # PhosphorShellControlCenter
 
 The `Phosphor.ControlCenter` tile surface: the quick-settings panel that a shell opens from the bar. It holds
-eight tiles, the volume and the brightness, the media player and the battery. It is pure QML, built from the parts
-of Phosphor.Design and the [`phosphor-shell-widgets`](../phosphor-shell-widgets/README.md) atoms.
+eight tiles, the volume and the brightness, the media player and the battery. A ninth tile, for keep awake, shows when
+the host has the page `awake` in `detailPanels`. It is pure QML, built from the parts of Phosphor.Design and the [`phosphor-shell-widgets`](../phosphor-shell-widgets/README.md) atoms.
 
 ## Responsibility
 

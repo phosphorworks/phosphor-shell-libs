@@ -26,6 +26,11 @@ FocusScope {
     readonly property int total: backend ? backend.count : 0
     // Another program has the notifications of the desktop.
     readonly property bool elsewhere: backend !== null && !backend.serverActive
+    // When do not disturb ends, or no text.
+    readonly property string _quietEnd: {
+        const until = backend?.doNotDisturbUntil;
+        return until && !isNaN(until.getTime()) ? Qt.formatTime(until, "HH:mm") : "";
+    }
     signal closeRequested
     implicitWidth: 344
     // The panel is as high as its content, up to the free height of the screen.
@@ -180,6 +185,27 @@ FocusScope {
         height: parent.height - y - Design.Metrics.pad
         visible: !root.showingRules
         spacing: Design.Metrics.gap
+        // The user must know why no card came.
+        Design.InlineMessage {
+            objectName: "notificationQuiet"
+            visible: root.backend !== null && root.backend.doNotDisturb && !root.elsewhere
+            Layout.fillWidth: true
+            text: root._quietEnd !== "" ? qsTr("Do not disturb is on until %1.").arg(root._quietEnd) : qsTr("Do not disturb is on.")
+            font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+            Design.PushButton {
+                id: quietOff
+                objectName: "notificationQuietOff"
+                text: qsTr("Turn off")
+                font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+                Accessible.name: qsTr("Turn off do not disturb")
+                onClicked: {
+                    // The button goes away with the message, and the scope would give the focus back to it.
+                    quietOff.focus = false;
+                    root.forceActiveFocus();
+                    root.backend.doNotDisturb = false;
+                }
+            }
+        }
         ListView {
             id: inbox
             objectName: "notificationHistory"

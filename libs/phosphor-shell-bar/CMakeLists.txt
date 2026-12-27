@@ -144,6 +144,7 @@ set(_phosphor_bar_qml_files
     qml/Phosphor/Bar/Panels/BatteryReading.qml
     qml/Phosphor/Bar/Panels/NightLightPanel.qml
     qml/Phosphor/Bar/Panels/PowerProfilesPanel.qml
+    qml/Phosphor/Bar/Panels/TimedPanel.qml
     qml/Phosphor/Bar/Panels/AirplanePanel.qml
     qml/Phosphor/Bar/Panels/DarkModePanel.qml
     qml/Phosphor/Bar/Panels/WallpaperPanel.qml

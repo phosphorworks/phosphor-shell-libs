@@ -25,6 +25,7 @@ TestCase {
             property int count: 0
             property int unreadCount: 0
             property bool doNotDisturb: false
+            property date doNotDisturbUntil
             property bool serverActive: true
             property bool canUndo: false
 
@@ -160,6 +161,38 @@ TestCase {
         backend.serverActive = true;
         verify(!findChild(center, "notificationElsewhere").visible);
         verify(findChild(center, "notificationEmpty").visible);
+    }
+
+    // The center tells why no card came, with cards and without them.
+    function test_do_not_disturb_is_named() {
+        const backend = createTemporaryObject(backendComp, testCase);
+        const center = createTemporaryObject(centerComp, testCase, {
+            backend: backend
+        });
+        const message = findChild(center, "notificationQuiet");
+        verify(!message.visible);
+        const height = center.implicitHeight;
+        backend.doNotDisturb = true;
+        verify(message.visible);
+        compare(message.text, "Do not disturb is on.");
+        backend.doNotDisturbUntil = new Date(2026, 11, 27, 12, 24);
+        compare(message.text, "Do not disturb is on until 12:24.");
+        tryVerify(() => center.implicitHeight > height);
+        // The message is about the notifications of the shell.
+        backend.serverActive = false;
+        verify(!message.visible);
+        backend.serverActive = true;
+        const off = findChild(center, "notificationQuietOff");
+        off.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Space);
+        compare(backend.doNotDisturb, false);
+        verify(!message.visible);
+        verify(!off.activeFocus, "a hidden button has no focus");
+        let closed = 0;
+        center.closeRequested.connect(() => ++closed);
+        keyClick(Qt.Key_Escape);
+        compare(closed, 1);
+        tryCompare(center, "implicitHeight", height);
     }
 
     // The user sees each notification in the open center, so the bell loses its mark.
