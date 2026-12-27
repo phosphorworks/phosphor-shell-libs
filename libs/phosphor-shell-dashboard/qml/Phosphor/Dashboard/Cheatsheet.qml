@@ -15,6 +15,8 @@ FocusScope {
     property var map: null
     property var catalog: []
     property var shellBindings: ({})
+    // False leaves the action of the overview out, for a compositor that has none.
+    property bool overviewAvailable: true
     property bool catalogAvailable: true
     property bool catalogLoading: false
     property string catalogError: ""
@@ -73,6 +75,7 @@ FocusScope {
         id: reference
         rows: root.catalog
         shellBindings: root.shellBindings || ({})
+        overviewAvailable: root.overviewAvailable
         // A search looks in all the modes.
         everywhere: root.searching
         scope: root.scope

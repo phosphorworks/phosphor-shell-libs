@@ -19,6 +19,8 @@ FocusScope {
     property var mapFor: null
     property string screenName: ""
     property bool menuFocused: false
+    // False hides the button of the overview.
+    property bool overviewAvailable: true
     property QtObject appsModel: typeof AppRegistry !== "undefined" ? AppRegistry : null
     property WorkspaceFacts facts: WorkspaceFacts {
         screenName: root.screenName
@@ -140,6 +142,10 @@ FocusScope {
             Design.IconButton {
                 objectName: "map-pane-overview"
                 anchors.verticalCenter: parent.verticalCenter
+                visible: root.overviewAvailable
+                // An item that does not show keeps the focus and its keys.
+                onVisibleChanged: if (!root.overviewAvailable && activeFocus)
+                    root._focusPage()
                 iconName: "grid"
                 text: qsTr("Open the overview")
                 Accessible.description: qsTr("Shows all workspaces on the full screen")

@@ -336,6 +336,36 @@ private Q_SLOTS:
         }
     }
 
+    void theOverviewActionNeedsAnOverview()
+    {
+        ShortcutReferenceModel model;
+        model.setScope(QStringLiteral("shell"));
+        const auto ids = [&model] {
+            QStringList out;
+            for (const auto& row : displayed(model)) {
+                out.append(row.toMap().value(QLatin1String("id")).toString());
+            }
+            return out;
+        };
+        QCOMPARE(model.count(), 8);
+        QVERIFY(ids().contains(QLatin1String("dashboard.toggle")));
+
+        QSignalSpy changed(&model, &ShortcutReferenceModel::overviewAvailableChanged);
+        model.setOverviewAvailable(false);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(model.count(), 7);
+        QVERIFY(!ids().contains(QLatin1String("dashboard.toggle")));
+        // The bindings make the actions again.
+        model.setShellBindings({{QStringLiteral("dashboard.toggle"), QStringLiteral("Meta+D")}});
+        QCOMPARE(model.count(), 7);
+        model.setOverviewAvailable(false);
+        QCOMPARE(changed.count(), 1);
+
+        model.setOverviewAvailable(true);
+        QCOMPARE(model.count(), 8);
+        QVERIFY(ids().contains(QLatin1String("dashboard.toggle")));
+    }
+
     void completeFamiliesPreserveChildrenAndCount()
     {
         ShortcutReferenceModel model;

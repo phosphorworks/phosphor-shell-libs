@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell-bar: `BarHost.overviewAvailable` and `MapPane.overviewAvailable` hide the button of the overview when the
+  compositor has none.
+- phosphor-shell-dashboard: `Cheatsheet.overviewAvailable` leaves the action of the overview out of the shell actions.
 - phosphor-shell-bar: `ToastDrawerCard` has the button "Read full message" when the text or the title of a message of the
   shell does not fit. `fullMessageRequested()` tells the host which message the user wants. (phosphorworks/workspace#251)
 - phosphor-shell-notifications: `NotificationCenter.openId` opens the card of one notification with the center, and

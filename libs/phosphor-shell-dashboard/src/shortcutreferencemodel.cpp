@@ -44,6 +44,20 @@ void ShortcutReferenceModel::setShellBindings(const QVariantMap& shellBindings)
     }
 }
 
+void ShortcutReferenceModel::setOverviewAvailable(bool available)
+{
+    if (m_overviewAvailable == available) {
+        return;
+    }
+    m_overviewAvailable = available;
+    m_store.setOverviewAvailable(m_overviewAvailable);
+    const QPointer<ShortcutReferenceModel> self(this);
+    rebuild();
+    if (self) {
+        Q_EMIT overviewAvailableChanged();
+    }
+}
+
 void ShortcutReferenceModel::setScope(const QString& scope)
 {
     const auto parsed = ShortcutReferenceStore::parseScope(scope);

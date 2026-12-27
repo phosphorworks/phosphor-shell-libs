@@ -20,6 +20,8 @@ class ShortcutReferenceModel : public QObject
     QML_ELEMENT
     Q_PROPERTY(QVariantList rows READ rows WRITE setRows NOTIFY rowsChanged)
     Q_PROPERTY(QVariantMap shellBindings READ shellBindings WRITE setShellBindings NOTIFY shellBindingsChanged)
+    // False leaves the action of the overview out of the actions of the shell.
+    Q_PROPERTY(bool overviewAvailable READ overviewAvailable WRITE setOverviewAvailable NOTIFY overviewAvailableChanged)
     Q_PROPERTY(QString scope READ scope WRITE setScope NOTIFY scopeChanged)
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY queryChanged)
     // True lists the actions of all the modes, with the texts of scope.
@@ -39,6 +41,10 @@ public:
     [[nodiscard]] QVariantMap shellBindings() const
     {
         return m_shellBindings;
+    }
+    [[nodiscard]] bool overviewAvailable() const
+    {
+        return m_overviewAvailable;
     }
     [[nodiscard]] QString scope() const
     {
@@ -76,6 +82,7 @@ public:
 
     void setRows(const QVariantList& rows);
     void setShellBindings(const QVariantMap& shellBindings);
+    void setOverviewAvailable(bool available);
     void setScope(const QString& scope);
     void setQuery(const QString& query);
     void setEverywhere(bool everywhere);
@@ -86,6 +93,7 @@ public:
 Q_SIGNALS:
     void rowsChanged();
     void shellBindingsChanged();
+    void overviewAvailableChanged();
     void scopeChanged();
     void queryChanged();
     void everywhereChanged();
@@ -107,6 +115,7 @@ private:
     QString m_scope = QStringLiteral("tiling");
     ShortcutScope m_scopeKind = ShortcutScope::Tiling;
     QString m_query;
+    bool m_overviewAvailable = true;
     bool m_everywhere = false;
     bool m_assignedOnly = false;
     bool m_layoutsAvailable = true;

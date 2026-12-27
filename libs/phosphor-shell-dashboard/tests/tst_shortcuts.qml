@@ -868,6 +868,12 @@ Item {
                 return !!keys && !keys.visible && keys.bindings.length === 0;
             });
 
+            sheet.overviewAvailable = false;
+            tryCompare(sheet, "actionCount", 7);
+            verify(!actionIds(sheet).includes("dashboard.toggle"));
+            sheet.overviewAvailable = true;
+            tryCompare(sheet, "actionCount", 8);
+
             sheet.shellBindings = null;
             tryCompare(sheet, "actionCount", 8);
             sheet.shellBindings = undefined;

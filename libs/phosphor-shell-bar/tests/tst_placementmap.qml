@@ -1554,7 +1554,14 @@ TestCase {
         keyClick(Qt.Key_Return);
         compare(map.calls, [["activate", "win-1"]]);
         compare(closed, [true, true, false], "the window gets the focus");
-        mouseClick(findChild(pane, "map-pane-overview"));
+        const button = findChild(pane, "map-pane-overview");
+        mouseClick(button);
+        compare(overview, 1);
+        verify(button.activeFocus);
+        pane.overviewAvailable = false;
+        verify(!button.visible);
+        verify(findChild(pane, "map-pane-navigator").activeFocus, "a hidden button gets no keys");
+        keyClick(Qt.Key_Space);
         compare(overview, 1);
     }
     // A low screen makes the pane shorter than its content, which then scrolls.

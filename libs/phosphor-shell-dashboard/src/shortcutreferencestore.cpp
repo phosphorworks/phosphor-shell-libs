@@ -407,7 +407,7 @@ QStringList extractShellTriggers(const QVariant& value)
     return result;
 }
 
-QVariantList buildShellRows(const QVariantMap& shellBindings)
+QVariantList buildShellRows(const QVariantMap& shellBindings, bool overviewAvailable)
 {
     constexpr std::pair<const char*, const char*> actions[] = {
         {"launcher.toggle", QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Launcher")},
@@ -427,6 +427,9 @@ QVariantList buildShellRows(const QVariantMap& shellBindings)
     rows.reserve(static_cast<qsizetype>(std::size(actions)));
     for (const auto& [id, label] : actions) {
         const QString actionId = QString::fromLatin1(id);
+        if (!overviewAvailable && actionId == QLatin1String("dashboard.toggle")) {
+            continue;
+        }
         const QStringList triggers = extractShellTriggers(shellBindings.value(actionId));
         rows.append(QVariantMap{
             {QStringLiteral("id"), actionId},
@@ -783,6 +786,12 @@ void ShortcutReferenceStore::setShellBindings(const QVariantMap& shellBindings)
     rebuildIndex();
 }
 
+void ShortcutReferenceStore::setOverviewAvailable(bool available)
+{
+    m_overviewAvailable = available;
+    rebuildIndex();
+}
+
 void ShortcutReferenceStore::retranslate()
 {
     rebuildIndex();
@@ -807,7 +816,7 @@ void ShortcutReferenceStore::rebuildIndex()
     m_rowMapDefault.clear();
     m_rowMapScrolling.clear();
 
-    const QVariantList externalRows = buildShellRows(m_shellBindings);
+    const QVariantList externalRows = buildShellRows(m_shellBindings, m_overviewAvailable);
     QSet<QString> seen;
     seen.reserve(m_nativeRows.size() + externalRows.size());
     for (const auto& row : externalRows) {
