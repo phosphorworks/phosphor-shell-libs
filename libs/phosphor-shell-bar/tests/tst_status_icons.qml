@@ -157,7 +157,7 @@ Item {
         name: "StatusIcons"
         when: windowShown
         function init() {
-            const ids = ["wifi", "audio", "battery", "bluetooth", "microphone", "power", "focus", "nightlight", "airplane"];
+            const ids = ["wifi", "audio", "battery", "bluetooth", "microphone", "power", "focus", "nightlight", "airplane", "awake"];
             service.icons = ids.map(id => ({
                         id,
                         title: id,
@@ -294,7 +294,8 @@ Item {
                     behind: [],
                     percentage: true,
                     percent: 82,
-                    attention: []
+                    attention: [],
+                    off: []
                 }, more);
             return [row("the last icon", ["wifi", "audio"], ["focus", "wifi"]), row("not the battery", ["wifi", "audio", "battery"], ["focus", "wifi", "battery"]), row("not the microphone in use", ["wifi", "audio", "microphone"], ["focus", "wifi", "microphone"], {
                     attention: ["microphone"]
@@ -302,6 +303,8 @@ Item {
                     attention: ["microphone"]
                 }), row("a low battery before the microphone in use", ["microphone", "battery"], ["focus", "microphone"], {
                     attention: ["microphone", "battery"]
+                }), row("not keep awake", ["awake", "wifi", "audio"], ["focus", "awake", "wifi"]), row("only keep awake", ["awake"], ["focus"]), row("keep awake that is off", ["wifi", "awake"], ["focus", "wifi"], {
+                    off: ["awake"]
                 }), row("only the battery", ["battery"], ["focus"]), row("a battery with a narrow text", ["battery"], ["focus"], {
                     percent: 1
                 }), row("a battery with a wide text", ["battery"], ["focus"], {
@@ -323,6 +326,7 @@ Item {
             quietState(true);
             service.icons = service.icons.map(icon => Object.assign({}, icon, {
                     attention: data.attention.includes(icon.id),
+                    off: data.off.includes(icon.id),
                     percent: icon.id === "battery" ? data.percent : -1
                 }));
             service.showBatteryPercentage = data.percentage;
@@ -463,6 +467,11 @@ Item {
                     regions: [[["notification"]], [["controlcenter", "clock"]], []]
                 },
                 {
+                    tag: "only keep awake",
+                    shown: ["awake"],
+                    regions: [[["notification"]], [["controlcenter", "clock"]], []]
+                },
+                {
                     tag: "the status at the left",
                     shown: ["battery"],
                     regions: [[["controlcenter", "notification"]], [["clock"]], []]
@@ -594,11 +603,12 @@ Item {
                 const glyph = control(control(widget(), "statusIcon-" + id), "statusGlyph");
                 return glyph.name + " " + glyph.opacity;
             };
-            for (const id of ["wifi", "audio", "bluetooth", "microphone", "nightlight", "focus", "airplane"])
+            for (const id of ["wifi", "audio", "bluetooth", "microphone", "nightlight", "focus", "airplane", "awake"])
                 verify(picture(id, true) !== picture(id, false), id);
             // Do not disturb has the picture of the bell in the bar.
             compare(picture("focus", false), "bellOff 1");
             compare(picture("nightlight", false), "bulb 1");
+            compare(picture("awake", false), "cup 1");
         }
         function test_aChipWithNoIconStaysReachable() {
             service.shownIcons = [];

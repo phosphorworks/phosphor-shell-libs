@@ -102,10 +102,11 @@ const NumberRange* numberRange(const QString& key) noexcept
     return it == kNumberRanges.end() ? nullptr : &*it;
 }
 
-constexpr std::array<QLatin1StringView, 9> kStatusIds{
+constexpr std::array<QLatin1StringView, 10> kStatusIds{
     QLatin1StringView("wifi"),    QLatin1StringView("audio"),      QLatin1StringView("bluetooth"),
     QLatin1StringView("battery"), QLatin1StringView("microphone"), QLatin1StringView("nightlight"),
     QLatin1StringView("focus"),   QLatin1StringView("airplane"),   QLatin1StringView("power"),
+    QLatin1StringView("awake"),
 };
 
 constexpr std::array<QLatin1StringView, 5> kMetrics{
@@ -365,7 +366,7 @@ QVariantMap AppearanceStore::defaults()
         {QStringLiteral("trayOrder"), QVariantList{}},
         {QStringLiteral("trayVisibility"), QVariantMap{}},
         {QStringLiteral("statusOrder"),
-         QVariantList{QStringLiteral("focus"), QStringLiteral("wifi"), QStringLiteral("audio"),
+         QVariantList{QStringLiteral("focus"), QStringLiteral("awake"), QStringLiteral("wifi"), QStringLiteral("audio"),
                       QStringLiteral("battery"), QStringLiteral("bluetooth"), QStringLiteral("microphone"),
                       QStringLiteral("power"), QStringLiteral("nightlight"), QStringLiteral("airplane")}},
         {QStringLiteral("statusVisibility"),
@@ -376,6 +377,7 @@ QVariantMap AppearanceStore::defaults()
                      {QStringLiteral("microphone"), QStringLiteral("auto")},
                      {QStringLiteral("nightlight"), QStringLiteral("hidden")},
                      {QStringLiteral("focus"), QStringLiteral("auto")},
+                     {QStringLiteral("awake"), QStringLiteral("auto")},
                      {QStringLiteral("airplane"), QStringLiteral("auto")},
                      {QStringLiteral("power"), QStringLiteral("auto")}}},
         {QStringLiteral("statusLimit"), 4},
@@ -561,7 +563,7 @@ bool AppearanceStore::validate(const QVariantMap& values, QVariantMap& result)
             if (it.value().metaType().id() != QMetaType::QVariantList)
                 return false;
             const auto list = it.value().toList();
-            if (list.size() != 9)
+            if (list.size() != qsizetype(kStatusIds.size()))
                 return false;
             uint16_t seenMask = 0;
             for (const auto& entry : list) {

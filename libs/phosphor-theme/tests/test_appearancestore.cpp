@@ -848,9 +848,10 @@ private Q_SLOTS:
     void statusPreferencesDefaultsAndPartialVisibility()
     {
         const auto defaults = AppearanceStore::defaults();
-        const QVariantList order{QStringLiteral("focus"),   QStringLiteral("wifi"),       QStringLiteral("audio"),
-                                 QStringLiteral("battery"), QStringLiteral("bluetooth"),  QStringLiteral("microphone"),
-                                 QStringLiteral("power"),   QStringLiteral("nightlight"), QStringLiteral("airplane")};
+        const QVariantList order{QStringLiteral("focus"),      QStringLiteral("awake"),   QStringLiteral("wifi"),
+                                 QStringLiteral("audio"),      QStringLiteral("battery"), QStringLiteral("bluetooth"),
+                                 QStringLiteral("microphone"), QStringLiteral("power"),   QStringLiteral("nightlight"),
+                                 QStringLiteral("airplane")};
         const QVariantMap visibility{{QStringLiteral("wifi"), QStringLiteral("always")},
                                      {QStringLiteral("audio"), QStringLiteral("always")},
                                      {QStringLiteral("bluetooth"), QStringLiteral("auto")},
@@ -858,6 +859,7 @@ private Q_SLOTS:
                                      {QStringLiteral("microphone"), QStringLiteral("auto")},
                                      {QStringLiteral("nightlight"), QStringLiteral("hidden")},
                                      {QStringLiteral("focus"), QStringLiteral("auto")},
+                                     {QStringLiteral("awake"), QStringLiteral("auto")},
                                      {QStringLiteral("airplane"), QStringLiteral("auto")},
                                      {QStringLiteral("power"), QStringLiteral("auto")}};
         QCOMPARE(defaults.value(QStringLiteral("statusOrder")).toList(), order);
@@ -886,7 +888,8 @@ private Q_SLOTS:
         const auto path = dir.filePath(QStringLiteral("appearance.json"));
         const QVariantList order{QStringLiteral("wifi"),    QStringLiteral("audio"),      QStringLiteral("bluetooth"),
                                  QStringLiteral("battery"), QStringLiteral("microphone"), QStringLiteral("nightlight"),
-                                 QStringLiteral("focus"),   QStringLiteral("airplane"),   QStringLiteral("power")};
+                                 QStringLiteral("focus"),   QStringLiteral("airplane"),   QStringLiteral("power"),
+                                 QStringLiteral("awake")};
         auto visibility = AppearanceStore::defaults().value(QStringLiteral("statusVisibility")).toMap();
         visibility[QStringLiteral("bluetooth")] = QStringLiteral("hidden");
         visibility[QStringLiteral("focus")] = QStringLiteral("hidden");
@@ -905,20 +908,24 @@ private Q_SLOTS:
     {
         QTest::addColumn<QString>("saved");
         QTest::addColumn<QString>("expected");
-        const QString old = QStringLiteral("wifi audio bluetooth battery microphone nightlight focus airplane power");
+        // A shell with no keep awake wrote this one.
+        const QString nine = QStringLiteral("wifi audio bluetooth battery microphone nightlight focus airplane power");
+        const QString old =
+            QStringLiteral("wifi audio bluetooth battery microphone nightlight focus awake airplane power");
         const QString standard =
-            QStringLiteral("focus wifi audio battery bluetooth microphone power nightlight airplane");
-        QTest::newRow("an old order of nine") << old << old;
+            QStringLiteral("focus awake wifi audio battery bluetooth microphone power nightlight airplane");
+        QTest::newRow("an order without keep awake") << nine << old;
+        QTest::newRow("an order with each icon") << old << old;
         QTest::newRow("an unknown icon") << QStringLiteral("weather ") + old << old;
         QTest::newRow("a new icon at the start")
             << QStringLiteral("power airplane wifi audio battery bluetooth microphone nightlight")
-            << QStringLiteral("focus power airplane wifi audio battery bluetooth microphone nightlight");
+            << QStringLiteral("focus awake power airplane wifi audio battery bluetooth microphone nightlight");
         QTest::newRow("a new icon after its neighbor")
             << QStringLiteral("audio focus wifi bluetooth microphone power nightlight airplane")
-            << QStringLiteral("audio battery focus wifi bluetooth microphone power nightlight airplane");
+            << QStringLiteral("audio battery focus awake wifi bluetooth microphone power nightlight airplane");
         QTest::newRow("two new icons")
             << QStringLiteral("airplane focus wifi audio battery bluetooth microphone")
-            << QStringLiteral("airplane focus wifi audio battery bluetooth microphone power nightlight");
+            << QStringLiteral("airplane focus awake wifi audio battery bluetooth microphone power nightlight");
         QTest::newRow("an icon twice") << QStringLiteral("wifi ") + old << old;
         QTest::newRow("no icon") << QString() << standard;
     }
@@ -1042,12 +1049,12 @@ private Q_SLOTS:
             "statsMetrics must be a list of one to three different metrics of: cpu, gpu, memory, network, storage.");
         row("statusOrder", QVariantList{},
             "statusOrder must be a list with each of these one time: wifi, audio, bluetooth, battery, microphone, "
-            "nightlight, focus, airplane, power.");
+            "nightlight, focus, airplane, power, awake.");
         row("statsMetrics", QVariantList{QStringLiteral("cpu"), QStringLiteral("cpu")},
             "statsMetrics must be a list of one to three different metrics of: cpu, gpu, memory, network, storage.");
         row("statusVisibility", QVariantMap{{QStringLiteral("wifi"), QStringLiteral("no")}},
             "statusVisibility must be an object that gives always, auto or hidden to some of: wifi, audio, bluetooth, "
-            "battery, microphone, nightlight, focus, airplane, power.");
+            "battery, microphone, nightlight, focus, airplane, power, awake.");
         row("trayVisibility", QVariant::fromValue(nullptr),
             "trayVisibility must be an object that gives pinned, auto, overflow or hidden to tray icons, such as "
             "\"id:Example\", 256 at most. A name has at most 512 characters.");

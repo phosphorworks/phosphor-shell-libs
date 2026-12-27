@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-theme, phosphor-shell-bar: the status icon `awake` (keep awake) is a cup. It is second by default, and it
+  shows while it is on. A saved `statusOrder` with no `awake` keeps its order and gets the icon after its neighbor.
+  `AppearanceStore` accepts a new `statusOrder` only with all ten icons, so a host that writes the order must know
+  `awake` too.
 - phosphor-shell-power: `SessionHold` is the dialog when an app or a program of the system holds a logout, a restart or
   a shutdown, and `SessionHoldSurface` shows it above the shade. With `PowerMenu.hostEnds`, the host gets
   `endRequested()` for these actions, so that it can ask the apps first. It gets `sleepRequested()` for Sleep and
