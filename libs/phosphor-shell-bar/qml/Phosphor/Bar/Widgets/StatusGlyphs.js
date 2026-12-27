@@ -21,6 +21,8 @@ function glyph(entry) {
         return "bulb";
     case "focus":
         return "bellOff";
+    case "awake":
+        return "cup";
     case "airplane":
         return "airplane";
     case "power":
@@ -32,7 +34,7 @@ function glyph(entry) {
 
 // The set has no picture for the off state of these, so the icon is dim.
 function dim(entry) {
-    return !!entry.off && ["bluetooth", "nightlight", "focus", "airplane"].includes(entry.id);
+    return !!entry.off && ["bluetooth", "nightlight", "focus", "awake", "airplane"].includes(entry.id);
 }
 
 // The icons of the status chip of one bar: `shown`, `overflow` (behind "more") and `told`, which
@@ -45,8 +47,9 @@ function dim(entry) {
 // In a crowded bar the status chip keeps its width, because a different width can hide or show
 // other chips, and the bell with them. Another icon then gives its place: the last one that does
 // not need attention, and the battery only after the others. When all need attention, a microphone
-// in use stays before a low battery. `heldPercent` is the text of a battery that gave its
-// place, and its room stays.
+// in use stays before a low battery. Keep awake is the last one to go while it is on, because it
+// tells why the screen does not lock. `heldPercent` is the text of a battery that gave its place,
+// and its room stays.
 function chipIcons(controller, bell) {
     const shown = controller ? Array.from(controller.shownIcons ?? []) : [];
     const overflow = controller ? Array.from(controller.overflowIcons ?? []) : [];
@@ -57,13 +60,15 @@ function chipIcons(controller, bell) {
             });
     const isState = entry => entry.id === "focus" && entry.visibility === "auto";
     const others = shown.filter(entry => !isState(entry));
+    const rest = others.filter(entry => entry.id !== "awake" || entry.off);
+    const movable = rest.length > 0 ? rest : others;
     if (bell === "shown")
         return result(others, overflow, []);
     if (bell !== "crowded" || others.length === shown.length || others.length === 0)
         return result(shown, overflow, []);
     // The last icon that `test` accepts.
-    const last = test => others.filter(test).pop();
-    const given = last(entry => !entry.attention && entry.id !== "battery") ?? last(entry => !entry.attention) ?? last(entry => entry.id !== "microphone") ?? others[0];
+    const last = test => movable.filter(test).pop();
+    const given = last(entry => !entry.attention && entry.id !== "battery") ?? last(entry => !entry.attention) ?? last(entry => entry.id !== "microphone") ?? movable[0];
     const icons = shown.filter(entry => entry.id !== given.id).map(entry => isState(entry) && given.id === "battery" ? Object.assign({}, entry, {
             heldPercent: given.percent
         }) : entry);
