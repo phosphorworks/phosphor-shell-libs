@@ -6,17 +6,22 @@
 #include <PhosphorDBus/Client.h>
 
 #include <QCoreApplication>
+#include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QDBusMessage>
 #include <QDBusUnixFileDescriptor>
 #include <QLoggingCategory>
 #include <QPointer>
 #include <QSet>
+#include <QStringList>
 #include <QTimer>
 
 #include <utility>
+
+#include <unistd.h>
 
 Q_LOGGING_CATEGORY(lcSessionHost, "phosphor.service.session.host")
 
@@ -68,6 +73,8 @@ public:
     QString subscribedSessionPath;
     bool subscribedLockSignal = false;
     bool subscribedUnlockSignal = false;
+    // What the programs block now, in the words of logind.
+    QSet<QString> blocked;
     // The answers of logind that this library does not know, so that the log has each one time for each action.
     QSet<std::pair<SessionAction, QString>> unknownAnswers;
 
@@ -88,6 +95,7 @@ public:
         const uint32_t epoch = store.beginCapabilityRefresh();
         PhosphorDBus::Client manager(bus, service, QLatin1String(kManagerPath), &lcSessionHost());
 
+        readBlocks(manager);
         for (const SessionActionSpec& spec : SessionStore::allActions()) {
             const QDBusPendingCall pending =
                 manager.asyncCall(QLatin1String(kManagerIface), QLatin1String(spec.canMethod));
@@ -108,6 +116,48 @@ public:
                                  }
                              });
         }
+    }
+
+    // logind does not count a weak block of the user, so only the list with the users tells what counts.
+    void readBlocks(const PhosphorDBus::Client& manager)
+    {
+        const QDBusPendingCall pending =
+            manager.asyncCall(QLatin1String(kManagerIface), QStringLiteral("ListInhibitors"));
+        auto* watcher = new QDBusPendingCallWatcher(pending, owner);
+        QObject::connect(watcher, &QDBusPendingCallWatcher::finished, owner, [this](QDBusPendingCallWatcher* call) {
+            call->deleteLater();
+            const QSet<QString> now = blocksOf(call->reply());
+            if (blocked != now) {
+                blocked = now;
+                Q_EMIT owner->capabilitiesChanged();
+            }
+        });
+    }
+    static QSet<QString> blocksOf(const QDBusMessage& reply)
+    {
+        QSet<QString> blocks;
+        const auto list = reply.arguments().value(0).value<QDBusArgument>();
+        if (list.currentSignature() != QLatin1String("a(ssssuu)")) {
+            return blocks;
+        }
+        list.beginArray();
+        while (!list.atEnd()) {
+            QString what;
+            QString who;
+            QString why;
+            QString mode;
+            uint user = 0;
+            uint process = 0;
+            list.beginStructure();
+            list >> what >> who >> why >> mode >> user >> process;
+            list.endStructure();
+            if (mode == QLatin1String("block") || (mode == QLatin1String("block-weak") && user != ::getuid())) {
+                const QStringList parts = what.split(QLatin1Char(':'), Qt::SkipEmptyParts);
+                blocks.unite(QSet<QString>(parts.begin(), parts.end()));
+            }
+        }
+        list.endArray();
+        return blocks;
     }
 
     // A menu hides an action with an unknown answer, so the log tells why.
@@ -412,6 +462,16 @@ SessionHost::Availability SessionHost::canHybridSleep() const
 SessionHost::Availability SessionHost::canSuspendThenHibernate() const
 {
     return toHostAvailability(d->store.capability(SessionAction::SuspendThenHibernate));
+}
+
+bool SessionHost::shutdownBlocked() const
+{
+    return d->blocked.contains(QStringLiteral("shutdown"));
+}
+
+bool SessionHost::sleepBlocked() const
+{
+    return d->blocked.contains(QStringLiteral("sleep"));
 }
 
 const SessionStore& SessionHost::store() const noexcept
