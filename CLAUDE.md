@@ -158,7 +158,7 @@ that moves in from an app or an example is a relicense (see the conventions).
 | `phosphor-shell-widgets` | `Phosphor.Widgets`, the M3 atom library |
 | `phosphor-shell-bar` | `Phosphor.Bar`, the connected-corner bar |
 | `phosphor-shell-control-center` | `Phosphor.ControlCenter` tile surface |
-| `phosphor-shell-dashboard` | `Phosphor.Dashboard`, stage overview and keybind cheatsheet |
+| `phosphor-shell-dashboard` | `Phosphor.Dashboard`, the keybind cheatsheet |
 | `phosphor-shell-launcher` | Launcher providers, matcher, `.desktop` scanner, `Phosphor.Launcher` |
 | `phosphor-shell-lock` | `Phosphor.Lock` lockscreen surface |
 | `phosphor-shell-notifications` | `Phosphor.Notifications` notification center, cards and rules |

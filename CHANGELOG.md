@@ -44,10 +44,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   (phosphorworks/workspace#207)
 - phosphor-shell-bar: `OsdDrawerPanel` has the kind `micLevel`, the level of the microphone.
   (phosphorworks/workspace#205)
-- phosphor-shell, phosphor-shell-bar, phosphor-shell-dashboard: a choice of the mode, or of a layout for it, in the map
-  panel or the overview turns the placement of the desktop on again. A message near the choice tells why the mode
-  does not come on. The mode can be off for all screens, the whole screen or the activity. A rule can set another
-  mode. The mode can also have no layout, or the save can fail.
+- phosphor-shell, phosphor-shell-bar: a choice of the mode, or of a layout for it, in the map panel
+  turns the placement of the desktop on again. A message near the choice tells why the mode does not come on. The mode
+  can be off for all screens, the whole screen or the activity. A rule can set another mode. The mode can also have no
+  layout, or the save can fail.
   `PlacementMapScreen` has `modeFault`, `refusedMode` and `clearModeFault()` for that, and `PlacementChoice` has the
   text in `refusal`. A choice needs a placement host that has the call `assignments.choose`.
   After a choice of tiling with no algorithm, `menuModel` lists the algorithms while the message shows. After
@@ -66,15 +66,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   setting and, for most settings, the values that it takes, in place of "Invalid appearance settings.".
 - phosphor-shell: `ShellEngine::setReloadHeld()` makes each reload wait, for example while the session is locked.
 - phosphor-shell-widgets: `WindowPlaces` tells the windows of a placement map, their places in a picture of the screen,
-  and where a drag puts them. `WorkspaceNavigator` and `StageOverview` use it. `PlacementChoice` is the choice of the
-  placement mode. `WindowMapCard.dragShift` tells that Shift is down in the drag of the card.
+  and where a drag puts them. `WorkspaceNavigator` uses it. `PlacementChoice` is the choice of the placement mode.
 - phosphor-shell: `PlacementMapScreen::windows` has the windows of the desktop also with placement off. They have no
   place, as a window in no zone. `moveCell` moves no column of a strip onto itself.
-- phosphor-shell-dashboard: a drag in `StageOverview` moves each window that shows, also one with no zone and one off the
-  screen. A column of tabs shows its tabs, and a press on a tab selects it. `appsModel` tells the icons of the apps.
-- phosphor-shell-dashboard: `StageOverview` has a dot for a window that wants attention also when the user cannot see it.
-  The bar of the strip has the dot for a window out of view, and a tab has it for a window behind another tab.
-  A window has it too when a window behind it in its zone wants attention, also in `WorkspaceNavigator`.
+- phosphor-shell-widgets: a window of `WorkspaceNavigator` has the dot also when a window behind it in its zone wants
+  attention.
 - phosphor-shell-widgets: the picture of `WorkspaceNavigator` has the dot on the front window of a tab group for a window
   behind it that wants attention.
 - phosphor-shell: a window of a scrolling map has its own part of its column, and the key `hidden` for a tab that is
@@ -205,10 +201,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   selection or state border, such as a chosen tile, the active workspace or a selected day, stays when its control
   has focus, and the ring goes outside it. Lists that clip leave room for the ring, and the cards and the scroll bars
   keep their places.
-- phosphor-shell-widgets, phosphor-shell-dashboard: the workspace navigator and the stage overview are one Tab stop
-  each. Tab or Backtab into the window list shows the ring on the selection. A click shows the selection in the text
-  role. When the window of the selection goes while the list has the focus, the next selection keeps the ring. A
-  screen reader finds the window list as a list named "Windows", with the title of the selected window.
+- phosphor-shell-widgets: the workspace navigator is one Tab stop. Tab or Backtab into the window list
+  shows the ring on the selection. A click shows the selection in the text role. When the window of the selection goes
+  while the list has the focus, the next selection keeps the ring. A screen reader finds the window list as a list
+  named "Windows", with the title of the selected window.
 - phosphor-shell-control-center: the mute button, the slider and the details button of a slider tile are its Tab
   stops, each with a ring. The tile itself is no Tab stop, and a screen reader finds one slider in it. The arrow
   keys, the wheel and the increase and decrease actions of a screen reader move the slider by a twentieth of the
@@ -225,8 +221,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   phosphor-shell-bar. The reason comes from the key or the click on the back button, not from the focus of the
   button. The body and the details button of a tile are each a Control, so each knows the reason of its focus. The
   back button of `DetailPanel` shows its focus with a ring outside it.
-- phosphor-shell-control-center, phosphor-shell-dashboard: the header buttons of the control center and the controls
-  of the stage inspector show their whole rings, and keep their places.
+- phosphor-shell-control-center: the header buttons of the control center show their whole rings, and keep their
+  places.
 - phosphor-theme: a library palette needs only a surface and a primary color. The roles that it leaves out come from
   the ones that it has, and its text keeps its contrast. `AppearanceStore::applyPreview()` fails with an error outside
   a preview. The wallpaper palette and traits that come for the saved wallpaper during a preview stay after it, also
@@ -285,12 +281,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - **Breaking:** phosphor-shell-dashboard: the rows of `ShortcutReferenceStore` for the panels have new IDs, which
   `shellBindings` uses too. `control-center.toggle` is `panels.quick-settings`, `notify.toggle` is
   `panels.notifications`, `power.toggle` is `panels.power` and `picker.toggle` is `panels.appearance`.
-- **Breaking:** phosphor-shell-dashboard: `StageOverview` has the look of its story: an opaque ground, windows with title
-  bars, the strip with its bar, and one control for the placement mode. The names in its API for the old look and for
-  the drag are gone. The title is gone, and the names of the workspaces are below their pictures. The side panel is
-  gone. The context menu of a window moves it to a workspace or a zone. The key hints and the button "Return to desktop"
-  are gone too: Escape or a press on the ground closes the overview. The cards below the screen are only for the windows
-  that the picture cannot show, so a strip has no second list of its windows.
 - phosphor-shell-widgets: `WindowMapCard` shows the icon of an app as the other parts do, with the same fallback. A row
   has no arrow for a window outside of the screen.
 - phosphor-shell-bar: the logo of `LauncherButton` has the color of the wallpaper with a wallpaper palette, and the color
@@ -525,6 +515,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
+- **Breaking:** phosphor-shell-dashboard: `StageOverview` and its parts. The overview is a part of the compositor. The
+  module keeps `Cheatsheet`.
 - **Breaking:** phosphor-shell: `PlacementMap::occupancyForScreen()` and `occupantsForScreen()`, `PlacementMapParser::modeForScreen()`,
   `parseCurrentTiles()` and `parseVisibleStrip()`, and the methods of `PlacementMapScreen` that only the map calls. The
   labels of the host have no icon, so an icon comes only from the shell.
@@ -630,15 +622,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   reload of a shell. The lock screen comes back and asks for the password. Before, the service started unlocked while
   the session was locked, so no lock screen showed and nobody could unlock the session. An answer of the compositor in
   the time between the two services is not lost.
-- phosphor-shell-dashboard: `StageOverview` shows the selected window and the keyboard cursor in each mode. A window that
-  has no place on the screen has a card below it, so the selection is never on a window that does not show. With
-  placement off, the text no longer tells about tiles.
-- phosphor-shell-dashboard: a new title of a window no longer ends the drag of its card in `StageOverview`, and the
-  overview uses the space of a portrait screen.
-- phosphor-shell-dashboard, phosphor-shell-bar: with no list of workspaces, as on KWin, the overview shows no number of a
-  workspace and no "Move to workspace" section, and the map pane shows no row of workspaces. Before, the overview showed
-  "WORKSPACE 00" and an empty section, the pane had an empty row, and the tooltip and the accessible name of the
-  placement map told "Workspace 0".
+- phosphor-shell-bar: with no list of workspaces, as on KWin, the map pane shows no row of workspaces. Before, the pane had
+  an empty row, and the tooltip and the accessible name of the placement map told "Workspace 0".
 - phosphor-shell: the map of a snapping screen shows which window has the focus. Before, it showed none, and the window
   map marked the first window. `PlacementMap::setWindowMetadataSnapshot` takes the key `focused` for this.
 - phosphor-shell-widgets: the first selection of the window map goes to the focused window also when the focus comes after
@@ -690,13 +675,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   them in the notification center and in the popup.
 - phosphor-shell-notifications: the text of a closed card always ends with "…" when it is longer than the card. Before,
   it could stop after a word or a line break with no sign.
-- phosphor-shell-dashboard: `StageOverview` keeps the selected window when another window opens or closes before it.
 - phosphor-shell-bar: `OsdDrawerPanel` shows the icon and the number of a muted volume in the muted color, as the design
   does.
-- phosphor-shell-dashboard: a double-click on a window in the preview of the overview opens it in each mode, as the hint
-  says. Before, only the cards of the scrolling mode did. `PlacementMiniature` has the signal `cellDoubleClicked` for it.
-- phosphor-shell-dashboard: a tap of a finger on a window in the preview of the overview selects it. Before, the tap also
-  closed the overview.
 - phosphor-shell-widgets: `ThemeIcon` gives an icon that leaves its text color to the desktop the color of the item.
   Breeze has such icons for the small sizes, for example `folder`. Before, they had the color of the icon theme, so a
   theme for a dark desktop gave white icons on a light surface. The window map, the launcher and the bar use this item.
@@ -715,7 +695,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - The percentage of the battery in the bar and the text of the launcher with no open windows use the selected interface
   font. Before, they used the font of the system.
 - The pictures of the Appearance window, the open picture of a notification and the live
-  previews of the window map and the overview have the full corner radius with a smooth edge. Before, the mask filled
+  previews of the window map have the full corner radius with a smooth edge. Before, the mask filled
   each pixel that a corner touches, so the edge had steps and covered its border line.
 - phosphor-shell-bar: `ToastDrawerCard` shows the picture of a notification, such as a screenshot, as the notification
   center does. Before, the popup showed no picture. A hidden preview also hides the picture.
@@ -807,9 +787,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   gets the new size, margins and exclusive zone of its output, a new output gets its panels, and the panels of a
   removed output go away. `PerScreenPanels` follows its model, and `ScreenModel` reports a size change of the same
   screens as `dataChanged`. A panel that is not per-screen and loses its output still reloads the shell.
-- phosphor-shell-dashboard: `StageBackdrop` is a `Shape`, not a `Canvas`. The Canvas held an image of the size of
-  the screen (33 MB at 3840x2160) and a texture of the same size each time Stage opened, to show one color with a
-  cutout for the bar.
 
 - phosphor-service-notifications: a surface that resumes the expiry of a notification no longer ends a pause that
   another holder still holds.
@@ -833,7 +810,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 ### Removed
 
 - phosphor-shell-libs: `KF6::Kirigami` dependency across all shell modules.
-- phosphor-shell-dashboard: unused `StageWindowFrame.qml` QML component.
 - phosphor-shell-bar: `AppearancePanel` and `BarLayoutEditor` unused QML panels.
 - phosphor-shell-control-center: `IdleTile` unused quick-settings tile.
 - phosphor-shell-dashboard: `Dashboard`, `FullMap`, `CalendarCell`, `MediaCell`, `DesktopCell`, and the `ShortcutGuide`
@@ -847,7 +823,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   HiDPI scaling without a platform theme.
 - phosphor-shell-widgets: `WindowThumbnail` captures live Wayland window and output thumbnails over
   `ext-image-copy-capture-v1` through a shared lazy `LiveCaptureCoordinator`. `WindowMapCard`, `PlacementMiniature`,
-  `WorkspaceNavigator`, and `StageOverview` show live previews while visible and fall back cleanly when unavailable.
+  and `WorkspaceNavigator` show live previews while visible and fall back cleanly when unavailable.
 - phosphor-shell: `PlacementMap` tracks `iconName` window metadata with `setWindowMetadata()`, `setWindowIconName()`,
   `setWindowMetadataSnapshot()`, and `removeWindowMetadata()`, and exposes `iconName` on published cells.
 - phosphor-shell-launcher: `WindowsProvider` accepts an optional `iconName` field on native windows and toplevel rows.
@@ -862,18 +838,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - phosphor-shell: `Workspaces` exposes `canCreateWorkspace`, `canRemoveWorkspace()`, `createWorkspace()`,
   `removeWorkspace()`, and the `canRemove` model role over `ext-workspace-v1` group and workspace capabilities.
-- phosphor-shell-dashboard: `StageOverview` adds capability-gated new-workspace and remove-workspace actions to the
-  workspace filmstrip with keyboard focus rings and accessibility labels.
 - phosphor-shell: `PlacementMapScreen::registerDropProxy()` registers drop proxies across snapping, tiling, and
   scrolling modes, and `PlacementMapScreen::tabCell()` moves a dragged scrolling window into another column as a tab.
-- phosphor-shell-widgets, phosphor-shell-bar, phosphor-shell-dashboard: `PlacementMiniature`, `PlacementMap`,
-  `WorkspaceNavigator`, and `StageOverview` support Shift-dropping onto a scrolling column to create a tab.
+- phosphor-shell-widgets, phosphor-shell-bar: `PlacementMiniature`, `PlacementMap`, and `WorkspaceNavigator` support
+  Shift-dropping onto a scrolling column to create a tab.
+- phosphor-shell-widgets: `PlacementMiniature.cellDoubleClicked()` tells a double click on a window.
 - phosphor-shell: `PlacementMapScreen::moveToDesktop()` resolves offscreen navigation window ids and ignores moves to
   the current desktop.
 - phosphor-shell-bar: `PlacementMap` supports keyboard navigation (`Arrows`, `Home`, `End`, and `Enter`), matching
   `WorkspaceNavigator`, with focus indicators and accessible cell focus state.
-- phosphor-shell-dashboard: `StageOverview` lets users drag windows from the Stage preview or scrolling window list onto
-  another desktop preview in the Stage filmstrip to move them through `PlacementMapScreen::moveToDesktop()`.
 - phosphor-shell-notifications: `NotificationRulesModel` persists per-app popup suppression and duration rules as atomic
   JSON and evaluates notifications for the shell. `NotificationRulesPanel` provides the per-app rules editor,
   and `NotificationCenter` opens it as a header sub-view.
@@ -995,8 +968,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell: `PlacementMap`, `PlacementMapScreen`, `PlacementMapParser::Cell`, and
   `PlacementMapParser::WindowMeta` add data members for `iconName` and `frameGeometry` metadata, `hidden`,
   `zoneIds`, availability tracking, and publish gating, breaking ABI. Rebuild code that links `PhosphorShell`.
-- phosphor-shell-dashboard: `StageOverview` and `StageBackdrop` dim the full screen behind the schematic preview without
-  window aperture cutouts while keeping the bar region clear.
 - phosphor-shell-bar: `CalendarPanel` removes duplicate clock, time-zone, and key-hint text from its drawer layout.
 - phosphor-shell-lock: `LockCard` omits idle and dismissing state text while keeping authenticating and error feedback.
 - phosphor-service-polkit: `PolkitAgent` now delegates conversation state, retry limits, and request and session

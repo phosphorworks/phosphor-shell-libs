@@ -3,7 +3,7 @@
 import QtQuick
 
 // The windows of a placement map: their names, their places in a picture of the screen, and where a drag
-// puts them. It draws nothing. The window map of the bar and the overview show the same places with it.
+// puts them. It draws nothing.
 //
 // A place has its position in parts of the screen. A strip can start before 0 and end after 1: `extent`
 // tells where. A drag asks `dropAt` for its target, and `drop` then moves the window.
@@ -21,8 +21,6 @@ QtObject {
     property QtObject appsModel: null
     // The ids of the windows in front of the other ones of their place, the first one before the others.
     property var fronts: []
-    // A drag in a strip moves a column to the place of another one.
-    property bool movesColumns: false
 
     readonly property bool scrolling: map !== null && map.mode === 2
     readonly property bool vertical: scrolling && map.lens?.vertical === true
@@ -305,13 +303,6 @@ QtObject {
         return Array.from(map?.windows ?? cells).some(window => window?.windowId === windowId);
     }
 
-    // A cell, the strip or a position of the picture has the window. It can be behind another window of its zone or
-    // its column, and it can be on a part of the strip that the screen does not show.
-    function hasPlace(window: var): bool {
-        if (scrolling)
-            return _isOnStrip(window);
-        return cells.some(cell => _holds(cell, window.windowId)) || Array.from(floating).some(entry => isSame(window, entry));
-    }
     // The windows of the tab group that shows this window, or an empty list.
     function tabsOf(window: var): var {
         if (!scrolling || !(window?.columnIndex >= 0))
@@ -320,8 +311,8 @@ QtObject {
         return column.length > 1 && column.some(entry => entry.hidden) ? column : [];
     }
 
-    // The target of the window at a position in parts of the screen: `kind` is "", "cell", "tab" or
-    // "column", and `id` is the cell or the window there. `asTab` puts the window into the column of a strip.
+    // The target of the window at a position in parts of the screen: `kind` is "", "cell" or "tab",
+    // and `id` is the cell or the window there. `asTab` puts the window into the column of a strip.
     function dropAt(windowId: string, x: real, y: real, asTab: bool): var {
         const nowhere = {
             "kind": "",
@@ -333,10 +324,10 @@ QtObject {
         if (scrolling) {
             const from = Number(windows.find(window => window.windowId === windowId)?.columnIndex ?? -1);
             const to = Number(under.window.columnIndex ?? -1);
-            if (!under.window.windowId || under.window.windowId === windowId || to < 0 || to === from || !asTab && !(movesColumns && from >= 0))
+            if (!under.window.windowId || under.window.windowId === windowId || to < 0 || to === from || !asTab)
                 return nowhere;
             return {
-                "kind": asTab ? "tab" : "column",
+                "kind": "tab",
                 "id": String(under.window.windowId)
             };
         }
@@ -349,16 +340,12 @@ QtObject {
     }
     // The place of a target.
     function placeOfDrop(target: var): var {
-        return places.find(place => target.kind === "cell" ? place.cellId === target.id : ["tab", "column"].includes(target.kind) && place.window.windowId === target.id) ?? null;
+        return places.find(place => target.kind === "cell" ? place.cellId === target.id : target.kind === "tab" && place.window.windowId === target.id) ?? null;
     }
     // Moves the window to a target of dropAt().
     function drop(windowId: string, target: var) {
         if (target.kind === "tab") {
             map.tabCell(windowId, target.id);
-            return;
-        }
-        if (target.kind === "column") {
-            map.moveCell(windowId, target.id);
             return;
         }
         if (target.kind !== "cell")
