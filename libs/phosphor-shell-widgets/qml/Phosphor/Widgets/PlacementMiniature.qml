@@ -63,8 +63,7 @@
 // down, and its other keys are parts of the strip, not of the map), int
 // overflowLeft, int overflowRight (columns wholly off the screen), int
 // stripExtentPx, int desktopCount, int currentDesktop, signal changed().
-// The miniature reads none of the pixel members. The overview does, to move
-// the strip to a window.
+// The miniature reads none of the pixel members.
 
 import QtQuick
 import Phosphor.Theme

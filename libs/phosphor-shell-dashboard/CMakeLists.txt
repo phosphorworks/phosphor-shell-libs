@@ -1,17 +1,15 @@
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
-# PhosphorShellDashboard, the Phosphor.Dashboard module: the full-screen
-# placement-map surfaces (StageOverview and the Cheatsheet shortcut reference).
+# PhosphorShellDashboard, the Phosphor.Dashboard module: the Cheatsheet
+# shortcut reference.
 #
-#   StageOverview  workspace overview over the placement map.
 #   Cheatsheet     searchable shortcut reference with grouped keycaps,
 #                  alternatives, and shared shell appearance.
 #   ShortcutCatalog  the C++ reader behind the sheet: placement.shortcuts() of
 #                  the placement host, and its event shortcutsChanged.
 #
-# Themed through phosphor-theme and Phosphor.Design, drawn with the
-# phosphor-shell-widgets atoms (WindowPlaces, WindowMapCard, TabularText, SpectrumUnderline).
+# Themed through phosphor-theme and Phosphor.Design.
 
 cmake_minimum_required(VERSION 3.20)
 
@@ -28,15 +26,14 @@ endif()
 # Dependencies
 # ═══════════════════════════════════════════════════════════════════════════════
 
-# QuickShapes: StageBackdrop is a Shape, and Phosphor.Widgets links the target
-# too (its PhosphorRipple Shape). It is found here in THIS directory scope so
-# the static plugin's dependency walk resolves Qt6::QuickShapes without a
-# configure warning.
+# QuickShapes: Phosphor.Widgets links the target (its PhosphorRipple Shape). It
+# is found here in THIS directory scope so the static plugin's dependency walk
+# resolves Qt6::QuickShapes without a configure warning.
 find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes QuickControls2)
 
-# The surfaces import Phosphor.Design, Phosphor.Theme (tokens), and
-# Phosphor.Widgets (the miniature and the text atoms). In-tree builds always
-# have the sibling targets; fall back to installed packages.
+# The sheet imports Phosphor.Design, Phosphor.Theme (tokens), and
+# Phosphor.Widgets. In-tree builds always have the sibling targets; fall back
+# to installed packages.
 if(NOT TARGET PhosphorTheme::PhosphorThemeQml)
     find_package(PhosphorTheme CONFIG QUIET)
 endif()
@@ -63,13 +60,6 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # ═══════════════════════════════════════════════════════════════════════════════
 
 set(_phosphor_dashboard_qml_files
-    qml/Phosphor/Dashboard/LongTouch.qml
-    qml/Phosphor/Dashboard/StageOverview.qml
-    qml/Phosphor/Dashboard/StageBackdrop.qml
-    qml/Phosphor/Dashboard/StageMenu.qml
-    qml/Phosphor/Dashboard/StageScreen.qml
-    qml/Phosphor/Dashboard/StageWindow.qml
-    qml/Phosphor/Dashboard/StageWorkspace.qml
     qml/Phosphor/Dashboard/Cheatsheet.qml
     qml/Phosphor/Dashboard/ShortcutText.qml
     qml/Phosphor/Dashboard/ShortcutKeys.qml
@@ -110,8 +100,6 @@ qt_add_qml_module(PhosphorShellDashboardQml
         Phosphor.Style
         Phosphor.Theme
         Phosphor.Widgets
-        QtQuick.Effects
-        QtQuick.Shapes
         QtQuick.Layouts
         QtQuick.Controls.Basic
     SOURCES

@@ -277,7 +277,7 @@ FocusScope {
             visible: desktops.count > 0
         }
 
-        // The workspaces. The current one has the selected color, as in the stage.
+        // The workspaces. The current one has the selected color.
         // The room of the focus ring takes no space from the panel. A compositor can give no list of them.
         Item {
             visible: desktops.count > 0
