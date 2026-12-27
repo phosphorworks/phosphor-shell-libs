@@ -3,8 +3,9 @@
 #
 # PhosphorShellPower, the Phosphor.Power surface module.
 #
-# A pure-QML module holding PowerMenu, the chip-anchored session panel built on
-# Phosphor.Design. Availability comes from logind through SessionHost.
+# A pure-QML module with PowerMenu, the chip-anchored session panel built on
+# Phosphor.Design, and SessionHold, the dialog when an app holds an action of it.
+# Availability comes from logind through SessionHost.
 
 cmake_minimum_required(VERSION 3.20)
 
@@ -29,6 +30,8 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 set(_phosphor_power_qml_files
     qml/Phosphor/Power/PowerMenu.qml
+    qml/Phosphor/Power/SessionHold.qml
+    qml/Phosphor/Power/SessionHoldSurface.qml
 )
 
 foreach(_qml_file IN LISTS _phosphor_power_qml_files)

@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell-power: `SessionHold` is the dialog when an app or a program of the system holds a logout, a restart or
+  a shutdown, and `SessionHoldSurface` shows it above the shade. With `PowerMenu.hostEnds`, the host gets
+  `endRequested()` for these actions, so that it can ask the apps first.
 - phosphor-shell: `Workspaces.renameWorkspace()` gives a workspace a name, and `renameFinished()` tells the end.
   ext-workspace-v1 has no request for it, so the host sets the function with `Workspaces::setRenameFunction()`.
   `canRenameWorkspace` is false without one. (phosphorworks/workspace#229)

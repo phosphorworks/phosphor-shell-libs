@@ -10,10 +10,8 @@
 // file and before its own imports are evaluated, cleanly separating "this type
 // is not in the module" from "its imports are unavailable in a unit test".
 //
-// PowerMenu is the module's only QML file, so the url() assertion is the whole
-// of this test. There is no second, loadable type left to carry a stronger
-// one: the tile that used to sit beside it is now an inline PowerRow inside
-// PowerMenu itself.
+// tst_sessionhold.cpp loads SessionHold and SessionHoldSurface, and
+// tst_powermenu.cpp loads PowerMenu with a fake SessionHost.
 //
 // What url() does NOT buy, stated plainly because an earlier version of this
 // comment claimed otherwise and mutation testing disproved it: it does not
@@ -37,6 +35,8 @@ private Q_SLOTS:
     {
         QTest::addColumn<QString>("typeName");
         QTest::newRow("PowerMenu") << QStringLiteral("PowerMenu");
+        QTest::newRow("SessionHold") << QStringLiteral("SessionHold");
+        QTest::newRow("SessionHoldSurface") << QStringLiteral("SessionHoldSurface");
     }
 
     void everyPublishedTypeResolves()

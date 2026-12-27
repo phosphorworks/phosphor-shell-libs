@@ -165,7 +165,7 @@ that moves in from an app or an example is a relicense (see the conventions).
 | `phosphor-shell-picker` | `Phosphor.Picker` appearance workspace and wallpaper surface |
 | `phosphor-shell-filepicker` | Filesystem, places and filter model (`FilePickerModel`, `Phosphor.FilePicker`) |
 | `phosphor-shell-polkit` | `Phosphor.Polkit` authentication prompt |
-| `phosphor-shell-power` | `Phosphor.Power` session menu |
+| `phosphor-shell-power` | `Phosphor.Power` session menu, and the dialog when an app holds the end of the session |
 | `phosphor-service-*` | One system service each: bluetooth, brightness, clipboard, icontheme, lock, mpris, network, nightlight, notifications, pipewire, polkit, session, sni, upower |
 | Demos and CLIs | `examples/` |
 | Dependency pins | `cmake/PhosphorShellLibsDependencies.cmake`, `nix/package.nix` |

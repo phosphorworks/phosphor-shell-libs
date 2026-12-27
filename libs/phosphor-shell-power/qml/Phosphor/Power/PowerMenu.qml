@@ -5,7 +5,8 @@
 // An action that stops work (Log out, Restart, Shut down) needs two presses.
 // The first press gives its row the accent fill, and the second press runs the
 // action. Pressing a different row disarms it. The panel shows no question, no
-// second button, no warning sentence and no countdown.
+// second button, no warning sentence and no countdown. When an app or a program
+// holds the action, the host shows SessionHold in place of the panel.
 //
 // Availability comes from logind through SessionHost. An action the system
 // cannot perform is hidden.
@@ -24,6 +25,11 @@ FocusScope {
     property Item _popoutHost: null
 
     signal closeRequested
+    // The user chose the action with this ID, "logout", "reboot" or "poweroff", and `hostEnds` is true.
+    signal endRequested(id: string)
+
+    // The host does the actions that end the session, so that it can ask the apps first.
+    property bool hostEnds: false
 
     Accessible.role: Accessible.Dialog
     Accessible.name: qsTr("Power")
@@ -135,7 +141,10 @@ FocusScope {
             return;
         }
         root.armed = "";
-        root._runAndClose(() => action.run(s));
+        if (action.destructive && root.hostEnds)
+            root._runAndClose(() => root.endRequested(action.id));
+        else
+            root._runAndClose(() => action.run(s));
     }
 
     function _select(id: string): void {
