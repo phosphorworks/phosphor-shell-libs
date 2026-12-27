@@ -32,6 +32,7 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -108,6 +109,15 @@ public:
         m_canReboot = value;
         m_canSuspend = value;
         m_canHibernate = value;
+        Q_EMIT capabilitiesChanged();
+    }
+
+    void setCapabilities(Availability suspend, Availability hibernate, Availability reboot, Availability powerOff)
+    {
+        m_canSuspend = suspend;
+        m_canHibernate = hibernate;
+        m_canReboot = reboot;
+        m_canPowerOff = powerOff;
         Q_EMIT capabilitiesChanged();
     }
 
@@ -538,7 +548,310 @@ private Q_SLOTS:
         QCOMPARE(m_session->refreshCount, 1);
     }
 
+    void defaultExcludedActionsLeavesLockVisibleAndSelected()
+    {
+        m_session->setAll(FakeSessionHost::Availability::Yes);
+        buildMenu();
+
+        QVERIFY(m_menu->property("excludedActions").toStringList().isEmpty());
+        const auto tiles = powerTiles(m_menu.get());
+        QCOMPARE(visibleLabels(tiles),
+                 (QStringList{QStringLiteral("Lock"), QStringLiteral("Sleep"), QStringLiteral("Hibernate"),
+                              QStringLiteral("Log out"), QStringLiteral("Restart"), QStringLiteral("Shut down")}));
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("lock"));
+        const auto focused = focusedTiles(tiles);
+        QCOMPARE(focused.size(), 1);
+        QCOMPARE(focused.first()->property("label").toString(), QStringLiteral("Lock"));
+        QVERIFY(focused.first()->isVisible());
+    }
+
+    void excludedActionsHidesSessionRowsAndKeepsTwoPressConfirmation()
+    {
+        m_session->setAll(FakeSessionHost::Availability::Yes);
+        buildMenu(true, {QStringLiteral("lock"), QStringLiteral("logout")});
+
+        const auto tiles = powerTiles(m_menu.get());
+        QCOMPARE(visibleLabels(tiles),
+                 (QStringList{QStringLiteral("Sleep"), QStringLiteral("Hibernate"), QStringLiteral("Restart"),
+                              QStringLiteral("Shut down")}));
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("suspend"));
+
+        const auto focused = focusedTiles(tiles);
+        QCOMPARE(focused.size(), 1);
+        QCOMPARE(focused.first()->property("label").toString(), QStringLiteral("Sleep"));
+        QVERIFY(focused.first()->isVisible());
+
+        // Excluded shortcut keys do nothing and leave selection intact.
+        QTest::keyClick(m_window.get(), Qt::Key_L);
+        QTest::keyClick(m_window.get(), Qt::Key_O);
+        QCOMPARE(m_session->lockCount, 0);
+        QCOMPARE(m_session->logoutCount, 0);
+        QCOMPARE(m_session->totalActionCount(), 0);
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("suspend"));
+
+        // Arrow traversal walks only the remaining visible actions.
+        QTest::keyClick(m_window.get(), Qt::Key_Up);
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("suspend"));
+        QTest::keyClick(m_window.get(), Qt::Key_Down);
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("hibernate"));
+        QTest::keyClick(m_window.get(), Qt::Key_Down);
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("reboot"));
+        QTest::keyClick(m_window.get(), Qt::Key_Down);
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("poweroff"));
+        QTest::keyClick(m_window.get(), Qt::Key_Down);
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("poweroff"));
+
+        // Destructive actions keep two-press confirmation.
+        QTest::keyClick(m_window.get(), Qt::Key_R);
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("reboot"));
+        QCOMPARE(m_menu->property("armed").toString(), QStringLiteral("reboot"));
+        QCOMPARE(m_session->rebootCount, 0);
+        QTest::keyClick(m_window.get(), Qt::Key_R);
+        QCOMPARE(m_session->rebootCount, 1);
+        QCOMPARE(m_menu->property("armed").toString(), QString());
+
+        QTest::keyClick(m_window.get(), Qt::Key_P);
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("poweroff"));
+        QCOMPARE(m_menu->property("armed").toString(), QStringLiteral("poweroff"));
+        QCOMPARE(m_session->powerOffCount, 0);
+        QTest::keyClick(m_window.get(), Qt::Key_P);
+        QCOMPARE(m_session->powerOffCount, 1);
+        QCOMPARE(m_menu->property("armed").toString(), QString());
+
+        // Direct activation of excluded tiles neither selects nor runs them.
+        int excludedChecked = 0;
+        for (QQuickItem* tile : tiles) {
+            const QString label = tile->property("label").toString();
+            if (label == QLatin1String("Lock") || label == QLatin1String("Log out")) {
+                QVERIFY(!tile->isVisible());
+                QVERIFY(QMetaObject::invokeMethod(tile, "activated"));
+                ++excludedChecked;
+            }
+        }
+        QCOMPARE(excludedChecked, 2);
+        QCOMPARE(m_session->lockCount, 0);
+        QCOMPARE(m_session->logoutCount, 0);
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("poweroff"));
+
+        // Escape resets selection to the first visible action, not Lock.
+        QTest::keyClick(m_window.get(), Qt::Key_Escape);
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("suspend"));
+        QCOMPARE(m_menu->property("armed").toString(), QString());
+    }
+
+    void excludedActionsSelectsRebootWhenSleepUnavailable()
+    {
+        m_session->setCapabilities(FakeSessionHost::Availability::No, FakeSessionHost::Availability::No,
+                                   FakeSessionHost::Availability::Yes, FakeSessionHost::Availability::Yes);
+        buildMenu(true, {QStringLiteral("lock"), QStringLiteral("logout")});
+
+        const auto tiles = powerTiles(m_menu.get());
+        QCOMPARE(visibleLabels(tiles), (QStringList{QStringLiteral("Restart"), QStringLiteral("Shut down")}));
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("reboot"));
+
+        const auto focused = focusedTiles(tiles);
+        QCOMPARE(focused.size(), 1);
+        QCOMPARE(focused.first()->property("label").toString(), QStringLiteral("Restart"));
+        QVERIFY(focused.first()->isVisible());
+
+        // Enter on the initially selected destructive row arms first and runs on the second press.
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QCOMPARE(m_menu->property("armed").toString(), QStringLiteral("reboot"));
+        QCOMPARE(m_session->rebootCount, 0);
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QCOMPARE(m_session->rebootCount, 1);
+        QCOMPARE(m_menu->property("armed").toString(), QString());
+    }
+
+    void dynamicallyExcludingArmedOrSelectedActionDisarmsAndUpdatesSelection()
+    {
+        m_session->setAll(FakeSessionHost::Availability::Yes);
+        buildMenu();
+        const auto tiles = powerTiles(m_menu.get());
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("lock"));
+
+        // Excluding the currently selected action moves selection to the first remaining visible action.
+        m_menu->setProperty("excludedActions", QStringList{QStringLiteral("lock"), QStringLiteral("logout")});
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("suspend"));
+        QCOMPARE(visibleLabels(tiles),
+                 (QStringList{QStringLiteral("Sleep"), QStringLiteral("Hibernate"), QStringLiteral("Restart"),
+                              QStringLiteral("Shut down")}));
+        auto focused = focusedTiles(tiles);
+        QCOMPARE(focused.size(), 1);
+        QCOMPARE(focused.first()->property("label").toString(), QStringLiteral("Sleep"));
+        QVERIFY(focused.first()->isVisible());
+
+        // Arm Restart, then exclude it dynamically.
+        QTest::keyClick(m_window.get(), Qt::Key_R);
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("reboot"));
+        QCOMPARE(m_menu->property("armed").toString(), QStringLiteral("reboot"));
+
+        m_menu->setProperty("excludedActions",
+                            QStringList{QStringLiteral("lock"), QStringLiteral("logout"), QStringLiteral("reboot")});
+        QCOMPARE(m_menu->property("armed").toString(), QString());
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("suspend"));
+        QCOMPARE(m_session->rebootCount, 0);
+        focused = focusedTiles(tiles);
+        QCOMPARE(focused.size(), 1);
+        QCOMPARE(focused.first()->property("label").toString(), QStringLiteral("Sleep"));
+        QVERIFY(focused.first()->isVisible());
+
+        // Excluding every action clears selection and ignores keyboard input cleanly.
+        m_menu->setProperty("excludedActions",
+                            QStringList{QStringLiteral("lock"), QStringLiteral("suspend"), QStringLiteral("hibernate"),
+                                        QStringLiteral("logout"), QStringLiteral("reboot"),
+                                        QStringLiteral("poweroff")});
+        QVERIFY(visibleLabels(tiles).isEmpty());
+        QCOMPARE(m_menu->property("selectedId").toString(), QString());
+        QCOMPARE(m_menu->property("armed").toString(), QString());
+        QVERIFY(focusedTiles(tiles).isEmpty());
+        QTest::keyClick(m_window.get(), Qt::Key_Down);
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QTest::keyClick(m_window.get(), Qt::Key_Space);
+        QCOMPARE(m_session->totalActionCount(), 0);
+
+        // Restoring an action selects and focuses it again.
+        m_menu->setProperty("excludedActions",
+                            QStringList{QStringLiteral("lock"), QStringLiteral("suspend"), QStringLiteral("hibernate"),
+                                        QStringLiteral("logout"), QStringLiteral("reboot")});
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("poweroff"));
+        focused = focusedTiles(tiles);
+        QCOMPARE(focused.size(), 1);
+        QCOMPARE(focused.first()->property("label").toString(), QStringLiteral("Shut down"));
+        QVERIFY(focused.first()->isVisible());
+    }
+
+    void pointerModeWithExcludedActionsLightsFirstRemainingRowOnFirstKey()
+    {
+        m_session->setAll(FakeSessionHost::Availability::Yes);
+        buildMenu(false, {QStringLiteral("lock"), QStringLiteral("logout")});
+        const auto tiles = powerTiles(m_menu.get());
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("suspend"));
+        QVERIFY(focusedTiles(tiles).isEmpty());
+
+        // Excluded shortcut keys do nothing and do not turn on keyboard mode.
+        QTest::keyClick(m_window.get(), Qt::Key_L);
+        QTest::keyClick(m_window.get(), Qt::Key_O);
+        QCOMPARE(m_session->totalActionCount(), 0);
+        QVERIFY(!m_menu->property("keyboard").toBool());
+        QVERIFY(focusedTiles(tiles).isEmpty());
+
+        // First navigation key lights Sleep without invoking it.
+        QTest::keyClick(m_window.get(), Qt::Key_Space);
+        QCOMPARE(m_session->totalActionCount(), 0);
+        const auto focused = focusedTiles(tiles);
+        QCOMPARE(focused.size(), 1);
+        QCOMPARE(focused.first()->property("label").toString(), QStringLiteral("Sleep"));
+        QVERIFY(focused.first()->isVisible());
+    }
+
+    void asyncCapabilitiesSelectFirstVisibleWhenLockExcluded()
+    {
+        buildMenu(true, {QStringLiteral("lock"), QStringLiteral("logout")});
+        const auto tiles = powerTiles(m_menu.get());
+        QVERIFY(visibleLabels(tiles).isEmpty());
+        QCOMPARE(m_menu->property("selectedId").toString(), QString());
+
+        m_session->setAll(FakeSessionHost::Availability::Yes);
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("suspend"));
+        const auto focused = focusedTiles(tiles);
+        QCOMPARE(focused.size(), 1);
+        QCOMPARE(focused.first()->property("label").toString(), QStringLiteral("Sleep"));
+        QVERIFY(focused.first()->isVisible());
+    }
+
+    void sessionReassignmentReconcilesSelectionAndArming()
+    {
+        m_session->setAll(FakeSessionHost::Availability::Yes);
+        buildMenu(true, {QStringLiteral("lock"), QStringLiteral("logout")});
+        const auto tiles = powerTiles(m_menu.get());
+
+        // Arm Restart on the initial session host.
+        QTest::keyClick(m_window.get(), Qt::Key_R);
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("reboot"));
+        QCOMPARE(m_menu->property("armed").toString(), QStringLiteral("reboot"));
+
+        // Switch to a host where only Shut down is available.
+        FakeSessionHost replacement;
+        replacement.setCapabilities(FakeSessionHost::Availability::No, FakeSessionHost::Availability::No,
+                                    FakeSessionHost::Availability::No, FakeSessionHost::Availability::Yes);
+        const auto restoreSession = qScopeGuard([this] {
+            m_menu->setProperty("session", QVariant::fromValue(m_session.get()));
+        });
+        m_menu->setProperty("session", QVariant::fromValue(&replacement));
+        QCOMPARE(m_menu->property("armed").toString(), QString());
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("poweroff"));
+        auto focused = focusedTiles(tiles);
+        QCOMPARE(focused.size(), 1);
+        QCOMPARE(focused.first()->property("label").toString(), QStringLiteral("Shut down"));
+        QVERIFY(focused.first()->isVisible());
+        QCOMPARE(replacement.refreshCount, 0);
+
+        // Clear session to null, then restore the original populated host.
+        m_menu->setProperty("session", QVariant::fromValue<FakeSessionHost*>(nullptr));
+        QVERIFY(visibleLabels(tiles).isEmpty());
+        QCOMPARE(m_menu->property("selectedId").toString(), QString());
+        QCOMPARE(m_menu->property("armed").toString(), QString());
+        QVERIFY(focusedTiles(tiles).isEmpty());
+
+        m_menu->setProperty("session", QVariant::fromValue(m_session.get()));
+        QCOMPARE(m_menu->property("selectedId").toString(), QStringLiteral("suspend"));
+        focused = focusedTiles(tiles);
+        QCOMPARE(focused.size(), 1);
+        QCOMPARE(focused.first()->property("label").toString(), QStringLiteral("Sleep"));
+        QVERIFY(focused.first()->isVisible());
+        QCOMPARE(m_session->refreshCount, 1);
+    }
+
+    void tabAndBacktabSkipExcludedRows()
+    {
+        m_session->setAll(FakeSessionHost::Availability::Yes);
+        buildMenu(true, {QStringLiteral("lock"), QStringLiteral("logout")});
+        const auto tiles = powerTiles(m_menu.get());
+
+        struct Step
+        {
+            Qt::Key key = Qt::Key_unknown;
+            Qt::KeyboardModifiers modifiers = Qt::NoModifier;
+            QString expectedId;
+            QString expectedLabel;
+        };
+        const QList<Step> steps{
+            {Qt::Key_unknown, Qt::NoModifier, QStringLiteral("suspend"), QStringLiteral("Sleep")},
+            {Qt::Key_Tab, Qt::NoModifier, QStringLiteral("hibernate"), QStringLiteral("Hibernate")},
+            // Tab jumps over the excluded Log out row straight to Restart.
+            {Qt::Key_Tab, Qt::NoModifier, QStringLiteral("reboot"), QStringLiteral("Restart")},
+            {Qt::Key_Tab, Qt::NoModifier, QStringLiteral("poweroff"), QStringLiteral("Shut down")},
+            {Qt::Key_Backtab, Qt::ShiftModifier, QStringLiteral("reboot"), QStringLiteral("Restart")},
+            // Backtab jumps over the excluded Log out row straight to Hibernate.
+            {Qt::Key_Backtab, Qt::ShiftModifier, QStringLiteral("hibernate"), QStringLiteral("Hibernate")},
+            {Qt::Key_Backtab, Qt::ShiftModifier, QStringLiteral("suspend"), QStringLiteral("Sleep")},
+        };
+
+        for (const Step& step : steps) {
+            if (step.key != Qt::Key_unknown) {
+                QTest::keyClick(m_window.get(), step.key, step.modifiers);
+            }
+            QCOMPARE(m_menu->property("selectedId").toString(), step.expectedId);
+            const auto focused = focusedTiles(tiles);
+            QCOMPARE(focused.size(), 1);
+            QCOMPARE(focused.first()->property("label").toString(), step.expectedLabel);
+            QVERIFY(focused.first()->isVisible());
+        }
+    }
+
 private:
+    static QList<QQuickItem*> focusedTiles(const QList<QQuickItem*>& tiles)
+    {
+        QList<QQuickItem*> focused;
+        for (QQuickItem* tile : tiles) {
+            if (tile->hasActiveFocus()) {
+                focused.append(tile);
+            }
+        }
+        return focused;
+    }
+
     static QStringList visibleLabels(const QList<QQuickItem*>& tiles)
     {
         QStringList labels;
@@ -553,14 +866,20 @@ private:
     // A real window so activeFocus resolves. Focus is window state, and
     // hasActiveFocus() is false for every item in a window-less tree, which
     // would make focusesTheVisibleLockTile fail for the wrong reason.
-    void buildMenu(bool keyboard = true)
+    void buildMenu(bool keyboard = true, const QStringList& excludedActions = {})
     {
         QQmlComponent component(m_engine.get(), QStringLiteral("Phosphor.Power"), QStringLiteral("PowerMenu"));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
 
-        std::unique_ptr<QObject> object(
-            component.createWithInitialProperties({{QStringLiteral("session"), QVariant::fromValue(m_session.get())},
-                                                   {QStringLiteral("keyboard"), keyboard}}));
+        QVariantMap initialProperties{
+            {QStringLiteral("session"), QVariant::fromValue(m_session.get())},
+            {QStringLiteral("keyboard"), keyboard},
+        };
+        if (!excludedActions.isEmpty()) {
+            initialProperties.insert(QStringLiteral("excludedActions"), excludedActions);
+        }
+
+        std::unique_ptr<QObject> object(component.createWithInitialProperties(initialProperties));
         QVERIFY2(object != nullptr, qPrintable(component.errorString()));
 
         auto* item = qobject_cast<QQuickItem*>(object.get());
