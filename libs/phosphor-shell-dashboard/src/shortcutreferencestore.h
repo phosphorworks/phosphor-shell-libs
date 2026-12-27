@@ -91,6 +91,9 @@ public:
     // Replaces the compositor-provided shell bindings and rebuilds the pre-sorted SoA index.
     void setShellBindings(const QVariantMap& shellBindings);
 
+    // False leaves the action of the overview out, for a compositor that has none.
+    void setOverviewAvailable(bool available);
+
     // Rebuilds translated labels, descriptions, keycaps, and search haystacks after QEvent::LanguageChange.
     void retranslate();
 
@@ -125,6 +128,7 @@ private:
     // Retained source rows and shell bindings for retranslate() and incremental updates.
     QVariantList m_nativeRows;
     QVariantMap m_shellBindings;
+    bool m_overviewAvailable = true;
 
     // Hot SoA columns scanned on every query or scope update (pre-sorted in reference order).
     std::vector<uint8_t> m_group;

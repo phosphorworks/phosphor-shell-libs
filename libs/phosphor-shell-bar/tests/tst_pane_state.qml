@@ -133,6 +133,20 @@ TestCase {
         verify(shows());
     }
 
+    function test_the_map_pane_hears_that_there_is_no_overview() {
+        const host = makeHost().host;
+        host.mapPaneOpen = true;
+        tryCompare(host, "_mapPaneDisplayed", true);
+        // Nothing shows in this test case. The test of the pane checks the button itself.
+        let pane = findChild(host, "map-pane-overview");
+        while (pane && pane.overviewAvailable === undefined)
+            pane = pane.parent;
+        verify(pane && pane !== host);
+        compare(pane.overviewAvailable, true);
+        host.overviewAvailable = false;
+        compare(pane.overviewAvailable, false);
+    }
+
     function test_map_width_stays_latched_during_close() {
         const host = makeHost().host;
         host.mapPaneOpen = true;

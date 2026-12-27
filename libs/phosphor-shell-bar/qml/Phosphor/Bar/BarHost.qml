@@ -114,6 +114,8 @@ PanelWindow {
 
     // ─── The map pane (the bar's own) ───────────────────────────────────
     signal overviewRequested
+    // False hides the button of the overview, for a compositor that has none.
+    property bool overviewAvailable: true
     property bool mapPaneOpen: false
     function closeMapPane(restoreFocus: bool): void {
         const windows = panel.placementMap ? (panel.placementMap.windows ?? []) : [];
@@ -1031,6 +1033,7 @@ PanelWindow {
                 mapFor: index => Shell.PlacementMap.forScreenDesktop(panel.screen ? panel.screen.name : "", index)
                 menuFocused: panel.mapPaneMenuFocused
                 onCloseRequested: restoreFocus => panel.closeMapPane(restoreFocus)
+                overviewAvailable: panel.overviewAvailable
                 onOverviewRequested: panel.requestOverview()
                 onWindowsRequested: panel.mapPaneMenuFocused = false
             }
