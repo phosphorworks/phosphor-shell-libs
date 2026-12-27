@@ -33,6 +33,8 @@ FocusScope {
 
     // The host does each action except Lock, so that it can ask the apps first and tell who blocks the action.
     property bool hostEnds: false
+    // Action IDs the host hides from the menu, such as "lock" or "logout" before login.
+    property list<string> excludedActions: []
 
     Accessible.role: Accessible.Dialog
     Accessible.name: qsTr("Power")
@@ -49,12 +51,12 @@ FocusScope {
     readonly property string _litId: root.keyboard ? root.selectedId : ""
 
     // Id of the selected action and the id awaiting its second press.
-    property string selectedId: "lock"
+    property string selectedId: ""
     property string armed: ""
 
     function resetArming(): void {
         root.armed = "";
-        root.selectedId = "lock";
+        root.selectedId = root._firstVisibleId();
     }
 
     function _offered(availability: int): bool {
@@ -126,13 +128,32 @@ FocusScope {
         }
     ]
 
+    function _isExcluded(id: string): bool {
+        return root.excludedActions.indexOf(id) >= 0;
+    }
+
     function _isAvailable(action: var): bool {
+        if (root._isExcluded(action.id))
+            return false;
         const s = root.session;
         return s ? action.available(s) : false;
     }
 
     function _visibleIds(): var {
         return root.actions.filter(a => root._isAvailable(a)).map(a => a.id);
+    }
+
+    function _firstVisibleId(): string {
+        const ids = root._visibleIds();
+        return ids.length > 0 ? ids[0] : "";
+    }
+
+    function _reconcileSelection(): void {
+        const visible = root._visibleIds();
+        if (root.armed !== "" && visible.indexOf(root.armed) < 0)
+            root.armed = "";
+        if (root.selectedId === "" || visible.indexOf(root.selectedId) < 0)
+            root.selectedId = visible.length > 0 ? visible[0] : "";
     }
 
     function _invoke(action: var): void {
@@ -172,11 +193,23 @@ FocusScope {
         return root.actions.find(a => a.id === root.selectedId) ?? null;
     }
 
+    onExcludedActionsChanged: root._reconcileSelection()
+    onHostEndsChanged: root._reconcileSelection()
+    onSessionChanged: root._reconcileSelection()
+
     Component.onCompleted: {
         if (root.session)
             root.session.refreshCapabilities();
-        root._select("lock");
+        root.selectedId = root._firstVisibleId();
         root.forceActiveFocus();
+    }
+
+    Connections {
+        target: root.session
+
+        function onCapabilitiesChanged(): void {
+            root._reconcileSelection();
+        }
     }
 
     Connections {
@@ -189,6 +222,7 @@ FocusScope {
             }
             if (root.session)
                 root.session.refreshCapabilities();
+            root.resetArming();
             root.forceActiveFocus();
         }
     }
@@ -272,6 +306,8 @@ FocusScope {
         signal activated
 
         onActivated: {
+            if (!root._isAvailable(row.modelData))
+                return;
             if (!root.activeFocus)
                 root.forceActiveFocus();
             root._select(row.modelData.id);
