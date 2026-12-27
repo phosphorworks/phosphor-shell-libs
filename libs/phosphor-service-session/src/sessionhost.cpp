@@ -13,6 +13,7 @@
 #include <QDBusUnixFileDescriptor>
 #include <QLoggingCategory>
 #include <QPointer>
+#include <QSet>
 #include <QTimer>
 
 #include <utility>
@@ -41,6 +42,8 @@ static_assert(static_cast<uint8_t>(SessionHost::Availability::NotApplicable)
               == static_cast<uint8_t>(SessionAvailability::NotApplicable));
 static_assert(static_cast<uint8_t>(SessionHost::Availability::Challenge)
               == static_cast<uint8_t>(SessionAvailability::Challenge));
+static_assert(static_cast<uint8_t>(SessionHost::Availability::Blocked)
+              == static_cast<uint8_t>(SessionAvailability::Blocked));
 
 [[nodiscard]] constexpr SessionHost::Availability toHostAvailability(SessionAvailability value) noexcept
 {
@@ -65,6 +68,8 @@ public:
     QString subscribedSessionPath;
     bool subscribedLockSignal = false;
     bool subscribedUnlockSignal = false;
+    // The answers of logind that this library does not know, so that the log has each one time for each action.
+    QSet<std::pair<SessionAction, QString>> unknownAnswers;
 
     // Inhibitor fds: the delay lock on "sleep" (released across the
     // lock-before-sleep handshake and re-taken on resume) and the block lock on
@@ -95,11 +100,26 @@ public:
                                  const SessionAvailability value = reply.isError()
                                      ? SessionAvailability::Unknown
                                      : SessionStore::parseAvailability(reply.value());
+                                 if (!reply.isError() && value == SessionAvailability::Unknown) {
+                                     tellUnknownAnswer(action, reply.value());
+                                 }
                                  if (store.applyCapabilityReply(epoch, action, value)) {
                                      Q_EMIT owner->capabilitiesChanged();
                                  }
                              });
         }
+    }
+
+    // A menu hides an action with an unknown answer, so the log tells why.
+    void tellUnknownAnswer(SessionAction action, const QString& answer)
+    {
+        const std::pair key{action, answer};
+        if (unknownAnswers.contains(key)) {
+            return;
+        }
+        unknownAnswers.insert(key);
+        qCWarning(lcSessionHost) << "logind gave an unknown answer to" << SessionStore::actionSpec(action).canMethod
+                                 << ":" << answer;
     }
 
     void resolveSession()
@@ -172,6 +192,10 @@ public:
     void powerAction(SessionAction action)
     {
         const SessionActionSpec& spec = SessionStore::actionSpec(action);
+        if (store.capability(action) == SessionAvailability::Blocked) {
+            qCWarning(lcSessionHost) << spec.label << "refused: a program blocks it";
+            return;
+        }
         if (!store.canInvoke(action)) {
             qCWarning(lcSessionHost) << spec.label << "refused: logind reports the action is not available";
             return;

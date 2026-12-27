@@ -38,9 +38,16 @@ SessionAvailability SessionStore::parseAvailability(QStringView value) noexcept
         return SessionAvailability::Unknown;
     case 3:
         return value == QLatin1String("yes") ? SessionAvailability::Yes : SessionAvailability::Unknown;
-    case 9:
-        return value == QLatin1String("challenge") ? SessionAvailability::Challenge : SessionAvailability::Unknown;
     default:
+        if (value == QLatin1String("challenge")) {
+            return SessionAvailability::Challenge;
+        }
+        // A program blocks the action. The words tell what the policy lets the user do about it. systemd 256 and 257 do
+        // not have them. They answer "challenge" when a password can go past the block, and "no" when nothing can.
+        if (value == QLatin1String("inhibited") || value == QLatin1String("inhibitor-blocked")
+            || value == QLatin1String("challenge-inhibitor-blocked")) {
+            return SessionAvailability::Blocked;
+        }
         return SessionAvailability::Unknown;
     }
 }

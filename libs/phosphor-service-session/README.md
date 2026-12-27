@@ -36,10 +36,10 @@ the lock surface. Because the shell owns the session, it closes that race.
 | `SessionHot` | 16-byte hot state block packing all seven capability bytes, state flags, and generational epochs. |
 | `SessionCold` | Cold string metadata holding the resolved logind session object path. |
 | `SessionAction` | Tagged enum indexing the seven `org.freedesktop.login1.Manager` power actions and their static `SessionActionSpec` metadata. |
-| `SessionAvailability` | Compact `uint8_t` capability enum (`Unknown`, `Yes`, `No`, `NotApplicable`, `Challenge`) parsed from logind `Can*` replies. |
+| `SessionAvailability` | Compact `uint8_t` capability enum (`Unknown`, `Yes`, `No`, `NotApplicable`, `Challenge`, `Blocked`) parsed from logind `Can*` replies. |
 | `SleepTransition` | Value-type transition plan returned by `SessionStore` for `PrepareForSleep`, `allowSleep()`, and timeout edges. |
 | `SessionHost` | The logind session host. Each capability is an `Availability` `Q_PROPERTY` (`canSuspend`, `canPowerOff`, ...). The actions are invokables (`lock()`, `logout()`, `suspend()`, `reboot()`, `powerOff()`, ...), each gated by its capability. `allowSleep()` is for the lock-before-sleep handshake. Signals: `aboutToSleep` / `lockRequested` / `unlockRequested` / `prepareForSleep`. `interactive` selects whether actions send authentication through a polkit agent. `store()` exposes read-only access to `SessionStore`. It is a plain instantiable QML type, not a singleton. |
-| `SessionHost::Availability` | `Yes` / `No` / `NotApplicable` / `Challenge` / `Unknown`, parsed from the logind capability strings `yes` / `no` / `na` / `challenge`. The value is `Unknown` when logind is unreachable or the answer is not recognized. |
+| `SessionHost::Availability` | `Yes` / `No` / `NotApplicable` / `Challenge` / `Blocked` / `Unknown`, parsed from the logind capability strings `yes` / `no` / `na` / `challenge`. `Blocked` means that a program blocks the action now (`inhibited`, `inhibitor-blocked`, `challenge-inhibitor-blocked`). systemd 257 answers `challenge` for that. The value is `Unknown` when logind is unreachable or the answer is not recognized. The log has each answer that is not recognized one time for each action. |
 
 ## Use
 

@@ -36,6 +36,7 @@ enum class SessionAvailability : uint8_t {
     No = 2,
     NotApplicable = 3,
     Challenge = 4,
+    Blocked = 5,
 };
 
 /// Static D-Bus method metadata for one `SessionAction`.
@@ -101,11 +102,12 @@ class PHOSPHORSERVICESESSION_EXPORT SessionStore
 public:
     SessionStore() = default;
 
-    /// Parse a logind `Can*` reply string (`yes`, `no`, `na`, `challenge`).
-    /// Any other value maps to `SessionAvailability::Unknown`.
+    /// Parse a logind `Can*` reply string (`yes`, `no`, `na`, `challenge`, and the words for a block: `inhibited`,
+    /// `inhibitor-blocked`, `challenge-inhibitor-blocked`). Any other value maps to `SessionAvailability::Unknown`.
     [[nodiscard]] static SessionAvailability parseAvailability(QStringView value) noexcept;
 
-    /// Return true when an action with @p availability may be invoked (`Yes` or `Challenge`).
+    /// Return true when an action with @p availability may be invoked (`Yes` or `Challenge`). logind refuses the plain
+    /// request during a block, so `Blocked` is not one of them.
     [[nodiscard]] static constexpr bool isActionPermitted(SessionAvailability availability) noexcept
     {
         return availability == SessionAvailability::Yes || availability == SessionAvailability::Challenge;

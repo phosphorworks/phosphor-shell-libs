@@ -85,6 +85,8 @@ QString availabilityName(SessionHost::Availability availability)
         return QStringLiteral("na");
     case SessionHost::Availability::Challenge:
         return QStringLiteral("challenge");
+    case SessionHost::Availability::Blocked:
+        return QStringLiteral("blocked");
     case SessionHost::Availability::Unknown:
         break;
     }

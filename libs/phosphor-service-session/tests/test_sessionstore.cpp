@@ -24,12 +24,16 @@ private Q_SLOTS:
         QCOMPARE(SessionStore::parseAvailability(u"no"), SessionAvailability::No);
         QCOMPARE(SessionStore::parseAvailability(u"na"), SessionAvailability::NotApplicable);
         QCOMPARE(SessionStore::parseAvailability(u"challenge"), SessionAvailability::Challenge);
+        QCOMPARE(SessionStore::parseAvailability(u"inhibited"), SessionAvailability::Blocked);
+        QCOMPARE(SessionStore::parseAvailability(u"inhibitor-blocked"), SessionAvailability::Blocked);
+        QCOMPARE(SessionStore::parseAvailability(u"challenge-inhibitor-blocked"), SessionAvailability::Blocked);
         QCOMPARE(SessionStore::parseAvailability(u""), SessionAvailability::Unknown);
         QCOMPARE(SessionStore::parseAvailability(u"YES"), SessionAvailability::Unknown);
         QCOMPARE(SessionStore::parseAvailability(u"gibberish"), SessionAvailability::Unknown);
 
         QVERIFY(SessionStore::isActionPermitted(SessionAvailability::Yes));
         QVERIFY(SessionStore::isActionPermitted(SessionAvailability::Challenge));
+        QVERIFY(!SessionStore::isActionPermitted(SessionAvailability::Blocked));
         QVERIFY(!SessionStore::isActionPermitted(SessionAvailability::No));
         QVERIFY(!SessionStore::isActionPermitted(SessionAvailability::NotApplicable));
         QVERIFY(!SessionStore::isActionPermitted(SessionAvailability::Unknown));
