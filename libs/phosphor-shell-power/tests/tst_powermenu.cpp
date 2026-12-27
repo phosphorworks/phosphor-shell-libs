@@ -32,6 +32,7 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QSignalSpy>
 #include <QTest>
 
 #include <memory>
@@ -464,6 +465,32 @@ private Q_SLOTS:
             QCOMPARE(m_session.get()->*counters.value(label), before + 1);
             QCOMPARE(m_session->totalActionCount(), expectedTotal);
         }
+    }
+
+    // A host that asks the apps first gets the ID, and the session stays.
+    void aHostCanEndTheSession()
+    {
+        m_session->setAll(FakeSessionHost::Availability::Yes);
+        buildMenu();
+        m_menu->setProperty("hostEnds", true);
+        QSignalSpy ends(m_menu.get(), SIGNAL(endRequested(QString)));
+        const QSignalSpy closes(m_menu.get(), SIGNAL(closeRequested()));
+        const auto tiles = powerTiles(m_menu.get());
+        for (QQuickItem* tile : tiles) {
+            QVERIFY(QMetaObject::invokeMethod(tile, "activated"));
+            if (tile->property("isArmed").toBool()) {
+                QVERIFY(QMetaObject::invokeMethod(tile, "activated"));
+            }
+        }
+        QStringList ids;
+        for (const QVariantList& end : ends) {
+            ids.append(end.first().toString());
+        }
+        QCOMPARE(ids, (QStringList{QStringLiteral("logout"), QStringLiteral("reboot"), QStringLiteral("poweroff")}));
+        QCOMPARE(closes.size(), 6);
+        // Lock, Sleep and Hibernate do not end it.
+        QCOMPARE(m_session->totalActionCount(), 3);
+        QCOMPARE(m_session->logoutCount + m_session->rebootCount + m_session->powerOffCount, 0);
     }
 
     void refreshesCapabilitiesOnConstruction()

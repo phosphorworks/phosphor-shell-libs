@@ -28,7 +28,7 @@ Each library is in `libs/<name>/`. The table has one row for each library, in th
 | [`phosphor-shell-picker`](libs/phosphor-shell-picker/) | Surfaces | The `Phosphor.Picker` appearance workspace, wallpaper surface, and palette/retint services. |
 | [`phosphor-shell-filepicker`](libs/phosphor-shell-filepicker/README.md) | Surfaces | The filesystem, places and filter model (`FilePickerModel`, `Phosphor.FilePicker`) for shell file pickers. |
 | [`phosphor-shell-polkit`](libs/phosphor-shell-polkit/) | Surfaces | The `Phosphor.Polkit` authentication prompt and its controls. |
-| [`phosphor-shell-power`](libs/phosphor-shell-power/) | Surfaces | The `Phosphor.Power` module with `PowerMenu`, the session menu that the shell opens as a modal popout. |
+| [`phosphor-shell-power`](libs/phosphor-shell-power/) | Surfaces | The `Phosphor.Power` module with `PowerMenu`, the session menu, and `SessionHold`, the dialog when an app holds the end of the session. |
 | [`phosphor-service-bluetooth`](libs/phosphor-service-bluetooth/README.md) | Services | BlueZ (`org.bluez`) adapter and device state, with pairing. |
 | [`phosphor-service-brightness`](libs/phosphor-service-brightness/README.md) | Services | Display and keyboard backlight brightness. |
 | [`phosphor-service-clipboard`](libs/phosphor-service-clipboard/README.md) | Services | A clipboard history that removes duplicates, has a size limit and is kept on disk. |

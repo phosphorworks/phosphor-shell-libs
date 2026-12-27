@@ -81,3 +81,17 @@ target_link_libraries(test_phosphor_power_menu
 )
 add_test(NAME test_phosphor_power_menu COMMAND test_phosphor_power_menu)
 phosphorshellpower_isolate_test(test_phosphor_power_menu)
+
+# SessionHold needs no service, so it loads as it is.
+add_executable(test_phosphor_session_hold tst_sessionhold.cpp)
+target_compile_features(test_phosphor_session_hold PRIVATE cxx_std_23)
+target_link_libraries(test_phosphor_session_hold
+    PRIVATE
+        Qt6::Test
+        Qt6::Qml
+        Qt6::Quick
+        PhosphorShellPower::PhosphorShellPowerQml
+        PhosphorShellPowerQmlplugin
+)
+add_test(NAME test_phosphor_session_hold COMMAND test_phosphor_session_hold)
+phosphorshellpower_isolate_test(test_phosphor_session_hold)
