@@ -1021,6 +1021,42 @@ TestCase {
         compare(item.adapter, first);
     }
 
+    // Both adapters are off when the page opens.
+    function test_the_bluetooth_page_goes_to_the_adapter_that_comes_on() {
+        const first = createTemporaryObject(adapterComponent, testCase, {
+            dbusPath: "/bt/hci0",
+            powered: false
+        });
+        const second = createTemporaryObject(adapterComponent, testCase, {
+            dbusPath: "/bt/hci1",
+            powered: false
+        });
+        const host = createTemporaryObject(bluetoothHostComponent, testCase, {
+            adapterList: [first, second]
+        });
+        const item = createTemporaryObject(bluetoothPanelComponent, testCase.parent, {
+            serviceHost: host
+        });
+        compare(item.adapter, first);
+        second.powered = true;
+        compare(item.adapter, second);
+        compare(findChild(item, "bluetoothAdapter").currentIndex, 1);
+        // The page does not move when its adapter goes off, or when the user chose it.
+        first.powered = true;
+        second.powered = false;
+        compare(item.adapter, second);
+        const requests = [];
+        item.adapterRequested.connect((path, enable) => requests.push([path, enable, second.powered]));
+        findChild(item, "bluetoothSwitch").clicked();
+        findChild(item, "bluetoothSwitch").clicked();
+        verify(!second.powered);
+        // The host hears it before the change.
+        compare(requests, [["/bt/hci1", true, false], ["/bt/hci1", false, true]]);
+        first.powered = false;
+        first.powered = true;
+        compare(item.adapter, second);
+    }
+
     // A computer with no Wi-Fi adapter: the page says it and has no list.
     function test_the_wifi_page_says_what_is_missing() {
         const item = createTemporaryObject(networkPanelComponent, testCase.parent, {

@@ -30,6 +30,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-control-center: the Bluetooth tile shows and changes all adapters, not only the first one.
 - phosphor-shell-bar: the Bluetooth page starts with an adapter that is on, and names the adapter when there are more. The
   Bluetooth widget of the bar shows Bluetooth as on when one adapter is on.
+- phosphor-shell-bar: `BluetoothPanel.adapterRequested()` tells the host that the user turns an adapter on or off, before
+  the page does it.
 - phosphor-shell: `Workspaces.renameWorkspace()` gives a workspace a name, and `renameFinished()` tells the end.
   ext-workspace-v1 has no request for it, so the host sets the function with `Workspaces::setRenameFunction()`.
   `canRenameWorkspace` is false without one. (phosphorworks/workspace#229)
@@ -611,6 +613,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-bar: when all Bluetooth adapters are off and one comes on, the Bluetooth page goes to it, unless the
+  user chose another one.
 - phosphor-shell-notifications: a save of `NotificationRulesModel` does not write over an empty file. It is refused like
   one over any other file with a mistake. (phosphorworks/workspace#251)
 - phosphor-shell-bar: the buttons in `ToastDrawerCard` have the distances of the design. They were 2 px too far below

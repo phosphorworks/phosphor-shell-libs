@@ -12,10 +12,19 @@ QuickDetailFrame {
     id: root
     title: qsTr("Bluetooth")
     property var serviceHost: btHost
+    // The user turns the adapter on or off. The page then does it itself.
+    signal adapterRequested(string path, bool enable)
     // The page shows one adapter: the one that the user chose, else one that is on, else the first one.
     property string adapterPath: ""
     // Stays while the adapter is away, so the page goes back to it.
     property string chosenPath: ""
+    readonly property int poweredCount: {
+        let count = 0;
+        for (let i = 0; i < root.serviceHost.adapterCount; ++i)
+            count += root.serviceHost.adapterAt(i)?.powered ? 1 : 0;
+        return count;
+    }
+    property int lastPoweredCount: 0
     readonly property int adapterIndex: {
         for (let i = 0; i < root.serviceHost.adapterCount; ++i) {
             if (root.serviceHost.adapterAt(i)?.dbusPath === root.adapterPath)
@@ -70,7 +79,7 @@ QuickDetailFrame {
         id: btHost
     }
 
-    // Runs when the adapters change, not when one goes on or off. So the page stays on an adapter that the user turns off.
+    // Runs when the adapters change or one comes on, not when one goes off. So the page stays on an adapter that goes off.
     function pickAdapter(): void {
         let current = null;
         let powered = null;
@@ -240,6 +249,12 @@ QuickDetailFrame {
     onSelectedDeviceChanged: if (!root.selectedDevice && root.busy)
         root.cancel()
     onServiceHostChanged: root.pickAdapter()
+    onPoweredCountChanged: {
+        const isMore = root.poweredCount > root.lastPoweredCount;
+        root.lastPoweredCount = root.poweredCount;
+        if (isMore)
+            root.pickAdapter();
+    }
     Component.onCompleted: {
         root.pickAdapter();
         root.ready = true;
@@ -374,6 +389,7 @@ QuickDetailFrame {
                 Accessible.name: root.hasAdapters ? qsTr("Bluetooth adapter %1").arg(root.adapter?.alias ?? "") : qsTr("Bluetooth")
                 onClicked: {
                     root.chosenPath = root.adapterPath;
+                    root.adapterRequested(root.adapterPath, !root.powered);
                     root.adapter.setPowered(!root.powered);
                 }
             }
