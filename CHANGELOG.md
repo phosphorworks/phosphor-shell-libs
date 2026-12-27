@@ -25,6 +25,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-service-session: `SessionHost.shutdownBlocked` and `sleepBlocked` tell what the programs block.
 - phosphor-shell-control-center: `ControlCenter.refusal` shows why the host did not change a tile, at the end where
   the panel grows. `ControlCenter.growsUp` tells that end, and it follows the edge of the bar.
+- phosphor-shell-control-center: with `ControlCenter.hostTileIds`, the host changes the setting of the Wi-Fi and
+  Bluetooth tiles itself. The tile asks with `tileChangeRequested()`.
+- phosphor-shell-control-center: the Bluetooth tile shows and changes all adapters, not only the first one.
+- phosphor-shell-bar: the Bluetooth page starts with an adapter that is on, and names the adapter when there are more. The
+  Bluetooth widget of the bar shows Bluetooth as on when one adapter is on.
 - phosphor-shell: `Workspaces.renameWorkspace()` gives a workspace a name, and `renameFinished()` tells the end.
   ext-workspace-v1 has no request for it, so the host sets the function with `Workspaces::setRenameFunction()`.
   `canRenameWorkspace` is false without one. (phosphorworks/workspace#229)

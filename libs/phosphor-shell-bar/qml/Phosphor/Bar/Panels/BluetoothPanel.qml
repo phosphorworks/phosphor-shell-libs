@@ -12,8 +12,19 @@ QuickDetailFrame {
     id: root
     title: qsTr("Bluetooth")
     property var serviceHost: btHost
-    property int adapterIndex: 0
-    readonly property var adapter: serviceHost.adapterCount > 0 ? serviceHost.adapterAt(Math.min(adapterIndex, serviceHost.adapterCount - 1)) : null
+    // The page shows one adapter: the one that the user chose, else one that is on, else the first one.
+    property string adapterPath: ""
+    // Stays while the adapter is away, so the page goes back to it.
+    property string chosenPath: ""
+    readonly property int adapterIndex: {
+        for (let i = 0; i < root.serviceHost.adapterCount; ++i) {
+            if (root.serviceHost.adapterAt(i)?.dbusPath === root.adapterPath)
+                return i;
+        }
+        return 0;
+    }
+    readonly property var adapter: serviceHost.adapterCount > 0 ? serviceHost.adapterAt(adapterIndex) : null
+    readonly property bool hasAdapters: serviceHost.adapterCount > 1
     readonly property var agent: serviceHost.agent
     readonly property bool powered: adapter !== null && adapter.powered
     readonly property var deviceList: {
@@ -59,6 +70,28 @@ QuickDetailFrame {
         id: btHost
     }
 
+    // Runs when the adapters change, not when one goes on or off. So the page stays on an adapter that the user turns off.
+    function pickAdapter(): void {
+        let current = null;
+        let powered = null;
+        let chosen = null;
+        for (let i = 0; i < root.serviceHost.adapterCount; ++i) {
+            const adapter = root.serviceHost.adapterAt(i);
+            if (adapter?.dbusPath === root.adapterPath)
+                current = adapter;
+            if (adapter && adapter.dbusPath === root.chosenPath)
+                chosen = adapter;
+            if (adapter?.powered && !powered)
+                powered = adapter;
+        }
+        if (chosen) {
+            root.adapterPath = root.chosenPath;
+            return;
+        }
+        if (current && (current.powered || !powered))
+            return;
+        root.adapterPath = (powered ?? root.serviceHost.adapterAt(0))?.dbusPath ?? "";
+    }
     function deviceName(device): string {
         return device ? device.alias || device.name || device.address : "";
     }
@@ -110,6 +143,8 @@ QuickDetailFrame {
         root.cancel();
         root.notice = "";
         root.selectedDevice = device;
+        // The task stays on its adapter when another one comes back.
+        root.chosenPath = root.adapterPath;
         if (device.paired)
             root.flow = "details";
         else
@@ -204,7 +239,9 @@ QuickDetailFrame {
     }
     onSelectedDeviceChanged: if (!root.selectedDevice && root.busy)
         root.cancel()
+    onServiceHostChanged: root.pickAdapter()
     Component.onCompleted: {
+        root.pickAdapter();
         root.ready = true;
         root.scan();
     }
@@ -224,6 +261,12 @@ QuickDetailFrame {
             const name = root.deviceName(root.selectedDevice);
             root.cancel();
             root.errorText = qsTr("%1 did not answer. Put it in pairing mode.").arg(name);
+        }
+    }
+    Connections {
+        target: root.serviceHost
+        function onAdapterCountChanged(): void {
+            root.pickAdapter();
         }
     }
     Connections {
@@ -328,8 +371,11 @@ QuickDetailFrame {
                 on: root.powered
                 enabled: root.adapter !== null
                 note: root.adapter?.alias ? qsTr("Other devices see this computer as %1.").arg(root.adapter.alias) : ""
-                Accessible.name: qsTr("Bluetooth")
-                onClicked: root.adapter.setPowered(!root.powered)
+                Accessible.name: root.hasAdapters ? qsTr("Bluetooth adapter %1").arg(root.adapter?.alias ?? "") : qsTr("Bluetooth")
+                onClicked: {
+                    root.chosenPath = root.adapterPath;
+                    root.adapter.setPowered(!root.powered);
+                }
             }
         }
     }
@@ -341,7 +387,7 @@ QuickDetailFrame {
     Style.ComboBox {
         objectName: "bluetoothAdapter"
         font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
-        visible: root.serviceHost.adapterCount > 1
+        visible: root.hasAdapters
         width: parent.width
         model: {
             const result = [];
@@ -350,8 +396,13 @@ QuickDetailFrame {
             return result;
         }
         currentIndex: root.adapterIndex
+        // A new model sets the index to 0.
+        onModelChanged: currentIndex = Qt.binding(() => root.adapterIndex)
         Accessible.name: qsTr("Bluetooth adapter")
-        onActivated: root.adapterIndex = currentIndex
+        onActivated: index => {
+            root.chosenPath = root.serviceHost.adapterAt(index).dbusPath;
+            root.adapterPath = root.chosenPath;
+        }
     }
     // A problem of one device is in its row.
     PanelMessage {
@@ -432,7 +483,8 @@ QuickDetailFrame {
         objectName: "bluetoothOff"
         visible: root.adapter !== null && !root.powered
         icon: "bluetooth"
-        text: qsTr("Bluetooth is off")
+        // Another adapter can be on.
+        text: root.hasAdapters ? qsTr("Bluetooth adapter %1 is off").arg(root.adapter?.alias ?? "") : qsTr("Bluetooth is off")
     }
 
     // What the chosen device needs now: its actions, or its code. The row of

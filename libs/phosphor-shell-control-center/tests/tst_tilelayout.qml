@@ -1140,6 +1140,21 @@ TestCase {
         }
     }
 
+    Component {
+        id: bluetoothStoreComp
+
+        QtObject {
+            property var store
+            property int adapterCount: 0
+            readonly property int deviceCount: 0
+            signal adapterAdded(var adapter)
+            signal adapterRemoved(var adapter)
+            function adapterAt(index: int): var {
+                return store()[index] ?? null;
+            }
+        }
+    }
+
     function test_theBluetoothTileShowsTheDevice() {
         const host = createTemporaryObject(bluetoothHostComp, testCase);
         const tile = createTemporaryObject(bluetoothTileComp, testCase, {
@@ -1176,6 +1191,139 @@ TestCase {
         ];
         compare(tile.value, "Mouse");
         compare(tile.sublabel, "Connected to Mouse, Headphones");
+    }
+
+    Component {
+        id: adapterComp
+
+        QtObject {
+            property bool powered: false
+            property var writes: []
+            function setPowered(powered: bool): void {
+                writes = writes.concat([powered]);
+            }
+        }
+    }
+
+    // The real tiles, with services of the test.
+    QtObject {
+        id: radioProvider
+
+        property var network: null
+        property var bluetooth: null
+        function createTile(id, parent) {
+            return id === "network" ? networkTileComp.createObject(parent, {
+                objectName: id,
+                serviceHost: network
+            }) : bluetoothTileComp.createObject(parent, {
+                objectName: id,
+                serviceHost: bluetooth
+            });
+        }
+    }
+
+    // Bluetooth is on when one adapter is on, and a press changes all of them.
+    function test_theBluetoothTileHasAllAdapters() {
+        const first = createTemporaryObject(adapterComp, testCase);
+        const second = createTemporaryObject(adapterComp, testCase, {
+            powered: true
+        });
+        const tile = createTemporaryObject(bluetoothTileComp, testCase, {
+            serviceHost: createTemporaryObject(bluetoothHostComp, testCase, {
+                adapters: [first, second]
+            })
+        });
+        verify(tile.active);
+        tile.toggled();
+        compare(first.writes, [false]);
+        compare(second.writes, [false]);
+        second.powered = false;
+        verify(!tile.active);
+        tile.toggled();
+        compare(first.writes, [false, true]);
+        compare(second.writes, [false, true]);
+    }
+
+    // The real host tells its changes only with signals, because adapterAt() is a function.
+    function test_theBluetoothTileFollowsTheAdapters() {
+        const first = createTemporaryObject(adapterComp, testCase);
+        const second = createTemporaryObject(adapterComp, testCase, {
+            powered: true
+        });
+        const store = [first];
+        const host = createTemporaryObject(bluetoothStoreComp, testCase, {
+            store: () => store,
+            adapterCount: 1
+        });
+        const tile = createTemporaryObject(bluetoothTileComp, testCase, {
+            serviceHost: host
+        });
+        verify(tile.available && !tile.active);
+        first.powered = true;
+        verify(tile.active);
+        first.powered = false;
+        verify(!tile.active);
+        // Another adapter takes the place of the first one.
+        store[0] = second;
+        host.adapterRemoved(first);
+        host.adapterAdded(second);
+        verify(tile.active);
+        tile.toggled();
+        compare(first.writes, []);
+        compare(second.writes, [false]);
+        store.length = 0;
+        host.adapterRemoved(second);
+        host.adapterCount = 0;
+        verify(!tile.available && !tile.active);
+    }
+
+    // The host can change the radios itself. Then the tiles only ask it.
+    function test_theHostChangesTheRadios() {
+        const adapter = createTemporaryObject(adapterComp, testCase);
+        radioProvider.network = createTemporaryObject(networkHostComp, testCase, {
+            devices: [
+                {
+                    deviceType: 2,
+                    managed: true
+                }
+            ]
+        });
+        radioProvider.bluetooth = createTemporaryObject(bluetoothHostComp, testCase, {
+            adapters: [adapter]
+        });
+        const cc = createTemporaryObject(controlCenterComp, testCase, {
+            provider: radioProvider,
+            tileIds: ["network", "bluetooth"],
+            width: 400,
+            height: 400
+        });
+        const asked = [];
+        cc.tileChangeRequested.connect((id, enable) => asked.push([id, enable]));
+        const wifi = findChild(cc, "network");
+        const bluetooth = findChild(cc, "bluetooth");
+        // Without a host that changes them, the tiles write.
+        wifi.toggled();
+        verify(!radioProvider.network.wirelessEnabled);
+        bluetooth.toggled();
+        compare(adapter.writes, [true]);
+        compare(asked, []);
+
+        cc.hostTileIds = ["network", "bluetooth"];
+        wifi.toggled();
+        bluetooth.toggled();
+        compare(asked, [["network", true], ["bluetooth", true]]);
+        verify(!radioProvider.network.wirelessEnabled);
+        compare(adapter.writes, [true]);
+        // The next press follows the state of the service.
+        radioProvider.network.wirelessEnabled = true;
+        adapter.powered = true;
+        wifi.toggled();
+        bluetooth.toggled();
+        compare(asked.slice(2), [["network", false], ["bluetooth", false]]);
+        // Tiles that the panel makes again ask one time.
+        cc.tileIds = ["bluetooth", "network"];
+        findChild(cc, "network").toggled();
+        compare(asked.length, 5);
     }
 
     // The levels are below the tiles, and a new width keeps the controls.

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Phosphor.ControlCenter.BluetoothTile, the Bluetooth power toggle.
 //
-// Owns a BluetoothHost and drives the FIRST adapter's `powered` property.
-// Most machines have exactly one; a second adapter needs the detail view
-// to pick between them, which is why this tile carries a chevron.
+// Owns a BluetoothHost and drives the `powered` property of all adapters.
+// Bluetooth is on when one adapter is on. The detail view changes one
+// adapter, which is why this tile carries a chevron.
 //
 // The host is inert without a bus (no bluetoothd → empty lists, no
 // crash), so a box with the daemon stopped shows a dimmed tile rather
@@ -28,23 +28,24 @@ Tile {
     // Bumped whenever the adapter set changes, and read by the binding
     // below purely so the binding re-evaluates.
     //
-    // `adapterAt(0)` is a plain function call that tracks no dependency,
-    // and pairing it with `adapterCount` alone does not fix that: a
-    // bluetoothd restart that lands on the same number of adapters
-    // replaces every adapter object without moving the count, and a
-    // count-gated binding would stay pinned to an adapter owned by the
-    // destroyed connection. Same failure the bar's Audio widget documents
-    // for PipeWire nodes, which solves it with a `firstNode` accessor the
-    // Bluetooth host does not have.
+    // `adapterAt()` is a plain function call that tracks no dependency.
+    // The count alone does not tell that one adapter took the place of
+    // another.
     property int _adapterRevision: 0
 
-    readonly property var _adapter: {
+    readonly property var _adapters: {
         // Referenced so the binding re-runs on a swap; the value is unused.
         void root._adapterRevision;
-        return host.adapterCount > 0 ? host.adapterAt(0) : null;
+        const adapters = [];
+        for (let i = 0; i < host.adapterCount; ++i) {
+            const adapter = host.adapterAt(i);
+            if (adapter)
+                adapters.push(adapter);
+        }
+        return adapters;
     }
 
-    readonly property bool _powered: root._adapter ? root._adapter.powered : false
+    readonly property bool _powered: root._adapters.some(adapter => adapter.powered)
 
     readonly property var _connected: {
         void root._adapterRevision;
@@ -81,9 +82,16 @@ Tile {
     sublabel: !root._powered ? qsTr("Off") : root._names.length > 0 ? qsTr("Connected to %1").arg(root._names.join(", ")) : qsTr("On")
     active: root._powered
     // No adapter means nothing to power on.
-    available: root._adapter !== null
+    available: root._adapters.length > 0
     onToggled: {
-        if (root._adapter)
-            root._adapter.setPowered(!root._powered);
+        if (root._adapters.length === 0)
+            return;
+        const enable = !root._powered;
+        if (root.isHostSwitched) {
+            root.changeRequested(enable);
+            return;
+        }
+        for (const adapter of root._adapters)
+            adapter.setPowered(enable);
     }
 }

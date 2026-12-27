@@ -36,9 +36,13 @@ for those services work and the other tiles are inert.
 | Tile | Binds to | Shape |
 |---|---|---|
 | `NetworkTile`    | `NetworkHost.wirelessEnabled` (the radio, never NM's global switch) | toggle |
-| `BluetoothTile`  | the first `BluetoothAdapter.powered`                                | toggle |
+| `BluetoothTile`  | `BluetoothAdapter.powered` of all adapters. One that is on counts   | toggle |
 | `AudioTile`      | the default `PwNode` sink's volume and mute                         | slider |
 | `BrightnessTile` | the first Display-kind `BrightnessDevice`                           | slider |
+
+With `ControlCenter.hostTileIds`, the host changes the setting of these tiles itself. The tile then asks with
+`tileChangeRequested()`. So the host can tell the user why a change did not happen, also after the panel closed.
+`NetworkTile` and `BluetoothTile` support it.
 
 The host does the layout. `controlGroup` puts a tile in the grid of two columns or a range below the grid.
 

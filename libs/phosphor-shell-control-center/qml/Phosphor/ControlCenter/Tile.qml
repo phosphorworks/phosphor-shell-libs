@@ -42,8 +42,13 @@ FocusScope {
     readonly property bool hasDetail: root.detailEnabled && (root.detailContent !== null || root.detailPanelId !== "")
     property string controlGroup: "connections"
 
+    /// The host changes the setting, so that it can tell the user about a refusal that comes after the panel closed.
+    /// The tile writes nothing then, and asks with changeRequested().
+    property bool isHostSwitched: false
+
     signal toggled
     signal detailRequested
+    signal changeRequested(bool enable)
 
     implicitWidth: 180
     implicitHeight: tile.implicitHeight

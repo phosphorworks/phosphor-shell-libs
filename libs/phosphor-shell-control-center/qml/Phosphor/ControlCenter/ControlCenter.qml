@@ -19,6 +19,9 @@ FocusScope {
     // the registry (and, later, from the user's tile arrangement); a test
     // passes a literal list.
     property list<string> tileIds: []
+    // The tiles whose setting the host changes, for example "network". Such a tile asks with tileChangeRequested()
+    // and writes nothing itself.
+    property list<string> hostTileIds: []
     // Full detail surfaces are supplied by the shell, keeping this module
     // independent of the bar's service-bound panels.
     property var detailPanels: ({})
@@ -43,6 +46,7 @@ FocusScope {
     // an unavailable service without this component knowing what logging
     // is. `created` false means the provider returned null.
     signal tileResolved(string tileId, bool created)
+    signal tileChangeRequested(string tileId, bool enable)
     // Emitted as a detail view opens and after it closes.
     /// A card asked for a full view that lives outside this surface (a bar
     /// panel). Carries the bar-widget id, for the host to open.
@@ -361,6 +365,10 @@ FocusScope {
                 item.Layout.fillHeight = false;
                 item.Layout.columnSpan = 1;
                 item.Layout.preferredWidth = 1;
+                if (item.changeRequested !== undefined) {
+                    item.isHostSwitched = Qt.binding(() => root.hostTileIds.includes(id));
+                    item.changeRequested.connect(enable => root.tileChangeRequested(id, enable));
+                }
                 // The tile chrome carries no id of its own; bind the
                 // detail request here so Tile.qml stays a pure view.
                 if (item.detailRequested !== undefined) {
