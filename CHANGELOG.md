@@ -19,6 +19,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-service-session: `SessionHost.Blocked` tells that a program blocks an action that the computer can do.
   `PowerMenu` shows such an action when `hostEnds` is true. Before, the answers of systemd 263 during a block were
   unknown, and the menu hid Restart and Shut down. An answer that is still unknown is in the log.
+- phosphor-shell-control-center: `ControlCenter.refusal` shows why the host did not change a tile, at the end where
+  the panel grows. `ControlCenter.growsUp` tells that end, and it follows the edge of the bar.
 - phosphor-shell: `Workspaces.renameWorkspace()` gives a workspace a name, and `renameFinished()` tells the end.
   ext-workspace-v1 has no request for it, so the host sets the function with `Workspaces::setRenameFunction()`.
   `canRenameWorkspace` is false without one. (phosphorworks/workspace#229)
@@ -260,6 +262,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-shell-widgets: `PanelMessage` is in `Phosphor.Widgets`, not in `Phosphor.Bar`, so that Quick Settings can use
+  it too.
 - phosphor-theme: in the light mode, the glass of each palette except the wallpaper palette has the opacity 0.99, not
   0.93. A dark wallpaper made the bar and its panels gray, and a resting button on them was almost not visible.
   (phosphorworks/workspace#251)

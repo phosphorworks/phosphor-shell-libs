@@ -3,6 +3,7 @@
 import QtQuick
 import Phosphor.Design as Design
 import "StatusGlyphs.js" as StatusGlyphs
+import Phosphor.Widgets
 
 // The settings of the status icons: what the bar shows now, how many icons it
 // shows, and the order and the condition of each one.
