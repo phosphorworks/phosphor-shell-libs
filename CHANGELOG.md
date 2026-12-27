@@ -22,6 +22,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-lock: with `LockScreen.ending`, the power menu of the lock screen lets the host ask the apps first. A
   message tells that an app has unsaved work or that a program blocks the action, without a name. Restart and Shut down
   stay in the menu during a block.
+- phosphor-shell-lock, phosphor-shell-power: the message of the lock screen has the text size of the user.
+  `SessionHoldSurface.textScale` sets it for the dialog of the unlocked session.
 - phosphor-service-session: `SessionHost.shutdownBlocked` and `sleepBlocked` tell what the programs block.
 - phosphor-shell-control-center: `ControlCenter.refusal` shows why the host did not change a tile, at the end where
   the panel grows. `ControlCenter.growsUp` tells that end, and it follows the edge of the bar.

@@ -248,6 +248,7 @@ Item {
         visible: root.open && root.hasMessage
         width: 300
         color: Design.Theme.shellSurface
+        textScale: Appearance.textScale
         defaultAnswer: "reject"
         title: {
             if (root.failure !== "") {

@@ -10,6 +10,8 @@ FocusScope {
     readonly property bool fullScreen: true
     property alias action: card.action
     property alias holders: card.holders
+    // The text size of the user. 1 is 100 percent.
+    property alias textScale: card.textScale
 
     signal accepted
     signal rejected
