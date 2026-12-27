@@ -10,6 +10,7 @@
 #include <QPair>
 #include <QRegularExpression>
 
+#include <algorithm>
 #include <utility>
 
 namespace {
@@ -27,12 +28,17 @@ QString displayName(const PhosphorShell::WorkspaceEntry& entry, int position)
     return entry.name.isEmpty() ? fallbackWorkspaceName(position) : entry.name;
 }
 
-/// The name that the user gave, or nothing. A compositor can name a workspace
-/// itself, with its number or as "Workspace 3".
-QString userName(const PhosphorShell::WorkspaceEntry& entry)
+/// A compositor can name a workspace itself, with its number or as "Workspace 3".
+bool isGeneratedName(const QString& name)
 {
     static const QRegularExpression kGenerated(QStringLiteral("^(?:Workspace )?\\d+$"));
-    return kGenerated.match(entry.name).hasMatch() ? QString() : entry.name;
+    return kGenerated.match(name).hasMatch();
+}
+
+/// The name that the user gave, or nothing.
+QString userName(const PhosphorShell::WorkspaceEntry& entry)
+{
+    return isGeneratedName(entry.name) ? QString() : entry.name;
 }
 
 QVariantList toEntries(const QList<PhosphorShell::WorkspaceEntry>& workspaces)
@@ -261,8 +267,10 @@ void Workspaces::sync()
 void Workspaces::syncCapabilities()
 {
     const bool nextCanCreate = canCreateWorkspace();
-    if (nextCanCreate != m_canCreateWorkspace) {
+    const bool nextCanRename = canRenameWorkspace();
+    if (nextCanCreate != m_canCreateWorkspace || nextCanRename != m_canRenameWorkspace) {
         m_canCreateWorkspace = nextCanCreate;
+        m_canRenameWorkspace = nextCanRename;
         Q_EMIT capabilitiesChanged();
     }
 }
@@ -317,6 +325,17 @@ bool Workspaces::canCreateWorkspace() const
     return m_backend && m_backend->isSupported() && m_backend->canCreateWorkspace();
 }
 
+bool Workspaces::canRenameWorkspace() const
+{
+    return isSupported() && m_rename;
+}
+
+void Workspaces::setRenameFunction(RenameFunction rename)
+{
+    m_rename = std::move(rename);
+    syncCapabilities();
+}
+
 bool Workspaces::canRemoveWorkspace(const QString& id) const
 {
     if (!m_backend || !m_backend->isSupported() || id.isEmpty()) {
@@ -352,6 +371,35 @@ bool Workspaces::removeWorkspace(const QString& id)
         return false;
     }
     return m_backend->removeWorkspace(id);
+}
+
+bool Workspaces::renameWorkspace(const QString& id, const QString& name)
+{
+    if (!canRenameWorkspace()) {
+        return false;
+    }
+    const auto entries = m_backend->workspaces();
+    if (std::ranges::none_of(entries, [&id](const WorkspaceEntry& entry) {
+            return entry.id == id;
+        })) {
+        return false;
+    }
+    if (isGeneratedName(name)) {
+        m_renames.remove(id);
+        Q_EMIT renameFinished(id, QCoreApplication::translate("PhosphorShell", "A name cannot be only a number."));
+        return true;
+    }
+    const quint64 number = ++m_lastRename;
+    m_renames.insert(id, number);
+    // A copy, because the call can end the connection that the function came from.
+    const RenameFunction rename = m_rename;
+    rename(id, name, [self = QPointer<Workspaces>(this), id, number](const QString& error) {
+        if (self && self->m_renames.value(id) == number) {
+            self->m_renames.remove(id);
+            Q_EMIT self->renameFinished(id, error);
+        }
+    });
+    return true;
 }
 
 } // namespace PhosphorShell
