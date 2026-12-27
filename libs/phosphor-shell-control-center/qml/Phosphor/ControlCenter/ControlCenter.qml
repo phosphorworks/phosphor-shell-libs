@@ -53,11 +53,18 @@ FocusScope {
     signal panelRequested(string panelId)
     signal closeRequested
     signal focusToggled
+    signal awakeToggled
     signal nightLightToggled
     signal darkModeToggled
     signal airplaneToggled
     property bool focusEnabled: false
     property bool focusAvailable: true
+    // When do not disturb ends. An invalid date is no end.
+    property date focusUntil
+    // Keep awake: the session does not lock, turn the screen off or sleep by itself. Its tile shows when the host has
+    // the page "awake" in `detailPanels`.
+    property bool awakeEnabled: false
+    property date awakeUntil
     property bool nightLightEnabled: false
     property bool nightLightAvailable: false
     property bool darkModeEnabled: false
@@ -96,12 +103,25 @@ FocusScope {
         {
             id: "focus",
             title: i18n("Do not disturb"),
+            value: root._endText(root.focusAvailable && root.focusEnabled, root.focusUntil),
             summary: root.focusEnabled ? i18n("On") : i18n("Off"),
             icon: "moon",
             selected: root.focusEnabled,
             available: root.focusAvailable,
-            page: "",
+            // With no effect, it has no times to offer.
+            page: root.focusAvailable && root.detailPanels["focus"] ? "focus" : "",
             toggle: root.focusToggled
+        },
+        {
+            id: "awake",
+            title: i18n("Keep awake"),
+            value: root._endText(root.awakeEnabled, root.awakeUntil),
+            summary: root.awakeEnabled ? i18n("On") : i18n("Off"),
+            icon: "cup",
+            selected: root.awakeEnabled,
+            available: true,
+            page: "awake",
+            toggle: root.awakeToggled
         },
         {
             id: "nightlight",
@@ -152,7 +172,11 @@ FocusScope {
             available: true,
             page: "wallpaper"
         }
-    ]
+    ].filter(service => service.id !== "awake" || root.detailPanels["awake"])
+    // What a tile shows in place of its name while its setting has an end.
+    function _endText(enabled: bool, until: date): string {
+        return enabled && !isNaN(until.getTime()) ? i18n("Until %1").arg(Qt.formatTime(until, "HH:mm")) : "";
+    }
     function activateService(service: var): void {
         if (service.toggle)
             service.toggle();
@@ -485,14 +509,18 @@ FocusScope {
                 columnSpacing: Design.Metrics.gap
                 rowSpacing: Design.Metrics.gap
                 Repeater {
-                    // The ids only: a new state must not make the tiles again.
-                    model: 6
+                    id: services
+
+                    // The number only: a new state must not make the tiles again.
+                    model: root.serviceItems.length
                     delegate: Tile {
                         required property int index
                         readonly property var service: root.serviceItems[index]
                         objectName: "quickSettings-" + service.id
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
+                        // A last tile with no pair fills its row.
+                        Layout.columnSpan: index === services.count - 1 && index % 2 === 0 ? 2 : 1
                         label: service.title
                         value: service.value ?? ""
                         sublabel: service.summary ?? ""

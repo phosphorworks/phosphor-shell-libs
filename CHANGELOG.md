@@ -12,6 +12,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell-control-center: a tile for keep awake, when the host has the page `awake`. It and do not disturb show
+  their end in place of their name (`awakeUntil`, `focusUntil`), and do not disturb opens the page `focus` of the host.
+  The last tile fills its row when it has no pair.
+- phosphor-shell-bar: `TimedPanel` is the page of a setting that can end by itself, with a switch and the times.
+- phosphor-shell-notifications: the notification center tells that do not disturb is on and when it ends
+  (`doNotDisturbUntil` of the backend), with a button that turns it off.
 - phosphor-theme, phosphor-shell-bar: the status icon `awake` (keep awake) is a cup. It is second by default, and it
   shows while it is on. A saved `statusOrder` with no `awake` keeps its order and gets the icon after its neighbor.
   `AppearanceStore` accepts a new `statusOrder` only with all ten icons, so a host that writes the order must know
