@@ -14,6 +14,7 @@
 import QtQuick
 import QtTest
 import Phosphor.ControlCenter
+import Phosphor.Theme
 import "../../../tests/qml/FocusChecks.js" as FocusChecks
 
 TestCase {
@@ -82,7 +83,21 @@ TestCase {
         }
     }
 
+    // The same, with "audio" as a level.
+    QtObject {
+        id: levelProvider
+
+        function createTile(id, parent) {
+            return tileComp.createObject(parent, {
+                "label": id,
+                "controlGroup": id === "audio" ? "levels" : "connections"
+            });
+        }
+    }
+
     function init() {
+        // A failed test can leave its preview.
+        AppearanceStore.endPreview();
         fakeProvider.unavailable = [];
         fakeProvider.requested = [];
         fakeProvider.lastBuilt = null;
@@ -530,6 +545,119 @@ TestCase {
         }
         cc.airplaneAvailable = true;
         compare(findChild(cc, "quickSettings-airplane").opacity, 1);
+    }
+
+    function test_a_refusal_shows_where_the_panel_grows_and_moves_nothing_data() {
+        return [
+            {
+                "tag": "top",
+                "message": "quickSettingsRefusal",
+                "other": "quickSettingsRefusalAbove"
+            },
+            {
+                "tag": "bottom",
+                "message": "quickSettingsRefusalAbove",
+                "other": "quickSettingsRefusal"
+            }
+        ];
+    }
+    function test_a_refusal_shows_where_the_panel_grows_and_moves_nothing(data) {
+        const before = AppearanceStore.values;
+        verify(AppearanceStore.beginPreview());
+        verify(AppearanceStore.setValues(Object.assign({}, before, {
+            "edge": data.tag
+        })));
+        const cc = createTemporaryObject(controlCenterComp, testCase.parent, {
+            "provider": levelProvider,
+            "tileIds": ["network", "bluetooth", "audio"]
+        });
+        verify(cc);
+        const message = findChild(cc, data.message);
+        const main = findChild(cc, "control-center-main");
+        const lastRow = findChild(cc, "quickSettingsAppearanceRow");
+        const level = findChild(cc, "levelsGrid");
+        tryVerify(() => level.visible && level.height > 0);
+        // The panel keeps its place at the bar, so the distance to that end counts.
+        const placeOf = item => {
+            const y = item.mapToItem(main, 0, 0).y;
+            return data.tag === "top" ? y : main.implicitHeight - y;
+        };
+        const places = () => cc.serviceItems.map(service => placeOf(findChild(cc, "quickSettings-" + service.id))).concat([placeOf(level), placeOf(lastRow)]);
+        // The last row gets its height in the layout after the first one.
+        tryVerify(() => lastRow.height > 0 && lastRow.mapToItem(main, 0, lastRow.height).y === main.implicitHeight);
+        const heightBefore = cc.implicitHeight;
+        const placesBefore = places();
+        verify(!message.visible);
+
+        cc.refusal = "Could not turn on the night light. nightlight.json has a mistake.";
+        verify(message.visible);
+        verify(!findChild(cc, data.other).visible);
+        compare(message.kind, "error");
+        tryCompare(cc, "implicitHeight", heightBefore + message.height + main.spacing);
+        compare(message.width, main.width);
+        tryVerify(() => JSON.stringify(places()) === JSON.stringify(placesBefore));
+
+        // Without a message, nothing keeps its room.
+        cc.refusal = "";
+        verify(!message.visible);
+        tryCompare(cc, "implicitHeight", heightBefore);
+        tryVerify(() => JSON.stringify(places()) === JSON.stringify(placesBefore));
+        AppearanceStore.endPreview();
+        compare(AppearanceStore.values, before);
+    }
+
+    function test_a_refusal_comes_into_view_on_a_short_screen_data() {
+        return [
+            {
+                "tag": "bar at the top",
+                "growsUp": false,
+                "message": "quickSettingsRefusal"
+            },
+            {
+                "tag": "bar at the bottom",
+                "growsUp": true,
+                "message": "quickSettingsRefusalAbove"
+            }
+        ];
+    }
+    function test_a_refusal_comes_into_view_on_a_short_screen(data) {
+        const cc = createTemporaryObject(controlCenterComp, testCase.parent, {
+            "provider": levelProvider,
+            "tileIds": ["network", "bluetooth"],
+            "growsUp": data.growsUp,
+            "width": 400,
+            "height": 200
+        });
+        verify(cc);
+        const message = findChild(cc, data.message);
+        const scroller = findChild(cc, "control-center-scroller");
+        tryVerify(() => scroller.interactive);
+        // The user is at the other end.
+        const away = () => data.growsUp ? scroller.contentHeight - scroller.height : 0;
+        const isInView = () => {
+            const y = message.mapToItem(cc, 0, 0).y;
+            return message.height > 0 && y >= 0 && y + message.height <= cc.height;
+        };
+        scroller.contentY = away();
+        // The message comes into view when the layout has made room for it, not before.
+        const tiles = findChild(cc, "connectionsGrid");
+        let hadRoom = false;
+        scroller.waitsForRefusalChanged.connect(() => {
+            if (!scroller.waitsForRefusal)
+                hadRoom = data.growsUp ? tiles.y >= message.y + message.height : message.y >= tiles.y + tiles.height;
+        });
+        cc.refusal = "Could not turn on the night light. nightlight.json has a mistake.";
+        tryVerify(isInView);
+        tryVerify(() => !scroller.waitsForRefusal);
+        verify(hadRoom);
+
+        // The user scrolls back, and another row that comes does not pull the view to the message.
+        scroller.contentY = away();
+        const heightBefore = scroller.contentHeight;
+        cc.tileIds = ["network", "bluetooth", "audio"];
+        tryVerify(() => scroller.contentHeight > heightBefore);
+        wait(50);
+        verify(!isInView());
     }
 
     function test_no_provider_builds_nothing() {

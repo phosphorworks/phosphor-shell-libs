@@ -4,6 +4,7 @@ import QtQuick
 import Phosphor.Design as Design
 import Phosphor.Style as Style
 import Phosphor.Theme
+import Phosphor.Widgets
 import Phosphor.Service.Bluetooth
 import "DesignIcons.js" as DesignIcons
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import Phosphor.Design as Design
+import Phosphor.Widgets
 
 QuickDetailFrame {
     id: root

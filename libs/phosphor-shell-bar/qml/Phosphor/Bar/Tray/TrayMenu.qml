@@ -3,6 +3,7 @@
 import QtQuick
 import Phosphor.Design as Design
 import Phosphor.Service.Sni
+import Phosphor.Widgets
 
 // The menu of one app, as a page of the tray panel. A submenu is the next
 // page: the header has its name, and "back" goes to the menu above it. The

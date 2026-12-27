@@ -3,6 +3,7 @@
 import QtQuick
 import Phosphor.Design as Design
 import Phosphor.Service.Network
+import Phosphor.Widgets
 
 QuickDetailFrame {
     id: root

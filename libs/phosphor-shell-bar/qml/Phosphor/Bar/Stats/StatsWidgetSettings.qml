@@ -3,6 +3,7 @@
 import QtQuick
 import Phosphor.Design as Design
 import Phosphor.Theme
+import Phosphor.Widgets
 
 // The settings of the readings in the bar.
 QuickDetailFrame {

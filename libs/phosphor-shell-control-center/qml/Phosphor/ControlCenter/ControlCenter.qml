@@ -73,6 +73,21 @@ FocusScope {
     property string darkModeSummary: darkModeEnabled ? i18n("On") : i18n("Off")
     property string airplaneSummary: airplaneEnabled ? i18n("On") : i18n("Off")
     property string wallpaperSummary: ""
+    // Why the host did not do what a tile asked for. The host sets the text and takes it away again. It shows at the
+    // end where the panel grows, so that nothing moves under the pointer.
+    property string refusal: ""
+    onRefusalChanged: {
+        scroller.waitsForRefusal = root.refusal !== "";
+        Qt.callLater(scroller.showRefusal);
+    }
+    // The panel keeps its place at the bar, so with a bar at the bottom it grows at its top.
+    property bool growsUp: Appearance.settings.edge === "bottom"
+    component Refusal: PanelMessage {
+        property bool isHere: false
+        Layout.fillWidth: true
+        kind: "error"
+        text: isHere ? root.refusal : ""
+    }
     readonly property var serviceItems: [
         {
             id: "focus",
@@ -401,6 +416,21 @@ FocusScope {
         boundsBehavior: Flickable.StopAtBounds
         interactive: contentHeight > height + 1
         visible: root._onMain
+        // On a screen with no room for the whole panel, the message can be out of the view.
+        // It comes into view one time, and then the user can scroll away.
+        property bool waitsForRefusal: false
+        function showRefusal(): void {
+            const message = root.growsUp ? refusalAbove : refusalBelow;
+            // The layout makes room for the message later than its text changes.
+            const next = Array.from(main.visibleChildren).find(item => item !== message && item.height > 0);
+            const isPlaced = root.growsUp ? !next || next.y >= message.y + message.height : message.y + message.height === main.implicitHeight;
+            const hasRoom = message.height > 0 && message.height === message.implicitHeight && isPlaced;
+            if (!scroller.waitsForRefusal || !hasRoom)
+                return;
+            scroller.waitsForRefusal = false;
+            if (scroller.interactive)
+                scroller.contentY = root.growsUp ? 0 : scroller.contentHeight - scroller.height;
+        }
         Behavior on x {
             enabled: root._onMain
             Design.FlowSpring {}
@@ -422,6 +452,12 @@ FocusScope {
             y: root._pad
             width: Math.max(0, scroller.width - 2 * root._pad)
             spacing: Design.Metrics.gap
+            onImplicitHeightChanged: Qt.callLater(scroller.showRefusal)
+            Refusal {
+                id: refusalAbove
+                objectName: "quickSettingsRefusalAbove"
+                isHere: root.growsUp
+            }
             // The tiles of the registry, then the settings of the shell.
             GridLayout {
                 id: grid
@@ -509,6 +545,11 @@ FocusScope {
                     text: i18n("Appearance")
                     onClicked: root.panelRequested("appearance")
                 }
+            }
+            Refusal {
+                id: refusalBelow
+                objectName: "quickSettingsRefusal"
+                isHere: !root.growsUp
             }
         }
     }

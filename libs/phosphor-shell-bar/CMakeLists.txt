@@ -133,7 +133,6 @@ set(_phosphor_bar_qml_files
     qml/Phosphor/Bar/Panels/PanelFact.qml
     qml/Phosphor/Bar/Panels/PanelCard.qml
     qml/Phosphor/Bar/Panels/PanelDim.qml
-    qml/Phosphor/Bar/Panels/PanelMessage.qml
     qml/Phosphor/Bar/Panels/PanelVolume.qml
     qml/Phosphor/Bar/Panels/PanelForm.qml
     qml/Phosphor/Bar/Panels/DetailText.qml

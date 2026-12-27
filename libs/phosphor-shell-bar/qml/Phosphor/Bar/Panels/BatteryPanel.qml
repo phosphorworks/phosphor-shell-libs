@@ -4,6 +4,7 @@ import QtQuick
 import Phosphor.Design as Design
 import Phosphor.Service.UPower
 import "DesignIcons.js" as DesignIcons
+import Phosphor.Widgets
 
 QuickDetailFrame {
     id: root
