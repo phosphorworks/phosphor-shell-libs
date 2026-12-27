@@ -9,7 +9,8 @@
 // holds the action, the host shows SessionHold in place of the panel.
 //
 // Availability comes from logind through SessionHost. An action the system
-// cannot perform is hidden.
+// cannot perform is hidden. An action that a program blocks shows when the host
+// can tell who blocks it.
 
 pragma ComponentBehavior: Bound
 
@@ -27,8 +28,10 @@ FocusScope {
     signal closeRequested
     // The user chose the action with this ID, "logout", "reboot" or "poweroff", and `hostEnds` is true.
     signal endRequested(id: string)
+    // The same for "suspend" and "hibernate".
+    signal sleepRequested(id: string)
 
-    // The host does the actions that end the session, so that it can ask the apps first.
+    // The host does each action except Lock, so that it can ask the apps first and tell who blocks the action.
     property bool hostEnds: false
 
     Accessible.role: Accessible.Dialog
@@ -55,7 +58,7 @@ FocusScope {
     }
 
     function _offered(availability: int): bool {
-        return availability === SessionHost.Yes || availability === SessionHost.Challenge;
+        return availability === SessionHost.Yes || availability === SessionHost.Challenge || (root.hostEnds && availability === SessionHost.Blocked);
     }
 
     function _runAndClose(thunk: var): void {
@@ -143,6 +146,8 @@ FocusScope {
         root.armed = "";
         if (action.destructive && root.hostEnds)
             root._runAndClose(() => root.endRequested(action.id));
+        else if (root.hostEnds && action.id !== "lock")
+            root._runAndClose(() => root.sleepRequested(action.id));
         else
             root._runAndClose(() => action.run(s));
     }

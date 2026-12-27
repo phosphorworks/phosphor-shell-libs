@@ -14,7 +14,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - phosphor-shell-power: `SessionHold` is the dialog when an app or a program of the system holds a logout, a restart or
   a shutdown, and `SessionHoldSurface` shows it above the shade. With `PowerMenu.hostEnds`, the host gets
-  `endRequested()` for these actions, so that it can ask the apps first.
+  `endRequested()` for these actions, so that it can ask the apps first. It gets `sleepRequested()` for Sleep and
+  Hibernate.
+- phosphor-service-session: `SessionHost.Blocked` tells that a program blocks an action that the computer can do.
+  `PowerMenu` shows such an action when `hostEnds` is true. Before, the answers of systemd 263 during a block were
+  unknown, and the menu hid Restart and Shut down. An answer that is still unknown is in the log.
 - phosphor-shell: `Workspaces.renameWorkspace()` gives a workspace a name, and `renameFinished()` tells the end.
   ext-workspace-v1 has no request for it, so the host sets the function with `Workspaces::setRenameFunction()`.
   `canRenameWorkspace` is false without one. (phosphorworks/workspace#229)

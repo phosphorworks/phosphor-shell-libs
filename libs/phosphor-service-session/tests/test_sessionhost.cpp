@@ -12,6 +12,8 @@
 #include <QDBusConnection>
 #include <QDBusObjectPath>
 #include <QDBusUnixFileDescriptor>
+#include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -317,6 +319,71 @@ private Q_SLOTS:
         QCOMPARE(host.canSuspend(), Availability::NotApplicable);
         QCOMPARE(host.canHibernate(), Availability::Yes);
         QCOMPARE(host.canHybridSleep(), Availability::Unknown);
+    }
+
+    // What logind answers while a program blocks the shutdown and the sleep, and the policy asks for a password (the
+    // default), lets nobody go past the block, or also asks for a password without a block.
+    void aBlockIsNoMissingAbility_data()
+    {
+        QTest::addColumn<QString>("answer");
+        QTest::addColumn<Availability>("expected");
+        QTest::newRow("systemd 256 and 257") << QStringLiteral("challenge") << Availability::Challenge;
+        QTest::newRow("systemd 263") << QStringLiteral("inhibited") << Availability::Blocked;
+        QTest::newRow("systemd 263, strict") << QStringLiteral("inhibitor-blocked") << Availability::Blocked;
+        QTest::newRow("systemd 263, strict with password")
+            << QStringLiteral("challenge-inhibitor-blocked") << Availability::Blocked;
+    }
+    void aBlockIsNoMissingAbility()
+    {
+        QFETCH(const QString, answer);
+        QFETCH(const Availability, expected);
+        FakeManager manager;
+        manager.powerOff = manager.reboot = manager.suspend = manager.hibernate = answer;
+        registerManager(manager);
+
+        SessionHost host(m_bus, QLatin1String(kService));
+        QTRY_COMPARE(host.canPowerOff(), expected);
+        QTRY_COMPARE(host.canReboot(), expected);
+        QTRY_COMPARE(host.canSuspend(), expected);
+        QTRY_COMPARE(host.canHibernate(), expected);
+
+        // logind of systemd 263 refuses the plain request, so none goes out.
+        if (expected == Availability::Blocked) {
+            QTest::ignoreMessage(QtWarningMsg,
+                                 QRegularExpression(QStringLiteral("Reboot refused: a program blocks it")));
+            host.reboot();
+            QTest::qWait(100);
+            QCOMPARE(manager.actions, QStringList());
+        }
+    }
+
+    void anUnknownAnswerIsInTheLogOnceForEachAction()
+    {
+        FakeManager manager;
+        manager.reboot = manager.powerOff = QStringLiteral("perhaps");
+        registerManager(manager);
+        static int count;
+        count = 0;
+        static QtMessageHandler before;
+        before = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext& context, const QString& text) {
+            if (type == QtWarningMsg && text.contains(QLatin1String("perhaps"))) {
+                ++count;
+            } else {
+                before(type, context, text);
+            }
+        });
+        const auto restore = qScopeGuard([] {
+            qInstallMessageHandler(before);
+        });
+
+        SessionHost host(m_bus, QLatin1String(kService));
+        QTRY_COMPARE(host.canSuspendThenHibernate(), Availability::Yes);
+        QTRY_COMPARE(count, 2);
+        manager.suspendThenHibernate = QStringLiteral("no");
+        host.refreshCapabilities();
+        QTRY_COMPARE(host.canSuspendThenHibernate(), Availability::No);
+        QCOMPARE(host.canReboot(), Availability::Unknown);
+        QCOMPARE(count, 2);
     }
 
     // An available action issues the matching Manager call carrying the

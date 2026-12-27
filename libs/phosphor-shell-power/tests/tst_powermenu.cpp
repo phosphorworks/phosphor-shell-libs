@@ -58,6 +58,7 @@ public:
         No,
         NotApplicable,
         Challenge,
+        Blocked,
     };
     Q_ENUM(Availability)
 
@@ -403,6 +404,35 @@ private Q_SLOTS:
         QCOMPARE(visibleLabels(tiles).size(), 6);
     }
 
+    // A press on a row that does nothing helps nobody, so a blocked action needs a host that tells who blocks it.
+    void aBlockedActionShowsWhenTheHostCanTellWhy()
+    {
+        m_session->setAll(FakeSessionHost::Availability::Blocked);
+        buildMenu();
+        const auto tiles = powerTiles(m_menu.get());
+        QCOMPARE(visibleLabels(tiles), (QStringList{QStringLiteral("Lock"), QStringLiteral("Log out")}));
+        m_menu->setProperty("hostEnds", true);
+        QCOMPARE(visibleLabels(tiles).size(), 6);
+
+        QSignalSpy ends(m_menu.get(), SIGNAL(endRequested(QString)));
+        QSignalSpy sleeps(m_menu.get(), SIGNAL(sleepRequested(QString)));
+        for (QQuickItem* tile : tiles) {
+            const QString label = tile->property("label").toString();
+            if (label != QLatin1String("Sleep") && label != QLatin1String("Restart")) {
+                continue;
+            }
+            QVERIFY(QMetaObject::invokeMethod(tile, "activated"));
+            if (tile->property("isArmed").toBool()) {
+                QVERIFY(QMetaObject::invokeMethod(tile, "activated"));
+            }
+        }
+        QCOMPARE(ends.size(), 1);
+        QCOMPARE(ends.first().first().toString(), QStringLiteral("reboot"));
+        QCOMPARE(sleeps.size(), 1);
+        QCOMPARE(sleeps.first().first().toString(), QStringLiteral("suspend"));
+        QCOMPARE(m_session->totalActionCount(), 0);
+    }
+
     // The transport does NOT create the menu the way the cases above do: it
     // calls beginCreate against the ENGINE ROOT context, not the component's
     // own creation context. A `pragma ComponentBehavior: Bound` anywhere in
@@ -474,6 +504,7 @@ private Q_SLOTS:
         buildMenu();
         m_menu->setProperty("hostEnds", true);
         QSignalSpy ends(m_menu.get(), SIGNAL(endRequested(QString)));
+        QSignalSpy sleeps(m_menu.get(), SIGNAL(sleepRequested(QString)));
         const QSignalSpy closes(m_menu.get(), SIGNAL(closeRequested()));
         const auto tiles = powerTiles(m_menu.get());
         for (QQuickItem* tile : tiles) {
@@ -488,9 +519,14 @@ private Q_SLOTS:
         }
         QCOMPARE(ids, (QStringList{QStringLiteral("logout"), QStringLiteral("reboot"), QStringLiteral("poweroff")}));
         QCOMPARE(closes.size(), 6);
-        // Lock, Sleep and Hibernate do not end it.
-        QCOMPARE(m_session->totalActionCount(), 3);
-        QCOMPARE(m_session->logoutCount + m_session->rebootCount + m_session->powerOffCount, 0);
+        ids.clear();
+        for (const QVariantList& sleep : sleeps) {
+            ids.append(sleep.first().toString());
+        }
+        QCOMPARE(ids, (QStringList{QStringLiteral("suspend"), QStringLiteral("hibernate")}));
+        // Lock has nobody to ask.
+        QCOMPARE(m_session->totalActionCount(), 1);
+        QCOMPARE(m_session->lockCount, 1);
     }
 
     void refreshesCapabilitiesOnConstruction()

@@ -40,11 +40,12 @@ class PHOSPHORSERVICESESSION_EXPORT SessionHost : public QObject
 public:
     /// logind capability state, parsed from the `Can*` query strings.
     enum class Availability {
-        Unknown, ///< logind unreachable, or the query errored / has not returned yet.
+        Unknown, ///< logind unreachable, the query errored / has not returned yet, or an answer that is not known.
         Yes, ///< permitted.
         No, ///< not permitted (hardware or configuration does not support it).
         NotApplicable, ///< logind `"na"`: not available (e.g. hibernate with no swap).
-        Challenge, ///< permitted but needs polkit authorization.
+        Challenge, ///< permitted but needs polkit authorization. systemd 257 also answers it during a block.
+        Blocked, ///< the computer can do it, but a program blocks it now. The actions below refuse it.
     };
     Q_ENUM(Availability)
 
