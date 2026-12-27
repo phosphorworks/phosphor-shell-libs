@@ -952,6 +952,75 @@ TestCase {
         verify(larger > size, "the size is " + larger);
     }
 
+    // The tile is on when one adapter is on, so the page starts with that one.
+    function test_the_bluetooth_page_shows_the_adapter_that_is_on() {
+        const first = createTemporaryObject(adapterComponent, testCase, {
+            dbusPath: "/bt/hci0",
+            alias: "Built-in",
+            powered: false
+        });
+        const second = createTemporaryObject(adapterComponent, testCase, {
+            dbusPath: "/bt/hci1",
+            alias: "Dongle"
+        });
+        const host = createTemporaryObject(bluetoothHostComponent, testCase);
+        const item = createTemporaryObject(bluetoothPanelComponent, testCase.parent, {
+            serviceHost: host
+        });
+        const box = findChild(item, "bluetoothAdapter");
+        const off = findChild(item, "bluetoothOff");
+        // The service tells its adapters one by one.
+        host.adapterList = [first];
+        compare(item.adapter, first);
+        compare(off.text, "Bluetooth is off");
+        host.adapterList = [first, second];
+        compare(item.adapter, second);
+        compare(box.currentIndex, 1);
+        // A new name makes a new list for the box.
+        first.alias = "Desk";
+        compare(box.currentIndex, 1);
+        compare(box.currentText, "Dongle");
+        verify(!off.visible);
+        // The page stays on the adapter that the user turns off.
+        findChild(item, "bluetoothSwitch").clicked();
+        verify(!second.powered);
+        first.powered = true;
+        compare(item.adapter, second);
+        verify(off.visible);
+        compare(off.text, "Bluetooth adapter Dongle is off");
+        // It follows the adapter, not its place in the list.
+        host.adapterList = [second];
+        host.adapterList = [second, first];
+        compare(item.adapter, second);
+        compare(box.currentIndex, 0);
+        // The adapter goes away.
+        host.adapterList = [first];
+        compare(item.adapter, first);
+        compare(off.visible, false);
+        // The page goes back to the adapter that the user chose, also when it is off.
+        host.adapterList = [first, second];
+        compare(item.adapter, second);
+        compare(box.currentIndex, 1);
+        // The task of a device stays when the other adapter comes back.
+        const device = createTemporaryObject(deviceComponent, testCase, {
+            dbusPath: "/bt/hci0/dev",
+            paired: true
+        });
+        host.adapterList = [first];
+        item.choose(device);
+        host.adapterList = [first, second];
+        compare(item.adapter, first);
+        compare(item.selectedDevice, device);
+        item.cancel();
+        box.activated(1);
+        compare(item.adapter, second);
+        // Another choice while it is away counts.
+        host.adapterList = [first];
+        findChild(item, "bluetoothSwitch").clicked();
+        host.adapterList = [first, second];
+        compare(item.adapter, first);
+    }
+
     // A computer with no Wi-Fi adapter: the page says it and has no list.
     function test_the_wifi_page_says_what_is_missing() {
         const item = createTemporaryObject(networkPanelComponent, testCase.parent, {

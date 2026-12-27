@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Phosphor.Bar.Bluetooth, an adapter power state indicator.
 //
-// Self-contained: owns a BluetoothHost and follows the first adapter's
-// powered state. Hides entirely when the machine has no Bluetooth adapter.
+// Self-contained: owns a BluetoothHost. Bluetooth is on when one adapter
+// is on, as in the tile of the control center. Hides entirely when the machine has no Bluetooth adapter.
 // Paired-device detail and connect/disconnect live in BluetoothPanel,
 // which the chip's `activated` opens and which binds its own host.
 
@@ -24,8 +24,13 @@ BarWidget {
         id: host
     }
 
-    readonly property BluetoothAdapter adapter: host.adapterCount > 0 ? host.adapterAt(0) : null
-    readonly property bool powered: root.adapter ? root.adapter.powered : false
+    readonly property bool powered: {
+        for (let i = 0; i < host.adapterCount; ++i) {
+            if (host.adapterAt(i)?.powered)
+                return true;
+        }
+        return false;
+    }
 
     // No adapter means no Bluetooth hardware: hide rather than show a
     // perpetually-off glyph.

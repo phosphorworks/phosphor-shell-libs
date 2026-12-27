@@ -107,5 +107,11 @@ Tile {
     // no radio to turn on, so the tile goes inert rather than offering a
     // toggle whose write NetworkManager will refuse.
     available: host.networkingEnabled && root._hasAdapter
-    onToggled: host.wirelessEnabled = !host.wirelessEnabled
+    onToggled: {
+        const enable = !root.host.wirelessEnabled;
+        if (root.isHostSwitched)
+            root.changeRequested(enable);
+        else
+            root.host.wirelessEnabled = enable;
+    }
 }
