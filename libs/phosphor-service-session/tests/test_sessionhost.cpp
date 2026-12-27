@@ -9,7 +9,9 @@
 
 #include <PhosphorServiceSession/SessionHost.h>
 
+#include <QDBusArgument>
 #include <QDBusConnection>
+#include <QDBusMetaType>
 #include <QDBusObjectPath>
 #include <QDBusUnixFileDescriptor>
 #include <QRegularExpression>
@@ -57,6 +59,31 @@ private:
     QString m_path;
 };
 
+// One entry of ListInhibitors.
+struct InhibitorEntry
+{
+    QString what;
+    QString mode;
+    uint user = 0;
+};
+QDBusArgument& operator<<(QDBusArgument& argument, const InhibitorEntry& entry)
+{
+    argument.beginStructure();
+    argument << entry.what << QStringLiteral("Backup") << QStringLiteral("Runs") << entry.mode << entry.user << 1U;
+    argument.endStructure();
+    return argument;
+}
+const QDBusArgument& operator>>(const QDBusArgument& argument, InhibitorEntry& entry)
+{
+    QString who;
+    QString why;
+    uint process = 0;
+    argument.beginStructure();
+    argument >> entry.what >> who >> why >> entry.mode >> entry.user >> process;
+    argument.endStructure();
+    return argument;
+}
+
 // Fake logind Manager: configurable capability strings, recorded actions /
 // inhibitor requests, and an emittable PrepareForSleep signal.
 class FakeManager : public FakeDBusObject
@@ -84,6 +111,8 @@ public:
     QString hybridSleep = QStringLiteral("no");
     QString suspendThenHibernate = QStringLiteral("yes");
 
+    QList<InhibitorEntry> inhibitors;
+
     QStringList actions; // e.g. "Suspend(1)"
     QList<QPair<QString, QString>> inhibits; // (what, mode)
     bool lockSessionsCalled = false;
@@ -95,6 +124,10 @@ public:
     }
 
 public Q_SLOTS:
+    QList<InhibitorEntry> ListInhibitors()
+    {
+        return inhibitors;
+    }
     QString CanPowerOff()
     {
         return powerOff;
@@ -261,6 +294,8 @@ class TestSessionHost : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
+        qDBusRegisterMetaType<InhibitorEntry>();
+        qDBusRegisterMetaType<QList<InhibitorEntry>>();
         // Capture the ambient XDG_SESSION_ID so the per-test pinning below (which
         // selects the session-resolution branch) can be restored at the end.
         m_xdgWasSet = qEnvironmentVariableIsSet("XDG_SESSION_ID");
@@ -346,6 +381,20 @@ private Q_SLOTS:
         QTRY_COMPARE(host.canReboot(), expected);
         QTRY_COMPARE(host.canSuspend(), expected);
         QTRY_COMPARE(host.canHibernate(), expected);
+        QVERIFY(!host.shutdownBlocked() && !host.sleepBlocked());
+        const QString block = QStringLiteral("block");
+        const QString weak = QStringLiteral("block-weak");
+        const QString shutdown = QStringLiteral("shutdown:handle-power-key");
+        const QString sleep = QStringLiteral("sleep");
+        manager.inhibitors = {{shutdown, block, ::getuid()}, {sleep, QStringLiteral("delay"), 0}};
+        host.refreshCapabilities();
+        QTRY_VERIFY(host.shutdownBlocked());
+        QVERIFY(!host.sleepBlocked());
+        // A weak block counts for the other users only.
+        manager.inhibitors = {{shutdown, weak, ::getuid()}, {sleep, weak, ::getuid() + 1}};
+        host.refreshCapabilities();
+        QTRY_VERIFY(host.sleepBlocked());
+        QVERIFY(!host.shutdownBlocked());
 
         // logind of systemd 263 refuses the plain request, so none goes out.
         if (expected == Availability::Blocked) {

@@ -12,6 +12,8 @@ FocusScope {
     property var battery: null
     property var keyboard: null
     property var session: null
+    // See LockPowerMenu.ending.
+    property var ending: null
     property var player: null
     property string userName: ""
     property int notificationCount: 0
@@ -209,6 +211,7 @@ FocusScope {
                 objectName: "lockPower"
                 anchors.verticalCenter: parent.verticalCenter
                 session: root.session
+                ending: root.ending
                 enabled: !root.controller || (!root.controller.authenticating && !root.controller.dismissing)
                 onClosed: root.focusPassword()
             }

@@ -57,6 +57,11 @@ public:
     Q_PROPERTY(Availability canHybridSleep READ canHybridSleep NOTIFY capabilitiesChanged)
     Q_PROPERTY(Availability canSuspendThenHibernate READ canSuspendThenHibernate NOTIFY capabilitiesChanged)
 
+    /// A program blocks the restart and the shutdown, or the sleep. systemd 256 and 257 answer the capability queries
+    /// with `Challenge` then, which can also mean something else.
+    Q_PROPERTY(bool shutdownBlocked READ shutdownBlocked NOTIFY capabilitiesChanged)
+    Q_PROPERTY(bool sleepBlocked READ sleepBlocked NOTIFY capabilitiesChanged)
+
     /// Whether action calls pass logind `interactive=true`, routing an action
     /// that needs authorization to an in-session polkit agent (we ship one in
     /// 2.6) for a native prompt. Defaults true on the QML host; the CLI sets it
@@ -80,6 +85,8 @@ public:
     [[nodiscard]] Availability canHibernate() const;
     [[nodiscard]] Availability canHybridSleep() const;
     [[nodiscard]] Availability canSuspendThenHibernate() const;
+    [[nodiscard]] bool shutdownBlocked() const;
+    [[nodiscard]] bool sleepBlocked() const;
 
     /// Read-only access to the QObject-free session state store.
     [[nodiscard]] const SessionStore& store() const noexcept;

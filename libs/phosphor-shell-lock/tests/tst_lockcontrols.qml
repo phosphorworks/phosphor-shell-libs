@@ -20,6 +20,8 @@ TestCase {
             property int canHibernate: 1
             property int canReboot: 1
             property int canPowerOff: 1
+            property bool shutdownBlocked: false
+            property bool sleepBlocked: false
             property int sleeps: 0
             property int hibernations: 0
             property int reboots: 0
@@ -37,6 +39,44 @@ TestCase {
             }
             function powerOff() {
                 ++shutdowns;
+            }
+        }
+    }
+    Component {
+        id: endingComponent
+        QtObject {
+            property var asker: null
+            property var last: null
+            property bool onlyApps: true
+            property int count: 1
+            property var requests: []
+            property int goesOn: 0
+            property int cancels: 0
+            signal failed(menu: var, id: string, reason: string)
+            signal ended(menu: var)
+            function request(id, menu) {
+                if (last && last !== menu) {
+                    asker = null;
+                    ended(last);
+                }
+                requests = requests.concat(id);
+                last = menu;
+            }
+            function hold() {
+                asker = last;
+            }
+            function goOn(menu) {
+                if (menu !== last)
+                    return;
+                ++goesOn;
+                asker = null;
+            }
+            function cancel(menu) {
+                if (menu !== last)
+                    return;
+                ++cancels;
+                asker = null;
+                last = null;
             }
         }
     }
@@ -132,6 +172,260 @@ TestCase {
         compare(session.sleeps, 1);
         compare(session.shutdowns, 0);
         verify(!power.open);
+    }
+    // The menu after the user confirmed @p id.
+    function confirmed(session, ending, id) {
+        const power = createTemporaryObject(powerComponent, testCase, {
+            session: session,
+            ending: ending
+        });
+        mouseClick(findChild(power, "lockPowerButton"));
+        verify(waitForRendering(power));
+        mouseClick(findChild(power, "lockAction-" + id));
+        verify(waitForRendering(power));
+        compare(ending.requests.length, 0);
+        mouseClick(findChild(power, "lockPowerConfirm"));
+        return power;
+    }
+    function test_theMessageNamesNoAppAndNoProgram_data() {
+        return [
+            {
+                tag: "an app",
+                id: "reboot",
+                onlyApps: true,
+                count: 1,
+                title: "An app has unsaved work",
+                accept: "Restart anyway"
+            },
+            {
+                tag: "two apps",
+                id: "powerOff",
+                onlyApps: true,
+                count: 2,
+                title: "2 apps have unsaved work",
+                accept: "Shut down anyway"
+            },
+            {
+                tag: "a program, restart",
+                id: "reboot",
+                onlyApps: false,
+                count: 0,
+                title: "A program is blocking the restart",
+                accept: ""
+            },
+            {
+                tag: "a program and an app, shutdown",
+                id: "powerOff",
+                onlyApps: false,
+                count: 1,
+                title: "A program is blocking the shutdown",
+                accept: ""
+            }
+        ];
+    }
+    function test_theMessageNamesNoAppAndNoProgram(data) {
+        const session = createTemporaryObject(sessionComponent, testCase);
+        const ending = createTemporaryObject(endingComponent, testCase, {
+            onlyApps: data.onlyApps,
+            count: data.count
+        });
+        const power = confirmed(session, ending, data.id);
+        compare(ending.requests, [data.id.toLowerCase()]);
+        compare(session.reboots + session.shutdowns, 0);
+        // The apps have their time to save. A second press does nothing.
+        verify(power.open);
+        verify(!findChild(power, "lockPowerConfirm").enabled);
+        verify(findChild(power, "lockPowerCancel").activeFocus);
+
+        ending.hold();
+        const message = findChild(power, "lockPowerMessage");
+        verify(message.visible);
+        compare(message.title, data.title);
+        compare(message.text, "");
+        compare(message.acceptText, data.accept);
+        compare(message.rejectText, "Cancel");
+        verify(message.activeFocus);
+        keyClick(Qt.Key_Return);
+        compare(ending.cancels, 1);
+        compare(ending.goesOn, 0);
+        verify(!power.open);
+    }
+    function test_onlyTheButtonGoesOn() {
+        const session = createTemporaryObject(sessionComponent, testCase);
+        const ending = createTemporaryObject(endingComponent, testCase);
+        const power = confirmed(session, ending, "reboot");
+        ending.hold();
+        const message = findChild(power, "lockPowerMessage");
+        keyClick(Qt.Key_Space);
+        compare(ending.goesOn, 0);
+        keyClick(Qt.Key_Tab);
+        verify(findChild(message, "accept").activeFocus);
+        keyClick(Qt.Key_Return);
+        compare(ending.goesOn, 1);
+        compare(ending.cancels, 0);
+        verify(power.open);
+        // A program can start to block now.
+        ending.onlyApps = false;
+        ending.hold();
+        verify(message.visible);
+        compare(message.title, "A program is blocking the restart");
+        keyClick(Qt.Key_Escape);
+        compare(ending.cancels, 1);
+        verify(!power.open);
+    }
+    // The apps save, or logind works after "anyway". Return is on Cancel in both cases.
+    function test_returnCancelsDuringTheWait_data() {
+        return [
+            {
+                tag: "the apps save",
+                anyway: false
+            },
+            {
+                tag: "after anyway",
+                anyway: true
+            }
+        ];
+    }
+    function test_returnCancelsDuringTheWait(data) {
+        const session = createTemporaryObject(sessionComponent, testCase);
+        const ending = createTemporaryObject(endingComponent, testCase);
+        const power = confirmed(session, ending, "reboot");
+        if (data.anyway) {
+            ending.hold();
+            keyClick(Qt.Key_Tab);
+            keyClick(Qt.Key_Return);
+            compare(ending.goesOn, 1);
+        }
+        compare(ending.cancels, 0);
+        verify(findChild(power, "lockPowerCancel").activeFocus);
+        keyClick(Qt.Key_Return);
+        compare(ending.cancels, 1);
+        verify(!power.open);
+    }
+    // The button with the keyboard goes when a program starts to block. Return then cancels.
+    function test_aProgramTakesTheButtonAway() {
+        const session = createTemporaryObject(sessionComponent, testCase);
+        const ending = createTemporaryObject(endingComponent, testCase);
+        const power = confirmed(session, ending, "reboot");
+        ending.hold();
+        const message = findChild(power, "lockPowerMessage");
+        keyClick(Qt.Key_Tab);
+        verify(findChild(message, "accept").activeFocus);
+        ending.onlyApps = false;
+        verify(message.activeFocus);
+        keyClick(Qt.Key_Return);
+        compare(ending.goesOn, 0);
+        compare(ending.cancels, 1);
+        verify(!power.open);
+    }
+    function test_theMessageClosesWithTheLastHolder() {
+        const session = createTemporaryObject(sessionComponent, testCase);
+        const ending = createTemporaryObject(endingComponent, testCase);
+        const power = confirmed(session, ending, "reboot");
+        ending.hold();
+        ending.asker = null;
+        ending.ended(power);
+        verify(!power.open);
+        compare(ending.goesOn, 0);
+        compare(ending.cancels, 0);
+    }
+    // The menus of two monitors share the host. The one that asks last has the message.
+    function test_twoMonitors_data() {
+        return [
+            {
+                tag: "the same action",
+                id: "reboot"
+            },
+            {
+                tag: "another action",
+                id: "powerOff"
+            }
+        ];
+    }
+    function test_twoMonitors(data) {
+        const session = createTemporaryObject(sessionComponent, testCase);
+        const ending = createTemporaryObject(endingComponent, testCase);
+        const first = confirmed(session, ending, "reboot");
+        ending.hold();
+        verify(findChild(first, "lockPowerMessage").visible);
+        const second = createTemporaryObject(powerComponent, testCase, {
+            session: session,
+            ending: ending
+        });
+        second.open = true;
+        second.pending = data.id;
+        second.invoke(second.actions.find(action => action.id === data.id), true);
+        verify(!first.open);
+        compare(ending.cancels, 0);
+        ending.hold();
+        verify(findChild(second, "lockPowerMessage").visible);
+        verify(!findChild(first, "lockPowerMessage").visible);
+        first.close();
+        compare(ending.cancels, 0);
+        ending.failed(second, data.id.toLowerCase(), "The system refused it.");
+        verify(second.hasMessage);
+        verify(!first.open);
+    }
+    function test_aFailureShowsItsReason() {
+        const session = createTemporaryObject(sessionComponent, testCase);
+        const ending = createTemporaryObject(endingComponent, testCase);
+        const power = createTemporaryObject(powerComponent, testCase, {
+            session: session,
+            ending: ending
+        });
+        const sleep = () => {
+            mouseClick(findChild(power, "lockPowerButton"));
+            verify(waitForRendering(power));
+            mouseClick(findChild(power, "lockAction-suspend"));
+        };
+        sleep();
+        compare(ending.requests, ["suspend"]);
+        compare(session.sleeps, 0);
+        verify(!power.open);
+        ending.failed(power, "reboot", "Not of this action.");
+        ending.failed(null, "suspend", "Not of this menu.");
+        verify(!power.open);
+        ending.failed(power, "suspend", "A program is blocking it.");
+        verify(power.open);
+        const message = findChild(power, "lockPowerMessage");
+        compare(message.title, "Could not sleep");
+        compare(message.text, "A program is blocking it.");
+        compare(message.acceptText, "");
+        compare(message.rejectText, "Close");
+        keyClick(Qt.Key_Escape);
+        verify(!power.open);
+
+        // A sleep that is over does not stop the next action.
+        sleep();
+        mouseClick(findChild(power, "lockPowerButton"));
+        verify(waitForRendering(power));
+        verify(!message.visible);
+        mouseClick(findChild(power, "lockAction-reboot"));
+        verify(waitForRendering(power));
+        verify(findChild(power, "lockPowerConfirm").enabled);
+    }
+    // 4 is the answer of systemd 256 and 257 for a block, and 5 is the one of systemd 263.
+    function test_aBlockHidesNoAction() {
+        const session = createTemporaryObject(sessionComponent, testCase, {
+            canReboot: 5,
+            canPowerOff: 4,
+            canSuspend: 4,
+            canHibernate: 3
+        });
+        const ending = createTemporaryObject(endingComponent, testCase);
+        const power = createTemporaryObject(powerComponent, testCase, {
+            session: session
+        });
+        mouseClick(findChild(power, "lockPowerButton"));
+        const shown = () => ["suspend", "hibernate", "reboot", "powerOff"].filter(id => findChild(power, "lockAction-" + id).visible);
+        // Without a host, a press could not tell the reason.
+        compare(shown(), []);
+        power.ending = ending;
+        compare(shown(), ["reboot"]);
+        session.shutdownBlocked = true;
+        compare(shown(), ["reboot", "powerOff"]);
+        session.sleepBlocked = true;
+        compare(shown(), ["suspend", "reboot", "powerOff"]);
     }
     function test_hibernateShowsOnlyWhenTheComputerCanDoIt() {
         const session = createTemporaryObject(sessionComponent, testCase);
