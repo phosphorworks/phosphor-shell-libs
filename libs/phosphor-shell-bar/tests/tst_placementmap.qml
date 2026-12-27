@@ -8,6 +8,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtTest
+import QtQml.Models
 import Phosphor.Bar
 import Phosphor.Design as Design
 import Phosphor.Theme
@@ -919,6 +920,17 @@ TestCase {
             function switchTo(id) {
                 switchedTo = id;
             }
+            property bool canRenameWorkspace: false
+            property var renames: []
+            signal renameFinished(string id, string error)
+            // The answer to the next request, before the request returns.
+            property string refusal: ""
+            function renameWorkspace(id, name) {
+                renames = renames.concat([[id, name]]);
+                if (refusal !== "")
+                    renameFinished(id, refusal);
+                return true;
+            }
         }
     }
     function paneOf(map, workspaces, properties) {
@@ -966,6 +978,20 @@ TestCase {
                 "family": "JetBrains Mono",
                 "density": "comfortable",
                 "width": 360
+            },
+            {
+                "tag": "a wide font, with the pen",
+                "family": "JetBrains Mono",
+                "density": "comfortable",
+                "width": 640,
+                "pen": true
+            },
+            {
+                "tag": "a narrow pane, with the pen",
+                "family": "JetBrains Mono",
+                "density": "comfortable",
+                "width": 360,
+                "pen": true
             }
         ];
     }
@@ -974,7 +1000,8 @@ TestCase {
         Design.Metrics.density = data.density;
         const map = createTemporaryObject(paneMapComponent, testCase);
         const workspaces = createTemporaryObject(paneWorkspacesComponent, testCase, {
-            "names": ["A workspace with a name that is much too long for the header of a panel"]
+            "names": ["A workspace with a name that is much too long for the header of a panel"],
+            "canRenameWorkspace": data.pen === true
         });
         const pane = paneOf(map, workspaces, {
             "width": data.width
@@ -983,15 +1010,16 @@ TestCase {
         compare(header.text, workspaces.names[0]);
         const label = FocusChecks.itemsUnder(header, node => node.text === header.text && node.elide !== undefined)[0];
         const placement = findChild(pane, "map-pane-placement");
-        const overview = findChild(pane, "map-pane-overview");
+        const first = findChild(pane, data.pen ? "map-pane-rename" : "map-pane-overview");
         const close = findChild(pane, "map-pane-close");
+        verify(first.visible);
         verify(label.width > 40, "the name has " + label.width + " px");
-        verify(rightOf(label, pane) <= overview.mapToItem(pane, 0, 0).x);
+        verify(rightOf(label, pane) <= first.mapToItem(pane, 0, 0).x);
         verify(rightOf(close, pane) <= pane.width - Design.Metrics.pad + 0.5);
         verify(placement.mapToItem(pane, 0, 0).x >= Design.Metrics.pad - 0.5);
         verify(rightOf(placement, pane) <= pane.width - Design.Metrics.pad + 0.5);
         if (data.width === 640)
-            verify(rightOf(placement, pane) <= overview.mapToItem(pane, 0, 0).x);
+            verify(rightOf(placement, pane) <= first.mapToItem(pane, 0, 0).x);
         const navigator = findChild(pane, "map-pane-navigator");
         verify(rightOf(navigator, pane) <= pane.width - Design.Metrics.pad + 0.5);
         workspaces.names = [""];
@@ -1281,6 +1309,674 @@ TestCase {
         mouseClick(choice(1));
         compare(workspaces.switchedTo, "desk-1");
     }
+    // The field is there only when the compositor can give a new name.
+    function test_theUserRenamesAWorkspaceInTheMapPane() {
+        const map = createTemporaryObject(paneMapComponent, testCase);
+        const workspaces = createTemporaryObject(paneWorkspacesComponent, testCase);
+        const pane = paneOf(map, workspaces);
+        const list = findChild(pane, "map-pane-desktops");
+        tryVerify(() => list.itemAtIndex(2) !== null);
+        const choice = i => findChild(list.itemAtIndex(i), "desktop-choice");
+        const field = i => findChild(list.itemAtIndex(i), "desktop-name-field");
+        const pen = findChild(pane, "map-pane-rename");
+        const fault = findChild(pane, "map-pane-rename-fault");
+        const type = text => Array.from(text).forEach(letter => keyClick(letter));
+        verify(!pen.visible);
+        choice(1).forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_F2);
+        verify(!field(1));
+
+        // The pen edits the current workspace. Escape keeps the old name, and the pane stays open.
+        workspaces.canRenameWorkspace = true;
+        tryVerify(() => pen.visible);
+        waitForRendering(pane);
+        let closed = 0;
+        pane.closeRequested.connect(() => closed += 1);
+        mouseClick(pen);
+        tryVerify(() => field(0)?.activeFocus === true);
+        compare(field(0).text, "Code");
+        compare(field(0).selectedText, "Code");
+        type("x");
+        keyClick(Qt.Key_Escape);
+        tryVerify(() => !field(0));
+        compare(workspaces.renames.length, 0);
+        compare(closed, 0);
+        verify(choice(0).activeFocus && !choice(0).visualFocus);
+
+        // F2 edits the workspace with the focus. A refusal keeps the field and its text.
+        choice(1).forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_F2);
+        tryVerify(() => field(1)?.activeFocus === true);
+        compare(field(1).text, "");
+        type(" mail ");
+        keyClick(Qt.Key_Return);
+        compare(workspaces.renames, [["desk-1", "mail"]]);
+        keyClick(Qt.Key_Return);
+        compare(workspaces.renames.length, 1, "one request at a time");
+        workspaces.renameFinished("desk-1", "This name is too long.");
+        compare(fault.text, "This name is too long.");
+        verify(fault.visible && field(1).activeFocus);
+        type("s");
+        verify(!fault.visible);
+
+        // A refusal can come at once. The user sees its reason too, and can try again.
+        workspaces.refusal = "A name cannot be only a number.";
+        keyClick(Qt.Key_Return);
+        compare(workspaces.renames[1], ["desk-1", "mail s"]);
+        compare(fault.text, "A name cannot be only a number.");
+        verify(fault.visible && field(1).activeFocus && !field(1).readOnly);
+        workspaces.refusal = "";
+
+        // The items of the list are new when another workspace comes. The edit goes on.
+        workspaces.count = 4;
+        tryVerify(() => list.itemAtIndex(3) !== null && field(1)?.activeFocus === true);
+        compare(field(1).text, " mail s");
+        keyClick(Qt.Key_Return);
+        compare(workspaces.renames[2], ["desk-1", "mail s"]);
+        workspaces.renameFinished("desk-1", "");
+        tryVerify(() => !field(1));
+        workspaces.names = ["Code", "mail s"];
+        tryVerify(() => choice(1)?.activeFocus === true, 1000, "the workspace with the new name has the focus");
+        verify(choice(1).visualFocus, "a key started the edit, so the ring shows");
+        verify(choice(1).Accessible.name.startsWith("mail s"));
+
+        // The same name asks for nothing. The end of the connection closes the field.
+        keyClick(Qt.Key_F2);
+        tryVerify(() => field(1)?.activeFocus === true);
+        keyClick(Qt.Key_Return);
+        tryVerify(() => !field(1));
+        compare(workspaces.renames.length, 3);
+        keyClick(Qt.Key_F2);
+        tryVerify(() => field(1) !== null);
+        workspaces.canRenameWorkspace = false;
+        tryVerify(() => !field(1));
+        verify(!pen.visible);
+
+        workspaces.canRenameWorkspace = true;
+        tryVerify(() => pen.visible);
+        pen.forceActiveFocus();
+        workspaces.canRenameWorkspace = false;
+        verify(!pen.visible);
+        verify(findChild(pane, "map-pane-navigator").activeFocus, "a hidden button gets no keys");
+    }
+    function test_theRenameInTheMapPaneEndsWithoutItsFocusOrItsWorkspace() {
+        const map = createTemporaryObject(paneMapComponent, testCase);
+        const workspaces = createTemporaryObject(paneWorkspacesComponent, testCase, {
+            "canRenameWorkspace": true
+        });
+        const pane = paneOf(map, workspaces);
+        const list = findChild(pane, "map-pane-desktops");
+        tryVerify(() => list.itemAtIndex(2) !== null);
+        const choice = i => findChild(list.itemAtIndex(i), "desktop-choice");
+        const field = i => findChild(list.itemAtIndex(i), "desktop-name-field");
+        const fault = findChild(pane, "map-pane-rename-fault");
+        const edit = i => {
+            choice(i).forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_F2);
+            tryVerify(() => field(i)?.activeFocus === true);
+        };
+
+        // The part that the user goes to keeps the focus.
+        edit(1);
+        choice(2).forceActiveFocus(Qt.TabFocusReason);
+        tryVerify(() => !field(1));
+        verify(choice(2).activeFocus);
+        edit(1);
+        mouseClick(choice(2));
+        compare(workspaces.switchedTo, "desk-2");
+        tryVerify(() => !field(1));
+        verify(!choice(1).activeFocus);
+        edit(1);
+        findChild(pane, "map-pane-navigator").forceActiveFocus(Qt.TabFocusReason);
+        tryVerify(() => !field(1));
+        verify(findChild(pane, "map-pane-navigator").activeFocus);
+        compare(workspaces.renames.length, 0);
+
+        // The compositor takes the workspace away while its field shows a message.
+        edit(2);
+        keyClick("x");
+        keyClick(Qt.Key_Return);
+        workspaces.renameFinished("desk-2", "This name is too long.");
+        verify(fault.visible);
+        workspaces.count = 2;
+        tryVerify(() => !fault.visible);
+        tryVerify(() => choice(0)?.activeFocus === true, 1000, "the current workspace has the focus");
+    }
+    // The real list resets its model, and the test model above is a new one for each change.
+    Component {
+        id: resetRowsComponent
+        ListModel {}
+    }
+    Component {
+        id: resetWorkspacesComponent
+        QtObject {
+            id: resetWorkspaces
+
+            property var entries: []
+            property SortFilterProxyModel model: SortFilterProxyModel {}
+            property bool canRenameWorkspace: true
+            property var renames: []
+            signal renameFinished(string id, string error)
+            function switchTo(id) {
+            }
+            function renameWorkspace(id, name) {
+                renames = renames.concat([[id, name]]);
+                return true;
+            }
+            function publish(names) {
+                const rows = resetRowsComponent.createObject(resetWorkspaces);
+                names.forEach((name, i) => rows.append({
+                        "workspaceId": "desk-" + i,
+                        "name": name || String(i + 1),
+                        "isActive": i === 0
+                    }));
+                model.model = rows;
+                entries = names.map((name, i) => ({
+                            "id": "desk-" + i,
+                            "name": name,
+                            "active": i === 0,
+                            "urgent": false
+                        }));
+            }
+        }
+    }
+    function resetPaneOf(names, properties) {
+        const map = createTemporaryObject(paneMapComponent, testCase);
+        const workspaces = createTemporaryObject(resetWorkspacesComponent, testCase);
+        workspaces.publish(names);
+        const pane = paneOf(map, workspaces, properties);
+        const list = findChild(pane, "map-pane-desktops");
+        tryVerify(() => list.itemAtIndex(0) !== null);
+        return {
+            workspaces,
+            pane,
+            list,
+            choice: i => findChild(list.itemAtIndex(i), "desktop-choice"),
+            field: i => list.itemAtIndex(i) ? findChild(list.itemAtIndex(i), "desktop-name-field") : null,
+            edit: function (i) {
+                this.choice(i).forceActiveFocus(Qt.TabFocusReason);
+                keyClick(Qt.Key_F2);
+                tryVerify(() => this.field(i)?.activeFocus === true);
+            }
+        };
+    }
+    function typeText(text) {
+        Array.from(text).forEach(letter => keyClick(letter));
+    }
+    function test_theRenameGoesOnWhenTheListResets_data() {
+        return [
+            {
+                "tag": "the first edit",
+                "again": false
+            },
+            {
+                "tag": "the second edit of the same workspace",
+                "again": true
+            }
+        ];
+    }
+    function test_theRenameGoesOnWhenTheListResets(data) {
+        const test = resetPaneOf(["Code", "", ""], {});
+        test.edit(1);
+        if (data.again) {
+            keyClick(Qt.Key_Escape);
+            tryVerify(() => test.choice(1).activeFocus);
+            test.edit(1);
+        }
+        typeText("mil");
+        keyClick(Qt.Key_Left);
+        keyClick(Qt.Key_Left);
+        test.workspaces.publish(["Code", "", "", ""]);
+        tryVerify(() => test.list.itemAtIndex(3) !== null);
+        // A wrong focus ends the edit only after the events.
+        wait(50);
+        verify(test.field(1)?.activeFocus === true);
+        typeText("a");
+        compare(test.field(1).text, "mail");
+        keyClick(Qt.Key_Return);
+        compare(test.workspaces.renames, [["desk-1", "mail"]]);
+        test.workspaces.renameFinished("desk-1", "");
+        test.workspaces.publish(["Code", "mail", "", ""]);
+        tryVerify(() => test.choice(1)?.activeFocus === true);
+    }
+    function test_theEditedWorkspaceStaysInView_data() {
+        return [
+            {
+                "tag": "8 workspaces",
+                "count": 8
+            },
+            {
+                "tag": "14 workspaces",
+                "count": 14
+            }
+        ];
+    }
+    function test_theEditedWorkspaceStaysInView(data) {
+        const names = Array.from({
+            "length": data.count
+        }, () => "");
+        const last = data.count - 1;
+        const test = resetPaneOf(names, {
+            "width": 640
+        });
+        test.list.positionViewAtIndex(last, ListView.Contain);
+        tryVerify(() => test.list.itemAtIndex(last) !== null);
+        test.edit(last);
+        typeText("mail");
+        test.workspaces.publish(names.concat([""]));
+        tryVerify(() => {
+            const field = test.field(last);
+            const x = field?.mapToItem(test.list, 0, 0).x ?? -1;
+            return field?.activeFocus === true && x >= 0 && x + field.width <= test.list.width;
+        });
+        compare(test.field(last).text, "mail");
+    }
+    // A name from another program can have spaces around it, or change during the edit.
+    function test_anEditWithoutAChangeAsksForNothing() {
+        const test = resetPaneOf(["Code", " Mail "], {});
+        test.edit(1);
+        keyClick(Qt.Key_Return);
+        tryVerify(() => !test.field(1));
+        test.edit(1);
+        test.workspaces.publish(["Code", "Chat"]);
+        tryVerify(() => test.field(1)?.activeFocus === true);
+        keyClick(Qt.Key_Return);
+        tryVerify(() => !test.field(1));
+        compare(test.workspaces.renames, []);
+    }
+    function test_aRefusalShowsAfterTheUserLeftTheField() {
+        const test = resetPaneOf(["Code", ""], {});
+        const fault = findChild(test.pane, "map-pane-rename-fault");
+        const view = findChild(test.pane, "map-pane-view");
+        test.pane.height = 200;
+        test.edit(1);
+        typeText("mail");
+        keyClick(Qt.Key_Return);
+        findChild(test.pane, "map-pane-close").forceActiveFocus(Qt.TabFocusReason);
+        wait(50);
+        // The focused button is at the top, with the margin of the panel. The message comes below the view.
+        verify(view.contentY < 8 && view.contentHeight - view.height > 40);
+        test.workspaces.renameFinished("desk-1", "This name is too long.");
+        verify(fault.visible);
+        compare(test.field(1).text, "mail");
+        verify(findChild(test.pane, "map-pane-close").activeFocus);
+        // The message has its place only after the layout.
+        wait(50);
+        tryVerify(() => {
+            const y = fault.mapToItem(view, 0, 0).y;
+            return y >= 0 && y + fault.height <= view.height;
+        }, 1000, "the message is in view");
+    }
+    // The user goes to another workspace while the answer is awaited. The list resets before the answer.
+    function test_theUserWhoLeftTheFieldKeepsTheOtherFocus_data() {
+        return [
+            {
+                "tag": "the name is accepted",
+                "error": "",
+                "byMouse": false
+            },
+            {
+                "tag": "the name is refused",
+                "error": "This name is too long.",
+                "byMouse": false
+            },
+            {
+                "tag": "the name is refused after a click",
+                "error": "This name is too long.",
+                "byMouse": true
+            }
+        ];
+    }
+    function test_theUserWhoLeftTheFieldKeepsTheOtherFocus(data) {
+        const test = resetPaneOf(["Code", "", ""], {});
+        const fault = findChild(test.pane, "map-pane-rename-fault");
+        test.edit(0);
+        typeText("mail");
+        keyClick(Qt.Key_Return);
+        if (data.byMouse)
+            mouseClick(test.choice(2));
+        test.choice(2).forceActiveFocus(data.byMouse ? Qt.MouseFocusReason : Qt.TabFocusReason);
+        wait(50);
+        verify(test.field(0) !== null, "the edit waits for its answer");
+        test.workspaces.publish(["mail", "", ""]);
+        tryVerify(() => test.choice(2)?.activeFocus === true, 1000, "the new list gives the focus back");
+        compare(test.choice(2).visualFocus, !data.byMouse);
+        test.workspaces.renameFinished("desk-0", data.error);
+        wait(50);
+        verify(test.choice(2).activeFocus);
+        compare(fault.visible, data.error !== "");
+        test.workspaces.publish(["mail", "", "", ""]);
+        tryVerify(() => test.choice(2)?.activeFocus === true);
+        wait(50);
+        compare(fault.visible, data.error !== "", "a new list is no move of the user");
+        testCase.forceActiveFocus();
+        test.choice(2).forceActiveFocus(Qt.TabFocusReason);
+        wait(50);
+        compare(fault.visible, data.error !== "", "the user comes back to the same control");
+        // The next control of the pane ends the edit.
+        test.choice(1).forceActiveFocus(Qt.TabFocusReason);
+        tryVerify(() => !test.field(0) && !fault.visible);
+        verify(test.choice(1).activeFocus);
+    }
+    function test_theListScrollsOnlyWithoutTheField() {
+        const names = Array.from({
+            "length": 14
+        }, () => "");
+        const test = resetPaneOf(names, {
+            "width": 640
+        });
+        verify(test.list.interactive);
+        test.edit(0);
+        verify(!test.list.interactive);
+        typeText("mail");
+        keyClick(Qt.Key_Return);
+        verify(!test.list.interactive);
+        const close = findChild(test.pane, "map-pane-close");
+        close.forceActiveFocus(Qt.TabFocusReason);
+        tryVerify(() => test.list.interactive);
+        test.workspaces.renameFinished("desk-0", "This name is too long.");
+        wait(50);
+        verify(test.list.interactive);
+        // The user can go back to the field.
+        test.field(0).forceActiveFocus(Qt.TabFocusReason);
+        wait(50);
+        verify(test.field(0).activeFocus && !test.list.interactive);
+        keyClick(Qt.Key_Escape);
+        tryVerify(() => test.list.interactive && test.choice(0).activeFocus);
+    }
+    function test_theFieldKeepsItsSelectionWhenTheListResets_data() {
+        return [
+            {
+                "tag": "nothing typed",
+                "name": "Code",
+                "keys": [],
+                "text": "x"
+            },
+            {
+                "tag": "at the end of the old name",
+                "name": "Code",
+                "keys": [[Qt.Key_End]],
+                "text": "Codex"
+            },
+            {
+                "tag": "a part of the old name",
+                "name": "Code",
+                "keys": [[Qt.Key_End], [Qt.Key_Left, Qt.ShiftModifier], [Qt.Key_Left, Qt.ShiftModifier]],
+                "text": "Cox"
+            },
+            {
+                "tag": "more of the old name",
+                "name": "Code",
+                "keys": [[Qt.Key_End], [Qt.Key_Left, Qt.ShiftModifier]],
+                "after": [[Qt.Key_Left, Qt.ShiftModifier]],
+                "text": "Cox"
+            },
+            {
+                "tag": "another letter at the same position",
+                "name": "A",
+                "keys": [[Qt.Key_B]],
+                "text": "bx"
+            }
+        ];
+    }
+    function test_theFieldKeepsItsSelectionWhenTheListResets(data) {
+        const test = resetPaneOf(["", data.name], {});
+        test.edit(1);
+        data.keys.forEach(key => keyClick(key[0], key[1] ?? Qt.NoModifier));
+        for (const names of [["", data.name, ""], ["", data.name, "", ""]]) {
+            test.workspaces.publish(names);
+            tryVerify(() => test.list.count === names.length && test.field(1)?.activeFocus === true);
+        }
+        (data.after ?? []).forEach(key => keyClick(key[0], key[1]));
+        typeText("x");
+        compare(test.field(1).text, data.text);
+    }
+    function test_aRefusalMovesNoRowDuringADrag() {
+        const test = resetPaneOf(["Code", ""], {});
+        const view = findChild(test.pane, "map-pane-view");
+        const fault = findChild(test.pane, "map-pane-rename-fault");
+        test.pane.height = 200;
+        test.edit(1);
+        typeText("mail");
+        keyClick(Qt.Key_Return);
+        view.contentY = 0;
+        view.still = true;
+        test.workspaces.renameFinished("desk-1", "This name is too long.");
+        verify(fault.visible);
+        wait(50);
+        compare(view.contentY, 0);
+        view.still = false;
+        tryVerify(() => {
+            const y = fault.mapToItem(view, 0, 0).y;
+            return y >= 0 && y + fault.height <= view.height;
+        }, 1000, "the message comes into view after the drag");
+        view.contentY = 0;
+        view.still = true;
+        view.still = false;
+        wait(50);
+        compare(view.contentY, 0, "the next drag does not move the rows");
+    }
+    // The focus is out of the pane while the list resets or the answer comes.
+    function test_theFocusComesBackToItsPlaceInTheList_data() {
+        return [
+            {
+                "tag": "the edit",
+                "edits": true
+            },
+            {
+                "tag": "a workspace",
+                "edits": false
+            },
+            {
+                "tag": "the workspace with its new name",
+                "edits": true,
+                "accepts": true
+            },
+            {
+                "tag": "the workspace before the list has its new name",
+                "edits": true,
+                "accepts": true,
+                "keepsList": true
+            }
+        ];
+    }
+    function test_theFocusComesBackToItsPlaceInTheList(data) {
+        const test = resetPaneOf(["Code", "", ""], {});
+        test.choice(1).forceActiveFocus(Qt.TabFocusReason);
+        if (data.edits) {
+            test.edit(1);
+            typeText("mail");
+        }
+        if (data.accepts)
+            keyClick(Qt.Key_Return);
+        testCase.forceActiveFocus();
+        if (data.accepts)
+            test.workspaces.renameFinished("desk-1", "");
+        if (!data.keepsList) {
+            test.workspaces.publish(["Code", "", "", ""]);
+            tryVerify(() => test.list.count === 4);
+        }
+        wait(50);
+        verify(testCase.activeFocus, "the pane takes the focus from no other control");
+        test.list.forceActiveFocus(Qt.OtherFocusReason);
+        const back = () => data.edits && !data.accepts ? test.field(1) : test.choice(1);
+        tryVerify(() => back()?.activeFocus === true);
+        if (data.edits && !data.accepts)
+            compare(test.field(1).text, "mail");
+    }
+    function test_theAnswerTakesTheFocusFromNoOtherControl() {
+        const test = resetPaneOf(["Code", ""], {});
+        test.edit(1);
+        typeText("mail");
+        keyClick(Qt.Key_Return);
+        test.choice(1).forceActiveFocus(Qt.TabFocusReason);
+        testCase.forceActiveFocus();
+        test.workspaces.renameFinished("desk-1", "");
+        tryVerify(() => !test.field(1));
+        wait(50);
+        verify(testCase.activeFocus);
+    }
+    function test_theCurrentWorkspaceGetsTheFocusOfOneThatIsGone_data() {
+        return [
+            {
+                "tag": "without an edit",
+                "edits": false
+            },
+            {
+                "tag": "its edit waits",
+                "edits": true
+            }
+        ];
+    }
+    function test_theCurrentWorkspaceGetsTheFocusOfOneThatIsGone(data) {
+        const test = resetPaneOf(["Code", "", ""], {});
+        if (data.edits) {
+            test.edit(2);
+            typeText("mail");
+            keyClick(Qt.Key_Return);
+        }
+        test.choice(2).forceActiveFocus(Qt.TabFocusReason);
+        test.workspaces.publish(["Code", ""]);
+        tryVerify(() => test.choice(0)?.activeFocus === true);
+    }
+    function test_theRefusalStaysWhenTheWorkspaceWithTheFocusGoes() {
+        const test = resetPaneOf(["Code", "", ""], {});
+        const fault = findChild(test.pane, "map-pane-rename-fault");
+        test.edit(1);
+        typeText("mail");
+        keyClick(Qt.Key_Return);
+        test.choice(2).forceActiveFocus(Qt.TabFocusReason);
+        test.workspaces.renameFinished("desk-1", "This name is too long.");
+        wait(50);
+        test.workspaces.publish(["Code", ""]);
+        tryVerify(() => test.choice(0)?.activeFocus === true);
+        wait(50);
+        verify(fault.visible);
+        compare(test.field(1).text, "mail");
+    }
+    // The first request has no answer yet.
+    function test_theUserSeesTheRefusalOfARequestThatWaits_data() {
+        return [
+            {
+                "tag": "Escape"
+            },
+            {
+                "tag": "another edit"
+            }
+        ];
+    }
+    function test_theUserSeesTheRefusalOfARequestThatWaits(data) {
+        const test = resetPaneOf(["Code", ""], {});
+        const fault = findChild(test.pane, "map-pane-rename-fault");
+        test.edit(1);
+        typeText("mail");
+        keyClick(Qt.Key_Return);
+        if (data.tag === "Escape") {
+            keyClick(Qt.Key_Escape);
+        } else {
+            test.choice(0).forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_F2);
+        }
+        wait(50);
+        test.workspaces.renameFinished("desk-1", "This name is too long.");
+        verify(fault.visible);
+        compare(fault.text, "This name is too long.");
+        compare(test.field(1).text, "mail");
+    }
+    // The field tells that it waits, but not for an answer that comes at once.
+    function test_theFieldShowsThatTheNameIsSaved() {
+        const test = resetPaneOf(["Code", ""], {});
+        const spinner = () => findChild(test.field(1), "desktop-name-wait");
+        test.edit(1);
+        typeText("mail");
+        const padding = test.field(1).rightPadding;
+        keyClick(Qt.Key_Return);
+        verify(test.field(1).readOnly && !spinner().visible);
+        test.workspaces.renameFinished("desk-1", "This name is too long.");
+        wait(400);
+        verify(!spinner().visible);
+        compare(test.field(1).Accessible.description, "This name is too long.");
+
+        keyClick(Qt.Key_Return);
+        verify(!spinner().visible);
+        tryVerify(() => spinner().visible, 1000);
+        compare(test.field(1).text, "mail");
+        compare(test.field(1).Accessible.description, "Saving the name");
+        verify(test.field(1).rightPadding >= padding + spinner().width, "the text ends before the spinner");
+        // The new field of a list that resets shows it too.
+        test.workspaces.publish(["Code", "", ""]);
+        tryVerify(() => test.list.count === 3 && test.field(1) !== null && spinner().visible);
+        test.workspaces.renameFinished("desk-1", "This name is too long.");
+        verify(!spinner().visible);
+        compare(test.field(1).Accessible.description, "This name is too long.");
+        compare(test.field(1).rightPadding, padding);
+    }
+    function test_theWindowsEndAboveTheField() {
+        const test = resetPaneOf(["Code", ""], {});
+        const picture = i => findChild(test.choice(i), "desktop-picture");
+        const height = test.choice(1).height;
+        compare(picture(1).height, 56);
+        test.edit(1);
+        const end = picture(1).mapToItem(test.list, 0, picture(1).height).y;
+        fuzzyCompare(test.field(1).mapToItem(test.list, 0, 0).y - end, Design.Metrics.space4, 0.5);
+        compare(picture(0).height, 56);
+        compare(test.choice(1).height, height);
+        keyClick(Qt.Key_Escape);
+        tryVerify(() => picture(1).height === 56);
+    }
+    function longPane() {
+        const test = resetPaneOf(Array.from({
+            "length": 14
+        }, () => ""), {
+            "width": 640
+        });
+        test.isInside = i => {
+            const cell = test.list.itemAtIndex(i);
+            const x = cell ? cell.mapToItem(test.list, 0, 0).x : -1;
+            return cell !== null && x >= -0.5 && x + cell.width <= test.list.width + 0.5;
+        };
+        return test;
+    }
+    function test_theWorkspaceWithTheFocusStaysInView() {
+        const test = longPane();
+        test.list.positionViewAtIndex(13, ListView.Contain);
+        tryVerify(() => test.list.itemAtIndex(13) !== null);
+        test.choice(13).forceActiveFocus(Qt.TabFocusReason);
+        for (const count of [15, 15, 16]) {
+            test.workspaces.publish(Array.from({
+                "length": count
+            }, () => ""));
+            wait(50);
+            tryVerify(() => test.isInside(13) && test.choice(13).activeFocus);
+        }
+    }
+    function test_theUserScrollsPastTheWorkspaceWithTheFocus() {
+        const test = longPane();
+        test.choice(0).forceActiveFocus(Qt.TabFocusReason);
+        const at = test.list.mapToItem(test.pane, 100, 40);
+        for (let i = 0; i < 40; ++i)
+            mouseWheel(test.pane, at.x, at.y, 0, -120);
+        tryVerify(() => test.isInside(13) && test.list.itemAtIndex(0) === null);
+        for (let i = 0; i < 40; ++i) {
+            const before = test.list.contentX;
+            mouseWheel(test.pane, at.x, at.y, 0, 120);
+            wait(5);
+            verify(before - test.list.contentX <= 60.5, "one step of the wheel at " + before);
+        }
+        tryVerify(() => test.isInside(0) && test.choice(0).activeFocus);
+    }
+    function test_theFieldComesIntoViewWithTheFocus() {
+        const test = longPane();
+        test.edit(4);
+        typeText("mail");
+        keyClick(Qt.Key_Return);
+        test.choice(5).forceActiveFocus(Qt.TabFocusReason);
+        tryVerify(() => test.list.interactive);
+        test.list.contentX = test.list.itemAtIndex(4).x + 40;
+        verify(!test.isInside(4));
+        test.field(4).forceActiveFocus(Qt.BacktabFocusReason);
+        tryVerify(() => test.isInside(4) && test.field(4).activeFocus);
+    }
     function test_manyWorkspacesOfTheMapPaneScroll() {
         const map = createTemporaryObject(paneMapComponent, testCase);
         const workspaces = createTemporaryObject(paneWorkspacesComponent, testCase, {
@@ -1328,6 +2024,7 @@ TestCase {
             return cell !== null && x >= -0.5 && x + cell.width <= list.width + 0.5;
         };
         tryVerify(() => inside(0));
+        findChild(list.itemAtIndex(0), "desktop-choice").forceActiveFocus(Qt.MouseFocusReason);
         workspaces.active = 12;
         rows.setProperty(0, "isActive", false);
         rows.setProperty(12, "isActive", true);

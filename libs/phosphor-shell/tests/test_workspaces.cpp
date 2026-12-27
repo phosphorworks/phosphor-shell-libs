@@ -350,6 +350,69 @@ private Q_SLOTS:
         QVERIFY(!workspaces.createWorkspace(QStringLiteral("Three")));
         QVERIFY(!workspaces.removeWorkspace(QStringLiteral("b")));
     }
+
+    // The protocol has no rename, so it works only with the function of the app.
+    void renameNeedsTheFunctionOfTheApp()
+    {
+        FakeBackend backend;
+        backend.supported = true;
+        backend.publish({entry("a", "One", true), entry("b", "Two")});
+        Workspaces workspaces(&backend);
+        QSignalSpy capabilities(&workspaces, &Workspaces::capabilitiesChanged);
+        QSignalSpy finished(&workspaces, &Workspaces::renameFinished);
+        QVERIFY(!workspaces.canRenameWorkspace());
+        QVERIFY(!workspaces.renameWorkspace(QStringLiteral("a"), QStringLiteral("Mail")));
+
+        QStringList calls;
+        Workspaces::RenameDone done;
+        workspaces.setRenameFunction([&](const QString& id, const QString& name, const Workspaces::RenameDone& end) {
+            calls.append(id + QLatin1Char('=') + name);
+            done = end;
+        });
+        QVERIFY(workspaces.canRenameWorkspace());
+        QCOMPARE(capabilities.count(), 1);
+        QVERIFY(!workspaces.renameWorkspace(QStringLiteral("c"), QStringLiteral("Mail")));
+        QVERIFY(workspaces.renameWorkspace(QStringLiteral("b"), QStringLiteral("Mail")));
+        QCOMPARE(calls, QStringList{QStringLiteral("b=Mail")});
+        QCOMPARE(finished.count(), 0);
+        done(QStringLiteral("Too long."));
+        QCOMPARE(finished.count(), 1);
+        QCOMPARE(finished.at(0), (QVariantList{QStringLiteral("b"), QStringLiteral("Too long.")}));
+
+        // The answer can come after the function is gone.
+        QVERIFY(workspaces.renameWorkspace(QStringLiteral("a"), QString()));
+        workspaces.setRenameFunction({});
+        QVERIFY(!workspaces.canRenameWorkspace());
+        QCOMPARE(capabilities.count(), 2);
+        done({});
+        QCOMPARE(finished.count(), 2);
+        QCOMPARE(finished.at(1), (QVariantList{QStringLiteral("a"), QString()}));
+
+        // Only the last rename of a workspace tells its end.
+        QList<Workspaces::RenameDone> ends;
+        workspaces.setRenameFunction([&](const QString&, const QString&, const Workspaces::RenameDone& end) {
+            ends.append(end);
+        });
+        QVERIFY(workspaces.renameWorkspace(QStringLiteral("a"), QStringLiteral("Mail")));
+        QVERIFY(workspaces.renameWorkspace(QStringLiteral("a"), QStringLiteral("Chat")));
+        ends.at(0)({});
+        QCOMPARE(finished.count(), 2);
+        ends.at(1)(QStringLiteral("Refused."));
+        QCOMPARE(finished.count(), 3);
+        QCOMPARE(finished.at(2).at(1).toString(), QStringLiteral("Refused."));
+
+        // The list hides a number, so the user would see no name.
+        for (const QString& name : {QStringLiteral("3"), QStringLiteral("Workspace 3")}) {
+            finished.clear();
+            QVERIFY(workspaces.renameWorkspace(QStringLiteral("a"), name));
+            QCOMPARE(finished.count(), 1);
+            QVERIFY(!finished.at(0).at(1).toString().isEmpty());
+        }
+        QCOMPARE(ends.size(), 2);
+
+        backend.setSupported(false);
+        QVERIFY(!workspaces.canRenameWorkspace());
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWorkspaces)

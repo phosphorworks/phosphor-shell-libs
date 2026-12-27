@@ -16,7 +16,7 @@ Flickable {
     // The space below the last row.
     property real bottomPad: pad
     property real spacing: Design.Metrics.gap
-    // The rows stay where they are when an item gets the focus, for example while a drag goes on.
+    // The rows stay where they are, for example while a drag goes on. No item comes into view.
     property bool still: false
     default property alias content: body.data
     readonly property alias body: body
@@ -53,6 +53,16 @@ Flickable {
             item.forceLayout();
     }
 
+    // Scrolls the smallest way that shows the item.
+    function reveal(item: Item): void {
+        if (still)
+            return;
+        root.place(body);
+        const position = item.mapToItem(root, 0, 0);
+        const offset = position.y < 8 ? position.y - 8 : Math.max(0, position.y + item.height - root.height + 8);
+        root.contentY = Math.max(0, Math.min(Math.max(0, root.contentHeight - root.height), root.contentY + offset));
+    }
+
     Connections {
         target: root.Window.window
 
@@ -62,12 +72,9 @@ Flickable {
             let ancestor = item;
             while (ancestor && ancestor !== body)
                 ancestor = ancestor.parent;
-            if (!ancestor || !item || root.still)
+            if (!ancestor || !item)
                 return;
-            root.place(body);
-            const position = item.mapToItem(root, 0, 0);
-            const offset = position.y < 8 ? position.y - 8 : Math.max(0, position.y + item.height - root.height + 8);
-            root.contentY = Math.max(0, Math.min(Math.max(0, root.contentHeight - root.height), root.contentY + offset));
+            root.reveal(item);
         }
     }
 }

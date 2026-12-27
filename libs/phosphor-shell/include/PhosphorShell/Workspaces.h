@@ -6,10 +6,13 @@
 #include <PhosphorShell/phosphorshell_export.h>
 
 #include <QAbstractListModel>
+#include <QHash>
 #include <QObject>
 #include <QPointer>
 #include <QString>
 #include <QStringList>
+
+#include <functional>
 
 QT_BEGIN_NAMESPACE
 class QQmlEngine;
@@ -102,6 +105,12 @@ private:
  * renumber whenever a workspace is created or removed, so anything holding a
  * workspace across such an event must key on the id.
  *
+ * ## New names
+ *
+ * ext-workspace-v1 cannot give a workspace a new name. An app that knows
+ * another way sets it with `setRenameFunction()`. Without it,
+ * `canRenameWorkspace` is false, and a view shows no field for a name.
+ *
  * `supported` is true while the compositor advertises
  * ext_workspace_manager_v1, and follows the global as it appears and
  * disappears. The global arrives asynchronously, so a shell reading it at
@@ -132,8 +141,15 @@ class PHOSPHORSHELL_EXPORT Workspaces : public QObject
     Q_PROPERTY(QVariantList entries READ entries NOTIFY entriesChanged)
     Q_PROPERTY(bool supported READ isSupported NOTIFY supportedChanged)
     Q_PROPERTY(bool canCreateWorkspace READ canCreateWorkspace NOTIFY capabilitiesChanged FINAL)
+    Q_PROPERTY(bool canRenameWorkspace READ canRenameWorkspace NOTIFY capabilitiesChanged FINAL)
 
 public:
+    /// Tells the end of one rename. An empty text means that the workspace has the name. Another text is the reason
+    /// of the failure, for the user.
+    using RenameDone = std::function<void(const QString& error)>;
+    /// Asks the compositor to give the workspace with this id a name, and calls the last argument once, also later.
+    using RenameFunction = std::function<void(const QString& id, const QString& name, const RenameDone& done)>;
+
     /// Over the process-wide ext-workspace client on Qt's Wayland
     /// connection.
     explicit Workspaces(QObject* parent = nullptr);
@@ -153,6 +169,9 @@ public:
     [[nodiscard]] QVariantList entries() const;
     [[nodiscard]] bool isSupported() const;
     [[nodiscard]] bool canCreateWorkspace() const;
+    [[nodiscard]] bool canRenameWorkspace() const;
+    /// The way to rename a workspace, or nothing while there is none, for example without a connection.
+    void setRenameFunction(RenameFunction rename);
     /// Whether the workspace with this identifier currently advertises the
     /// remove capability.
     Q_INVOKABLE [[nodiscard]] bool canRemoveWorkspace(const QString& id) const;
@@ -172,13 +191,24 @@ public:
     /// workspace leaves the model when the compositor confirms removal.
     Q_INVOKABLE bool removeWorkspace(const QString& id);
 
+    /// Ask the compositor to give the workspace with this identifier a name.
+    /// An empty name takes the name away. Returns false when unknown or not
+    /// possible, and then no signal follows. Asynchronous: `renameFinished`
+    /// tells the end, and the new name comes with the list. A second call for
+    /// the workspace takes the place of the first one, which then tells no end.
+    /// A number, with or without "Workspace" before it, is refused: a workspace
+    /// without a name has it, so `entries` never shows it.
+    Q_INVOKABLE bool renameWorkspace(const QString& id, const QString& name);
+
 Q_SIGNALS:
     void activeChanged();
     void countChanged();
     void entriesChanged();
     void supportedChanged();
-    /// Emitted when `canCreateWorkspace` changes.
+    /// Emitted when `canCreateWorkspace` or `canRenameWorkspace` changes.
     void capabilitiesChanged();
+    /// The end of renameWorkspace(). `error` is empty, or the reason of the failure for the user.
+    void renameFinished(const QString& id, const QString& error);
 
 private:
     void sync();
@@ -194,6 +224,11 @@ private:
     int m_count = 0;
     QVariantList m_entries;
     bool m_canCreateWorkspace = false;
+    bool m_canRenameWorkspace = false;
+    RenameFunction m_rename;
+    // The number of the last rename of each workspace that waits for its end.
+    QHash<QString, quint64> m_renames;
+    quint64 m_lastRename = 0;
 };
 
 } // namespace PhosphorShell

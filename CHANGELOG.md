@@ -12,6 +12,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell: `Workspaces.renameWorkspace()` gives a workspace a name, and `renameFinished()` tells the end.
+  ext-workspace-v1 has no request for it, so the host sets the function with `Workspaces::setRenameFunction()`.
+  `canRenameWorkspace` is false without one. (phosphorworks/workspace#229)
+- phosphor-shell-bar: the user can rename a workspace in the window map, with the pen button or with F2. Both are there
+  only when `Workspaces.canRenameWorkspace` is true. (phosphorworks/workspace#229)
 - phosphor-shell-bar: `BarHost.overviewAvailable` and `MapPane.overviewAvailable` hide the button of the overview when the
   compositor has none.
 - phosphor-shell-dashboard: `Cheatsheet.overviewAvailable` leaves the action of the overview out of the shell actions.

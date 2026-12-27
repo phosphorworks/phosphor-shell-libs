@@ -11,6 +11,9 @@ import Phosphor.Widgets
 // panel. A drag moves a window to a zone or to a workspace. The other button of the chip opens the
 // page of the layouts and the actions. The owner sets the page with `menuFocused`, and sets it to false
 // after `windowsRequested`.
+//
+// The pen button gives the current workspace a new name, and F2 the workspace with the focus. Both are there only when
+// `workspaces.canRenameWorkspace` is true.
 FocusScope {
     id: root
 
@@ -85,6 +88,181 @@ FocusScope {
         }
     }
 
+    readonly property bool _canRename: workspaces?.canRenameWorkspace === true
+    // The workspace whose name the user edits. The list makes its items again when a name changes, so the text is here.
+    property string _renamedId: ""
+    property string _renamedText: ""
+    property string _nameBefore: ""
+    // The selection of the field, from its anchor to the cursor. Below 0, the field is new and selects the whole name.
+    property int _renamedAnchor: -1
+    property int _renamedCursor: -1
+    property string _renameFault: ""
+    property bool _renameWaits: false
+    // Most answers come at once, and then no spinner shows.
+    property bool _showsRenameWait: false
+    property Item _nameField: null
+    // The user is in the field, or was there when the focus left the pane. A control of the pane ends this.
+    property bool _isInField: false
+    readonly property bool _holdsField: _renamedId !== "" && _isInField
+    // The workspace that has the focus, or gets it back after the edit, with a ring after a key. A list that makes its
+    // items again gives them the focus from here.
+    property string _focusedId: ""
+    property int _backReason: Qt.OtherFocusReason
+    property bool _isGivingFocusBack: false
+    // Where the user was last in the pane, outside the field: the id of a workspace, or another control. The focus can
+    // go away and come back there, with another window or a new list. That is no move of the user.
+    property var _lastPlace: null
+
+    on_CanRenameChanged: if (!_canRename)
+        endRename()
+    on_RenameWaitsChanged: _showsRenameWait = false
+
+    Timer {
+        interval: 300
+        running: root._renameWaits
+        onTriggered: root._showsRenameWait = true
+    }
+
+    function beginRename(index: int, byKey: bool): void {
+        const entry = workspaces?.entries[index];
+        // The user still has to see the answer of the request before.
+        if (!_canRename || !entry || _renameWaits)
+            return;
+        endRename(false);
+        const reason = byKey ? Qt.TabFocusReason : Qt.OtherFocusReason;
+        _renamedAnchor = -1;
+        _renamedCursor = -1;
+        _renamedText = entry.name;
+        _nameBefore = entry.name;
+        // The field takes the keys only from the list. So a new list takes them from no other control.
+        desktops.forceActiveFocus(Qt.OtherFocusReason);
+        // The list gave the focus to the workspace that had it last. That is no choice of the user.
+        _focusedId = "";
+        _backReason = reason;
+        _isInField = true;
+        _lastPlace = null;
+        _renamedId = entry.id;
+        desktops.show(index);
+    }
+    function finishRename(): void {
+        if (_renameWaits)
+            return;
+        const entry = Array.from(workspaces.entries).find(entry => entry.id === _renamedId);
+        const name = _renamedText.trim();
+        if (!entry || _renamedText === _nameBefore || entry.name === name) {
+            endRename();
+            return;
+        }
+        _renameFault = "";
+        // The answer can come during the call.
+        _renameWaits = true;
+        if (!workspaces.renameWorkspace(_renamedId, name)) {
+            _renameWaits = false;
+            _renameFault = qsTr("This workspace cannot get a new name.");
+        }
+    }
+    function endRename(givesFocusBack = true): void {
+        if (givesFocusBack && _holdsField)
+            _focusedId = _renamedId;
+        _isInField = false;
+        _renamedId = "";
+        _renameFault = "";
+        _renameWaits = false;
+    }
+    // Another control of the pane has the focus. A menu of the field or another window does not end the edit.
+    function _followFocus(): void {
+        const focused = root.Window.activeFocusItem;
+        if (!focused)
+            return;
+        // The list or the bare item of a workspace has the focus while the list makes its items again, or when the
+        // user comes back after that.
+        if (focused === desktops || focused.parent === desktops.contentItem) {
+            Qt.callLater(_takeFocusBack);
+            return;
+        }
+        if (focused === _nameField) {
+            _isInField = true;
+            _lastPlace = null;
+            // The list does not scroll now.
+            Qt.callLater(desktops.showCurrent);
+            return;
+        }
+        let place = focused;
+        for (let item = focused; item; item = item.parent) {
+            if (item.parent === desktops.contentItem)
+                place = item.workspaceId;
+            if (item !== root)
+                continue;
+            if (place === _lastPlace)
+                return;
+            _lastPlace = place;
+            _isInField = false;
+            // The current workspace gets the focus of one that is gone. That is no move of the user.
+            if (_isGivingFocusBack)
+                return;
+            // The answer still has to show.
+            if (_renamedId !== "" && !_renameWaits)
+                Qt.callLater(_endRenameWithoutFocus);
+            return;
+        }
+    }
+    function _endRenameWithoutFocus(): void {
+        if (_renamedId !== "" && !_renameWaits && !_isInField)
+            endRename(false);
+    }
+    function _takeFocusBack(): void {
+        if (!desktops.activeFocus)
+            return;
+        if (_holdsField) {
+            _nameField?.forceActiveFocus(Qt.OtherFocusReason);
+            return;
+        }
+        if (_focusedId === "")
+            return;
+        // The current workspace gets the focus of one that is gone.
+        const index = Array.from(workspaces?.entries ?? []).findIndex(entry => entry.id === _focusedId);
+        _giveFocusBack(desktops.itemAtIndex(index >= 0 ? index : facts.current)?.choice);
+    }
+    function _giveFocusBack(choice: Item): void {
+        _isGivingFocusBack = true;
+        choice?.forceActiveFocus(_backReason);
+        _isGivingFocusBack = false;
+    }
+    function _followEntries(): void {
+        if (_renamedId !== "" && !Array.from(workspaces?.entries ?? []).some(entry => entry.id === _renamedId))
+            endRename();
+        desktops.forceLayout();
+        _takeFocusBack();
+    }
+
+    Connections {
+        target: root.Window.window
+
+        function onActiveFocusItemChanged(): void {
+            // The window gives up its focus also while this pane goes away.
+            root?._followFocus();
+        }
+    }
+
+    Connections {
+        target: root.workspaces
+        ignoreUnknownSignals: true
+
+        function onEntriesChanged(): void {
+            Qt.callLater(root._followEntries);
+        }
+
+        function onRenameFinished(id: string, error: string): void {
+            if (id !== root._renamedId || !root._renameWaits)
+                return;
+            root._renameWaits = false;
+            if (error === "")
+                root.endRename();
+            else
+                root._renameFault = error;
+        }
+    }
+
     readonly property Item _choice: wideChoice.item ?? narrowChoice.item
     // Not before a refusal from an earlier choice is cleared.
     property bool _tellsRefusal: false
@@ -137,6 +315,18 @@ FocusScope {
                 active: root._wide
                 visible: active
                 sourceComponent: Placement {}
+            }
+
+            Design.IconButton {
+                objectName: "map-pane-rename"
+                anchors.verticalCenter: parent.verticalCenter
+                visible: root._canRename && root.facts.current >= 0
+                onVisibleChanged: if (!(root._canRename && root.facts.current >= 0) && activeFocus)
+                    root._focusPage()
+                iconName: "edit"
+                text: qsTr("Rename the workspace")
+                Accessible.description: qsTr("Opens a field for the name of the current workspace")
+                onClicked: root.beginRename(root.facts.current, visualFocus)
             }
 
             Design.IconButton {
@@ -289,6 +479,8 @@ FocusScope {
 
                 // The room of a focus ring around each workspace, inside the clip.
                 readonly property real room: Design.Metrics.focusOffset
+                // The part of a picture that the field and its distance to the windows take.
+                readonly property real fieldOverlap: Design.Metrics.controlHeight + 2 * Design.Metrics.space4 - (Design.Metrics.space6 + Design.Metrics.lineCaption + Design.Metrics.space4)
                 readonly property real shared: (width - 2 * room - (count - 1) * spacing) / Math.max(1, count)
 
                 objectName: "map-pane-desktops"
@@ -301,14 +493,32 @@ FocusScope {
                 orientation: ListView.Horizontal
                 spacing: Design.Metrics.gap
                 clip: true
-                interactive: contentWidth > width - 2 * room + 1
+                // The field stays in view.
+                interactive: contentWidth > width - 2 * room + 1 && !root._holdsField
                 boundsBehavior: Flickable.StopAtBounds
+                // A current item of the list takes the focus from the field each time that the items are new. A new model
+                // makes the first item the current one, so the field or the workspace takes the focus back.
+                currentIndex: -1
+                // A model that resets keeps the focus in the list, and its new items take it.
+                onModelChanged: {
+                    currentIndex = -1;
+                    root._takeFocusBack();
+                }
+                keyNavigationEnabled: false
                 model: root.workspaces ? root.workspaces.model : null
                 onCountChanged: Qt.callLater(showCurrent)
                 Component.onCompleted: Qt.callLater(showCurrent)
 
                 function showCurrent() {
-                    if (root.facts.current >= 0)
+                    const id = root._holdsField ? root._renamedId : activeFocus ? root._focusedId : "";
+                    const index = Array.from(root.workspaces?.entries ?? []).findIndex(entry => entry.id === id);
+                    const shown = index >= 0 ? index : root.facts.current;
+                    if (shown >= 0)
+                        show(shown);
+                }
+                // Another current workspace comes into view also when the focus is on an old one.
+                function showNewCurrent() {
+                    if (!root._holdsField && root.facts.current >= 0)
                         show(root.facts.current);
                 }
                 // positionViewAtIndex stops at the edge of the workspace, which cuts its focus ring.
@@ -323,7 +533,7 @@ FocusScope {
                     target: root.facts
 
                     function onCurrentChanged() {
-                        Qt.callLater(desktops.showCurrent);
+                        Qt.callLater(desktops.showNewCurrent);
                     }
                 }
 
@@ -344,6 +554,7 @@ FocusScope {
                     required property string name
                     required property string workspaceId
                     required property bool isActive
+                    readonly property alias choice: space
                     readonly property bool isTarget: navigator.draggedId !== "" && navigator.dropDesktop === index && !isActive
 
                     width: Math.max(96, desktops.shared)
@@ -367,9 +578,24 @@ FocusScope {
                         height: parent.height - 2 * desktops.room
                         padding: Design.Metrics.space6
                         hoverEnabled: true
-                        onClicked: root.workspaces.switchTo(cell.workspaceId)
-                        onActiveFocusChanged: if (activeFocus)
-                            desktops.show(cell.index)
+                        onClicked: {
+                            if (!root._renameWaits)
+                                root.endRename(false);
+                            root.workspaces.switchTo(cell.workspaceId);
+                        }
+                        Keys.onPressed: event => {
+                            if (event.key === Qt.Key_F2 && root._canRename) {
+                                event.accepted = true;
+                                root.beginRename(cell.index, true);
+                            }
+                        }
+                        onActiveFocusChanged: if (activeFocus) {
+                            // The user can scroll to a workspace that gets its focus back.
+                            if (!root._isGivingFocusBack)
+                                desktops.show(cell.index);
+                            root._focusedId = cell.workspaceId;
+                            root._backReason = visualFocus ? Qt.TabFocusReason : Qt.OtherFocusReason;
+                        }
 
                         Accessible.name: [root.facts.rows[cell.index]?.name || qsTr("Workspace %1").arg(cell.index + 1), qsTr("%n window(s)", "", windowCount)].join(", ")
                         Accessible.description: cell.isActive ? qsTr("Current workspace") : urgent ? qsTr("Needs attention, goes to this workspace") : qsTr("Goes to this workspace")
@@ -378,23 +604,29 @@ FocusScope {
                         contentItem: Column {
                             spacing: Design.Metrics.space4
 
-                            Design.LayoutPreview {
-                                objectName: "desktop-picture"
+                            Item {
                                 width: parent.width
                                 height: 56
-                                Accessible.ignored: true
-                                windows: navigator.pictureOf(space.map, space.floating, space.minimized, cell.isActive ? navigator.selectedId : "")
-                                art: AppIcon {
-                                    source: parent.window?.source ?? ""
-                                }
 
-                                WindowDragCard {
-                                    objectName: "desktop-drag-card"
-                                    anchors.centerIn: parent
-                                    visible: cell.isTarget
-                                    room: parent.width - Design.Metrics.space16
-                                    text: navigator.draggedWindow ? navigator.titleOf(navigator.draggedWindow) : ""
-                                    iconSource: navigator.draggedWindow ? navigator.iconOf(navigator.draggedWindow) : ""
+                                Design.LayoutPreview {
+                                    objectName: "desktop-picture"
+                                    width: parent.width
+                                    // The windows end above the field, and the workspace keeps its height.
+                                    height: parent.height - (editor.active ? desktops.fieldOverlap : 0)
+                                    Accessible.ignored: true
+                                    windows: navigator.pictureOf(space.map, space.floating, space.minimized, cell.isActive ? navigator.selectedId : "")
+                                    art: AppIcon {
+                                        source: parent.window?.source ?? ""
+                                    }
+
+                                    WindowDragCard {
+                                        objectName: "desktop-drag-card"
+                                        anchors.centerIn: parent
+                                        visible: cell.isTarget
+                                        room: parent.width - Design.Metrics.space16
+                                        text: navigator.draggedWindow ? navigator.titleOf(navigator.draggedWindow) : ""
+                                        iconSource: navigator.draggedWindow ? navigator.iconOf(navigator.draggedWindow) : ""
+                                    }
                                 }
                             }
 
@@ -445,6 +677,112 @@ FocusScope {
                             visible: space.urgent
                         }
                     }
+
+                    // The field for the name, on the lower edge of the picture.
+                    Loader {
+                        id: editor
+
+                        z: 1
+                        active: root._renamedId === cell.workspaceId && root._renamedId !== ""
+                        anchors.left: space.left
+                        anchors.right: space.right
+                        anchors.bottom: space.bottom
+                        anchors.margins: Design.Metrics.space4
+                        onActiveChanged: if (!active && root._focusedId === cell.workspaceId && desktops.activeFocus)
+                            root._giveFocusBack(space)
+                        // The focus comes back after the end of the edit.
+                        onActiveFocusChanged: if (activeFocus && !item)
+                            Qt.callLater(root._takeFocusBack)
+                        sourceComponent: Design.InputField {
+                            property bool isReady: false
+
+                            objectName: "desktop-name-field"
+                            implicitHeight: Design.Metrics.controlHeight
+                            leftPadding: Design.Metrics.space8
+                            rightPadding: Design.Metrics.space8 + (root._showsRenameWait ? spinner.width + Design.Metrics.space4 : 0)
+                            font.pixelSize: Design.Metrics.textLabel
+                            placeholderText: qsTr("Name")
+                            readOnly: root._renameWaits
+                            Accessible.name: qsTr("Workspace name")
+                            Accessible.description: root._showsRenameWait ? qsTr("Saving the name") : root._renameFault
+                            // The selection stays when the list takes the focus from the field that goes away.
+                            persistentSelection: true
+                            onTextEdited: {
+                                root._renamedText = text;
+                                root._renameFault = "";
+                                // An edit that ends at the old position does not tell of it.
+                                keepSelection();
+                            }
+                            onCursorPositionChanged: keepSelection()
+                            onSelectedTextChanged: keepSelection()
+                            onAccepted: root.finishRename()
+                            Keys.onEscapePressed: if (!root._renameWaits)
+                                root.endRename()
+                            Component.onCompleted: {
+                                root._nameField = this;
+                                text = root._renamedText;
+                                if (desktops.activeFocus && root._isInField)
+                                    forceActiveFocus(Qt.OtherFocusReason);
+                                // A list that changes makes the field again. The user goes on at the same position.
+                                if (root._renamedCursor < 0)
+                                    selectAll();
+                                else
+                                    select(root._renamedAnchor, root._renamedCursor);
+                                isReady = true;
+                                keepSelection();
+                            }
+
+                            Design.Spinner {
+                                id: spinner
+
+                                objectName: "desktop-name-wait"
+                                anchors.right: parent.right
+                                anchors.rightMargin: Design.Metrics.space8
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: root._showsRenameWait
+                            }
+
+                            function keepSelection(): void {
+                                if (!isReady)
+                                    return;
+                                root._renamedCursor = cursorPosition;
+                                root._renamedAnchor = selectedText === "" ? cursorPosition : cursorPosition === selectionStart ? selectionEnd : selectionStart;
+                            }
+                        }
+                    }
+                    // A new name makes the items of the list again, and the focus goes with the old one.
+                    Component.onCompleted: if (root._focusedId === workspaceId && desktops.activeFocus && !root._holdsField)
+                        root._giveFocusBack(space)
+                }
+            }
+        }
+
+        PanelMessage {
+            id: fault
+            property bool isNew: false
+
+            objectName: "map-pane-rename-fault"
+            kind: "error"
+            text: root._renameFault
+            // The focus stays in the field, so the message comes into view here.
+            onVisibleChanged: {
+                isNew = visible;
+                come();
+            }
+
+            // During a drag, the rows of the pane do not move. The user sees each message once.
+            function come(): void {
+                if (!isNew || view.still)
+                    return;
+                isNew = false;
+                Qt.callLater(view.reveal, this);
+            }
+
+            Connections {
+                target: view
+
+                function onStillChanged(): void {
+                    fault.come();
                 }
             }
         }
