@@ -4,6 +4,7 @@
 // SessionHold: its text for each kind of holder, and the keys. "Anyway" can lose the work of the user, so it runs only
 // from its own button.
 
+#include <QFont>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -238,6 +239,43 @@ private Q_SLOTS:
             QVERIFY(left >= 0);
             QVERIFY(left + button->width() <= card->width());
         }
+    }
+
+    // With the largest text, each button stays inside the card and does not cover the other one.
+    void theTextSizeOfTheUser()
+    {
+        const auto surface =
+            make(QStringLiteral("SessionHoldSurface"), QStringLiteral("poweroff"), {holder(QStringLiteral("Notes"))});
+        QVERIFY(surface);
+        // Without a window, Qt does not lay out the card again.
+        QQuickWindow window;
+        window.resize(900, 900);
+        surface->setParentItem(window.contentItem());
+        surface->setSize(QSizeF(900, 900));
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const QQuickItem* const card = itemNamed(surface.get(), QStringLiteral("sessionHold"));
+        QVERIFY(card);
+        const QQuickItem* const title = itemNamed(surface.get(), QStringLiteral("title"));
+        QVERIFY(title);
+        const auto titleSize = [title] {
+            return title->property("font").value<QFont>().pixelSize();
+        };
+        const int normal = titleSize();
+        surface->setProperty("textScale", 3);
+        QCOMPARE(titleSize(), 3 * normal);
+        const QQuickItem* const accept = itemNamed(surface.get(), QStringLiteral("accept"));
+        const QQuickItem* const reject = itemNamed(surface.get(), QStringLiteral("reject"));
+        QVERIFY(accept && reject);
+        const auto placeOf = [card](const QQuickItem* button) {
+            return button->mapRectToItem(card, button->boundingRect());
+        };
+        const auto fits = [&] {
+            const QRectF inside(0, 0, card->width(), card->height());
+            return inside.contains(placeOf(accept)) && inside.contains(placeOf(reject))
+                && !placeOf(accept).intersects(placeOf(reject));
+        };
+        QTRY_VERIFY(fits());
     }
 
 private:

@@ -140,6 +140,7 @@ TestCase {
         AppearanceStore.setValue("lockMedia", false);
         AppearanceStore.setValue("lockNotifications", true);
         AppearanceStore.setValue("motion", false);
+        AppearanceStore.setValue("textScale", 100);
     }
     function test_powerRequiresExplicitConfirmationAndRechecksCapability() {
         const session = createTemporaryObject(sessionComponent, testCase);
@@ -249,6 +250,16 @@ TestCase {
         compare(ending.cancels, 1);
         compare(ending.goesOn, 0);
         verify(!power.open);
+    }
+    function test_theMessageHasTheTextSizeOfTheUser() {
+        const session = createTemporaryObject(sessionComponent, testCase);
+        const ending = createTemporaryObject(endingComponent, testCase);
+        const power = confirmed(session, ending, "reboot");
+        ending.hold();
+        const title = findChild(findChild(power, "lockPowerMessage"), "title");
+        const normal = title.font.pixelSize;
+        verify(AppearanceStore.setValue("textScale", 115));
+        compare(title.font.pixelSize, Math.round(normal * 1.15));
     }
     function test_onlyTheButtonGoesOn() {
         const session = createTemporaryObject(sessionComponent, testCase);
