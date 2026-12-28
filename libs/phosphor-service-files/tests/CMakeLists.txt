@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: 2026 Phosphor Works Team
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
+find_package(Qt6 6.11 REQUIRED COMPONENTS Gui Test)
+
+# The test isolation of phosphor-libs: a private D-Bus, and an XDG tree and a
+# HOME for each test. Its root CMakeLists.txt sets PHOSPHOR_LIBS_CMAKE_DIR. The
+# guard is for a configure of this library on its own, where nothing sets it.
+if(PHOSPHOR_LIBS_CMAKE_DIR AND EXISTS "${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorTestIsolation.cmake")
+    include(${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorTestIsolation.cmake)
+else()
+    # Stand-ins, so that the calls below need no guard. FileTestGuard still
+    # keeps the tests away from the files of the user.
+    function(phosphor_apply_test_isolation _target)
+    endfunction()
+    function(phosphor_append_test_environment _test_name)
+        set_property(TEST ${_test_name} APPEND PROPERTY ENVIRONMENT ${ARGN})
+    endfunction()
+endif()
+
+# Each test that touches files starts with FileTestGuard, which keeps it away
+# from the files of the user.
+function(_phosphorservicefiles_test target)
+    add_executable(${target} ${ARGN})
+    target_link_libraries(${target}
+        PRIVATE
+            Qt6::Test
+            PhosphorServiceFiles::PhosphorServiceFiles
+    )
+    add_test(NAME ${target} COMMAND ${target})
+    phosphor_apply_test_isolation(${target})
+    # It appends. A plain set_tests_properties(... ENVIRONMENT ...) drops the
+    # sandbox that the isolation set.
+    phosphor_append_test_environment(${target} "QT_QPA_PLATFORM=offscreen")
+    set_tests_properties(${target} PROPERTIES
+            LABELS "phosphorservicefiles"
+    )
+endfunction()
+
+_phosphorservicefiles_test(test_phosphorservicefiles_guard test_filetestguard.cpp filetestguard.cpp)
+_phosphorservicefiles_test(test_phosphorservicefiles_filename test_filename.cpp)
+_phosphorservicefiles_test(test_phosphorservicefiles_model test_desktopfoldermodel.cpp filetestguard.cpp)
+# QAbstractItemModelTester needs the types of Qt Gui.
+target_link_libraries(test_phosphorservicefiles_model PRIVATE Qt6::Gui ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_exit test_exit.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_exit PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_qmlfacade test_qmlfacade.cpp filetestguard.cpp)

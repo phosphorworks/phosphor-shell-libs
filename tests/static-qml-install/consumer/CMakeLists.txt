@@ -64,10 +64,10 @@ list(REMOVE_DUPLICATES _import_paths)
 # registers them at run time (registerQmlTypes() of each library), and so does
 # main.cpp. PhosphorServiceIdle is a library of phosphor-libs.
 set(_services
-    PhosphorServiceBluetooth PhosphorServiceBrightness PhosphorServiceClipboard PhosphorServiceIconTheme
-    PhosphorServiceIdle PhosphorServiceLock PhosphorServiceMpris PhosphorServiceNetwork PhosphorServiceNightLight
-    PhosphorServiceNotifications PhosphorServicePipeWire PhosphorServicePolkit PhosphorServiceSession
-    PhosphorServiceSni PhosphorServiceUPower PhosphorShellFilePicker)
+    PhosphorServiceBluetooth PhosphorServiceBrightness PhosphorServiceClipboard PhosphorServiceFiles
+    PhosphorServiceIconTheme PhosphorServiceIdle PhosphorServiceLock PhosphorServiceMpris PhosphorServiceNetwork
+    PhosphorServiceNightLight PhosphorServiceNotifications PhosphorServicePipeWire PhosphorServicePolkit
+    PhosphorServiceSession PhosphorServiceSni PhosphorServiceUPower PhosphorShellFilePicker)
 set(_service_targets PhosphorShell::PhosphorShell)
 foreach(_service IN LISTS _services)
     find_package(${_service} CONFIG REQUIRED)
