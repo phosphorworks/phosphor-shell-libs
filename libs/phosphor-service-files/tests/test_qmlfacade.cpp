@@ -127,6 +127,37 @@ QtObject {
     function hasUnknownAction() { return last.error === AppLinks.UnknownAction; }
 }
 )";
+
+constexpr auto kOpenerQml = R"(
+import QtQml
+import Phosphor.Service.Files 1.0
+
+QtObject {
+    id: root
+    property FileOpener opener: FileOpener {
+        approvalStore: ""
+        onFinished: result => {
+            root.last = result;
+            root.ended++;
+        }
+    }
+    property var last: null
+    property int ended: 0
+    function list(name) { opener.listApps([name]); }
+    function setDefault() { opener.setDefaultApp(last.mimeType, last.otherApps[0].id); }
+    function open(name) { opener.open([name]); }
+    function describe() {
+        const app = last.otherApps[0];
+        return [last.error === FileOpener.NoError, last.operation === FileOpener.ListApps, last.mimeType,
+            last.apps.length, app.id, app.name, app.isDefault].join("|");
+    }
+    function isSet() { return last.operation === FileOpener.SetDefaultApp && last.error === FileOpener.NoError; }
+    function isNotStarted() {
+        return last.startCount === 0 && last.failures[0].error === FileOpener.StartFailed
+            && last.failures[0].reason.length > 0;
+    }
+}
+)";
 } // namespace
 
 class QmlFacadeTest : public QObject
@@ -280,6 +311,56 @@ private Q_SLOTS:
         call("start", name);
         QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toInt(), 3, 30000);
         QVERIFY(call("hasUnknownAction").toBool());
+    }
+
+    /// SystemCalls refuses the start of the program.
+    void openerFromQml()
+    {
+        registerQmlTypes();
+        const QString desktop = QDir::homePath() + QLatin1String("/Desktop/");
+        const QString apps = QDir::homePath() + QLatin1String("/.local/share/applications/");
+        QVERIFY(QDir().mkpath(apps));
+        QFile file(apps + QLatin1String("viewer.desktop"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("[Desktop Entry]\nType=Application\nName=A viewer\nExec=\""
+                   + QFile::encodeName(QCoreApplication::applicationFilePath()) + "\" -help %f\n");
+        file.close();
+        QFile picture(desktop + QLatin1String("picture.x-no-such-type"));
+        QVERIFY(picture.open(QIODevice::WriteOnly));
+        picture.write(QByteArray(16, '\0'));
+        picture.close();
+        // No other app of this computer is in the list.
+        const auto restore =
+            qScopeGuard([data = qgetenv("XDG_DATA_DIRS"), hasData = qEnvironmentVariableIsSet("XDG_DATA_DIRS")] {
+                hasData ? qputenv("XDG_DATA_DIRS", data) : qunsetenv("XDG_DATA_DIRS");
+            });
+        qputenv("XDG_DATA_DIRS", QFile::encodeName(QDir::homePath() + QLatin1String("/system")));
+
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(kOpenerQml, QUrl(QStringLiteral("qrc:/test_opener.qml")));
+        const std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        root->property("opener").value<FileOpener*>()->setFolder(QDir::homePath() + QLatin1String("/Desktop"));
+        const auto call = [&root](const char* function, const QVariant& argument = {}) {
+            QVariant result;
+            const bool ok = argument.isValid()
+                ? QMetaObject::invokeMethod(root.get(), function, Q_RETURN_ARG(QVariant, result),
+                                            Q_ARG(QVariant, argument))
+                : QMetaObject::invokeMethod(root.get(), function, Q_RETURN_ARG(QVariant, result));
+            return ok ? result : QVariant(QStringLiteral("no call"));
+        };
+        const QString name = QStringLiteral("picture.x-no-such-type");
+        call("list", name);
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toInt(), 1, 30000);
+        QCOMPARE(call("describe").toString(),
+                 QStringLiteral("true|true|application/octet-stream|0|viewer.desktop|A viewer|false"));
+        call("setDefault");
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toInt(), 2, 30000);
+        QVERIFY(call("isSet").toBool());
+        call("open", name);
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toInt(), 3, 30000);
+        QVERIFY(call("isNotStarted").toBool());
     }
 };
 

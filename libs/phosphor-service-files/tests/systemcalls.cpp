@@ -5,15 +5,18 @@
 
 #include <QHash>
 
+#include <atomic>
 #include <cerrno>
 #include <cstdarg>
 #include <cstdlib>
 #include <cstring>
 #include <optional>
+#include <new>
 #include <utility>
 
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -26,6 +29,8 @@ QHash<QByteArray, SystemCalls::Rights> s_rights;
 int s_writeError = 0;
 int s_syncError = 0;
 std::function<void()> s_beforeStart;
+int s_openError = 0;
+QByteArray s_closedName;
 QByteArray s_openName;
 std::function<void()> s_afterOpen;
 char s_programFolder[4096] = "/no-program-folder";
@@ -63,6 +68,21 @@ void runOnce(std::function<void()>& act)
     }
 }
 
+/// The children count too, so it is in a memory that they share.
+std::atomic<int>& starts()
+{
+    static_assert(std::atomic<int>::is_always_lock_free);
+    static auto* const count = [] {
+        void* const memory =
+            ::mmap(nullptr, sizeof(std::atomic<int>), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+        if (memory == MAP_FAILED) {
+            std::abort();
+        }
+        return new (memory) std::atomic<int>(0);
+    }();
+    return *count;
+}
+
 /// Runs in the child between the fork and the start, so it only reads.
 bool isTestProgram(const char* path)
 {
@@ -80,8 +100,15 @@ void SystemCalls::reset()
     s_rights.clear();
     s_writeError = 0;
     s_syncError = 0;
+    s_openError = 0;
     s_beforeStart = {};
     s_afterOpen = {};
+    starts() = 0; // it also makes the memory, before a child needs it
+}
+
+int SystemCalls::startCount()
+{
+    return starts();
 }
 
 void SystemCalls::playRoot()
@@ -116,6 +143,12 @@ void SystemCalls::setWriteError(int error)
 void SystemCalls::setSyncError(int error)
 {
     s_syncError = error;
+}
+
+void SystemCalls::setOpenError(const QByteArray& name, int error)
+{
+    s_closedName = name;
+    s_openError = error;
 }
 
 void SystemCalls::setBeforeStart(std::function<void()> act)
@@ -198,6 +231,10 @@ FAKE int openat(int folder, const char* name, int flags, ...)
         mode = va_arg(arguments, mode_t);
         va_end(arguments);
     }
+    if (s_openError != 0 && !isMainThread() && s_closedName == name) {
+        errno = s_openError;
+        return -1;
+    }
     const int file = call(folder, name, flags, mode);
     if (s_afterOpen && !isMainThread() && s_openName == name) {
         const int error = errno;
@@ -236,7 +273,10 @@ FAKE int execve(const char* path, char* const arguments[], char* const environme
         errno = EPERM;
         return -1;
     }
-    return call(path, arguments, environment);
+    ++starts();
+    const int result = call(path, arguments, environment);
+    --starts(); // it comes back only when the start fails
+    return result;
 }
 
 FAKE int execv(const char* path, char* const arguments[]) noexcept
@@ -246,5 +286,8 @@ FAKE int execv(const char* path, char* const arguments[]) noexcept
         errno = EPERM;
         return -1;
     }
-    return call(path, arguments);
+    ++starts();
+    const int result = call(path, arguments);
+    --starts(); // it comes back only when the start fails
+    return result;
 }

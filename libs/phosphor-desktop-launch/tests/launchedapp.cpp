@@ -3,7 +3,8 @@
 
 // The only app that the tests of the libraries start. It writes what it
 // got into the file $APP_LINK_OUTPUT, as pairs of a key and a value that end
-// with NUL, and does nothing else.
+// with NUL, and does nothing else. With a "/" at the end, it is a folder, and
+// each process writes a file of its own.
 
 #include <climits>
 #include <cstdio>
@@ -15,9 +16,13 @@
 
 int main(int argc, char** argv)
 {
-    const char* const path = std::getenv("APP_LINK_OUTPUT");
-    if (!path) {
+    const char* const output = std::getenv("APP_LINK_OUTPUT");
+    if (!output) {
         return 1;
+    }
+    std::string path = output;
+    if (path.ends_with('/')) {
+        path += std::to_string(::getpid());
     }
     std::string text;
     const auto add = [&text](const char* key, const std::string& value) {
@@ -49,11 +54,11 @@ int main(int argc, char** argv)
         ::closedir(listing);
     }
 
-    const std::string temporary = std::string(path) + ".new";
+    const std::string temporary = path + ".new";
     std::FILE* const file = std::fopen(temporary.c_str(), "we");
     if (!file) {
         return 1;
     }
     const bool ok = std::fwrite(text.data(), 1, text.size(), file) == text.size();
-    return std::fclose(file) == 0 && ok && std::rename(temporary.c_str(), path) == 0 ? 0 : 1;
+    return std::fclose(file) == 0 && ok && std::rename(temporary.c_str(), path.c_str()) == 0 ? 0 : 1;
 }

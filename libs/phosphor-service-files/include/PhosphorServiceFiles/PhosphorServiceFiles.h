@@ -16,6 +16,8 @@
  *   - `TrashState`: how many entries the trash has.
  *   - `AppLinks`: the start of the app links that the user allowed, and new
  *     links to apps and to locations.
+ *   - `FileOpener`: opens the files with the installed apps, lists these apps,
+ *     and changes the default app of a type.
  *   - `FileEntry`: the plain data of one row.
  *   - `displayText()` and `checkFileName()`: file names as text for the user,
  *     and the check of a new name.
@@ -26,5 +28,6 @@
 #include <PhosphorServiceFiles/FileActions.h>
 #include <PhosphorServiceFiles/FileEntry.h>
 #include <PhosphorServiceFiles/FileName.h>
+#include <PhosphorServiceFiles/FileOpener.h>
 #include <PhosphorServiceFiles/QmlRegistration.h>
 #include <PhosphorServiceFiles/TrashState.h>

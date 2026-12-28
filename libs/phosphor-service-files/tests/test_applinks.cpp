@@ -135,6 +135,8 @@ class AppLinksTest : public QObject
 
     std::unique_ptr<AppLinks> m_links;
     QList<AppLinkResult> m_results;
+    /// The programs of takeStarted().
+    int m_taken = 0;
 
     static AppLinkResult wait(const QList<AppLinkResult>& results, quint64 id)
     {
@@ -166,7 +168,7 @@ class AppLinksTest : public QObject
     }
 
     /// Reads what the program wrote, and removes the file.
-    static Started takeStarted()
+    Started takeStarted()
     {
         Started started;
         if (!QTest::qWaitFor(
@@ -177,6 +179,7 @@ class AppLinksTest : public QObject
             started.folder = QStringLiteral("(not started)");
             return started;
         }
+        ++m_taken;
         QFile file(outputPath());
         if (!file.open(QIODevice::ReadOnly)) {
             return started;
@@ -202,12 +205,11 @@ class AppLinksTest : public QObject
         return started;
     }
 
-    /// The start is over when finished() comes. The program writes a moment
-    /// later.
-    static bool nothingStarted()
+    /// No program started but those that the test took. The start is over when
+    /// finished() comes, so nothing waits here.
+    bool nothingStarted() const
     {
-        QTest::qWait(200);
-        return !QFile::exists(outputPath());
+        return SystemCalls::startCount() == m_taken && !QFile::exists(outputPath());
     }
 
     static qsizetype threadCount()
@@ -257,6 +259,7 @@ private Q_SLOTS:
         installProgram(QStringLiteral("app"));
 
         m_results.clear();
+        m_taken = 0;
         m_links = std::make_unique<AppLinks>();
         connect(m_links.get(), &AppLinks::finished, this, [this](const AppLinkResult& result) {
             m_results.append(result);

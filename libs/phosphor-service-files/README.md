@@ -4,7 +4,8 @@
 # phosphor-service-files
 
 This library gives a desktop shell the files of the user's desktop folder (`XDG_DESKTOP_DIR`) as a list model. It
-does the file actions of the user in it, and starts the app links that the user allowed.
+does the file actions of the user in it, starts the app links that the user allowed, and opens the files with the
+installed apps.
 
 ## Responsibility
 
@@ -20,9 +21,10 @@ starts a program only when the shell calls it. It has no UI and no text for the 
 - Keep the approvals of the user for app links. Start an app link only with an approval, or when it is a link to an app
   of the system.
 - Make a link to an app or to a location.
+- Open the entries with the installed apps, list these apps, and change the default app of a type.
 
-Thumbnails, the start of an app with a document ("Open with") and the places of the icons are not part of this library.
-The list of the installed apps comes from `phosphor-shell-launcher`.
+Thumbnails and the places of the icons are not part of this library. The list of all installed apps comes from
+`phosphor-shell-launcher`.
 
 ## Key types
 
@@ -33,6 +35,8 @@ The list of the installed apps comes from `phosphor-shell-launcher`.
 | `AppLinks` | The approval and the start of the app links (`.desktop` files) of one folder, and new links, with `finished()` for each call. |
 | `AppLinkResult` | The end of one call, as a plain struct: the `id`, the exact `fileName`, `isAllowed`, the `error` and an English `reason`. |
 | `AppLinkInfo`, `AppLinkAction` | What the user must know before an approval, and the menu of the app. |
+| `FileOpener` | Opens entries of one folder with their default app or a chosen one, lists the apps, and sets the default app of a type, with `finished()` for each call. |
+| `FileOpenResult`, `FileOpenApp`, `FileOpenFailure` | The end of one call, one app of the lists, and one entry that was not opened. |
 | `FileActionResult` | The end of one action, as a plain struct: the `id` of the call, the exact `fileName`, the `error` and an English `reason`. An action on several entries gives `fileNames` and `failures`. |
 | `FileActionFailure` | One entry that such an action left alone: the exact `fileName`, the `error` and the `reason`. |
 | `TrashState` | The `count` of the entries in the trash, and `isEmpty`, for the icon of the trash. |
@@ -117,6 +121,30 @@ AppLinks {
 }
 
 // The click on "Allow and start": links.allow(fileName, info.token)
+```
+
+"Open" and "Open with":
+
+```qml
+FileOpener {
+    id: opener
+    folder: files.folder
+    approvalStore: files.approvalStore
+    terminalCommand: links.terminalCommand
+    removedVariables: links.removedVariables
+    onFinished: result => {
+        for (const failure of result.failures) {
+            if (failure.error === FileOpener.NotAllowed)
+                links.inspect(failure.fileName); // the question of the app links
+        }
+        if (result.operation === FileOpener.ListApps && result.error === FileOpener.NoError)
+            menu.show(result.apps, result.otherApps, result.mimeType, result.typeText);
+    }
+}
+
+// opener.open([fileName, otherFileName])
+// opener.listApps([fileName]), then opener.open([fileName], app.id)
+// The switch "Always use this app": opener.setDefaultApp(mimeType, app.id)
 ```
 
 In QML, `fileName` is an `ArrayBuffer` with the exact bytes. `DesktopFolderModel.rowOf()` takes it. The row of a new
@@ -305,7 +333,7 @@ allowed it. The only exception is a link to an app of the system.
 - **Program.** It starts in the folder of `Path`, or else in the home folder. It gets no open file but the standard
   ones. It gets the environment of the shell without the names in `removedVariables`. `WAYLAND_SOCKET` and the variables
   of the service manager (`NOTIFY_SOCKET`, `LISTEN_*`, `WATCHDOG_*`) never get there. The activation token is only in
-  its environment. The library does not start an app over D-Bus.
+  its environment. An app link that has only a D-Bus name does not start.
 - **Terminal.** `Terminal=true` uses `terminalCommand`, or else `xdg-terminal-exec`, or else `$TERMINAL`. With
   `terminalCommand`, such as a program and `-e`, the shell states that this program starts exactly the words that
   follow. Some terminals divide or change the words. So a terminal of `$TERMINAL` that the library does not know gets
@@ -347,11 +375,98 @@ These cases stay open:
 - When a disk is full, the library removes the incomplete new file. Another program can take its name directly before
   that, and then its file is removed.
 
+## Open and Open with
+
+`FileOpener` follows the MIME applications specification 1.0.1 and the Desktop Entry Specification of freedesktop.org.
+
+- **Default app.** The files `$desktop-mimeapps.list` and `mimeapps.list` count in the order of the specification: the
+  settings of the user, those of the system, and then the application folders. A default counts when its app is
+  installed and opens documents. Without one, the first associated app counts. The parents of a type (`text/plain` for
+  `text/x-csrc`) come after the type itself.
+- **Default with no association.** The specification asks for an association of the app with the type. KDE and GLib do
+  not ask for it, and neither does this library. Else a choice that the user made in another program would not count. So
+  an app under `[Default Applications]` is a default and is in the list of apps, also when the same file removes its
+  association. When a file with more weight removes the association, the default does not count.
+- **Associations.** They come from the `MimeType` keys, and not from `mimeinfo.cache`, which can be old. A removed
+  association counts for its type only. The app can still come from a parent of the type, as the specification says.
+- **Apps.** An app has an id, and an id is never a path. An app with `Hidden`, or whose `TryExec` is missing, counts as
+  not installed. So does an app whose command takes no document. `NoDisplay` and `OnlyShowIn` keep an app out of the
+  lists, but not when it is the default app. An app for another desktop is the default only when a file names it.
+- **Lists.** `apps` has the apps for the type, with the default app first. `otherApps` has each other app that opens
+  documents. With several entries, `apps` has the apps for all of them. `mimeType` is empty when the types differ, and
+  then there is nothing to set a default for.
+- **Start.** The reader of `phosphor-desktop-launch` reads the command. The command takes one document at a time (`%f`,
+  `%u`) or a list (`%F`, `%U`). `%f` and `%F` get absolute paths, and `%u` and `%U` get addresses. There is no shell.
+  The environment, the open files, the working folder and the terminal are as for the app links. All programs are looked
+  up before the first one starts. One call starts 64 programs at most, and a call that needs more starts none.
+- **Commands that break the rules.** Such an app opens documents when `%f`, `%F`, `%u` or `%U` is an argument of its
+  own, and its program has no field code. Else the file name could get into a script, or another argument could become
+  the program. So the app is in no list, and the choice of it gives `NotForThisApp`.
+- **D-Bus.** An app with `DBusActivatable=true` and no `Exec` gets the addresses with
+  `org.freedesktop.Application.Open`, all in one call. When the session bus cannot start it, the error is
+  `ProgramMissing`.
+- **Documents.** A file is never executed, and the executable bit plays no role. A folder opens with the app for
+  `inode/directory`. A device, a pipe and a socket give `NotOpenable`.
+- **Types of programs.** The name of a file decides its type when the name is clear. For a binary program, such as
+  `.exe` or `.msi`, the content must agree or be unknown. Else the content decides. So a picture that is named
+  `setup.exe` goes to the picture viewer, and never to an app that executes programs. A text that is named `setup.scr`
+  counts as a batch file when the MIME database knows its content, such as `@echo off`. For a script, such as `.bat`,
+  `.sh` or `.js`, the name decides as long as the start of the file is a text. The MIME database only guesses the
+  language of a text. A program that is named `photo.jpg` goes to the picture viewer too. The model of the folder shows
+  the same type.
+- **App links.** `open()` starts one with `AppLinks::launch()`, so it needs the approval. Without it, the error is
+  `NotAllowed`, and the file goes to no app, also not to a chosen one. A file is an app link when its name, the name of
+  its link target or its first group says so. The first group is `[Desktop Entry]` or `[KDE Desktop Entry]`. Such a
+  group behind another line counts too when the MIME database takes the file for an app link. The smaller database that
+  Qt has built in does not know this case, so the file is a text there. A text that is refused for this reason, such as
+  a `help.txt`, cannot be opened from the desktop with an editor either. When no question can allow it, the error is
+  `RefusedApp`. This is true for an app link that is named `notes.txt`, and for a damaged `.desktop` file. A file with
+  only comments in its first 1 MiB counts as an app link too, because the library reads no more. An allowed app link
+  goes to a chosen app also when it cannot start, so that an editor can repair it.
+- **Location links.** The app for `x-scheme-handler/<scheme>` opens the address. A `file` address or a path opens as a
+  document or a folder. When it leads to an app link or to another location link, the error is `RefusedApp`.
+- **Always use this app.** `setDefaultApp()` changes only `$XDG_CONFIG_HOME/mimeapps.list`. It puts the app in front of
+  the defaults of the type, and takes it out of the removed associations. Some programs ask for an association. So it
+  adds one when the app has none with the type itself, also when it has one with a parent. Each other byte stays, and so
+  do the group and the rights of the file. A symbolic link stays, and its target changes. When a
+  `$desktop-mimeapps.list` of the user names another default, the call fails with `DefaultIsFixed`.
+- **Damaged list.** A file with a NUL character, a key before the first group, or a line that is no comment, no group
+  and no key with a value never changes. A key that a KDE program deleted (`image/png[$d]`) is valid. The new line for
+  this type comes behind it. The error is `FileDamaged`, and the reason names the line.
+- **Other programs.** The save takes the lock of the KDE programs (`mimeapps.list.lock`), and waits 2 s for it. Other
+  programs take no lock. So the new file and the old one change places in one step, and the old one must be the one that
+  was read. Else it comes back, and the change starts again with it.
+
+These cases stay open:
+
+- The app opens the path itself, a moment after the check. Another program can put another file there until then.
+- An app can execute what it opens. For example, an installed Wine takes `.exe` files that are programs. The approval of
+  the app links does not cover this.
+- The content of some files does not show that they are no programs. A Java archive is a ZIP file, and an `.msi` file is
+  an OLE file as old documents are. There the name decides. A drawing in the format SVG is a text, so it stays a script
+  when it is named `setup.bat`.
+- A path that is not UTF-8 goes only to an app that takes addresses. Another one gives `NotForThisApp`.
+- An app that starts and then ends with an error gives no error here. An error in the answer of a D-Bus app goes only to
+  the log.
+- A disk with no exchange of two names, such as NFS, has only a second read directly before a plain rename. A write of
+  another program between these two steps is lost, and nobody sees it. The library does this for `mimeapps.list` only.
+  An error there would mean that such a home folder can never have a new default, and the loss is one choice of an app.
+  The new file is complete and flushed before the rename.
+- A write by a program that opened the old `mimeapps.list` before the save is lost on each disk.
+- The new `mimeapps.list` has no access list and no extended attribute of the old one. When the old one has an access
+  list, or the new one cannot have its group, the group gets no rights. A hard link to the old one is a file of its own
+  after the save.
+- The first use of the session bus in a process waits for the bus. When the bus hangs then, an app that has only a D-Bus
+  name can hold the exit of the process, because Qt ends its connection there. So connect to the session bus at the
+  start of the shell.
+- An end of the process during the save can leave a file `.mimeapps.list.phosphor-` with a random end.
+- One command can hold about 2 MB. A selection that needs more gives `StartFailed`.
+
 ## Design notes
 
-- **One thread for each object.** `DesktopFolderModel`, `FileActions`, `TrashState` and `AppLinks` have a thread of
-  their own. The thread does each call into the folder, so a slow disk does not stop the interface. The destructor
-  waits 500 ms for the thread. After that, a thread that hangs stays alone, and ends when its call returns.
+- **One thread for each object.** `DesktopFolderModel`, `FileActions`, `TrashState`, `AppLinks` and `FileOpener` have a
+  thread of their own. The thread does each call into the folder, so a slow disk does not stop the interface. The
+  destructor waits 500 ms for the thread. After that, a thread that hangs stays alone, and ends when its call returns.
   `std::exit()` ends all threads in the same way, and waits 500 ms for all of them together.
 - **Joined changes.** The first change opens a window of 100 ms, and later changes do not extend it. The window is 1 s
   for a write into an open file, such as a download. Thus a long copy shows its files while it runs.
@@ -376,6 +491,9 @@ These cases stay open:
 - **For the tests of a program that uses this library.** Set `PHOSPHOR_SERVICE_FILES_TEST_ROOT=none` for all of them. A
   private `HOME` does not cover the trash on the other disks. In this repository, `ctest` in the top folder of the
   build sets it. `ctest` in a subfolder does not read that file. The tests of this library set the variable themselves.
+- **The apps are read once.** Each call of `FileOpener` lists the application folders and looks at the stamp of each
+  `.desktop` file. It opens only the files that changed. With 505 apps in a debug build, the first list took 30 ms and
+  the next one 10 ms, in steps of 10 ms. A list for 5000 entries took 0.7 s in the thread.
 - **Private name before the removal.** Empty renames an entry before it deletes it. So no undo can bring back a folder
   while its files go. The renamed entry must be the one of the list, and the info file at its old name too. This also
   finds an entry of our own that came back under the same name.
@@ -387,7 +505,7 @@ These cases stay open:
 - [`phosphor-desktop-launch`](../phosphor-desktop-launch/README.md), compiled into this library: the reader of `Exec`
   and the start of an app.
 - `PhosphorFsLoader` (private link), for `WatchedFileSet`.
-- Qt6 ≥ 6.11 (Core, Qml).
+- Qt6 ≥ 6.11 (Core, DBus, Qml).
 - The MIME database of `shared-mime-info`, at run time and for the tests. Without it, Qt has only a smaller database of
   its own, or none. Then more files have no known type.
 - Linux, for inotify, `/proc/self/fd`, `/proc/self/mountinfo`, `renameat2()` and `statx()`.

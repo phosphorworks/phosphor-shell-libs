@@ -43,11 +43,18 @@ void setFileOwner(uid_t owner);
 void setWriteError(int error);
 /// Each fsync() by a thread of the library fails.
 void setSyncError(int error);
+/// The library cannot open a file with this name. Root can open a file with no
+/// rights, so a mode is not enough for that.
+void setOpenError(const QByteArray& name, int error);
 /// Runs one time, when the library looks whether it may execute a program.
 /// The app link has been read and checked then.
 void setBeforeStart(std::function<void()> act);
 /// Runs one time, after a thread of the library opened a file with this name.
 void setAfterOpen(const QByteArray& name, std::function<void()> act);
+
+/// The programs that started since `reset()`. The count is right as soon as the
+/// library knows the result of a start.
+[[nodiscard]] int startCount();
 
 /// Only programs below this folder can start.
 void setProgramFolder(const QByteArray& folder);

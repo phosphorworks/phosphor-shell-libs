@@ -57,6 +57,7 @@ set(phosphorservicefiles_public_HDRS
     include/PhosphorServiceFiles/FileActions.h
     include/PhosphorServiceFiles/FileEntry.h
     include/PhosphorServiceFiles/FileName.h
+    include/PhosphorServiceFiles/FileOpener.h
     include/PhosphorServiceFiles/TrashState.h
 )
 
@@ -92,6 +93,9 @@ set(phosphorservicefiles_SRCS
     src/filecontent.cpp
     src/filecontent.h
     src/filename.cpp
+    src/fileopener.cpp
+    src/fileopenworker.cpp
+    src/fileopenworker.h
     src/filetype.cpp
     src/filetype.h
     src/folderscan.cpp
@@ -106,6 +110,8 @@ set(phosphorservicefiles_SRCS
     src/mimeappsfile.h
     src/nametext.cpp
     src/nametext.h
+    src/opentarget.cpp
+    src/opentarget.h
     src/removals.cpp
     src/removals.h
     src/systemapps.cpp
