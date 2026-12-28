@@ -30,13 +30,15 @@ qint64 nanoseconds(const struct statx_timestamp& time)
 std::expected<Node, int> readNode(int folder, const char* name, int flags)
 {
     struct statx info{};
-    if (::statx(folder, name, flags, STATX_BASIC_STATS | STATX_BTIME, &info) != 0) {
+    if (::statx(folder, name, flags, STATX_BASIC_STATS | STATX_BTIME | STATX_MNT_ID, &info) != 0) {
         return std::unexpected(errno);
     }
     Node node;
     node.id = {info.stx_dev_major, info.stx_dev_minor, info.stx_ino,
                (info.stx_mask & STATX_BTIME) != 0 ? nanoseconds(info.stx_btime) : 0};
     node.mode = info.stx_mode;
+    node.owner = info.stx_uid;
+    node.mount = (info.stx_mask & STATX_MNT_ID) != 0 ? info.stx_mnt_id : 0;
     node.size = info.stx_size;
     node.modified = nanoseconds(info.stx_mtime);
     return node;
@@ -87,7 +89,12 @@ QByteArray privateName()
 
 std::expected<void, int> moveNoReplace(int folder, const QByteArray& from, const QByteArray& to)
 {
-    if (::renameat2(folder, from.constData(), folder, to.constData(), RENAME_NOREPLACE) != 0) {
+    return moveNoReplace(folder, from, folder, to);
+}
+
+std::expected<void, int> moveNoReplace(int fromFolder, const QByteArray& from, int toFolder, const QByteArray& to)
+{
+    if (::renameat2(fromFolder, from.constData(), toFolder, to.constData(), RENAME_NOREPLACE) != 0) {
         return std::unexpected(errno);
     }
     return {};

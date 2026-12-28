@@ -351,6 +351,15 @@ if(PHOSPHOR_SHELL_LIBS_TOP_LEVEL)
         # that can create a QML engine.
         include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/PhosphorShellLibsTestQmlRuntime.cmake")
         phosphor_shell_libs_apply_test_qml_runtime_fixes()
+
+        # No test may reach a trash of the user. A private HOME does not cover
+        # the trash on the other disks. ctest reads this file before the tests
+        # start, and each test inherits the variable. ctest in a subfolder of
+        # the build does not read it.
+        set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/PhosphorShellLibsTestEnvironment.cmake")
+        add_test(NAME phosphor_shell_libs_test_environment
+            COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/PhosphorShellLibsCheckTestEnvironment.cmake")
     endif()
 
     feature_summary(WHAT REQUIRED_PACKAGES_FOUND REQUIRED_PACKAGES_NOT_FOUND

@@ -1,0 +1,66 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#pragma once
+
+#include "actionproblem.h"
+#include "descriptor.h"
+#include "entrymove.h"
+#include "trashfolder.h"
+
+#include <QByteArray>
+
+#include <expected>
+#include <optional>
+
+namespace PhosphorServiceFiles {
+
+/// An entry that an action moved to the trash. Its undo brings it back.
+struct TrashedEntry
+{
+    TrashPlace place;
+    /// The name that it had.
+    QByteArray name;
+    /// The name in the trash.
+    QByteArray trashName;
+    NodeId id;
+    /// The info file.
+    NodeId info;
+};
+
+enum class Compare : quint8 {
+    /// It must be the same file.
+    Identity,
+    /// Its size and its time must be the same too.
+    Content,
+};
+
+/// Moves entries of one folder to the trash. It never copies, never replaces
+/// and never deletes an entry. When no trash is possible, the entry stays.
+class TrashMove
+{
+public:
+    TrashMove(const Descriptor& folder, const TrashEnvironment& environment);
+
+    /// `expected` is what the caller found at the name. When another entry got
+    /// there since then, it goes back to its name.
+    [[nodiscard]] std::expected<TrashedEntry, ActionProblem> move(const QByteArray& name, const Node& expected,
+                                                                  Compare compare);
+
+private:
+    [[nodiscard]] const TrashResult& trash();
+    [[nodiscard]] std::expected<QByteArray, int> oldPath(const QByteArray& name) const;
+    [[nodiscard]] std::expected<void, ActionProblem> checkMoved(const TrashedEntry& moved, const Node& expected,
+                                                                Compare compare, const QString& what) const;
+
+    const Descriptor& m_folder;
+    const TrashEnvironment& m_environment;
+    /// Empty until the first entry needs it.
+    std::optional<TrashResult> m_trash;
+};
+
+/// Brings an entry back to its old name. When the name is taken, the entry
+/// stays in the trash.
+[[nodiscard]] std::expected<void, ActionProblem> restoreEntry(const Descriptor& folder, const TrashedEntry& entry);
+
+} // namespace PhosphorServiceFiles

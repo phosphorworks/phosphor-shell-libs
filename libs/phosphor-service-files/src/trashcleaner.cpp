@@ -1,0 +1,480 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#include "trashcleaner.h"
+
+#include "nametext.h"
+#include "removals.h"
+#include "trashinfo.h"
+#include "treeremoval.h"
+
+#include <QElapsedTimer>
+#include <QLoggingCategory>
+#include <QScopeGuard>
+
+#include <cerrno>
+#include <functional>
+#include <tuple>
+#include <utility>
+
+#include <stdio.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace PhosphorServiceFiles {
+
+namespace {
+
+Q_LOGGING_CATEGORY(lcEmptyTrash, "phosphor.service.files.trash", QtWarningMsg)
+
+/// The least time between two signals of the progress.
+constexpr int kProgressMs = 100;
+
+bool isNoSpace(int error)
+{
+    return error == ENOSPC || error == EDQUOT;
+}
+
+QString removalText(const TrashFolder& trash, const QByteArray& name)
+{
+    return QLatin1String("Cannot remove ") + quotedName(trash.place.path() + "/files/" + name);
+}
+
+ActionProblem removalProblem(const TrashFolder& trash, int error, const QString& what)
+{
+    switch (error) {
+    case ECANCELED:
+        return {.error = FileActionError::Canceled, .reason = what + QLatin1String(": the call was canceled")};
+    case EXDEV:
+        return {.error = FileActionError::OtherError,
+                .reason = what + QLatin1String(": another disk is mounted in it")};
+    case ESTALE:
+    case ENOTEMPTY:
+    case EEXIST:
+        return changedProblem(what);
+    default:
+        return systemProblem(trash.files, error, what);
+    }
+}
+
+enum class Look : quint8 {
+    /// It is the entry of the list, with the same info file.
+    Same,
+    Changed,
+    Gone,
+};
+
+/// Compares what is there with the list. `entryName` is where the entry is now,
+/// and its first info file is still at the name of the list.
+std::expected<Look, int> look(const TrashFolder& trash, const TrashList::Entry& entry, const QByteArray& entryName)
+{
+    const auto node = freshNodeAt(trash.files.get(), entryName);
+    if (!node) {
+        return node.error() == ENOENT ? std::expected<Look, int>(Look::Gone) : std::unexpected(node.error());
+    }
+    const auto info = infoOf(trash.info, entry.name);
+    if (!info) {
+        return std::unexpected(info.error());
+    }
+    return node->id == entry.id && *info == entry.info ? Look::Same : Look::Changed;
+}
+
+/// Gives an entry its private name.
+std::expected<void, int> takeName(const TrashFolder& trash, const QByteArray& name, const QByteArray& aside)
+{
+    const auto moved = moveNoReplace(trash.files.get(), name, aside);
+    if (moved || errorOf(moved.error()) != FileActionError::NotSupported) {
+        return moved;
+    }
+    // Another program made this trash on a disk with no safe rename. The private
+    // name is random, so nothing can have it.
+    const auto taken = nodeAt(trash.files.get(), aside);
+    if (taken || taken.error() != ENOENT) {
+        return moved;
+    }
+    if (::renameat(trash.files.get(), name.constData(), trash.files.get(), aside.constData()) != 0) {
+        return std::unexpected(errno);
+    }
+    return {};
+}
+
+/// Gives an entry its name again, with its info file. When another entry or
+/// another info file has the name, nothing changes.
+bool giveNameBack(const TrashFolder& trash, const QByteArray& aside, const TrashList::Entry& entry)
+{
+    std::optional<NodeId> info;
+    if (entry.info) {
+        const auto copied = copyInfo(trash.info, aside, entry.name);
+        if (!copied) {
+            return false;
+        }
+        info = *copied;
+    }
+    if (moveNoReplace(trash.files.get(), aside, entry.name)) {
+        ::unlinkat(trash.info.get(), infoName(aside).constData(), 0);
+        return true;
+    }
+    if (info) {
+        removeInfo(trash.info, entry.name, *info);
+    }
+    return false;
+}
+
+/// Logs it too, because nobody gets the result after the end of the object.
+void tellPrivateName(ActionProblem& problem, const QByteArray& aside)
+{
+    problem.reason += QLatin1String(". It has the name ") + quotedName(aside) + QLatin1String(" now");
+    qCWarning(lcEmptyTrash).noquote() << problem.reason;
+}
+
+/// The entry is still in the trash after its removal failed.
+void tellPart(ActionProblem& problem, const RemovalFault& fault, const NodeId& id)
+{
+    if (fault.isPartial) {
+        Removals::shared().setPartial(id);
+    }
+    // The files can also be gone since an earlier call.
+    if (Removals::shared().isPartial(id)) {
+        problem.isPartial = true;
+        problem.reason += QLatin1String(". Files of it are gone");
+    }
+}
+
+/// The removal failed before its first file. An earlier call can have removed
+/// files of the entry, when it is still the one at the name.
+void tellEarlierPart(ActionProblem& problem, const TrashFolder& trash, const TrashList::Entry& entry)
+{
+    const auto node = nodeAt(trash.files.get(), entry.name);
+    if (!problem.isPartial && node && node->id == entry.id) {
+        tellPart(problem, {}, entry.id);
+    }
+}
+
+FileActionFailure failure(const QByteArray& name, ActionProblem problem)
+{
+    return {name, problem.error, std::move(problem.reason), problem.isPartial};
+}
+
+/// Reads what is in a trash. After an error, the list has what could be read.
+int readEntries(const TrashFolder& trash, std::vector<TrashList::Entry>& entries,
+                const std::function<bool()>& shouldStop)
+{
+    const Listing listing = openListing(trash.files.get());
+    int error = listing ? 0 : errno;
+    while (listing && !shouldStop()) {
+        const char* const name = nextName(listing);
+        if (!name) {
+            return errno != 0 ? errno : error;
+        }
+        const auto node = nodeAt(trash.files.get(), name);
+        const auto info = node ? infoOf(trash.info, name) : std::unexpected(node.error());
+        if (info) {
+            entries.push_back({name, node->id, *info, S_ISDIR(node->mode)});
+        } else if (info.error() != ENOENT) {
+            error = info.error();
+        }
+    }
+    return error;
+}
+
+} // namespace
+
+TrashCleaner::TrashCleaner(std::shared_ptr<const std::atomic<bool>> canceled)
+    : m_canceled(std::move(canceled))
+{
+}
+
+bool TrashCleaner::shouldStop(const CleanRequest& request) const
+{
+    return *m_canceled || *request.stop;
+}
+
+void TrashCleaner::run(const CleanRequest& request)
+{
+    if (*m_canceled) {
+        return;
+    }
+    FileActionResult result = request.action == FileAction::ListTrash ? list(request) : empty(request);
+    if (*m_canceled) {
+        return;
+    }
+    result.id = request.id;
+    result.action = request.action;
+    if (result.error == FileActionError::NoError && !result.failures.isEmpty()) {
+        result.error = result.failures.constFirst().error;
+        result.reason = result.failures.constFirst().reason;
+    }
+    Q_EMIT finished(result);
+}
+
+FileActionResult TrashCleaner::list(const CleanRequest& request)
+{
+    m_list.reset();
+    FileActionResult result;
+    TrashList list{request.id, {}};
+    AllTrash found = openEachTrash(request.environment);
+    for (auto& [place, fault] : found.faults) {
+        result.failures.append({place.path(), errorOf(fault.error), std::move(fault.reason)});
+    }
+    for (const TrashFolder& trash : found.folders) {
+        const auto files = nodeOf(trash.files.get());
+        TrashList::Trash listed{trash.place, files.value_or(Node{}).id, {}};
+        const int error = files ? readEntries(trash, listed.entries,
+                                              [this, &request] {
+                                                  return shouldStop(request);
+                                              })
+                                : files.error();
+        if (error != 0) {
+            const QString what = QLatin1String("Cannot read the trash ") + quotedName(trash.place.path());
+            result.failures.append(failure(trash.place.path(), systemProblem(trash.files, error, what)));
+        }
+        result.count += listed.entries.size();
+        list.trashes.push_back(std::move(listed));
+    }
+    if (shouldStop(request)) {
+        result.count = 0;
+        result.error = FileActionError::Canceled;
+        result.reason = QStringLiteral("The call was canceled");
+        return result;
+    }
+    m_list = std::move(list);
+    return result;
+}
+
+FileActionResult TrashCleaner::empty(const CleanRequest& request)
+{
+    FileActionResult result;
+    if (!m_list || m_list->id != request.list) {
+        result.error = FileActionError::UnknownList;
+        result.reason = QStringLiteral(
+                            "There is no list of the trash with the id %1. Only the newest list counts, and "
+                            "only once")
+                            .arg(request.list);
+        return result;
+    }
+    const TrashList list = *std::exchange(m_list, std::nullopt);
+
+    quint64 total = 0;
+    for (const TrashList::Trash& trash : list.trashes) {
+        total += trash.entries.size();
+    }
+    quint64 done = 0;
+    bool isStopped = false;
+    Q_EMIT progress(request.id, done, total);
+    QElapsedTimer sinceSignal;
+    sinceSignal.start();
+
+    struct Item
+    {
+        std::size_t trash = 0;
+        const TrashList::Entry* entry = nullptr;
+    };
+    using Way = Removed (TrashCleaner::*)(const TrashFolder&, const TrashList::Entry&, const CleanRequest&) const;
+    std::vector<bool> isLost(list.trashes.size());
+
+    /// False when the entry waits for space, and nothing is told about it yet.
+    const auto remove = [&](const Item& item, Way way) {
+        const TrashList::Trash& listed = list.trashes[item.trash];
+        if (!isLost[item.trash]) {
+            // Each time from its path. Another program can move the whole trash
+            // away to keep it.
+            const auto trash = openTrash(listed.place, WhenMissing::Fail);
+            const auto files = trash ? nodeOf(trash->files.get()) : std::unexpected(ENOENT);
+            if (!files || files->id != listed.files) {
+                isLost[item.trash] = true;
+                const QString what = QLatin1String("Cannot go on in the trash ") + quotedName(listed.place.path());
+                ActionProblem problem = changedProblem(what);
+                if (!trash && !trash.error().isNoTrash()) {
+                    problem = {.error = errorOf(trash.error().error), .reason = trash.error().reason};
+                }
+                result.failures.append(failure(listed.place.path(), std::move(problem)));
+            } else if (Removed removed = (this->*way)(*trash, *item.entry, request); !removed) {
+                if (removed.error().needsSpace) {
+                    return false;
+                }
+                ActionProblem& problem = removed.error().problem;
+                isStopped = problem.error == FileActionError::Canceled;
+                tellEarlierPart(problem, *trash, *item.entry);
+                result.failures.append(failure(item.entry->name, std::move(problem)));
+                if (isStopped) {
+                    return true;
+                }
+            }
+        }
+        ++done;
+        if (sinceSignal.hasExpired(kProgressMs)) {
+            Q_EMIT progress(request.id, done, total);
+            sinceSignal.start();
+        }
+        return true;
+    };
+    const auto goesOn = [&] {
+        isStopped = isStopped || shouldStop(request);
+        return !isStopped;
+    };
+
+    std::vector<Item> files;
+    std::vector<Item> folders;
+    for (std::size_t i = 0; i < list.trashes.size(); ++i) {
+        for (const TrashList::Entry& entry : list.trashes[i].entries) {
+            if (!goesOn()) {
+                break;
+            }
+            if (!remove({i, &entry}, &TrashCleaner::removeAside)) {
+                (entry.isFolder ? folders : files).push_back({i, &entry});
+            }
+        }
+    }
+    // The disk is full. A file that goes gives space, and one call removes it.
+    for (const Item& item : files) {
+        if (!goesOn()) {
+            break;
+        }
+        remove(item, &TrashCleaner::removeDirectly);
+    }
+    // A folder takes many calls, so it goes without a private name only when
+    // nothing else gives space.
+    std::vector<Item> left;
+    for (const Item& item : folders) {
+        if (!goesOn()) {
+            break;
+        }
+        if (!remove(item, &TrashCleaner::removeAside)) {
+            left.push_back(item);
+        }
+    }
+    for (std::size_t i = 0; i < left.size() && goesOn(); ++i) {
+        // The first one gives space for the names of the others.
+        if (i == 0 || !remove(left[i], &TrashCleaner::removeAside)) {
+            remove(left[i], &TrashCleaner::removeDirectly);
+        }
+    }
+
+    Q_EMIT progress(request.id, done, total);
+    if (done < total) {
+        result.error = FileActionError::Canceled;
+        result.reason = QStringLiteral("The call was canceled. %1 of %2 entries are done").arg(done).arg(total);
+    }
+    return result;
+}
+
+TrashCleaner::Removed TrashCleaner::removeAside(const TrashFolder& trash, const TrashList::Entry& entry,
+                                                const CleanRequest& request) const
+{
+    const QString what = removalText(trash, entry.name);
+    const auto refuse = [](ActionProblem problem) {
+        return std::unexpected(Refusal{std::move(problem)});
+    };
+    const auto before = look(trash, entry, entry.name);
+    if (!before) {
+        return refuse(removalProblem(trash, before.error(), what));
+    }
+    if (*before == Look::Gone) {
+        return {}; // another program removed it, or it is back at its old place
+    }
+    if (*before == Look::Changed) {
+        return refuse(changedProblem(what));
+    }
+
+    const QByteArray aside = privateName();
+    if (entry.info) {
+        if (const auto copied = copyInfo(trash.info, entry.name, aside); !copied) {
+            if (isNoSpace(copied.error())) {
+                return std::unexpected(Refusal{removalProblem(trash, copied.error(), what), true});
+            }
+            return refuse(copied.error() == ENOENT ? changedProblem(what)
+                                                   : removalProblem(trash, copied.error(), what));
+        }
+    }
+    const auto dropCopy = [&] {
+        if (entry.info) {
+            ::unlinkat(trash.info.get(), infoName(aside).constData(), 0);
+        }
+    };
+    if (const auto taken = takeName(trash, entry.name, aside); !taken) {
+        dropCopy();
+        if (taken.error() == ENOENT) {
+            return {};
+        }
+        return std::unexpected(Refusal{removalProblem(trash, taken.error(), what), isNoSpace(taken.error())});
+    }
+
+    // The entry can have gone and come again until here, also by an undo and a
+    // new move of this program. It then has another info file at its name. From
+    // here on, nothing finds it at its name.
+    const auto after = look(trash, entry, aside);
+    if (!after || *after != Look::Same) {
+        ActionProblem problem = after ? changedProblem(what) : removalProblem(trash, after.error(), what);
+        const bool isGone = after && *after == Look::Gone;
+        // The info file at the name was not touched, so only the entry goes back.
+        if (isGone || moveNoReplace(trash.files.get(), aside, entry.name)) {
+            dropCopy();
+        } else {
+            tellPrivateName(problem, aside);
+        }
+        return refuse(std::move(problem));
+    }
+    if (entry.info) {
+        removeInfo(trash.info, entry.name, *entry.info);
+    }
+
+    const Node node{.id = entry.id, .mode = mode_t(entry.isFolder ? S_IFDIR : S_IFREG)};
+    const auto removed = removeTree(trash.files, aside, node, [this, &request] {
+        return shouldStop(request);
+    });
+    if (removed) {
+        dropCopy();
+        std::ignore = Removals::shared().takePartial(entry.id);
+        return {};
+    }
+    const auto left = nodeAt(trash.files.get(), aside);
+    if (!left && left.error() == ENOENT) {
+        // Another program took it. Its origin stays, because that program can
+        // need it.
+        ActionProblem problem = changedProblem(what);
+        tellPart(problem, removed.error(), entry.id);
+        return refuse(std::move(problem));
+    }
+    ActionProblem problem = removalProblem(trash, removed.error().error, what);
+    tellPart(problem, removed.error(), entry.id);
+    if (!giveNameBack(trash, aside, entry)) {
+        tellPrivateName(problem, aside);
+    }
+    return refuse(std::move(problem));
+}
+
+TrashCleaner::Removed TrashCleaner::removeDirectly(const TrashFolder& trash, const TrashList::Entry& entry,
+                                                   const CleanRequest& request) const
+{
+    const QString what = removalText(trash, entry.name);
+    // Before the look, so that no undo takes the entry after it.
+    Removals::shared().begin(entry.id);
+    const auto end = qScopeGuard([&entry] {
+        Removals::shared().end(entry.id);
+    });
+    const auto now = look(trash, entry, entry.name);
+    if (!now || *now == Look::Changed) {
+        return std::unexpected(Refusal{now ? changedProblem(what) : removalProblem(trash, now.error(), what)});
+    }
+    if (*now == Look::Gone) {
+        return {};
+    }
+    const Node node{.id = entry.id, .mode = mode_t(entry.isFolder ? S_IFDIR : S_IFREG)};
+    const auto removed = removeTree(trash.files, entry.name, node, [this, &request] {
+        return shouldStop(request);
+    });
+    if (removed) {
+        if (entry.info) {
+            removeInfo(trash.info, entry.name, *entry.info);
+        }
+        std::ignore = Removals::shared().takePartial(entry.id);
+        return {};
+    }
+    const auto left = nodeAt(trash.files.get(), entry.name);
+    const bool isGone = !left && left.error() == ENOENT;
+    ActionProblem problem = isGone ? changedProblem(what) : removalProblem(trash, removed.error().error, what);
+    tellPart(problem, removed.error(), entry.id);
+    return std::unexpected(Refusal{std::move(problem)});
+}
+
+} // namespace PhosphorServiceFiles

@@ -57,6 +57,10 @@ QtObject {
         onFinished: result => {
             root.last = result;
             root.ended++;
+            if (result.action === Files.ListTrash) {
+                root.listCount = result.count;
+                root.actions.emptyTrash(result.id);
+            }
         }
     }
     property var last: null
@@ -73,6 +77,17 @@ QtObject {
     function rowOfLast() { return files.rowOf(last.fileName); }
     function renameRow(row, name) { return actions.rename(rows.objectAt(row).fileName, name); }
     function renameTo(old, name) { return actions.rename(old, name); }
+    property TrashState trash: TrashState {}
+    readonly property int trashCount: trash.count
+    readonly property bool trashIsEmpty: trash.isEmpty
+    function trashRowAndText(row, name) { return actions.moveToTrash([rows.objectAt(row).fileName, name]); }
+    property int listCount: -1
+    function askAndEmptyTrash() { actions.listTrash(); }
+    function trashResult() {
+        return last.action === Files.MoveToTrash && last.error === Files.SourceMissing && last.fileNames.length === 1
+            && files.rowOf(last.fileNames[0]) === -1 && last.failures.length === 1
+            && last.failures[0].error === Files.SourceMissing && last.failures[0].reason.length > 0;
+    }
     function lastExists() { return last.error === Files.Exists; }
     function lastHasSlash() { return last.error === Files.InvalidName && last.nameError === Files.HasSlash; }
 }
@@ -165,6 +180,22 @@ private Q_SLOTS:
         call("renameRow", {0, QStringLiteral("coffee")});
         QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toInt(), 6, 30000);
         QVERIFY(QFile::exists(desktop + QLatin1String("coffee")));
+
+        // One name from the row, and one text that names no file.
+        QCOMPARE(::rename(QFile::encodeName(desktop + QLatin1String("coffee")).constData(), bytes.constData()), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(root->property("files").value<DesktopFolderModel*>()->rowOf("caf\xE9") == 0
+                                     && root->property("count").toInt() == 1,
+                                 30000);
+        call("trashRowAndText", {0, QStringLiteral("gone")});
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toInt(), 7, 30000);
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("trashCount").toInt(), 1, 30000);
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("count").toInt(), 0, 30000);
+        QVERIFY(call("trashResult").toBool());
+        QVERIFY(!root->property("trashIsEmpty").toBool());
+        call("askAndEmptyTrash");
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toInt(), 9, 30000);
+        QCOMPARE(root->property("listCount").toInt(), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(root->property("trashIsEmpty").toBool(), 30000);
     }
 };
 

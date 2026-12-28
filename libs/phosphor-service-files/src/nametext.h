@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <PhosphorServiceFiles/FileName.h>
+
 #include <QByteArray>
 #include <QString>
 
@@ -28,9 +30,8 @@ struct NumberedName
 
     /// The name with this number before the extension. The numbers start with
     /// 2, and 1 gives the name with no number. The stem gets shorter when the
-    /// name is longer than `kMaxFileNameBytes`. The cut never divides a
-    /// character.
-    [[nodiscard]] QByteArray withNumber(int number) const;
+    /// name is longer than `maxBytes`. The cut never divides a character.
+    [[nodiscard]] QByteArray withNumber(int number, qsizetype maxBytes = kMaxFileNameBytes) const;
 };
 
 /// Divides a name. The name of a folder has no extension, because "Version

@@ -4,6 +4,7 @@
 #pragma once
 
 #include "actionrunner.h"
+#include "trashcleaner.h"
 
 #include <PhosphorServiceFiles/FileActions.h>
 
@@ -25,10 +26,13 @@ public:
     /// Does nothing when the worker is canceled. An action that runs does not
     /// look at the flag, so nothing cuts it in half.
     void run(const ActionRequest& request);
+    /// Passes the call on to the cleaner, when each earlier action has ended.
+    void passOn(const CleanRequest& request);
 
 Q_SIGNALS:
     /// `nextUndo` is the state after this action.
     void finished(const PhosphorServiceFiles::FileActionResult& result, PhosphorServiceFiles::FileAction nextUndo);
+    void cleanReady(const PhosphorServiceFiles::CleanRequest& request);
 
 private:
     const std::shared_ptr<const std::atomic<bool>> m_canceled;

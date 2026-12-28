@@ -11,8 +11,8 @@
 
 namespace PhosphorServiceFiles {
 
-// The calls that change a folder. `folder` is the open folder, and each name
-// is one entry in it. No function follows a link that an entry is, and none
+// The calls that change a folder. A folder is an open one, and each name is one
+// entry in it. No function follows a link that an entry is, and none
 // replaces an entry. An error is an `errno` value.
 
 /// What tells one file from another one. The time of birth shows a new file
@@ -31,6 +31,9 @@ struct Node
 {
     NodeId id;
     mode_t mode = 0;
+    uid_t owner = 0;
+    /// The mount that the file is on, or 0 when the kernel does not tell.
+    quint64 mount = 0;
     quint64 size = 0;
     /// Nanoseconds since 1970.
     qint64 modified = 0;
@@ -55,6 +58,10 @@ enum class Links : quint8 {
 /// `EOPNOTSUPP`. There is no other way then, because each one can lose a file
 /// of another program.
 [[nodiscard]] std::expected<void, int> moveNoReplace(int folder, const QByteArray& from, const QByteArray& to);
+/// The same between two folders. The error is `EXDEV` when they are on two
+/// disks. Nothing is copied.
+[[nodiscard]] std::expected<void, int> moveNoReplace(int fromFolder, const QByteArray& from, int toFolder,
+                                                     const QByteArray& to);
 
 struct MoveProblem
 {

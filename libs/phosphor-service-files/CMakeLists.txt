@@ -55,10 +55,13 @@ set(phosphorservicefiles_public_HDRS
     include/PhosphorServiceFiles/FileActions.h
     include/PhosphorServiceFiles/FileEntry.h
     include/PhosphorServiceFiles/FileName.h
+    include/PhosphorServiceFiles/TrashState.h
 )
 
 set(phosphorservicefiles_SRCS
     src/qmlregistration.cpp
+    src/actionproblem.cpp
+    src/actionproblem.h
     src/actionrunner.cpp
     src/actionrunner.h
     src/actionworker.cpp
@@ -80,6 +83,23 @@ set(phosphorservicefiles_SRCS
     src/folderworker.h
     src/nametext.cpp
     src/nametext.h
+    src/removals.cpp
+    src/removals.h
+    src/trashcleaner.cpp
+    src/trashcleaner.h
+    src/trashfolder.cpp
+    src/trashfolder.h
+    src/trashgate.cpp
+    src/trashgate.h
+    src/trashinfo.cpp
+    src/trashinfo.h
+    src/trashmove.cpp
+    src/trashmove.h
+    src/trashstate.cpp
+    src/trashwatcher.cpp
+    src/trashwatcher.h
+    src/treeremoval.cpp
+    src/treeremoval.h
     src/workerthreads.cpp
     src/workerthreads.h
 )

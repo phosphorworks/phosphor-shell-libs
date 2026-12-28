@@ -119,7 +119,9 @@ FileTestGuard::FileTestGuard()
     for (const char* variable : {"WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY"}) {
         qunsetenv(variable);
     }
+    qputenv("PHOSPHOR_SERVICE_FILES_TEST_ROOT", QFile::encodeName(m_root));
     resetDesktop();
+    setDisks({});
     checkEnvironment();
 }
 
@@ -146,6 +148,29 @@ QString FileTestGuard::desktop() const
 QString FileTestGuard::trash() const
 {
     return home() + QLatin1String("/.local/share/Trash");
+}
+
+void FileTestGuard::setDisks(const QList<Disk>& disks) const
+{
+    QByteArray list;
+    for (const Disk& disk : disks) {
+        check(disk.top);
+        const QByteArray number = QByteArray::number(disk.mount);
+        const QByteArray top = QFile::encodeName(disk.top).replace('\\', "\\134").replace(' ', "\\040");
+        list += number + " 1 8:1 / " + top + " rw,relatime shared:1 - " + disk.type + " /dev/test rw\n";
+    }
+    const QString path = m_root + QLatin1String("/mountinfo");
+    check(path);
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(list) != list.size()) {
+        stop("cannot write", path);
+    }
+}
+
+void FileTestGuard::removeTrash() const
+{
+    check(trash());
+    removeAll(trash());
 }
 
 void FileTestGuard::setDesktopValue(const std::optional<QByteArray>& value) const
@@ -202,6 +227,10 @@ void FileTestGuard::checkEnvironment() const
     for (const char* variable :
          {"HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"}) {
         check(QFile::decodeName(qgetenv(variable)));
+    }
+    // Without it, the library sees the real disks.
+    if (qgetenv("PHOSPHOR_SERVICE_FILES_TEST_ROOT") != QFile::encodeName(m_root)) {
+        stop("the library does not know the test folder", m_root);
     }
     const QByteArray bus = qgetenv("DBUS_SESSION_BUS_ADDRESS");
     const QByteArray scheme = "unix:path=";

@@ -6,6 +6,7 @@
 #include <PhosphorServiceFiles/DesktopFolderModel.h>
 #include <PhosphorServiceFiles/FileActions.h>
 #include <PhosphorServiceFiles/FileEntry.h>
+#include <PhosphorServiceFiles/TrashState.h>
 
 #include <QQmlEngine>
 
@@ -27,6 +28,7 @@ void registerQmlTypes()
     std::call_once(once, [] {
         qmlRegisterType<DesktopFolderModel>(kModule, kModuleVersionMajor, kModuleVersionMinor, "DesktopFolderModel");
         qmlRegisterType<FileActions>(kModule, kModuleVersionMajor, kModuleVersionMinor, "FileActions");
+        qmlRegisterType<TrashState>(kModule, kModuleVersionMajor, kModuleVersionMinor, "TrashState");
         // The enums of the namespace: Files.HomeFolder, Files.Picture.
         qmlRegisterUncreatableMetaObject(staticMetaObject, kModule, kModuleVersionMajor, kModuleVersionMinor, "Files",
                                          QStringLiteral("Files has only enums"));

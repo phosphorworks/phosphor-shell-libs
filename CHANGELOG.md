@@ -16,8 +16,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `DesktopFolderModel` is a sorted list model that follows the changes of other programs. It shows no file when the
   desktop folder is the home folder, and `state` and `reason` tell why. (phosphorworks/workspace#287)
 - phosphor-service-files: `FileActions` makes a folder, an empty text file or a link, renames an entry, and undoes the
-  last 50 actions. It works in a thread of its own and never replaces a file. An undo removes only what the action
-  made, and only while it is empty. The model has the role `fileName` with the exact bytes of a name. (phosphorworks/workspace#287)
+  last 50 actions. It works in a thread of its own and never replaces a file. An undo takes back only what the action
+  made, and only while it is empty. A new text file goes to the trash then. The model has the role `fileName` with the
+  exact bytes of a name. (phosphorworks/workspace#287)
+- phosphor-service-files: the trash of freedesktop.org, in the home and on other disks. `FileActions::moveToTrash()`
+  moves several entries as one step, and undo brings them back. `listTrash()` counts the entries for the question to
+  the user, and `emptyTrash()` deletes only those, beside the other actions, with `progress()` and `cancel()`. A
+  failure tells when files of an entry are gone (`isPartial`). `TrashState` counts the entries for an icon. An entry
+  never goes to another disk, and it stays when its place has no trash. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: a new library that decides on which monitor and in which cell each desktop icon stands
   (`Phosphor.Desktop`). `DesktopPlaces` takes any list model of files, saves the places, and gives one model of icons
   for each monitor. The icons of a monitor that goes away come back with it. (phosphorworks/workspace#287)

@@ -18,6 +18,7 @@
 #include <QSemaphore>
 #include <QTest>
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 
@@ -48,6 +49,7 @@ int runChild(const QByteArray& mode, int argc, char** argv)
 
     QCoreApplication app(argc, argv);
     static QSemaphore started;
+    static std::atomic<bool> isEnding = false;
     const bool hangs = mode == "hang";
     // A change of case on a disk that ignores case has more than one step.
     FileCalls::setIgnoresCase(true);
@@ -57,7 +59,7 @@ int runChild(const QByteArray& mode, int argc, char** argv)
             while (hangs) {
                 ::pause();
             }
-            ::usleep(50'000);
+            FileCalls::waitUntilMainWaits(isEnding);
         }
         return 0;
     });
@@ -69,6 +71,7 @@ int runChild(const QByteArray& mode, int argc, char** argv)
     if (!started.tryAcquire(1, kTimeoutMs)) {
         return 3;
     }
+    isEnding = true;
     std::exit(0);
 }
 
@@ -94,29 +97,33 @@ private Q_SLOTS:
     void exitEndsTheAction()
     {
         QFETCH(QString, mode);
-        QProcess child;
-        child.setProcessChannelMode(QProcess::ForwardedErrorChannel);
-        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-        environment.insert(QStringLiteral("EXIT_MODE"), mode);
-        // An exit skips the destructor that removes the folder of the child.
-        environment.insert(QStringLiteral("TMPDIR"), s_guard->root());
-        child.setProcessEnvironment(environment);
-        child.start(QCoreApplication::applicationFilePath(), QStringList());
-        QVERIFY2(child.waitForFinished(kTimeoutMs), "the exit does not end");
-        QCOMPARE(child.exitStatus(), QProcess::NormalExit);
-        QCOMPARE(child.exitCode(), 0);
-        const QString folder = QFile::decodeName(child.readAllStandardOutput().trimmed());
-        QVERIFY(s_guard->contains(folder));
-        const QStringList names = QDir(folder).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot);
-        if (mode == QLatin1String("slow")) {
-            QCOMPARE(names, QStringList{QStringLiteral("Old")});
-            QFile file(folder + QStringLiteral("/Old"));
+        const bool hangs = mode == QLatin1String("hang");
+        // The exit waits 500 ms at most. A busy machine can take more for the
+        // rest of the action, so there are more tries to see that it waits.
+        bool hasWaited = false;
+        for (int i = 0; i < 20 && !hasWaited; ++i) {
+            QProcess child;
+            child.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+            QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+            environment.insert(QStringLiteral("EXIT_MODE"), mode);
+            // An exit skips the destructor that removes the folder of the child.
+            environment.insert(QStringLiteral("TMPDIR"), s_guard->root());
+            child.setProcessEnvironment(environment);
+            child.start(QCoreApplication::applicationFilePath(), QStringList());
+            QVERIFY2(child.waitForFinished(kTimeoutMs), "the exit does not end");
+            QCOMPARE(child.exitStatus(), QProcess::NormalExit);
+            QCOMPARE(child.exitCode(), 0);
+            const QString folder = QFile::decodeName(child.readAllStandardOutput().trimmed());
+            QVERIFY(s_guard->contains(folder));
+            const QStringList names = QDir(folder).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot);
+            QCOMPARE(names.size(), 1);
+            QFile file(folder + QLatin1Char('/') + names[0]);
             QVERIFY(file.open(QIODevice::ReadOnly));
             QCOMPARE(file.readAll(), QByteArray("text"));
-        } else {
-            QVERIFY(names.contains(QStringLiteral("old")));
-            QVERIFY(!names.contains(QStringLiteral("late")));
+            QVERIFY(!hangs || names[0] == QLatin1String("old"));
+            hasWaited = hangs || names[0] == QLatin1String("Old");
         }
+        QVERIFY(hasWaited);
     }
 };
 

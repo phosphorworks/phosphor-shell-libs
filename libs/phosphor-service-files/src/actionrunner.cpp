@@ -5,6 +5,8 @@
 
 #include "folderscan.h"
 #include "nametext.h"
+#include "removals.h"
+#include "trashgate.h"
 
 #include <PhosphorServiceFiles/FileName.h>
 
@@ -12,8 +14,6 @@
 
 #include <cerrno>
 #include <climits>
-#include <csignal>
-#include <type_traits>
 #include <utility>
 
 #include <fcntl.h>
@@ -28,51 +28,6 @@ namespace {
 constexpr int kMaxNumber = 10000;
 
 using Done = std::expected<void, ActionProblem>;
-
-FileActionError errorOf(int error)
-{
-    switch (error) {
-    case EEXIST:
-        return FileActionError::Exists;
-    case ENOENT:
-        return FileActionError::SourceMissing;
-    case EACCES:
-    case EPERM:
-        return FileActionError::NoPermission;
-    case EROFS:
-        return FileActionError::ReadOnlyDisk;
-    case ENOSPC:
-    case EDQUOT:
-        return FileActionError::DiskFull;
-    case ENAMETOOLONG:
-        return FileActionError::InvalidName;
-    case ESTALE:
-        return FileActionError::FolderUnusable;
-    case EINVAL:
-    case ENOSYS:
-    case EOPNOTSUPP:
-        return FileActionError::NotSupported;
-    default:
-        return FileActionError::OtherError;
-    }
-}
-
-/// `what` is a sentence with no end, such as `Cannot rename "a" to "b"`.
-ActionProblem systemProblem(const Descriptor& folder, int error, const QString& what)
-{
-    ActionProblem problem{.error = errorOf(error), .reason = what + QLatin1String(": ") + errorText(error)};
-    if (problem.error == FileActionError::InvalidName) {
-        // The limit of this disk is less than 255 bytes.
-        problem.nameError = FileNameError::TooLong;
-    }
-    struct stat info{};
-    if (error == ENOENT && ::fstat(folder.get(), &info) == 0 && info.st_nlink == 0) {
-        problem.error = FileActionError::FolderUnusable;
-        problem.folderState = FolderState::Missing;
-        problem.reason = what + QLatin1String(": the folder is gone");
-    }
-    return problem;
-}
 
 ActionProblem nameProblem(FileNameError error, const QByteArray& name)
 {
@@ -114,6 +69,8 @@ std::expected<Descriptor, ActionProblem> openActionFolder(const QString& path, c
                                              .reason = displayText(folder.error().reason),
                                              .folderState = folder.error().state});
     }
+    // An action moves files out of this folder, so a test must own it.
+    TrashGate::check(*folder);
     return std::move(*folder);
 }
 
@@ -161,12 +118,13 @@ struct LinkSource
 
 std::expected<LinkSource, ActionProblem> linkSource(const ActionRequest& request, const Descriptor& folder)
 {
-    const QString what = QLatin1String("Cannot make a link to ") + quotedName(request.entry);
-    const auto entry = nodeAt(folder.get(), request.entry);
+    const QByteArray& entryName = request.entries.constFirst();
+    const QString what = QLatin1String("Cannot make a link to ") + quotedName(entryName);
+    const auto entry = nodeAt(folder.get(), entryName);
     if (!entry) {
         return std::unexpected(systemProblem(folder, entry.error(), what));
     }
-    const auto target = nodeAt(folder.get(), request.entry, Links::Follow);
+    const auto target = nodeAt(folder.get(), entryName, Links::Follow);
     if (!target) {
         const int error = target.error();
         if (error == ENOENT || error == ENOTDIR || error == ELOOP) {
@@ -179,7 +137,7 @@ std::expected<LinkSource, ActionProblem> linkSource(const ActionRequest& request
     if (!path.endsWith('/')) {
         path += '/';
     }
-    path += request.entry;
+    path += entryName;
     if (path.size() >= PATH_MAX) {
         return std::unexpected(ActionProblem{.error = FileActionError::NotSupported,
                                              .reason = what + QLatin1String(": its path is too long")});
@@ -202,12 +160,6 @@ bool isAsMade(const Descriptor& folder, const QByteArray& name, const Node& now,
         return readLink(folder, name) == made.linkTarget;
     }
     return now.size == 0 && now.modified == made.node.modified;
-}
-
-ActionProblem changedProblem(const QString& what)
-{
-    return {.error = FileActionError::ChangedSince,
-            .reason = what + QLatin1String(": another program changed or replaced it")};
 }
 
 /// The entry did not get back to the name `expected`.
@@ -240,43 +192,12 @@ ActionProblem moveProblem(const Descriptor& folder, const MoveProblem& move, con
     return problem;
 }
 
-/// Takes a lease. While `file` stays open, no program has the file open to
-/// write, and one that wants to open it so waits. Without the lease, nothing
-/// tells that no text gets lost.
-Done takeLease(const Descriptor& folder, const Descriptor& file, const QString& what)
-{
-    // A program that opens the file breaks the lease, and the kernel then
-    // sends a signal. SIGIO would end the process. SIGURG does nothing.
-    if (!file.isValid() || ::fcntl(file.get(), F_SETSIG, SIGURG) != 0) {
-        return std::unexpected(systemProblem(folder, errno, what));
-    }
-    if (::fcntl(file.get(), F_SETLEASE, F_RDLCK) == 0) {
-        return {};
-    }
-    if (errno == EAGAIN) {
-        return std::unexpected(ActionProblem{
-            .error = FileActionError::ChangedSince,
-            .reason = what + QLatin1String(": a program has it open to write, or the server gives no lease")});
-    }
-    ActionProblem problem = systemProblem(folder, errno, what);
-    if (problem.error == FileActionError::NotSupported) {
-        problem.reason += QLatin1String(". The disk cannot tell whether a program writes into it");
-    }
-    return std::unexpected(problem);
-}
-
-/// Removes an entry that has a private name, when it is still as the action
-/// made it.
-Done removeAside(const Descriptor& folder, const QByteArray& aside, const MadeEntry& made, const Descriptor* leased,
-                 const QString& what)
+/// Removes a folder or a link that has a private name, when it is still as the
+/// action made it. No call here can remove a file with content.
+Done removeAside(const Descriptor& folder, const QByteArray& aside, const MadeEntry& made, const QString& what)
 {
     const auto now = freshNodeAt(folder.get(), aside);
     if (!now || !isAsMade(folder, aside, *now, made)) {
-        return std::unexpected(changedProblem(what));
-    }
-    // A program that waits in open() for the end of the lease would write into
-    // a file with no name.
-    if (leased && ::fcntl(leased->get(), F_GETLEASE) != F_RDLCK) {
         return std::unexpected(changedProblem(what));
     }
     if (::unlinkat(folder.get(), aside.constData(), S_ISDIR(now->mode) ? AT_REMOVEDIR : 0) != 0) {
@@ -286,34 +207,37 @@ Done removeAside(const Descriptor& folder, const QByteArray& aside, const MadeEn
     return {};
 }
 
-/// The entry leaves its name first. Then no other program can put a file
-/// between the second check and the removal.
+QString removalText(const MadeEntry& made)
+{
+    return QLatin1String("Cannot remove ") + quotedName(made.name) + QLatin1String(" again");
+}
+
+/// The entry while it is still as the action made it.
+std::expected<Node, ActionProblem> findMade(const Descriptor& folder, const MadeEntry& made)
+{
+    const auto node = nodeAt(folder.get(), made.name);
+    if (!node) {
+        return std::unexpected(systemProblem(folder, node.error(), removalText(made)));
+    }
+    if (!isAsMade(folder, made.name, *node, made)) {
+        return std::unexpected(changedProblem(removalText(made)));
+    }
+    return *node;
+}
+
+/// Undoes a new folder or a new link. The entry leaves its name first. Then no
+/// other program can put a file between the second check and the removal.
 std::expected<QByteArray, ActionProblem> undoChange(const Descriptor& folder, const MadeEntry& made)
 {
-    const QString what = QLatin1String("Cannot remove ") + quotedName(made.name) + QLatin1String(" again");
-    const auto before = nodeAt(folder.get(), made.name);
-    if (!before) {
-        return std::unexpected(systemProblem(folder, before.error(), what));
-    }
-    if (!isAsMade(folder, made.name, *before, made)) {
-        return std::unexpected(changedProblem(what));
+    const QString what = removalText(made);
+    if (const auto before = findMade(folder, made); !before) {
+        return std::unexpected(before.error());
     }
     const QByteArray aside = privateName();
     if (const auto moved = moveNoReplace(folder.get(), made.name, aside); !moved) {
         return std::unexpected(moveProblem(folder, moved.error(), what));
     }
-
-    // The lease must live until the file is gone or has its name again.
-    Descriptor file;
-    Done removed;
-    if (S_ISREG(made.node.mode)) {
-        file = Descriptor(
-            ::openat(folder.get(), aside.constData(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC));
-        removed = takeLease(folder, file, what);
-    }
-    if (removed) {
-        removed = removeAside(folder, aside, made, file.isValid() ? &file : nullptr, what);
-    }
+    Done removed = removeAside(folder, aside, made, what);
     if (removed) {
         return made.name;
     }
@@ -370,7 +294,16 @@ FileActionResult ActionRunner::run(const ActionRequest& request)
     result.action = request.isUndo ? nextUndo() : request.action;
     Outcome outcome = act(request);
     if (outcome) {
-        result.fileName = std::move(*outcome);
+        result.fileName = std::move(outcome->name);
+        result.fileNames = std::move(outcome->names);
+        result.failures = std::move(outcome->failures);
+        if (!result.failures.isEmpty()) {
+            result.error = result.failures.constFirst().error;
+            result.reason = result.failures.constFirst().reason;
+            if (result.error == FileActionError::FolderUnusable) {
+                result.folderState = FolderState::Missing; // it went away during the action
+            }
+        }
         return result;
     }
     ActionProblem& problem = outcome.error();
@@ -385,30 +318,113 @@ FileActionResult ActionRunner::run(const ActionRequest& request)
 ActionRunner::Outcome ActionRunner::act(const ActionRequest& request)
 {
     if (request.isUndo) {
-        if (m_steps.empty()) {
-            return std::unexpected(ActionProblem{.error = FileActionError::NothingToUndo,
-                                                 .reason = QStringLiteral("There is no action to undo")});
-        }
-        // The step goes away in each case. One that failed would stop the
-        // steps below it.
-        const UndoStep step = std::move(m_steps.back());
-        m_steps.pop_back();
-        const auto folder = openActionFolder(step.folder, request.home);
-        if (!folder) {
-            return std::unexpected(folder.error());
-        }
-        return std::visit(
-            [&folder](const auto& change) {
-                return undoChange(*folder, change);
-            },
-            step.change);
+        return undo(request);
     }
-
     const auto folder = openActionFolder(request.folder, request.home);
     if (!folder) {
         return std::unexpected(folder.error());
     }
-    return request.action == FileAction::Rename ? rename(request, *folder) : make(request, *folder);
+    switch (request.action) {
+    case FileAction::Rename:
+        return rename(request, *folder);
+    case FileAction::MoveToTrash:
+        return moveToTrash(request, *folder);
+    default:
+        return make(request, *folder);
+    }
+}
+
+ActionRunner::Outcome ActionRunner::undo(const ActionRequest& request)
+{
+    if (m_steps.empty()) {
+        return std::unexpected(ActionProblem{.error = FileActionError::NothingToUndo,
+                                             .reason = QStringLiteral("There is no action to undo")});
+    }
+    // The step goes away in each case. One that failed would stop the steps
+    // below it.
+    const UndoStep step = std::move(m_steps.back());
+    m_steps.pop_back();
+    const auto folder = openActionFolder(step.folder, request.home);
+    if (!folder) {
+        return std::unexpected(folder.error());
+    }
+    if (const auto* const entries = std::get_if<std::vector<TrashedEntry>>(&step.change)) {
+        Success success;
+        for (const TrashedEntry& entry : *entries) {
+            if (auto restored = restoreEntry(*folder, entry); restored) {
+                success.names.append(entry.name);
+                if (Removals::shared().takePartial(entry.id)) {
+                    success.failures.append(
+                        {entry.name, FileActionError::PartlyRemoved,
+                         quotedName(entry.name)
+                             + QLatin1String(" is back, but the trash was emptied in part, and files"
+                                             " of it are gone"),
+                         true});
+                }
+            } else {
+                success.failures.append({entry.name, restored.error().error, std::move(restored.error().reason)});
+            }
+        }
+        return success;
+    }
+    const auto* const made = std::get_if<MadeEntry>(&step.change);
+    if (made && S_ISREG(made->node.mode)) {
+        return undoTextFile(request, *folder, *made);
+    }
+    auto name = made ? undoChange(*folder, *made) : undoChange(*folder, std::get<RenamedEntry>(step.change));
+    if (!name) {
+        return std::unexpected(std::move(name.error()));
+    }
+    return Success{std::move(*name)};
+}
+
+/// The file goes to the trash and is not deleted. A program can have begun to
+/// open it, and no check can see that. Its text is then in the trash.
+ActionRunner::Outcome ActionRunner::undoTextFile(const ActionRequest& request, const Descriptor& folder,
+                                                 const MadeEntry& made)
+{
+    const auto node = findMade(folder, made);
+    if (!node) {
+        return std::unexpected(node.error());
+    }
+    TrashMove trash(folder, request.trash);
+    if (auto moved = trash.move(made.name, *node, Compare::Content); !moved) {
+        return std::unexpected(std::move(moved.error()));
+    }
+    return Success{made.name};
+}
+
+ActionRunner::Outcome ActionRunner::moveToTrash(const ActionRequest& request, const Descriptor& folder)
+{
+    TrashMove trash(folder, request.trash);
+    std::vector<TrashedEntry> entries;
+    Success success;
+    for (const QByteArray& name : request.entries) {
+        const auto fail = [&](ActionProblem problem) {
+            success.failures.append({name, problem.error, std::move(problem.reason)});
+        };
+        if (auto valid = checkEntryName(name); !valid) {
+            fail(std::move(valid.error()));
+            continue;
+        }
+        const auto node = nodeAt(folder.get(), name);
+        if (!node) {
+            const QString what = QLatin1String("Cannot move ") + quotedName(name) + QLatin1String(" to the trash");
+            fail(systemProblem(folder, node.error(), what));
+            continue;
+        }
+        auto moved = trash.move(name, *node, Compare::Identity);
+        if (!moved) {
+            fail(std::move(moved.error()));
+            continue;
+        }
+        entries.push_back(std::move(*moved));
+        success.names.append(name);
+    }
+    if (!entries.empty()) {
+        remember({FileAction::MoveToTrash, request.folder, std::move(entries)});
+    }
+    return success;
 }
 
 ActionRunner::Outcome ActionRunner::make(const ActionRequest& request, const Descriptor& folder)
@@ -421,7 +437,7 @@ ActionRunner::Outcome ActionRunner::make(const ActionRequest& request, const Des
     MadeEntry made;
     bool isFolder = request.action == FileAction::NewFolder;
     if (request.action == FileAction::MakeLink) {
-        if (const auto valid = checkEntryName(request.entry); !valid) {
+        if (const auto valid = checkEntryName(request.entries.constFirst()); !valid) {
             return std::unexpected(valid.error());
         }
         auto source = linkSource(request, folder);
@@ -448,8 +464,7 @@ ActionRunner::Outcome ActionRunner::make(const ActionRequest& request, const Des
         case FileAction::MakeLink:
             node = makeLink(folder, made.name, made.linkTarget);
             break;
-        case FileAction::Rename:
-        case FileAction::NoAction:
+        default:
             Q_UNREACHABLE();
         }
     }
@@ -465,12 +480,12 @@ ActionRunner::Outcome ActionRunner::make(const ActionRequest& request, const Des
     made.node = *node;
     const QByteArray name = made.name;
     remember({request.action, request.folder, std::move(made)});
-    return name;
+    return Success{name};
 }
 
 ActionRunner::Outcome ActionRunner::rename(const ActionRequest& request, const Descriptor& folder)
 {
-    const QByteArray& from = request.entry;
+    const QByteArray& from = request.entries.constFirst();
     if (const auto valid = checkEntryName(from); !valid) {
         return std::unexpected(valid.error());
     }
@@ -486,13 +501,13 @@ ActionRunner::Outcome ActionRunner::rename(const ActionRequest& request, const D
     // A name that is not UTF-8 comes back from the user as the text that the
     // view showed. When the user did not change it, the bytes must stay.
     if (to == from || request.name == decodeUtf8(from)) {
-        return from;
+        return Success{from};
     }
     if (const auto moved = moveEntry(folder.get(), from, to); !moved) {
         return std::unexpected(moveProblem(folder, moved.error(), from, what));
     }
     remember({FileAction::Rename, request.folder, RenamedEntry{from, to, node->id}});
-    return to;
+    return Success{to};
 }
 
 } // namespace PhosphorServiceFiles
