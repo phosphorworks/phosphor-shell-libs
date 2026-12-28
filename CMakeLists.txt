@@ -172,6 +172,7 @@ add_subdirectory(libs/phosphor-shell-launcher)       # Launcher core: ILauncherP
 add_subdirectory(libs/phosphor-shell-bar)      # Phosphor.Bar connected-corner bar surface; depends on theme + widgets
 add_subdirectory(libs/phosphor-shell-power)    # Phosphor.Power session menu; depends on theme + widgets
 add_subdirectory(libs/phosphor-shell-dashboard) # Phosphor.Dashboard: keybind cheatsheet; depends on theme + widgets + phosphor-ipc
+add_subdirectory(libs/phosphor-shell-desktop)  # Phosphor.Desktop: the places of the desktop icons; no dependency here
 add_subdirectory(libs/phosphor-shell-picker)   # Phosphor.Picker wallpaper and theme strip; depends on theme + widgets
 add_subdirectory(libs/phosphor-shell-filepicker) # FilePickerModel filesystem and places model for shell file pickers
 add_subdirectory(libs/phosphor-shell-polkit)   # Phosphor.Polkit authentication prompt; depends on theme + widgets

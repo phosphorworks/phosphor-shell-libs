@@ -18,6 +18,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-service-files: `FileActions` makes a folder, an empty text file or a link, renames an entry, and undoes the
   last 50 actions. It works in a thread of its own and never replaces a file. An undo removes only what the action
   made, and only while it is empty. The model has the role `fileName` with the exact bytes of a name. (phosphorworks/workspace#287)
+- phosphor-shell-desktop: a new library that decides on which monitor and in which cell each desktop icon stands
+  (`Phosphor.Desktop`). `DesktopPlaces` takes any list model of files, saves the places, and gives one model of icons
+  for each monitor. The icons of a monitor that goes away come back with it. (phosphorworks/workspace#287)
 - phosphor-shell-control-center: a tile for keep awake, when the host has the page `awake`. It and do not disturb show
   their end in place of their name (`awakeUntil`, `focusUntil`), and do not disturb opens the page `focus` of the host.
   The last tile fills its row when it has no pair.

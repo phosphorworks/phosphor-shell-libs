@@ -22,6 +22,7 @@ Each library is in `libs/<name>/`. The table has one row for each library, in th
 | [`phosphor-shell-bar`](libs/phosphor-shell-bar/) | Surfaces | The `Phosphor.Bar` module: `BarHost`, the `Slot` left, center and right regions, and the built-in bar widgets. |
 | [`phosphor-shell-control-center`](libs/phosphor-shell-control-center/README.md) | Surfaces | The `Phosphor.ControlCenter` quick-settings panel, with its tiles for network, Bluetooth, audio and other settings. |
 | [`phosphor-shell-dashboard`](libs/phosphor-shell-dashboard/) | Surfaces | The `Phosphor.Dashboard` module: the `Cheatsheet` shortcut reference. |
+| [`phosphor-shell-desktop`](libs/phosphor-shell-desktop/README.md) | Surfaces | The `Phosphor.Desktop` module: the monitor and the cell of each desktop icon, with a file that keeps the places. |
 | [`phosphor-shell-launcher`](libs/phosphor-shell-launcher/README.md) | Surfaces | The spotlight-style launcher that searches applications, windows, clipboard history, arithmetic and shell commands. |
 | [`phosphor-shell-lock`](libs/phosphor-shell-lock/) | Surfaces | The `Phosphor.Lock` module: the ext-session-lock window, the lock-screen layout and a shared authentication controller. |
 | [`phosphor-shell-notifications`](libs/phosphor-shell-notifications/README.md) | Surfaces | The `Phosphor.Notifications` notification center, its cards and the rules for each app. |

@@ -1,0 +1,114 @@
+# SPDX-FileCopyrightText: 2026 Phosphor Works Team
+# SPDX-License-Identifier: LGPL-2.1-or-later
+#
+# PhosphorShellDesktop, the Phosphor.Desktop module: the places of the desktop
+# icons.
+#
+#   DesktopPlaces      decides on which monitor and in which cell each icon
+#                      stands, and saves the places.
+#   MonitorIconsModel  the icons on one monitor, as a list model.
+#
+# The app gives the model of the files, the monitors and the path of the file.
+
+cmake_minimum_required(VERSION 3.20)
+
+set(PHOSPHORSHELLDESKTOP_VERSION "0.1.0")
+
+if(NOT PROJECT_VERSION)
+    project(PhosphorShellDesktop VERSION ${PHOSPHORSHELLDESKTOP_VERSION} LANGUAGES CXX)
+    set(CMAKE_CXX_STANDARD 23)
+    set(CMAKE_CXX_STANDARD_REQUIRED ON)
+    set(CMAKE_AUTOMOC ON)
+endif()
+
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Qml)
+
+qt_policy(SET QTP0001 NEW)
+
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# QML module, STATIC
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# Directory-scope suppression of -Wmissing-include-dirs for the targets
+# qt_add_qml_module generates here.
+set_property(DIRECTORY APPEND PROPERTY COMPILE_OPTIONS "-Wno-missing-include-dirs")
+
+set(_phosphor_desktop_public_headers
+    include/PhosphorShellDesktop/DesktopMonitor.h
+    include/PhosphorShellDesktop/DesktopPlaces.h
+    include/PhosphorShellDesktop/MonitorIconsModel.h
+)
+
+qt_add_qml_module(PhosphorShellDesktopQml
+    URI Phosphor.Desktop
+    VERSION 1.0
+    STATIC
+    DEPENDENCIES
+        QtQml
+    SOURCES
+        ${_phosphor_desktop_public_headers}
+        src/desktopplaces.cpp
+        src/icontable.cpp
+        src/icontable.h
+        src/layout.cpp
+        src/layout.h
+        src/monitoriconsmodel.cpp
+        src/phosphorshelldesktop_qml_plugin.cpp
+        src/placefile.cpp
+        src/placefile.h
+        src/placewriter.cpp
+        src/placewriter.h
+        src/shownicons.h
+    OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/Phosphor/Desktop
+)
+
+add_library(PhosphorShellDesktop::PhosphorShellDesktopQml ALIAS PhosphorShellDesktopQml)
+
+target_compile_features(PhosphorShellDesktopQml PUBLIC cxx_std_23)
+
+target_include_directories(PhosphorShellDesktopQml
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${KDE_INSTALL_INCLUDEDIR}>
+    PRIVATE
+        # The generated type registrations include each header by its basename.
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/PhosphorShellDesktop>
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_link_libraries(PhosphorShellDesktopQml
+    PUBLIC
+        Qt6::Core
+        Qt6::Qml
+)
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Install
+# ═══════════════════════════════════════════════════════════════════════════════
+#
+# The STATIC QML module and its plugin, in a package of their own, so a program
+# that links an installed phosphor-shell-libs links the same static plugin as
+# a program that adds the tree. The package config finds what the module
+# links (cmake/PhosphorShellLibsQml.cmake).
+
+phosphor_install_devel(FILES
+    ${_phosphor_desktop_public_headers}
+    DESTINATION ${KDE_INSTALL_INCLUDEDIR}/PhosphorShellDesktop
+)
+
+phosphor_shell_libs_install_qml_package(PhosphorShellDesktopQml
+    PACKAGE PhosphorShellDesktop
+    VERSION ${PHOSPHORSHELLDESKTOP_VERSION}
+    QT_COMPONENTS Core Qml
+)
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Tests
+# ═══════════════════════════════════════════════════════════════════════════════
+
+if(CMAKE_PROJECT_NAME STREQUAL "PhosphorShellDesktop" OR PHOSPHOR_SHELL_LIBS_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

@@ -7,6 +7,7 @@ import QtQuick
 import Phosphor.Bar
 import Phosphor.ControlCenter
 import Phosphor.Dashboard
+import Phosphor.Desktop
 import Phosphor.FilePicker 1.0
 import Phosphor.Launcher
 import Phosphor.Lock
@@ -25,5 +26,9 @@ Item {
 
     NotificationRulesModel {
         id: rulesProbe
+    }
+
+    DesktopPlaces {
+        id: placesProbe
     }
 }
