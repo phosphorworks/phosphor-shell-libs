@@ -171,7 +171,9 @@ struct FileEntry
     bool isDangling = false;
     /// The name starts with "." or ends with "~".
     bool isHidden = false;
-    /// The entry is an app link, and its owner may execute it.
+    /// The entry is an app link, and the user allowed its present content. A
+    /// link to an app that only root can change needs no approval. It is a hint
+    /// for the view, and `AppLinks::launch()` checks again.
     bool mayLaunch = false;
 
     [[nodiscard]] bool operator==(const FileEntry&) const = default;

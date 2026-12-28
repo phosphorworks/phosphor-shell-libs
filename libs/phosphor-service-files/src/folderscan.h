@@ -4,10 +4,12 @@
 #pragma once
 
 #include "descriptor.h"
+#include "systemapps.h"
 
 #include <PhosphorServiceFiles/FileEntry.h>
 
 #include <QByteArray>
+#include <QByteArrayList>
 #include <QList>
 #include <QString>
 
@@ -49,10 +51,9 @@ struct ScanRecord
     /// The file was old enough at the scan. A file that changes again within
     /// one tick of the clock of the file system keeps its stamp.
     bool settled = false;
+    /// The key for the approval of an app link (`approvalKey()`).
+    QByteArray approvalKey;
 };
-
-/// The largest `.desktop` file that the scan reads.
-inline constexpr qint64 kMaxDesktopFileBytes = 1024 * 1024;
 
 /// Opens the folder for a scan. The home folder is a problem, also through a
 /// link.
@@ -60,10 +61,12 @@ inline constexpr qint64 kMaxDesktopFileBytes = 1024 * 1024;
 
 /// Reads the entries of the open folder. `previous` are the records of the
 /// last scan. A file with the same stamp is not opened again. A file that goes
-/// away during the scan is left out. The scan ends early when `cancel` is
+/// away during the scan is left out. `approvals` and `systemApps` tell which app
+/// links may launch, and they are asked at each scan. The scan ends early when `cancel` is
 /// true, and the result then has no meaning.
 [[nodiscard]] std::expected<std::vector<ScanRecord>, FolderProblem>
 scanFolder(const Descriptor& descriptor, const QString& folder, const std::vector<ScanRecord>& previous,
-           const QList<QByteArray>& languages, const std::atomic<bool>& cancel);
+           const QList<QByteArray>& languages, const QByteArrayList& approvals, SystemApps& systemApps,
+           const std::atomic<bool>& cancel);
 
 } // namespace PhosphorServiceFiles

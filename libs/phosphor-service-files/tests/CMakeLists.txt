@@ -68,4 +68,42 @@ _phosphorservicefiles_test(test_phosphorservicefiles_trashstate
 target_link_libraries(test_phosphorservicefiles_trashstate PRIVATE ${CMAKE_DL_LIBS})
 _phosphorservicefiles_test(test_phosphorservicefiles_trashmount
     test_trashmount.cpp trashtest.cpp filetestguard.cpp)
-_phosphorservicefiles_test(test_phosphorservicefiles_qmlfacade test_qmlfacade.cpp filetestguard.cpp)
+_phosphorservicefiles_test(test_phosphorservicefiles_qmlfacade
+    test_qmlfacade.cpp systemcalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_qmlfacade PRIVATE ${CMAKE_DL_LIBS})
+
+# The parts of the app links. The library does not export them, so these tests
+# build their sources.
+_phosphorservicefiles_test(test_phosphorservicefiles_execline
+    test_execline.cpp ../src/execline.cpp ../src/desktopfile.cpp ../src/nametext.cpp
+    ../src/approvalkey.cpp)
+_phosphorservicefiles_test(test_phosphorservicefiles_approvalstore
+    test_approvalstore.cpp systemcalls.cpp filetestguard.cpp
+    ../src/approvalstore.cpp ../src/descriptor.cpp ../src/filecontent.cpp ../src/nametext.cpp)
+_phosphorservicefiles_test(test_phosphorservicefiles_systemapps
+    test_systemapps.cpp systemcalls.cpp filetestguard.cpp
+    ../src/systemapps.cpp ../src/descriptor.cpp ../src/filecontent.cpp)
+target_link_libraries(test_phosphorservicefiles_approvalstore PRIVATE ${CMAKE_DL_LIBS})
+target_link_libraries(test_phosphorservicefiles_systemapps PRIVATE ${CMAKE_DL_LIBS})
+foreach(_test execline approvalstore systemapps)
+    target_include_directories(test_phosphorservicefiles_${_test} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+endforeach()
+
+# The only program that the tests start.
+add_executable(phosphorservicefiles_launchedapp launchedapp.cpp)
+# It has no Qt, so the shared precompiled header of the tests does not fit.
+set_target_properties(phosphorservicefiles_launchedapp PROPERTIES AUTOMOC OFF DISABLE_PRECOMPILE_HEADERS ON)
+_phosphorservicefiles_test(test_phosphorservicefiles_applinks
+    test_applinks.cpp systemcalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_applinks PRIVATE ${CMAKE_DL_LIBS})
+target_compile_definitions(test_phosphorservicefiles_applinks
+    PRIVATE LAUNCHED_APP="$<TARGET_FILE:phosphorservicefiles_launchedapp>")
+add_dependencies(test_phosphorservicefiles_applinks phosphorservicefiles_launchedapp)
+# These sources have equal names in their anonymous namespaces.
+set_target_properties(
+    test_phosphorservicefiles_execline
+    test_phosphorservicefiles_approvalstore
+    test_phosphorservicefiles_systemapps
+    test_phosphorservicefiles_applinks
+    PROPERTIES UNITY_BUILD OFF
+)

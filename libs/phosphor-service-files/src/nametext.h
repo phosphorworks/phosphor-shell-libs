@@ -15,6 +15,9 @@ namespace PhosphorServiceFiles {
 /// is the name of another file. So this function keeps the mark.
 [[nodiscard]] QString decodeUtf8(const QByteArray& bytes);
 
+/// The start of a value for a log. A value of a file can have a megabyte.
+[[nodiscard]] QString shortText(const QString& value);
+
 /// The text of an `errno` value.
 [[nodiscard]] QString errorText(int error);
 

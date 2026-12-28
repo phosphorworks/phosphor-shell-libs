@@ -57,6 +57,15 @@ QString decodeUtf8(const QByteArray& bytes)
     return decoder.decode(bytes);
 }
 
+QString shortText(const QString& value)
+{
+    constexpr qsizetype most = 256;
+    if (value.size() <= most) {
+        return value;
+    }
+    return value.first(value[most - 1].isHighSurrogate() ? most - 1 : most) + u'\u2026';
+}
+
 QString errorText(int error)
 {
     return QString::fromLocal8Bit(std::strerror(error));
