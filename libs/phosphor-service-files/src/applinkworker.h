@@ -14,6 +14,7 @@
 #include <QString>
 
 #include <atomic>
+#include <expected>
 #include <memory>
 
 namespace PhosphorServiceFiles {
@@ -46,6 +47,11 @@ void readEnvironment(AppLinkRequest& request);
 
 /// Does one call. It has no thread and no signals.
 [[nodiscard]] AppLinkResult runAppLinkRequest(const AppLinkRequest& request);
+
+/// Tells why the app link may not start: the user has not allowed its content,
+/// or it is no app link. It does not look whether the app can start, because an
+/// editor can repair a link whose program is missing.
+[[nodiscard]] std::expected<void, AppLinkProblem> checkAppLinkIsAllowed(const AppLinkRequest& request);
 
 /// Runs the calls in a thread of its own, in their order.
 class AppLinkWorker : public QObject

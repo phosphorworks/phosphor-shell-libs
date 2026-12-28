@@ -1,0 +1,57 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#pragma once
+
+#include "descriptor.h"
+
+#include <PhosphorServiceFiles/FileOpener.h>
+
+#include <QByteArray>
+#include <QList>
+#include <QString>
+
+#include <expected>
+
+namespace PhosphorServiceFiles {
+
+struct OpenProblem
+{
+    FileOpener::Error error = FileOpener::Error::OtherError;
+    /// English, for a log.
+    QString reason;
+    FileNameError nameError = FileNameError::Empty;
+    FolderState folderState = FolderState::Ready;
+};
+
+/// What the entry of the folder stands for.
+struct OpenTarget
+{
+    enum class Kind : quint8 {
+        /// A file or a folder at `path`.
+        Document,
+        /// `address`, for the app of its scheme.
+        Address,
+        /// A `.desktop` file of an app at `path`. Only `AppLinks` decides
+        /// whether it may start, or go to another app.
+        AppLink,
+    };
+    Kind kind = Kind::Document;
+    QString mimeType;
+    /// The absolute path, with the exact bytes.
+    QByteArray path;
+    /// Only ASCII characters.
+    QString address;
+};
+
+/// Judges an entry of the open folder. `folderPath` is the path of the folder.
+///
+/// A file is an app link when its name, its type or its content says so. One
+/// that `AppLinks` does not take, because its name does not end with
+/// ".desktop" or because its content is damaged, gives `RefusedApp`. The same
+/// is true for the target of a location link.
+[[nodiscard]] std::expected<OpenTarget, OpenProblem> findOpenTarget(const Descriptor& folder, const QString& folderPath,
+                                                                    const QByteArray& fileName,
+                                                                    const QList<QByteArray>& languages);
+
+} // namespace PhosphorServiceFiles

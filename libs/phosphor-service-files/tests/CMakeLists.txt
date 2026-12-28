@@ -98,6 +98,14 @@ target_link_libraries(test_phosphorservicefiles_applinks PRIVATE ${CMAKE_DL_LIBS
 target_compile_definitions(test_phosphorservicefiles_applinks
     PRIVATE LAUNCHED_APP="$<TARGET_FILE:phosphordesktoplaunch_launchedapp>")
 add_dependencies(test_phosphorservicefiles_applinks phosphordesktoplaunch_launchedapp)
+_phosphorservicefiles_test(test_phosphorservicefiles_fileopener
+    test_fileopener.cpp systemcalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_fileopener PRIVATE Qt6::DBus ${CMAKE_DL_LIBS})
+target_compile_definitions(test_phosphorservicefiles_fileopener
+    PRIVATE LAUNCHED_APP="$<TARGET_FILE:phosphordesktoplaunch_launchedapp>")
+add_dependencies(test_phosphorservicefiles_fileopener phosphordesktoplaunch_launchedapp)
+_phosphorservicefiles_test(test_phosphorservicefiles_busapp test_busapp.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_busapp PRIVATE Qt6::DBus)
 # The rules of mimeapps.list and the save of this file.
 _phosphorservicefiles_test(test_phosphorservicefiles_mimeapps
     test_mimeapps.cpp renamecalls.cpp filetestguard.cpp
@@ -118,6 +126,7 @@ set_target_properties(
     test_phosphorservicefiles_approvalstore
     test_phosphorservicefiles_systemapps
     test_phosphorservicefiles_applinks
+    test_phosphorservicefiles_fileopener
     test_phosphorservicefiles_mimeapps
     test_phosphorservicefiles_fulldisk
     PROPERTIES UNITY_BUILD OFF

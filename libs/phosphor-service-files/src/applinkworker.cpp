@@ -445,6 +445,12 @@ Done makeLocationLink(const AppLinkRequest& request, AppLinkResult& result)
 
 } // namespace
 
+std::expected<void, AppLinkProblem> checkAppLinkIsAllowed(const AppLinkRequest& request)
+{
+    const auto opened = openApp(request);
+    return opened ? checkAllowed(request, *opened) : std::unexpected(opened.error());
+}
+
 AppLinkResult runAppLinkRequest(const AppLinkRequest& request)
 {
     AppLinkResult result;

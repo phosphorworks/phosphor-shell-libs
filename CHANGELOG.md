@@ -31,6 +31,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `terminalCommand` is the terminal of the shell, and an app does not get the variables in `removedVariables`.
   `AppLinks` also makes links to apps and to locations. The links of Wine start too. Their `Exec` line breaks the
   specification, and `AppLinkInfo::hasFaultyLine` tells the question about it. (phosphorworks/workspace#287)
+- phosphor-service-files: `FileOpener` opens entries of the desktop folder with the default app of their type or with a
+  chosen app, and lists the apps for "Open with". `setDefaultApp()` changes the default in the `mimeapps.list` of the
+  user and keeps all else in it. The rules are those of the MIME applications specification. A file is never executed.
+  An app link starts only with its approval, and else goes to no app. Apps that have only a D-Bus name, and most apps
+  whose `Exec` line breaks the specification, open files too. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: a new library that decides on which monitor and in which cell each desktop icon stands
   (`Phosphor.Desktop`). `DesktopPlaces` takes any list model of files, saves the places, and gives one model of icons
   for each monitor. The icons of a monitor that goes away come back with it. (phosphorworks/workspace#287)
