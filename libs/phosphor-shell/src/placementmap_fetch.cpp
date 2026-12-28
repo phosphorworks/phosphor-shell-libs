@@ -103,27 +103,28 @@ void PlacementMapBus::receive(const QString& target, const QString& signalName, 
 }
 
 void PlacementMapBus::call(const QObject* context, QLatin1StringView target, const QString& function,
-                           const QJsonArray& args, OnResult onResult, OnError onError)
+                           const QJsonArray& args, OnResult onResult, OnError onError, int timeoutMs)
 {
     if (!m_client) {
         return;
     }
-    m_client->call(QString(target), function, args,
-                   [context = QPointer<const QObject>(context),
-                    name = QString(QString(target) + QLatin1Char('.') + function), onResult = std::move(onResult),
-                    onError = std::move(onError)](const PhosphorIpc::IpcReply& reply) {
-                       if (!context) {
-                           return;
-                       }
-                       if (!reply.isError()) {
-                           onResult(reply.result);
-                           return;
-                       }
-                       qCDebug(lcPlacementMap) << name << reply.errorCode << reply.errorMessage;
-                       if (onError) {
-                           onError(reply);
-                       }
-                   });
+    m_client->call(
+        QString(target), function, args,
+        [context = QPointer<const QObject>(context), name = QString(QString(target) + QLatin1Char('.') + function),
+         onResult = std::move(onResult), onError = std::move(onError)](const PhosphorIpc::IpcReply& reply) {
+            if (!context) {
+                return;
+            }
+            if (!reply.isError()) {
+                onResult(reply.result);
+                return;
+            }
+            qCDebug(lcPlacementMap) << name << reply.errorCode << reply.errorMessage;
+            if (onError) {
+                onError(reply);
+            }
+        },
+        timeoutMs);
 }
 
 // =====================================================================
@@ -191,7 +192,7 @@ void PlacementMapScreen::fetchLayout()
             if (!isWanted()) {
                 return;
             }
-            // After another error, such as a timeout, the map keeps the zones that it has of this layout.
+            // After another error, the map keeps the zones that it has of this layout.
             if (reply.errorCode == PlacementMapWire::NoLayout || layoutId != m_layoutId) {
                 m_layout = QJsonObject();
                 m_layoutId.clear();

@@ -481,7 +481,9 @@ void PlacementMapScreen::chooseMode(int mode, const QString& layoutId, const QSt
             answered(!reason.isEmpty()  ? reason
                          : isWrongValue ? QStringLiteral("wrong_value")
                                         : QStringLiteral("not_saved"));
-        });
+        },
+        // The user waits for the result.
+        5000);
 }
 
 void PlacementMapScreen::clearModeFault()
