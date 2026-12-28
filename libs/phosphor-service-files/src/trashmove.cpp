@@ -1,0 +1,249 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#include "trashmove.h"
+
+#include "nametext.h"
+#include "removals.h"
+#include "trashinfo.h"
+
+#include <QRandomGenerator>
+
+#include <cerrno>
+#include <climits>
+#include <utility>
+
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace PhosphorServiceFiles {
+
+namespace {
+
+/// How many names an entry tries in the trash. The first ones have the numbers
+/// from 1, and the others have a random one.
+constexpr int kOrderedNames = 100;
+constexpr int kMaxNames = 200;
+
+ActionProblem noTrash(const QString& what, const QString& why)
+{
+    return {.error = FileActionError::NoTrash, .reason = what + QLatin1String(". ") + why};
+}
+
+bool isDiskProblem(const ActionProblem& problem)
+{
+    return problem.error == FileActionError::DiskFull || problem.error == FileActionError::ReadOnlyDisk;
+}
+
+/// The problem of a trash that does not open or cannot be made.
+ActionProblem openProblem(const Descriptor& folder, const TrashFault& fault, const QString& what)
+{
+    ActionProblem problem = systemProblem(folder, fault.error, what);
+    if (!isDiskProblem(problem)) {
+        problem = noTrash(what, fault.reason);
+    }
+    return problem;
+}
+
+/// The problem of an info file that cannot be made.
+ActionProblem infoProblem(const Descriptor& folder, int error, const QString& what)
+{
+    ActionProblem problem = systemProblem(folder, error, what);
+    if (!isDiskProblem(problem)) {
+        problem = noTrash(what, QLatin1String("The trash takes no info file: ") + errorText(error));
+    }
+    return problem;
+}
+
+/// The problem of the move into the trash.
+ActionProblem trashProblem(const Descriptor& folder, const QByteArray& name, int error, const QString& what)
+{
+    const ActionProblem problem = systemProblem(folder, error, what);
+    if (problem.error == FileActionError::NotSupported || error == EXDEV) {
+        return noTrash(what,
+                       QLatin1String("The disk cannot move it with no copy and no risk to replace a file: ")
+                           + errorText(error));
+    }
+    if (problem.error == FileActionError::SourceMissing && nodeAt(folder.get(), name)) {
+        return noTrash(what, QStringLiteral("The trash is gone"));
+    }
+    return problem;
+}
+
+bool isSame(const Node& now, const Node& expected, Compare compare)
+{
+    return now.id == expected.id
+        && (compare == Compare::Identity || (now.size == expected.size && now.modified == expected.modified));
+}
+
+QString placeText(const TrashedEntry& entry)
+{
+    return quotedName(entry.place.path() + '/' + kFilesFolder + '/' + entry.trashName);
+}
+
+} // namespace
+
+TrashMove::TrashMove(const Descriptor& folder, const TrashEnvironment& environment)
+    : m_folder(folder)
+    , m_environment(environment)
+{
+}
+
+const TrashResult& TrashMove::trash()
+{
+    if (!m_trash) {
+        const auto folder = nodeOf(m_folder.get());
+        if (!folder) {
+            m_trash = std::unexpected(TrashFault{folder.error(), errorText(folder.error())});
+        } else if (isOnHomeDisk(m_environment, *folder)) {
+            m_trash = openHomeTrash(m_environment, WhenMissing::Make);
+        } else {
+            m_trash = openDiskTrash(m_environment, *folder, WhenMissing::Make);
+        }
+    }
+    return *m_trash;
+}
+
+std::expected<QByteArray, int> TrashMove::oldPath(const QByteArray& name) const
+{
+    // The path of the folder as the kernel knows it, with each byte.
+    const QByteArray link = "/proc/self/fd/" + QByteArray::number(m_folder.get());
+    QByteArray path(PATH_MAX, Qt::Uninitialized);
+    const ssize_t length = ::readlink(link.constData(), path.data(), size_t(path.size()));
+    if (length <= 0 || length == path.size()) {
+        return std::unexpected(length < 0 ? errno : ENAMETOOLONG);
+    }
+    path.truncate(length);
+    path += (path.endsWith('/') ? "" : "/") + name;
+    // The path in the trash of a disk starts at the top of the disk, which can
+    // have another path tomorrow.
+    QByteArray top = (*m_trash)->place.top;
+    if (!top.isEmpty() && !top.endsWith('/')) {
+        top += '/';
+    }
+    return !top.isEmpty() && path.startsWith(top) ? path.sliced(top.size()) : path;
+}
+
+std::expected<TrashedEntry, ActionProblem> TrashMove::move(const QByteArray& name, const Node& expected,
+                                                           Compare compare)
+{
+    const QString what = QLatin1String("Cannot move ") + quotedName(name) + QLatin1String(" to the trash");
+    const NumberedName numbered = numberedName(name, S_ISDIR(expected.mode));
+    for (int attempt = 1; attempt <= kMaxNames; ++attempt) {
+        if (!trash()) {
+            return std::unexpected(openProblem(m_folder, trash().error(), what));
+        }
+        const TrashFolder& to = *trash();
+        const auto path = oldPath(name);
+        if (!path) {
+            return std::unexpected(systemProblem(m_folder, path.error(), what));
+        }
+        const int number =
+            attempt <= kOrderedNames ? attempt : QRandomGenerator::system()->bounded(kOrderedNames, INT_MAX);
+        TrashedEntry moved{to.place, name, numbered.withNumber(number, kMaxTrashNameBytes), expected.id, {}};
+        // The new info file reserves the name. Its entry comes after it, so no
+        // entry is without its origin.
+        const auto info = writeInfo(to.info, moved.trashName, infoText(*path));
+        if (!info) {
+            if (info.error() == EEXIST) {
+                continue;
+            }
+            return std::unexpected(infoProblem(m_folder, info.error(), what));
+        }
+        moved.info = *info;
+        const auto done = moveNoReplace(m_folder.get(), name, to.files.get(), moved.trashName);
+        if (done) {
+            if (const auto checked = checkMoved(moved, expected, compare, what); !checked) {
+                return std::unexpected(checked.error());
+            }
+            return moved;
+        }
+        removeInfo(to.info, moved.trashName, moved.info);
+        if (done.error() == EXDEV && to.place.top.isEmpty()) {
+            // One disk can have more than one mount, and no file can move
+            // between them.
+            const auto folder = nodeOf(m_folder.get());
+            m_trash = folder ? openDiskTrash(m_environment, *folder, WhenMissing::Make)
+                             : std::unexpected(TrashFault{folder.error(), errorText(folder.error())});
+            attempt = 0; // each name is free again
+        } else if (done.error() != EEXIST) {
+            return std::unexpected(trashProblem(m_folder, name, done.error(), what));
+        }
+    }
+    return std::unexpected(noTrash(what, QStringLiteral("Each name in the trash is taken")));
+}
+
+std::expected<void, ActionProblem> TrashMove::checkMoved(const TrashedEntry& moved, const Node& expected,
+                                                         Compare compare, const QString& what) const
+{
+    const TrashFolder& to = **m_trash;
+    const auto now = freshNodeAt(to.files.get(), moved.trashName);
+    // When it is not there, another program emptied the trash already.
+    if (!now || isSame(*now, expected, compare)) {
+        return {};
+    }
+    ActionProblem problem = changedProblem(what);
+    if (moveNoReplace(to.files.get(), moved.trashName, m_folder.get(), moved.name)) {
+        removeInfo(to.info, moved.trashName, moved.info);
+    } else {
+        problem.reason += QLatin1String(". The new one is in the trash as ") + placeText(moved);
+    }
+    return std::unexpected(std::move(problem));
+}
+
+std::expected<void, ActionProblem> restoreEntry(const Descriptor& folder, const TrashedEntry& entry)
+{
+    const QString what =
+        QLatin1String("Cannot bring ") + quotedName(entry.name) + QLatin1String(" back from the trash");
+    const auto gone = [&what](const QString& why) {
+        return std::unexpected(
+            ActionProblem{.error = FileActionError::NotInTrash, .reason = what + QLatin1String(". ") + why});
+    };
+    const auto trash = openTrash(entry.place, WhenMissing::Fail);
+    if (!trash) {
+        if (trash.error().isNoTrash()) {
+            return gone(trash.error().reason);
+        }
+        ActionProblem problem = systemProblem(folder, trash.error().error, what);
+        problem.reason = what + QLatin1String(". ") + trash.error().reason;
+        return std::unexpected(std::move(problem));
+    }
+    const auto before = nodeAt(trash->files.get(), entry.trashName);
+    if (!before && before.error() != ENOENT) {
+        return std::unexpected(systemProblem(folder, before.error(), what));
+    }
+    if (!before) {
+        return gone(QStringLiteral("It is not in the trash any more"));
+    }
+    if (before->id != entry.id) {
+        return std::unexpected(changedProblem(what));
+    }
+    const auto moved = Removals::shared().moveBack(entry.id, [&] {
+        return moveNoReplace(trash->files.get(), entry.trashName, folder.get(), entry.name);
+    });
+    if (!moved) {
+        return gone(QStringLiteral("The trash is emptied, and it goes just now"));
+    }
+    if (!*moved) {
+        ActionProblem problem = systemProblem(folder, moved->error(), what);
+        if (problem.error == FileActionError::SourceMissing) {
+            return gone(QStringLiteral("It is not in the trash any more"));
+        }
+        problem.reason += QLatin1String(". It stays in the trash as ") + placeText(entry);
+        return std::unexpected(std::move(problem));
+    }
+    // Another program can replace the entry between the check and the move. Its
+    // entry goes back.
+    if (const auto after = freshNodeAt(folder.get(), entry.name); after && after->id != entry.id) {
+        ActionProblem problem = changedProblem(what);
+        if (!moveNoReplace(folder.get(), entry.name, trash->files.get(), entry.trashName)) {
+            problem.leftAt = entry.name;
+            problem.reason += QLatin1String(". The new one has the old name now");
+        }
+        return std::unexpected(std::move(problem));
+    }
+    removeInfo(trash->info, entry.trashName, entry.info);
+    return {};
+}
+
+} // namespace PhosphorServiceFiles

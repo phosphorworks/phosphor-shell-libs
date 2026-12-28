@@ -67,11 +67,11 @@ QString quotedName(const QByteArray& name)
     return u'"' + displayText(decodeUtf8(name)) + u'"';
 }
 
-QByteArray NumberedName::withNumber(int number) const
+QByteArray NumberedName::withNumber(int number, qsizetype maxBytes) const
 {
     const QByteArray end =
         QByteArray(number > 1 ? QByteArray(' ' + QByteArray::number(number)) : QByteArray()) + extension;
-    return shortened(stem, kMaxFileNameBytes - end.size()) + end;
+    return shortened(stem, maxBytes - end.size()) + end;
 }
 
 NumberedName numberedName(const QByteArray& name, bool isFolder)

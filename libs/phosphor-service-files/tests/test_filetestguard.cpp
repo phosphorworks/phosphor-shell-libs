@@ -120,6 +120,9 @@ private Q_SLOTS:
         QTest::newRow("desktop value") << QStringLiteral("desktop") << true;
         QTest::newRow("desktop link") << QStringLiteral("desktop-link") << true;
         QTest::newRow("trash link") << QStringLiteral("trash-link") << true;
+        QTest::newRow("no limit for the library") << QStringLiteral("no-root") << true;
+        QTest::newRow("other limit for the library") << QStringLiteral("other-root") << true;
+        QTest::newRow("disk") << QStringLiteral("disk") << true;
         QTest::newRow("session bus") << QStringLiteral("bus") << true;
         QTest::newRow("one path") << QStringLiteral("path") << true;
     }
@@ -139,7 +142,8 @@ private Q_SLOTS:
         const QByteArray errors = child.readAllStandardError();
         QCOMPARE(child.exitStatus(), ends ? QProcess::CrashExit : QProcess::NormalExit);
         QCOMPARE(child.exitCode(), ends ? SIGABRT : 0);
-        QCOMPARE(errors.contains("outside of the test folder"), ends);
+        const bool hasLimit = !fault.endsWith(QLatin1String("-root"));
+        QCOMPARE(errors.contains(hasLimit ? "outside of the test folder" : "does not know the test folder"), ends);
     }
 };
 
@@ -169,6 +173,12 @@ static int breakGuard(const QByteArray& fault)
         QFile::link(outside, guard.desktop());
     } else if (fault == "trash-link") {
         QFile::link(outside, guard.trash());
+    } else if (fault == "no-root") {
+        qunsetenv("PHOSPHOR_SERVICE_FILES_TEST_ROOT");
+    } else if (fault == "other-root") {
+        qputenv("PHOSPHOR_SERVICE_FILES_TEST_ROOT", "/");
+    } else if (fault == "disk") {
+        guard.setDisks({{outside, 1}});
     } else if (fault == "bus") {
         qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/not-in-the-test-folder");
     } else if (fault == "path") {

@@ -21,4 +21,11 @@ void ActionWorker::run(const ActionRequest& request)
     Q_EMIT finished(result, m_runner.nextUndo());
 }
 
+void ActionWorker::passOn(const CleanRequest& request)
+{
+    if (!*m_canceled) {
+        Q_EMIT cleanReady(request);
+    }
+}
+
 } // namespace PhosphorServiceFiles

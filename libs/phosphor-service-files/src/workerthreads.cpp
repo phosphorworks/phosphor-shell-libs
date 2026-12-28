@@ -3,7 +3,6 @@
 
 #include "workerthreads.h"
 
-#include <QDeadlineTimer>
 #include <QMimeDatabase>
 #include <QMutex>
 #include <QMutexLocker>
@@ -110,11 +109,20 @@ WorkerThread::WorkerThread(QObject* worker, const QString& name, std::shared_ptr
     }
 }
 
-WorkerThread::~WorkerThread()
+void WorkerThread::stop()
 {
+    if (m_deadline) {
+        return;
+    }
+    m_deadline = QDeadlineTimer(kThreadGraceMs);
     *m_canceled = true;
     m_worker->deleteLater(); // the thread ends after it
-    m_thread->wait(kThreadGraceMs);
+}
+
+WorkerThread::~WorkerThread()
+{
+    stop();
+    m_thread->wait(*m_deadline);
     dropFinishedThreads();
 }
 

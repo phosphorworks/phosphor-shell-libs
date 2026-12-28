@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QList>
 #include <QString>
 #include <QTemporaryDir>
 
@@ -14,7 +15,9 @@
 /// Make one in `main()`, before the application object. It makes a temporary
 /// folder and points `HOME`, each `XDG_*_HOME`, `XDG_RUNTIME_DIR` and the
 /// desktop folder (`user-dirs.dirs`) into it. The trash follows
-/// `XDG_DATA_HOME`. The address of the session bus leads to a socket that does
+/// `XDG_DATA_HOME`. `PHOSPHOR_SERVICE_FILES_TEST_ROOT` tells the library the
+/// folder: it then ends the program before it opens a trash outside of it, and
+/// it sees only the disks of `setDisks()`. The address of the session bus leads to a socket that does
 /// not exist, Qt has no screen, and the variables of the display are gone. It works on top of the test isolation of
 /// CTest, and also when a developer starts the test by hand.
 ///
@@ -34,6 +37,19 @@ public:
     /// `home()/Desktop`, the desktop folder that the guard sets.
     [[nodiscard]] QString desktop() const;
     [[nodiscard]] QString trash() const;
+
+    /// A disk that the library sees in a test. It sees no other one, and none
+    /// before this call.
+    struct Disk
+    {
+        /// The folder that plays the top of the disk. It must be in `root()`.
+        QString top;
+        quint64 mount = 0;
+        QByteArray type = "ext4";
+    };
+    void setDisks(const QList<Disk>& disks) const;
+    /// Removes the trash of the home with all that is in it.
+    void removeTrash() const;
 
     /// Writes `XDG_DESKTOP_DIR="<value>"` into `user-dirs.dirs`. Without a
     /// value, it removes the file.

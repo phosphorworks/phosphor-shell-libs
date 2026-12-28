@@ -1,0 +1,64 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#include "actionproblem.h"
+
+#include "nametext.h"
+
+#include <cerrno>
+
+#include <sys/stat.h>
+
+namespace PhosphorServiceFiles {
+
+FileActionError errorOf(int error)
+{
+    switch (error) {
+    case EEXIST:
+        return FileActionError::Exists;
+    case ENOENT:
+        return FileActionError::SourceMissing;
+    case EACCES:
+    case EPERM:
+        return FileActionError::NoPermission;
+    case EROFS:
+        return FileActionError::ReadOnlyDisk;
+    case ENOSPC:
+    case EDQUOT:
+        return FileActionError::DiskFull;
+    case ENAMETOOLONG:
+        return FileActionError::InvalidName;
+    case ESTALE:
+        return FileActionError::FolderUnusable;
+    case EINVAL:
+    case ENOSYS:
+    case EOPNOTSUPP:
+        return FileActionError::NotSupported;
+    default:
+        return FileActionError::OtherError;
+    }
+}
+
+ActionProblem systemProblem(const Descriptor& folder, int error, const QString& what)
+{
+    ActionProblem problem{.error = errorOf(error), .reason = what + QLatin1String(": ") + errorText(error)};
+    if (problem.error == FileActionError::InvalidName) {
+        // The limit of this disk is less than 255 bytes.
+        problem.nameError = FileNameError::TooLong;
+    }
+    struct stat info{};
+    if (error == ENOENT && ::fstat(folder.get(), &info) == 0 && info.st_nlink == 0) {
+        problem.error = FileActionError::FolderUnusable;
+        problem.folderState = FolderState::Missing;
+        problem.reason = what + QLatin1String(": the folder is gone");
+    }
+    return problem;
+}
+
+ActionProblem changedProblem(const QString& what)
+{
+    return {.error = FileActionError::ChangedSince,
+            .reason = what + QLatin1String(": another program changed or replaced it")};
+}
+
+} // namespace PhosphorServiceFiles

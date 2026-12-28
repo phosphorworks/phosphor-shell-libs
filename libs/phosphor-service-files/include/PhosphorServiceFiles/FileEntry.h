@@ -81,6 +81,11 @@ enum class FileAction : quint8 {
     NewTextFile,
     Rename,
     MakeLink,
+    MoveToTrash,
+    /// Changes nothing.
+    ListTrash,
+    /// It cannot be undone.
+    EmptyTrash,
 };
 Q_ENUM_NS(FileAction)
 
@@ -102,13 +107,25 @@ enum class FileActionError : quint8 {
     /// The folder is the home folder, is missing or cannot be read.
     /// `folderState` tells which.
     FolderUnusable,
-    /// Another program changed or replaced the entry, or has it open to write.
-    /// So undo leaves it alone.
+    /// Another program changed or replaced the entry. So the action leaves it
+    /// alone.
     ChangedSince,
-    /// The disk has no links, no rename that never replaces a file, or no way
-    /// to tell that a program writes into a file.
+    /// The disk has no links, or no rename that never replaces a file.
     NotSupported,
     NothingToUndo,
+    /// The place of the entry has no trash that the user can use. The entry
+    /// stays where it is.
+    NoTrash,
+    /// The entry to bring back is not in the trash any more.
+    NotInTrash,
+    /// `FileActions::cancel()` stopped the action.
+    Canceled,
+    /// The list of the trash is not the newest one, or it was used already.
+    /// Nothing was removed.
+    UnknownList,
+    /// The undo brought the entry back, but an `emptyTrash()` had removed files
+    /// of it before.
+    PartlyRemoved,
     /// Another fault of the system. `reason` has its text.
     OtherError,
 };

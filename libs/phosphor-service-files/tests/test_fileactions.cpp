@@ -19,6 +19,7 @@
 #include <QTest>
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <memory>
 #include <thread>
@@ -96,6 +97,15 @@ mode_t modeOf(const QByteArray& name)
 {
     struct stat info{};
     return ::lstat(entryPath(name).constData(), &info) == 0 ? info.st_mode : 0;
+}
+
+/// The content of a file in the trash.
+QByteArray trashed(const QByteArray& name)
+{
+    const QString path = s_guard->trash() + QStringLiteral("/files/") + QFile::decodeName(name);
+    s_guard->check(path);
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray("(no file)");
 }
 
 /// The names in the desktop folder, hidden ones too, in the order of bytes.
@@ -215,10 +225,9 @@ private Q_SLOTS:
     void init()
     {
         s_guard->checkEnvironment();
-        FileCalls::setHook({});
-        FileCalls::setIgnoresCase(false);
-        FileCalls::setSameInode(false);
+        FileCalls::reset();
         s_guard->resetDesktop();
+        s_guard->removeTrash();
         m_results.clear();
         m_actions = std::make_unique<FileActions>();
         connect(m_actions.get(), &FileActions::finished, this, [this](const FileActionResult& result) {
@@ -230,9 +239,7 @@ private Q_SLOTS:
     void cleanup()
     {
         m_actions.reset();
-        FileCalls::setHook({});
-        FileCalls::setIgnoresCase(false);
-        FileCalls::setSameInode(false);
+        FileCalls::end();
     }
 
     // ── New folder ─────────────────────────────────────────────────────────
@@ -380,7 +387,8 @@ private Q_SLOTS:
         QCOMPARE(names(), List{"a.txt"});
     }
 
-    void textFileThatAProgramHasOpenStays()
+    /// The program goes on to write into the same file.
+    void textOfAProgramThatHasTheFileOpenIsKept()
     {
         SUCCEEDS(m_actions->makeTextFile(QStringLiteral("a.txt")));
         const int file = ::open(at("a.txt").constData(), O_WRONLY | O_CLOEXEC);
@@ -389,114 +397,79 @@ private Q_SLOTS:
         const bool wrote = ::write(file, "text", 4) == 4;
         ::close(file);
         QVERIFY(wrote);
-        QCOMPARE(result.error, FileActionError::ChangedSince);
-        QVERIFY2(result.reason.contains(QLatin1String("open to write")), qPrintable(result.reason));
-        QCOMPARE(content("a.txt"), QByteArray("text"));
-        QCOMPARE(names(), List{"a.txt"});
+        QVERIFY2(result.error == FileActionError::NoError, qPrintable(result.reason));
+        QCOMPARE(names(), List());
+        QCOMPARE(trashed("a.txt"), QByteArray("text"));
     }
 
-    void noProgramOpensTheFileDuringTheRemoval()
+    /// A program begins to open the file before the undo, and gets it only after
+    /// the last check. No check can see it, so the undo must not delete.
+    void textThatAProgramWritesAfterTheLastCheckIsKept()
     {
         SUCCEEDS(m_actions->makeTextFile(QStringLiteral("a.txt")));
-        int error = 0;
-        FileCalls::setHook([&](const Call& call) {
-            if (call.function == "unlinkat") {
-                // Without O_NONBLOCK, it would wait until the file is gone.
-                const int file = ::open(at(call.from).constData(), O_WRONLY | O_NONBLOCK | O_CLOEXEC);
-                error = file < 0 ? errno : 0;
+        // The program found the file, and has it not open to write.
+        const int found = ::open(at("a.txt").constData(), O_PATH | O_CLOEXEC);
+        QVERIFY(found >= 0);
+        std::thread writer;
+        bool wrote = false;
+        const auto write = [&] {
+            writer = std::thread([&wrote, found] {
+                const QByteArray path = "/proc/self/fd/" + QByteArray::number(found);
+                const int file = ::open(path.constData(), O_WRONLY | O_CLOEXEC);
+                wrote = file >= 0 && ::write(file, "text", 4) == 4;
                 ::close(file);
+            });
+        };
+        FileCalls::setHook([&](const Call& call) {
+            if (call.function == "unlinkat" && !call.from.endsWith(".trashinfo") && !writer.joinable()) {
+                write(); // after the last check of an undo that deletes
             }
             return 0;
         });
-        SUCCEEDS(m_actions->undo());
-        QCOMPARE(error, EWOULDBLOCK);
+        const FileActionResult result = wait(m_actions->undo());
+        if (!writer.joinable()) {
+            write(); // after the last check of an undo that moves
+        }
+        writer.join();
+        struct stat info{};
+        const bool isKnown = ::fstat(found, &info) == 0;
+        ::close(found);
+        QVERIFY2(result.error == FileActionError::NoError, qPrintable(result.reason));
+        QVERIFY(wrote && isKnown);
         QCOMPARE(names(), List());
+        QVERIFY2(info.st_nlink == 1, "the file with the text has no name");
+        QCOMPARE(trashed("a.txt"), QByteArray("text"));
     }
 
-    void undoOfATextFileNeedsALease_data()
+    /// Without a trash, the file stays. No call can delete it.
+    void undoOfATextFileNeedsATrash_data()
     {
         QTest::addColumn<QByteArray>("function");
         QTest::addColumn<int>("error");
         QTest::addColumn<FileActionError>("expected");
-        QTest::newRow("no descriptor") << QByteArray("openat") << EMFILE << FileActionError::OtherError;
-        QTest::newRow("no right to read") << QByteArray("openat") << EACCES << FileActionError::NoPermission;
-        QTest::newRow("no signal") << QByteArray("F_SETSIG") << EBADF << FileActionError::OtherError;
-        QTest::newRow("disk without leases") << QByteArray("F_SETLEASE") << EINVAL << FileActionError::NotSupported;
-        QTest::newRow("server without leases") << QByteArray("F_SETLEASE") << EAGAIN << FileActionError::ChangedSince;
-        QTest::newRow("other owner") << QByteArray("F_SETLEASE") << EACCES << FileActionError::NoPermission;
-        QTest::newRow("no locks") << QByteArray("F_SETLEASE") << ENOLCK << FileActionError::OtherError;
-        QTest::newRow("no answer") << QByteArray("F_GETLEASE") << EINVAL << FileActionError::ChangedSince;
+        QTest::newRow("no folder for the trash") << QByteArray("mkdirat") << EACCES << FileActionError::NoTrash;
+        QTest::newRow("no safe rename") << QByteArray("renameat2") << EINVAL << FileActionError::NoTrash;
+        QTest::newRow("other disk") << QByteArray("renameat2") << EXDEV << FileActionError::NoTrash;
+        QTest::newRow("full disk") << QByteArray("write") << ENOSPC << FileActionError::DiskFull;
     }
 
-    void undoOfATextFileNeedsALease()
+    void undoOfATextFileNeedsATrash()
     {
         QFETCH(QByteArray, function);
         QFETCH(int, error);
         QFETCH(FileActionError, expected);
         SUCCEEDS(m_actions->makeTextFile(QStringLiteral("a.txt")));
-        FileCalls::setHook([=](const Call& call) {
-            const bool fits = function == "openat" ? call.from.startsWith(".phosphor-") : true;
-            return call.function == function && fits ? error : 0;
+        int removals = 0;
+        FileCalls::setHook([&](const Call& call) {
+            removals += call.function == "unlinkat" && !call.from.endsWith(".trashinfo") ? 1 : 0;
+            return call.function == function ? error : 0;
         });
         const FileActionResult result = wait(m_actions->undo());
         QCOMPARE(result.error, expected);
         QVERIFY(!result.reason.isEmpty());
+        QCOMPARE(removals, 0);
         QCOMPARE(names(), List{"a.txt"});
         QVERIFY(!m_actions->canUndo());
-    }
-
-    /// No program can open the file to read, so there is no lease.
-    void textFileWithNoRightToReadStays()
-    {
-        if (::geteuid() == 0) {
-            QSKIP("root has each right");
-        }
-        SUCCEEDS(m_actions->makeTextFile(QStringLiteral("a.txt")));
-        const int file = ::open(at("a.txt").constData(), O_WRONLY | O_CLOEXEC);
-        QVERIFY(file >= 0 && ::fchmod(file, 0200) == 0);
-        const FileActionResult result = wait(m_actions->undo());
-        const bool wrote = ::write(file, "text", 4) == 4 && ::fchmod(file, 0600) == 0;
-        ::close(file);
-        QVERIFY(wrote);
-        QCOMPARE(result.error, FileActionError::NoPermission);
-        QCOMPARE(names(), List{"a.txt"});
-        QCOMPARE(content("a.txt"), QByteArray("text"));
-    }
-
-    /// A program waits in open() for the end of the lease.
-    void textFileThatAProgramWaitsForStays()
-    {
-        SUCCEEDS(m_actions->makeTextFile(QStringLiteral("a.txt")));
-        std::thread writer;
-        bool isBreaking = false;
-        bool wrote = false;
-        FileCalls::setHook([&](const Call& call) {
-            if (call.function == "F_GETLEASE" && !writer.joinable()) {
-                QByteArray path(PATH_MAX, Qt::Uninitialized);
-                const QByteArray link = "/proc/self/fd/" + QByteArray::number(call.file);
-                path.truncate(qMax(ssize_t(0), ::readlink(link.constData(), path.data(), std::size_t(path.size()))));
-                s_guard->check(QFile::decodeName(path));
-                writer = std::thread([&wrote, path] {
-                    const int file = ::open(path.constData(), O_WRONLY | O_CLOEXEC);
-                    wrote = file >= 0 && ::write(file, "text", 4) == 4;
-                    ::close(file);
-                });
-                for (int i = 0; i < 1000 && !isBreaking; ++i) {
-                    ::usleep(10'000);
-                    isBreaking = ::fcntl(call.file, F_GETLEASE) != F_RDLCK;
-                }
-            }
-            return 0;
-        });
-        const FileActionResult result = wait(m_actions->undo());
-        const bool isStarted = writer.joinable();
-        if (isStarted) {
-            writer.join();
-        }
-        QVERIFY(isStarted && isBreaking && wrote);
-        QCOMPARE(result.error, FileActionError::ChangedSince);
-        QCOMPARE(names(), List{"a.txt"});
-        QCOMPARE(content("a.txt"), QByteArray("text"));
     }
 
     /// A network disk can keep old data of a file for some seconds.
@@ -525,7 +498,7 @@ private Q_SLOTS:
     }
 
     /// The old name is taken when the changed file wants to go back.
-    void changedFileGetsANumberWhenItsNameIsTaken()
+    void changedFileStaysInTheTrashWhenItsNameIsTaken()
     {
         SUCCEEDS(m_actions->makeTextFile(QStringLiteral("a.txt")));
         int renames = 0;
@@ -537,10 +510,27 @@ private Q_SLOTS:
         });
         const FileActionResult result = wait(m_actions->undo());
         QCOMPARE(result.error, FileActionError::ChangedSince);
-        QCOMPARE(result.fileName, QByteArray("a 2.txt"));
-        QCOMPARE(names(), (List{"a 2.txt", "a.txt"}));
-        QCOMPARE(content("a 2.txt"), QByteArray("first"));
+        QVERIFY2(result.reason.contains(QLatin1String("in the trash")), qPrintable(result.reason));
+        QCOMPARE(names(), List{"a.txt"});
         QCOMPARE(content("a.txt"), QByteArray("second"));
+        QCOMPARE(trashed("a.txt"), QByteArray("first"));
+    }
+
+    void changedFolderGetsANumberWhenItsNameIsTaken()
+    {
+        SUCCEEDS(m_actions->makeFolder(QStringLiteral("a")));
+        int renames = 0;
+        FileCalls::setHook([&](const Call& call) {
+            if (call.function == "renameat2" && ++renames <= 2) {
+                renames == 1 ? put("a/letter", "text") : putFolder("a");
+            }
+            return 0;
+        });
+        const FileActionResult result = wait(m_actions->undo());
+        QCOMPARE(result.error, FileActionError::ChangedSince);
+        QCOMPARE(result.fileName, QByteArray("a 2"));
+        QCOMPARE(names(), (List{"a", "a 2"}));
+        QCOMPARE(content("a 2/letter"), QByteArray("text"));
     }
 
     // ── Link ───────────────────────────────────────────────────────────────
@@ -936,7 +926,9 @@ private Q_SLOTS:
         FileCalls::setHook(refuse("renameat2", EINVAL));
         SUCCEEDS(makeEntry(action, QStringLiteral("made")));
         QCOMPARE(names(), (List{"made", "source"}));
-        FAILS(m_actions->undo(), NotSupported);
+        const FileActionResult undone = wait(m_actions->undo());
+        QCOMPARE(undone.error,
+                 action == FileAction::NewTextFile ? FileActionError::NoTrash : FileActionError::NotSupported);
         QCOMPARE(names(), (List{"made", "source"}));
         QCOMPARE(content("source"), QByteArray("text"));
     }
@@ -1065,10 +1057,10 @@ private Q_SLOTS:
     /// The entry has its private name when the removal fails.
     void failedRemovalPutsTheEntryBack()
     {
-        SUCCEEDS(m_actions->makeTextFile(QStringLiteral("a.txt")));
+        SUCCEEDS(m_actions->makeFolder(QStringLiteral("a")));
         FileCalls::setHook(refuse("unlinkat", EIO));
         FAILS(m_actions->undo(), OtherError);
-        QCOMPARE(names(), List{"a.txt"});
+        QCOMPARE(names(), List{"a"});
     }
 
     void shortNameLimitOfADisk()
@@ -1370,37 +1362,63 @@ private Q_SLOTS:
     void folderOfTheCallCounts()
     {
         QVERIFY(putFolder("inner"));
+        QSemaphore started;
+        QSemaphore goOn;
+        FileCalls::setHook(once("mkdirat", "held", [&] {
+            started.release();
+            goOn.acquire();
+        }));
+        const quint64 held = m_actions->makeFolder(QStringLiteral("held"));
+        const bool isStarted = started.tryAcquire(1, kTimeoutMs);
         const quint64 first = m_actions->makeFolder(QStringLiteral("a"));
         m_actions->setFolder(s_guard->desktop() + QStringLiteral("/inner"));
         const quint64 second = m_actions->makeFolder(QStringLiteral("b"));
+        goOn.release();
+        QVERIFY(isStarted);
+        SUCCEEDS(held);
         SUCCEEDS(first);
         SUCCEEDS(second);
-        QCOMPARE(names(), (List{"a", "inner"}));
+        QCOMPARE(names(), (List{"a", "held", "inner"}));
         QVERIFY(S_ISDIR(modeOf("inner/b")));
     }
 
     void destructorDropsWaitingActions()
     {
         QVERIFY(put("old", "text"));
-        QSemaphore started;
-        // The two steps of the change of case take 100 ms each.
-        FileCalls::setIgnoresCase(true);
-        FileCalls::setHook([&](const Call& call) {
-            if (call.function == "renameat2") {
-                started.release();
-                ::usleep(100'000);
-            }
-            return 0;
-        });
-        m_actions->rename("old", QStringLiteral("Old"));
-        m_actions->makeFolder(QStringLiteral("late"));
-        m_actions->undo();
-        QVERIFY(started.tryAcquire(1, kTimeoutMs));
-        m_actions.reset();
-        QCOMPARE(names(), List{"Old"});
-        QTest::qWait(300);
-        QCOMPARE(names(), List{"Old"});
-        QVERIFY(m_results.isEmpty());
+        // A change of case has two steps. The first one waits for the destructor.
+        // A busy machine can take more than its 500 ms for the rest, so there
+        // are more tries to see that it waits.
+        bool hasWaited = false;
+        for (int i = 0; i < 20 && !hasWaited; ++i) {
+            QVERIFY(i == 0 || ::rename(at("Old").constData(), at("old").constData()) == 0);
+            m_actions = std::make_unique<FileActions>();
+            connect(m_actions.get(), &FileActions::finished, this, [this](const FileActionResult& result) {
+                m_results.append(result);
+            });
+            m_actions->setFolder(s_guard->desktop());
+            QSemaphore started;
+            std::atomic<bool> isEnding = false;
+            FileCalls::setIgnoresCase(true);
+            FileCalls::setHook([&, isFirst = true](const Call& call) mutable {
+                if (call.function == "renameat2" && std::exchange(isFirst, false)) {
+                    started.release();
+                    FileCalls::waitUntilMainWaits(isEnding);
+                }
+                return 0;
+            });
+            m_actions->rename("old", QStringLiteral("Old"));
+            m_actions->makeFolder(QStringLiteral("late"));
+            m_actions->undo();
+            const bool isStarted = started.tryAcquire(1, kTimeoutMs);
+            isEnding = true;
+            m_actions.reset();
+            hasWaited = names() == List{"Old"};
+            FileCalls::end();
+            QVERIFY(isStarted);
+            QCOMPARE(names(), List{"Old"});
+            QVERIFY(m_results.isEmpty());
+        }
+        QVERIFY(hasWaited);
     }
 
     /// The disk hangs, as a dead network folder does.
@@ -1408,12 +1426,10 @@ private Q_SLOTS:
     {
         QSemaphore started;
         QSemaphore goOn;
-        QSemaphore ended;
         FileCalls::setHook([&](const Call& call) {
             if (call.function == "mkdirat") {
                 started.release();
                 goOn.acquire();
-                ended.release();
             }
             return 0;
         });
@@ -1425,11 +1441,9 @@ private Q_SLOTS:
         m_actions.reset();
         const qint64 elapsed = timer.elapsed();
         goOn.release(10);
-        QVERIFY(ended.tryAcquire(1, kTimeoutMs));
-        QVERIFY2(elapsed < 5000, qPrintable(QString::number(elapsed)));
-        QTRY_COMPARE(names(), List{"a"}); // the action still came to its end
-        QTest::qWait(200);
-        QCOMPARE(names(), List{"a"});
+        QVERIFY(FileCalls::waitForThreads());
+        QVERIFY2(elapsed < kTimeoutMs, qPrintable(QString::number(elapsed)));
+        QCOMPARE(names(), List{"a"}); // the action still came to its end
     }
 };
 

@@ -4,8 +4,12 @@
 #pragma once
 
 #include <QByteArray>
+#include <QList>
 
+#include <atomic>
 #include <functional>
+
+#include <sys/stat.h>
 
 /// Fakes of the calls of the C library that change a folder. The library under
 /// test calls them in place of the real ones. Thus a test can act as another
@@ -17,8 +21,7 @@ namespace FileCalls {
 
 struct Call
 {
-    /// Such as "renameat2". For fcntl(), it is the command: "F_SETSIG",
-    /// "F_SETLEASE" or "F_GETLEASE".
+    /// Such as "renameat2".
     QByteArray function;
     /// The name that the call reads or removes. Empty when it has none.
     QByteArray from;
@@ -26,8 +29,9 @@ struct Call
     QByteArray to;
     /// The flags of statx(), else 0.
     int flags = 0;
-    /// The open file of fcntl(), else -1.
-    int file = -1;
+    /// The path of the open folder of `from`, or that of the file of write().
+    /// Empty when the path is too long.
+    QByteArray folder;
 };
 
 /// Runs before each call. An `errno` value makes the call fail, and 0 lets it
@@ -43,5 +47,34 @@ void setIgnoresCase(bool ignores);
 /// Each entry has the same inode, as when a disk gives the inode of a removed
 /// file to the next new one.
 void setSameInode(bool isSame);
+
+/// Changes what statx() tells about the file at a path. The path is of the entry
+/// itself, also for an open file.
+using Stat = std::function<void(const QByteArray& path, struct statx& info)>;
+void setStat(Stat change);
+
+/// Folders that act as disks: each has its own device and its own number of the
+/// mount, and no file moves from one to another.
+struct Disk
+{
+    QByteArray top;
+    quint64 mount = 0;
+};
+void setDisks(QList<Disk> disks);
+
+/// Ends each fake. Call it while no thread of the library works, or use end().
+void reset();
+
+/// Waits until each thread of the library has ended, also one that its owner
+/// left alone. Nothing uses the hook after that. False after a minute.
+[[nodiscard]] bool waitForThreads();
+
+/// For the end of a test: waits for the threads, and then ends each fake.
+void end();
+
+/// For a hook: waits until the main thread waits too. The main thread sets
+/// `isEnding` just before it ends the owner of the worker or the program. So
+/// the work goes on only after the library has told the worker to stop.
+void waitUntilMainWaits(const std::atomic<bool>& isEnding);
 
 } // namespace FileCalls

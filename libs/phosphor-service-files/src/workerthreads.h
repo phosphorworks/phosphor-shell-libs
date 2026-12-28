@@ -3,11 +3,13 @@
 
 #pragma once
 
+#include <QDeadlineTimer>
 #include <QObject>
 #include <QThread>
 
 #include <atomic>
 #include <memory>
+#include <optional>
 
 namespace PhosphorServiceFiles {
 
@@ -34,10 +36,15 @@ public:
     Q_DISABLE_COPY_MOVE(WorkerThread)
     ~WorkerThread();
 
+    /// Cancels the work and does not wait. The time of the destructor begins
+    /// here, so an owner of two threads stops both and then waits only once.
+    void stop();
+
 private:
     QObject* m_worker;
     std::shared_ptr<QThread> m_thread = std::make_shared<QThread>();
     std::shared_ptr<std::atomic<bool>> m_canceled;
+    std::optional<QDeadlineTimer> m_deadline;
 };
 
 } // namespace PhosphorServiceFiles

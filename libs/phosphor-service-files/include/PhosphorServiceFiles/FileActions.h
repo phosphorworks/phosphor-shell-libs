@@ -7,12 +7,37 @@
 #include <PhosphorServiceFiles/phosphorservicefiles_export.h>
 
 #include <QByteArray>
+#include <QByteArrayList>
+#include <QList>
 #include <QObject>
 #include <QString>
 
 #include <memory>
 
 namespace PhosphorServiceFiles {
+
+/// One entry that an action on several entries left as it was.
+struct PHOSPHORSERVICEFILES_EXPORT FileActionFailure
+{
+    Q_GADGET
+    Q_PROPERTY(QByteArray fileName MEMBER fileName)
+    Q_PROPERTY(PhosphorServiceFiles::FileActionError error MEMBER error)
+    Q_PROPERTY(QString reason MEMBER reason)
+    Q_PROPERTY(bool isPartial MEMBER isPartial)
+
+public:
+    /// The exact bytes of the name that the call gave. For `EmptyTrash`, it is
+    /// the name in the trash, or the path of a trash that cannot be read.
+    QByteArray fileName;
+    FileActionError error = FileActionError::NoError;
+    /// In English, for a log.
+    QString reason;
+    /// Files of the entry are gone, and they cannot come back. An earlier call of
+    /// this process can have removed them.
+    bool isPartial = false;
+
+    [[nodiscard]] bool operator==(const FileActionFailure&) const = default;
+};
 
 /// The end of one action, as plain data.
 struct PHOSPHORSERVICEFILES_EXPORT FileActionResult
@@ -26,6 +51,9 @@ struct PHOSPHORSERVICEFILES_EXPORT FileActionResult
     Q_PROPERTY(PhosphorServiceFiles::FileNameError nameError MEMBER nameError)
     Q_PROPERTY(PhosphorServiceFiles::FolderState folderState MEMBER folderState)
     Q_PROPERTY(QString reason MEMBER reason)
+    Q_PROPERTY(QByteArrayList fileNames MEMBER fileNames)
+    Q_PROPERTY(QList<PhosphorServiceFiles::FileActionFailure> failures MEMBER failures)
+    Q_PROPERTY(quint64 count MEMBER count)
 
 public:
     /// What the call returned.
@@ -33,6 +61,8 @@ public:
     /// What the call did. For an undo, it is the action that was undone.
     FileAction action = FileAction::NoAction;
     bool isUndo = false;
+    /// When an action on several entries has failures, it is the error of the
+    /// first one. The action still did its work on the other entries.
     FileActionError error = FileActionError::NoError;
     /// The exact bytes of the name that the entry has now (`FileEntry::fileName`).
     /// After the undo of a new entry, it is the name of the removed entry.
@@ -46,17 +76,30 @@ public:
     /// Why the action failed, in English, for a log. It is not a text for the
     /// user.
     QString reason;
+    /// Only for an action on several entries (`MoveToTrash` and its undo): the
+    /// names of those that it moved.
+    QByteArrayList fileNames;
+    /// Only for an action on several entries (`EmptyTrash` too): each one that
+    /// failed. It is empty when the action could not begin, and `error` then
+    /// counts for all entries. It also has the entry that a `cancel()`
+    /// stopped, and one that an undo brought back in part.
+    QList<FileActionFailure> failures;
+    /// Only for `ListTrash`: how many entries the list has.
+    quint64 count = 0;
 };
 
 /// Acts on the files of one folder, normally `DesktopFolderModel::folder`.
 ///
 /// Each call returns at once with an id. The actions run in a thread of their
 /// own, in the order of the calls, and each one gives `finished()` with its id.
-/// No action replaces an entry, follows a link or deletes a file with content.
-/// The README tells what other programs can still do during an action.
+/// No two calls in the process have the same id, also of different objects.
+/// No action replaces an entry or follows a link, and only `emptyTrash()`
+/// deletes a file. The README tells what other programs can still do during an
+/// action.
 ///
 /// The destructor and the exit of the program let the action that runs come to
-/// its end, for 500 ms at most. An action that has not started does not run.
+/// its end, for 500 ms at most. An action that has not started does not run. An
+/// `emptyTrash()` stops at the next file.
 class PHOSPHORSERVICEFILES_EXPORT FileActions : public QObject
 {
     Q_OBJECT
@@ -91,23 +134,50 @@ public:
     /// Makes a symbolic link to an entry, with its absolute path. The link gets
     /// a number like a new folder. A link to a link leads to that link.
     Q_INVOKABLE quint64 makeLink(const QByteArray& fileName, const QString& baseName);
+    /// Moves entries to the trash, as one action with one undo step. An entry
+    /// that fails does not stop the others. An entry is never copied to
+    /// another disk. When its place has no trash, it stays (`NoTrash`).
+    Q_INVOKABLE quint64 moveToTrash(const QByteArrayList& fileNames);
+    /// Lists what is in the trash of the user: that of the home, and that of
+    /// each other disk that is mounted now. The result has the `count` for the
+    /// question to the user. Its `id` is that of the list. A trash that cannot
+    /// be read is in `failures` and not in the list. Only the newest list
+    /// counts.
+    Q_INVOKABLE quint64 listTrash();
+    /// Deletes the entries of a list, and nothing that came later. It cannot be
+    /// undone, so ask the user first. `listId` is the id of the `listTrash()`
+    /// call. A list works once. Another id gives `UnknownList`, and nothing is
+    /// deleted. It runs beside the other actions, so `finished()` can come
+    /// after that of a later call.
+    Q_INVOKABLE quint64 emptyTrash(quint64 listId);
+    /// Stops a `listTrash()`, or an `emptyTrash()` at the next file. It then
+    /// ends with `Canceled`, and what is deleted stays deleted. It does nothing
+    /// for another action.
+    Q_INVOKABLE void cancel(quint64 id);
     /// Takes back the last action that is not undone, also one of a call that
     /// still waits. 50 actions can be undone. It works in the folder of that
     /// action. An undo that fails leaves the entry as it is, and its action
     /// cannot be undone again. When another program takes the name of the entry
     /// during the undo, the entry can have another name after the failure, and
-    /// `FileActionResult::fileName` tells it.
+    /// `FileActionResult::fileName` tells it. The undo of a new text file moves
+    /// the file to the trash.
     Q_INVOKABLE quint64 undo();
 
 Q_SIGNALS:
     void folderChanged();
     void undoActionChanged();
+    /// How many entries an action is done with. The first signal of a call has
+    /// `done` = 0. Signals are joined, so there are 10 in a second at most, and
+    /// a last one with the end.
+    void progress(quint64 id, quint64 done, quint64 total);
     void finished(const PhosphorServiceFiles::FileActionResult& result);
 
 private:
     struct Queue;
 
-    quint64 start(FileAction action, const QByteArray& entry, const QString& name);
+    quint64 start(FileAction action, const QByteArrayList& entries, const QString& name);
+    quint64 startClean(FileAction action, quint64 listId);
+    void startCleaner();
 
     std::unique_ptr<Queue> m_queue;
     QString m_folder;

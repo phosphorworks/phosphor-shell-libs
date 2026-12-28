@@ -1,0 +1,176 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#include "treeremoval.h"
+
+#include <QString>
+
+#include <cerrno>
+#include <utility>
+#include <vector>
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace PhosphorServiceFiles {
+
+namespace {
+
+/// How often the work can look at a list with no success. A damaged disk lists
+/// names that it does not find.
+constexpr int kMaxLooks = 100;
+
+/// A folder that is open to read its list and to remove what is in it.
+struct OpenFolder
+{
+    Descriptor folder;
+    NodeId id;
+};
+
+/// A folder on the way down.
+struct Level
+{
+    QByteArray name;
+    /// The folder that holds it.
+    NodeId parent;
+};
+
+bool isOnMount(const Node& node, const Node& other)
+{
+    if (node.mount != 0 && other.mount != 0) {
+        return node.mount == other.mount;
+    }
+    return node.id.deviceMajor == other.id.deviceMajor && node.id.deviceMinor == other.id.deviceMinor;
+}
+
+/// Opens a folder for its removal. `expected` is null when each folder will do.
+std::expected<OpenFolder, int> enter(const Descriptor& parent, const QByteArray& name, const Node& start,
+                                     const NodeId* expected)
+{
+    const Descriptor found(::openat(parent.get(), name.constData(), O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+    if (!found.isValid()) {
+        return std::unexpected(errno);
+    }
+    const auto node = nodeOf(found.get());
+    if (!node) {
+        return std::unexpected(node.error());
+    }
+    if (expected && node->id != *expected) {
+        return std::unexpected(ESTALE);
+    }
+    if (!isOnMount(*node, start)) {
+        return std::unexpected(EXDEV);
+    }
+    if ((node->mode & S_IRWXU) != S_IRWXU && node->owner == ::geteuid()) {
+        // Through the descriptor, because a link can take the name at any time.
+        // When it fails, the next calls tell why.
+        const QByteArray path = "/proc/self/fd/" + QByteArray::number(found.get());
+        ::chmod(path.constData(), (node->mode & 07777) | S_IRWXU);
+    }
+    Descriptor folder(::openat(found.get(), ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    if (!folder.isValid()) {
+        return std::unexpected(errno);
+    }
+    return OpenFolder{std::move(folder), node->id};
+}
+
+} // namespace
+
+std::expected<void, RemovalFault> removeTree(const Descriptor& parent, const QByteArray& name, const Node& expected,
+                                             const std::function<bool()>& shouldStop)
+{
+    bool isPartial = false;
+    const auto fault = [&isPartial](int error) {
+        return std::unexpected(RemovalFault{error, isPartial});
+    };
+    if (!S_ISDIR(expected.mode)) {
+        if (::unlinkat(parent.get(), name.constData(), 0) == 0) {
+            return {};
+        }
+        return fault(errno == EISDIR ? ESTALE : errno);
+    }
+    const auto start = nodeOf(parent.get());
+    if (!start) {
+        return fault(start.error());
+    }
+    auto top = enter(parent, name, *start, &expected.id);
+    if (!top) {
+        return fault(top.error() == ENOTDIR ? ESTALE : top.error());
+    }
+    OpenFolder current = std::move(*top);
+    std::vector<Level> levels{{name, start->id}};
+
+    int looks = 0;
+    while (!levels.empty()) {
+        if (++looks > kMaxLooks) {
+            return fault(EIO);
+        }
+        const Listing listing = openListing(current.folder.get());
+        if (!listing) {
+            return fault(errno);
+        }
+        bool isEmpty = true;
+        QByteArray inner;
+        while (const char* const item = nextName(listing)) {
+            if (shouldStop()) {
+                return fault(ECANCELED);
+            }
+            isEmpty = false;
+            if (::unlinkat(current.folder.get(), item, 0) == 0) {
+                looks = 0;
+                isPartial = true;
+                continue;
+            }
+            if (errno == ENOENT) {
+                continue;
+            }
+            if (errno != EISDIR) {
+                return fault(errno);
+            }
+            inner = item;
+            break;
+        }
+        if (inner.isEmpty() && errno != 0) {
+            return fault(errno); // the list has an end too early
+        }
+        if (!inner.isEmpty()) {
+            auto next = enter(current.folder, inner, *start, nullptr);
+            if (next) {
+                --looks; // a deep tree is no fault
+                levels.push_back({inner, current.id});
+                current = std::move(*next);
+            } else if (next.error() != ENOENT && next.error() != ENOTDIR) {
+                return fault(next.error());
+            }
+            // Else another program put something in its place. The next look at
+            // the list finds that.
+            continue;
+        }
+        if (!isEmpty) {
+            continue; // some disks leave names out while others are removed
+        }
+
+        // ".." is the folder that holds this one now. When another program
+        // moved this folder, that is a folder with other files.
+        const Level level = std::move(levels.back());
+        levels.pop_back();
+        Descriptor above(::openat(current.folder.get(), "..", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+        const auto node = above.isValid() ? nodeOf(above.get()) : std::unexpected(errno);
+        if (!node || node->id != level.parent) {
+            return fault(node ? ESTALE : node.error());
+        }
+        if (::unlinkat(above.get(), level.name.constData(), AT_REMOVEDIR) == 0) {
+            looks = 0;
+            isPartial = true;
+        } else if (errno != ENOENT) {
+            return fault(errno);
+        } else if (levels.empty()) {
+            return fault(ESTALE); // the entry has another name now
+        }
+        current = {std::move(above), level.parent};
+    }
+    return {};
+}
+
+} // namespace PhosphorServiceFiles

@@ -36,6 +36,11 @@ public:
     {
         return m_fd;
     }
+    /// Gives the descriptor away. The caller closes it.
+    [[nodiscard]] int release()
+    {
+        return std::exchange(m_fd, -1);
+    }
     [[nodiscard]] bool isValid() const
     {
         return m_fd >= 0;

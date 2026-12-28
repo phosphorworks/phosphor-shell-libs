@@ -3,17 +3,23 @@
 
 #pragma once
 
+#include "actionproblem.h"
 #include "descriptor.h"
 #include "entrymove.h"
+#include "trashfolder.h"
+#include "trashmove.h"
 
 #include <PhosphorServiceFiles/FileActions.h>
 
 #include <QByteArray>
+#include <QByteArrayList>
 #include <QString>
 
 #include <deque>
 #include <expected>
+#include <memory>
 #include <variant>
+#include <vector>
 
 namespace PhosphorServiceFiles {
 
@@ -22,17 +28,20 @@ struct ActionRequest
 {
     quint64 id = 0;
     FileAction action = FileAction::NoAction;
-    /// Undo the last action. Only `id` and `home` count then.
+    /// Undo the last action. Only `id`, `home` and `trash` count then.
     bool isUndo = false;
     QString folder;
     QString home;
-    /// The entry that the action works on.
-    QByteArray entry;
+    TrashEnvironment trash;
+    /// The entries that the action works on. Only `MoveToTrash` takes more
+    /// than one.
+    QByteArrayList entries;
     /// The new name, or the base of it.
     QString name;
 };
 
-/// An entry that an action made. Its undo removes the entry.
+/// An entry that an action made. Its undo removes an empty folder or a link,
+/// and moves a text file to the trash.
 struct MadeEntry
 {
     QByteArray name;
@@ -54,21 +63,11 @@ struct UndoStep
     FileAction action = FileAction::NoAction;
     /// The undo works here, also when the program has another folder now.
     QString folder;
-    std::variant<MadeEntry, RenamedEntry> change;
+    std::variant<MadeEntry, RenamedEntry, std::vector<TrashedEntry>> change;
 };
 
 /// The most steps that can be undone.
 inline constexpr std::size_t kMaxUndoSteps = 50;
-
-struct ActionProblem
-{
-    FileActionError error = FileActionError::OtherError;
-    QString reason;
-    FileNameError nameError = FileNameError::Empty;
-    FolderState folderState = FolderState::Ready;
-    /// The name that the entry has now, when the failure left it at a new one.
-    QByteArray leftAt = {};
-};
 
 /// Does the actions, one after the other, and keeps what undo needs. It has no
 /// thread and no signals.
@@ -80,12 +79,23 @@ public:
     [[nodiscard]] FileAction nextUndo() const;
 
 private:
-    /// The name that the entry has after the action.
-    using Outcome = std::expected<QByteArray, ActionProblem>;
+    /// What an action did.
+    struct Success
+    {
+        /// The name that the entry has after an action on one entry.
+        QByteArray name;
+        /// After an action on several entries.
+        QByteArrayList names = {};
+        QList<FileActionFailure> failures = {};
+    };
+    using Outcome = std::expected<Success, ActionProblem>;
 
     [[nodiscard]] Outcome act(const ActionRequest& request);
     [[nodiscard]] Outcome make(const ActionRequest& request, const Descriptor& folder);
     [[nodiscard]] Outcome rename(const ActionRequest& request, const Descriptor& folder);
+    [[nodiscard]] Outcome moveToTrash(const ActionRequest& request, const Descriptor& folder);
+    [[nodiscard]] Outcome undo(const ActionRequest& request);
+    [[nodiscard]] Outcome undoTextFile(const ActionRequest& request, const Descriptor& folder, const MadeEntry& made);
     void remember(UndoStep step);
 
     std::deque<UndoStep> m_steps;

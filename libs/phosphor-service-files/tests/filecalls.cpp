@@ -6,7 +6,11 @@
 #include <QtGlobal>
 
 #include <cerrno>
+#include <climits>
 #include <cstdarg>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <utility>
@@ -21,6 +25,8 @@
 namespace {
 
 FileCalls::Hook s_hook;
+FileCalls::Stat s_stat;
+QList<FileCalls::Disk> s_disks;
 bool s_ignoresCase = false;
 bool s_hasSameInode = false;
 thread_local bool t_isInHook = false;
@@ -30,16 +36,74 @@ bool isFaked()
     return ::gettid() != ::getpid() && !t_isInHook;
 }
 
+template<typename Function>
+Function* real(const char* name)
+{
+    return reinterpret_cast<Function*>(::dlsym(RTLD_NEXT, name));
+}
+
+/// The path of an open file.
+QByteArray pathOf(int file)
+{
+    if (file < 0) {
+        return {};
+    }
+    const QByteArray link = "/proc/self/fd/" + QByteArray::number(file);
+    QByteArray path(PATH_MAX, Qt::Uninitialized);
+    path.truncate(qMax(ssize_t(0), ::readlink(link.constData(), path.data(), size_t(path.size()))));
+    return path;
+}
+
+QByteArray pathOf(int folder, const char* name)
+{
+    const QByteArray path = name[0] == '/' ? QByteArray() : pathOf(folder);
+    return name[0] == '\0' ? path : QByteArray(path + (name[0] == '/' ? "" : "/") + name);
+}
+
+/// The disk of a path, or null.
+const FileCalls::Disk* diskOf(const QByteArray& path)
+{
+    for (const FileCalls::Disk& disk : std::as_const(s_disks)) {
+        if (path == disk.top || path.startsWith(QByteArray(disk.top + '/'))) {
+            return &disk;
+        }
+    }
+    return nullptr;
+}
+
+bool isBetweenDisks(int from, int to)
+{
+    return !s_disks.isEmpty() && isFaked() && diskOf(pathOf(from)) != diskOf(pathOf(to));
+}
+
 /// The error that the hook wants, or 0.
-int ask(const char* function, const char* from, const char* to, int flags = 0, int file = -1)
+int ask(const char* function, const char* from, const char* to, int folder, int flags = 0)
 {
     if (!isFaked() || !s_hook) {
         return 0;
     }
     t_isInHook = true;
-    const int error = s_hook({function, from, to, flags, file});
+    const int error = s_hook({function, from, to, flags, pathOf(folder)});
     t_isInHook = false;
     return error;
+}
+
+/// Tells what the test wants about a file.
+void change(const QByteArray& path, struct statx& info)
+{
+    if (!isFaked()) {
+        return;
+    }
+    if (const FileCalls::Disk* const disk = diskOf(path)) {
+        info.stx_mnt_id = disk->mount;
+        info.stx_dev_minor = uint(disk->mount);
+        info.stx_mask |= STATX_MNT_ID;
+    }
+    if (s_stat) {
+        t_isInHook = true;
+        s_stat(path, info);
+        t_isInHook = false;
+    }
 }
 
 /// The name of the entry that a disk with no case finds, or the name itself.
@@ -69,16 +133,23 @@ bool isTaken(int folder, const char* name)
     return ::faccessat(folder, found(folder, name).c_str(), F_OK, AT_SYMLINK_NOFOLLOW) == 0;
 }
 
+/// A line of the status of a thread of this process. Empty when it is gone.
+QByteArray threadStatus(pid_t thread, const char* key)
+{
+    std::ifstream file("/proc/self/task/" + std::to_string(thread) + "/status");
+    const std::string start = std::string(key) + ":\t";
+    for (std::string line; std::getline(file, line);) {
+        if (line.starts_with(start)) {
+            return QByteArray::fromStdString(line.substr(start.size()));
+        }
+    }
+    return {};
+}
+
 int fail(int error)
 {
     errno = error;
     return -1;
-}
-
-template<typename Function>
-Function* real(const char* name)
-{
-    return reinterpret_cast<Function*>(::dlsym(RTLD_NEXT, name));
 }
 
 } // namespace
@@ -98,13 +169,77 @@ void FileCalls::setSameInode(bool isSame)
     s_hasSameInode = isSame;
 }
 
+void FileCalls::setStat(Stat change)
+{
+    s_stat = std::move(change);
+}
+
+void FileCalls::setDisks(QList<Disk> disks)
+{
+    s_disks = std::move(disks);
+}
+
+void FileCalls::reset()
+{
+    s_hook = {};
+    s_stat = {};
+    s_disks.clear();
+    s_ignoresCase = false;
+    s_hasSameInode = false;
+}
+
+bool FileCalls::waitForThreads()
+{
+    // A new thread has the name of the process until it sets its own.
+    static const QByteArray process = threadStatus(::getpid(), "Name");
+    const auto isBusy = [] {
+        std::error_code error;
+        for (const auto& task : std::filesystem::directory_iterator("/proc/self/task", error)) {
+            const pid_t id = std::atoi(task.path().filename().c_str());
+            const QByteArray name = threadStatus(id, "Name");
+            if (id != ::getpid()
+                && (name == process || name == "file-actions" || name == "empty-trash" || name == "trash-state")) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (int i = 0; i < 60000; ++i) {
+        if (!isBusy()) {
+            return true;
+        }
+        ::usleep(1000);
+    }
+    return false;
+}
+
+void FileCalls::end()
+{
+    if (!waitForThreads()) {
+        qFatal("a thread of the library does not end");
+    }
+    reset();
+}
+
+void FileCalls::waitUntilMainWaits(const std::atomic<bool>& isEnding)
+{
+    // More than one look, because a lock can stop the main thread for a moment.
+    for (int looks = 0; looks < 10;) {
+        looks = isEnding && threadStatus(::getpid(), "State").startsWith('S') ? looks + 1 : 0;
+        ::usleep(1000);
+    }
+}
+
 #define FAKE extern "C" __attribute__((visibility("default"))) int
 
 FAKE renameat2(int oldFolder, const char* from, int newFolder, const char* to, unsigned int flags) noexcept
 {
     static auto* const call = real<int(int, const char*, int, const char*, unsigned int)>("renameat2");
-    if (const int error = ask("renameat2", from, to)) {
+    if (const int error = ask("renameat2", from, to, oldFolder)) {
         return fail(error);
+    }
+    if (isBetweenDisks(oldFolder, newFolder)) {
+        return fail(EXDEV);
     }
     if ((flags & RENAME_NOREPLACE) != 0 && isTaken(newFolder, to)) {
         return fail(EEXIST);
@@ -115,7 +250,7 @@ FAKE renameat2(int oldFolder, const char* from, int newFolder, const char* to, u
 FAKE symlinkat(const char* target, int folder, const char* to) noexcept
 {
     static auto* const call = real<int(const char*, int, const char*)>("symlinkat");
-    if (const int error = ask("symlinkat", "", to)) {
+    if (const int error = ask("symlinkat", "", to, folder)) {
         return fail(error);
     }
     return call(target, folder, to);
@@ -124,7 +259,7 @@ FAKE symlinkat(const char* target, int folder, const char* to) noexcept
 FAKE mkdirat(int folder, const char* to, mode_t mode) noexcept
 {
     static auto* const call = real<int(int, const char*, mode_t)>("mkdirat");
-    if (const int error = ask("mkdirat", "", to)) {
+    if (const int error = ask("mkdirat", "", to, folder)) {
         return fail(error);
     }
     if (isTaken(folder, to)) {
@@ -136,7 +271,7 @@ FAKE mkdirat(int folder, const char* to, mode_t mode) noexcept
 FAKE unlinkat(int folder, const char* from, int flags) noexcept
 {
     static auto* const call = real<int(int, const char*, int)>("unlinkat");
-    if (const int error = ask("unlinkat", from, "")) {
+    if (const int error = ask("unlinkat", from, "", folder)) {
         return fail(error);
     }
     return call(folder, from, flags);
@@ -147,16 +282,34 @@ FAKE statx(int folder, const char* __restrict from, int flags, unsigned int mask
 {
     static auto* const call = real<int(int, const char*, int, unsigned int, struct statx*)>("statx");
     if (from[0] == '\0') {
-        return call(folder, from, flags, mask, info);
+        const int result = call(folder, from, flags, mask, info);
+        if (result == 0) {
+            change(pathOf(folder), *info);
+        }
+        return result;
     }
-    if (const int error = ask("statx", from, "", flags)) {
+    if (const int error = ask("statx", from, "", folder, flags)) {
         return fail(error);
     }
     const int result = call(folder, found(folder, from).c_str(), flags, mask, info);
     if (result == 0 && s_hasSameInode && isFaked()) {
         info->stx_ino = 1;
     }
+    if (result == 0) {
+        change(pathOf(folder, from), *info);
+    }
     return result;
+}
+
+/// The end of a list and an error are both null. Only `errno` tells which.
+extern "C" __attribute__((visibility("default"))) dirent* readdir(DIR* listing)
+{
+    static auto* const call = real<dirent*(DIR*)>("readdir");
+    if (const int error = ask("readdir", "", "", ::dirfd(listing))) {
+        errno = error;
+        return nullptr;
+    }
+    return call(listing);
 }
 
 FAKE openat(int folder, const char* name, int flags, ...)
@@ -170,25 +323,52 @@ FAKE openat(int folder, const char* name, int flags, ...)
         mode = va_arg(arguments, mode_t);
         va_end(arguments);
     }
-    if (const int error = ask("openat", makes ? "" : name, makes ? name : "")) {
+    if (const int error = ask("openat", makes ? "" : name, makes ? name : "", folder)) {
         return fail(error);
     }
     return call(folder, name, flags, mode);
 }
 
-FAKE fcntl(int file, int command, ...)
+FAKE renameat(int oldFolder, const char* from, int newFolder, const char* to) noexcept
 {
-    static auto* const call = real<int(int, int, ...)>("fcntl");
-    va_list arguments;
-    va_start(arguments, command);
-    void* const argument = va_arg(arguments, void*);
-    va_end(arguments);
-    const char* const name = command == F_SETSIG ? "F_SETSIG"
-        : command == F_SETLEASE                  ? "F_SETLEASE"
-        : command == F_GETLEASE                  ? "F_GETLEASE"
-                                                 : nullptr;
-    if (const int error = name ? ask(name, "", "", 0, file) : 0) {
+    static auto* const call = real<int(int, const char*, int, const char*)>("renameat");
+    if (const int error = ask("renameat", from, to, oldFolder)) {
         return fail(error);
     }
-    return call(file, command, argument);
+    return call(oldFolder, from, newFolder, to);
+}
+
+FAKE linkat(int oldFolder, const char* from, int newFolder, const char* to, int flags) noexcept
+{
+    static auto* const call = real<int(int, const char*, int, const char*, int)>("linkat");
+    if (const int error = ask("linkat", from, to, oldFolder)) {
+        return fail(error);
+    }
+    return call(oldFolder, from, newFolder, to, flags);
+}
+
+FAKE chmod(const char* from, mode_t mode) noexcept
+{
+    static auto* const call = real<int(const char*, mode_t)>("chmod");
+    if (const int error = ask("chmod", from, "", -1)) {
+        return fail(error);
+    }
+    return call(from, mode);
+}
+
+/// Only the writes into a file count. Qt writes into other descriptors too.
+extern "C" __attribute__((visibility("default"))) ssize_t write(int file, const void* data, size_t size)
+{
+    static auto* const call = real<ssize_t(int, const void*, size_t)>("write");
+    // The hook is read last. Qt writes into its eventfd to pass on a result,
+    // and the main thread can change the hook at that moment.
+    if (isFaked()) {
+        struct stat info{};
+        if (::fstat(file, &info) == 0 && S_ISREG(info.st_mode)) {
+            if (const int error = ask("write", "", "", file)) {
+                return fail(error);
+            }
+        }
+    }
+    return call(file, data, size);
 }

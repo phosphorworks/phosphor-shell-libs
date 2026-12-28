@@ -32,6 +32,9 @@ function(_phosphorservicefiles_test target)
     # It appends. A plain set_tests_properties(... ENVIRONMENT ...) drops the
     # sandbox that the isolation set.
     phosphor_append_test_environment(${target} "QT_QPA_PLATFORM=offscreen")
+    # A test that makes no FileTestGuard can open no trash at all: the library
+    # ends the program. The guard puts its own folder here.
+    phosphor_append_test_environment(${target} "PHOSPHOR_SERVICE_FILES_TEST_ROOT=none")
     set_tests_properties(${target} PROPERTIES
             LABELS "phosphorservicefiles"
     )
@@ -50,4 +53,19 @@ target_link_libraries(test_phosphorservicefiles_actions PRIVATE ${CMAKE_DL_LIBS}
 _phosphorservicefiles_test(test_phosphorservicefiles_actionsexit
     test_actionsexit.cpp filecalls.cpp filetestguard.cpp)
 target_link_libraries(test_phosphorservicefiles_actionsexit PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_trashguard test_trashguard.cpp trashtest.cpp filetestguard.cpp)
+_phosphorservicefiles_test(test_phosphorservicefiles_trash
+    test_trash.cpp trashtest.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_trash PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_emptytrash
+    test_emptytrash.cpp trashtest.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_emptytrash PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_emptyraces
+    test_emptyraces.cpp trashtest.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_emptyraces PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_trashstate
+    test_trashstate.cpp trashtest.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_trashstate PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_trashmount
+    test_trashmount.cpp trashtest.cpp filetestguard.cpp)
 _phosphorservicefiles_test(test_phosphorservicefiles_qmlfacade test_qmlfacade.cpp filetestguard.cpp)
