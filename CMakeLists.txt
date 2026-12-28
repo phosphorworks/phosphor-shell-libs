@@ -189,6 +189,7 @@ add_subdirectory(libs/phosphor-service-network)   # NetworkManager devices / con
 add_subdirectory(libs/phosphor-service-bluetooth) # BlueZ adapters / devices / pairing
 add_subdirectory(libs/phosphor-service-brightness) # display / keyboard backlight brightness
 add_subdirectory(libs/phosphor-service-notifications) # org.freedesktop.Notifications server
+add_subdirectory(libs/phosphor-service-files)         # desktop folder model (reads only)
 add_subdirectory(libs/phosphor-service-polkit)        # PolicyKit authentication agent
 add_subdirectory(libs/phosphor-service-clipboard)     # Wayland clipboard history (data-control)
 add_subdirectory(libs/phosphor-service-lock)          # PAM auth + ext-session-lock-v1 coordination
