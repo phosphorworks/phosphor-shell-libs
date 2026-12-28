@@ -5,7 +5,6 @@
 
 #include <PhosphorServiceFiles/FileName.h>
 
-#include <QStringDecoder>
 #include <QTextBoundaryFinder>
 
 #include <cstring>
@@ -49,22 +48,6 @@ QByteArray shortened(const QByteArray& text, qsizetype maxBytes)
 }
 
 } // namespace
-
-QString decodeUtf8(const QByteArray& bytes)
-{
-    QStringDecoder decoder(QStringDecoder::Utf8,
-                           QStringDecoder::Flag::Stateless | QStringDecoder::Flag::ConvertInitialBom);
-    return decoder.decode(bytes);
-}
-
-QString shortText(const QString& value)
-{
-    constexpr qsizetype most = 256;
-    if (value.size() <= most) {
-        return value;
-    }
-    return value.first(value[most - 1].isHighSurrogate() ? most - 1 : most) + u'\u2026';
-}
 
 QString errorText(int error)
 {

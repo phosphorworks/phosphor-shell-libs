@@ -29,10 +29,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   command that uses `%k` or `%c` needs a new approval for another file name or language. The executable bit does not
   count for `mayLaunch`. A symbolic link to an app of the system that only root can change needs no approval.
   `terminalCommand` is the terminal of the shell, and an app does not get the variables in `removedVariables`.
-  `AppLinks` also makes links to apps and to locations. (phosphorworks/workspace#287)
+  `AppLinks` also makes links to apps and to locations. The links of Wine start too. Their `Exec` line breaks the
+  specification, and `AppLinkInfo::hasFaultyLine` tells the question about it. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: a new library that decides on which monitor and in which cell each desktop icon stands
   (`Phosphor.Desktop`). `DesktopPlaces` takes any list model of files, saves the places, and gives one model of icons
   for each monitor. The icons of a monitor that goes away come back with it. (phosphorworks/workspace#287)
+- phosphor-shell-launcher: `AppsProvider::start()` starts an app and tells why a start fails. `LaunchOptions` has the
+  activation token, the terminal of the host and the variables that the app does not get.
+  `AppsProvider::setLaunchCallback()` gives the start of a row to the host. `CommandProvider` has
+  `setTerminalCommand()` and `setRemovedVariables()`. An app that has only a D-Bus name starts.
+  (phosphorworks/workspace#287)
 - phosphor-shell-control-center: a tile for keep awake, when the host has the page `awake`. It and do not disturb show
   their end in place of their name (`awakeUntil`, `focusUntil`), and do not disturb opens the page `focus` of the host.
   The last tile fills its row when it has no pair.
@@ -653,6 +659,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-launcher: an app gets the values of `%c`, `%i` and `%k`, and only a space divides the arguments of a
+  valid `Exec` line. `xterm` and other terminals that start the exact words get the absolute path of a program that is
+  in `PATH`. An app no longer gets the activation token or the sockets of the service manager that belong to the shell.
+  A line that breaks the specification still starts, and the log names the fault. A line of Wine with a space or
+  parentheses in a path now starts with the right path. The launcher does not list an app with no `Exec` and no valid
+  D-Bus name, because nothing can start it. (phosphorworks/workspace#287)
 - phosphor-shell-notifications: the message about more than 256 rules ends with "Leaving out the rest." The message about
   an app with more than one rule ends after its reason. Before, both told that the current value stays or that the
   default counts.

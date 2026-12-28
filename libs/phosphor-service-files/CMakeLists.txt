@@ -84,8 +84,6 @@ set(phosphorservicefiles_SRCS
     src/entryorder.h
     src/entrymove.cpp
     src/entrymove.h
-    src/execline.cpp
-    src/execline.h
     src/fileactions.cpp
     src/filecontent.cpp
     src/filecontent.h
@@ -124,6 +122,11 @@ set(phosphorservicefiles_SRCS
 if(NOT COMMAND phosphor_install_targets)
     # Configured on its own: the install functions come with phosphor-libs.
     find_package(PhosphorPaths REQUIRED)
+endif()
+# The reader of the Exec line and the start of an app. The parent adds it, or
+# this library does when it is configured on its own.
+if(NOT TARGET PhosphorDesktopLaunch)
+    add_subdirectory(../phosphor-desktop-launch phosphor-desktop-launch)
 endif()
 add_library(PhosphorServiceFiles SHARED
     ${phosphorservicefiles_public_HDRS}
@@ -166,6 +169,7 @@ target_link_libraries(PhosphorServiceFiles
         Qt6::Core
         Qt6::Qml
     PRIVATE
+        PhosphorDesktopLaunch
         PhosphorFsLoader::PhosphorFsLoader
 )
 

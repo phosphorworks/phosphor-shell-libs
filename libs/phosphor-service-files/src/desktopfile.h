@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <PhosphorDesktopLaunch/ValueText.h>
+
 #include <QByteArray>
 #include <QByteArrayView>
 #include <QList>
@@ -11,6 +13,11 @@
 #include <expected>
 
 namespace PhosphorServiceFiles {
+
+/// A text that is longer than `kMaxValueBytes` counts as no text, so that a
+/// name of a megabyte does not get to a text layout.
+using PhosphorDesktopLaunch::kMaxValueBytes;
+using PhosphorDesktopLaunch::unescapedValue;
 
 /// The part of a `.desktop` file that an icon on the desktop needs.
 struct DesktopFile
@@ -61,16 +68,8 @@ struct AppFile
     QList<AppAction> actions;
 };
 
-/// The longest value, in bytes. A longer text counts as no text, so that a
-/// name of a megabyte does not get to a text layout.
-inline constexpr qsizetype kMaxValueBytes = 4096;
-
 /// The most actions of one app.
 inline constexpr qsizetype kMaxAppActions = 32;
-
-/// Resolves the escapes of a value of the type string (`\s`, `\n`, `\t`, `\r`
-/// and `\\`). Each other backslash stays.
-[[nodiscard]] QByteArray unescapedValue(QByteArrayView value);
 
 /// Reads the group "Desktop Entry". `languages` are the languages of the user
 /// in the form of the keys ("de_AT", "de"), the best one first.

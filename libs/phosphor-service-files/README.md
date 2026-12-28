@@ -292,10 +292,16 @@ allowed it. The only exception is a link to an app of the system.
   call fails. When an approval cannot be saved, it does not count. Some disks give a file another owner or other rights.
   Then `allow()` fails with `StoreUnusable`, and the store stays there but allows nothing.
 - **Command.** The library reads `Exec` as the Desktop Entry Specification says, and never uses a shell. A line that
-  breaks the rules is an error, such as one with an unquoted `$` or with more than 4096 bytes. The library reads the
-  first 32 actions of an app. A program is a name in `PATH` or an absolute path. The values of `%c`, `%i` and `%k` are
-  arguments, and nothing reads them again.
-- **Limits.** The values of `%c`, `%i` and `%k` can add 16384 characters to a command, and more is an error.
+  breaks the rules gets a second reading, because Wine and others write such lines. There, a quote can start inside an
+  argument, and outside quotes a backslash can escape a space or a special character. The launcher reads each line in
+  the same way. When a file has a key twice, the first one counts. `command` and `commandText` have the words that
+  start, and `hasFaultyLine` tells that the line breaks the rules.
+- **Refused commands.** `InvalidCommand` is the error for a line with no program, a NUL character, bytes that are not
+  UTF-8 or more than 4096 bytes. A program is a name in `PATH` or an absolute path, and it has no `=`. The library reads
+  the first 32 actions of an app.
+- **Field codes.** The values of `%c`, `%i` and `%k` are arguments, and nothing reads them again. They can add 16384
+  characters to a command. In a line that breaks the rules, they count only as arguments of their own, and the library
+  leaves out each other code. A line with longer values counts as one that breaks the rules.
 - **Program.** It starts in the folder of `Path`, or else in the home folder. It gets no open file but the standard
   ones. It gets the environment of the shell without the names in `removedVariables`. `WAYLAND_SOCKET` and the variables
   of the service manager (`NOTIFY_SOCKET`, `LISTEN_*`, `WATCHDOG_*`) never get there. The activation token is only in
@@ -313,7 +319,8 @@ allowed it. The only exception is a link to an app of the system.
 The shell must do its part:
 
 - Give the same path of the store to `DesktopFolderModel` and `AppLinks`.
-- Show the whole command as plain text with line breaks, and never cut it. Show the command of each action too, the
+- Show the whole command as plain text with line breaks, and never cut it. Tell the user when `hasFaultyLine` is true.
+  Show the command of each action too, the
   working folder, and that the app runs in a terminal.
 - Give the icon only to the loader of the icons, and never to `Image.source`. It can be an address.
 - Call `allow()` only after a click of the user on the question. The library cannot see a click.
@@ -325,6 +332,7 @@ The shell must do its part:
 
 These cases stay open:
 
+- Another desktop can read other words in a line that breaks the rules. The question shows the words of this library.
 - An approval is for the content of the file. The program that it names, a script in its arguments or `PATH` can change
   later, and the approval still counts.
 - `xdg-terminal-exec` selects the terminal. The library does not know how that terminal reads the command.
@@ -376,6 +384,8 @@ These cases stay open:
 
 ## Dependencies
 
+- [`phosphor-desktop-launch`](../phosphor-desktop-launch/README.md), compiled into this library: the reader of `Exec`
+  and the start of an app.
 - `PhosphorFsLoader` (private link), for `WatchedFileSet`.
 - Qt6 ≥ 6.11 (Core, Qml).
 - Linux, for inotify, `/proc/self/fd`, `/proc/self/mountinfo`, `renameat2()` and `statx()`.

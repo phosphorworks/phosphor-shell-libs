@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <PhosphorDesktopLaunch/ValueText.h>
 #include <PhosphorServiceFiles/FileName.h>
 
 #include <QByteArray>
@@ -10,13 +11,8 @@
 
 namespace PhosphorServiceFiles {
 
-/// The name of a file as text, with U+FFFD for each bad byte. A path of Qt
-/// drops a byte order mark at the start of a name, and a name without its mark
-/// is the name of another file. So this function keeps the mark.
-[[nodiscard]] QString decodeUtf8(const QByteArray& bytes);
-
-/// The start of a value for a log. A value of a file can have a megabyte.
-[[nodiscard]] QString shortText(const QString& value);
+using PhosphorDesktopLaunch::decodeUtf8;
+using PhosphorDesktopLaunch::shortText;
 
 /// The text of an `errno` value.
 [[nodiscard]] QString errorText(int error);

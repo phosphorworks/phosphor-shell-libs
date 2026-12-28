@@ -32,10 +32,10 @@ is the seam. A provider is a pure data source and owns no UI:
 |-----------------------|--------------------------------------------------------------------------------------------------------|
 | `FuzzyMatcher`        | A port of fzf's default `FuzzyMatchV2` scorer, with fzf's constants and bonus table. `matchScore()` computes the score without building match positions, and `perfectScore()` lets an exact-answer provider rank above fuzzy hits. |
 | `AppCatalog`          | A QObject-free index of scanned desktop entries with generational `AppHandle` values and precomputed hot tables. Queries scan contiguous arrays into a caller-supplied `std::pmr` buffer. Stack memory covers up to 128 pattern code units and 6400 bytes of DP scratch before falling back to the heap. |
-| `DesktopEntry`        | Hand-written parser for a Desktop Entry group: locale fallback, list values, `\s` escapes, `TryExec`, `Exec` quoting and field-code removal. `DesktopEntryScanner` walks the applications directories. For each id, the first directory wins. |
+| `DesktopEntry`        | Hand-written parser for a Desktop Entry group: locale fallback, list values, `\s` escapes, `TryExec`, `Exec` with its quotes and field codes. `DesktopEntryScanner` walks the applications directories. For each id, the first directory wins. |
 | `LauncherModel`       | The one model that the surface binds. It caches per-provider metadata, ranks rows within each provider, orders providers by their best row, and filters to one provider. It owns no providers. The host calls `addProvider()` for each. |
 | `ActionsProvider`     | The actions of the shell. The host gives the list, and the provider reports the activated one through `triggered()`. The user finds an action by its name. |
-| `AppsProvider`        | Installed applications backed by `AppCatalog`, scanned again when an applications directory changes. For the same text, name matches rank above keyword and generic-name matches. |
+| `AppsProvider`        | Installed applications backed by `AppCatalog`, scanned again when an applications directory changes. `start()` starts one app, and `setLaunchCallback()` gives the start of a row to the host. For the same text, name matches rank above keyword and generic-name matches. |
 | `CalculatorProvider`  | A recursive-descent evaluator (`+ - * / % ^`, parentheses, `sqrt`, `abs`), not a JS engine. A bare number is not a calculation. Enter copies the answer. |
 | `CommandProvider`     | Runs the typed line through `/bin/sh -c`. It offers a row only when the first word resolves on `PATH`. Its score is the floor, so an app always ranks above it. Alt+Enter runs it in a terminal. |
 | `ClipboardProvider`   | History from `phosphor-service-clipboard`. It reaches the `history` model and `copy`/`remove` by name, so this library does not link the service. Rows are addressed by timestamp, not index. |
@@ -73,6 +73,27 @@ Launcher {
 }
 ```
 
+## Start of an app
+
+The launcher starts only installed apps, and it asks the user nothing. `AppsProvider::start()` gives the reason when a
+start fails. `launch()` writes it to the log.
+
+- **Command.** The reader is the same as for the app links of `phosphor-service-files`
+  ([`phosphor-desktop-launch`](../phosphor-desktop-launch/README.md)). `%c`, `%i` and `%k` have their values. A line
+  that breaks the Desktop Entry Specification still starts, and the log names the fault. There, these codes have their
+  values only as arguments of their own.
+- **Activation token.** `LaunchOptions::activationToken` gets to the app, so that the compositor can focus its window.
+  To get a token for a row, set `setLaunchCallback()`, ask the compositor, and then call `start()`. `AppStripModel` has
+  the same callback. The app never gets the token that the shell got for its own start.
+- **Environment.** The app does not get the variables that `LaunchOptions::removedVariables` names. It also does not get
+  `WAYLAND_SOCKET` or the variables of the service manager.
+- **Terminal.** `Terminal=true` uses `LaunchOptions::terminalCommand`, or else `xdg-terminal-exec`, or else
+  `$TERMINAL -e`. Some terminals of `$TERMINAL` divide the command after `-e` again or give it to a shell. So an unknown
+  one gets a value of `%c`, `%i` and `%k` only when it is a plain word. For an exact command, use one of the first two.
+  `CommandProvider` has `setTerminalCommand()` and `setRemovedVariables()` for the typed commands.
+- **D-Bus.** An app with `DBusActivatable=true` and no `Exec` starts with `org.freedesktop.Application.Activate`. An app
+  that has both starts with its command. A file with no `Exec` and no valid D-Bus name is not in the list.
+
 ## The surface
 
 `Launcher` draws into the item that is its parent and owns no window, like the other surfaces. The shell opens it as
@@ -93,12 +114,13 @@ If the provider refuses an activation, the surface stays open.
 
 ## Tests
 
-`tests/` has thirteen Qt Test suites over the core:
+`tests/` has fifteen Qt Test suites over the core:
 
 - The matcher orderings, score-only parity, and the exact perfect score.
 - The `AppCatalog` generational handle lifecycle, deterministic ranking, and zero-allocation query checks.
 - The `AppStripModel` grouping, workspace filtering, notification counts, pin/unpin, and window actions.
 - The parser and the scanner over a fixture tree.
+- The start of an app, with a small program of the tests in place of each app.
 - The gates and the ranking of the pure-logic providers (apps, calculator, command).
 - `EmojiProvider` catalog integrity, fuzzy ranking, Fitzpatrick skin-tone synthesis, MRU state persistence and clipboard copy.
 - The two model-backed providers against fakes of the sources that they duck-type (clipboard, windows).
@@ -115,8 +137,10 @@ the real providers. Thus it lists the applications, the clipboard and the PATH o
 
 ## Dependencies
 
-- Qt6 >= 6.11 Core for the core library, and Gui as a private dependency for the calculator and emoji clipboard calls
-  and `AppStripModel` theme-icon lookup. Qml / Quick / `QtQuick.Shapes` (`Qt6::QuickShapes`) for the QML module.
+- Qt6 >= 6.11 Core for the core library. Gui is a private dependency for the calculator and emoji clipboard calls and
+  the `AppStripModel` theme-icon lookup. DBus is a private dependency for the apps that start over D-Bus. Qml /
+  Quick / `QtQuick.Shapes` (`Qt6::QuickShapes`) for the QML module.
+- [`phosphor-desktop-launch`](../phosphor-desktop-launch/README.md), compiled into this library.
 - `phosphor-registry` (`ILauncherProvider`, `ILauncherProviderFactory`) as a public dependency, because the provider
   contract is in the public headers of this library.
 - `phosphor-theme` (`Phosphor.Theme`) for the tokens and Motion. `phosphor-shell-widgets` (`Phosphor.Widgets`) for the

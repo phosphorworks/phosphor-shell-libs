@@ -91,7 +91,8 @@ public:
         /// The store of the approvals cannot be used, is damaged, comes from a
         /// newer version, belongs to another user, or others can write it.
         StoreUnusable,
-        /// The app has no command, or one that breaks the rules.
+        /// The app has no command, or a line that names no program or that no
+        /// reading of the library accepts.
         InvalidCommand,
         UnknownAction,
         /// The program of the app or its `TryExec` is not installed.
@@ -181,6 +182,7 @@ struct PHOSPHORSERVICEFILES_EXPORT AppLinkAction
     Q_PROPERTY(QString name MEMBER name)
     Q_PROPERTY(QString icon MEMBER icon)
     Q_PROPERTY(QString commandText MEMBER commandText)
+    Q_PROPERTY(bool hasFaultyLine MEMBER hasFaultyLine)
     Q_PROPERTY(PhosphorServiceFiles::AppLinks::Error error MEMBER error)
 
 public:
@@ -195,6 +197,8 @@ public:
     /// no path of the program and no terminal. With `InvalidCommand`, it is the
     /// start of the line of the file, and nothing can start it.
     QString commandText;
+    /// As `AppLinkInfo::hasFaultyLine`. False after `InvalidCommand`.
+    bool hasFaultyLine = false;
     /// The error that `launch()` of this action gives now. `InvalidCommand`
     /// stays. Another one, such as `ProgramMissing`, can go away later, and then
     /// the action starts. So show the command also then.
@@ -211,6 +215,7 @@ struct PHOSPHORSERVICEFILES_EXPORT AppLinkInfo
     Q_PROPERTY(QString icon MEMBER icon)
     Q_PROPERTY(QStringList command MEMBER command)
     Q_PROPERTY(QString commandText MEMBER commandText)
+    Q_PROPERTY(bool hasFaultyLine MEMBER hasFaultyLine)
     Q_PROPERTY(QString workingFolder MEMBER workingFolder)
     Q_PROPERTY(bool isInTerminal MEMBER isInTerminal)
     Q_PROPERTY(QByteArray token MEMBER token)
@@ -231,6 +236,10 @@ public:
     /// escape such as `\u{200B}`. Show all of it, with line breaks where it does
     /// not fit, and as plain text.
     QString commandText;
+    /// The line of the file breaks the Desktop Entry Specification, as the lines
+    /// of Wine do. Another program can read other words in it. `command` has the
+    /// words that start here. Tell the user about it in the question.
+    bool hasFaultyLine = false;
     /// Where the program starts: `Path` of the file, or the home folder. In
     /// the form of `commandText`.
     QString workingFolder;

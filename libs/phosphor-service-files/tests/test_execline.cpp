@@ -6,13 +6,15 @@
 
 #include "approvalkey.h"
 #include "desktopfile.h"
-#include "execline.h"
+
+#include <PhosphorDesktopLaunch/ExecLine.h>
 
 #include <QRandomGenerator>
 #include <QCryptographicHash>
 #include <QTest>
 
 using namespace PhosphorServiceFiles;
+using namespace PhosphorDesktopLaunch;
 
 namespace {
 
@@ -77,11 +79,10 @@ private Q_SLOTS:
         // The general rule leaves an escape that it does not know.
         row("escapes with one backslash", "app \"\\\"\\$HOME\"", list("app", "\"$HOME"));
         row("line breaks in quotes", "app \"a\\nb\\tc\"", list("app", "a\nb\tc"));
-        // The program with the mark is another one than the program without it.
         row("byte order mark",
             "\xEF\xBB\xBF"
             "app",
-            {QChar(0xFEFF) + QStringLiteral("app")});
+            list("app"));
         row("percent", "app 100%% \"50%%\"", list("app", "100%", "50%"));
         row("name", "app %c --name=%c", list("app", kFields.name, QStringLiteral("--name=") + kFields.name));
         row("icon", "app %i x", list("app", "--icon", "an icon", "x"));
@@ -174,6 +175,84 @@ private Q_SLOTS:
         const auto commands = parseExec(line, kFields);
         QVERIFY2(!commands, commands ? qPrintable(commandText(commands->constFirst())) : "");
         QVERIFY(!commands.error().isEmpty());
+    }
+
+    /// The reason for a link that Wine made, which users have on the desktop.
+    void linkOfWine()
+    {
+        const auto commands = parseExec("env WINEPREFIX=\"/home/a/.wine\" wine C:\\\\\\\\a.lnk", kFields);
+        QVERIFY(!commands);
+        QVERIFY2(commands.error().contains(QLatin1String("Wine")), qPrintable(commands.error()));
+    }
+
+    /// The launcher and the links of the desktop start the same words.
+    void bothReadersGiveTheSameWords()
+    {
+        QRandomGenerator random(287);
+        const QByteArrayList parts{"a",  "b",  " ", "\"", "\\\\", "\\\\\\\\", "\\s", "\\n", "\\;", "%c", "%k", "%i",
+                                   "%f", "%%", "%", "%z", "$",    "'",        ";",   "(",   "~",   "\t", "="};
+        int faulty = 0;
+        for (int round = 0; round < 20000; ++round) {
+            QByteArray line = "app";
+            const int length = random.bounded(12);
+            for (int i = 0; i < length; ++i) {
+                line += parts[random.bounded(int(parts.size()))];
+            }
+            const auto ofFile = readExecValue(line, kFields);
+            const auto ofApp = readExec(execLine(line), kFields);
+            QVERIFY2(ofApp, line.constData());
+            if (!ofFile) {
+                QVERIFY2(ofApp->arguments.constFirst().contains(u'='), line.constData());
+                continue;
+            }
+            QCOMPARE(ofFile->arguments, ofApp->arguments);
+            QCOMPARE(ofFile->fault, ofApp->fault);
+            const auto strict = parseExec(line, kFields);
+            QCOMPARE(ofFile->fault.isEmpty(), strict.has_value());
+            if (strict) {
+                QCOMPARE(ofFile->arguments, strict->constFirst());
+            }
+            faulty += ofFile->fault.isEmpty() ? 0 : 1;
+        }
+        QVERIFY(faulty > 1000 && faulty < 19000);
+    }
+
+    void refusedByBothReadings_data()
+    {
+        QTest::addColumn<QByteArray>("line");
+        QTest::newRow("empty") << QByteArray();
+        QTest::newRow("blanks") << QByteArray(" \t ");
+        QTest::newRow("empty program") << QByteArray("\"\" a;");
+        QTest::newRow("only a code") << QByteArray("\"%c\"");
+        QTest::newRow("NUL") << QByteArray("app ;a\0b", 8);
+        QTest::newRow("too long") << QByteArray("app ;" + QByteArray(kMaxValueBytes, 'x'));
+        QTest::newRow("bytes that are not UTF-8") << QByteArray("app ;\xE9");
+        QTest::newRow("relative program") << QByteArray("./app ;");
+        QTest::newRow("variable for the program") << QByteArray("A=\"b c\" app");
+    }
+
+    void refusedByBothReadings()
+    {
+        QFETCH(QByteArray, line);
+        const auto command = readExecValue(line, kFields);
+        QVERIFY2(!command, command ? qPrintable(commandText(command->arguments)) : "");
+        QVERIFY(!command.error().isEmpty());
+    }
+
+    void onlyPlainValues()
+    {
+        ExecFields fields{.name = QStringLiteral("A;b"),
+                          .icon = QStringLiteral("a b"),
+                          .location = QStringLiteral("/a.desktop"),
+                          .documents = {},
+                          .hasOnlyPlainValues = true};
+        for (const char* line : {"app %c --n=%c %i %k", "app %c \"--n=\"%c %i %k"}) {
+            const auto command = readExecValue(line, fields);
+            QVERIFY(command);
+            QCOMPARE(command->arguments, (list("app", "--n=", "/a.desktop")));
+        }
+        fields.icon = QStringLiteral("a-b");
+        QCOMPARE(readExecValue("app %i", fields)->arguments, (list("app", "--icon", "a-b")));
     }
 
     void longLine()

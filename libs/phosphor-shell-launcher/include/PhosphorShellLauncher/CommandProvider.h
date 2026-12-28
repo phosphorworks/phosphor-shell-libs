@@ -7,6 +7,7 @@
 
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 namespace PhosphorShellLauncher {
 
@@ -39,6 +40,11 @@ public:
     [[nodiscard]] QList<PhosphorRegistry::LauncherResult> results() const override;
     [[nodiscard]] bool activate(const QString& resultId, Activation activation) override;
 
+    // The terminal of the host for "Run in terminal", as in LaunchOptions, and
+    // the variables that no command gets.
+    void setTerminalCommand(const QStringList& command);
+    void setRemovedVariables(const QStringList& names);
+
     // The executable the command line would start, resolved the way the
     // provider resolves it, or empty when it would not start anything.
     // Public and static so the gating rule is testable on its own.
@@ -46,6 +52,8 @@ public:
 
 private:
     QString m_query;
+    QStringList m_terminalCommand;
+    QStringList m_removedVariables;
     QList<PhosphorRegistry::LauncherResult> m_results;
 };
 

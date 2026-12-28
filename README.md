@@ -11,7 +11,7 @@ dashboard) and the system service libraries behind them. The libraries build on
 
 ## Libraries
 
-Each library is in `libs/<name>/`. The table has one row for each library, in three areas.
+Each library is in `libs/<name>/`. The table has one row for each library, in four areas.
 
 | Library | Area | Description |
 | --- | --- | --- |
@@ -45,6 +45,7 @@ Each library is in `libs/<name>/`. The table has one row for each library, in th
 | [`phosphor-service-session`](libs/phosphor-service-session/README.md) | Services | logind session and power actions over `org.freedesktop.login1`. |
 | [`phosphor-service-sni`](libs/phosphor-service-sni/README.md) | Services | The system-tray host for `org.kde.StatusNotifierItem`, with `com.canonical.dbusmenu` menus. |
 | [`phosphor-service-upower`](libs/phosphor-service-upower/README.md) | Services | UPower (`org.freedesktop.UPower`) battery and power-supply state. |
+| [`phosphor-desktop-launch`](libs/phosphor-desktop-launch/README.md) | Internal | The reader of the `Exec` line and the start of an app. The launcher and the files service compile it into themselves. |
 
 `examples/` holds demos and command-line acceptance harnesses for the libraries. To build them, configure with
 `-DPHOSPHOR_SHELL_LIBS_BUILD_EXAMPLES=ON`.
