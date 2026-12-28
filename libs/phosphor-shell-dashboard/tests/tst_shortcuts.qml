@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
+import QtQuick.Templates as T
 import QtTest
 import Phosphor.Dashboard
 import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
 import "../../../tests/qml/FocusChecks.js" as FocusChecks
+import "../../../tests/qml/TextMenuChecks.js" as TextMenuChecks
 
 Item {
     id: root
@@ -208,6 +210,35 @@ Item {
             verify(actionIds(sheet).includes("focus_master"));
             verify(!actionIds(sheet).includes("scroll_center_column"));
             compare(sheet.filter, "");
+        }
+
+        // The search has the menu of the design and not the one of Qt, and its actions change the filter.
+        function test_theMenuOfTheSearch() {
+            const sheet = scene();
+            const search = child(sheet, "shortcutSearch");
+            tryCompare(search, "activeFocus", true);
+            typeSearchKeys([Qt.Key_F, Qt.Key_O]);
+            compare(sheet.filter, "fo");
+            search.selectAll();
+            mouseClick(search, 20, search.height / 2, Qt.RightButton);
+            const overlay = search.T.Overlay.overlay;
+            tryVerify(() => TextMenuChecks.entries(overlay)["Select all"] !== undefined);
+            compare(search.T.ContextMenu.menu, null);
+            // Escape closes only the menu.
+            keyClick(Qt.Key_Escape);
+            tryVerify(() => TextMenuChecks.popups(overlay) === 0);
+            compare(sheet.filter, "fo");
+            tryCompare(search, "activeFocus", true);
+            mouseClick(search, 20, search.height / 2, Qt.RightButton);
+            tryVerify(() => TextMenuChecks.entries(overlay)["Select all"] !== undefined);
+            const entries = TextMenuChecks.entries(overlay);
+            compare(TextMenuChecks.popups(overlay), 1);
+            verify(entries["Copy"].enabled);
+            mouseClick(entries["Cut"]);
+            tryCompare(sheet, "filter", "");
+            tryVerify(() => TextMenuChecks.popups(overlay) === 0);
+            // The menu closes, and the sheet stays.
+            tryCompare(search, "activeFocus", true);
         }
 
         // The keyboard focus has the focus color here, as in the other fields.

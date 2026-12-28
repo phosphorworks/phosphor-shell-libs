@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
+import QtQuick.Templates as T
 import QtTest
 import Phosphor.Design as Design
 import Phosphor.Polkit
 import Phosphor.Theme
 import Phosphor.Widgets
 import "../../../tests/qml/FocusChecks.js" as FocusChecks
+import "../../../tests/qml/TextMenuChecks.js" as TextMenuChecks
 
 Item {
     id: root
@@ -493,6 +495,36 @@ Item {
             verify(!field.canUndo);
             keyClick(Qt.Key_Z, Qt.ControlModifier);
             verify(field.length === 0);
+        }
+        // The field has the menu of the design and not the one of Qt. A hidden password does not go to the clipboard.
+        function test_theMenuOfThePasswordField() {
+            const s = scene();
+            const field = child(s.item, "polkitField");
+            field.forceActiveFocus();
+            field.text = "secret";
+            field.selectAll();
+            mouseClick(field, 20, field.height / 2, Qt.RightButton);
+            const overlay = root.T.Overlay.overlay;
+            tryVerify(() => TextMenuChecks.entries(overlay)["Select all"] !== undefined);
+            compare(field.T.ContextMenu.menu, null);
+            // Escape closes only the menu.
+            keyClick(Qt.Key_Escape);
+            tryVerify(() => TextMenuChecks.popups(overlay) === 0);
+            compare(s.agent.cancels, 0);
+            verify(field.text === "secret");
+            tryCompare(field, "activeFocus", true);
+            mouseClick(field, 20, field.height / 2, Qt.RightButton);
+            tryVerify(() => TextMenuChecks.entries(overlay)["Select all"] !== undefined);
+            const entries = TextMenuChecks.entries(overlay);
+            compare(TextMenuChecks.popups(overlay), 1);
+            verify(!entries["Cut"].enabled);
+            verify(!entries["Copy"].enabled);
+            verify(entries["Delete"].enabled);
+            mouseClick(entries["Delete"]);
+            verify(field.length === 0);
+            tryVerify(() => TextMenuChecks.popups(overlay) === 0);
+            tryCompare(field, "activeFocus", true);
+            compare(s.agent.cancels, 0);
         }
         // The box is a picture, so its list has a width of its own.
         function test_theListOfTheAccountsShowsWholeNames() {

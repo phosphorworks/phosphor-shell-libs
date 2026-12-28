@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Templates as T
 import Phosphor.Design as Design
 
 Item {
@@ -74,6 +75,13 @@ Item {
         KeyNavigation.backtab: root.previousFocusItem
         onAccepted: root.accepted()
         onTextEdited: root.edited()
+        // The menu of the design, not the one of the Basic style.
+        T.ContextMenu.menu: null
+        T.ContextMenu.onRequested: position => fieldMenu.open(position)
+        Design.FieldMenu {
+            id: fieldMenu
+            editor: field
+        }
         Text {
             objectName: "polkitFieldLabel"
             anchors.left: parent.left
