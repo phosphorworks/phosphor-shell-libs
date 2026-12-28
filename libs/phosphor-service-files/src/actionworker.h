@@ -1,0 +1,38 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#pragma once
+
+#include "actionrunner.h"
+
+#include <PhosphorServiceFiles/FileActions.h>
+
+#include <QObject>
+
+#include <atomic>
+#include <memory>
+
+namespace PhosphorServiceFiles {
+
+/// Runs the actions in a thread of its own, in the order of the calls.
+class ActionWorker : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit ActionWorker(std::shared_ptr<const std::atomic<bool>> canceled);
+
+    /// Does nothing when the worker is canceled. An action that runs does not
+    /// look at the flag, so nothing cuts it in half.
+    void run(const ActionRequest& request);
+
+Q_SIGNALS:
+    /// `nextUndo` is the state after this action.
+    void finished(const PhosphorServiceFiles::FileActionResult& result, PhosphorServiceFiles::FileAction nextUndo);
+
+private:
+    const std::shared_ptr<const std::atomic<bool>> m_canceled;
+    ActionRunner m_runner;
+};
+
+} // namespace PhosphorServiceFiles

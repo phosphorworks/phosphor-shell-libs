@@ -15,9 +15,9 @@
 #include <QLoggingCategory>
 #include <QMutexLocker>
 #include <QStandardPaths>
-#include <QThread>
 
 #include <algorithm>
+#include <atomic>
 #include <iterator>
 #include <numeric>
 #include <utility>
@@ -45,31 +45,10 @@ struct DesktopFolderModel::Scanner
     std::shared_ptr<FolderMailbox> mailbox = std::make_shared<FolderMailbox>();
     /// Lives in `thread`, and is deleted there.
     FolderWorker* worker = new FolderWorker(mailbox);
-    std::shared_ptr<QThread> thread = std::make_shared<QThread>();
+    WorkerThread thread{worker, QStringLiteral("desktop-folder"),
+                        std::shared_ptr<std::atomic<bool>>(mailbox, &mailbox->canceled)};
     /// The serial of the last request. Another result is out of date.
     quint64 serial = 0;
-
-    Scanner()
-    {
-        thread->setObjectName(QStringLiteral("desktop-folder"));
-        worker->moveToThread(thread.get());
-        QObject::connect(worker, &QObject::destroyed, thread.get(), &QThread::quit, Qt::DirectConnection);
-        if (!startThread(thread, mailbox)) {
-            // The program ends. The model stays in `Loading`, and the worker
-            // is not deleted, because no thread runs its events.
-            mailbox->canceled = true;
-        }
-    }
-    Q_DISABLE_COPY_MOVE(Scanner)
-    ~Scanner()
-    {
-        mailbox->canceled = true;
-        worker->deleteLater(); // the thread ends after it
-        // A thread that hangs in the file system stays alone, and ends when the
-        // call returns.
-        thread->wait(kThreadGraceMs);
-        dropFinishedThreads();
-    }
 };
 
 DesktopFolderModel::DesktopFolderModel(QObject* parent)
@@ -426,6 +405,8 @@ QVariant DesktopFolderModel::data(const QModelIndex& index, int role) const
     case Qt::DisplayRole:
     case LabelRole:
         return entry.label;
+    case FileNameRole:
+        return entry.fileName;
     case NameRole:
         return entry.name;
     case PathRole:
@@ -464,6 +445,7 @@ QVariant DesktopFolderModel::data(const QModelIndex& index, int role) const
 QHash<int, QByteArray> DesktopFolderModel::roleNames() const
 {
     return {
+        {FileNameRole, "fileName"},
         {NameRole, "name"},
         {LabelRole, "label"},
         {PathRole, "path"},

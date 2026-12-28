@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "descriptor.h"
+
 #include <PhosphorServiceFiles/FileEntry.h>
 
 #include <QByteArray>
@@ -11,43 +13,9 @@
 
 #include <atomic>
 #include <expected>
-#include <utility>
 #include <vector>
 
 namespace PhosphorServiceFiles {
-
-/// A file descriptor that closes itself.
-class Descriptor
-{
-public:
-    explicit Descriptor(int fd = -1)
-        : m_fd(fd)
-    {
-    }
-    Descriptor(Descriptor&& other) noexcept
-        : m_fd(std::exchange(other.m_fd, -1))
-    {
-    }
-    Descriptor& operator=(Descriptor&& other) noexcept
-    {
-        std::swap(m_fd, other.m_fd);
-        return *this;
-    }
-    Q_DISABLE_COPY(Descriptor)
-    ~Descriptor();
-
-    [[nodiscard]] int get() const
-    {
-        return m_fd;
-    }
-    [[nodiscard]] bool isValid() const
-    {
-        return m_fd >= 0;
-    }
-
-private:
-    int m_fd = -1;
-};
 
 /// Why a folder has no entries to show.
 struct FolderProblem

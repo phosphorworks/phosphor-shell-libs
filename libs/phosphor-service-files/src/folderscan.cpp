@@ -4,6 +4,7 @@
 #include "folderscan.h"
 
 #include "desktopfile.h"
+#include "nametext.h"
 
 #include <PhosphorServiceFiles/FileName.h>
 
@@ -11,15 +12,11 @@
 #include <QFile>
 #include <QHash>
 #include <QMimeDatabase>
-#include <QStringDecoder>
 
 #include <cerrno>
-#include <cstring>
 #include <limits>
-#include <memory>
 #include <optional>
 
-#include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -38,11 +35,6 @@ constexpr qint64 kNanosecondsPerSecond = 1'000'000'000;
 /// the same time.
 constexpr qint64 kSettleNanoseconds = kNanosecondsPerSecond;
 
-QString errorText(int error)
-{
-    return QString::fromLocal8Bit(std::strerror(error));
-}
-
 /// A file system can hold a time that nanoseconds in 64 bits cannot.
 qint64 nanoseconds(const timespec& time)
 {
@@ -54,15 +46,6 @@ NodeStamp stampOf(const struct stat& info)
 {
     return {quint64(info.st_dev), quint64(info.st_ino), qint64(info.st_size), nanoseconds(info.st_mtim),
             nanoseconds(info.st_ctim)};
-}
-
-/// A path of Qt drops a byte order mark at the start of a name, and a name
-/// without its mark is the name of another file.
-QString decodeUtf8(const QByteArray& bytes)
-{
-    QStringDecoder decoder(QStringDecoder::Utf8,
-                           QStringDecoder::Flag::Stateless | QStringDecoder::Flag::ConvertInitialBom);
-    return decoder.decode(bytes);
 }
 
 bool isSameNode(const struct stat& a, const struct stat& b)
@@ -202,13 +185,6 @@ FolderProblem unreadable(const QString& folder, int error)
 
 } // namespace
 
-Descriptor::~Descriptor()
-{
-    if (m_fd >= 0) {
-        ::close(m_fd);
-    }
-}
-
 NodeStamp stampOfPath(const QString& path)
 {
     struct stat info{};
@@ -271,20 +247,9 @@ std::expected<std::vector<ScanRecord>, FolderProblem> scanFolder(const Descripto
                                                                  const QList<QByteArray>& languages,
                                                                  const std::atomic<bool>& cancel)
 {
-    // closedir() closes the descriptor that fdopendir() gets, so it gets one of
-    // its own.
-    const int listing = ::openat(descriptor.get(), ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    const auto closeListing = [](DIR* directory) {
-        ::closedir(directory);
-    };
-    const std::unique_ptr<DIR, decltype(closeListing)> directory(listing >= 0 ? ::fdopendir(listing) : nullptr,
-                                                                 closeListing);
-    if (!directory) {
-        const int error = errno;
-        if (listing >= 0) {
-            ::close(listing);
-        }
-        return std::unexpected(unreadable(folder, error));
+    const Listing listing = openListing(descriptor.get());
+    if (!listing) {
+        return std::unexpected(unreadable(folder, errno));
     }
 
     QHash<QByteArray, const ScanRecord*> known;
@@ -301,21 +266,17 @@ std::expected<std::vector<ScanRecord>, FolderProblem> scanFolder(const Descripto
     std::vector<ScanRecord> records;
     records.reserve(previous.size());
     while (!cancel.load(std::memory_order_relaxed)) {
-        errno = 0;
-        const dirent* const item = ::readdir(directory.get());
-        if (!item) {
+        const char* const name = nextName(listing);
+        if (!name) {
             if (errno != 0) {
                 return std::unexpected(unreadable(folder, errno));
             }
             break;
         }
-        if (std::strcmp(item->d_name, ".") == 0 || std::strcmp(item->d_name, "..") == 0) {
-            continue;
-        }
 
         struct stat node{};
         bool isBroken = false;
-        if (::fstatat(descriptor.get(), item->d_name, &node, AT_SYMLINK_NOFOLLOW) != 0) {
+        if (::fstatat(descriptor.get(), name, &node, AT_SYMLINK_NOFOLLOW) != 0) {
             if (errno == ENOENT) {
                 continue; // it went away after the listing
             }
@@ -329,7 +290,7 @@ std::expected<std::vector<ScanRecord>, FolderProblem> scanFolder(const Descripto
 
         ScanRecord record;
         FileEntry& entry = record.entry;
-        entry.fileName = QByteArray(item->d_name);
+        entry.fileName = QByteArray(name);
         entry.name = decodeUtf8(entry.fileName);
         entry.nameIsUtf8 = entry.name.toUtf8() == entry.fileName;
         if (entry.nameIsUtf8) {
@@ -349,7 +310,7 @@ std::expected<std::vector<ScanRecord>, FolderProblem> scanFolder(const Descripto
         entry.isSymlink = S_ISLNK(node.st_mode);
         if (entry.isSymlink) {
             entry.linkTarget = readLink(descriptor.get(), entry.fileName);
-            entry.isDangling = ::fstatat(descriptor.get(), item->d_name, &target, 0) != 0;
+            entry.isDangling = ::fstatat(descriptor.get(), name, &target, 0) != 0;
             if (entry.isDangling) {
                 target = node;
             }

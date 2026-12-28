@@ -44,4 +44,10 @@ _phosphorservicefiles_test(test_phosphorservicefiles_model test_desktopfoldermod
 target_link_libraries(test_phosphorservicefiles_model PRIVATE Qt6::Gui ${CMAKE_DL_LIBS})
 _phosphorservicefiles_test(test_phosphorservicefiles_exit test_exit.cpp filetestguard.cpp)
 target_link_libraries(test_phosphorservicefiles_exit PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_actions
+    test_fileactions.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_actions PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_actionsexit
+    test_actionsexit.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_actionsexit PRIVATE ${CMAKE_DL_LIBS})
 _phosphorservicefiles_test(test_phosphorservicefiles_qmlfacade test_qmlfacade.cpp filetestguard.cpp)

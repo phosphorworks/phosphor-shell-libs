@@ -1,0 +1,74 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#pragma once
+
+#include <QByteArray>
+
+#include <expected>
+
+#include <sys/types.h>
+
+namespace PhosphorServiceFiles {
+
+// The calls that change a folder. `folder` is the open folder, and each name
+// is one entry in it. No function follows a link that an entry is, and none
+// replaces an entry. An error is an `errno` value.
+
+/// What tells one file from another one. The time of birth shows a new file
+/// that got the inode of a removed one. It is 0 when the disk has none.
+struct NodeId
+{
+    quint32 deviceMajor = 0;
+    quint32 deviceMinor = 0;
+    quint64 inode = 0;
+    qint64 born = 0;
+
+    [[nodiscard]] bool operator==(const NodeId&) const = default;
+};
+
+struct Node
+{
+    NodeId id;
+    mode_t mode = 0;
+    quint64 size = 0;
+    /// Nanoseconds since 1970.
+    qint64 modified = 0;
+};
+
+enum class Links : quint8 {
+    Stay,
+    Follow,
+};
+
+[[nodiscard]] std::expected<Node, int> nodeAt(int folder, const QByteArray& name, Links links = Links::Stay);
+/// As `nodeAt()`, with a question to the server of a network disk. Its data in
+/// the memory of this computer can be some seconds old.
+[[nodiscard]] std::expected<Node, int> freshNodeAt(int folder, const QByteArray& name);
+[[nodiscard]] std::expected<Node, int> nodeOf(int descriptor);
+
+/// A hidden name that no other program uses.
+[[nodiscard]] QByteArray privateName();
+
+/// Gives an entry a new name. The error is `EEXIST` when the name is taken. A
+/// disk that does not know `RENAME_NOREPLACE` gives `EINVAL`, `ENOSYS` or
+/// `EOPNOTSUPP`. There is no other way then, because each one can lose a file
+/// of another program.
+[[nodiscard]] std::expected<void, int> moveNoReplace(int folder, const QByteArray& from, const QByteArray& to);
+
+struct MoveProblem
+{
+    int error = 0;
+    /// The name of the entry after the failure.
+    QByteArray leftAt = {};
+};
+
+/// As `moveNoReplace()`. It can also change only the case of a name on a disk
+/// that ignores case, where the kernel says that the name is taken.
+[[nodiscard]] std::expected<void, MoveProblem> moveEntry(int folder, const QByteArray& from, const QByteArray& to);
+
+/// Gives an entry with a private name its old name again. When another program
+/// took that name, the entry gets a number. Gives the name that it has now.
+[[nodiscard]] QByteArray putBack(int folder, const QByteArray& privateName, const QByteArray& name);
+
+} // namespace PhosphorServiceFiles
