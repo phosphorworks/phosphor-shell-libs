@@ -219,19 +219,25 @@ Column {
             }
             TextEdit {
                 id: path
+                objectName: "paletteFolderPath"
                 width: parent.width
                 text: presets.directory
                 readOnly: true
                 selectByMouse: true
                 activeFocusOnTab: true
                 color: Design.Theme.muted
-                selectionColor: Design.Theme.accent
-                selectedTextColor: Design.Theme.ink
+                selectionColor: Design.Theme.tint(Design.Theme.accent, 0.45)
+                selectedTextColor: Design.Theme.text
                 font.family: Design.Metrics.fontMono
                 font.pixelSize: Design.Metrics.textLabel
                 font.weight: Design.Metrics.weightBody
                 wrapMode: TextEdit.WrapAnywhere
                 Accessible.name: qsTr("Folder of the palettes")
+                T.ContextMenu.onRequested: position => pathMenu.open(position)
+                Design.FieldMenu {
+                    id: pathMenu
+                    editor: path
+                }
             }
             Row {
                 spacing: Design.Metrics.gap

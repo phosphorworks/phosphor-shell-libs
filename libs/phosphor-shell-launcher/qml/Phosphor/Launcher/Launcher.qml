@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
@@ -64,6 +65,7 @@ FocusScope {
     function reset(): void {
         emojiCloseTimer.stop();
         appMenu.close();
+        fieldMenu.close();
         field.text = initialQuery;
         results.query = initialQuery;
         results.providerFilter = initialFilter;
@@ -181,6 +183,7 @@ FocusScope {
                     }
                     TextInput {
                         id: field
+                        objectName: "launcherSearchField"
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         verticalAlignment: TextInput.AlignVCenter
@@ -194,6 +197,14 @@ FocusScope {
                         selectByMouse: true
                         clip: true
                         Accessible.name: root.emojiMode ? qsTr("Search emoji") : qsTr("Search apps, windows and actions")
+                        T.ContextMenu.onRequested: position => {
+                            emojiCloseTimer.stop();
+                            fieldMenu.open(position);
+                        }
+                        Design.FieldMenu {
+                            id: fieldMenu
+                            editor: field
+                        }
                         Text {
                             anchors.fill: parent
                             verticalAlignment: Text.AlignVCenter

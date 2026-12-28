@@ -13,10 +13,12 @@
 // nothing beyond that contract.
 
 import QtQuick
+import QtQuick.Templates as T
 import QtTest
 import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Launcher
+import "../../../tests/qml/TextMenuChecks.js" as TextMenuChecks
 
 TestCase {
     id: testCase
@@ -107,7 +109,18 @@ TestCase {
         Launcher {}
     }
 
+    // The drawer of the bar has this area below the launcher. It takes each press that the launcher leaves.
+    Component {
+        id: drawerComp
+
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+        }
+    }
+
     function makeLauncher() {
+        createTemporaryObject(drawerComp, testCase);
         const results = createTemporaryObject(fakeResults, testCase);
         const launcher = createTemporaryObject(launcherComp, testCase, {
             "results": results,
@@ -328,6 +341,157 @@ TestCase {
         compare(t.launcher.queryText, "");
         keyClick(Qt.Key_G);
         compare(t.launcher.queryText, "g", "the field keeps the focus");
+    }
+
+    // The menu of the search opens and closes, and the launcher stays.
+    function test_theMenuOfTheSearch() {
+        const t = makeLauncher();
+        const field = findChild(t.launcher, "launcherSearchField");
+        const spies = ["dismissed", "activated"].map(signal => createTemporaryObject(spyComp, testCase, {
+                "target": t.launcher,
+                "signalName": signal
+            }));
+        const stays = () => t.launcher.visible && spies.every(spy => spy.count === 0) && t.results.activations.length === 0;
+        for (const key of [Qt.Key_F, Qt.Key_I, Qt.Key_R])
+            keyClick(key);
+        compare(t.results.query, "fir");
+        field.selectAll();
+        const overlay = field.T.Overlay.overlay;
+        const openMenu = () => {
+            mouseClick(field, 60, field.height / 2, Qt.RightButton);
+            tryVerify(() => TextMenuChecks.entries(overlay)["Select all"] !== undefined);
+            compare(TextMenuChecks.popups(overlay), 1);
+            verify(stays());
+        };
+        openMenu();
+        // Escape closes only the menu.
+        keyClick(Qt.Key_Escape);
+        tryVerify(() => TextMenuChecks.popups(overlay) === 0);
+        verify(stays());
+        compare(t.results.query, "fir");
+        tryCompare(field, "activeFocus", true);
+
+        // The keys go to the menu, and not to the results.
+        openMenu();
+        const list = findChild(t.launcher, "resultList");
+        const row = list.currentIndex;
+        const filter = t.results.providerFilter;
+        for (const key of [Qt.Key_Return, Qt.Key_Tab, Qt.Key_Down])
+            keyClick(key);
+        verify(stays());
+        compare(list.currentIndex, row);
+        compare(t.results.providerFilter, filter);
+        compare(t.results.query, "fir");
+        keyClick(Qt.Key_Escape);
+        tryVerify(() => TextMenuChecks.popups(overlay) === 0);
+        verify(stays());
+
+        // A click beside the menu closes it.
+        openMenu();
+        mouseClick(field, 5, field.height / 2);
+        tryVerify(() => TextMenuChecks.popups(overlay) === 0);
+        verify(stays());
+        tryCompare(field, "activeFocus", true);
+
+        field.selectAll();
+        openMenu();
+        mouseClick(TextMenuChecks.entries(overlay)["Cut"]);
+        tryCompare(t.results, "query", "");
+        tryVerify(() => TextMenuChecks.popups(overlay) === 0);
+        verify(stays());
+        // The next letter goes to the search again.
+        tryCompare(field, "activeFocus", true);
+        keyClick(Qt.Key_X);
+        compare(t.results.query, "x");
+        // Without a menu, Escape closes the launcher.
+        keyClick(Qt.Key_Escape);
+        compare(spies[0].count, 1);
+    }
+
+    // The host opens the launcher again, or hides it, while the menu of the search is open.
+    function test_theMenuOfTheSearchGoesWithTheLauncher() {
+        const t = makeLauncher();
+        const dismissed = createTemporaryObject(spyComp, testCase, {
+            "target": t.launcher,
+            "signalName": "dismissed"
+        });
+        const field = findChild(t.launcher, "launcherSearchField");
+        const overlay = field.T.Overlay.overlay;
+        const openMenu = () => {
+            mouseClick(field, 60, field.height / 2, Qt.RightButton);
+            tryVerify(() => TextMenuChecks.popups(overlay) === 1);
+        };
+        openMenu();
+        t.launcher.reset();
+        tryVerify(() => TextMenuChecks.popups(overlay) === 0);
+        keyClick(Qt.Key_X);
+        compare(t.launcher.queryText, "x");
+        keyClick(Qt.Key_Escape);
+        compare(dismissed.count, 1);
+
+        openMenu();
+        t.launcher.visible = false;
+        tryVerify(() => TextMenuChecks.popups(overlay) === 0);
+        t.launcher.visible = true;
+        t.launcher.forceActiveFocus();
+        keyClick(Qt.Key_Y);
+        compare(t.launcher.queryText, "xy");
+    }
+
+    // The menu takes the right button, and not a finger. A tap gives the search the focus, and a flick changes nothing.
+    function test_aFingerOnTheSearch() {
+        const t = makeLauncher();
+        const field = findChild(t.launcher, "launcherSearchField");
+        const spies = ["dismissed", "activated"].map(signal => createTemporaryObject(spyComp, testCase, {
+                "target": t.launcher,
+                "signalName": signal
+            }));
+        keyClick(Qt.Key_F);
+        const finger = touchEvent(field);
+        const y = field.height / 2;
+        field.focus = false;
+        verify(!field.activeFocus);
+        finger.press(0, field, 60, y).commit();
+        finger.release(0, field, 60, y).commit();
+        tryCompare(field, "activeFocus", true);
+
+        finger.press(0, field, 60, y).commit();
+        for (let i = 1; i <= 8; ++i) {
+            finger.move(0, field, 60, y + 10 * i).commit();
+            wait(16);
+        }
+        finger.release(0, field, 60, y + 80).commit();
+        compare(TextMenuChecks.popups(field.T.Overlay.overlay), 0);
+        verify(field.activeFocus);
+        verify(t.launcher.visible && spies.every(spy => spy.count === 0));
+        keyClick(Qt.Key_I);
+        compare(t.results.query, "fi");
+    }
+
+    // The launcher closes a moment after the copy of an emoji, but not under an open menu.
+    function test_theMenuOfTheSearchAfterACopy() {
+        const t = makeLauncher();
+        const emoji = createTemporaryObject(fakeEmojiProvider, testCase);
+        t.launcher.emojiProvider = emoji;
+        // The wait does not end while the test opens the menu.
+        t.launcher.emojiCopyCloseDelay = 60000;
+        t.results.onQueryChanged.connect(() => emoji.updateSearch(t.results.query));
+        const activated = createTemporaryObject(spyComp, testCase, {
+            "target": t.launcher,
+            "signalName": "activated"
+        });
+        for (const key of [Qt.Key_Colon, Qt.Key_F, Qt.Key_I, Qt.Key_R, Qt.Key_E])
+            keyClick(key);
+        keyClick(Qt.Key_Return);
+        compare(emoji.copiedIds, [":fire:"]);
+        const field = findChild(t.launcher, "launcherSearchField");
+        mouseClick(field, 60, field.height / 2, Qt.RightButton);
+        tryVerify(() => TextMenuChecks.popups(field.T.Overlay.overlay) === 1);
+        // A shorter time starts a timer that runs again, and not one that the menu stopped.
+        t.launcher.emojiCopyCloseDelay = 1;
+        wait(100);
+        compare(activated.count, 0);
+        compare(TextMenuChecks.popups(field.T.Overlay.overlay), 1);
     }
 
     function test_escape_dismisses() {

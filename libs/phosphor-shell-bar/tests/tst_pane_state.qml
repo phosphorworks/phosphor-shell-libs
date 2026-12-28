@@ -13,6 +13,7 @@
 import QtQuick
 import QtTest
 import Phosphor.Bar
+import Phosphor.Design as Design
 import Phosphor.Shell
 import Phosphor.Theme
 
@@ -616,6 +617,58 @@ TestCase {
             tryVerify(() => Math.abs(body._x - host._drawerScreenRect.x) < 1);
         }
         body.parent = home;
+    }
+
+    // The menu of a field in a drawer is in the overlay of the window, and not in the drawer.
+    function test_the_menu_of_a_field_closes_with_the_drawer() {
+        const host = makeHost().host;
+        host.width = 1600;
+        host.height = 720;
+        const body = findChild(host, "shellBody");
+        const stage = createTemporaryObject(stageComp, testCase);
+        stage.parent = testCase.Window.window.contentItem;
+        const home = body.parent;
+        body.parent = stage;
+        const spec = drawer();
+        spec.content = fieldDrawerComp;
+        host.drawerSpec = spec;
+        tryVerify(() => host._bodyHeight > 100);
+        const content = host._mountedDrawerItem;
+        content.menu.open(Qt.point(0, 0));
+        verify(content.menu.isOpen());
+        host.drawerSpec = null;
+        // The drawer still closes.
+        compare(host._mountedDrawerItem, content);
+        verify(host._bodyHeight > 100);
+        verify(!content.menu.isOpen());
+        tryVerify(() => host._mountedDrawerItem === null);
+        body.parent = home;
+    }
+
+    Component {
+        id: fieldDrawerComp
+
+        FocusScope {
+            property alias menu: menu
+
+            implicitWidth: 300
+            implicitHeight: 200
+
+            TextInput {
+                id: field
+
+                width: 200
+                height: 30
+                focus: true
+                Component.onCompleted: forceActiveFocus()
+
+                Design.FieldMenu {
+                    id: menu
+
+                    editor: field
+                }
+            }
+        }
     }
 
     // BAR-20: the distance from the edge is the space on all the outer sides.

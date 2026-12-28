@@ -6,7 +6,7 @@
 # directory), the retint controller against a fake runner and the real
 # PaletteStore, and the preset list over a fixture palette directory.
 
-find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Test)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui QuickTest Test)
 
 # Shared test isolation: a private D-Bus session plus a per-target XDG
 # sandbox. Guarded so a standalone configure of this library still works
@@ -70,6 +70,8 @@ target_link_libraries(test_picker_benchmark PRIVATE PhosphorPaths::PhosphorPaths
 phosphorshellpicker_add_test(test_pickercore)
 phosphorshellpicker_add_test(test_appearancedialogs)
 target_link_libraries(test_appearancedialogs PRIVATE Qt6::Qml Qt6::Quick)
+phosphorshellpicker_add_test(test_palettefolder)
+target_link_libraries(test_palettefolder PRIVATE Qt6::Qml Qt6::Quick Qt6::QuickTest PhosphorPaths::PhosphorPaths)
 phosphorshellpicker_add_test(test_lookswatches)
 target_link_libraries(test_lookswatches PRIVATE Qt6::Qml Qt6::Quick)
 # The picture and its corners. The check of the corners needs a GPU API, so it skips offscreen.

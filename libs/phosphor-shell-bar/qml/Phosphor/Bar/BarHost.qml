@@ -246,6 +246,9 @@ PanelWindow {
     readonly property rect mapBlurRect: panel._bodyOpenHere ? panel._drawerScreenRect : Qt.rect(0, 0, 0, 0)
 
     readonly property bool _hasDrawer: panel._effDrawerId !== "" && panel._effDrawerContent !== null
+    // The drawer closes with an animation. The menu of a text field in it closes at once.
+    on_HasDrawerChanged: if (!panel._hasDrawer && panel._mountedDrawerItem)
+        Design.TextMenus.closeIn(panel._mountedDrawerItem)
     readonly property bool _paneOpenEff: panel.paneOpen || panel.mapPaneOpen
     readonly property bool _paneExternalEff: panel.mapPaneOpen ? false : panel.paneExternal
     readonly property string _paneAnchorEff: panel.mapPaneOpen ? "placementmap" : panel.paneAnchor

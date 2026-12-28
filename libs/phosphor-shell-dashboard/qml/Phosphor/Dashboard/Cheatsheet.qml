@@ -283,6 +283,8 @@ FocusScope {
                         placeholderText: qsTr("Search")
                         placeholderTextColor: Design.Theme.muted
                         color: Design.Theme.text
+                        selectionColor: Design.Theme.tint(Design.Theme.accent, 0.45)
+                        selectedTextColor: Design.Theme.text
                         font.family: Design.Metrics.fontUi
                         font.pixelSize: Design.Metrics.textRow
                         font.weight: Design.Metrics.weightBody
