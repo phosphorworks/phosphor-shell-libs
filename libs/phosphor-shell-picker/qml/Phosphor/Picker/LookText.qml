@@ -11,7 +11,7 @@ Text {
     property bool strong: false
     color: muted ? Design.Theme.muted : Design.Theme.text
     font.family: Tokens.font_family_ui
-    font.pixelSize: Math.max(Design.Metrics.textCaption, Math.round(size * Appearance.textScale))
+    font.pixelSize: size
     font.weight: strong ? Design.Metrics.weightStrong : Design.Metrics.weightBody
     textFormat: Text.PlainText
     wrapMode: Text.WordWrap

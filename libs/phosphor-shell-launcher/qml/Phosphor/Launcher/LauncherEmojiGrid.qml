@@ -222,7 +222,7 @@ Item {
                         renderType: Text.NativeRendering
                         opacity: catTab.active ? 1.0 : catTab.hovered ? 0.9 : 0.6
                         font.family: Tokens.font_family_ui
-                        font.pixelSize: Math.round(16 * Appearance.textScale)
+                        font.pixelSize: Math.round(16 * Design.Metrics.textScale)
                     }
                 }
             }
@@ -262,7 +262,7 @@ Item {
                         text: qsTr("Recent")
                         color: Appearance.muted
                         font.family: Tokens.font_family_ui
-                        font.pixelSize: Math.round(11 * Appearance.textScale)
+                        font.pixelSize: Design.Metrics.textCaption
                         font.weight: Design.Metrics.weightStrong
                     }
 
@@ -320,7 +320,7 @@ Item {
                                     text: recentCell.modelData ? (recentCell.modelData.glyph ?? "") : ""
                                     renderType: Text.NativeRendering
                                     font.family: Tokens.font_family_ui
-                                    font.pixelSize: Math.round(22 * Appearance.textScale)
+                                    font.pixelSize: Math.round(22 * Design.Metrics.textScale)
                                 }
                             }
                         }
@@ -334,7 +334,7 @@ Item {
                         text: root.activeCategoryName
                         color: Appearance.muted
                         font.family: Tokens.font_family_ui
-                        font.pixelSize: Math.round(11 * Appearance.textScale)
+                        font.pixelSize: Design.Metrics.textCaption
                         font.weight: Design.Metrics.weightStrong
                     }
                 }
@@ -385,7 +385,7 @@ Item {
                         text: emojiCell.modelData ? (emojiCell.modelData.glyph ?? "") : ""
                         renderType: Text.NativeRendering
                         font.family: Tokens.font_family_ui
-                        font.pixelSize: Math.round(22 * Appearance.textScale)
+                        font.pixelSize: Math.round(22 * Design.Metrics.textScale)
                     }
                 }
             }
@@ -443,7 +443,7 @@ Item {
                         text: root.selectedEntry ? (root.selectedEntry.glyph ?? "") : ""
                         renderType: Text.NativeRendering
                         font.family: Tokens.font_family_ui
-                        font.pixelSize: Math.round(22 * Appearance.textScale)
+                        font.pixelSize: Math.round(22 * Design.Metrics.textScale)
                     }
                 }
 
@@ -460,7 +460,7 @@ Item {
                         textFormat: Text.PlainText
                         color: Appearance.text
                         font.family: Tokens.font_family_ui
-                        font.pixelSize: Math.round(13 * Appearance.textScale)
+                        font.pixelSize: Design.Metrics.textBody
                         font.weight: Design.Metrics.weightStrong
                         elide: Text.ElideRight
                     }
@@ -479,7 +479,7 @@ Item {
                             textFormat: Text.PlainText
                             color: Appearance.muted
                             font.family: Tokens.font_family_mono
-                            font.pixelSize: Math.round(11 * Appearance.textScale)
+                            font.pixelSize: Design.Metrics.textCaption
                             font.weight: Design.Metrics.weightBody
                             elide: Text.ElideRight
                         }
@@ -491,7 +491,7 @@ Item {
                             textFormat: Text.PlainText
                             color: Appearance.muted
                             font.family: Tokens.font_family_ui
-                            font.pixelSize: Math.round(11 * Appearance.textScale)
+                            font.pixelSize: Design.Metrics.textCaption
                             font.weight: Design.Metrics.weightBody
                             elide: Text.ElideRight
                         }
@@ -528,7 +528,7 @@ Item {
                             text: qsTr("Copied")
                             color: root.successText
                             font.family: Tokens.font_family_ui
-                            font.pixelSize: Math.round(11 * Appearance.textScale)
+                            font.pixelSize: Design.Metrics.textCaption
                             font.weight: Design.Metrics.weightStrong
                         }
                     }
@@ -549,7 +549,7 @@ Item {
                         text: qsTr("Copy")
                         color: Appearance.muted
                         font.family: Tokens.font_family_ui
-                        font.pixelSize: Math.round(11 * Appearance.textScale)
+                        font.pixelSize: Design.Metrics.textCaption
                         font.weight: Design.Metrics.weightBody
                     }
                 }
@@ -617,7 +617,7 @@ Item {
                                     text: root.provider && root.selectedEntry ? root.provider.glyphWithTone(root.selectedEntry.id, toneBtn.index) : ""
                                     renderType: Text.NativeRendering
                                     font.family: Tokens.font_family_ui
-                                    font.pixelSize: Math.round(16 * Appearance.textScale)
+                                    font.pixelSize: Math.round(16 * Design.Metrics.textScale)
                                 }
                             }
                         }
@@ -650,7 +650,7 @@ Item {
                             text: qsTr("Tone")
                             color: Appearance.muted
                             font.family: Tokens.font_family_ui
-                            font.pixelSize: Math.round(11 * Appearance.textScale)
+                            font.pixelSize: Design.Metrics.textCaption
                             font.weight: Design.Metrics.weightBody
                         }
                     }
@@ -669,7 +669,7 @@ Item {
                             text: qsTr("Copy")
                             color: Appearance.muted
                             font.family: Tokens.font_family_ui
-                            font.pixelSize: Math.round(11 * Appearance.textScale)
+                            font.pixelSize: Design.Metrics.textCaption
                             font.weight: Design.Metrics.weightBody
                         }
                     }

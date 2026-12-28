@@ -120,6 +120,13 @@ Item {
         property: "corners"
         value: Appearance.radius
     }
+    // One owner of the text size: each size of Metrics follows it, so a surface takes a size from
+    // Metrics and never multiplies it.
+    Binding {
+        target: Design.Metrics
+        property: "textScale"
+        value: Appearance.textScale
+    }
     // One owner of the fonts: Phosphor.Design takes the families that the user
     // selected, and the shell shows the faces that it gives back. An empty or a
     // missing family is the bundled font of the design.

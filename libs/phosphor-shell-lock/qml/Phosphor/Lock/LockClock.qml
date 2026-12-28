@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import Phosphor.Design as Design
-import Phosphor.Theme
 
 Column {
     id: root
@@ -28,7 +27,7 @@ Column {
         text: root.now.toLocaleDateString(Qt.locale(), "dddd, d MMMM")
         color: Design.Theme.muted
         font.family: Design.Metrics.fontUi
-        font.pixelSize: Math.round(Design.Metrics.textHeading * Appearance.textScale)
+        font.pixelSize: Design.Metrics.textHeading
         font.weight: Design.Metrics.weightBody
         elide: Text.ElideRight
     }

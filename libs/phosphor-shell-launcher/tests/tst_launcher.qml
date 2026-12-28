@@ -987,6 +987,54 @@ TestCase {
         }
     }
 
+    // The menus that pin and unpin an app have the font of the design, and follow the text size.
+    function checkMenuText(owner, name) {
+        const menu = Array.from(owner.resources).find(object => object.objectName === name);
+        verify(menu, name);
+        const item = menu.itemAt(0);
+        compare(item.font.family, Design.Metrics.fontUi);
+        compare(item.font.pixelSize, Design.Metrics.textSize("textBody", 1));
+        Design.Metrics.textScale = 1.15;
+        const larger = item.font.pixelSize;
+        Design.Metrics.textScale = 1;
+        compare(larger, Design.Metrics.textSize("textBody", 1.15));
+    }
+    function test_theMenuOfARowHasTheTextSizeOfTheDesign() {
+        checkMenuText(createTemporaryObject(resultRowComp, testCase, {
+            "index": 0,
+            "title": "Example App",
+            "subtitle": "",
+            "iconName": "",
+            "providerId": "apps",
+            "primaryActionLabel": "Open",
+            "alternateActionLabel": "",
+            "hasAlternateAction": false
+        }), "launcherPinMenu");
+    }
+    function test_theMenuOfAPinnedTileHasTheTextSizeOfTheDesign() {
+        const results = createTemporaryObject(fakeResults, testCase);
+        const catalog = createTemporaryObject(fakeCatalogComp, testCase);
+        const map = createTemporaryObject(fakeMapComp, testCase);
+        const launcher = createTemporaryObject(launcherComp, testCase, {
+            "results": results,
+            "catalog": catalog,
+            "map": map,
+            "wide": true,
+            "width": 700,
+            "height": 420
+        });
+        verify(launcher !== null, "wide stageHome launcher instantiates without warnings");
+        launcher.reset();
+        waitForRendering(launcher);
+
+        compare(launcher.stageHome, true, "wide launcher with catalog opens in stageHome");
+        let tile = findChild(launcher, "pinnedAppTileIcon");
+        while (tile && !Array.from(tile.resources).some(object => object.objectName === "launcherUnpinMenu"))
+            tile = tile.parent;
+        verify(tile, "pinned app tile");
+        checkMenuText(tile, "launcherUnpinMenu");
+    }
+
     Component {
         id: resultRowComp
 

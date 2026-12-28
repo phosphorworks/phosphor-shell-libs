@@ -3,7 +3,6 @@
 import QtQuick
 import QtQuick.Layouts
 import Phosphor.Design as Design
-import Phosphor.Theme
 
 // The track that plays, on the plain ground, with its buttons. The user can
 // stop the sound and not unlock.
@@ -25,7 +24,7 @@ RowLayout {
             textFormat: Text.PlainText
             color: Design.Theme.text
             font.family: Design.Metrics.fontUi
-            font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+            font.pixelSize: Design.Metrics.textBody
             font.weight: Design.Metrics.weightStrong
             elide: Text.ElideRight
         }
@@ -36,7 +35,7 @@ RowLayout {
             textFormat: Text.PlainText
             color: Design.Theme.muted
             font.family: Design.Metrics.fontUi
-            font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
+            font.pixelSize: Design.Metrics.textLabel
             font.weight: Design.Metrics.weightBody
             elide: Text.ElideRight
         }

@@ -184,7 +184,7 @@ AbstractButton {
                 text: root.appName
                 textFormat: Text.PlainText
                 font.family: Tokens.font_family_ui
-                font.pixelSize: 11
+                font.pixelSize: Design.Metrics.textCaption
                 font.weight: Design.Metrics.weightBody
                 color: Appearance.text
                 elide: Text.ElideRight
@@ -194,7 +194,7 @@ AbstractButton {
                 text: root.windowInfo.title || (root.windowInfo.occupied === false ? qsTr("Place selected window") : root.windowInfo.minimized ? qsTr("Minimized") : qsTr("Untitled window"))
                 textFormat: Text.PlainText
                 font.family: Tokens.font_family_ui
-                font.pixelSize: root.row ? Design.Metrics.textCaption : 9
+                font.pixelSize: root.row ? Design.Metrics.textCaption : Math.round(9 * Design.Metrics.textScale)
                 font.weight: Design.Metrics.weightBody
                 color: Appearance.muted
                 elide: Text.ElideRight

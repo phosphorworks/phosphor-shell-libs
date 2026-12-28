@@ -14,6 +14,9 @@ Item {
     height: 900
     property var savedSettings: ({})
 
+    // The colors and the text size of the design come from the settings, as in a shell.
+    ThemeSync {}
+
     Component {
         id: fieldComponent
         PolkitPasswordField {

@@ -3,7 +3,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import Phosphor.Design as Design
-import Phosphor.Theme
 
 Item {
     id: root
@@ -55,7 +54,7 @@ Item {
         selectionColor: Design.Theme.tint(Design.Theme.accent, 0.45)
         selectedTextColor: Design.Theme.text
         font.family: Design.Metrics.fontUi
-        font.pixelSize: Math.round(Design.Metrics.textRow * Appearance.textScale)
+        font.pixelSize: Design.Metrics.textRow
         font.weight: Design.Metrics.weightBody
         echoMode: root.echo || root.revealed ? TextInput.Normal : TextInput.Password
         passwordCharacter: "•"

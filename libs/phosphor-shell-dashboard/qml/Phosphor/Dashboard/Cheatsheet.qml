@@ -195,7 +195,7 @@ FocusScope {
         id: sheet
         objectName: "shortcutSheet"
         readonly property real radius: Appearance.radius
-        readonly property real scaling: Math.max(1, Appearance.textScale)
+        readonly property real scaling: Math.max(1, Design.Metrics.textScale)
         readonly property real pad: Design.Metrics.padCard
         readonly property real sidebarWidth: 168 * scaling
         readonly property real listWidth: 480 * scaling
@@ -283,7 +283,7 @@ FocusScope {
                         placeholderTextColor: Design.Theme.muted
                         color: Design.Theme.text
                         font.family: Design.Metrics.fontUi
-                        font.pixelSize: Design.Metrics.textRow * Appearance.textScale
+                        font.pixelSize: Design.Metrics.textRow
                         font.weight: Design.Metrics.weightBody
                         background: null
                         selectByMouse: true
@@ -387,7 +387,7 @@ FocusScope {
                             visible: !root.catalogLoading && (root.unavailable || !root.filter.length && root.assignedOnly)
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: root.unavailable ? qsTr("Try again") : qsTr("Show unassigned actions")
-                            font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+                            font.pixelSize: Design.Metrics.textBody
                             onClicked: {
                                 if (root.unavailable)
                                     root.retryRequested();

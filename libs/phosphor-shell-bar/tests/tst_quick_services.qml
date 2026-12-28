@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import QtTest
-import Phosphor.Theme
 import Phosphor.Service.UPower
 import Phosphor.Bar
 import Phosphor.Design as Design
@@ -1013,11 +1012,11 @@ TestCase {
         });
         const box = findChild(item, "bluetoothAdapter");
         verify(box.visible);
-        AppearanceStore.setValue("textScale", 100);
+        Design.Metrics.textScale = 1;
         const size = box.font.pixelSize;
-        AppearanceStore.setValue("textScale", 115);
+        Design.Metrics.textScale = 1.15;
         const larger = box.font.pixelSize;
-        AppearanceStore.setValue("textScale", 100);
+        Design.Metrics.textScale = 1;
         verify(larger > size, "the size is " + larger);
     }
 

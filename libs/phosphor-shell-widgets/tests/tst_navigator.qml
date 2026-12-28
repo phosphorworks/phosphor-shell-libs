@@ -175,6 +175,26 @@ TestCase {
                 })
         }
     }
+    Component {
+        id: keycapComponent
+        Keycap {
+            text: "A"
+        }
+    }
+    // In a row, the name of the app and the title have one size.
+    function test_theTextsOfACardFollowTheTextSize() {
+        const labels = card => findChild(card, "window-map-card-labels").children.filter(item => item.font !== undefined);
+        const texts = [...labels(createTemporaryObject(cardComponent, testCase)), ...labels(createTemporaryObject(cardComponent, testCase, {
+                row: true
+            })), createTemporaryObject(keycapComponent, testCase).children[0]];
+        const sizes = () => texts.map(text => text.font.pixelSize);
+        Design.Metrics.textScale = 1;
+        compare(sizes(), [11, 9, 11, 11, 9]);
+        Design.Metrics.textScale = 1.15;
+        const larger = sizes();
+        Design.Metrics.textScale = 1;
+        compare(larger, [13, 10, 13, 13, 10]);
+    }
     // A program chooses the title of its window, so the tooltip shows markup as text.
     function test_theTooltipShowsMarkupAsText() {
         const title = "<b>Notes</b> <img src=\"none\">";

@@ -888,7 +888,7 @@ TestCase {
     }
 
     function cleanup() {
-        AppearanceStore.setValue("textScale", 100);
+        Design.Metrics.textScale = 1;
         Design.Metrics.uiFont = "";
         Design.Metrics.density = "comfortable";
         Tokens.font_family_ui = familyBefore;
@@ -1094,7 +1094,7 @@ TestCase {
                 }));
     }
     function test_aLongRefusalIsNotCut(data) {
-        verify(AppearanceStore.setValue("textScale", 115));
+        Design.Metrics.textScale = 1.15;
         const map = createTemporaryObject(paneMapComponent, testCase);
         const pane = paneOf(map, createTemporaryObject(paneWorkspacesComponent, testCase), {
             "width": data.width
@@ -1105,7 +1105,7 @@ TestCase {
         message.text = text;
         verify(message.visible);
         const label = FocusChecks.itemsUnder(message, node => node.text === text && node.lineCount !== undefined)[0];
-        compare(label.font.pixelSize, Math.round(Design.Metrics.textBody * 1.15));
+        compare(label.font.pixelSize, Design.Metrics.textSize("textBody", 1.15));
         compare(label.lineCount, data.width === 360 ? 2 : 1);
         verify(!label.truncated);
         verify(label.contentWidth <= label.width);

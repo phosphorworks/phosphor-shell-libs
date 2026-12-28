@@ -229,7 +229,7 @@ Column {
 
     Style.ComboBox {
         objectName: "statsGpu"
-        font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+        font.pixelSize: Design.Metrics.textBody
         width: parent.width
         visible: root.metric === "gpu" && StatsModel.gpus.length > 1
         model: root.metric === "gpu" ? StatsModel.gpus : []

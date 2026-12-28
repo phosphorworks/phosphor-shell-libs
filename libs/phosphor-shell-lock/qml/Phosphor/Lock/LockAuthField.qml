@@ -84,7 +84,7 @@ FocusScope {
             horizontalAlignment: root.dotCount && implicitWidth > width ? Text.AlignRight : Text.AlignLeft
             color: root.dotCount ? Design.Theme.text : Design.Theme.muted
             font.family: Design.Metrics.fontUi
-            font.pixelSize: Math.round(Design.Metrics.textRow * Appearance.textScale)
+            font.pixelSize: Design.Metrics.textRow
             font.weight: Design.Metrics.weightBody
             font.letterSpacing: root.dotCount ? 2 : 0
             opacity: root.phase === "authenticating" ? 0.55 : 1
