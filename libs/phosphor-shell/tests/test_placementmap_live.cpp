@@ -2386,6 +2386,73 @@ private Q_SLOTS:
         QCOMPARE(second->windows().size(), 1);
         QVERIFY(!third->isOccupied());
     }
+
+    /// A window on a monitor that is off is on no map, also when the host names the wrong monitor. The same is true
+    /// for a state that this version does not know. With a known state, the window is back.
+    void aWindowThatWaitsForItsMonitorIsOnNoMap_data()
+    {
+        QTest::addColumn<QString>("state");
+        QTest::newRow("waiting") << QStringLiteral("waiting");
+        QTest::newRow("of a later version") << QStringLiteral("something new");
+    }
+
+    void aWindowThatWaitsForItsMonitorIsOnNoMap()
+    {
+        QFETCH(const QString, state);
+        PlacementService service;
+        service.dp1Mode = PlacementMapScreen::Snapping;
+        service.virtualDesktop = 1;
+        service.screenGeometries.insert(QStringLiteral("DP-1"), QRect(0, 0, 1920, 1080));
+        service.desktopModes.insert({QStringLiteral("DP-1"), 2}, PlacementMapScreen::Snapping);
+        const auto shown = windowJson(QStringLiteral("shown-w"), QStringLiteral("DP-1"), 2);
+        service.windows = {shown, windowJson(QStringLiteral("off-w"), QStringLiteral("DP-1"), 2, {}, state)};
+        QVERIFY(service.publish());
+
+        FakeWorkspaceBackend backend;
+        backend.entries = {
+            WorkspaceEntry{QStringLiteral("d1"), QString(), true, false},
+            WorkspaceEntry{QStringLiteral("d2"), QString(), false, false},
+        };
+        Workspaces workspaces(&backend);
+        PlacementMap map(&workspaces, nullptr, service.socketPath());
+        auto* second = map.forScreenDesktop(QStringLiteral("DP-1"), 1);
+        QTRY_COMPARE(second->windows().size(), 1);
+
+        service.put(windowJson(QStringLiteral("off-w"), QStringLiteral("DP-1"), 2));
+        QTRY_COMPARE(second->windows().size(), 2);
+    }
+
+    /// The monitor goes off and on. The window that was on top in its zone is on top again, in each order of the rows.
+    void aZoneKeepsItsTopWindowWhileTheMonitorIsOff()
+    {
+        const QString output = QStringLiteral("DP-1");
+        const QStringList zone{QStringLiteral("zone-1")};
+        const QString top = QStringLiteral("a-top");
+        const QString below = QStringLiteral("b-below");
+        PlacementService service;
+        service.dp1Mode = PlacementMapScreen::Snapping;
+        service.snappingLayoutJson = twoZones();
+        service.windows = {windowJson(below, output, 1, zone), windowJson(top, output, 1, zone)};
+        QVERIFY(service.publish());
+        PlacementMap map(nullptr, nullptr, service.socketPath());
+        auto* live = map.forScreen(output);
+        const auto shown = [live] {
+            return live->cells().value(0).toMap().value(QStringLiteral("windowId")).toString();
+        };
+        QTRY_COMPARE(shown(), top);
+
+        const auto sendBoth = [&](const QStringList& zones, const QString& state) {
+            service.windows = {windowJson(top, output, 1, zones, state), windowJson(below, output, 1, zones, state)};
+            service.send("placement", "windowsChanged",
+                         {{QStringLiteral("changed"), QJsonArray{service.windows.at(0), service.windows.at(1)}}});
+        };
+        sendBoth({}, QStringLiteral("waiting"));
+        QTRY_VERIFY(!isOccupied(live, 0));
+        QVERIFY(live->windows().isEmpty());
+        sendBoth(zone, QStringLiteral("snapped"));
+        QTRY_VERIFY(isOccupied(live, 0));
+        QCOMPARE(shown(), top);
+    }
 };
 
 QTEST_MAIN(TestPlacementMapLive)

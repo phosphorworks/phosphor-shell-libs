@@ -42,6 +42,12 @@ inline constexpr QLatin1StringView NoLayout("NO_LAYOUT");
 inline constexpr QLatin1StringView AlgorithmPrefix("autotile:");
 /// The reason of `assignments.choose` for a mode that is saved, but has no layout to use.
 inline constexpr QLatin1StringView NoLayoutForMode("no_layout");
+/// A window with another state, such as `waiting` on a monitor that is off, is on no map.
+inline bool isShownState(const QString& state)
+{
+    return state.isEmpty() || state == QLatin1StringView("snapped") || state == QLatin1StringView("tiled")
+        || state == QLatin1StringView("floating") || state == QLatin1StringView("free");
+}
 } // namespace PlacementMapWire
 
 /**
