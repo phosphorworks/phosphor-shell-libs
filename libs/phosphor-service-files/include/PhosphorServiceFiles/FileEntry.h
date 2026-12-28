@@ -8,6 +8,7 @@
 #include <QByteArray>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 namespace PhosphorServiceFiles {
 Q_NAMESPACE_EXPORT(PHOSPHORSERVICEFILES_EXPORT)
@@ -110,7 +111,8 @@ enum class FileActionError : quint8 {
     /// `folderState` tells which.
     FolderUnusable,
     /// Another program changed or replaced the entry. So the action leaves it
-    /// alone.
+    /// alone. For `moveAppLinksToTrash()`, the entry is no link to the app, or
+    /// the app is not installed.
     ChangedSince,
     /// The disk has no links, or no rename that never replaces a file.
     NotSupported,
@@ -177,6 +179,11 @@ struct FileEntry
     QString appName;
     QString icon;
     QString url;
+    /// The installed apps that this entry is a link to, as the ids of the
+    /// Desktop Entry Specification, such as "org.example.a.desktop". It is a link
+    /// when `Name` (with no language), `Exec`, `Path` and `Terminal` are those of the app. More than
+    /// one app can have the same ones. Empty for each other entry.
+    QStringList appIds;
     /// The identity of the entry itself. For a link, it is that of the link.
     quint64 device = 0;
     quint64 inode = 0;

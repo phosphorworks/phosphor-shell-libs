@@ -64,6 +64,7 @@ void readDesktopFile(int folder, const QString& path, ScanRecord& record, const 
     entry.icon = std::move(file->icon);
     entry.url = std::move(file->url);
     if (const auto app = parseAppFile(*content, languages)) {
+        record.appKey = keyOf(*app);
         record.approvalKey = approvalKey(*content, *app, locationOf(pathOfEntry(path, entry.fileName)));
     }
 }
@@ -84,6 +85,7 @@ void readEntry(const QMimeDatabase& types, int folder, const QString& path, Scan
 void takeEntry(ScanRecord& record, const ScanRecord& last)
 {
     record.approvalKey = last.approvalKey;
+    record.appKey = last.appKey;
     FileEntry& entry = record.entry;
     const FileEntry& previous = last.entry;
     entry.kind = previous.kind;

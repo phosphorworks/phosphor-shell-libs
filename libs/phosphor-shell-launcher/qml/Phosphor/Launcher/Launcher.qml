@@ -15,6 +15,10 @@ FocusScope {
     property var map: null
     property var catalog: null
     property QtObject emojiProvider: results && results.emojiProvider ? results.emojiProvider : null
+    // The shell shows files on a desktop. Without it, the menu of an app has no entry for the desktop.
+    property bool hasDesktop: false
+    // The apps that are on the desktop, as the ids of the results.
+    property list<string> desktopApps: []
     property Component decoration: null
     property bool inDrawer: false
     property bool wide: false
@@ -45,6 +49,8 @@ FocusScope {
     readonly property var workspaceWindows: map ? map.windows : []
     signal activated
     signal dismissed
+    signal addToDesktopRequested(appId: string)
+    signal removeFromDesktopRequested(appId: string)
     signal emojiCopied(string glyph, string name)
     LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
     LayoutMirroring.childrenInherit: true
@@ -582,15 +588,32 @@ FocusScope {
         function openFor(source: Item, position: point, id: string): void {
             appId = id;
             const at = source.mapToItem(appMenu, position);
-            open(at.x, at.y, [
+            const entries = [
                 {
                     id: "pin",
                     icon: "pin",
                     label: root.catalog.isPinned(id) ? qsTr("Unpin from launcher") : qsTr("Pin to launcher")
                 }
-            ]);
+            ];
+            if (root.hasDesktop) {
+                const isThere = root.desktopApps.includes(id);
+                entries.push({
+                    id: isThere ? "removeDesktop" : "addDesktop",
+                    icon: isThere ? "close" : "plus",
+                    label: isThere ? qsTr("Remove from desktop") : qsTr("Add to desktop")
+                });
+            }
+            open(at.x, at.y, entries);
         }
-        onTriggered: root.catalog.togglePinned(appId)
+        // The request is the one that the user read, also when the desktop changed since then.
+        onTriggered: entry => {
+            if (entry === "addDesktop")
+                root.addToDesktopRequested(appId);
+            else if (entry === "removeDesktop")
+                root.removeFromDesktopRequested(appId);
+            else
+                root.catalog.togglePinned(appId);
+        }
         // Closes the menu and takes no focus from another surface. The search has the focus when the launcher gets it back.
         function leave(): void {
             if (!shown)

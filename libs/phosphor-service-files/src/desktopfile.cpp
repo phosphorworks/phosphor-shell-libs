@@ -20,6 +20,22 @@ QString textOf(QByteArrayView value)
     return value.size() > kMaxValueBytes ? QString() : QString::fromUtf8(unescapedValue(value));
 }
 
+/// The value of a key. When a file has the key twice, the first one counts, as
+/// in the launcher.
+struct FirstValue
+{
+    std::optional<QByteArrayView> value;
+
+    void take(QByteArrayView next)
+    {
+        value = value.value_or(next);
+    }
+    [[nodiscard]] QByteArrayView view() const
+    {
+        return value.value_or(QByteArrayView());
+    }
+};
+
 /// A value that can have one form for each language, such as `Name[de]`.
 class LocalizedValue
 {
@@ -41,6 +57,7 @@ public:
         qsizetype rank = -1;
         if (rest.isEmpty()) {
             rank = m_languages->size();
+            m_plain.take(value);
         } else if (rest.startsWith('[') && rest.endsWith(']')) {
             rank = m_languages->indexOf(rest.sliced(1, rest.size() - 2));
         } else {
@@ -57,6 +74,10 @@ public:
     {
         return textOf(m_value);
     }
+    [[nodiscard]] QByteArrayView plain() const
+    {
+        return m_plain.view();
+    }
     /// True when there is a form, also one for another language.
     [[nodiscard]] bool isThere() const
     {
@@ -70,22 +91,7 @@ private:
     qsizetype m_rank;
     bool m_isThere = false;
     QByteArrayView m_value;
-};
-
-/// The value of a key. When a file has the key twice, the first one counts, as
-/// in the launcher.
-struct FirstValue
-{
-    std::optional<QByteArrayView> value;
-
-    void take(QByteArrayView next)
-    {
-        value = value.value_or(next);
-    }
-    [[nodiscard]] QByteArrayView view() const
-    {
-        return value.value_or(QByteArrayView());
-    }
+    FirstValue m_plain;
 };
 
 struct Line
@@ -361,6 +367,7 @@ std::expected<AppFile, DesktopFileError> parseAppFile(QByteArrayView content, co
         return std::unexpected(DesktopFileError::OtherType);
     }
     file.name = name.text();
+    file.plainName = name.plain().toByteArray();
     file.icon = textOf(icon.view());
     file.exec = exec.view().toByteArray();
     file.tryExec = tryExec.view().toByteArray();

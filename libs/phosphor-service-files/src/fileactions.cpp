@@ -5,6 +5,8 @@
 
 #include "actionids.h"
 #include "actionworker.h"
+#include "desktopfile.h"
+#include "systemapps.h"
 #include "transferjobs.h"
 #include "trashcleaner.h"
 #include "workerthreads.h"
@@ -136,6 +138,11 @@ quint64 FileActions::moveToTrash(const QByteArrayList& fileNames)
     return start(FileAction::MoveToTrash, unique(fileNames), {});
 }
 
+quint64 FileActions::moveAppLinksToTrash(const QByteArrayList& fileNames, const QString& appId)
+{
+    return start(FileAction::MoveToTrash, unique(fileNames), {}, &appId);
+}
+
 quint64 FileActions::copyHere(const QByteArrayList& paths)
 {
     TransferRequest request;
@@ -239,7 +246,7 @@ quint64 FileActions::undo()
     return start(FileAction::NoAction, {}, {});
 }
 
-quint64 FileActions::start(FileAction action, const QByteArrayList& entries, const QString& name)
+quint64 FileActions::start(FileAction action, const QByteArrayList& entries, const QString& name, const QString* appId)
 {
     // The environment is read here and not in the worker, because the program
     // can change it.
@@ -251,6 +258,9 @@ quint64 FileActions::start(FileAction action, const QByteArrayList& entries, con
                           .trash = readTrashEnvironment(),
                           .entries = entries,
                           .name = name};
+    if (appId) {
+        request.onlyLinksTo = AppFilter{appId->toUtf8(), appFoldersFromEnvironment(), desktopFileLanguages()};
+    }
     const quint64 id = request.id;
     QMetaObject::invokeMethod(
         m_queue->worker,

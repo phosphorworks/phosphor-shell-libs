@@ -4,9 +4,11 @@
 #pragma once
 
 #include "actionproblem.h"
+#include "appkey.h"
 #include "copyundo.h"
 #include "descriptor.h"
 #include "entrymove.h"
+#include "systemapps.h"
 #include "trashfolder.h"
 #include "trashmove.h"
 
@@ -14,15 +16,26 @@
 
 #include <QByteArray>
 #include <QByteArrayList>
+#include <QList>
 #include <QString>
 
+#include <atomic>
 #include <deque>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <variant>
 #include <vector>
 
 namespace PhosphorServiceFiles {
+
+/// Only the links to this installed app go to the trash.
+struct AppFilter
+{
+    QByteArray appId;
+    AppFolders folders;
+    QList<QByteArray> languages;
+};
 
 /// One call of the program. It holds all that the worker needs.
 struct ActionRequest
@@ -39,6 +52,8 @@ struct ActionRequest
     QByteArrayList entries;
     /// The new name, or the base of it.
     QString name;
+    /// Only for `MoveToTrash`.
+    std::optional<AppFilter> onlyLinksTo = {};
 };
 
 /// An entry that an action made. Its undo removes an empty folder or a link,
@@ -76,6 +91,9 @@ inline constexpr std::size_t kMaxUndoSteps = 50;
 class ActionRunner
 {
 public:
+    /// `canceled` stops only what comes before the first change.
+    explicit ActionRunner(std::shared_ptr<const std::atomic<bool>> canceled);
+
     [[nodiscard]] FileActionResult run(const ActionRequest& request);
     /// The action that the next undo takes back.
     [[nodiscard]] FileAction nextUndo() const;
@@ -101,6 +119,7 @@ private:
     [[nodiscard]] Outcome undo(const ActionRequest& request);
     [[nodiscard]] Outcome undoTextFile(const ActionRequest& request, const Descriptor& folder, const MadeEntry& made);
 
+    const std::shared_ptr<const std::atomic<bool>> m_canceled;
     std::deque<UndoStep> m_steps;
 };
 

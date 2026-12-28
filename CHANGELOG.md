@@ -41,6 +41,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   user and keeps all else in it. The rules are those of the MIME applications specification. A file is never executed.
   An app link starts only with its approval, and else goes to no app. Apps that have only a D-Bus name, and most apps
   whose `Exec` line breaks the specification, open files too. (phosphorworks/workspace#287)
+- phosphor-service-files: `DesktopFolderModel::appIds` tells which installed apps have a link on the desktop, and
+  `fileNamesOfApp()` gives the files. `FileActions::moveAppLinksToTrash()` moves only files that are such links at that
+  moment. (phosphorworks/workspace#287)
+- phosphor-shell-launcher: the menu of an app has "Add to desktop" or "Remove from desktop" when the shell sets
+  `hasDesktop` and `desktopApps`. The shell gets `addToDesktopRequested` or `removeFromDesktopRequested`.
+  (phosphorworks/workspace#287)
 - phosphor-shell-desktop: a new library that decides on which monitor and in which cell each desktop icon stands
   (`Phosphor.Desktop`). `DesktopPlaces` takes any list model of files, saves the places, and gives one model of icons
   for each monitor. The icons of a monitor that goes away come back with it. (phosphorworks/workspace#287)

@@ -61,6 +61,8 @@ struct AppAction
 struct AppFile
 {
     QString name;
+    /// `Name` with no language.
+    QByteArray plainName;
     QString icon;
     QByteArray exec;
     QByteArray tryExec;

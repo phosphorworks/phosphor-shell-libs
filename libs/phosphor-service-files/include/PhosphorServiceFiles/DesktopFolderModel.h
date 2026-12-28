@@ -7,7 +7,9 @@
 #include <PhosphorServiceFiles/phosphorservicefiles_export.h>
 
 #include <QAbstractListModel>
+#include <QByteArrayList>
 #include <QCollator>
+#include <QStringList>
 
 #include <memory>
 #include <vector>
@@ -56,6 +58,10 @@ class PHOSPHORSERVICEFILES_EXPORT DesktopFolderModel : public QAbstractListModel
     /// model reads it for `mayLaunch`, and follows its changes. Empty by
     /// default, and then no app link has an approval.
     Q_PROPERTY(QString approvalStore READ approvalStore WRITE setApprovalStore NOTIFY approvalStoreChanged)
+    /// The installed apps that have a link in the rows, sorted and each one once
+    /// (`FileEntry::appIds`). The model reads the installed apps again only with
+    /// the folder. So call `refresh()` when the list of the apps changes.
+    Q_PROPERTY(QStringList appIds READ appIds NOTIFY appIdsChanged)
 
 public:
     enum Roles {
@@ -77,6 +83,7 @@ public:
         NameIsUtf8Role,
         /// The exact bytes, for `FileActions`. In QML, it is an `ArrayBuffer`.
         FileNameRole,
+        AppIdsRole,
     };
     Q_ENUM(Roles)
 
@@ -104,6 +111,11 @@ public:
     /// The row of the file with this name, or -1.
     Q_INVOKABLE [[nodiscard]] int rowOf(const QByteArray& fileName) const;
 
+    [[nodiscard]] QStringList appIds() const;
+    /// The links to this app in the rows, for
+    /// `FileActions::moveAppLinksToTrash()`.
+    Q_INVOKABLE [[nodiscard]] QByteArrayList fileNamesOfApp(const QString& appId) const;
+
     /// Reads the path of the folder and the folder again.
     Q_INVOKABLE void refresh();
 
@@ -120,6 +132,7 @@ Q_SIGNALS:
     void foldersFirstChanged();
     void showHiddenChanged();
     void approvalStoreChanged();
+    void appIdsChanged();
 
 private:
     struct Scanner;
@@ -131,6 +144,7 @@ private:
     };
 
     void takeResult();
+    void updateAppIds();
     void updateRows(Update update);
     void syncRows();
     void sortRows();
@@ -145,6 +159,7 @@ private:
     QString m_folder;
     QString m_reason;
     QString m_approvalStore;
+    QStringList m_appIds;
     FolderState m_state = FolderState::Loading;
     SortKey m_sortKey = SortKey::Name;
     bool m_sortReversed = false;

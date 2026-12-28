@@ -110,7 +110,8 @@ public:
 /// The destructor and the exit of the program let the action that runs come to
 /// its end, for 500 ms at most. An action that has not started does not run. An
 /// `emptyTrash()` stops at the next file. A copy stops too, and its incomplete
-/// entry goes away.
+/// entry goes away. A `moveAppLinksToTrash()` that still reads the
+/// installed apps moves nothing.
 class PHOSPHORSERVICEFILES_EXPORT FileActions : public QObject
 {
     Q_OBJECT
@@ -149,6 +150,11 @@ public:
     /// that fails does not stop the others. An entry is never copied to
     /// another disk. When its place has no trash, it stays (`NoTrash`).
     Q_INVOKABLE quint64 moveToTrash(const QByteArrayList& fileNames);
+    /// As `moveToTrash()`, but only for links to this app
+    /// (`DesktopFolderModel::fileNamesOfApp()`). It reads each file again just
+    /// before the move. An entry that is no link to the app now stays
+    /// (`ChangedSince`), and so does each one when no installed app has the id. `appId` is as in `FileEntry::appIds`.
+    Q_INVOKABLE quint64 moveAppLinksToTrash(const QByteArrayList& fileNames, const QString& appId);
     /// Lists what is in the trash of the user: that of the home, and that of
     /// each other disk that is mounted now. The result has the `count` for the
     /// question to the user. Its `id` is that of the list. A trash that cannot
@@ -210,7 +216,8 @@ Q_SIGNALS:
 private:
     struct Queue;
 
-    quint64 start(FileAction action, const QByteArrayList& entries, const QString& name);
+    quint64 start(FileAction action, const QByteArrayList& entries, const QString& name,
+                  const QString* appId = nullptr);
     quint64 startClean(FileAction action, quint64 listId);
     quint64 startTransfer(TransferRequest request);
     void startCleaner();

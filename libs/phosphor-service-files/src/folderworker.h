@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "appcatalog.h"
 #include "folderscan.h"
 
 #include <PhosphorServiceFiles/FileEntry.h>
@@ -94,6 +95,9 @@ private:
     void scan();
     /// Opens, watches and reads the folder into `m_records`.
     [[nodiscard]] std::expected<void, FolderProblem> readFolder();
+    /// Sets `appIds` of each app link. It reads the application folders only
+    /// when there is one.
+    void findApps();
     /// True when the content watch is on the folder that the path names now.
     [[nodiscard]] bool watchesFolderOfPath() const;
     /// Reads the store of the allowed apps. A store with a fault allows nothing.
@@ -106,6 +110,7 @@ private:
     const std::shared_ptr<FolderMailbox> m_mailbox;
     FolderRequest m_request;
     std::vector<ScanRecord> m_records;
+    AppCatalog m_catalog;
     /// Made in the thread of the worker, because its timers cannot move.
     std::unique_ptr<PhosphorFsLoader::WatchedFileSet> m_paths;
     QTimer m_scanTimer;
