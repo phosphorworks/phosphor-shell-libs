@@ -114,12 +114,26 @@ public:
     /// before or after the source shows it. The file keeps its place, also when
     /// it replaces another file. When the source still shows only the old name
     /// after 5 s, or both names had an icon and still have one, nothing changes.
+    /// Call it soon, in the order of the renames, and before the file changes
+    /// again.
     Q_INVOKABLE void rename(const QVariant& from, const QVariant& to);
     /// Tells where a file that is about to appear goes, or one that appeared
     /// just now. The nearest free cell counts.
     Q_INVOKABLE void expect(const QVariant& name, const QString& monitor, double column, double row);
+    /// True when a model of `iconsOn()` has this icon.
+    [[nodiscard]] bool hasIcon(const QByteArray& name) const;
+    /// True when the file is there. It has no icon while it has no cell, while
+    /// no model shows its monitor, while the source is not complete, or while
+    /// `rename()` waits for its new name. Follows with `iconsChanged`.
+    [[nodiscard]] bool hasFile(const QByteArray& name) const;
+    /// The names of the icons in all models of `iconsOn()`.
+    [[nodiscard]] QByteArrayList iconNames() const;
+    /// The data of an icon in a role of the source. Not valid without the icon
+    /// or the role.
+    [[nodiscard]] QVariant iconData(const QByteArray& name, const QByteArray& role) const;
     /// How long `rename()` and `expect()` wait for the source. 5 s by default.
     void setPatience(std::chrono::milliseconds patience);
+    [[nodiscard]] std::chrono::milliseconds patience() const;
 
     /// Starts to write the file when a place changed. A thread does it, so
     /// `problem` follows later. The object does it itself: at once after
@@ -140,6 +154,15 @@ Q_SIGNALS:
     void alignToGridChanged();
     void lockedChanged();
     void restChanged();
+    /// The models of `iconsOn()` show a new picture, or `hasFile()` changed. An
+    /// icon that went from one monitor to another is already there.
+    void iconsChanged();
+    /// The app told a new name with `rename()`, and the models have it now.
+    /// `iconsChanged` comes next. The renames come in the order of the calls,
+    /// so one can use the old name of another. `isSure` is false when nobody
+    /// knows which file has the new name, for example because both names were
+    /// there.
+    void renamed(const QByteArray& from, const QByteArray& to, bool isSure);
 
 private:
     struct State;
@@ -148,6 +171,9 @@ private:
     /// Takes the changes that wait, if there are any.
     void updateNow();
     void update();
+    /// Ends the renames that waited too long. A late timer must not let a new
+    /// file take the name of one of them.
+    void dropLostNames();
     /// Gives the places to the models.
     void show();
     void saveLater();

@@ -68,6 +68,94 @@ private Q_SLOTS:
         files.reverse();
         Desk::settle();
         QCOMPARE(model->index(row).data(FilesModel::LabelRole).toString(), QStringLiteral("B"));
+
+        // A move changes the cell, and the views read nothing else again.
+        spy.clear();
+        QVERIFY(desk.move({"b"}, kLaptopName, 3, 3));
+        Desk::settle();
+        QVERIFY(!spy.isEmpty());
+        for (const QList<QVariant>& change : std::as_const(spy)) {
+            QCOMPARE(change[2].value<QList<int>>(),
+                     (QList<int>{MonitorIconsModel::ColumnRole, MonitorIconsModel::RowRole}));
+        }
+    }
+
+    // `e` goes before the source shows it. Then two files take names again.
+    void aNameThatNeverCameIsUsedAgain()
+    {
+        FilesModel files({"a", "b", "c"});
+        const Desk desk(&files, {kLaptop});
+        desk.places->rename(QByteArray("c"), QByteArray("e"));
+        files.remove("c");
+        Desk::settle();
+        desk.places->rename(QByteArray("a"), QByteArray("e"));
+        desk.places->rename(QByteArray("b"), QByteArray("a"));
+        files.remove("b");
+        files.add("e");
+        Desk::settle();
+        QByteArrayList names = desk.places->iconNames();
+        std::ranges::sort(names);
+        QCOMPARE(names, (QByteArrayList{"a", "e"}));
+    }
+
+    void aShiftOverAnIconKeepsTheCells()
+    {
+        FilesModel files({"a", "b", "c"});
+        const Desk desk(&files, {kLaptop});
+        QVERIFY(desk.move({"a"}, kLaptopName, 3, 3));
+        QVERIFY(desk.move({"b"}, kLaptopName, 4, 0));
+        QVERIFY(desk.move({"c"}, kLaptopName, 4, 3));
+        desk.places->rename(QByteArray("a"), QByteArray("b"));
+        desk.places->rename(QByteArray("c"), QByteArray("a"));
+        files.remove("c");
+        Desk::settle();
+        QCOMPARE(desk.at("a"), (Spot{kLaptopName, 4, 3}));
+        QCOMPARE(desk.at("b"), (Spot{kLaptopName, 3, 3}));
+        QCOMPARE(desk.picture().size(), 2U);
+    }
+
+    // The source shows neither name for a moment, and then a new file has the
+    // old name.
+    void aReplaceWhileNoNameIsThere()
+    {
+        FilesModel files({"a", "b"});
+        const Desk desk(&files, {kLaptop});
+        QVERIFY(desk.move({"a"}, kLaptopName, 3, 3));
+        desk.places->rename(QByteArray("a"), QByteArray("b"));
+        files.remove("a");
+        files.remove("b");
+        Desk::settle();
+        files.add("a");
+        files.add("b");
+        Desk::settle();
+        QCOMPARE(desk.at("b"), (Spot{kLaptopName, 3, 3}));
+        QCOMPARE(desk.picture().size(), 2U);
+    }
+
+    // A slot of `renamed` renames another file and shows it at once.
+    void aRenameInASlotComesLast()
+    {
+        FilesModel files({"a", "b", "c"});
+        const Desk desk(&files, {kLaptop});
+        QByteArrayList told;
+        connect(desk.places.get(), &DesktopPlaces::renamed, desk.places.get(),
+                [&](const QByteArray& from, const QByteArray& to) {
+                    told += from + to;
+                    if (told.size() == 1) {
+                        desk.places->rename(QByteArray("c"), QByteArray("b"));
+                        desk.move({"x"}, kLaptopName, 4, 3);
+                    }
+                });
+        QByteArrayList second;
+        connect(desk.places.get(), &DesktopPlaces::renamed, desk.places.get(),
+                [&](const QByteArray& from, const QByteArray& to) {
+                    second += from + to;
+                });
+        desk.places->rename(QByteArray("a"), QByteArray("x"));
+        desk.places->rename(QByteArray("b"), QByteArray("y"));
+        Desk::settle();
+        QCOMPARE(told, (QByteArrayList{"ax", "by", "cb"}));
+        QCOMPARE(second, told);
     }
 
     void namesWithTheSameTextAreTwoIcons()

@@ -39,6 +39,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `AppsProvider::setLaunchCallback()` gives the start of a row to the host. `CommandProvider` has
   `setTerminalCommand()` and `setRemovedVariables()`. An app that has only a D-Bus name starts.
   (phosphorworks/workspace#287)
+- phosphor-shell-desktop: `DesktopIcons` shows the icons of one monitor, with previews of pictures, three sizes, a
+  selection frame, keys and a field for a rename. `IconSelection` is the selection of all monitors. The view asks the
+  app for each action with a signal. (phosphorworks/workspace#287)
 - phosphor-shell-control-center: a tile for keep awake, when the host has the page `awake`. It and do not disturb show
   their end in place of their name (`awakeUntil`, `focusUntil`), and do not disturb opens the page `focus` of the host.
   The last tile fills its row when it has no pair.

@@ -12,6 +12,7 @@
 #include <QList>
 #include <QModelIndex>
 #include <QPersistentModelIndex>
+#include <QSet>
 #include <QString>
 
 #include <chrono>
@@ -19,6 +20,10 @@
 #include <vector>
 
 namespace PhosphorShellDesktop {
+
+/// Pairs of the old and the new name. One change can follow another, or use its
+/// old name again, so the order counts.
+using NameChanges = QList<std::pair<QByteArray, QByteArray>>;
 
 /// One row of the source model.
 using SourceRow = std::pair<QByteArray, QModelIndex>;
@@ -41,6 +46,8 @@ struct IconTable
     {
         QByteArray to;
         QDeadlineTimer deadline;
+        /// The renames have the order in which they were told.
+        qint64 number = 0;
         /// The row of the old name. A new file can have this name again, in
         /// another row.
         QPersistentModelIndex oldRow;
@@ -49,6 +56,14 @@ struct IconTable
         /// Both names have an icon. They stay two icons until the old name
         /// goes away.
         bool isReplace = false;
+        /// The source showed the new name, so the rename does not wait for it
+        /// again.
+        bool sawNewName = false;
+        /// The source showed the old name.
+        bool sawOldName = false;
+        /// The source does not show the old name any more. A file that has it
+        /// later is a new one.
+        bool isOldNameGone = false;
     };
 
     struct Expected
@@ -94,19 +109,43 @@ struct IconTable
     QHash<QByteArray, int> indexOf;
     std::vector<Picture> pictures;
 
+    /// The names that the source showed last, and the same with the renames
+    /// since then.
+    QSet<QByteArray> rawNames;
+    QSet<QByteArray> seenNames;
+    /// A name that the source does not show any more, for a short time.
+    struct Vanished
+    {
+        /// The names that were there with it. A rename gives it none of these.
+        QSet<QByteArray> beside;
+        QDeadlineTimer deadline;
+    };
+    QHash<QByteArray, Vanished> vanished;
+
+    /// The new files that wait for a complete source. They have no entry.
+    QByteArrayList waitingNames;
+
     // What waits for the source.
     QHash<QByteArray, Rename> renames;
+    qint64 lastRename = 0;
+    /// The entries that got another name, from the old to the new one, in the
+    /// order in which it happened. The caller takes them out.
+    NameChanges nameChanges;
     QHash<QByteArray, Expected> expected;
     QHash<QByteArray, Left> left;
 
     // One update: these functions in this order.
     void dropExpired();
+    /// The new names of the renames that are over before the source showed them.
+    [[nodiscard]] QByteArrayList lostNames() const;
     /// True when the grids are not the same as before.
     bool takeGrids(const QList<DesktopMonitor>& given, bool alignToGrid);
     /// With `isComplete` false, no entry comes or goes. A source with no rows
     /// can be a folder that is not there, so it drops no saved place.
     void takeRows(std::vector<SourceRow> rows, bool isComplete);
     void placeAll(bool gridsChanged);
+    /// The new names that a rename waits for. The source showed none of them.
+    [[nodiscard]] QByteArrayList awaitedNames() const;
     /// The time until a rename is over, or -1.
     [[nodiscard]] qint64 nextUpdate() const;
 
@@ -115,7 +154,9 @@ struct IconTable
     bool move(const QByteArrayList& names, Placement target, bool onlyFromOthers, bool isComplete);
     void sortOnce();
     void cleanUp();
-    void rename(const QByteArray& from, const QByteArray& to);
+    /// False when nobody knows which file has the new name: both names were
+    /// there, or the old one was not there for a long time.
+    bool rename(const QByteArray& from, const QByteArray& to);
     void expect(const QByteArray& name, const QString& monitor, Cell cell);
 
     /// The index of the monitor with this connector name, or -1.

@@ -3,15 +3,19 @@
 
 # phosphor-shell-desktop
 
-This library decides on which monitor and in which cell each icon of the desktop stands, and it saves these places.
+This library shows the icons of the desktop. It decides on which monitor and in which cell each icon stands, and it
+saves these places.
 
 ## Responsibility
 
-The `Phosphor.Desktop` module keeps the places of the icons. It has no view, and it reads no folder. The app gives:
+The `Phosphor.Desktop` module keeps the places of the icons, and it has the view with the selection, the keys and the
+field of a rename. It reads no folder and changes no file. The app gives:
 
-- a model of the files, in their sort order, with the role `fileName` or `name`
+- a model of the files, in their sort order, with the role `fileName` or `name` and the roles of the view
 - the monitors, each with its number of columns and rows
 - the path of the file for the places
+
+The app also does each action that the view asks for, for example to open or to rename a file.
 
 ## Key types
 
@@ -19,6 +23,10 @@ The `Phosphor.Desktop` module keeps the places of the icons. It has no view, and
 | --- | --- |
 | `DesktopPlaces` | Holds the places, follows the source model, does the moves of the user, and writes the file. |
 | `MonitorIconsModel` | The icons on one monitor, from `iconsOn()`. A row has the roles of the source, and `column`, `row` and `placeName`. |
+| `IconSelection` | The selected icons and the current one. All monitors use one object. It follows a rename, a move, and a file that goes away. |
+| `DesktopIcons` | The view of the icons on one monitor. |
+| `DesktopIcon` | One icon with its name. |
+| `IconKind` | What an icon stands for: `Folder`, `AppLink`, `LocationLink`, `Picture`, `File` or `Trash`. |
 | `DesktopMonitor` | One monitor, as plain data: `identity`, `name`, `columns`, `rows` and `primary`. |
 
 ## Use
@@ -31,19 +39,28 @@ DesktopPlaces {
     source: root.files             // a list model of the folder
     entriesComplete: root.isReady  // false while the folder is loaded or cannot be read
     stateFile: root.placesFile
-    monitors: [{ identity: "ACME 27 1234", name: "DP-1", columns: 20, rows: 11, primary: true }]
+    monitors: [{ identity: "ACME 27 1234", name: "DP-1", columns: view.columns, rows: view.rows, primary: true }]
+        .filter(monitor => monitor.columns > 0 && monitor.rows > 0)
 }
 
-Repeater {
-    model: places.iconsOn("DP-1")
-    delegate: DesktopIcon {
-        required property real column
-        required property real row
-        x: column * root.cellWidth
-        y: row * root.cellHeight
-    }
+IconSelection {
+    id: selection
+    places: places
+}
+
+DesktopIcons {
+    id: view
+    places: places
+    selection: selection
+    monitor: "DP-1"
+    topInset: root.barHeight
+    onOpenRequested: names => root.open(names)
+    onRenameRequested: (name, newName) => root.rename(name, newName)
+    onMenuRequested: (position, onIcons) => root.showMenu(position, onIcons)
 }
 ```
+
+`columns` and `rows` are 0 until the view has a size. The app leaves such a monitor out of `monitors`.
 
 | Call | What it does |
 | --- | --- |
@@ -53,6 +70,37 @@ Repeater {
 | `expect(name, monitor, column, row)` | A file that is about to appear, or that appeared just now, goes to this cell. |
 
 A name is `placeName` of a row, which has the exact bytes, or text.
+
+## The view
+
+The model of the files has these roles for the view:
+
+| Role | Content |
+| --- | --- |
+| `label` | The text that the user sees, with no character that can deceive. |
+| `name` | The name of the file as text, for the field of a rename. |
+| `kind` | A value of `IconKind`. |
+| `icon` | The icon of an app, as a name or a path. |
+| `path` | The path of a picture, for its preview. |
+| `modified` | The time of the last change. A new time loads the preview again. |
+| `isSymlink`, `mayLaunch` | A link to a file or a folder, and an app that the user allowed. |
+
+- **The icons are one Tab stop.** The arrow keys, Home and End move the current icon by its place. Shift selects more,
+  and Space selects or clears. Ctrl+A selects the icons of all monitors. Return opens, F2 renames, and Escape clears.
+  The Menu key and Shift+F10 ask for the menu. The ring shows only after a key.
+- **A rename** starts with F2 or `startRename()`. The app gets `renameRequested()`, renames the file, and calls
+  `places.rename()` and then `finishRename(name, newName, "")`, both with the names of the signal. With the text of an
+  error, the field stays open and shows it. When `finishRename()` returns false, the field is not there any more, and
+  the app shows the error itself.
+- **The selection never takes another file.** When in doubt, it loses an icon. A renamed file stays selected when the
+  app calls `places.rename()`, before or up to 5 s after the file goes. A file that went away does not come back by its
+  old name. When both names had an icon at the same time, both leave the selection. A file with no icon for a while,
+  for example with no monitor or while the folder loads, is selected again when it has one.
+- **An app that the user did not allow** comes with `openRequested()` as each other icon. The view knows nothing about the
+  approval, so the app looks at `mayLaunch`, asks the user first, and starts nothing before the answer.
+- **`problem`** shows a message in place of the icons, for a desktop folder that does not exist or cannot be read.
+  `folderRequested()` asks the app to make the folder.
+- **A preview** loads in another thread and in a small size. The icon of the kind shows until then, or when it fails.
 
 ## Where an icon stands
 
@@ -103,9 +151,19 @@ cells, with a fraction for an icon between cells.
   finds two icons for one cell. A new file goes where no icon covers a part of the cell, as long as there is such a cell.
 - **Automatic arrangement is a view.** The places without it stay in memory and in the file.
 - **Joined changes.** The models follow the source in the next pass of the event loop, so a rename is one step.
-- **A source with text names.** With such a source, two names that are not valid UTF-8 can look the
-  same. Both get a cell, but the place of the second one is not saved.
+- **No link to the folder library.** The numbers of `IconKind` are the numbers of `EntryKind` in
+  `phosphor-service-files`. Only a test links both libraries.
+- **A name is the identity.** A file that another program replaces between two updates, under the same name, counts as
+  the same file. The same is true for a new file that has the old name and the row of a renamed one, for up to 5 s. The
+  app calls `rename()` soon, in the order of the renames, and before the file changes again. When a rename uses the old
+  name of another one while the source still shows it, the selection can lose the file.
+- **A rename keeps its row.** The view of the icon then stays, with its field and its focus.
+- **A source with text names.** With such a source, two names that are not valid UTF-8 can look the same. Both get a
+  cell, but the place of the second one is not saved. When the first one goes away, the second one gets its name and
+  its selection.
 
 ## Dependencies
 
-- Qt6 ≥ 6.11 (Core, Qml).
+- Qt6 ≥ 6.11 (Core, Gui, Qml, Quick).
+- `Phosphor.Design` for the controls, the colors and the sizes.
+- `phosphor-shell-widgets` for the icon of an app.
