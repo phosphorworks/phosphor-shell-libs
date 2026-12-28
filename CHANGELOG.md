@@ -25,6 +25,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   show it.
 - phosphor-shell-bar: the code that the user types for a Bluetooth device no longer goes to the accessibility bus in plain
   text when the page changes.
+- phosphor-shell-bar: the Return key no longer accepts the pairing of a Bluetooth device from the hidden field of its PIN.
+  Before, a key that stayed down after the PIN also answered the next question of the device.
 - phosphor-shell-bar: `PanelFrame` shows its scroll bar only when the content is taller than the frame.
 - A configure tries the download of CPM.cmake again after a network fault, and the fetch script
   (`-DPHOSPHOR_DEPS_FETCH=<dir>`) does the same for each archive. Each makes three tries at most. A 404 or a wrong

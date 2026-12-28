@@ -395,7 +395,8 @@ QuickDetailFrame {
                 border.width: 1
                 border.color: pin.activeFocus ? Appearance.stops[1] : Appearance.outline
             }
-            onAccepted: if (pairButton.enabled)
+            // A hidden field keeps the focus, and must not answer a question that shows only buttons.
+            onAccepted: if (visible && pairButton.enabled)
                 root.respond(true)
         }
         RowLayout {
