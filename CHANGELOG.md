@@ -665,6 +665,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   A line that breaks the specification still starts, and the log names the fault. A line of Wine with a space or
   parentheses in a path now starts with the right path. The launcher does not list an app with no `Exec` and no valid
   D-Bus name, because nothing can start it. (phosphorworks/workspace#287)
+- phosphor-theme, phosphor-popout: a program built with asan no longer stops at its start with an ODR violation when it
+  links `Phosphor.Theme` or `Phosphor.Popout`. The library alone has the generated code of its types now.
+  `PopoutController.h` and `PopoutRequest.h` no longer include `<QtQmlIntegration/qqmlintegration.h>`.
 - phosphor-shell-notifications: the message about more than 256 rules ends with "Leaving out the rest." The message about
   an app with more than one rule ends after its reason. Before, both told that the current value stays or that the
   default counts.

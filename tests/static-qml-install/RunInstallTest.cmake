@@ -47,7 +47,7 @@ if(step_output MATCHES "link target it defines[ \n]*\\(Phosphor[A-Za-z]*Qmlplugi
 endif()
 run_step("build the consumer" ${CMAKE_COMMAND} --build "${consumer_build}")
 
-# 3. Run both programs. No display, and no session bus: nothing here may reach
+# 3. Run the programs. No display, and no session bus: nothing here may reach
 #    the user's session. The RUNPATH of a program covers only the libraries
 #    that it links itself, and an installed library has none, so the loader
 #    finds the libraries that those link (PhosphorLayoutApi through
@@ -66,6 +66,17 @@ foreach(program IN ITEMS static_qml_direct_link static_qml_import_scan)
     run_step("run ${program}" "${consumer_build}/${program}")
     message(STATUS "${step_output}")
 endforeach()
+
+# The SHARED module of Phosphor.Theme, which a program loads at run time.
+if(PHOSPHOR_SHARED_THEME)
+    if(IS_ABSOLUTE "${PHOSPHOR_INSTALL_QMLDIR}")
+        set(qml_dir "${destdir}${PHOSPHOR_INSTALL_QMLDIR}")
+    else()
+        set(qml_dir "${prefix}/${PHOSPHOR_INSTALL_QMLDIR}")
+    endif()
+    run_step("run shared_theme_plugin" "${consumer_build}/shared_theme_plugin" "${qml_dir}")
+    message(STATUS "${step_output}")
+endif()
 
 # The installed tree is large: keep it only when a step failed.
 file(REMOVE_RECURSE "${PHOSPHOR_WORK_DIR}")

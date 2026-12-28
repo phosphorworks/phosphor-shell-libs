@@ -112,7 +112,7 @@ Two rules apply to that call. If you break one, the call fails only at runtime.
 1. The object literal converts to a `popoutRequest` because the value type is declared `QML_STRUCTURED_VALUE`.
    Without that macro, QML cannot convert a JS object to the gadget, and the call raises
    `TypeError: Passing incompatible arguments to C++ functions from JavaScript is not allowed`.
-2. Reach `Anchor` and `ExclusiveMode` THROUGH `PhosphorPopout`. `QML_ELEMENT` on a `Q_NAMESPACE` publishes the
+2. Reach `Anchor` and `ExclusiveMode` THROUGH `PhosphorPopout`. `src/phosphorpopout_qml_types.h` publishes the
    namespace as the QML type name, and does not put the enums in scope unqualified. A bare `Anchor.BarCenter` is a
    `ReferenceError`.
 

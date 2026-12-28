@@ -4,9 +4,10 @@
 # The STATIC QML modules of an installed phosphor-shell-libs, as a program that
 # links the installed tree uses them (the Nix package of an app does). The
 # test installs this build into a DESTDIR, then configures and builds
-# consumer/ against it with find_package, and runs both of its programs: one
-# links each module and its plugin, the other lets qt_import_qml_plugins() link
-# the plugins that its QML file imports. RunInstallTest.cmake does the steps.
+# consumer/ against it with find_package, and runs its programs: one links each
+# module and its plugin, one lets qt_import_qml_plugins() link the plugins that
+# its QML file imports, and one links no module and loads the installed SHARED
+# plugin of Phosphor.Theme. RunInstallTest.cmake does the steps.
 #
 # A DESTDIR install moves only a tree whose package files name relative
 # directories. A build that names an absolute library or include directory,
@@ -25,6 +26,8 @@ add_test(NAME phosphor_shell_libs_static_qml_install
         "-DPHOSPHOR_BUILD_DIR=${CMAKE_BINARY_DIR}"
         "-DPHOSPHOR_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}"
         "-DPHOSPHOR_INSTALL_LIBDIR=${KDE_INSTALL_LIBDIR}"
+        "-DPHOSPHOR_INSTALL_QMLDIR=${KDE_INSTALL_QMLDIR}"
+        "-DPHOSPHOR_SHARED_THEME=${PHOSPHOR_THEME_QML_INSTALL}"
         "-DPHOSPHOR_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/work"
         "-DPHOSPHOR_CONSUMER_DIR=${CMAKE_CURRENT_SOURCE_DIR}/consumer"
         "-DPHOSPHOR_GENERATOR=${CMAKE_GENERATOR}"

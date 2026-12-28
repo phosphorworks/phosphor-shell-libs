@@ -182,21 +182,6 @@ foreach(_qml_singleton IN LISTS _phosphor_theme_qml_singletons)
     )
 endforeach()
 
-set(_phosphor_theme_qml_sources
-    src/phosphortheme_qml_plugin.cpp
-    # The headers below are added so AUTOMOC on the QML module target
-    # emits metatype JSON for each, which qmltyperegistrar picks up to
-    # generate the QML type registrations the plugin loads at startup.
-    # The IMPLEMENTATIONS still live in PhosphorTheme.so (linked below);
-    # the QML module only needs the type metadata.
-    include/PhosphorTheme/PaletteStore.h
-    include/PhosphorTheme/AppearanceStore.h
-    include/PhosphorTheme/ShellPalette.h
-    include/PhosphorTheme/MatugenRunner.h
-    include/PhosphorTheme/PaletteGenerator.h
-    include/PhosphorTheme/TemplateEngine.h
-)
-
 # Directory-scope suppression of -Wmissing-include-dirs for the targets
 # qt_add_qml_module generates here: Qt adds <target>_autogen/include to each
 # sub-target's -I list, but when a module carries no Q_OBJECT sources AUTOMOC
@@ -208,10 +193,24 @@ qt_add_qml_module(PhosphorThemeQml
     URI Phosphor.Theme
     VERSION 1.0
     STATIC
-    SOURCES ${_phosphor_theme_qml_sources}
+    SOURCES src/phosphortheme_qml_plugin.cpp
     QML_FILES ${_phosphor_theme_qml_singletons}
     OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/Phosphor/Theme
 )
+
+# qt_generate_foreign_qml_types(), which both modules call, registers the
+# types of PhosphorTheme that carry a QML macro (PaletteStore.h and its
+# siblings) in the module. Qt reads the metatype JSON of the library and writes
+# a QML_FOREIGN struct for each type. The library alone compiles the generated
+# code of the types. Never list a header of the library in the SOURCES of a
+# module: AUTOMOC then compiles that code a second time, and asan reports an ODR
+# violation.
+#
+# Qt copies QML_ELEMENT, QML_NAMED_ELEMENT, QML_VALUE_TYPE, QML_ANONYMOUS,
+# QML_SINGLETON, QML_UNCREATABLE and QML_ATTACHED, and leaves out every other
+# QML macro without an error. A type that needs one of those needs a
+# QML_FOREIGN struct written by hand, as phosphor-popout has.
+qt_generate_foreign_qml_types(PhosphorTheme PhosphorThemeQml)
 
 add_library(PhosphorTheme::PhosphorThemeQml ALIAS PhosphorThemeQml)
 
@@ -259,10 +258,11 @@ if(PHOSPHOR_THEME_QML_INSTALL)
         URI Phosphor.Theme
         VERSION 1.0
         SHARED
-        SOURCES ${_phosphor_theme_qml_sources}
+        SOURCES src/phosphortheme_qml_plugin.cpp
         QML_FILES ${_phosphor_theme_qml_singletons}
         OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml_install/Phosphor/Theme
     )
+    qt_generate_foreign_qml_types(PhosphorTheme PhosphorThemeQmlShared)
 
     target_include_directories(PhosphorThemeQmlShared
         PUBLIC

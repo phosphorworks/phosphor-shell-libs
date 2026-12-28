@@ -86,6 +86,13 @@ target_link_libraries(static_qml_import_scan PRIVATE Qt6::Quick ${_modules} ${_s
 set_target_properties(static_qml_import_scan PROPERTIES QT_QML_IMPORT_PATH "${_import_paths}")
 qt_import_qml_plugins(static_qml_import_scan)
 
+# Links no module: it loads the SHARED plugin of Phosphor.Theme at run time.
+add_executable(shared_theme_plugin sharedtheme.cpp)
+target_link_libraries(shared_theme_plugin PRIVATE Qt6::Quick)
+target_compile_definitions(shared_theme_plugin PRIVATE
+    "THEME_TYPES_QML=\"${CMAKE_CURRENT_SOURCE_DIR}/ThemeTypes.qml\""
+)
+
 foreach(_program static_qml_direct_link static_qml_import_scan)
     target_compile_definitions(${_program} PRIVATE
         "MAIN_QML=\"${CMAKE_CURRENT_SOURCE_DIR}/main.qml\""

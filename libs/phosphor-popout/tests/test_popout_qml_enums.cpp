@@ -3,7 +3,7 @@
 //
 // The Anchor and ExclusiveMode enums are declared in C++ but exist for QML
 // callers, and the path QML reaches them by is not obvious from the
-// declaration: QML_ELEMENT on a Q_NAMESPACE publishes the NAMESPACE as the
+// declaration: src/phosphorpopout_qml_types.h publishes the NAMESPACE as the
 // type name, so the values live at PhosphorPopout.Anchor.ScreenCenter and
 // not at a bare Anchor.ScreenCenter.
 //

@@ -9,7 +9,6 @@
 
 #include <QObject>
 #include <QString>
-#include <QtQmlIntegration/qqmlintegration.h>
 
 #include <memory>
 
@@ -57,14 +56,6 @@ class PHOSPHORPOPOUT_EXPORT PopoutController : public QObject, public IPopoutSer
     // directly via `Popouts.modalActive` instead of wiring an
     // imperative onModalActiveChanged handler.
     Q_PROPERTY(bool modalActive READ isModalActive NOTIFY modalActiveChanged)
-    QML_ELEMENT
-    // PopoutController requires a transport injected at construction.
-    // QML cannot default-construct it. The type is registered for
-    // type-annotation visibility only. Production wiring uses
-    // qmlRegisterSingletonInstance from C++ to publish a pre-built
-    // instance to QML. The demo uses a context property.
-    QML_UNCREATABLE(
-        "Construct PopoutController in C++ with an IPopoutTransport, then expose via qmlRegisterSingletonInstance")
 
 public:
     // transport must be non-null. The controller does not own the
