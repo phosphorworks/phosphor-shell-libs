@@ -20,11 +20,13 @@ QByteArray sha256(QByteArrayView bytes)
     return QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
 }
 
-/// True when the command can have a part that is not in the content. The two
-/// characters of a code stand together also with all escapes. "%%k" counts too,
-/// and that only asks the user once more.
-bool usesFields(const QByteArray& exec)
+/// True when the command can have a part that is not in the content. In a line
+/// that breaks the rules, a quote or a backslash can stand between the two
+/// characters of a code. "%%k" counts too, and that only asks the user once
+/// more.
+bool usesFields(QByteArray exec)
 {
+    exec.replace('"', "").replace('\\', "");
     return exec.contains("%k") || exec.contains("%c");
 }
 

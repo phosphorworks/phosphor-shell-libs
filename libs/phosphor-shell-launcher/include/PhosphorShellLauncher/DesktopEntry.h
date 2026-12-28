@@ -35,7 +35,8 @@ struct PHOSPHORSHELLLAUNCHER_EXPORT DesktopEntry
     QString comment;
     // Freedesktop icon name, or an absolute path.
     QString icon;
-    // The Exec line as written, field codes intact.
+    // The Exec line as written, field codes intact. Empty only for an entry
+    // that starts over D-Bus.
     QString exec;
     // Working directory for the process, if the entry asks for one.
     QString path;
@@ -53,11 +54,15 @@ struct PHOSPHORSHELLLAUNCHER_EXPORT DesktopEntry
     // OnlyShowIn / NotShowIn desktop-environment lists, verbatim.
     QStringList onlyShowIn;
     QStringList notShowIn;
+    // The app takes org.freedesktop.Application on the session bus
+    // (DBusActivatable=true). It starts so only when it has no Exec.
+    bool dbusActivatable = false;
 
-    // The Exec line turned into an argv the launcher can start: shell-style
-    // quoting resolved per the spec, and the field codes (%f %u %F %U %i
-    // %c %k and the rest) removed since a launcher passes no document.
-    // `%%` becomes a literal `%`. Empty when Exec was empty.
+    // The Exec line turned into an argv, per the spec: %c, %i and %k have
+    // their values, and the codes for documents are gone, since a launcher
+    // passes none. A line that breaks the spec still gives its words, because
+    // many installed files have one. The program is as written. Empty when
+    // the line names no program.
     [[nodiscard]] QStringList execArgs() const;
 
     // Whether this entry should be shown on `currentDesktop` (the
@@ -71,7 +76,9 @@ struct PHOSPHORSHELLLAUNCHER_EXPORT DesktopEntry
     // an empty locale for the unlocalized strings. Returns nullopt for a
     // file that is unreadable, has no [Desktop Entry] group, is not
     // Type=Application, has no Name, or names a TryExec that cannot be
-    // found on PATH (the spec's "treat as if it did not exist").
+    // found on PATH (the spec's "treat as if it did not exist"). The same is
+    // true for a file with no Exec, unless it is DBusActivatable and its name
+    // is a valid D-Bus name.
     ///
     /// `id` is the entry id to stamp on the result. The DEFAULT derives one
     /// from the file's own name alone, which is NOT what a scan produces: the

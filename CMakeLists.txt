@@ -168,6 +168,7 @@ add_subdirectory(libs/phosphor-shell)   # shell infrastructure and QML types
 add_subdirectory(libs/phosphor-shell-widgets)  # Phosphor.Widgets M3 atom library; depends on phosphor-theme
 add_subdirectory(libs/phosphor-shell-notifications) # Phosphor.Notifications center, cards and rules; depends on theme + widgets
 add_subdirectory(libs/phosphor-shell-control-center) # Phosphor.ControlCenter tile surface; depends on theme + widgets
+add_subdirectory(libs/phosphor-desktop-launch)       # Reader of the Exec line and start of an app; compiled into the launcher and the files service
 add_subdirectory(libs/phosphor-shell-launcher)       # Launcher core: ILauncherProvider implementations, fzf-style matcher, .desktop scanner; depends on registry
 add_subdirectory(libs/phosphor-shell-bar)      # Phosphor.Bar connected-corner bar surface; depends on theme + widgets
 add_subdirectory(libs/phosphor-shell-power)    # Phosphor.Power session menu; depends on theme + widgets

@@ -7,11 +7,11 @@
 #include "approvalstore.h"
 #include "desktopfile.h"
 #include "entrymove.h"
-#include "execline.h"
 #include "filecontent.h"
 #include "folderscan.h"
 #include "nametext.h"
 
+#include <PhosphorDesktopLaunch/ExecLine.h>
 #include <PhosphorServiceFiles/FileName.h>
 
 #include <QFile>
@@ -31,6 +31,8 @@ namespace {
 
 using Error = AppLinks::Error;
 using Operation = AppLinks::Operation;
+using PhosphorDesktopLaunch::commandText;
+using PhosphorDesktopLaunch::readExecValue;
 
 constexpr QByteArrayView kExtension = ".desktop";
 /// How many numbers a new name tries.
@@ -217,9 +219,10 @@ Done inspect(const AppLinkRequest& request, AppLinkResult& result)
     AppLinkInfo& info = result.info;
     info.displayName = displayText(app.name.isEmpty() ? decodeUtf8(request.fileName) : app.name);
     info.icon = app.icon;
-    info.command = plan->command;
-    info.commandText = commandText(plan->command);
-    info.workingFolder = commandText({plan->workingFolder});
+    info.command = plan->start.command;
+    info.commandText = commandText(plan->start.command);
+    info.hasFaultyLine = plan->hasFaultyLine;
+    info.workingFolder = commandText({plan->start.workingFolder});
     info.isInTerminal = app.isInTerminal;
     info.token = opened->approvalKey;
     for (const AppAction& action : app.actions) {
@@ -230,12 +233,14 @@ Done inspect(const AppLinkRequest& request, AppLinkResult& result)
         shown.name = displayText(action.name);
         shown.icon = action.icon;
         if (const auto start = makePlan(app, action.id, opened->location, request.context)) {
-            shown.commandText = commandText(start->command);
-        } else if (const auto commands =
-                       parseExec(action.exec,
-                                 {.name = app.name, .icon = app.icon, .location = opened->location, .documents = {}})) {
+            shown.commandText = commandText(start->start.command);
+            shown.hasFaultyLine = start->hasFaultyLine;
+        } else if (const auto command = readExecValue(
+                       action.exec,
+                       {.name = app.name, .icon = app.icon, .location = opened->location, .documents = {}})) {
             shown.error = start.error().error;
-            shown.commandText = commandText(commands->constFirst());
+            shown.commandText = commandText(command->arguments);
+            shown.hasFaultyLine = !command->fault.isEmpty();
         } else {
             shown.error = Error::InvalidCommand;
             shown.commandText = commandText({shortText(QString::fromUtf8(action.exec))});
@@ -291,7 +296,7 @@ Done launch(const AppLinkRequest& request, AppLinkResult& result)
     if (!plan) {
         return std::unexpected(plan.error());
     }
-    if (auto started = startPlan(*plan, request.activationToken, request.context); !started) {
+    if (auto started = startApp(plan->start, request.activationToken, request.context); !started) {
         return started;
     }
     result.isAllowed = true;

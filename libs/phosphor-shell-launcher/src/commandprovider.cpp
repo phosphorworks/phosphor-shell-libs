@@ -9,7 +9,6 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QLoggingCategory>
-#include <QProcess>
 #include <QStandardPaths>
 
 namespace {
@@ -97,6 +96,16 @@ void CommandProvider::setQuery(const QString& query)
     Q_EMIT resultsChanged();
 }
 
+void CommandProvider::setTerminalCommand(const QStringList& command)
+{
+    m_terminalCommand = command;
+}
+
+void CommandProvider::setRemovedVariables(const QStringList& names)
+{
+    m_removedVariables = names;
+}
+
 QList<LauncherResult> CommandProvider::results() const
 {
     return m_results;
@@ -124,22 +133,29 @@ bool CommandProvider::activate(const QString& resultId, Activation activation)
     }
     // Through the shell, so pipes, globs and quoting mean what the user
     // expects from typing the same line into a terminal.
-    QStringList argv{QStringLiteral("/bin/sh"), QStringLiteral("-c"), m_query};
-    if (activation == Activation::Alternate && !Private::wrapInTerminal(argv)) {
-        qCWarning(lcCommand) << "no terminal available (neither xdg-terminal-exec nor $TERMINAL)";
-        return false;
-    }
-    const QString program = argv.takeFirst();
+    //
     // The HOME directory, deliberately, where an application launch uses the
     // entry's own Path. A typed command has no declared working directory,
     // and inheriting the shell process's would tie the result to wherever
     // the session happened to start; home is what a terminal would have
     // given the same line.
-    const bool started = QProcess::startDetached(program, argv, QDir::homePath());
-    if (!started) {
-        qCWarning(lcCommand) << "failed to start" << program << argv;
+    const PhosphorDesktopLaunch::LaunchContext context = Private::launchContext(
+        {.activationToken = {}, .terminalCommand = m_terminalCommand, .removedVariables = m_removedVariables});
+    const auto plan =
+        PhosphorDesktopLaunch::makePlan({.command = {QStringLiteral("/bin/sh"), QStringLiteral("-c"), m_query},
+                                         .workingFolder = QDir::homePath(),
+                                         .isInTerminal = activation == Activation::Alternate,
+                                         .origin = PhosphorDesktopLaunch::Origin::Installed},
+                                        context);
+    if (!plan) {
+        qCWarning(lcCommand) << "cannot run" << m_query << ":" << plan.error().reason;
+        return false;
     }
-    return started;
+    if (const auto started = PhosphorDesktopLaunch::startPlan(*plan, {}, context); !started) {
+        qCWarning(lcCommand) << "cannot run" << m_query << ":" << started.error().reason;
+        return false;
+    }
+    return true;
 }
 
 } // namespace PhosphorShellLauncher

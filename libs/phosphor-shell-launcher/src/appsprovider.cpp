@@ -13,7 +13,6 @@
 #include <QFileSystemWatcher>
 #include <QLocale>
 #include <QLoggingCategory>
-#include <QProcess>
 #include <QTimer>
 
 #include <algorithm>
@@ -286,32 +285,44 @@ bool AppsProvider::activate(const QString& resultId, Activation activation)
     }
     const AppHandle handle = m_catalog.findById(resultId);
     if (const DesktopEntry* entry = m_catalog.entry(handle)) {
-        return launch(*entry);
+        // Copies, because the host can scan again or set another callback in the
+        // call.
+        const DesktopEntry started = *entry;
+        const LaunchCallback callback = m_launchCallback;
+        return callback ? callback(started) : launch(started);
     }
     qCWarning(lcApps) << "activate: offered result" << resultId << "no longer in the catalog";
     return false;
 }
 
+void AppsProvider::setLaunchCallback(LaunchCallback callback)
+{
+    m_launchCallback = std::move(callback);
+}
+
+std::expected<void, QString> AppsProvider::start(const DesktopEntry& entry, const LaunchOptions& options)
+{
+    if (entry.exec.isEmpty() && entry.dbusActivatable) {
+        return Private::activateOverBus(entry, options.activationToken);
+    }
+    const PhosphorDesktopLaunch::LaunchContext context = Private::launchContext(options);
+    const auto plan = Private::planFor(entry, context);
+    if (!plan) {
+        return std::unexpected(plan.error());
+    }
+    if (const auto started = PhosphorDesktopLaunch::startPlan(*plan, options.activationToken, context); !started) {
+        return std::unexpected(started.error().reason);
+    }
+    return {};
+}
+
 bool AppsProvider::launch(const DesktopEntry& entry)
 {
-    QStringList args = entry.execArgs();
-    if (args.isEmpty()) {
-        qCWarning(lcApps) << "launch:" << entry.id << "has no runnable Exec";
-        return false;
-    }
-
-    if (entry.terminal && !Private::wrapInTerminal(args)) {
-        qCWarning(lcApps) << "launch:" << entry.id
-                          << "wants a terminal but neither xdg-terminal-exec nor $TERMINAL is available";
-        return false;
-    }
-
-    const QString program = args.takeFirst();
-    const bool started = QProcess::startDetached(program, args, entry.path);
+    const auto started = start(entry);
     if (!started) {
-        qCWarning(lcApps) << "launch: failed to start" << program << args;
+        qCWarning(lcApps) << "launch:" << entry.id << started.error();
     }
-    return started;
+    return started.has_value();
 }
 
 } // namespace PhosphorShellLauncher

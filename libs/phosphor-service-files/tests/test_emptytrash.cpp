@@ -645,9 +645,12 @@ private Q_SLOTS:
         int step = 1;
         for (; step < 300; ++step) {
             QProcess child;
-            const int code = startChild(child, mode, step);
+            const int code = startChild(child, mode, step, QProcess::SeparateChannels);
             const QByteArray folder = child.readAllStandardOutput().trimmed();
-            QVERIFY(folder.startsWith(QByteArray(root() + '/')));
+            const QByteArray end = "step " + QByteArray::number(step) + ", exit code " + QByteArray::number(code)
+                + ", exit status " + QByteArray::number(int(child.exitStatus())) + ", error output:\n"
+                + child.readAllStandardError();
+            QVERIFY2(folder.startsWith(QByteArray(root() + '/')), end.constData());
             const QByteArray inChild = folder + "/home/.local/share/Trash";
             // One entry of `fill()` and the three links never had one.
             qsizetype without = 0;
@@ -663,7 +666,7 @@ private Q_SLOTS:
             if (code == 0) {
                 break;
             }
-            QCOMPARE(code, 9);
+            QVERIFY2(code == 9, end.constData());
         }
         QVERIFY2(step > 20 && step < 300, qPrintable(QString::number(step)));
     }
@@ -920,13 +923,14 @@ private Q_SLOTS:
     }
 
 private:
-    static int startChild(QProcess& child, const QByteArray& mode, int step)
+    static int startChild(QProcess& child, const QByteArray& mode, int step,
+                          QProcess::ProcessChannelMode channels = QProcess::ForwardedErrorChannel)
     {
         QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
         environment.insert(QStringLiteral("EMPTY_MODE"), QString::fromLatin1(mode));
         environment.insert(QStringLiteral("EMPTY_STEP"), QString::number(step));
         environment.insert(QStringLiteral("TMPDIR"), QFile::decodeName(root()));
-        child.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+        child.setProcessChannelMode(channels);
         child.setProcessEnvironment(environment);
         child.start(QCoreApplication::applicationFilePath(), QStringList());
         return child.waitForFinished(kTimeoutMs) ? child.exitCode() : -1;

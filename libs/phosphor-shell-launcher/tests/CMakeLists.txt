@@ -51,6 +51,13 @@ phosphorshelllauncher_add_test(test_commandprovider)
 phosphorshelllauncher_add_test(test_actionsprovider)
 phosphorshelllauncher_add_test(test_appsprovider)
 phosphorshelllauncher_add_test(test_launchermodel)
+# The start of an app, with a program of the tests in place of each app.
+phosphorshelllauncher_add_test(test_applaunch)
+find_package(Qt6 6.11 REQUIRED COMPONENTS DBus)
+target_link_libraries(test_applaunch PRIVATE Qt6::DBus)
+target_compile_definitions(test_applaunch
+    PRIVATE LAUNCHED_APP="$<TARGET_FILE:phosphordesktoplaunch_launchedapp>")
+add_dependencies(test_applaunch phosphordesktoplaunch_launchedapp)
 # ClipboardProvider, against a fake service. The provider talks to its
 # service purely by name, so the fake is the contract.
 phosphorshelllauncher_add_test(test_clipboardprovider)

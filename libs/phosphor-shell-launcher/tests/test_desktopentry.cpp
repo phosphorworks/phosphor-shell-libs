@@ -37,7 +37,7 @@ private Q_SLOTS:
     void localisesWithTheSpecFallbackOrder();
     void localisesALocaleNameCarryingAScriptSubtag();
     void aDuplicatedKeyKeepsItsFirstValue();
-    void execArgsResolveQuotingAndDropFieldCodes();
+    void execArgsResolveQuotingAndFieldCodes();
     void malformedInputDoesNotCorruptTheEntry();
     void rejectsWhatTheSpecSaysToTreatAsAbsent();
     void showsOnAppliesOnlyShowInThenNotShowIn();
@@ -127,7 +127,7 @@ void TestDesktopEntry::aDuplicatedKeyKeepsItsFirstValue()
     QCOMPARE(e->name, QStringLiteral("First"));
 }
 
-void TestDesktopEntry::execArgsResolveQuotingAndDropFieldCodes()
+void TestDesktopEntry::execArgsResolveQuotingAndFieldCodes()
 {
     DesktopEntry e;
     e.exec = QStringLiteral("firefox %u");
@@ -135,7 +135,8 @@ void TestDesktopEntry::execArgsResolveQuotingAndDropFieldCodes()
 
     // A quoted argument with a space survives as one argument; the
     // backslash-escaped quote inside it is literal; %% is a percent; a
-    // code embedded in an argument is cut out of it.
+    // code for a document is cut out of its argument. The line breaks the
+    // spec (a quote inside a word), and installed files have such lines.
     e.exec = QStringLiteral("\"/opt/my app/run\" --name=\"say \\\"hi\\\"\" 100%% --file=%f --icon %i %F");
     QCOMPARE(e.execArgs(),
              (QStringList{QStringLiteral("/opt/my app/run"), QStringLiteral("--name=say \"hi\""),

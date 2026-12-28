@@ -12,12 +12,29 @@
 #include <QString>
 #include <QStringList>
 
+#include <expected>
+#include <functional>
+
 QT_BEGIN_NAMESPACE
 class QFileSystemWatcher;
 class QTimer;
 QT_END_NAMESPACE
 
 namespace PhosphorShellLauncher {
+
+/// What the host knows about the start of an app.
+struct LaunchOptions
+{
+    /// The token of xdg-activation-v1 for the new window. Without one, the
+    /// compositor can refuse to focus it.
+    QString activationToken;
+    /// The terminal of the host for an app that needs one, with its arguments.
+    /// The command of the app follows them. Empty: `xdg-terminal-exec`, and
+    /// then `$TERMINAL -e`.
+    QStringList terminalCommand;
+    /// Variables of the environment that the app does not get.
+    QStringList removedVariables;
+};
 
 // Installed applications, from the .desktop files on the XDG applications
 // path, fuzzy-matched on name, generic name and keywords.
@@ -114,8 +131,7 @@ public:
     // Start `entry` the way the launcher would (detached, honoring
     // Path and Terminal). Public and static so the surface, or a test,
     // can launch without going through a query. Returns false when the
-    // entry has no runnable Exec, or Terminal=true and no terminal could
-    // be found.
+    // start fails, and the log has the reason of start().
     /// Launch one entry directly, bypassing the id lookup activate() does.
     ///
     /// PUBLIC for a host that has a DesktopEntry in hand from somewhere
@@ -124,6 +140,23 @@ public:
     /// surface rather than used code, and it is the one place a caller can
     /// launch something this provider never offered.
     [[nodiscard]] static bool launch(const DesktopEntry& entry);
+
+    /// Starts one entry as `launch()` does, with what the host knows. It asks
+    /// the user nothing. The error is an English reason for a log. Call it only
+    /// in the thread of the application object.
+    ///
+    /// An entry with no `Exec` starts over D-Bus. Success then means that the
+    /// message is on its way, and a later failure is only in the log. The app
+    /// gets the token, and the other options do not apply.
+    [[nodiscard]] static std::expected<void, QString> start(const DesktopEntry& entry,
+                                                            const LaunchOptions& options = {});
+
+    /// Takes the start of an activated row in place of `launch()`. A host sets
+    /// it to get an activation token first, and then calls `start()`. The entry
+    /// lives only as long as the call, so a host that starts it later keeps a
+    /// copy. The result tells whether the host takes the start.
+    using LaunchCallback = std::function<bool(const DesktopEntry&)>;
+    void setLaunchCallback(LaunchCallback callback);
 
 Q_SIGNALS:
     void entriesChanged();
@@ -151,6 +184,7 @@ private:
     int m_maximumResults = 24;
     QStringList m_pinnedIds;
     bool m_listOnEmptyQuery = false;
+    LaunchCallback m_launchCallback;
 };
 
 } // namespace PhosphorShellLauncher

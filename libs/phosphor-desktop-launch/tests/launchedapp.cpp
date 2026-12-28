@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// The only program that the tests of the app links start. It writes what it
+// The only app that the tests of the libraries start. It writes what it
 // got into the file $APP_LINK_OUTPUT, as pairs of a key and a value that end
 // with NUL, and does nothing else.
 

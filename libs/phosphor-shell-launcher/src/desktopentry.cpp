@@ -3,6 +3,10 @@
 
 #include <PhosphorShellLauncher/DesktopEntry.h>
 
+#include "launchhelpers_p.h"
+
+#include <PhosphorDesktopLaunch/ExecLine.h>
+
 #include <QByteArray>
 #include <QByteArrayView>
 #include <QDir>
@@ -521,9 +525,10 @@ std::optional<DesktopEntry> parseWithLocales(const QString& filePath, const std:
         return std::nullopt;
     }
 
-    QString exec = unescape(decodeTrimmed(execField.raw));
+    QString exec = PhosphorDesktopLaunch::execLine(execField.raw);
     const bool dbusActivatable = dbusActivatableField.seen && dbusActivatableField.raw == "true";
-    if (exec.isEmpty() && !dbusActivatable) {
+    if (exec.isEmpty() && (!dbusActivatable || Private::busNameOf(filePath).isEmpty())) {
+        qCDebug(lcDesktopEntry) << "ignoring" << filePath << ": it has no Exec and no D-Bus name";
         return std::nullopt;
     }
 
@@ -555,6 +560,7 @@ std::optional<DesktopEntry> parseWithLocales(const QString& filePath, const std:
     entry.hidden = hiddenField.seen && hiddenField.raw == "true";
     entry.onlyShowIn = splitList(decodeTrimmed(onlyShowInField.raw));
     entry.notShowIn = splitList(decodeTrimmed(notShowInField.raw));
+    entry.dbusActivatable = dbusActivatable;
     return entry;
 }
 
@@ -569,75 +575,9 @@ std::optional<DesktopEntry> DesktopEntry::parse(const QString& filePath, const Q
 
 QStringList DesktopEntry::execArgs() const
 {
-    // The spec's quoting: arguments are separated by spaces; an argument
-    // containing spaces or reserved characters is double-quoted, and
-    // inside quotes a backslash escapes " ` $ \. Field codes are then
-    // removed from the resulting arguments, and %% is a literal percent.
-    QStringList args;
-    QString current;
-    bool inQuotes = false;
-    bool haveArg = false;
-    for (qsizetype i = 0; i < exec.size(); ++i) {
-        const QChar c = exec[i];
-        if (inQuotes) {
-            // Only " ` $ and \\ may be escaped inside quotes. A backslash
-            // before anything else is a literal backslash, and swallowing it
-            // corrupted a Windows-style path or a regex in an Exec line.
-            if (c == u'\\' && i + 1 < exec.size()
-                && (exec[i + 1] == u'"' || exec[i + 1] == u'`' || exec[i + 1] == u'$' || exec[i + 1] == u'\\')) {
-                current.append(exec[++i]);
-            } else if (c == u'"') {
-                inQuotes = false;
-            } else {
-                current.append(c);
-            }
-            continue;
-        }
-        if (c == u'"') {
-            inQuotes = true;
-            haveArg = true;
-            continue;
-        }
-        if (c.isSpace()) {
-            if (haveArg) {
-                args.append(current);
-                current.clear();
-                haveArg = false;
-            }
-            continue;
-        }
-        current.append(c);
-        haveArg = true;
-    }
-    if (haveArg) {
-        args.append(current);
-    }
-
-    // Field codes. A whole argument that is one code (the common "%U")
-    // disappears; a code embedded in an argument is cut out of it.
-    QStringList out;
-    out.reserve(args.size());
-    for (const QString& arg : std::as_const(args)) {
-        QString cleaned;
-        cleaned.reserve(arg.size());
-        for (qsizetype i = 0; i < arg.size(); ++i) {
-            if (arg[i] != u'%' || i + 1 >= arg.size()) {
-                cleaned.append(arg[i]);
-                continue;
-            }
-            const QChar code = arg[++i];
-            if (code == u'%') {
-                cleaned.append(u'%');
-            }
-            // Every other code (f u F U d D n N i c k v m) is dropped.
-        }
-        // An argument that was ONLY a field code contributes nothing; an
-        // argument that was empty to begin with ("") is kept.
-        if (!cleaned.isEmpty() || arg.isEmpty()) {
-            out.append(std::move(cleaned));
-        }
-    }
-    return out;
+    const auto command =
+        PhosphorDesktopLaunch::readExec(exec, {.name = name, .icon = icon, .location = filePath, .documents = {}});
+    return command ? command->arguments : QStringList();
 }
 
 bool DesktopEntry::showsOn(const QStringList& currentDesktop) const

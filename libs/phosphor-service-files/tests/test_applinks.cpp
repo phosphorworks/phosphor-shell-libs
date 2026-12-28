@@ -710,7 +710,7 @@ private Q_SLOTS:
                               "[Desktop Action other]\nName=Other\xE2\x80\xAE"
                               "x\nName[en]=English\nIcon=plus\n"
                               "Exec=app --other\n"
-                              "[Desktop Action broken]\nName=Broken\nExec=app $HOME\n"
+                              "[Desktop Action broken]\nName=Broken\nExec=A=b app\n"
                               "[Desktop Action missing]\nName=Missing\nExec=none\n")));
         const AppLinkResult result = wait(m_links->inspect("a.desktop"));
         QVERIFY2(result.error == Error::NoError, qPrintable(result.reason));
@@ -729,9 +729,181 @@ private Q_SLOTS:
         QCOMPARE(info.actions[0].commandText, program() + QStringLiteral(" --other"));
         QCOMPARE(info.actions[0].error, Error::NoError);
         QCOMPARE(info.actions[1].error, Error::InvalidCommand);
-        QCOMPARE(info.actions[1].commandText, QStringLiteral("\"app \\$HOME\""));
+        QCOMPARE(info.actions[1].commandText, QStringLiteral("\"A=b app\""));
+        QVERIFY(!info.hasFaultyLine && !info.actions[0].hasFaultyLine && !info.actions[1].hasFaultyLine);
         QCOMPARE(info.actions[2].error, Error::ProgramMissing);
         QCOMPARE(info.actions[2].commandText, QStringLiteral("none"));
+    }
+
+    void faultyLineOfAnAction()
+    {
+        QVERIFY(put("a.desktop",
+                    app("app",
+                        "Actions=a;b;\n[Desktop Action a]\nName=A\nExec=app $HOME a\\\\ b\n"
+                        "[Desktop Action b]\nName=B\nExec=none $HOME\n")));
+        const AppLinkInfo info = wait(m_links->inspect("a.desktop")).info;
+        QVERIFY(!info.hasFaultyLine);
+        QCOMPARE(info.actions.size(), 2);
+        QVERIFY(info.actions[0].hasFaultyLine);
+        QCOMPARE(info.actions[0].commandText, program() + QStringLiteral(" \"\\$HOME\" \"a b\""));
+        QCOMPARE(info.actions[0].error, Error::NoError);
+        QVERIFY(info.actions[1].hasFaultyLine);
+        QCOMPARE(info.actions[1].commandText, QStringLiteral("none \"\\$HOME\""));
+        QCOMPARE(info.actions[1].error, Error::ProgramMissing);
+        QCOMPARE(wait(m_links->allow("a.desktop", info.token)).error, Error::NoError);
+        QCOMPARE(wait(m_links->launch("a.desktop", QStringLiteral("a"))).error, Error::NoError);
+        QCOMPARE(takeStarted().arguments, (list(program(), "$HOME", "a b")));
+    }
+
+    /// The lines as Wine writes them. In the file, it puts four backslashes for
+    /// one, and two before a space and each other special character.
+    void linksOfWine_data()
+    {
+        QTest::addColumn<QByteArray>("exec");
+        QTest::addColumn<QStringList>("arguments");
+        QTest::addColumn<bool>("isFaulty");
+        const auto row = [](const char* name, const QByteArray& exec, const QStringList& arguments, bool isFaulty) {
+            QTest::newRow(name) << exec << arguments << isFaulty;
+        };
+        row("start menu",
+            R"(env WINEPREFIX="/home/a/.wine" wine C:\\\\ProgramData\\\\Microsoft\\\\Windows\\\\Start\\ Menu\\\\Programs\\\\Notepad++.lnk)",
+            list("WINEPREFIX=/home/a/.wine", "wine",
+                 R"(C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Notepad++.lnk)"),
+            true);
+        row("prefix with a space", R"(env WINEPREFIX="/home/a/My Games/wine" wine C:\\\\a.lnk)",
+            list("WINEPREFIX=/home/a/My Games/wine", "wine", R"(C:\a.lnk)"), true);
+        row("start.exe and a path of Linux",
+            R"(env WINEPREFIX="/home/a/.wine" wine C:\\\\windows\\\\command\\\\start.exe /Unix /home/a/.wine/dosdevices/c:/users/Public/Desktop/Tool\\ \\(x86\\).lnk)",
+            list("WINEPREFIX=/home/a/.wine", "wine", R"(C:\windows\command\start.exe)", "/Unix",
+                 "/home/a/.wine/dosdevices/c:/users/Public/Desktop/Tool (x86).lnk"),
+            true);
+        row("special characters",
+            R"(env WINEPREFIX="/home/a/.wine" wine C:\\\\Tom\\'s\\ R\\&D\\ \\$1\\;\\ \\#2\\~.lnk)",
+            list("WINEPREFIX=/home/a/.wine", "wine", R"(C:\Tom's R&D $1; #2~.lnk)"), true);
+        row("quotes in a path", R"(env WINEPREFIX="/home/a/.wine" wine /home/a/\\"My\\ Game\\".lnk)",
+            list("WINEPREFIX=/home/a/.wine", "wine", R"(/home/a/"My Game".lnk)"), true);
+        row("whole arguments in quotes, as later versions write",
+            R"(env "WINEPREFIX=/home/a b/.wine" wine "C:\\\\ProgramData\\\\Start Menu\\\\a.lnk")",
+            list("WINEPREFIX=/home/a b/.wine", "wine", R"(C:\ProgramData\Start Menu\a.lnk)"), false);
+    }
+
+    void linksOfWine()
+    {
+        QFETCH(QByteArray, exec);
+        QFETCH(QStringList, arguments);
+        QFETCH(bool, isFaulty);
+        installProgram(QStringLiteral("env"));
+        QVERIFY(put("a.desktop", app(exec, "StartupNotify=true\nStartupWMClass=a.exe\n")));
+        QCOMPARE(wait(m_links->launch("a.desktop")).error, Error::NotAllowed);
+        QVERIFY(nothingStarted());
+        const AppLinkResult asked = wait(m_links->inspect("a.desktop"));
+        QVERIFY2(asked.error == Error::NoError, qPrintable(asked.reason));
+        QCOMPARE(asked.info.command, QStringList{program(QStringLiteral("env"))} + arguments);
+        QCOMPARE(asked.info.hasFaultyLine, isFaulty);
+        QCOMPARE(wait(m_links->launch("a.desktop")).error, Error::NotAllowed);
+        QVERIFY(nothingStarted());
+        QCOMPARE(wait(m_links->allow("a.desktop", asked.info.token)).error, Error::NoError);
+        QCOMPARE(wait(m_links->launch("a.desktop")).error, Error::NoError);
+        QCOMPARE(takeStarted().arguments, asked.info.command);
+    }
+
+    /// The launcher takes the first key too, and `makeAppLink()` copies its apps
+    /// with no question.
+    void firstKeyCounts()
+    {
+        const QByteArray folder = QFile::encodeName(s_guard->home());
+        QVERIFY(QDir().mkpath(s_guard->home() + QLatin1String("/work")));
+        QVERIFY(put("a.desktop",
+                    app("app a %i",
+                        "Path=" + folder
+                            + "/work\nIcon=i\nTerminal=false\nTryExec=app\nActions=x;\nType=Link\nIcon=j\nActions="
+                              "\nExec=app b\nPath="
+                            + folder
+                            + "\nTerminal=true\nTryExec=none\n[Desktop Action x]\nName=X\nExec=app c\nExec=app d\n")));
+        QCOMPARE(allow("a.desktop").error, Error::NoError);
+        QCOMPARE(wait(m_links->launch("a.desktop")).error, Error::NoError);
+        const Started started = takeStarted();
+        QCOMPARE(started.arguments, (list(program(), "a", "--icon", "i")));
+        QCOMPARE(started.folder, QString(s_guard->home() + QLatin1String("/work")));
+        QCOMPARE(wait(m_links->launch("a.desktop", QStringLiteral("x"))).error, Error::NoError);
+        QCOMPARE(takeStarted().arguments, (list(program(), "c")));
+    }
+
+    /// Lines that try to start something else than the question shows.
+    void hostileLines_data()
+    {
+        QTest::addColumn<QByteArray>("exec");
+        QTest::addColumn<QStringList>("arguments");
+        QTest::addColumn<QString>("shown");
+        const auto row = [](const char* name, const QByteArray& exec, const QStringList& arguments,
+                            const QString& shown) {
+            QTest::newRow(name) << exec << arguments << shown;
+        };
+        row("second command", "app a; evil", list("a;", "evil"), QStringLiteral("\"a;\" evil"));
+        row("command substitution", "app $(evil) `evil`", list("$(evil)", "`evil`"),
+            QStringLiteral("\"\\$(evil)\" \"\\`evil\\`\""));
+        row("line break", "app a\\nevil", list("a", "evil"), QStringLiteral("a evil"));
+        row("line break in quotes", "app $a \"b\\nevil\"", list("$a", "b\nevil"),
+            QStringLiteral("\"\\$a\" \"b\\u{A}evil\""));
+        row("quotes that hide a space", "app a\" \"b", list("a b"), QStringLiteral("\"a b\""));
+        row("escaped quotes", R"(app a\\" \\"b)", list("a\"", "\"b"), QStringLiteral("\"a\\\"\" \"\\\"b\""));
+        row("backslash before the last quote", R"(app "a\\\\" b\\ c)", list("a\\", "b c"),
+            QStringLiteral("\"a\\\\\" \"b c\""));
+        row("quote with no end", "app \"a evil", list("a evil"), QStringLiteral("\"a evil\""));
+        row("backslash at the end", R"(app a\\)", list("a\\"), QStringLiteral("\"a\\\\\""));
+        row("text from right to left", "app ;\xE2\x80\xAEx", list(";\xE2\x80\xAEx"), QStringLiteral("\";\\u{202E}x\""));
+        row("other blank",
+            "app ;a\xC2\xA0"
+            "b",
+            list(";a", "b"), QStringLiteral("\";a\" b"));
+        row("backslashes that nobody escaped", R"(app C:\\a\\ b\\(c\\))", list("C:\\a\\", "b\\(c\\)"),
+            QStringLiteral("\"C:\\\\a\\\\\" \"b\\\\(c\\\\)\""));
+        row("escaped semicolon", R"(app $a "b\; c")", list("$a", "b; c"), QStringLiteral("\"\\$a\" \"b; c\""));
+        row("empty argument", "app \"\" ;", list("", ";"), QStringLiteral("\"\" \";\""));
+        row("name in a script", "app -c \"evil '%c'\"", list("-c", "evil ''"), QStringLiteral("-c \"evil ''\""));
+        row("name in pieces", "app %\"c\" ;", list("Test app", ";"), QStringLiteral("\"Test app\" \";\""));
+        row("name before the program", "\"%c\"app ;", list(";"), QStringLiteral("\";\""));
+    }
+
+    void hostileLines()
+    {
+        QFETCH(QByteArray, exec);
+        QFETCH(QStringList, arguments);
+        QFETCH(QString, shown);
+        installProgram(QStringLiteral("evil"));
+        QVERIFY(put("a.desktop", app(exec)));
+        const AppLinkResult asked = wait(m_links->inspect("a.desktop"));
+        QVERIFY2(asked.error == Error::NoError, qPrintable(asked.reason));
+        QVERIFY(!asked.isAllowed);
+        QVERIFY(asked.info.hasFaultyLine);
+        QCOMPARE(asked.info.command, QStringList{program()} + arguments);
+        QCOMPARE(asked.info.commandText, QString(program() + u' ' + shown));
+        QCOMPARE(wait(m_links->launch("a.desktop")).error, Error::NotAllowed);
+        QVERIFY(nothingStarted());
+        QCOMPARE(wait(m_links->allow("a.desktop", asked.info.token)).error, Error::NoError);
+        QCOMPARE(wait(m_links->launch("a.desktop")).error, Error::NoError);
+        QCOMPARE(takeStarted().arguments, asked.info.command);
+        QVERIFY(put("a.desktop", app(exec + ' ')));
+        QCOMPARE(wait(m_links->launch("a.desktop")).error, Error::NotAllowed);
+    }
+
+    /// The two characters of the code do not stand together in the file, but the
+    /// path and the name are parts of the command.
+    void codeInPiecesNeedsAnApprovalForEachValue()
+    {
+        for (const QByteArray& exec : {QByteArray("app %\"k\""), QByteArray("app \"%\"k"), QByteArray("app %\"\"k")}) {
+            QVERIFY(put("a.desktop", app(exec)));
+            QCOMPARE(allow("a.desktop").error, Error::NoError);
+            QCOMPARE(wait(m_links->launch("a.desktop")).error, Error::NoError);
+            QCOMPARE(takeStarted().arguments, (list(program(), QFile::decodeName(entryPath("a.desktop")))));
+            QVERIFY(put("b.desktop", app(exec)));
+            QCOMPARE(wait(m_links->launch("b.desktop")).error, Error::NotAllowed);
+        }
+        QVERIFY(put("c.desktop", app("app %\"c\"", "Name[de]=Andere\n")));
+        QCOMPARE(allow("c.desktop").error, Error::NoError);
+        qputenv("LC_ALL", "de_DE.UTF-8");
+        QCOMPARE(wait(m_links->launch("c.desktop")).error, Error::NotAllowed);
+        QVERIFY(nothingStarted());
     }
 
     /// No action starts that the question did not show with its command. Each
@@ -747,15 +919,16 @@ private Q_SLOTS:
     void eachActionThatStartsWasShown()
     {
         QFETCH(bool, hasLocation);
-        QByteArrayList ids{"plain",   "german",   "both",      "nameless", "later", "wrong",
-                           "no-exec", "no-group", "huge-name", "too-long", "mark"};
+        QByteArrayList ids{"plain",  "german",  "both",     "nameless",  "later",    "wrong",
+                           "faulty", "no-exec", "no-group", "huge-name", "too-long", "mark"};
         QByteArray groups =
             "[Desktop Action plain]\nName=Plain\nExec=app --plain\n"
             "[Desktop Action german]\nName[de]=Deutsch\nExec=app --german\n"
             "[Desktop Action both]\nName=Both\nName[de]=Beide\nExec=app --both\n"
             "[Desktop Action nameless]\nExec=app --nameless\n"
             "[Desktop Action later]\nName=Later\nExec=later --later\n"
-            "[Desktop Action wrong]\nName=Wrong\nExec=app $HOME\n"
+            "[Desktop Action wrong]\nName=Wrong\nExec=A=b app\n"
+            "[Desktop Action faulty]\nName=Faulty\nExec=app --fau\"lty\"\n"
             "[Desktop Action no-exec]\nName=No\n"
             "[Desktop Action not-listed]\nName=Not\nExec=app --not-listed\n"
             "[Desktop Action mark]\nName[fr]=\nExec=app --mark\n"
@@ -800,6 +973,7 @@ private Q_SLOTS:
         };
         QStringList started = startEach(longName);
         QVERIFY2(fault(started).isEmpty(), qPrintable(fault(started)));
+        QVERIFY(started.contains(QLatin1String("faulty")) && !started.contains(QLatin1String("wrong")));
         QVERIFY(started.contains(QLatin1String("german")) && !started.contains(QLatin1String("later")));
 
         installProgram(QStringLiteral("later"));
@@ -980,7 +1154,13 @@ private Q_SLOTS:
         row("no Exec", "[Desktop Entry]\nType=Application\nName=a\n", Error::InvalidCommand);
         row("only D-Bus", "[Desktop Entry]\nType=Application\nName=a\nDBusActivatable=true\n", Error::InvalidCommand);
         row("empty Exec", app(""), Error::InvalidCommand);
-        row("shell signs", app("app; app"), Error::InvalidCommand);
+        row("no program", app("\"\" a"), Error::InvalidCommand);
+        row("variable for the program", app("A=b app"), Error::InvalidCommand);
+        row("relative program", app("./app"), Error::InvalidCommand);
+        row("relative program in a faulty line", app("bin/app $a"), Error::InvalidCommand);
+        row("NUL", app(QByteArray("app $a\0b", 8)), Error::InvalidCommand);
+        row("long line", app("app " + QByteArray(5000, 'x')), Error::InvalidCommand);
+        row("shell signs", app("app; app"), Error::ProgramMissing);
         row("bytes that are not UTF-8", app("app \xE9"), Error::InvalidCommand);
         row("missing program", app("none"), Error::ProgramMissing);
         row("missing path", app("/none/app"), Error::ProgramMissing);
@@ -991,6 +1171,7 @@ private Q_SLOTS:
         row("terminal", app("app", "Terminal=true\n"), Error::NoTerminal);
         row("missing folder", app("app", "Path=/none\n"), Error::WorkingFolderMissing);
         row("relative folder", app("app", "Path=.\n"), Error::WorkingFolderMissing);
+        row("folder that is no text", app("app", "Path=/a\xff\n"), Error::WorkingFolderMissing);
         row("folder that is a file", app("app", "Path=/etc/passwd\n"), Error::WorkingFolderMissing);
         row("no program format", app("text"), Error::StartFailed);
     }
@@ -1065,6 +1246,10 @@ private Q_SLOTS:
         QCOMPARE(allow("a.desktop").error, Error::NoError);
         QCOMPARE(wait(m_links->launch("a.desktop")).error, Error::NoError);
         QCOMPARE(takeStarted().arguments, command);
+
+        // The terminal could find another program under the name.
+        QVERIFY(put("missing.desktop", app("missing-app a", "Terminal=true\n")));
+        QCOMPARE(wait(m_links->inspect("missing.desktop")).error, Error::ProgramMissing);
 
         installProgram(QStringLiteral("xdg-terminal-exec"));
         command = list(program(QStringLiteral("xdg-terminal-exec")), program(), "a b");

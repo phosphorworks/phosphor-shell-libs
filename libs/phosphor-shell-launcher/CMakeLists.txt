@@ -40,11 +40,12 @@ include(GenerateExportHeader)
 # ═══════════════════════════════════════════════════════════════════════════════
 
 # Gui is needed for QGuiApplication::clipboard() in the calculator and
-# emoji providers and QIcon::hasThemeIcon() in AppStripModel. Everything
+# emoji providers and QIcon::hasThemeIcon() in AppStripModel. DBus is for the
+# apps that start over D-Bus. Everything
 # else (matcher, parser, model, the other providers) is Core, and all Gui
 # call sites degrade cleanly under a plain QCoreApplication so tests run
 # headless. No Quick / Qml: the surface is a separate module.
-find_package(Qt6 ${PHOSPHORSHELLLAUNCHER_QT_MIN} REQUIRED COMPONENTS Core Gui)
+find_package(Qt6 ${PHOSPHORSHELLLAUNCHER_QT_MIN} REQUIRED COMPONENTS Core DBus Gui)
 
 # The provider contract (ILauncherProvider / ILauncherProviderFactory) lives
 # in phosphor-registry.
@@ -90,12 +91,18 @@ set(phosphorshelllauncher_SRCS
     src/emojidata_p.cpp
     src/emojiprovider.cpp
     src/windowsprovider.cpp
+    src/launchhelpers.cpp
     src/launchhelpers_p.h
 )
 
 if(NOT COMMAND phosphor_install_targets)
     # Configured on its own: the install functions come with phosphor-libs.
     find_package(PhosphorPaths REQUIRED)
+endif()
+# The reader of the Exec line and the start of an app. The parent adds it, or
+# this library does when it is configured on its own.
+if(NOT TARGET PhosphorDesktopLaunch)
+    add_subdirectory(../phosphor-desktop-launch phosphor-desktop-launch)
 endif()
 add_library(PhosphorShellLauncher SHARED
     ${phosphorshelllauncher_public_HDRS}
@@ -142,6 +149,9 @@ target_link_libraries(PhosphorShellLauncher
         # header names a QtGui type, so keeping it PRIVATE avoids leaking the
         # dependency to every consumer of this library.
         Qt6::Gui
+        # DBus: an app with no Exec starts over D-Bus.
+        Qt6::DBus
+        PhosphorDesktopLaunch
 )
 
 set_target_properties(PhosphorShellLauncher PROPERTIES

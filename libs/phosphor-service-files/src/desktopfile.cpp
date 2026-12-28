@@ -72,6 +72,22 @@ private:
     QByteArrayView m_value;
 };
 
+/// The value of a key. When a file has the key twice, the first one counts, as
+/// in the launcher.
+struct FirstValue
+{
+    std::optional<QByteArrayView> value;
+
+    void take(QByteArrayView next)
+    {
+        value = value.value_or(next);
+    }
+    [[nodiscard]] QByteArrayView view() const
+    {
+        return value.value_or(QByteArrayView());
+    }
+};
+
 struct Line
 {
     /// The header of a group with its brackets. Then there is no key.
@@ -119,8 +135,8 @@ bool isActionId(QByteArrayView id)
 struct ActionGroup
 {
     LocalizedValue name;
-    QByteArrayView icon;
-    QByteArrayView exec;
+    FirstValue icon;
+    FirstValue exec;
 };
 
 /// Reads the groups `[Desktop Action x]` behind the first group. `content`
@@ -148,9 +164,9 @@ QHash<QByteArray, ActionGroup> takeActionGroups(QByteArrayView group, QByteArray
                 continue;
             }
             if (line->key == "Icon") {
-                action->icon = line->value;
+                action->icon.take(line->value);
             } else if (line->key == "Exec") {
-                action->exec = line->value;
+                action->exec.take(line->value);
             }
         }
     }
@@ -193,48 +209,15 @@ void addLocale(QByteArray locale, QList<QByteArray>& languages)
 
 } // namespace
 
-QByteArray unescapedValue(QByteArrayView value)
-{
-    QByteArray text;
-    text.reserve(value.size());
-    for (qsizetype i = 0; i < value.size(); ++i) {
-        if (value[i] != '\\' || i + 1 == value.size()) {
-            text.append(value[i]);
-            continue;
-        }
-        const char escape = value[++i];
-        switch (escape) {
-        case 's':
-            text.append(' ');
-            break;
-        case 'n':
-            text.append('\n');
-            break;
-        case 't':
-            text.append('\t');
-            break;
-        case 'r':
-            text.append('\r');
-            break;
-        case '\\':
-            text.append('\\');
-            break;
-        default:
-            text.append('\\').append(escape);
-        }
-    }
-    return text;
-}
-
 std::expected<DesktopFile, DesktopFileError> parseDesktopFile(QByteArrayView content,
                                                               const QList<QByteArray>& languages)
 {
     if (!takeEntryGroup(content)) {
         return std::unexpected(DesktopFileError::NoEntryGroup);
     }
-    QByteArrayView type;
-    QByteArrayView icon;
-    QByteArrayView url;
+    FirstValue type;
+    FirstValue icon;
+    FirstValue url;
     LocalizedValue name(languages);
     while (const auto line = takeLine(content)) {
         if (!line->group.isEmpty()) {
@@ -244,26 +227,26 @@ std::expected<DesktopFile, DesktopFileError> parseDesktopFile(QByteArrayView con
             continue;
         }
         if (line->key == "Type") {
-            type = line->value;
+            type.take(line->value);
         } else if (line->key == "Icon") {
-            icon = line->value;
+            icon.take(line->value);
         } else if (line->key == "URL") {
-            url = line->value;
+            url.take(line->value);
         }
     }
 
     DesktopFile file;
-    if (type == "Link") {
+    if (type.view() == "Link") {
         file.type = DesktopFile::Type::Link;
-        file.url = textOf(url);
+        file.url = textOf(url.view());
         if (file.url.isEmpty()) {
             return std::unexpected(DesktopFileError::NoUrl);
         }
-    } else if (type != "Application") {
+    } else if (type.view() != "Application") {
         return std::unexpected(DesktopFileError::OtherType);
     }
     file.name = name.text();
-    file.icon = textOf(icon);
+    file.icon = textOf(icon.view());
     return file;
 }
 
@@ -273,10 +256,15 @@ std::expected<AppFile, DesktopFileError> parseAppFile(QByteArrayView content, co
         return std::unexpected(DesktopFileError::NoEntryGroup);
     }
     AppFile file;
-    QByteArrayView type;
-    QByteArrayView icon;
-    QByteArrayView actions;
+    FirstValue type;
+    FirstValue icon;
+    FirstValue actionList;
     QByteArrayView nextGroup;
+    FirstValue exec;
+    FirstValue tryExec;
+    FirstValue path;
+    FirstValue terminal;
+    FirstValue dBusActivatable;
     LocalizedValue name(languages);
     while (const auto line = takeLine(content)) {
         if (!line->group.isEmpty()) {
@@ -287,29 +275,35 @@ std::expected<AppFile, DesktopFileError> parseAppFile(QByteArrayView content, co
             continue;
         }
         if (line->key == "Type") {
-            type = line->value;
+            type.take(line->value);
         } else if (line->key == "Icon") {
-            icon = line->value;
+            icon.take(line->value);
         } else if (line->key == "Exec") {
-            file.exec = line->value.toByteArray();
+            exec.take(line->value);
         } else if (line->key == "TryExec") {
-            file.tryExec = line->value.toByteArray();
+            tryExec.take(line->value);
         } else if (line->key == "Path") {
-            file.path = line->value.toByteArray();
+            path.take(line->value);
         } else if (line->key == "Terminal") {
-            file.isInTerminal = line->value == "true";
+            terminal.take(line->value);
         } else if (line->key == "DBusActivatable") {
-            file.isDBusActivatable = line->value == "true";
+            dBusActivatable.take(line->value);
         } else if (line->key == "Actions") {
-            actions = line->value;
+            actionList.take(line->value);
         }
     }
-    if (type != "Application") {
+    if (type.view() != "Application") {
         return std::unexpected(DesktopFileError::OtherType);
     }
     file.name = name.text();
-    file.icon = textOf(icon);
+    file.icon = textOf(icon.view());
+    file.exec = exec.view().toByteArray();
+    file.tryExec = tryExec.view().toByteArray();
+    file.path = path.view().toByteArray();
+    file.isInTerminal = terminal.view() == "true";
+    file.isDBusActivatable = dBusActivatable.view() == "true";
 
+    QByteArrayView actions = actionList.view();
     QByteArrayList ids;
     while (!actions.isEmpty() && ids.size() < kMaxAppActions) {
         const qsizetype end = actions.indexOf(';');
@@ -330,8 +324,8 @@ std::expected<AppFile, DesktopFileError> parseAppFile(QByteArrayView content, co
         const QString text = group->name.text();
         file.actions.append({.id = QString::fromLatin1(id),
                              .name = text.isEmpty() ? QString::fromLatin1(id) : text,
-                             .icon = textOf(group->icon),
-                             .exec = group->exec.toByteArray()});
+                             .icon = textOf(group->icon.view()),
+                             .exec = group->exec.view().toByteArray()});
     }
     return file;
 }

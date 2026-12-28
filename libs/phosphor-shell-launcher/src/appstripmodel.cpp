@@ -730,10 +730,11 @@ bool AppStripModel::launchApp(const QString& appId)
     if (!entry) {
         return false;
     }
-    if (m_launchCallback) {
-        return m_launchCallback(*entry);
-    }
-    return AppsProvider::launch(*entry);
+    // Copies, because the host can set other entries or another callback in the
+    // call.
+    const DesktopEntry started = *entry;
+    const LaunchCallback callback = m_launchCallback;
+    return callback ? callback(started) : AppsProvider::launch(started);
 }
 
 QObject* AppStripModel::liveToplevelFor(const QString& windowId) const

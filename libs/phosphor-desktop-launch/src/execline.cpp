@@ -1,17 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-#include "execline.h"
+#include <PhosphorDesktopLaunch/ExecLine.h>
 
-#include "desktopfile.h"
-#include "nametext.h"
+#include <PhosphorDesktopLaunch/ValueText.h>
 
 #include <algorithm>
 #include <array>
 #include <optional>
 #include <utility>
 
-namespace PhosphorServiceFiles {
+namespace PhosphorDesktopLaunch {
 
 namespace {
 
@@ -64,6 +63,9 @@ std::expected<Word, QString> takePlainWord(QStringView& line)
 {
     qsizetype end = 0;
     for (; end < line.size() && line[end] != u' '; ++end) {
+        if (end > 0 && line[end] == u'"') {
+            return problem(QStringLiteral("a quote starts inside an argument, as in the links of Wine"));
+        }
         if (kReserved.contains(line[end])) {
             return problem(QStringLiteral("the character U+%1 is not in quotes")
                                .arg(uint(line[end].unicode()), 4, 16, QLatin1Char('0')));
@@ -91,14 +93,81 @@ std::expected<QList<Word>, QString> wordsOf(QStringView line)
     return words;
 }
 
+enum class Backslashes : quint8 {
+    /// Each one outside quotes escapes the character behind it.
+    Escape,
+    /// Each one outside quotes stands for itself.
+    Plain,
+};
+
+/// Divides a line that breaks the rules. With `Backslashes::Escape`, there is no
+/// result when a backslash outside quotes has nothing to escape.
+std::optional<QList<Word>> divide(QStringView line, Backslashes backslashes)
+{
+    QList<Word> words;
+    std::optional<Word> word;
+    bool isInQuotes = false;
+    for (qsizetype i = 0; i < line.size(); ++i) {
+        const QChar c = line[i];
+        if (!isInQuotes && c.isSpace()) {
+            if (word) {
+                words.append(*std::exchange(word, std::nullopt));
+            }
+            continue;
+        }
+        if (!word) {
+            word.emplace();
+        }
+        if (c == u'"') {
+            isInQuotes = !isInQuotes;
+            continue;
+        }
+        if (c == u'\\' && (isInQuotes || backslashes == Backslashes::Escape)) {
+            const QChar next = i + 1 < line.size() ? line[i + 1] : QChar();
+            if (isInQuotes ? kEscaped.contains(next) : next == u' ' || kReserved.contains(next)) {
+                word->text.append(next);
+                ++i;
+                continue;
+            }
+            if (!isInQuotes) {
+                return std::nullopt;
+            }
+        }
+        word->text.append(c);
+    }
+    if (word) {
+        words.append(*word);
+    }
+    return words;
+}
+
+/// Refuses nothing. Wine escapes each backslash and each special character. So a
+/// backslash with nothing to escape tells that the line has plain ones, such as
+/// `C:\Games\(new)\a.exe`.
+QList<Word> wordsOfFaultyLine(QStringView line)
+{
+    if (auto words = divide(line, Backslashes::Escape)) {
+        return *std::move(words);
+    }
+    return divide(line, Backslashes::Plain).value_or(QList<Word>());
+}
+
+enum class Rules : quint8 {
+    /// Each fault is an error.
+    Strict,
+    /// A field code with no meaning is left out.
+    Lenient,
+};
+
 /// Puts the values of the field codes into the words, for one start.
 class Expansion
 {
 public:
     /// `document` is the one of this start for `%f` and `%u`, or null.
-    Expansion(const ExecFields& fields, const QString* document)
+    Expansion(const ExecFields& fields, const QString* document, Rules rules)
         : m_fields(fields)
         , m_document(document)
+        , m_isStrict(rules == Rules::Strict)
     {
     }
 
@@ -123,9 +192,18 @@ private:
                 text.append(word.text[i]);
                 continue;
             }
+            if (!m_isStrict && i + 1 == word.text.size()) {
+                text.append(u'%');
+                continue;
+            }
             const QChar code = ++i < word.text.size() ? word.text[i] : QChar();
             if (code == u'%') {
                 text.append(code);
+                continue;
+            }
+            const bool isAlone = word.text.size() == 2;
+            if (!m_isStrict && !hasMeaning(code, isAlone)) {
+                isGone = true;
                 continue;
             }
             if (word.isQuoted) {
@@ -136,14 +214,13 @@ private:
             if (m_isFirst) {
                 return problem(QStringLiteral("the name of the program has a field code"));
             }
-            const bool isAlone = word.text.size() == 2;
             if (code == u'F' || code == u'U' || code == u'i') {
                 if (!isAlone) {
                     return problem(QStringLiteral("%%1 is not an argument of its own").arg(code));
                 }
                 if (code != u'i') {
                     m_arguments += m_fields.documents;
-                } else if (!m_fields.icon.isEmpty()) {
+                } else if (!m_fields.icon.isEmpty() && !isLeftOut(m_fields.icon)) {
                     if (!fits(m_fields.icon)) {
                         return tooLong();
                     }
@@ -153,6 +230,10 @@ private:
             }
             if (code == u'c' || code == u'k') {
                 const QString& value = code == u'c' ? m_fields.name : m_fields.location;
+                if (isLeftOut(value)) {
+                    isGone = true;
+                    continue;
+                }
                 if (!fits(value)) {
                     return tooLong();
                 }
@@ -166,11 +247,35 @@ private:
                 return problem(QStringLiteral("it has an unknown field code"));
             }
         }
-        m_isFirst = false;
         if (!text.isEmpty() || !isGone) {
             m_arguments.append(text);
         }
+        m_isFirst = m_arguments.isEmpty();
         return {};
+    }
+
+    /// True when a faulty line gets the value of the code. A longer word can be
+    /// a script for a shell, and a name with a quote would break it.
+    [[nodiscard]] bool hasMeaning(QChar code, bool isAlone) const
+    {
+        if (m_isFirst) {
+            return false;
+        }
+        switch (code.unicode()) {
+        case u'c':
+            return isAlone && m_fieldCharacters + m_fields.name.size() <= kMaxFieldCharacters;
+        case u'k':
+            return isAlone && m_fieldCharacters + m_fields.location.size() <= kMaxFieldCharacters;
+        case u'i':
+            return isAlone && m_fieldCharacters + m_fields.icon.size() <= kMaxFieldCharacters;
+        default:
+            return false;
+        }
+    }
+
+    [[nodiscard]] bool isLeftOut(const QString& value) const
+    {
+        return m_fields.hasOnlyPlainValues && !isPlainWord(value);
     }
 
     /// Counts one more value of the file.
@@ -187,6 +292,7 @@ private:
 
     const ExecFields& m_fields;
     const QString* m_document;
+    bool m_isStrict;
     qsizetype m_fieldCharacters = 0;
     QStringList m_arguments;
     bool m_isFirst = true;
@@ -209,9 +315,29 @@ QString documentCodes(const QList<Word>& words)
     return codes;
 }
 
-} // namespace
+/// The system would cut the argument there, and start another command than the
+/// line says.
+bool hasNul(const QStringList& command)
+{
+    return std::ranges::any_of(command, [](const QString& argument) {
+        return argument.contains(QChar(u'\0'));
+    });
+}
 
-std::expected<QList<QStringList>, QString> parseExec(QByteArrayView value, const ExecFields& fields)
+/// A relative path would depend on the working folder. The specification
+/// forbids "=", which env(1) reads as a variable.
+bool isProgram(const QString& program)
+{
+    return !program.isEmpty() && !program.contains(u'=') && (!program.contains(u'/') || program.startsWith(u'/'));
+}
+
+std::unexpected<QString> wrongProgram()
+{
+    return problem(QStringLiteral("its program is no name and no absolute path"));
+}
+
+/// The line of a file that can come from anywhere.
+std::expected<QString, QString> lineOf(QByteArrayView value)
 {
     if (value.size() > kMaxValueBytes) {
         return problem(QStringLiteral("it is longer than %1 bytes").arg(kMaxValueBytes));
@@ -221,9 +347,11 @@ std::expected<QList<QStringList>, QString> parseExec(QByteArrayView value, const
     if (!value.isValidUtf8()) {
         return problem(QStringLiteral("it is not UTF-8"));
     }
-    // QString::fromUtf8() drops a byte order mark, and the program without it is
-    // another one.
-    const QString line = decodeUtf8(unescapedValue(value));
+    return execLine(value);
+}
+
+std::expected<QList<QStringList>, QString> parseLine(QStringView line, const ExecFields& fields)
+{
     const auto words = wordsOf(line);
     if (!words) {
         return std::unexpected(words.error());
@@ -246,26 +374,83 @@ std::expected<QList<QStringList>, QString> parseExec(QByteArrayView value, const
         (codes == QLatin1String("f") || codes == QLatin1String("u")) && !fields.documents.isEmpty();
     QList<QStringList> commands;
     for (qsizetype i = 0; i < (startsOneForEach ? fields.documents.size() : 1); ++i) {
-        auto command = Expansion(fields, startsOneForEach ? &fields.documents[i] : nullptr).run(*words);
+        auto command = Expansion(fields, startsOneForEach ? &fields.documents[i] : nullptr, Rules::Strict).run(*words);
         if (!command) {
             return std::unexpected(command.error());
         }
-        const QString& program = command->constFirst();
-        // A relative path would depend on the working folder. The
-        // specification forbids "=", which env(1) reads as a variable.
-        if (program.isEmpty() || program.contains(u'=') || (program.contains(u'/') && !program.startsWith(u'/'))) {
-            return problem(QStringLiteral("its program is no name and no absolute path"));
+        if (!isProgram(command->constFirst())) {
+            return wrongProgram();
         }
-        // The system would cut the argument there, and start another command
-        // than the user saw.
-        if (std::ranges::any_of(*command, [](const QString& argument) {
-                return argument.contains(QChar(u'\0'));
-            })) {
+        if (hasNul(*command)) {
             return problem(QStringLiteral("it has a NUL character"));
         }
         commands.append(std::move(*command));
     }
     return commands;
+}
+
+} // namespace
+
+std::expected<QList<QStringList>, QString> parseExec(QByteArrayView value, const ExecFields& fields)
+{
+    const auto line = lineOf(value);
+    return line ? parseLine(*line, fields) : std::unexpected(line.error());
+}
+
+QString execLine(QByteArrayView value)
+{
+    // It drops a byte order mark at the start, which is no part of the name of a
+    // program.
+    return QString::fromUtf8(unescapedValue(value, ";"));
+}
+
+std::expected<ExecCommand, QString> readExec(QStringView line, const ExecFields& fields)
+{
+    ExecFields noDocuments = fields;
+    noDocuments.documents.clear();
+    auto valid = parseLine(line, noDocuments);
+    // Such a blank needs no quotes, but no program has it in its name.
+    const auto isOddBlank = [](QChar c) {
+        return c.isSpace() && c != u' ';
+    };
+    if (valid && std::ranges::any_of(valid->constFirst().constFirst(), isOddBlank)) {
+        valid = problem(QStringLiteral("the name of the program has a blank that is no space"));
+    }
+    if (valid) {
+        return ExecCommand{.arguments = std::move(valid->first()), .fault = {}};
+    }
+    auto command = Expansion(noDocuments, nullptr, Rules::Lenient).run(wordsOfFaultyLine(line));
+    if (!command) {
+        return std::unexpected(command.error());
+    }
+    if (command->isEmpty() || command->constFirst().isEmpty()) {
+        return problem(QStringLiteral("it names no program"));
+    }
+    if (hasNul(*command)) {
+        return problem(QStringLiteral("it has a NUL character"));
+    }
+    return ExecCommand{.arguments = std::move(*command), .fault = std::move(valid.error())};
+}
+
+std::expected<ExecCommand, QString> readExecValue(QByteArrayView value, const ExecFields& fields)
+{
+    const auto line = lineOf(value);
+    if (!line) {
+        return std::unexpected(line.error());
+    }
+    auto command = readExec(*line, fields);
+    if (command && !isProgram(command->arguments.constFirst())) {
+        return wrongProgram();
+    }
+    return command;
+}
+
+bool isPlainWord(QStringView word)
+{
+    return std::ranges::all_of(word, [](QChar c) {
+        return (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z') || (c >= u'0' && c <= u'9')
+            || QStringView(u"_+:,./-").contains(c);
+    });
 }
 
 namespace {
@@ -356,4 +541,4 @@ QString commandText(const QStringList& arguments)
     return shown.join(u' ');
 }
 
-} // namespace PhosphorServiceFiles
+} // namespace PhosphorDesktopLaunch
