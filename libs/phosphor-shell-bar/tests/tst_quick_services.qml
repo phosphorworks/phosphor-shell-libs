@@ -745,6 +745,9 @@ TestCase {
             function connectToAccessPoint(device, point, password, automatic, existing) {
                 calls = calls.concat([point.ssid + ":" + password]);
             }
+            function connectToHiddenNetwork(device, ssid, password, automatic, existing) {
+                calls = calls.concat([ssid]);
+            }
         }
     }
     Component {
@@ -923,6 +926,77 @@ TestCase {
         verify(item.connected);
         verify(!item.connecting, "the join is done");
         verify(!host.calls.includes("disconnect"));
+    }
+
+    // Undo does not bring a password back that the page cleared, also when the user deleted it before. The checks do not
+    // compare the text, because a failure would write it to the log.
+    function test_no_undo_after_a_password_is_cleared_data() {
+        const rows = [];
+        for (const hidden of [false, true]) {
+            for (const way of ["a cancel", "a join", "an other network"]) {
+                for (const deleted of [false, true]) {
+                    rows.push({
+                        tag: (hidden ? "hidden, " : "listed, ") + way + (deleted ? ", deleted before" : ""),
+                        hidden: hidden,
+                        way: way,
+                        deleted: deleted
+                    });
+                }
+            }
+        }
+        return rows;
+    }
+    function test_no_undo_after_a_password_is_cleared(data) {
+        const item = createTemporaryObject(networkPanelComponent, testCase.parent, {
+            width: 410,
+            height: 760
+        });
+        const device = createTemporaryObject(wifiDeviceComponent, testCase);
+        const home = createTemporaryObject(pointComponent, testCase, {
+            dbusPath: "/ap/1",
+            ssid: "Home"
+        });
+        const work = createTemporaryObject(pointComponent, testCase, {
+            dbusPath: "/ap/2",
+            ssid: "Work"
+        });
+        item.pointModel = createTemporaryObject(listComponent, testCase, {
+            list: [home, work]
+        });
+        item.profileModel = createTemporaryObject(listComponent, testCase);
+        item.serviceHost = createTemporaryObject(networkHostComponent, testCase, {
+            devices: [device]
+        });
+        const field = findChild(item, data.hidden ? "wifiHiddenPassword" : "wifiPassword");
+        if (data.hidden) {
+            item.openHidden();
+            findChild(item, "wifiHiddenSsid").text = "Lab";
+        } else {
+            item.choose(home);
+        }
+        field.forceActiveFocus();
+        tryCompare(field, "activeFocus", true);
+        keyClick(Qt.Key_A);
+        keyClick(Qt.Key_B);
+        verify(field.length > 0 && field.canUndo);
+        if (data.deleted) {
+            field.selectAll();
+            keyClick(Qt.Key_Delete);
+            verify(field.length === 0 && field.canUndo);
+        }
+        verify(heardText.start(), "accessibility is on");
+        if (data.way === "a cancel")
+            item.cancel();
+        else if (data.way === "an other network")
+            item.choose(work);
+        else if (data.hidden)
+            item.connectHidden();
+        else
+            item.connectNetwork(null);
+        verify(!heardText.stop(), "the password stays off the accessibility bus");
+        compare(item.connecting, data.way === "a join");
+        verify(field.length === 0);
+        verify(!field.canUndo);
     }
 
     // An other program joins the network while its form is open.
@@ -1313,6 +1387,61 @@ TestCase {
         verify(problem.visible);
         verify(isIn(problem, row));
         compare(problem.text, "The code is not correct.");
+    }
+
+    // The code of a passkey is shorter, and the change of the limit must not send the code to the accessibility bus.
+    function test_no_undo_after_a_code_is_cleared_data() {
+        return [
+            {
+                tag: "a second PIN",
+                passkey: false,
+                next: t => t.agent.pinCodeRequested("/bt/2", 10)
+            },
+            {
+                tag: "a passkey after a PIN",
+                passkey: false,
+                next: t => t.agent.passkeyRequested("/bt/2", 10)
+            },
+            {
+                tag: "a PIN after a passkey",
+                passkey: true,
+                next: t => t.agent.pinCodeRequested("/bt/2", 10)
+            },
+            {
+                tag: "the answer",
+                passkey: true,
+                next: t => t.item.respond(true)
+            },
+            {
+                tag: "a cancel",
+                passkey: true,
+                next: t => t.item.cancel()
+            },
+            {
+                tag: "an error",
+                passkey: true,
+                next: t => t.keys.operationFinished("Pair", "org.bluez.Error.AuthenticationFailed")
+            }
+        ];
+    }
+    function test_no_undo_after_a_code_is_cleared(data) {
+        const t = bluetoothPage();
+        mouseClick(findChild(t.item, "bluetoothDevice-/bt/2").control);
+        if (data.passkey)
+            t.agent.passkeyRequested("/bt/2", 9);
+        else
+            t.agent.pinCodeRequested("/bt/2", 9);
+        const pin = findChild(t.item, "bluetoothPin");
+        tryCompare(pin, "activeFocus", true);
+        compare(pin.maximumLength, data.passkey ? 6 : 16);
+        keyClick(Qt.Key_1);
+        keyClick(Qt.Key_2);
+        verify(pin.length > 0 && pin.canUndo);
+        verify(heardText.start(), "accessibility is on");
+        data.next(t);
+        verify(!heardText.stop(), "the code stays off the accessibility bus");
+        verify(pin.length === 0);
+        verify(!pin.canUndo);
     }
 
     // A paired device opens its actions in its row.
