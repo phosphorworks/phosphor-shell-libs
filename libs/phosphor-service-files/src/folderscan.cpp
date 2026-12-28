@@ -3,7 +3,9 @@
 
 #include "folderscan.h"
 
+#include "approvalkey.h"
 #include "desktopfile.h"
+#include "filecontent.h"
 #include "nametext.h"
 
 #include <PhosphorServiceFiles/FileName.h>
@@ -15,7 +17,6 @@
 
 #include <cerrno>
 #include <limits>
-#include <optional>
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -53,53 +54,6 @@ bool isSameNode(const struct stat& a, const struct stat& b)
     return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
 }
 
-enum class Limit : quint8 {
-    /// A larger file gives nothing.
-    Refuse,
-    /// A larger file gives its first bytes.
-    Truncate,
-};
-
-/// Reads a regular file of the open folder. It works with the exact bytes of
-/// the name, which a path in a QString can lose. O_NONBLOCK keeps a FIFO that
-/// took the place of the file from stopping the thread.
-std::optional<QByteArray> readFile(int folder, const QByteArray& name, qint64 maxBytes, Limit limit)
-{
-    const Descriptor file(::openat(folder, name.constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY));
-    struct stat info{};
-    if (!file.isValid() || ::fstat(file.get(), &info) != 0 || !S_ISREG(info.st_mode)) {
-        return std::nullopt;
-    }
-    if (limit == Limit::Refuse && info.st_size > maxBytes) {
-        return std::nullopt;
-    }
-    // One byte more shows that the file grew after fstat().
-    const qint64 wanted = limit == Limit::Refuse ? maxBytes + 1 : maxBytes;
-    QByteArray content(qMin(wanted, qint64(info.st_size) + 1), Qt::Uninitialized);
-    qsizetype used = 0;
-    while (used < wanted) {
-        if (used == content.size()) {
-            content.resize(qMin(wanted, qint64(used) * 2));
-        }
-        const ssize_t count = ::read(file.get(), content.data() + used, size_t(content.size() - used));
-        if (count < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            return std::nullopt;
-        }
-        if (count == 0) {
-            break;
-        }
-        used += count;
-    }
-    if (limit == Limit::Refuse && used > maxBytes) {
-        return std::nullopt;
-    }
-    content.truncate(used);
-    return content;
-}
-
 QString typeOfSpecialFile(mode_t mode)
 {
     if (S_ISDIR(mode)) {
@@ -124,15 +78,19 @@ QString typeOfRegularFile(const QMimeDatabase& types, int folder, const FileEntr
     if (byName.size() == 1) {
         return byName.constFirst().name();
     }
-    if (const auto head = readFile(folder, entry.fileName, kMimeBytes, Limit::Truncate)) {
+    const auto file = openToRead(folder, entry.fileName);
+    if (const auto head = file ? readContent(*file, kMimeBytes, Limit::Truncate) : std::unexpected(file.error())) {
         return types.mimeTypeForFileNameAndData(entry.name, *head).name();
     }
     return byName.isEmpty() ? QStringLiteral("application/octet-stream") : byName.constFirst().name();
 }
 
-void readDesktopFile(int folder, FileEntry& entry, const QList<QByteArray>& languages)
+void readDesktopFile(int folder, const QString& path, ScanRecord& record, const QList<QByteArray>& languages)
 {
-    const auto content = readFile(folder, entry.fileName, kMaxDesktopFileBytes, Limit::Refuse);
+    FileEntry& entry = record.entry;
+    const auto opened = openToRead(folder, entry.fileName);
+    const auto content =
+        opened ? readContent(*opened, kMaxDesktopFileBytes, Limit::Refuse) : std::unexpected(opened.error());
     if (!content) {
         return; // it stays a plain file
     }
@@ -144,26 +102,51 @@ void readDesktopFile(int folder, FileEntry& entry, const QList<QByteArray>& lang
     entry.appName = std::move(file->name);
     entry.icon = std::move(file->icon);
     entry.url = std::move(file->url);
+    if (const auto app = parseAppFile(*content, languages)) {
+        record.approvalKey = approvalKey(*content, *app, locationOf(pathOfEntry(path, entry.fileName)));
+    }
 }
 
 /// Sets each field that comes from the content of a regular file.
-void readContent(const QMimeDatabase& types, int folder, FileEntry& entry, const QList<QByteArray>& languages)
+void readEntry(const QMimeDatabase& types, int folder, const QString& path, ScanRecord& record,
+               const QList<QByteArray>& languages)
 {
+    FileEntry& entry = record.entry;
     entry.mimeType = typeOfRegularFile(types, folder, entry);
     if (entry.fileName.endsWith(".desktop")) {
-        readDesktopFile(folder, entry, languages);
+        readDesktopFile(folder, path, record, languages);
     } else if (entry.mimeType.startsWith(QLatin1String("image/"))) {
         entry.kind = EntryKind::Picture;
     }
 }
 
-void takeContent(FileEntry& entry, const FileEntry& previous)
+void takeEntry(ScanRecord& record, const ScanRecord& last)
 {
+    record.approvalKey = last.approvalKey;
+    FileEntry& entry = record.entry;
+    const FileEntry& previous = last.entry;
     entry.kind = previous.kind;
     entry.mimeType = previous.mimeType;
     entry.appName = previous.appName;
     entry.icon = previous.icon;
     entry.url = previous.url;
+}
+
+/// True when the user allowed this app link, or when the entry is a link to an
+/// app of the system.
+bool mayLaunch(int folder, const ScanRecord& record, const QByteArrayList& approvals, SystemApps& systemApps)
+{
+    if (record.entry.kind != EntryKind::AppLink) {
+        return false;
+    }
+    if (approvals.contains(record.approvalKey)) {
+        return true;
+    }
+    if (!record.entry.isSymlink) {
+        return false;
+    }
+    const auto file = openToRead(folder, record.entry.fileName);
+    return file && systemApps.has(*file);
 }
 
 QString readLink(int folder, const QByteArray& name)
@@ -242,10 +225,10 @@ std::expected<Descriptor, FolderProblem> openFolder(const QString& folder, const
     return descriptor;
 }
 
-std::expected<std::vector<ScanRecord>, FolderProblem> scanFolder(const Descriptor& descriptor, const QString& folder,
-                                                                 const std::vector<ScanRecord>& previous,
-                                                                 const QList<QByteArray>& languages,
-                                                                 const std::atomic<bool>& cancel)
+std::expected<std::vector<ScanRecord>, FolderProblem>
+scanFolder(const Descriptor& descriptor, const QString& folder, const std::vector<ScanRecord>& previous,
+           const QList<QByteArray>& languages, const QByteArrayList& approvals, SystemApps& systemApps,
+           const std::atomic<bool>& cancel)
 {
     const Listing listing = openListing(descriptor.get());
     if (!listing) {
@@ -326,15 +309,15 @@ std::expected<std::vector<ScanRecord>, FolderProblem> scanFolder(const Descripto
         } else if (S_ISREG(target.st_mode)) {
             const ScanRecord* const last = known.value(entry.fileName);
             if (last && last->settled && last->node == record.node && last->target == record.target) {
-                takeContent(entry, last->entry);
+                takeEntry(record, *last);
             } else {
-                readContent(types, descriptor.get(), entry, languages);
+                readEntry(types, descriptor.get(), folder, record, languages);
             }
         } else {
             entry.mimeType = typeOfSpecialFile(target.st_mode);
             entry.kind = S_ISDIR(target.st_mode) ? EntryKind::Folder : EntryKind::File;
         }
-        entry.mayLaunch = entry.kind == EntryKind::AppLink && (target.st_mode & S_IXUSR) != 0;
+        entry.mayLaunch = mayLaunch(descriptor.get(), record, approvals, systemApps);
         const bool showsAppName =
             !entry.appName.isEmpty() && (entry.kind == EntryKind::LocationLink || entry.mayLaunch);
         entry.label = displayText(showsAppName ? entry.appName : entry.name);

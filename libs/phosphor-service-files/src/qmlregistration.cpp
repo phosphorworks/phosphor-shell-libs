@@ -3,6 +3,7 @@
 
 #include <PhosphorServiceFiles/QmlRegistration.h>
 
+#include <PhosphorServiceFiles/AppLinks.h>
 #include <PhosphorServiceFiles/DesktopFolderModel.h>
 #include <PhosphorServiceFiles/FileActions.h>
 #include <PhosphorServiceFiles/FileEntry.h>
@@ -29,6 +30,7 @@ void registerQmlTypes()
         qmlRegisterType<DesktopFolderModel>(kModule, kModuleVersionMajor, kModuleVersionMinor, "DesktopFolderModel");
         qmlRegisterType<FileActions>(kModule, kModuleVersionMajor, kModuleVersionMinor, "FileActions");
         qmlRegisterType<TrashState>(kModule, kModuleVersionMajor, kModuleVersionMinor, "TrashState");
+        qmlRegisterType<AppLinks>(kModule, kModuleVersionMajor, kModuleVersionMinor, "AppLinks");
         // The enums of the namespace: Files.HomeFolder, Files.Picture.
         qmlRegisterUncreatableMetaObject(staticMetaObject, kModule, kModuleVersionMajor, kModuleVersionMinor, "Files",
                                          QStringLiteral("Files has only enums"));

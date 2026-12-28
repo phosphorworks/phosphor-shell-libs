@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// A QML engine imports the module, makes the model and the actions, and reads
-// their enums.
+// A QML engine imports the module, makes the model, the actions and the app
+// links, and reads their enums.
 
 #include "filetestguard.h"
+#include "systemcalls.h"
 
 #include <PhosphorServiceFiles/PhosphorServiceFiles.h>
 
@@ -13,6 +14,7 @@
 #include <QFile>
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <QScopeGuard>
 #include <QTest>
 
 #include <cstdio>
@@ -90,6 +92,39 @@ QtObject {
     }
     function lastExists() { return last.error === Files.Exists; }
     function lastHasSlash() { return last.error === Files.InvalidName && last.nameError === Files.HasSlash; }
+}
+)";
+
+constexpr auto kAppLinksQml = R"(
+import QtQml
+import Phosphor.Service.Files 1.0
+
+QtObject {
+    id: root
+    property DesktopFolderModel files: DesktopFolderModel { approvalStore: links.approvalStore }
+    property AppLinks links: AppLinks {
+        folder: root.files.folder
+        terminalCommand: ["term", "-e"]
+        removedVariables: ["QT_X"]
+        onFinished: result => {
+            root.last = result;
+            root.ended++;
+        }
+    }
+    property var last: null
+    property int ended: 0
+    readonly property int count: files.count
+    function ask(name) { return links.inspect(name); }
+    function answer() { return links.allow(last.fileName, last.info.token); }
+    function describe() {
+        const info = last.info;
+        return [last.error === AppLinks.NoError, last.operation === AppLinks.Inspect, last.isAllowed,
+            info.displayName, info.command.length, info.actions.length, info.actions[0].id,
+            info.actions[0].name, info.actions[0].error === AppLinks.NoError].join("|");
+    }
+    function isAllowed() { return last.isAllowed; }
+    function start(name) { return links.launch(name, "none"); }
+    function hasUnknownAction() { return last.error === AppLinks.UnknownAction; }
 }
 )";
 } // namespace
@@ -196,6 +231,55 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toInt(), 9, 30000);
         QCOMPARE(root->property("listCount").toInt(), 1);
         QTRY_VERIFY_WITH_TIMEOUT(root->property("trashIsEmpty").toBool(), 30000);
+    }
+
+    /// It starts no program: "none" is no action of the app. SystemCalls also
+    /// refuses the start of each program.
+    void appLinksFromQml()
+    {
+        registerQmlTypes();
+        // Only here, because the other tests need the MIME types of the system.
+        const auto restore =
+            qScopeGuard([path = qgetenv("PATH"), terminal = qgetenv("TERMINAL"), data = qgetenv("XDG_DATA_DIRS"),
+                         hasData = qEnvironmentVariableIsSet("XDG_DATA_DIRS")] {
+                qputenv("PATH", path);
+                qputenv("TERMINAL", terminal);
+                hasData ? qputenv("XDG_DATA_DIRS", data) : qunsetenv("XDG_DATA_DIRS");
+            });
+        const QByteArray home = QFile::encodeName(QDir::homePath());
+        qputenv("PATH", QByteArray(home + "/bin"));
+        qputenv("TERMINAL", "");
+        qputenv("XDG_DATA_DIRS", QByteArray(home + "/system"));
+        QFile file(QDir::homePath() + QLatin1String("/Desktop/app.desktop"));
+        const QByteArray program = QFile::encodeName(QCoreApplication::applicationFilePath());
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("[Desktop Entry]\nType=Application\nName=App\nExec=\"" + program
+                   + "\" -help\nActions=new;\n[Desktop Action new]\nName=New\nExec=\"" + program + "\" -help\n");
+        file.close();
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(kAppLinksQml, QUrl(QStringLiteral("qrc:/test_applinks.qml")));
+        const std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        root->property("links").value<AppLinks*>()->setApprovalStore(QDir::homePath() + QLatin1String("/allowed.json"));
+        const auto call = [&root](const char* function, const QVariant& argument = {}) {
+            QVariant result;
+            const bool ok = argument.isValid()
+                ? QMetaObject::invokeMethod(root.get(), function, Q_RETURN_ARG(QVariant, result),
+                                            Q_ARG(QVariant, argument))
+                : QMetaObject::invokeMethod(root.get(), function, Q_RETURN_ARG(QVariant, result));
+            return ok ? result : QVariant(QStringLiteral("no call"));
+        };
+        const QString name = QStringLiteral("app.desktop");
+        QCOMPARE(call("ask", name).toInt(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toInt(), 1, 30000);
+        QCOMPARE(call("describe").toString(), QStringLiteral("true|true|false|App|2|1|new|New|true"));
+        call("answer");
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toInt(), 2, 30000);
+        QVERIFY(call("isAllowed").toBool());
+        call("start", name);
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toInt(), 3, 30000);
+        QVERIFY(call("hasUnknownAction").toBool());
     }
 };
 

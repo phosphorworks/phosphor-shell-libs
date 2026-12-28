@@ -24,6 +24,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   the user, and `emptyTrash()` deletes only those, beside the other actions, with `progress()` and `cancel()`. A
   failure tells when files of an entry are gone (`isPartial`). `TrashState` counts the entries for an icon. An entry
   never goes to another disk, and it stays when its place has no trash. (phosphorworks/workspace#287)
+- phosphor-service-files: `AppLinks` starts an app link (`.desktop` file) only when the user allowed its exact content.
+  `inspect()` gives the data for the question, and `allow()` saves the approval in the store that the shell names. A
+  command that uses `%k` or `%c` needs a new approval for another file name or language. The executable bit does not
+  count for `mayLaunch`. A symbolic link to an app of the system that only root can change needs no approval.
+  `terminalCommand` is the terminal of the shell, and an app does not get the variables in `removedVariables`.
+  `AppLinks` also makes links to apps and to locations. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: a new library that decides on which monitor and in which cell each desktop icon stands
   (`Phosphor.Desktop`). `DesktopPlaces` takes any list model of files, saves the places, and gives one model of icons
   for each monitor. The icons of a monitor that goes away come back with it. (phosphorworks/workspace#287)

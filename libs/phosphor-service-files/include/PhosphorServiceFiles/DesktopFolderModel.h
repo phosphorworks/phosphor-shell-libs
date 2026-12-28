@@ -52,6 +52,10 @@ class PHOSPHORSERVICEFILES_EXPORT DesktopFolderModel : public QAbstractListModel
     Q_PROPERTY(bool foldersFirst READ foldersFirst WRITE setFoldersFirst NOTIFY foldersFirstChanged)
     /// Shows hidden files and backup files too. False by default.
     Q_PROPERTY(bool showHidden READ showHidden WRITE setShowHidden NOTIFY showHiddenChanged)
+    /// The file with the approvals of the user (`AppLinks::approvalStore`). The
+    /// model reads it for `mayLaunch`, and follows its changes. Empty by
+    /// default, and then no app link has an approval.
+    Q_PROPERTY(QString approvalStore READ approvalStore WRITE setApprovalStore NOTIFY approvalStoreChanged)
 
 public:
     enum Roles {
@@ -91,6 +95,8 @@ public:
     void setFoldersFirst(bool first);
     [[nodiscard]] bool showHidden() const;
     void setShowHidden(bool show);
+    [[nodiscard]] QString approvalStore() const;
+    void setApprovalStore(const QString& path);
 
     /// The data of the rows, in their order. Valid until the next signal of
     /// the model.
@@ -113,6 +119,7 @@ Q_SIGNALS:
     void sortReversedChanged();
     void foldersFirstChanged();
     void showHiddenChanged();
+    void approvalStoreChanged();
 
 private:
     struct Scanner;
@@ -137,6 +144,7 @@ private:
     QCollator m_collator;
     QString m_folder;
     QString m_reason;
+    QString m_approvalStore;
     FolderState m_state = FolderState::Loading;
     SortKey m_sortKey = SortKey::Name;
     bool m_sortReversed = false;

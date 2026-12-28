@@ -3,13 +3,13 @@
 
 # phosphor-service-files
 
-This library gives a desktop shell the files of the user's desktop folder (`XDG_DESKTOP_DIR`) as a list model, and
-does the file actions of the user in it.
+This library gives a desktop shell the files of the user's desktop folder (`XDG_DESKTOP_DIR`) as a list model. It
+does the file actions of the user in it, and starts the app links that the user allowed.
 
 ## Responsibility
 
-The library reads the folder, follows the changes of other programs, and sorts the entries. It changes a file only when
-the program calls an action. It has no UI and no text for the user.
+The library reads the folder, follows the changes of other programs, and sorts the entries. It changes a file or
+starts a program only when the shell calls it. It has no UI and no text for the user.
 
 - Find the desktop folder in `user-dirs.dirs`, and follow a change of that file.
 - Show no entry when the desktop folder is the home folder, is missing or cannot be read, and tell why.
@@ -17,16 +17,22 @@ the program calls an action. It has no UI and no text for the user.
 - Give file names in a form that is safe to show, and check a new name.
 - Make a folder, an empty text file or a link, rename an entry, move entries to the trash, and undo these actions.
 - Count the entries of the trash, and empty it.
+- Keep the approvals of the user for app links. Start an app link only with an approval, or when it is a link to an app
+  of the system.
+- Make a link to an app or to a location.
 
-Thumbnails, "Open with" and the places of the icons are not part of this library. The full data of an app (its
-command and its actions) comes from `phosphor-shell-launcher`.
+Thumbnails, the start of an app with a document ("Open with") and the places of the icons are not part of this library.
+The list of the installed apps comes from `phosphor-shell-launcher`.
 
 ## Key types
 
 | Type | Role |
 | --- | --- |
-| `DesktopFolderModel` | A `QAbstractListModel` of the folder, with the sort key, `foldersFirst`, `showHidden`, `state` and `reason`. |
+| `DesktopFolderModel` | A `QAbstractListModel` of the folder, with the sort key, `foldersFirst`, `showHidden`, `approvalStore`, `state` and `reason`. |
 | `FileActions` | The actions on the files of one folder, with `finished()` for each call, `canUndo` and `undoAction`. |
+| `AppLinks` | The approval and the start of the app links (`.desktop` files) of one folder, and new links, with `finished()` for each call. |
+| `AppLinkResult` | The end of one call, as a plain struct: the `id`, the exact `fileName`, `isAllowed`, the `error` and an English `reason`. |
+| `AppLinkInfo`, `AppLinkAction` | What the user must know before an approval, and the menu of the app. |
 | `FileActionResult` | The end of one action, as a plain struct: the `id` of the call, the exact `fileName`, the `error` and an English `reason`. An action on several entries gives `fileNames` and `failures`. |
 | `FileActionFailure` | One entry that such an action left alone: the exact `fileName`, the `error` and the `reason`. |
 | `TrashState` | The `count` of the entries in the trash, and `isEmpty`, for the icon of the trash. |
@@ -57,6 +63,7 @@ import Phosphor.Service.Files 1.0
 
 DesktopFolderModel {
     id: files
+    approvalStore: shell.stateFolder + "/allowed-apps.json" // an absolute path
     sortKey: Files.Modified
     sortReversed: true
 }
@@ -92,6 +99,26 @@ FileActions {
 // actions.listTrash(), then ask with `count`, then actions.emptyTrash(id of the list)
 ```
 
+The app links, with a question before the first start:
+
+```qml
+AppLinks {
+    id: links
+    folder: files.folder
+    approvalStore: files.approvalStore // without a store, allow() fails
+    onFinished: result => {
+        if (result.operation === AppLinks.Launch && result.error === AppLinks.NotAllowed)
+            links.inspect(result.fileName);
+        else if (result.operation === AppLinks.Inspect && result.error === AppLinks.NoError)
+            dialog.ask(result.fileName, result.info);
+        else if (result.operation === AppLinks.Allow && result.error === AppLinks.NoError)
+            links.launch(result.fileName);
+    }
+}
+
+// The click on "Allow and start": links.allow(fileName, info.token)
+```
+
 In QML, `fileName` is an `ArrayBuffer` with the exact bytes. `DesktopFolderModel.rowOf()` takes it. The row of a new
 entry comes a moment after `finished()`.
 
@@ -111,12 +138,12 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
 ## Entries
 
 - A link has the kind, the size and the time of its target. `isDangling` is true when the target cannot be reached.
-- `mayLaunch` is true for a `.desktop` file with `Type=Application` when the executable bit of its owner is set. Only
-  then is its `Name` the label. A location link always shows its `Name`.
+- `mayLaunch` is true for a `.desktop` file with `Type=Application` that may start (see "App links"). Only then is its
+  `Name` the label. A location link always shows its `Name`.
 - A `.desktop` file that is larger than 1 MiB is a plain file. So is one that has no valid group `Desktop Entry`.
 - All text of an entry comes from other programs. Only `label` is safe to show. Check `url` before you open it.
-- `mayLaunch` is the right at the time of the scan. The program that launches the app opens the file, and checks the
-  right and the content again on that descriptor. The file can change between the scan and the start.
+- `mayLaunch` is the right at the time of the scan, and it follows the store of the approvals. `AppLinks::launch()`
+  checks again, because the file can change between the scan and the start.
 - A name that is not valid UTF-8 has its row too. `nameIsUtf8` is false, `label` has U+FFFD for each bad byte, and
   `path` is empty. An action on such a file needs `fileName`.
 
@@ -234,17 +261,95 @@ Other programs can change the trash at the same time. These cases stay open:
 - Another program can move the whole trash away. The entry that empty works on at that moment still goes.
 - The info files are not forced to the disk. A power cut can leave an entry without its origin.
 
+## App links
+
+A `.desktop` file can start any program, and it selects its own name and icon. So it starts nothing before the user
+allowed it. The only exception is a link to an app of the system.
+
+- **Approval.** An approval is for the whole content of the file, as a SHA-256. When one byte changes, the approval does
+  not count any more. A file with the same content has the same approval, also with another name or in another folder.
+  When a command uses `%k` or `%c`, the approval is also for the path of the file and the name of the app. Then another
+  file name, folder or language needs a new approval. The executable bit plays no role, because an unpacked archive can
+  bring it.
+- **Question.** `inspect()` gives the command as it would start, as a list and as one safe text, and a token for the
+  answer. `allow()` approves only what `inspect()` read, and else fails with `ChangedSince`. The text shows a character
+  that has no visible form as an escape, such as `\u{200B}`. The same is true for each combining mark after the fourth
+  on one letter. Each action is in the list with its command. An action that
+  cannot start has its `error`. No action starts that is not in the list.
+- **Start.** `launch()` opens the file one time and reads it one time. The check and the start use these bytes.
+- **Apps of the system.** A symbolic link to a `.desktop` file that only root can change needs no approval. The library
+  judges the file that the link leads to: root owns the file and each folder on its path, and nobody else can write
+  them. A sticky folder that others can write counts when this user cannot write there. The file must be an entry of
+  `applications` in `$XDG_DATA_DIRS`. `$XDG_DATA_HOME` never counts. In case of a doubt, the user must approve. Its `%k`
+  is the path of that file, and not of the link. A copy of the file is no link and needs an approval. The rule is off
+  when the shell runs as root. The search goes 8 folders deep and looks at 100000 entries. A link to a file behind these
+  limits needs an approval.
+- **Store.** The shell gives the path of the store. The file has the mode 0600 and at most 4096 approvals. A new one
+  then takes the place of the oldest. A repeated `allow()` makes an approval the newest one. A lock file beside it lets
+  several programs use one store. A store allows nothing when it is damaged, cannot be read or comes from a newer
+  version. The same is true when it belongs to another user, or when others can write it. The library does not write
+  over such a store. `reason` tells the fault, also after `inspect()`. When another program holds the lock for 2 s, the
+  call fails. When an approval cannot be saved, it does not count. Some disks give a file another owner or other rights.
+  Then `allow()` fails with `StoreUnusable`, and the store stays there but allows nothing.
+- **Command.** The library reads `Exec` as the Desktop Entry Specification says, and never uses a shell. A line that
+  breaks the rules is an error, such as one with an unquoted `$` or with more than 4096 bytes. The library reads the
+  first 32 actions of an app. A program is a name in `PATH` or an absolute path. The values of `%c`, `%i` and `%k` are
+  arguments, and nothing reads them again.
+- **Limits.** The values of `%c`, `%i` and `%k` can add 16384 characters to a command, and more is an error.
+- **Program.** It starts in the folder of `Path`, or else in the home folder. It gets no open file but the standard
+  ones. It gets the environment of the shell without the names in `removedVariables`. `WAYLAND_SOCKET` and the variables
+  of the service manager (`NOTIFY_SOCKET`, `LISTEN_*`, `WATCHDOG_*`) never get there. The activation token is only in
+  its environment. The library does not start an app over D-Bus.
+- **Terminal.** `Terminal=true` uses `terminalCommand`, or else `xdg-terminal-exec`, or else `$TERMINAL`. With
+  `terminalCommand`, such as a program and `-e`, the shell states that this program starts exactly the words that
+  follow. Some terminals divide or change the words. So a terminal of `$TERMINAL` that the library does not know gets
+  only a command of one plain word. Else the error is `NoTerminal`.
+- **New links.** `makeAppLink()` copies the file of an app that the user selected, and approves the bytes that it wrote.
+  A source outside of the application folders gets no approval. `makeLocationLink()` takes an `http` or `https` address,
+  a `file` address of this computer or an absolute path. It refuses each other address, and also a control character.
+  The URL can have 4096 bytes.
+- **Undo.** `FileActions::undo()` does not take back a new app link or a new location link.
+
+The shell must do its part:
+
+- Give the same path of the store to `DesktopFolderModel` and `AppLinks`.
+- Show the whole command as plain text with line breaks, and never cut it. Show the command of each action too, the
+  working folder, and that the app runs in a terminal.
+- Give the icon only to the loader of the icons, and never to `Image.source`. It can be an address.
+- Call `allow()` only after a click of the user on the question. The library cannot see a click.
+- Call `makeAppLink()` only for an app that the user selected in the list of the apps, and never for a path that was
+  dropped. It asks no question.
+- Show `reason` for `StoreUnusable`. For example, a backup can bring the store back with other rights, and then no app
+  link starts until the user corrects the store.
+- Name the variables in `removedVariables` that the shell set only for itself, such as `QT_WAYLAND_SHELL_INTEGRATION`.
+
+These cases stay open:
+
+- An approval is for the content of the file. The program that it names, a script in its arguments or `PATH` can change
+  later, and the approval still counts.
+- `xdg-terminal-exec` selects the terminal. The library does not know how that terminal reads the command.
+- A program that runs as the user can write the store. The approval protects from files that come from elsewhere, and
+  not from such a program.
+- The name and the icon of an app link are the choice of the file. Letters of two scripts can look the same, also in the
+  text of the command. Letters of a script from right to left can change the order that the user sees.
+- `inspect()` looks up the program in `PATH`, and `launch()` does it again. The result can be another one.
+- A start is a success when the system started the program. A program that then ends with an error gives no error here.
+- An entry of a system application folder can be a link of root through a folder of the user. Then the user can select
+  another file of root for it.
+- When a disk is full, the library removes the incomplete new file. Another program can take its name directly before
+  that, and then its file is removed.
+
 ## Design notes
 
-- **One thread for each object.** `DesktopFolderModel`, `FileActions` and `TrashState` have a thread of their own. The
-  thread does each call into the folder, so a slow disk does not stop the interface. The destructor waits 500 ms for the
-  thread. After that, a thread that hangs stays alone, and ends when its call returns. `std::exit()` ends all threads in
-  the same way, and waits 500 ms for all of them together.
+- **One thread for each object.** `DesktopFolderModel`, `FileActions`, `TrashState` and `AppLinks` have a thread of
+  their own. The thread does each call into the folder, so a slow disk does not stop the interface. The destructor
+  waits 500 ms for the thread. After that, a thread that hangs stays alone, and ends when its call returns.
+  `std::exit()` ends all threads in the same way, and waits 500 ms for all of them together.
 - **Joined changes.** The first change opens a window of 100 ms, and later changes do not extend it. The window is 1 s
   for a write into an open file, such as a download. Thus a long copy shows its files while it runs.
-- **Two watches.** `WatchedFileSet` of phosphor-fsloader follows the path of the folder. One inotify watch follows its
-  content. `WatchedDirectorySet` does not fit, because it refuses to watch the desktop folder and each other standard
-  folder of user files.
+- **Two watches.** `WatchedFileSet` of phosphor-fsloader follows the path of the folder and the store of the approvals.
+  One inotify watch follows the content of the folder. `WatchedDirectorySet` does not fit, because it refuses to watch
+  the desktop folder and each other standard folder of user files.
 - **Files are opened once.** The next scan opens a file again only when its stamp changed. The name alone gives the
   MIME type when it is clear.
 - **Fine row signals.** The model never resets. When more than 32 rows change their order, it gives `layoutChanged`.
@@ -267,7 +372,7 @@ Other programs can change the trash at the same time. These cases stay open:
   while its files go. The renamed entry must be the one of the list, and the info file at its old name too. This also
   finds an entry of our own that came back under the same name.
 - **Limits of the watch.** The model does not see a change of a link target outside of the folder, or a mount over the
-  folder. `refresh()` reads it.
+  folder. `refresh()` reads it. It also does not see a new right of an app of the system before the next scan.
 
 ## Dependencies
 

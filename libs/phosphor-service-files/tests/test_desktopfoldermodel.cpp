@@ -455,25 +455,18 @@ private Q_SLOTS:
         QCOMPARE(row.data(Qt::DisplayRole).toString(), place.label);
     }
 
-    void launchNeedsTheExecutableBit()
+    /// test_applinks.cpp has the tests with an approval.
+    void executableBitDoesNotCount()
     {
         const QString name = QStringLiteral("app.desktop");
         write(name, "[Desktop Entry]\nType=Application\nName=Photo.png\nIcon=x\n");
+        QCOMPARE(::chmod(QFile::encodeName(at(name)).constData(), 0777), 0);
         Watched watched;
         QVERIFY(watched.waitFor(FolderState::Ready));
         // A file that may not launch does not get the name that it asks for.
         QVERIFY(!watched.entry("app.desktop").mayLaunch);
         QCOMPARE(watched.entry("app.desktop").label, name);
         QCOMPARE(watched.entry("app.desktop").appName, QStringLiteral("Photo.png"));
-        // The bit of the group is not enough.
-        QCOMPARE(::chmod(QFile::encodeName(at(name)).constData(), 0670), 0);
-        QTest::qWait(kQuietMs);
-        QVERIFY(!watched.entry("app.desktop").mayLaunch);
-        QCOMPARE(::chmod(QFile::encodeName(at(name)).constData(), 0700), 0);
-        QTRY_VERIFY_WITH_TIMEOUT(watched.entry("app.desktop").mayLaunch, kTimeoutMs);
-        QCOMPARE(watched.entry("app.desktop").label, QStringLiteral("Photo.png"));
-        QCOMPARE(watched.removes.size(), 0);
-        QCOMPARE(watched.inserts.size(), 1);
     }
 
     void nameInTheLanguageOfTheUser_data()

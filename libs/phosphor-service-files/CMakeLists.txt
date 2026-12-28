@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
 # PhosphorServiceFiles: the desktop folder of the user as a list model that
-# follows the changes of other programs, and the file actions of the user.
+# follows the changes of other programs, the file actions of the user, and the
+# start of the app links that the user allowed.
 
 cmake_minimum_required(VERSION 3.20)
 
@@ -51,6 +52,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(phosphorservicefiles_public_HDRS
     include/PhosphorServiceFiles/PhosphorServiceFiles.h
     include/PhosphorServiceFiles/QmlRegistration.h
+    include/PhosphorServiceFiles/AppLinks.h
     include/PhosphorServiceFiles/DesktopFolderModel.h
     include/PhosphorServiceFiles/FileActions.h
     include/PhosphorServiceFiles/FileEntry.h
@@ -66,6 +68,13 @@ set(phosphorservicefiles_SRCS
     src/actionrunner.h
     src/actionworker.cpp
     src/actionworker.h
+    src/applinks.cpp
+    src/applinkworker.cpp
+    src/applinkworker.h
+    src/approvalkey.cpp
+    src/approvalkey.h
+    src/approvalstore.cpp
+    src/approvalstore.h
     src/descriptor.cpp
     src/descriptor.h
     src/desktopfile.cpp
@@ -75,16 +84,24 @@ set(phosphorservicefiles_SRCS
     src/entryorder.h
     src/entrymove.cpp
     src/entrymove.h
+    src/execline.cpp
+    src/execline.h
     src/fileactions.cpp
+    src/filecontent.cpp
+    src/filecontent.h
     src/filename.cpp
     src/folderscan.cpp
     src/folderscan.h
     src/folderworker.cpp
     src/folderworker.h
+    src/launchplan.cpp
+    src/launchplan.h
     src/nametext.cpp
     src/nametext.h
     src/removals.cpp
     src/removals.h
+    src/systemapps.cpp
+    src/systemapps.h
     src/trashcleaner.cpp
     src/trashcleaner.h
     src/trashfolder.cpp

@@ -14,11 +14,14 @@
  *   - `DesktopFolderModel`: a sorted `QAbstractListModel` of the folder.
  *   - `FileActions`: new folder, new text file, rename, link, trash and undo.
  *   - `TrashState`: how many entries the trash has.
+ *   - `AppLinks`: the start of the app links that the user allowed, and new
+ *     links to apps and to locations.
  *   - `FileEntry`: the plain data of one row.
  *   - `displayText()` and `checkFileName()`: file names as text for the user,
  *     and the check of a new name.
  */
 
+#include <PhosphorServiceFiles/AppLinks.h>
 #include <PhosphorServiceFiles/DesktopFolderModel.h>
 #include <PhosphorServiceFiles/FileActions.h>
 #include <PhosphorServiceFiles/FileEntry.h>

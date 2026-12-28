@@ -37,6 +37,9 @@ struct FolderRequest
     /// The stamp of that file from before the model read it.
     NodeStamp userDirsStamp;
     QList<QByteArray> languages;
+    /// The store of the allowed apps, or empty.
+    QString approvalStore;
+    AppFolders appFolders;
 };
 
 struct FolderResult
@@ -64,7 +67,8 @@ struct FolderMailbox
 ///
 /// Two watches work together. `WatchedFileSet` follows the path: a folder
 /// that appears, goes away or gets other rights, a link that leads to another
-/// folder, and a change of `user-dirs.dirs`. `WatchedDirectorySet` is not used,
+/// folder, a change of `user-dirs.dirs`, and a change of the store of the
+/// allowed apps. `WatchedDirectorySet` is not used,
 /// because it refuses to watch the desktop folder of the user, as it does with
 /// each folder of user files, and logs a warning at each scan. So one inotify
 /// watch follows the content. It also sees a write into a file, which a watch
@@ -92,6 +96,8 @@ private:
     [[nodiscard]] std::expected<void, FolderProblem> readFolder();
     /// True when the content watch is on the folder that the path names now.
     [[nodiscard]] bool watchesFolderOfPath() const;
+    /// Reads the store of the allowed apps. A store with a fault allows nothing.
+    [[nodiscard]] QByteArrayList readStore();
     void publish(FolderResult result);
     void watchContent(const Descriptor& folder);
     void unwatchContent();
@@ -113,6 +119,8 @@ private:
     /// works again.
     QString m_warning;
     bool m_warned = false;
+    /// The last fault of the store of the allowed apps that was told.
+    QString m_storeProblem;
 };
 
 } // namespace PhosphorServiceFiles

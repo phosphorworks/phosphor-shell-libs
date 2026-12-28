@@ -3,6 +3,8 @@
 
 #include "folderworker.h"
 
+#include "approvalstore.h"
+
 #include <QDir>
 #include <QMutexLocker>
 #include <QSocketNotifier>
@@ -54,6 +56,9 @@ void FolderWorker::setRequest(const FolderRequest& request)
             if (paths.contains(m_request.userDirsFile)) {
                 Q_EMIT userDirsChanged();
             }
+            if (paths.contains(m_request.approvalStore)) {
+                scheduleScan(0);
+            }
             // The content watch tells a change of the folder itself too, and
             // has started a scan for it.
             if (paths.contains(m_request.folder) && !watchesFolderOfPath()) {
@@ -72,6 +77,9 @@ void FolderWorker::setRequest(const FolderRequest& request)
     QStringList paths{m_request.userDirsFile};
     if (QDir::isAbsolutePath(m_request.folder)) {
         paths.append(m_request.folder);
+    }
+    if (!m_request.approvalStore.isEmpty()) {
+        paths.append(m_request.approvalStore);
     }
     m_paths->setPaths(paths);
     // A change after the model read the file, and before the watch.
@@ -133,12 +141,24 @@ std::expected<void, FolderProblem> FolderWorker::readFolder()
         return std::unexpected(folder.error());
     }
     watchContent(*folder);
-    auto records = scanFolder(*folder, m_request.folder, m_records, m_request.languages, m_mailbox->canceled);
+    SystemApps systemApps(m_request.appFolders);
+    auto records = scanFolder(*folder, m_request.folder, m_records, m_request.languages, readStore(), systemApps,
+                              m_mailbox->canceled);
     if (!records) {
         return std::unexpected(records.error());
     }
     m_records = std::move(*records);
     return {};
+}
+
+QByteArrayList FolderWorker::readStore()
+{
+    auto approvals = readApprovals(m_request.approvalStore);
+    const QString problem = approvals ? QString() : approvals.error();
+    if (std::exchange(m_storeProblem, problem) != problem && !problem.isEmpty()) {
+        m_warning += (m_warning.isEmpty() ? QString() : QStringLiteral(". ")) + problem;
+    }
+    return approvals.value_or(QByteArrayList());
 }
 
 bool FolderWorker::watchesFolderOfPath() const

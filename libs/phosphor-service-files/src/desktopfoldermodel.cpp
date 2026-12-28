@@ -139,6 +139,21 @@ void DesktopFolderModel::setShowHidden(bool show)
     Q_EMIT showHiddenChanged();
 }
 
+QString DesktopFolderModel::approvalStore() const
+{
+    return m_approvalStore;
+}
+
+void DesktopFolderModel::setApprovalStore(const QString& path)
+{
+    if (path == m_approvalStore) {
+        return;
+    }
+    m_approvalStore = path;
+    refresh();
+    Q_EMIT approvalStoreChanged();
+}
+
 const std::vector<FileEntry>& DesktopFolderModel::entries() const
 {
     return m_rows;
@@ -163,6 +178,10 @@ void DesktopFolderModel::refresh()
     request.folder = QDir::cleanPath(QStandardPaths::writableLocation(QStandardPaths::DesktopLocation));
     request.home = QDir::homePath();
     request.languages = desktopFileLanguages();
+    request.appFolders = appFoldersFromEnvironment();
+    if (QDir::isAbsolutePath(m_approvalStore)) {
+        request.approvalStore = QDir::cleanPath(m_approvalStore);
+    }
 
     const bool isOtherFolder = request.folder != m_folder;
     m_folder = request.folder;

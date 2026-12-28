@@ -33,7 +33,7 @@ Each library is in `libs/<name>/`. The table has one row for each library, in th
 | [`phosphor-service-bluetooth`](libs/phosphor-service-bluetooth/README.md) | Services | BlueZ (`org.bluez`) adapter and device state, with pairing. |
 | [`phosphor-service-brightness`](libs/phosphor-service-brightness/README.md) | Services | Display and keyboard backlight brightness. |
 | [`phosphor-service-clipboard`](libs/phosphor-service-clipboard/README.md) | Services | A clipboard history that removes duplicates, has a size limit and is kept on disk. |
-| [`phosphor-service-files`](libs/phosphor-service-files/README.md) | Services | The desktop folder of the user as a sorted list model that follows the changes of other programs, and the file actions with undo. |
+| [`phosphor-service-files`](libs/phosphor-service-files/README.md) | Services | The desktop folder of the user as a sorted list model that follows the changes of other programs. It has file actions with undo, and it starts the app links that the user allowed. |
 | [`phosphor-service-icontheme`](libs/phosphor-service-icontheme/README.md) | Services | XDG icon theme lookup, and the Qt image provider that gives the icons to QML. |
 | [`phosphor-service-lock`](libs/phosphor-service-lock/README.md) | Services | Session lock and PAM authentication of the session user. |
 | [`phosphor-service-mpris`](libs/phosphor-service-mpris/README.md) | Services | MPRIS2 (`org.mpris.MediaPlayer2.*`) media-player discovery and control. |
