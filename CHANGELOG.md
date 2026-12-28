@@ -640,6 +640,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - phosphor-shell: the placement map also uses an answer that the host gives after more than 5 seconds. Before, it
   dropped the answer. It then showed no windows until the next connection to the host. (phosphorworks/workspace#200)
+- phosphor-shell-launcher, phosphor-shell-picker: a right-click in the search of the launcher and in the path of the
+  palette folder opens the text menu of the design. Before, it opened no menu.
+- phosphor-shell-bar: an open menu of a text field closes at once when its drawer starts to close. Before, it stayed until
+  the drawer was closed.
+- phosphor-shell-dashboard, phosphor-shell-picker: marked text in the search of the shortcut sheet and in the path of the
+  palette folder has the same colors as in the other fields.
 - phosphor-shell-dashboard, phosphor-shell-polkit: a right-click in the search of the shortcut sheet and in the password
   field of the authentication dialog opens the text menu of the design. Before, it opened the menu of Qt.
 - phosphor-shell-polkit, phosphor-shell-bar: Undo no longer brings a password back after the authentication dialog or the

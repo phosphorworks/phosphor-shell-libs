@@ -213,6 +213,10 @@ Item {
         }
 
         // The search has the menu of the design and not the one of Qt, and its actions change the filter.
+        Component {
+            id: designField
+            Design.SearchField {}
+        }
         function test_theMenuOfTheSearch() {
             const sheet = scene();
             const search = child(sheet, "shortcutSearch");
@@ -220,6 +224,10 @@ Item {
             typeSearchKeys([Qt.Key_F, Qt.Key_O]);
             compare(sheet.filter, "fo");
             search.selectAll();
+            // The marked text has the colors of the fields of the design.
+            const design = createTemporaryObject(designField, this);
+            compare(search.selectionColor, design.selectionColor);
+            compare(search.selectedTextColor, design.selectedTextColor);
             mouseClick(search, 20, search.height / 2, Qt.RightButton);
             const overlay = search.T.Overlay.overlay;
             tryVerify(() => TextMenuChecks.entries(overlay)["Select all"] !== undefined);
