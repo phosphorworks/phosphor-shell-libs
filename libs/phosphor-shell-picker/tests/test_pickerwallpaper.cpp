@@ -888,6 +888,75 @@ private Q_SLOTS:
         QCOMPARE(surface->property("shownPath").toString(), QString());
     }
 
+    /// With content the surface takes the pointer and, on demand, the keyboard. Without it, it is click-through.
+    void theContentShowsOnTheWallpaper()
+    {
+        using PhosphorShell::PanelWindow;
+        QQmlEngine engine;
+        std::unique_ptr<QObject> surfaceObject(build(engine, "WallpaperSurface { width: 300; height: 200 }"));
+        QVERIFY(surfaceObject);
+        auto* surface = qobject_cast<PanelWindow*>(surfaceObject.get());
+        QVERIFY(surface);
+        const QSignalSpy keyboard(surface, &PanelWindow::keyboardFocusChanged);
+        const QSignalSpy region(surface, &PanelWindow::inputRegionChanged);
+
+        QQmlComponent content(&engine);
+        content.setData("import QtQuick\nRectangle { objectName: 'icons'; focus: true }\n", {});
+        QVERIFY2(content.isReady(), qPrintable(content.errorString()));
+        for (int pass = 0; pass < 2; ++pass) {
+            surface->setProperty("content", QVariant::fromValue(&content));
+            QCOMPARE(surface->keyboardFocus(), PanelWindow::OnDemand);
+            QVERIFY(!surface->hasExplicitInputRegion());
+            auto* const icons = surface->findChild<QQuickItem*>(QStringLiteral("icons"));
+            QVERIFY(icons);
+            QCOMPARE(icons->size(), QSizeF(300, 200));
+            // On top of the wallpaper.
+            const QQuickItem* const holder = icons->parentItem();
+            for (const QQuickItem* const sibling : holder->parentItem()->childItems()) {
+                QVERIFY(sibling == holder || sibling->z() < holder->z());
+            }
+
+            surface->setProperty("content", QVariant::fromValue<QQmlComponent*>(nullptr));
+            QCOMPARE(surface->keyboardFocus(), PanelWindow::None);
+            QVERIFY(surface->hasExplicitInputRegion());
+            QVERIFY(surface->inputRegion().toList().isEmpty());
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            QVERIFY(!surface->findChild<QQuickItem*>(QStringLiteral("icons")));
+        }
+        QCOMPARE(keyboard.size(), 4);
+        QCOMPARE(region.size(), 4);
+    }
+
+    /// The content gets the keys of the window, with no press before.
+    void theContentHasTheKeys()
+    {
+        QQmlEngine engine;
+        std::unique_ptr<QObject> surfaceObject(build(engine, R"(
+            import QtQuick
+            WallpaperSurface {
+                width: 300
+                height: 200
+                content: Item {
+                    property int count: 0
+
+                    objectName: "icons"
+                    focus: true
+                    Keys.onPressed: ++count
+                }
+            }
+        )"));
+        QVERIFY(surfaceObject);
+        auto* surface = qobject_cast<QQuickItem*>(surfaceObject.get());
+        QQuickWindow window;
+        surface->setParentItem(window.contentItem());
+        window.show();
+        window.requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QTest::keyClick(&window, Qt::Key_Right);
+        QCOMPARE(surface->findChild<QQuickItem*>(QStringLiteral("icons"))->property("count").toInt(), 1);
+        surface->setParentItem(nullptr);
+    }
+
 private:
     QTemporaryDir m_library;
 };

@@ -5,6 +5,9 @@
 
 #include <PhosphorShell/phosphorshell_export.h>
 
+#include <QHash>
+#include <QList>
+#include <QMetaObject>
 #include <QPointer>
 #include <QQmlListProperty>
 #include <QQuickItem>
@@ -13,7 +16,9 @@
 #include <memory>
 
 QT_BEGIN_NAMESPACE
+class QInputDevice;
 class QQuickWindow;
+class QWindow;
 QT_END_NAMESPACE
 
 namespace PhosphorShell {
@@ -41,7 +46,18 @@ class PHOSPHORSHELL_EXPORT PopupWindow : public QQuickItem
     Q_PROPERTY(int popupWidth READ popupWidth WRITE setPopupWidth NOTIFY popupWidthChanged)
     Q_PROPERTY(int popupHeight READ popupHeight WRITE setPopupHeight NOTIFY popupHeightChanged)
     Q_PROPERTY(PopupEdge popupEdge READ popupEdge WRITE setPopupEdge NOTIFY popupEdgeChanged)
+    /// Where the popup stands along that edge. Default AlignCenter.
+    Q_PROPERTY(PopupAlignment popupAlignment READ popupAlignment WRITE setPopupAlignment NOTIFY popupAlignmentChanged)
     Q_PROPERTY(int gap READ gap WRITE setGap NOTIFY gapChanged)
+    /// Whether the popup closes when the user goes to another window of this program. Default false.
+    ///
+    /// A press outside the popup closes it, and so does a different window that takes the keyboard. A press goes no
+    /// further, except one of the right button, so that a menu can open at the new place. A popup that this one is
+    /// the parent of counts as inside. The compositor sends no press on the window of another program, but Qt closes
+    /// each popup when the program loses the keyboard.
+    Q_PROPERTY(bool autoDismiss READ autoDismiss WRITE setAutoDismiss NOTIFY autoDismissChanged)
+    /// False again when the popup closes by itself: the compositor or Qt dismissed it, or the window of the anchor
+    /// went away.
     Q_PROPERTY(bool popupVisible READ isPopupVisible WRITE setPopupVisible NOTIFY popupVisibleChanged)
 
 public:
@@ -52,6 +68,12 @@ public:
         RightOf,
     };
     Q_ENUM(PopupEdge)
+
+    enum PopupAlignment {
+        AlignCenter,
+        AlignStart, ///< The left edges align, or for LeftOf and RightOf the top edges.
+    };
+    Q_ENUM(PopupAlignment)
 
     explicit PopupWindow(QQuickItem* parent = nullptr);
     ~PopupWindow() override;
@@ -73,8 +95,14 @@ public:
     [[nodiscard]] PopupEdge popupEdge() const;
     void setPopupEdge(PopupEdge edge);
 
+    [[nodiscard]] PopupAlignment popupAlignment() const;
+    void setPopupAlignment(PopupAlignment alignment);
+
     [[nodiscard]] int gap() const;
     void setGap(int gap);
+
+    [[nodiscard]] bool autoDismiss() const;
+    void setAutoDismiss(bool dismiss);
 
     [[nodiscard]] bool isPopupVisible() const;
     void setPopupVisible(bool visible);
@@ -86,12 +114,22 @@ Q_SIGNALS:
     void popupWidthChanged();
     void popupHeightChanged();
     void popupEdgeChanged();
+    void popupAlignmentChanged();
     void gapChanged();
+    void autoDismissChanged();
     void popupVisibleChanged();
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
-    void showPopup();
+    void createWindow();
+    /// False when the anchor has no place for the popup. The caller then tells that it is not visible.
+    bool showPopup();
     void hidePopup();
+    /// Closes the popup for a reason outside it. The signal comes in the next pass of the event loop, because Qt is
+    /// still closing a window here, and a handler can open the popup again.
+    void closeByItself();
     [[nodiscard]] QRect computeAnchorRect() const;
     /// Anchor rect with the gap baked in (per popupEdge) and clamped to
     /// the parent surface bounds, ready to hand to an xdg-positioner.
@@ -99,6 +137,19 @@ private:
     /// must abort rather than send an empty/out-of-bounds positioner,
     /// which is a protocol error that drops the wl_display connection.
     [[nodiscard]] QRect resolvedAnchorRect() const;
+    /// The edge or the corner of the anchor that the popup touches.
+    [[nodiscard]] Qt::Edges side() const;
+    /// The direction in which the popup goes from there.
+    [[nodiscard]] Qt::Edges growth() const;
+    /// Gives the place to Qt, which reads it when it makes or moves the xdg_popup.
+    void setPlacement(const QRect& anchorRect);
+    /// Closes the popup with the window of the anchor, and with autoDismiss at a press outside.
+    void watchOutside();
+    void stopWatching();
+    /// True for the window of this popup, and for each popup above it.
+    [[nodiscard]] bool isInside(const QWindow* window) const;
+    /// Several changes in one pass of the event loop move the popup once.
+    void scheduleReapply();
     /// Re-apply the xdg-positioner / size when a live property change
     /// requires re-showing the popup. With xdg-shell >= v3 (supported by
     /// modern Wayland compositors) we issue xdg_popup.reposition on the
@@ -118,8 +169,21 @@ private:
     int m_popupWidth = 200;
     int m_popupHeight = 200;
     PopupEdge m_popupEdge = Below;
+    PopupAlignment m_popupAlignment = AlignCenter;
     int m_gap = 4;
+    bool m_autoDismiss = false;
     bool m_popupVisible = false;
+    bool m_reapplyScheduled = false;
+    /// popupVisibleChanged() is still to come.
+    bool m_closeUntold = false;
+    /// From show() until the window is on the screen.
+    bool m_opening = false;
+    /// The window hides and shows again, for a compositor that cannot move it.
+    bool m_remapping = false;
+    /// The window, of this popup or of one above it, that got the last press of each device. Only compared.
+    QHash<const QInputDevice*, const QWindow*> m_pressedWindows;
+    QList<QMetaObject::Connection> m_outside;
+    QList<QMetaObject::Connection> m_anchorMoves;
     std::unique_ptr<QQuickWindow> m_popupWindow;
     /// Persistent host for QML-declared children. Created in the
     /// constructor and re-parented to m_popupWindow->contentItem() once

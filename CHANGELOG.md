@@ -47,6 +47,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-desktop: `DesktopIcons` shows the icons of one monitor, with previews of pictures, three sizes, a
   selection frame, keys and a field for a rename. `IconSelection` is the selection of all monitors. The view asks the
   app for each action with a signal. (phosphorworks/workspace#287)
+- phosphor-shell-desktop: `DesktopMenu` is the menu of the empty desktop, with New, View and Sort by. It shows the
+  values that the app gives and asks for each action with a signal. `PopupMenu` shows any list of entries at a
+  position. Each menu and submenu is a popup window, so it can show in front of the windows.
+  (phosphorworks/workspace#287)
+- phosphor-shell-picker: `WallpaperSurface.content` shows an item on the wallpaper, such as the desktop icons. The
+  surface then takes the pointer, and the keyboard on demand. (phosphorworks/workspace#287)
+- phosphor-shell: `PopupWindow.popupAlignment` puts the popup at a corner of the anchor, and `autoDismiss` closes it
+  at a press outside.
 - phosphor-shell-control-center: a tile for keep awake, when the host has the page `awake`. It and do not disturb show
   their end in place of their name (`awakeUntil`, `focusUntil`), and do not disturb opens the page `focus` of the host.
   The last tile fills its row when it has no pair.
@@ -676,6 +684,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-theme, phosphor-popout: a program built with asan no longer stops at its start with an ODR violation when it
   links `Phosphor.Theme` or `Phosphor.Popout`. The library alone has the generated code of its types now.
   `PopoutController.h` and `PopoutRequest.h` no longer include `<QtQmlIntegration/qqmlintegration.h>`.
+- phosphor-shell: `PopupWindow.popupVisible` is false after the compositor or Qt closed the popup, or after the window
+  of its anchor went away. Before, it stayed true, and the popup did not open again. A popup follows its anchor item,
+  and several changes move it once. The item in a popup gets the keys while the window of the anchor has the keyboard.
 - phosphor-shell-notifications: the message about more than 256 rules ends with "Leaving out the rest." The message about
   an app with more than one rule ends after its reason. Before, both told that the current value stays or that the
   default counts.
