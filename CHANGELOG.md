@@ -640,6 +640,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   show it.
 - phosphor-shell-bar: the code that the user types for a Bluetooth device no longer goes to the accessibility bus in plain
   text when the page changes.
+- phosphor-shell-bar: the Return key no longer accepts the pairing of a Bluetooth device from the hidden field of its PIN.
+  Before, a key that stayed down after the PIN also answered the next question of the device.
 - phosphor-shell-bar: when all Bluetooth adapters are off and one comes on, the Bluetooth page goes to it, unless the
   user chose another one.
 - phosphor-shell-notifications: a save of `NotificationRulesModel` does not write over an empty file. It is refused like

@@ -528,7 +528,8 @@ QuickDetailFrame {
                 inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
                 placeholderText: qsTr("Code of the device")
                 Accessible.name: qsTr("Device PIN")
-                onAccepted: if (pairButton.enabled)
+                // A hidden field keeps the focus, and must not answer a question that shows only buttons.
+                onAccepted: if (visible && pairButton.enabled)
                     root.respond(true)
             }
             PanelProblem {
