@@ -635,6 +635,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-dashboard, phosphor-shell-polkit: a right-click in the search of the shortcut sheet and in the password
+  field of the authentication dialog opens the text menu of the design. Before, it opened the menu of Qt.
 - phosphor-shell-polkit, phosphor-shell-bar: Undo no longer brings a password back after the authentication dialog or the
   Wi-Fi page cleared its field, or the code of a Bluetooth device. Before, the button that shows the password could then
   show it.

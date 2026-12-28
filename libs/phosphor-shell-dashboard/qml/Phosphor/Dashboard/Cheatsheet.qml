@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import Phosphor.Design as Design
 import Phosphor.Theme
 import Phosphor.Widgets
@@ -288,7 +289,14 @@ FocusScope {
                         background: null
                         selectByMouse: true
                         Accessible.name: qsTr("Search shortcuts")
+                        // The menu of the design, not the one of the Basic style.
+                        T.ContextMenu.menu: null
+                        T.ContextMenu.onRequested: position => searchMenu.open(position)
                         Keys.onEscapePressed: root.handleEscape()
+                        Design.FieldMenu {
+                            id: searchMenu
+                            editor: search
+                        }
                     }
                     Design.IconButton {
                         visible: root.filter.length > 0
