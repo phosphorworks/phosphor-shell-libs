@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import Phosphor.Design as Design
 import Phosphor.Widgets
@@ -19,11 +18,12 @@ Item {
     property string resultId: ""
     property string providerId: ""
     property string providerName: ""
-    property var catalog: null
     property bool current: false
     readonly property bool isEmoji: providerId === "emoji"
     readonly property bool isAppIcon: !isEmoji && (providerId === "apps" || providerId === "windows")
     signal clicked
+    // A right-click, at the position in the row.
+    signal menuRequested(position: point)
     // The kind of the result at the end of the row. An app has none.
     readonly property string kind: providerId === "apps" ? "" : providerId === "windows" ? qsTr("Window") : providerId === "shell-actions" ? qsTr("Action") : isEmoji ? qsTr("Emoji") : providerName
     implicitHeight: Design.Metrics.listRowHeight
@@ -46,19 +46,7 @@ Item {
     }
     TapHandler {
         acceptedButtons: Qt.RightButton
-        enabled: root.catalog !== null && root.providerId === "apps"
-        onTapped: pinMenu.popup()
-    }
-    Menu {
-        id: pinMenu
-        objectName: "launcherPinMenu"
-        MenuItem {
-            text: root.catalog && root.catalog.isPinned(root.resultId) ? qsTr("Unpin from launcher") : qsTr("Pin to launcher")
-            font.family: Design.Metrics.fontUi
-            font.pixelSize: Design.Metrics.textBody
-            font.weight: Design.Metrics.weightBody
-            onTriggered: root.catalog.togglePinned(root.resultId)
-        }
+        onTapped: point => root.menuRequested(point.position)
     }
     RowLayout {
         anchors.fill: parent
