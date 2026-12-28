@@ -55,6 +55,65 @@ enum class SortKey : quint8 {
 };
 Q_ENUM_NS(SortKey)
 
+/// Why a text cannot be the name of a file.
+enum class FileNameError : quint8 {
+    Empty,
+    /// The name has a "/".
+    HasSlash,
+    /// The name has a NUL character.
+    HasNul,
+    /// The name is "." or "..".
+    IsDotOrDotDot,
+    /// The name is longer than 255 bytes of UTF-8.
+    TooLong,
+    /// The name has half of a surrogate pair, which UTF-8 cannot hold.
+    NotUnicode,
+    /// The disk refuses a character of the name, such as ":" on FAT. Only the
+    /// disk can tell, so `checkFileName()` does not give this error.
+    RefusedByDisk,
+};
+Q_ENUM_NS(FileNameError)
+
+/// What `FileActions` can do.
+enum class FileAction : quint8 {
+    NoAction,
+    NewFolder,
+    NewTextFile,
+    Rename,
+    MakeLink,
+};
+Q_ENUM_NS(FileAction)
+
+/// Why an action failed. Each one wants another text for the user.
+enum class FileActionError : quint8 {
+    NoError,
+    /// The name cannot be the name of a file. `nameError` tells why.
+    InvalidName,
+    /// Another entry has the name.
+    Exists,
+    /// The entry is not there.
+    SourceMissing,
+    /// The entry is a link that leads to no file.
+    DanglingTarget,
+    NoPermission,
+    ReadOnlyDisk,
+    /// The disk or the quota of the user is full.
+    DiskFull,
+    /// The folder is the home folder, is missing or cannot be read.
+    /// `folderState` tells which.
+    FolderUnusable,
+    /// Another program changed or replaced the entry, or has it open to write.
+    /// So undo leaves it alone.
+    ChangedSince,
+    /// The disk has no links, no rename that never replaces a file, or no way
+    /// to tell that a program writes into a file.
+    NotSupported,
+    NothingToUndo,
+    /// Another fault of the system. `reason` has its text.
+    OtherError,
+};
+Q_ENUM_NS(FileActionError)
+
 /// One entry of a folder, as plain data. All text comes from other programs.
 struct FileEntry
 {

@@ -3,14 +3,13 @@
 
 #include "workerthreads.h"
 
-#include "folderworker.h"
-
 #include <QDeadlineTimer>
 #include <QMimeDatabase>
 #include <QMutex>
 #include <QMutexLocker>
 
 #include <cstdlib>
+#include <utility>
 #include <vector>
 
 #include <unistd.h>
@@ -22,7 +21,7 @@ namespace {
 struct KeptThread
 {
     std::shared_ptr<QThread> thread;
-    std::shared_ptr<FolderMailbox> mailbox;
+    std::shared_ptr<std::atomic<bool>> canceled;
 };
 
 struct KeptThreads
@@ -34,7 +33,7 @@ struct KeptThreads
     bool ended = false;
 };
 
-/// Never destroyed, because a model can live longer than a static object.
+/// Never destroyed, because an owner can live longer than a static object.
 KeptThreads& kept()
 {
     static auto* const threads = new KeptThreads;
@@ -53,7 +52,7 @@ void stopAtExit()
         threads = kept().threads;
     }
     for (const KeptThread& item : threads) {
-        item.mailbox->canceled = true;
+        *item.canceled = true;
         item.thread->quit();
     }
     const QDeadlineTimer deadline(kThreadGraceMs);
@@ -62,9 +61,9 @@ void stopAtExit()
     }
 }
 
-} // namespace
-
-bool startThread(const std::shared_ptr<QThread>& thread, const std::shared_ptr<FolderMailbox>& mailbox)
+/// Starts a thread and keeps it until it has finished. False, with no start,
+/// when the exit of the program has stopped the threads already.
+bool startThread(const std::shared_ptr<QThread>& thread, const std::shared_ptr<std::atomic<bool>>& canceled)
 {
     KeptThreads& all = kept();
     const QMutexLocker lock(&all.mutex);
@@ -78,12 +77,14 @@ bool startThread(const std::shared_ptr<QThread>& thread, const std::shared_ptr<F
         QMimeDatabase().mimeTypeForName(QStringLiteral("application/octet-stream"));
         std::atexit(&stopAtExit);
     }
-    all.threads.push_back({thread, mailbox});
+    all.threads.push_back({thread, canceled});
     // With the lock, because a start undoes a quit() that came before it.
     thread->start();
     return true;
 }
 
+/// Drops each thread that has finished. One that hangs in the file system
+/// stays until a later call.
 void dropFinishedThreads()
 {
     KeptThreads& all = kept();
@@ -91,6 +92,30 @@ void dropFinishedThreads()
     std::erase_if(all.threads, [](const KeptThread& item) {
         return item.thread->isFinished();
     });
+}
+
+} // namespace
+
+WorkerThread::WorkerThread(QObject* worker, const QString& name, std::shared_ptr<std::atomic<bool>> canceled)
+    : m_worker(worker)
+    , m_canceled(std::move(canceled))
+{
+    m_thread->setObjectName(name);
+    m_worker->moveToThread(m_thread.get());
+    QObject::connect(m_worker, &QObject::destroyed, m_thread.get(), &QThread::quit, Qt::DirectConnection);
+    if (!startThread(m_thread, m_canceled)) {
+        // The program ends. The worker is not deleted, because no thread runs
+        // its events.
+        *m_canceled = true;
+    }
+}
+
+WorkerThread::~WorkerThread()
+{
+    *m_canceled = true;
+    m_worker->deleteLater(); // the thread ends after it
+    m_thread->wait(kThreadGraceMs);
+    dropFinishedThreads();
 }
 
 } // namespace PhosphorServiceFiles

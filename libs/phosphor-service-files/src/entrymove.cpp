@@ -1,0 +1,132 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#include "entrymove.h"
+
+#include "descriptor.h"
+#include "nametext.h"
+
+#include <QRandomGenerator>
+
+#include <cerrno>
+
+#include <fcntl.h>
+#include <stdio.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace PhosphorServiceFiles {
+
+namespace {
+
+/// How many numbers `putBack()` tries.
+constexpr int kMaxNumber = 1000;
+
+qint64 nanoseconds(const struct statx_timestamp& time)
+{
+    return qint64(quint64(time.tv_sec) * 1'000'000'000U + time.tv_nsec);
+}
+
+std::expected<Node, int> readNode(int folder, const char* name, int flags)
+{
+    struct statx info{};
+    if (::statx(folder, name, flags, STATX_BASIC_STATS | STATX_BTIME, &info) != 0) {
+        return std::unexpected(errno);
+    }
+    Node node;
+    node.id = {info.stx_dev_major, info.stx_dev_minor, info.stx_ino,
+               (info.stx_mask & STATX_BTIME) != 0 ? nanoseconds(info.stx_btime) : 0};
+    node.mode = info.stx_mode;
+    node.size = info.stx_size;
+    node.modified = nanoseconds(info.stx_mtime);
+    return node;
+}
+
+/// True when both names lead to one entry, because the disk ignores case. Two
+/// hard links of one file are two entries, and the listing has both.
+bool isSameEntry(int folder, const QByteArray& from, const QByteArray& to)
+{
+    const auto a = nodeAt(folder, from);
+    const auto b = nodeAt(folder, to);
+    if (!a || !b || a->id != b->id) {
+        return false;
+    }
+    const Listing listing = openListing(folder);
+    if (!listing) {
+        return false;
+    }
+    while (const char* const name = nextName(listing)) {
+        if (to == name) {
+            return false;
+        }
+    }
+    return errno == 0;
+}
+
+} // namespace
+
+std::expected<Node, int> nodeAt(int folder, const QByteArray& name, Links links)
+{
+    return readNode(folder, name.constData(), links == Links::Stay ? AT_SYMLINK_NOFOLLOW : 0);
+}
+
+std::expected<Node, int> freshNodeAt(int folder, const QByteArray& name)
+{
+    return readNode(folder, name.constData(), AT_SYMLINK_NOFOLLOW | AT_STATX_FORCE_SYNC);
+}
+
+std::expected<Node, int> nodeOf(int descriptor)
+{
+    return readNode(descriptor, "", AT_EMPTY_PATH);
+}
+
+QByteArray privateName()
+{
+    return ".phosphor-" + QByteArray::number(QRandomGenerator::system()->generate64(), 16);
+}
+
+std::expected<void, int> moveNoReplace(int folder, const QByteArray& from, const QByteArray& to)
+{
+    if (::renameat2(folder, from.constData(), folder, to.constData(), RENAME_NOREPLACE) != 0) {
+        return std::unexpected(errno);
+    }
+    return {};
+}
+
+std::expected<void, MoveProblem> moveEntry(int folder, const QByteArray& from, const QByteArray& to)
+{
+    const auto moved = moveNoReplace(folder, from, to);
+    if (moved) {
+        return {};
+    }
+    if (moved.error() != EEXIST || !isSameEntry(folder, from, to)) {
+        return std::unexpected(MoveProblem{moved.error(), from});
+    }
+    const QByteArray between = privateName();
+    if (const auto first = moveNoReplace(folder, from, between); !first) {
+        return std::unexpected(MoveProblem{first.error(), from});
+    }
+    if (const auto second = moveNoReplace(folder, between, to); !second) {
+        return std::unexpected(MoveProblem{second.error(), putBack(folder, between, from)});
+    }
+    return {};
+}
+
+QByteArray putBack(int folder, const QByteArray& privateName, const QByteArray& name)
+{
+    const auto node = nodeAt(folder, privateName);
+    const NumberedName numbered = numberedName(name, node && S_ISDIR(node->mode));
+    for (int number = 1; number <= kMaxNumber; ++number) {
+        const QByteArray free = number == 1 ? name : numbered.withNumber(number);
+        const auto moved = moveNoReplace(folder, privateName, free);
+        if (moved) {
+            return free;
+        }
+        if (moved.error() != EEXIST) {
+            break;
+        }
+    }
+    return privateName;
+}
+
+} // namespace PhosphorServiceFiles

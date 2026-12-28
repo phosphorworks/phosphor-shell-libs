@@ -71,6 +71,8 @@ public:
         UrlRole,
         MayLaunchRole,
         NameIsUtf8Role,
+        /// The exact bytes, for `FileActions`. In QML, it is an `ArrayBuffer`.
+        FileNameRole,
     };
     Q_ENUM(Roles)
 
@@ -94,7 +96,7 @@ public:
     /// the model.
     [[nodiscard]] const std::vector<FileEntry>& entries() const;
     /// The row of the file with this name, or -1.
-    [[nodiscard]] int rowOf(const QByteArray& fileName) const;
+    Q_INVOKABLE [[nodiscard]] int rowOf(const QByteArray& fileName) const;
 
     /// Reads the path of the folder and the folder again.
     Q_INVOKABLE void refresh();

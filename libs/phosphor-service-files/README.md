@@ -3,17 +3,19 @@
 
 # phosphor-service-files
 
-This library gives a desktop shell the files of the user's desktop folder (`XDG_DESKTOP_DIR`) as a list model.
+This library gives a desktop shell the files of the user's desktop folder (`XDG_DESKTOP_DIR`) as a list model, and
+does the file actions of the user in it.
 
 ## Responsibility
 
-The library reads the folder, follows the changes of other programs, and sorts the entries. It only reads. It writes,
-moves and deletes nothing, and it has no UI.
+The library reads the folder, follows the changes of other programs, and sorts the entries. It changes a file only when
+the program calls an action. It has no UI and no text for the user.
 
 - Find the desktop folder in `user-dirs.dirs`, and follow a change of that file.
 - Show no entry when the desktop folder is the home folder, is missing or cannot be read, and tell why.
 - Give plain data for each entry, with the name, icon and URL of a `.desktop` file.
 - Give file names in a form that is safe to show, and check a new name.
+- Make a folder, an empty text file or a link, rename an entry, and undo these actions.
 
 Thumbnails, "Open with" and the places of the icons are not part of this library. The full data of an app (its
 command and its actions) comes from `phosphor-shell-launcher`.
@@ -23,8 +25,10 @@ command and its actions) comes from `phosphor-shell-launcher`.
 | Type | Role |
 | --- | --- |
 | `DesktopFolderModel` | A `QAbstractListModel` of the folder, with the sort key, `foldersFirst`, `showHidden`, `state` and `reason`. |
+| `FileActions` | The actions on the files of one folder, with `finished()` for each call, `canUndo` and `undoAction`. |
+| `FileActionResult` | The end of one action, as a plain struct: the `id` of the call, the exact `fileName`, the `error` and an English `reason`. |
 | `FileEntry` | The data of one row, as a plain struct. `fileName` has the exact bytes of the name on the disk, and it is the key of the entry. |
-| `EntryKind`, `FolderState`, `SortKey` | The enums. QML reads them from `Files`, such as `Files.Picture`. |
+| `EntryKind`, `FolderState`, `SortKey`, `FileAction`, `FileActionError`, `FileNameError` | The enums. QML reads them from `Files`, such as `Files.Picture`. |
 | `displayText()` | Text of another program with U+FFFD for each control character, line break and direction character, and for most characters that show nothing. The joiners (U+200C, U+200D), the variation selectors and the tag characters stay. |
 | `checkFileName()` | Checks a name for a new file, and gives a `FileNameError` when it is not valid. |
 
@@ -65,6 +69,27 @@ GridView {
 }
 ```
 
+The actions, with base names from the translation of the shell:
+
+```qml
+FileActions {
+    id: actions
+    folder: files.folder
+    onFinished: result => {
+        if (result.error === Files.Exists)
+            dialog.showNameIsTaken();
+        else if (result.error === Files.NoError && result.action === Files.NewFolder && !result.isUndo)
+            view.startRename(result.fileName);
+    }
+}
+
+// actions.makeFolder(qsTr("New folder"))
+// actions.rename(fileName, field.text), with the role `fileName` of the row
+```
+
+In QML, `fileName` is an `ArrayBuffer` with the exact bytes. `DesktopFolderModel.rowOf()` takes it. The row of a new
+entry comes a moment after `finished()`.
+
 ## States
 
 Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
@@ -90,11 +115,52 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
 - A name that is not valid UTF-8 has its row too. `nameIsUtf8` is false, `label` has U+FFFD for each bad byte, and
   `path` is empty. An action on such a file needs `fileName`.
 
+## Actions
+
+- **Names.** A new entry with a name that is taken gets the next free number, before the extension: "New text file
+  2.txt". A base name that is too long gets shorter, and no character is divided. `rename()` never uses a number.
+- **No replacement.** The call that makes a name also tells that the name is taken. A file that another program makes at
+  the same moment stays.
+- **Disks with no safe rename.** Some disks do not know `RENAME_NOREPLACE`, such as NFS and some FUSE disks. There,
+  `rename()`, a change of case and each `undo()` give `NotSupported` and change nothing. New folders, text files and
+  links work.
+- **Characters.** Some disks refuse a character, such as ":" on FAT. A new folder or text file then gives `InvalidName`
+  with `RefusedByDisk`. For `rename()`, the disk gives the same answer as one with no safe rename, so the error is
+  `NotSupported`.
+- **Case.** A change of only the case of a name works on a disk that ignores case. The entry has a temporary name for a
+  moment.
+- **Links.** A new link has the absolute path of the entry. An action on a link changes the link and not its target.
+- **Undo.** `undo()` takes back the last 50 actions, in memory only. It works in the folder of the action. There is no
+  redo. An undo that fails takes its step away, so the next `undo()` takes the action before it.
+- **What undo refuses.** Undo acts only on the entry that the action made or renamed: the same device, inode and time of
+  birth. A folder must be empty. A text file must be empty with no write since then, and no program may have it open to
+  write. The kernel tells this with a lease. Without a lease, the text file stays. A new right or an extended attribute
+  does not count as a change.
+- **Queue.** The actions run one after the other in a thread of their own. The destructor and `std::exit()` wait 500 ms
+  at most for the action that runs. The actions behind it do not start.
+
+An action works with the name of an entry, and other programs can change the folder at the same time. These cases stay
+open:
+
+- `rename()` acts on the entry that has the name at that moment. It can be another one than the user saw.
+- During an undo or a change of case, the entry has a hidden name (`.phosphor-` and a number) for a moment. An end of
+  the process at that moment, or a disk that hangs or fails, leaves it there.
+- When another program takes the name of an entry at that moment, the entry gets a number, or an undone rename keeps the
+  old name. `fileName` of the failed result tells its name.
+- The undo of a new text file looks for other programs directly before the removal. It does not see a program that began
+  to open the file earlier and gets it only after this look. Text that such a program then writes is lost.
+- A lease covers the programs of this computer. On a disk that other computers use too, the undo does not see that a
+  program there has the empty file open. Text that this program writes later is lost.
+- On a disk with no time of birth, a new entry that got the inode of a removed one can look the same. Undo can then
+  remove an empty file, an empty folder or an equal link of another program, or give its file the old name. No content
+  is lost.
+
 ## Design notes
 
-- **One thread for each model.** The thread does each call into the folder, so a slow disk does not stop the
-  interface. The destructor waits 500 ms for the thread. After that, a thread that hangs stays alone, and ends when
-  its call returns. `std::exit()` ends all threads in the same way, and waits 500 ms for all of them together.
+- **One thread for each object.** `DesktopFolderModel` and `FileActions` have a thread of their own. The thread does
+  each call into the folder, so a slow disk does not stop the interface. The destructor waits 500 ms for the thread.
+  After that, a thread that hangs stays alone, and ends when its call returns. `std::exit()` ends all threads in the
+  same way, and waits 500 ms for all of them together.
 - **Joined changes.** The first change opens a window of 100 ms, and later changes do not extend it. The window is 1 s
   for a write into an open file, such as a download. Thus a long copy shows its files while it runs.
 - **Two watches.** `WatchedFileSet` of phosphor-fsloader follows the path of the folder. One inotify watch follows its
@@ -116,4 +182,4 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
 
 - `PhosphorFsLoader` (private link), for `WatchedFileSet`.
 - Qt6 ≥ 6.11 (Core, Qml).
-- Linux, for inotify and `/proc/self/fd`.
+- Linux, for inotify, `/proc/self/fd`, `renameat2()`, `statx()` and file leases.

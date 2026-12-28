@@ -15,6 +15,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-service-files: a new library that reads the desktop folder of the user (`XDG_DESKTOP_DIR`).
   `DesktopFolderModel` is a sorted list model that follows the changes of other programs. It shows no file when the
   desktop folder is the home folder, and `state` and `reason` tell why. (phosphorworks/workspace#287)
+- phosphor-service-files: `FileActions` makes a folder, an empty text file or a link, renames an entry, and undoes the
+  last 50 actions. It works in a thread of its own and never replaces a file. An undo removes only what the action
+  made, and only while it is empty. The model has the role `fileName` with the exact bytes of a name. (phosphorworks/workspace#287)
 - phosphor-shell-control-center: a tile for keep awake, when the host has the page `awake`. It and do not disturb show
   their end in place of their name (`awakeUntil`, `focusUntil`), and do not disturb opens the page `focus` of the host.
   The last tile fills its row when it has no pair.

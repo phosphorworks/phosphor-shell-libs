@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
 # PhosphorServiceFiles: the desktop folder of the user as a list model that
-# follows the changes of other programs. It only reads the disk.
+# follows the changes of other programs, and the file actions of the user.
 
 cmake_minimum_required(VERSION 3.20)
 
@@ -52,22 +52,34 @@ set(phosphorservicefiles_public_HDRS
     include/PhosphorServiceFiles/PhosphorServiceFiles.h
     include/PhosphorServiceFiles/QmlRegistration.h
     include/PhosphorServiceFiles/DesktopFolderModel.h
+    include/PhosphorServiceFiles/FileActions.h
     include/PhosphorServiceFiles/FileEntry.h
     include/PhosphorServiceFiles/FileName.h
 )
 
 set(phosphorservicefiles_SRCS
     src/qmlregistration.cpp
+    src/actionrunner.cpp
+    src/actionrunner.h
+    src/actionworker.cpp
+    src/actionworker.h
+    src/descriptor.cpp
+    src/descriptor.h
     src/desktopfile.cpp
     src/desktopfile.h
     src/desktopfoldermodel.cpp
     src/entryorder.cpp
     src/entryorder.h
+    src/entrymove.cpp
+    src/entrymove.h
+    src/fileactions.cpp
     src/filename.cpp
     src/folderscan.cpp
     src/folderscan.h
     src/folderworker.cpp
     src/folderworker.h
+    src/nametext.cpp
+    src/nametext.h
     src/workerthreads.cpp
     src/workerthreads.h
 )

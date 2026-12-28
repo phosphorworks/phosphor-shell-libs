@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <PhosphorServiceFiles/FileEntry.h>
 #include <PhosphorServiceFiles/phosphorservicefiles_export.h>
 
 #include <QString>
@@ -14,21 +15,6 @@ namespace PhosphorServiceFiles {
 
 /// The longest file name, in bytes of UTF-8 (`NAME_MAX` of Linux).
 inline constexpr qsizetype kMaxFileNameBytes = 255;
-
-/// Why a text cannot be the name of a file.
-enum class FileNameError : quint8 {
-    Empty,
-    /// The name has a "/".
-    HasSlash,
-    /// The name has a NUL character.
-    HasNul,
-    /// The name is "." or "..".
-    IsDotOrDotDot,
-    /// The name is longer than `kMaxFileNameBytes`.
-    TooLong,
-    /// The name has half of a surrogate pair, which UTF-8 cannot hold.
-    NotUnicode,
-};
 
 /// Text of another program, such as a file name, in a form that a view can
 /// show. Each control character, line break and character that changes the
