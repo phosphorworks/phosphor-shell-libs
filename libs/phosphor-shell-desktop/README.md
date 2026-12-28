@@ -26,6 +26,8 @@ The app also does each action that the view asks for, for example to open or to 
 | `IconSelection` | The selected icons and the current one. All monitors use one object. It follows a rename, a move, and a file that goes away. |
 | `DesktopIcons` | The view of the icons on one monitor. |
 | `DesktopIcon` | One icon with its name. |
+| `DesktopMenu` | The menu of the empty desktop. |
+| `PopupMenu` | A list of entries as a menu at a position, in popup windows. |
 | `IconKind` | What an icon stands for: `Folder`, `AppLink`, `LocationLink`, `Picture`, `File` or `Trash`. |
 | `DesktopMonitor` | One monitor, as plain data: `identity`, `name`, `columns`, `rows` and `primary`. |
 
@@ -56,7 +58,14 @@ DesktopIcons {
     topInset: root.barHeight
     onOpenRequested: names => root.open(names)
     onRenameRequested: (name, newName) => root.rename(name, newName)
-    onMenuRequested: (position, onIcons) => root.showMenu(position, onIcons)
+    onMenuRequested: (position, onIcons) => onIcons ? root.showIconMenu(position) : menu.open(position)
+
+    DesktopMenu {
+        id: menu
+        anchors.fill: parent
+        canPaste: root.clipboardHasFiles
+        onPasteRequested: root.paste()
+    }
 }
 ```
 
@@ -101,6 +110,24 @@ The model of the files has these roles for the view:
 - **`problem`** shows a message in place of the icons, for a desktop folder that does not exist or cannot be read.
   `folderRequested()` asks the app to make the folder.
 - **A preview** loads in another thread and in a small size. The icon of the kind shows until then, or when it fails.
+
+## The menu
+
+`DesktopMenu` shows the values that the app gives, and it changes none of them. A signal asks for each action and for
+each change, for example `sortRequested(key)` or `lockPlacesRequested(on)`.
+
+- **What is possible:** `canPaste`, `undoText`, `templates`, and `hasDisplays` and `hasAppearance` for the pages of the
+  settings program. Without the program, these two entries are absent. With no template, that group is absent.
+  `templates` has the names as the user sees them, with no character that can deceive, as `label` above.
+- **`isHomeFolder`** is for a desktop folder that is the home folder. The entries for files are then dim, and so is
+  "Desktop icons".
+- **The windows.** The menu and its submenu are each an `xdg_popup` of the surface of the desktop. The compositor must
+  show the popups of a background surface in front of the windows.
+- **The menu closes** at a press outside, with Escape, when another window of the program or another program gets the
+  keyboard, and with its monitor. The app calls `close()` when the session locks and when the overview opens. A press
+  on a window that does not take the keyboard from the desktop does not come to this program, so the menu stays.
+- **The keys** stay with the desktop, and Qt gives them to the open menu. After it closes, they go to the icons again.
+- **`PopupMenu`** does the same for any list of entries of `ContextMenu`.
 
 ## Where an icon stands
 
@@ -166,4 +193,5 @@ cells, with a fraction for an icon between cells.
 
 - Qt6 ≥ 6.11 (Core, Gui, Qml, Quick).
 - `Phosphor.Design` for the controls, the colors and the sizes.
+- `phosphor-shell` for `PopupWindow`. `ShellEngine` registers this type.
 - `phosphor-shell-widgets` for the icon of an app.

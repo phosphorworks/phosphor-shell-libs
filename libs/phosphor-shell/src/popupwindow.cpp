@@ -4,9 +4,13 @@
 #include <PhosphorShell/PopupWindow.h>
 #include "popupwindow_p.h"
 
+#include <QGuiApplication>
 #include <QLoggingCategory>
+#include <QMouseEvent>
 #include <QQuickWindow>
 #include <QtMath>
+
+#include <utility>
 
 // Qt private headers for direct xdg_popup.reposition support — same
 // pattern quickshell uses (src/wayland/popupanchor.cpp). The public
@@ -56,6 +60,24 @@ private:
     }
 };
 
+/// True for each event of the pointer that comes after a press and belongs to it.
+bool isRestOfPress(const QEvent* event)
+{
+    switch (event->type()) {
+    case QEvent::MouseButtonRelease:
+    case QEvent::MouseButtonDblClick:
+    case QEvent::TouchUpdate:
+    case QEvent::TouchEnd:
+    case QEvent::TabletRelease:
+        return true;
+    case QEvent::MouseMove:
+    case QEvent::TabletMove:
+        return static_cast<const QSinglePointEvent*>(event)->buttons() != Qt::NoButton;
+    default:
+        return false;
+    }
+}
+
 } // namespace
 
 namespace PhosphorShell {
@@ -91,7 +113,8 @@ PopupWindow::PopupWindow(QQuickItem* parent)
 PopupWindow::~PopupWindow()
 {
     // Hide first so the compositor sees a clean unmap before the wl_surface
-    // is destroyed by ~QQuickWindow.
+    // is destroyed by ~QQuickWindow. Nothing is told from here on.
+    m_popupVisible = false;
     hidePopup();
     // unique_ptr destructor reclaims m_popupWindow.
 }
@@ -166,11 +189,28 @@ void PopupWindow::setAnchor(QQuickItem* anchor)
     if (m_anchor == anchor) {
         return;
     }
+    for (const QMetaObject::Connection& connection : std::as_const(m_anchorMoves)) {
+        disconnect(connection);
+    }
+    m_anchorMoves.clear();
     m_anchor = anchor;
+    if (m_anchor) {
+        // The item itself. A move of an item around it is not seen.
+        for (const auto change :
+             {&QQuickItem::xChanged, &QQuickItem::yChanged, &QQuickItem::widthChanged, &QQuickItem::heightChanged}) {
+            m_anchorMoves.append(connect(m_anchor, change, this, &PopupWindow::scheduleReapply));
+        }
+    }
     Q_EMIT anchorChanged();
-    // Re-issue the xdg-positioner. The positioner can only be set at
-    // xdg-popup creation time, so a live anchor change requires hide+show.
-    reapplyIfVisible();
+    if (m_popupVisible) {
+        if (!m_anchor || m_anchor->window() != m_popupWindow->transientParent()) {
+            // An xdg_popup cannot go to another parent.
+            close();
+            return;
+        }
+        watchOutside();
+    }
+    scheduleReapply();
 }
 
 int PopupWindow::popupWidth() const
@@ -188,16 +228,13 @@ void PopupWindow::setPopupWidth(int width)
     }
     m_popupWidth = clamped;
     Q_EMIT popupWidthChanged();
-    if (m_popupWindow) {
-        m_popupWindow->setWidth(m_popupWidth);
-    }
     m_contentItem->setWidth(m_popupWidth);
     // The xdg-positioner's set_size is part of the popup's initial
     // configuration; live size changes need a reposition (or hide+show
     // fallback). Without this, calling popupWidth = 300 on an already-
     // mapped popup just resizes the QML/RHI surface but leaves the
     // compositor positioning the popup with the original size.
-    reapplyIfVisible();
+    scheduleReapply();
 }
 
 int PopupWindow::popupHeight() const
@@ -213,11 +250,8 @@ void PopupWindow::setPopupHeight(int height)
     }
     m_popupHeight = clamped;
     Q_EMIT popupHeightChanged();
-    if (m_popupWindow) {
-        m_popupWindow->setHeight(m_popupHeight);
-    }
     m_contentItem->setHeight(m_popupHeight);
-    reapplyIfVisible();
+    scheduleReapply();
 }
 
 PopupWindow::PopupEdge PopupWindow::popupEdge() const
@@ -232,7 +266,22 @@ void PopupWindow::setPopupEdge(PopupEdge edge)
     }
     m_popupEdge = edge;
     Q_EMIT popupEdgeChanged();
-    reapplyIfVisible();
+    scheduleReapply();
+}
+
+PopupWindow::PopupAlignment PopupWindow::popupAlignment() const
+{
+    return m_popupAlignment;
+}
+
+void PopupWindow::setPopupAlignment(PopupAlignment alignment)
+{
+    if (m_popupAlignment == alignment) {
+        return;
+    }
+    m_popupAlignment = alignment;
+    Q_EMIT popupAlignmentChanged();
+    scheduleReapply();
 }
 
 int PopupWindow::gap() const
@@ -247,7 +296,24 @@ void PopupWindow::setGap(int gap)
     }
     m_gap = gap;
     Q_EMIT gapChanged();
-    reapplyIfVisible();
+    scheduleReapply();
+}
+
+bool PopupWindow::autoDismiss() const
+{
+    return m_autoDismiss;
+}
+
+void PopupWindow::setAutoDismiss(bool dismiss)
+{
+    if (m_autoDismiss == dismiss) {
+        return;
+    }
+    m_autoDismiss = dismiss;
+    Q_EMIT autoDismissChanged();
+    if (m_popupVisible) {
+        watchOutside();
+    }
 }
 
 bool PopupWindow::isPopupVisible() const
@@ -273,6 +339,7 @@ void PopupWindow::setPopupVisible(bool visible)
     // off-surface — only notify if the value actually changed, so an
     // aborted show doesn't emit a no-op popupVisibleChanged.
     if (m_popupVisible != previous) {
+        m_closeUntold = false;
         Q_EMIT popupVisibleChanged();
     }
 }
@@ -280,6 +347,57 @@ void PopupWindow::setPopupVisible(bool visible)
 void PopupWindow::close()
 {
     setPopupVisible(false);
+}
+
+void PopupWindow::closeByItself()
+{
+    if (!m_popupVisible) {
+        return;
+    }
+    m_popupVisible = false;
+    hidePopup();
+    m_closeUntold = true;
+    QMetaObject::invokeMethod(
+        this,
+        [this] {
+            if (std::exchange(m_closeUntold, false)) {
+                Q_EMIT popupVisibleChanged();
+            }
+        },
+        Qt::QueuedConnection);
+}
+
+Qt::Edges PopupWindow::side() const
+{
+    const bool start = m_popupAlignment == AlignStart;
+    switch (m_popupEdge) {
+    case Above:
+        return start ? Qt::TopEdge | Qt::LeftEdge : Qt::Edges(Qt::TopEdge);
+    case Below:
+        return start ? Qt::BottomEdge | Qt::LeftEdge : Qt::Edges(Qt::BottomEdge);
+    case LeftOf:
+        return start ? Qt::TopEdge | Qt::LeftEdge : Qt::Edges(Qt::LeftEdge);
+    case RightOf:
+        return start ? Qt::TopEdge | Qt::RightEdge : Qt::Edges(Qt::RightEdge);
+    }
+    return {};
+}
+
+Qt::Edges PopupWindow::growth() const
+{
+    if (m_popupAlignment == AlignCenter) {
+        return side();
+    }
+    switch (m_popupEdge) {
+    case Above:
+        return Qt::TopEdge | Qt::RightEdge;
+    case LeftOf:
+        return Qt::BottomEdge | Qt::LeftEdge;
+    case Below:
+    case RightOf:
+        break;
+    }
+    return Qt::BottomEdge | Qt::RightEdge;
 }
 
 QRect PopupWindow::computeAnchorRect() const
@@ -335,23 +453,41 @@ QRect PopupWindow::resolvedAnchorRect() const
     return anchorRect;
 }
 
-void PopupWindow::showPopup()
+void PopupWindow::createWindow()
+{
+    m_popupWindow = std::make_unique<QQuickWindow>();
+    m_popupWindow->setFlag(Qt::Popup);
+    m_popupWindow->setColor(Qt::transparent);
+
+    // Move the persistent content host into the popup window. This
+    // is the only re-parent ever performed — children declared in
+    // QML are children of m_contentItem, never of `this`, so they
+    // don't get touched.
+    m_contentItem->setParentItem(m_popupWindow->contentItem());
+
+    // Qt gives the keys of the focused window to the topmost popup, although that popup does not have the keyboard.
+    // A Quick window passes keys on only while its root item has the focus, so the popup keeps it.
+    m_popupWindow->contentItem()->setFocus(true);
+    m_popupWindow->installEventFilter(this);
+
+    // The compositor or Qt can close the window too.
+    connect(m_popupWindow.get(), &QWindow::visibleChanged, this, [this](bool visible) {
+        if (!visible && !m_remapping) {
+            closeByItself();
+        }
+    });
+}
+
+bool PopupWindow::showPopup()
 {
     if (!m_anchor || !m_anchor->window()) {
         qCWarning(lcPopup) << "Cannot show popup: no anchor or anchor has no window";
-        return;
+        m_popupVisible = false;
+        return false;
     }
 
     if (!m_popupWindow) {
-        m_popupWindow = std::make_unique<QQuickWindow>();
-        m_popupWindow->setFlag(Qt::Popup);
-        m_popupWindow->setColor(Qt::transparent);
-
-        // Move the persistent content host into the popup window. This
-        // is the only re-parent ever performed — children declared in
-        // QML are children of m_contentItem, never of `this`, so they
-        // don't get touched.
-        m_contentItem->setParentItem(m_popupWindow->contentItem());
+        createWindow();
     }
 
     m_popupWindow->setTransientParent(m_anchor->window());
@@ -390,50 +526,145 @@ void PopupWindow::showPopup()
         // setPopupVisible(true) re-attempts cleanly. We don't emit
         // popupVisibleChanged again — caller already saw `true`.
         m_popupVisible = false;
-        return;
+        return false;
     }
 
-    // Map popupEdge → Qt::Edges anchor + gravity (Qt's xdg-shell client
-    // reads these from the _q_waylandPopup* properties set below).
-    Qt::Edges anchorEdges;
-    Qt::Edges gravityEdges;
-    switch (m_popupEdge) {
-    case Above:
-        anchorEdges = gravityEdges = Qt::TopEdge;
-        break;
-    case Below:
-        anchorEdges = gravityEdges = Qt::BottomEdge;
-        break;
-    case LeftOf:
-        anchorEdges = gravityEdges = Qt::LeftEdge;
-        break;
-    case RightOf:
-        anchorEdges = gravityEdges = Qt::RightEdge;
-        break;
-    }
-
-    m_popupWindow->setProperty("_q_waylandPopupAnchorRect", anchorRect);
-    // Pass as uint — Qt's xdg-shell plugin reads these via QVariant::toUInt
-    // and uses the value as a Qt::Edges-indexed jump-table key. Passing as
-    // QFlags<Qt::Edge> via QVariant::fromValue can fail to convert (no
-    // registered Qt::Edges→uint conversion) and the property silently
-    // falls back to its default (top-left anchor / bottom-right gravity =
-    // popup roughly right-of-and-below the anchor — which matches the
-    // observed misplacement).
-    m_popupWindow->setProperty("_q_waylandPopupAnchor", static_cast<uint>(anchorEdges));
-    m_popupWindow->setProperty("_q_waylandPopupGravity", static_cast<uint>(gravityEdges));
-    m_popupWindow->setProperty("_q_waylandPopupConstraintAdjustment", kConstraintAdjustAll);
+    setPlacement(anchorRect);
 
     qCDebug(lcPopup) << "Showing popup: anchorRect=" << anchorRect << "size=" << m_popupWidth << "x" << m_popupHeight
-                     << "edge=" << m_popupEdge << "anchor=" << static_cast<uint>(anchorEdges)
-                     << "gravity=" << static_cast<uint>(gravityEdges)
+                     << "edge=" << m_popupEdge << "side=" << side()
                      << "anchorItem.scenePos=" << (m_anchor ? m_anchor->mapToScene(QPointF(0, 0)) : QPointF())
                      << "anchorItem.size=" << (m_anchor ? QSizeF(m_anchor->width(), m_anchor->height()) : QSizeF());
+    m_opening = true;
+    m_pressedWindows.clear();
     m_popupWindow->show();
+    if (!m_popupVisible) {
+        // A handler of the content closed the popup while Qt was showing the window. Qt then shows it all the same.
+        m_popupWindow->destroy();
+        return true;
+    }
+    watchOutside();
+    return true;
+}
+
+void PopupWindow::setPlacement(const QRect& anchorRect)
+{
+    m_popupWindow->setProperty("_q_waylandPopupAnchorRect", anchorRect);
+    // As uint: QVariant::fromValue(Qt::Edges) can fail to convert in Qt's
+    // xdg-shell client, and the popup then goes to its default place.
+    m_popupWindow->setProperty("_q_waylandPopupAnchor", static_cast<uint>(side()));
+    m_popupWindow->setProperty("_q_waylandPopupGravity", static_cast<uint>(growth()));
+    m_popupWindow->setProperty("_q_waylandPopupConstraintAdjustment", kConstraintAdjustAll);
+}
+
+void PopupWindow::watchOutside()
+{
+    stopWatching();
+    // The popup cannot stay without the window of its anchor, for example when a monitor goes away.
+    QWindow* const parent = m_popupWindow->transientParent();
+    m_outside = {
+        connect(parent, &QWindow::visibleChanged, this,
+                [this](bool visible) {
+                    if (!visible) {
+                        closeByItself();
+                    }
+                }),
+        connect(parent, &QObject::destroyed, this, &PopupWindow::closeByItself),
+        connect(m_anchor, &QObject::destroyed, this, &PopupWindow::closeByItself),
+        connect(m_anchor, &QQuickItem::windowChanged, this, &PopupWindow::closeByItself),
+    };
+    if (!m_autoDismiss) {
+        return;
+    }
+    qApp->installEventFilter(this);
+    m_outside.append(connect(qApp, &QGuiApplication::focusWindowChanged, this, [this](QWindow* focused) {
+        if (!focused || isInside(focused)) {
+            return;
+        }
+        // The keys of the windows below the popup go to it.
+        for (const QWindow* window = m_popupWindow.get(); window; window = window->transientParent()) {
+            if (window == focused) {
+                return;
+            }
+        }
+        close();
+    }));
+}
+
+void PopupWindow::stopWatching()
+{
+    // A popup in a static object can outlive the application.
+    if (qApp) {
+        qApp->removeEventFilter(this);
+    }
+    for (const QMetaObject::Connection& connection : std::as_const(m_outside)) {
+        disconnect(connection);
+    }
+    m_outside.clear();
+}
+
+bool PopupWindow::isInside(const QWindow* window) const
+{
+    for (; window; window = window->transientParent()) {
+        if (window == m_popupWindow.get()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool PopupWindow::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == m_popupWindow.get()) {
+        // Qt sends an Enter while it makes the window, with the place that the window had before. The entry there would
+        // get the hover. The compositor sends the right one when the window shows.
+        m_opening = m_opening && !m_popupWindow->isExposed();
+        if (event->type() == QEvent::FocusOut || (event->type() == QEvent::Enter && m_opening)) {
+            return true;
+        }
+    }
+    if (!watched->isWindowType()) {
+        return QQuickItem::eventFilter(watched, event);
+    }
+    const bool pressed = event->type() == QEvent::MouseButtonPress || event->type() == QEvent::TouchBegin
+        || event->type() == QEvent::TabletPress;
+    auto* const window = static_cast<QWindow*>(watched);
+    const bool pressedInside = pressed && isInside(window)
+        && QRectF({}, window->size()).contains(static_cast<QPointerEvent*>(event)->point(0).position());
+    if (pressedInside) {
+        // Also without autoDismiss, which can change during the press.
+        m_pressedWindows.insert(static_cast<QPointerEvent*>(event)->device(), window);
+    }
+    if (!m_autoDismiss || pressedInside) {
+        return QQuickItem::eventFilter(watched, event);
+    }
+    if (isInside(window)) {
+        // Qt gives each event of the pointer to the topmost popup first, and to the window under the pointer when the
+        // popup does not take it. A Quick window takes the touch of a finger outside it, and also the rest of a press
+        // that an item of another Quick window has. That press can be older than the popup.
+        if (!pressed
+            && (!isRestOfPress(event)
+                || m_pressedWindows.value(static_cast<QPointerEvent*>(event)->device()) == window)) {
+            return QQuickItem::eventFilter(watched, event);
+        }
+        event->ignore();
+        return true;
+    }
+    if (!pressed) {
+        return QQuickItem::eventFilter(watched, event);
+    }
+    close();
+    if (event->type() == QEvent::MouseButtonPress && static_cast<QMouseEvent*>(event)->button() == Qt::RightButton) {
+        return false;
+    }
+    // Qt makes a mouse press of a touch that nothing accepts.
+    event->accept();
+    return true;
 }
 
 void PopupWindow::hidePopup()
 {
+    stopWatching();
     if (m_popupWindow && m_popupWindow->isVisible()) {
         m_popupWindow->hide();
         qCDebug(lcPopup) << "Popup hidden";
@@ -472,34 +703,15 @@ bool PopupWindow::repositionInPlace()
         return false;
     }
 
-    // Map popupEdge → xdg_positioner anchor + gravity flags.
-    QtWayland::xdg_positioner::anchor anchorFlag = QtWayland::xdg_positioner::anchor_none;
-    QtWayland::xdg_positioner::gravity gravityFlag = QtWayland::xdg_positioner::gravity_none;
-    switch (m_popupEdge) {
-    case Above:
-        anchorFlag = QtWayland::xdg_positioner::anchor_top;
-        gravityFlag = QtWayland::xdg_positioner::gravity_top;
-        break;
-    case Below:
-        anchorFlag = QtWayland::xdg_positioner::anchor_bottom;
-        gravityFlag = QtWayland::xdg_positioner::gravity_bottom;
-        break;
-    case LeftOf:
-        anchorFlag = QtWayland::xdg_positioner::anchor_left;
-        gravityFlag = QtWayland::xdg_positioner::gravity_left;
-        break;
-    case RightOf:
-        anchorFlag = QtWayland::xdg_positioner::anchor_right;
-        gravityFlag = QtWayland::xdg_positioner::gravity_right;
-        break;
-    }
+    // Qt makes a positioner of its own when the size changes, so it needs the new place too.
+    setPlacement(anchorRect);
 
     // Build a fresh positioner. xdg_positioner is a one-shot resource:
     // create, configure, hand to reposition, destroy.
     auto positioner = QtWayland::xdg_positioner(xdgWmBase->create_positioner());
     positioner.set_anchor_rect(anchorRect.x(), anchorRect.y(), anchorRect.width(), anchorRect.height());
-    positioner.set_anchor(anchorFlag);
-    positioner.set_gravity(gravityFlag);
+    positioner.set_anchor(detail::xdgSide(side()));
+    positioner.set_gravity(detail::xdgSide(growth()));
     positioner.set_size(m_popupWidth, m_popupHeight);
     positioner.set_constraint_adjustment(kConstraintAdjustAll);
 
@@ -517,6 +729,21 @@ bool PopupWindow::repositionInPlace()
     qCDebug(lcPopup) << "Repositioned popup in-place: rect=" << anchorRect << "size=" << m_popupWidth << "x"
                      << m_popupHeight << "edge=" << m_popupEdge;
     return true;
+}
+
+void PopupWindow::scheduleReapply()
+{
+    if (!m_popupVisible || m_reapplyScheduled) {
+        return;
+    }
+    m_reapplyScheduled = true;
+    QMetaObject::invokeMethod(
+        this,
+        [this] {
+            m_reapplyScheduled = false;
+            reapplyIfVisible();
+        },
+        Qt::QueuedConnection);
 }
 
 void PopupWindow::reapplyIfVisible()
@@ -543,8 +770,18 @@ void PopupWindow::reapplyIfVisible()
     // had keyboard focus would lose it whenever the popup re-applies
     // its positioner (e.g. anchor moves while the popup is open).
     QPointer<QQuickItem> focusedBefore(m_popupWindow->activeFocusItem());
+    m_remapping = true;
     hidePopup();
-    showPopup();
+    if (!m_popupVisible) {
+        // A handler closed the popup meanwhile.
+        m_remapping = false;
+        return;
+    }
+    const bool hasPlace = showPopup();
+    m_remapping = false;
+    if (!hasPlace) {
+        Q_EMIT popupVisibleChanged();
+    }
     // Only restore focus if showPopup actually succeeded — the off-
     // surface guard in showPopup rolls m_popupVisible back to false
     // and returns without making the popup visible. forceActiveFocus

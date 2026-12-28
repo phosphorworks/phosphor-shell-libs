@@ -32,7 +32,7 @@ Where it matters, the API is the same as the Quickshell API (`PanelWindow`, `Var
 | `ShellEngine`            | Top-level lifecycle: QML engine, config discovery, hot reload. |
 | `ShellLoader`            | Finds the app's `shell.qml` in the app's folder of the suite, `phosphor-works/<app>/` (PhosphorPaths), in the XDG config and data paths. If it finds none, it uses a bundled shell URL that the app supplies. |
 | `PanelWindow`            | Layer-shell panel window with edge anchoring and an exclusive zone. |
-| `PopupWindow`            | xdg-popup positioned against an anchor item, with in-place reposition. |
+| `PopupWindow`            | xdg-popup positioned against an anchor item, with in-place reposition. `popupAlignment` puts it at a corner, and `autoDismiss` closes it at a press outside. |
 | `FloatingWindow`         | XDG-toplevel window for auxiliary UI that is not part of the shell. |
 | `Variants`               | Lazy instantiation of declarative content for each screen. |
 | `LazyLoader`             | Helper that delays the instantiation of expensive QML trees. |

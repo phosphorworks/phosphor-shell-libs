@@ -14,6 +14,10 @@
 // edge), exclusive zone 0 so panels and windows sit over it, no keyboard
 // and an EMPTY input region, so every click goes through to the desktop.
 //
+// `content` shows an item on the wallpaper, for example the desktop icons.
+// The surface then takes the pointer, and it takes the keyboard on demand.
+// `focus: true` in the content gives it the keys.
+//
 // Two Image slots crossfade rather than hard-cut: the incoming path loads
 // into the back slot, and only once it is Ready do the slots swap, the
 // new front revealing over the old one releasing underneath. A path that
@@ -37,6 +41,7 @@ PanelWindow {
     // screen. Null draws the ground alone.
     property var service: null
     property Component fallbackWallpaper: null
+    property Component content: null
     // Through PanelWindow.screen, which reads null once the output dies,
     // rather than a snapshot of the row.
     readonly property string screenName: surface.screen ? surface.screen.name : ""
@@ -51,8 +56,8 @@ PanelWindow {
     thickness: surface.screen ? surface.screen.geometry.height : 1
     panelLayer: PanelWindow.LayerBackground
     exclusiveZoneEnabled: false
-    keyboardFocus: PanelWindow.None
-    inputRegion: []
+    keyboardFocus: content ? PanelWindow.OnDemand : PanelWindow.None
+    inputRegion: content ? undefined : []
 
     function sync(): void {
         imageFit = service && typeof service.effectiveFit === "function" ? service.effectiveFit(screenName) : "fill";
@@ -207,5 +212,15 @@ PanelWindow {
                 easing: priv.front === slotB ? Motion.reveal : Motion.release
             }
         }
+    }
+
+    // Above both images of the crossfade.
+    Loader {
+        objectName: "content"
+        anchors.fill: parent
+        z: 2
+        focus: true
+        active: surface.content !== null
+        sourceComponent: surface.content
     }
 }

@@ -9,6 +9,8 @@
 #   MonitorIconsModel  the icons on one monitor, as a list model.
 #   IconSelection      the selected icons and the current one, on all monitors.
 #   DesktopIcons       the view of the icons on one monitor.
+#   DesktopMenu        the menu of the empty desktop.
+#   PopupMenu          a list of entries as a menu in popup windows.
 #
 # The app gives the model of the files, the monitors and the path of the file,
 # and does each action that the view asks for.
@@ -28,6 +30,9 @@ find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick)
 
 if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
     find_package(PhosphorDesign CONFIG QUIET)
+endif()
+if(NOT TARGET PhosphorShell::PhosphorShellQml)
+    find_package(PhosphorShell CONFIG QUIET)
 endif()
 if(NOT TARGET PhosphorShellWidgets::PhosphorShellWidgetsQml)
     find_package(PhosphorShellWidgets CONFIG QUIET)
@@ -56,6 +61,8 @@ set(_phosphor_desktop_public_headers
 set(_phosphor_desktop_qml_files
     qml/Phosphor/Desktop/DesktopIcon.qml
     qml/Phosphor/Desktop/DesktopIcons.qml
+    qml/Phosphor/Desktop/DesktopMenu.qml
+    qml/Phosphor/Desktop/PopupMenu.qml
 )
 
 # Pin each QML file's resource alias to its basename so import resolution
@@ -82,6 +89,7 @@ qt_add_qml_module(PhosphorShellDesktopQml
     # every file here. Same rule as the other surfaces.
     DEPENDENCIES
         Phosphor.Design
+        Phosphor.Shell
         Phosphor.Widgets
         QtQuick
     SOURCES
@@ -125,8 +133,9 @@ target_link_libraries(PhosphorShellDesktopQml
         Qt6::Quick
 )
 
-foreach(_target PhosphorDesign::PhosphorDesignQml PhosphorDesignQmlplugin PhosphorShellWidgets::PhosphorShellWidgetsQml
-                PhosphorShellWidgetsQmlplugin)
+# PhosphorShell has PopupWindow, the xdg_popup of a menu.
+foreach(_target PhosphorDesign::PhosphorDesignQml PhosphorDesignQmlplugin PhosphorShell::PhosphorShellQml
+                PhosphorShellQmlplugin PhosphorShellWidgets::PhosphorShellWidgetsQml PhosphorShellWidgetsQmlplugin)
     if(TARGET ${_target})
         target_link_libraries(PhosphorShellDesktopQml PUBLIC ${_target})
     endif()
@@ -150,7 +159,7 @@ phosphor_shell_libs_install_qml_package(PhosphorShellDesktopQml
     PACKAGE PhosphorShellDesktop
     VERSION ${PHOSPHORSHELLDESKTOP_VERSION}
     QT_COMPONENTS Core Gui Qml Quick
-    PACKAGES PhosphorDesign PhosphorShellWidgets
+    PACKAGES PhosphorDesign PhosphorShell PhosphorShellWidgets
 )
 
 # ═══════════════════════════════════════════════════════════════════════════════
