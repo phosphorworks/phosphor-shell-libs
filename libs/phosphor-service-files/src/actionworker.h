@@ -28,11 +28,17 @@ public:
     void run(const ActionRequest& request);
     /// Passes the call on to the cleaner, when each earlier action has ended.
     void passOn(const CleanRequest& request);
+    /// The same for a copy.
+    void passTransfer(quint64 id);
+    /// Adds what a copy did to the actions that can be undone, and passes its
+    /// result on.
+    void endTransfer(const PhosphorServiceFiles::FileActionResult& result, const PhosphorServiceFiles::UndoStep& step);
 
 Q_SIGNALS:
     /// `nextUndo` is the state after this action.
     void finished(const PhosphorServiceFiles::FileActionResult& result, PhosphorServiceFiles::FileAction nextUndo);
     void cleanReady(const PhosphorServiceFiles::CleanRequest& request);
+    void transferReady(quint64 id);
 
 private:
     const std::shared_ptr<const std::atomic<bool>> m_canceled;

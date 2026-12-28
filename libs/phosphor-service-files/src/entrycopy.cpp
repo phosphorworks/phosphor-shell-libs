@@ -1,0 +1,547 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#include "entrycopy.h"
+
+#include "actionfolder.h"
+#include "newfolder.h"
+#include "runningcopies.h"
+#include "sourcewalk.h"
+
+#include <algorithm>
+#include <cerrno>
+#include <climits>
+#include <optional>
+#include <utility>
+#include <vector>
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace PhosphorServiceFiles {
+
+namespace {
+
+using Kind = CopyFault::Kind;
+using Done = std::expected<void, CopyFault>;
+
+Done fail(Kind kind, int error = 0)
+{
+    return std::unexpected(CopyFault{kind, error});
+}
+
+/// The fault of a call that makes an entry in the hidden folder.
+Done makeFault(int error)
+{
+    if (error == EINVAL || error == EEXIST) {
+        return fail(Kind::NameRefused);
+    }
+    return fail(Kind::Target, error);
+}
+
+bool isUnknownCall(int error)
+{
+    return errorOf(error) == FileActionError::NotSupported;
+}
+
+/// The text of an open link.
+std::expected<QByteArray, int> textOf(const Descriptor& link)
+{
+    QByteArray text(PATH_MAX, Qt::Uninitialized);
+    const ssize_t length = ::readlinkat(link.get(), "", text.data(), size_t(text.size()));
+    if (length < 0) {
+        return std::unexpected(errno);
+    }
+    text.truncate(length);
+    return text;
+}
+
+/// True for the same type and the same size.
+bool isAlike(const Node& one, const Node& other)
+{
+    return one.size == other.size && (one.mode & S_IFMT) == (other.mode & S_IFMT);
+}
+
+/// What a second hard link led to.
+struct Linked
+{
+    /// The new name is not surely that of the entry, because another program put its
+    /// own entry at one of the two names. Both names stay.
+    bool isReplaced = false;
+    /// Why the entry kept its old name too, as an `errno` value, or 0.
+    int error = 0;
+    /// The disk gives the new name another id than the old one, as some FUSE disks
+    /// do.
+    std::optional<NodeId> otherId = {};
+};
+
+/// Gives an entry another name with a second hard link. It never replaces an
+/// entry too, and it is there for disks that do not know `RENAME_NOREPLACE`.
+///
+/// `own` is the id of the entry at the old name. The old name goes only when it has
+/// this id after the link. `numbersNames` allows another id at the new name.
+std::expected<Linked, int> moveWithLink(int folder, const QByteArray& from, const QByteArray& to, const NodeId& own,
+                                        bool numbersNames)
+{
+    if (::linkat(folder, from.constData(), folder, to.constData(), 0) != 0) {
+        return std::unexpected(errno);
+    }
+    const auto before = freshNodeAt(folder, from);
+    const auto after = freshNodeAt(folder, to);
+    const bool isOwn = before && before->id == own;
+    Linked linked;
+    if (after && after->id != own) {
+        if (!numbersNames || !isOwn || !isAlike(*before, *after)) {
+            linked.isReplaced = true;
+            return linked;
+        }
+        linked.otherId = after->id;
+    }
+    if (isOwn) {
+        linked.error = ::unlinkat(folder, from.constData(), 0) == 0 ? 0 : errno;
+    } else if (!before && before.error() != ENOENT) {
+        linked.error = before.error();
+    }
+    return linked;
+}
+
+/// One copy of one entry, from the first call to its name.
+class EntryCopy
+{
+public:
+    EntryCopy(const CopySource& source, const CopyTarget& target, const CopyProgress& progress)
+        : m_source(source)
+        , m_place(target)
+        , m_target(target.folder)
+        , m_walk(source.folder, source.name, target.node.id)
+        , m_progress(progress)
+    {
+    }
+    Q_DISABLE_COPY_MOVE(EntryCopy)
+    ~EntryCopy()
+    {
+        RunningCopies::shared().end(m_id);
+    }
+
+    std::expected<CopiedEntry, CopyFailure> run(int first)
+    {
+        Done done = copyAll();
+        std::expected<CopiedEntry, CopyFault> copied = std::unexpected(CopyFault{});
+        if (done) {
+            copied = takeName(first);
+        }
+        if (done && copied) {
+            return std::move(*copied);
+        }
+        CopyFailure failure{done ? std::move(copied.error()) : std::move(done.error())};
+        if (failure.fault.path.isEmpty()) {
+            failure.fault.path = m_path;
+        }
+        failure.left = removeMade() + m_left;
+        return std::unexpected(std::move(failure));
+    }
+
+private:
+    /// A folder of the copy, on the way down.
+    struct Level
+    {
+        /// The folder that holds it.
+        NodeId parent;
+        /// The rights and the time come last, so that a read-only folder can be
+        /// filled.
+        mode_t rights = 0;
+        qint64 modified = 0;
+    };
+
+    Done copyAll()
+    {
+        for (;;) {
+            if (m_progress.meter.shouldStop()) {
+                return fail(Kind::Canceled);
+            }
+            auto item = m_walk.next();
+            if (!item) {
+                return std::unexpected(std::move(item.error()));
+            }
+            if (item->step == SourceWalk::Step::End) {
+                return {};
+            }
+            Done done;
+            if (item->step == SourceWalk::Step::Leave) {
+                done = leaveFolder(item->file);
+            } else {
+                m_path =
+                    item->step == SourceWalk::Step::Entry ? m_walk.pathOf(item->name) : m_walk.pathOf({}).chopped(1);
+                m_progress.onEntry(item->name);
+                done = copyOne(*item);
+            }
+            if (!done) {
+                return done;
+            }
+        }
+    }
+
+    /// The open folder of the copy that gets the next entry.
+    [[nodiscard]] int into() const
+    {
+        return m_levels.empty() ? m_target.get() : m_into.get();
+    }
+
+    Done copyOne(const SourceWalk::Item& item)
+    {
+        const bool isTop = m_made.empty();
+        QByteArray name = isTop ? privateName() : item.name;
+        if (isTop) {
+            m_id = name;
+            m_private = name;
+            RunningCopies::shared().begin(m_place.node.id, name);
+        }
+        if (item.step == SourceWalk::Step::Enter) {
+            return enterFolder(item, name, isTop);
+        }
+        return S_ISLNK(item.node.mode) ? copyLink(item, name, isTop) : copyFile(item, name, isTop);
+    }
+
+    /// Keeps the id of a new entry, so that a failure can remove it again.
+    Done keep(const std::expected<Node, int>& node, bool isTop)
+    {
+        m_hasEntry = true;
+        if (!node) {
+            return fail(Kind::Target, node.error());
+        }
+        m_made.push_back(node->id);
+        if (isTop) {
+            m_top = *node;
+            RunningCopies::shared().setEntry(m_id, node->id);
+            return findWay();
+        }
+        return {};
+    }
+
+    Done enterFolder(const SourceWalk::Item& item, const QByteArray& name, bool isTop)
+    {
+        const int parent = into();
+        if (::mkdirat(parent, name.constData(), 0700) != 0) {
+            return makeFault(errno);
+        }
+        Descriptor folder(::openat(parent, name.constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+        const auto node = folder.isValid() ? nodeOf(folder.get()) : std::unexpected(errno);
+        const auto checked = node ? checkNewFolder(folder, *node,
+                                                   [this] {
+                                                       return ownerOnDisk();
+                                                   })
+                                  : std::unexpected(node.error());
+        if (!checked && checked.error() == ESTALE) {
+            return fail(Kind::Changed); // it has the name of the copy, and it belongs to another program
+        }
+        if (!checked) {
+            // Only an empty folder goes. When it stays, the message names it.
+            const bool isGone = ::unlinkat(parent, name.constData(), AT_REMOVEDIR) == 0;
+            m_hasEntry = m_hasEntry || !isGone;
+            return fail(Kind::Target, checked.error());
+        }
+        if (Done kept = keep(node, isTop); !kept) {
+            return kept;
+        }
+        copyAttributes(m_walk.folder(), folder);
+        m_levels.push_back({m_current, copyRights(m_walk.folder(), item.node, folder), item.node.modified});
+        m_current = node->id;
+        m_into = std::move(folder);
+        return {};
+    }
+
+    /// One test file tells it for the whole copy.
+    std::expected<uid_t, int> ownerOnDisk()
+    {
+        if (!m_diskOwner) {
+            DiskOwner tested = testDiskOwner(m_target);
+            if (!tested.left.isEmpty()) {
+                m_left.append(tested.left);
+            }
+            m_diskOwner = std::move(tested.owner);
+        }
+        return *m_diskOwner;
+    }
+
+    Done leaveFolder(const Descriptor& source)
+    {
+        const Level level = m_levels.back();
+        m_levels.pop_back();
+        Descriptor above;
+        if (!m_levels.empty()) {
+            // As in SourceWalk: another program can move the folder.
+            above = Descriptor(::openat(m_into.get(), "..", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+            const auto node = above.isValid() ? nodeOf(above.get()) : std::unexpected(errno);
+            if (!node) {
+                return fail(Kind::Target, node.error());
+            }
+            if (node->id != level.parent) {
+                return fail(Kind::Changed);
+            }
+        }
+        if (Done done = finishCopy(source, m_into, level.rights, level.modified); !done) {
+            return done;
+        }
+        m_into = std::move(above);
+        m_current = level.parent;
+        return {};
+    }
+
+    Done copyFile(const SourceWalk::Item& item, const QByteArray& name, bool isTop)
+    {
+        // Through the descriptor. So it is the file that the walk found, and never
+        // a pipe that took its name.
+        const QByteArray path = "/proc/self/fd/" + QByteArray::number(item.file.get());
+        const Descriptor source(::openat(AT_FDCWD, path.constData(), O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC));
+        if (!source.isValid()) {
+            return fail(Kind::Source, errno);
+        }
+        Descriptor file(::openat(into(), name.constData(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
+        if (!file.isValid()) {
+            return makeFault(errno);
+        }
+        if (Done kept = keep(nodeOf(file.get()), isTop); !kept) {
+            return kept;
+        }
+        const mode_t rights = copyRights(source, item.node, file);
+        if (Done copied = copyContent(source, item.node, file, m_progress.meter); !copied) {
+            return copied;
+        }
+        copyAttributes(source, file);
+        if (Done done = finishCopy(source, file, rights, item.node.modified); !done) {
+            return done;
+        }
+        return closeWritten(file);
+    }
+
+    Done copyLink(const SourceWalk::Item& item, const QByteArray& name, bool isTop)
+    {
+        const auto text = textOf(item.file);
+        if (!text) {
+            return fail(Kind::Source, text.error());
+        }
+        if (::symlinkat(text->constData(), into(), name.constData()) != 0) {
+            return errno == EPERM ? fail(Kind::Target, EOPNOTSUPP) : makeFault(errno);
+        }
+        // While it is open, each disk keeps its id.
+        const Descriptor made(::openat(into(), name.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC));
+        const auto node = made.isValid() ? nodeOf(made.get()) : std::unexpected(errno);
+        if (node && (!S_ISLNK(node->mode) || textOf(made) != text)) {
+            return std::unexpected(CopyFault{Kind::Replaced, 0, name});
+        }
+        if (Done kept = keep(node, isTop); !kept) {
+            return kept;
+        }
+        ::utimensat(into(), (isTop ? m_private : name).constData(), CopyTimes(item.node.modified).values,
+                    AT_SYMLINK_NOFOLLOW);
+        return {};
+    }
+
+    /// Finds the call that will give the copy its name, before the long work. The
+    /// new hidden name has the name of the source at its end, so a disk that
+    /// refuses a character tells it now.
+    Done findWay()
+    {
+        const QByteArray start = m_private + ' ';
+        const QByteArray named =
+            start + NumberedName{m_source.name, {}}.withNumber(1, kMaxFileNameBytes - start.size());
+        const auto moved = moveNoReplace(m_target.get(), m_private, named);
+        if (moved) {
+            m_private = named;
+            return {};
+        }
+        if (!isUnknownCall(moved.error())) {
+            return moved.error() == ENAMETOOLONG ? Done() : fail(Kind::Target, moved.error());
+        }
+        const QByteArray other = privateName();
+        if (moveNoReplace(m_target.get(), m_private, other)) {
+            m_private = other;
+            return fail(Kind::NameRefused);
+        }
+        // The kernel gives no second hard link to a folder, so a folder ends here.
+        const auto linked = moveWithLink(m_target.get(), m_private, other, m_top.id, true);
+        if (!linked) {
+            return fail(Kind::CannotPromise);
+        }
+        if (linked->isReplaced) {
+            return std::unexpected(CopyFault{Kind::Replaced, 0, other});
+        }
+        if (linked->otherId) {
+            m_hasSureId = false;
+            // While it is open, the disk keeps its id.
+            m_open = Descriptor(::openat(m_target.get(), other.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC));
+            const auto node = m_open.isValid() ? nodeOf(m_open.get()) : std::unexpected(errno);
+            // Another program can replace the name before the opening. The id tells nothing on such a disk.
+            if (node && !isAlike(*node, m_top)) {
+                return std::unexpected(CopyFault{Kind::Replaced, 0, other});
+            }
+            m_top.id = node ? node->id : *linked->otherId;
+            m_made.push_back(m_top.id);
+            RunningCopies::shared().setEntry(m_id, m_top.id);
+        }
+        if (linked->error != 0) {
+            m_second = other;
+            return fail(Kind::Target, linked->error);
+        }
+        m_private = other;
+        m_usesLink = true;
+        return {};
+    }
+
+    std::expected<CopiedEntry, CopyFault> takeName(int first)
+    {
+        m_path = m_source.name;
+        if (const auto placed = checkPlace(m_place); !placed) {
+            return std::unexpected(placed.error());
+        }
+        const NumberedName numbered = numberedName(m_source.name, S_ISDIR(m_top.mode));
+        int error = EEXIST;
+        for (int number = first; number <= kMaxNumber && error == EEXIST; ++number) {
+            const QByteArray name = numbered.withNumber(number);
+            std::expected<Linked, int> moved;
+            if (m_usesLink) {
+                moved = moveWithLink(m_target.get(), m_private, name, m_top.id, !m_hasSureId);
+            } else if (const auto renamed = moveNoReplace(m_target.get(), m_private, name); !renamed) {
+                moved = std::unexpected(renamed.error());
+            }
+            if (moved && moved->isReplaced) {
+                return std::unexpected(CopyFault{Kind::Replaced, 0, name});
+            }
+            if (moved) {
+                return copiedEntry(name, *moved);
+            }
+            error = moved.error();
+        }
+        return std::unexpected(CopyFault{error == EINVAL ? Kind::NameRefused : Kind::Target, error});
+    }
+
+    /// The copy has its name. When another program replaced the hidden entry before
+    /// that, its own entry has the name.
+    std::expected<CopiedEntry, CopyFault> copiedEntry(const QByteArray& name, const Linked& linked)
+    {
+        const auto now = freshNodeAt(m_target.get(), name);
+        if (now && now->id != m_top.id && m_hasSureId) {
+            m_hasEntry = false; // nothing here is surely the own one
+            return std::unexpected(CopyFault{Kind::Replaced, 0, name});
+        }
+        // The id is that of the open file. When the entry is gone already, the undo
+        // tells it.
+        const Node node = now ? *now : Node{.id = m_top.id, .mode = m_top.mode};
+        if (linked.error != 0) {
+            m_left.append(m_private);
+        }
+        return CopiedEntry{name, node, std::move(m_left)};
+    }
+
+    /// Removes what this copy made, and nothing else. Gives the names that stay.
+    QByteArrayList removeMade()
+    {
+        QByteArrayList left;
+        if (!m_hasEntry) {
+            return left;
+        }
+        m_into = Descriptor();
+        std::ranges::sort(m_made);
+        for (const QByteArray& name : {m_private, m_second}) {
+            if (!name.isEmpty() && !remove(name)) {
+                left.append(name);
+            }
+        }
+        return left;
+    }
+
+    /// False when a part stays. Steps over each entry that it cannot take.
+    bool remove(const QByteArray& name)
+    {
+        const auto isOwn = [this](const Node& node) {
+            return std::ranges::binary_search(m_made, node.id);
+        };
+        const auto top = nodeAt(m_target.get(), name);
+        if (!top) {
+            return top.error() == ENOENT;
+        }
+        if (!isOwn(*top)) {
+            return false;
+        }
+        SourceWalk walk(m_target, name);
+        for (;;) {
+            const auto item = walk.next();
+            if (item && item->step == SourceWalk::Step::End) {
+                break;
+            }
+            if (!item || !isOwn(item->node)) {
+                continue;
+            }
+            const int folder = walk.folder().isValid() ? walk.folder().get() : m_target.get();
+            switch (item->step) {
+            case SourceWalk::Step::Enter:
+                ::fchmod(folder, 0700); // it can have the rights of the source already
+                break;
+            case SourceWalk::Step::Leave:
+                ::unlinkat(folder, item->name.constData(), AT_REMOVEDIR);
+                break;
+            default:
+                ::unlinkat(folder, item->name.constData(), 0);
+            }
+        }
+        const auto left = nodeAt(m_target.get(), name);
+        return !left && left.error() == ENOENT;
+    }
+
+    const CopySource& m_source;
+    const CopyTarget& m_place;
+    const Descriptor& m_target;
+    SourceWalk m_walk;
+    const CopyProgress& m_progress;
+
+    /// The first hidden name, for `RunningCopies`.
+    QByteArray m_id;
+    /// The hidden name.
+    QByteArray m_private;
+    /// A second hidden name, only after a fault.
+    QByteArray m_second;
+    /// A call made the entry with the hidden name.
+    bool m_hasEntry = false;
+    /// The entry with this name.
+    Node m_top;
+    bool m_usesLink = false;
+    /// False on a disk that gives each name its own id (`Linked::otherId`).
+    bool m_hasSureId = true;
+    /// Only on such a disk: the entry with the hidden name.
+    Descriptor m_open;
+    /// Each entry that this copy made.
+    std::vector<NodeId> m_made;
+
+    /// Hidden names that stay in each case.
+    QByteArrayList m_left;
+    std::optional<std::expected<uid_t, int>> m_diskOwner;
+
+    std::vector<Level> m_levels;
+    /// The folder that the copy fills now.
+    Descriptor m_into;
+    NodeId m_current;
+    /// The path of the source that the copy works on, for a fault.
+    QByteArray m_path;
+};
+
+} // namespace
+
+std::expected<void, CopyFault> checkPlace(const CopyTarget& target)
+{
+    const Descriptor there(::openat(AT_FDCWD, target.path.constData(), O_PATH | O_DIRECTORY | O_CLOEXEC));
+    const auto node = there.isValid() ? nodeOf(there.get()) : std::unexpected(errno);
+    if (node) {
+        return node->id == target.node.id ? Done() : fail(Kind::TargetMoved);
+    }
+    const bool isGone = node.error() == ENOENT || node.error() == ENOTDIR || node.error() == ELOOP;
+    return isGone ? fail(Kind::TargetMoved) : fail(Kind::Target, node.error());
+}
+
+std::expected<CopiedEntry, CopyFailure> copyEntry(const CopySource& source, const CopyTarget& target, int first,
+                                                  const CopyProgress& progress)
+{
+    return EntryCopy(source, target, progress).run(first);
+}
+
+} // namespace PhosphorServiceFiles

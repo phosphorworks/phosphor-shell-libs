@@ -36,14 +36,6 @@ struct Level
     NodeId parent;
 };
 
-bool isOnMount(const Node& node, const Node& other)
-{
-    if (node.mount != 0 && other.mount != 0) {
-        return node.mount == other.mount;
-    }
-    return node.id.deviceMajor == other.id.deviceMajor && node.id.deviceMinor == other.id.deviceMinor;
-}
-
 /// Opens a folder for its removal. `expected` is null when each folder will do.
 std::expected<OpenFolder, int> enter(const Descriptor& parent, const QByteArray& name, const Node& start,
                                      const NodeId* expected)

@@ -24,6 +24,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   the user, and `emptyTrash()` deletes only those, beside the other actions, with `progress()` and `cancel()`. A
   failure tells when files of an entry are gone (`isPartial`). `TrashState` counts the entries for an icon. An entry
   never goes to another disk, and it stays when its place has no trash. (phosphorworks/workspace#287)
+- phosphor-service-files: `FileActions` copies files and folders. `copyHere()` takes paths from any place, `copyTo()`
+  copies entries into another folder, and `duplicate()` copies in place. A name that is taken gives `conflict()` with
+  the data of both files, and `answer()` skips the file or keeps both. `transferProgress()` tells bytes and entries, and
+  `cancel()` removes the incomplete entry. A copy gets its name only when it is complete, and it never replaces a file.
+  An undo moves the copies to the trash. (phosphorworks/workspace#287)
 - phosphor-service-files: `AppLinks` starts an app link (`.desktop` file) only when the user allowed its exact content.
   `inspect()` gives the data for the question, and `allow()` saves the approval in the store that the shell names. A
   command that uses `%k` or `%c` needs a new approval for another file name or language. The executable bit does not

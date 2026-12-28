@@ -29,7 +29,10 @@ struct Call
     QByteArray to;
     /// The flags of statx(), else 0.
     int flags = 0;
-    /// The path of the open folder of `from`, or that of the file of write().
+    /// The path of the open folder of `from`, or that of the file of a call that
+    /// has only a descriptor: write(), pread(), pwrite(), copy_file_range() (the
+    /// target), ioctl(FICLONE) (the target), fchmod() and
+    /// close() of a file.
     /// Empty when the path is too long.
     QByteArray folder;
 };

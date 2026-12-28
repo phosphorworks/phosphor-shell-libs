@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
 # PhosphorServiceFiles: the desktop folder of the user as a list model that
-# follows the changes of other programs, the file actions of the user, the start
-# of the app links that the user allowed, and the apps that open the files.
+# follows the changes of other programs, the file actions and the copies of the
+# user, the start of the app links that the user allowed, and the apps that open
+# the files.
 
 cmake_minimum_required(VERSION 3.20)
 
@@ -58,11 +59,15 @@ set(phosphorservicefiles_public_HDRS
     include/PhosphorServiceFiles/FileEntry.h
     include/PhosphorServiceFiles/FileName.h
     include/PhosphorServiceFiles/FileOpener.h
+    include/PhosphorServiceFiles/FileTransfer.h
     include/PhosphorServiceFiles/TrashState.h
 )
 
 set(phosphorservicefiles_SRCS
     src/qmlregistration.cpp
+    src/actionfolder.cpp
+    src/actionfolder.h
+    src/actionids.h
     src/actionproblem.cpp
     src/actionproblem.h
     src/actionrunner.cpp
@@ -80,11 +85,17 @@ set(phosphorservicefiles_SRCS
     src/approvalkey.h
     src/approvalstore.cpp
     src/approvalstore.h
+    src/copyfault.cpp
+    src/copyfault.h
+    src/copyundo.cpp
+    src/copyundo.h
     src/descriptor.cpp
     src/descriptor.h
     src/desktopfile.cpp
     src/desktopfile.h
     src/desktopfoldermodel.cpp
+    src/entrycopy.cpp
+    src/entrycopy.h
     src/entryorder.cpp
     src/entryorder.h
     src/entrymove.cpp
@@ -92,6 +103,10 @@ set(phosphorservicefiles_SRCS
     src/fileactions.cpp
     src/filecontent.cpp
     src/filecontent.h
+    src/filecopy.cpp
+    src/filecopy.h
+    src/filefacts.cpp
+    src/filefacts.h
     src/filename.cpp
     src/fileopener.cpp
     src/fileopenworker.cpp
@@ -110,12 +125,22 @@ set(phosphorservicefiles_SRCS
     src/mimeappsfile.h
     src/nametext.cpp
     src/nametext.h
+    src/newfolder.cpp
+    src/newfolder.h
     src/opentarget.cpp
     src/opentarget.h
     src/removals.cpp
     src/removals.h
+    src/runningcopies.cpp
+    src/runningcopies.h
+    src/sourcewalk.cpp
+    src/sourcewalk.h
     src/systemapps.cpp
     src/systemapps.h
+    src/transferjobs.cpp
+    src/transferjobs.h
+    src/transferworker.cpp
+    src/transferworker.h
     src/trashcleaner.cpp
     src/trashcleaner.h
     src/trashfolder.cpp

@@ -28,4 +28,22 @@ void ActionWorker::passOn(const CleanRequest& request)
     }
 }
 
+void ActionWorker::passTransfer(quint64 id)
+{
+    if (!*m_canceled) {
+        Q_EMIT transferReady(id);
+    }
+}
+
+void ActionWorker::endTransfer(const FileActionResult& result, const UndoStep& step)
+{
+    if (*m_canceled) {
+        return;
+    }
+    if (step.action != FileAction::NoAction) {
+        m_runner.remember(step);
+    }
+    Q_EMIT finished(result, m_runner.nextUndo());
+}
+
 } // namespace PhosphorServiceFiles

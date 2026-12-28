@@ -4,6 +4,7 @@
 #pragma once
 
 #include "actionproblem.h"
+#include "copyundo.h"
 #include "descriptor.h"
 #include "entrymove.h"
 #include "trashfolder.h"
@@ -62,8 +63,9 @@ struct UndoStep
 {
     FileAction action = FileAction::NoAction;
     /// The undo works here, also when the program has another folder now.
+    /// `Copies` has its own folder.
     QString folder;
-    std::variant<MadeEntry, RenamedEntry, std::vector<TrashedEntry>> change;
+    std::variant<MadeEntry, RenamedEntry, std::vector<TrashedEntry>, Copies> change;
 };
 
 /// The most steps that can be undone.
@@ -77,6 +79,8 @@ public:
     [[nodiscard]] FileActionResult run(const ActionRequest& request);
     /// The action that the next undo takes back.
     [[nodiscard]] FileAction nextUndo() const;
+    /// Adds an action that the next undo takes back.
+    void remember(UndoStep step);
 
 private:
     /// What an action did.
@@ -96,7 +100,6 @@ private:
     [[nodiscard]] Outcome moveToTrash(const ActionRequest& request, const Descriptor& folder);
     [[nodiscard]] Outcome undo(const ActionRequest& request);
     [[nodiscard]] Outcome undoTextFile(const ActionRequest& request, const Descriptor& folder, const MadeEntry& made);
-    void remember(UndoStep step);
 
     std::deque<UndoStep> m_steps;
 };

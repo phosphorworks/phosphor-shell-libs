@@ -67,7 +67,15 @@ _phosphorservicefiles_test(test_phosphorservicefiles_trashstate
     test_trashstate.cpp trashtest.cpp filecalls.cpp filetestguard.cpp)
 target_link_libraries(test_phosphorservicefiles_trashstate PRIVATE ${CMAKE_DL_LIBS})
 _phosphorservicefiles_test(test_phosphorservicefiles_trashmount
-    test_trashmount.cpp trashtest.cpp filetestguard.cpp)
+    test_trashmount.cpp testmounts.cpp trashtest.cpp filetestguard.cpp)
+_phosphorservicefiles_test(test_phosphorservicefiles_copy
+    test_copy.cpp trashtest.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_copy PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_transfer
+    test_transfer.cpp trashtest.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_transfer PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_copymount
+    test_copymount.cpp testmounts.cpp trashtest.cpp filetestguard.cpp)
 _phosphorservicefiles_test(test_phosphorservicefiles_qmlfacade
     test_qmlfacade.cpp systemcalls.cpp filetestguard.cpp)
 target_link_libraries(test_phosphorservicefiles_qmlfacade PRIVATE ${CMAKE_DL_LIBS})

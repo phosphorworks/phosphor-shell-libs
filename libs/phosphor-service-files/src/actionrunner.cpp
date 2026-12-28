@@ -3,10 +3,9 @@
 
 #include "actionrunner.h"
 
-#include "folderscan.h"
+#include "actionfolder.h"
 #include "nametext.h"
 #include "removals.h"
-#include "trashgate.h"
 
 #include <PhosphorServiceFiles/FileName.h>
 
@@ -24,55 +23,7 @@ namespace PhosphorServiceFiles {
 
 namespace {
 
-/// How many numbers a new name tries.
-constexpr int kMaxNumber = 10000;
-
 using Done = std::expected<void, ActionProblem>;
-
-ActionProblem nameProblem(FileNameError error, const QByteArray& name)
-{
-    return {.error = FileActionError::InvalidName,
-            .reason = quotedName(name) + QLatin1String(" cannot be the name of a file"),
-            .nameError = error};
-}
-
-/// The name of an entry can have bytes that are not UTF-8, but a path would
-/// lead out of the folder.
-Done checkEntryName(const QByteArray& name)
-{
-    const auto problem = [&name](FileNameError error) {
-        return std::unexpected(nameProblem(error, name));
-    };
-    if (name.isEmpty()) {
-        return problem(FileNameError::Empty);
-    }
-    if (name.contains('/')) {
-        return problem(FileNameError::HasSlash);
-    }
-    if (name.contains('\0')) {
-        return problem(FileNameError::HasNul);
-    }
-    if (name == "." || name == "..") {
-        return problem(FileNameError::IsDotOrDotDot);
-    }
-    if (name.size() > kMaxFileNameBytes) {
-        return problem(FileNameError::TooLong);
-    }
-    return {};
-}
-
-std::expected<Descriptor, ActionProblem> openActionFolder(const QString& path, const QString& home)
-{
-    auto folder = openFolder(path, home);
-    if (!folder) {
-        return std::unexpected(ActionProblem{.error = FileActionError::FolderUnusable,
-                                             .reason = displayText(folder.error().reason),
-                                             .folderState = folder.error().state});
-    }
-    // An action moves files out of this folder, so a test must own it.
-    TrashGate::check(*folder);
-    return std::move(*folder);
-}
 
 QByteArray readLink(const Descriptor& folder, const QByteArray& name)
 {
@@ -344,6 +295,13 @@ ActionRunner::Outcome ActionRunner::undo(const ActionRequest& request)
     // below it.
     const UndoStep step = std::move(m_steps.back());
     m_steps.pop_back();
+    if (const auto* const copies = std::get_if<Copies>(&step.change)) {
+        auto undone = undoCopies(*copies, request.trash);
+        if (!undone) {
+            return std::unexpected(std::move(undone.error()));
+        }
+        return Success{{}, std::move(undone->names), std::move(undone->failures)};
+    }
     const auto folder = openActionFolder(step.folder, request.home);
     if (!folder) {
         return std::unexpected(folder.error());
