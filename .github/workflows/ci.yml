@@ -53,7 +53,8 @@ jobs:
                       PhosphorShellNotifications:Phosphor/Notifications PhosphorShellControlCenter:Phosphor/ControlCenter \
                       PhosphorShellLauncher:Phosphor/Launcher PhosphorShellBar:Phosphor/Bar PhosphorShellPower:Phosphor/Power \
                       PhosphorShellDashboard:Phosphor/Dashboard PhosphorShellPicker:Phosphor/Picker \
-                      PhosphorShellPolkit:Phosphor/Polkit PhosphorShellLock:Phosphor/Lock; do
+                      PhosphorShellPolkit:Phosphor/Polkit PhosphorShellLock:Phosphor/Lock \
+                      PhosphorShellDesktop:Phosphor/Desktop; do
           package=${module%%:*}
           test -e "result/lib/lib${package}Qmlplugin.a" || { echo "::error::the package installed no lib${package}Qmlplugin.a"; exit 1; }
           test -e "result/lib/phosphor-libs/qml/${module#*:}/qmldir" || { echo "::error::the package installed no qmldir of ${module#*:}"; exit 1; }

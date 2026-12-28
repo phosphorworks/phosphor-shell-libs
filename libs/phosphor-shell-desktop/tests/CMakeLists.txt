@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2026 Phosphor Works Team
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
+find_package(Qt6 6.11 REQUIRED COMPONENTS Gui Test)
+
+# The test isolation of phosphor-libs: a private D-Bus, and an XDG tree and a
+# HOME for each test. Its root CMakeLists.txt sets PHOSPHOR_LIBS_CMAKE_DIR. The
+# guard is for a configure of this library on its own, where nothing sets it.
+if(PHOSPHOR_LIBS_CMAKE_DIR AND EXISTS "${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorTestIsolation.cmake")
+    include(${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorTestIsolation.cmake)
+else()
+    # Stand-ins, so that the calls below need no guard. TestHome still keeps
+    # the tests away from the files of the user.
+    function(phosphor_apply_test_isolation _target)
+    endfunction()
+    function(phosphor_append_test_environment _test_name)
+        set_property(TEST ${_test_name} APPEND PROPERTY ENVIRONMENT ${ARGN})
+    endfunction()
+endif()
+
+function(_phosphorshelldesktop_test target source)
+    add_executable(${target} ${source})
+    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+    # QAbstractItemModelTester needs the types of Qt Gui.
+    target_link_libraries(${target}
+        PRIVATE
+            Qt6::Gui
+            Qt6::Test
+            PhosphorShellDesktopQml
+            PhosphorShellDesktopQmlplugin
+    )
+    add_test(NAME ${target} COMMAND ${target})
+    phosphor_apply_test_isolation(${target})
+    phosphor_append_test_environment(${target} "QT_QPA_PLATFORM=offscreen")
+    set_property(TEST ${target} APPEND PROPERTY LABELS "phosphorshelldesktop")
+endfunction()
+
+_phosphorshelldesktop_test(test_phosphorshelldesktop_layout test_layout.cpp)
+_phosphorshelldesktop_test(test_phosphorshelldesktop_placefile test_placefile.cpp)
+_phosphorshelldesktop_test(test_phosphorshelldesktop_placewriter test_placewriter.cpp)
+_phosphorshelldesktop_test(test_phosphorshelldesktop_places test_desktopplaces.cpp)
+_phosphorshelldesktop_test(test_phosphorshelldesktop_qmlfacade test_qmlfacade.cpp)
+_phosphorshelldesktop_test(test_phosphorshelldesktop_random test_random.cpp)
+_phosphorshelldesktop_test(test_phosphorshelldesktop_trouble test_trouble.cpp)

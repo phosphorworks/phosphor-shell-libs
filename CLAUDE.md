@@ -159,6 +159,7 @@ that moves in from an app or an example is a relicense (see the conventions).
 | `phosphor-shell-bar` | `Phosphor.Bar`, the connected-corner bar |
 | `phosphor-shell-control-center` | `Phosphor.ControlCenter` tile surface |
 | `phosphor-shell-dashboard` | `Phosphor.Dashboard`, the keybind cheatsheet |
+| `phosphor-shell-desktop` | `Phosphor.Desktop`, the places of the desktop icons on each monitor |
 | `phosphor-shell-launcher` | Launcher providers, matcher, `.desktop` scanner, `Phosphor.Launcher` |
 | `phosphor-shell-lock` | `Phosphor.Lock` lockscreen surface |
 | `phosphor-shell-notifications` | `Phosphor.Notifications` notification center, cards and rules |

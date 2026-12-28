@@ -31,6 +31,7 @@ set(_packages
     PhosphorShellPicker:PhosphorShellPickerQml
     PhosphorShellPolkit:PhosphorShellPolkitQml
     PhosphorShellLock:PhosphorShellLockQml
+    PhosphorShellDesktop:PhosphorShellDesktopQml
 )
 set(_modules)
 set(_plugins)
