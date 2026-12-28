@@ -98,6 +98,10 @@ private Q_SLOTS:
     void theNextCallSavesARemovalThatWasNotSaved();
     void theModelFollowsTheFile();
     void aWrongValueKeepsTheOneFromBefore();
+    void theMessageTellsWhatHappens_data();
+    void theMessageTellsWhatHappens();
+    void theMessageTellsTheFirstRead();
+    void theMessageTellsAChangeThatIsNotSaved();
     void aHeldFileWaits();
     void aMistakeAtTheStartIsTold();
     void aCorrectedFileHasNoMistake();
@@ -1065,11 +1069,11 @@ void TestNotificationRules::aWrongValueKeepsTheOneFromBefore()
         R"({"rules": [{"appId": "a", "timeout": 3600001}, {"suppress": true}, {"appId": "b", "timeout": "1"}]})";
     QVERIFY(replaceFile(path, several));
     QTRY_COMPARE(mistakes.count(), 3);
-    // How the text counts the other mistakes belongs to phosphor-fsloader.
+    // Only the value of a is kept. The rule of b is new, and the other rule has no app.
     const QString all = messagesOf(mistakes).constLast();
     QVERIFY2(all.startsWith(QLatin1String("rules.json: timeout of a must be a whole number from -1 to 3600000")),
              qPrintable(all));
-    QVERIFY2(all.contains(QLatin1String("2 more")) && all.endsWith(QLatin1String(" Keeping the current values.")),
+    QVERIFY2(all.contains(QLatin1String("2 more")) && all.endsWith(QLatin1String(" Keeping the current value.")),
              qPrintable(all));
     QCOMPARE(model.ruleFor(QStringLiteral("a")).value(QStringLiteral("timeout")).toInt(), 5000);
     QCOMPARE(model.ruleFor(QStringLiteral("b")).value(QStringLiteral("timeout")).toInt(), -1);
@@ -1096,6 +1100,158 @@ void TestNotificationRules::aWrongValueKeepsTheOneFromBefore()
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll(), text);
     }
+}
+
+void TestNotificationRules::theMessageTellsWhatHappens_data()
+{
+    QTest::addColumn<QByteArray>("rules");
+    QTest::addColumn<QString>("message");
+    // The file had a rule for a, and none for b.
+    const auto add = [](const char* name, const char* rules, const char* message) {
+        QTest::newRow(name) << QByteArray(rules) << QLatin1String("rules.json: ") + QLatin1String(message);
+    };
+    add("no app", R"({"appId": "a"}, {"suppress": true})", "rule 2 needs the ID of an app. Leaving it out.");
+    add("an empty app", R"({"appId": " "})", "rule 1 needs the ID of an app. Leaving it out.");
+    add("an app that is a number", R"({"appId": 5})", "rule 1 needs the ID of an app. Leaving it out.");
+    add("no object", R"("a")", "rule 1 needs the ID of an app. Leaving it out.");
+    add("two with no app", R"({}, {})", "rule 1 needs the ID of an app. Leaving it out. 1 more mistake.");
+    add("no app and a value", R"({}, {"appId": "a", "suppress": "yes"})",
+        "suppress of a must be true or false. 1 more mistake. Keeping the current value.");
+    add("no app and two values", R"({}, {"appId": "a", "suppress": "yes", "timeout": "1"})",
+        "suppress of a must be true or false. 2 more mistakes. Keeping the current values.");
+    add("a value of a new rule and one of an older rule",
+        R"({"appId": "b", "suppress": "yes"}, {"appId": "a", "timeout": "1"})",
+        "timeout of a must be a whole number from -1 to 3600000. 1 more mistake. Keeping the current value.");
+    add("no app and a value of a new rule", R"({}, {"appId": "b", "suppress": "yes"})",
+        "suppress of b must be true or false. 1 more mistake. Using the default.");
+    add("a value and no app", R"({"appId": "a", "suppress": "yes"}, {})",
+        "suppress of a must be true or false. 1 more mistake. Keeping the current value.");
+    add("a value", R"({"appId": "a", "suppress": "yes"})",
+        "suppress of a must be true or false. Keeping the current value.");
+    add("a value of a new rule", R"({"appId": "b", "suppress": "yes"})",
+        "suppress of b must be true or false. Using the default.");
+    add("two values of a new rule", R"({"appId": "b", "suppress": "yes", "timeout": "1"})",
+        "suppress of b must be true or false. 1 more mistake. Using the defaults.");
+    add("a value of a second rule", R"({"appId": "a", "suppress": true}, {"appId": "a", "suppress": "yes"})",
+        "suppress of a must be true or false. Leaving it out.");
+}
+
+void TestNotificationRules::theMessageTellsWhatHappens()
+{
+    QFETCH(QByteArray, rules);
+    QFETCH(QString, message);
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    QVERIFY(replaceFile(path, R"({"rules": [{"appId": "a", "suppress": true}]})"));
+    NotificationRulesModel model;
+    model.setStateFilePath(path);
+    QSignalSpy mistakes(&model, &NotificationRulesModel::fileMistake);
+    model.followFile();
+    const QByteArray text = R"({"rules": [)" + rules + "]}";
+    QVERIFY(replaceFile(path, text));
+    QTRY_COMPARE(mistakes.count(), 1);
+    QCOMPARE(messagesOf(mistakes).constLast(), message);
+    // A save does not take the place of the mistake.
+    QVERIFY(!model.saveRule(QStringLiteral("d"), true).has_value());
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QCOMPARE(file.readAll(), text);
+}
+
+// The model can read the file before the watch tells the change. The message is about that read.
+void TestNotificationRules::theMessageTellsTheFirstRead()
+{
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    const QByteArray start = R"({"rules": [{"appId": "a", "suppress": true}, {}]})";
+    const QByteArray wrong = R"({"rules": [{"appId": "a", "suppress": "yes"}]})";
+    const QString kept = QStringLiteral("rules.json: suppress of a must be true or false. Keeping the current value.");
+    {
+        // A rule that is new in this text.
+        QVERIFY(replaceFile(path, R"({"rules": []})"));
+        NotificationRulesModel model;
+        model.setStateFilePath(path);
+        QSignalSpy mistakes(&model, &NotificationRulesModel::fileMistake);
+        model.followFile();
+        QVERIFY(replaceFile(path, wrong));
+        model.loadIfChanged();
+        QCOMPARE(model.rowCount(), 1);
+        QTRY_COMPARE(mistakes.count(), 1);
+        QCOMPARE(messagesOf(mistakes).constLast(),
+                 QStringLiteral("rules.json: suppress of a must be true or false. Using the default."));
+    }
+    {
+        // The file has a mistake at the start and another one after the hold.
+        QVERIFY(replaceFile(path, start));
+        NotificationRulesModel model;
+        model.setStateFilePath(path);
+        QSignalSpy mistakes(&model, &NotificationRulesModel::fileMistake);
+        model.setFileHeld(true);
+        model.followFile();
+        QVERIFY(replaceFile(path, wrong));
+        model.setFileHeld(false);
+        QTRY_COMPARE(mistakes.count(), 1);
+        QCOMPARE(messagesOf(mistakes).constLast(), kept);
+        QVERIFY(model.ruleFor(QStringLiteral("a")).value(QStringLiteral("suppress")).toBool());
+    }
+    {
+        // Another file. The rules from before are those of the first one.
+        const QString other = dir.filePath(QStringLiteral("other.json"));
+        QVERIFY(replaceFile(other, R"({"rules": [{"appId": "a", "suppress": true}]})"));
+        QVERIFY(replaceFile(path, wrong));
+        NotificationRulesModel model;
+        model.setStateFilePath(other);
+        QSignalSpy mistakes(&model, &NotificationRulesModel::fileMistake);
+        model.followFile();
+        model.setStateFilePath(path);
+        QTRY_COMPARE(mistakes.count(), 1);
+        QCOMPARE(messagesOf(mistakes).constLast(), kept);
+        QVERIFY(model.ruleFor(QStringLiteral("a")).value(QStringLiteral("suppress")).toBool());
+    }
+}
+
+// The rules panel works before the watch starts. The mistake in the file stops the save, and the change stays.
+void TestNotificationRules::theMessageTellsAChangeThatIsNotSaved()
+{
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    const QByteArray wrong = R"({"rules": [{"appId": "a", "suppress": "yes"}]})";
+    const QString reason = QStringLiteral("rules.json: suppress of a must be true or false. ");
+    const auto messagesAfter = [&](const auto& change) {
+        if (!replaceFile(path, wrong))
+            return QStringList();
+        NotificationRulesModel model;
+        model.setStateFilePath(path);
+        change(model);
+        QSignalSpy mistakes(&model, &NotificationRulesModel::fileMistake);
+        model.followFile();
+        if (!QTest::qWaitFor([&mistakes] {
+                return mistakes.count() == 1;
+            }))
+            return QStringList();
+        // The user saves the same text again.
+        if (!replaceFile(path, wrong) || !QTest::qWaitFor([&mistakes] {
+                return mistakes.count() == 2;
+            }))
+            return QStringList();
+        return messagesOf(mistakes);
+    };
+    const QString kept = reason + QLatin1String("Keeping the current value.");
+    QCOMPARE(messagesAfter([](NotificationRulesModel& model) {
+                 model.setSuppress(QStringLiteral("a"), true);
+             }),
+             QStringList({kept, kept}));
+    // The other value is still the default.
+    const QString usesDefault = reason + QLatin1String("Using the default.");
+    QCOMPARE(messagesAfter([](NotificationRulesModel& model) {
+                 model.setTimeout(QStringLiteral("a"), 900);
+             }),
+             QStringList({usesDefault, usesDefault}));
+    const QString leftOut = reason + QLatin1String("Leaving it out.");
+    QCOMPARE(messagesAfter([](NotificationRulesModel& model) {
+                 model.removeRule(QStringLiteral("a"));
+             }),
+             QStringList({leftOut, leftOut}));
 }
 
 void TestNotificationRules::aHeldFileWaits()
@@ -1143,6 +1299,10 @@ void TestNotificationRules::aMistakeAtTheStartIsTold()
              QStringLiteral("rules.json: suppress of a must be true or false. Using the default."));
     QCOMPARE(messageOf(R"({"rules": 1})"), QStringLiteral("rules.json: rules must be a list. Using the defaults."));
     QVERIFY(messageOf("{").endsWith(QLatin1String(". Using the defaults.")));
+    QCOMPARE(messageOf(R"({"rules": [{"suppress": true}]})"),
+             QStringLiteral("rules.json: rule 1 needs the ID of an app. Leaving it out."));
+    QCOMPARE(messageOf(R"({"rules": [{"suppress": true}, {"appId": "a", "suppress": 1}]})"),
+             QStringLiteral("rules.json: suppress of a must be true or false. 1 more mistake. Using the default."));
 
     // The rules from the start count, also when the first edit comes in a hold.
     QVERIFY(replaceFile(path, R"({"rules": [{"appId": "a", "suppress": true}]})"));
