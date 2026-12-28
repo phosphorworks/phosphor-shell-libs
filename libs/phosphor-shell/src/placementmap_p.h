@@ -61,9 +61,10 @@ public:
 
     using OnResult = std::function<void(const QJsonValue& result)>;
     using OnError = std::function<void(const PhosphorIpc::IpcReply& reply)>;
-    /// Calls a function of the host. No callback comes after the end of `context`.
+    /// Calls a function of the host. No callback comes after the end of `context`. Without a limit, an answer counts
+    /// also when it comes late: the map does not ask for a lost one again.
     void call(const QObject* context, QLatin1StringView target, const QString& function, const QJsonArray& args,
-              OnResult onResult, OnError onError = {});
+              OnResult onResult, OnError onError = {}, int timeoutMs = 0);
 
 Q_SIGNALS:
     /// Each subscription is active. Events can be missing before it, so the map reads everything again.

@@ -120,6 +120,9 @@ struct HostState
     bool isBusy = false;
     /// The number of the only read of a layout that ends with a timeout.
     int lostLayoutRead = 0;
+    /// The answer to placement.windows() waits in windowsReply.
+    bool deferWindows = false;
+    std::optional<PhosphorIpc::IpcPendingReply> windowsReply;
     /// Runs one time, before the answer to a read of a layout.
     std::function<void()> onLayoutRead;
     QString layoutId = QStringLiteral("layout-1");
@@ -147,6 +150,14 @@ struct HostState
     /// The reason of a refusal, empty for a choice that works, or nothing for an error without a reason.
     std::optional<QString> modeFault = QString();
 
+    QJsonArray windowList() const
+    {
+        QJsonArray list;
+        for (const QJsonObject& window : windows) {
+            list.append(window);
+        }
+        return list;
+    }
     void did(const char* function, const QJsonArray& args)
     {
         QStringList parts{QString::fromLatin1(function)};
@@ -198,11 +209,11 @@ public:
     }
     Q_INVOKABLE QJsonArray windows()
     {
-        QJsonArray list;
-        for (const QJsonObject& window : std::as_const(m_host->windows)) {
-            list.append(window);
+        if (m_host->deferWindows) {
+            m_host->windowsReply = deferReply();
+            return {};
         }
-        return list;
+        return m_host->windowList();
     }
     Q_INVOKABLE QJsonArray tiles(const QString& screen)
     {
@@ -486,6 +497,16 @@ public:
     void send(const char* target, const char* event, const QJsonObject& change)
     {
         router->broadcastEvent(QString::fromLatin1(target), QString::fromLatin1(event), {change});
+    }
+    /// Sends @p change until the host ends the connection of a client that reads nothing. False when it never does.
+    bool floodWindows(const QJsonObject& change)
+    {
+        const QString target = QStringLiteral("placement");
+        const QString event = QStringLiteral("windowsChanged");
+        for (int i = 0; i < 100 && router->hasSubscribers(target, event); ++i) {
+            router->broadcastEvent(target, event, {change});
+        }
+        return !router->hasSubscribers(target, event);
     }
     void assignmentsChanged()
     {
@@ -1481,6 +1502,106 @@ private Q_SLOTS:
         QCOMPARE(live->windows().size(), 1);
         QVERIFY(!live->isUrgent());
         QCOMPARE(available.size(), 3);
+    }
+
+    /// The host ends the connection of a client that is too far behind. The map connects again and reads everything,
+    /// also what changed in the events that it never got.
+    void aMapThatFellBehindIsRight()
+    {
+        PlacementService service;
+        const QString output = QStringLiteral("DP-1");
+        service.dp1Mode = PlacementMapScreen::Snapping;
+        service.dp2Mode = PlacementMapScreen::Snapping;
+        service.availableGeometries = {{output, QRect(0, 0, 1000, 500)},
+                                       {QStringLiteral("DP-2"), QRect(1000, 0, 1000, 500)}};
+        service.screenGeometries = service.availableGeometries;
+        const QString full = QStringLiteral(
+            R"({"zones":[{"id":"zone-1","zoneNumber":1,"relativeGeometry":{"x":0,"y":0,"width":1,"height":1}}]})");
+        service.snappingLayoutJson = full;
+        service.windows = {windowJson(QStringLiteral("gone"), output, 1, {QStringLiteral("zone-1")}),
+                           windowJson(QStringLiteral("stays"), QStringLiteral("DP-2"))};
+        service.windows[0].insert(QStringLiteral("urgent"), true);
+        QVERIFY(service.publish());
+        PlacementMap map(nullptr, nullptr, service.socketPath());
+        QSignalSpy available(&map, &PlacementMap::availableChanged);
+        auto* live = map.forScreen(output);
+        auto* other = map.forScreen(QStringLiteral("DP-2"));
+        auto* pinned = map.forScreenDesktop(output, 1);
+        QTRY_COMPARE(windowIds(live), QStringList{QStringLiteral("gone")});
+        QTRY_COMPARE(windowIds(other), QStringList{QStringLiteral("stays")});
+        QTRY_COMPARE(pinned->mode(), int(PlacementMapScreen::Snapping));
+        QTRY_VERIFY(live->isUrgent());
+        const QRect proxy(0, 0, 100, 50);
+        live->registerDropProxy(proxy, {});
+        QTRY_COMPARE(service.actions.size(), 1);
+        // An event that no read confirms.
+        const auto flood = [&output](const QString& title) {
+            return labelled(windowJson(QStringLiteral("flood"), output, 1, {QStringLiteral("zone-1")}),
+                            QStringLiteral("app"), title);
+        };
+        service.send("placement", "windowsChanged", {{QStringLiteral("changed"), QJsonArray{flood(QString())}}});
+        QTRY_VERIFY(map.windowMetadata().contains(QStringLiteral("flood")));
+        QCOMPARE(available.size(), 1);
+
+        // The map is in this thread, so it reads nothing meanwhile. No event tells of these changes.
+        service.snappingLayoutJson = twoZones();
+        service.availableGeometries.insert(output, QRect(0, 40, 1000, 460));
+        service.dp2Mode = PlacementMapScreen::Tiling;
+        service.tilesByScreen = {
+            {QStringLiteral("DP-2"), {tileJson(QStringLiteral("stays"), QRect(1000, 0, 1000, 500))}}};
+        service.desktopModes = {{{output, 2}, PlacementMapScreen::Scrolling}};
+        service.windows = {windowJson(QStringLiteral("new"), output, 1, {QStringLiteral("zone-2")}),
+                           windowJson(QStringLiteral("stays"), QStringLiteral("DP-2"), 1, {}, QStringLiteral("tiled"))};
+        service.focusedWindow = QStringLiteral("new");
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("closing the connection")));
+        QVERIFY(service.floodWindows(
+            {{QStringLiteral("changed"), QJsonArray{flood(QString(1024 * 1024, QLatin1Char('x')))}}}));
+        QCOMPARE(available.size(), 1);
+
+        QTRY_COMPARE(windowIds(live), QStringList{QStringLiteral("new")});
+        QCOMPARE(available.size(), 3);
+        QVERIFY(map.isAvailable());
+        QTRY_COMPARE(live->cells().size(), 2);
+        QTRY_COMPARE(live->workArea(), QRect(0, 40, 1000, 460));
+        QVERIFY(!isOccupied(live, 0));
+        QVERIFY(isOccupied(live, 1));
+        QVERIFY(!live->isUrgent());
+        QVERIFY(!map.windowMetadata().contains(QStringLiteral("flood")));
+        QTRY_COMPARE(live->cells().value(1).toMap().value(QStringLiteral("focused")).toBool(), true);
+        QTRY_COMPARE(other->mode(), int(PlacementMapScreen::Tiling));
+        QTRY_COMPARE(windowIds(other), QStringList{QStringLiteral("stays")});
+        QTRY_COMPARE(pinned->mode(), int(PlacementMapScreen::Scrolling));
+
+        // The host forgot the drop proxy with the connection, so the same one goes out again.
+        live->registerDropProxy(proxy, {});
+        QTRY_COMPARE(service.actions.size(), 2);
+        QCOMPARE(service.actions.at(1), service.actions.at(0));
+
+        // The events of the new connection count.
+        service.remove(QStringLiteral("new"));
+        QTRY_VERIFY(live->windows().isEmpty());
+        QCOMPARE(available.size(), 3);
+    }
+
+    /// The host can stand still for longer than the time limit of a call. Its answer counts all the same.
+    void aLateAnswerOfTheHostCounts()
+    {
+        PlacementService service;
+        const QString output = QStringLiteral("DP-1");
+        service.dp1Mode = PlacementMapScreen::Snapping;
+        service.windows = {windowJson(QStringLiteral("first"), output)};
+        service.deferWindows = true;
+        QVERIFY(service.publish());
+        PlacementMap map(nullptr, nullptr, service.socketPath());
+        auto* live = map.forScreen(output);
+        QTRY_VERIFY(service.windowsReply.has_value());
+        QTest::qWait(5500);
+        QVERIFY(live->windows().isEmpty());
+        QVERIFY(service.windowsReply->finish(service.windowList()));
+        QTRY_COMPARE(windowIds(live), QStringList{QStringLiteral("first")});
+        // The events count from now on.
+        service.put(windowJson(QStringLiteral("second"), output));
+        QTRY_COMPARE(live->windows().size(), 2);
     }
 
     /// A new version of the layout is read, and another layout is not. A zone in device pixels uses the scale of the

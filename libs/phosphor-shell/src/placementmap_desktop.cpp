@@ -81,8 +81,7 @@ void PlacementMapScreen::fetchPinnedMode()
             apply(state);
         },
         [apply](const PhosphorIpc::IpcReply& reply) {
-            // A monitor in parts has no mode of its own. After another error, such as a timeout, the map keeps its
-            // mode.
+            // A monitor in parts has no mode of its own. After another error, the map keeps its mode.
             if (reply.errorCode == PlacementMapWire::NoScreen) {
                 apply({});
             }
