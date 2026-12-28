@@ -3,8 +3,7 @@
 
 #include <PhosphorShellLauncher/DesktopEntry.h>
 
-#include "launchhelpers_p.h"
-
+#include <PhosphorDesktopLaunch/BusStart.h>
 #include <PhosphorDesktopLaunch/ExecLine.h>
 
 #include <QByteArray>
@@ -527,7 +526,7 @@ std::optional<DesktopEntry> parseWithLocales(const QString& filePath, const std:
 
     QString exec = PhosphorDesktopLaunch::execLine(execField.raw);
     const bool dbusActivatable = dbusActivatableField.seen && dbusActivatableField.raw == "true";
-    if (exec.isEmpty() && (!dbusActivatable || Private::busNameOf(filePath).isEmpty())) {
+    if (exec.isEmpty() && (!dbusActivatable || PhosphorDesktopLaunch::busNameOf(filePath).isEmpty())) {
         qCDebug(lcDesktopEntry) << "ignoring" << filePath << ": it has no Exec and no D-Bus name";
         return std::nullopt;
     }

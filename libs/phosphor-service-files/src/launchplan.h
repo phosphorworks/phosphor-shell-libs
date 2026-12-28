@@ -37,6 +37,15 @@ struct AppPlan
 [[nodiscard]] std::expected<AppPlan, AppLinkProblem> makePlan(const AppFile& file, const QString& action,
                                                               const QString& location, const LaunchContext& context);
 
+/// True when the app names no program of `TryExec`, or when it is there.
+[[nodiscard]] bool hasTryExec(const AppFile& file, const QProcessEnvironment& variables);
+
+/// The plans that open the documents with the app. There is more than one only
+/// when the command takes one document. `documents` has absolute paths, or
+/// addresses when the command takes them.
+[[nodiscard]] std::expected<QList<LaunchPlan>, AppLinkProblem>
+makeOpenPlans(const AppFile& file, const QString& location, const QStringList& documents, const LaunchContext& context);
+
 /// Starts the plan. See `PhosphorDesktopLaunch::startPlan()`.
 [[nodiscard]] std::expected<void, AppLinkProblem> startApp(const LaunchPlan& plan, const QString& activationToken,
                                                            const LaunchContext& context);

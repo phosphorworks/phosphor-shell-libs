@@ -8,12 +8,14 @@
 
 cmake_minimum_required(VERSION 3.20)
 
-find_package(Qt6 REQUIRED COMPONENTS Core)
+find_package(Qt6 REQUIRED COMPONENTS Core DBus)
 
 add_library(PhosphorDesktopLaunch OBJECT
+    include/PhosphorDesktopLaunch/BusStart.h
     include/PhosphorDesktopLaunch/ExecLine.h
     include/PhosphorDesktopLaunch/LaunchPlan.h
     include/PhosphorDesktopLaunch/ValueText.h
+    src/busstart.cpp
     src/execline.cpp
     src/launchplan.cpp
     src/valuetext.cpp
@@ -21,7 +23,7 @@ add_library(PhosphorDesktopLaunch OBJECT
 
 target_include_directories(PhosphorDesktopLaunch PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(PhosphorDesktopLaunch PUBLIC cxx_std_23)
-target_link_libraries(PhosphorDesktopLaunch PUBLIC Qt6::Core)
+target_link_libraries(PhosphorDesktopLaunch PUBLIC Qt6::Core PRIVATE Qt6::DBus)
 
 set_target_properties(PhosphorDesktopLaunch PROPERTIES
     POSITION_INDEPENDENT_CODE ON

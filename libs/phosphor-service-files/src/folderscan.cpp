@@ -6,6 +6,7 @@
 #include "approvalkey.h"
 #include "desktopfile.h"
 #include "filecontent.h"
+#include "filetype.h"
 #include "nametext.h"
 
 #include <PhosphorServiceFiles/FileName.h>
@@ -27,9 +28,6 @@ namespace PhosphorServiceFiles {
 
 namespace {
 
-/// What the MIME database gets of a file whose name does not tell the type.
-constexpr qint64 kMimeBytes = 4096;
-
 constexpr qint64 kNanosecondsPerSecond = 1'000'000'000;
 
 /// A file that changed less than this before the scan can change again with
@@ -43,46 +41,9 @@ qint64 nanoseconds(const timespec& time)
     return qBound(-limit, qint64(time.tv_sec), limit) * kNanosecondsPerSecond + qint64(time.tv_nsec);
 }
 
-NodeStamp stampOf(const struct stat& info)
-{
-    return {quint64(info.st_dev), quint64(info.st_ino), qint64(info.st_size), nanoseconds(info.st_mtim),
-            nanoseconds(info.st_ctim)};
-}
-
 bool isSameNode(const struct stat& a, const struct stat& b)
 {
     return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
-}
-
-QString typeOfSpecialFile(mode_t mode)
-{
-    if (S_ISDIR(mode)) {
-        return QStringLiteral("inode/directory");
-    }
-    if (S_ISFIFO(mode)) {
-        return QStringLiteral("inode/fifo");
-    }
-    if (S_ISSOCK(mode)) {
-        return QStringLiteral("inode/socket");
-    }
-    if (S_ISCHR(mode)) {
-        return QStringLiteral("inode/chardevice");
-    }
-    return QStringLiteral("inode/blockdevice");
-}
-
-/// The name decides when it is clear. Only another file is opened.
-QString typeOfRegularFile(const QMimeDatabase& types, int folder, const FileEntry& entry)
-{
-    const QList<QMimeType> byName = types.mimeTypesForFileName(entry.name);
-    if (byName.size() == 1) {
-        return byName.constFirst().name();
-    }
-    const auto file = openToRead(folder, entry.fileName);
-    if (const auto head = file ? readContent(*file, kMimeBytes, Limit::Truncate) : std::unexpected(file.error())) {
-        return types.mimeTypeForFileNameAndData(entry.name, *head).name();
-    }
-    return byName.isEmpty() ? QStringLiteral("application/octet-stream") : byName.constFirst().name();
 }
 
 void readDesktopFile(int folder, const QString& path, ScanRecord& record, const QList<QByteArray>& languages)
@@ -112,7 +73,7 @@ void readEntry(const QMimeDatabase& types, int folder, const QString& path, Scan
                const QList<QByteArray>& languages)
 {
     FileEntry& entry = record.entry;
-    entry.mimeType = typeOfRegularFile(types, folder, entry);
+    entry.mimeType = typeOfRegularFile(types, folder, entry.fileName);
     if (entry.fileName.endsWith(".desktop")) {
         readDesktopFile(folder, path, record, languages);
     } else if (entry.mimeType.startsWith(QLatin1String("image/"))) {
@@ -167,6 +128,19 @@ FolderProblem unreadable(const QString& folder, int error)
 }
 
 } // namespace
+
+NodeStamp stampOf(const struct stat& info)
+{
+    return {quint64(info.st_dev), quint64(info.st_ino), qint64(info.st_size), nanoseconds(info.st_mtim),
+            nanoseconds(info.st_ctim)};
+}
+
+qint64 settledTime()
+{
+    timespec clock{};
+    ::clock_gettime(CLOCK_REALTIME, &clock);
+    return nanoseconds(clock) - kSettleNanoseconds;
+}
 
 NodeStamp stampOfPath(const QString& path)
 {
@@ -240,9 +214,7 @@ scanFolder(const Descriptor& descriptor, const QString& folder, const std::vecto
     for (const ScanRecord& record : previous) {
         known.insert(record.entry.fileName, &record);
     }
-    timespec clock{};
-    ::clock_gettime(CLOCK_REALTIME, &clock);
-    const qint64 settledBefore = nanoseconds(clock) - kSettleNanoseconds;
+    const qint64 settledBefore = settledTime();
     const QString prefix = folder.endsWith(u'/') ? folder : folder + u'/';
     const QMimeDatabase types;
 

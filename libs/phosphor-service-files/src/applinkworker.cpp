@@ -14,6 +14,7 @@
 #include <PhosphorDesktopLaunch/ExecLine.h>
 #include <PhosphorServiceFiles/FileName.h>
 
+#include <QDir>
 #include <QFile>
 #include <QUrl>
 
@@ -74,28 +75,6 @@ std::unexpected<AppLinkProblem> systemProblem(int error, const QString& what)
     return problem(errorOf(), what + QLatin1String(": ") + errorText(error));
 }
 
-/// The name of an entry can have bytes that are not UTF-8, but a path would
-/// lead out of the folder.
-std::expected<void, AppLinkProblem> checkEntryName(const QByteArray& name)
-{
-    if (name.isEmpty()) {
-        return nameProblem(FileNameError::Empty, name);
-    }
-    if (name.contains('/')) {
-        return nameProblem(FileNameError::HasSlash, name);
-    }
-    if (name.contains('\0')) {
-        return nameProblem(FileNameError::HasNul, name);
-    }
-    if (name == "." || name == "..") {
-        return nameProblem(FileNameError::IsDotOrDotDot, name);
-    }
-    if (name.size() > kMaxFileNameBytes) {
-        return nameProblem(FileNameError::TooLong, name);
-    }
-    return {};
-}
-
 std::expected<Descriptor, AppLinkProblem> openLinkFolder(const AppLinkRequest& request)
 {
     auto folder = openFolder(request.folder, request.context.home);
@@ -154,8 +133,8 @@ std::expected<OpenedApp, AppLinkProblem> readApp(std::expected<Descriptor, int> 
 /// Opens the app link of the request, through a link too.
 std::expected<OpenedApp, AppLinkProblem> openApp(const AppLinkRequest& request)
 {
-    if (const auto valid = checkEntryName(request.fileName); !valid) {
-        return std::unexpected(valid.error());
+    if (const auto valid = checkNameOfEntry(request.fileName); !valid) {
+        return nameProblem(valid.error(), request.fileName);
     }
     // The model shows another file as a document, also when it has the content
     // of an app.
@@ -301,23 +280,6 @@ Done launch(const AppLinkRequest& request, AppLinkResult& result)
     }
     result.isAllowed = true;
     return {};
-}
-
-int writeAll(const Descriptor& file, const QByteArray& content)
-{
-    for (qsizetype written = 0; written < content.size();) {
-        const ssize_t count = ::write(file.get(), content.constData() + written, size_t(content.size() - written));
-        if (count < 0 && errno != EINTR) {
-            return errno;
-        }
-        written += qMax(ssize_t(0), count);
-    }
-    // Some disks tell only here that they are full. EINVAL is the answer of one
-    // that cannot do it.
-    if (::fsync(file.get()) != 0 && errno != EINVAL) {
-        return errno;
-    }
-    return 0;
 }
 
 /// Makes "<baseName>.desktop", or the next free number of it. It never
@@ -521,6 +483,14 @@ AppLinkResult runAppLinkRequest(const AppLinkRequest& request)
     }
     result.reason = displayText(result.reason);
     return result;
+}
+
+void readEnvironment(AppLinkRequest& request)
+{
+    request.context.variables = QProcessEnvironment::systemEnvironment();
+    request.context.home = QDir::homePath();
+    request.languages = desktopFileLanguages();
+    request.appFolders = appFoldersFromEnvironment();
 }
 
 AppLinkWorker::AppLinkWorker(std::shared_ptr<const std::atomic<bool>> canceled)

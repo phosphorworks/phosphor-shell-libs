@@ -6,8 +6,6 @@
 #include "applinkworker.h"
 #include "workerthreads.h"
 
-#include <QDir>
-
 #include <atomic>
 #include <utility>
 
@@ -149,14 +147,9 @@ quint64 AppLinks::start(Call call)
     call.id = ++m_queue->lastId;
     call.folder = m_folder;
     call.approvalStore = m_approvalStore;
-    // The environment is read here and not in the worker, because the program
-    // can change it.
-    call.context = {.variables = QProcessEnvironment::systemEnvironment(),
-                    .home = QDir::homePath(),
-                    .terminalCommand = m_terminalCommand,
-                    .removedVariables = m_removedVariables};
-    call.languages = desktopFileLanguages();
-    call.appFolders = appFoldersFromEnvironment();
+    call.context.terminalCommand = m_terminalCommand;
+    call.context.removedVariables = m_removedVariables;
+    readEnvironment(call);
     const quint64 id = call.id;
     QMetaObject::invokeMethod(
         m_queue->worker,

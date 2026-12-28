@@ -40,6 +40,10 @@ struct AppLinkRequest
     QString baseName;
 };
 
+/// Sets what comes from the environment. Call it in the thread of the program,
+/// because the program can change its environment.
+void readEnvironment(AppLinkRequest& request);
+
 /// Does one call. It has no thread and no signals.
 [[nodiscard]] AppLinkResult runAppLinkRequest(const AppLinkRequest& request);
 

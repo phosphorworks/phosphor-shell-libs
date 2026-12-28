@@ -1,0 +1,410 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#include "mimeappsfile.h"
+
+#include "filecontent.h"
+#include "nametext.h"
+#include "trashgate.h"
+
+#include <QDir>
+#include <QFile>
+#include <QLockFile>
+#include <QRandomGenerator>
+
+#include <algorithm>
+#include <cerrno>
+#include <cstdio>
+#include <memory>
+#include <optional>
+#include <utility>
+
+#include <fcntl.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <sys/xattr.h>
+#include <unistd.h>
+
+namespace PhosphorServiceFiles {
+
+namespace {
+
+constexpr qint64 kMaxListBytes = 1024 * 1024;
+constexpr int kLockWaitMs = 2000;
+/// How often a save starts again after a write of another program.
+constexpr int kMaxTries = 10;
+constexpr QByteArrayView kFileName = "mimeapps.list";
+
+std::expected<QByteArray, int> readFile(int folder, const QByteArray& name)
+{
+    const auto file = openToRead(folder, name);
+    return file ? readContent(*file, kMaxListBytes, Limit::Refuse) : std::unexpected(file.error());
+}
+
+MimeAppsList readList(const QByteArray& path, QStringList& faults)
+{
+    const auto content = readFile(AT_FDCWD, path);
+    if (content) {
+        return parseMimeApps(*content);
+    }
+    if (content.error() != ENOENT && content.error() != ENOTDIR) {
+        faults.append(QStringLiteral("Cannot read %1: %2").arg(quotedName(path), errorText(content.error())));
+    }
+    return {};
+}
+
+std::unexpected<SaveProblem> systemProblem(const QByteArray& path, int error)
+{
+    return std::unexpected(SaveProblem{
+        .kind = SaveProblem::Kind::System,
+        .error = error,
+        .reason = QStringLiteral("Cannot change %1, and nothing changed: %2").arg(quotedName(path), errorText(error))});
+}
+
+std::unexpected<SaveProblem> busyProblem(const QByteArray& path)
+{
+    return std::unexpected(SaveProblem{
+        .kind = SaveProblem::Kind::Busy,
+        .reason = QStringLiteral("Another program writes %1 now, and nothing changed").arg(quotedName(path))});
+}
+
+/// The place of the file after each link.
+struct Target
+{
+    QByteArray path;
+    QByteArray name;
+    Descriptor folder;
+};
+
+std::expected<Target, int> findTarget(const QByteArray& path)
+{
+    Target target;
+    struct stat info{};
+    if (::lstat(path.constData(), &info) == 0 && S_ISLNK(info.st_mode)) {
+        // A link with no target gives ENOENT here. No file is made for it,
+        // because its place can be a disk that is not there now.
+        const std::unique_ptr<char, decltype(&::free)> real(::realpath(path.constData(), nullptr), &::free);
+        if (!real) {
+            return std::unexpected(errno);
+        }
+        target.path = real.get();
+    } else {
+        target.path = path;
+    }
+    const qsizetype slash = target.path.lastIndexOf('/');
+    target.name = target.path.sliced(slash + 1);
+    TrashGate::check(target.path);
+    target.folder = Descriptor(::open(target.path.first(slash + 1).constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    if (!target.folder.isValid()) {
+        return std::unexpected(errno);
+    }
+    TrashGate::check(target.folder);
+    return target;
+}
+
+/// The content of the file and its rights. A missing file has none.
+struct Present
+{
+    QByteArray content;
+    mode_t mode = 0600;
+    gid_t group = 0;
+    /// The rights of the group are only the limit of an access list.
+    bool hasAccessList = false;
+    bool isThere = false;
+};
+
+std::expected<Present, int> readPresent(const Target& target)
+{
+    const auto file = openToRead(target.folder.get(), target.name);
+    if (!file) {
+        return file.error() == ENOENT ? std::expected<Present, int>(Present{}) : std::unexpected(file.error());
+    }
+    struct stat info{};
+    if (::fstat(file->get(), &info) != 0) {
+        return std::unexpected(errno);
+    }
+    // A new file in its place would take the file away from its owner, or
+    // ignore that the user protected it.
+    if (info.st_uid != ::geteuid()
+        || ::faccessat(target.folder.get(), target.name.constData(), W_OK, AT_EACCESS) != 0) {
+        return std::unexpected(EACCES);
+    }
+    auto content = readContent(*file, kMaxListBytes, Limit::Refuse);
+    if (!content) {
+        return std::unexpected(content.error());
+    }
+    return Present{.content = std::move(*content),
+                   .mode = mode_t(info.st_mode & 07777),
+                   .group = info.st_gid,
+                   .hasAccessList = ::fgetxattr(file->get(), "system.posix_acl_access", nullptr, 0) > 0,
+                   .isThere = true};
+}
+
+/// A new file beside the target, which goes away with this object.
+class NewFile
+{
+public:
+    explicit NewFile(const Target& target)
+        : m_folder(target.folder.get())
+        , m_name('.' + target.name + ".phosphor-" + QByteArray::number(QRandomGenerator::system()->generate64(), 36))
+    {
+    }
+    Q_DISABLE_COPY_MOVE(NewFile)
+    ~NewFile()
+    {
+        if (m_isThere) {
+            ::unlinkat(m_folder, m_name.constData(), 0);
+        }
+    }
+
+    /// Gives the file the rights of `like`. When it cannot have the group of
+    /// it, the rights of the group would go to another one, so they go away.
+    [[nodiscard]] int write(const QByteArray& content, const Present& like)
+    {
+        const Descriptor file(
+            ::openat(m_folder, m_name.constData(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
+        if (!file.isValid()) {
+            return errno;
+        }
+        m_isThere = true;
+        if (const int error = writeAll(file, content); error != 0) {
+            return error;
+        }
+        mode_t mode = like.mode;
+        if (like.isThere && (like.hasAccessList || ::fchown(file.get(), uid_t(-1), like.group) != 0)) {
+            mode &= ~mode_t(S_IRWXG | S_ISGID);
+        }
+        return ::fchmod(file.get(), mode) == 0 ? 0 : errno;
+    }
+
+    [[nodiscard]] const QByteArray& name() const
+    {
+        return m_name;
+    }
+    /// The file has another name now.
+    void release()
+    {
+        m_isThere = false;
+    }
+
+private:
+    int m_folder;
+    QByteArray m_name;
+    bool m_isThere = false;
+};
+
+int renameIn(int folder, const QByteArray& from, const QByteArray& to, unsigned int flags)
+{
+    return ::renameat2(folder, from.constData(), folder, to.constData(), flags) == 0 ? 0 : errno;
+}
+
+/// Tells why there is no lock. QLockFile does not tell the cause of each error,
+/// such as a full disk. Then a file of the same size finds the cause.
+std::unexpected<SaveProblem> lockProblem(const QLockFile& lock, const Target& target, const QByteArray& path)
+{
+    switch (lock.error()) {
+    case QLockFile::LockFailedError:
+        return busyProblem(path);
+    case QLockFile::PermissionError:
+        return systemProblem(path, EACCES);
+    case QLockFile::NoError:
+    case QLockFile::UnknownError:
+        break;
+    }
+    if (const int error = NewFile(target).write(QByteArray(256, '\n'), Present{}); error != 0) {
+        return systemProblem(path, error);
+    }
+    return std::unexpected(SaveProblem{
+        .kind = SaveProblem::Kind::System,
+        .reason = QStringLiteral("Cannot make the lock file of %1, and nothing changed").arg(quotedName(path))});
+}
+
+bool isNotSupported(int error)
+{
+    return error == EINVAL || error == ENOSYS || error == EOPNOTSUPP;
+}
+
+enum class Swap : quint8 {
+    Done,
+    /// Another program wrote the file after the read. Its content is there.
+    Changed,
+};
+
+/// Puts the new file in the place of the present one, when that still has the
+/// content that was read.
+std::expected<Swap, SaveProblem> swapIn(const Target& target, const Present& present, const QByteArray& content)
+{
+    NewFile next(target);
+    if (const int error = next.write(content, present); error != 0) {
+        return systemProblem(target.path, error);
+    }
+    const int folder = target.folder.get();
+    if (!present.isThere) {
+        int error = renameIn(folder, next.name(), target.name, RENAME_NOREPLACE);
+        if (error == 0) {
+            next.release();
+        } else if (isNotSupported(error)) {
+            error = ::linkat(folder, next.name().constData(), folder, target.name.constData(), 0) == 0 ? 0 : errno;
+        }
+        if (error == EEXIST) {
+            return Swap::Changed;
+        }
+        if (error != 0) {
+            return systemProblem(target.path, error);
+        }
+        return Swap::Done;
+    }
+
+    const auto isPresent = [&](const QByteArray& name) {
+        const auto now = readFile(folder, name);
+        return now && *now == present.content;
+    };
+    if (!isPresent(target.name)) {
+        return Swap::Changed;
+    }
+    const int error = renameIn(folder, next.name(), target.name, RENAME_EXCHANGE);
+    if (error == ENOENT) {
+        return Swap::Changed;
+    }
+    if (isNotSupported(error)) {
+        // A disk with no exchange, such as NFS. The second read is directly
+        // before this rename. But when another program writes between the two,
+        // its change is lost and nobody sees it. Only this file may do that:
+        // with an error, such a home folder could never have a new default, and
+        // what can be lost is one choice of an app, which the user can make
+        // again. A file with work of the user must never take this way.
+        const int plain = renameIn(folder, next.name(), target.name, 0);
+        if (plain != 0) {
+            return systemProblem(target.path, plain);
+        }
+        next.release();
+        return Swap::Done;
+    }
+    if (error != 0) {
+        return systemProblem(target.path, error);
+    }
+    // `next` has the old file now. It must be the one that was read.
+    if (isPresent(next.name())) {
+        return Swap::Done;
+    }
+    if (const int back = renameIn(folder, next.name(), target.name, RENAME_EXCHANGE); back != 0) {
+        next.release(); // the file of the other program must not go away
+        return std::unexpected(
+            SaveProblem{.kind = SaveProblem::Kind::System,
+                        .error = back,
+                        .reason = QStringLiteral("Another program wrote %1 at the same moment. Its file is now %2: %3")
+                                      .arg(quotedName(target.path), quotedName(next.name()), errorText(back))});
+    }
+    // A program can have written once more between the two steps. Its file has
+    // the name of the new one then, and it is the newest.
+    if (const auto left = readFile(folder, next.name()); !left || *left != content) {
+        next.release();
+        if (renameIn(folder, next.name(), target.name, RENAME_EXCHANGE) == 0) {
+            ::unlinkat(folder, next.name().constData(), 0);
+        }
+    }
+    return Swap::Changed;
+}
+
+} // namespace
+
+MimeAppsPlaces mimeAppsPlacesFromEnvironment()
+{
+    MimeAppsPlaces places;
+    places.userConfig = qgetenv("XDG_CONFIG_HOME");
+    if (!places.userConfig.startsWith('/')) {
+        places.userConfig = QFile::encodeName(QDir::homePath()) + "/.config";
+    }
+    QByteArray system = qgetenv("XDG_CONFIG_DIRS");
+    if (system.isEmpty()) {
+        system = "/etc/xdg";
+    }
+    const QByteArrayList folders = system.split(':');
+    std::ranges::copy_if(folders, std::back_inserter(places.systemConfig), [](const QByteArray& folder) {
+        return folder.startsWith('/'); // the specification ignores a relative path
+    });
+    const QByteArrayList desktops = qgetenv("XDG_CURRENT_DESKTOP").split(':');
+    std::ranges::copy_if(desktops, std::back_inserter(places.desktops), [](const QByteArray& desktop) {
+        return !desktop.isEmpty() && !desktop.contains('/'); // it becomes a part of a file name
+    });
+    return places;
+}
+
+QByteArrayList appFolderList(const AppFolders& folders)
+{
+    return QByteArrayList{folders.user} + folders.system;
+}
+
+MimeAppsFiles readMimeAppsFiles(const MimeAppsPlaces& places, const AppFolders& folders)
+{
+    MimeAppsFiles files;
+    const auto addLevel = [&](const QByteArray& folder, qsizetype appFolder) {
+        MimeAppsLevel level;
+        level.appFolder = appFolder;
+        for (const QByteArray& desktop : places.desktops) {
+            level.desktops.append(
+                readList(folder + '/' + desktop.toLower() + '-' + kFileName.toByteArray(), files.faults));
+        }
+        level.main = readList(folder + '/' + kFileName.toByteArray(), files.faults);
+        files.levels.append(std::move(level));
+    };
+    addLevel(places.userConfig, -1);
+    for (const QByteArray& folder : places.systemConfig) {
+        addLevel(folder, -1);
+    }
+    const QByteArrayList apps = appFolderList(folders);
+    for (qsizetype i = 0; i < apps.size(); ++i) {
+        addLevel(apps[i], i);
+    }
+    return files;
+}
+
+std::expected<void, SaveProblem> changeUserMimeApps(const MimeAppsPlaces& places, const ChangeFile& change)
+{
+    const QByteArray path = places.userConfig + '/' + kFileName.toByteArray();
+    TrashGate::check(path);
+    if (!QDir().mkpath(QFile::decodeName(places.userConfig), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner)) {
+        return systemProblem(path, errno != 0 ? errno : EACCES);
+    }
+    const auto target = findTarget(path);
+    if (!target) {
+        return systemProblem(path, target.error());
+    }
+    // Before the lock, so that a folder that nobody can write does not look
+    // like a file that another program uses.
+    if (::faccessat(target->folder.get(), ".", W_OK | X_OK, AT_EACCESS) != 0) {
+        return systemProblem(path, errno);
+    }
+    QLockFile lock(QFile::decodeName(target->path) + QLatin1String(".lock"));
+    if (!lock.tryLock(kLockWaitMs)) {
+        return lockProblem(lock, *target, path);
+    }
+    for (int i = 0; i < kMaxTries; ++i) {
+        const auto present = readPresent(*target);
+        if (!present) {
+            return systemProblem(path, present.error());
+        }
+        if (const auto valid = checkMimeApps(present->content); !valid) {
+            return std::unexpected(SaveProblem{.kind = SaveProblem::Kind::Damaged,
+                                               .reason = QStringLiteral("%1 is no valid list, and nothing changed: %2")
+                                                             .arg(quotedName(path), valid.error())});
+        }
+        const auto content = change(present->content);
+        if (!content) {
+            return std::unexpected(SaveProblem{.kind = SaveProblem::Kind::Refused, .reason = content.error()});
+        }
+        if (*content == present->content) {
+            return {};
+        }
+        const auto swapped = swapIn(*target, *present, *content);
+        if (!swapped) {
+            return std::unexpected(swapped.error());
+        }
+        if (*swapped == Swap::Done) {
+            return {};
+        }
+    }
+    return busyProblem(path);
+}
+
+} // namespace PhosphorServiceFiles

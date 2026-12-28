@@ -22,12 +22,4 @@ namespace PhosphorShellLauncher::Private {
 [[nodiscard]] std::expected<PhosphorDesktopLaunch::LaunchPlan, QString>
 planFor(const DesktopEntry& entry, const PhosphorDesktopLaunch::LaunchContext& context);
 
-/// The D-Bus name of an app, which is the name of its file. Empty when it is no
-/// valid name.
-[[nodiscard]] QString busNameOf(const QString& filePath);
-
-/// Asks the app on the session bus to show itself. The bus starts it when it
-/// does not run.
-[[nodiscard]] std::expected<void, QString> activateOverBus(const DesktopEntry& entry, const QString& activationToken);
-
 } // namespace PhosphorShellLauncher::Private

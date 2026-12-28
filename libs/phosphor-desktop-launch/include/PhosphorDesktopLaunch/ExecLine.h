@@ -59,7 +59,8 @@ struct ExecCommand
 /// files use it here.
 [[nodiscard]] QString execLine(QByteArrayView value);
 
-/// Reads the `Exec` line of an app for a start with no document. The launcher
+/// Reads the `Exec` line of an app for a start with no document. For documents,
+/// there is `readExecDocuments()`. The launcher
 /// and the links of the desktop both read their lines here, so the same line
 /// gives the same words. `line` comes from `execLine()`.
 ///
@@ -81,6 +82,30 @@ struct ExecCommand
 /// also refuses a value that is too long or not UTF-8, and a program that is no
 /// name and no absolute path.
 [[nodiscard]] std::expected<ExecCommand, QString> readExecValue(QByteArrayView value, const ExecFields& fields);
+
+/// What the field code of a command takes.
+enum class ExecDocuments : quint8 {
+    /// There is no field code for documents.
+    None,
+    /// `%f` or `%F`: absolute paths.
+    Paths,
+    /// `%u` or `%U`: URLs, also of files.
+    Urls,
+};
+
+/// Which documents the command takes. The error is the reason why the command
+/// can open none, although it has a field code for them. A line that breaks the
+/// rules must have this code as an argument of its own, outside of other text.
+/// Such an argument can be a script for a shell, and the name of a document
+/// must not get into it.
+[[nodiscard]] std::expected<ExecDocuments, QString> execDocuments(QByteArrayView value);
+
+/// The commands that open `fields.documents`, one for each start, as from
+/// `parseExec()`. It reads each line as `readExecValue()` does, also one that
+/// breaks the rules. A command that takes no document, or no document of this
+/// kind, is an error, so that no document is lost without a word.
+[[nodiscard]] std::expected<QList<QStringList>, QString> readExecDocuments(QByteArrayView value,
+                                                                           const ExecFields& fields);
 
 /// True for a word with only characters that no terminal and no shell changes.
 [[nodiscard]] bool isPlainWord(QStringView word);

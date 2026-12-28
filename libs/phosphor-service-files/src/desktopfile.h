@@ -6,11 +6,13 @@
 #include <PhosphorDesktopLaunch/ValueText.h>
 
 #include <QByteArray>
+#include <QByteArrayList>
 #include <QByteArrayView>
 #include <QList>
 #include <QString>
 
 #include <expected>
+#include <optional>
 
 namespace PhosphorServiceFiles {
 
@@ -66,10 +68,31 @@ struct AppFile
     bool isInTerminal = false;
     bool isDBusActivatable = false;
     QList<AppAction> actions;
+    // For the selection of the app that opens a document.
+    /// The user removed the app (`Hidden`).
+    bool isHidden = false;
+    /// It is in no menu (`NoDisplay`).
+    bool hasNoDisplay = false;
+    QByteArrayList mimeTypes;
+    QByteArrayList onlyShowIn;
+    QByteArrayList notShowIn;
 };
 
 /// The most actions of one app.
 inline constexpr qsizetype kMaxAppActions = 32;
+
+/// The items of a list with ";" between them, with no blank around them and no
+/// empty one.
+[[nodiscard]] QByteArrayList listItems(QByteArrayView value);
+
+/// True when the first line that is no comment and not empty is the header of
+/// the group "Desktop Entry", or its old name "KDE Desktop Entry". More can be
+/// behind the header, because some programs ignore that. Empty when `content`
+/// has no such line, or when it can end in the middle of this line.
+[[nodiscard]] std::optional<bool> startsWithEntryGroup(QByteArrayView content);
+
+/// True when any line is the header of one of these groups.
+[[nodiscard]] bool hasEntryGroup(QByteArrayView content);
 
 /// Reads the group "Desktop Entry". `languages` are the languages of the user
 /// in the form of the keys ("de_AT", "de"), the best one first.

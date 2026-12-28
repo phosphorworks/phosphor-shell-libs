@@ -30,4 +30,8 @@ enum class Limit : quint8 {
 /// `EINVAL` tells that it is no regular file.
 [[nodiscard]] std::expected<QByteArray, int> readContent(const Descriptor& file, qint64 maxBytes, Limit limit);
 
+/// Writes the content, and waits until it is on the disk. The result is an
+/// `errno` value, or 0.
+[[nodiscard]] int writeAll(const Descriptor& file, const QByteArray& content);
+
 } // namespace PhosphorServiceFiles

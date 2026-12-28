@@ -54,7 +54,50 @@ std::optional<QString> plainValue(const QByteArray& value)
     return decodeUtf8(bytes);
 }
 
+std::expected<void, AppLinkProblem> checkTryExec(const AppFile& file, const LaunchContext& context)
+{
+    if (hasTryExec(file, context.variables)) {
+        return {};
+    }
+    return problem(Error::ProgramMissing,
+                   QStringLiteral("The program of TryExec is missing: %1")
+                       .arg(shortText(QString::fromUtf8(unescapedValue(file.tryExec)))));
+}
+
+/// The plan for one command of the app.
+std::expected<LaunchPlan, AppLinkProblem> planOf(const AppFile& file, const QStringList& command,
+                                                 const LaunchContext& context)
+{
+    std::optional<QString> folder = QString();
+    if (!file.path.isEmpty()) {
+        folder = plainValue(file.path);
+        if (!folder || folder->isEmpty()) {
+            return problem(
+                Error::WorkingFolderMissing,
+                QStringLiteral("The working folder is no text: %1").arg(shortText(QString::fromUtf8(file.path))));
+        }
+    }
+    auto plan = PhosphorDesktopLaunch::makePlan({.command = command,
+                                                 .workingFolder = *folder,
+                                                 .isInTerminal = file.isInTerminal,
+                                                 .origin = PhosphorDesktopLaunch::Origin::AnyFile},
+                                                context);
+    if (!plan) {
+        return std::unexpected(linkProblem(std::move(plan.error())));
+    }
+    return std::move(*plan);
+}
+
 } // namespace
+
+bool hasTryExec(const AppFile& file, const QProcessEnvironment& variables)
+{
+    if (file.tryExec.isEmpty()) {
+        return true;
+    }
+    const auto name = plainValue(file.tryExec);
+    return name && !findProgram(*name, variables).isEmpty();
+}
 
 std::expected<AppPlan, AppLinkProblem> makePlan(const AppFile& file, const QString& action, const QString& location,
                                                 const LaunchContext& context)
@@ -75,13 +118,8 @@ std::expected<AppPlan, AppLinkProblem> makePlan(const AppFile& file, const QStri
                            ? QStringLiteral("The app has no command, and this library does not start it over D-Bus")
                            : QStringLiteral("The app has no command"));
     }
-    if (!file.tryExec.isEmpty()) {
-        const auto name = plainValue(file.tryExec);
-        if (!name || findProgram(*name, context.variables).isEmpty()) {
-            return problem(Error::ProgramMissing,
-                           QStringLiteral("The program of TryExec is missing: %1")
-                               .arg(shortText(name.value_or(QString::fromUtf8(file.tryExec)))));
-        }
+    if (auto found = checkTryExec(file, context); !found) {
+        return std::unexpected(std::move(found.error()));
     }
 
     const auto command =
@@ -89,24 +127,33 @@ std::expected<AppPlan, AppLinkProblem> makePlan(const AppFile& file, const QStri
     if (!command) {
         return problem(Error::InvalidCommand, command.error());
     }
-    std::optional<QString> folder = QString();
-    if (!file.path.isEmpty()) {
-        folder = plainValue(file.path);
-        if (!folder || folder->isEmpty()) {
-            return problem(
-                Error::WorkingFolderMissing,
-                QStringLiteral("The working folder is no text: %1").arg(shortText(QString::fromUtf8(file.path))));
-        }
-    }
-    auto plan = PhosphorDesktopLaunch::makePlan({.command = command->arguments,
-                                                 .workingFolder = *folder,
-                                                 .isInTerminal = file.isInTerminal,
-                                                 .origin = PhosphorDesktopLaunch::Origin::AnyFile},
-                                                context);
+    auto plan = planOf(file, command->arguments, context);
     if (!plan) {
-        return std::unexpected(linkProblem(std::move(plan.error())));
+        return std::unexpected(std::move(plan.error()));
     }
     return AppPlan{.start = std::move(*plan), .hasFaultyLine = !command->fault.isEmpty()};
+}
+
+std::expected<QList<LaunchPlan>, AppLinkProblem>
+makeOpenPlans(const AppFile& file, const QString& location, const QStringList& documents, const LaunchContext& context)
+{
+    if (auto found = checkTryExec(file, context); !found) {
+        return std::unexpected(std::move(found.error()));
+    }
+    const auto commands = PhosphorDesktopLaunch::readExecDocuments(
+        file.exec, {.name = file.name, .icon = file.icon, .location = location, .documents = documents});
+    if (!commands) {
+        return problem(Error::InvalidCommand, commands.error());
+    }
+    QList<LaunchPlan> plans;
+    for (const QStringList& command : *commands) {
+        auto plan = planOf(file, command, context);
+        if (!plan) {
+            return std::unexpected(std::move(plan.error()));
+        }
+        plans.append(std::move(*plan));
+    }
+    return plans;
 }
 
 std::expected<void, AppLinkProblem> startApp(const LaunchPlan& plan, const QString& activationToken,

@@ -92,7 +92,8 @@ start fails. `launch()` writes it to the log.
   one gets a value of `%c`, `%i` and `%k` only when it is a plain word. For an exact command, use one of the first two.
   `CommandProvider` has `setTerminalCommand()` and `setRemovedVariables()` for the typed commands.
 - **D-Bus.** An app with `DBusActivatable=true` and no `Exec` starts with `org.freedesktop.Application.Activate`. An app
-  that has both starts with its command. A file with no `Exec` and no valid D-Bus name is not in the list.
+  that has both starts with its command. The call is in `phosphor-desktop-launch`. A file with no `Exec` and no valid
+  D-Bus name is not in the list.
 
 ## The surface
 
