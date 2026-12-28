@@ -98,11 +98,27 @@ target_link_libraries(test_phosphorservicefiles_applinks PRIVATE ${CMAKE_DL_LIBS
 target_compile_definitions(test_phosphorservicefiles_applinks
     PRIVATE LAUNCHED_APP="$<TARGET_FILE:phosphordesktoplaunch_launchedapp>")
 add_dependencies(test_phosphorservicefiles_applinks phosphordesktoplaunch_launchedapp)
+# The rules of mimeapps.list and the save of this file.
+_phosphorservicefiles_test(test_phosphorservicefiles_mimeapps
+    test_mimeapps.cpp renamecalls.cpp filetestguard.cpp
+    ../src/appcatalog.cpp ../src/appchoice.cpp ../src/approvalkey.cpp ../src/descriptor.cpp ../src/desktopfile.cpp
+    ../src/filecontent.cpp ../src/filetype.cpp ../src/folderscan.cpp ../src/launchplan.cpp
+    ../src/mimeapps.cpp ../src/mimeappsfile.cpp ../src/nametext.cpp ../src/systemapps.cpp ../src/trashgate.cpp)
+target_include_directories(test_phosphorservicefiles_mimeapps PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+target_link_libraries(test_phosphorservicefiles_mimeapps PRIVATE PhosphorDesktopLaunch ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_fulldisk
+    test_fulldisk.cpp filetestguard.cpp
+    ../src/descriptor.cpp ../src/desktopfile.cpp ../src/filecontent.cpp ../src/mimeapps.cpp ../src/mimeappsfile.cpp
+    ../src/nametext.cpp ../src/trashgate.cpp)
+target_include_directories(test_phosphorservicefiles_fulldisk PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+target_link_libraries(test_phosphorservicefiles_fulldisk PRIVATE PhosphorDesktopLaunch)
 # These sources have equal names in their anonymous namespaces.
 set_target_properties(
     test_phosphorservicefiles_execline
     test_phosphorservicefiles_approvalstore
     test_phosphorservicefiles_systemapps
     test_phosphorservicefiles_applinks
+    test_phosphorservicefiles_mimeapps
+    test_phosphorservicefiles_fulldisk
     PROPERTIES UNITY_BUILD OFF
 )

@@ -17,6 +17,8 @@
 #include <expected>
 #include <vector>
 
+#include <sys/stat.h>
+
 namespace PhosphorServiceFiles {
 
 /// Why a folder has no entries to show.
@@ -37,6 +39,13 @@ struct NodeStamp
 
     [[nodiscard]] bool operator==(const NodeStamp&) const = default;
 };
+
+[[nodiscard]] NodeStamp stampOf(const struct stat& info);
+
+/// The present time less the time in which a file can change again with the
+/// same stamp. Only a stamp whose `changed` is before it tells that the file is
+/// the same.
+[[nodiscard]] qint64 settledTime();
 
 /// The stamp of what a path names, through a link too, or an empty one.
 [[nodiscard]] NodeStamp stampOfPath(const QString& path);

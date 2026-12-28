@@ -125,6 +125,20 @@ bool takeEntryGroup(QByteArrayView& content)
     return line && line->group == "[Desktop Entry]";
 }
 
+/// KDE programs still read the second one. They also read the group when an
+/// option or a text is behind it, such as "[Desktop Entry][$i]".
+bool isEntryGroup(QByteArrayView group)
+{
+    return group.startsWith("[Desktop Entry]") || group.startsWith("[KDE Desktop Entry]");
+}
+
+/// Some programs skip a byte order mark.
+QByteArrayView withoutMark(QByteArrayView content)
+{
+    constexpr QByteArrayView mark = "\xEF\xBB\xBF";
+    return content.startsWith(mark) ? content.sliced(mark.size()) : content;
+}
+
 bool isActionId(QByteArrayView id)
 {
     return !id.isEmpty() && std::ranges::all_of(id, [](char c) {
@@ -209,6 +223,42 @@ void addLocale(QByteArray locale, QList<QByteArray>& languages)
 
 } // namespace
 
+QByteArrayList listItems(QByteArrayView value)
+{
+    QByteArrayList items;
+    while (!value.isEmpty()) {
+        const qsizetype end = value.indexOf(';');
+        const QByteArrayView item = (end < 0 ? value : value.first(end)).trimmed();
+        value = end < 0 ? QByteArrayView() : value.sliced(end + 1);
+        if (!item.isEmpty()) {
+            items.append(item.toByteArray());
+        }
+    }
+    return items;
+}
+
+std::optional<bool> startsWithEntryGroup(QByteArrayView content)
+{
+    content = withoutMark(content);
+    const auto line = takeLine(content);
+    if (!line) {
+        return std::nullopt;
+    }
+    const bool isEntry = isEntryGroup(line->group);
+    return isEntry || !content.isEmpty() ? std::optional(isEntry) : std::nullopt;
+}
+
+bool hasEntryGroup(QByteArrayView content)
+{
+    content = withoutMark(content);
+    while (const auto line = takeLine(content)) {
+        if (isEntryGroup(line->group)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::expected<DesktopFile, DesktopFileError> parseDesktopFile(QByteArrayView content,
                                                               const QList<QByteArray>& languages)
 {
@@ -265,6 +315,11 @@ std::expected<AppFile, DesktopFileError> parseAppFile(QByteArrayView content, co
     FirstValue path;
     FirstValue terminal;
     FirstValue dBusActivatable;
+    FirstValue hidden;
+    FirstValue noDisplay;
+    FirstValue mimeTypes;
+    FirstValue onlyShowIn;
+    FirstValue notShowIn;
     LocalizedValue name(languages);
     while (const auto line = takeLine(content)) {
         if (!line->group.isEmpty()) {
@@ -290,6 +345,16 @@ std::expected<AppFile, DesktopFileError> parseAppFile(QByteArrayView content, co
             dBusActivatable.take(line->value);
         } else if (line->key == "Actions") {
             actionList.take(line->value);
+        } else if (line->key == "Hidden") {
+            hidden.take(line->value);
+        } else if (line->key == "NoDisplay") {
+            noDisplay.take(line->value);
+        } else if (line->key == "MimeType") {
+            mimeTypes.take(line->value);
+        } else if (line->key == "OnlyShowIn") {
+            onlyShowIn.take(line->value);
+        } else if (line->key == "NotShowIn") {
+            notShowIn.take(line->value);
         }
     }
     if (type.view() != "Application") {
@@ -302,6 +367,11 @@ std::expected<AppFile, DesktopFileError> parseAppFile(QByteArrayView content, co
     file.path = path.view().toByteArray();
     file.isInTerminal = terminal.view() == "true";
     file.isDBusActivatable = dBusActivatable.view() == "true";
+    file.isHidden = hidden.view() == "true";
+    file.hasNoDisplay = noDisplay.view() == "true";
+    file.mimeTypes = listItems(mimeTypes.view());
+    file.onlyShowIn = listItems(onlyShowIn.view());
+    file.notShowIn = listItems(notShowIn.view());
 
     QByteArrayView actions = actionList.view();
     QByteArrayList ids;

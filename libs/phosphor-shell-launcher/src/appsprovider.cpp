@@ -5,6 +5,7 @@
 
 #include "launchhelpers_p.h"
 
+#include <PhosphorDesktopLaunch/BusStart.h>
 #include <PhosphorShellLauncher/FuzzyMatcher.h>
 
 #include <QCoreApplication>
@@ -303,7 +304,8 @@ void AppsProvider::setLaunchCallback(LaunchCallback callback)
 std::expected<void, QString> AppsProvider::start(const DesktopEntry& entry, const LaunchOptions& options)
 {
     if (entry.exec.isEmpty() && entry.dbusActivatable) {
-        return Private::activateOverBus(entry, options.activationToken);
+        return PhosphorDesktopLaunch::activateOverBus(PhosphorDesktopLaunch::busNameOf(entry.filePath),
+                                                      options.activationToken, QCoreApplication::instance());
     }
     const PhosphorDesktopLaunch::LaunchContext context = Private::launchContext(options);
     const auto plan = Private::planFor(entry, context);

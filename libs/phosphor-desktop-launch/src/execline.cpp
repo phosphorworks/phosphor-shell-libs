@@ -268,6 +268,12 @@ private:
             return isAlone && m_fieldCharacters + m_fields.location.size() <= kMaxFieldCharacters;
         case u'i':
             return isAlone && m_fieldCharacters + m_fields.icon.size() <= kMaxFieldCharacters;
+        case u'f':
+        case u'u':
+            return isAlone && m_document;
+        case u'F':
+        case u'U':
+            return isAlone && !m_fields.documents.isEmpty();
         default:
             return false;
         }
@@ -350,6 +356,41 @@ std::expected<QString, QString> lineOf(QByteArrayView value)
     return execLine(value);
 }
 
+/// The commands for the words, one for each start. `codes` has the field codes
+/// for documents, and one at most.
+std::expected<QList<QStringList>, QString> commandsOf(const QList<Word>& words, QStringView codes,
+                                                      const ExecFields& fields, Rules rules)
+{
+    const bool wantsFiles = codes == u"f" || codes == u"F";
+    if (wantsFiles && !std::ranges::all_of(fields.documents, [](const QString& document) {
+            return document.startsWith(u'/');
+        })) {
+        return std::unexpected(QStringLiteral("The app opens only files, and a document is a URL"));
+    }
+
+    const bool startsOneForEach = (codes == u"f" || codes == u"u") && !fields.documents.isEmpty();
+    QList<QStringList> commands;
+    for (qsizetype i = 0; i < (startsOneForEach ? fields.documents.size() : 1); ++i) {
+        auto command = Expansion(fields, startsOneForEach ? &fields.documents[i] : nullptr, rules).run(words);
+        if (!command) {
+            return std::unexpected(command.error());
+        }
+        if (command->isEmpty() || !isProgram(command->constFirst())) {
+            return wrongProgram();
+        }
+        if (hasNul(*command)) {
+            return problem(QStringLiteral("it has a NUL character"));
+        }
+        commands.append(std::move(*command));
+    }
+    return commands;
+}
+
+std::unexpected<QString> tooManyCodes()
+{
+    return problem(QStringLiteral("it has more than one field code for documents"));
+}
+
 std::expected<QList<QStringList>, QString> parseLine(QStringView line, const ExecFields& fields)
 {
     const auto words = wordsOf(line);
@@ -360,33 +401,66 @@ std::expected<QList<QStringList>, QString> parseLine(QStringView line, const Exe
         return problem(QStringLiteral("it is empty"));
     }
     const QString codes = documentCodes(*words);
-    if (codes.size() > 1) {
-        return problem(QStringLiteral("it has more than one field code for documents"));
-    }
-    const bool wantsFiles = codes == QLatin1String("f") || codes == QLatin1String("F");
-    if (wantsFiles && !std::ranges::all_of(fields.documents, [](const QString& document) {
-            return document.startsWith(u'/');
-        })) {
-        return std::unexpected(QStringLiteral("The app opens only files, and a document is a URL"));
-    }
+    return codes.size() > 1 ? tooManyCodes() : commandsOf(*words, codes, fields, Rules::Strict);
+}
 
-    const bool startsOneForEach =
-        (codes == QLatin1String("f") || codes == QLatin1String("u")) && !fields.documents.isEmpty();
-    QList<QStringList> commands;
-    for (qsizetype i = 0; i < (startsOneForEach ? fields.documents.size() : 1); ++i) {
-        auto command = Expansion(fields, startsOneForEach ? &fields.documents[i] : nullptr, Rules::Strict).run(*words);
-        if (!command) {
-            return std::unexpected(command.error());
-        }
-        if (!isProgram(command->constFirst())) {
-            return wrongProgram();
-        }
-        if (hasNul(*command)) {
-            return problem(QStringLiteral("it has a NUL character"));
-        }
-        commands.append(std::move(*command));
+/// The command with no document. The error is the reason why the line breaks
+/// the rules.
+std::expected<QStringList, QString> strictCommand(QStringView line, const ExecFields& noDocuments)
+{
+    auto valid = parseLine(line, noDocuments);
+    if (!valid) {
+        return std::unexpected(std::move(valid.error()));
     }
-    return commands;
+    // Such a blank needs no quotes, but no program has it in its name.
+    const auto isOddBlank = [](QChar c) {
+        return c.isSpace() && c != u' ';
+    };
+    if (std::ranges::any_of(valid->constFirst().constFirst(), isOddBlank)) {
+        return problem(QStringLiteral("the name of the program has a blank that is no space"));
+    }
+    return std::move(valid->first());
+}
+
+/// A line for a start with documents.
+struct DocumentLine
+{
+    QList<Word> words;
+    /// Empty, or one field code.
+    QString codes;
+    Rules rules = Rules::Strict;
+};
+
+std::expected<DocumentLine, QString> documentLineOf(QByteArrayView value, ExecFields fields)
+{
+    const auto line = lineOf(value);
+    if (!line) {
+        return std::unexpected(line.error());
+    }
+    fields.documents.clear();
+    const bool isValid = strictCommand(*line, fields).has_value();
+    DocumentLine read{.words = isValid ? wordsOf(*line).value_or(QList<Word>()) : wordsOfFaultyLine(*line),
+                      .codes = {},
+                      .rules = isValid ? Rules::Strict : Rules::Lenient};
+    read.codes = documentCodes(read.words);
+    if (read.codes.size() > 1) {
+        return tooManyCodes();
+    }
+    if (!isValid) {
+        // The value of the code can be empty or another word, and then an
+        // argument would be the program.
+        if (!read.words.isEmpty() && QString(read.words[0].text).remove(QLatin1String("%%")).contains(u'%')) {
+            return problem(QStringLiteral("it breaks the rules, and its program has a field code"));
+        }
+        for (qsizetype i = 1; i < read.words.size(); ++i) {
+            if (!documentCodes({read.words[i]}).isEmpty() && read.words[i].text.size() != 2) {
+                return problem(
+                    QStringLiteral("it breaks the rules, and its field code for documents is no argument "
+                                   "of its own"));
+            }
+        }
+    }
+    return read;
 }
 
 } // namespace
@@ -408,16 +482,9 @@ std::expected<ExecCommand, QString> readExec(QStringView line, const ExecFields&
 {
     ExecFields noDocuments = fields;
     noDocuments.documents.clear();
-    auto valid = parseLine(line, noDocuments);
-    // Such a blank needs no quotes, but no program has it in its name.
-    const auto isOddBlank = [](QChar c) {
-        return c.isSpace() && c != u' ';
-    };
-    if (valid && std::ranges::any_of(valid->constFirst().constFirst(), isOddBlank)) {
-        valid = problem(QStringLiteral("the name of the program has a blank that is no space"));
-    }
+    auto valid = strictCommand(line, noDocuments);
     if (valid) {
-        return ExecCommand{.arguments = std::move(valid->first()), .fault = {}};
+        return ExecCommand{.arguments = std::move(*valid), .fault = {}};
     }
     auto command = Expansion(noDocuments, nullptr, Rules::Lenient).run(wordsOfFaultyLine(line));
     if (!command) {
@@ -443,6 +510,29 @@ std::expected<ExecCommand, QString> readExecValue(QByteArrayView value, const Ex
         return wrongProgram();
     }
     return command;
+}
+
+std::expected<ExecDocuments, QString> execDocuments(QByteArrayView value)
+{
+    const auto line = documentLineOf(value, {});
+    if (!line) {
+        return std::unexpected(line.error());
+    }
+    return line->codes.isEmpty()                                                 ? ExecDocuments::None
+        : line->codes == QLatin1String("f") || line->codes == QLatin1String("F") ? ExecDocuments::Paths
+                                                                                 : ExecDocuments::Urls;
+}
+
+std::expected<QList<QStringList>, QString> readExecDocuments(QByteArrayView value, const ExecFields& fields)
+{
+    const auto line = documentLineOf(value, fields);
+    if (!line) {
+        return std::unexpected(line.error());
+    }
+    if (line->codes.isEmpty() || fields.documents.isEmpty()) {
+        return std::unexpected(QStringLiteral("The command of the app takes no document"));
+    }
+    return commandsOf(line->words, line->codes, fields, line->rules);
 }
 
 bool isPlainWord(QStringView word)

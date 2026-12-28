@@ -36,6 +36,7 @@
   python3,
   glib,
   gobject-introspection,
+  shared-mime-info,
   makeFontsConf,
   dejavu_fonts,
   src,
@@ -196,6 +197,15 @@ stdenv.mkDerivation {
   # The interpreter the tray tests launch their fixture with, named so CMake
   # cannot pick another Python on PATH that lacks the modules.
   ++ lib.optional withTests "-DPython3_EXECUTABLE=${trayFixturePython.interpreter}";
+
+  # The tests of phosphor-service-files need the MIME database of the desktops.
+  # The nixpkgs Qt has only a smaller one built in. The configure links the
+  # system data folders into the sandbox of each test
+  # (cmake/PhosphorTestIsolation.cmake of phosphor-libs), so the check phase is
+  # too late for this variable.
+  preConfigure = lib.optionalString withTests ''
+    export XDG_DATA_DIRS="${shared-mime-info}/share''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+  '';
 
   doCheck = withTests;
   # The tests run uninstalled, from the build tree, so nothing wraps them.

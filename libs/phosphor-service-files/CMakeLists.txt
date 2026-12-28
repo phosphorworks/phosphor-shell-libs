@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
 # PhosphorServiceFiles: the desktop folder of the user as a list model that
-# follows the changes of other programs, the file actions of the user, and the
-# start of the app links that the user allowed.
+# follows the changes of other programs, the file actions of the user, the start
+# of the app links that the user allowed, and the apps that open the files.
 
 cmake_minimum_required(VERSION 3.20)
 
@@ -37,7 +37,7 @@ include(GenerateExportHeader)
 #
 # Core / Qml: the model and its registration. PhosphorFsLoader is PRIVATE:
 # WatchedFileSet follows the path of the folder.
-find_package(Qt6 ${PHOSPHORSERVICEFILES_QT_MIN} REQUIRED COMPONENTS Core Qml)
+find_package(Qt6 ${PHOSPHORSERVICEFILES_QT_MIN} REQUIRED COMPONENTS Core DBus Qml)
 
 if(NOT TARGET PhosphorFsLoader::PhosphorFsLoader)
     find_package(PhosphorFsLoader CONFIG REQUIRED)
@@ -68,6 +68,10 @@ set(phosphorservicefiles_SRCS
     src/actionrunner.h
     src/actionworker.cpp
     src/actionworker.h
+    src/appcatalog.cpp
+    src/appcatalog.h
+    src/appchoice.cpp
+    src/appchoice.h
     src/applinks.cpp
     src/applinkworker.cpp
     src/applinkworker.h
@@ -88,12 +92,18 @@ set(phosphorservicefiles_SRCS
     src/filecontent.cpp
     src/filecontent.h
     src/filename.cpp
+    src/filetype.cpp
+    src/filetype.h
     src/folderscan.cpp
     src/folderscan.h
     src/folderworker.cpp
     src/folderworker.h
     src/launchplan.cpp
     src/launchplan.h
+    src/mimeapps.cpp
+    src/mimeapps.h
+    src/mimeappsfile.cpp
+    src/mimeappsfile.h
     src/nametext.cpp
     src/nametext.h
     src/removals.cpp
@@ -169,6 +179,8 @@ target_link_libraries(PhosphorServiceFiles
         Qt6::Core
         Qt6::Qml
     PRIVATE
+        # Also an app that has only a D-Bus name opens documents.
+        Qt6::DBus
         PhosphorDesktopLaunch
         PhosphorFsLoader::PhosphorFsLoader
 )

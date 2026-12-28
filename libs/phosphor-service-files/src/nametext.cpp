@@ -59,6 +59,26 @@ QString quotedName(const QByteArray& name)
     return u'"' + displayText(decodeUtf8(name)) + u'"';
 }
 
+std::expected<void, FileNameError> checkNameOfEntry(const QByteArray& name)
+{
+    if (name.isEmpty()) {
+        return std::unexpected(FileNameError::Empty);
+    }
+    if (name.contains('/')) {
+        return std::unexpected(FileNameError::HasSlash);
+    }
+    if (name.contains('\0')) {
+        return std::unexpected(FileNameError::HasNul);
+    }
+    if (name == "." || name == "..") {
+        return std::unexpected(FileNameError::IsDotOrDotDot);
+    }
+    if (name.size() > kMaxFileNameBytes) {
+        return std::unexpected(FileNameError::TooLong);
+    }
+    return {};
+}
+
 QByteArray NumberedName::withNumber(int number, qsizetype maxBytes) const
 {
     const QByteArray end =

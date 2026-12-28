@@ -314,6 +314,75 @@ private Q_SLOTS:
         QVERIFY(!parseExec("app %F", fields));
     }
 
+    /// A line that breaks the rules opens documents too, but only as arguments
+    /// of their own.
+    void documentsOfFaultyLines_data()
+    {
+        QTest::addColumn<QByteArray>("line");
+        QTest::addColumn<QStringList>("command");
+        const QString file = QStringLiteral("/a b/%c;$(x).txt");
+        QTest::newRow("Wine") << QByteArray(R"(env WINEPREFIX="/home/a/.wine" wine start /ProgIDOpen a.b %f)")
+                              << list("env", "WINEPREFIX=/home/a/.wine", "wine", "start", "/ProgIDOpen", "a.b", file);
+        QTest::newRow("code in quotes") << QByteArray(R"(app "%F" x)") << list("app", file, "x");
+        QTest::newRow("quote inside a word") << QByteArray(R"(app --a="b c" %u)") << list("app", "--a=b c", file);
+        QTest::newRow("script") << QByteArray(R"(sh -c "app '%f'")") << QStringList();
+        QTest::newRow("part of a word") << QByteArray(R"(app --a="b c" --file=%f)") << QStringList();
+        QTest::newRow("program") << QByteArray(R"("%f" --a="b c")") << QStringList();
+        QTest::newRow("program is the name") << QByteArray("%c %f app odd") << QStringList();
+        QTest::newRow("program has the icon") << QByteArray(R"(%i --a="b c" %f)") << QStringList();
+        QTest::newRow("code without a meaning in the program") << QByteArray(R"(app%d --a="b c" %f)") << QStringList();
+        QTest::newRow("program with a percent sign")
+            << QByteArray(R"(app%% --a="b c" %f)") << list("app%", "--a=b c", file);
+        QTest::newRow("two codes") << QByteArray(R"(app --a="b c" %f %F)") << QStringList();
+        QTest::newRow("no code") << QByteArray(R"(app --a="b c")") << QStringList();
+        QTest::newRow("valid, with no code") << QByteArray("app") << QStringList();
+        QTest::newRow("no program") << QByteArray(R"("" --a="b c" %f)") << QStringList();
+        QTest::newRow("relative program") << QByteArray(R"(bin/app --a="b c" %f)") << QStringList();
+    }
+
+    void documentsOfFaultyLines()
+    {
+        QFETCH(const QByteArray, line);
+        QFETCH(const QStringList, command);
+        const QString file = QStringLiteral("/a b/%c;$(x).txt");
+        const auto commands = readExecDocuments(
+            line, {.name = QStringLiteral("odd name"), .icon = {}, .location = {}, .documents = {file}});
+        if (command.isEmpty()) {
+            QVERIFY(!commands);
+            QVERIFY(!commands.error().isEmpty());
+        } else {
+            QVERIFY2(commands, qPrintable(commands.error_or(QString())));
+            QCOMPARE(*commands, QList<QStringList>{command});
+        }
+    }
+
+    void documentsOfEachStart()
+    {
+        const auto read = [](const QByteArray& line, const QStringList& documents) {
+            return readExecDocuments(line, {.name = {}, .icon = {}, .location = {}, .documents = documents});
+        };
+        const QStringList two = list("/a", "/b");
+        using Commands = QList<QStringList>;
+        for (const char* rest : {"", " \"--c=d\"e"}) { // valid, and one that breaks the rules
+            const QStringList end = *rest ? list("--c=de") : QStringList();
+            const auto lineOf = [rest](const char* code) {
+                return QByteArray(QByteArray("app ") + code + rest);
+            };
+            QCOMPARE(read(lineOf("%f"), two).value(), (Commands{list("app", "/a") + end, list("app", "/b") + end}));
+            QCOMPARE(read(lineOf("%u"), two).value(), (Commands{list("app", "/a") + end, list("app", "/b") + end}));
+            QCOMPARE(read(lineOf("%F"), two).value(), (Commands{list("app", "/a", "/b") + end}));
+            QCOMPARE(read(lineOf("%U"), two).value(), (Commands{list("app", "/a", "/b") + end}));
+            QVERIFY(!read(lineOf("%F"), list("/a", "https://example.org")));
+            QVERIFY(!read(lineOf("%f"), {}));
+            QCOMPARE(execDocuments(lineOf("%f")).value(), ExecDocuments::Paths);
+            QCOMPARE(execDocuments(lineOf("%F")).value(), ExecDocuments::Paths);
+            QCOMPARE(execDocuments(lineOf("%u")).value(), ExecDocuments::Urls);
+            QCOMPARE(execDocuments(lineOf("%U")).value(), ExecDocuments::Urls);
+            QCOMPARE(execDocuments(lineOf("%%f")).value(), ExecDocuments::None);
+        }
+        QVERIFY(!execDocuments("sh -c \"app '%f'\""));
+    }
+
     void randomArgumentsComeBack()
     {
         QRandomGenerator random(20261228);

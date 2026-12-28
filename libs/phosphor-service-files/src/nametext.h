@@ -9,6 +9,8 @@
 #include <QByteArray>
 #include <QString>
 
+#include <expected>
+
 namespace PhosphorServiceFiles {
 
 using PhosphorDesktopLaunch::decodeUtf8;
@@ -19,6 +21,10 @@ using PhosphorDesktopLaunch::shortText;
 
 /// The name of a file for a log, in quotation marks and safe to show.
 [[nodiscard]] QString quotedName(const QByteArray& name);
+
+/// Checks the name of an entry that is there. It can have bytes that are not
+/// UTF-8, but a path would lead out of the folder.
+[[nodiscard]] std::expected<void, FileNameError> checkNameOfEntry(const QByteArray& name);
 
 /// A name that can get a number, such as "Notes 2.txt".
 struct NumberedName

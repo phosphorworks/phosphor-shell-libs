@@ -59,4 +59,21 @@ std::expected<QByteArray, int> readContent(const Descriptor& file, qint64 maxByt
     return content;
 }
 
+int writeAll(const Descriptor& file, const QByteArray& content)
+{
+    for (qsizetype written = 0; written < content.size();) {
+        const ssize_t count = ::write(file.get(), content.constData() + written, size_t(content.size() - written));
+        if (count < 0 && errno != EINTR) {
+            return errno;
+        }
+        written += qMax(ssize_t(0), count);
+    }
+    // Some disks tell only here that they are full. EINVAL is the answer of one
+    // that cannot do it.
+    if (::fsync(file.get()) != 0 && errno != EINVAL) {
+        return errno;
+    }
+    return 0;
+}
+
 } // namespace PhosphorServiceFiles

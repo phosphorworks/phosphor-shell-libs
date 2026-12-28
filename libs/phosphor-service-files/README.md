@@ -388,4 +388,6 @@ These cases stay open:
   and the start of an app.
 - `PhosphorFsLoader` (private link), for `WatchedFileSet`.
 - Qt6 ≥ 6.11 (Core, Qml).
+- The MIME database of `shared-mime-info`, at run time and for the tests. Without it, Qt has only a smaller database of
+  its own, or none. Then more files have no known type.
 - Linux, for inotify, `/proc/self/fd`, `/proc/self/mountinfo`, `renameat2()` and `statx()`.

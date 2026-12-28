@@ -23,6 +23,8 @@ files service do not link each other.
 | `parseExec()` | Reads a line exactly as the Desktop Entry Specification says. Each fault is an error. |
 | `readExec()` | Reads the line of an app for the launcher. A line that breaks the rules still gives a command, and the fault as a text. |
 | `readExecValue()` | `readExec()` for the bytes of a file that can come from anywhere. It refuses more, but it never gives other words. |
+| `readExecDocuments()`, `execDocuments()` | The commands that open documents, one for each start, and which documents a line takes. |
+| `activateOverBus()`, `openOverBus()` | Start an app that has only a D-Bus name, also with documents. |
 | `commandText()` | A command as one safe line for the user. |
 | `makePlan()` | Looks up the program, the terminal and the working folder. `Origin` tells whether the file can come from anywhere or is installed. |
 | `startPlan()` | Starts the program with no shell. |
@@ -47,6 +49,12 @@ target_link_libraries(PhosphorShellLauncher PRIVATE PhosphorDesktopLaunch)
 - **Lines that break the rules.** Many installed files have one. Its words never go to a shell, and no word is divided
   again. In such a line, `%c`, `%i` and `%k` have their values only as arguments of their own. A longer word can be a
   script for a shell.
+- **Documents.** `%f`, `%F`, `%u` and `%U` count also in a line that breaks the rules, but only as arguments of their
+  own. A command that has them inside a longer word, or has none, is an error with a reason.
+- **D-Bus.** Nothing waits for the answer of the app, so an error in it goes only to the log. `isOnTheBus()` tells
+  before the call whether the bus knows the app. The first use of the session bus connects to it, and that waits for the
+  bus. When the bus hangs then, the exit of the process can hang too. So a shell connects with
+  `QDBusConnection::sessionBus()` at its start.
 - **Links of Wine.** Wine writes lines such as `env WINEPREFIX="/home/a/.wine" wine C:\\\\Start\\ Menu\\\\a.lnk`. They
   break the rules, because a quote starts inside an argument and the backslashes are not in quotes. The second reading
   resolves a backslash before a space and before each special character. A line with another backslash outside quotes,
@@ -57,4 +65,4 @@ target_link_libraries(PhosphorShellLauncher PRIVATE PhosphorDesktopLaunch)
 
 ## Dependencies
 
-- Qt6 >= 6.11 (Core).
+- Qt6 >= 6.11 (Core, DBus).
