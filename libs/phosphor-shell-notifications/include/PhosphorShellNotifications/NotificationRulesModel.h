@@ -192,8 +192,10 @@ private:
         // The rule is new, so there is no value from before.
         UsesDefault,
         LeavesRuleOut,
-        // The rule does not count, because of the other rules in the list.
-        IgnoresRule,
+        // The list has too many rules.
+        LeavesRestOut,
+        // An app has more than one rule. The reason tells which one counts.
+        TakesFirstRule,
     };
     struct Fault
     {
@@ -221,8 +223,8 @@ private:
     // What the model does now. A change that was not saved can have another value than the last read.
     [[nodiscard]] Effect effectOf(const Fault& fault) const;
     [[nodiscard]] static QList<PhosphorFsLoader::SettingsFileMistake> mistakesOf(const QList<Fault>& faults);
-    // The text about the faults of a list. @p isEdit counts only for a rule that is ignored.
-    [[nodiscard]] static QString messageOf(const QString& path, const QList<Fault>& faults, bool isEdit);
+    // The text about the faults of a list.
+    [[nodiscard]] static QString messageOf(const QString& path, const QList<Fault>& faults);
     [[nodiscard]] static QJsonObject toJson(const Rule& rule);
     [[nodiscard]] static bool isKept(const QJsonObject& entry, const Rule& rule);
     [[nodiscard]] std::expected<void, SaveError> write(const QList<Rule>& rules);
@@ -242,8 +244,6 @@ private:
     bool m_hasRules = false;
     // followFile() was called, so each path gets a watch.
     bool m_isFollowing = false;
-    // The first read of the watch is over, so a mistake is an edit.
-    bool m_hasFollowed = false;
     bool m_isFileHeld = false;
 };
 

@@ -638,6 +638,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-notifications: the message about more than 256 rules ends with "Leaving out the rest." The message about
+  an app with more than one rule ends after its reason. Before, both told that the current value stays or that the
+  default counts.
 - phosphor-shell: `PlacementMap` shows no window that waits for a monitor that is off (`waiting` in
   `placement.windows()`), and none with a state that it does not know. Before, such a window was on the map and made its
   desktop occupied. When the monitor is on again, the same window is on top in each zone.
