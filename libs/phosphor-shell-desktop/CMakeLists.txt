@@ -1,14 +1,17 @@
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
-# PhosphorShellDesktop, the Phosphor.Desktop module: the places of the desktop
-# icons.
+# PhosphorShellDesktop, the Phosphor.Desktop module: the desktop icons and their
+# places.
 #
 #   DesktopPlaces      decides on which monitor and in which cell each icon
 #                      stands, and saves the places.
 #   MonitorIconsModel  the icons on one monitor, as a list model.
+#   IconSelection      the selected icons and the current one, on all monitors.
+#   DesktopIcons       the view of the icons on one monitor.
 #
-# The app gives the model of the files, the monitors and the path of the file.
+# The app gives the model of the files, the monitors and the path of the file,
+# and does each action that the view asks for.
 
 cmake_minimum_required(VERSION 3.20)
 
@@ -21,7 +24,14 @@ if(NOT PROJECT_VERSION)
     set(CMAKE_AUTOMOC ON)
 endif()
 
-find_package(Qt6 6.11 REQUIRED COMPONENTS Core Qml)
+find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick)
+
+if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
+    find_package(PhosphorDesign CONFIG QUIET)
+endif()
+if(NOT TARGET PhosphorShellWidgets::PhosphorShellWidgetsQml)
+    find_package(PhosphorShellWidgets CONFIG QUIET)
+endif()
 
 qt_policy(SET QTP0001 NEW)
 
@@ -38,18 +48,46 @@ set_property(DIRECTORY APPEND PROPERTY COMPILE_OPTIONS "-Wno-missing-include-dir
 set(_phosphor_desktop_public_headers
     include/PhosphorShellDesktop/DesktopMonitor.h
     include/PhosphorShellDesktop/DesktopPlaces.h
+    include/PhosphorShellDesktop/IconKind.h
+    include/PhosphorShellDesktop/IconSelection.h
     include/PhosphorShellDesktop/MonitorIconsModel.h
 )
+
+set(_phosphor_desktop_qml_files
+    qml/Phosphor/Desktop/DesktopIcon.qml
+    qml/Phosphor/Desktop/DesktopIcons.qml
+)
+
+# Pin each QML file's resource alias to its basename so import resolution
+# doesn't see a doubled path segment. Same pattern as the sibling libs.
+foreach(_qml_file IN LISTS _phosphor_desktop_qml_files)
+    get_filename_component(_qml_basename ${_qml_file} NAME)
+    set_source_files_properties(${_qml_file}
+        PROPERTIES
+            QT_RESOURCE_ALIAS ${_qml_basename}
+    )
+endforeach()
+
+set(_phosphor_desktop_import_paths)
+if(PhosphorDesign_STATIC_QML_IMPORT_PATH)
+    list(APPEND _phosphor_desktop_import_paths IMPORT_PATH "${PhosphorDesign_STATIC_QML_IMPORT_PATH}")
+endif()
 
 qt_add_qml_module(PhosphorShellDesktopQml
     URI Phosphor.Desktop
     VERSION 1.0
     STATIC
+    ${_phosphor_desktop_import_paths}
+    # DEPENDENCIES, never IMPORTS: IMPORTS injects unqualified type names into
+    # every file here. Same rule as the other surfaces.
     DEPENDENCIES
-        QtQml
+        Phosphor.Design
+        Phosphor.Widgets
+        QtQuick
     SOURCES
         ${_phosphor_desktop_public_headers}
         src/desktopplaces.cpp
+        src/iconselection.cpp
         src/icontable.cpp
         src/icontable.h
         src/layout.cpp
@@ -61,6 +99,7 @@ qt_add_qml_module(PhosphorShellDesktopQml
         src/placewriter.cpp
         src/placewriter.h
         src/shownicons.h
+    QML_FILES ${_phosphor_desktop_qml_files}
     OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/Phosphor/Desktop
 )
 
@@ -81,8 +120,17 @@ target_include_directories(PhosphorShellDesktopQml
 target_link_libraries(PhosphorShellDesktopQml
     PUBLIC
         Qt6::Core
+        Qt6::Gui
         Qt6::Qml
+        Qt6::Quick
 )
+
+foreach(_target PhosphorDesign::PhosphorDesignQml PhosphorDesignQmlplugin PhosphorShellWidgets::PhosphorShellWidgetsQml
+                PhosphorShellWidgetsQmlplugin)
+    if(TARGET ${_target})
+        target_link_libraries(PhosphorShellDesktopQml PUBLIC ${_target})
+    endif()
+endforeach()
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Install
@@ -101,7 +149,8 @@ phosphor_install_devel(FILES
 phosphor_shell_libs_install_qml_package(PhosphorShellDesktopQml
     PACKAGE PhosphorShellDesktop
     VERSION ${PHOSPHORSHELLDESKTOP_VERSION}
-    QT_COMPONENTS Core Qml
+    QT_COMPONENTS Core Gui Qml Quick
+    PACKAGES PhosphorDesign PhosphorShellWidgets
 )
 
 # ═══════════════════════════════════════════════════════════════════════════════

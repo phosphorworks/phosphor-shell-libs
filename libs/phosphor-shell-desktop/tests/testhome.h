@@ -28,6 +28,10 @@ public:
         }
         const QByteArray bus = "unix:path=" + QFile::encodeName(path(QStringLiteral("no-bus")));
         qputenv("DBUS_SESSION_BUS_ADDRESS", bus);
+        // No program listens here, so the look of the user does not change a size.
+        for (const char* const variable : {"PHOSPHOR_APPEARANCE_SOCKET", "PHOSPHOR_PLACEMENT_SOCKET"}) {
+            qputenv(variable, QFile::encodeName(path(QStringLiteral("no-socket"))));
+        }
     }
 
     [[nodiscard]] QString path(const QString& name) const

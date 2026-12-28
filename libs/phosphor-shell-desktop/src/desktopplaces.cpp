@@ -11,6 +11,7 @@
 #include <QCoreApplication>
 #include <QLoggingCategory>
 #include <QPointer>
+#include <QSet>
 #include <QTimer>
 
 #include <algorithm>
@@ -45,6 +46,20 @@ struct DesktopPlaces::State
     QHash<int, QByteArray> sourceRoles;
     int nameRole = -1;
     QByteArrayList rest;
+    /// Each entry of the last picture, also one with no icon. Each new file
+    /// that has no entry yet, and each new name that a rename waits for.
+    QSet<QByteArray> files;
+    struct Rename
+    {
+        QByteArray from;
+        QByteArray to;
+        bool isSure = true;
+    };
+    /// What rename() told since the last picture.
+    QList<Rename> renames;
+    /// The models have these. The signal comes next.
+    QList<Rename> toTell;
+    bool isTelling = false;
     bool rolesChanged = false;
     bool isShowing = false;
     bool showAgain = false;
@@ -383,7 +398,8 @@ void DesktopPlaces::rename(const QVariant& from, const QVariant& to)
     const QByteArray oldName = nameFrom(from);
     const QByteArray newName = nameFrom(to);
     if (!oldName.isEmpty() && !newName.isEmpty() && oldName != newName) {
-        m_state->table.rename(oldName, newName);
+        dropLostNames(); // the table can forget an open rename now
+        m_state->renames.append({oldName, newName, m_state->table.rename(oldName, newName)});
         updateLater();
     }
 }
@@ -397,9 +413,47 @@ void DesktopPlaces::expect(const QVariant& name, const QString& monitor, double 
     }
 }
 
+bool DesktopPlaces::hasIcon(const QByteArray& name) const
+{
+    return std::ranges::any_of(std::as_const(m_state->models), [&name](const MonitorIconsModel* model) {
+        return model->rowOf(name) >= 0;
+    });
+}
+
+bool DesktopPlaces::hasFile(const QByteArray& name) const
+{
+    return m_state->files.contains(name);
+}
+
+QByteArrayList DesktopPlaces::iconNames() const
+{
+    QByteArrayList names;
+    for (const MonitorIconsModel* const model : std::as_const(m_state->models)) {
+        for (int row = 0; row < model->rowCount(); ++row) {
+            names.append(model->nameAt(row).toByteArray());
+        }
+    }
+    return names;
+}
+
+QVariant DesktopPlaces::iconData(const QByteArray& name, const QByteArray& role) const
+{
+    for (const MonitorIconsModel* const model : std::as_const(m_state->models)) {
+        if (const int row = model->rowOf(name); row >= 0) {
+            return model->index(row).data(model->roleNames().key(role, -1));
+        }
+    }
+    return {};
+}
+
 void DesktopPlaces::setPatience(std::chrono::milliseconds patience)
 {
     m_state->table.patience = patience;
+}
+
+std::chrono::milliseconds DesktopPlaces::patience() const
+{
+    return m_state->table.patience;
 }
 
 void DesktopPlaces::updateLater()
@@ -416,16 +470,27 @@ void DesktopPlaces::updateNow()
     }
 }
 
+void DesktopPlaces::dropLostNames()
+{
+    const QByteArrayList lost = m_state->table.lostNames();
+    for (const QByteArray& name : lost) {
+        m_state->files.remove(name);
+    }
+    if (!lost.isEmpty()) {
+        Q_EMIT iconsChanged();
+    }
+}
+
 void DesktopPlaces::update()
 {
     m_state->updateTimer.stop();
     m_state->takeRoles();
+    dropLostNames();
     IconTable& table = m_state->table;
     table.dropExpired();
     const bool gridsChanged = table.takeGrids(m_state->givenMonitors, m_state->align);
     table.takeRows(m_state->rows(), m_state->isComplete());
     table.placeAll(gridsChanged);
-
     if (const qint64 wait = table.nextUpdate(); wait >= 0) {
         m_state->patienceTimer.start(int(wait) + 1);
     }
@@ -447,7 +512,13 @@ void DesktopPlaces::show()
         QByteArrayList rest;
         std::vector<Placement> places;
         std::vector<const IconTable::Entry*> entries;
+        // The names of this picture. A slot can rename another file later.
+        m_state->toTell += std::exchange(m_state->renames, {});
+        const NameChanges nameChanges = std::exchange(m_state->table.nameChanges, {});
+        const QByteArrayList others = m_state->table.awaitedNames() + m_state->table.waitingNames;
+        m_state->files = QSet<QByteArray>(others.cbegin(), others.cend());
         for (const IconTable::Entry& entry : m_state->table.entries) {
+            m_state->files.insert(entry.name);
             if (entry.source.isValid()) {
                 entries.push_back(&entry);
                 places.push_back(entry.place);
@@ -476,6 +547,9 @@ void DesktopPlaces::show()
                 model->reset(m_state->sourceRoles);
             }
         }
+        for (const auto& [model, monitor] : models) {
+            model->rename(nameChanges);
+        }
         // First out, then in, so that no icon is on two monitors.
         for (const auto& [model, monitor] : models) {
             model->removeOthers(shown, monitor);
@@ -489,6 +563,16 @@ void DesktopPlaces::show()
         }
     }
     m_state->isShowing = false;
+    if (m_state->isTelling) {
+        return; // a slot of `renamed` came here, and the loop below goes on
+    }
+    m_state->isTelling = true;
+    while (!m_state->toTell.isEmpty()) {
+        const State::Rename rename = m_state->toTell.takeFirst();
+        Q_EMIT renamed(rename.from, rename.to, rename.isSure);
+    }
+    m_state->isTelling = false;
+    Q_EMIT iconsChanged();
 }
 
 void DesktopPlaces::saveLater()

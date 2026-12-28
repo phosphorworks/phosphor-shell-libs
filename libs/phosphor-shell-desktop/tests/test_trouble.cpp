@@ -692,7 +692,8 @@ private Q_SLOTS:
         QCOMPARE(bookIn(path).places.value("b").cell, (Cell{4, 0}));
     }
 
-    void aRefusedRenameToANameThatAppears()
+    // The new name is there, so the rename is done. The other file is a new one.
+    void aRenameWithAFileThatKeepsTheOldName()
     {
         FilesModel files({"a"});
         const Desk desk(&files, {kLaptop});
@@ -702,8 +703,8 @@ private Q_SLOTS:
         files.add("b");
         Desk::settle();
         QTRY_COMPARE(desk.picture().size(), 2U);
-        QCOMPARE(desk.at("a"), (Spot{kLaptopName, 3, 3}));
-        QCOMPARE(desk.at("b"), (Spot{kLaptopName, 0, 0}));
+        QCOMPARE(desk.at("b"), (Spot{kLaptopName, 3, 3}));
+        QCOMPARE(desk.at("a"), (Spot{kLaptopName, 0, 0}));
     }
 
     void aRenameThatReplacesAFile_data()

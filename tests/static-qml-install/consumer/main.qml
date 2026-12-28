@@ -44,4 +44,15 @@ Item {
     DesktopPlaces {
         id: placesProbe
     }
+
+    IconSelection {
+        id: selectionProbe
+        places: placesProbe
+    }
+
+    DesktopIcons {
+        places: placesProbe
+        selection: selectionProbe
+        monitor: "DP-1"
+    }
 }

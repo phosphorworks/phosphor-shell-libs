@@ -9,8 +9,10 @@
 #include <QList>
 #include <QPersistentModelIndex>
 #include <QString>
+#include <QVariant>
 #include <QtQmlIntegration/qqmlintegration.h>
 
+#include <utility>
 #include <vector>
 
 namespace PhosphorShellDesktop {
@@ -24,7 +26,8 @@ struct ShownIcons;
 ///
 /// The order of the rows has no meaning, and a row never changes its number
 /// because of a sort. An icon that moves gives `dataChanged`, so a view keeps
-/// its selection and its focus. Only a new source model gives a reset.
+/// its selection and its focus. After `DesktopPlaces.rename()`, the row stays and
+/// gets the new name. Only a new source model gives a reset.
 class MonitorIconsModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -45,10 +48,36 @@ public:
     };
     Q_ENUM(Roles)
 
+    /// A step from one icon to another, for the keys.
+    enum Step {
+        /// The next icon in the order of the columns, from the top left. Thus
+        /// these two steps reach each icon.
+        Up,
+        Down,
+        /// The nearest icon in the columns on that side. A step to another row
+        /// counts double.
+        Left,
+        Right,
+        /// The two ends of the order of the columns.
+        First,
+        Last,
+    };
+    Q_ENUM(Step)
+
     [[nodiscard]] QString monitor() const;
     /// The row of the icon with this name, or -1. `name` is `placeName`, or
     /// text.
     Q_INVOKABLE [[nodiscard]] int rowOf(const QVariant& name) const;
+    /// `placeName` of a row. Undefined for a row that is not there.
+    Q_INVOKABLE [[nodiscard]] QVariant nameAt(int row) const;
+    /// The row of the icon that a step from `row` reaches, or -1. `Up` and
+    /// `Down` stay at the ends. `First` and `Last` need no `row`.
+    Q_INVOKABLE [[nodiscard]] int rowBeside(int row, PhosphorShellDesktop::MonitorIconsModel::Step step) const;
+    /// The row of the icon that is nearest to this place, or -1.
+    Q_INVOKABLE [[nodiscard]] int rowNear(double column, double row) const;
+    /// The names of the icons whose place is inside these limits, and not on
+    /// them.
+    Q_INVOKABLE [[nodiscard]] QVariantList namesBetween(double left, double top, double right, double bottom) const;
 
     [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
     [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
@@ -72,6 +101,9 @@ private:
 
     /// Removes each row, and takes the roles of another source model.
     void reset(const QHash<int, QByteArray>& sourceRoles);
+    /// Gives the icons their new names. Each pair is the old and the new name,
+    /// in the order in which the names changed.
+    void rename(const QList<std::pair<QByteArray, QByteArray>>& changes);
     /// Removes the icons that are not on this monitor.
     void removeOthers(const ShownIcons& shown, int monitor);
     /// Moves the icons that are here, and adds the new ones.

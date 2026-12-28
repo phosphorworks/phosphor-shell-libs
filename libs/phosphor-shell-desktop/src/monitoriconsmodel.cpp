@@ -6,6 +6,9 @@
 #include "shownicons.h"
 
 #include <algorithm>
+#include <cmath>
+#include <iterator>
+#include <tuple>
 #include <utility>
 
 namespace PhosphorShellDesktop {
@@ -73,6 +76,86 @@ const QHash<QByteArray, int>& MonitorIconsModel::rowNumbers() const
     return m_rowOf;
 }
 
+QVariant MonitorIconsModel::nameAt(int row) const
+{
+    return row >= 0 && row < int(m_icons.size()) ? QVariant(m_icons[row].name) : QVariant();
+}
+
+int MonitorIconsModel::rowBeside(int row, Step step) const
+{
+    // The first smallest one, or -1. A smaller row number wins a tie.
+    const auto smallest = [this](auto&& isCandidate, auto&& valueOf) {
+        int best = -1;
+        for (int i = 0; i < int(m_icons.size()); ++i) {
+            if (isCandidate(m_icons[i]) && (best < 0 || valueOf(m_icons[i]) < valueOf(m_icons[best]))) {
+                best = i;
+            }
+        }
+        return best;
+    };
+    const auto inColumns = [](const Icon& icon) {
+        return std::tuple(std::round(icon.column), icon.row, icon.column);
+    };
+    const auto backwards = [](const Icon& icon) {
+        return std::tuple(-std::round(icon.column), -icon.row, -icon.column);
+    };
+    const auto each = [](const Icon&) {
+        return true;
+    };
+    if (step == First) {
+        return smallest(each, inColumns);
+    }
+    if (step == Last) {
+        return smallest(each, backwards);
+    }
+    if (row < 0 || row >= int(m_icons.size())) {
+        return -1;
+    }
+    const Icon& from = m_icons[row];
+    if (step == Up || step == Down) {
+        const int next = step == Down ? smallest(
+                                            [&](const Icon& icon) {
+                                                return inColumns(icon) > inColumns(from);
+                                            },
+                                            inColumns)
+                                      : smallest(
+                                            [&](const Icon& icon) {
+                                                return inColumns(icon) < inColumns(from);
+                                            },
+                                            backwards);
+        return next < 0 ? row : next;
+    }
+    const int side = step == Right ? 1 : -1;
+    return smallest(
+        [&](const Icon& icon) {
+            return side * (std::round(icon.column) - std::round(from.column)) > 0;
+        },
+        [&](const Icon& icon) {
+            const double columns = std::abs(icon.column - from.column);
+            const double rows = std::abs(icon.row - from.row);
+            return std::tuple(columns + 2 * rows, columns, icon.row);
+        });
+}
+
+int MonitorIconsModel::rowNear(double column, double row) const
+{
+    const auto nearest = std::ranges::min_element(m_icons, {}, [column, row](const Icon& icon) {
+        return std::hypot(icon.column - column, icon.row - row);
+    });
+    return nearest == m_icons.end() ? -1 : int(std::distance(m_icons.begin(), nearest));
+}
+
+QVariantList MonitorIconsModel::namesBetween(double left, double top, double right, double bottom) const
+{
+    QVariantList names;
+    for (const Icon& icon : m_icons) {
+        if (icon.column > left && icon.column < right && icon.row > top && icon.row < bottom) {
+            names.append(icon.name);
+        }
+    }
+    return names;
+}
+
 int MonitorIconsModel::rowCount(const QModelIndex& parent) const
 {
     return parent.isValid() ? 0 : int(m_icons.size());
@@ -112,6 +195,32 @@ void MonitorIconsModel::reset(const QHash<int, QByteArray>& sourceRoles)
     if (hadIcons) {
         Q_EMIT countChanged();
     }
+}
+
+void MonitorIconsModel::rename(const QList<std::pair<QByteArray, QByteArray>>& changes)
+{
+    std::vector<bool> changed(m_icons.size());
+    for (const auto& [from, to] : changes) {
+        const int row = rowNumbers().value(from, -1);
+        if (row >= 0) {
+            // The row of a file that is not there any more. removeOthers() is next.
+            if (const int old = rowNumbers().value(to, -1); old >= 0) {
+                m_icons[old].name.clear();
+            }
+            m_icons[row].name = to;
+            m_rowOf.remove(from);
+            m_rowOf.insert(to, row);
+            changed[row] = true;
+        }
+    }
+    forEachRun(
+        int(changed.size()),
+        [&changed](int row) {
+            return bool(changed[row]);
+        },
+        [this](int first, int last) {
+            Q_EMIT dataChanged(index(first), index(last), {PlaceNameRole});
+        });
 }
 
 void MonitorIconsModel::removeOthers(const ShownIcons& shown, int monitor)

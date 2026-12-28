@@ -38,7 +38,17 @@ endfunction()
 _phosphorshelldesktop_test(test_phosphorshelldesktop_layout test_layout.cpp)
 _phosphorshelldesktop_test(test_phosphorshelldesktop_placefile test_placefile.cpp)
 _phosphorshelldesktop_test(test_phosphorshelldesktop_placewriter test_placewriter.cpp)
+_phosphorshelldesktop_test(test_phosphorshelldesktop_iconselection test_iconselection.cpp)
+_phosphorshelldesktop_test(test_phosphorshelldesktop_selectionrandom test_selectionrandom.cpp)
+_phosphorshelldesktop_test(test_phosphorshelldesktop_icons test_desktopicons.cpp)
 _phosphorshelldesktop_test(test_phosphorshelldesktop_places test_desktopplaces.cpp)
 _phosphorshelldesktop_test(test_phosphorshelldesktop_qmlfacade test_qmlfacade.cpp)
 _phosphorshelldesktop_test(test_phosphorshelldesktop_random test_random.cpp)
 _phosphorshelldesktop_test(test_phosphorshelldesktop_trouble test_trouble.cpp)
+
+# The view with the real folder model. The library itself does not know
+# phosphor-service-files, which the tree adds later.
+if(PHOSPHOR_SHELL_LIBS_TESTS)
+    _phosphorshelldesktop_test(test_phosphorshelldesktop_realfolder test_realfolder.cpp)
+    target_link_libraries(test_phosphorshelldesktop_realfolder PRIVATE PhosphorServiceFiles::PhosphorServiceFiles)
+endif()

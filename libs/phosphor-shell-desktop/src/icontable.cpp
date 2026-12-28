@@ -159,6 +159,7 @@ void IconTable::carry(const QByteArray& from, const QByteArray& to)
     } else if (source >= 0) {
         entries[source].name = to;
         renumber();
+        nameChanges.emplace_back(from, to);
     } else if (target >= 0 && (wasSaved || last.place.isSet())) {
         // The new name is there already and got a place of its own.
         entries[target].place = {};
@@ -175,25 +176,37 @@ void IconTable::carry(const QByteArray& from, const QByteArray& to)
 
 QByteArray IconTable::renamed(QByteArray name) const
 {
-    // rename() keeps the names free of a circle.
-    for (auto next = renames.constFind(name); next != renames.cend() && !next->isReplace;
-         next = renames.constFind(name)) {
-        name = next->to;
+    const auto rename = renames.constFind(name);
+    return rename == renames.cend() || rename->isReplace || rename->isOldNameGone ? name : rename->to;
+}
+
+QByteArrayList IconTable::awaitedNames() const
+{
+    QByteArrayList names;
+    for (const Rename& rename : renames) {
+        if (!rename.isReplace && !rename.sawNewName && !rename.deadline.hasExpired()) {
+            names.append(rename.to);
+        }
     }
-    return name;
+    return names;
 }
 
 void IconTable::settleRenames(const QHash<QByteArray, QModelIndex>& present)
 {
-    // The last name of each one first, because a rename can follow another.
-    std::vector<std::pair<QByteArray, QByteArray>> names;
-    for (auto rename = renames.cbegin(); rename != renames.cend(); ++rename) {
-        names.emplace_back(rename.key(), renamed(rename->to));
-    }
-    for (const auto& [from, to] : names) {
+    QByteArrayList names = renames.keys();
+    std::ranges::sort(names, {}, [this](const QByteArray& name) {
+        return renames.value(name).number;
+    });
+    for (const QByteArray& from : names) {
         Rename& rename = renames[from];
+        const QByteArray to = rename.to;
         const auto row = present.constFind(from);
-        const bool hasOldName = row != present.cend();
+        rename.isOldNameGone = rename.isOldNameGone || (rename.sawOldName && row == present.cend());
+        if (row != present.cend() && !rename.isReplace && rename.sawOldRow && rename.oldRow != *row) {
+            rename.isOldNameGone = true; // a program wrote a new file with the old name
+        }
+        const bool hasOldName = row != present.cend() && !rename.isOldNameGone;
+        rename.sawOldName = rename.sawOldName || hasOldName;
         const bool hasNewName = present.contains(to);
         if (hasOldName && !rename.sawOldRow) {
             rename.oldRow = *row;
@@ -206,9 +219,9 @@ void IconTable::settleRenames(const QHash<QByteArray, QModelIndex>& present)
                 carry(from, to);
             }
         } else {
-            // A program can write a new file with the old name at once.
-            isDone = isDone || (hasNewName && rename.oldRow != *row);
-            if (isOver && !isDone && hasOldName) {
+            isDone = isDone || (!hasNewName && rename.sawNewName); // the file went away again
+            rename.sawNewName = hasNewName;
+            if (isOver && !isDone && hasOldName && !hasNewName) {
                 carry(to, from); // there was no rename
             }
         }
@@ -220,6 +233,19 @@ void IconTable::settleRenames(const QHash<QByteArray, QModelIndex>& present)
 
 void IconTable::takeRows(std::vector<SourceRow> rows, bool isComplete)
 {
+    rawNames.clear();
+    for (const auto& [name, index] : rows) {
+        rawNames.insert(name);
+    }
+    vanished.removeIf([this](const auto& name) {
+        return rawNames.contains(name.key());
+    });
+    for (const QByteArray& name : std::as_const(seenNames)) {
+        if (!rawNames.contains(name)) {
+            vanished.insert(name, {seenNames, QDeadlineTimer(patience)});
+        }
+    }
+    seenNames = rawNames;
     // While a rename is on its way, the source can show the old name, both
     // names or none. All of them are one entry with the new name.
     if (!renames.isEmpty()) {
@@ -253,9 +279,13 @@ void IconTable::takeEntries(const std::vector<SourceRow>& rows, bool isComplete)
     QHash<QByteArray, int> numbers;
     numbers.reserve(qsizetype(rows.size()));
 
+    waitingNames.clear();
     if (!isComplete) {
         for (int i = 0; i < int(rows.size()); ++i) {
             numbers.insert(rows[i].first, i);
+            if (!indexOf.contains(rows[i].first)) {
+                waitingNames.append(rows[i].first);
+            }
         }
         for (Entry& entry : entries) {
             const int row = numbers.value(entry.name, -1);
@@ -305,7 +335,9 @@ void IconTable::takeEntries(const std::vector<SourceRow>& rows, bool isComplete)
             continue;
         }
         Entry& entry = entries[i];
-        if (std::ranges::contains(renames, entry.name, &Rename::to)) {
+        if (std::ranges::any_of(renames, [&entry](const Rename& rename) {
+                return rename.to == entry.name && !rename.isReplace;
+            })) {
             // Its new name is about to appear, so it keeps its cell.
             entry.source = QPersistentModelIndex();
             numbers.insert(entry.name, int(now.size()));
@@ -449,21 +481,65 @@ void IconTable::cleanUp()
     }
 }
 
-void IconTable::rename(const QByteArray& from, const QByteArray& to)
+bool IconTable::rename(const QByteArray& from, const QByteArray& to)
 {
-    Rename rename{.to = to, .deadline = QDeadlineTimer(patience), .oldRow = {}};
+    if (const auto open = renames.constFind(to); open != renames.cend() && open->isReplace) {
+        // `to` is the name of another file now, so the replace is over.
+        const QByteArray target = open->to;
+        renames.erase(open);
+        carry(to, target);
+    }
+    Rename rename{.to = to, .deadline = QDeadlineTimer(patience), .number = ++lastRename, .oldRow = {}};
     const int source = indexOf.value(from, -1);
+    const bool wasSeen = seenNames.contains(from);
+    rename.sawNewName = seenNames.contains(to);
+    rename.sawOldName = rawNames.contains(from);
+    rename.isOldNameGone = !rename.sawOldName && vanished.contains(from);
+    const bool wereBothSeen = wasSeen && rename.sawNewName;
+    if (!wereBothSeen) {
+        seenNames.remove(from); // or else a new file can have it
+    }
+    seenNames.insert(to);
     if (source >= 0) {
         rename.oldRow = entries[source].source;
         rename.sawOldRow = true;
-        rename.isReplace = indexOf.contains(to);
+        rename.isReplace = wereBothSeen && indexOf.contains(to);
     }
     if (!rename.isReplace) {
         carry(from, to);
     }
-    // The new name is the last one now, so there is no circle.
-    renames.remove(to);
+    // An open rename of the same file leads to the new name too, because the
+    // source can still show each older name. So no new name is an old one of
+    // another rename.
+    for (auto open = renames.begin(); open != renames.end();) {
+        if (open->to == from) {
+            rename.sawOldRow = false; // the row of the entry is not its own
+            if (open->sawNewName) {
+                // The source showed `from` already, so a new file can have the
+                // older name.
+                open = renames.erase(open);
+                continue;
+            }
+            open->to = to;
+            open->sawNewName = rename.sawNewName;
+            // The file has its first name again.
+            rename.sawNewName = rename.sawNewName || (open.key() == to && rawNames.contains(to));
+        }
+        ++open;
+    }
+    if (const auto open = renames.find(to); open != renames.end()) {
+        if (open->sawNewName || open->to == to) {
+            renames.erase(open);
+        } else {
+            open->isOldNameGone = true; // its new name still comes
+        }
+    }
     renames.insert(from, rename);
+    if (wasSeen) {
+        return !wereBothSeen;
+    }
+    const auto last = vanished.constFind(from);
+    return last != vanished.cend() && !last->beside.contains(to);
 }
 
 void IconTable::expect(const QByteArray& name, const QString& monitor, Cell cell)
@@ -492,6 +568,18 @@ void IconTable::dropExpired()
     };
     expected.removeIf(isOver);
     left.removeIf(isOver);
+    vanished.removeIf(isOver);
+}
+
+QByteArrayList IconTable::lostNames() const
+{
+    QByteArrayList names;
+    for (const Rename& rename : renames) {
+        if (!rename.isReplace && !rename.sawNewName && rename.deadline.hasExpired()) {
+            names.append(rename.to);
+        }
+    }
+    return names;
 }
 
 } // namespace PhosphorShellDesktop
