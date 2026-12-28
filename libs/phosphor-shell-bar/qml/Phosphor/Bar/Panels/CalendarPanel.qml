@@ -121,7 +121,7 @@ FocusScope {
                     visible: !root._onToday
                     flat: true
                     text: qsTr("Today")
-                    font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+                    font.pixelSize: Design.Metrics.textBody
                     onClicked: root.selectDate(root.today)
                 }
                 Design.IconButton {
@@ -151,7 +151,7 @@ FocusScope {
                         horizontalAlignment: Text.AlignHCenter
                         color: Design.Theme.muted
                         font.family: Design.Metrics.fontUi
-                        font.pixelSize: Math.round(Design.Metrics.textCaption * Appearance.textScale)
+                        font.pixelSize: Design.Metrics.textCaption
                         font.weight: Design.Metrics.weightBody
                     }
                 }
@@ -208,7 +208,7 @@ FocusScope {
                             font.features: {
                                 "tnum": 1
                             }
-                            font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+                            font.pixelSize: Design.Metrics.textBody
                             font.weight: day.isToday ? Design.Metrics.weightStrong : Design.Metrics.weightBody
                             color: day.isToday ? Design.Theme.ink : Design.Theme.text
                             opacity: day.inMonth || day.selected ? 1 : 0.4
@@ -269,7 +269,7 @@ FocusScope {
                             elide: Text.ElideRight
                             color: Design.Theme.text
                             font.family: Design.Metrics.fontUi
-                            font.pixelSize: Math.round(Design.Metrics.textRow * Appearance.textScale)
+                            font.pixelSize: Design.Metrics.textRow
                             font.weight: Design.Metrics.weightBody
                             Accessible.ignored: true
                         }
@@ -282,7 +282,7 @@ FocusScope {
                             textFormat: Text.PlainText
                             color: Design.Theme.muted
                             font.family: Design.Metrics.fontMono
-                            font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
+                            font.pixelSize: Design.Metrics.textLabel
                             font.weight: Design.Metrics.weightBody
                             Accessible.ignored: true
                         }
@@ -294,7 +294,7 @@ FocusScope {
                     width: Math.min(implicitWidth, parent.width)
                     flat: true
                     text: qsTr("Add a calendar")
-                    font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+                    font.pixelSize: Design.Metrics.textBody
                     onClicked: root.addCalendarRequested()
                 }
             }

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
 import Phosphor.Design as Design
-import Phosphor.Theme
 
 // The account and its password: the avatar, the field, and the reason of the
 // last failure below them.
@@ -51,7 +50,7 @@ FocusScope {
         textFormat: Text.PlainText
         color: Design.Theme.danger
         font.family: Design.Metrics.fontUi
-        font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
+        font.pixelSize: Design.Metrics.textLabel
         font.weight: Design.Metrics.weightBody
         wrapMode: Text.WordWrap
         Accessible.role: Accessible.AlertMessage

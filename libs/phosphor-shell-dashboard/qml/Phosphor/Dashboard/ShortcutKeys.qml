@@ -3,7 +3,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import Phosphor.Design as Design
-import Phosphor.Theme
 
 Item {
     id: root
@@ -32,7 +31,7 @@ Item {
     FontMetrics {
         id: metrics
         font.family: Design.Metrics.fontMono
-        font.pixelSize: Math.round(Design.Metrics.textCaption * Appearance.textScale)
+        font.pixelSize: Design.Metrics.textCaption
         font.weight: Design.Metrics.weightBody
     }
     Flow {

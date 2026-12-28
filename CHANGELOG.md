@@ -285,6 +285,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-shell-widgets: `ThemeSync` gives the text size of the user to `Metrics.textScale` of `Phosphor.Design`. All
+  texts of the shell follow it now, also the ones in the controls of the design. A host with a `ThemeSync` must not
+  multiply a size of `Metrics` by `Appearance.textScale`. The text of a surface in a program with no `ThemeSync` has the
+  size of the design.
 - phosphor-shell-widgets: `PanelMessage` is in `Phosphor.Widgets`, not in `Phosphor.Bar`, so that Quick Settings can use
   it too.
 - phosphor-theme: in the light mode, the glass of each palette except the wallpaper palette has the opacity 0.99, not

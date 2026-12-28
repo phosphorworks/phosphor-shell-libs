@@ -5,7 +5,6 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Phosphor.Design as Design
 import Phosphor.Style as Style
-import Phosphor.Theme
 import Phosphor.Widgets
 
 FocusScope {
@@ -134,7 +133,7 @@ FocusScope {
         property real size: Design.Metrics.textLabel
         color: Design.Theme.text
         font.family: Design.Metrics.fontUi
-        font.pixelSize: Math.round(size * Appearance.textScale)
+        font.pixelSize: size
         font.weight: Design.Metrics.weightBody
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
@@ -324,7 +323,7 @@ FocusScope {
                     rightPadding: 0
                     popup.width: 220
                     // The size of the names in the list.
-                    font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+                    font.pixelSize: Design.Metrics.textBody
                     Accessible.name: qsTr("Authenticate as")
                     onActivated: index => {
                         if (!root.current)

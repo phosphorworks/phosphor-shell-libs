@@ -3,7 +3,6 @@
 import QtQuick
 import Phosphor.Design as Design
 import Phosphor.Style as Style
-import Phosphor.Theme
 
 // One item of a list that the user puts in order: a handle to drag, its icon,
 // its name, the choice where it shows, and two buttons for the keyboard.
@@ -181,7 +180,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         // The widest choice of the list shows whole.
         width: Math.max(159, Math.ceil(allChoices.implicitWidth) + leftPadding + rightPadding)
-        font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+        font.pixelSize: Design.Metrics.textBody
         Accessible.name: qsTr("%1 visibility").arg(root.title)
         Keys.onPressed: event => mark(event)
         // Qt makes the choice on the release of the key.
@@ -195,7 +194,7 @@ Item {
             text: Array.from(root.listChoices ?? []).join("\n")
             textFormat: Text.PlainText
             font.family: Design.Metrics.fontUi
-            font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+            font.pixelSize: Design.Metrics.textBody
             font.weight: Design.Metrics.weightStrong
         }
     }

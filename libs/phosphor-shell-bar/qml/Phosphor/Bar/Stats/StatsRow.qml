@@ -3,7 +3,6 @@
 import QtQuick
 import QtQuick.Templates as T
 import Phosphor.Design as Design
-import Phosphor.Theme
 import Phosphor.Widgets
 
 // One resource of the computer: its icon, its name, its recent history or its
@@ -97,7 +96,7 @@ Column {
                 anchors.right: parent.right
                 anchors.rightMargin: Design.Metrics.space10
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(72 * Appearance.textScale, implicitWidth)
+                width: Math.max(72 * Design.Metrics.textScale, implicitWidth)
                 horizontalAlignment: Text.AlignRight
                 text: StatsModel.rowReading(root.metric)
                 size: Design.Metrics.textLabel

@@ -17,6 +17,11 @@ TestCase {
         ThemeSync {}
     }
 
+    Component {
+        id: messageComponent
+        PanelMessage {}
+    }
+
     // The opacity that the design has with no host, for each mode
     property var designOpacity: ({})
 
@@ -36,6 +41,7 @@ TestCase {
         AppearanceStore.setValue("focusStop", -1);
         AppearanceStore.setValue("material", "glass");
         AppearanceStore.setValue("palette", "spectrum");
+        AppearanceStore.setValue("textScale", 100);
     }
 
     function themeColors(): var {
@@ -124,6 +130,29 @@ TestCase {
         verify(AppearanceStore.setValue("uiFont", ""));
         verify(AppearanceStore.setValue("monoFont", ""));
         compareFonts("Manrope", "JetBrains Mono");
+    }
+
+    // The text size that the user selected reaches each size of the design one time.
+    function test_theTextSizeOfTheUserReachesTheDesign() {
+        createTemporaryObject(syncComponent, testCase);
+        const names = ["textCaption", "textLabel", "textBody", "textRow", "textHeading", "textTitle", "textDisplay", "lineBody"];
+        for (const percent of [100, 90, 115, 100]) {
+            verify(AppearanceStore.setValue("textScale", percent));
+            compare(Design.Metrics.textScale, percent / 100);
+            for (const name of names)
+                compare(Design.Metrics[name], Design.Metrics.textSize(name, percent / 100), name + " at " + percent);
+        }
+        compare(Design.Metrics.textBody, 13);
+    }
+
+    // The message of a panel stands for the texts that take their size from the design.
+    function test_aTextIsNotScaledTwice() {
+        createTemporaryObject(syncComponent, testCase);
+        const message = createTemporaryObject(messageComponent, testCase);
+        for (const [percent, size] of [[100, 13], [90, 12], [115, 15]]) {
+            verify(AppearanceStore.setValue("textScale", percent));
+            compare(message.font.pixelSize, size);
+        }
     }
 
     // Phosphor.Theme cannot read the measures of Phosphor.Design, so it has the

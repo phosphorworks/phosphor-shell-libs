@@ -251,7 +251,7 @@ FocusScope {
                     anchors.right: parent.right
                     visible: !parent.shown && !root.stacked
                     text: root.receivedTime
-                    font.pixelSize: Math.round(Design.Metrics.textCaption * Appearance.textScale)
+                    font.pixelSize: Design.Metrics.textCaption
                 }
                 Rectangle {
                     id: tally
@@ -267,7 +267,7 @@ FocusScope {
                         anchors.centerIn: parent
                         text: root.stackCount
                         color: Design.Theme.text
-                        font.pixelSize: Math.round(Design.Metrics.textCaption * Appearance.textScale)
+                        font.pixelSize: Design.Metrics.textCaption
                         font.weight: Design.Metrics.weightStrong
                     }
                 }
@@ -346,7 +346,7 @@ FocusScope {
                     objectName: modelData.key === "inline-reply" ? "notificationReplyAction" : "notificationAction"
                     width: Math.min(implicitWidth, parent.width)
                     text: label.replace(/&/g, "&&")
-                    font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+                    font.pixelSize: Design.Metrics.textBody
                     Accessible.name: label
                     // A button with the focus of the keyboard can get a press of the pointer.
                     property bool byKey: false
@@ -380,7 +380,7 @@ FocusScope {
                 id: replyInput
                 objectName: "notificationReply"
                 Layout.fillWidth: true
-                font.pixelSize: Math.round(Design.Metrics.textRow * Appearance.textScale)
+                font.pixelSize: Design.Metrics.textRow
                 placeholderText: root.notification.replyPlaceholder || qsTr("Reply")
                 Accessible.name: qsTr("Reply to %1").arg(root.notification.appName || "")
                 onAccepted: submit.clicked()
@@ -391,7 +391,7 @@ FocusScope {
                 objectName: "sendNotificationReply"
                 readonly property string label: root.notification.replyLabel || qsTr("Send")
                 highlighted: true
-                font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+                font.pixelSize: Design.Metrics.textBody
                 text: label.replace(/&/g, "&&")
                 Accessible.name: label
                 enabled: replyInput.text.trim().length > 0

@@ -3,7 +3,6 @@
 import QtQuick
 import QtQuick.Layouts
 import Phosphor.Design as Design
-import Phosphor.Theme
 
 Item {
     id: root
@@ -167,7 +166,7 @@ Item {
         wrapMode: Text.WordWrap
         color: Design.Theme.muted
         font.family: Design.Metrics.fontUi
-        font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+        font.pixelSize: Design.Metrics.textBody
         font.weight: Design.Metrics.weightBody
     }
     Design.Surface {
@@ -219,7 +218,7 @@ Item {
                     objectName: "lockPowerCancel"
                     flat: true
                     text: qsTr("Cancel")
-                    font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+                    font.pixelSize: Design.Metrics.textBody
                     onClicked: root.close()
                 }
                 Design.PushButton {
@@ -227,7 +226,7 @@ Item {
                     // The apps have their time to save now.
                     enabled: root.asked === ""
                     highlighted: true
-                    font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+                    font.pixelSize: Design.Metrics.textBody
                     text: root.pending === "reboot" ? qsTr("Restart") : qsTr("Shut down")
                     onClicked: {
                         const action = root.actions.find(a => a.id === root.pending);
@@ -248,7 +247,6 @@ Item {
         visible: root.open && root.hasMessage
         width: 300
         color: Design.Theme.shellSurface
-        textScale: Appearance.textScale
         defaultAnswer: "reject"
         title: {
             if (root.failure !== "") {

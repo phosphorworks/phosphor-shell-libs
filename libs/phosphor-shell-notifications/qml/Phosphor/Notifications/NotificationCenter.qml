@@ -191,12 +191,12 @@ FocusScope {
             visible: root.backend !== null && root.backend.doNotDisturb && !root.elsewhere
             Layout.fillWidth: true
             text: root._quietEnd !== "" ? qsTr("Do not disturb is on until %1.").arg(root._quietEnd) : qsTr("Do not disturb is on.")
-            font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+            font.pixelSize: Design.Metrics.textBody
             Design.PushButton {
                 id: quietOff
                 objectName: "notificationQuietOff"
                 text: qsTr("Turn off")
-                font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+                font.pixelSize: Design.Metrics.textBody
                 Accessible.name: qsTr("Turn off do not disturb")
                 onClicked: {
                     // The button goes away with the message, and the scope would give the focus back to it.
@@ -366,7 +366,7 @@ FocusScope {
                 visible: root.backend ? root.backend.canUndo : false
                 flat: true
                 text: qsTr("Undo")
-                font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+                font.pixelSize: Design.Metrics.textBody
                 Accessible.name: qsTr("Undo clear")
                 onClicked: root.backend.undoClear()
             }
@@ -378,7 +378,7 @@ FocusScope {
                 visible: root.total > 0
                 flat: true
                 text: qsTr("Clear")
-                font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+                font.pixelSize: Design.Metrics.textBody
                 Accessible.name: qsTr("Clear all notifications")
                 onClicked: root.backend.clear()
             }

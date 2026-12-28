@@ -185,7 +185,7 @@ FocusScope {
                         selectionColor: Design.Theme.tint(Design.Theme.accent, 0.45)
                         selectedTextColor: Design.Theme.text
                         font.family: Design.Metrics.fontUi
-                        font.pixelSize: Math.round(Design.Metrics.textRow * Appearance.textScale)
+                        font.pixelSize: Design.Metrics.textRow
                         font.weight: Design.Metrics.weightBody
                         focus: true
                         selectByMouse: true
@@ -431,7 +431,7 @@ FocusScope {
                                         text: appTile.modelData.name
                                         color: Design.Theme.text
                                         font.family: Design.Metrics.fontUi
-                                        font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
+                                        font.pixelSize: Design.Metrics.textLabel
                                         font.weight: Design.Metrics.weightBody
                                         elide: Text.ElideRight
                                     }
@@ -449,8 +449,11 @@ FocusScope {
                                 }
                                 Menu {
                                     id: unpinMenu
+                                    objectName: "launcherUnpinMenu"
                                     MenuItem {
                                         text: qsTr("Unpin from launcher")
+                                        font.family: Design.Metrics.fontUi
+                                        font.pixelSize: Design.Metrics.textBody
                                         font.weight: Design.Metrics.weightBody
                                         onTriggered: root.catalog.togglePinned(appTile.modelData.id)
                                     }
@@ -514,7 +517,7 @@ FocusScope {
                         text: qsTr("No open windows")
                         color: Design.Theme.muted
                         font.family: Tokens.font_family_ui
-                        font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
+                        font.pixelSize: Design.Metrics.textLabel
                         font.weight: Design.Metrics.weightBody
                     }
                 }
@@ -593,7 +596,7 @@ FocusScope {
             text: providerLabel.text
             color: providerLabel.selected ? Design.Theme.ink : providerLabel.hovered ? Design.Theme.text : Design.Theme.muted
             font.family: Design.Metrics.fontUi
-            font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
+            font.pixelSize: Design.Metrics.textLabel
             font.weight: Design.Metrics.weightStrong
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
@@ -603,7 +606,7 @@ FocusScope {
     component Eyebrow: Text {
         color: Design.Theme.muted
         font.family: Design.Metrics.fontUi
-        font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
+        font.pixelSize: Design.Metrics.textLabel
         font.weight: Design.Metrics.weightBody
         font.letterSpacing: 1
     }

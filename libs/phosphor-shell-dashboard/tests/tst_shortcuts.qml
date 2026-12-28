@@ -14,6 +14,9 @@ Item {
     height: 900
     property var savedSettings: ({})
 
+    // The colors and the text size of the design come from the settings, as in a shell.
+    ThemeSync {}
+
     Component {
         id: keysComponent
         ShortcutKeys {
@@ -230,7 +233,7 @@ Item {
             for (const scale of [100, 115]) {
                 verify(AppearanceStore.setValue("textScale", scale));
                 const sheet = scene();
-                compare(child(sheet, "shortcutAssignedOnly").contentItem.font.pixelSize, Math.round(Design.Metrics.textBody * scale / 100));
+                compare(child(sheet, "shortcutAssignedOnly").contentItem.font.pixelSize, Design.Metrics.textSize("textBody", scale / 100));
             }
         }
 

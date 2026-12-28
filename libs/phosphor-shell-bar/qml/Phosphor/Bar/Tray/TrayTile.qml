@@ -3,7 +3,6 @@
 import QtQuick
 import QtQuick.Templates as T
 import Phosphor.Design as Design
-import Phosphor.Theme
 import Phosphor.Widgets
 
 // One cell of the tray grid: the icon of an app and its name. With `more`
@@ -18,7 +17,7 @@ T.AbstractButton {
     signal secondaryRequested
 
     implicitWidth: 92
-    implicitHeight: Math.round(76 * Math.max(1, Appearance.textScale))
+    implicitHeight: Math.round(76 * Math.max(1, Design.Metrics.textScale))
     scale: down ? Design.Metrics.pressScale : 1
     objectName: more > 0 ? "trayMore" : "trayApp-" + entry.preferenceKey
     Accessible.name: more > 0 ? qsTr("%1 more apps").arg(more) : TrayModel.title(entry)

@@ -3,7 +3,6 @@
 import QtQuick
 import Phosphor.Design as Design
 import Phosphor.Style as Style
-import Phosphor.Theme
 import Phosphor.Widgets
 import Phosphor.Service.Bluetooth
 import "DesignIcons.js" as DesignIcons
@@ -402,7 +401,7 @@ QuickDetailFrame {
     }
     Style.ComboBox {
         objectName: "bluetoothAdapter"
-        font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+        font.pixelSize: Design.Metrics.textBody
         visible: root.hasAdapters
         width: parent.width
         model: {

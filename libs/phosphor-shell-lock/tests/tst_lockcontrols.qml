@@ -5,6 +5,7 @@ import QtTest
 import Phosphor.Design as Design
 import Phosphor.Lock
 import Phosphor.Theme
+import Phosphor.Widgets
 
 TestCase {
     id: testCase
@@ -13,6 +14,8 @@ TestCase {
     height: 900
     visible: true
     when: windowShown
+    // The text size of the design comes from the settings, as in a shell.
+    ThemeSync {}
     Component {
         id: sessionComponent
         QtObject {

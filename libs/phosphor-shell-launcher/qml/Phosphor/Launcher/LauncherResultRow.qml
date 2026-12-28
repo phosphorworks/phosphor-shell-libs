@@ -5,7 +5,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Phosphor.Design as Design
-import Phosphor.Theme
 import Phosphor.Widgets
 
 Item {
@@ -52,8 +51,11 @@ Item {
     }
     Menu {
         id: pinMenu
+        objectName: "launcherPinMenu"
         MenuItem {
             text: root.catalog && root.catalog.isPinned(root.resultId) ? qsTr("Unpin from launcher") : qsTr("Pin to launcher")
+            font.family: Design.Metrics.fontUi
+            font.pixelSize: Design.Metrics.textBody
             font.weight: Design.Metrics.weightBody
             onTriggered: root.catalog.togglePinned(root.resultId)
         }
@@ -96,7 +98,7 @@ Item {
             text: root.iconName
             renderType: Text.NativeRendering
             font.family: Design.Metrics.fontUi
-            font.pixelSize: Math.round(18 * Appearance.textScale)
+            font.pixelSize: Math.round(18 * Design.Metrics.textScale)
         }
         Text {
             objectName: "resultTitle"
@@ -106,7 +108,7 @@ Item {
             textFormat: Text.PlainText
             color: Design.Theme.text
             font.family: Design.Metrics.fontUi
-            font.pixelSize: Math.round(Design.Metrics.textRow * Appearance.textScale)
+            font.pixelSize: Design.Metrics.textRow
             font.weight: Design.Metrics.weightStrong
             elide: Text.ElideRight
         }
@@ -124,7 +126,7 @@ Item {
                 textFormat: Text.PlainText
                 color: Design.Theme.text
                 font.family: Design.Metrics.fontUi
-                font.pixelSize: Math.round(Design.Metrics.textRow * Appearance.textScale)
+                font.pixelSize: Design.Metrics.textRow
                 font.weight: Design.Metrics.weightStrong
                 elide: Text.ElideRight
             }
@@ -139,7 +141,7 @@ Item {
                 textFormat: Text.PlainText
                 color: Design.Theme.muted
                 font.family: Design.Metrics.fontMono
-                font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
+                font.pixelSize: Design.Metrics.textLabel
                 font.weight: Design.Metrics.weightBody
                 elide: Text.ElideRight
             }
@@ -151,7 +153,7 @@ Item {
             textFormat: Text.PlainText
             color: Design.Theme.muted
             font.family: Design.Metrics.fontUi
-            font.pixelSize: Math.round(Design.Metrics.textLabel * Appearance.textScale)
+            font.pixelSize: Design.Metrics.textLabel
             font.weight: Design.Metrics.weightBody
         }
         Design.Keycap {

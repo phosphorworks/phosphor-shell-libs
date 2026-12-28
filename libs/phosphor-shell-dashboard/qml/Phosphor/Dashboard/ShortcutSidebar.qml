@@ -6,7 +6,6 @@ import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import Phosphor.Design as Design
 import Phosphor.Style as Style
-import Phosphor.Theme
 import Phosphor.Widgets
 
 Item {
@@ -163,6 +162,6 @@ Item {
         readonly property real room: Math.max(0, Design.Metrics.navRowHeight - implicitIndicatorHeight)
         topPadding: root.horizontal ? room / 2 : room
         bottomPadding: root.horizontal ? room / 2 : 0
-        font.pixelSize: Math.round(Design.Metrics.textBody * Appearance.textScale)
+        font.pixelSize: Design.Metrics.textBody
     }
 }

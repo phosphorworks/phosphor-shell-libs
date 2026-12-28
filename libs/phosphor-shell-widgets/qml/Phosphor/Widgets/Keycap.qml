@@ -16,7 +16,7 @@ Rectangle {
         id: label
         anchors.centerIn: parent
         font.family: Tokens.font_family_mono
-        font.pixelSize: 9
+        font.pixelSize: Math.round(9 * Design.Metrics.textScale)
         font.weight: Design.Metrics.weightBody
         color: Appearance.muted
     }
