@@ -82,7 +82,7 @@ QuickDetailFrame {
         root.requestId = 0;
         root.requestKind = "";
         root.pairingCode = "";
-        pin.clear();
+        pin.forget();
         taskDeadline.stop();
         if (device && operation === "Pair")
             device.cancelPairing();
@@ -142,7 +142,9 @@ QuickDetailFrame {
         root.requestKind = kind;
         root.pairingCode = code;
         root.flow = kind;
-        pin.clear();
+        pin.forget();
+        // Only in the empty field: Qt sends the text to the accessibility bus when the limit changes.
+        pin.maximumLength = kind === "passkey" ? 6 : 16;
         if (kind === "pin" || kind === "passkey")
             pin.forceActiveFocus();
     }
@@ -163,7 +165,7 @@ QuickDetailFrame {
             root.agent.respondPasskey(id, Number(pin.text));
         else
             root.agent.respondConfirmation(id, true);
-        pin.clear();
+        pin.forget();
     }
     function finish(message): void {
         root.pendingOperation = "";
@@ -239,6 +241,7 @@ QuickDetailFrame {
                 if (root.requestId && root.agent)
                     root.agent.rejectRequest(root.requestId);
                 root.requestId = 0;
+                pin.forget();
                 root.flow = "error";
                 root.errorText = errorName.includes("Authentication") ? qsTr("Pairing failed. Check the code and try again.") : qsTr("Couldn’t connect. Keep the device nearby, discoverable, and disconnected from other computers.");
             } else if (operation === "Pair" && root.selectedDevice) {
@@ -370,10 +373,17 @@ QuickDetailFrame {
         Basic.TextField {
             id: pin
             objectName: "bluetoothPin"
+            // Undo would bring the code back after clear() of Qt. Only a new text ends the history. clear() must
+            // come first, because Qt sends the text that a new one replaces to the accessibility bus, in plain text.
+            function forget(): void {
+                clear();
+                text = " ";
+                text = "";
+            }
             visible: root.flow === "pin" || root.flow === "passkey"
             width: parent.width
             implicitHeight: 42
-            maximumLength: root.flow === "passkey" ? 6 : 16
+            maximumLength: 16
             color: Appearance.text
             font.family: Tokens.font_family_mono
             font.pixelSize: 18 * Appearance.textScale

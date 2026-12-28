@@ -8,7 +8,11 @@
 // SNI registration is also imperative. Only tst_tray.qml starts the Python
 // fixture, on the test runner's isolated session bus.
 
+#include "../../../tests/HeardText.h"
+
 #include <PhosphorControl/LocalizedContext.h>
+#include <PhosphorServiceBluetooth/QmlRegistration.h>
+#include <PhosphorServiceNetwork/QmlRegistration.h>
 #include <PhosphorServiceUPower/QmlRegistration.h>
 #include <PhosphorServiceIconTheme/QmlRegistration.h>
 #include <PhosphorServiceSni/QmlRegistration.h>
@@ -113,21 +117,33 @@ class Setup : public QObject
     Q_OBJECT
 
 public Q_SLOTS:
+    // The Wi-Fi page and the Bluetooth page must not connect to the services of the machine.
+    void applicationAvailable()
+    {
+        const QByteArray sessionBus = qgetenv("DBUS_SESSION_BUS_ADDRESS");
+        qputenv("DBUS_SYSTEM_BUS_ADDRESS",
+                sessionBus.isEmpty() ? QByteArrayLiteral("unix:path=/nonexistent") : sessionBus);
+    }
+
     void qmlEngineAvailable(QQmlEngine* engine)
     {
         auto* localized = new PhosphorControl::LocalizedContext(engine);
         localized->setTranslationContext(QStringLiteral("phosphorshell"));
         engine->rootContext()->setContextObject(localized);
+        PhosphorServiceBluetooth::registerQmlTypes();
+        PhosphorServiceNetwork::registerQmlTypes();
         PhosphorServiceUPower::registerQmlTypes();
         PhosphorShell::registerQmlTypes();
         PhosphorServiceSni::registerQmlTypes();
         PhosphorServiceIconTheme::registerQmlTypes();
         PhosphorServiceIconTheme::installImageProvider(engine);
         engine->rootContext()->setContextProperty(QStringLiteral("trayFixture"), &m_trayFixture);
+        engine->rootContext()->setContextProperty(QStringLiteral("heardText"), &m_heardText);
     }
 
 private:
     TrayFixture m_trayFixture;
+    HeardText m_heardText;
 };
 
 QUICK_TEST_MAIN_WITH_SETUP(phosphor_shell_bar, Setup)

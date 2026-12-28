@@ -414,6 +414,40 @@ Item {
             fuzzyCompare(s.item.height, cardHeight, 1);
             compare(s.agent.responses, ["answer"]);
         }
+        // Undo does not bring a password back that the dialog cleared, also when the user deleted it before. The checks
+        // do not compare the text, because a failure would write it to the log.
+        function test_noUndoAfterAClear_data() {
+            return [
+                {
+                    tag: "with text",
+                    deleted: false
+                },
+                {
+                    tag: "with no text",
+                    deleted: true
+                }
+            ];
+        }
+        function test_noUndoAfterAClear(data) {
+            const s = scene();
+            const field = focusField(s.item);
+            for (const key of [Qt.Key_A, Qt.Key_B, Qt.Key_C])
+                keyClick(key);
+            verify(field.length > 0);
+            if (data.deleted) {
+                field.selectAll();
+                keyClick(Qt.Key_Delete);
+                verify(field.length === 0);
+            }
+            verify(field.canUndo);
+            verify(heardText.start(), "accessibility is on");
+            s.agent.issuePrompt("Code: ", true);
+            verify(!heardText.stop(), "the password stays off the accessibility bus");
+            verify(field.length === 0);
+            verify(!field.canUndo);
+            keyClick(Qt.Key_Z, Qt.ControlModifier);
+            verify(field.length === 0);
+        }
         function test_surfaceUsesCenteredCardInsteadOfRequesterGeometry() {
             const s = scene(surfaceComponent);
             const card = child(s.item, "polkitPrompt");

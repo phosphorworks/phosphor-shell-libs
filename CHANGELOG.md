@@ -20,6 +20,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   initialization of libddcutil failed, because the first host had done it already.
 - phosphor-shell-lock: with two monitors, each `LockSurface` covers the monitor of its `screen`. Before, both lock
   surfaces went to one monitor, and the compositor ended the shell while the session was locked.
+- phosphor-shell-polkit, phosphor-shell-bar: Undo no longer brings a password back after the authentication dialog or the
+  Wi-Fi page cleared its field, or the code of a Bluetooth device. Before, the button that shows the password could then
+  show it.
+- phosphor-shell-bar: the code that the user types for a Bluetooth device no longer goes to the accessibility bus in plain
+  text when the page changes.
 - phosphor-shell-bar: `PanelFrame` shows its scroll bar only when the content is taller than the frame.
 - A configure tries the download of CPM.cmake again after a network fault, and the fetch script
   (`-DPHOSPHOR_DEPS_FETCH=<dir>`) does the same for each archive. Each makes three tries at most. A 404 or a wrong
