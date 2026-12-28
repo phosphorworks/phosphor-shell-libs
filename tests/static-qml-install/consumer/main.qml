@@ -24,6 +24,19 @@ Item {
     // A singleton of Phosphor.Theme, which most of the modules read.
     readonly property bool themed: Theme !== null
 
+    // The C++ types that Phosphor.Theme and Phosphor.Popout register for their
+    // libraries. An object literal must convert to a popoutRequest.
+    readonly property bool typesWork: themeTypes.work && request.popoutId === "probe" && request.anchor === PhosphorPopout.Anchor.ScreenCenter && controller === null
+    property popoutRequest request: ({
+            popoutId: "probe",
+            anchor: PhosphorPopout.Anchor.ScreenCenter
+        })
+    property PopoutController controller: null
+
+    ThemeTypes {
+        id: themeTypes
+    }
+
     NotificationRulesModel {
         id: rulesProbe
     }

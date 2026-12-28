@@ -107,6 +107,10 @@ int main(int argc, char* argv[])
         std::fprintf(stderr, "main.qml: %s\n", qPrintable(component.errorString()));
         return 1;
     }
+    if (!root->property("typesWork").toBool()) {
+        std::fprintf(stderr, "main.qml: a C++ type of Phosphor.Theme or Phosphor.Popout does not work\n");
+        return 1;
+    }
     std::printf("loaded %s\n", qPrintable(expected.join(QLatin1String(", "))));
     return 0;
 }

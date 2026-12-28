@@ -10,18 +10,13 @@
 #include <QScreen>
 #include <QString>
 #include <QVariantMap>
-#include <QtQmlIntegration/qqmlintegration.h>
 
 namespace PhosphorPopout {
 
 // Namespace metaobject so QML can see the Anchor and ExclusiveMode
-// enums. QML_ELEMENT on a Q_NAMESPACE publishes the NAMESPACE as the
-// QML type name, so after `import Phosphor.Popout` consumers reach the
-// values through it: `PhosphorPopout.Anchor.BarCenter` and
-// `PhosphorPopout.ExclusiveMode.Cooperative`. The enums are not in
-// scope unqualified — a bare `Anchor.BarCenter` is a ReferenceError.
+// enums as `PhosphorPopout.Anchor.BarCenter`. The QML names of this
+// library's types are in src/phosphorpopout_qml_types.h.
 Q_NAMESPACE_EXPORT(PHOSPHORPOPOUT_EXPORT)
-QML_ELEMENT
 
 // Anchor on the host screen where the popout should appear. BarLeft,
 // BarCenter, and BarRight are convenience names tied to the bar
@@ -74,8 +69,8 @@ enum class ExclusiveMode {
 Q_ENUM_NS(ExclusiveMode)
 
 // A popout open request. Stable id, content delegate, screen, anchor,
-// exclusivity, and forwarded props. Q_GADGET + QML_VALUE_TYPE so QML
-// callers can build one declaratively as `PopoutRequest { ... }`.
+// exclusivity, and forwarded props. Q_GADGET, and a structured
+// value type in QML, so callers can build one from an object literal.
 //
 // One-shot value type. Mutating fields after passing to
 // IPopoutService::open has no effect on the live popout; rebuild and
@@ -90,14 +85,6 @@ Q_ENUM_NS(ExclusiveMode)
 class PHOSPHORPOPOUT_EXPORT PopoutRequest
 {
     Q_GADGET
-    QML_VALUE_TYPE(popoutRequest)
-    // STRUCTURED_VALUE is what lets QML build one from an object literal,
-    // which is how every caller actually passes a request:
-    // `Popouts.toggle({ "popoutId": "power", ... })`. Without it QML has no
-    // conversion from a JS object to this gadget and the call fails with
-    // "Passing incompatible arguments to C++ functions from JavaScript is
-    // not allowed" — a TypeError at the call site, not a compile error.
-    QML_STRUCTURED_VALUE
 
     Q_PROPERTY(QString popoutId MEMBER popoutId)
     Q_PROPERTY(QQmlComponent* content MEMBER content)

@@ -113,10 +113,7 @@ target_link_libraries(PhosphorPopout
     PUBLIC
         Qt6::Core
         Qt6::Gui
-        # PopoutController carries QML_ELEMENT from
-        # <QtQmlIntegration/qqmlintegration.h>. The macro expands to
-        # markers that AUTOMOC and qmltyperegistrar pick up at build
-        # time; the header itself is part of Qt6::Qml.
+        # PopoutRequest.h includes <QQmlComponent>.
         Qt6::Qml
 )
 
@@ -132,8 +129,8 @@ set_target_properties(PhosphorPopout PROPERTIES
 # QML module, STATIC
 # ═══════════════════════════════════════════════════════════════════════════════
 #
-# C++ side: PopoutController carries QML_ELEMENT so QML callers can
-# instantiate it. The PopoutHost.qml component lives alongside as a
+# C++ side: src/phosphorpopout_qml_types.h registers PopoutController,
+# PopoutRequest and the enums. The PopoutHost.qml component lives alongside as a
 # transport-agnostic wrapper that any popout host (in-app for the demo,
 # layer-shell for the shell) parents content into.
 
@@ -155,20 +152,15 @@ endforeach()
 
 set(_phosphor_popout_qml_sources
     src/phosphorpopout_qml_plugin.cpp
-    # Headers listed so AUTOMOC on the QML module target emits
-    # metatype JSON. qmltyperegistrar reads it and publishes the QML
-    # registrations the plugin loads at startup. Implementations stay
-    # in PhosphorPopout.so (linked below).
-    #
-    # PopoutController.h carries QML_ELEMENT + QML_UNCREATABLE so the
-    # type name is visible to QML. PopoutRequest.h carries Q_NAMESPACE
-    # + Q_ENUM_NS + QML_ELEMENT (for the namespace) and Q_GADGET +
-    # QML_VALUE_TYPE(popoutRequest) on the request struct, so QML
-    # callers reach `Anchor.BarCenter`, `ExclusiveMode.Cooperative`,
-    # and the `popoutRequest` value type.
-    include/PhosphorPopout/PopoutController.h
-    include/PhosphorPopout/PopoutRequest.h
+    # Registers the types of the library with QML_FOREIGN. Never list a
+    # header of the library here: AUTOMOC then compiles its generated code
+    # a second time, in this module, and asan reports an ODR violation.
+    src/phosphorpopout_qml_types.h
 )
+
+# The metatype JSON of the library. The module links the library, so
+# qmltyperegistrar finds the properties and methods of the foreign types there.
+qt_extract_metatypes(PhosphorPopout)
 
 # Directory-scope suppression of -Wmissing-include-dirs for the targets
 # qt_add_qml_module generates here: Qt adds <target>_autogen/include to each
@@ -212,7 +204,7 @@ target_include_directories(PhosphorPopoutQml
     PRIVATE
         # Qt 6.10+ qmltyperegistrar emits basename #includes in the generated
         # *_qmltyperegistrations.cpp; the header subdirectory must be on the path.
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/PhosphorPopout>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
 )
 
 target_compile_features(PhosphorPopoutQml PUBLIC cxx_std_23)
