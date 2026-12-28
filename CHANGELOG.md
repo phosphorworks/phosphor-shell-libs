@@ -285,6 +285,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- **Breaking:** phosphor-shell-launcher: the menu that pins or unpins an app is the `ContextMenu` of `Phosphor.Design`.
+  Before, it was the plain menu of Qt, a white box in the dark mode too. `LauncherResultRow` has no `catalog` now. It
+  emits `menuRequested(position)` on a right-click, and the owner of the row shows the menu.
 - phosphor-shell-widgets: `ThemeSync` gives the text size of the user to `Metrics.textScale` of `Phosphor.Design`. All
   texts of the shell follow it now, also the ones in the controls of the design. A host with a `ThemeSync` must not
   multiply a size of `Metrics` by `Appearance.textScale`. The text of a surface in a program with no `ThemeSync` has the

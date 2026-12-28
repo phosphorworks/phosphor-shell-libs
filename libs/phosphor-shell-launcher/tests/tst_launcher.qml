@@ -987,52 +987,175 @@ TestCase {
         }
     }
 
-    // The menus that pin and unpin an app have the font of the design, and follow the text size.
-    function checkMenuText(owner, name) {
-        const menu = Array.from(owner.resources).find(object => object.objectName === name);
-        verify(menu, name);
-        const item = menu.itemAt(0);
-        compare(item.font.family, Design.Metrics.fontUi);
-        compare(item.font.pixelSize, Design.Metrics.textSize("textBody", 1));
-        Design.Metrics.textScale = 1.15;
-        const larger = item.font.pixelSize;
-        Design.Metrics.textScale = 1;
-        compare(larger, Design.Metrics.textSize("textBody", 1.15));
+    Component {
+        id: pinCatalogComp
+        QtObject {
+            property var pinnedApplications: [
+                {
+                    "id": "org.example.PinnedApp",
+                    "name": "Pinned App",
+                    "iconName": "org.example.PinnedApp"
+                }
+            ]
+            property var toggled: []
+            function isPinned(id) {
+                return id === "org.example.PinnedApp";
+            }
+            function togglePinned(id) {
+                toggled = [...toggled, id];
+            }
+        }
     }
-    function test_theMenuOfARowHasTheTextSizeOfTheDesign() {
-        checkMenuText(createTemporaryObject(resultRowComp, testCase, {
-            "index": 0,
-            "title": "Example App",
-            "subtitle": "",
-            "iconName": "",
-            "providerId": "apps",
-            "primaryActionLabel": "Open",
-            "alternateActionLabel": "",
-            "hasAlternateAction": false
-        }), "launcherPinMenu");
+    Component {
+        id: otherFieldComp
+        TextInput {}
     }
-    function test_theMenuOfAPinnedTileHasTheTextSizeOfTheDesign() {
+    function menuScene(wide) {
         const results = createTemporaryObject(fakeResults, testCase);
-        const catalog = createTemporaryObject(fakeCatalogComp, testCase);
-        const map = createTemporaryObject(fakeMapComp, testCase);
+        const catalog = createTemporaryObject(pinCatalogComp, testCase);
         const launcher = createTemporaryObject(launcherComp, testCase, {
             "results": results,
             "catalog": catalog,
-            "map": map,
-            "wide": true,
-            "width": 700,
+            "map": createTemporaryObject(fakeMapComp, testCase),
+            "wide": wide,
+            "width": 640,
             "height": 420
         });
-        verify(launcher !== null, "wide stageHome launcher instantiates without warnings");
         launcher.reset();
         waitForRendering(launcher);
-
-        compare(launcher.stageHome, true, "wide launcher with catalog opens in stageHome");
-        let tile = findChild(launcher, "pinnedAppTileIcon");
-        while (tile && !Array.from(tile.resources).some(object => object.objectName === "launcherUnpinMenu"))
-            tile = tile.parent;
-        verify(tile, "pinned app tile");
-        checkMenuText(tile, "launcherUnpinMenu");
+        return {
+            launcher,
+            catalog,
+            menu: findChild(launcher, "launcherAppMenu")
+        };
+    }
+    // Clicks the one entry of the menu, which has this text.
+    function chooseEntry(menu, text) {
+        verify(menu.shown);
+        compare(menu.items.map(item => item.label), [text]);
+        const entry = findChild(menu, "menuItem");
+        verify(entry);
+        waitForRendering(entry);
+        mouseClick(entry);
+        verify(!menu.shown);
+    }
+    function test_theMenuOfAResultPinsTheApp() {
+        const s = menuScene(false);
+        const list = findChild(s.launcher, "resultList");
+        const row = Array.from({
+            length: list.count
+        }, (_, index) => list.itemAtIndex(index)).find(item => item.resultId === "firefox");
+        mouseClick(row, 40, row.height / 2, Qt.RightButton);
+        const at = row.mapToItem(s.launcher, 40, row.height / 2);
+        compare(Math.round(s.menu.anchorX), Math.round(at.x));
+        compare(Math.round(s.menu.anchorY), Math.round(at.y));
+        chooseEntry(s.menu, "Pin to launcher");
+        compare(s.catalog.toggled, ["firefox"]);
+        // The next letter goes to the search again.
+        keyClick(Qt.Key_X);
+        compare(s.launcher.queryText, "x");
+    }
+    function test_theMenuOfATileUnpinsTheApp() {
+        const s = menuScene(true);
+        verify(s.launcher.stageHome);
+        mouseClick(findChild(s.launcher, "pinnedAppTileIcon"), 5, 5, Qt.RightButton);
+        chooseEntry(s.menu, "Unpin from launcher");
+        compare(s.catalog.toggled, ["org.example.PinnedApp"]);
+        keyClick(Qt.Key_X);
+        compare(s.launcher.queryText, "x");
+    }
+    function test_tabClosesTheMenuAndKeepsTheSearch_data() {
+        return [
+            {
+                "tag": "Tab",
+                "key": Qt.Key_Tab
+            },
+            {
+                "tag": "Backtab",
+                "key": Qt.Key_Backtab
+            }
+        ];
+    }
+    function test_tabClosesTheMenuAndKeepsTheSearch(data) {
+        const s = menuScene(false);
+        s.menu.openFor(s.launcher, Qt.point(20, 20), "firefox");
+        keyClick(data.key);
+        verify(!s.menu.shown);
+        keyClick(Qt.Key_X);
+        compare(s.launcher.queryText, "x");
+    }
+    // The menu takes no focus from the other surface, and the search has the focus when the launcher gets it back.
+    function test_theSearchHasTheFocusAfterTheMenuLostIt() {
+        const s = menuScene(false);
+        const other = createTemporaryObject(otherFieldComp, testCase);
+        s.menu.openFor(s.launcher, Qt.point(20, 20), "firefox");
+        other.forceActiveFocus();
+        verify(!s.menu.shown);
+        verify(other.activeFocus);
+        s.launcher.forceActiveFocus();
+        keyClick(Qt.Key_X);
+        compare(s.launcher.queryText, "x");
+    }
+    function test_aHiddenLauncherHasNoMenu() {
+        const s = menuScene(false);
+        s.menu.openFor(s.launcher, Qt.point(20, 20), "firefox");
+        s.launcher.visible = false;
+        verify(!s.menu.shown);
+        s.launcher.visible = true;
+        s.launcher.forceActiveFocus();
+        keyClick(Qt.Key_X);
+        compare(s.launcher.queryText, "x");
+    }
+    function test_theMenuStaysInTheLauncher() {
+        const s = menuScene(false);
+        s.menu.openFor(s.launcher, Qt.point(s.launcher.width - 2, s.launcher.height - 2), "firefox");
+        const entry = findChild(s.menu, "menuItem");
+        waitForRendering(entry);
+        const start = entry.mapToItem(s.launcher, 0, 0);
+        const end = entry.mapToItem(s.launcher, entry.width, entry.height);
+        verify(start.x >= 0 && start.y >= 0, start);
+        verify(end.x <= s.launcher.width && end.y <= s.launcher.height, end);
+    }
+    function test_aLauncherWithNoCatalogHasNoMenu() {
+        failOnWarning(/TypeError/);
+        const s = menuScene(false);
+        s.launcher.catalog = null;
+        const row = findChild(s.launcher, "resultList").itemAtIndex(0);
+        mouseClick(row, 40, row.height / 2, Qt.RightButton);
+        verify(!s.menu.shown);
+    }
+    function test_onlyAnAppHasAMenu() {
+        const s = menuScene(false);
+        const list = findChild(s.launcher, "resultList");
+        for (let index = 0; index < list.count; ++index) {
+            const row = list.itemAtIndex(index);
+            mouseClick(row, 40, row.height / 2, Qt.RightButton);
+            compare(s.menu.shown, row.providerId === "apps", row.resultId);
+            s.menu.close();
+            tryCompare(s.menu, "visible", false);
+        }
+    }
+    function test_escapeClosesTheMenuAndNotTheLauncher() {
+        const s = menuScene(false);
+        const dismissed = createTemporaryObject(spyComp, testCase, {
+            "target": s.launcher,
+            "signalName": "dismissed"
+        });
+        s.menu.openFor(s.launcher, Qt.point(20, 20), "firefox");
+        keyClick(Qt.Key_Escape);
+        verify(!s.menu.shown);
+        compare(dismissed.count, 0);
+        compare(s.catalog.toggled, []);
+        keyClick(Qt.Key_Escape);
+        compare(dismissed.count, 1);
+    }
+    function test_aNewOpeningOfTheLauncherHasNoMenu() {
+        const s = menuScene(false);
+        s.menu.openFor(s.launcher, Qt.point(20, 20), "firefox");
+        s.launcher.reset();
+        verify(!s.menu.shown);
+        keyClick(Qt.Key_X);
+        compare(s.launcher.queryText, "x");
     }
 
     Component {

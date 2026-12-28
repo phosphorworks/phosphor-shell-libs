@@ -26,8 +26,10 @@ FocusScope {
     Component.onCompleted: _initialized = true
     onOpenRevisionChanged: if (_initialized)
         Qt.callLater(reset)
-    onVisibleChanged: if (!visible)
-        emojiCloseTimer.stop()
+    onVisibleChanged: if (!visible) {
+        emojiCloseTimer.stop();
+        appMenu.leave();
+    }
     readonly property bool colonQuery: field.text.trim().startsWith(":")
     readonly property bool emojiMode: emojiProvider !== null && (results.providerFilter === "emoji" || colonQuery)
     readonly property bool stageHome: wide && catalog !== null && !emojiMode && field.text.length === 0 && results.providerFilter === ""
@@ -61,6 +63,7 @@ FocusScope {
     }
     function reset(): void {
         emojiCloseTimer.stop();
+        appMenu.close();
         field.text = initialQuery;
         results.query = initialQuery;
         results.providerFilter = initialFilter;
@@ -445,18 +448,7 @@ FocusScope {
                                 }
                                 TapHandler {
                                     acceptedButtons: Qt.RightButton
-                                    onTapped: unpinMenu.popup()
-                                }
-                                Menu {
-                                    id: unpinMenu
-                                    objectName: "launcherUnpinMenu"
-                                    MenuItem {
-                                        text: qsTr("Unpin from launcher")
-                                        font.family: Design.Metrics.fontUi
-                                        font.pixelSize: Design.Metrics.textBody
-                                        font.weight: Design.Metrics.weightBody
-                                        onTriggered: root.catalog.togglePinned(appTile.modelData.id)
-                                    }
+                                    onTapped: point => appMenu.openFor(appTile, point.position, appTile.modelData.id)
                                 }
                             }
                         }
@@ -544,7 +536,10 @@ FocusScope {
                 required resultId
                 width: ListView.view.width
                 current: ListView.isCurrentItem
-                catalog: root.catalog
+                onMenuRequested: position => {
+                    if (root.catalog !== null && resultRow.providerId === "apps")
+                        appMenu.openFor(resultRow, position, resultRow.resultId);
+                }
                 onClicked: {
                     list.currentIndex = resultRow.index;
                     root.activateCurrent(false);
@@ -564,6 +559,43 @@ FocusScope {
                 Accessible.name: qsTr("No results for %1").arg(root.results.query)
             }
         }
+    }
+    // The menu of an app, in a result or in a tile. It stays inside the panel.
+    Design.ContextMenu {
+        id: appMenu
+        objectName: "launcherAppMenu"
+        property string appId: ""
+        anchors.fill: parent
+        boundsMargin: root.panelPadding
+        accessibleName: qsTr("App menu")
+        function openFor(source: Item, position: point, id: string): void {
+            appId = id;
+            const at = source.mapToItem(appMenu, position);
+            open(at.x, at.y, [
+                {
+                    id: "pin",
+                    icon: "pin",
+                    label: root.catalog.isPinned(id) ? qsTr("Unpin from launcher") : qsTr("Pin to launcher")
+                }
+            ]);
+        }
+        onTriggered: root.catalog.togglePinned(appId)
+        // Closes the menu and takes no focus from another surface. The search has the focus when the launcher gets it back.
+        function leave(): void {
+            if (!shown)
+                return;
+            shown = false;
+            field.focus = true;
+        }
+        onActiveFocusChanged: if (!activeFocus) {
+            if (root.activeFocus)
+                shown = false;
+            else
+                leave();
+        }
+        Keys.onTabPressed: close()
+        Keys.onBacktabPressed: close()
+        onClosed: field.forceActiveFocus()
     }
     component ProviderLabel: AbstractButton {
         id: providerLabel
