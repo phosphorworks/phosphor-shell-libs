@@ -638,6 +638,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell: `PlacementMap` shows no window that waits for a monitor that is off (`waiting` in
+  `placement.windows()`), and none with a state that it does not know. Before, such a window was on the map and made its
+  desktop occupied. When the monitor is on again, the same window is on top in each zone.
 - phosphor-shell-notifications: the message about a rule with no app tells that the rule is left out. Before, it told that
   the current value stays. With several mistakes, "Keeping the current value" is at the end only when a value stays, and
   the message names that value. A wrong value in a new rule gives "Using the default."

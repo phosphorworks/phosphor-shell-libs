@@ -419,6 +419,7 @@ bool PlacementMap::putWindow(const QJsonObject& window)
                   .zoneIds = readStrings(window[QLatin1String("zones")]),
                   .floating = window[QLatin1String("floating")].toBool(),
                   .free = window[QLatin1String("state")].toString() == QLatin1String("free"),
+                  .isHidden = !PlacementMapWire::isShownState(window[QLatin1String("state")].toString()),
                   .urgent = window[QLatin1String("urgent")].toBool()};
     if (row.windowId.isEmpty()) {
         return false;
@@ -430,6 +431,12 @@ bool PlacementMap::putWindow(const QJsonObject& window)
     const auto old = m_windows.constFind(row.windowId);
     const bool isNew = old == m_windows.cend();
     row.order = isNew ? ++m_windowOrder : old->order;
+    if (!isNew && row.isHidden) {
+        // It comes back to the place that it had, and is not placed again then.
+        row.screenId = old->screenId;
+        row.zoneIds = old->zoneIds;
+        row.floating = old->floating;
+    }
     // The window that went to its zone last is on top there.
     const bool isPlacedAgain =
         isNew || old->screenId != row.screenId || old->zoneIds != row.zoneIds || old->floating != row.floating;

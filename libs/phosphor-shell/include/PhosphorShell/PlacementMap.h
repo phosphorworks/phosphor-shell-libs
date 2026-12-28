@@ -536,6 +536,7 @@ private:
         QStringList zoneIds;
         bool floating = false;
         bool free = false; // On a desktop with zones, and in none of them
+        bool isHidden = false; // Waits for a monitor that is off, or has a state that this version does not know
         bool urgent = false;
         quint64 order = 0; // Of its first appearance
         quint64 placed = 0; // Of its last new screen or zones: a higher one is more recent

@@ -734,7 +734,7 @@ QList<PlacementMap::WindowRow> PlacementMap::windowsOn(const QString& screenId, 
     for (const WindowRow& row : m_windows) {
         const bool isOnDesktop =
             desktop <= 0 || row.desktop == 0 || row.desktop == desktop || row.desktops.contains(desktop);
-        if (row.screenId == screenId && isOnDesktop) {
+        if (row.screenId == screenId && isOnDesktop && !row.isHidden) {
             rows.append(row);
         }
     }
