@@ -78,6 +78,7 @@ set(phosphorservicefiles_SRCS
     src/appcatalog.h
     src/appchoice.cpp
     src/appchoice.h
+    src/appkey.h
     src/applinks.cpp
     src/applinkworker.cpp
     src/applinkworker.h

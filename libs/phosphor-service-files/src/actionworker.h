@@ -23,8 +23,9 @@ class ActionWorker : public QObject
 public:
     explicit ActionWorker(std::shared_ptr<const std::atomic<bool>> canceled);
 
-    /// Does nothing when the worker is canceled. An action that runs does not
-    /// look at the flag, so nothing cuts it in half.
+    /// Does nothing when the worker is canceled. An action that runs
+    /// looks at the flag only before its first change, so nothing cuts it in
+    /// half.
     void run(const ActionRequest& request);
     /// Passes the call on to the cleaner, when each earlier action has ended.
     void passOn(const CleanRequest& request);

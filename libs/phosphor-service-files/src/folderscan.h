@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "appkey.h"
 #include "descriptor.h"
 #include "systemapps.h"
 
@@ -15,6 +16,7 @@
 
 #include <atomic>
 #include <expected>
+#include <optional>
 #include <vector>
 
 #include <sys/stat.h>
@@ -62,6 +64,8 @@ struct ScanRecord
     bool settled = false;
     /// The key for the approval of an app link (`approvalKey()`).
     QByteArray approvalKey;
+    /// Only for an app link. The caller finds the installed apps with it.
+    std::optional<AppKey> appKey;
 };
 
 /// Opens the folder for a scan. The home folder is a problem, also through a

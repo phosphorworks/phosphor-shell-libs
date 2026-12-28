@@ -4,6 +4,10 @@
 #include "actionrunner.h"
 
 #include "actionfolder.h"
+#include "appcatalog.h"
+#include "filecontent.h"
+#include "folderscan.h"
+#include "mimeappsfile.h"
 #include "nametext.h"
 #include "removals.h"
 
@@ -222,7 +226,49 @@ std::expected<QByteArray, ActionProblem> undoChange(const Descriptor& folder, co
     return renamed.from;
 }
 
+/// What a link to the app has. Nothing when the app is not installed.
+std::optional<AppKey> keyOfApp(const AppFilter& filter, const std::atomic<bool>& canceled)
+{
+    AppCatalog catalog;
+    catalog.refresh(appFolderList(filter.folders), filter.languages, canceled);
+    const InstalledApp* const app = catalog.find(filter.appId);
+    return app && app->file && !app->file->isHidden ? std::optional(keyOf(*app->file)) : std::nullopt;
+}
+
+/// `node` is the entry that goes to the trash after this.
+Done checkAppLink(const Descriptor& folder, const QByteArray& name, const Node& node, const AppFilter& filter,
+                  const std::optional<AppKey>& wanted, const QString& what)
+{
+    const auto stays = [&what](const QString& why) {
+        return std::unexpected(
+            ActionProblem{.error = FileActionError::ChangedSince, .reason = what + QLatin1String(": ") + why});
+    };
+    if (!wanted) {
+        return stays(QStringLiteral("the app %1 is not installed").arg(quotedName(filter.appId)));
+    }
+    const auto isLink = [&] {
+        const auto file = name.endsWith(".desktop") ? openToRead(folder.get(), name) : std::unexpected(EINVAL);
+        // The file of a symbolic link is its target.
+        if (!file || (!S_ISLNK(node.mode) && nodeOf(file->get()).value_or(Node{}).id != node.id)) {
+            return false;
+        }
+        const auto content = readContent(*file, kMaxDesktopFileBytes, Limit::Refuse);
+        const auto app =
+            content ? parseAppFile(*content, filter.languages) : std::unexpected(DesktopFileError::NoEntryGroup);
+        return app && keyOf(*app) == *wanted;
+    };
+    if (!isLink()) {
+        return stays(QStringLiteral("it is no link to the app %1 now").arg(quotedName(filter.appId)));
+    }
+    return {};
+}
+
 } // namespace
+
+ActionRunner::ActionRunner(std::shared_ptr<const std::atomic<bool>> canceled)
+    : m_canceled(std::move(canceled))
+{
+}
 
 FileAction ActionRunner::nextUndo() const
 {
@@ -357,6 +403,11 @@ ActionRunner::Outcome ActionRunner::moveToTrash(const ActionRequest& request, co
     TrashMove trash(folder, request.trash);
     std::vector<TrashedEntry> entries;
     Success success;
+    const std::optional<AppKey> wanted =
+        request.onlyLinksTo ? keyOfApp(*request.onlyLinksTo, *m_canceled) : std::nullopt;
+    if (request.onlyLinksTo && *m_canceled) {
+        return success; // nobody waits for the result
+    }
     for (const QByteArray& name : request.entries) {
         const auto fail = [&](ActionProblem problem) {
             success.failures.append({name, problem.error, std::move(problem.reason)});
@@ -365,13 +416,20 @@ ActionRunner::Outcome ActionRunner::moveToTrash(const ActionRequest& request, co
             fail(std::move(valid.error()));
             continue;
         }
+        const QString what = QLatin1String("Cannot move ") + quotedName(name) + QLatin1String(" to the trash");
         const auto node = nodeAt(folder.get(), name);
         if (!node) {
-            const QString what = QLatin1String("Cannot move ") + quotedName(name) + QLatin1String(" to the trash");
             fail(systemProblem(folder, node.error(), what));
             continue;
         }
-        auto moved = trash.move(name, *node, Compare::Identity);
+        if (request.onlyLinksTo) {
+            if (auto isLink = checkAppLink(folder, name, *node, *request.onlyLinksTo, wanted, what); !isLink) {
+                fail(std::move(isLink.error()));
+                continue;
+            }
+        }
+        // A write after the check of an app link makes it another file.
+        auto moved = trash.move(name, *node, request.onlyLinksTo ? Compare::Content : Compare::Identity);
         if (!moved) {
             fail(std::move(moved.error()));
             continue;

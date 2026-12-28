@@ -23,6 +23,7 @@ starts a program only when the shell calls it. It has no UI and no text for the 
 - Keep the approvals of the user for app links. Start an app link only with an approval, or when it is a link to an app
   of the system.
 - Make a link to an app or to a location.
+- Tell which installed apps have a link on the desktop, and move these links to the trash.
 - Open the entries with the installed apps, list these apps, and change the default app of a type.
 
 Thumbnails and the places of the icons are not part of this library. The list of all installed apps comes from
@@ -32,7 +33,7 @@ Thumbnails and the places of the icons are not part of this library. The list of
 
 | Type | Role |
 | --- | --- |
-| `DesktopFolderModel` | A `QAbstractListModel` of the folder, with the sort key, `foldersFirst`, `showHidden`, `approvalStore`, `state` and `reason`. |
+| `DesktopFolderModel` | A `QAbstractListModel` of the folder, with the sort key, `foldersFirst`, `showHidden`, `approvalStore`, `state` and `reason`. `appIds` has the installed apps with a link in it. |
 | `FileActions` | The actions on the files of one folder, with `finished()` for each call, `canUndo` and `undoAction`. |
 | `AppLinks` | The approval and the start of the app links (`.desktop` files) of one folder, and new links, with `finished()` for each call. |
 | `AppLinkResult` | The end of one call, as a plain struct: the `id`, the exact `fileName`, `isAllowed`, the `error` and an English `reason`. |
@@ -144,6 +145,20 @@ AppLinks {
 // The click on "Allow and start": links.allow(fileName, info.token)
 ```
 
+"Add to desktop" and "Remove from desktop" in a list of the installed apps. Here, `app` has the `id`, the path of the
+`.desktop` file and the `name`:
+
+```qml
+// files.state === Files.Ready: only then show one of the two entries
+// files.appIds.includes(app.id): "Remove from desktop", else "Add to desktop"
+// const baseName = app.name.replace(/\//g, "-").replace(/^\.+/, "") || app.id
+// links.makeAppLink(app.filePath, baseName)
+// actions.moveAppLinksToTrash(files.fileNamesOfApp(app.id), app.id)
+```
+
+A name with "/" gives `InvalidName`, and a name that starts with "." makes a hidden file, which is in no row. So the
+base name has none of them. The label on the desktop still is the name of the app.
+
 "Open" and "Open with":
 
 ```qml
@@ -222,7 +237,8 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
   file stays.
 - **Queue.** The actions run one after the other in a thread of their own. Only `emptyTrash()` and each copy have
   another thread. The destructor and `std::exit()` wait 500 ms at most for all threads together. The
-  actions behind the one that runs do not start.
+  actions behind the one that runs do not start. A `moveAppLinksToTrash()` that still reads the installed apps then
+  moves nothing.
 
 An action works with the name of an entry, and other programs can change the folder at the same time. These cases stay
 open:
@@ -471,6 +487,40 @@ These cases stay open:
   another file of root for it.
 - When a disk is full, the library removes the incomplete new file. Another program can take its name directly before
   that, and then its file is removed.
+
+## Links to installed apps
+
+`DesktopFolderModel::appIds` has the installed apps that have a link in the rows. `fileNamesOfApp()` gives the files,
+and the role `appIds` gives the apps of one row.
+
+- **Id.** An id is that of the Desktop Entry Specification, with its extension: `kde/b.desktop` in an application folder
+  has the id `kde-b.desktop`. The file on the desktop can have any other name. An id of `phosphor-shell-launcher` is the
+  same one with one `.desktop` less at the end. So always add one to it, and always remove one from `appIds`. The file
+  `org.example.desktop.desktop` has the id `org.example.desktop` there.
+- **What counts.** An app link counts when `Name` (with no language), `Exec`, `Path` and `Terminal` are those of the
+  installed app. So a link of `makeAppLink()` counts, and so do a copy of the file and a symbolic link to it. The file
+  name, the approval and the other keys play no role. A copy still counts when an update of the app changes only its
+  translations, its icon or its actions.
+- **What does not count.** An app link with another command or another name does not count, also when it has the file
+  name of the app. When the user has a file of their own for an app in `$XDG_DATA_HOME`, only a link that is equal to
+  that one counts. An app with `Hidden=true` is not installed.
+- **Several apps.** Two installed apps can have the same values. A link then counts for both of them.
+- **Several links.** `moveAppLinksToTrash()` takes a list, and one undo brings all of them back. With all names of
+  `fileNamesOfApp()`, no link to the app stays in the rows. A hidden file stays while `showHidden` is false.
+- **Check before the move.** It reads the installed app and each file again. A file that is no link to the app at that
+  moment stays, with `ChangedSince`. So does each file when the app is not installed. When another program writes into
+  the file during the move, the file goes back. For the rest, the rules of `moveToTrash()` count. Without a trash, the
+  link stays (`NoTrash`).
+- **New apps.** The model reads the application folders at each scan of the desktop folder that finds an app link. It
+  does not follow them. So call `refresh()` when the list of the installed apps changes.
+
+These cases stay open:
+
+- After an update that changes `Name` or `Exec`, an older copy does not count any more. "Add to desktop" then makes a
+  second link.
+- The entry is a symbolic link to another file, and another program puts a link to the app at its name only while the
+  library reads it. The library sees this for a file, and not for a symbolic link. The symbolic link then goes to the
+  trash, and an undo brings it back.
 
 ## Open and Open with
 

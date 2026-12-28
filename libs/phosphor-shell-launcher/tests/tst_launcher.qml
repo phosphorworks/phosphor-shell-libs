@@ -1228,6 +1228,123 @@ TestCase {
         keyClick(Qt.Key_X);
         compare(s.launcher.queryText, "x");
     }
+    function menuEntries(menu) {
+        const found = [];
+        const visit = item => {
+            if (item.objectName === "menuItem")
+                found.push(item);
+            for (const child of item.children)
+                visit(child);
+        };
+        visit(menu);
+        return found;
+    }
+    function test_theMenuPutsAnAppOnTheDesktop_data() {
+        return [
+            {
+                "tag": "result, not there",
+                "wide": false,
+                "apps": ["firefox-esr", "Firefox"],
+                "label": "Add to desktop",
+                "icon": "plus"
+            },
+            {
+                "tag": "result, there",
+                "wide": false,
+                "apps": ["org.example.other", "firefox"],
+                "label": "Remove from desktop",
+                "icon": "close"
+            },
+            {
+                "tag": "tile, not there",
+                "wide": true,
+                "apps": [],
+                "label": "Add to desktop",
+                "icon": "plus"
+            },
+            {
+                "tag": "tile, there",
+                "wide": true,
+                "apps": ["org.example.PinnedApp"],
+                "label": "Remove from desktop",
+                "icon": "close"
+            }
+        ];
+    }
+    function test_theMenuPutsAnAppOnTheDesktop(data) {
+        const s = menuScene(data.wide);
+        const id = data.wide ? "org.example.PinnedApp" : "firefox";
+        const requests = ["addToDesktopRequested", "removeFromDesktopRequested"].map(signal => createTemporaryObject(spyComp, testCase, {
+                "target": s.launcher,
+                "signalName": signal
+            }));
+        s.launcher.desktopApps = data.apps;
+        s.launcher.hasDesktop = true;
+        const source = data.wide ? findChild(s.launcher, "pinnedAppTileIcon") : findChild(s.launcher, "resultList").itemAtIndex(0);
+        mouseClick(source, 5, 5, Qt.RightButton);
+        const pin = data.wide ? "Unpin from launcher" : "Pin to launcher";
+        compare(s.menu.items.map(item => item.label), [pin, data.label]);
+        compare(s.menu.items.map(item => item.icon), ["pin", data.icon]);
+        const entry = menuEntries(s.menu)[1];
+        compare(entry.Accessible.role, Accessible.MenuItem);
+        compare(entry.Accessible.name, data.label);
+        waitForRendering(entry);
+        mouseClick(entry);
+        verify(!s.menu.shown);
+        const wanted = data.icon === "plus" ? 0 : 1;
+        compare(requests[wanted].count, 1);
+        compare(requests[wanted].signalArguments[0][0], id);
+        compare(requests[1 - wanted].count, 0);
+        compare(s.catalog.toggled, []);
+        // The next letter goes to the search again.
+        keyClick(Qt.Key_X);
+        compare(s.launcher.queryText, "x");
+    }
+    function test_theKeysReachTheDesktopEntry() {
+        const s = menuScene(false);
+        const added = createTemporaryObject(spyComp, testCase, {
+            "target": s.launcher,
+            "signalName": "addToDesktopRequested"
+        });
+        s.launcher.hasDesktop = true;
+        s.menu.openFor(s.launcher, Qt.point(20, 20), "firefox");
+        keyClick(Qt.Key_Down);
+        verify(menuEntries(s.menu)[0].Accessible.focused);
+        keyClick(Qt.Key_Down);
+        verify(menuEntries(s.menu)[1].Accessible.focused);
+        keyClick(Qt.Key_Return);
+        compare(added.count, 1);
+        compare(added.signalArguments[0][0], "firefox");
+        compare(s.catalog.toggled, []);
+        verify(!s.menu.shown);
+        // The first entry is still the pin.
+        s.menu.openFor(s.launcher, Qt.point(20, 20), "firefox");
+        keyClick(Qt.Key_Down);
+        keyClick(Qt.Key_Return);
+        compare(s.catalog.toggled, ["firefox"]);
+        compare(added.count, 1);
+    }
+    function test_theRequestIsTheEntryThatTheUserRead() {
+        const s = menuScene(false);
+        const removed = createTemporaryObject(spyComp, testCase, {
+            "target": s.launcher,
+            "signalName": "removeFromDesktopRequested"
+        });
+        s.launcher.hasDesktop = true;
+        s.launcher.desktopApps = ["firefox"];
+        s.menu.openFor(s.launcher, Qt.point(20, 20), "firefox");
+        s.launcher.desktopApps = [];
+        keyClick(Qt.Key_Up);
+        keyClick(Qt.Key_Return);
+        compare(removed.count, 1);
+    }
+    // An app can be on a desktop that the launcher does not know yet.
+    function test_withoutADesktopTheMenuHasNoEntryForIt() {
+        const s = menuScene(false);
+        s.launcher.desktopApps = ["firefox"];
+        s.menu.openFor(s.launcher, Qt.point(20, 20), "firefox");
+        chooseEntry(s.menu, "Pin to launcher");
+    }
     function test_tabClosesTheMenuAndKeepsTheSearch_data() {
         return [
             {
@@ -1290,6 +1407,7 @@ TestCase {
     }
     function test_onlyAnAppHasAMenu() {
         const s = menuScene(false);
+        s.launcher.hasDesktop = true;
         const list = findChild(s.launcher, "resultList");
         for (let index = 0; index < list.count; ++index) {
             const row = list.itemAtIndex(index);

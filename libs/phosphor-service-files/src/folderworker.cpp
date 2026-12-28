@@ -4,8 +4,11 @@
 #include "folderworker.h"
 
 #include "approvalstore.h"
+#include "mimeappsfile.h"
+#include "nametext.h"
 
 #include <QDir>
+#include <QHash>
 #include <QMutexLocker>
 #include <QSocketNotifier>
 
@@ -148,7 +151,29 @@ std::expected<void, FolderProblem> FolderWorker::readFolder()
         return std::unexpected(records.error());
     }
     m_records = std::move(*records);
+    findApps();
     return {};
+}
+
+void FolderWorker::findApps()
+{
+    if (std::ranges::none_of(m_records, [](const ScanRecord& record) {
+            return record.appKey.has_value();
+        })) {
+        return;
+    }
+    m_catalog.refresh(appFolderList(m_request.appFolders), m_request.languages, m_mailbox->canceled);
+    QHash<AppKey, QStringList> ids;
+    for (const std::vector<InstalledApp>& folder : m_catalog.folders()) {
+        for (const InstalledApp& app : folder) {
+            if (app.file && !app.file->isHidden) {
+                ids[keyOf(*app.file)].append(decodeUtf8(app.id));
+            }
+        }
+    }
+    for (ScanRecord& record : m_records) {
+        record.entry.appIds = record.appKey ? ids.value(*record.appKey) : QStringList();
+    }
 }
 
 QByteArrayList FolderWorker::readStore()

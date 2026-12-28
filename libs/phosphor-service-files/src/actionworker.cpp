@@ -9,6 +9,7 @@ namespace PhosphorServiceFiles {
 
 ActionWorker::ActionWorker(std::shared_ptr<const std::atomic<bool>> canceled)
     : m_canceled(std::move(canceled))
+    , m_runner(m_canceled)
 {
 }
 

@@ -83,6 +83,8 @@ QtObject {
     readonly property int trashCount: trash.count
     readonly property bool trashIsEmpty: trash.isEmpty
     function trashRowAndText(row, name) { return actions.moveToTrash([rows.objectAt(row).fileName, name]); }
+    readonly property string appIds: files.appIds.join()
+    function takeApp(id) { return actions.moveAppLinksToTrash(files.fileNamesOfApp(id), id); }
     property int listCount: -1
     function askAndEmptyTrash() { actions.listTrash(); }
     function trashResult() {
@@ -295,6 +297,40 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toInt(), 9, 30000);
         QCOMPARE(root->property("listCount").toInt(), 1);
         QTRY_VERIFY_WITH_TIMEOUT(root->property("trashIsEmpty").toBool(), 30000);
+    }
+
+    void installedAppsFromQml()
+    {
+        registerQmlTypes();
+        const QString home = QDir::homePath();
+        const auto restore =
+            qScopeGuard([data = qgetenv("XDG_DATA_DIRS"), hasData = qEnvironmentVariableIsSet("XDG_DATA_DIRS")] {
+                hasData ? qputenv("XDG_DATA_DIRS", data) : qunsetenv("XDG_DATA_DIRS");
+            });
+        qputenv("XDG_DATA_DIRS", QFile::encodeName(home + QLatin1String("/installed")));
+        QVERIFY(QDir().mkpath(home + QLatin1String("/installed/applications")));
+        const QByteArray name = "caf\xE9.desktop";
+        for (const QByteArray& path : {QByteArray(QFile::encodeName(home) + "/installed/applications/cafe.desktop"),
+                                       QByteArray(QFile::encodeName(home) + "/Desktop/" + name)}) {
+            std::FILE* const file = std::fopen(path.constData(), "w");
+            QVERIFY(file);
+            std::fputs("[Desktop Entry]\nType=Application\nName=Cafe\nExec=no-such-cafe\n", file);
+            QCOMPARE(std::fclose(file), 0);
+        }
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(kActionsQml, QUrl(QStringLiteral("qrc:/test_apps.qml")));
+        const std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("appIds").toString(), QStringLiteral("cafe.desktop"), 30000);
+        QVariant id;
+        QVERIFY(QMetaObject::invokeMethod(root.get(), "takeApp", Q_RETURN_ARG(QVariant, id),
+                                          Q_ARG(QVariant, QStringLiteral("cafe.desktop"))));
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toInt(), 1, 30000);
+        const auto last = root->property("last").value<FileActionResult>();
+        QVERIFY2(last.error == FileActionError::NoError, qPrintable(last.reason));
+        QCOMPARE(last.fileNames, QByteArrayList{name});
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("appIds").toString(), QString(), 30000);
     }
 
     /// It starts no program: "none" is no action of the app. SystemCalls also

@@ -98,10 +98,10 @@ start fails. `launch()` writes it to the log.
 ## The surface
 
 `Launcher` draws into the item that is its parent and owns no window, like the other surfaces. The shell opens it as
-a popout in the center of the screen. The demo puts it in a plain window. It takes a `results` model and reads
-nothing else.
+a popout in the center of the screen. The demo puts it in a plain window. It needs only a `results` model. The
+other properties are optional.
 
-All keys go to the search field, so the focus never leaves it:
+All keys go to the search field, except while a menu is open:
 
 | Key | Action |
 | --- | --- |
@@ -112,6 +112,16 @@ All keys go to the search field, so the focus never leaves it:
 | Escape | Emit `dismissed`. |
 
 If the provider refuses an activation, the surface stays open.
+
+With a `catalog`, a right-click on an app opens its menu. The menu asks the shell for each action:
+
+- **Pin.** The first entry calls `catalog.togglePinned(id)`.
+- **Desktop.** With `hasDesktop`, the second entry is "Add to desktop", or "Remove from desktop" for an app in
+  `desktopApps`. It emits `addToDesktopRequested(appId)` or `removeFromDesktopRequested(appId)`. The launcher touches no
+  file. `hasDesktop` is false by default, and the shell sets it only while it shows a desktop folder.
+
+The request is the entry that the user read, also when the desktop changed while the menu was open. Each id is that of
+the result (`DesktopEntry::id`): the id of the Desktop Entry Specification with one `.desktop` less at the end.
 
 ## Tests
 

@@ -165,6 +165,22 @@ int DesktopFolderModel::rowOf(const QByteArray& fileName) const
     return it == m_rows.end() ? -1 : int(it - m_rows.begin());
 }
 
+QStringList DesktopFolderModel::appIds() const
+{
+    return m_appIds;
+}
+
+QByteArrayList DesktopFolderModel::fileNamesOfApp(const QString& appId) const
+{
+    QByteArrayList names;
+    for (const FileEntry& entry : m_rows) {
+        if (entry.appIds.contains(appId)) {
+            names.append(entry.fileName);
+        }
+    }
+    return names;
+}
+
 void DesktopFolderModel::refresh()
 {
     // The environment is read here and not in the thread of the worker, because
@@ -249,6 +265,21 @@ void DesktopFolderModel::updateRows(Update update)
         }
     }
     m_isUpdating = false;
+    updateAppIds();
+}
+
+void DesktopFolderModel::updateAppIds()
+{
+    QStringList ids;
+    for (const FileEntry& entry : m_rows) {
+        ids += entry.appIds;
+    }
+    ids.sort();
+    ids.removeDuplicates();
+    if (ids != m_appIds) {
+        m_appIds = std::move(ids);
+        Q_EMIT appIdsChanged();
+    }
 }
 
 void DesktopFolderModel::syncRows()
@@ -456,6 +487,8 @@ QVariant DesktopFolderModel::data(const QModelIndex& index, int role) const
         return entry.mayLaunch;
     case NameIsUtf8Role:
         return entry.nameIsUtf8;
+    case AppIdsRole:
+        return entry.appIds;
     default:
         return {};
     }
@@ -481,6 +514,7 @@ QHash<int, QByteArray> DesktopFolderModel::roleNames() const
         {UrlRole, "url"},
         {MayLaunchRole, "mayLaunch"},
         {NameIsUtf8Role, "nameIsUtf8"},
+        {AppIdsRole, "appIds"},
     };
 }
 
