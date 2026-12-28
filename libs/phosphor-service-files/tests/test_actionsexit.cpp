@@ -19,6 +19,7 @@
 #include <QTest>
 
 #include <atomic>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 
@@ -32,6 +33,19 @@ namespace {
 const FileTestGuard* s_guard = nullptr;
 
 constexpr int kTimeoutMs = 30000;
+
+/// True from the exit on, just before the library ends its threads.
+std::atomic<bool> s_isEnding = false;
+
+/// Only `std::exit()` sets `s_isEnding`. The handlers run in the reverse order,
+/// so this one comes before that of the library. Call it when its threads run.
+[[noreturn]] void exitNow()
+{
+    std::atexit([] {
+        s_isEnding = true;
+    });
+    std::exit(0);
+}
 
 int runChild(const QByteArray& mode, int argc, char** argv)
 {
@@ -49,7 +63,6 @@ int runChild(const QByteArray& mode, int argc, char** argv)
 
     QCoreApplication app(argc, argv);
     static QSemaphore started;
-    static std::atomic<bool> isEnding = false;
     const bool hangs = mode == "hang";
     // A change of case on a disk that ignores case has more than one step.
     FileCalls::setIgnoresCase(true);
@@ -59,7 +72,7 @@ int runChild(const QByteArray& mode, int argc, char** argv)
             while (hangs) {
                 ::pause();
             }
-            FileCalls::waitUntilMainWaits(isEnding);
+            FileCalls::waitUntilMainWaits(s_isEnding);
         }
         return 0;
     });
@@ -71,8 +84,51 @@ int runChild(const QByteArray& mode, int argc, char** argv)
     if (!started.tryAcquire(1, kTimeoutMs)) {
         return 3;
     }
-    isEnding = true;
-    std::exit(0);
+    exitNow();
+}
+
+/// The program ends in the middle of a copy, or at its question.
+int runCopyChild(const QByteArray& mode, int argc, char** argv)
+{
+    const rlimit noCore{0, 0};
+    ::setrlimit(RLIMIT_CORE, &noCore);
+    const FileTestGuard guard;
+    const QString source = guard.root() + QStringLiteral("/old");
+    guard.check(source);
+    QFile file(source);
+    if (!file.open(QIODevice::WriteOnly) || file.write(QByteArray(3000000, 'x')) != 3000000) {
+        return 2;
+    }
+    file.close();
+    if (mode == "question" && !QFile::copy(source, guard.desktop() + QStringLiteral("/old"))) {
+        return 2;
+    }
+    std::printf("%s\n", QFile::encodeName(guard.desktop()).constData());
+    std::fflush(stdout);
+
+    QCoreApplication app(argc, argv);
+    static std::atomic<bool> isInFile = false;
+    FileCalls::setHook([](const FileCalls::Call& call) {
+        if (call.function == "copy_file_range" && !isInFile.exchange(true)) {
+            FileCalls::waitUntilMainWaits(s_isEnding);
+        }
+        return call.function == "ioctl" ? EOPNOTSUPP : 0; // no reflink
+    });
+    FileActions actions;
+    actions.setFolder(guard.desktop());
+    bool isAsked = false;
+    QObject::connect(&actions, &FileActions::conflict, &app, [&isAsked] {
+        isAsked = true;
+    });
+    actions.copyHere({QFile::encodeName(source)});
+    if (!QTest::qWaitFor(
+            [&] {
+                return isInFile || isAsked;
+            },
+            kTimeoutMs)) {
+        return 3;
+    }
+    exitNow();
 }
 
 } // namespace
@@ -125,12 +181,41 @@ private Q_SLOTS:
         }
         QVERIFY(hasWaited);
     }
+
+    /// No incomplete file has the name of the copy.
+    void exitEndsTheCopy_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<int>("count");
+        QTest::newRow("in a file") << QStringLiteral("copy") << 0;
+        QTest::newRow("at the question") << QStringLiteral("question") << 1;
+    }
+
+    void exitEndsTheCopy()
+    {
+        QFETCH(QString, mode);
+        QFETCH(int, count);
+        QProcess child;
+        child.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(QStringLiteral("EXIT_MODE"), mode);
+        environment.insert(QStringLiteral("TMPDIR"), s_guard->root());
+        child.setProcessEnvironment(environment);
+        child.start(QCoreApplication::applicationFilePath(), QStringList());
+        QVERIFY2(child.waitForFinished(kTimeoutMs), "the exit does not end");
+        QCOMPARE(child.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(child.exitCode(), 0);
+        const QString folder = QFile::decodeName(child.readAllStandardOutput().trimmed());
+        QVERIFY(s_guard->contains(folder));
+        QCOMPARE(QDir(folder).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).size(), count);
+    }
 };
 
 int main(int argc, char** argv)
 {
     if (const QByteArray mode = qgetenv("EXIT_MODE"); !mode.isEmpty()) {
-        return runChild(mode, argc, argv);
+        const bool isCopy = mode == "copy" || mode == "question";
+        return isCopy ? runCopyChild(mode, argc, argv) : runChild(mode, argc, argv);
     }
     const FileTestGuard guard;
     s_guard = &guard;

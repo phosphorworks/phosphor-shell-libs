@@ -5,6 +5,7 @@
 
 #include <QByteArray>
 
+#include <compare>
 #include <expected>
 
 #include <sys/types.h>
@@ -24,7 +25,7 @@ struct NodeId
     quint64 inode = 0;
     qint64 born = 0;
 
-    [[nodiscard]] bool operator==(const NodeId&) const = default;
+    [[nodiscard]] auto operator<=>(const NodeId&) const = default;
 };
 
 struct Node
@@ -32,6 +33,7 @@ struct Node
     NodeId id;
     mode_t mode = 0;
     uid_t owner = 0;
+    gid_t group = 0;
     /// The mount that the file is on, or 0 when the kernel does not tell.
     quint64 mount = 0;
     quint64 size = 0;
@@ -50,8 +52,17 @@ enum class Links : quint8 {
 [[nodiscard]] std::expected<Node, int> freshNodeAt(int folder, const QByteArray& name);
 [[nodiscard]] std::expected<Node, int> nodeOf(int descriptor);
 
+/// True when both are on one mount. Two mounts of one disk are not the same.
+[[nodiscard]] bool isOnMount(const Node& node, const Node& other);
+
 /// A hidden name that no other program uses.
 [[nodiscard]] QByteArray privateName();
+/// Removes the file that this program made with the name `name` and has open as
+/// `file`. The entry that another program put there stays. So does a file whose
+/// identity is not sure. False when an entry can still have the name.
+[[nodiscard]] bool removeOwnFile(int folder, const QByteArray& name, int file);
+/// The name looks as one of `privateName()`. A file of the user can have it too.
+[[nodiscard]] bool isPrivateName(const QByteArray& name);
 
 /// Gives an entry a new name. The error is `EEXIST` when the name is taken. A
 /// disk that does not know `RENAME_NOREPLACE` gives `EINVAL`, `ENOSYS` or

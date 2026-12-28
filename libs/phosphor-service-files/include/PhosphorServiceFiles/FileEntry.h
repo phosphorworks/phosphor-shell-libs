@@ -86,6 +86,8 @@ enum class FileAction : quint8 {
     ListTrash,
     /// It cannot be undone.
     EmptyTrash,
+    Copy,
+    Duplicate,
 };
 Q_ENUM_NS(FileAction)
 
@@ -126,10 +128,29 @@ enum class FileActionError : quint8 {
     /// The undo brought the entry back, but an `emptyTrash()` had removed files
     /// of it before.
     PartlyRemoved,
+    /// The target folder is the folder to copy, or is in it.
+    IntoItself,
+    /// The entry is or has a pipe, a socket or a device.
+    SpecialFile,
+    /// Another disk is mounted in the folder to copy.
+    OtherMount,
+    /// The disk cannot hold a file of this size, or the file has no end.
+    TooLarge,
     /// Another fault of the system. `reason` has its text.
     OtherError,
 };
 Q_ENUM_NS(FileActionError)
+
+/// What a copy does with a file whose name is taken.
+/// 0 is no answer, because QML makes a 0 of each value that is no number.
+/// The type is large, so that no other number becomes an answer when QML passes it.
+enum class FileConflictAnswer : quint32 {
+    /// The file is not copied.
+    Skip = 1,
+    /// The copy gets the next free number.
+    KeepBoth,
+};
+Q_ENUM_NS(FileConflictAnswer)
 
 /// One entry of a folder, as plain data. All text comes from other programs.
 struct FileEntry

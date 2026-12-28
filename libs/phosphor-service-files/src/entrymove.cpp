@@ -22,6 +22,8 @@ namespace {
 /// How many numbers `putBack()` tries.
 constexpr int kMaxNumber = 1000;
 
+constexpr char kPrivateStart[] = ".phosphor-";
+
 qint64 nanoseconds(const struct statx_timestamp& time)
 {
     return qint64(quint64(time.tv_sec) * 1'000'000'000U + time.tv_nsec);
@@ -38,6 +40,7 @@ std::expected<Node, int> readNode(int folder, const char* name, int flags)
                (info.stx_mask & STATX_BTIME) != 0 ? nanoseconds(info.stx_btime) : 0};
     node.mode = info.stx_mode;
     node.owner = info.stx_uid;
+    node.group = info.stx_gid;
     node.mount = (info.stx_mask & STATX_MNT_ID) != 0 ? info.stx_mnt_id : 0;
     node.size = info.stx_size;
     node.modified = nanoseconds(info.stx_mtime);
@@ -82,9 +85,32 @@ std::expected<Node, int> nodeOf(int descriptor)
     return readNode(descriptor, "", AT_EMPTY_PATH);
 }
 
+bool isOnMount(const Node& node, const Node& other)
+{
+    if (node.mount != 0 && other.mount != 0) {
+        return node.mount == other.mount;
+    }
+    return node.id.deviceMajor == other.id.deviceMajor && node.id.deviceMinor == other.id.deviceMinor;
+}
+
 QByteArray privateName()
 {
-    return ".phosphor-" + QByteArray::number(QRandomGenerator::system()->generate64(), 16);
+    return kPrivateStart + QByteArray::number(QRandomGenerator::system()->generate64(), 16);
+}
+
+bool isPrivateName(const QByteArray& name)
+{
+    return name.startsWith(kPrivateStart);
+}
+
+bool removeOwnFile(int folder, const QByteArray& name, int file)
+{
+    const auto now = freshNodeAt(folder, name);
+    if (!now) {
+        return now.error() == ENOENT;
+    }
+    const auto own = nodeOf(file);
+    return own && now->id == own->id && ::unlinkat(folder, name.constData(), 0) == 0;
 }
 
 std::expected<void, int> moveNoReplace(int folder, const QByteArray& from, const QByteArray& to)

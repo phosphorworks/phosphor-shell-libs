@@ -158,6 +158,39 @@ QtObject {
     }
 }
 )";
+
+constexpr auto kCopyQml = R"(
+import QtQml
+import Phosphor.Service.Files 1.0
+
+QtObject {
+    id: root
+    property FileActions actions: FileActions {
+        onConflict: conflict => {
+            root.asked = [conflict.label, conflict.others, conflict.existing.place, conflict.existing.size,
+                conflict.existing.kind === Files.File, conflict.incoming.isNewer].join("|");
+            for (const wrong of [100, 257, 258, 0, -1, 1e300, "text", "KeepBoth", {}, Files.NoSuchAnswer]) {
+                try {
+                    root.actions.answer(conflict.question, wrong, true);
+                } catch (error) {
+                    root.refused++;
+                }
+            }
+            root.actions.answer(conflict.question, Files.KeepBoth, true);
+        }
+        onTransferProgress: progress => { root.bytes = progress.isTotalKnown ? progress.bytesDone : -1; }
+        onFinished: result => {
+            root.ended = [result.action === Files.Copy, result.error === Files.NoError, result.fileNames.length,
+                result.skipped.length].join("|");
+        }
+    }
+    property int refused: 0
+    property string asked
+    property string ended
+    property real bytes: -1
+    function copy(folder, path) { actions.folder = folder; return actions.copyHere([path]); }
+}
+)";
 } // namespace
 
 class QmlFacadeTest : public QObject
@@ -266,6 +299,32 @@ private Q_SLOTS:
 
     /// It starts no program: "none" is no action of the app. SystemCalls also
     /// refuses the start of each program.
+    void copyFromQml()
+    {
+        registerQmlTypes();
+        const QString desktop = QDir::homePath() + QLatin1String("/Desktop");
+        const QString other = QDir::homePath() + QLatin1String("/other");
+        QVERIFY(QDir().mkpath(other));
+        for (const QString& folder : {desktop, other}) {
+            QFile file(folder + QLatin1String("/copied"));
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.write("text") == 4);
+        }
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(kCopyQml, QUrl(QStringLiteral("qrc:/test_copy.qml")));
+        const std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        QVariant id;
+        QVERIFY(QMetaObject::invokeMethod(root.get(), "copy", Q_RETURN_ARG(QVariant, id), Q_ARG(QVariant, desktop),
+                                          Q_ARG(QVariant, QString(other + QLatin1String("/copied")))));
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toString(), QStringLiteral("true|true|1|0"), 30000);
+        QVERIFY2(root->property("asked").toString().startsWith(QLatin1String("copied|0|Desktop|4|true|")),
+                 qPrintable(root->property("asked").toString()));
+        QCOMPARE(root->property("bytes").toInt(), 4);
+        QVERIFY(QFile::remove(desktop + QLatin1String("/copied"))
+                && QFile::remove(desktop + QLatin1String("/copied 2")));
+    }
+
     void appLinksFromQml()
     {
         registerQmlTypes();

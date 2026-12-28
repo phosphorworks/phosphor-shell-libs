@@ -17,6 +17,8 @@ starts a program only when the shell calls it. It has no UI and no text for the 
 - Give plain data for each entry, with the name, icon and URL of a `.desktop` file.
 - Give file names in a form that is safe to show, and check a new name.
 - Make a folder, an empty text file or a link, rename an entry, move entries to the trash, and undo these actions.
+- Copy files and folders to the desktop folder, from it, or in it. Ask about a name that is taken, tell the progress,
+  stop, and undo.
 - Count the entries of the trash, and empty it.
 - Keep the approvals of the user for app links. Start an app link only with an approval, or when it is a link to an app
   of the system.
@@ -38,10 +40,12 @@ Thumbnails and the places of the icons are not part of this library. The list of
 | `FileOpener` | Opens entries of one folder with their default app or a chosen one, lists the apps, and sets the default app of a type, with `finished()` for each call. |
 | `FileOpenResult`, `FileOpenApp`, `FileOpenFailure` | The end of one call, one app of the lists, and one entry that was not opened. |
 | `FileActionResult` | The end of one action, as a plain struct: the `id` of the call, the exact `fileName`, the `error` and an English `reason`. An action on several entries gives `fileNames` and `failures`. |
+| `FileConflict`, `FileFacts` | The question of a copy about a name that is taken, with the data of both files. |
+| `FileTransferProgress` | How far a copy is: bytes, entries and the name of the present one. |
 | `FileActionFailure` | One entry that such an action left alone: the exact `fileName`, the `error` and the `reason`. |
 | `TrashState` | The `count` of the entries in the trash, and `isEmpty`, for the icon of the trash. |
 | `FileEntry` | The data of one row, as a plain struct. `fileName` has the exact bytes of the name on the disk, and it is the key of the entry. |
-| `EntryKind`, `FolderState`, `SortKey`, `FileAction`, `FileActionError`, `FileNameError` | The enums. QML reads them from `Files`, such as `Files.Picture`. |
+| `EntryKind`, `FolderState`, `SortKey`, `FileAction`, `FileActionError`, `FileConflictAnswer`, `FileNameError` | The enums. QML reads them from `Files`, such as `Files.Picture`. |
 | `displayText()` | Text of another program with U+FFFD for each control character, line break and direction character, and for most characters that show nothing. The joiners (U+200C, U+200D), the variation selectors and the tag characters stay. |
 | `checkFileName()` | Checks a name for a new file, and gives a `FileNameError` when it is not valid. |
 
@@ -103,6 +107,23 @@ FileActions {
 // actions.listTrash(), then ask with `count`, then actions.emptyTrash(id of the list)
 ```
 
+A copy, with its question and its progress:
+
+```qml
+FileActions {
+    id: actions
+    folder: files.folder
+    onConflict: conflict => dialog.ask(conflict)
+    onTransferProgress: progress => tasks.show(progress)
+}
+
+// actions.copyHere(["/home/maya/Documents/Notes.txt"]), for a paste or a drop
+// actions.copyTo([fileName], "/home/maya/Documents")
+// actions.duplicate([fileName])
+// The click on "Keep both": actions.answer(conflict.question, Files.KeepBoth, forAll)
+// The close button of the task: actions.cancel(id)
+```
+
 The app links, with a question before the first start:
 
 ```qml
@@ -148,7 +169,8 @@ FileOpener {
 ```
 
 In QML, `fileName` is an `ArrayBuffer` with the exact bytes. `DesktopFolderModel.rowOf()` takes it. The row of a new
-entry comes a moment after `finished()`.
+entry comes a moment after `finished()`. QML passes `undefined` as the text "undefined", so `makeFolder(undefined)`
+makes a folder with that name. Check the text before the call.
 
 ## States
 
@@ -198,8 +220,9 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
 - **Undo of a text file.** The file goes to the trash and is not deleted. Another program can have it open, or can be
   about to open it. The text that it writes is then in the trash. Without a trash, the undo gives `NoTrash` and the
   file stays.
-- **Queue.** The actions run one after the other in a thread of their own. Only `emptyTrash()` has a second thread. The
-  destructor and `std::exit()` wait 500 ms at most for the action that runs. The actions behind it do not start.
+- **Queue.** The actions run one after the other in a thread of their own. Only `emptyTrash()` and each copy have
+  another thread. The destructor and `std::exit()` wait 500 ms at most for all threads together. The
+  actions behind the one that runs do not start.
 
 An action works with the name of an entry, and other programs can change the folder at the same time. These cases stay
 open:
@@ -212,6 +235,80 @@ open:
 - On a disk with no time of birth, a new entry that got the inode of a removed one can look the same. Undo can then
   remove an empty folder or an equal link of another program, or move its file to the trash or to the old name. No
   content is lost.
+
+## Copies
+
+`copyHere()`, `copyTo()` and `duplicate()` copy. The sources stay as they are.
+
+- **Hidden name.** A copy has a hidden name beside its target (`.phosphor-`, a number and the name) until it is
+  complete, and only the user can read it. Then it gets its name with a call that never replaces an entry. When another
+  program took the name in the meantime, the copy gets a number. A copy of a folder leaves out the hidden parts of the
+  other copies that run in this process. A hidden part that the caller names directly is still copied.
+- **All or nothing.** When a file in a folder cannot be copied, the folder is not copied. The failure names the file,
+  and what the copy made goes away again. The other entries of the call go on. But when the disk is full or read-only,
+  or the target folder is gone, each later entry fails too, with no try.
+- **A target that moves away.** When the target folder is not at its path any more, nothing more goes into it, and the
+  copies fail with `FolderUnusable`. So no copy lands in a folder that the user just moved to the trash.
+- **Another program at the hidden name.** When it puts its own entry there, the copy fails with `ChangedSince`, and that
+  entry stays. A new folder must be empty, and it must belong to the user. Then the rights of the others are taken away,
+  where the disk can do that. A disk such as FAT can show another owner for each entry. A test file tells that, and only
+  then a folder of that owner is allowed. The test file goes away again. When another program replaced it, or when the
+  disk gives it another inode number, the entry stays and `reason` tells its name.
+- **Disks that number each name.** Some FUSE disks give two hard links of one file two inode numbers. The copy works
+  there. When another program puts its own entry at one of the two names at that moment, both names stay, and `reason`
+  tells them. Such a disk can forget the number of a file. Then the undo gives `ChangedSince`, and the copy stays.
+- **A name that is taken.** `conflict()` gives the data of both files, and that copy waits. Each question takes one
+  answer, so a second click cannot answer the next question. Other actions and copies go on. A file onto itself gives no
+  question, also through a link or a second hard link. It gets a number, as `duplicate()` does.
+- **Links.** A link is copied as a link, with the same text. A relative link can lead to no file at the new place. No
+  link in the source is followed.
+- **What is refused.** A folder into itself or below itself (`IntoItself`), also through a link or a bind mount. A pipe,
+  a socket or a device (`SpecialFile`), which is never opened. A folder with another disk mounted in it (`OtherMount`).
+  The top folder of a disk can be copied.
+- **A source that changes.** When the size or the time of a file changes while it is read, its copy fails with
+  `ChangedSince`. The copy reads a file only up to its size at the start, so a log that grows has an end. A file with
+  the size 0 can still have content, as in `/proc`. More than 64 MiB of it give `TooLarge`.
+- **Rights.** A copy belongs to the user. It keeps the rights of the source and its time, but never setuid or setgid.
+  When its group is another one than before, the group and the others get only the rights that both had. A source with
+  an access list gives rights only to the user. The rights are read before and after the content, and the copy gets only
+  what both have. A new folder in a folder with setgid gets setgid too, as each new folder there.
+- **Attributes.** The attributes of the user (`user.*`) are copied when the disk takes them. Access lists, capabilities
+  and the labels of the system are not copied.
+- **Large files.** The disk shares the blocks of a copy when it can, as btrfs and XFS do. Holes stay holes.
+- **Disks with no safe rename.** A file or a link gets its name there with a second hard link, which replaces nothing
+  too. A folder gives `NotSupported`, before its content is read. When the hidden name cannot be removed after that, the
+  copy counts as done, and `reason` names the hidden name.
+- **Progress.** The files are counted first, and `isTotalKnown` is false until then. There are 10 signals in a second at
+  most. At the end, there is a last one.
+- **Stop.** `cancel()` also ends a copy that waits for an answer. The incomplete entry goes away, and a complete one
+  stays. The destructor and `std::exit()` stop a copy at the next MiB.
+- **Undo.** One call is one step. The copies go to the trash, and none is deleted. One that changed since then stays
+  with `ChangedSince`. For a folder, only a change of its own list counts. Without a trash, the copies stay (`NoTrash`).
+  A read-only folder stays too (`NoPermission`), because the kernel does not move it to the trash.
+
+These cases stay open:
+
+- An end of the process or a power cut leaves the hidden, incomplete entry. Nothing removes it later. The exit of the
+  program can do the same when the removal takes more than 500 ms.
+- After a failure, the copy removes only the files that it made, by device, inode and time of birth. A file of another
+  program in the hidden folder stays, and so does the folder. `reason` tells the name. FAT can give a file another inode
+  during the copy, and then such a part can stay too.
+- A copy does not know the hidden parts of another process. When that one copies into the folder at the same time, its
+  incomplete part is copied too, or the copy fails with `ChangedSince`.
+- The target folder can move between the last check of its path and the new name. The copy then goes with it.
+- Between the last check of such a file, of the test file or of an old hidden name, and its removal, another program can
+  replace it. The new one is then gone.
+- An empty folder that another program puts at the hidden name can become the copy, or go away. A folder with content
+  never does.
+- When another program replaces the entry at the new name after the last look at it, the result is that of a complete
+  copy. On a disk that numbers each name, a file of the same size also looks like the copy before that.
+- The copy does not see a file that comes into a source folder after its list was read. It also does not see a change
+  that keeps the size and the time of a file.
+- The copy is not forced to the disk. After a power cut, or when a disk goes away without an unmount, a new file can be
+  incomplete. The source is still there.
+- A target folder can have a default access list. It then counts for the copy, as for each new file.
+- Two files with the same name in one source folder, but for the case, cannot go to a disk that ignores case. The
+  folder then gives `InvalidName`.
 
 ## Trash
 
@@ -464,6 +561,8 @@ These cases stay open:
 
 ## Design notes
 
+- **One thread for each copy.** So a question or a slow disk stops only its own copy. The thread does not wait at a
+  question. It goes back to its event loop, and the answer starts it again.
 - **One thread for each object.** `DesktopFolderModel`, `FileActions`, `TrashState`, `AppLinks` and `FileOpener` have a
   thread of their own. The thread does each call into the folder, so a slow disk does not stop the interface. The
   destructor waits 500 ms for the thread. After that, a thread that hangs stays alone, and ends when its call returns.
@@ -508,4 +607,4 @@ These cases stay open:
 - Qt6 ≥ 6.11 (Core, DBus, Qml).
 - The MIME database of `shared-mime-info`, at run time and for the tests. Without it, Qt has only a smaller database of
   its own, or none. Then more files have no known type.
-- Linux, for inotify, `/proc/self/fd`, `/proc/self/mountinfo`, `renameat2()` and `statx()`.
+- Linux, for inotify, `/proc/self/fd`, `/proc/self/mountinfo`, `renameat2()`, `statx()` and `copy_file_range()`.

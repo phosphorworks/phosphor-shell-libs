@@ -3,7 +3,9 @@
 
 #include <PhosphorServiceFiles/FileActions.h>
 
+#include "actionids.h"
 #include "actionworker.h"
+#include "transferjobs.h"
 #include "trashcleaner.h"
 #include "workerthreads.h"
 
@@ -16,14 +18,26 @@
 
 namespace PhosphorServiceFiles {
 
-namespace {
-
-/// One count for all objects of the process. So the id of a list of another
-/// object cannot be that of an own list.
-quint64 nextId()
+quint64 nextActionId()
 {
     static std::atomic<quint64> s_last = 0;
     return ++s_last;
+}
+
+namespace {
+
+/// Each entry once.
+QByteArrayList unique(const QByteArrayList& entries)
+{
+    QByteArrayList list;
+    QSet<QByteArray> known;
+    for (const QByteArray& entry : entries) {
+        if (!known.contains(entry)) {
+            known.insert(entry);
+            list.append(entry);
+        }
+    }
+    return list;
 }
 
 } // namespace
@@ -41,8 +55,11 @@ struct FileActions::Queue
     /// The calls of `listTrash()` and `emptyTrash()` that have not ended.
     QHash<quint64, std::shared_ptr<std::atomic<bool>>> cleans;
 
+    TransferJobs transfers;
+
     ~Queue()
     {
+        transfers.stop();
         if (cleanerThread) {
             cleanerThread->stop();
         }
@@ -61,6 +78,11 @@ FileActions::FileActions(QObject* parent)
                 }
                 Q_EMIT finished(result);
             });
+    connect(m_queue->worker, &ActionWorker::transferReady, &m_queue->transfers, &TransferJobs::start);
+    connect(&m_queue->transfers, &TransferJobs::conflict, this, &FileActions::conflict);
+    connect(&m_queue->transfers, &TransferJobs::progress, this, &FileActions::transferProgress);
+    // The undo steps are with the other actions, so the end goes through there.
+    connect(&m_queue->transfers, &TransferJobs::ended, m_queue->worker, &ActionWorker::endTransfer);
 }
 
 FileActions::~FileActions() = default;
@@ -111,15 +133,54 @@ quint64 FileActions::makeLink(const QByteArray& fileName, const QString& baseNam
 
 quint64 FileActions::moveToTrash(const QByteArrayList& fileNames)
 {
-    QByteArrayList names;
-    QSet<QByteArray> known;
-    for (const QByteArray& name : fileNames) {
-        if (!known.contains(name)) {
-            known.insert(name);
-            names.append(name);
-        }
-    }
-    return start(FileAction::MoveToTrash, names, {});
+    return start(FileAction::MoveToTrash, unique(fileNames), {});
+}
+
+quint64 FileActions::copyHere(const QByteArrayList& paths)
+{
+    TransferRequest request;
+    request.entries = paths;
+    request.arePaths = true;
+    return startTransfer(std::move(request));
+}
+
+quint64 FileActions::copyTo(const QByteArrayList& fileNames, const QByteArray& targetFolder)
+{
+    TransferRequest request;
+    request.entries = fileNames;
+    request.target = targetFolder;
+    return startTransfer(std::move(request));
+}
+
+quint64 FileActions::duplicate(const QByteArrayList& fileNames)
+{
+    TransferRequest request;
+    request.action = FileAction::Duplicate;
+    request.entries = fileNames;
+    return startTransfer(std::move(request));
+}
+
+void FileActions::answer(quint64 question, FileConflictAnswer answer, bool forAll)
+{
+    m_queue->transfers.answer(question, answer, forAll);
+}
+
+quint64 FileActions::startTransfer(TransferRequest request)
+{
+    const quint64 id = nextActionId();
+    request.id = id;
+    request.folder = m_folder;
+    request.home = QDir::homePath();
+    request.entries = unique(request.entries);
+    m_queue->transfers.add(std::move(request));
+    // The earlier actions come first, so that a copy finds what they made.
+    QMetaObject::invokeMethod(
+        m_queue->worker,
+        [worker = m_queue->worker, id] {
+            worker->passTransfer(id);
+        },
+        Qt::QueuedConnection);
+    return id;
 }
 
 quint64 FileActions::listTrash()
@@ -136,7 +197,7 @@ quint64 FileActions::startClean(FileAction action, quint64 listId)
 {
     startCleaner();
     const auto stop = std::make_shared<std::atomic<bool>>(false);
-    const CleanRequest request{nextId(), action, readTrashEnvironment(), listId, stop};
+    const CleanRequest request{nextActionId(), action, readTrashEnvironment(), listId, stop};
     m_queue->cleans.insert(request.id, stop);
     // The earlier actions come first, so that the list has what they move to
     // the trash.
@@ -170,6 +231,7 @@ void FileActions::cancel(quint64 id)
     if (const auto stop = m_queue->cleans.value(id)) {
         *stop = true;
     }
+    m_queue->transfers.cancel(id);
 }
 
 quint64 FileActions::undo()
@@ -181,7 +243,7 @@ quint64 FileActions::start(FileAction action, const QByteArrayList& entries, con
 {
     // The environment is read here and not in the worker, because the program
     // can change it.
-    ActionRequest request{.id = nextId(),
+    ActionRequest request{.id = nextActionId(),
                           .action = action,
                           .isUndo = action == FileAction::NoAction,
                           .folder = m_folder,

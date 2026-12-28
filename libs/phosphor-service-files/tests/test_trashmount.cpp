@@ -5,79 +5,25 @@
 // process. Only that child sees the mounts, and they are in the folder of its
 // guard. Where the kernel gives no such namespace, the test is skipped.
 
+#include "testmounts.h"
 #include "trashtest.h"
 
 #include <PhosphorServiceFiles/TrashState.h>
 
 #include <QCoreApplication>
 #include <QFile>
-#include <QProcess>
-#include <QProcessEnvironment>
 #include <QTest>
 
 #include <cstdio>
 
-#include <fcntl.h>
-#include <sched.h>
 #include <sys/mount.h>
 #include <unistd.h>
 
 using namespace PhosphorServiceFiles;
 using namespace TrashTest;
+using namespace TestMounts;
 
 namespace {
-
-constexpr int kNoNamespace = 77;
-
-bool writeFile(const char* path, const QByteArray& text)
-{
-    const int file = ::open(path, O_WRONLY | O_CLOEXEC);
-    const bool ok = file >= 0 && ::write(file, text.constData(), size_t(text.size())) == text.size();
-    ::close(file);
-    return ok;
-}
-
-/// The process must have one thread, so it comes before each object of Qt.
-bool enterNamespace()
-{
-    const QByteArray user = QByteArray::number(::getuid());
-    const QByteArray group = QByteArray::number(::getgid());
-    return ::unshare(CLONE_NEWUSER | CLONE_NEWNS) == 0 && writeFile("/proc/self/setgroups", "deny")
-        && writeFile("/proc/self/uid_map", user + ' ' + user + " 1")
-        && writeFile("/proc/self/gid_map", group + ' ' + group + " 1")
-        && ::mount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr) == 0;
-}
-
-bool mountAt(const QByteArray& path)
-{
-    return putFolder(path) && ::mount("test", path.constData(), "tmpfs", MS_NOSUID | MS_NODEV, "mode=0700") == 0;
-}
-
-/// The library gets the real lines of the mounts in the test folder. It counts
-/// no tmpfs as a disk, so the lines get another type.
-bool listMounts()
-{
-    QFile file(QStringLiteral("/proc/self/mountinfo"));
-    if (!file.open(QIODevice::ReadOnly)) {
-        return false;
-    }
-    QByteArray list;
-    const QByteArrayList lines = file.readAll().split('\n');
-    for (const QByteArray& line : lines) {
-        if (line.contains(QByteArray(" " + root() + "/"))) {
-            list += QByteArray(line).replace(" - tmpfs ", " - ext4 ") + '\n';
-        }
-    }
-    return put(root() + "/mountinfo", list);
-}
-
-#define CHECK(condition)                                                                                               \
-    do {                                                                                                               \
-        if (!(condition)) {                                                                                            \
-            std::fprintf(stderr, "line %d: %s\n", __LINE__, #condition);                                               \
-            return 1;                                                                                                  \
-        }                                                                                                              \
-    } while (false)
 
 int runInNamespace()
 {
@@ -158,24 +104,17 @@ class TrashMountTest : public QObject
 private Q_SLOTS:
     void realDisk()
     {
-        QProcess child;
-        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-        environment.insert(QStringLiteral("MOUNT_CHILD"), QStringLiteral("1"));
-        environment.insert(QStringLiteral("TMPDIR"), QFile::decodeName(root()));
-        child.setProcessEnvironment(environment);
-        child.start(QCoreApplication::applicationFilePath(), QStringList());
-        QVERIFY(child.waitForFinished(120000));
-        const QByteArray errors = child.readAllStandardError();
-        if (child.exitCode() == kNoNamespace) {
+        const ChildEnd end = runChild();
+        if (end.isSkipped) {
             QSKIP("no user namespace here");
         }
-        QVERIFY2(child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0, errors.constData());
+        QVERIFY2(end.isOk, end.errors.constData());
     }
 };
 
 int main(int argc, char** argv)
 {
-    const bool isChild = qEnvironmentVariableIsSet("MOUNT_CHILD");
+    const bool isChild = isMountChild();
     if (isChild && !enterNamespace()) {
         return kNoNamespace;
     }

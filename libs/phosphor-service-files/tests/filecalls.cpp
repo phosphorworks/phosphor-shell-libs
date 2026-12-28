@@ -18,7 +18,9 @@
 #include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <linux/fs.h>
 #include <stdio.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -146,6 +148,18 @@ QByteArray threadStatus(pid_t thread, const char* key)
     return {};
 }
 
+/// The same as `ask()` for a call that has only a descriptor.
+int askFile(const char* function, int file)
+{
+    if (isFaked()) {
+        struct stat info{};
+        if (::fstat(file, &info) == 0 && S_ISREG(info.st_mode)) {
+            return ask(function, "", "", file);
+        }
+    }
+    return 0;
+}
+
 int fail(int error)
 {
     errno = error;
@@ -198,7 +212,8 @@ bool FileCalls::waitForThreads()
             const pid_t id = std::atoi(task.path().filename().c_str());
             const QByteArray name = threadStatus(id, "Name");
             if (id != ::getpid()
-                && (name == process || name == "file-actions" || name == "empty-trash" || name == "trash-state")) {
+                && (name == process || name == "file-actions" || name == "empty-trash" || name == "trash-state"
+                    || name == "file-transfer")) {
                 return true;
             }
         }
@@ -371,4 +386,72 @@ extern "C" __attribute__((visibility("default"))) ssize_t write(int file, const 
         }
     }
     return call(file, data, size);
+}
+
+#define FAKE_SIZE extern "C" __attribute__((visibility("default"))) ssize_t
+
+FAKE_SIZE pread(int file, void* data, size_t size, off_t at)
+{
+    static auto* const call = real<ssize_t(int, void*, size_t, off_t)>("pread");
+    if (const int error = askFile("pread", file)) {
+        return fail(error);
+    }
+    return call(file, data, size, at);
+}
+
+/// What pread() is with _FORTIFY_SOURCE.
+FAKE_SIZE __pread_chk(int file, void* data, size_t size, off_t at, size_t)
+{
+    return pread(file, data, size, at);
+}
+
+FAKE_SIZE pwrite(int file, const void* data, size_t size, off_t at)
+{
+    static auto* const call = real<ssize_t(int, const void*, size_t, off_t)>("pwrite");
+    if (const int error = askFile("pwrite", file)) {
+        return fail(error);
+    }
+    return call(file, data, size, at);
+}
+
+FAKE_SIZE copy_file_range(int source, off64_t* from, int target, off64_t* to, size_t size, unsigned int flags)
+{
+    static auto* const call = real<ssize_t(int, off64_t*, int, off64_t*, size_t, unsigned int)>("copy_file_range");
+    if (const int error = askFile("copy_file_range", target)) {
+        return fail(error);
+    }
+    return call(source, from, target, to, size, flags);
+}
+
+FAKE ioctl(int file, unsigned long request, ...) noexcept
+{
+    static auto* const call = real<int(int, unsigned long, unsigned long)>("ioctl");
+    va_list arguments;
+    va_start(arguments, request);
+    const auto argument = va_arg(arguments, unsigned long);
+    va_end(arguments);
+    if (request == FICLONE) {
+        if (const int error = askFile("ioctl", file)) {
+            return fail(error);
+        }
+    }
+    return call(file, request, argument);
+}
+
+FAKE fchmod(int file, mode_t mode) noexcept
+{
+    static auto* const call = real<int(int, mode_t)>("fchmod");
+    if (const int error = ask("fchmod", "", "", file)) {
+        return fail(error);
+    }
+    return call(file, mode);
+}
+
+/// It closes the file also when the hook wants an error, as the kernel does.
+FAKE close(int file)
+{
+    static auto* const call = real<int(int)>("close");
+    const int error = askFile("close", file);
+    const int result = call(file);
+    return error != 0 ? fail(error) : result;
 }

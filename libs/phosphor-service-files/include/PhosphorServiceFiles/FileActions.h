@@ -4,6 +4,7 @@
 #pragma once
 
 #include <PhosphorServiceFiles/FileEntry.h>
+#include <PhosphorServiceFiles/FileTransfer.h>
 #include <PhosphorServiceFiles/phosphorservicefiles_export.h>
 
 #include <QByteArray>
@@ -16,6 +17,8 @@
 
 namespace PhosphorServiceFiles {
 
+struct TransferRequest;
+
 /// One entry that an action on several entries left as it was.
 struct PHOSPHORSERVICEFILES_EXPORT FileActionFailure
 {
@@ -26,8 +29,9 @@ struct PHOSPHORSERVICEFILES_EXPORT FileActionFailure
     Q_PROPERTY(bool isPartial MEMBER isPartial)
 
 public:
-    /// The exact bytes of the name that the call gave. For `EmptyTrash`, it is
-    /// the name in the trash, or the path of a trash that cannot be read.
+    /// The exact bytes of the name or the path that the call gave. For
+    /// `EmptyTrash`, it is the name in the trash, or the path of a trash that
+    /// cannot be read.
     QByteArray fileName;
     FileActionError error = FileActionError::NoError;
     /// In English, for a log.
@@ -54,6 +58,7 @@ struct PHOSPHORSERVICEFILES_EXPORT FileActionResult
     Q_PROPERTY(QByteArrayList fileNames MEMBER fileNames)
     Q_PROPERTY(QList<PhosphorServiceFiles::FileActionFailure> failures MEMBER failures)
     Q_PROPERTY(quint64 count MEMBER count)
+    Q_PROPERTY(QByteArrayList skipped MEMBER skipped)
 
 public:
     /// What the call returned.
@@ -74,18 +79,23 @@ public:
     /// Only for `FolderUnusable`: why, as in `DesktopFolderModel::state`.
     FolderState folderState = FolderState::Ready;
     /// Why the action failed, in English, for a log. It is not a text for the
-    /// user.
+    /// user. A copy that worked can have one too, when a hidden name of it stays on
+    /// a disk with no safe rename.
     QString reason;
-    /// Only for an action on several entries (`MoveToTrash` and its undo): the
-    /// names of those that it moved.
+    /// Only for an action on several entries (`MoveToTrash`, `Copy`, `Duplicate`
+    /// and the undo of these): the names of those that it moved or made.
     QByteArrayList fileNames;
     /// Only for an action on several entries (`EmptyTrash` too): each one that
     /// failed. It is empty when the action could not begin, and `error` then
     /// counts for all entries. It also has the entry that a `cancel()`
     /// stopped, and one that an undo brought back in part.
     QList<FileActionFailure> failures;
-    /// Only for `ListTrash`: how many entries the list has.
+    /// For `ListTrash`: how many entries the list has. For `Copy` and
+    /// `Duplicate`: how many entries it made.
     quint64 count = 0;
+    /// Only for `Copy`: what the user did not want (`FileConflictAnswer::Skip`),
+    /// as the call gave it. It is no failure.
+    QByteArrayList skipped;
 };
 
 /// Acts on the files of one folder, normally `DesktopFolderModel::folder`.
@@ -99,7 +109,8 @@ public:
 ///
 /// The destructor and the exit of the program let the action that runs come to
 /// its end, for 500 ms at most. An action that has not started does not run. An
-/// `emptyTrash()` stops at the next file.
+/// `emptyTrash()` stops at the next file. A copy stops too, and its incomplete
+/// entry goes away.
 class PHOSPHORSERVICEFILES_EXPORT FileActions : public QObject
 {
     Q_OBJECT
@@ -150,17 +161,37 @@ public:
     /// deleted. It runs beside the other actions, so `finished()` can come
     /// after that of a later call.
     Q_INVOKABLE quint64 emptyTrash(quint64 listId);
-    /// Stops a `listTrash()`, or an `emptyTrash()` at the next file. It then
-    /// ends with `Canceled`, and what is deleted stays deleted. It does nothing
+    /// Copies files and folders of any place into `folder`, as one action with
+    /// one undo step. `paths` has the exact bytes of absolute paths. A link is
+    /// copied as a link. Each entry gets its name when its copy is complete, and
+    /// an entry that fails leaves nothing. When a name is taken, `conflict()` asks,
+    /// and the copy waits for `answer()`. What is in `folder` already gets a copy
+    /// with a number. Each copy runs beside the other actions.
+    Q_INVOKABLE quint64 copyHere(const QByteArrayList& paths);
+    /// Copies entries of `folder` into another folder, in the same way.
+    /// `targetFolder` has the exact bytes of its absolute path. Only here, the
+    /// home folder is allowed as a target.
+    Q_INVOKABLE quint64 copyTo(const QByteArrayList& fileNames, const QByteArray& targetFolder);
+    /// Copies entries of `folder` in their place, with the next free number. It
+    /// asks nothing.
+    Q_INVOKABLE quint64 duplicate(const QByteArrayList& fileNames);
+    /// Answers a `conflict()`. `question` is `FileConflict::question`, and each
+    /// one takes one answer. A value that is no answer does nothing, and the
+    /// question stays. With `forAll`, the answer counts for each later entry
+    /// of the same call too.
+    Q_INVOKABLE void answer(quint64 question, PhosphorServiceFiles::FileConflictAnswer answer, bool forAll = false);
+    /// Stops a `listTrash()`, an `emptyTrash()` at the next file, or a copy, also
+    /// one that waits for an answer. It then ends with `Canceled`. What is deleted
+    /// stays deleted, and an entry with a complete copy keeps it. It does nothing
     /// for another action.
     Q_INVOKABLE void cancel(quint64 id);
     /// Takes back the last action that is not undone, also one of a call that
-    /// still waits. 50 actions can be undone. It works in the folder of that
+    /// still waits. A copy counts from its `finished()` on. 50 actions can be undone. It works in the folder of that
     /// action. An undo that fails leaves the entry as it is, and its action
     /// cannot be undone again. When another program takes the name of the entry
     /// during the undo, the entry can have another name after the failure, and
-    /// `FileActionResult::fileName` tells it. The undo of a new text file moves
-    /// the file to the trash.
+    /// `FileActionResult::fileName` tells it. The undo of a new text file or of a
+    /// copy moves the entries to the trash.
     Q_INVOKABLE quint64 undo();
 
 Q_SIGNALS:
@@ -170,6 +201,10 @@ Q_SIGNALS:
     /// `done` = 0. Signals are joined, so there are 10 in a second at most, and
     /// a last one with the end.
     void progress(quint64 id, quint64 done, quint64 total);
+    /// How far a copy is, as often as `progress()`.
+    void transferProgress(const PhosphorServiceFiles::FileTransferProgress& progress);
+    /// A name is taken, and a copy waits for `answer()` or `cancel()`.
+    void conflict(const PhosphorServiceFiles::FileConflict& conflict);
     void finished(const PhosphorServiceFiles::FileActionResult& result);
 
 private:
@@ -177,6 +212,7 @@ private:
 
     quint64 start(FileAction action, const QByteArrayList& entries, const QString& name);
     quint64 startClean(FileAction action, quint64 listId);
+    quint64 startTransfer(TransferRequest request);
     void startCleaner();
 
     std::unique_ptr<Queue> m_queue;

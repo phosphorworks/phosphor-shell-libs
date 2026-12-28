@@ -1,0 +1,34 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#pragma once
+
+#include "actionproblem.h"
+#include "descriptor.h"
+
+#include <QByteArray>
+#include <QString>
+
+#include <expected>
+
+namespace PhosphorServiceFiles {
+
+// What each action checks first: its folder, and the names of its entries.
+
+/// How many numbers a new name tries.
+inline constexpr int kMaxNumber = 10000;
+
+[[nodiscard]] ActionProblem nameProblem(FileNameError error, const QByteArray& name);
+
+/// The name of an entry can have bytes that are not UTF-8, but a path would
+/// lead out of the folder.
+[[nodiscard]] std::expected<void, ActionProblem> checkEntryName(const QByteArray& name);
+
+/// Opens the folder of the actions. The home folder is a problem.
+[[nodiscard]] std::expected<Descriptor, ActionProblem> openActionFolder(const QString& path, const QString& home);
+
+/// Opens a folder that the user selected as a target, by the exact bytes of its
+/// absolute path. It can be the home folder.
+[[nodiscard]] std::expected<Descriptor, ActionProblem> openTargetFolder(const QByteArray& path);
+
+} // namespace PhosphorServiceFiles

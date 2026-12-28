@@ -12,7 +12,10 @@
  * user. It has no UI.
  *
  *   - `DesktopFolderModel`: a sorted `QAbstractListModel` of the folder.
- *   - `FileActions`: new folder, new text file, rename, link, trash and undo.
+ *   - `FileActions`: new folder, new text file, rename, link, copy, trash and
+ *     undo.
+ *   - `FileConflict` and `FileTransferProgress`: the question and the progress of
+ *     a copy.
  *   - `TrashState`: how many entries the trash has.
  *   - `AppLinks`: the start of the app links that the user allowed, and new
  *     links to apps and to locations.
@@ -29,5 +32,6 @@
 #include <PhosphorServiceFiles/FileEntry.h>
 #include <PhosphorServiceFiles/FileName.h>
 #include <PhosphorServiceFiles/FileOpener.h>
+#include <PhosphorServiceFiles/FileTransfer.h>
 #include <PhosphorServiceFiles/QmlRegistration.h>
 #include <PhosphorServiceFiles/TrashState.h>
