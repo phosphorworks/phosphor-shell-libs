@@ -100,6 +100,8 @@ private Q_SLOTS:
     void aWrongValueKeepsTheOneFromBefore();
     void theMessageTellsWhatHappens_data();
     void theMessageTellsWhatHappens();
+    void theMessageTellsWhichRulesCount_data();
+    void theMessageTellsWhichRulesCount();
     void theMessageTellsTheFirstRead();
     void theMessageTellsAChangeThatIsNotSaved();
     void aHeldFileWaits();
@@ -1156,6 +1158,58 @@ void TestNotificationRules::theMessageTellsWhatHappens()
     QFile file(path);
     QVERIFY(file.open(QIODevice::ReadOnly));
     QCOMPARE(file.readAll(), text);
+}
+
+void TestNotificationRules::theMessageTellsWhichRulesCount_data()
+{
+    QTest::addColumn<QByteArray>("rules");
+    QTest::addColumn<bool>("isEdit");
+    QTest::addColumn<QString>("message");
+    const auto add = [](const char* name, const QByteArray& rules, const QString& atTheStart,
+                        const QString& afterAnEdit) {
+        QTest::addRow("%s, at the start", name) << rules << false << atTheStart;
+        QTest::addRow("%s, after an edit", name) << rules << true << afterAnEdit;
+    };
+    QByteArray many = R"({"appId": "a0"})";
+    for (int i = 1; i <= NotificationRulesModel::kMaxRules; ++i)
+        many += R"(, {"appId": "a)" + QByteArray::number(i) + R"("})";
+    const QByteArray two = R"({"appId": "firefox", "suppress": true}, {"appId": "firefox"})";
+    const QString tooMany = QStringLiteral("rules.json: there can be 256 rules at most. Leaving out the rest.");
+    const QString repeated =
+        QStringLiteral("rules.json: firefox has more than one rule, and only the first one counts.");
+    const QString more = QStringLiteral(" 1 more mistake.");
+    add("too many", many, tooMany, tooMany);
+    add("too many and no app", many + ", {}", tooMany + more, tooMany + more);
+    add("two for one app", two, repeated, repeated);
+    add("two for one app and no app", two + ", {}", repeated + more, repeated + more);
+    // The model had a rule for a0 before the edit.
+    const QString value = QStringLiteral("rules.json: suppress of a0 must be true or false. 1 more mistake. ");
+    const QString usesDefault = value + QLatin1String("Using the default.");
+    const QString keeps = value + QLatin1String("Keeping the current value.");
+    const QByteArray wrong = R"({"appId": "a0", "suppress": "yes"})";
+    add("two for one app and a value", two + ", " + wrong, usesDefault, keeps);
+    QByteArray manyWithValue = many;
+    manyWithValue.replace(R"({"appId": "a0"})", wrong);
+    add("a value and too many", manyWithValue, usesDefault, keeps);
+}
+
+void TestNotificationRules::theMessageTellsWhichRulesCount()
+{
+    QFETCH(QByteArray, rules);
+    QFETCH(bool, isEdit);
+    QFETCH(QString, message);
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    const QByteArray text = R"({"rules": [)" + rules + "]}";
+    QVERIFY(replaceFile(path, isEdit ? QByteArray(R"({"rules": [{"appId": "a0", "suppress": true}]})") : text));
+    NotificationRulesModel model;
+    model.setStateFilePath(path);
+    QSignalSpy mistakes(&model, &NotificationRulesModel::fileMistake);
+    model.followFile();
+    if (isEdit)
+        QVERIFY(replaceFile(path, text));
+    QTRY_COMPARE(mistakes.count(), 1);
+    QCOMPARE(messagesOf(mistakes).constFirst(), message);
 }
 
 // The model can read the file before the watch tells the change. The message is about that read.

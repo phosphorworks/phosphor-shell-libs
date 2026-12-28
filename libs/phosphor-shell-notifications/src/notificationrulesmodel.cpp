@@ -825,7 +825,7 @@ NotificationRulesModel::Parsed NotificationRulesModel::parse(const QJsonArray& a
             if (key.isEmpty())
                 blame(tr("rule %1 needs the ID of an app").arg(i + 1), Effect::LeavesRuleOut);
             else if (!std::exchange(isListFull, true))
-                blame(tr("there can be %1 rules at most").arg(kMaxRules), Effect::IgnoresRule);
+                blame(tr("there can be %1 rules at most").arg(kMaxRules), Effect::LeavesRestOut);
             continue;
         }
 
@@ -887,7 +887,8 @@ NotificationRulesModel::Parsed NotificationRulesModel::parse(const QJsonArray& a
             const bool isSame = rawId == appId && first->suppress == rule.suppress && first->timeout == rule.timeout
                 && isKept(names, *first);
             if (!isSame)
-                blame(tr("%1 has more than one rule, and only the first one counts").arg(appId), Effect::IgnoresRule);
+                blame(tr("%1 has more than one rule, and only the first one counts").arg(appId),
+                      Effect::TakesFirstRule);
             parsed.isComplete = parsed.isComplete && isSame;
             continue;
         }
@@ -1084,7 +1085,6 @@ void NotificationRulesModel::followFile()
     m_watcher->setHeld(m_isFileHeld);
     // A mistake from the start has no message yet, and the file can have
     // changed since then.
-    m_hasFollowed = m_faults.isEmpty();
     m_watcher->recheck();
 }
 
@@ -1139,7 +1139,6 @@ void NotificationRulesModel::onFileRead()
 
 void NotificationRulesModel::onFileRemoved()
 {
-    m_hasFollowed = true;
     // Without a file from before, a change that is only in memory stays.
     if (!QFileInfo::exists(m_stateFilePath) && (m_fileText || m_isUnreadable || !m_isUnsaved))
         load();
@@ -1158,7 +1157,6 @@ void NotificationRulesModel::onFileMistake(const PhosphorFsLoader::SettingsFileM
 void NotificationRulesModel::tellMistakes()
 {
     using PhosphorFsLoader::SettingsFallback;
-    const bool isEdit = std::exchange(m_hasFollowed, true);
     if (m_faults.isEmpty())
         return;
     if (m_isUnreadable) {
@@ -1170,7 +1168,7 @@ void NotificationRulesModel::tellMistakes()
     QList<Fault> faults = m_faults;
     for (Fault& fault : faults)
         fault.effect = effectOf(fault);
-    Q_EMIT fileMistake(messageOf(m_stateFilePath, faults, isEdit));
+    Q_EMIT fileMistake(messageOf(m_stateFilePath, faults));
 }
 
 NotificationRulesModel::Effect NotificationRulesModel::effectOf(const Fault& fault) const
@@ -1186,30 +1184,24 @@ NotificationRulesModel::Effect NotificationRulesModel::effectOf(const Fault& fau
     return isChanged ? Effect::KeepsValue : fault.effect;
 }
 
-QString NotificationRulesModel::messageOf(const QString& path, const QList<Fault>& faults, bool isEdit)
+QString NotificationRulesModel::messageOf(const QString& path, const QList<Fault>& faults)
 {
-    using PhosphorFsLoader::SettingsFallback;
     // The end of the text belongs to the mistake that it names.
     auto named = std::ranges::find(faults, Effect::KeepsValue, &Fault::effect);
     if (named == faults.end())
         named = std::ranges::find(faults, Effect::UsesDefault, &Fault::effect);
     const Fault& first = named != faults.end() ? *named : faults.constFirst();
-    const bool isLeftOut = first.effect == Effect::LeavesRuleOut;
-    if (faults.size() == 1) {
-        const bool isKept = first.effect == Effect::KeepsValue || (isEdit && first.effect == Effect::IgnoresRule);
-        return PhosphorFsLoader::settingsFileMessage(path, QStringList{first.mistake.reason},
-                                                     isLeftOut    ? SettingsFallback::LeftOut
-                                                         : isKept ? SettingsFallback::Current
-                                                                  : SettingsFallback::Defaults);
-    }
 
     // The text of phosphor-fsloader has one ending for all the mistakes. Here each one can have another effect.
     //: %1 is a file name, %2 the reason
     QStringList parts{tr("%1: %2.").arg(QFileInfo(path).fileName(), first.mistake.reason)};
-    if (isLeftOut)
+    if (first.effect == Effect::LeavesRuleOut)
         parts.append(tr("Leaving it out."));
+    else if (first.effect == Effect::LeavesRestOut)
+        parts.append(tr("Leaving out the rest."));
     const int others = int(faults.size() - 1);
-    parts.append(others == 1 ? tr("1 more mistake.") : tr("%n more mistakes.", nullptr, others));
+    if (others > 0)
+        parts.append(others == 1 ? tr("1 more mistake.") : tr("%n more mistakes.", nullptr, others));
     const auto kept = std::ranges::count(faults, Effect::KeepsValue, &Fault::effect);
     const auto defaults = std::ranges::count(faults, Effect::UsesDefault, &Fault::effect);
     if (kept > 0)
