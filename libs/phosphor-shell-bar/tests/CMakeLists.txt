@@ -30,7 +30,7 @@ else()
     set(_phosphorshellbar_have_isolation FALSE)
 endif()
 
-add_executable(test_phosphor_shell_bar tst_bar.cpp)
+add_executable(test_phosphor_shell_bar tst_bar.cpp ../../../tests/HeardText.h)
 
 target_compile_features(test_phosphor_shell_bar PRIVATE cxx_std_23)
 target_compile_definitions(test_phosphor_shell_bar PRIVATE

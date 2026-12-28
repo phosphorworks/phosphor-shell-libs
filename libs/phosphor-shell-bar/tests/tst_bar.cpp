@@ -8,6 +8,8 @@
 // SNI registration is also imperative. Only tst_tray.qml starts the Python
 // fixture, on the test runner's isolated session bus.
 
+#include "../../../tests/HeardText.h"
+
 #include <PhosphorControl/LocalizedContext.h>
 #include <PhosphorServiceBluetooth/QmlRegistration.h>
 #include <PhosphorServiceMpris/QmlRegistration.h>
@@ -186,11 +188,13 @@ public Q_SLOTS:
         PhosphorServiceIconTheme::installImageProvider(engine);
         engine->rootContext()->setContextProperty(QStringLiteral("trayFixture"), &m_trayFixture);
         engine->rootContext()->setContextProperty(QStringLiteral("screenReader"), &m_screenReader);
+        engine->rootContext()->setContextProperty(QStringLiteral("heardText"), &m_heardText);
     }
 
 private:
     TrayFixture m_trayFixture;
     ScreenReader m_screenReader;
+    HeardText m_heardText;
 };
 
 QUICK_TEST_MAIN_WITH_SETUP(phosphor_shell_bar, Setup)

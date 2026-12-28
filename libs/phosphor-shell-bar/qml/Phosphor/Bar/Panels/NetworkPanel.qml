@@ -132,7 +132,7 @@ QuickDetailFrame {
         root.autoConnect = true;
         root.showPassword = false;
         hiddenSsid.clear();
-        hiddenPassword.clear();
+        hiddenPassword.forget();
         hiddenSsid.forceActiveFocus();
     }
     function connectHidden(): void {
@@ -147,7 +147,7 @@ QuickDetailFrame {
         root.errorText = "";
         connectionDeadline.restart();
         root.serviceHost.connectToHiddenNetwork(root.wifiDevice, ssid, hiddenPassword.text, root.autoConnect, root.savedProfileBySsid(ssid));
-        hiddenPassword.clear();
+        hiddenPassword.forget();
         root.showPassword = false;
     }
     function cancel(): bool {
@@ -164,9 +164,9 @@ QuickDetailFrame {
         root.showPassword = false;
         if (inHiddenForm)
             otherNetwork.control.forceActiveFocus(Qt.TabFocusReason);
-        password.clear();
+        password.forget();
         hiddenSsid.clear();
-        hiddenPassword.clear();
+        hiddenPassword.forget();
         root.errorText = "";
         return true;
     }
@@ -180,7 +180,7 @@ QuickDetailFrame {
         root.hiddenOpen = false;
         root.pendingHiddenSsid = "";
         hiddenSsid.clear();
-        hiddenPassword.clear();
+        hiddenPassword.forget();
         root.errorText = "";
         root.pendingNetwork = {
             ssid: ap.ssid,
@@ -188,7 +188,7 @@ QuickDetailFrame {
             secured: ap.secured
         };
         root.showPassword = false;
-        password.clear();
+        password.forget();
         const profile = root.savedProfile(ap);
         root.autoConnect = profile ? profile.autoConnect : true;
         if (profile || !ap.secured) {
@@ -212,7 +212,7 @@ QuickDetailFrame {
             root.serviceHost.activateConnection(profile, root.wifiDevice);
         else
             root.serviceHost.connectToAccessPoint(root.wifiDevice, ap, password.text, root.autoConnect, root.savedProfile(ap));
-        password.clear();
+        password.forget();
         root.showPassword = false;
     }
     function updateConnection(): void {
@@ -563,6 +563,13 @@ QuickDetailFrame {
         echoMode: root.showPassword ? TextInput.Normal : TextInput.Password
         inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
         maximumLength: 64
+        // Undo would bring the password back after clear() of Qt. Only a new text ends the history. clear() must come
+        // first, because Qt sends the text that a new one replaces to the accessibility bus, in plain text.
+        function forget(): void {
+            clear();
+            text = " ";
+            text = "";
+        }
         Design.IconButton {
             id: eye
             anchors.right: parent.right

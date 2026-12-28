@@ -635,6 +635,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-polkit, phosphor-shell-bar: Undo no longer brings a password back after the authentication dialog or the
+  Wi-Fi page cleared its field, or the code of a Bluetooth device. Before, the button that shows the password could then
+  show it.
+- phosphor-shell-bar: the code that the user types for a Bluetooth device no longer goes to the accessibility bus in plain
+  text when the page changes.
 - phosphor-shell-bar: when all Bluetooth adapters are off and one comes on, the Bluetooth page goes to it, unless the
   user chose another one.
 - phosphor-shell-notifications: a save of `NotificationRulesModel` does not write over an empty file. It is refused like
