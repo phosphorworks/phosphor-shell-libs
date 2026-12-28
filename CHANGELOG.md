@@ -638,6 +638,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-notifications: the message about a rule with no app tells that the rule is left out. Before, it told that
+  the current value stays. With several mistakes, "Keeping the current value" is at the end only when a value stays, and
+  the message names that value. A wrong value in a new rule gives "Using the default."
 - phosphor-shell: the placement map also uses an answer that the host gives after more than 5 seconds. Before, it
   dropped the answer. It then showed no windows until the next connection to the host. (phosphorworks/workspace#200)
 - phosphor-shell-launcher, phosphor-shell-picker: a right-click in the search of the launcher and in the path of the

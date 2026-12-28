@@ -141,7 +141,8 @@ public:
     //   - A file that cannot be read, or that has no list of rules, changes no
     //     rule.
     //   - A value that is not valid keeps the one that the rule of the app had,
-    //     and the other changes count.
+    //     and the other changes count. A new rule gets the default.
+    //   - A rule with no ID of an app is left out.
     //   - When the file goes away, the rules go too.
     void followFile();
     // While the file is held, for example because the session is locked, its
@@ -184,14 +185,32 @@ private:
     // For a call that changes nothing: the change before can still wait for its
     // save.
     void saveAgain();
+    // What the model does about a mistake.
+    enum class Effect : unsigned char {
+        // The value from before the change of the file stays.
+        KeepsValue,
+        // The rule is new, so there is no value from before.
+        UsesDefault,
+        LeavesRuleOut,
+        // The rule does not count, because of the other rules in the list.
+        IgnoresRule,
+    };
+    struct Fault
+    {
+        PhosphorFsLoader::SettingsFileMistake mistake;
+        Effect effect = Effect::KeepsValue;
+        // The app and the name of a wrong value.
+        QString key = {};
+        QLatin1String value = {};
+    };
     struct Parsed
     {
         QList<Rule> rules;
         // False: a save of these rules drops something that the user wrote. A
         // second rule of the same app with the same values does not count.
         bool isComplete = true;
-        // One reason for each value that is not valid.
-        QStringList reasons;
+        // One for each value that is not valid, and for a rule that does not count.
+        QList<Fault> faults;
     };
     // A value that is not valid is the one of the same app in @p before.
     [[nodiscard]] static Parsed parse(const QJsonArray& array, const QList<Rule>& before);
@@ -199,6 +218,11 @@ private:
     void onFileRemoved();
     void onFileMistake(const PhosphorFsLoader::SettingsFileMistake& mistake);
     void tellMistakes();
+    // What the model does now. A change that was not saved can have another value than the last read.
+    [[nodiscard]] Effect effectOf(const Fault& fault) const;
+    [[nodiscard]] static QList<PhosphorFsLoader::SettingsFileMistake> mistakesOf(const QList<Fault>& faults);
+    // The text about the faults of a list. @p isEdit counts only for a rule that is ignored.
+    [[nodiscard]] static QString messageOf(const QString& path, const QList<Fault>& faults, bool isEdit);
     [[nodiscard]] static QJsonObject toJson(const Rule& rule);
     [[nodiscard]] static bool isKept(const QJsonObject& entry, const Rule& rule);
     [[nodiscard]] std::expected<void, SaveError> write(const QList<Rule>& rules);
@@ -211,7 +235,7 @@ private:
     // A change is only in memory, because its save failed.
     bool m_isUnsaved = false;
     std::unique_ptr<PhosphorFsLoader::SettingsFileWatcher> m_watcher;
-    QList<PhosphorFsLoader::SettingsFileMistake> m_mistakes;
+    QList<Fault> m_faults;
     // The file has no list of rules that can be read.
     bool m_isUnreadable = false;
     // The rules come from a file, or from a file that was not there.

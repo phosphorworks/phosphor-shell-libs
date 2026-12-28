@@ -245,7 +245,7 @@ void NotificationRulesModel::setStateFilePath(const QString& path)
         disconnect(m_watcher.get(), nullptr, this, nullptr);
         m_watcher.release()->deleteLater();
     }
-    m_mistakes.clear();
+    m_faults.clear();
     m_isUnreadable = false;
     m_fileText.reset();
     if (!m_stateFilePath.isEmpty()) {
@@ -808,6 +808,10 @@ bool NotificationRulesModel::isKept(const QJsonObject& entry, const Rule& rule)
 NotificationRulesModel::Parsed NotificationRulesModel::parse(const QJsonArray& array, const QList<Rule>& before)
 {
     Parsed parsed;
+    const auto blame = [&parsed](const QString& reason, Effect effect, const QString& key = {},
+                                 QLatin1String value = {}) {
+        parsed.faults.append({{0, reason}, effect, key, value});
+    };
     bool isListFull = false;
     QSet<QString> seen;
     for (qsizetype i = 0; i < array.size(); ++i) {
@@ -819,9 +823,9 @@ NotificationRulesModel::Parsed NotificationRulesModel::parse(const QJsonArray& a
         if (key.isEmpty() || (!isRepeated && parsed.rules.size() >= kMaxRules)) {
             parsed.isComplete = false;
             if (key.isEmpty())
-                parsed.reasons.append(tr("rule %1 must be an object with an appId").arg(i + 1));
+                blame(tr("rule %1 needs the ID of an app").arg(i + 1), Effect::LeavesRuleOut);
             else if (!std::exchange(isListFull, true))
-                parsed.reasons.append(tr("there can be %1 rules at most").arg(kMaxRules));
+                blame(tr("there can be %1 rules at most").arg(kMaxRules), Effect::IgnoresRule);
             continue;
         }
 
@@ -829,6 +833,10 @@ NotificationRulesModel::Parsed NotificationRulesModel::parse(const QJsonArray& a
             return normalizeKey(other.appId);
         });
         const Rule known = old != before.end() ? *old : Rule();
+        // A second rule of an app is left out with all its values.
+        const Effect valueEffect = isRepeated ? Effect::LeavesRuleOut
+            : old != before.end()             ? Effect::KeepsValue
+                                              : Effect::UsesDefault;
         const QJsonValue suppress = obj.value(QLatin1String("suppress"));
         const QJsonValue timeout = obj.value(QLatin1String("timeout"));
         const QString rawName = sanitizeName(obj.value(QLatin1String("appName")).toString());
@@ -841,7 +849,7 @@ NotificationRulesModel::Parsed NotificationRulesModel::parse(const QJsonArray& a
             rule.unknownIcon = icon;
         for (const QLatin1String name : {QLatin1String("appName"), QLatin1String("icon")}) {
             if (obj.contains(name) && !obj.value(name).isString())
-                parsed.reasons.append(tr("%1 of %2 must be text").arg(name, appId));
+                blame(tr("%1 of %2 must be text").arg(name, appId), valueEffect, key, name);
         }
         const auto isWrongText = [&obj](QLatin1String name) {
             return obj.contains(name) && !obj.value(name).isString();
@@ -855,14 +863,14 @@ NotificationRulesModel::Parsed NotificationRulesModel::parse(const QJsonArray& a
         rule.suppress = suppress.toBool(false);
         if (!suppress.isUndefined() && !suppress.isBool()) {
             rule.suppress = known.suppress;
-            parsed.reasons.append(tr("suppress of %1 must be true or false").arg(appId));
+            blame(tr("suppress of %1 must be true or false").arg(appId), valueEffect, key, QLatin1String("suppress"));
         }
         const double time = timeout.toDouble(-1);
         rule.timeout = time < 0 ? -1 : int(std::min(time, double(kMaxTimeoutMs)));
         if ((!timeout.isUndefined() && !timeout.isDouble()) || time > kMaxTimeoutMs || time != std::trunc(time)) {
             rule.timeout = known.timeout;
-            parsed.reasons.append(
-                tr("timeout of %1 must be a whole number from -1 to %2").arg(appId).arg(kMaxTimeoutMs));
+            blame(tr("timeout of %1 must be a whole number from -1 to %2").arg(appId).arg(kMaxTimeoutMs), valueEffect,
+                  key, QLatin1String("timeout"));
         }
         parsed.isComplete = parsed.isComplete && isKept(obj, rule);
         if (isRepeated) {
@@ -879,7 +887,7 @@ NotificationRulesModel::Parsed NotificationRulesModel::parse(const QJsonArray& a
             const bool isSame = rawId == appId && first->suppress == rule.suppress && first->timeout == rule.timeout
                 && isKept(names, *first);
             if (!isSame)
-                parsed.reasons.append(tr("%1 has more than one rule, and only the first one counts").arg(appId));
+                blame(tr("%1 has more than one rule, and only the first one counts").arg(appId), Effect::IgnoresRule);
             parsed.isComplete = parsed.isComplete && isSame;
             continue;
         }
@@ -887,7 +895,7 @@ NotificationRulesModel::Parsed NotificationRulesModel::parse(const QJsonArray& a
         parsed.rules.append(std::move(rule));
     }
     // The user corrects a mistake. A save must not take its place.
-    parsed.isComplete = parsed.isComplete && parsed.reasons.isEmpty();
+    parsed.isComplete = parsed.isComplete && parsed.faults.isEmpty();
     return parsed;
 }
 
@@ -899,7 +907,7 @@ bool NotificationRulesModel::load()
     const QFileInfo info(m_stateFilePath);
     if (!info.isSymLink() && !info.exists()) {
         m_fileText.reset();
-        m_mistakes.clear();
+        m_faults.clear();
         m_isUnreadable = false;
         m_hasRules = true;
         m_isUnsaved = false;
@@ -922,17 +930,15 @@ bool NotificationRulesModel::load()
     m_fileText = text ? std::optional(*std::move(text)) : std::nullopt;
     m_isUnreadable = !array;
     if (!array) {
-        m_mistakes = {array.error()};
+        m_faults = {{array.error()}};
         logMistake(m_stateFilePath, array.error());
         return false;
     }
 
     Parsed parsed = parse(*array, m_rules);
-    m_mistakes.clear();
-    for (const QString& reason : std::as_const(parsed.reasons)) {
-        m_mistakes.append({0, reason});
-        logMistake(m_stateFilePath, m_mistakes.constLast());
-    }
+    m_faults = std::move(parsed.faults);
+    for (const Fault& fault : std::as_const(m_faults))
+        logMistake(m_stateFilePath, fault.mistake);
     m_hasRules = true;
     QList<Rule> loaded = std::move(parsed.rules);
     m_isUnsaved = false;
@@ -1044,7 +1050,7 @@ std::expected<void, NotificationRulesModel::SaveError> NotificationRulesModel::w
     }
 
     m_fileText = payload;
-    m_mistakes.clear();
+    m_faults.clear();
     m_isUnreadable = false;
     m_hasRules = true;
     m_isUnsaved = false;
@@ -1078,7 +1084,7 @@ void NotificationRulesModel::followFile()
     m_watcher->setHeld(m_isFileHeld);
     // A mistake from the start has no message yet, and the file can have
     // changed since then.
-    m_hasFollowed = m_mistakes.isEmpty();
+    m_hasFollowed = m_faults.isEmpty();
     m_watcher->recheck();
 }
 
@@ -1089,9 +1095,17 @@ void NotificationRulesModel::setFileHeld(bool held)
         m_watcher->setHeld(held);
 }
 
+QList<PhosphorFsLoader::SettingsFileMistake> NotificationRulesModel::mistakesOf(const QList<Fault>& faults)
+{
+    QList<PhosphorFsLoader::SettingsFileMistake> mistakes;
+    for (const Fault& fault : faults)
+        mistakes.append(fault.mistake);
+    return mistakes;
+}
+
 QList<PhosphorFsLoader::SettingsFileMistake> NotificationRulesModel::fileMistakes() const
 {
-    return m_mistakes;
+    return mistakesOf(m_faults);
 }
 
 QList<PhosphorFsLoader::SettingsFileMistake> NotificationRulesModel::checkFile() const
@@ -1102,10 +1116,7 @@ QList<PhosphorFsLoader::SettingsFileMistake> NotificationRulesModel::checkFile()
     const auto array = readText(m_stateFilePath).and_then(&readRules);
     if (!array)
         return {array.error()};
-    QList<PhosphorFsLoader::SettingsFileMistake> mistakes;
-    for (const QString& reason : parse(*array, m_rules).reasons)
-        mistakes.append({0, reason});
-    return mistakes;
+    return mistakesOf(parse(*array, m_rules).faults);
 }
 
 void NotificationRulesModel::onFileRead()
@@ -1117,9 +1128,9 @@ void NotificationRulesModel::onFileRead()
         return;
     const QPointer<NotificationRulesModel> guard(this);
     const auto* const watcher = m_watcher.get();
-    // The same text again keeps a change that is only in memory. A write of
-    // this model comes here too: it changes no rule, and it has no mistake.
-    if (!text || *text != m_fileText || !m_isUnsaved)
+    // The same text again keeps a change that is only in memory, and what the
+    // first read did about each mistake. A write of this model comes here too.
+    if (!text || *text != m_fileText)
         load();
     // With another path, the mistakes are those of the other file.
     if (guard && watcher == m_watcher.get())
@@ -1137,7 +1148,7 @@ void NotificationRulesModel::onFileRemoved()
 void NotificationRulesModel::onFileMistake(const PhosphorFsLoader::SettingsFileMistake& mistake)
 {
     logMistake(m_stateFilePath, mistake);
-    m_mistakes = {mistake};
+    m_faults = {{mistake}};
     m_isUnreadable = true;
     // The next text counts, also when it is the one from before.
     m_fileText.reset();
@@ -1148,19 +1159,64 @@ void NotificationRulesModel::tellMistakes()
 {
     using PhosphorFsLoader::SettingsFallback;
     const bool isEdit = std::exchange(m_hasFollowed, true);
-    if (m_mistakes.isEmpty())
+    if (m_faults.isEmpty())
         return;
     if (m_isUnreadable) {
         Q_EMIT fileMistake(
-            PhosphorFsLoader::settingsFileMessage(m_stateFilePath, m_mistakes.constFirst(),
+            PhosphorFsLoader::settingsFileMessage(m_stateFilePath, m_faults.constFirst().mistake,
                                                   m_hasRules ? SettingsFallback::Current : SettingsFallback::Defaults));
         return;
     }
-    QStringList reasons;
-    for (const auto& mistake : std::as_const(m_mistakes))
-        reasons.append(mistake.reason);
-    Q_EMIT fileMistake(PhosphorFsLoader::settingsFileMessage(
-        m_stateFilePath, reasons, isEdit ? SettingsFallback::Current : SettingsFallback::Defaults));
+    QList<Fault> faults = m_faults;
+    for (Fault& fault : faults)
+        fault.effect = effectOf(fault);
+    Q_EMIT fileMistake(messageOf(m_stateFilePath, faults, isEdit));
+}
+
+NotificationRulesModel::Effect NotificationRulesModel::effectOf(const Fault& fault) const
+{
+    if (fault.effect != Effect::KeepsValue && fault.effect != Effect::UsesDefault)
+        return fault.effect;
+    const int row = indexOfKey(fault.key);
+    if (row < 0)
+        return Effect::LeavesRuleOut;
+    const Rule& rule = m_rules.at(row);
+    const bool isChanged = (fault.value == QLatin1String("suppress") && rule.suppress)
+        || (fault.value == QLatin1String("timeout") && rule.timeout >= 0);
+    return isChanged ? Effect::KeepsValue : fault.effect;
+}
+
+QString NotificationRulesModel::messageOf(const QString& path, const QList<Fault>& faults, bool isEdit)
+{
+    using PhosphorFsLoader::SettingsFallback;
+    // The end of the text belongs to the mistake that it names.
+    auto named = std::ranges::find(faults, Effect::KeepsValue, &Fault::effect);
+    if (named == faults.end())
+        named = std::ranges::find(faults, Effect::UsesDefault, &Fault::effect);
+    const Fault& first = named != faults.end() ? *named : faults.constFirst();
+    const bool isLeftOut = first.effect == Effect::LeavesRuleOut;
+    if (faults.size() == 1) {
+        const bool isKept = first.effect == Effect::KeepsValue || (isEdit && first.effect == Effect::IgnoresRule);
+        return PhosphorFsLoader::settingsFileMessage(path, QStringList{first.mistake.reason},
+                                                     isLeftOut    ? SettingsFallback::LeftOut
+                                                         : isKept ? SettingsFallback::Current
+                                                                  : SettingsFallback::Defaults);
+    }
+
+    // The text of phosphor-fsloader has one ending for all the mistakes. Here each one can have another effect.
+    //: %1 is a file name, %2 the reason
+    QStringList parts{tr("%1: %2.").arg(QFileInfo(path).fileName(), first.mistake.reason)};
+    if (isLeftOut)
+        parts.append(tr("Leaving it out."));
+    const int others = int(faults.size() - 1);
+    parts.append(others == 1 ? tr("1 more mistake.") : tr("%n more mistakes.", nullptr, others));
+    const auto kept = std::ranges::count(faults, Effect::KeepsValue, &Fault::effect);
+    const auto defaults = std::ranges::count(faults, Effect::UsesDefault, &Fault::effect);
+    if (kept > 0)
+        parts.append(kept == 1 ? tr("Keeping the current value.") : tr("Keeping the current values."));
+    else if (defaults > 0)
+        parts.append(defaults == 1 ? tr("Using the default.") : tr("Using the defaults."));
+    return parts.join(u' ');
 }
 
 } // namespace PhosphorShellNotifications
