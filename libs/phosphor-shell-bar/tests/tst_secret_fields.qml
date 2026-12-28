@@ -339,4 +339,23 @@ TestCase {
         verify(pin.length === 0);
         verify(!pin.canUndo);
     }
+
+    // The field of the PIN hides after the answer and keeps the focus. A second Return, also from a key that stays down,
+    // is no answer to the next question of the device.
+    function test_return_in_the_hidden_pin_field_does_not_pair() {
+        const t = bluetoothPage();
+        t.item.choose(t.keys);
+        t.agent.pinCodeRequested("/bt/2", 9);
+        const pin = findChild(t.item, "bluetoothPin");
+        tryCompare(pin, "activeFocus", true);
+        pin.text = "0000";
+        keyClick(Qt.Key_Return);
+        compare(t.agent.answers.length, 1);
+        t.agent.confirmationRequested("/bt/2", 4711, 10);
+        verify(findChild(t.item, "bluetoothConfirm").enabled);
+        keyClick(Qt.Key_Return);
+        compare(t.agent.answers.length, 1);
+        findChild(t.item, "bluetoothConfirm").clicked();
+        compare(t.agent.answers[1], "confirm:true");
+    }
 }
