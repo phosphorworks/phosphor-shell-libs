@@ -89,6 +89,26 @@ constexpr auto kQml = R"(
     }
 )";
 
+/// Puts each popup at the side of its anchor before it shows, as the compositor does. The offscreen platform shows a
+/// popup at its last place, or at the pointer, and gives it the hover there.
+class PopupPlacer : public QObject
+{
+public:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        // Qt sends this event before the platform shows the window.
+        auto* const popup = event->type() == QEvent::Show ? qobject_cast<QWindow*>(watched) : nullptr;
+        if (popup && popup->transientParent()) {
+            const QRect anchor = popup->property("_q_waylandPopupAnchorRect").toRect();
+            const auto side = Qt::Edges::fromInt(popup->property("_q_waylandPopupAnchor").toInt());
+            const QPoint at(side.testFlag(Qt::RightEdge) ? anchor.x() + anchor.width() : anchor.x(),
+                            side.testFlag(Qt::BottomEdge) ? anchor.y() + anchor.height() : anchor.y());
+            popup->setPosition(popup->transientParent()->position() + at);
+        }
+        return QObject::eventFilter(watched, event);
+    }
+};
+
 /// The desktop of one monitor with its menu.
 class MenuScene
 {
@@ -117,8 +137,9 @@ public:
         if (!QTest::qWaitForWindowActive(window)) {
             qFatal("the window is not active");
         }
-        // An entry under the pointer opens its submenu, and the offscreen platform shows each popup at the pointer.
-        QCursor::setPos(window->mapToGlobal(QPoint(990, 690)));
+        // An entry under the pointer opens its submenu. No popup comes to this place.
+        QCursor::setPos(window->position() - QPoint(50, 50));
+        qApp->installEventFilter(&placer);
         settle();
     }
 
@@ -126,23 +147,7 @@ public:
     {
         for (int i = 0; i < 4; ++i) {
             QCoreApplication::processEvents();
-            place(main);
-            place(sub);
         }
-    }
-
-    /// The compositor puts a popup at the side of its anchor. The offscreen platform does not.
-    static void place(PhosphorShell::PopupWindow* popup)
-    {
-        QQuickWindow* const shown = windowOf(popup);
-        if (!shown) {
-            return;
-        }
-        const QRect anchor = shown->property("_q_waylandPopupAnchorRect").toRect();
-        const auto side = Qt::Edges::fromInt(shown->property("_q_waylandPopupAnchor").toInt());
-        const QPoint at(side.testFlag(Qt::RightEdge) ? anchor.x() + anchor.width() : anchor.x(),
-                        side.testFlag(Qt::BottomEdge) ? anchor.y() + anchor.height() : anchor.y());
-        shown->setPosition(shown->transientParent()->position() + at);
     }
 
     /// The window of a popup, or null while it does not show.
@@ -250,6 +255,17 @@ public:
         return nullptr;
     }
 
+    /// The panel of an open menu.
+    static QQuickItem* panel(PhosphorShell::PopupWindow* popup)
+    {
+        QList<QQuickItem*> items;
+        if (QQuickWindow* const shown = windowOf(popup)) {
+            collect(shown->contentItem(), u"menuPanel"_s, items);
+            collect(shown->contentItem(), u"submenuPanel"_s, items);
+        }
+        return items.value(0);
+    }
+
     static QPoint centerOf(const QQuickItem* item)
     {
         return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
@@ -266,6 +282,7 @@ public:
         settle();
     }
 
+    PopupPlacer placer;
     IconFilesModel files;
     QQmlEngine engine;
     QStringList warnings;
@@ -574,6 +591,26 @@ private Q_SLOTS:
         QVERIFY(s.isShown());
         QVERIFY(s.main->isPopupVisible());
         QVERIFY(!s.sub->isPopupVisible());
+    }
+
+    /// The old submenu still fades when the menu is open again, and the next submenu needs its window all the same.
+    void theNextSubmenuShowsWhileTheOldOneFades()
+    {
+        MenuScene s;
+        s.open();
+        s.click(s.main, u"View"_s);
+        QQuickItem* const panel = s.panel(s.sub);
+        QVERIFY(panel);
+        QTRY_COMPARE(panel->opacity(), 1.0);
+        QTest::mouseClick(s.window, Qt::RightButton, {}, {500, 100});
+        // The end of the old window comes first. The fade of 110 ms goes on, except when the machine stops for longer.
+        QCoreApplication::sendPostedEvents();
+        QVERIFY(s.isShown());
+        QVERIFY(!s.sub->isPopupVisible());
+        QMetaObject::invokeMethod(s.panel(s.main)->parentItem(), "openSubmenu", Q_ARG(int, 0));
+        s.settle();
+        QVERIFY(s.isShown());
+        QVERIFY(s.sub->isPopupVisible());
     }
 
     /// A tap with a finger opens no menu, and it closes an open one.
