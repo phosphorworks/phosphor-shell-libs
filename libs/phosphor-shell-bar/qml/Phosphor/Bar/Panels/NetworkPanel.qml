@@ -100,7 +100,7 @@ QuickDetailFrame {
         root.connecting = false;
         root.pendingAp = null;
         root.showPassword = false;
-        password.clear();
+        password.forget();
         root.errorText = "";
         return true;
     }
@@ -111,7 +111,7 @@ QuickDetailFrame {
         root.notice = "";
         root.pendingAp = ap;
         root.showPassword = false;
-        password.clear();
+        password.forget();
         const profile = root.savedProfile(ap);
         root.autoConnect = profile ? profile.autoConnect : true;
         if (profile || !ap.secured) {
@@ -134,7 +134,7 @@ QuickDetailFrame {
             root.serviceHost.activateConnection(profile, root.wifiDevice);
         else
             root.serviceHost.connectToAccessPoint(root.wifiDevice, root.pendingAp, password.text, root.autoConnect, root.savedProfile(root.pendingAp));
-        password.clear();
+        password.forget();
         root.showPassword = false;
     }
     function updateConnection(): void {
@@ -369,6 +369,13 @@ QuickDetailFrame {
                 Basic.TextField {
                     id: password
                     objectName: "wifiPassword"
+                    // Undo would bring the password back after clear() of Qt. Only a new text ends the history. clear() must
+                    // come first, because Qt sends the text that a new one replaces to the accessibility bus, in plain text.
+                    function forget(): void {
+                        clear();
+                        text = " ";
+                        text = "";
+                    }
                     Layout.fillWidth: true
                     implicitHeight: 40
                     echoMode: root.showPassword ? TextInput.Normal : TextInput.Password

@@ -21,7 +21,11 @@ Item {
     signal edited
     implicitHeight: Math.max(46, field.implicitHeight + 6)
     function clear(): void {
+        // Undo would bring the password back after clear() of Qt. Only a new text ends the history. clear() must come
+        // first, because Qt sends the text that a new one replaces to the accessibility bus, in plain text.
         field.clear();
+        field.text = " ";
+        field.text = "";
         revealed = false;
     }
     onEchoChanged: clear()
