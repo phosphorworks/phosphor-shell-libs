@@ -409,6 +409,16 @@ The trash follows the trash specification 1.0 of freedesktop.org, so other progr
 - **Empty in two steps.** `listTrash()` reads the trash of the home and that of the user on each other disk that is
   mounted now. Its result has the `count` for the question to the user. `emptyTrash(id)` deletes only the entries of
   that list. What came later stays. It has no undo, and it does not ask.
+- **Size.** The result of `listTrash()` also has the `size` of all files of the list, but only when `isSizeKnown`. There
+  is no size when a part or the list of the disks cannot be read, when a trash does not open, when another disk is
+  mounted in an entry, when a file has more than one hard link, or when the count takes longer than 2 s. So a size is
+  never that of only a part, and never too large because a file keeps another name. The count follows no link. What
+  other programs write into the trash during the count can be missing. A file that they move during the count can be
+  missing too, or count twice. The size is that of the files. A disk frees less when it compresses files or shares their
+  blocks, and for a file with holes.
+- **A trash that does not open.** With no right to open it, the trash of the home is in `failures`. A trash on another
+  disk is not, and neither is a link in place of a trash, so only the missing size shows it. A disk that the user may
+  not enter, such as `/boot`, counts as one with no trash.
 - **The list.** Only the newest list of the same `FileActions` counts, and only once. Another id gives `UnknownList`,
   and nothing is deleted. No two objects of a process give the same id. The list keeps no folder open, so the disk can
   be unmounted while the user reads the question.

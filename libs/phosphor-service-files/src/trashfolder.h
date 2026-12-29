@@ -101,6 +101,10 @@ struct AllTrash
     std::vector<TrashFolder> folders;
     /// Each place that failed. A place with no trash is not one of them.
     std::vector<std::pair<TrashPlace, TrashFault>> faults;
+    /// False when there is one more that the user cannot use, such as a link or, on
+    /// another disk, a folder with no rights. It is not in `faults`. Also false when the
+    /// list of the disks cannot be read.
+    bool isComplete = true;
 };
 /// Each trash that is there.
 [[nodiscard]] AllTrash openEachTrash(const TrashEnvironment& environment);

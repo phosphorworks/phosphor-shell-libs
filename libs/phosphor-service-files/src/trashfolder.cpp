@@ -64,17 +64,21 @@ QByteArray unescaped(const QByteArray& text)
     return plain;
 }
 
-std::vector<Disk> readDisks(const TrashEnvironment& environment)
+/// The error is that of the list.
+std::expected<std::vector<Disk>, QFileDevice::FileError> readDisks(const TrashEnvironment& environment)
 {
     std::vector<Disk> disks;
     QFile file(QFile::decodeName(environment.mounts));
     if (!file.open(QIODevice::ReadOnly)) {
-        return disks;
+        return std::unexpected(file.error());
     }
     // "36 35 98:0 /root /mnt rw,noatime master:1 - ext4 /dev/sda1 rw". The
     // number of the fields before the "-" can change.
     constexpr qsizetype topField = 4;
     const QByteArrayList lines = file.readAll().split('\n');
+    if (file.error() != QFileDevice::NoError) {
+        return std::unexpected(file.error());
+    }
     for (const QByteArray& line : lines) {
         const QByteArrayList fields = line.split(' ');
         const qsizetype end = fields.indexOf("-", topField + 1);
@@ -176,6 +180,32 @@ std::expected<void, int> makePath(const QByteArray& path)
         nearest->folder = std::move(*next);
     }
     return {};
+}
+
+/// Each place on these disks and in the home.
+std::vector<TrashPlace> placesIn(const TrashEnvironment& environment, const std::vector<Disk>& disks)
+{
+    std::vector<TrashPlace> places;
+    if (!environment.dataHome.isEmpty()) {
+        places.push_back({environment.dataHome, kHomeTrash, {}});
+    }
+    for (const Disk& disk : disks) {
+        for (TrashPlace& place : placesOf(disk.top)) {
+            places.push_back(std::move(place));
+        }
+    }
+    return places;
+}
+
+/// True when something has the name of the trash. A disk that the user may not enter,
+/// such as /boot, counts as one with no trash.
+bool isNameTaken(const TrashPlace& place)
+{
+    const bool isAtTop = place.top.isEmpty() || place.parent == place.top;
+    const auto folder = TrashGate::openPath(isAtTop ? place.parent : place.top);
+    const auto node = folder ? nodeAt(folder->get(), isAtTop ? place.name : QByteArray(kSharedTrash))
+                             : std::unexpected(folder.error());
+    return node || (node.error() != ENOENT && node.error() != ENOTDIR && node.error() != EACCES);
 }
 
 } // namespace
@@ -281,7 +311,7 @@ TrashResult openHomeTrash(const TrashEnvironment& environment, WhenMissing missi
 
 TrashResult openDiskTrash(const TrashEnvironment& environment, const Node& folder, WhenMissing missing)
 {
-    const std::vector<Disk> disks = readDisks(environment);
+    const std::vector<Disk> disks = readDisks(environment).value_or(std::vector<Disk>());
     const auto disk = std::ranges::find(disks, folder.mount, &Disk::mount);
     if (folder.mount == 0 || disk == disks.end()) {
         return std::unexpected(TrashFault{0, QStringLiteral("The disk of the folder can have no trash")});
@@ -304,33 +334,31 @@ TrashResult openDiskTrash(const TrashEnvironment& environment, const Node& folde
 
 std::vector<TrashPlace> trashPlaces(const TrashEnvironment& environment)
 {
-    std::vector<TrashPlace> places;
-    if (!environment.dataHome.isEmpty()) {
-        places.push_back({environment.dataHome, kHomeTrash, {}});
-    }
-    for (const Disk& disk : readDisks(environment)) {
-        for (TrashPlace& place : placesOf(disk.top)) {
-            places.push_back(std::move(place));
-        }
-    }
-    return places;
+    return placesIn(environment, readDisks(environment).value_or(std::vector<Disk>()));
 }
 
 AllTrash openEachTrash(const TrashEnvironment& environment)
 {
     AllTrash all;
     std::vector<NodeId> known;
-    for (TrashPlace& place : trashPlaces(environment)) {
+    const auto disks = readDisks(environment);
+    all.isComplete = disks.has_value();
+    for (TrashPlace& place : placesIn(environment, disks.value_or(std::vector<Disk>()))) {
         auto trash = openTrash(place, WhenMissing::Fail);
         if (!trash) {
-            // The user has no trash on a disk that he may not read.
-            if (!trash.error().isNoTrash() && trash.error().error != EACCES) {
+            const TrashFault& fault = trash.error();
+            // A disk that the user may not enter counts as one with no trash.
+            if (!fault.isNoTrash() && (fault.error != EACCES || place.top.isEmpty())) {
                 all.faults.push_back({std::move(place), std::move(trash.error())});
+            } else if (fault.error != ENOENT && isNameTaken(place)) {
+                all.isComplete = false;
             }
             continue;
         }
         const auto node = nodeOf(trash->files.get());
-        if (node && !std::ranges::contains(known, node->id)) {
+        if (!node) {
+            all.isComplete = false;
+        } else if (!std::ranges::contains(known, node->id)) {
             known.push_back(node->id);
             all.folders.push_back(std::move(*trash));
         }

@@ -170,6 +170,8 @@ set(phosphorservicefiles_SRCS
     src/treerecord.h
     src/treeremoval.cpp
     src/treeremoval.h
+    src/treesize.cpp
+    src/treesize.h
     src/undotask.cpp
     src/undotask.h
     src/workerthreads.cpp

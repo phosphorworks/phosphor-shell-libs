@@ -73,6 +73,8 @@ struct PHOSPHORSERVICEFILES_EXPORT FileActionResult
     Q_PROPERTY(QByteArrayList fileNames MEMBER fileNames)
     Q_PROPERTY(QList<PhosphorServiceFiles::FileActionFailure> failures MEMBER failures)
     Q_PROPERTY(quint64 count MEMBER count)
+    Q_PROPERTY(bool isSizeKnown MEMBER isSizeKnown)
+    Q_PROPERTY(quint64 size MEMBER size)
     Q_PROPERTY(QByteArrayList skipped MEMBER skipped)
     Q_PROPERTY(QByteArrayList hiddenNames MEMBER hiddenNames)
 
@@ -109,6 +111,14 @@ public:
     /// For `ListTrash`: how many entries the list has. For `Copy`,
     /// `Duplicate` and `Move`: how many entries it made or moved.
     quint64 count = 0;
+    /// Only for `ListTrash`: `size` counts. It is false when a part of the trash
+    /// could not be opened or read, when another disk is mounted in an entry, when a file
+    /// has more than one hard link, and when the count took longer than 2 s. The list
+    /// still works then.
+    bool isSizeKnown = false;
+    /// The bytes of all files in the entries of the list. A file that moves during the
+    /// count can be missing, or count twice.
+    quint64 size = 0;
     /// Only for `Copy` and `Move`, as the call gave it: what the user did not want
     /// (`FileConflictAnswer::Skip`), and what is in the target folder of a move
     /// already. It is no failure.
@@ -179,9 +189,11 @@ public:
     Q_INVOKABLE quint64 moveAppLinksToTrash(const QByteArrayList& fileNames, const QString& appId);
     /// Lists what is in the trash of the user: that of the home, and that of
     /// each other disk that is mounted now. The result has the `count` for the
-    /// question to the user. Its `id` is that of the list. A trash that cannot
-    /// be read is in `failures` and not in the list. Only the newest list
-    /// counts.
+    /// question to the user, and the `size` when `isSizeKnown`. Its `id` is that
+    /// of the list. A trash that cannot be read is in `failures` and not in the
+    /// list. One on another disk that the user has no right to open, or a link in
+    /// its place, is not in `failures`. Then only `isSizeKnown` is false. Only the
+    /// newest list counts.
     Q_INVOKABLE quint64 listTrash();
     /// Deletes the entries of a list, and nothing that came later. It cannot be
     /// undone, so ask the user first. `listId` is the id of the `listTrash()`
