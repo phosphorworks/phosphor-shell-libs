@@ -1,0 +1,473 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#include "dialogscene.h"
+#include "testhome.h"
+
+#include <QAccessible>
+#include <QJSValue>
+#include <QSignalSpy>
+#include <QTest>
+
+namespace {
+
+constexpr auto kTasks = R"(
+    FileTasks {
+        objectName: "dialog"
+        _calmTime: 0
+        onStopped: id => root.note("stop", id)
+        onRetried: (id, names) => root.note("retry", id, names.join("|"))
+        onDismissed: id => root.note("dismiss", id)
+    }
+)";
+
+QVariantMap with(QVariantMap map, const QVariantMap& more)
+{
+    map.insert(more);
+    return map;
+}
+
+QVariantMap working(int id, const char* label, double value = 0.42)
+{
+    return {{u"id"_s, id},
+            {u"count"_s, 1},
+            {u"label"_s, QLatin1String(label)},
+            {u"value"_s, value},
+            {u"current"_s, u"North coast.mov"_s},
+            {u"rate"_s, u"118 MB/s"_s}};
+}
+
+QVariantMap failure(const char* cause, const char* label = "Projects", const QVariantMap& more = {})
+{
+    return with({{u"fileName"_s, QString(u'/' + QLatin1String(label))},
+                 {u"label"_s, QLatin1String(label)},
+                 {u"cause"_s, QLatin1String(cause)}},
+                more);
+}
+
+QVariantMap ended(bool isMove, int count, int done, const QVariantList& failures, const QVariantMap& more = {})
+{
+    return with({{u"id"_s, 3},
+                 {u"isMove"_s, isMove},
+                 {u"count"_s, count},
+                 {u"label"_s, u"Projects"_s},
+                 {u"isEnded"_s, true},
+                 {u"done"_s, done},
+                 {u"failures"_s, failures}},
+                more);
+}
+
+const QVariantMap kWhole{{u"original"_s, u"whole"_s}};
+const QVariantMap kPart{{u"original"_s, u"part"_s}};
+const QVariantMap kMore{{u"original"_s, u"part"_s}, {u"originalHasMore"_s, true}};
+const QVariantMap kHidden{{u"hiddenRest"_s, u".phosphor-1"_s}};
+const QVariantMap kInWork{{u"place"_s, u"Work"_s}};
+
+} // namespace
+
+class TestFileTasks : public QObject
+{
+    Q_OBJECT
+
+    const TestHome m_home;
+
+private Q_SLOTS:
+    void theTasksOfTheDesign()
+    {
+        DialogScene s(kTasks);
+        QVERIFY(!s.dialog->isVisible());
+        s.set("tasks",
+              QVariantList{
+                  with(working(1, ""), {{u"count"_s, 12}}), QVariantMap{{u"id"_s, 2}, {u"label"_s, u"Projects"_s}},
+                  ended(false, 9, 4, {failure("diskFull", "a"), failure("diskFull", "b"), failure("diskFull", "c")})});
+        QVERIFY(s.dialog->isVisible());
+        QCOMPARE(s.dialog->width(), 400);
+        QCOMPARE(
+            s.texts(),
+            (QStringList{u"Copy 12 items to the desktop"_s, u"North coast.mov"_s, u"118 MB/s"_s,
+                         u"Copy Projects to the desktop"_s, u"Counting the files"_s, u"Copy 9 items to the desktop"_s,
+                         u"The disk is full. 4 of 9 items are on the desktop."_s}));
+        s.click(u"Stop Copy 12 items to the desktop"_s);
+        s.click(u"Stop Copy Projects to the desktop"_s);
+        s.click(u"Try again"_s);
+        s.click(u"Close Copy 9 items to the desktop"_s);
+        QCOMPARE(s.asked(), (QStringList{u"stop 1"_s, u"stop 2"_s, u"retry 3 /a|/b|/c"_s, u"dismiss 3"_s}));
+        s.set("tasks", QVariantList());
+        QVERIFY(!s.dialog->isVisible());
+        QCOMPARE(s.warnings, QStringList());
+    }
+
+    void theEnds_data()
+    {
+        QTest::addColumn<QVariantMap>("task");
+        QTest::addColumn<QString>("text");
+        // The names for "Try again". Empty when the button is absent.
+        QTest::addColumn<QString>("again");
+        const auto row = [](const char* tag, const QVariantMap& task, const char* text, const char* again = "") {
+            QTest::newRow(tag) << task << QString::fromLatin1(text) << QString::fromLatin1(again);
+        };
+        // The approved ends.
+        row("copy", ended(false, 1, 0, {failure("diskFull")}), "The disk is full. Projects is not copied.",
+            "/Projects");
+        row("hidden rest", ended(false, 1, 0, {failure("diskFull", "Projects", kHidden)}),
+            "The disk is full. Projects is not copied. A hidden part of it stays on the desktop.", "/Projects");
+        row("move", ended(true, 1, 0, {failure("diskFull")}), "The disk is full. Projects is not moved.", "/Projects");
+        row("whole original", ended(true, 1, 1, {failure("other", "Projects", kWhole)}),
+            "Projects is on the desktop. The original was not deleted.");
+        row("part of the original", ended(true, 1, 1, {failure("other", "Projects", kPart)}),
+            "The original Projects has only a part of its files. The complete one is on the desktop.");
+        row("original with more", ended(true, 1, 1, {failure("other", "Projects", kMore)}),
+            "Projects is on the desktop. The original still has files that are not in the copy.");
+        // Another folder.
+        row("copy to a folder", ended(false, 1, 0, {failure("diskFull", "Projects", kHidden)}, kInWork),
+            "The disk is full. Projects is not copied. A hidden part of it stays in Work.", "/Projects");
+        row("several to a folder", ended(false, 9, 4, {failure("diskFull")}, kInWork),
+            "The disk is full. 4 of 9 items are in Work.", "/Projects");
+        row("one of several to a folder", ended(false, 9, 1, {failure("diskFull")}, kInWork),
+            "The disk is full. 1 of 9 items is in Work.", "/Projects");
+        row("whole in a folder", ended(true, 1, 1, {failure("other", "Projects", kWhole)}, kInWork),
+            "Projects is in Work. The original was not deleted.");
+        row("part in a folder", ended(true, 1, 1, {failure("other", "Projects", kPart)}, kInWork),
+            "The original Projects has only a part of its files. The complete one is in Work.");
+        row("more in a folder", ended(true, 1, 1, {failure("other", "Projects", kMore)}, kInWork),
+            "Projects is in Work. The original still has files that are not in the copy.");
+        // A second try takes what can end well, and never an entry whose copy is complete.
+        row("no second try", ended(false, 1, 0, {failure("intoItself")}),
+            "A folder cannot go into itself. Projects is not copied.");
+        row("unknown cause", ended(false, 1, 0, {failure("new cause")}), "An error occurred. Projects is not copied.",
+            "/Projects");
+        row("original with a hidden rest", ended(true, 1, 1, {failure("other", "Projects", with(kWhole, kHidden))}),
+            "Projects is on the desktop. The original was not deleted. A part of it has a hidden name now.");
+        row("stop with an original with a hidden rest",
+            ended(true, 1, 1, {failure("canceled", "Projects", with(kWhole, kHidden))}),
+            "Projects is on the desktop. The original was not deleted. A part of it has a hidden name now.");
+        row("some again",
+            ended(true, 4, 2,
+                  {failure("specialFile", "a"), failure("noPermission", "b"), failure("other", "c", kWhole)}),
+            "A pipe, a socket or a device cannot be copied. 2 of 4 items are on the desktop. c is on the desktop. The "
+            "original was not deleted.",
+            "/b");
+        row("one of several", ended(false, 9, 1, {failure("diskFull")}),
+            "The disk is full. 1 of 9 items is on the desktop.", "/Projects");
+        row("several with a hidden rest", ended(false, 9, 4, {failure("diskFull", "a", kHidden)}),
+            "The disk is full. 4 of 9 items are on the desktop. A hidden part of a stays on the desktop.", "/a");
+        // The originals that the user must look at come first, and none is silent.
+        row("many originals",
+            ended(true, 5, 5,
+                  {failure("other", "a", kWhole), failure("other", "b", kWhole), failure("other", "c", kPart),
+                   failure("other", "d", kMore), failure("other", "e", with(kWhole, kHidden))}),
+            "d is on the desktop. The original still has files that are not in the copy. "
+            "The original c has only a part of its files. The complete one is on the desktop. "
+            "e is on the desktop. The original was not deleted. A part of it has a hidden name now. "
+            "2 more originals are still there.");
+        // After a stop, only what is not as the user expects.
+        row("stop with a hidden rest", ended(false, 1, 0, {failure("canceled", "Projects", kHidden)}),
+            "Projects is not copied. A hidden part of it stays on the desktop.");
+        row("stop after a failure",
+            ended(true, 4, 1, {failure("other", "a", kPart), failure("other", "b", kWhole), failure("canceled", "c")}),
+            "The original a has only a part of its files. The complete one is on the desktop. b is on the desktop. The "
+            "original was not deleted.");
+        // The copy was complete, so the user has the entry two times now.
+        row("stop after the copy", ended(true, 1, 1, {failure("canceled", "Projects", kWhole)}),
+            "Projects is on the desktop. The original was not deleted.");
+        row("stop after the copy of one of several",
+            ended(true, 4, 2, {failure("canceled", "b", kWhole), failure("canceled", "c")}),
+            "b is on the desktop. The original was not deleted.");
+        row("stop after a full disk", ended(false, 4, 1, {failure("diskFull", "a"), failure("canceled", "b")}),
+            "The disk is full. 1 of 4 items is on the desktop.", "/a");
+        // Names are data.
+        row("a name with a place", ended(true, 1, 1, {failure("other", "%2 %1", kWhole)}, kInWork),
+            "%2 %1 is in Work. The original was not deleted.");
+    }
+
+    void theEnds()
+    {
+        QFETCH(const QVariantMap, task);
+        QFETCH(const QString, text);
+        QFETCH(const QString, again);
+        DialogScene s(kTasks);
+        s.set("tasks", QVariantList{task});
+        QCOMPARE(s.texts().last(), text);
+        QCOMPARE(s.button(u"Try again"_s) != nullptr, !again.isEmpty());
+        if (!again.isEmpty()) {
+            s.click(u"Try again"_s);
+            QCOMPARE(s.asked(), QStringList{u"retry 3 "_s + again});
+        }
+        QCOMPARE(s.warnings, QStringList());
+    }
+
+    /// The card closes at a good end, and at a clean stop by the user.
+    void anEndWithNoNewsClosesTheCard()
+    {
+        DialogScene s(kTasks);
+        for (const QVariantMap& end :
+             {ended(false, 1, 1, {}), ended(false, 1, 0, {failure("canceled")}),
+              ended(true, 4, 1, {failure("canceled")}), ended(false, 9, 4, {failure("canceled")})}) {
+            s.set("tasks", QVariantList{with(working(3, "Projects"), {})});
+            QVERIFY(s.dialog->isVisible());
+            s.set("tasks", QVariantList{end});
+            QVERIFY(!s.dialog->isVisible());
+        }
+        QCOMPARE(s.asked(), QStringList());
+        QCOMPARE(s.warnings, QStringList());
+    }
+
+    /// The numbers change 10 times in a second. The button that the user presses must stay.
+    void aPressLivesThroughANewNumber()
+    {
+        DialogScene s(kTasks);
+        s.set("tasks", QVariantList{working(1, "A")});
+        const QPoint at = DialogScene::centerOf(s.button(u"Stop Copy A to the desktop"_s));
+        QTest::mousePress(s.window, Qt::LeftButton, {}, at);
+        s.set("tasks", QVariantList{working(1, "A", 0.5)});
+        QTest::mouseRelease(s.window, Qt::LeftButton, {}, at);
+        QCOMPARE(s.asked(), QStringList{u"stop 1"_s});
+        QCOMPARE(s.warnings, QStringList());
+    }
+
+    /// The task above ends between the press and the release. The release counts for the task that the user
+    /// pressed, and not for the one that is there now.
+    void aPressStopsNoOtherTask()
+    {
+        DialogScene s(kTasks);
+        s.set("tasks", QVariantList{working(1, "A"), working(2, "B"), working(3, "C")});
+        const QPoint at = DialogScene::centerOf(s.button(u"Stop Copy B to the desktop"_s));
+        QTest::mousePress(s.window, Qt::LeftButton, {}, at);
+        s.set("tasks", QVariantList{working(2, "B"), working(3, "C")});
+        QCOMPARE(DialogScene::centerOf(s.button(u"Stop Copy C to the desktop"_s)), at);
+        QTest::mouseRelease(s.window, Qt::LeftButton, {}, at);
+        s.settle();
+        QCOMPARE(s.asked(), QStringList{u"stop 2"_s});
+    }
+
+    /// The second click of a double click is at the place of another task.
+    void aDoubleClickStopsOneTask()
+    {
+        DialogScene s(kTasks);
+        s.set("tasks", QVariantList{working(1, "A"), working(2, "B")});
+        const QString second = u"Stop Copy B to the desktop"_s;
+        const QPoint at = DialogScene::centerOf(s.button(u"Stop Copy A to the desktop"_s));
+        s.click(u"Stop Copy A to the desktop"_s);
+        s.set("_calmTime", 100000);
+        s.set("tasks", QVariantList{working(2, "B")});
+        QCOMPARE(DialogScene::centerOf(s.button(second)), at);
+        s.click(second);
+        QCOMPARE(s.asked(), QStringList{u"stop 1"_s});
+    }
+
+    /// The button to stop a task becomes the one that closes its message.
+    void aDoubleClickClosesNoMessage()
+    {
+        DialogScene s(kTasks);
+        s.set("tasks", QVariantList{working(3, "Projects")});
+        s.click(u"Stop Copy Projects to the desktop"_s);
+        s.set("_calmTime", 100000);
+        s.set("tasks", QVariantList{ended(false, 1, 0, {failure("canceled", "Projects", kHidden)})});
+        s.click(u"Close Copy Projects to the desktop"_s);
+        QCOMPARE(s.asked(), QStringList{u"stop 3"_s});
+    }
+
+    /// A new number is no new row, so the user can stop a task at each time.
+    void aNewNumberDoesNotHoldTheButtons()
+    {
+        DialogScene s(kTasks);
+        s.set("tasks", QVariantList{working(1, "A")});
+        s.set("_calmTime", 100000);
+        s.set("tasks", QVariantList{working(1, "A", 0.5)});
+        s.click(u"Stop Copy A to the desktop"_s);
+        QCOMPARE(s.asked(), QStringList{u"stop 1"_s});
+    }
+
+    /// The row with the keyboard goes, and the next one gets it.
+    void theKeyboardGoesToTheNextTask()
+    {
+        DialogScene s(kTasks);
+        s.set("tasks", QVariantList{working(1, "A"), working(2, "B"), working(3, "C")});
+        s.button(u"Stop Copy B to the desktop"_s)->forceActiveFocus(Qt::TabFocusReason);
+        s.set("tasks", QVariantList{working(1, "A"), working(3, "C")});
+        QVERIFY(s.button(u"Stop Copy C to the desktop"_s)->hasActiveFocus());
+        s.set("tasks", QVariantList{working(1, "A")});
+        QVERIFY(s.button(u"Stop Copy A to the desktop"_s)->hasActiveFocus());
+        // Another row above goes at the same time.
+        s.set("tasks",
+              QVariantList{working(1, "A"), working(2, "B"), working(3, "C"), working(4, "D"), working(5, "E")});
+        s.button(u"Stop Copy C to the desktop"_s)->forceActiveFocus(Qt::TabFocusReason);
+        s.set("tasks", QVariantList{working(2, "B"), working(4, "D"), working(5, "E")});
+        QVERIFY(s.button(u"Stop Copy D to the desktop"_s)->hasActiveFocus());
+        // It goes to the button that closes, and not to the one that starts a copy.
+        s.set("tasks", QVariantList{ended(false, 1, 0, {failure("diskFull")}), working(5, "E")});
+        s.button(u"Stop Copy E to the desktop"_s)->forceActiveFocus(Qt::TabFocusReason);
+        s.set("tasks", QVariantList{ended(false, 1, 0, {failure("diskFull")})});
+        QVERIFY(s.button(u"Close Copy Projects to the desktop"_s)->hasActiveFocus());
+    }
+
+    void aRowGoesInAnInactiveWindow()
+    {
+        DialogScene s(kTasks);
+        s.set("tasks", QVariantList{working(1, "A"), working(2, "B")});
+        s.button(u"Stop Copy A to the desktop"_s)->forceActiveFocus(Qt::TabFocusReason);
+        s.whileInactive([&s] {
+            s.set("tasks", QVariantList{working(2, "B")});
+        });
+        QVERIFY(s.button(u"Stop Copy B to the desktop"_s)->hasActiveFocus());
+    }
+
+    /// The second try has the same id. The button for it hides, and does not keep the keyboard.
+    void aSecondTryOfTheSameTask()
+    {
+        DialogScene s(kTasks);
+        s.set("tasks", QVariantList{ended(false, 1, 0, {failure("diskFull")})});
+        s.button(u"Try again"_s)->forceActiveFocus(Qt::TabFocusReason);
+        s.key(Qt::Key_Space);
+        s.set("tasks", QVariantList{working(3, "Projects")});
+        QVERIFY(s.button(u"Stop Copy Projects to the desktop"_s)->hasActiveFocus());
+        QCOMPARE(s.asked(), QStringList{u"retry 3 /Projects"_s});
+        // The second press of a double one does not stop the new try.
+        s.set("tasks", QVariantList{ended(false, 1, 0, {failure("diskFull")})});
+        s.button(u"Try again"_s)->forceActiveFocus(Qt::TabFocusReason);
+        s.set("_calmTime", 100000);
+        s.set("tasks", QVariantList{working(3, "Projects")});
+        s.key(Qt::Key_Space);
+        QCOMPARE(s.asked(), QStringList{u"retry 3 /Projects"_s});
+    }
+
+    /// In a focus scope, a button of the card keeps its turn while another item has the keyboard.
+    void theKeyboardOfAnotherItem()
+    {
+        DialogScene s(R"(
+            FocusScope {
+                FileTasks {
+                    objectName: "dialog"
+                    _calmTime: 0
+                }
+            }
+            TextInput { objectName: "other" }
+        )");
+        auto* const other = s.window->findChild<QQuickItem*>(u"other"_s);
+        s.set("tasks", QVariantList{working(1, "A"), working(2, "B")});
+        s.button(u"Stop Copy A to the desktop"_s)->forceActiveFocus(Qt::TabFocusReason);
+        other->forceActiveFocus(Qt::TabFocusReason);
+        s.set("tasks", QVariantList{working(2, "B")});
+        QVERIFY(other->hasActiveFocus());
+        s.set("tasks", QVariantList{ended(false, 1, 0, {failure("diskFull")})});
+        s.button(u"Try again"_s)->forceActiveFocus(Qt::TabFocusReason);
+        other->forceActiveFocus(Qt::TabFocusReason);
+        s.set("tasks", QVariantList{working(3, "Projects")});
+        QVERIFY(other->hasActiveFocus());
+    }
+
+    /// A row that comes or moves puts another button below the pointer.
+    void aNewOrderHoldsTheButtons()
+    {
+        DialogScene s(kTasks);
+        s.set("tasks", QVariantList{working(1, "A"), working(2, "B")});
+        s.set("_calmTime", 100000);
+        s.set("tasks", QVariantList{working(2, "B"), working(1, "A")});
+        s.click(u"Stop Copy B to the desktop"_s);
+        QCOMPARE(s.asked(), QStringList());
+        s.set("_calmTime", 0);
+        s.set("tasks", QVariantList{working(1, "A")});
+        s.set("_calmTime", 100000);
+        s.set("tasks", QVariantList{working(3, "C"), working(1, "A")});
+        s.click(u"Stop Copy C to the desktop"_s);
+        QCOMPARE(s.asked(), QStringList());
+    }
+
+    /// The card takes no focus, so a screen reader must hear of a bad end.
+    void aScreenReaderHearsOfTheEnd()
+    {
+        static QStringList heard;
+        heard.clear();
+        QAccessible::setActive(true);
+        const auto old = QAccessible::installUpdateHandler([](QAccessibleEvent* event) {
+            if (event->type() == QAccessible::Announcement) {
+                heard.append(static_cast<QAccessibleAnnouncementEvent*>(event)->message());
+            }
+        });
+        DialogScene s(kTasks);
+        const QVariantMap end = ended(false, 1, 0, {failure("diskFull")});
+        s.set("tasks", QVariantList{working(3, "Projects")});
+        QCOMPARE(heard, QStringList());
+        s.set("tasks", QVariantList{end});
+        s.set("tasks", QVariantList{end, working(4, "B")});
+        const QString text = u"Copy Projects to the desktop. The disk is full. Projects is not copied."_s;
+        QCOMPARE(heard, QStringList{text});
+        // The second try fails too.
+        s.set("tasks", QVariantList{working(3, "Projects")});
+        s.set("tasks", QVariantList{end});
+        QCOMPARE(heard, (QStringList{text, text}));
+        // A row that is new and has its end is told once.
+        QVariantMap late = end;
+        late[u"id"_s] = 5;
+        s.set("tasks", QVariantList{end, late});
+        QCOMPARE(heard, (QStringList{text, text, text}));
+        QAccessible::installUpdateHandler(old);
+    }
+
+    /// A press on the card does not reach the desktop below it.
+    void aPressOnTheCardStaysThere()
+    {
+        DialogScene s(R"(
+            MouseArea { anchors.fill: parent; onPressed: root.note("desktop") }
+            FileTasks { objectName: "dialog" }
+        )");
+        s.set("tasks", QVariantList{working(1, "A")});
+        QTest::mouseClick(s.window, Qt::LeftButton, {}, {3, 30});
+        QCOMPARE(s.asked(), QStringList());
+        QTest::mouseClick(s.window, Qt::LeftButton, {}, {600, 600});
+        QCOMPARE(s.asked(), QStringList{u"desktop"_s});
+    }
+
+    /// The keyboard stays at its task, also when others come, go and change their order.
+    void theKeyboardStaysAtItsTask()
+    {
+        DialogScene s(kTasks);
+        const auto stop = [&s](const char* name) {
+            return s.button(u"Stop Copy %1 to the desktop"_s.arg(QLatin1String(name)));
+        };
+        s.set("tasks", QVariantList{working(1, "A"), working(2, "B"), working(3, "C")});
+        stop("B")->forceActiveFocus(Qt::TabFocusReason);
+        s.set("tasks", QVariantList{working(4, "D"), working(3, "C"), working(2, "B", 0.9)});
+        QVERIFY(DialogScene::centerOf(stop("D")).y() < DialogScene::centerOf(stop("C")).y());
+        QVERIFY(DialogScene::centerOf(stop("C")).y() < DialogScene::centerOf(stop("B")).y());
+        QCOMPARE(s.buttons().size(), 3);
+        QVERIFY(stop("B")->hasActiveFocus());
+        s.key(Qt::Key_Space);
+        QCOMPARE(s.asked(), QStringList{u"stop 2"_s});
+    }
+
+    /// A file name is bytes, and not each one is text.
+    void aSecondTryHasTheExactName()
+    {
+        DialogScene s(kTasks);
+        const QByteArray name("/a\xff\xfe b");
+        QVariantMap failed = failure("diskFull");
+        failed[u"fileName"_s] = name;
+        s.set("tasks", QVariantList{ended(false, 1, 0, {failed})});
+        const QSignalSpy spy(s.dialog, SIGNAL(retried(QVariant, QVariant)));
+        s.click(u"Try again"_s);
+        QCOMPARE(spy.size(), 1);
+        QVariant value = spy.first().at(1);
+        if (value.metaType() == QMetaType::fromType<QJSValue>()) {
+            value = value.value<QJSValue>().toVariant();
+        }
+        const QVariantList names = value.toList();
+        QCOMPARE(names.size(), 1);
+        QCOMPARE(names.first().toByteArray(), name);
+    }
+
+    void aNewTaskTakesNoFocus()
+    {
+        DialogScene s(R"(
+            TextInput { objectName: "other" }
+            FileTasks { objectName: "dialog" }
+        )");
+        auto* const other = s.window->findChild<QQuickItem*>(u"other"_s);
+        other->forceActiveFocus();
+        s.set("tasks", QVariantList{working(1, "A")});
+        QVERIFY(other->hasActiveFocus());
+    }
+};
+
+QTEST_MAIN(TestFileTasks)
+#include "test_filetasks.moc"

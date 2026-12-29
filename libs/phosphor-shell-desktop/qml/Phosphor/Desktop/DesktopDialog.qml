@@ -1,0 +1,42 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+import QtQuick
+import Phosphor.Design
+import "focus.js" as Focus
+
+// The card of each dialog of the desktop. The app puts it in the middle of the monitor on which the user started the
+// action, with no shade, and calls forceActiveFocus().
+//
+// Return and Escape never delete a file. A new dialog and a new question wait for the time of a double click before
+// they take an answer that replaces, deletes or allows. Thus the second click, which was for another question, does not
+// do that.
+DialogCard {
+    id: root
+
+    property int _calmTime: Application.styleHints.mouseDoubleClickInterval
+    readonly property bool _isCalm: !calm.running
+
+    // A question with new data. The keyboard goes from the buttons back to the card.
+    function _ask(): void {
+        calm.restart();
+        const holder = Focus.holder(root);
+        // Not forceActiveFocus(): it would take the keyboard from another item, and an inactive window would keep it at
+        // the button.
+        if (holder !== null && holder !== root)
+            root.focus = true;
+    }
+
+    width: 420
+    color: Theme.shellSurface
+    defaultAnswer: "reject"
+    onVisibleChanged: if (visible)
+        calm.restart()
+
+    Timer {
+        id: calm
+
+        interval: root._calmTime
+        running: true
+    }
+}

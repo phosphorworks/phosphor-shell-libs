@@ -1,0 +1,188 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+import QtQuick
+import Phosphor.Design
+import "focus.js" as Focus
+import "transfertexts.js" as Texts
+
+// The copies and moves of the desktop, as a card at the place of the notifications. It takes no keyboard focus when it
+// shows. A task shows while it runs, and after its end only when it has something to tell.
+//
+// After a row comes, goes, moves, ends or starts again, the buttons wait for the time of a double click. Thus the
+// second click does not stop the task that is there now, and does not close a message that the user did not read.
+//
+// The order of `tasks` must be stable, because a row that moves holds the buttons again. Each one has:
+//
+//   id             the number or the text for the signals
+//   isMove         a move, and not a copy
+//   count, label   how many entries it has, and the name of the one entry
+//   place          the name of the target folder. Empty for the desktop.
+//   current, value, rate
+//                  the file that the work is at, the part from 0 to 1, or below 0 while the files are counted, and
+//                  the speed
+//   isEnded        the task is over
+//   done           after the end: how many entries are complete
+//   failures       after the end, each one with:
+//     fileName     the name as the app gave it, for a second try
+//     label        the name, safe to show
+//     cause        "diskFull", "readOnlyDisk", "noPermission", "changed", "missing", "intoItself", "insideReplaced",
+//                  "specialFile", "otherMount", "tooLarge", "invalidName", "notSupported", "folderUnusable",
+//                  "other", or "canceled" for a stop by the user
+//     original     the copy is complete, but the original of a move is still there: "whole" or "part"
+//     originalHasMore
+//                  that original has files that are not in the copy
+//     hiddenRest   the hidden name of a part that could not be removed: of an incomplete copy, or of an original
+//                  whose copy is complete
+Rectangle {
+    id: root
+
+    property var tasks: []
+
+    signal stopped(var id)
+    // "Try again". `fileNames` has only what failed.
+    signal retried(var id, var fileNames)
+    signal dismissed(var id)
+
+    property int _calmTime: Application.styleHints.mouseDoubleClickInterval
+    readonly property bool _isCalm: !calm.running
+
+    readonly property var _shown: Array.from(tasks ?? []).filter(task => task.isEnded !== true || Texts.transferEnd(task) !== "")
+
+    // The rows follow the tasks one by one. A new list would make new buttons 10 times in a second, and the press or
+    // the keyboard on one would be lost.
+    function _follow(): void {
+        const keys = _shown.map(task => String(task.id));
+        // The place of a row that goes and that has the keyboard.
+        let lost = -1;
+        let isInUse = false;
+        for (let i = rows.count - 1; i >= 0; --i) {
+            if (keys.includes(rows.get(i).key))
+                continue;
+            const button = Focus.holder(list.itemAt(i));
+            if (button !== null) {
+                lost = i;
+                isInUse = button.activeFocus;
+            } else if (i < lost) {
+                --lost;
+            }
+            rows.remove(i);
+            calm.restart();
+        }
+        keys.forEach((key, index) => {
+            let from = index;
+            while (from < rows.count && rows.get(from).key !== key)
+                ++from;
+            if (from === index && from < rows.count)
+                return;
+            if (from === rows.count)
+                rows.insert(index, {
+                    "key": key
+                });
+            else
+                rows.move(from, index, 1);
+            calm.restart();
+        });
+        if (lost >= 0 && rows.count > 0)
+            list.itemAt(Math.min(lost, rows.count - 1)).takeKeyboard(isInUse);
+    }
+
+    width: 400
+    height: column.height + 2 * Metrics.pad
+    visible: rows.count > 0
+    radius: Metrics.radiusSurface
+    color: Theme.shellSurface
+    border.width: Metrics.lineWidth
+    border.color: Theme.line
+
+    Accessible.role: Accessible.List
+    Accessible.name: qsTr("File tasks")
+
+    on_ShownChanged: _follow()
+    Component.onCompleted: _follow()
+
+    ListModel {
+        id: rows
+    }
+
+    Timer {
+        id: calm
+
+        interval: root._calmTime
+    }
+
+    // A click on the card is not for the desktop below it.
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
+    }
+
+    Column {
+        id: column
+
+        x: Metrics.pad
+        y: Metrics.pad
+        width: parent.width - 2 * Metrics.pad
+        spacing: Metrics.space12
+
+        Repeater {
+            id: list
+
+            model: rows
+
+            TaskRow {
+                required property string key
+                readonly property var _task: root._shown.find(task => String(task.id) === key) ?? ({})
+                readonly property bool _isOver: _task.isEnded === true
+                readonly property var _retry: _isOver ? Texts.retryNames(_task) : []
+
+                property bool _isTold: false
+
+                // The card takes no focus, so a screen reader must hear of the end.
+                function _tell(): void {
+                    if (_isTold === _isOver)
+                        return;
+                    _isTold = _isOver;
+                    calm.restart();
+                    if (_isOver) {
+                        root.Accessible.announce(Texts.transferTitle(_task) + ". " + Texts.transferEnd(_task));
+                    }
+                }
+
+                // The button to close is the safe one. When the lost one had only its turn in the card, because another
+                // item or window has the keyboard, this one also gets only that.
+                function takeKeyboard(isInUse: bool): void {
+                    const button = Focus.named(this, "close");
+                    if (isInUse)
+                        button.forceActiveFocus(Qt.TabFocusReason);
+                    else
+                        button.focus = true;
+                }
+
+                // A button that hides keeps the keyboard.
+                on_RetryChanged: {
+                    const button = Focus.holder(this);
+                    if (_retry.length === 0 && button?.objectName === "action")
+                        takeKeyboard(button.activeFocus);
+                }
+                on_IsOverChanged: _tell()
+                Component.onCompleted: _tell()
+
+                width: column.width
+                iconName: _task.isMove === true ? "folder" : "copy"
+                text: Texts.transferTitle(_task)
+                status: _isOver ? "failed" : "working"
+                value: _task.value ?? -1
+                detail: _isOver ? Texts.transferEnd(_task) : value < 0 ? qsTr("Counting the files") : _task.current ?? ""
+                rate: _task.rate ?? ""
+                actionText: _retry.length > 0 ? qsTr("Try again") : ""
+                onStopped: if (root._isCalm)
+                    root.stopped(_task.id)
+                onActionClicked: if (root._isCalm && _retry.length > 0)
+                    root.retried(_task.id, _retry)
+                onDismissed: if (root._isCalm)
+                    root.dismissed(_task.id)
+            }
+        }
+    }
+}
