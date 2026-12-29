@@ -34,6 +34,8 @@ The app also does each action that the view asks for, for example to open or to 
 | `FileTasks` | The copies and moves that run, and those that need the user after their end. |
 | `AllowLaunchDialog` | The question before an app link starts for the first time. |
 | `OpenWithDialog` | The dialog that selects another app for a file. |
+| `PropertiesDialog` | The properties of one icon or of several, with the switch that allows an app link to start. |
+| `LinkToAppDialog`, `LinkToLocationDialog` | The dialogs for a new link. |
 | `IconKind` | What an icon stands for: `Folder`, `AppLink`, `LocationLink`, `Picture`, `File` or `Trash`. |
 | `DesktopMonitor` | One monitor, as plain data: `identity`, `name`, `columns`, `rows` and `primary`. |
 
@@ -183,6 +185,14 @@ The app puts a dialog in the middle of the monitor on which the user started the
   run. It cuts only the names, which the file selects. They are in quotes, and what looks like a quote in a name shows
   as an apostrophe. When the card is higher than the monitor, only the rows scroll, also with the keys. With
   `storeUsable` set to false, it says that nothing started, and nothing can be allowed.
+- **`PropertiesDialog`** shows a row only for a value that the app gives. Its switch never allows an app link itself.
+  The app then shows `AllowLaunchDialog`, and the switch follows `mayLaunch`. Each text of `facts` must be safe to show,
+  also `linkTarget`, `url` and the paths. A folder has a `size` only when the app counted all of it.
+- **`LinkToLocationDialog`** waits after `addRequested()`, so a second press makes no second link. The app closes it, or
+  calls `showProblem()`. For a reason that is not about the name or the address, such as a full disk, it calls
+  `showProblem("")` and tells the user itself. The dialog then shows no sentence, and "Add" works again.
+- **`LinkToAppDialog`** gives `picked()` one time, so a second press makes no second link. The app then closes it, also
+  after a failure, and tells the user about that itself.
 - **The names** (`label`, `displayName`, and `name` of an app or an action) must be safe to show. A dialog does not
   check them. The icon of an app loads only as a name or a path, and never as an address.
 
