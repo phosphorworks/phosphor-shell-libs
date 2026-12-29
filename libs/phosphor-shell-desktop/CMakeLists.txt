@@ -15,6 +15,8 @@
 #   NameConflictDialog, DeleteOldDialog, NoTrashDialog, EmptyTrashDialog
 #                      the questions about files.
 #   FileTasks          the copies and moves that run or that ended badly.
+#   AllowLaunchDialog, OpenWithDialog
+#                      the questions about apps.
 #
 # The app gives the model of the files, the monitors and the path of the file,
 # and does each action that the view asks for.
@@ -66,17 +68,22 @@ set(_phosphor_desktop_public_headers
 )
 
 set(_phosphor_desktop_qml_files
+    qml/Phosphor/Desktop/AllowLaunchDialog.qml
+    qml/Phosphor/Desktop/AppPickerDialog.qml
     qml/Phosphor/Desktop/DeleteOldDialog.qml
+    qml/Phosphor/Desktop/DesktopAppIcon.qml
     qml/Phosphor/Desktop/DesktopDialog.qml
     qml/Phosphor/Desktop/DesktopIcon.qml
     qml/Phosphor/Desktop/DesktopIcons.qml
     qml/Phosphor/Desktop/DesktopMenu.qml
     qml/Phosphor/Desktop/EmptyTrashDialog.qml
     qml/Phosphor/Desktop/EntryMenu.qml
+    qml/Phosphor/Desktop/FactRow.qml
     qml/Phosphor/Desktop/FileTasks.qml
     qml/Phosphor/Desktop/IconMenu.qml
     qml/Phosphor/Desktop/NameConflictDialog.qml
     qml/Phosphor/Desktop/NoTrashDialog.qml
+    qml/Phosphor/Desktop/OpenWithDialog.qml
     qml/Phosphor/Desktop/PopupMenu.qml
     qml/Phosphor/Desktop/SwitchRow.qml
     qml/Phosphor/Desktop/focus.js

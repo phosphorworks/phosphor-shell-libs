@@ -169,7 +169,15 @@ public:
     /// The text without the override of the direction that a command has around it.
     [[nodiscard]] static QString textOf(const QQuickItem* item)
     {
-        return item->property("text").toString().remove(QChar(0x202D)).remove(QChar(0x202C));
+        return withoutDirections(item->property("text").toString());
+    }
+
+    [[nodiscard]] static QString withoutDirections(QString text)
+    {
+        for (const char16_t mark : {0x202C, 0x202D, 0x2068, 0x2069}) {
+            text.remove(QChar(mark));
+        }
+        return text;
     }
 
     /// Each text that shows and that is not in a button, in the order of the scene.
