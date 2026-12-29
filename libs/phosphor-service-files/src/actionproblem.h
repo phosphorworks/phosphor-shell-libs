@@ -5,9 +5,10 @@
 
 #include "descriptor.h"
 
-#include <PhosphorServiceFiles/FileEntry.h>
+#include <PhosphorServiceFiles/FileActions.h>
 
 #include <QByteArray>
+#include <QByteArrayList>
 #include <QString>
 
 namespace PhosphorServiceFiles {
@@ -22,6 +23,10 @@ struct ActionProblem
     QByteArray leftAt = {};
     /// Files of the entry are gone.
     bool isPartial = false;
+    /// What is where after a copy or a move. `reason` has the same as text.
+    FileOutcome outcome = FileOutcome::Unchanged;
+    bool isNewComplete = false;
+    QByteArrayList hiddenNames = {};
 };
 
 /// What an `errno` value means for the user.
@@ -30,6 +35,15 @@ struct ActionProblem
 /// The problem of a call that failed in the folder. `what` is a sentence with
 /// no end, such as `Cannot rename "a" to "b"`.
 [[nodiscard]] ActionProblem systemProblem(const Descriptor& folder, int error, const QString& what);
+
+/// The end of a sentence that says what is where.
+[[nodiscard]] QString outcomeText(FileOutcome outcome, bool isNewComplete);
+
+/// As the user of the library gets it. `name` is the entry.
+[[nodiscard]] FileActionFailure failureOf(const QByteArray& name, ActionProblem problem);
+
+/// Tells that an entry with a hidden name stays. Does nothing for an empty name.
+void tellHidden(ActionProblem& problem, const QByteArray& name);
 
 /// Another program changed or replaced the entry.
 [[nodiscard]] ActionProblem changedProblem(const QString& what);

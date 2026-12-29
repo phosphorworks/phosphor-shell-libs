@@ -88,8 +88,6 @@ set(phosphorservicefiles_SRCS
     src/approvalstore.h
     src/copyfault.cpp
     src/copyfault.h
-    src/copyundo.cpp
-    src/copyundo.h
     src/descriptor.cpp
     src/descriptor.h
     src/desktopfile.cpp
@@ -101,6 +99,8 @@ set(phosphorservicefiles_SRCS
     src/entryorder.h
     src/entrymove.cpp
     src/entrymove.h
+    src/entrytransfer.cpp
+    src/entrytransfer.h
     src/fileactions.cpp
     src/filecontent.cpp
     src/filecontent.h
@@ -114,6 +114,8 @@ set(phosphorservicefiles_SRCS
     src/fileopenworker.h
     src/filetype.cpp
     src/filetype.h
+    src/folderplace.cpp
+    src/folderplace.h
     src/folderscan.cpp
     src/folderscan.h
     src/folderworker.cpp
@@ -134,12 +136,21 @@ set(phosphorservicefiles_SRCS
     src/removals.h
     src/runningcopies.cpp
     src/runningcopies.h
+    src/sourceflush.cpp
+    src/sourceflush.h
+    src/sourceremoval.cpp
+    src/sourceremoval.h
     src/sourcewalk.cpp
     src/sourcewalk.h
     src/systemapps.cpp
     src/systemapps.h
     src/transferjobs.cpp
     src/transferjobs.h
+    src/transferstep.h
+    src/transfertask.cpp
+    src/transfertask.h
+    src/transferundo.cpp
+    src/transferundo.h
     src/transferworker.cpp
     src/transferworker.h
     src/trashcleaner.cpp
@@ -155,8 +166,12 @@ set(phosphorservicefiles_SRCS
     src/trashstate.cpp
     src/trashwatcher.cpp
     src/trashwatcher.h
+    src/treerecord.cpp
+    src/treerecord.h
     src/treeremoval.cpp
     src/treeremoval.h
+    src/undotask.cpp
+    src/undotask.h
     src/workerthreads.cpp
     src/workerthreads.h
 )

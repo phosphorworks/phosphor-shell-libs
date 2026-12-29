@@ -39,6 +39,11 @@ struct Node
     quint64 size = 0;
     /// Nanoseconds since 1970.
     qint64 modified = 0;
+    /// The last change of the content, the rights or the names. No program can
+    /// set it.
+    qint64 changed = 0;
+    /// How many hard links the file has.
+    quint32 links = 1;
 };
 
 enum class Links : quint8 {

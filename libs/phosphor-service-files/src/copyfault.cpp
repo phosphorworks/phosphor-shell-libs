@@ -21,6 +21,12 @@ ActionProblem sourceProblem(int error, const QString& entry)
     case EACCES:
     case EPERM:
         return {.error = FileActionError::NoPermission, .reason = QLatin1String("you have no right to read ") + entry};
+    case ENOSPC:
+    case EDQUOT:
+        // A move writes the source to its disk before it reads it.
+        return {.error = FileActionError::DiskFull,
+                .reason =
+                    QLatin1String("its own disk is full, so ") + entry + QLatin1String(" cannot be written to it")};
     default:
         return {.error = FileActionError::OtherError,
                 .reason = entry + QLatin1String(" cannot be read: ") + errorText(error)};
@@ -48,7 +54,10 @@ ActionProblem targetProblem(const Descriptor& target, int error, const QString& 
         problem.reason = QLatin1String("the disk cannot take a name as long as that of ") + entry;
         break;
     default:
-        if (error == EFBIG) {
+        if (error == EEXIST) {
+            problem.error = FileActionError::Exists;
+            problem.reason = QStringLiteral("another entry has its name");
+        } else if (error == EFBIG) {
             problem.error = FileActionError::TooLarge;
             problem.reason = entry + QLatin1String(" is too large for the disk");
         } else {
@@ -57,6 +66,33 @@ ActionProblem targetProblem(const Descriptor& target, int error, const QString& 
         }
     }
     return problem;
+}
+
+ActionProblem removalProblem(int error, const QString& entry)
+{
+    const FileActionError kind = errorOf(error);
+    const bool isKnown = kind == FileActionError::NoPermission || kind == FileActionError::ReadOnlyDisk
+        || kind == FileActionError::DiskFull || kind == FileActionError::NotSupported;
+    return {.error = isKnown ? kind : FileActionError::OtherError,
+            .reason = entry + QLatin1String(" cannot be removed after the copy: ") + removalText(error)};
+}
+
+ActionProblem renameProblem(const Descriptor& target, int error, const QString& entry)
+{
+    switch (errorOf(error)) {
+    case FileActionError::NotSupported:
+        return {.error = FileActionError::NotSupported,
+                .reason = QStringLiteral("the disk cannot promise to replace no file")};
+    case FileActionError::NoPermission:
+        return {.error = FileActionError::NoPermission, .reason = QLatin1String("you have no right to move ") + entry};
+    case FileActionError::SourceMissing:
+        return targetProblem(target, error, entry);
+    default:
+        if (error == EBUSY) {
+            return {.error = FileActionError::OtherMount, .reason = QLatin1String("a disk is mounted at ") + entry};
+        }
+        return targetProblem(target, error, entry);
+    }
 }
 
 ActionProblem problemOf(const Descriptor& target, const CopyFault& fault, const QString& entry)
@@ -68,8 +104,7 @@ ActionProblem problemOf(const Descriptor& target, const CopyFault& fault, const 
     case Kind::Target:
         return targetProblem(target, fault.error, entry);
     case Kind::IntoItself:
-        return {.error = FileActionError::IntoItself,
-                .reason = QStringLiteral("a folder cannot be copied into itself")};
+        return {.error = FileActionError::IntoItself, .reason = QStringLiteral("a folder cannot go into itself")};
     case Kind::OtherMount:
         return {.error = FileActionError::OtherMount, .reason = QLatin1String("another disk is mounted at ") + entry};
     case Kind::SpecialFile:
@@ -77,7 +112,7 @@ ActionProblem problemOf(const Descriptor& target, const CopyFault& fault, const 
                 .reason = entry + QLatin1String(" is a pipe, a socket or a device")};
     case Kind::Changed:
         return {.error = FileActionError::ChangedSince,
-                .reason = QLatin1String("another program changed ") + entry + QLatin1String(" during the copy")};
+                .reason = QLatin1String("another program changed ") + entry + QLatin1String(" at that moment")};
     case Kind::Replaced:
         return {.error = FileActionError::ChangedSince,
                 .reason = QLatin1String("another program put its own entry in the place of the copy, with the name ")
@@ -92,6 +127,10 @@ ActionProblem problemOf(const Descriptor& target, const CopyFault& fault, const 
         return {.error = FileActionError::InvalidName,
                 .reason = QLatin1String("the disk refuses the name of ") + entry,
                 .nameError = FileNameError::RefusedByDisk};
+    case Kind::Removal:
+        return removalProblem(fault.error, entry);
+    case Kind::Rename:
+        return renameProblem(target, fault.error, entry);
     case Kind::CannotPromise:
         return {.error = FileActionError::NotSupported,
                 .reason = QStringLiteral("the disk cannot promise to replace no file")};
@@ -103,11 +142,28 @@ ActionProblem problemOf(const Descriptor& target, const CopyFault& fault, const 
 
 } // namespace
 
-ActionProblem copyProblem(const Descriptor& target, const CopyFault& fault, const QByteArray& name)
+QString removalText(int error)
+{
+    switch (errorOf(error)) {
+    case FileActionError::NoPermission:
+        return QStringLiteral("you have no right to do it");
+    case FileActionError::ReadOnlyDisk:
+        return QStringLiteral("its disk is read-only");
+    case FileActionError::DiskFull:
+        return QStringLiteral("its disk is full");
+    case FileActionError::NotSupported:
+        return QStringLiteral("its disk has no safe way");
+    default:
+        return errorText(error);
+    }
+}
+
+ActionProblem copyProblem(const Descriptor& target, const CopyFault& fault, const QByteArray& name, bool isMove)
 {
     const bool isInside = !fault.path.isEmpty() && fault.path != name;
     ActionProblem problem = problemOf(target, fault, isInside ? quotedName(fault.path) : QStringLiteral("it"));
-    problem.reason = quotedName(name) + QLatin1String(" is not copied, because ") + problem.reason;
+    problem.reason = quotedName(name) + QLatin1String(isMove ? " is not moved, because " : " is not copied, because ")
+        + problem.reason;
     return problem;
 }
 

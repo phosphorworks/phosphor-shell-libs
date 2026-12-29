@@ -6,6 +6,7 @@
 #include "nametext.h"
 
 #include <cerrno>
+#include <utility>
 
 #include <sys/stat.h>
 
@@ -59,6 +60,44 @@ ActionProblem changedProblem(const QString& what)
 {
     return {.error = FileActionError::ChangedSince,
             .reason = what + QLatin1String(": another program changed or replaced it")};
+}
+
+QString outcomeText(FileOutcome outcome, bool isNewComplete)
+{
+    switch (outcome) {
+    case FileOutcome::BothStay:
+        return QStringLiteral(", so both exist now");
+    case FileOutcome::OriginalPartial:
+        return isNewComplete
+            ? QStringLiteral(". The new one is complete, and only a part of the old one is still there")
+            : QStringLiteral(". Only a part of the old one is still there, and it can have what the new one has not");
+    case FileOutcome::OriginalGone:
+        return QStringLiteral(". The new one is there, and the old one is gone");
+    case FileOutcome::Unchanged:
+    case FileOutcome::NewPartial:
+        break;
+    }
+    return {};
+}
+
+void tellHidden(ActionProblem& problem, const QByteArray& name)
+{
+    if (!name.isEmpty()) {
+        problem.reason +=
+            QLatin1String(". An entry with the hidden name ") + quotedName(name) + QLatin1String(" stays");
+        problem.hiddenNames.append(name);
+    }
+}
+
+FileActionFailure failureOf(const QByteArray& name, ActionProblem problem)
+{
+    return {.fileName = name,
+            .error = problem.error,
+            .reason = std::move(problem.reason),
+            .isPartial = problem.isPartial,
+            .outcome = problem.outcome,
+            .isNewComplete = problem.isNewComplete,
+            .hiddenNames = std::move(problem.hiddenNames)};
 }
 
 } // namespace PhosphorServiceFiles

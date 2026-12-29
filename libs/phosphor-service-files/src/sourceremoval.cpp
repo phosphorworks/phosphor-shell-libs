@@ -1,0 +1,133 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#include "sourceremoval.h"
+
+#include "folderplace.h"
+#include "nametext.h"
+
+#include <cerrno>
+
+#include <fcntl.h>
+
+namespace PhosphorServiceFiles {
+
+std::optional<ActionProblem> removeSource(const CopySource& source, const TreeRecord& before, const CopyTarget& target,
+                                          const CopiedEntry& copy, const std::function<bool()>& shouldStop,
+                                          const std::function<bool()>& isEnding)
+{
+    const auto end = [&source](FileOutcome outcome, const QString& why, bool isNewComplete = false) {
+        return ActionProblem{.error = FileActionError::SourceKept,
+                             .reason = quotedName(source.name) + QLatin1String(" is copied, but ") + why
+                                 + outcomeText(outcome, isNewComplete),
+                             .outcome = outcome,
+                             .isNewComplete = isNewComplete};
+    };
+    // The name that the source has now.
+    QByteArray original = source.name;
+    // Nothing of the source is removed. But another program can have taken it away.
+    const auto keep = [&](const QString& why) {
+        const auto left = freshNodeAt(source.folder.get(), original);
+        const bool isGone = !left && left.error() == ENOENT;
+        return end(isGone ? FileOutcome::OriginalGone : FileOutcome::BothStay, why);
+    };
+    if (const auto synced = syncFolder(target.folder); !synced) {
+        return keep(QLatin1String("the disk did not confirm the copy: ") + errorText(synced.error()));
+    }
+    // While it is open, no disk gives its number to another entry, or gives it a new one.
+    [[maybe_unused]] const Descriptor held(
+        ::openat(target.folder.get(), copy.name.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC));
+    // Why the source must stay, or nothing when the new one is surely there.
+    const auto lookAtCopy = [&]() -> std::optional<ActionProblem> {
+        if (!checkPlace(target)) {
+            return keep(QStringLiteral("the target folder is not at its place any more"));
+        }
+        const auto made = freshNodeAt(target.folder.get(), copy.name);
+        if (!made && made.error() == ENOENT) {
+            return end(FileOutcome::Unchanged,
+                       QStringLiteral("another program took the new one away, so the old one was not removed"));
+        }
+        if (!made) {
+            return keep(QLatin1String("the new one could not be checked: ") + errorText(made.error()));
+        }
+        // Before the comparison, because such a disk can give the copy another number.
+        if (!copy.hasSureId) {
+            return keep(QStringLiteral("this disk cannot confirm that nobody replaced the new one"));
+        }
+        if (made->id != copy.node.id) {
+            return end(FileOutcome::Unchanged,
+                       QStringLiteral("another program replaced the new one, so the old one was not removed"));
+        }
+        return std::nullopt;
+    };
+    if (auto problem = lookAtCopy()) {
+        return problem;
+    }
+    const auto after = recordTree(source.folder, source.name, SourceWalk::Specials::Refuse, isEnding);
+    if (!after && after.error().kind == CopyFault::Kind::Removal) {
+        return keep(QLatin1String("the old one cannot be removed any more: ") + removalText(after.error().error));
+    }
+    if (!after) {
+        return keep(QStringLiteral("the old one could not be read again"));
+    }
+    if (*after != before) {
+        return keep(
+            QStringLiteral("the old one is not as before the copy. Another program changed it, or its disk"
+                           " gave a file another number"));
+    }
+    // A cancel after this does not stop the removal, so no half of a folder stays.
+    if (shouldStop()) {
+        return keep(QStringLiteral("the call was canceled before the old one was removed"));
+    }
+    // The comparison can take long, and the user can have deleted the new one since then.
+    if (auto problem = lookAtCopy()) {
+        return problem;
+    }
+    const auto isCopyThere = [&target, &copy] {
+        const auto made = freshNodeAt(target.folder.get(), copy.name);
+        return made && made->id == copy.node.id;
+    };
+    const Removal removal = removeRecorded(source.folder, source.name, before, isCopyThere, isEnding);
+    if (removal.isGone) {
+        return std::nullopt;
+    }
+    if (!removal.leftAt.isEmpty()) {
+        original = removal.leftAt;
+    }
+    // The user can have taken the new one away during the removal.
+    const bool isThere = isCopyThere();
+    const auto problemOfRest = [&] {
+        if (removal.hasRemoved) {
+            return end(FileOutcome::OriginalPartial,
+                       isThere ? QStringLiteral("not all of the old one could be removed")
+                               : QStringLiteral("the new one is gone or could not be checked"),
+                       isThere && removal.isRestKnown);
+        }
+        auto gone = isThere ? std::nullopt : lookAtCopy();
+        return gone ? *std::move(gone) : end(FileOutcome::BothStay, QStringLiteral("the old one could not be removed"));
+    };
+    ActionProblem problem = problemOfRest();
+    const auto keepHidden = [&problem](const QByteArray& path) {
+        if (isPrivateName(path.sliced(path.lastIndexOf('/') + 1))) {
+            problem.hiddenNames.append(path);
+        }
+    };
+    if (!removal.leftAt.isEmpty()) {
+        problem.leftAt = removal.leftAt;
+        problem.reason += QLatin1String(". The old one has the name ") + quotedName(removal.leftAt);
+        keepHidden(removal.leftAt);
+    }
+    for (const QByteArray& path : removal.leftInside) {
+        keepHidden(source.name + '/' + path);
+    }
+    if (const qsizetype count = removal.leftInside.size(); count > 0) {
+        problem.reason += QLatin1String(". A file of the old one has the name ")
+            + quotedName(source.name + '/' + removal.leftInside.constFirst());
+        if (count > 1) {
+            problem.reason += QStringLiteral(", and %1 more have another name too").arg(count - 1);
+        }
+    }
+    return problem;
+}
+
+} // namespace PhosphorServiceFiles

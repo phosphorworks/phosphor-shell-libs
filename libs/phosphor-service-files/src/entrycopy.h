@@ -11,9 +11,11 @@
 
 #include <QByteArray>
 #include <QByteArrayList>
+#include <QtClassHelperMacros>
 
 #include <expected>
 #include <functional>
+#include <memory>
 
 namespace PhosphorServiceFiles {
 
@@ -47,14 +49,8 @@ struct CopiedEntry
     Node node;
     /// The hidden names beside it that could not be removed.
     QByteArrayList left = {};
-};
-
-/// Why an entry has no copy.
-struct CopyFailure
-{
-    CopyFault fault;
-    /// The hidden names of what could not be removed again.
-    QByteArrayList left = {};
+    /// The disk can tell this entry from one that another program put at its name.
+    bool hasSureId = true;
 };
 
 struct CopyProgress
@@ -64,16 +60,44 @@ struct CopyProgress
     std::function<void(const QByteArray& name)> onEntry;
 };
 
-/// Copies an entry with all that is in it into another folder.
+enum class Durability : quint8 {
+    /// The kernel writes the copy when it wants.
+    Cached,
+    /// Each file and each folder is written to the disk before `make()` ends.
+    /// `syncFolder()` must follow for the new name. The source is written to its disk
+    /// too, before it is read, so that a later write into it is seen (`flushFile()`).
+    Synced,
+};
+
+/// One copy of one entry with all that is in it, into the open folder `target`.
 ///
 /// The copy has a private, hidden name until it is complete. Only this user can
 /// read it until then. Then it gets its name with a call that never replaces an
-/// entry. When the name is taken, it gets the next number. `first` is the first
-/// number to try, and 1 is the name with no number.
+/// entry. The arguments must live as long as the object.
 ///
-/// After a failure, only what this copy made goes away again. What another
-/// program put into the hidden folder stays there.
-[[nodiscard]] std::expected<CopiedEntry, CopyFailure> copyEntry(const CopySource& source, const CopyTarget& target,
-                                                                int first, const CopyProgress& progress);
+/// Call `discard()` after each failure, also when the caller drops a complete
+/// copy.
+class EntryCopy
+{
+public:
+    /// `newName` is the name to give, normally that of the source.
+    EntryCopy(const CopySource& source, const QByteArray& newName, const CopyTarget& target,
+              const CopyProgress& progress, Durability durability);
+    Q_DISABLE_COPY_MOVE(EntryCopy)
+    ~EntryCopy();
+
+    /// Makes the copy with its hidden name.
+    [[nodiscard]] std::expected<void, CopyFault> make();
+    /// Gives the complete copy its new name. When it is taken, the next number is
+    /// tried, from `first` to `last`. 1 is the name with no number.
+    [[nodiscard]] std::expected<CopiedEntry, CopyFault> takeName(int first, int last);
+    /// Removes only what this copy made. What another program put into the hidden
+    /// folder stays there. Gives the hidden names of what could not be removed.
+    [[nodiscard]] QByteArrayList discard();
+
+private:
+    class Work;
+    std::unique_ptr<Work> m_work;
+};
 
 } // namespace PhosphorServiceFiles

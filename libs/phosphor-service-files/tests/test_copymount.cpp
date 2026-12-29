@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// A copy with real mounts: a second disk, a disk that is full, a bind mount in a
-// folder, and a disk that goes away. See TestMounts.
+// A copy and a move with real mounts: a second disk, a disk that is full, a bind
+// mount in a folder, and a disk that goes away. See TestMounts.
 
 #include "testmounts.h"
 #include "trashtest.h"
@@ -19,6 +19,88 @@ using namespace TrashTest;
 using namespace TestMounts;
 
 namespace {
+
+const QByteArray kLarge(2 * 1024 * 1024, 'x');
+
+/// The whole content is there. `content()` reads only the start.
+bool isLarge(const QByteArray& path)
+{
+    QFile file(QFile::decodeName(path));
+    return file.open(QIODevice::ReadOnly) && file.readAll() == kLarge;
+}
+
+bool bindAt(const QByteArray& from, const QByteArray& to)
+{
+    return putFolder(to) && ::mount(from.constData(), to.constData(), nullptr, MS_BIND, nullptr) == 0;
+}
+
+int moveBetweenDisks()
+{
+    const QByteArray disk = root() + "/stage";
+    CHECK(mountAt(disk) && listMounts());
+    Actions actions;
+    CHECK(putFolder(disk + "/dir/in") && put(disk + "/dir/in/x", "text") && putLink(disk + "/dir/l", "in/x"));
+    CHECK(put(disk + "/file", "file"));
+
+    // To another disk, and back with the undo.
+    const FileActionResult moved = actions.wait(actions->moveHere({disk + "/dir", disk + "/file"}));
+    CHECK(moved.error == FileActionError::NoError && moved.fileNames == (QByteArrayList{"dir", "file"}));
+    CHECK(names(disk).isEmpty() && content(desktop() + "/dir/in/x") == "text");
+    CHECK(linkText(desktop() + "/dir/l") == "in/x" && content(desktop() + "/file") == "file");
+    CHECK(actions.wait(actions->undo()).error == FileActionError::NoError);
+    CHECK(names(disk) == (QByteArrayList{"dir", "file"}) && content(disk + "/dir/in/x") == "text");
+    CHECK(!exists(desktop() + "/dir") && !exists(desktop() + "/file"));
+
+    // One disk with two mounts. The device is the same, and a rename still gives
+    // EXDEV.
+    const QByteArray second = root() + "/second";
+    CHECK(bindAt(disk, second));
+    CHECK(actions.wait(actions->moveHere({second + "/file"})).error == FileActionError::NoError);
+    CHECK(content(desktop() + "/file") == "file" && names(disk) == QByteArrayList{"dir"});
+    CHECK(putFolder(disk + "/to") && put(disk + "/one", "1"));
+    actions->setFolder(QFile::decodeName(disk));
+    CHECK(actions.wait(actions->moveTo({"one"}, second + "/to")).error == FileActionError::NoError);
+    CHECK(content(disk + "/to/one") == "1" && !exists(disk + "/one"));
+    CHECK(actions.wait(actions->undo()).error == FileActionError::NoError);
+    CHECK(content(disk + "/one") == "1" && names(disk + "/to").isEmpty());
+    // The same folder through both mounts: nothing happens.
+    const FileActionResult same = actions.wait(actions->moveTo({"one"}, second));
+    CHECK(same.error == FileActionError::NoError && same.skipped == QByteArrayList{"one"});
+    CHECK(content(disk + "/one") == "1");
+    // A folder into itself, through the other mount.
+    CHECK(actions.wait(actions->moveTo({"dir"}, second + "/dir/in")).error == FileActionError::IntoItself);
+    CHECK(names(disk + "/dir") == (QByteArrayList{"in", "l"}));
+
+    // The top of a disk is no entry that can go, and neither is a folder with a
+    // disk in it.
+    CHECK(mountAt(root() + "/usb") && put(root() + "/usb/x", "x"));
+    CHECK(actions.wait(actions->moveHere({root() + "/usb"})).error == FileActionError::OtherMount);
+    CHECK(content(root() + "/usb/x") == "x" && !exists(disk + "/usb"));
+    CHECK(putFolder(root() + "/holder/top") && put(root() + "/holder/top/z", "z"));
+    CHECK(mountAt(root() + "/holder/top/disk") && put(root() + "/holder/top/disk/x", "x"));
+    CHECK(actions.wait(actions->moveHere({root() + "/holder/top"})).error == FileActionError::OtherMount);
+    CHECK(content(root() + "/holder/top/disk/x") == "x" && content(root() + "/holder/top/z") == "z");
+    CHECK(!exists(disk + "/top"));
+
+    // A read-only disk gives nothing away, and there is no copy.
+    const QByteArray locked = root() + "/locked";
+    CHECK(mountAt(locked) && put(locked + "/r", "r"));
+    CHECK(::mount(nullptr, locked.constData(), nullptr, MS_REMOUNT | MS_RDONLY, nullptr) == 0);
+    CHECK(actions.wait(actions->moveHere({locked + "/r"})).error == FileActionError::ReadOnlyDisk);
+    CHECK(content(locked + "/r") == "r" && !exists(disk + "/r"));
+
+    // A full disk: the source stays, and nothing is left there.
+    const QByteArray small = root() + "/tiny";
+    CHECK(mountAt(small, "size=1m") && put(disk + "/large", kLarge));
+    CHECK(actions.wait(actions->moveTo({"large"}, small)).error == FileActionError::DiskFull);
+    CHECK(names(small).isEmpty() && isLarge(disk + "/large"));
+    // The same with a folder, whose first files fit.
+    CHECK(putFolder(disk + "/both/in") && put(disk + "/both/1", "1") && put(disk + "/both/in/large", kLarge));
+    CHECK(actions.wait(actions->moveTo({"both"}, small)).error == FileActionError::DiskFull);
+    CHECK(names(small).isEmpty() && names(disk + "/both") == (QByteArrayList{"1", "in"}));
+    CHECK(content(disk + "/both/1") == "1" && isLarge(disk + "/both/in/large"));
+    return 0;
+}
 
 int runInNamespace()
 {
@@ -110,7 +192,8 @@ int main(int argc, char** argv)
     setGuard(&guard);
     QCoreApplication app(argc, argv);
     if (isChild) {
-        const int code = runInNamespace();
+        const int copied = runInNamespace();
+        const int code = copied == 0 ? moveBetweenDisks() : copied;
         std::fflush(stderr);
         // The namespace ends with the process, and takes each mount with it.
         ::_exit(code);

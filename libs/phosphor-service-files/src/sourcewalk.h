@@ -49,9 +49,24 @@ public:
         Descriptor file{};
     };
 
+    /// What a pipe, a socket or a device is for the walk. It is never opened.
+    enum class Specials : quint8 {
+        /// The fault `SpecialFile`.
+        Refuse,
+        /// An entry as each other one.
+        Allow,
+    };
+
+    enum class Flush : quint8 {
+        No,
+        /// Each folder is written to its disk before its list is read (`flushFolder()`).
+        Folders,
+    };
+
     /// `parent` must live as long as the walk. `forbidden` is a folder that the
     /// walk must not find (`IntoItself`).
-    SourceWalk(const Descriptor& parent, QByteArray name, std::optional<NodeId> forbidden = std::nullopt);
+    SourceWalk(const Descriptor& parent, QByteArray name, std::optional<NodeId> forbidden = std::nullopt,
+               Specials specials = Specials::Refuse, Flush flush = Flush::No);
 
     /// After a fault of one entry of a folder, the next call goes on with the entry
     /// after it. After each other fault, the walk has no more steps.
@@ -81,6 +96,8 @@ private:
     const Descriptor& m_parent;
     const QByteArray m_name;
     const std::optional<NodeId> m_forbidden;
+    const Specials m_specials;
+    const Flush m_flush;
     /// The first entry. Its mount is the one of the walk.
     std::optional<Node> m_start;
     Descriptor m_folder;

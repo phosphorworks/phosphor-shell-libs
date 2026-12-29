@@ -29,6 +29,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   the data of both files, and `answer()` skips the file or keeps both. `transferProgress()` tells bytes and entries, and
   `cancel()` removes the incomplete entry. A copy gets its name only when it is complete, and it never replaces a file.
   An undo moves the copies to the trash. (phosphorworks/workspace#287)
+- phosphor-service-files: `FileActions::moveHere()` and `moveTo()` move files and folders. On one disk, this is a
+  rename. To another disk, the source is removed only when its copy is complete, checked and written to the disk. A
+  source that changed stays (`SourceKept`). `FileActionFailure::outcome`, `isNewComplete` and `hiddenNames` tell what is
+  where after a failure. An undo moves the entries back. What a `cancel()` of the undo left can be undone again.
+  (phosphorworks/workspace#287)
 - phosphor-service-files: `AppLinks` starts an app link (`.desktop` file) only when the user allowed its exact content.
   `inspect()` gives the data for the question, and `allow()` saves the approval in the store that the shell names. A
   command that uses `%k` or `%c` needs a new approval for another file name or language. The executable bit does not

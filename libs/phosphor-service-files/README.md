@@ -17,8 +17,8 @@ starts a program only when the shell calls it. It has no UI and no text for the 
 - Give plain data for each entry, with the name, icon and URL of a `.desktop` file.
 - Give file names in a form that is safe to show, and check a new name.
 - Make a folder, an empty text file or a link, rename an entry, move entries to the trash, and undo these actions.
-- Copy files and folders to the desktop folder, from it, or in it. Ask about a name that is taken, tell the progress,
-  stop, and undo.
+- Copy and move files and folders to the desktop folder, from it, or in it. Ask about a name that is taken, tell the
+  progress, stop, and undo.
 - Count the entries of the trash, and empty it.
 - Keep the approvals of the user for app links. Start an app link only with an approval, or when it is a link to an app
   of the system.
@@ -41,8 +41,8 @@ Thumbnails and the places of the icons are not part of this library. The list of
 | `FileOpener` | Opens entries of one folder with their default app or a chosen one, lists the apps, and sets the default app of a type, with `finished()` for each call. |
 | `FileOpenResult`, `FileOpenApp`, `FileOpenFailure` | The end of one call, one app of the lists, and one entry that was not opened. |
 | `FileActionResult` | The end of one action, as a plain struct: the `id` of the call, the exact `fileName`, the `error` and an English `reason`. An action on several entries gives `fileNames` and `failures`. |
-| `FileConflict`, `FileFacts` | The question of a copy about a name that is taken, with the data of both files. |
-| `FileTransferProgress` | How far a copy is: bytes, entries and the name of the present one. |
+| `FileConflict`, `FileFacts` | The question of a copy or a move about a name that is taken, with the data of both files. |
+| `FileTransferProgress` | How far a copy or a move is: bytes, entries and the name of the present one. |
 | `FileActionFailure` | One entry that such an action left alone: the exact `fileName`, the `error` and the `reason`. |
 | `TrashState` | The `count` of the entries in the trash, and `isEmpty`, for the icon of the trash. |
 | `FileEntry` | The data of one row, as a plain struct. `fileName` has the exact bytes of the name on the disk, and it is the key of the entry. |
@@ -108,7 +108,7 @@ FileActions {
 // actions.listTrash(), then ask with `count`, then actions.emptyTrash(id of the list)
 ```
 
-A copy, with its question and its progress:
+A copy and a move, with their question and their progress:
 
 ```qml
 FileActions {
@@ -121,6 +121,7 @@ FileActions {
 // actions.copyHere(["/home/maya/Documents/Notes.txt"]), for a paste or a drop
 // actions.copyTo([fileName], "/home/maya/Documents")
 // actions.duplicate([fileName])
+// actions.moveHere(paths) and actions.moveTo([fileName], "/home/maya/Documents")
 // The click on "Keep both": actions.answer(conflict.question, Files.KeepBoth, forAll)
 // The close button of the task: actions.cancel(id)
 ```
@@ -235,8 +236,8 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
 - **Undo of a text file.** The file goes to the trash and is not deleted. Another program can have it open, or can be
   about to open it. The text that it writes is then in the trash. Without a trash, the undo gives `NoTrash` and the
   file stays.
-- **Queue.** The actions run one after the other in a thread of their own. Only `emptyTrash()` and each copy have
-  another thread. The destructor and `std::exit()` wait 500 ms at most for all threads together. The
+- **Queue.** The actions run one after the other in a thread of their own. Only `emptyTrash()` and each copy or
+  move have another thread. The destructor and `std::exit()` wait 500 ms at most for all threads together. The
   actions behind the one that runs do not start. A `moveAppLinksToTrash()` that still reads the installed apps then
   moves nothing.
 
@@ -327,6 +328,65 @@ These cases stay open:
 - A target folder can have a default access list. It then counts for the copy, as for each new file.
 - Two files with the same name in one source folder, but for the case, cannot go to a disk that ignores case. The
   folder then gives `InvalidName`.
+
+## Moves
+
+`moveHere()` and `moveTo()` move. The questions, the progress and the hidden names are those of a copy.
+
+- **On one disk.** A move is a rename that never replaces an entry. The rename itself tells if both places are on one
+  disk, because two mounts of one disk, or two subvolumes of btrfs, can need a copy.
+- **To another disk.** The entry is copied with a hidden name, written to the disk and checked. Then it gets its name,
+  and its folder is written to the disk too. Only then the source is removed. It does not go to the trash.
+- **The source.** Each file goes only when it is still the one that was copied: the same inode, size and times. Each
+  folder goes only when it is empty. What another program changed or added stays. The result is then `SourceKept`. A
+  stop or a fault never leaves a file in neither place.
+- **What is where.** After a failure, `FileActionFailure::outcome` tells it: nothing changed, both are there, only a
+  part of the original is still there, or the original is gone. For a part, `isNewComplete` tells if the new one has all
+  that is left. It is false when the library cannot know that. Make the text for the user from these values, and not
+  from `reason`.
+- **A change during the move.** The source is recorded, written to its disk, read and compared, in this order. So the
+  comparison also sees a write of a program that has a file mapped. Directly before the removal, the new one is looked
+  at again. When it is gone or replaced, the source stays.
+- **Hidden names.** `FileActionResult::hiddenNames` has each hidden name that could not go away, also after a stop and
+  after a success.
+- **Before a move.** The right to remove the source is tested first. Without it, or on a read-only disk, the entry fails
+  and nothing changes. A folder with a pipe, a socket or a device fails as a whole.
+- **Its own folder.** An entry that is in the target folder already is in `skipped`. It has no question and no undo
+  step.
+- **Disks with no safe rename.** A move from such a disk, or a move of a folder to it, gives `NotSupported`.
+- **Stop.** `cancel()` before the copy has its name leaves the source, and the incomplete copy goes away. After that,
+  and before the first file of the source goes, both stay, with `SourceKept`. A removal that began comes to its end.
+- **Undo.** It is the same move in the other direction, with the old name. It asks nothing and uses no number. An edited
+  file goes back with its edits. When the name is taken, or a disk or folder is gone, the entry stays where it is. An
+  entry with `SourceKept` is no part of the undo. The undo has a thread of its own, with progress and `cancel()`. After
+  a cancel, the entries that did not go back are a step of their own, also those of a copy. The next `undo()` takes it.
+
+These cases stay open:
+
+- The times of a disk have steps, and those of FAT are 2 s long. A change with the same size in one step is not seen.
+  For a file with more than one hard link, its change time (`ctime`) does not count.
+- A program that has the source open can write into it after the last check. The text is then lost with the source. A
+  write with the same size and a restored time directly before the removal is not seen.
+- A program that has a file of the source mapped can write into it with no sign, from the read to the removal, when the
+  disk does not tell it. That is so on a disk in memory (tmpfs), and on a disk that refuses `sync_file_range()`. The
+  text can then be lost. On overlayfs, a kernel such as 6.12 accepts the call and does nothing.
+- Between the last check of a source file and its removal, another program can replace it. The new one is then gone.
+- When another program deletes the new one during the removal of the source, the removal stops before the next file.
+  The files that went before are gone. When it deletes only a part inside the new folder, the removal does not see it.
+- `isNewComplete` tells nothing about a change of another program inside the new folder. In a very short moment, two
+  changes of the source are not seen: a file that comes into a folder after its last read, and a write with the same
+  size and time while a file gets its name back.
+- The removal needs a hidden name. A disk of the source that takes no new name (no inode left, or a full quota) refuses
+  the move with `DiskFull`, and nothing changes.
+- A move to another disk loses what a copy does not keep: access lists, capabilities, setuid, and attributes that the
+  new disk cannot hold. Hard links become files of their own.
+- When a disk refuses to write a folder at once, or gives each name its own inode number, the source stays with
+  `SourceKept`.
+- The disk of the source can give a file another inode number when the kernel had to forget the file. FAT does that. The
+  source then looks changed, and it stays with `SourceKept`. For a large folder on a USB stick, that can come often. It
+  was not tested with such a disk.
+- An empty folder that another program puts at the hidden name of the copy can go away.
+- An end of the process can leave a hidden, incomplete entry, or both the source and the copy.
 
 ## Trash
 
@@ -623,8 +683,8 @@ These cases stay open:
 
 ## Design notes
 
-- **One thread for each copy.** So a question or a slow disk stops only its own copy. The thread does not wait at a
-  question. It goes back to its event loop, and the answer starts it again.
+- **One thread for each copy, for each move and for each undo of them.** So a question or a slow disk stops only its own
+  action. The thread does not wait at a question. It goes back to its event loop, and the answer starts it again.
 - **One thread for each object.** `DesktopFolderModel`, `FileActions`, `TrashState`, `AppLinks` and `FileOpener` have a
   thread of their own. The thread does each call into the folder, so a slow disk does not stop the interface. The
   destructor waits 500 ms for the thread. After that, a thread that hangs stays alone, and ends when its call returns.

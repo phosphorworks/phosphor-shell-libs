@@ -4,27 +4,28 @@
 #pragma once
 
 #include "actionproblem.h"
-#include "actionrunner.h"
-#include "entrycopy.h"
+#include "descriptor.h"
+#include "entrymove.h"
+#include "entrytransfer.h"
+#include "transferstep.h"
+#include "transfertask.h"
+#include "trashfolder.h"
 
-#include <PhosphorServiceFiles/FileActions.h>
-#include <PhosphorServiceFiles/FileTransfer.h>
+#include <QByteArray>
+#include <QByteArrayList>
+#include <QString>
 
-#include <QElapsedTimer>
-#include <QObject>
-
-#include <atomic>
-#include <memory>
+#include <expected>
 #include <optional>
 #include <vector>
 
 namespace PhosphorServiceFiles {
 
-/// One call that copies entries.
+/// One call that copies or moves entries.
 struct TransferRequest
 {
     quint64 id = 0;
-    /// `Copy` or `Duplicate`.
+    /// `Copy`, `Duplicate` or `Move`.
     FileAction action = FileAction::Copy;
     /// The folder of the `FileActions`.
     QString folder;
@@ -36,30 +37,21 @@ struct TransferRequest
     bool arePaths = false;
 };
 
-/// Does one call that copies entries, in a thread of its own.
+/// Does one call that copies or moves entries, and asks the user.
 ///
-/// It does not block the thread at a question. `run()` returns to the event loop
-/// then, and `answer()` goes on. So the destructor and the exit of the program
-/// find it idle.
-class TransferWorker : public QObject
+/// It does not block the thread at a question. `run()` returns to the event
+/// loop then, and the answer goes on. So the destructor and the exit of the
+/// program find it idle.
+class TransferWorker : public TransferTask
 {
     Q_OBJECT
 
 public:
-    /// `canceled` ends the work with no result. `stop` ends it with `Canceled`.
-    TransferWorker(TransferRequest request, std::shared_ptr<const std::atomic<bool>> canceled,
-                   std::shared_ptr<const std::atomic<bool>> stop);
+    TransferWorker(TransferRequest request, TransferStop stop);
 
-    void run();
-    void answer(quint64 question, FileConflictAnswer answer, bool forAll);
-    /// Looks at `stop` when the work waits for an answer.
-    void wake();
-
-Q_SIGNALS:
-    void conflict(const PhosphorServiceFiles::FileConflict& conflict);
-    void progress(const PhosphorServiceFiles::FileTransferProgress& progress);
-    /// The step has the action `NoAction` when nothing was copied.
-    void ended(const PhosphorServiceFiles::FileActionResult& result, const PhosphorServiceFiles::UndoStep& step);
+    void run() override;
+    void answer(quint64 question, FileConflictAnswer answer, bool forAll) override;
+    void wake() override;
 
 private:
     struct Entry
@@ -68,37 +60,59 @@ private:
         QByteArray given;
         QByteArray folder;
         QByteArray name;
-        /// What the count found.
-        quint64 bytes = 0;
-        quint64 files = 0;
+        Load load = {};
+        /// The entry only gets a new name, as far as the count can tell.
+        bool isRename = false;
         /// Why it cannot be copied. Nothing of it is tried then.
         std::optional<ActionProblem> problem = {};
+    };
+    /// An entry with its open folder and what is there now.
+    struct Found
+    {
+        const Descriptor& folder;
+        Node holder;
+        Node incoming;
+        /// The entry that has the name.
+        std::optional<Node> existing;
+    };
+    /// What the user said about the entry at `m_next`.
+    struct Decision
+    {
+        std::optional<FileConflictAnswer> answer;
+        /// It is for all that follow too.
+        bool isForAll = false;
     };
     enum class Outcome : quint8 {
         Done,
         Waits,
     };
 
-    [[nodiscard]] bool shouldStop() const;
+    [[nodiscard]] bool isMove() const;
     [[nodiscard]] std::expected<void, ActionProblem> openFolders();
+    [[nodiscard]] CopyTarget place() const;
     void addEntries();
     void countAll();
-    /// False when it could not count each file.
-    [[nodiscard]] bool count(Entry& entry);
+    void countEntry(Entry& entry);
+    [[nodiscard]] std::optional<ActionProblem> problemOf(const Entry& entry,
+                                                         const std::optional<CopyFault>& fault) const;
+
     void goOn();
-    [[nodiscard]] Outcome copyNext(const Entry& entry);
-    void copy(const Entry& entry, const Descriptor& folder, int first);
-    void failCopy(const Entry& entry, const CopyFailure& failure);
-    void ask(const Entry& entry, const Node& existing, const Node& incoming);
+    [[nodiscard]] Outcome next(Entry& entry);
+    /// The fault that stops a move or a copy before each question.
+    [[nodiscard]] std::optional<CopyFault> findFault(const Found& found) const;
+    [[nodiscard]] Outcome transfer(Entry& entry, const Found& found, int firstNumber);
+    Outcome refuse(const Entry& entry, const CopyFault& fault);
+    void keep(const Entry& entry, Transferred done);
+
+    void ask(const Entry& entry, const Found& found);
     [[nodiscard]] quint64 countTaken() const;
+
     void fail(const Entry& entry, ActionProblem problem);
     void failOthers(const ActionProblem& problem);
+    [[nodiscard]] bool isStopped() const;
     void end();
-    void tellProgress(bool isLast = false);
 
     const TransferRequest m_request;
-    const std::shared_ptr<const std::atomic<bool>> m_canceled;
-    const std::shared_ptr<const std::atomic<bool>> m_stop;
 
     QByteArray m_targetPath;
     Descriptor m_target;
@@ -108,16 +122,12 @@ private:
 
     /// The question that waits for its answer, or 0.
     quint64 m_question = 0;
-    /// The answer for the entry at `m_next`, or for all that follow.
-    std::optional<FileConflictAnswer> m_answer;
-    bool m_isForAll = false;
+    Decision m_decision;
 
-    std::vector<CopiedEntry> m_copied;
-    /// What the result tells about copies that worked.
+    std::vector<TransferredEntry> m_done;
+    /// What the result tells about entries that worked.
     QStringList m_notes;
     FileActionResult m_result;
-    FileTransferProgress m_progress;
-    QElapsedTimer m_sinceSignal;
 };
 
 } // namespace PhosphorServiceFiles

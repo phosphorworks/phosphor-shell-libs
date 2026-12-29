@@ -77,6 +77,21 @@ target_link_libraries(test_phosphorservicefiles_copy PRIVATE ${CMAKE_DL_LIBS})
 _phosphorservicefiles_test(test_phosphorservicefiles_transfer
     test_transfer.cpp trashtest.cpp filecalls.cpp filetestguard.cpp)
 target_link_libraries(test_phosphorservicefiles_transfer PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_move
+    test_move.cpp transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_move PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_movedisk
+    test_movedisk.cpp transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_movedisk PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_moveends
+    test_moveends.cpp transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_moveends PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_movemapped
+    test_movemapped.cpp transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_movemapped PRIVATE ${CMAKE_DL_LIBS})
+# /tmp is often in memory, and there the kernel tells nothing about a mapped write.
+# The build folder is normally on a real disk.
+phosphor_append_test_environment(test_phosphorservicefiles_movemapped "TMPDIR=${CMAKE_CURRENT_BINARY_DIR}")
 _phosphorservicefiles_test(test_phosphorservicefiles_copymount
     test_copymount.cpp testmounts.cpp trashtest.cpp filetestguard.cpp)
 _phosphorservicefiles_test(test_phosphorservicefiles_qmlfacade

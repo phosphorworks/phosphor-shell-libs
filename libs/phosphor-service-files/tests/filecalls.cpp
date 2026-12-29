@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -29,8 +30,11 @@ namespace {
 FileCalls::Hook s_hook;
 FileCalls::Stat s_stat;
 QList<FileCalls::Disk> s_disks;
+QByteArray s_lockedFolder;
+std::optional<uid_t> s_user;
 bool s_ignoresCase = false;
 bool s_hasSameInode = false;
+bool s_skipsSync = false;
 thread_local bool t_isInHook = false;
 
 bool isFaked()
@@ -78,6 +82,11 @@ bool isBetweenDisks(int from, int to)
     return !s_disks.isEmpty() && isFaked() && diskOf(pathOf(from)) != diskOf(pathOf(to));
 }
 
+bool isLocked(int folder)
+{
+    return !s_lockedFolder.isEmpty() && isFaked() && pathOf(folder) == s_lockedFolder;
+}
+
 /// The error that the hook wants, or 0.
 int ask(const char* function, const char* from, const char* to, int folder, int flags = 0)
 {
@@ -109,7 +118,7 @@ void change(const QByteArray& path, struct statx& info)
         return;
     }
     if (const FileCalls::Disk* const disk = diskOf(path)) {
-        info.stx_mnt_id = disk->mount;
+        info.stx_mnt_id = disk->isSubvolume ? info.stx_mnt_id : disk->mount;
         info.stx_dev_minor = uint(disk->mount);
         info.stx_mask |= STATX_MNT_ID;
     }
@@ -195,6 +204,11 @@ void FileCalls::setSameInode(bool isSame)
     s_hasSameInode = isSame;
 }
 
+void FileCalls::setSkipsSync(bool skips)
+{
+    s_skipsSync = skips;
+}
+
 void FileCalls::setStat(Stat change)
 {
     s_stat = std::move(change);
@@ -225,13 +239,26 @@ void FileCalls::setDisks(QList<Disk> disks)
     s_disks = std::move(disks);
 }
 
+void FileCalls::setLockedFolder(const QByteArray& path)
+{
+    s_lockedFolder = path;
+}
+
+void FileCalls::setUser(uid_t user)
+{
+    s_user = user;
+}
+
 void FileCalls::reset()
 {
+    s_lockedFolder.clear();
+    s_user.reset();
     s_hook = {};
     s_stat = {};
     s_disks.clear();
     s_ignoresCase = false;
     s_hasSameInode = false;
+    s_skipsSync = false;
 }
 
 bool FileCalls::waitForThreads()
@@ -278,6 +305,7 @@ void FileCalls::waitUntilMainWaits(const std::atomic<bool>& isEnding)
 }
 
 #define FAKE extern "C" __attribute__((visibility("default"))) int
+#define FAKE_USER extern "C" __attribute__((visibility("default"))) uid_t
 
 FAKE renameat2(int oldFolder, const char* from, int newFolder, const char* to, unsigned int flags) noexcept
 {
@@ -286,7 +314,13 @@ FAKE renameat2(int oldFolder, const char* from, int newFolder, const char* to, u
         return fail(error);
     }
     if (isBetweenDisks(oldFolder, newFolder)) {
-        return fail(EXDEV);
+        const FileCalls::Disk* const fromDisk = diskOf(pathOf(oldFolder));
+        const FileCalls::Disk* const toDisk = diskOf(pathOf(newFolder));
+        const bool isOneMount = (!fromDisk || fromDisk->isSubvolume) && (!toDisk || toDisk->isSubvolume);
+        return fail(isOneMount && ::faccessat(newFolder, to, F_OK, AT_SYMLINK_NOFOLLOW) == 0 ? EEXIST : EXDEV);
+    }
+    if (isLocked(oldFolder) || isLocked(newFolder)) {
+        return fail(EACCES);
     }
     if ((flags & RENAME_NOREPLACE) != 0 && isTaken(newFolder, to)) {
         return fail(EEXIST);
@@ -300,6 +334,9 @@ FAKE symlinkat(const char* target, int folder, const char* to) noexcept
     if (const int error = ask("symlinkat", "", to, folder)) {
         return fail(error);
     }
+    if (isLocked(folder)) {
+        return fail(EACCES);
+    }
     return call(target, folder, to);
 }
 
@@ -308,6 +345,9 @@ FAKE mkdirat(int folder, const char* to, mode_t mode) noexcept
     static auto* const call = real<int(int, const char*, mode_t)>("mkdirat");
     if (const int error = ask("mkdirat", "", to, folder)) {
         return fail(error);
+    }
+    if (isLocked(folder)) {
+        return fail(EACCES);
     }
     if (isTaken(folder, to)) {
         return fail(EEXIST);
@@ -320,6 +360,9 @@ FAKE unlinkat(int folder, const char* from, int flags) noexcept
     static auto* const call = real<int(int, const char*, int)>("unlinkat");
     if (const int error = ask("unlinkat", from, "", folder)) {
         return fail(error);
+    }
+    if (isLocked(folder)) {
+        return fail(EACCES);
     }
     return call(folder, from, flags);
 }
@@ -373,6 +416,9 @@ FAKE openat(int folder, const char* name, int flags, ...)
     if (const int error = ask("openat", makes ? "" : name, makes ? name : "", folder)) {
         return fail(error);
     }
+    if ((flags & O_CREAT) != 0 && isLocked(folder)) {
+        return fail(EACCES);
+    }
     return call(folder, name, flags, mode);
 }
 
@@ -390,6 +436,9 @@ FAKE linkat(int oldFolder, const char* from, int newFolder, const char* to, int 
     static auto* const call = real<int(int, const char*, int, const char*, int)>("linkat");
     if (const int error = ask("linkat", from, to, oldFolder)) {
         return fail(error);
+    }
+    if (isLocked(newFolder)) {
+        return fail(EACCES);
     }
     return call(oldFolder, from, newFolder, to, flags);
 }
@@ -493,6 +542,39 @@ FAKE fchmod(int file, mode_t mode) noexcept
         return fail(error);
     }
     return call(file, mode);
+}
+
+FAKE faccessat(int folder, const char* name, int mode, int flags) noexcept
+{
+    static auto* const call = real<int(int, const char*, int, int)>("faccessat");
+    if ((mode & W_OK) != 0 && qstrcmp(name, ".") == 0 && isLocked(folder)) {
+        return fail(EACCES);
+    }
+    return call(folder, name, mode, flags);
+}
+
+FAKE_USER geteuid() noexcept
+{
+    static auto* const call = real<uid_t()>("geteuid");
+    return s_user && isFaked() ? *s_user : call();
+}
+
+FAKE fsync(int file)
+{
+    static auto* const call = real<int(int)>("fsync");
+    if (const int error = ask("fsync", "", "", file)) {
+        return fail(error);
+    }
+    return s_skipsSync && isFaked() ? 0 : call(file);
+}
+
+FAKE sync_file_range(int file, off64_t at, off64_t size, unsigned int flags)
+{
+    static auto* const call = real<int(int, off64_t, off64_t, unsigned int)>("sync_file_range");
+    if (const int error = askFile("sync_file_range", file)) {
+        return fail(error);
+    }
+    return s_skipsSync && isFaked() ? 0 : call(file, at, size, flags);
 }
 
 /// It closes the file also when the hook wants an error, as the kernel does.

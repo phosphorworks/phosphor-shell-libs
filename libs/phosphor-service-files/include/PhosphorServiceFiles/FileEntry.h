@@ -89,6 +89,7 @@ enum class FileAction : quint8 {
     EmptyTrash,
     Copy,
     Duplicate,
+    Move,
 };
 Q_ENUM_NS(FileAction)
 
@@ -138,18 +139,42 @@ enum class FileActionError : quint8 {
     OtherMount,
     /// The disk cannot hold a file of this size, or the file has no end.
     TooLarge,
+    /// The new entry of a move to another disk got its name, but its source could not go
+    /// as it should. `FileActionFailure::outcome` tells what is where.
+    SourceKept,
     /// Another fault of the system. `reason` has its text.
     OtherError,
 };
 Q_ENUM_NS(FileActionError)
 
-/// What a copy does with a file whose name is taken.
+/// What is on the disk after an action on one entry failed. The original is the entry
+/// that the action worked on. For an undo, it is the entry that goes back. The new one
+/// is what the action makes at the other place. It tells what the action did, and
+/// another program can change more. The text for the user comes from this value.
+enum class FileOutcome : quint8 {
+    /// The action left the original as it was, and there is no new one.
+    Unchanged,
+    /// The new one is there, and the action took nothing of the original away.
+    BothStay,
+    /// Only a part of the original is there. `FileActionFailure::isNewComplete` tells if
+    /// the new one is there and has that part too. When it is false, another program can
+    /// have deleted the new one, so a text must not say that the new one is there.
+    OriginalPartial,
+    /// The new one is there, and the original is gone.
+    OriginalGone,
+    /// The new one has only a part of its files. The others were deleted before, by an
+    /// `emptyTrash()`.
+    NewPartial,
+};
+Q_ENUM_NS(FileOutcome)
+
+/// What a copy or a move does with a file whose name is taken.
 /// 0 is no answer, because QML makes a 0 of each value that is no number.
 /// The type is large, so that no other number becomes an answer when QML passes it.
 enum class FileConflictAnswer : quint32 {
-    /// The file is not copied.
+    /// The file stays where it is.
     Skip = 1,
-    /// The copy gets the next free number.
+    /// The new one gets the next free number.
     KeepBoth,
 };
 Q_ENUM_NS(FileConflictAnswer)

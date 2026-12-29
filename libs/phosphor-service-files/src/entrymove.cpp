@@ -44,6 +44,8 @@ std::expected<Node, int> readNode(int folder, const char* name, int flags)
     node.mount = (info.stx_mask & STATX_MNT_ID) != 0 ? info.stx_mnt_id : 0;
     node.size = info.stx_size;
     node.modified = nanoseconds(info.stx_mtime);
+    node.changed = nanoseconds(info.stx_ctime);
+    node.links = info.stx_nlink;
     return node;
 }
 

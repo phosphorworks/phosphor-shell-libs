@@ -9,7 +9,7 @@
 #include "folderscan.h"
 #include "mimeappsfile.h"
 #include "nametext.h"
-#include "removals.h"
+#include "transferundo.h"
 
 #include <PhosphorServiceFiles/FileName.h>
 
@@ -287,9 +287,31 @@ FileActionResult ActionRunner::run(const ActionRequest& request)
 {
     FileActionResult result;
     result.id = request.id;
-    result.isUndo = request.isUndo;
-    result.action = request.isUndo ? nextUndo() : request.action;
-    Outcome outcome = act(request);
+    result.action = request.action;
+    return resultOf(std::move(result), act(request));
+}
+
+std::optional<UndoStep> ActionRunner::takeStep()
+{
+    if (m_steps.empty()) {
+        return std::nullopt;
+    }
+    UndoStep step = std::move(m_steps.back());
+    m_steps.pop_back();
+    return step;
+}
+
+FileActionResult ActionRunner::undo(const ActionRequest& request, const std::optional<UndoStep>& step)
+{
+    FileActionResult result;
+    result.id = request.id;
+    result.isUndo = true;
+    result.action = step ? step->action : FileAction::NoAction;
+    return resultOf(std::move(result), undoStep(request, step));
+}
+
+FileActionResult ActionRunner::resultOf(FileActionResult result, Outcome outcome)
+{
     if (outcome) {
         result.fileName = std::move(outcome->name);
         result.fileNames = std::move(outcome->names);
@@ -314,9 +336,6 @@ FileActionResult ActionRunner::run(const ActionRequest& request)
 
 ActionRunner::Outcome ActionRunner::act(const ActionRequest& request)
 {
-    if (request.isUndo) {
-        return undo(request);
-    }
     const auto folder = openActionFolder(request.folder, request.home);
     if (!folder) {
         return std::unexpected(folder.error());
@@ -331,23 +350,13 @@ ActionRunner::Outcome ActionRunner::act(const ActionRequest& request)
     }
 }
 
-ActionRunner::Outcome ActionRunner::undo(const ActionRequest& request)
+ActionRunner::Outcome ActionRunner::undoStep(const ActionRequest& request, const std::optional<UndoStep>& taken)
 {
-    if (m_steps.empty()) {
+    if (!taken) {
         return std::unexpected(ActionProblem{.error = FileActionError::NothingToUndo,
                                              .reason = QStringLiteral("There is no action to undo")});
     }
-    // The step goes away in each case. One that failed would stop the steps
-    // below it.
-    const UndoStep step = std::move(m_steps.back());
-    m_steps.pop_back();
-    if (const auto* const copies = std::get_if<Copies>(&step.change)) {
-        auto undone = undoCopies(*copies, request.trash);
-        if (!undone) {
-            return std::unexpected(std::move(undone.error()));
-        }
-        return Success{{}, std::move(undone->names), std::move(undone->failures)};
-    }
+    const UndoStep& step = *taken;
     const auto folder = openActionFolder(step.folder, request.home);
     if (!folder) {
         return std::unexpected(folder.error());
@@ -355,18 +364,12 @@ ActionRunner::Outcome ActionRunner::undo(const ActionRequest& request)
     if (const auto* const entries = std::get_if<std::vector<TrashedEntry>>(&step.change)) {
         Success success;
         for (const TrashedEntry& entry : *entries) {
-            if (auto restored = restoreEntry(*folder, entry); restored) {
+            BroughtBack back = bringBack(*folder, entry);
+            if (back.isBack) {
                 success.names.append(entry.name);
-                if (Removals::shared().takePartial(entry.id)) {
-                    success.failures.append(
-                        {entry.name, FileActionError::PartlyRemoved,
-                         quotedName(entry.name)
-                             + QLatin1String(" is back, but the trash was emptied in part, and files"
-                                             " of it are gone"),
-                         true});
-                }
-            } else {
-                success.failures.append({entry.name, restored.error().error, std::move(restored.error().reason)});
+            }
+            if (back.failure) {
+                success.failures.append(std::move(*back.failure));
             }
         }
         return success;

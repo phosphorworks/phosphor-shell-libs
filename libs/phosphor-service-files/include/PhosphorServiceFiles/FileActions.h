@@ -27,6 +27,9 @@ struct PHOSPHORSERVICEFILES_EXPORT FileActionFailure
     Q_PROPERTY(PhosphorServiceFiles::FileActionError error MEMBER error)
     Q_PROPERTY(QString reason MEMBER reason)
     Q_PROPERTY(bool isPartial MEMBER isPartial)
+    Q_PROPERTY(PhosphorServiceFiles::FileOutcome outcome MEMBER outcome)
+    Q_PROPERTY(bool isNewComplete MEMBER isNewComplete)
+    Q_PROPERTY(QByteArrayList hiddenNames MEMBER hiddenNames)
 
 public:
     /// The exact bytes of the name or the path that the call gave. For
@@ -39,6 +42,18 @@ public:
     /// Files of the entry are gone, and they cannot come back. An earlier call of
     /// this process can have removed them.
     bool isPartial = false;
+    /// What is on the disk now.
+    FileOutcome outcome = FileOutcome::Unchanged;
+    /// Only for `OriginalPartial`: all that is left of the original is in the new one
+    /// too, as it was at the copy (the same identity, size and time). It is false when
+    /// the library cannot know that. It tells nothing about a change of another program
+    /// inside a new folder. Two changes of the original in a very short moment are not
+    /// seen: a file that comes into a folder after its last read, and a write with
+    /// the same size and time while a file gets its name back.
+    bool isNewComplete = false;
+    /// Each hidden name that this entry left behind, as in
+    /// `FileActionResult::hiddenNames`.
+    QByteArrayList hiddenNames = {};
 
     [[nodiscard]] bool operator==(const FileActionFailure&) const = default;
 };
@@ -59,6 +74,7 @@ struct PHOSPHORSERVICEFILES_EXPORT FileActionResult
     Q_PROPERTY(QList<PhosphorServiceFiles::FileActionFailure> failures MEMBER failures)
     Q_PROPERTY(quint64 count MEMBER count)
     Q_PROPERTY(QByteArrayList skipped MEMBER skipped)
+    Q_PROPERTY(QByteArrayList hiddenNames MEMBER hiddenNames)
 
 public:
     /// What the call returned.
@@ -79,23 +95,29 @@ public:
     /// Only for `FolderUnusable`: why, as in `DesktopFolderModel::state`.
     FolderState folderState = FolderState::Ready;
     /// Why the action failed, in English, for a log. It is not a text for the
-    /// user. A copy that worked can have one too, when a hidden name of it stays on
-    /// a disk with no safe rename.
+    /// user. An action that worked can have one too, when a hidden name of a copy
+    /// stays on a disk with no safe rename.
     QString reason;
-    /// Only for an action on several entries (`MoveToTrash`, `Copy`, `Duplicate`
-    /// and the undo of these): the names of those that it moved or made.
+    /// Only for an action on several entries (`MoveToTrash`, `Copy`, `Duplicate`,
+    /// `Move` and the undo of these): the names of those that it moved or made.
     QByteArrayList fileNames;
     /// Only for an action on several entries (`EmptyTrash` too): each one that
     /// failed. It is empty when the action could not begin, and `error` then
     /// counts for all entries. It also has the entry that a `cancel()`
     /// stopped, and one that an undo brought back in part.
     QList<FileActionFailure> failures;
-    /// For `ListTrash`: how many entries the list has. For `Copy` and
-    /// `Duplicate`: how many entries it made.
+    /// For `ListTrash`: how many entries the list has. For `Copy`,
+    /// `Duplicate` and `Move`: how many entries it made or moved.
     quint64 count = 0;
-    /// Only for `Copy`: what the user did not want (`FileConflictAnswer::Skip`),
-    /// as the call gave it. It is no failure.
+    /// Only for `Copy` and `Move`, as the call gave it: what the user did not want
+    /// (`FileConflictAnswer::Skip`), and what is in the target folder of a move
+    /// already. It is no failure.
     QByteArrayList skipped;
+    /// Only for `Copy`, `Duplicate`, `Move` and the undo of a move: each entry with a
+    /// hidden name (`.phosphor-` and a number) that could not go away. It is in the
+    /// folder of the original or of the new one. For a file in a folder, it is the path
+    /// from that folder on. Entries that worked can have one too.
+    QByteArrayList hiddenNames;
 };
 
 /// Acts on the files of one folder, normally `DesktopFolderModel::folder`.
@@ -103,14 +125,14 @@ public:
 /// Each call returns at once with an id. The actions run in a thread of their
 /// own, in the order of the calls, and each one gives `finished()` with its id.
 /// No two calls in the process have the same id, also of different objects.
-/// No action replaces an entry or follows a link, and only `emptyTrash()`
-/// deletes a file. The README tells what other programs can still do during an
-/// action.
+/// No action replaces an entry or follows a link, and only `emptyTrash()` and a
+/// move to another disk delete a file. The README tells what other programs can
+/// still do during an action.
 ///
 /// The destructor and the exit of the program let the action that runs come to
 /// its end, for 500 ms at most. An action that has not started does not run. An
-/// `emptyTrash()` stops at the next file. A copy stops too, and its incomplete
-/// entry goes away. A `moveAppLinksToTrash()` that still reads the
+/// `emptyTrash()` stops at the next file. A copy and a move stop too, and an
+/// incomplete entry goes away. A `moveAppLinksToTrash()` that still reads the
 /// installed apps moves nothing.
 class PHOSPHORSERVICEFILES_EXPORT FileActions : public QObject
 {
@@ -181,23 +203,33 @@ public:
     /// Copies entries of `folder` in their place, with the next free number. It
     /// asks nothing.
     Q_INVOKABLE quint64 duplicate(const QByteArrayList& fileNames);
+    /// Moves files and folders of any place into `folder`, as one action with one
+    /// undo step. On one disk, this is a rename. To another disk, an entry is
+    /// copied and written to the disk, and only then its source is removed. When
+    /// the source changed or cannot go, it stays (`SourceKept`). An entry that is
+    /// in `folder` already is in `skipped`.
+    Q_INVOKABLE quint64 moveHere(const QByteArrayList& paths);
+    /// Moves entries of `folder` into another folder, in the same way. See
+    /// `copyTo()`.
+    Q_INVOKABLE quint64 moveTo(const QByteArrayList& fileNames, const QByteArray& targetFolder);
     /// Answers a `conflict()`. `question` is `FileConflict::question`, and each
     /// one takes one answer. A value that is no answer does nothing, and the
     /// question stays. With `forAll`, the answer counts for each later entry
     /// of the same call too.
     Q_INVOKABLE void answer(quint64 question, PhosphorServiceFiles::FileConflictAnswer answer, bool forAll = false);
-    /// Stops a `listTrash()`, an `emptyTrash()` at the next file, or a copy, also
-    /// one that waits for an answer. It then ends with `Canceled`. What is deleted
-    /// stays deleted, and an entry with a complete copy keeps it. It does nothing
-    /// for another action.
+    /// Stops a `listTrash()`, an `emptyTrash()` at the next file, a copy, a move or
+    /// the undo of a move, also one that waits for an answer. It then ends with
+    /// `Canceled`. What is deleted stays deleted, and an entry with a complete copy
+    /// keeps it. The source of a move then stays too, with `SourceKept`, when its
+    /// removal did not begin. It does nothing for another action.
     Q_INVOKABLE void cancel(quint64 id);
     /// Takes back the last action that is not undone, also one of a call that
-    /// still waits. A copy counts from its `finished()` on. 50 actions can be undone. It works in the folder of that
-    /// action. An undo that fails leaves the entry as it is, and its action
-    /// cannot be undone again. When another program takes the name of the entry
-    /// during the undo, the entry can have another name after the failure, and
-    /// `FileActionResult::fileName` tells it. The undo of a new text file or of a
-    /// copy moves the entries to the trash.
+    /// still waits. A copy or a move counts from its `finished()` on. 50 actions can
+    /// be undone. It works in the folder of that action. An undo that fails leaves the
+    /// entry as it is, and its action cannot be undone again. After a `cancel()`, the
+    /// entries of a copy or a move that did not go back can be undone again. When another program takes the name of the
+    /// entry during the undo, the entry can have another name after the failure, and `FileActionResult::fileName` tells
+    /// it. The undo of a new text file or of a copy moves the entries to the trash. That of a move moves them back.
     Q_INVOKABLE quint64 undo();
 
 Q_SIGNALS:
@@ -207,9 +239,9 @@ Q_SIGNALS:
     /// `done` = 0. Signals are joined, so there are 10 in a second at most, and
     /// a last one with the end.
     void progress(quint64 id, quint64 done, quint64 total);
-    /// How far a copy is, as often as `progress()`.
+    /// How far a copy or a move is, as often as `progress()`.
     void transferProgress(const PhosphorServiceFiles::FileTransferProgress& progress);
-    /// A name is taken, and a copy waits for `answer()` or `cancel()`.
+    /// A name is taken, and the call waits for `answer()` or `cancel()`.
     void conflict(const PhosphorServiceFiles::FileConflict& conflict);
     void finished(const PhosphorServiceFiles::FileActionResult& result);
 

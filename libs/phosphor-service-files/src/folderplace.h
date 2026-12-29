@@ -1,0 +1,41 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#pragma once
+
+#include "descriptor.h"
+#include "entrymove.h"
+
+#include <QByteArray>
+
+#include <expected>
+
+namespace PhosphorServiceFiles {
+
+// Where a folder is, and what its disk can promise.
+
+/// True when `folder` is the folder with this id, or is below it. It goes up
+/// from `folder`, so it does not see a way through a bind mount. The error is
+/// an `errno` value.
+[[nodiscard]] std::expected<bool, int> isInFolder(const Descriptor& folder, const NodeId& id);
+
+/// Why the test file of a rename did not get to its end.
+struct RenameFault
+{
+    /// An `errno` value.
+    int error = 0;
+    /// The hidden name of a file that stays, or empty.
+    QByteArray left = {};
+};
+
+/// Tries with a new, hidden file if the disk of a folder has a rename that
+/// never replaces an entry. The error is an `errno` value, `EINVAL`, `ENOSYS`
+/// or `EOPNOTSUPP` when it has none. A file that another program puts at the
+/// hidden name stays, and gives `EAGAIN`.
+[[nodiscard]] std::expected<void, RenameFault> checkSafeRename(const Descriptor& folder);
+
+/// Writes the list of a folder to its disk, so that a new name is there after a
+/// power cut too.
+[[nodiscard]] std::expected<void, int> syncFolder(const Descriptor& folder);
+
+} // namespace PhosphorServiceFiles

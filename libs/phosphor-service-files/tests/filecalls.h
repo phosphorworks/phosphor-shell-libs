@@ -31,8 +31,8 @@ struct Call
     int flags = 0;
     /// The path of the open folder of `from`, or that of the file of a call that
     /// has only a descriptor: write(), pread(), pwrite(), copy_file_range() (the
-    /// target), ioctl(FICLONE) (the target), fchmod(),
-    /// fcntl(F_DUPFD_CLOEXEC) and close() of a file.
+    /// target), ioctl(FICLONE) (the target), fchmod(), fsync(),
+    /// sync_file_range(), fcntl(F_DUPFD_CLOEXEC) and close() of a file.
     /// Empty when the path is too long.
     QByteArray folder;
 };
@@ -50,6 +50,10 @@ void setIgnoresCase(bool ignores);
 /// Each entry has the same inode, as when a disk gives the inode of a removed
 /// file to the next new one.
 void setSameInode(bool isSame);
+
+/// fsync() and sync_file_range() do not wait for the disk. For a test with so many calls that a real
+/// disk makes it slow. The hook still gets each call.
+void setSkipsSync(bool skips);
 
 /// Changes what statx() tells about the file at a path. The path is of the entry
 /// itself, also for an open file.
@@ -71,8 +75,18 @@ struct Disk
 {
     QByteArray top;
     quint64 mount = 0;
+    /// As a subvolume of btrfs: another device on the same mount. A rename to a name
+    /// that is taken then gives EEXIST, and not EXDEV.
+    bool isSubvolume = false;
 };
 void setDisks(QList<Disk> disks);
+
+/// The user has no right to write into this folder. A mode is not enough for that,
+/// because root has each right.
+void setLockedFolder(const QByteArray& path);
+
+/// The user of the program, for geteuid().
+void setUser(uid_t user);
 
 /// Ends each fake. Call it while no thread of the library works, or use end().
 void reset();

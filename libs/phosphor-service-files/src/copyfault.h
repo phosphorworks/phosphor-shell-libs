@@ -36,6 +36,11 @@ struct CopyFault
         /// The target disk refuses a character of the name, or takes two names
         /// of one folder for the same.
         NameRefused,
+        /// The source cannot be removed after the copy. `error` is the `errno`
+        /// value.
+        Removal,
+        /// The rename of a move failed. `error` is its `errno` value.
+        Rename,
         /// The target disk has no call that never replaces a file.
         CannotPromise,
         Canceled,
@@ -47,9 +52,13 @@ struct CopyFault
     QByteArray path = {};
 };
 
+/// Why the source of a move cannot be removed.
+[[nodiscard]] QString removalText(int error);
+
 /// What a fault means for the user. `target` is the open target folder, and
-/// `name` is the entry to copy.
-[[nodiscard]] ActionProblem copyProblem(const Descriptor& target, const CopyFault& fault, const QByteArray& name);
+/// `name` is the entry to copy or to move.
+[[nodiscard]] ActionProblem copyProblem(const Descriptor& target, const CopyFault& fault, const QByteArray& name,
+                                        bool isMove);
 
 /// True when each other entry would fail in the same way: the disk is full or
 /// read-only, or the folder is gone or has another place.

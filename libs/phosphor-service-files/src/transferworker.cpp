@@ -7,8 +7,10 @@
 #include "actionids.h"
 #include "copyfault.h"
 #include "filefacts.h"
+#include "folderplace.h"
 #include "nametext.h"
 #include "sourcewalk.h"
+#include "trashgate.h"
 
 #include <QFile>
 
@@ -21,9 +23,6 @@
 namespace PhosphorServiceFiles {
 
 namespace {
-
-/// The least time between two signals of the progress.
-constexpr int kProgressMs = 100;
 
 QByteArray withoutSlashes(QByteArray path)
 {
@@ -44,25 +43,22 @@ std::expected<Descriptor, int> openHolder(const QByteArray& path)
 
 } // namespace
 
-TransferWorker::TransferWorker(TransferRequest request, std::shared_ptr<const std::atomic<bool>> canceled,
-                               std::shared_ptr<const std::atomic<bool>> stop)
-    : m_request(std::move(request))
-    , m_canceled(std::move(canceled))
-    , m_stop(std::move(stop))
+TransferWorker::TransferWorker(TransferRequest request, TransferStop stop)
+    : TransferTask(request.id, std::move(stop))
+    , m_request(std::move(request))
 {
     m_result.id = m_request.id;
     m_result.action = m_request.action;
-    m_progress.id = m_request.id;
 }
 
-bool TransferWorker::shouldStop() const
+bool TransferWorker::isMove() const
 {
-    return *m_canceled || *m_stop;
+    return m_request.action == FileAction::Move;
 }
 
 void TransferWorker::run()
 {
-    if (*m_canceled) {
+    if (isEnding()) {
         return;
     }
     if (const auto opened = openFolders(); !opened) {
@@ -73,8 +69,7 @@ void TransferWorker::run()
         Q_EMIT ended(m_result, {});
         return;
     }
-    Q_EMIT progress(m_progress);
-    m_sinceSignal.start();
+    beginProgress();
     addEntries();
     countAll();
     goOn();
@@ -99,6 +94,11 @@ std::expected<void, ActionProblem> TransferWorker::openFolders()
     }
     m_targetNode = *node;
     return {};
+}
+
+CopyTarget TransferWorker::place() const
+{
+    return {m_target, m_targetNode, m_targetPath};
 }
 
 void TransferWorker::addEntries()
@@ -129,7 +129,10 @@ void TransferWorker::countAll()
         if (shouldStop()) {
             return;
         }
-        isKnown = (entry.problem || count(entry)) && isKnown;
+        if (!entry.problem) {
+            countEntry(entry);
+            isKnown = isKnown && entry.load.isKnown;
+        }
     }
     m_progress.isTotalKnown = isKnown;
     tellProgress();
@@ -137,178 +140,192 @@ void TransferWorker::countAll()
 
 /// Goes through the entry before the work. So what can never be copied fails
 /// before the first file.
-bool TransferWorker::count(Entry& entry)
+void TransferWorker::countEntry(Entry& entry)
 {
     const auto folder = openHolder(entry.folder);
-    if (!folder) {
-        return false; // the copy tells it
+    const auto holder = folder ? nodeOf(folder->get()) : std::unexpected(folder.error());
+    if (!holder) {
+        entry.load.isKnown = false; // the work tells it
+        return;
     }
-    SourceWalk walk(*folder, entry.name, m_targetNode.id);
-    while (!shouldStop()) {
-        const auto item = walk.next();
-        if (!item) {
-            const CopyFault& fault = item.error();
-            if (fault.kind == CopyFault::Kind::Source && fault.error != EACCES && fault.error != EPERM) {
-                return false; // a file can have gone just now, and the copy finds out
-            }
-            entry.problem = copyProblem(m_target, fault, entry.name);
-            return true;
-        }
-        switch (item->step) {
-        case SourceWalk::Step::Entry:
-            if (S_ISREG(item->node.mode)) {
-                entry.bytes += item->node.size;
-                m_progress.bytesTotal += item->node.size;
-            }
-            [[fallthrough]];
-        case SourceWalk::Step::Enter:
-            ++entry.files;
-            ++m_progress.entriesTotal;
-            tellProgress();
-            break;
-        case SourceWalk::Step::Leave:
-            break;
-        case SourceWalk::Step::End:
-            return true;
-        }
-    }
-    return false;
+    // Only the rename itself tells for sure. When it does not do, the count comes
+    // before the copy.
+    entry.isRename = isMove() && isOnMount(*holder, m_targetNode);
+    entry.load = entry.isRename ? countRename() : count(*folder, entry.name, m_targetNode.id);
+    entry.problem = problemOf(entry, entry.load.fault);
+}
+
+std::optional<ActionProblem> TransferWorker::problemOf(const Entry& entry, const std::optional<CopyFault>& fault) const
+{
+    return fault ? std::optional(copyProblem(m_target, *fault, entry.name, isMove())) : std::nullopt;
 }
 
 void TransferWorker::goOn()
 {
     while (m_next < m_entries.size() && !shouldStop()) {
-        const Entry& entry = m_entries[m_next];
-        const quint64 bytes = m_progress.bytesDone;
-        const quint64 files = m_progress.entriesDone;
-        if (copyNext(entry) == Outcome::Waits) {
+        Entry& entry = m_entries[m_next];
+        const FileTransferProgress before = m_progress;
+        if (next(entry) == Outcome::Waits) {
+            setDone(before, {});
             return;
         }
-        const bool isCanceled =
-            !m_result.failures.isEmpty() && m_result.failures.constLast().error == FileActionError::Canceled;
-        if (isCanceled) {
+        if (isStopped()) {
             break;
         }
-        // A file can have another size since the count, or the entry was skipped.
-        m_progress.bytesDone = bytes + entry.bytes;
-        m_progress.entriesDone = files + entry.files;
+        setDone(before, entry.load);
         ++m_next;
-        if (!m_isForAll) {
-            m_answer.reset();
+        if (!m_decision.isForAll) {
+            m_decision.answer.reset();
         }
         tellProgress();
     }
-    if (!*m_canceled) {
+    if (!isEnding()) {
         end();
     }
 }
 
-TransferWorker::Outcome TransferWorker::copyNext(const Entry& entry)
+TransferWorker::Outcome TransferWorker::next(Entry& entry)
 {
     if (entry.problem) {
         fail(entry, *entry.problem);
         return Outcome::Done;
     }
-    const auto refuse = [&](CopyFault::Kind kind, int error) {
-        failCopy(entry, {{kind, error, entry.name}});
-        return Outcome::Done;
-    };
     // The user can move the folder away while a question waits, also to the trash.
-    if (const auto placed = checkPlace({m_target, m_targetNode, m_targetPath}); !placed) {
-        return refuse(placed.error().kind, placed.error().error);
+    if (const auto placed = checkPlace(place()); !placed) {
+        ActionProblem problem = copyProblem(m_target, placed.error(), entry.name, isMove());
+        failOthers(problem);
+        fail(entry, std::move(problem));
+        return Outcome::Done;
     }
     const auto folder = openHolder(entry.folder);
     const auto holder = folder ? nodeOf(folder->get()) : std::unexpected(folder.error());
     const auto incoming = holder ? nodeAt(folder->get(), entry.name) : std::unexpected(holder.error());
     if (!incoming) {
-        return refuse(CopyFault::Kind::Source, incoming.error());
+        return refuse(entry, {CopyFault::Kind::Source, incoming.error(), entry.name});
     }
     const auto existing = nodeAt(m_target.get(), entry.name);
     if (!existing && existing.error() != ENOENT) {
-        return refuse(CopyFault::Kind::Target, existing.error());
+        return refuse(entry, {CopyFault::Kind::Target, existing.error(), entry.name});
     }
-    // A file onto itself is a second copy with a number, also when another path
-    // or a second hard link leads to it.
-    if (holder->id == m_targetNode.id || (existing && existing->id == incoming->id)) {
-        copy(entry, *folder, 2);
+    const Found found{*folder, *holder, *incoming, existing ? std::optional(*existing) : std::nullopt};
+    const bool isInPlace = holder->id == m_targetNode.id;
+    if (isMove() && isInPlace) {
+        m_result.skipped.append(entry.given);
         return Outcome::Done;
+    }
+    if (isMove()) {
+        // A move takes files away from there, so a test must own the folder.
+        TrashGate::check(*folder);
+    }
+    if (const auto fault = findFault(found)) {
+        return refuse(entry, *fault);
+    }
+    // An entry onto itself gets a number, also when another path or a second hard
+    // link leads to it.
+    if (isInPlace || (existing && existing->id == incoming->id)) {
+        return transfer(entry, found, 2);
     }
     if (!existing) {
-        copy(entry, *folder, 1);
-        return Outcome::Done;
+        return transfer(entry, found, 1);
     }
-    if (!m_answer) {
-        ask(entry, *existing, *incoming);
+    if (!m_decision.answer) {
+        ask(entry, found);
         return Outcome::Waits;
     }
-    switch (*m_answer) {
+    switch (*m_decision.answer) {
     case FileConflictAnswer::Skip:
         m_result.skipped.append(entry.given);
         break;
     case FileConflictAnswer::KeepBoth:
-        copy(entry, *folder, 2);
-        break;
+        return transfer(entry, found, 2);
     }
     return Outcome::Done;
 }
 
-void TransferWorker::copy(const Entry& entry, const Descriptor& folder, int first)
+std::optional<CopyFault> TransferWorker::findFault(const Found& found) const
 {
-    const CopyProgress progress{
-        .meter = {
-            .shouldStop =
-                [this] {
-                    return shouldStop();
-                },
-            .onBytes =
-                [this](quint64 bytes) {
-                    m_progress.bytesDone += bytes;
-                    tellProgress();
-                },
-        },
-        .onEntry =
-            [this, isFirst = true](const QByteArray& name) mutable {
-                m_progress.entriesDone += isFirst ? 0 : 1;
-                isFirst = false;
-                m_progress.fileName = name;
-                tellProgress();
+    // The count of a copy finds this too. The kernel tells it only with an error
+    // that has more than one meaning.
+    if (isMove() && S_ISDIR(found.incoming.mode) && isInFolder(m_target, found.incoming.id).value_or(false)) {
+        return CopyFault{CopyFault::Kind::IntoItself};
+    }
+    return std::nullopt;
+}
+
+TransferWorker::Outcome TransferWorker::transfer(Entry& entry, const Found& found, int firstNumber)
+{
+    const CopySource source{found.folder, entry.name};
+    const CopyTarget target = place();
+    const TransferPlan plan{.source = source,
+                            .newName = entry.name,
+                            .holder = found.holder,
+                            .incoming = found.incoming,
+                            .target = target,
+                            .isMove = isMove(),
+                            .firstNumber = firstNumber};
+    const CopyProgress progress = copyProgress();
+    const TransferCalls calls{
+        .progress = progress,
+        .beforeCopy =
+            [&] {
+                if (entry.isRename) {
+                    entry.isRename = false;
+                    entry.load = countAgain(entry.load, found.folder, entry.name, m_targetNode.id);
+                }
+                return problemOf(entry, entry.load.fault);
+            },
+        .isEnding =
+            [this] {
+                return isEnding();
             },
     };
-    auto copied = copyEntry({folder, entry.name}, {m_target, m_targetNode, m_targetPath}, first, progress);
-    if (copied) {
-        m_result.fileNames.append(copied->name);
-        for (const QByteArray& name : std::as_const(copied->left)) {
-            m_notes.append(quotedName(copied->name) + QLatin1String(" is copied. The disk also keeps the hidden name ")
-                           + quotedName(name));
-        }
-        m_copied.push_back(std::move(*copied));
-        return;
+    auto done = transferEntry(plan, calls);
+    if (done) {
+        keep(entry, std::move(*done));
+        return Outcome::Done;
     }
-    failCopy(entry, copied.error());
+    TransferFailure& failure = done.error();
+    if (failure.stopsEachCopy) {
+        failOthers(failure.problem);
+    }
+    fail(entry, std::move(failure.problem));
+    return Outcome::Done;
 }
 
-void TransferWorker::failCopy(const Entry& entry, const CopyFailure& failure)
+void TransferWorker::keep(const Entry& entry, Transferred done)
 {
-    ActionProblem problem = copyProblem(m_target, failure.fault, entry.name);
-    if (stopsEachCopy(failure.fault, problem)) {
-        failOthers(problem);
+    m_result.fileNames.append(done.entry.name);
+    m_notes += leftNotes(done.entry);
+    m_result.hiddenNames += done.entry.left;
+    for (ActionProblem& problem : done.problems) {
+        fail(entry, std::move(problem));
     }
-    for (const QByteArray& name : failure.left) {
-        problem.reason +=
-            QLatin1String(". An entry with the hidden name ") + quotedName(name) + QLatin1String(" stays");
+    if (!done.isFinal) {
+        m_done.push_back(
+            {std::move(done.entry), isMove() ? std::optional(MovedFrom{entry.folder, entry.name}) : std::nullopt});
     }
-    fail(entry, std::move(problem));
 }
 
-/// Each later entry would have the same fault.
+TransferWorker::Outcome TransferWorker::refuse(const Entry& entry, const CopyFault& fault)
+{
+    fail(entry, copyProblem(m_target, fault, entry.name, isMove()));
+    return Outcome::Done;
+}
+
+/// Each later copy would have the same fault. A rename needs no room on the
+/// disk.
 void TransferWorker::failOthers(const ActionProblem& problem)
 {
     for (std::size_t i = m_next + 1; i < m_entries.size(); ++i) {
         Entry& entry = m_entries[i];
-        if (!entry.problem) {
-            entry.problem = problem;
-            entry.problem->reason =
-                quotedName(entry.name) + QLatin1String(" is not copied, because the copy ended before it");
+        if (!entry.problem && !(entry.isRename && problem.error == FileActionError::DiskFull)) {
+            entry.problem.emplace();
+            entry.problem->error = problem.error;
+            entry.problem->nameError = problem.nameError;
+            entry.problem->folderState = problem.folderState;
+            entry.problem->reason = quotedName(entry.name)
+                + QLatin1String(isMove() ? " is not moved, because the move ended before it"
+                                         : " is not copied, because the copy ended before it");
         }
     }
 }
@@ -319,7 +336,8 @@ void TransferWorker::fail(const Entry& entry, ActionProblem problem)
         m_result.nameError = problem.nameError;
         m_result.folderState = problem.folderState;
     }
-    m_result.failures.append({entry.given, problem.error, std::move(problem.reason)});
+    m_result.hiddenNames += problem.hiddenNames;
+    m_result.failures.append(failureOf(entry.given, std::move(problem)));
 }
 
 quint64 TransferWorker::countTaken() const
@@ -331,17 +349,18 @@ quint64 TransferWorker::countTaken() const
     return count;
 }
 
-void TransferWorker::ask(const Entry& entry, const Node& existing, const Node& incoming)
+void TransferWorker::ask(const Entry& entry, const Found& found)
 {
+    const Node& existing = *found.existing;
     FileConflict question;
     question.id = m_request.id;
     question.question = nextActionId();
     question.fileName = entry.name;
     question.label = displayText(decodeUtf8(entry.name));
     question.existing = factsOf(m_targetPath, entry.name, existing);
-    question.incoming = factsOf(entry.folder, entry.name, incoming);
-    question.existing.isNewer = existing.modified > incoming.modified;
-    question.incoming.isNewer = incoming.modified > existing.modified;
+    question.incoming = factsOf(entry.folder, entry.name, found.incoming);
+    question.existing.isNewer = existing.modified > found.incoming.modified;
+    question.incoming.isNewer = found.incoming.modified > existing.modified;
     question.others = countTaken();
     m_question = question.question;
     Q_EMIT conflict(question);
@@ -349,12 +368,12 @@ void TransferWorker::ask(const Entry& entry, const Node& existing, const Node& i
 
 void TransferWorker::answer(quint64 question, FileConflictAnswer answer, bool forAll)
 {
-    if (*m_canceled || m_question == 0 || question != m_question) {
+    if (isEnding() || question == 0 || question != m_question) {
         return;
     }
     m_question = 0;
-    m_answer = answer;
-    m_isForAll = forAll;
+    m_decision.answer = answer;
+    m_decision.isForAll = forAll;
     goOn();
 }
 
@@ -366,14 +385,16 @@ void TransferWorker::wake()
     }
 }
 
+bool TransferWorker::isStopped() const
+{
+    return !m_result.failures.isEmpty() && m_result.failures.constLast().error == FileActionError::Canceled;
+}
+
 void TransferWorker::end()
 {
     if (m_next < m_entries.size()) {
-        const bool isTold =
-            !m_result.failures.isEmpty() && m_result.failures.constLast().error == FileActionError::Canceled;
-        if (!isTold) {
-            const Entry& entry = m_entries[m_next];
-            fail(entry, copyProblem(m_target, {.kind = CopyFault::Kind::Canceled}, entry.name));
+        if (!isStopped()) {
+            static_cast<void>(refuse(m_entries[m_next], {.kind = CopyFault::Kind::Canceled}));
         }
         m_result.error = FileActionError::Canceled;
         m_result.reason =
@@ -389,20 +410,11 @@ void TransferWorker::end()
     m_result.count = quint64(m_result.fileNames.size());
     tellProgress(true);
     UndoStep step;
-    if (!m_copied.empty()) {
-        step = {m_request.action, m_request.folder, Copies{m_targetPath, std::move(m_copied)}};
+    if (!m_done.empty()) {
+        step = {m_request.action, m_request.folder, Transfers{m_targetPath, std::move(m_done)}};
     }
     m_target = Descriptor();
     Q_EMIT ended(m_result, step);
-}
-
-void TransferWorker::tellProgress(bool isLast)
-{
-    if (isLast || m_sinceSignal.hasExpired(kProgressMs)) {
-        m_progress.label = displayText(decodeUtf8(m_progress.fileName));
-        Q_EMIT progress(m_progress);
-        m_sinceSignal.start();
-    }
 }
 
 } // namespace PhosphorServiceFiles

@@ -5,10 +5,10 @@
 
 #include "actionproblem.h"
 #include "appkey.h"
-#include "copyundo.h"
 #include "descriptor.h"
 #include "entrymove.h"
 #include "systemapps.h"
+#include "transferstep.h"
 #include "trashfolder.h"
 #include "trashmove.h"
 
@@ -78,9 +78,9 @@ struct UndoStep
 {
     FileAction action = FileAction::NoAction;
     /// The undo works here, also when the program has another folder now.
-    /// `Copies` has its own folder.
+    /// `Transfers` has its own folder.
     QString folder;
-    std::variant<MadeEntry, RenamedEntry, std::vector<TrashedEntry>, Copies> change;
+    std::variant<MadeEntry, RenamedEntry, std::vector<TrashedEntry>, Transfers> change;
 };
 
 /// The most steps that can be undone.
@@ -94,7 +94,14 @@ public:
     /// `canceled` stops only what comes before the first change.
     explicit ActionRunner(std::shared_ptr<const std::atomic<bool>> canceled);
 
+    /// Does an action, but no undo.
     [[nodiscard]] FileActionResult run(const ActionRequest& request);
+    /// Takes the last step away. It is gone in each case, because one that failed
+    /// would stop the steps below it.
+    [[nodiscard]] std::optional<UndoStep> takeStep();
+    /// Takes a step back. An empty one gives `NothingToUndo`. `Transfers` can be
+    /// long, so `UndoTask` does them.
+    [[nodiscard]] FileActionResult undo(const ActionRequest& request, const std::optional<UndoStep>& step);
     /// The action that the next undo takes back.
     [[nodiscard]] FileAction nextUndo() const;
     /// Adds an action that the next undo takes back.
@@ -116,7 +123,8 @@ private:
     [[nodiscard]] Outcome make(const ActionRequest& request, const Descriptor& folder);
     [[nodiscard]] Outcome rename(const ActionRequest& request, const Descriptor& folder);
     [[nodiscard]] Outcome moveToTrash(const ActionRequest& request, const Descriptor& folder);
-    [[nodiscard]] Outcome undo(const ActionRequest& request);
+    [[nodiscard]] static FileActionResult resultOf(FileActionResult result, Outcome outcome);
+    [[nodiscard]] Outcome undoStep(const ActionRequest& request, const std::optional<UndoStep>& step);
     [[nodiscard]] Outcome undoTextFile(const ActionRequest& request, const Descriptor& folder, const MadeEntry& made);
 
     const std::shared_ptr<const std::atomic<bool>> m_canceled;
