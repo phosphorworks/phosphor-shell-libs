@@ -344,9 +344,9 @@ These cases stay open:
   part of the original is still there, or the original is gone. For a part, `isNewComplete` tells if the new one has all
   that is left. It is false when the library cannot know that. Make the text for the user from these values, and not
   from `reason`.
-- **A change during the move.** The source is recorded, written to its disk, read and compared, in this order. So the
-  comparison also sees a write of a program that has a file mapped. Directly before the removal, the new one is looked
-  at again. When it is gone or replaced, the source stays.
+- **A change during the move.** The source is recorded, the content of its files is written to its disk, and then it is
+  read and compared, in this order. So the comparison also sees a write of a program that has a file mapped. Directly
+  before the removal, the new one is looked at again. When it is gone or replaced, the source stays.
 - **Hidden names.** `FileActionResult::hiddenNames` has each hidden name that could not go away, also after a stop and
   after a success.
 - **Before a move.** The right to remove the source is tested first. Without it, or on a read-only disk, the entry fails

@@ -19,6 +19,5 @@ namespace PhosphorServiceFiles {
 /// A disk that refuses the call is no failure. An `errno` value tells a fault of the
 /// disk. The right to read is enough.
 [[nodiscard]] std::expected<void, int> flushFile(const Descriptor& file);
-[[nodiscard]] std::expected<void, int> flushFolder(const Descriptor& folder);
 
 } // namespace PhosphorServiceFiles

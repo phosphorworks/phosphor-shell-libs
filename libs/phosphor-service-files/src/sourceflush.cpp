@@ -10,11 +10,13 @@
 
 namespace PhosphorServiceFiles {
 
-namespace {
-
-std::expected<void, int> flushed(int result)
+std::expected<void, int> flushFile(const Descriptor& file)
 {
-    if (result == 0) {
+    // Not fsync(): it also writes the journal of the disk, which takes milliseconds for
+    // each new small file.
+    if (::sync_file_range(file.get(), 0, 0,
+                          SYNC_FILE_RANGE_WAIT_BEFORE | SYNC_FILE_RANGE_WRITE | SYNC_FILE_RANGE_WAIT_AFTER)
+        == 0) {
         return {};
     }
     switch (const int error = errno) {
@@ -27,21 +29,6 @@ std::expected<void, int> flushed(int result)
     default:
         return std::unexpected(error);
     }
-}
-
-} // namespace
-
-std::expected<void, int> flushFile(const Descriptor& file)
-{
-    // Not fsync(): it also writes the journal of the disk, which takes milliseconds for
-    // each new small file.
-    return flushed(::sync_file_range(file.get(), 0, 0,
-                                     SYNC_FILE_RANGE_WAIT_BEFORE | SYNC_FILE_RANGE_WRITE | SYNC_FILE_RANGE_WAIT_AFTER));
-}
-
-std::expected<void, int> flushFolder(const Descriptor& folder)
-{
-    return flushed(::fsync(folder.get()));
 }
 
 } // namespace PhosphorServiceFiles
