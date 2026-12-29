@@ -181,6 +181,7 @@ private:
     /// The window hides and shows again, for a compositor that cannot move it.
     bool m_remapping = false;
     /// The window, of this popup or of one above it, that got the last press of each device. Only compared.
+    /// Null after a press that the popup refused because its window did not show yet.
     QHash<const QInputDevice*, const QWindow*> m_pressedWindows;
     QList<QMetaObject::Connection> m_outside;
     QList<QMetaObject::Connection> m_anchorMoves;

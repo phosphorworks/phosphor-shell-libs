@@ -78,6 +78,12 @@ bool isRestOfPress(const QEvent* event)
     }
 }
 
+/// False for an Enter from before `window` went to its place. Its position is still the one in the old place.
+bool isAtItsPlace(const QEnterEvent* event, const QWindow* window)
+{
+    return (window->mapFromGlobal(event->globalPosition()) - event->position()).manhattanLength() <= 2;
+}
+
 } // namespace
 
 namespace PhosphorShell {
@@ -615,19 +621,37 @@ bool PopupWindow::isInside(const QWindow* window) const
 
 bool PopupWindow::eventFilter(QObject* watched, QEvent* event)
 {
+    const bool pressed = event->type() == QEvent::MouseButtonPress || event->type() == QEvent::TouchBegin
+        || event->type() == QEvent::TabletPress;
     if (watched == m_popupWindow.get()) {
-        // Qt sends an Enter while it makes the window, with the place that the window had before. The entry there would
-        // get the hover. The compositor sends the right one when the window shows.
+        // Qt gives events of the pointer to a window that is not yet at its place. Their position is the one in the
+        // place before, so an entry there would get the hover or the press. Qt offers a move or a press that the popup
+        // ignores to the window below, and that window also needs the rest of the press.
         m_opening = m_opening && !m_popupWindow->isExposed();
-        if (event->type() == QEvent::FocusOut || (event->type() == QEvent::Enter && m_opening)) {
+        if (event->isPointerEvent() && event->type() != QEvent::TouchCancel) {
+            const QInputDevice* const device = static_cast<QPointerEvent*>(event)->device();
+            if (m_opening || (isRestOfPress(event) && !m_pressedWindows.value(device, m_popupWindow.get()))) {
+                if (pressed) {
+                    m_pressedWindows.insert(device, nullptr);
+                }
+                event->ignore();
+                return true;
+            }
+            // The next press ends the refused one. Its release does not, because Qt can make a mouse release of that.
+            if (pressed && !m_pressedWindows.value(device, m_popupWindow.get())) {
+                m_pressedWindows.remove(device);
+            }
+        }
+        // An Enter from before the window shows can also come after that.
+        if (event->type() == QEvent::FocusOut
+            || (event->type() == QEvent::Enter
+                && !isAtItsPlace(static_cast<QEnterEvent*>(event), m_popupWindow.get()))) {
             return true;
         }
     }
     if (!watched->isWindowType()) {
         return QQuickItem::eventFilter(watched, event);
     }
-    const bool pressed = event->type() == QEvent::MouseButtonPress || event->type() == QEvent::TouchBegin
-        || event->type() == QEvent::TabletPress;
     auto* const window = static_cast<QWindow*>(watched);
     const bool pressedInside = pressed && isInside(window)
         && QRectF({}, window->size()).contains(static_cast<QPointerEvent*>(event)->point(0).position());

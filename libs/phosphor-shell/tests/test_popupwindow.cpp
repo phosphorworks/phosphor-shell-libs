@@ -13,6 +13,8 @@
 #include <memory>
 #include <private/qwayland-xdg-shell.h>
 #include <private/qwindow_p.h>
+#include <qpa/qwindowsysteminterface_p.h>
+#include <qpa/qwindowsysteminterface.h>
 
 using PhosphorShell::PopupWindow;
 
@@ -23,6 +25,8 @@ class PressedWindow : public QQuickWindow
 {
 public:
     int presses = 0;
+    int touchEnds = 0;
+    int releases = 0;
 
 protected:
     void mousePressEvent(QMouseEvent* event) override
@@ -30,10 +34,34 @@ protected:
         ++presses;
         QQuickWindow::mousePressEvent(event);
     }
+    void mouseReleaseEvent(QMouseEvent* event) override
+    {
+        ++releases;
+        QQuickWindow::mouseReleaseEvent(event);
+    }
     void touchEvent(QTouchEvent* event) override
     {
         presses += event->isBeginEvent() ? 1 : 0;
+        touchEnds += event->isEndEvent() ? 1 : 0;
         QQuickWindow::touchEvent(event);
+    }
+};
+
+struct TouchItem : QQuickItem
+{
+    explicit TouchItem(QQuickItem* parent)
+        : QQuickItem(parent)
+    {
+        setAcceptTouchEvents(true);
+        setSize({100, 100});
+    }
+    int ends = 0;
+    int cancels = 0;
+
+    void touchEvent(QTouchEvent* event) override
+    {
+        ends += event->isEndEvent() ? 1 : 0;
+        cancels += event->type() == QEvent::TouchCancel ? 1 : 0;
     }
 };
 
@@ -434,6 +462,7 @@ private Q_SLOTS:
         above.setPopupVisible(true);
         QWindow* const top = Scene::windowOver(below);
         QVERIFY(top);
+        QTRY_VERIFY(below->isExposed() && top->isExposed());
         QTest::mouseClick(top, Qt::LeftButton, {}, {5, 5});
         QTest::mouseClick(below, Qt::LeftButton, {}, {90, 90});
         QVERIFY(s.popup->isPopupVisible());
@@ -544,6 +573,7 @@ private Q_SLOTS:
         auto* const item = new PressItem(s.popup->findChild<QQuickItem*>(QStringLiteral("PopupWindowContent")));
         s.popup->setPopupVisible(true);
         QWindow* const window = Scene::windowOver(&s.window);
+        QTRY_VERIFY(window->isExposed());
         QTest::mousePress(window, Qt::LeftButton, {}, {50, 50});
         s.popup->setAutoDismiss(true);
         QTest::mouseRelease(window, Qt::LeftButton, {}, {50, 50});
@@ -557,24 +587,79 @@ private Q_SLOTS:
         QCOMPARE(item->releases, 2);
     }
 
+    /// The window below got the start of the touch, so it also gets the end when the popup shows between them.
+    void aTouchFromBeforeTheWindowShowsEndsInTheWindowBelow()
+    {
+        Scene s;
+        auto* const inside = new TouchItem(s.popup->findChild<QQuickItem*>(QStringLiteral("PopupWindowContent")));
+        const std::unique_ptr<QPointingDevice> finger(QTest::createTouchDevice());
+        s.popup->setPopupVisible(true);
+        QWindow* const window = Scene::windowOver(&s.window);
+        QVERIFY(!window->isExposed());
+        QTest::touchEvent(&s.window, finger.get()).press(1, QPoint(50, 20));
+        QTRY_VERIFY(window->isExposed());
+        QTest::touchEvent(&s.window, finger.get()).release(1, QPoint(50, 20));
+        QCOMPARE(s.window.touchEnds, 1);
+        QCOMPARE(inside->ends, 0);
+        QTest::touchEvent(window, finger.get()).press(1, QPoint(50, 50));
+        QTest::touchEvent(window, finger.get()).release(1, QPoint(50, 50));
+        QCOMPARE(s.window.touchEnds, 1);
+        QCOMPARE(inside->ends, 1);
+    }
+
+    /// Qt makes a mouse event of each event of a pen that nothing takes, and gives it to the popup first too.
+    void aPenFromBeforeTheWindowShowsEndsInTheWindowBelow()
+    {
+        using TabletEvent = QWindowSystemInterfacePrivate::TabletEvent;
+        const auto restore = qScopeGuard([before = TabletEvent::platformSynthesizesMouse] {
+            QWindowSystemInterface::setSynchronousWindowSystemEvents(false);
+            TabletEvent::setPlatformSynthesizesMouse(before);
+        });
+        TabletEvent::setPlatformSynthesizesMouse(false);
+        Scene s;
+        const QPointingDevice pen(QStringLiteral("test pen"), 77, QInputDevice::DeviceType::Stylus,
+                                  QPointingDevice::PointerType::Pen, QInputDevice::Capability::Position, 1, 1);
+        QWindow* const below = &s.window;
+        const auto send = [below, &pen](Qt::MouseButtons buttons) {
+            const QPointF at(50, 20);
+            QWindowSystemInterface::setSynchronousWindowSystemEvents(true);
+            QWindowSystemInterface::handleTabletEvent(below, &pen, at, below->mapToGlobal(at), buttons, 0.5, 0, 0, 0, 0,
+                                                      0);
+            QWindowSystemInterface::setSynchronousWindowSystemEvents(false);
+        };
+        s.popup->setPopupVisible(true);
+        QWindow* const window = Scene::windowOver(&s.window);
+        QVERIFY(!window->isExposed());
+        send(Qt::LeftButton);
+        QCOMPARE(s.window.presses, 1);
+        QTRY_VERIFY(window->isExposed());
+        send(Qt::NoButton);
+        QCOMPARE(s.window.releases, 1);
+    }
+
+    /// A cancel has no place, and the item that holds the finger waits for it.
+    void aCancelBeforeTheWindowShowsEndsTheTouch()
+    {
+        Scene s;
+        auto* const item = new TouchItem(s.popup->findChild<QQuickItem*>(QStringLiteral("PopupWindowContent")));
+        const std::unique_ptr<QPointingDevice> finger(QTest::createTouchDevice());
+        s.popup->setPopupVisible(true);
+        QWindow* const window = Scene::windowOver(&s.window);
+        QTRY_VERIFY(window->isExposed());
+        QTest::touchEvent(window, finger.get()).press(1, QPoint(50, 50));
+        s.popup->setPopupVisible(false);
+        QTRY_VERIFY(!window->isExposed());
+        s.popup->setPopupVisible(true);
+        QVERIFY(!window->isExposed());
+        QCOMPARE(item->cancels, 0);
+        QWindowSystemInterface::handleTouchCancelEvent<QWindowSystemInterface::SynchronousDelivery>(window,
+                                                                                                    finger.get());
+        QCOMPARE(item->cancels, 1);
+    }
+
     /// A press of the mouse in one window does not take the finger away from the other one.
     void eachDeviceHasItsPress()
     {
-        struct TouchItem : QQuickItem
-        {
-            explicit TouchItem(QQuickItem* parent)
-                : QQuickItem(parent)
-            {
-                setAcceptTouchEvents(true);
-                setSize({100, 100});
-            }
-            int ends = 0;
-
-            void touchEvent(QTouchEvent* event) override
-            {
-                ends += event->isEndEvent() ? 1 : 0;
-            }
-        };
         Scene s;
         s.popup->setAutoDismiss(true);
         s.popup->setPopupVisible(true);
@@ -588,14 +673,63 @@ private Q_SLOTS:
         top->setPosition(below->position() + QPoint(100, 0));
         auto* const item = new TouchItem(top->contentItem());
         const std::unique_ptr<QPointingDevice> finger(QTest::createTouchDevice());
+        QTRY_VERIFY(below->isExposed() && top->isExposed());
         QTest::touchEvent(top, finger.get()).press(1, QPoint(20, 20));
         QTest::mouseClick(below, Qt::LeftButton, {}, {50, 50});
         QTest::touchEvent(top, finger.get()).release(1, QPoint(20, 20));
         QCOMPARE(item->ends, 1);
     }
 
-    /// Qt sends an Enter with a wrong place while it makes the window.
-    void anEnterBeforeTheWindowShowsIsNoHover()
+    /// The place of the press is the one from before, so the press belongs to the window below.
+    void aPressBeforeTheWindowShowsIsNotInThePopup()
+    {
+        struct PressItem : QQuickItem
+        {
+            explicit PressItem(QQuickItem* parent)
+                : QQuickItem(parent)
+            {
+                setAcceptedMouseButtons(Qt::LeftButton);
+                setSize({100, 100});
+            }
+            int presses = 0;
+
+            void mousePressEvent(QMouseEvent*) override
+            {
+                ++presses;
+            }
+        };
+        for (const bool dismiss : {false, true}) {
+            Scene s;
+            auto* const item = new PressItem(s.popup->findChild<QQuickItem*>(QStringLiteral("PopupWindowContent")));
+            s.popup->setAutoDismiss(dismiss);
+            s.popup->setPopupVisible(true);
+            QWindow* const window = Scene::windowOver(&s.window);
+            QVERIFY(!window->isExposed());
+            const QPointF at(50, 50);
+            for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                const Qt::MouseButtons held = type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton;
+                QMouseEvent event(type, at, window->mapToGlobal(at), Qt::LeftButton, held, {});
+                QCoreApplication::sendEvent(window, &event);
+                QVERIFY(!event.isAccepted());
+            }
+            QCOMPARE(item->presses, 0);
+            // Qt gives this press to the popup first too.
+            QTest::mousePress(&s.window, Qt::LeftButton, {}, s.window.mapFromGlobal(window->mapToGlobal(at)).toPoint());
+            QCOMPARE(item->presses, 0);
+            QCOMPARE(s.popup->isPopupVisible(), !dismiss);
+            QCOMPARE(s.window.presses, dismiss ? 0 : 1);
+            QTest::mouseRelease(&s.window, Qt::LeftButton);
+            if (dismiss) {
+                continue;
+            }
+            QTRY_VERIFY(window->isExposed());
+            QTest::mouseClick(window, Qt::LeftButton, {}, at.toPoint());
+            QCOMPARE(item->presses, 1);
+        }
+    }
+
+    /// Qt gives events with a wrong place to a window that it makes.
+    void anEventFromBeforeTheWindowShowsIsNoHover()
     {
         struct HoverItem : QQuickItem
         {
@@ -616,20 +750,36 @@ private Q_SLOTS:
         auto* const item = new HoverItem(s.popup->findChild<QQuickItem*>(QStringLiteral("PopupWindowContent")));
         s.popup->setPopupVisible(true);
         QWindow* const window = Scene::windowOver(&s.window);
-        QEnterEvent enter({50, 50}, {50, 50}, {50, 50});
+        const auto enter = [window](QPointF global) {
+            QEnterEvent event({50, 50}, {50, 50}, global);
+            QCoreApplication::sendEvent(window, &event);
+        };
+        const auto leave = [window] {
+            QEvent event(QEvent::Leave);
+            QCoreApplication::sendEvent(window, &event);
+        };
         QVERIFY(!window->isExposed());
-        QCoreApplication::sendEvent(window, &enter);
+        enter(window->mapToGlobal(QPointF(50, 50)));
         QCOMPARE(item->hovers, 0);
+        // Qt gives a move of the pointer to the popup first, also with the place from before. The window below gets it.
+        QMouseEvent move(QEvent::MouseMove, {50, 50}, window->mapToGlobal(QPointF(50, 50)), Qt::NoButton, {}, {});
+        QCoreApplication::sendEvent(window, &move);
+        QCOMPARE(item->hovers, 0);
+        QVERIFY(!move.isAccepted());
         QTRY_VERIFY(window->isExposed());
-        QCoreApplication::sendEvent(window, &enter);
+        enter(window->mapToGlobal(QPointF(50, 50)));
         QCOMPARE(item->hovers, 1);
 
         // A window that the compositor hides for a time was open before. The offscreen platform has no such state.
-        QEvent leave(QEvent::Leave);
-        QCoreApplication::sendEvent(window, &leave);
+        leave();
         QWindowPrivate::get(window)->exposed = false;
         QVERIFY(!window->isExposed());
-        QCoreApplication::sendEvent(window, &enter);
+        enter(window->mapToGlobal(QPointF(50, 50)));
+        QCOMPARE(item->hovers, 2);
+
+        // This Enter waited in the queue while the window went to its place.
+        leave();
+        enter(window->mapToGlobal(QPointF(50, 350)));
         QCOMPARE(item->hovers, 2);
     }
 
