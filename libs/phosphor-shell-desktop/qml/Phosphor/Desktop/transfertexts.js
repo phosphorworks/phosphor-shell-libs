@@ -53,13 +53,13 @@ const _notAgain = ["canceled", "missing", "intoItself", "insideReplaced", "speci
 // A move to another disk whose original is still there.
 function _keptText(task, failure) {
     const text = _originalText(task, failure);
-    return failure.hiddenRest ? text + " " + qsTr("A part of it has a hidden name now.") : text;
+    return failure.hiddenRest ? text + " " + qsTr("A part of the original has a hidden name now.") : text;
 }
 
 function _originalText(task, failure) {
     const name = failure.label ?? "";
     if (failure.originalHasMore)
-        return task.place ? Texts.fill(qsTr("%1 is in %2. The original still has files that are not in the copy."), name, task.place) : Texts.fill(qsTr("%1 is on the desktop. The original still has files that are not in the copy."), name);
+        return Texts.fill(qsTr("The original %1 has only a part of its files. Check the copy before you delete the original."), name);
     if (failure.original === "part")
         return task.place ? Texts.fill(qsTr("The original %1 has only a part of its files. The complete one is in %2."), name, task.place) : Texts.fill(qsTr("The original %1 has only a part of its files. The complete one is on the desktop."), name);
     return task.place ? Texts.fill(qsTr("%1 is in %2. The original was not deleted."), name, task.place) : Texts.fill(qsTr("%1 is on the desktop. The original was not deleted."), name);
