@@ -177,8 +177,8 @@ The app puts a dialog in the middle of the monitor on which the user started the
   gives them to the library, which refuses an answer to something else.
 - **`DeleteOldDialog`** comes for each file on its own, also after "The same for the next files". It can come twice for
   one file, when the old file changed.
-- **The size of the trash** shows only when the `list` of `EmptyTrashDialog` has a `size`. Do not give the size of only
-  a part of the items.
+- **The size of the trash** shows only when `isSizeKnown` is true in the `list` of `EmptyTrashDialog`. Do not give the
+  size of only a part of the items.
 - **`AllowLaunchDialog`** shows the whole command and that of each action as plain text, in the order in which the words
   run. It cuts only the names, which the file selects. They are in quotes, and what looks like a quote in a name shows
   as an apostrophe. When the card is higher than the monitor, only the rows scroll, also with the keys. With
