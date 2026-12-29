@@ -8,11 +8,15 @@
 #include "testhome.h"
 
 #include <PhosphorServiceFiles/PhosphorServiceFiles.h>
+#include <PhosphorShell/PopupWindow.h>
 #include <PhosphorShellDesktop/IconKind.h>
 
 #include <QFile>
 #include <QImage>
+#include <QQmlComponent>
 #include <QTest>
+
+#include <memory>
 
 using namespace PhosphorShellDesktop;
 using namespace Qt::StringLiterals;
@@ -109,6 +113,58 @@ private Q_SLOTS:
         QCOMPARE(scene.warnings, QStringList());
     }
 
+    /// The menu reads the roles of the real model, with their types.
+    void theMenuKnowsTheFiles_data()
+    {
+        QTest::addColumn<QByteArrayList>("names");
+        QTest::addColumn<QStringList>("labels");
+        QTest::newRow("file") << QByteArrayList{"notes.txt"}
+                              << QStringList{u"Open"_s, u"Open with"_s, u"Show in Files"_s, u"Cut"_s};
+        QTest::newRow("folder link") << QByteArrayList{
+            "Archive"} << QStringList{u"Open"_s, u"Open a terminal here"_s, u"Show the original"_s, u"Cut"_s};
+        QTest::newRow("app") << QByteArrayList{"game.desktop"}
+                             << QStringList{u"~Open"_s, u"Pin to launcher"_s, u"Allow launching"_s, u"Rename"_s};
+        QTest::newRow("file and app") << QByteArrayList{"notes.txt", "game.desktop"}
+                                      << QStringList{u"2 selected"_s, u"~Open all"_s, u"Move to the trash"_s,
+                                                     u"Properties"_s};
+    }
+
+    void theMenuKnowsTheFiles()
+    {
+        QFETCH(const QByteArrayList, names);
+        QFETCH(const QStringList, labels);
+        const DesktopHome home;
+        home.add(u"notes.txt"_s);
+        home.add(u"game.desktop"_s, "[Desktop Entry]\nType=Application\nName=Browser\nExec=true\n");
+        QVERIFY(QDir().mkdir(home.folder + u"/Projects"_s));
+        QVERIFY(QFile::link(home.folder + u"/Projects"_s, home.folder + u"/Archive"_s));
+        Files::DesktopFolderModel files;
+        IconScene scene(&files);
+        QTRY_COMPARE(IconScene::icons(scene.first).size(), 4);
+        QQmlComponent component(&scene.engine);
+        component.setData("import Phosphor.Desktop\nIconMenu {}", {});
+        const std::unique_ptr<QObject> menu(component.create());
+        QVERIFY2(menu, qPrintable(component.errorString()));
+        QVariantList selected;
+        for (const QByteArray& name : names) {
+            selected.append(name);
+        }
+        scene.selection->select(selected);
+        QVERIFY(QMetaObject::invokeMethod(menu.get(), "openFor", Q_ARG(IconSelection*, scene.selection),
+                                          Q_ARG(QPointF, QPointF())));
+        QStringList found;
+        const QVariantList entries = menu->property("entries").toList();
+        for (const QVariant& entry : entries) {
+            const QVariantMap values = entry.toMap();
+            if (values.contains(u"label"_s)) {
+                found.append((values.value(u"enabled"_s, true).toBool() ? QString() : u"~"_s)
+                             + values.value(u"label"_s).toString());
+            }
+        }
+        QCOMPARE(found.first(4), labels);
+        QCOMPARE(menu->property("label").toString(), names.size() == 1 ? QString::fromUtf8(names.first()) : QString());
+    }
+
     void theFieldRenamesAFile()
     {
         const DesktopHome home;
@@ -198,6 +254,8 @@ int main(int argc, char** argv)
     qputenv("PHOSPHOR_SERVICE_FILES_TEST_ROOT", "none");
     const TestHome home;
     QGuiApplication app(argc, argv);
+    // ShellEngine registers PopupWindow, and no engine is here.
+    qmlRegisterType<PhosphorShell::PopupWindow>("Phosphor.Shell", 1, 0, "PopupWindow");
     TestRealFolder test;
     return QTest::qExec(&test, argc, argv);
 }
