@@ -5,6 +5,8 @@
 
 #include <QChar>
 
+#include <algorithm>
+
 namespace PhosphorServiceFiles {
 
 namespace {
@@ -21,14 +23,31 @@ bool isUnsafeForDisplay(char16_t c)
         || c == 0xFEFF || c == 0xFFA0;
 }
 
+/// The most marks on one letter that take no width of their own. A higher stack
+/// can cover the lines above it.
+constexpr int kMaxMarks = 4;
+
 } // namespace
 
 QString displayText(QStringView text)
 {
     QString shown = text.toString();
-    for (qsizetype i = 0; i < text.size(); ++i) {
-        if (isUnsafeForDisplay(text[i].unicode())) {
-            shown[i] = QChar::ReplacementCharacter;
+    int marks = 0;
+    for (qsizetype i = 0, next = 0; i < text.size(); i = next) {
+        const bool isPair = text.size() - i > 1 && text[i].isHighSurrogate() && text[i + 1].isLowSurrogate();
+        next = i + (isPair ? 2 : 1);
+        const char32_t c = isPair ? QChar::surrogateToUcs4(text[i], text[i + 1]) : text[i].unicode();
+        const QChar::Category category = QChar::category(c);
+        const bool stacks = category == QChar::Mark_NonSpacing || category == QChar::Mark_Enclosing;
+        if (stacks) {
+            ++marks;
+        } else if (category != QChar::Mark_SpacingCombining && category != QChar::Other_Format
+                   && category != QChar::Other_NotAssigned) {
+            // The others do not start a new letter, or it is not known that they do.
+            marks = 0;
+        }
+        if ((stacks && marks > kMaxMarks) || (!isPair && isUnsafeForDisplay(text[i].unicode()))) {
+            std::fill(shown.begin() + i, shown.begin() + next, QChar(QChar::ReplacementCharacter));
         }
     }
     return shown;

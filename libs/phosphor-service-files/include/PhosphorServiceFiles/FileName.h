@@ -19,7 +19,9 @@ inline constexpr qsizetype kMaxFileNameBytes = 255;
 /// Text of another program, such as a file name, in a form that a view can
 /// show. Each control character, line break and character that changes the
 /// direction of the text becomes U+FFFD. Thus "evil\u202Egnp.exe" cannot look
-/// like "evilexe.png". Most characters that show nothing become U+FFFD too.
+/// like "evilexe.png". Most characters that show nothing become U+FFFD too,
+/// and so does each mark after the fourth one that stacks on a letter, because a
+/// high stack covers the lines above it.
 /// The joiners U+200C and U+200D, the variation selectors and the tag
 /// characters stay, because scripts and emoji need them. So two names can
 /// still look the same. The result is for the eye only. It is not the name of
