@@ -4,7 +4,6 @@
 #include "sourcewalk.h"
 
 #include "runningcopies.h"
-#include "sourceflush.h"
 
 #include <cerrno>
 #include <utility>
@@ -14,13 +13,11 @@
 
 namespace PhosphorServiceFiles {
 
-SourceWalk::SourceWalk(const Descriptor& parent, QByteArray name, std::optional<NodeId> forbidden, Specials specials,
-                       Flush flush)
+SourceWalk::SourceWalk(const Descriptor& parent, QByteArray name, std::optional<NodeId> forbidden, Specials specials)
     : m_parent(parent)
     , m_name(std::move(name))
     , m_forbidden(forbidden)
     , m_specials(specials)
-    , m_flush(flush)
 {
 }
 
@@ -111,11 +108,6 @@ std::expected<std::optional<SourceWalk::Item>, CopyFault> SourceWalk::open(const
     Descriptor folder(::openat(found.get(), ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
     if (!folder.isValid()) {
         return fault(CopyFault::Kind::Source, errno);
-    }
-    if (m_flush == Flush::Folders) {
-        if (const auto flushed = flushFolder(folder); !flushed) {
-            return fault(CopyFault::Kind::Source, flushed.error());
-        }
     }
     // All names at once. So the list has an end when the folder gets new files
     // during the walk.

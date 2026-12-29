@@ -118,8 +118,7 @@ public:
         , m_newName(newName)
         , m_place(target)
         , m_target(target.folder)
-        , m_walk(source.folder, source.name, target.node.id, SourceWalk::Specials::Refuse,
-                 durability == Durability::Synced ? SourceWalk::Flush::Folders : SourceWalk::Flush::No)
+        , m_walk(source.folder, source.name, target.node.id)
         , m_progress(progress)
         , m_isSynced(durability == Durability::Synced)
     {

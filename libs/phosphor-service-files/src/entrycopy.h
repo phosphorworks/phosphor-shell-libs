@@ -64,8 +64,9 @@ enum class Durability : quint8 {
     /// The kernel writes the copy when it wants.
     Cached,
     /// Each file and each folder is written to the disk before `make()` ends.
-    /// `syncFolder()` must follow for the new name. The source is written to its disk
-    /// too, before it is read, so that a later write into it is seen (`flushFile()`).
+    /// `syncFolder()` must follow for the new name. The files of the source are written
+    /// to their disk too, before they are read, so that a later write into one is seen
+    /// (`flushFile()`).
     Synced,
 };
 

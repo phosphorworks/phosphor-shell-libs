@@ -570,49 +570,50 @@ private Q_SLOTS:
 
     // ── The flush of the source ────────────────────────────────────────────
 
-    /// The record is older than the flush, so a change at the flush is seen. The list of
-    /// a folder comes after its flush, so the copy has the new file.
+    /// The record is older than the flush, so a change at the flush is seen.
     void sourceIsRecordedBeforeItsFlush_data()
     {
-        QTest::addColumn<QByteArray>("flushed");
         QTest::addColumn<QByteArray>("change");
         QTest::addColumn<FileActionError>("expected");
-        QTest::newRow("file") << QByteArray("top/y") << QByteArray("top/y") << FileActionError::ChangedSince;
-        QTest::newRow("folder") << QByteArray("top") << QByteArray("top/new") << FileActionError::SourceKept;
-        QTest::newRow("folder in it") << QByteArray("top/in") << QByteArray("top/in/new")
-                                      << FileActionError::SourceKept;
+        QTest::newRow("the file") << QByteArray("top/y") << FileActionError::ChangedSince;
+        QTest::newRow("a new file") << QByteArray("top/new") << FileActionError::SourceKept;
     }
 
     void sourceIsRecordedBeforeItsFlush()
     {
-        QFETCH(QByteArray, flushed);
         QFETCH(QByteArray, change);
         QFETCH(FileActionError, expected);
         QVERIFY(putTop());
-        List folders;
-        List files;
         FileCalls::setHook([&](const Call& call) {
-            if (isInSource(call) && (call.function == "sync_file_range" || call.function == "fsync")) {
-                (call.function == "fsync" ? folders : files).append(call.folder);
-                if (call.folder == from(flushed)) {
-                    put(from(change), "Z");
-                }
+            if (call.function == "sync_file_range" && call.folder == from("top/y")) {
+                put(from(change), "Z");
             }
             return 0;
         });
         const FileActionResult result = move({"top"});
         QVERIFY2(result.error == expected, qPrintable(result.reason));
         QCOMPARE(content(from(change)), QByteArray("Z"));
-        if (expected == FileActionError::SourceKept) {
-            std::ranges::sort(files);
-            List all{from("top/in/x"), from("top/y"), from(change)};
-            std::ranges::sort(all);
-            QCOMPARE(files, all);
-            QCOMPARE(folders, (List{from("top"), from("top/in")}));
-            QCOMPARE(content(at(change)), QByteArray("Z"));
-        } else {
-            QCOMPARE(names(desktop()), List());
-        }
+        QCOMPARE(names(desktop()), expected == FileActionError::SourceKept ? List{"top"} : List());
+    }
+
+    /// Only the content of a mapped file can change with no sign. A flush of the folders
+    /// takes long and shows nothing more.
+    void onlyTheFilesOfTheSourceAreFlushed()
+    {
+        QVERIFY(putTop());
+        List folders;
+        List files;
+        FileCalls::setHook([&](const Call& call) {
+            if (isInSource(call) && (call.function == "sync_file_range" || call.function == "fsync")) {
+                (call.function == "fsync" ? folders : files).append(call.folder);
+            }
+            return 0;
+        });
+        ENDS(move({"top"}), NoError);
+        std::ranges::sort(files);
+        QCOMPARE(files, (List{from("top/in/x"), from("top/y")}));
+        QCOMPARE(folders, List());
+        QVERIFY(isTop(at("top")));
     }
 
     void copyDoesNotFlushTheSource()
@@ -638,27 +639,21 @@ private Q_SLOTS:
 
     void flushThatFails_data()
     {
-        QTest::addColumn<QByteArray>("entry");
         QTest::addColumn<int>("error");
         QTest::addColumn<bool>("isMoved");
-        for (const char* const entry : {"top/y", "top", "top/in"}) {
-            for (const int error : {EIO, ENODEV, EINVAL, EROFS, ENOSYS, ESPIPE, EOPNOTSUPP}) {
-                QTest::addRow("%s, %s", entry, ::strerrorname_np(error))
-                    << QByteArray(entry) << error << (error != EIO && error != ENODEV);
-            }
+        for (const int error : {EIO, ENODEV, EINVAL, EROFS, ENOSYS, ESPIPE, EOPNOTSUPP}) {
+            QTest::newRow(::strerrorname_np(error)) << error << (error != EIO && error != ENODEV);
         }
     }
 
     void flushThatFails()
     {
-        QFETCH(QByteArray, entry);
         QFETCH(int, error);
         QFETCH(bool, isMoved);
         QVERIFY(putTop());
         int count = 0;
         FileCalls::setHook([&](const Call& call) {
-            const bool isIt =
-                (call.function == "sync_file_range" || call.function == "fsync") && call.folder == from(entry);
+            const bool isIt = call.function == "sync_file_range" && call.folder == from("top/y");
             count += isIt ? 1 : 0;
             return isIt ? error : 0;
         });
