@@ -3,11 +3,13 @@
 
 #include "trashinfo.h"
 
+#include "nametext.h"
 #include "trashfolder.h"
 
 #include <QDateTime>
 
 #include <cerrno>
+#include <utility>
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -34,12 +36,22 @@ std::expected<void, int> writeAll(int file, const QByteArray& text)
     return {};
 }
 
-std::expected<QByteArray, int> readInfo(const Descriptor& info, const QByteArray& entry)
+struct InfoContent
+{
+    NodeId id;
+    QByteArray text;
+};
+
+std::expected<InfoContent, int> readInfo(const Descriptor& info, const QByteArray& entry)
 {
     const Descriptor file(
         ::openat(info.get(), infoName(entry).constData(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC));
     if (!file.isValid()) {
         return std::unexpected(errno);
+    }
+    const auto node = nodeOf(file.get());
+    if (!node) {
+        return std::unexpected(node.error());
     }
     QByteArray text(kMaxInfoBytes + 1, Qt::Uninitialized);
     qsizetype used = 0;
@@ -50,7 +62,7 @@ std::expected<QByteArray, int> readInfo(const Descriptor& info, const QByteArray
         }
         if (count == 0) {
             text.truncate(used);
-            return text;
+            return InfoContent{node->id, std::move(text)};
         }
         used += qMax(ssize_t(0), count);
     }
@@ -70,13 +82,22 @@ QByteArray infoText(const QByteArray& path)
         + QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-ddTHH:mm:ss")).toLatin1() + '\n';
 }
 
-std::expected<NodeId, int> writeInfo(const Descriptor& info, const QByteArray& entry, const QByteArray& text)
+void tellLeft(ActionProblem& problem, const QByteArray& left)
+{
+    if (!left.isEmpty()) {
+        problem.reason += QLatin1String(". An info file with the name ") + quotedName(left) + QLatin1String(" stays");
+    }
+}
+
+std::expected<OwnInfo, InfoFault> writeInfo(const Descriptor& info, const QByteArray& entry, const QByteArray& text)
 {
     const QByteArray name = infoName(entry);
     Descriptor file(::openat(info.get(), name.constData(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
     if (!file.isValid()) {
-        return std::unexpected(errno);
+        return std::unexpected(InfoFault{errno});
     }
+    // It shows after the end of the writing which file is the own one.
+    Descriptor own(::fcntl(file.get(), F_DUPFD_CLOEXEC, 0));
     const auto node = nodeOf(file.get());
     auto written = writeAll(file.get(), text);
     // Some disks tell only at the end that they are full.
@@ -84,18 +105,31 @@ std::expected<NodeId, int> writeInfo(const Descriptor& info, const QByteArray& e
         written = std::unexpected(errno);
     }
     if (!node || !written) {
-        ::unlinkat(info.get(), name.constData(), 0);
-        return std::unexpected(node ? written.error() : node.error());
+        // With no descriptor left, only the number tells which file it is.
+        const bool isGone =
+            own.isValid() ? removeOwnFile(info.get(), name, own.get()) : node && removeInfo(info, entry, node->id);
+        return std::unexpected(InfoFault{node ? written.error() : node.error(), isGone ? QByteArray() : name});
     }
-    return node->id;
+    return OwnInfo{node->id, std::move(own)};
 }
 
-void removeInfo(const Descriptor& info, const QByteArray& entry, const NodeId& id)
+bool removeInfo(const Descriptor& info, const QByteArray& entry, const NodeId& id)
+{
+    return removeInfo(info, entry, OwnInfo{id, Descriptor()});
+}
+
+bool removeInfo(const Descriptor& info, const QByteArray& entry, OwnInfo own)
 {
     const QByteArray name = infoName(entry);
-    if (const auto node = nodeAt(info.get(), name); node && node->id == id) {
-        ::unlinkat(info.get(), name.constData(), 0);
+    const auto node = freshNodeAt(info.get(), name);
+    if (!node) {
+        return node.error() == ENOENT;
     }
+    if (node->id != own.id) {
+        return false;
+    }
+    own.file = Descriptor();
+    return ::unlinkat(info.get(), name.constData(), 0) == 0;
 }
 
 std::expected<std::optional<NodeId>, int> infoOf(const Descriptor& info, const QByteArray& entry)
@@ -111,23 +145,45 @@ std::expected<std::optional<NodeId>, int> infoOf(const Descriptor& info, const Q
     return node && S_ISREG(node->mode) ? std::optional(node->id) : std::nullopt;
 }
 
-std::expected<NodeId, int> copyInfo(const Descriptor& info, const QByteArray& from, const QByteArray& to)
+std::expected<OwnInfo, InfoFault> copyInfo(const Descriptor& info, const QByteArray& from, const NodeId& id,
+                                           const QByteArray& to)
 {
+    const QByteArray oldName = infoName(from);
     const QByteArray newName = infoName(to);
-    if (::linkat(info.get(), infoName(from).constData(), info.get(), newName.constData(), 0) == 0) {
-        const auto node = nodeAt(info.get(), newName);
-        if (node) {
-            return node->id;
+    if (::linkat(info.get(), oldName.constData(), info.get(), newName.constData(), 0) != 0) {
+        if (errno == ENOENT || errno == EEXIST) {
+            return std::unexpected(InfoFault{errno});
         }
-        ::unlinkat(info.get(), newName.constData(), 0);
-        return std::unexpected(node.error());
+        // FAT has no links.
+        const auto present = readInfo(info, from);
+        if (!present || present->id != id) {
+            return std::unexpected(InfoFault{present ? ESTALE : present.error()});
+        }
+        return writeInfo(info, to, present->text);
     }
-    if (errno == ENOENT || errno == EEXIST) {
-        return std::unexpected(errno);
+    // It comes first, so that the disk keeps the number that the look gives.
+    Descriptor file(::openat(info.get(), newName.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC));
+    const auto made = freshNodeAt(info.get(), newName);
+    if (!made) {
+        return std::unexpected(InfoFault{made.error(), made.error() == ENOENT ? QByteArray() : newName});
     }
-    // FAT has no links.
-    const auto text = readInfo(info, from);
-    return text ? writeInfo(info, to, *text) : std::unexpected(text.error());
+    if (made->id == id) {
+        return OwnInfo{id, std::move(file)};
+    }
+    const auto present = freshNodeAt(info.get(), oldName);
+    if (present && present->id == made->id) {
+        // Another file came to the old name before the link. It keeps that name.
+        const bool isGone = removeInfo(info, to, made->id);
+        return std::unexpected(InfoFault{ESTALE, isGone ? QByteArray() : newName});
+    }
+    // Some disks give each link a number of its own. Then only the content tells
+    // that it is the same file.
+    const auto before = readInfo(info, from);
+    const auto after = readInfo(info, to);
+    if (before && after && before->id == id && before->text == after->text) {
+        return OwnInfo{after->id, std::move(file)};
+    }
+    return std::unexpected(InfoFault{ESTALE, newName});
 }
 
 } // namespace PhosphorServiceFiles

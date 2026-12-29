@@ -90,6 +90,18 @@ int ask(const char* function, const char* from, const char* to, int folder, int 
     return error;
 }
 
+/// This process has a descriptor of a file with this inode.
+bool hasOpen(quint64 inode)
+{
+    for (const auto& item : std::filesystem::directory_iterator("/proc/self/fd")) {
+        struct stat open{};
+        if (::fstat(std::stoi(item.path().filename()), &open) == 0 && open.st_ino == inode) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// Tells what the test wants about a file.
 void change(const QByteArray& path, struct statx& info)
 {
@@ -186,6 +198,26 @@ void FileCalls::setSameInode(bool isSame)
 void FileCalls::setStat(Stat change)
 {
     s_stat = std::move(change);
+}
+
+bool FileCalls::isOpen(const QByteArray& path)
+{
+    for (const auto& item : std::filesystem::directory_iterator("/proc/self/fd")) {
+        std::error_code error; // the descriptor of the list itself is gone at the end
+        if (std::filesystem::read_symlink(item.path(), error) == path.toStdString()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void FileCalls::setForgets(const QByteArray& end, const std::atomic<bool>& isNow)
+{
+    setStat([end, &isNow](const QByteArray& path, struct statx& info) {
+        if (isNow && path.endsWith(end) && !hasOpen(info.stx_ino)) {
+            info.stx_ino += 1U << 30U;
+        }
+    });
 }
 
 void FileCalls::setDisks(QList<Disk> disks)
@@ -436,6 +468,22 @@ FAKE ioctl(int file, unsigned long request, ...) noexcept
         }
     }
     return call(file, request, argument);
+}
+
+/// Only a second descriptor of a file asks the hook.
+FAKE fcntl(int file, int command, ...)
+{
+    static auto* const call = real<int(int, int, unsigned long)>("fcntl");
+    va_list arguments;
+    va_start(arguments, command);
+    const auto argument = va_arg(arguments, unsigned long);
+    va_end(arguments);
+    if (command == F_DUPFD_CLOEXEC) {
+        if (const int error = askFile("fcntl", file)) {
+            return fail(error);
+        }
+    }
+    return call(file, command, argument);
 }
 
 FAKE fchmod(int file, mode_t mode) noexcept

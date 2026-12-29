@@ -98,24 +98,29 @@ std::expected<void, int> takeName(const TrashFolder& trash, const QByteArray& na
     return {};
 }
 
-/// Gives an entry its name again, with its info file. When another entry or
-/// another info file has the name, nothing changes.
-bool giveNameBack(const TrashFolder& trash, const QByteArray& aside, const TrashList::Entry& entry)
+/// Gives an entry its name again, with its info file. `asideInfo` is the one
+/// with the private name. When another entry or another info file has one of the names,
+/// the entry keeps its private name. Adds to the reason what stays.
+bool giveNameBack(const TrashFolder& trash, const QByteArray& aside, std::optional<OwnInfo> asideInfo,
+                  const TrashList::Entry& entry, ActionProblem& problem)
 {
-    std::optional<NodeId> info;
-    if (entry.info) {
-        const auto copied = copyInfo(trash.info, aside, entry.name);
+    std::optional<OwnInfo> info;
+    if (asideInfo) {
+        auto copied = copyInfo(trash.info, aside, asideInfo->id, entry.name);
         if (!copied) {
+            tellLeft(problem, copied.error().left);
             return false;
         }
-        info = *copied;
+        info = std::move(*copied);
     }
     if (moveNoReplace(trash.files.get(), aside, entry.name)) {
-        ::unlinkat(trash.info.get(), infoName(aside).constData(), 0);
+        if (asideInfo && !removeInfo(trash.info, aside, std::move(*asideInfo))) {
+            tellLeft(problem, infoName(aside));
+        }
         return true;
     }
-    if (info) {
-        removeInfo(trash.info, entry.name, *info);
+    if (info && !removeInfo(trash.info, entry.name, std::move(*info))) {
+        tellLeft(problem, infoName(entry.name));
     }
     return false;
 }
@@ -377,26 +382,29 @@ TrashCleaner::Removed TrashCleaner::removeAside(const TrashFolder& trash, const 
     }
 
     const QByteArray aside = privateName();
+    std::optional<OwnInfo> asideInfo;
     if (entry.info) {
-        if (const auto copied = copyInfo(trash.info, entry.name, aside); !copied) {
-            if (isNoSpace(copied.error())) {
-                return std::unexpected(Refusal{removalProblem(trash, copied.error(), what), true});
-            }
-            return refuse(copied.error() == ENOENT ? changedProblem(what)
-                                                   : removalProblem(trash, copied.error(), what));
+        auto copied = copyInfo(trash.info, entry.name, *entry.info, aside);
+        if (!copied) {
+            const int error = copied.error().error;
+            ActionProblem problem = error == ENOENT ? changedProblem(what) : removalProblem(trash, error, what);
+            tellLeft(problem, copied.error().left);
+            return std::unexpected(Refusal{std::move(problem), isNoSpace(error)});
         }
+        asideInfo = std::move(*copied);
     }
-    const auto dropCopy = [&] {
-        if (entry.info) {
-            ::unlinkat(trash.info.get(), infoName(aside).constData(), 0);
+    const auto dropCopy = [&](ActionProblem* problem) {
+        if (asideInfo && !removeInfo(trash.info, aside, std::move(*asideInfo)) && problem) {
+            tellLeft(*problem, infoName(aside));
         }
     };
     if (const auto taken = takeName(trash, entry.name, aside); !taken) {
-        dropCopy();
+        ActionProblem problem = removalProblem(trash, taken.error(), what);
+        dropCopy(&problem);
         if (taken.error() == ENOENT) {
             return {};
         }
-        return std::unexpected(Refusal{removalProblem(trash, taken.error(), what), isNoSpace(taken.error())});
+        return std::unexpected(Refusal{std::move(problem), isNoSpace(taken.error())});
     }
 
     // The entry can have gone and come again until here, also by an undo and a
@@ -408,22 +416,21 @@ TrashCleaner::Removed TrashCleaner::removeAside(const TrashFolder& trash, const 
         const bool isGone = after && *after == Look::Gone;
         // The info file at the name was not touched, so only the entry goes back.
         if (isGone || moveNoReplace(trash.files.get(), aside, entry.name)) {
-            dropCopy();
+            dropCopy(&problem);
         } else {
             tellPrivateName(problem, aside);
         }
         return refuse(std::move(problem));
     }
-    if (entry.info) {
-        removeInfo(trash.info, entry.name, *entry.info);
-    }
+    const bool isInfoGone = !entry.info || removeInfo(trash.info, entry.name, *entry.info);
+    const QByteArray leftInfo = isInfoGone ? QByteArray() : infoName(entry.name);
 
     const Node node{.id = entry.id, .mode = mode_t(entry.isFolder ? S_IFDIR : S_IFREG)};
     const auto removed = removeTree(trash.files, aside, node, [this, &request] {
         return shouldStop(request);
     });
     if (removed) {
-        dropCopy();
+        dropCopy(nullptr);
         std::ignore = Removals::shared().takePartial(entry.id);
         return {};
     }
@@ -433,11 +440,13 @@ TrashCleaner::Removed TrashCleaner::removeAside(const TrashFolder& trash, const 
         // need it.
         ActionProblem problem = changedProblem(what);
         tellPart(problem, removed.error(), entry.id);
+        tellLeft(problem, leftInfo);
         return refuse(std::move(problem));
     }
     ActionProblem problem = removalProblem(trash, removed.error().error, what);
     tellPart(problem, removed.error(), entry.id);
-    if (!giveNameBack(trash, aside, entry)) {
+    tellLeft(problem, leftInfo);
+    if (!giveNameBack(trash, aside, std::move(asideInfo), entry, problem)) {
         tellPrivateName(problem, aside);
     }
     return refuse(std::move(problem));

@@ -3,6 +3,7 @@
 
 #include "mimeappsfile.h"
 
+#include "entrymove.h"
 #include "filecontent.h"
 #include "nametext.h"
 #include "trashgate.h"
@@ -140,7 +141,8 @@ std::expected<Present, int> readPresent(const Target& target)
                    .isThere = true};
 }
 
-/// A new file beside the target, which goes away with this object.
+/// The hidden file beside the target. It goes away with this object, but only when
+/// it is still the one that the object owns.
 class NewFile
 {
 public:
@@ -152,21 +154,26 @@ public:
     Q_DISABLE_COPY_MOVE(NewFile)
     ~NewFile()
     {
-        if (m_isThere) {
-            ::unlinkat(m_folder, m_name.constData(), 0);
-        }
+        static_cast<void>(discard());
     }
 
     /// Gives the file the rights of `like`. When it cannot have the group of
     /// it, the rights of the group would go to another one, so they go away.
     [[nodiscard]] int write(const QByteArray& content, const Present& like)
     {
-        const Descriptor file(
+        Descriptor file(
             ::openat(m_folder, m_name.constData(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
         if (!file.isValid()) {
             return errno;
         }
-        m_isThere = true;
+        // The disk keeps the number of an open file. `file` closes at the end of the
+        // write, because some disks write the content only then.
+        m_own = Descriptor(::fcntl(file.get(), F_DUPFD_CLOEXEC, 0));
+        if (!m_own.isValid()) {
+            const int error = errno;
+            m_own = std::move(file);
+            return error;
+        }
         if (const int error = writeAll(file, content); error != 0) {
             return error;
         }
@@ -181,17 +188,92 @@ public:
     {
         return m_name;
     }
-    /// The file has another name now.
+    /// The file at the hidden name is this open one now.
+    void own(Descriptor file)
+    {
+        m_own = std::move(file);
+    }
+    /// The file at the hidden name stays, or it has another name now.
     void release()
     {
-        m_isThere = false;
+        m_own = Descriptor();
+    }
+    /// The file at the hidden name stays, and the caller gets the one from here.
+    [[nodiscard]] Descriptor take()
+    {
+        return std::exchange(m_own, Descriptor());
+    }
+    /// Removes the file now. False when a file can still have the name.
+    [[nodiscard]] bool discard()
+    {
+        const Descriptor file = take();
+        return !file.isValid() || removeOwnFile(m_folder, m_name, file.get());
     }
 
 private:
     int m_folder;
     QByteArray m_name;
-    bool m_isThere = false;
+    Descriptor m_own;
 };
+
+/// Removes the hidden file too, and tells when a file stays there.
+std::unexpected<SaveProblem> systemProblem(const QByteArray& path, int error, NewFile& hidden)
+{
+    auto problem = systemProblem(path, error);
+    if (!hidden.discard()) {
+        problem.error().reason += QStringLiteral(". A file with the name %1 stays").arg(quotedName(hidden.name()));
+    }
+    return problem;
+}
+
+/// The newest file of another program could not come back to its name.
+std::unexpected<SaveProblem> hiddenProblem(const Target& target, const NewFile& hidden, int error)
+{
+    return std::unexpected(
+        SaveProblem{.kind = SaveProblem::Kind::System,
+                    .error = error,
+                    .reason = QStringLiteral("Another program wrote %1 at the same moment. Its file is now %2: %3")
+                                  .arg(quotedName(target.path), quotedName(hidden.name()), errorText(error))});
+}
+
+/// The list has a file of another program, and nobody can tell if the hidden file is
+/// a newer one.
+std::unexpected<SaveProblem> unsureProblem(const Target& target, const NewFile& hidden, int error)
+{
+    return std::unexpected(SaveProblem{
+        .kind = SaveProblem::Kind::System,
+        .error = error,
+        .reason =
+            QStringLiteral("Another program wrote %1 at the same moment. %2 stays, because it can be a newer file: %3")
+                .arg(quotedName(target.path), quotedName(hidden.name()), errorText(error))});
+}
+
+/// An open file and its content.
+struct Look
+{
+    Descriptor file;
+    QByteArray content;
+};
+
+std::expected<Look, int> lookAt(int folder, const QByteArray& name)
+{
+    auto file = openToRead(folder, name);
+    if (!file) {
+        return std::unexpected(file.error());
+    }
+    auto content = readContent(*file, kMaxListBytes, Limit::Refuse);
+    if (!content) {
+        return std::unexpected(content.error());
+    }
+    return Look{std::move(*file), std::move(*content)};
+}
+
+bool isSameFile(const Descriptor& one, const Descriptor& other)
+{
+    const auto a = nodeOf(one.get());
+    const auto b = nodeOf(other.get());
+    return a && b && a->id == b->id;
+}
 
 int renameIn(int folder, const QByteArray& from, const QByteArray& to, unsigned int flags)
 {
@@ -211,8 +293,9 @@ std::unexpected<SaveProblem> lockProblem(const QLockFile& lock, const Target& ta
     case QLockFile::UnknownError:
         break;
     }
-    if (const int error = NewFile(target).write(QByteArray(256, '\n'), Present{}); error != 0) {
-        return systemProblem(path, error);
+    NewFile probe(target);
+    if (const int error = probe.write(QByteArray(256, '\n'), Present{}); error != 0) {
+        return systemProblem(path, error, probe);
     }
     return std::unexpected(SaveProblem{
         .kind = SaveProblem::Kind::System,
@@ -236,7 +319,7 @@ std::expected<Swap, SaveProblem> swapIn(const Target& target, const Present& pre
 {
     NewFile next(target);
     if (const int error = next.write(content, present); error != 0) {
-        return systemProblem(target.path, error);
+        return systemProblem(target.path, error, next);
     }
     const int folder = target.folder.get();
     if (!present.isThere) {
@@ -250,7 +333,7 @@ std::expected<Swap, SaveProblem> swapIn(const Target& target, const Present& pre
             return Swap::Changed;
         }
         if (error != 0) {
-            return systemProblem(target.path, error);
+            return systemProblem(target.path, error, next);
         }
         return Swap::Done;
     }
@@ -275,34 +358,49 @@ std::expected<Swap, SaveProblem> swapIn(const Target& target, const Present& pre
         // again. A file with work of the user must never take this way.
         const int plain = renameIn(folder, next.name(), target.name, 0);
         if (plain != 0) {
-            return systemProblem(target.path, plain);
+            return systemProblem(target.path, plain, next);
         }
         next.release();
         return Swap::Done;
     }
     if (error != 0) {
-        return systemProblem(target.path, error);
+        return systemProblem(target.path, error, next);
     }
-    // `next` has the old file now. It must be the one that was read.
-    if (isPresent(next.name())) {
+    // The hidden name has the old file now. It must be the one that was read.
+    auto old = lookAt(folder, next.name());
+    if (old && old->content == present.content) {
+        next.own(std::move(old->file));
         return Swap::Done;
     }
+    Descriptor written = next.take();
     if (const int back = renameIn(folder, next.name(), target.name, RENAME_EXCHANGE); back != 0) {
-        next.release(); // the file of the other program must not go away
-        return std::unexpected(
-            SaveProblem{.kind = SaveProblem::Kind::System,
-                        .error = back,
-                        .reason = QStringLiteral("Another program wrote %1 at the same moment. Its file is now %2: %3")
-                                      .arg(quotedName(target.path), quotedName(next.name()), errorText(back))});
+        return hiddenProblem(target, next, back); // the file of the other program must not go away
     }
     // A program can have written once more between the two steps. Its file has
-    // the name of the new one then, and it is the newest.
-    if (const auto left = readFile(folder, next.name()); !left || *left != content) {
-        next.release();
-        if (renameIn(folder, next.name(), target.name, RENAME_EXCHANGE) == 0) {
-            ::unlinkat(folder, next.name().constData(), 0);
-        }
+    // the hidden name then, and it is the newest.
+    const auto left = lookAt(folder, next.name());
+    if (!left && left.error() == ENOENT) {
+        return Swap::Changed;
     }
+    if (left && left->content == content && isSameFile(left->file, written)) {
+        next.own(std::move(written));
+        return Swap::Changed;
+    }
+    // The list is that of the other program now. Only another content is a sign of a
+    // newer file. Without it, one more exchange could hide the newest list.
+    if (!left || left->content == content) {
+        return unsureProblem(target, next, left ? ESTALE : left.error());
+    }
+    if (const int again = renameIn(folder, next.name(), target.name, RENAME_EXCHANGE); again != 0) {
+        return hiddenProblem(target, next, again);
+    }
+    // The hidden name should have the older file of the other program again. Any
+    // other file or content there can be the newest one.
+    const auto older = lookAt(folder, next.name());
+    if (!old || !older || !isSameFile(older->file, old->file) || older->content != old->content) {
+        return hiddenProblem(target, next, ESTALE);
+    }
+    next.own(std::move(old->file));
     return Swap::Changed;
 }
 

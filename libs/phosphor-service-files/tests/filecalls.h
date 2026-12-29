@@ -31,8 +31,8 @@ struct Call
     int flags = 0;
     /// The path of the open folder of `from`, or that of the file of a call that
     /// has only a descriptor: write(), pread(), pwrite(), copy_file_range() (the
-    /// target), ioctl(FICLONE) (the target), fchmod() and
-    /// close() of a file.
+    /// target), ioctl(FICLONE) (the target), fchmod(),
+    /// fcntl(F_DUPFD_CLOEXEC) and close() of a file.
     /// Empty when the path is too long.
     QByteArray folder;
 };
@@ -55,6 +55,15 @@ void setSameInode(bool isSame);
 /// itself, also for an open file.
 using Stat = std::function<void(const QByteArray& path, struct statx& info)>;
 void setStat(Stat change);
+
+/// This process has a descriptor of the file at a path. Another link of the file does
+/// not count.
+[[nodiscard]] bool isOpen(const QByteArray& path);
+
+/// While `isNow` is true, the disk has forgotten the number of each file that nobody
+/// has open: statx() gives another one. It holds for the paths with this end. It
+/// takes the place of setStat().
+void setForgets(const QByteArray& end, const std::atomic<bool>& isNow);
 
 /// Folders that act as disks: each has its own device and its own number of the
 /// mount, and no file moves from one to another.

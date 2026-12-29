@@ -717,6 +717,244 @@ private Q_SLOTS:
         QCOMPARE(leftNames(), onlyTheList());
     }
 
+    /// The hidden file of a save, or nothing.
+    static QByteArray hiddenFile()
+    {
+        for (const QString& name : leftNames()) {
+            if (name.startsWith(QLatin1String(".mimeapps.list.phosphor-"))) {
+                return root() + "/config/" + QFile::encodeName(name);
+            }
+        }
+        return {};
+    }
+
+    /// Another program puts its file at the hidden name.
+    static void replaceHiddenFile()
+    {
+        const QByteArray name = hiddenFile();
+        if (!name.isEmpty() && write(root() + "/config/other", "precious")) {
+            ::rename(QByteArray(root() + "/config/other").constData(), name.constData());
+        }
+    }
+
+    void foreignFileAtTheHiddenNameStays_data()
+    {
+        QTest::addColumn<QByteArray>("function");
+        QTest::addColumn<bool>("isThere");
+        QTest::addColumn<bool>("isSaved");
+        QTest::newRow("failed write") << QByteArray("fsync") << true << false;
+        QTest::newRow("after the hard link") << QByteArray("linkat") << false << true;
+        QTest::newRow("after the exchange") << QByteArray("openat") << true << true;
+    }
+
+    void foreignFileAtTheHiddenNameStays()
+    {
+        QFETCH(const QByteArray, function);
+        QFETCH(const bool, isThere);
+        QFETCH(const bool, isSaved);
+        if (isThere) {
+            QVERIFY(write(userFile(), "[X]\nold=1\n"));
+        }
+        if (function == "fsync") {
+            RenameCalls::setSyncError(EIO);
+        } else if (function == "linkat") {
+            RenameCalls::setFlagError(EINVAL);
+        }
+        RenameCalls::setAfterCall(function.constData(), replaceHiddenFile);
+        const auto saved = addLine();
+        const QByteArray left = hiddenFile();
+        QVERIFY(!left.isEmpty());
+        QCOMPARE(read(left), QByteArray("precious"));
+        QCOMPARE(saved.has_value(), isSaved);
+        QCOMPARE(read(userFile()),
+                 QByteArray(isThere ? "[X]\nold=1\n" : "[X]\n") + QByteArray(isSaved ? "new=1\n" : ""));
+        if (!isSaved) {
+            const QString name = QFileInfo(QFile::decodeName(left)).fileName();
+            QVERIFY2(saved.error().reason.contains(name), qPrintable(saved.error().reason));
+        }
+    }
+
+    static bool isHiddenFileNamed(const SaveProblem& problem)
+    {
+        const QString name = QFileInfo(QFile::decodeName(hiddenFile())).fileName();
+        return !name.isEmpty() && problem.reason.contains(name);
+    }
+
+    /// Two programs write during the save. The third exchange brings the newest file
+    /// back, and the file of the first program gets the hidden name. The library cannot
+    /// know that the file which is there then is not the newest one.
+    void foreignFileAfterTheThirdExchangeStays()
+    {
+        QVERIFY(write(userFile(), "[X]\nold=1\n"));
+        RenameCalls::setBefore([] {
+            write(userFile(), "[X]\nfirst=1\n");
+            RenameCalls::setBefore([] {
+                write(userFile(), "[X]\nsecond=1\n");
+                RenameCalls::setBefore([] {
+                    RenameCalls::setAfter(replaceHiddenFile);
+                });
+            });
+        });
+        const auto saved = addLine();
+        QCOMPARE(read(userFile()), QByteArray("[X]\nsecond=1\n"));
+        QVERIFY(!hiddenFile().isEmpty());
+        QCOMPARE(read(hiddenFile()), QByteArray("precious"));
+        QVERIFY(!saved);
+        QVERIFY2(isHiddenFileNamed(saved.error()), qPrintable(saved.error().reason));
+    }
+
+    void newestFileAtTheHiddenNameIsNamed_data()
+    {
+        QTest::addColumn<bool>("isFault");
+        QTest::addColumn<QByteArray>("content");
+        QTest::addColumn<bool>("isNewFile");
+        QTest::newRow("the third exchange fails") << true << QByteArray("[X]\nsecond=1\n") << false;
+        QTest::newRow("a third program writes") << false << QByteArray("[X]\nthird=1\n") << false;
+        QTest::newRow("a third program saves a new file") << false << QByteArray("[X]\nthird=1\n") << true;
+        QTest::newRow("a third program saves the first content again") << false << QByteArray("[X]\nfirst=1\n") << true;
+    }
+
+    /// Nothing more can bring it back, so the reason tells where it is.
+    void newestFileAtTheHiddenNameIsNamed()
+    {
+        QFETCH(const bool, isFault);
+        QFETCH(const QByteArray, content);
+        QFETCH(const bool, isNewFile);
+        QVERIFY(write(userFile(), "[X]\nold=1\n"));
+        RenameCalls::setBefore([isFault, content, isNewFile] {
+            write(userFile(), "[X]\nfirst=1\n");
+            RenameCalls::setBefore([isFault, content, isNewFile] {
+                write(userFile(), "[X]\nsecond=1\n");
+                if (isFault) {
+                    RenameCalls::setAfter([] {
+                        RenameCalls::setFlagError(EIO);
+                    });
+                } else {
+                    RenameCalls::setBefore([content, isNewFile] {
+                        writeAsAnother(content, isNewFile);
+                    });
+                }
+            });
+        });
+        const auto saved = addLine();
+        const QByteArray left = hiddenFile();
+        QVERIFY(!left.isEmpty());
+        QCOMPARE(read(left), content);
+        QVERIFY(!saved);
+        const QString name = QFileInfo(QFile::decodeName(left)).fileName();
+        QVERIFY2(saved.error().reason.contains(name), qPrintable(saved.error().reason));
+        QVERIFY2(!saved.error().reason.contains(QLatin1String("nothing changed")), qPrintable(saved.error().reason));
+    }
+
+    /// Another program writes the list anew, or it puts a new file there as a save does.
+    static bool writeAsAnother(const QByteArray& content, bool isNewFile)
+    {
+        const QByteArray other = root() + "/config/other";
+        return isNewFile ? write(other, content) && ::rename(other.constData(), userFile().constData()) == 0
+                         : write(userFile(), content);
+    }
+
+    void newListStaysWhenTheHiddenFileCannotBeRead_data()
+    {
+        QTest::addColumn<QByteArray>("function");
+        QTest::addColumn<int>("skip");
+        QTest::addColumn<int>("errorNumber");
+        QTest::addColumn<bool>("isNewFile");
+        for (const bool isNewFile : {false, true}) {
+            const QByteArray end = isNewFile ? ", a new file" : ", the same file";
+            QTest::newRow(QByteArray("open" + end).constData()) << QByteArray("openat") << 0 << EIO << isNewFile;
+            QTest::newRow(QByteArray("no descriptor left" + end).constData())
+                << QByteArray("openat") << 0 << EMFILE << isNewFile;
+            QTest::newRow(QByteArray("read" + end).constData()) << QByteArray("read") << 0 << EIO << isNewFile;
+            QTest::newRow(QByteArray("read again" + end).constData()) << QByteArray("read") << 1 << EIO << isNewFile;
+            QTest::newRow(QByteArray("look at one" + end).constData()) << QByteArray("statx") << 0 << EIO << isNewFile;
+            QTest::newRow(QByteArray("look at the other" + end).constData())
+                << QByteArray("statx") << 1 << EIO << isNewFile;
+        }
+    }
+
+    /// Another program writes the list before the first exchange. The second one brings
+    /// its file back, and then the look at the own file fails. The list of the other
+    /// program must not get the hidden name again.
+    void newListStaysWhenTheHiddenFileCannotBeRead()
+    {
+        QFETCH(const QByteArray, function);
+        QFETCH(const int, skip);
+        QFETCH(const int, errorNumber);
+        QFETCH(const bool, isNewFile);
+        QVERIFY(write(userFile(), "[X]\nold=1\n"));
+        bool isArmed = false;
+        RenameCalls::setBefore([&] {
+            writeAsAnother("[X]\nother=1\n", isNewFile);
+            RenameCalls::setBefore([&] {
+                RenameCalls::setAfter([&] {
+                    RenameCalls::setFaultOnce(function.constData(), errorNumber, skip);
+                    isArmed = true;
+                });
+            });
+        });
+        const auto saved = addLine();
+        RenameCalls::reset();
+        QVERIFY(isArmed);
+        QCOMPARE(read(userFile()), QByteArray("[X]\nother=1\n"));
+        QVERIFY(!saved);
+        QVERIFY2(isHiddenFileNamed(saved.error()), qPrintable(saved.error().reason));
+        QVERIFY2(!saved.error().reason.contains(QLatin1String("nothing changed")), qPrintable(saved.error().reason));
+    }
+
+    /// Another program removes the hidden file. The list is that of the other program,
+    /// so the save begins again.
+    void hiddenFileThatGoesAwayIsNoFault()
+    {
+        QVERIFY(write(userFile(), "[X]\nold=1\n"));
+        RenameCalls::setBefore([] {
+            write(userFile(), "[X]\nother=1\n");
+            RenameCalls::setBefore([] {
+                RenameCalls::setAfter([] {
+                    ::unlink(hiddenFile().constData());
+                });
+            });
+        });
+        QVERIFY(addLine());
+        QCOMPARE(read(userFile()), QByteArray("[X]\nother=1\nnew=1\n"));
+        QCOMPARE(leftNames(), onlyTheList());
+    }
+
+    /// Before each of the three exchanges, another program does nothing, writes into
+    /// the file or replaces it. Its newest content is in the list then, or the reason
+    /// tells where it is.
+    void newestContentIsNeverHiddenInSilence()
+    {
+        constexpr int kWays = 3;
+        constexpr int kExchanges = 3;
+        for (int code = 0; code < kWays * kWays * kWays; ++code) {
+            QVERIFY(QDir(QFile::decodeName(root() + "/config")).removeRecursively());
+            QVERIFY(write(userFile(), "[X]\nold=1\n"));
+            QByteArray newest = "old=1";
+            bool ok = true;
+            int rest = code;
+            int exchange = 0;
+            const std::function<void()> act = [&] {
+                const int way = rest % kWays;
+                rest /= kWays;
+                if (way != 0) {
+                    newest = "write" + QByteArray::number(exchange) + "=1";
+                    ok = ok && writeAsAnother("[X]\n" + newest + '\n', way == 2);
+                }
+                if (++exchange < kExchanges) {
+                    RenameCalls::setBefore(act);
+                }
+            };
+            RenameCalls::setBefore(act);
+            const auto saved = addLine();
+            RenameCalls::reset();
+            QVERIFY(ok);
+            const bool isInList = read(userFile()).contains(newest);
+            const bool isNamed = !saved && read(hiddenFile()).contains(newest) && isHiddenFileNamed(saved.error());
+            QVERIFY2(isInList || isNamed, QByteArray::number(code).constData());
+        }
+    }
+
     void programThatWritesAllTheTime()
     {
         QVERIFY(write(userFile(), "#0"));

@@ -105,11 +105,12 @@ bool isPrivateName(const QByteArray& name)
 
 bool removeOwnFile(int folder, const QByteArray& name, int file)
 {
+    const auto own = nodeOf(file);
+    // Directly before the removal, because another program can replace it in between.
     const auto now = freshNodeAt(folder, name);
     if (!now) {
         return now.error() == ENOENT;
     }
-    const auto own = nodeOf(file);
     return own && now->id == own->id && ::unlinkat(folder, name.constData(), 0) == 0;
 }
 

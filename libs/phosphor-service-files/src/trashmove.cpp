@@ -5,7 +5,6 @@
 
 #include "nametext.h"
 #include "removals.h"
-#include "trashinfo.h"
 
 #include <QRandomGenerator>
 
@@ -143,22 +142,24 @@ std::expected<TrashedEntry, ActionProblem> TrashMove::move(const QByteArray& nam
         TrashedEntry moved{to.place, name, numbered.withNumber(number, kMaxTrashNameBytes), expected.id, {}};
         // The new info file reserves the name. Its entry comes after it, so no
         // entry is without its origin.
-        const auto info = writeInfo(to.info, moved.trashName, infoText(*path));
+        auto info = writeInfo(to.info, moved.trashName, infoText(*path));
         if (!info) {
-            if (info.error() == EEXIST) {
+            if (info.error().error == EEXIST) {
                 continue;
             }
-            return std::unexpected(infoProblem(m_folder, info.error(), what));
+            ActionProblem problem = infoProblem(m_folder, info.error().error, what);
+            tellLeft(problem, info.error().left);
+            return std::unexpected(std::move(problem));
         }
-        moved.info = *info;
+        moved.info = info->id;
         const auto done = moveNoReplace(m_folder.get(), name, to.files.get(), moved.trashName);
         if (done) {
-            if (const auto checked = checkMoved(moved, expected, compare, what); !checked) {
+            if (const auto checked = checkMoved(moved, std::move(*info), expected, compare, what); !checked) {
                 return std::unexpected(checked.error());
             }
             return moved;
         }
-        removeInfo(to.info, moved.trashName, moved.info);
+        const bool isInfoGone = removeInfo(to.info, moved.trashName, std::move(*info));
         if (done.error() == EXDEV && to.place.top.isEmpty()) {
             // One disk can have more than one mount, and no file can move
             // between them.
@@ -167,13 +168,15 @@ std::expected<TrashedEntry, ActionProblem> TrashMove::move(const QByteArray& nam
                              : std::unexpected(TrashFault{folder.error(), errorText(folder.error())});
             attempt = 0; // each name is free again
         } else if (done.error() != EEXIST) {
-            return std::unexpected(trashProblem(m_folder, name, done.error(), what));
+            ActionProblem problem = trashProblem(m_folder, name, done.error(), what);
+            tellLeft(problem, isInfoGone ? QByteArray() : infoName(moved.trashName));
+            return std::unexpected(std::move(problem));
         }
     }
     return std::unexpected(noTrash(what, QStringLiteral("Each name in the trash is taken")));
 }
 
-std::expected<void, ActionProblem> TrashMove::checkMoved(const TrashedEntry& moved, const Node& expected,
+std::expected<void, ActionProblem> TrashMove::checkMoved(const TrashedEntry& moved, OwnInfo info, const Node& expected,
                                                          Compare compare, const QString& what) const
 {
     const TrashFolder& to = **m_trash;
@@ -184,7 +187,9 @@ std::expected<void, ActionProblem> TrashMove::checkMoved(const TrashedEntry& mov
     }
     ActionProblem problem = changedProblem(what);
     if (moveNoReplace(to.files.get(), moved.trashName, m_folder.get(), moved.name)) {
-        removeInfo(to.info, moved.trashName, moved.info);
+        if (!removeInfo(to.info, moved.trashName, std::move(info))) {
+            tellLeft(problem, infoName(moved.trashName));
+        }
     } else {
         problem.reason += QLatin1String(". The new one is in the trash as ") + placeText(moved);
     }
