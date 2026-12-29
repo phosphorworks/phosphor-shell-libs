@@ -29,11 +29,11 @@ import "transfertexts.js" as Texts
 //     cause        "diskFull", "readOnlyDisk", "noPermission", "changed", "missing", "intoItself", "insideReplaced",
 //                  "specialFile", "otherMount", "tooLarge", "invalidName", "notSupported", "folderUnusable",
 //                  "other", or "canceled" for a stop by the user
-//     original     the copy is complete, but the original of a move is still there: "whole" or "part"
+//     original     the copy was complete, but the original of a move is still there: "whole" or "part"
 //     originalHasMore
-//                  that original has files that are not in the copy
+//                  nobody knows if the copy has all that is left of that original, or if the copy is still there
 //     hiddenRest   the hidden name of a part that could not be removed: of an incomplete copy, or of an original
-//                  whose copy is complete
+//                  whose copy was complete
 Rectangle {
     id: root
 

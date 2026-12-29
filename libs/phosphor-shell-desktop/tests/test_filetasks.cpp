@@ -117,7 +117,7 @@ private Q_SLOTS:
         row("part of the original", ended(true, 1, 1, {failure("other", "Projects", kPart)}),
             "The original Projects has only a part of its files. The complete one is on the desktop.");
         row("original with more", ended(true, 1, 1, {failure("other", "Projects", kMore)}),
-            "Projects is on the desktop. The original still has files that are not in the copy.");
+            "The original Projects has only a part of its files. Check the copy before you delete the original.");
         // Another folder.
         row("copy to a folder", ended(false, 1, 0, {failure("diskFull", "Projects", kHidden)}, kInWork),
             "The disk is full. Projects is not copied. A hidden part of it stays in Work.", "/Projects");
@@ -129,18 +129,24 @@ private Q_SLOTS:
             "Projects is in Work. The original was not deleted.");
         row("part in a folder", ended(true, 1, 1, {failure("other", "Projects", kPart)}, kInWork),
             "The original Projects has only a part of its files. The complete one is in Work.");
+        row("part with a hidden name", ended(true, 1, 1, {failure("other", "Projects", with(kPart, kHidden))}),
+            "The original Projects has only a part of its files. The complete one is on the desktop. A part of the "
+            "original has a hidden name now.");
+        row("more with a hidden name", ended(true, 1, 1, {failure("other", "Projects", with(kMore, kHidden))}),
+            "The original Projects has only a part of its files. Check the copy before you delete the original. A part "
+            "of the original has a hidden name now.");
         row("more in a folder", ended(true, 1, 1, {failure("other", "Projects", kMore)}, kInWork),
-            "Projects is in Work. The original still has files that are not in the copy.");
+            "The original Projects has only a part of its files. Check the copy before you delete the original.");
         // A second try takes what can end well, and never an entry whose copy is complete.
         row("no second try", ended(false, 1, 0, {failure("intoItself")}),
             "A folder cannot go into itself. Projects is not copied.");
         row("unknown cause", ended(false, 1, 0, {failure("new cause")}), "An error occurred. Projects is not copied.",
             "/Projects");
         row("original with a hidden rest", ended(true, 1, 1, {failure("other", "Projects", with(kWhole, kHidden))}),
-            "Projects is on the desktop. The original was not deleted. A part of it has a hidden name now.");
+            "Projects is on the desktop. The original was not deleted. A part of the original has a hidden name now.");
         row("stop with an original with a hidden rest",
             ended(true, 1, 1, {failure("canceled", "Projects", with(kWhole, kHidden))}),
-            "Projects is on the desktop. The original was not deleted. A part of it has a hidden name now.");
+            "Projects is on the desktop. The original was not deleted. A part of the original has a hidden name now.");
         row("some again",
             ended(true, 4, 2,
                   {failure("specialFile", "a"), failure("noPermission", "b"), failure("other", "c", kWhole)}),
@@ -156,9 +162,9 @@ private Q_SLOTS:
             ended(true, 5, 5,
                   {failure("other", "a", kWhole), failure("other", "b", kWhole), failure("other", "c", kPart),
                    failure("other", "d", kMore), failure("other", "e", with(kWhole, kHidden))}),
-            "d is on the desktop. The original still has files that are not in the copy. "
+            "The original d has only a part of its files. Check the copy before you delete the original. "
             "The original c has only a part of its files. The complete one is on the desktop. "
-            "e is on the desktop. The original was not deleted. A part of it has a hidden name now. "
+            "e is on the desktop. The original was not deleted. A part of the original has a hidden name now. "
             "2 more originals are still there.");
         // After a stop, only what is not as the user expects.
         row("stop with a hidden rest", ended(false, 1, 0, {failure("canceled", "Projects", kHidden)}),

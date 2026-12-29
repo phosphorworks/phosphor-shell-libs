@@ -196,7 +196,7 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
 - **"Try again"** is there only for an error that can go away, such as a full disk. `retried()` has the names of
   only those entries. An entry whose copy is complete is never one of them.
 - **An original that is still there** after a move to another disk has a sentence of its own. It tells whether the
-  original is whole, and whether it has files that are not in the copy.
+  original is whole. When the copy is not sure, the card says to check it, and it does not say that the copy is there.
 - **The rows** stay the same items while the numbers change, so the card can get new values many times in a second.
 - **The buttons** wait for the time of a double click after a row comes, goes, moves, ends or starts again. Thus the
   second click does not stop another task, and does not close a message that the user did not read.
