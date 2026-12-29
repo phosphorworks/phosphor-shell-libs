@@ -50,7 +50,14 @@ int runInNamespace()
 
     // Another disk is mounted in an entry of the trash.
     CHECK(actions.wait(actions->moveToTrash({"a", "b"})).error == FileActionError::NoError);
+    const auto list = [&actions] {
+        return actions.wait(actions->listTrash());
+    };
+    FileActionResult listed = list();
+    CHECK(listed.count == 2 && listed.isSizeKnown && listed.size == 4);
     CHECK(mountAt(files + "/b/inner/mounted") && put(files + "/b/inner/mounted/precious", "text"));
+    listed = list();
+    CHECK(listed.count == 2 && !listed.isSizeKnown && listed.size == 0);
     const FileActionResult emptied = actions.empty();
     CHECK(emptied.error == FileActionError::OtherError && emptied.failures.size() == 1);
     CHECK(names(files) == QByteArrayList{"b"});
@@ -62,6 +69,14 @@ int runInNamespace()
     CHECK(content(files + "/top/precious") == "text");
     CHECK(::umount(QByteArray(files + "/top").constData()) == 0);
     CHECK(::umount(QByteArray(files + "/b/inner/mounted").constData()) == 0);
+    // A folder of the same disk is mounted in it, so only the mount is another one.
+    CHECK(::mount(QByteArray(disk + "/Desk").constData(), QByteArray(files + "/b/inner/mounted").constData(), nullptr,
+                  MS_BIND, nullptr)
+          == 0);
+    listed = list();
+    CHECK(listed.count == 2 && !listed.isSizeKnown && listed.size == 0);
+    CHECK(::umount(QByteArray(files + "/b/inner/mounted").constData()) == 0);
+    CHECK(list().isSizeKnown);
     CHECK(actions.empty().error == FileActionError::NoError);
     CHECK(names(files).isEmpty());
 

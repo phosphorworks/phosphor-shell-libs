@@ -7,7 +7,9 @@
 #include "removals.h"
 #include "trashinfo.h"
 #include "treeremoval.h"
+#include "treesize.h"
 
+#include <QDeadlineTimer>
 #include <QElapsedTimer>
 #include <QLoggingCategory>
 #include <QScopeGuard>
@@ -29,6 +31,8 @@ Q_LOGGING_CATEGORY(lcEmptyTrash, "phosphor.service.files.trash", QtWarningMsg)
 
 /// The least time between two signals of the progress.
 constexpr int kProgressMs = 100;
+/// The user waits for the question while the size is counted.
+constexpr int kMaxCountMs = 2000;
 
 bool isNoSpace(int error)
 {
@@ -182,6 +186,24 @@ int readEntries(const TrashFolder& trash, std::vector<TrashList::Entry>& entries
     return error;
 }
 
+/// The size of all entries, or nothing when a part is missing. `folders` are the open
+/// folders of `trashes`, in the same order.
+std::optional<quint64> sizeOf(const std::vector<TrashFolder>& folders, const std::vector<TrashList::Trash>& trashes,
+                              const std::function<bool()>& shouldStop)
+{
+    std::optional<quint64> size = 0;
+    for (std::size_t i = 0; i < trashes.size(); ++i) {
+        for (const TrashList::Entry& entry : trashes[i].entries) {
+            const auto more = sizeOfTree(folders[i].files, entry.name, entry.id, shouldStop);
+            size = more ? addSizes(*size, *more) : std::nullopt;
+            if (!size || shouldStop()) {
+                return std::nullopt;
+            }
+        }
+    }
+    return size;
+}
+
 } // namespace
 
 TrashCleaner::TrashCleaner(std::shared_ptr<const std::atomic<bool>> canceled)
@@ -236,12 +258,21 @@ FileActionResult TrashCleaner::list(const CleanRequest& request)
         result.count += listed.entries.size();
         list.trashes.push_back(std::move(listed));
     }
+    std::optional<quint64> size;
+    if (result.failures.isEmpty() && found.isComplete) {
+        const QDeadlineTimer end(kMaxCountMs);
+        size = sizeOf(found.folders, list.trashes, [&] {
+            return end.hasExpired() || shouldStop(request);
+        });
+    }
     if (shouldStop(request)) {
         result.count = 0;
         result.error = FileActionError::Canceled;
         result.reason = QStringLiteral("The call was canceled");
         return result;
     }
+    result.isSizeKnown = size.has_value();
+    result.size = size.value_or(0);
     m_list = std::move(list);
     return result;
 }

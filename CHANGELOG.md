@@ -21,9 +21,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   exact bytes of a name. (phosphorworks/workspace#287)
 - phosphor-service-files: the trash of freedesktop.org, in the home and on other disks. `FileActions::moveToTrash()`
   moves several entries as one step, and undo brings them back. `listTrash()` counts the entries for the question to
-  the user, and `emptyTrash()` deletes only those, beside the other actions, with `progress()` and `cancel()`. A
-  failure tells when files of an entry are gone (`isPartial`). `TrashState` counts the entries for an icon. An entry
-  never goes to another disk, and it stays when its place has no trash. (phosphorworks/workspace#287)
+  the user, and tells their `size` when it could count each part in 2 s (`isSizeKnown`). `emptyTrash()` deletes only
+  those, beside the other actions, with `progress()` and `cancel()`. A failure tells when files of an entry are gone
+  (`isPartial`). `TrashState` counts the entries for an icon. An entry never goes to another disk, and it stays when its
+  place has no trash. (phosphorworks/workspace#287)
 - phosphor-service-files: `FileActions` copies files and folders. `copyHere()` takes paths from any place, `copyTo()`
   copies entries into another folder, and `duplicate()` copies in place. A name that is taken gives `conflict()` with
   the data of both files, and `answer()` skips the file or keeps both. `transferProgress()` tells bytes and entries, and

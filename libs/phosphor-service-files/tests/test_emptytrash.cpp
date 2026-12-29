@@ -292,7 +292,8 @@ private Q_SLOTS:
         bool ok = false;
         QByteArray top;
         FileCalls::setHook([&](const Call& call) {
-            if (call.from == "inner" && call.function == "openat") {
+            // The count of the size opens the folder before that.
+            if (call.from == "inner" && call.function == "openat" && call.folder.contains("/.phosphor-")) {
                 top = call.folder;
             }
             const bool isIt = call.function == "chmod" || call.from == "inner";
@@ -331,7 +332,9 @@ private Q_SLOTS:
                 && put(trash() + "/info/top.trashinfo", "origin"));
         bool ok = false;
         FileCalls::setHook([&](const Call& call) {
-            if (!ok && call.function == "openat" && call.from == ".." && call.folder.endsWith("/inner")) {
+            // The count of the size goes the same way before that.
+            if (!ok && call.function == "openat" && call.from == ".." && call.folder.endsWith("/inner")
+                && call.folder.contains("/.phosphor-")) {
                 ok = ::rename(call.folder.constData(), QByteArray(target + "/inner").constData()) == 0;
             }
             return 0;

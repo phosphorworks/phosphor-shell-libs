@@ -61,6 +61,7 @@ QtObject {
             root.ended++;
             if (result.action === Files.ListTrash) {
                 root.listCount = result.count;
+                root.listSize = result.isSizeKnown ? result.size : -1;
                 root.actions.emptyTrash(result.id);
             }
         }
@@ -86,6 +87,7 @@ QtObject {
     readonly property string appIds: files.appIds.join()
     function takeApp(id) { return actions.moveAppLinksToTrash(files.fileNamesOfApp(id), id); }
     property int listCount: -1
+    property double listSize: -1
     function askAndEmptyTrash() { actions.listTrash(); }
     function trashResult() {
         return last.action === Files.MoveToTrash && last.error === Files.SourceMissing && last.fileNames.length === 1
@@ -314,6 +316,7 @@ private Q_SLOTS:
         call("askAndEmptyTrash");
         QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toInt(), 9, 30000);
         QCOMPARE(root->property("listCount").toInt(), 1);
+        QVERIFY(root->property("listSize").toDouble() >= 0);
         QTRY_VERIFY_WITH_TIMEOUT(root->property("trashIsEmpty").toBool(), 30000);
     }
 

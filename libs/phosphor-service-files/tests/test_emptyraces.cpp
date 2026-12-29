@@ -986,6 +986,7 @@ private Q_SLOTS:
     void folderThatIsReplacedOnAFullDiskStays()
     {
         QVERIFY(putFull("top", 2) && putFolder(root() + "/moved") && put(root() + "/moved/precious", "text"));
+        const quint64 list = m_actions->wait((*m_actions)->listTrash()).id;
         bool ok = false;
         FileCalls::setHook([&](const Call& call) {
             if (!ok && call.function == "openat" && call.from == "top" && call.folder == files()) {
@@ -994,7 +995,7 @@ private Q_SLOTS:
             }
             return needsSpace(call) ? ENOSPC : 0;
         });
-        QCOMPARE(m_actions->empty().error, FileActionError::ChangedSince);
+        QCOMPARE(m_actions->wait((*m_actions)->emptyTrash(list)).error, FileActionError::ChangedSince);
         QVERIFY(ok);
         QCOMPARE(content(files() + "/top/precious"), QByteArray("text"));
         QCOMPARE(names(info()), List{"top.trashinfo"});
