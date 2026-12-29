@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorDesktopLaunch/ExecLine.h>
+#include <PhosphorDesktopLaunch/LetterStack.h>
 
 #include <PhosphorDesktopLaunch/ValueText.h>
 
@@ -565,10 +566,6 @@ bool isBlank(char32_t c)
     });
 }
 
-/// The most combining marks on one letter. A higher stack can cover the lines
-/// above it.
-constexpr int kMaxMarks = 4;
-
 /// True when the user can see the character. `canTakeMark` tells that a
 /// combining mark has a letter to stand on.
 bool isVisible(char32_t c, bool canTakeMark)
@@ -609,22 +606,24 @@ QString commandText(const QStringList& arguments)
             continue;
         }
         QString quoted(u'"');
-        // The marks that the last letter can still take.
-        int freeMarks = 0;
+        LetterStack stack;
+        // True after a letter and its marks.
+        bool canTakeMark = false;
         const QList<uint> characters = argument.toUcs4();
         for (const char32_t c : characters) {
-            if (!isVisible(c, freeMarks > 0)) {
+            if (!isVisible(c, canTakeMark) || movesTextBack(c) || stack.isTooHigh(c)) {
                 // A backslash of the argument is always a double one, so this
                 // is never a text of the file.
                 quoted.append(QStringLiteral("\\u{%1}").arg(QString::number(uint(c), 16).toUpper()));
-                freeMarks = 0;
+                stack = {};
+                canTakeMark = false;
                 continue;
             }
             if (c < 0x80 && kEscaped.contains(QChar(c))) {
                 quoted.append(u'\\');
             }
             quoted.append(QChar::fromUcs4(c));
-            freeMarks = QChar::isMark(c) ? freeMarks - 1 : QChar::isLetterOrNumber(c) ? kMaxMarks : 0;
+            canTakeMark = QChar::isMark(c) || QChar::isLetterOrNumber(c);
         }
         shown.append(quoted + u'"');
     }

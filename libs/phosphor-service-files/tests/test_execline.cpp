@@ -466,15 +466,33 @@ private Q_SLOTS:
                  QString(QLatin1String("\"e") + mark.repeated(4) + escape.repeated(3) + u'e' + mark + u'"'));
     }
 
+    /// The next lines of the command would be below the letters.
+    void textEndsLettersThatJoinBelow()
+    {
+        const QString letter = QStringLiteral("\u1780");
+        const QString below = QStringLiteral("\u17D2\u1780");
+        const QString same = letter + below.repeated(2);
+        QCOMPARE(commandText({same}), QString(u'"' + same + u'"'));
+        QCOMPARE(commandText({QString(letter + below.repeated(5))}),
+                 QString(u'"' + same + QLatin1String("\\u{17D2}") + same + u'"'));
+        // One character can have two marks.
+        const QString two = QStringLiteral("\u0344");
+        QCOMPARE(commandText({QString(u'e' + two.repeated(3))}),
+                 QString(QLatin1String("\"e") + two.repeated(2) + QLatin1String("\\u{344}\"")));
+        // Each argument starts again.
+        QCOMPARE(commandText({same, same}), QString(u'"' + same + QLatin1String("\" \"") + same + u'"'));
+    }
+
     void textShowsWhatIsInvisible_data()
     {
         QTest::addColumn<uint>("character");
-        for (const uint c :
-             {0x01u,    0x7Fu,    0x85u,    0xA0u,    0xADu,    0x34Fu,   0x61Cu,   0x115Fu,  0x1160u,  0x17B4u,
-              0x180Bu,  0x180Eu,  0x180Fu,  0x2003u,  0x200Bu,  0x200Cu,  0x200Du,  0x200Fu,  0x2028u,  0x2029u,
-              0x202Eu,  0x2060u,  0x2065u,  0x2800u,  0x3000u,  0x3164u,  0xE000u,  0xFE0Fu,  0xFEFFu,  0xFFA0u,
-              0xFFF0u,  0xFFF9u,  0xFFFCu,  0xFFFFu,  0x1BCA0u, 0x1D159u, 0x1D173u, 0xE0001u, 0xE0069u, 0xE0100u,
-              0xE0FFFu, 0xF0000u, 0x11D45u, 0x11D97u, 0x13441u, 0x13442u}) {
+        for (const uint c : {0x01u, 0x7Fu, 0x85u, 0xA0u, 0xADu, 0x34Fu, 0x61Cu, 0x115Fu, 0x1160u, 0x17B4u, 0x180Bu,
+                             0x180Eu, 0x180Fu, 0x2003u, 0x200Bu, 0x200Cu, 0x200Du, 0x200Fu, 0x2028u, 0x2029u, 0x202Eu,
+                             0x2060u, 0x2065u, 0x2800u, 0x3000u, 0x3164u, 0xE000u, 0xFE0Fu, 0xFEFFu, 0xFFA0u, 0xFFF0u,
+                             0xFFF9u, 0xFFFCu, 0xFFFFu, 0x1BCA0u, 0x1D159u, 0x1D173u, 0xE0001u, 0xE0069u, 0xE0100u,
+                             0xE0FFFu, 0xF0000u, 0x11D45u, 0x11D97u, 0x13441u, 0x13442u,
+                             // The text after these goes back over them.
+                             0x1BC00u, 0x1BC9Fu, 0x1EC71u, 0x1ECB4u}) {
             QTest::addRow("U+%04X", c) << c;
         }
     }

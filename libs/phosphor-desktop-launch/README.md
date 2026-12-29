@@ -26,6 +26,7 @@ files service do not link each other.
 | `readExecDocuments()`, `execDocuments()` | The commands that open documents, one for each start, and which documents a line takes. |
 | `activateOverBus()`, `openOverBus()` | Start an app that has only a D-Bus name, also with documents. |
 | `commandText()` | A command as one safe line for the user. |
+| `LetterStack`, `movesTextBack()` | The letters and marks that would cover or move the text around them. The files service uses them for names too. |
 | `makePlan()` | Looks up the program, the terminal and the working folder. `Origin` tells whether the file can come from anywhere or is installed. |
 | `startPlan()` | Starts the program with no shell. |
 

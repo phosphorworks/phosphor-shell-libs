@@ -196,7 +196,7 @@ Done inspect(const AppLinkRequest& request, AppLinkResult& result)
         result.reason = allowed.error().reason;
     }
     AppLinkInfo& info = result.info;
-    info.displayName = displayText(app.name.isEmpty() ? decodeUtf8(request.fileName) : app.name);
+    info.displayName = displayText(hasVisibleText(app.name) ? app.name : decodeUtf8(request.fileName));
     info.icon = app.icon;
     info.command = plan->start.command;
     info.commandText = commandText(plan->start.command);
@@ -209,7 +209,7 @@ Done inspect(const AppLinkRequest& request, AppLinkResult& result)
         // cannot start now, because the cause can go away.
         AppLinkAction shown;
         shown.id = action.id;
-        shown.name = displayText(action.name);
+        shown.name = displayText(hasVisibleText(action.name) ? action.name : action.id);
         shown.icon = action.icon;
         if (const auto start = makePlan(app, action.id, opened->location, request.context)) {
             shown.commandText = commandText(start->start.command);

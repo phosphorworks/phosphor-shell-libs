@@ -34,6 +34,7 @@ DesktopDialog {
 
     readonly property var _actions: Array.from(info?.actions ?? [])
     readonly property bool _isFaulty: info?.hasFaultyLine === true || _actions.some(action => action.hasFaultyLine === true)
+    // A screen reader reads all of a name before the command, so the names have a limit.
     readonly property var _rows: {
         if (!info)
             return [];
@@ -42,7 +43,7 @@ DesktopDialog {
             rows.push([qsTr("Folder"), info.workingFolder, true]);
         if (info.isInTerminal === true)
             rows.push([qsTr("Terminal"), qsTr("Opens in a terminal"), false]);
-        return rows.concat(_actions.map(action => [Texts.fill(qsTr("Action %1"), Texts.quoted(action.name)), action.commandText, true]));
+        return rows.concat(_actions.map(action => [Texts.fill(qsTr("Action %1"), Texts.quoted(action.name, 200)), action.commandText, true]));
     }
     // The height of all but the rows.
     property real _rest: 0

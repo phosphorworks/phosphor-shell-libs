@@ -47,7 +47,8 @@ Thumbnails and the places of the icons are not part of this library. The list of
 | `TrashState` | The `count` of the entries in the trash, and `isEmpty`, for the icon of the trash. |
 | `FileEntry` | The data of one row, as a plain struct. `fileName` has the exact bytes of the name on the disk, and it is the key of the entry. |
 | `EntryKind`, `FolderState`, `SortKey`, `FileAction`, `FileActionError`, `FileConflictAnswer`, `FileNameError` | The enums. QML reads them from `Files`, such as `Files.Picture`. |
-| `displayText()` | Text of another program with U+FFFD for each control character, line break and direction character, for most characters that show nothing, and for each mark after the fourth one that stacks on a letter. The joiners (U+200C, U+200D), the variation selectors and the tag characters stay. |
+| `displayText()` | Text of another program with U+FFFD for each control character, line break and direction character, for most characters that show nothing, and for each mark that makes a stack on a letter too high. A letter can have four marks, and six more marks that have a width. Two more letters can join below it, and more in the scripts of India. Duployan shorthand and the Indic Siyaq numbers become U+FFFD, because the text after them goes back over them. The break U+200B, the joiners (U+200C, U+200D), the variation selectors and the tag characters stay. |
+| `hasVisibleText()` | False for a text that shows nothing, such as only spaces and joiners. |
 | `checkFileName()` | Checks a name for a new file, and gives a `FileNameError` when it is not valid. |
 
 ## Use

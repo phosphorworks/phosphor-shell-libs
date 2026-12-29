@@ -99,6 +99,26 @@ class TestDialogs : public QObject
     const TestHome m_home;
 
 private Q_SLOTS:
+    /// A name that starts from right to left does not turn the sentence around, and its ending stays with it.
+    void theDirectionOfANameInATitle()
+    {
+        const QString name = u"\u05D0\u05D1.txt"_s;
+        const QString shown = u'\u2068' + name + u'\u2069';
+        DialogScene noTrash(kNoTrash);
+        noTrash.set("label", name);
+        QCOMPARE(noTrash.dialog->property("title").toString(), shown + u" cannot go to the trash"_s);
+        DialogScene old(kDelete);
+        old.set("deletion", QVariantMap{{u"question"_s, 1}, {u"label"_s, name}});
+        QCOMPARE(old.dialog->property("title").toString(), u"Delete the old "_s + shown + u'?');
+        DialogScene same(kConflict);
+        same.set("conflict",
+                 QVariantMap{{u"question"_s, 1},
+                             {u"label"_s, name},
+                             {u"existing"_s, QVariantMap{{u"place"_s, u"Work"_s}}},
+                             {u"incoming"_s, QVariantMap{{u"place"_s, u"Documents"_s}}}});
+        QVERIFY(same.dialog->property("title").toString().startsWith(shown + u" is already "_s));
+    }
+
     void init()
     {
         QLocale::setDefault(QLocale::c());

@@ -113,7 +113,7 @@ enum class ExecDocuments : quint8 {
 /// The command as one line for the user. It shows where each argument starts
 /// and ends. A character that shows nothing is an escape such as `\u{200B}`,
 /// and the same characters in the argument look different. It is not a command
-/// for a shell. A letter keeps four combining marks, and each more is an escape.
+/// for a shell. A mark that `LetterStack` refuses is an escape too.
 [[nodiscard]] QString commandText(const QStringList& arguments);
 
 } // namespace PhosphorDesktopLaunch
