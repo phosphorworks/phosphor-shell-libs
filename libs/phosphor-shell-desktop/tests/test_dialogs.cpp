@@ -84,10 +84,10 @@ QVariantMap deletion(int question = 5, int kind = IconKind::File)
             {u"existing"_s, facts("Desktop", 640, "2026-12-10 08:31", false, kind)}};
 }
 
-/// A size below 0 is not known.
+/// As the files service gives it: a size that is not known is 0.
 QVariantMap trash(int id, int count, double size = -1)
 {
-    return {{u"id"_s, id}, {u"count"_s, count}, {u"size"_s, size}};
+    return {{u"id"_s, id}, {u"count"_s, count}, {u"size"_s, qMax(0.0, size)}, {u"isSizeKnown"_s, size >= 0}};
 }
 
 } // namespace
