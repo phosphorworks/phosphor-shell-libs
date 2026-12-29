@@ -17,6 +17,9 @@
 #   FileTasks          the copies and moves that run or that ended badly.
 #   AllowLaunchDialog, OpenWithDialog
 #                      the questions about apps.
+#   PropertiesDialog   the properties of the selected icons.
+#   LinkToAppDialog, LinkToLocationDialog
+#                      the dialogs for a new link.
 #
 # The app gives the model of the files, the monitors and the path of the file,
 # and does each action that the view asks for.
@@ -78,15 +81,21 @@ set(_phosphor_desktop_qml_files
     qml/Phosphor/Desktop/DesktopMenu.qml
     qml/Phosphor/Desktop/EmptyTrashDialog.qml
     qml/Phosphor/Desktop/EntryMenu.qml
+    qml/Phosphor/Desktop/FactList.qml
     qml/Phosphor/Desktop/FactRow.qml
     qml/Phosphor/Desktop/FileTasks.qml
     qml/Phosphor/Desktop/IconMenu.qml
+    qml/Phosphor/Desktop/LinkToAppDialog.qml
+    qml/Phosphor/Desktop/LinkToLocationDialog.qml
     qml/Phosphor/Desktop/NameConflictDialog.qml
     qml/Phosphor/Desktop/NoTrashDialog.qml
     qml/Phosphor/Desktop/OpenWithDialog.qml
     qml/Phosphor/Desktop/PopupMenu.qml
+    qml/Phosphor/Desktop/PropertiesDialog.qml
     qml/Phosphor/Desktop/SwitchRow.qml
+    qml/Phosphor/Desktop/TitleName.qml
     qml/Phosphor/Desktop/focus.js
+    qml/Phosphor/Desktop/propertytexts.js
     qml/Phosphor/Desktop/texts.js
     qml/Phosphor/Desktop/transfertexts.js
 )

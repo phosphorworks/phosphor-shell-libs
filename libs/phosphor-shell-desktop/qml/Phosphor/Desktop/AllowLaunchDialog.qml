@@ -2,9 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Templates as T
 import Phosphor.Design
-import Phosphor.Style as Style
 import "texts.js" as Texts
 
 // The question before an app link starts for the first time. `info` is what the app read from the file: `displayName`,
@@ -16,8 +14,7 @@ import "texts.js" as Texts
 // has the keyboard. The file selects the names, so they are in quotes, and a long one is cut. A cut
 // name of an action has no second quote. A command is never cut.
 //
-// When the card does not fit, only the rows scroll. They are then a stop for Tab, and the arrow keys, Page Up, Page
-// Down, Home and End scroll them.
+// When the card does not fit, only the rows scroll.
 DesktopDialog {
     id: root
 
@@ -45,12 +42,6 @@ DesktopDialog {
             rows.push([qsTr("Terminal"), qsTr("Opens in a terminal"), false]);
         return rows.concat(_actions.map(action => [Texts.fill(qsTr("Action %1"), Texts.quoted(action.name, 200)), action.commandText, true]));
     }
-    // The height of all but the rows.
-    property real _rest: 0
-
-    function _measure(): void {
-        _rest = implicitHeight - frame.height;
-    }
 
     width: storeUsable ? 460 : 420
     title: Texts.fill(storeUsable ? qsTr("Allow %1 to start?") : qsTr("%1 cannot start"), Texts.quoted(name.elidedText))
@@ -60,23 +51,15 @@ DesktopDialog {
     onAccepted: if (_isCalm && info && storeUsable)
         allowRequested(info.token)
     onInfoChanged: {
-        view.contentY = 0;
+        list.toTop();
         _ask();
     }
     onStoreUsableChanged: _ask()
-    onImplicitHeightChanged: _measure()
-    Component.onCompleted: _measure()
 
-    // The width of about two lines. The name comes from the file, and it must not push the command away.
-    TextMetrics {
+    TitleName {
         id: name
 
         text: root.info?.displayName ?? ""
-        font.family: Metrics.fontUi
-        font.pixelSize: Metrics.textHeading
-        font.weight: Metrics.weightStrong
-        elide: Qt.ElideRight
-        elideWidth: 600
     }
 
     InlineMessage {
@@ -86,78 +69,14 @@ DesktopDialog {
         text: qsTr("The command in this file has a mistake. Exactly the text below starts.")
     }
 
-    Rectangle {
-        id: frame
+    FactList {
+        id: list
 
         width: parent.width
-        height: Math.min(group.height, Math.max(Metrics.rowHeight, root.maximumHeight - root._rest))
         visible: root.storeUsable
-        radius: Metrics.radiusCard
-        color: Theme.card
-
-        Flickable {
-            id: view
-
-            readonly property bool _scrolls: contentHeight > height
-
-            function _scroll(by: real): void {
-                contentY = Math.max(0, Math.min(contentHeight - height, contentY + by));
-            }
-
-            objectName: "rows"
-            anchors.fill: parent
-            contentHeight: group.height
-            interactive: _scrolls
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            activeFocusOnTab: _scrolls
-            Accessible.role: Accessible.List
-            Accessible.name: qsTr("What starts")
-            Keys.onPressed: event => {
-                const page = Math.max(Metrics.rowHeight, height - Metrics.rowHeight);
-                const steps = {
-                    [Qt.Key_Up]: -Metrics.rowHeight,
-                    [Qt.Key_Down]: Metrics.rowHeight,
-                    [Qt.Key_PageUp]: -page,
-                    [Qt.Key_PageDown]: page,
-                    [Qt.Key_Home]: -contentHeight,
-                    [Qt.Key_End]: contentHeight
-                };
-                if (steps[event.key] === undefined)
-                    return;
-                _scroll(steps[event.key]);
-                event.accepted = true;
-            }
-
-            T.ScrollBar.vertical: Style.ScrollBar {
-                objectName: "bar"
-                policy: view._scrolls ? T.ScrollBar.AlwaysOn : T.ScrollBar.AlwaysOff
-            }
-
-            SettingGroup {
-                id: group
-
-                width: view.width
-                color: "transparent"
-
-                Repeater {
-                    model: root._rows
-
-                    FactRow {
-                        required property var modelData
-
-                        label: modelData[0]
-                        value: modelData[1]
-                        exact: modelData[2]
-                    }
-                }
-            }
-        }
-
-        FocusRing {
-            objectName: "rowsRing"
-            around: Metrics.radiusCard
-            visible: view.activeFocus
-        }
+        card: root
+        maximumHeight: root.maximumHeight
+        rows: root._rows
+        listName: qsTr("What starts")
     }
 }

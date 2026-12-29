@@ -17,9 +17,20 @@ DialogCard {
     property int _calmTime: Application.styleHints.mouseDoubleClickInterval
     readonly property bool _isCalm: !calm.running
 
+    function _wait(): void {
+        calm.restart();
+    }
+
+    // False for the second press of a double click, and while a held key repeats.
+    function _isNewPress(): bool {
+        const isNew = _isCalm;
+        _wait();
+        return isNew;
+    }
+
     // A question with new data. The keyboard goes from the buttons back to the card.
     function _ask(): void {
-        calm.restart();
+        _wait();
         const holder = Focus.holder(root);
         // Not forceActiveFocus(): it would take the keyboard from another item, and an inactive window would keep it at
         // the button.
