@@ -145,9 +145,14 @@ private Q_SLOTS:
         QCOMPARE(all.size(), rows.size() + 8);
         model.setEverywhere(false);
         QStringList missing = all;
-        for (const auto* scope : {"tiling", "scrolling", "snapping", "general", "shell"}) {
-            model.setScope(QString::fromLatin1(scope));
-            QCOMPARE(model.scope(), QString::fromLatin1(scope));
+        QStringList sectionIds;
+        for (const QVariant& section : model.sections()) {
+            sectionIds.append(section.toMap().value(QLatin1String("id")).toString());
+        }
+        QVERIFY(sectionIds.contains(QStringLiteral("a-later-mode")));
+        for (const QString& scope : std::as_const(sectionIds)) {
+            model.setScope(scope);
+            QCOMPARE(model.scope(), scope);
             const QStringList inScope = ids(model);
             QVERIFY(!inScope.isEmpty());
             missing.removeIf([&inScope](const QString& id) {
@@ -715,6 +720,47 @@ private Q_SLOTS:
         QCOMPARE(model.groups().first().toMap().value(QLatin1String("label")).toString(), QStringLiteral("Fokus"));
         QCOMPARE(model.keyPartsForTrigger(QStringLiteral("Return")), QStringList{QStringLiteral("Eingabe")});
         QCoreApplication::removeTranslator(&translator);
+    }
+
+    void dynamicSectionsFollowAvailableModesAndFallbackOnRemoval()
+    {
+        ShortcutReferenceModel model;
+        QSignalSpy sectionsSpy(&model, &ShortcutReferenceModel::sectionsChanged);
+        QSignalSpy scopeSpy(&model, &ShortcutReferenceModel::scopeChanged);
+
+        model.setRows({
+            action(QStringLiteral("focus_zone_left"), QStringLiteral("all"), {QStringLiteral("Meta+H")}),
+            action(QStringLiteral("monocle_cycle"), QStringLiteral("monocle"), {QStringLiteral("Meta+Space")}),
+            action(QStringLiteral("open_settings"), QStringLiteral("all"), {QStringLiteral("Meta+,")}),
+        });
+
+        model.setAvailableModes({
+            QVariantMap{{QStringLiteral("id"), QStringLiteral("snapping")},
+                        {QStringLiteral("name"), QStringLiteral("Snapping")},
+                        {QStringLiteral("shortcutScope"), QStringLiteral("snapping")}},
+            QVariantMap{{QStringLiteral("id"), QStringLiteral("monocle")},
+                        {QStringLiteral("name"), QStringLiteral("Monocle")},
+                        {QStringLiteral("shortcutScope"), QStringLiteral("monocle")}},
+        });
+        model.setModesKnown(true);
+
+        // Previous default scope ("tiling") is absent, so scope falls back to the first available section ("snapping").
+        QCOMPARE(model.scope(), QStringLiteral("snapping"));
+        QVERIFY(sectionsSpy.count() >= 1);
+        QVERIFY(scopeSpy.count() >= 1);
+
+        // Switching to the 4th mode scope works and filters its rows + shared placement rows.
+        model.setScope(QStringLiteral("monocle"));
+        QCOMPARE(model.scope(), QStringLiteral("monocle"));
+        QCOMPARE(ids(model), (QStringList{QStringLiteral("focus_zone_left"), QStringLiteral("monocle_cycle")}));
+
+        // Removing all modes (0 modes) leaves General + Shell and falls back to "general".
+        model.setAvailableModes({});
+        QCOMPARE(model.scope(), QStringLiteral("general"));
+        QCOMPARE(model.sections().size(), 2);
+        QCOMPARE(model.sections().at(0).toMap().value(QLatin1String("id")).toString(), QStringLiteral("general"));
+        QCOMPARE(model.sections().at(1).toMap().value(QLatin1String("id")).toString(), QStringLiteral("shell"));
+        QCOMPARE(ids(model), QStringList{QStringLiteral("open_settings")});
     }
 };
 QTEST_GUILESS_MAIN(TestShortcutReferenceModel)

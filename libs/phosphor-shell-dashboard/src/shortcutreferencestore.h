@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QHash>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
@@ -11,18 +12,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <vector>
 
 namespace PhosphorShellDashboard {
-
-enum class ShortcutScope : uint8_t {
-    Tiling = 0,
-    Scrolling = 1,
-    Snapping = 2,
-    General = 3,
-    Shell = 4,
-};
 
 enum class ShortcutGroup : uint8_t {
     Focus = 0,
@@ -62,6 +54,9 @@ struct ShortcutParsedQuery
 class ShortcutReferenceStore
 {
 public:
+    using ScopeIndex = uint8_t;
+    static constexpr ScopeIndex kInvalidScope = 0xFF;
+    static constexpr std::size_t kMaxScopes = 64;
     static constexpr std::size_t kGroupCount = static_cast<std::size_t>(ShortcutGroup::Count);
     static constexpr std::size_t kFamilyCount = 8;
 
@@ -73,8 +68,9 @@ public:
     ShortcutReferenceStore(ShortcutReferenceStore&&) noexcept = default;
     ShortcutReferenceStore& operator=(ShortcutReferenceStore&&) noexcept = default;
 
-    // Parses a scope name ("tiling", "scrolling", "snapping", "general", "shell").
-    [[nodiscard]] static std::optional<ShortcutScope> parseScope(const QString& scope) noexcept;
+    // Normalizes a scope name to its canonical ID ("autotile" -> "tiling", preserves valid dynamic mode IDs,
+    // returns empty for meta-modes like "all"/"layouts"/"managed" or invalid names).
+    [[nodiscard]] static QString canonicalScopeId(const QString& scope);
 
     // Splits and translates a shortcut trigger into display keycap labels.
     [[nodiscard]] static QStringList keyPartsForTrigger(const QString& trigger);
@@ -94,18 +90,43 @@ public:
     // False leaves the action of the overview out, for a compositor that has none.
     void setOverviewAvailable(bool available);
 
+    // Replaces the runtime-discovered placement modes and rebuilds sections and scope masks.
+    void setAvailableModes(const QVariantList& modes, bool modesKnown);
+
     // Rebuilds translated labels, descriptions, keycaps, and search haystacks after QEvent::LanguageChange.
     void retranslate();
 
+    // Ordered sidebar sections: active placement modes followed by General and Shell.
+    [[nodiscard]] const QVariantList& sections() const noexcept
+    {
+        return m_sections;
+    }
+
+    // Resolves a scope name (or alias such as "autotile") to an interned scope index, or kInvalidScope.
+    // Performs zero heap allocations when the scope name is already canonical and registered.
+    [[nodiscard]] ScopeIndex resolveScope(const QString& scope) const;
+
+    [[nodiscard]] bool hasScope(const QString& scope) const
+    {
+        return resolveScope(scope) != kInvalidScope;
+    }
+
+    [[nodiscard]] QString scopeIdAt(ScopeIndex index) const
+    {
+        return index < m_scopeIds.size() ? m_scopeIds[index] : QString();
+    }
+
     // Filters entry indices into outIndices (already sorted in group/reference order).
     // Performs zero heap allocations once outIndices and parsedQuery capacities are warmed up.
-    void filterIndices(ShortcutScope scope, const ShortcutParsedQuery& parsedQuery, bool assignedOnly,
+    void filterIndices(ScopeIndex scope, const ShortcutParsedQuery& parsedQuery, bool assignedOnly,
+                       bool layoutsAvailable, std::vector<uint32_t>& outIndices, bool everywhere = false) const;
+    void filterIndices(const QString& scope, const ShortcutParsedQuery& parsedQuery, bool assignedOnly,
                        bool layoutsAvailable, std::vector<uint32_t>& outIndices, bool everywhere = false) const;
 
     // With everywhere, the actions of all the modes are in the view, and scope only chooses the texts: a row
     // shows its texts for scope, or its other texts when only those match the query.
     // Builds the QML grouped view and returns the total matching action count.
-    [[nodiscard]] int buildGroups(ShortcutScope scope, const QString& query, bool assignedOnly, bool layoutsAvailable,
+    [[nodiscard]] int buildGroups(const QString& scope, const QString& query, bool assignedOnly, bool layoutsAvailable,
                                   QVariantList& outGroups, bool everywhere = false);
 
     [[nodiscard]] std::size_t entryCount() const noexcept
@@ -120,20 +141,36 @@ private:
         FlagCompressible = 1u << 2,
     };
 
+    void rebuildScopes();
     void rebuildIndex();
+    [[nodiscard]] uint64_t computeScopeMask(const QString& mode, ShortcutGroup group) const;
+    [[nodiscard]] QString fallbackDescription(const QString& mode, ShortcutGroup group) const;
     [[nodiscard]] bool matchesEntry(uint32_t entryIdx, const QString& haystack,
                                     const ShortcutParsedQuery& parsedQuery) const noexcept;
     [[nodiscard]] QStringList compressedPartsForFamily(int familyIndex, const std::vector<uint32_t>& members) const;
 
-    // Retained source rows and shell bindings for retranslate() and incremental updates.
+    // Retained source rows, shell bindings, and runtime modes for retranslate() and incremental updates.
     QVariantList m_nativeRows;
     QVariantMap m_shellBindings;
+    QVariantList m_availableModes;
+    bool m_modesKnown = false;
     bool m_overviewAvailable = true;
+
+    // Dynamic scope table rebuilt during rebuildIndex(), read-only on the hot filter path.
+    std::vector<QString> m_scopeIds;
+    std::vector<QString> m_scopeLabels;
+    QHash<QString, ScopeIndex> m_scopeLookup;
+    QVariantList m_sections;
+    ScopeIndex m_scrollingScopeIndex = kInvalidScope;
+    ScopeIndex m_generalScopeIndex = kInvalidScope;
+    ScopeIndex m_shellScopeIndex = kInvalidScope;
+    uint64_t m_placementScopesMask = 0;
+    uint64_t m_managedScopesMask = 0;
 
     // Hot SoA columns scanned on every query or scope update (pre-sorted in reference order).
     std::vector<uint8_t> m_group;
     std::vector<int8_t> m_family;
-    std::vector<uint8_t> m_scopeMask;
+    std::vector<uint64_t> m_scopeMask;
     std::vector<uint8_t> m_flags;
     std::vector<uint32_t> m_triggerOffset;
     std::vector<uint32_t> m_triggerCount;

@@ -149,6 +149,17 @@ struct HostState
     std::vector<std::pair<PhosphorIpc::IpcPendingReply, std::optional<QString>>> deferredModeReplies;
     /// The reason of a refusal, empty for a choice that works, or nothing for an error without a reason.
     std::optional<QString> modeFault = QString();
+    /// Optional `modes` IPC target state (off by default to exercise legacy hosts).
+    bool publishModesTarget = false;
+    QJsonArray modeDescriptors;
+    QHash<QString, QJsonObject> modeStateByKey;
+    QJsonArray statusModes;
+    QJsonObject statusActiveModeByScreen;
+    QList<QJsonArray> setScreenModeCalls;
+    QList<QJsonArray> invokeModeCalls;
+    /// Optional error code + detail for `modes.setScreenMode`.
+    QString setScreenModeErrorCode;
+    QString setScreenModeErrorReason;
 
     QJsonArray windowList() const
     {
@@ -205,7 +216,14 @@ public:
     }
     Q_INVOKABLE QJsonObject status()
     {
-        return {{QStringLiteral("focusedWindow"), m_host->focusedWindow}};
+        QJsonObject obj{{QStringLiteral("focusedWindow"), m_host->focusedWindow}};
+        if (!m_host->statusModes.isEmpty()) {
+            obj.insert(QStringLiteral("modes"), m_host->statusModes);
+        }
+        if (!m_host->statusActiveModeByScreen.isEmpty()) {
+            obj.insert(QStringLiteral("activeModeByScreen"), m_host->statusActiveModeByScreen);
+        }
+        return obj;
     }
     Q_INVOKABLE QJsonArray windows()
     {
@@ -473,6 +491,69 @@ private:
     HostState* m_host;
 };
 
+class ModesTargetFake : public QObject, protected PhosphorIpc::IpcCallContext
+{
+    Q_OBJECT
+public:
+    explicit ModesTargetFake(HostState* host)
+        : m_host(host)
+    {
+    }
+    Q_INVOKABLE QJsonObject list()
+    {
+        return {{QStringLiteral("modes"), m_host->modeDescriptors},
+                {QStringLiteral("fallbackModeId"), QStringLiteral("snapping")},
+                {QStringLiteral("hostCapabilities"), QJsonArray{}},
+                {QStringLiteral("rejectedPlugins"), QJsonArray{}}};
+    }
+    Q_INVOKABLE QJsonObject state(const QString& screen, const QString& modeId)
+    {
+        const QString key = screen + QLatin1Char('|') + modeId;
+        if (m_host->modeStateByKey.contains(key)) {
+            return m_host->modeStateByKey.value(key);
+        }
+        return {{QStringLiteral("modeId"), modeId},
+                {QStringLiteral("screen"), screen},
+                {QStringLiteral("active"), true},
+                {QStringLiteral("enabled"), true},
+                {QStringLiteral("state"), QJsonObject{}},
+                {QStringLiteral("presets"), QJsonArray{}},
+                {QStringLiteral("overviewActions"), QJsonArray{}}};
+    }
+    Q_INVOKABLE QJsonObject invoke(const QString& actionId, const QJsonObject& params, const QString& modeId,
+                                   const QString& screen)
+    {
+        m_host->invokeModeCalls.append({actionId, params, modeId, screen});
+        return {{QStringLiteral("modeId"), modeId},
+                {QStringLiteral("actionId"), actionId},
+                {QStringLiteral("screen"), screen},
+                {QStringLiteral("handled"), true},
+                {QStringLiteral("result"), QJsonObject{{QStringLiteral("handled"), true}}}};
+    }
+    Q_INVOKABLE QJsonObject setScreenMode(const QString& screen, const QString& modeId, int desktop,
+                                          const QString& activity, bool sessionOnly)
+    {
+        m_host->setScreenModeCalls.append({screen, modeId, desktop, activity, sessionOnly});
+        if (!m_host->setScreenModeErrorCode.isEmpty()) {
+            QJsonObject detail;
+            if (!m_host->setScreenModeErrorReason.isEmpty()) {
+                detail.insert(QStringLiteral("reason"), m_host->setScreenModeErrorReason);
+            }
+            sendErrorReply(m_host->setScreenModeErrorCode, QStringLiteral("refused"), detail);
+            return {};
+        }
+        return {{QStringLiteral("screen"), screen},       {QStringLiteral("desktop"), desktop},
+                {QStringLiteral("activity"), activity},   {QStringLiteral("modeId"), modeId},
+                {QStringLiteral("activeModeId"), modeId}, {QStringLiteral("sessionOnly"), sessionOnly}};
+    }
+Q_SIGNALS:
+    void changed();
+    void stateChanged();
+
+private:
+    HostState* m_host;
+};
+
 /// A placement host with its socket.
 class PlacementService : public HostState
 {
@@ -484,11 +565,18 @@ public:
     bool publish()
     {
         router = std::make_unique<PhosphorIpc::IpcRouter>();
-        return router->registerTarget(QStringLiteral("placement"), &placement)
+        const bool base = router->registerTarget(QStringLiteral("placement"), &placement)
             && router->registerTarget(QStringLiteral("screens"), &screens)
             && router->registerTarget(QStringLiteral("assignments"), &assignments)
             && router->registerTarget(QStringLiteral("layouts"), &layouts)
-            && router->registerTarget(QStringLiteral("strip"), &strip) && router->start(socketPath());
+            && router->registerTarget(QStringLiteral("strip"), &strip);
+        if (!base) {
+            return false;
+        }
+        if (publishModesTarget && !router->registerTarget(QStringLiteral("modes"), &modes)) {
+            return false;
+        }
+        return router->start(socketPath());
     }
     void withdraw()
     {
@@ -497,6 +585,10 @@ public:
     void send(const char* target, const char* event, const QJsonObject& change)
     {
         router->broadcastEvent(QString::fromLatin1(target), QString::fromLatin1(event), {change});
+    }
+    bool hasSubscribers(const char* target, const char* event) const
+    {
+        return router && router->hasSubscribers(QString::fromLatin1(target), QString::fromLatin1(event));
     }
     /// Sends @p change until the host ends the connection of a client that reads nothing. False when it never does.
     bool floodWindows(const QJsonObject& change)
@@ -559,6 +651,7 @@ private:
     AssignmentsTargetFake assignments{this};
     LayoutsTargetFake layouts{this};
     StripTargetFake strip{this};
+    ModesTargetFake modes{this};
     std::unique_ptr<PhosphorIpc::IpcRouter> router;
 };
 
@@ -2452,6 +2545,301 @@ private Q_SLOTS:
         sendBoth(zone, QStringLiteral("snapped"));
         QTRY_VERIFY(isOccupied(live, 0));
         QCOMPARE(shown(), top);
+    }
+
+    void dynamicModesTargetDrivesCustomFourthModeMenuActionsAndModeless()
+    {
+        const QString output = QStringLiteral("DP-1");
+        const auto modeObj =
+            [](const QString& id, const QString& name, const QString& icon, int order, const QStringList& activeScreens,
+               const QString& dragModel = QStringLiteral("dragInsert"), const QString& layoutPrefix = {}) {
+                return QJsonObject{{QStringLiteral("id"), id},
+                                   {QStringLiteral("name"), name},
+                                   {QStringLiteral("icon"), icon},
+                                   {QStringLiteral("order"), order},
+                                   {QStringLiteral("layoutIdPrefix"), layoutPrefix},
+                                   {QStringLiteral("layoutSupport"), QStringLiteral("placement")},
+                                   {QStringLiteral("dragModel"), dragModel},
+                                   {QStringLiteral("shortcutScope"), id},
+                                   {QStringLiteral("enabled"), true},
+                                   {QStringLiteral("activeScreens"), QJsonArray::fromStringList(activeScreens)}};
+            };
+
+        PlacementService service;
+        service.publishModesTarget = true;
+        service.availableGeometries = {{output, QRect(0, 0, 1000, 500)}};
+        service.screenGeometries = service.availableGeometries;
+        service.tilesByScreen = {
+            {output,
+             {tileJson(QStringLiteral("win-a"), QRect(0, 0, 500, 500), true),
+              tileJson(QStringLiteral("win-b"), QRect(500, 0, 500, 500), false)}},
+        };
+        service.modeDescriptors = {
+            modeObj(QStringLiteral("snapping"), QStringLiteral("Snapping"), QStringLiteral("view-grid-symbolic"), 10,
+                    {}),
+            modeObj(QStringLiteral("autotile"), QStringLiteral("Autotile"), QStringLiteral("view-split-left-right"), 20,
+                    {}),
+            modeObj(QStringLiteral("scrolling"), QStringLiteral("Scrolling"), QStringLiteral("view-column"), 30, {}),
+            modeObj(QStringLiteral("monocle"), QStringLiteral("Monocle"), QStringLiteral("view-fullscreen"), 40,
+                    {output}, QStringLiteral("dragInsert"), QStringLiteral("monocle:")),
+        };
+        service.modeStateByKey.insert(
+            output + QStringLiteral("|monocle"),
+            QJsonObject{
+                {QStringLiteral("modeId"), QStringLiteral("monocle")},
+                {QStringLiteral("screen"), output},
+                {QStringLiteral("active"), true},
+                {QStringLiteral("enabled"), true},
+                {QStringLiteral("state"), QJsonObject{{QStringLiteral("preset"), QStringLiteral("focus")}}},
+                {QStringLiteral("presets"),
+                 QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("monocle:focus")},
+                                        {QStringLiteral("name"), QStringLiteral("Focus")}},
+                            QJsonObject{{QStringLiteral("id"), QStringLiteral("monocle:stack")},
+                                        {QStringLiteral("name"), QStringLiteral("Stack")}}}},
+                {QStringLiteral("overviewActions"),
+                 QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("cycleTop")},
+                                        {QStringLiteral("icon"), QStringLiteral("go-next")},
+                                        {QStringLiteral("label"), QStringLiteral("Cycle Top")}}}},
+            });
+        QVERIFY(service.publish());
+
+        PlacementMap map(nullptr, nullptr, service.socketPath());
+        auto* screen = map.forScreen(output);
+        QTRY_VERIFY(map.modesKnown());
+        QCOMPARE(map.availableModes().size(), 4);
+        QCOMPARE(screen->availableModes().size(), 4);
+        QVERIFY(screen->modesKnown());
+        QTRY_COMPARE(screen->modeId(), QStringLiteral("monocle"));
+        QCOMPARE(screen->mode(), int(PlacementMapScreen::None));
+        QCOMPARE(screen->modeDescriptor().value(QStringLiteral("name")).toString(), QStringLiteral("Monocle"));
+        QCOMPARE(map.modeDescriptor(QStringLiteral("tiling")).value(QStringLiteral("id")).toString(),
+                 QStringLiteral("autotile"));
+        QTRY_COMPARE(screen->cells().size(), 2);
+
+        // 4th mode interactions: activate, moveCell, toggleFloat, scrollView, drop proxy.
+        screen->activate(QStringLiteral("win-b"));
+        screen->moveCell(QStringLiteral("win-a"), QStringLiteral("win-b"));
+        screen->toggleFloat(QStringLiteral("win-a"));
+        screen->scrollView(1);
+        screen->registerDropProxy(QRect(0, 0, 100, 50), {});
+        QTRY_COMPARE(service.actions.size(), 5);
+        QCOMPARE(service.actions.at(0), QStringLiteral("activate win-b"));
+        QCOMPARE(service.actions.at(1), QStringLiteral("swap win-a win-b"));
+        QCOMPARE(service.actions.at(2), QStringLiteral("setFloating win-a true"));
+        QCOMPARE(service.actions.at(3), QStringLiteral("focusDirection next DP-1"));
+        QVERIFY(service.actions.at(4).startsWith(QStringLiteral("setDropProxy DP-1 ")));
+
+        // Custom mode menu populates presets and modeAction entries from modes.state().
+        screen->refreshMenu();
+        QTRY_COMPARE(screen->menuModel().size(), 3);
+        const QVariantMap focusPreset = screen->menuModel().at(0).toMap();
+        const QVariantMap stackPreset = screen->menuModel().at(1).toMap();
+        const QVariantMap cycleAction = screen->menuModel().at(2).toMap();
+        QCOMPARE(focusPreset.value(QStringLiteral("kind")).toString(), QStringLiteral("preset"));
+        QCOMPARE(focusPreset.value(QStringLiteral("id")).toString(), QStringLiteral("monocle:focus"));
+        QVERIFY(focusPreset.value(QStringLiteral("current")).toBool());
+        QVERIFY(!stackPreset.value(QStringLiteral("current")).toBool());
+        QCOMPARE(cycleAction.value(QStringLiteral("kind")).toString(), QStringLiteral("modeAction"));
+        QCOMPARE(cycleAction.value(QStringLiteral("id")).toString(), QStringLiteral("cycleTop"));
+        QCOMPARE(cycleAction.value(QStringLiteral("name")).toString(), QStringLiteral("Cycle Top"));
+
+        // Applying preset and modeAction invokes modes.invoke().
+        screen->applyMenuChoice(QStringLiteral("preset"), QStringLiteral("monocle:stack"));
+        screen->applyMenuChoice(QStringLiteral("modeAction"), QStringLiteral("cycleTop"));
+        QTRY_COMPARE(service.invokeModeCalls.size(), 2);
+        QCOMPARE(service.invokeModeCalls.at(0).at(0).toString(), QStringLiteral("applyPreset"));
+        QCOMPARE(service.invokeModeCalls.at(0).at(1).toObject().value(QStringLiteral("presetId")).toString(),
+                 QStringLiteral("monocle:stack"));
+        QCOMPARE(service.invokeModeCalls.at(0).at(2).toString(), QStringLiteral("monocle"));
+        QCOMPARE(service.invokeModeCalls.at(1).at(0).toString(), QStringLiteral("cycleTop"));
+
+        // setPlacementModeId uses modes.setScreenMode and maps refusal codes cleanly.
+        screen->setPlacementModeId(QStringLiteral("monocle"));
+        QTRY_COMPARE(service.setScreenModeCalls.size(), 1);
+        QCOMPARE(service.setScreenModeCalls.constLast(),
+                 (QJsonArray{output, QStringLiteral("monocle"), 1, QString(), false}));
+
+        service.setScreenModeErrorCode = QStringLiteral("MODE_UNAVAILABLE");
+        screen->setPlacementModeId(QStringLiteral("monocle"));
+        QTRY_COMPARE(screen->modeFault(), QStringLiteral("mode_unavailable"));
+        QCOMPARE(screen->refusedModeId(), QStringLiteral("monocle"));
+        QCOMPARE(screen->refusedMode(), int(PlacementMapScreen::None));
+
+        service.setScreenModeErrorCode = QStringLiteral("REFUSED");
+        service.setScreenModeErrorReason = QStringLiteral("locked");
+        screen->setPlacementModeId(QStringLiteral("scrolling"));
+        QTRY_COMPARE(screen->modeFault(), QStringLiteral("locked"));
+        QCOMPARE(screen->refusedModeId(), QStringLiteral("scrolling"));
+        QCOMPARE(screen->refusedMode(), int(PlacementMapScreen::Scrolling));
+
+        service.setScreenModeErrorCode = QStringLiteral("INVALID_ARG");
+        service.setScreenModeErrorReason.clear();
+        screen->setPlacementModeId(QStringLiteral("snapping"));
+        QTRY_COMPARE(screen->modeFault(), QStringLiteral("wrong_value"));
+
+        service.setScreenModeErrorCode = QStringLiteral("WRITE_FAILED");
+        screen->setPlacementModeId(QStringLiteral("snapping"));
+        QTRY_COMPARE(screen->modeFault(), QStringLiteral("not_saved"));
+        service.setScreenModeErrorCode.clear();
+
+        // modes.stateChanged updates the screen's active mode dynamically.
+        service.send("modes", "stateChanged",
+                     {{QStringLiteral("screen"), output}, {QStringLiteral("modeId"), QStringLiteral("autotile")}});
+        QTRY_COMPARE(screen->modeId(), QStringLiteral("autotile"));
+        QCOMPARE(screen->mode(), int(PlacementMapScreen::Tiling));
+
+        // dragModel == "none" withdraws an active drop proxy.
+        service.actions.clear();
+        service.modeDescriptors = {
+            modeObj(QStringLiteral("monocle"), QStringLiteral("Monocle"), QStringLiteral("view-fullscreen"), 40,
+                    {output}, QStringLiteral("none")),
+        };
+        service.send("modes", "changed", {{QStringLiteral("revision"), 2}});
+        QTRY_COMPARE(screen->modeId(), QStringLiteral("monocle"));
+        QTRY_COMPARE(service.actions, QStringList{QStringLiteral("clearDropProxy DP-1")});
+
+        // Removing all modes (0 modes / modeless) empties availableModes and clears modeId.
+        service.modeDescriptors = {};
+        service.send("modes", "changed", {{QStringLiteral("revision"), 3}});
+        QTRY_VERIFY(map.availableModes().isEmpty());
+        QVERIFY(map.modesKnown());
+        QTRY_COMPARE(screen->modeId(), QString());
+        QCOMPARE(screen->mode(), int(PlacementMapScreen::None));
+
+        // Host disconnect resets modesKnown to false.
+        service.withdraw();
+        QTRY_VERIFY(!map.isAvailable());
+        QVERIFY(!map.modesKnown());
+        QVERIFY(map.availableModes().isEmpty());
+
+        // Host reconnect re-subscribes to modes.* and delivers subsequent modeStateChanged updates.
+        service.modeDescriptors = {
+            modeObj(QStringLiteral("snapping"), QStringLiteral("Snapping"), QStringLiteral("view-grid-symbolic"), 10,
+                    {output}),
+            modeObj(QStringLiteral("monocle"), QStringLiteral("Monocle"), QStringLiteral("view-fullscreen"), 40, {}),
+        };
+        QVERIFY(service.publish());
+        QTRY_VERIFY(map.isAvailable());
+        QTRY_VERIFY(map.modesKnown());
+        QTRY_COMPARE(screen->modeId(), QStringLiteral("snapping"));
+        QTRY_VERIFY(service.hasSubscribers("modes", "stateChanged"));
+        service.send("modes", "stateChanged",
+                     {{QStringLiteral("screen"), output}, {QStringLiteral("modeId"), QStringLiteral("monocle")}});
+        QTRY_COMPARE(screen->modeId(), QStringLiteral("monocle"));
+        QCOMPARE(screen->mode(), int(PlacementMapScreen::None));
+    }
+
+    void pinnedDesktopScreenClearsWhenModeUnloadsOrGoesModeless()
+    {
+        const QString output = QStringLiteral("DP-1");
+        const auto modeObj = [](const QString& id, const QString& name, int order) {
+            return QJsonObject{{QStringLiteral("id"), id},
+                               {QStringLiteral("name"), name},
+                               {QStringLiteral("order"), order},
+                               {QStringLiteral("enabled"), true},
+                               {QStringLiteral("activeScreens"), QJsonArray{}}};
+        };
+
+        PlacementService service;
+        service.publishModesTarget = true;
+        service.dp1Mode = PlacementMapScreen::Snapping;
+        service.snappingLayoutJson = twoZones();
+        service.availableGeometries = {{output, QRect(0, 0, 1000, 500)}};
+        service.screenGeometries = service.availableGeometries;
+        service.desktopModes.insert({output, 2}, PlacementMapScreen::Snapping);
+        service.desktopModes.insert({output, 3}, PlacementMapScreen::Tiling);
+        service.modeDescriptors = {
+            modeObj(QStringLiteral("snapping"), QStringLiteral("Snapping"), 10),
+            modeObj(QStringLiteral("autotile"), QStringLiteral("Autotile"), 20),
+        };
+        QVERIFY(service.publish());
+
+        PlacementMap map(nullptr, nullptr, service.socketPath());
+        auto* pinnedSnap = map.forScreenDesktop(output, 1);
+        auto* pinnedTile = map.forScreenDesktop(output, 2);
+        QTRY_VERIFY(map.modesKnown());
+        QTRY_COMPARE(pinnedSnap->modeId(), QStringLiteral("snapping"));
+        QTRY_COMPARE(pinnedSnap->cells().size(), 2);
+        QTRY_COMPARE(pinnedTile->modeId(), QStringLiteral("autotile"));
+        QTRY_VERIFY(service.hasSubscribers("modes", "changed"));
+
+        // Unloading snapping clears only the pinned desktop assigned to snapping.
+        service.modeDescriptors = {
+            modeObj(QStringLiteral("autotile"), QStringLiteral("Autotile"), 20),
+        };
+        service.send("modes", "changed", {{QStringLiteral("revision"), 2}});
+        QTRY_COMPARE(pinnedSnap->modeId(), QString());
+        QCOMPARE(pinnedSnap->mode(), int(PlacementMapScreen::None));
+        QTRY_VERIFY(pinnedSnap->cells().isEmpty());
+        QCOMPARE(pinnedTile->modeId(), QStringLiteral("autotile"));
+
+        // Unloading all modes (modeless) clears the remaining pinned desktop as well.
+        service.modeDescriptors = {};
+        service.send("modes", "changed", {{QStringLiteral("revision"), 3}});
+        QTRY_VERIFY(map.availableModes().isEmpty());
+        QTRY_COMPARE(pinnedTile->modeId(), QString());
+        QCOMPARE(pinnedTile->mode(), int(PlacementMapScreen::None));
+    }
+
+    void legacyHostWithoutModesTargetFallsBackGracefully()
+    {
+        PlacementService service;
+        service.publishModesTarget = false;
+        service.dp1Mode = PlacementMapScreen::Tiling;
+        QVERIFY(service.publish());
+
+        PlacementMap map(nullptr, nullptr, service.socketPath());
+        auto* screen = map.forScreen(QStringLiteral("DP-1"));
+        QTRY_COMPARE(screen->mode(), int(PlacementMapScreen::Tiling));
+        QCOMPARE(screen->modeId(), QStringLiteral("autotile"));
+        QVERIFY(!map.modesKnown());
+        QVERIFY(map.availableModes().isEmpty());
+
+        // Built-in modeId delegates to legacy assignments.choose.
+        screen->setPlacementModeId(QStringLiteral("scrolling"));
+        QTRY_COMPARE(service.modeChoices.size(), 1);
+        QCOMPARE(service.modeChoices.constLast().at(3).toString(), QStringLiteral("scrolling"));
+
+        // Custom 4th mode on a legacy host without modes target refuses with mode_unavailable.
+        screen->setPlacementModeId(QStringLiteral("monocle"));
+        QCOMPARE(screen->modeFault(), QStringLiteral("mode_unavailable"));
+        QCOMPARE(screen->refusedModeId(), QStringLiteral("monocle"));
+    }
+
+    void placementStatusFallbackPopulatesModesAndActiveModeByScreen()
+    {
+        PlacementService service;
+        service.publishModesTarget = false;
+        service.dp1Mode = PlacementMapScreen::Snapping;
+        service.statusModes = {
+            QJsonObject{{QStringLiteral("id"), QStringLiteral("snapping")},
+                        {QStringLiteral("name"), QStringLiteral("Snapping")},
+                        {QStringLiteral("icon"), QStringLiteral("view-grid-symbolic")}},
+            QJsonObject{{QStringLiteral("id"), QStringLiteral("monocle")},
+                        {QStringLiteral("name"), QStringLiteral("Monocle")},
+                        {QStringLiteral("icon"), QStringLiteral("view-fullscreen")}},
+        };
+        service.statusActiveModeByScreen = {{QStringLiteral("DP-1"), QStringLiteral("monocle")}};
+        QVERIFY(service.publish());
+
+        PlacementMap map(nullptr, nullptr, service.socketPath());
+        auto* screen = map.forScreen(QStringLiteral("DP-1"));
+        QTRY_VERIFY(map.modesKnown());
+        QCOMPARE(map.availableModes().size(), 2);
+        QTRY_COMPARE(screen->modeId(), QStringLiteral("monocle"));
+        QCOMPARE(screen->modeDescriptor().value(QStringLiteral("name")).toString(), QStringLiteral("Monocle"));
+
+        // Clearing activeModeByScreen and signaling assignments.changed drops the stale fallback entry.
+        service.statusActiveModeByScreen = {};
+        service.assignmentsChanged();
+        QTRY_COMPARE(screen->modeId(), QStringLiteral("snapping"));
+        QCOMPARE(screen->mode(), int(PlacementMapScreen::Snapping));
+
+        // Re-entering a mode in status.activeModeByScreen still refreshes after the map cleared it.
+        service.statusActiveModeByScreen = {{QStringLiteral("DP-1"), QStringLiteral("monocle")}};
+        service.assignmentsChanged();
+        QTRY_COMPARE(screen->modeId(), QStringLiteral("monocle"));
+        QCOMPARE(screen->mode(), int(PlacementMapScreen::None));
     }
 };
 

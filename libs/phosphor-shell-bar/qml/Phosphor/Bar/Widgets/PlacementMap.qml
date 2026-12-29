@@ -94,10 +94,10 @@ BarWidget {
     }
     // The mode that the dots tell too. With no mode at all, nothing places the
     // windows.
-    readonly property string mode: facts.rows[facts.current]?.kind || facts.kindOf(root.map ? root.map.mode : -1) || "off"
+    readonly property string mode: facts.rows[facts.current]?.kind || facts.kindOf(facts.modeOf(root.map)) || "off"
     readonly property string description: {
         const row = facts.rows[facts.current];
-        const mode = facts.modeName(root.mode);
+        const mode = facts.modeName(root.mode, root.map);
         // 0 when the compositor gives no list of its workspaces.
         const number = row ? row.number : root.map ? root.map.currentDesktop + 1 : 0;
         const parts = [number > 0 ? qsTr("Workspace %1").arg(number) : "", row ? row.name : "", mode];

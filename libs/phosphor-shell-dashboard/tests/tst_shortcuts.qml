@@ -354,7 +354,7 @@ Item {
                 layoutsAvailable: true
             }, rows);
             verify(!findChild(sheet, "shortcutScope:all"));
-            const sections = child(sheet, "shortcutNavigation").parent.sections;
+            const sections = child(sheet, "shortcutSidebar").sections;
             compare(sections.map(section => section.label), ["Tiling", "Scrolling", "Snapping", "General", "Shell"]);
             for (const section of sections) {
                 click(sheet, "shortcutScope:" + section.id);
@@ -924,6 +924,104 @@ Item {
                 const keys = findChild(sheet, "shortcutBindings:launcher.toggle");
                 return !!keys && !keys.visible && keys.bindings.length === 0;
             });
+        }
+
+        Component {
+            id: dynamicMapComponent
+            QtObject {
+                property int mode: -1
+                property string modeId: "monocle"
+                property bool modesKnown: true
+                property var availableModes: [
+                    {
+                        id: "snapping",
+                        name: "Snapping",
+                        icon: "view-grid-symbolic",
+                        shortcutScope: "snapping"
+                    },
+                    {
+                        id: "monocle",
+                        name: "Monocle",
+                        icon: "view-fullscreen",
+                        shortcutScope: "monocle"
+                    }
+                ]
+                property var modeDescriptor: availableModes.find(entry => entry.id === modeId) ?? ({})
+                property int currentDesktop: 0
+                property rect workArea: Qt.rect(0, 0, 1440, 900)
+                property var cells: []
+                signal changed
+            }
+        }
+
+        function test_dynamicModesDriveSidebarSectionsAndModelessFallback() {
+            const dynMap = createTemporaryObject(dynamicMapComponent, root);
+            verify(!!dynMap);
+            const rows = catalog().concat([row("monocle_cycle", qsTr("Cycle monocle"), "monocle", ["Meta+Space"])]);
+            const sheet = createTemporaryObject(sheetComponent, root, {
+                map: dynMap,
+                catalog: rows,
+                open: true
+            });
+            tryCompare(sheet, "progress", 1);
+            verify(waitForRendering(sheet));
+
+            // Active 4th mode ("monocle") becomes currentScope and appears in the sidebar.
+            compare(sheet.currentScope, "monocle");
+            compare(sheet.scope, "monocle");
+            verify(sheet.placementScope);
+            verify(!!findChild(sheet, "shortcutScope:monocle"));
+            verify(!!findChild(sheet, "shortcutScope:snapping"));
+            verify(!findChild(sheet, "shortcutScope:scrolling"));
+            verify(actionIds(sheet).includes("monocle_cycle"));
+            verify(!actionIds(sheet).includes("scroll_center_column"));
+
+            // Removing all modes (modeless) keeps only General and Shell and falls back to General.
+            dynMap.availableModes = [];
+            dynMap.modeId = "";
+            tryCompare(sheet, "scope", "general");
+            verify(!sheet.placementScope);
+            verify(!findChild(sheet, "shortcutScope:monocle"));
+            verify(!findChild(sheet, "shortcutScope:snapping"));
+            verify(!!findChild(sheet, "shortcutScope:general"));
+            verify(!!findChild(sheet, "shortcutScope:shell"));
+            compare(findChild(sheet, "shortcutScope:general").Accessible.description, "");
+        }
+
+        function test_dynamicModeUnloadPreservesSidebarFocusAndArrowNavigation() {
+            for (const initialFocusScope of ["monocle", "general"]) {
+                const dynMap = createTemporaryObject(dynamicMapComponent, root);
+                verify(!!dynMap);
+                const rows = catalog().concat([row("monocle_cycle", qsTr("Cycle monocle"), "monocle", ["Meta+Space"])]);
+                const sheet = createTemporaryObject(sheetComponent, root, {
+                    map: dynMap,
+                    catalog: rows,
+                    open: true
+                });
+                tryCompare(sheet, "progress", 1);
+                verify(waitForRendering(sheet));
+
+                const target = child(sheet, "shortcutScope:" + initialFocusScope);
+                target.forceActiveFocus(Qt.TabFocusReason);
+                tryCompare(target, "activeFocus", true);
+
+                dynMap.availableModes = [];
+                dynMap.modeId = "";
+                tryCompare(sheet, "scope", "general");
+                tryVerify(() => {
+                    const general = findChild(sheet, "shortcutScope:general");
+                    return !!general && general.activeFocus;
+                });
+                const general = child(sheet, "shortcutScope:general");
+                const shell = child(sheet, "shortcutScope:shell");
+                verify(general.visualFocus);
+                compare(general.Accessible.description, "");
+
+                keyClick(Qt.Key_Down);
+                tryCompare(shell, "activeFocus", true);
+                keyClick(Qt.Key_Up);
+                tryCompare(general, "activeFocus", true);
+            }
         }
     }
 }

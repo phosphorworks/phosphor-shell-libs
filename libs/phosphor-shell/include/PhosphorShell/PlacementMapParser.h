@@ -95,8 +95,12 @@ struct PHOSPHORSHELL_EXPORT WindowMeta
 /// One screen's row of `assignments.states()`.
 struct PHOSPHORSHELL_EXPORT ScreenState
 {
-    /// 0 snapping, 1 tiling, 2 scrolling, -1 when the screen is not listed or the placement is off.
+    /// 0 snapping, 1 tiling, 2 scrolling, -1 when the screen is not listed, placement is off, or a custom mode is
+    /// active.
     int mode = -1;
+    /// Canonical placement mode ID (`"snapping"`, `"autotile"`, `"scrolling"`, or any loaded custom mode ID). Empty
+    /// when the screen is not listed or placement is off.
+    QString modeId;
     /// The desktop that the screen shows, 1-based; 0 unknown.
     int virtualDesktop = 0;
     QString activity;
@@ -193,7 +197,15 @@ PHOSPHORSHELL_EXPORT QList<Cell> parseTileBatch(const QList<TileRect>& tiles, co
  */
 PHOSPHORSHELL_EXPORT StripParse parseStripModel(const QJsonObject& model);
 
-/// The mode of a name of the target `assignments`: 0 `snapping`, 1 `tiling`,
+/// Canonical placement mode ID for @p name: `"snapping"`, `"autotile"` (also from `"tiling"`), `"scrolling"`,
+/// or any other valid canonical mode ID matching `[a-z0-9][a-z0-9-]*`. Returns empty for `"off"`, `"none"`, empty,
+/// or invalid names.
+PHOSPHORSHELL_EXPORT QString canonicalModeId(const QString& name);
+/// Legacy integer projection of a canonical @p modeId: 0 snapping, 1 autotile/tiling, 2 scrolling, else -1.
+PHOSPHORSHELL_EXPORT int legacyModeFromId(const QString& modeId);
+/// Canonical mode ID for a legacy integer @p mode: 0 `"snapping"`, 1 `"autotile"`, 2 `"scrolling"`, else empty.
+PHOSPHORSHELL_EXPORT QString modeIdFromLegacy(int mode);
+/// The mode of a name of the target `assignments`: 0 `snapping`, 1 `tiling`/`autotile`,
 /// 2 `scrolling`, and -1 for each other one, such as `off`.
 PHOSPHORSHELL_EXPORT int modeFromName(const QString& name);
 /// The name of a mode for the target `assignments`, and empty for no mode.

@@ -945,6 +945,55 @@ private Q_SLOTS:
         QVERIFY(!map.windowMetadata().contains(QStringLiteral("w-flat")));
         QCOMPARE(map.windowMetadata().value(QStringLiteral("w-bad-bool")).title, QStringLiteral("KeepTitle"));
     }
+
+    void canonicalModeIdNormalizesBuiltInsAndCustomModes()
+    {
+        QCOMPARE(canonicalModeId(QStringLiteral("snapping")), QStringLiteral("snapping"));
+        QCOMPARE(canonicalModeId(QStringLiteral(" SNAPPING ")), QStringLiteral("snapping"));
+        QCOMPARE(canonicalModeId(QStringLiteral("tiling")), QStringLiteral("autotile"));
+        QCOMPARE(canonicalModeId(QStringLiteral("autotile")), QStringLiteral("autotile"));
+        QCOMPARE(canonicalModeId(QStringLiteral("scrolling")), QStringLiteral("scrolling"));
+        QCOMPARE(canonicalModeId(QStringLiteral("monocle")), QStringLiteral("monocle"));
+        QCOMPARE(canonicalModeId(QStringLiteral(" Paper-Stack ")), QStringLiteral("paper-stack"));
+        QCOMPARE(canonicalModeId(QStringLiteral("off")), QString());
+        QCOMPARE(canonicalModeId(QStringLiteral("none")), QString());
+        QCOMPARE(canonicalModeId(QString()), QString());
+        QCOMPARE(canonicalModeId(QStringLiteral("-bad")), QString());
+        QCOMPARE(canonicalModeId(QStringLiteral("bad_id")), QString());
+
+        QCOMPARE(legacyModeFromId(QStringLiteral("snapping")), 0);
+        QCOMPARE(legacyModeFromId(QStringLiteral("autotile")), 1);
+        QCOMPARE(legacyModeFromId(QStringLiteral("tiling")), 1);
+        QCOMPARE(legacyModeFromId(QStringLiteral("scrolling")), 2);
+        QCOMPARE(legacyModeFromId(QStringLiteral("monocle")), -1);
+        QCOMPARE(legacyModeFromId(QString()), -1);
+
+        QCOMPARE(modeIdFromLegacy(0), QStringLiteral("snapping"));
+        QCOMPARE(modeIdFromLegacy(1), QStringLiteral("autotile"));
+        QCOMPARE(modeIdFromLegacy(2), QStringLiteral("scrolling"));
+        QCOMPARE(modeIdFromLegacy(-1), QString());
+        QCOMPARE(modeIdFromLegacy(99), QString());
+
+        QCOMPARE(modeFromName(QStringLiteral("autotile")), 1);
+        QCOMPARE(modeFromName(QStringLiteral("tiling")), 1);
+        QCOMPARE(modeFromName(QStringLiteral("monocle")), -1);
+
+        const QJsonArray states = arrayOf(QStringLiteral(
+            R"([{"screen":"A","mode":"autotile"},{"screen":"B","mode":"tiling"},{"screen":"C","mode":"monocle"},)"
+            R"({"screen":"D","mode":"off"}])"));
+        const ScreenState a = screenStateFor(states, QStringLiteral("A"));
+        QCOMPARE(a.modeId, QStringLiteral("autotile"));
+        QCOMPARE(a.mode, 1);
+        const ScreenState b = screenStateFor(states, QStringLiteral("B"));
+        QCOMPARE(b.modeId, QStringLiteral("autotile"));
+        QCOMPARE(b.mode, 1);
+        const ScreenState c = screenStateFor(states, QStringLiteral("C"));
+        QCOMPARE(c.modeId, QStringLiteral("monocle"));
+        QCOMPARE(c.mode, -1);
+        const ScreenState d = screenStateFor(states, QStringLiteral("D"));
+        QCOMPARE(d.modeId, QString());
+        QCOMPARE(d.mode, -1);
+    }
 };
 
 QTEST_MAIN(TestPlacementMapParser)

@@ -143,6 +143,37 @@ int PlacementMapScreen::mode() const
 {
     return m_mode;
 }
+QString PlacementMapScreen::modeId() const
+{
+    return m_modeId;
+}
+QVariantList PlacementMapScreen::availableModes() const
+{
+    return m_map ? m_map->availableModes() : QVariantList();
+}
+bool PlacementMapScreen::modesKnown() const
+{
+    return m_map && m_map->modesKnown();
+}
+QVariantMap PlacementMapScreen::modeDescriptor() const
+{
+    return m_modeDescriptor;
+}
+QVariantMap PlacementMapScreen::modeDescriptorFor(const QString& modeId) const
+{
+    return m_map ? m_map->modeDescriptor(modeId) : QVariantMap();
+}
+bool PlacementMapScreen::isCustomMode() const
+{
+    return !m_modeId.isEmpty() && m_mode == None;
+}
+bool PlacementMapScreen::supportsDropProxy() const
+{
+    if (isPinned() || m_modeId.isEmpty()) {
+        return false;
+    }
+    return m_modeDescriptor.value(QLatin1String("dragModel")).toString() != QLatin1String("none");
+}
 bool PlacementMapScreen::layoutsAvailable() const
 {
     return m_state.layoutsAvailable;
@@ -204,6 +235,7 @@ QVariantList PlacementMapScreen::menuModel() const
 void PlacementMapScreen::clearSource()
 {
     ++m_generation;
+    ++m_menuGeneration;
     m_source.clear();
     m_sourceWindows.clear();
     m_tiles.clear();
@@ -220,13 +252,17 @@ void PlacementMapScreen::clearSource()
     m_focusedWindowId.clear();
 }
 
-void PlacementMapScreen::hostLost()
+void PlacementMapScreen::hostLost(bool availableChanged)
 {
     clearSource();
     m_modeKnown = false;
     // A restarted host has no proxy for us. The bar registers again on its next geometry pass.
     m_dropProxy = QJsonObject();
     setState(ScreenState());
+    updateModeDescriptor();
+    if (availableChanged) {
+        Q_EMIT availableModesChanged();
+    }
     clearModeFault();
     setMenu({});
     rebuildFromSource();
@@ -281,12 +317,33 @@ void PlacementMapScreen::screensChanged()
         if (areaChanged || originChanged) {
             rebuildFromSource();
         }
-    } else if (areaChanged && m_mode == Tiling) {
+    } else if (areaChanged && !m_modeId.isEmpty() && m_mode != Snapping && m_mode != Scrolling) {
         applyTiles();
     } else if (areaChanged && m_mode == Scrolling) {
         stripChanged();
     }
     schedulePublish();
+}
+
+ScreenState PlacementMapScreen::effectiveScreenState() const
+{
+    ScreenState state = screenStateFor(m_map->m_states, m_screenId);
+    if (m_map->modesKnown()) {
+        if (m_map->m_availableModes.isEmpty()) {
+            state.modeId.clear();
+            state.mode = None;
+        } else {
+            if (const auto active = m_map->activeModeForScreen(m_screenId); active.has_value()) {
+                state.modeId = *active;
+                state.mode = legacyModeFromId(state.modeId);
+            }
+            if (!state.modeId.isEmpty() && !m_map->m_modeDescriptors.contains(state.modeId)) {
+                state.modeId.clear();
+                state.mode = None;
+            }
+        }
+    }
+    return state;
 }
 
 void PlacementMapScreen::statesChanged(bool readsAll)
@@ -301,12 +358,65 @@ void PlacementMapScreen::statesChanged(bool readsAll)
         fetchPinnedMode();
         return;
     }
-    const ScreenState state = screenStateFor(m_map->m_states, m_screenId);
+    const ScreenState state = effectiveScreenState();
     const bool isFirst = !std::exchange(m_modeKnown, true);
     if (readsAll || isFirst || state != m_state) {
         setState(state);
         fetchModeData();
     }
+}
+
+void PlacementMapScreen::modesUpdated(bool availableChanged)
+{
+    if (availableChanged) {
+        Q_EMIT availableModesChanged();
+    }
+    updateModeDescriptor();
+    if (m_screenId.isEmpty() || !m_map->m_statesKnown) {
+        return;
+    }
+    if (isPinned()) {
+        fetchPinnedMode();
+        return;
+    }
+    const ScreenState state = effectiveScreenState();
+    const bool isFirst = !std::exchange(m_modeKnown, true);
+    if (isFirst || state != m_state) {
+        setState(state);
+        fetchModeData();
+    }
+}
+
+void PlacementMapScreen::modeStateChanged(const QString& modeId)
+{
+    Q_UNUSED(modeId)
+    if (isPinned() || m_screenId.isEmpty() || !m_map->m_statesKnown) {
+        return;
+    }
+    const ScreenState state = effectiveScreenState();
+    const bool isFirst = !std::exchange(m_modeKnown, true);
+    if (isFirst || state != m_state) {
+        setState(state);
+        fetchModeData();
+    } else if (isCustomMode()) {
+        fetchTiles();
+        if (m_isMenuInUse) {
+            refreshMenu();
+        }
+    }
+}
+
+void PlacementMapScreen::updateModeDescriptor()
+{
+    const QVariantMap next = m_modeId.isEmpty() || !m_map ? QVariantMap() : m_map->modeDescriptor(m_modeId);
+    if (next == m_modeDescriptor) {
+        return;
+    }
+    m_modeDescriptor = next;
+    if (!supportsDropProxy()) {
+        unregisterDropProxy();
+    }
+    Q_EMIT modeDescriptorChanged();
 }
 
 void PlacementMapScreen::setState(const ScreenState& state)
@@ -316,17 +426,21 @@ void PlacementMapScreen::setState(const ScreenState& state)
         state.algorithmId != m_state.algorithmId || state.activeAlgorithmId != m_state.activeAlgorithmId;
     const bool idsChanged = algorithmChanged || state.layoutId != m_state.layoutId
         || state.scrollingTemplateId != m_state.scrollingTemplateId;
-    const bool modeChanged = state.mode != m_mode;
+    const QString nextModeId = !state.modeId.isEmpty() ? canonicalModeId(state.modeId) : modeIdFromLegacy(state.mode);
+    const int nextMode = legacyModeFromId(nextModeId);
+    const bool modeChanged = nextModeId != m_modeId || nextMode != m_mode;
     // Without a layout, the desktop has the refused mode all the same. The reason goes with another mode or algorithm.
-    const bool tiles = state.mode == Tiling && !state.activeAlgorithmId.isEmpty();
+    const bool tiles = nextMode == Tiling && !state.activeAlgorithmId.isEmpty();
     if (m_modeFault == PlacementMapWire::NoLayoutForMode
-        && (tiles || (modeChanged ? state.mode != m_refusedMode : algorithmChanged))) {
-        setModeFault(QString(), None);
+        && (tiles || (modeChanged ? nextModeId != m_refusedModeId : algorithmChanged))) {
+        setModeFault(QString(), QString());
     }
     m_state = state;
+    m_state.modeId = nextModeId;
+    m_state.mode = nextMode;
     if (layoutsChanged)
         Q_EMIT layoutsAvailableChanged();
-    setMode(state.mode);
+    setMode(nextModeId);
     forgetOldModeFault();
     // A menu that somebody asked for re-reads so its `current` mark follows
     // the assignment. Another mode has other choices, and "off" has none.
@@ -335,24 +449,29 @@ void PlacementMapScreen::setState(const ScreenState& state)
     }
 }
 
-void PlacementMapScreen::setMode(int mode)
+void PlacementMapScreen::setMode(const QString& modeId)
 {
-    if (mode == m_mode) {
+    const QString canonical = canonicalModeId(modeId);
+    const int legacy = legacyModeFromId(canonical);
+    if (canonical == m_modeId && legacy == m_mode) {
+        updateModeDescriptor();
         return;
     }
-    m_mode = mode;
-    if (!m_modeFault.isEmpty() && m_modeFault != PlacementMapWire::NoLayoutForMode && mode == m_refusedMode) {
+    m_modeId = canonical;
+    m_mode = legacy;
+    if (!m_modeFault.isEmpty() && m_modeFault != PlacementMapWire::NoLayoutForMode && canonical == m_refusedModeId) {
         // The user turned the mode on in another way. The answer to a choice that still runs counts.
-        setModeFault(QString(), None);
+        setModeFault(QString(), QString());
     }
     m_sourceWindows.clear();
     m_focusedWindowId.clear();
-    // Drop proxies are active across snapping, tiling, and scrolling. Withdraw
-    // when leaving placement modes altogether.
-    if (mode < Snapping || mode > Scrolling) {
+    updateModeDescriptor();
+    // Drop proxies are active across placement modes unless the mode opts out (`dragModel == "none"`).
+    // Withdraw when leaving placement modes altogether.
+    if (!supportsDropProxy()) {
         unregisterDropProxy();
     }
-    if (mode != Scrolling) {
+    if (m_mode != Scrolling) {
         // A strip re-read armed for the mode just left must not land on this
         // one; an answer already in flight is dropped by applyStrip's guard.
         m_stripRefetch.stop();
@@ -366,6 +485,9 @@ void PlacementMapScreen::setMode(int mode)
 QString PlacementMapScreen::effectiveFocusedWindowId() const
 {
     if (m_mode == Tiling || m_mode == Scrolling) {
+        return m_focusedWindowId;
+    }
+    if (isCustomMode() && !m_focusedWindowId.isEmpty()) {
         return m_focusedWindowId;
     }
     if (!m_map->hasHostFocus()) {
@@ -392,7 +514,7 @@ void PlacementMapScreen::layoutsChanged(const QStringList& layoutIds)
 
 void PlacementMapScreen::tilesChanged()
 {
-    if (m_mode == Tiling && !isPinned()) {
+    if (!m_modeId.isEmpty() && m_mode != Snapping && m_mode != Scrolling && !isPinned()) {
         fetchTiles();
     }
 }
@@ -463,24 +585,18 @@ void PlacementMapScreen::rebuildFromSource()
     // The engine's focus is the current desktop's; a pinned screen shows
     // no focus, and its snapping occupancy is its own desktop's read.
     const QString focused = isPinned() ? QString() : effectiveFocusedWindowId();
-    switch (m_mode) {
-    case Snapping:
+    if (m_mode == Snapping) {
         applyOccupancy(m_resolved, occupants, focused);
-        break;
-    case Tiling:
-        applyFocusByWindowId(m_resolved, focused);
-        applyUrgency(m_resolved, m_map->urgentWindows());
-        break;
-    case Scrolling:
+    } else if (m_mode == Scrolling) {
         // The strip model marks the active column itself.
         applyUrgency(m_resolved, m_map->urgentWindows());
-        break;
-    default:
-        break;
+    } else if (!m_modeId.isEmpty()) {
+        applyFocusByWindowId(m_resolved, focused);
+        applyUrgency(m_resolved, m_map->urgentWindows());
     }
     applyMetadata(m_resolved, m_map->windowMetadata());
     m_resolvedWindows = m_sourceWindows.isEmpty() ? m_resolved : m_sourceWindows;
-    if (m_mode == Snapping || (m_mode == None && m_modeKnown)) {
+    if (m_mode == Snapping || (m_modeId.isEmpty() && m_modeKnown)) {
         // With no mode, no window has a place.
         m_resolvedWindows.clear();
         QSet<QString> placed;
@@ -512,7 +628,7 @@ void PlacementMapScreen::rebuildFromSource()
             window.focused = row.windowId == focused;
             m_resolvedWindows.append(window);
         }
-    } else if (m_mode == Tiling) {
+    } else if (!m_modeId.isEmpty() && m_mode != Scrolling) {
         applyFocusByWindowId(m_resolvedWindows, focused);
     }
     applyMetadata(m_resolvedWindows, m_map->windowMetadata());
@@ -654,6 +770,9 @@ PlacementMap::PlacementMap(Workspaces* workspaces, QObject* parent, const QStrin
     connect(m_bus, &PlacementMapBus::focusChanged, this, &PlacementMap::setFocusedWindow);
     connect(m_bus, &PlacementMapBus::assignmentsChanged, this, [this](const QStringList& screenIds) {
         readStates(false);
+        if (!m_modesFromTarget && (m_modesKnown || !m_activeModeByScreen.isEmpty())) {
+            readFocus();
+        }
         const auto all = screens();
         for (PlacementMapScreen* s : all) {
             if (s->isPinned() && screenIds.contains(s->screenId())) {
@@ -679,6 +798,8 @@ PlacementMap::PlacementMap(Workspaces* workspaces, QObject* parent, const QStrin
     };
     connect(m_bus, &PlacementMapBus::tilesChanged, this, forScreenId(&PlacementMapScreen::tilesChanged));
     connect(m_bus, &PlacementMapBus::stripChanged, this, forScreenId(&PlacementMapScreen::stripChanged));
+    connect(m_bus, &PlacementMapBus::modesChanged, this, &PlacementMap::readModes);
+    connect(m_bus, &PlacementMapBus::modeStateChanged, this, &PlacementMap::handleModeStateChanged);
     m_bus->start();
 }
 
@@ -721,6 +842,34 @@ PlacementMapScreen* PlacementMap::forScreen(const QString& screenName)
 bool PlacementMap::isAvailable() const
 {
     return m_available;
+}
+
+QVariantList PlacementMap::availableModes() const
+{
+    return m_availableModes;
+}
+
+bool PlacementMap::modesKnown() const
+{
+    return m_modesKnown;
+}
+
+QVariantMap PlacementMap::modeDescriptor(const QString& modeId) const
+{
+    const QString canonical = canonicalModeId(modeId);
+    return canonical.isEmpty() ? QVariantMap() : m_modeDescriptors.value(canonical);
+}
+
+std::optional<QString> PlacementMap::activeModeForScreen(const QString& screenId) const
+{
+    if (screenId.isEmpty()) {
+        return std::nullopt;
+    }
+    const auto it = m_activeModeByScreen.constFind(screenId);
+    if (it == m_activeModeByScreen.cend()) {
+        return std::nullopt;
+    }
+    return it.value();
 }
 
 Workspaces* PlacementMap::workspaces() const
@@ -1061,6 +1210,7 @@ void PlacementMap::hostReady()
     }
     // The answers come in this order. The mode is the last one, so a map does not show its windows with no place first.
     readScreens();
+    readModes();
     readFocus();
     readWindows();
     readStates(true);
@@ -1071,18 +1221,27 @@ void PlacementMap::hostLost()
     if (!std::exchange(m_available, false)) {
         return;
     }
+    const bool hadModes = m_modesKnown || !m_availableModes.isEmpty();
     m_statesKnown = false;
     m_windowsKnown = false;
+    m_modesKnown = false;
+    m_modesFromTarget = false;
     m_states = QJsonArray();
+    m_availableModes.clear();
+    m_modeDescriptors.clear();
+    m_activeModeByScreen.clear();
     m_windows.clear();
     m_urgent.clear();
     m_focusedWindowId.clear();
     m_activity.clear();
     rebuildMergedMetadata();
     Q_EMIT availableChanged();
+    if (hadModes) {
+        Q_EMIT availableModesChanged();
+    }
     const auto all = screens();
     for (PlacementMapScreen* s : all) {
-        s->hostLost();
+        s->hostLost(hadModes);
     }
 }
 

@@ -42,7 +42,9 @@ class Workspaces;
  * so a painter can bind the properties and repaint on `changed`.
  *
  * `mode` is 0 snapping, 1 tiling, 2 scrolling, and -1 when the placement host
- * is absent, does not list this screen, or has its placement off. `cells` is a list of maps with
+ * is absent, does not list this screen, has its placement off, or runs a
+ * custom mode (`modeId` holds the canonical mode ID for built-in and custom
+ * modes). `cells` is a list of maps with
  * `id, x, y, w, h, t, occupied, focused, label, zoneNumber, zoneIds,
  * stack, stripT, columnIndex, windowId, appId, title, iconName, urgent,
  * offscreen, minimized, hidden`, where the rect is
@@ -73,12 +75,13 @@ class Workspaces;
  *
  * `menuModel` is the right-click menu: after `refreshMenu()` it
  * holds one `{kind, id, name, current}` map per choice for this mode
- * (`kind` "layout", "algorithm" or "template") followed by `{kind:
- * "verb", id}` entries (snapping: editLayout, snapAll; tiling: retile,
- * promoteToMaster; scrolling: toggleMaximizeColumn). `applyMenuChoice`
- * assigns the choice for this screen and desktop, or runs the verb. A
- * choice also sets its mode and turns the placement of the desktop on, and
- * it can be refused (`modeFault`).
+ * (`kind` "layout", "algorithm", "template", or "preset" for custom modes)
+ * followed by `{kind: "verb", id}` entries (snapping: editLayout, snapAll;
+ * tiling: retile, promoteToMaster; scrolling: toggleMaximizeColumn) or
+ * `{kind: "modeAction", id, name, icon}` entries for custom modes.
+ * `applyMenuChoice` assigns the choice for this screen and desktop, or runs
+ * the verb or mode action. A choice also sets its mode and turns the
+ * placement of the desktop on, and it can be refused (`modeFault`).
  * promoteToMaster and toggleMaximizeColumn act on the screen's own
  * focused window, and do nothing without one or on a pinned screen.
  *
@@ -104,13 +107,18 @@ class PHOSPHORSHELL_EXPORT PlacementMapScreen : public QObject
     Q_PROPERTY(QString screenName READ screenName CONSTANT)
     Q_PROPERTY(QString screenId READ screenId NOTIFY screenIdChanged)
     Q_PROPERTY(int mode READ mode NOTIFY modeChanged)
+    Q_PROPERTY(QString modeId READ modeId NOTIFY modeChanged)
     /// Why the placement service refused the last choice of a mode: `mode_off`, `screen_off`, `activity_off`,
-    /// `mode_rule`, `no_layout`, `not_saved` or `wrong_value`. A lost call is `not_saved` too. Empty when there is no
-    /// refusal, and after a switch to another desktop or activity. refusedMode is the mode of the refused choice, or
-    /// None. With `no_layout`, the desktop has the refused mode, but no algorithm. After a refreshMenu(), menuModel
-    /// then has the algorithms.
+    /// `mode_rule`, `no_layout`, `mode_unavailable`, `not_saved` or `wrong_value`. A lost call is `not_saved` too.
+    /// Empty when there is no refusal, and after a switch to another desktop or activity. `refusedModeId` is the
+    /// canonical mode ID of the refused choice, and `refusedMode` its legacy projection (or None). With `no_layout`,
+    /// the desktop has the refused mode, but no algorithm. After a refreshMenu(), menuModel then has the algorithms.
     Q_PROPERTY(QString modeFault READ modeFault NOTIFY modeFaultChanged)
     Q_PROPERTY(int refusedMode READ refusedMode NOTIFY modeFaultChanged)
+    Q_PROPERTY(QString refusedModeId READ refusedModeId NOTIFY modeFaultChanged)
+    Q_PROPERTY(QVariantList availableModes READ availableModes NOTIFY availableModesChanged)
+    Q_PROPERTY(bool modesKnown READ modesKnown NOTIFY availableModesChanged)
+    Q_PROPERTY(QVariantMap modeDescriptor READ modeDescriptor NOTIFY modeDescriptorChanged)
     Q_PROPERTY(qreal aspect READ aspect NOTIFY aspectChanged)
     Q_PROPERTY(QRect workArea READ workArea NOTIFY workAreaChanged)
     Q_PROPERTY(QVariantList cells READ cells NOTIFY cellsChanged)
@@ -154,6 +162,7 @@ public:
     [[nodiscard]] QString screenName() const;
     [[nodiscard]] QString screenId() const;
     [[nodiscard]] int mode() const;
+    [[nodiscard]] QString modeId() const;
     [[nodiscard]] QString modeFault() const
     {
         return m_modeFault;
@@ -162,6 +171,14 @@ public:
     {
         return m_refusedMode;
     }
+    [[nodiscard]] QString refusedModeId() const
+    {
+        return m_refusedModeId;
+    }
+    [[nodiscard]] QVariantList availableModes() const;
+    [[nodiscard]] bool modesKnown() const;
+    [[nodiscard]] QVariantMap modeDescriptor() const;
+    Q_INVOKABLE QVariantMap modeDescriptorFor(const QString& modeId) const;
     [[nodiscard]] bool layoutsAvailable() const;
     [[nodiscard]] qreal aspect() const;
     [[nodiscard]] QRect workArea() const;
@@ -213,9 +230,10 @@ public:
     /// Register the miniature as a drop proxy for the compositor's own window
     /// drag. `miniatureScreenRect` is the miniature's rect and
     /// `cellScreenRects` one `{id, x, y, w, h}` map per cell, both in this
-    /// screen's logical coordinates with its top-left as origin. Active in
-    /// snapping, tiling, and scrolling modes. A no-op otherwise and on a pinned
-    /// desktop. Sent again only when the payload differs, or after a refusal.
+    /// screen's logical coordinates with its top-left as origin. Active in any
+    /// active placement mode whose descriptor supports drop proxies
+    /// (`dragModel != "none"`). A no-op otherwise and on a pinned desktop.
+    /// Sent again only when the payload differs, or after a refusal.
     Q_INVOKABLE void registerDropProxy(const QRect& miniatureScreenRect, const QVariantList& cellScreenRects);
     /// Withdraw the drop proxy, if one is registered.
     Q_INVOKABLE void unregisterDropProxy();
@@ -225,6 +243,11 @@ public:
     /// Give this desktop the mode that the user picks. The placement also goes on where the user turned it off for
     /// this desktop. See `modeFault` for a refusal.
     Q_INVOKABLE void setPlacementMode(int mode);
+    /// Give this desktop any loaded placement mode by canonical mode ID. See `modeFault` and `refusedModeId` for a
+    /// refusal.
+    Q_INVOKABLE void setPlacementModeId(const QString& modeId);
+    /// Invoke a named action on the screen's active placement mode engine through `modes.invoke`.
+    Q_INVOKABLE void invokeModeAction(const QString& actionId, const QVariantMap& params = {});
     /// The user saw the refusal, or opens a view that must not show one from before. An answer that is on its way does
     /// not count any more.
     Q_INVOKABLE void clearModeFault();
@@ -247,6 +270,8 @@ Q_SIGNALS:
     void screenIdChanged();
     void modeChanged();
     void modeFaultChanged();
+    void availableModesChanged();
+    void modeDescriptorChanged();
     void layoutsAvailableChanged();
     void aspectChanged();
     void workAreaChanged();
@@ -268,13 +293,15 @@ private:
 
     // The singleton calls these when it has new data.
     /// The connection to the host is gone: mode -1, no cells.
-    void hostLost();
+    void hostLost(bool availableModesChanged);
     /// Clear a refusal of a choice for another desktop or activity than the current one.
     void forgetOldModeFault();
     /// The table of the screens is new.
     void screensChanged();
     /// The states of the assignments are new. `readsAll` reads the data of the mode also when the state is the same.
     void statesChanged(bool readsAll);
+    void modesUpdated(bool availableModesChanged);
+    void modeStateChanged(const QString& modeId);
     void layoutsChanged(const QStringList& layoutIds);
     void tilesChanged();
     void stripChanged();
@@ -292,8 +319,12 @@ private:
     void applyTiles();
     void clearSource();
     void rebuildFromSource();
-    void setMode(int mode);
+    void setMode(const QString& modeId);
+    void updateModeDescriptor();
     void setState(const PlacementMapParser::ScreenState& state);
+    [[nodiscard]] PlacementMapParser::ScreenState effectiveScreenState() const;
+    [[nodiscard]] bool isCustomMode() const;
+    [[nodiscard]] bool supportsDropProxy() const;
     void schedulePublish();
     void publish();
     // placementmap_actions.cpp
@@ -302,6 +333,7 @@ private:
     void sendMoveWindowToDesktop(const QString& windowId, int index);
     /// @p wireKind is a kind of layouts.list().
     void fetchMenu(QLatin1StringView wireKind);
+    void fetchCustomModeMenu();
     void setMenu(const QVariantList& menu);
     void runVerb(const QString& id);
     [[nodiscard]] QString verbTargetWindowId() const;
@@ -313,7 +345,7 @@ private:
     /// Ask the placement service for @p mode with @p layoutId, or with the layout that the desktop has. For @p
     /// activity, or for all of them when it is empty.
     void chooseMode(int mode, const QString& layoutId, const QString& activity);
-    void setModeFault(const QString& fault, int mode);
+    void setModeFault(const QString& fault, const QString& modeId);
     [[nodiscard]] const PlacementMapParser::Cell* cellById(const QString& id) const;
     [[nodiscard]] QString effectiveFocusedWindowId() const;
 
@@ -335,8 +367,11 @@ private:
     QRect m_workArea;
     QRect m_screenGeometry;
     int m_mode = None;
+    QString m_modeId;
     QString m_modeFault;
     int m_refusedMode = None;
+    QString m_refusedModeId;
+    QVariantMap m_modeDescriptor;
     int m_modeChoice = 0; ///< The number of the last choice
     int m_choiceDesktop = 0;
     QString m_choiceActivity;
@@ -432,6 +467,10 @@ class PHOSPHORSHELL_EXPORT PlacementMap : public QObject
 
     /// Whether the map is connected to the placement host.
     Q_PROPERTY(bool available READ isAvailable NOTIFY availableChanged)
+    /// Ordered list of loaded placement mode descriptor maps reported by the host.
+    Q_PROPERTY(QVariantList availableModes READ availableModes NOTIFY availableModesChanged)
+    /// True once the host answered with its loaded placement modes (`modes.list()` or `placement.status().modes`).
+    Q_PROPERTY(bool modesKnown READ modesKnown NOTIFY availableModesChanged)
 
 public:
     explicit PlacementMap(QObject* parent = nullptr);
@@ -464,6 +503,10 @@ public:
     Q_INVOKABLE PhosphorShell::PlacementMapScreen* forScreenDesktop(const QString& screenName, int desktopIndex);
 
     [[nodiscard]] bool isAvailable() const;
+    [[nodiscard]] QVariantList availableModes() const;
+    [[nodiscard]] bool modesKnown() const;
+    /// Returns the mode descriptor map for canonical @p modeId, or an empty map when unknown.
+    Q_INVOKABLE QVariantMap modeDescriptor(const QString& modeId) const;
     [[nodiscard]] Workspaces* workspaces() const;
 
     /// The window that has the focus, as the placement host tells it. Empty when
@@ -510,6 +553,7 @@ public:
 
 Q_SIGNALS:
     void availableChanged();
+    void availableModesChanged();
 
 private:
     // The screens read the tables, and send through the connection.
@@ -562,8 +606,12 @@ private:
     void hostLost();
     void readScreens();
     void readStates(bool readsAll);
+    void readModes();
     void readWindows();
     void readFocus();
+    void applyModesList(const QJsonArray& modes, bool fromModesTarget, const QJsonObject& activeByScreenObj = {});
+    void handleModeStateChanged(const QString& screenId, const QString& modeId);
+    [[nodiscard]] std::optional<QString> activeModeForScreen(const QString& screenId) const;
     void setFocusedWindow(const QString& windowId);
     void changeWindows(const QJsonObject& change);
     /// Returns whether the row is another one.
@@ -592,6 +640,11 @@ private:
     // The answer of assignments.states(), and whether one came since the host is ready.
     QJsonArray m_states;
     bool m_statesKnown = false;
+    QVariantList m_availableModes;
+    QHash<QString, QVariantMap> m_modeDescriptors;
+    QHash<QString, QString> m_activeModeByScreen;
+    bool m_modesKnown = false;
+    bool m_modesFromTarget = false;
     // The windows by id. Changes count only after the first answer of windows().
     QHash<QString, WindowRow> m_windows;
     bool m_windowsKnown = false;

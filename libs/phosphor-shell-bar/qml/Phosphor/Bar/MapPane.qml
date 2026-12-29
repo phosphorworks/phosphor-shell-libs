@@ -34,8 +34,25 @@ FocusScope {
     readonly property bool _wide: width >= 480
     readonly property var _row: facts.rows[facts.current] ?? null
     readonly property var _menu: Array.from(map?.menuModel ?? [])
-    readonly property var _layouts: _menu.filter(entry => entry.kind !== "verb")
-    readonly property var _actions: _menu.filter(entry => entry.kind === "verb")
+    readonly property var _layouts: _menu.filter(entry => entry.kind !== "verb" && entry.kind !== "modeAction")
+    readonly property var _actions: _menu.filter(entry => entry.kind === "verb" || entry.kind === "modeAction")
+    readonly property bool _hasModeChoice: {
+        if (root.map?.modesKnown !== true)
+            return true;
+        return Array.from(root.map.availableModes ?? []).some(entry => {
+            if (!entry)
+                return false;
+            const id = String(entry.id ?? "").trim().toLowerCase();
+            return id !== "" && id !== "off" && id !== "none";
+        });
+    }
+    readonly property string _modeId: facts.kindOf(facts.modeOf(root.map))
+    readonly property bool _expectsLayouts: {
+        const support = String(root.map?.modeDescriptor?.layoutSupport ?? "");
+        if (support !== "")
+            return support === "placement";
+        return _modeId === "snapping" || _modeId === "autotile";
+    }
 
     signal closeRequested(bool restoreFocus)
     // The user goes back to the windows from the page of the layouts.
@@ -57,7 +74,20 @@ FocusScope {
     }
     // Later, when the back button shows. An item that does not show takes no focus.
     onMenuFocusedChanged: Qt.callLater(_focusPage)
+    on_HasModeChoiceChanged: if (!_hasModeChoice && root.activeFocus) {
+        const focused = root.Window.activeFocusItem;
+        if (!focused || focused === root || _isInside(focused, wideChoice) || _isInside(focused, narrowChoice) || (root._choice && _isInside(focused, root._choice)))
+            Qt.callLater(_focusPage);
+    }
     Keys.onEscapePressed: root.closeRequested(true)
+
+    function _isInside(item: Item, ancestor: Item): bool {
+        for (let current = item; current; current = current.parent) {
+            if (current === ancestor)
+                return true;
+        }
+        return false;
+    }
 
     function _focusPage() {
         // The back button has a name for a screen reader. PanelHeader has no name for it. The focus chain does not lead
@@ -270,13 +300,15 @@ FocusScope {
     component Placement: PlacementChoice {
         objectName: "map-pane-placement"
         map: root.map
+        onVisibleChanged: if (!visible && root.visible && activeFocus)
+            root._focusPage()
     }
 
     component MenuRow: Design.ListRow {
         required property var modelData
 
         objectName: "map-pane-menu-choice"
-        text: modelData.kind === "verb" ? root.verbLabel(modelData.id) : modelData.name || modelData.id
+        text: modelData.kind === "verb" ? root.verbLabel(modelData.id) : modelData.kind === "modeAction" ? (modelData.name || root.verbLabel(modelData.id)) : (modelData.name || modelData.id)
         selected: modelData.current === true
         onClicked: {
             root.map.applyMenuChoice(modelData.kind, modelData.id);
@@ -312,7 +344,7 @@ FocusScope {
                 id: wideChoice
 
                 anchors.verticalCenter: parent.verticalCenter
-                active: root._wide
+                active: root._wide && root._hasModeChoice
                 visible: active
                 sourceComponent: Placement {}
             }
@@ -356,7 +388,7 @@ FocusScope {
         Loader {
             id: narrowChoice
 
-            active: !root._wide
+            active: !root._wide && root._hasModeChoice
             visible: active
             sourceComponent: Placement {}
         }
@@ -373,8 +405,13 @@ FocusScope {
             onVisibleChanged: {
                 const button = Window.activeFocusItem;
                 for (let item = text === "" ? button : null; item; item = item.parent) {
-                    if (item === refusalMessage)
-                        root._choice?.forceActiveFocus(button.visualFocus ? Qt.TabFocusReason : Qt.OtherFocusReason);
+                    if (item === refusalMessage) {
+                        if (root._choice && root._choice.visible)
+                            root._choice.forceActiveFocus(button.visualFocus ? Qt.TabFocusReason : Qt.OtherFocusReason);
+                        else
+                            root._focusPage();
+                        return;
+                    }
                 }
             }
         }
@@ -414,14 +451,14 @@ FocusScope {
 
             // A mode with no layouts and no actions, or a mode whose layouts the user deleted.
             Design.EmptyState {
-                visible: root._layouts.length === 0 && (root.map?.mode !== 2 || root._actions.length === 0)
+                visible: root._layouts.length === 0 && (root._expectsLayouts || root._actions.length === 0)
                 width: parent.width
                 iconName: "zones"
                 text: qsTr("No layouts")
             }
 
             Item {
-                visible: root._actions.length > 0 && (root._layouts.length > 0 || root.map?.mode !== 2)
+                visible: root._actions.length > 0 && (root._layouts.length > 0 || root._expectsLayouts)
                 width: parent.width
                 height: 2 * Design.Metrics.space8 + Design.Metrics.lineWidth
 

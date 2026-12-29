@@ -35,7 +35,7 @@ bool PlacementMapScreen::isPinned() const
 
 bool PlacementMapScreen::usesPinnedFrameGeometry() const
 {
-    return isPinned() && (m_mode == Tiling || m_mode == Scrolling);
+    return isPinned() && !m_modeId.isEmpty() && m_mode != Snapping;
 }
 
 bool PlacementMapScreen::hasPinnedWindow(const QString& windowId) const
@@ -47,8 +47,15 @@ void PlacementMapScreen::fetchPinnedMode()
 {
     const int desktop = m_pinnedDesktop + 1;
     const int generation = m_generation;
-    const auto apply = [this, generation](const ScreenState& state) {
+    const auto apply = [this, generation](ScreenState state) {
         if (generation == m_generation) {
+            if (m_map->modesKnown()) {
+                if (m_map->m_availableModes.isEmpty()
+                    || (!state.modeId.isEmpty() && !m_map->m_modeDescriptors.contains(state.modeId))) {
+                    state.modeId.clear();
+                    state.mode = None;
+                }
+            }
             m_modeKnown = true;
             setState(state);
             fetchModeData();
@@ -63,7 +70,8 @@ void PlacementMapScreen::fetchPinnedMode()
             state.activity = assignment[QLatin1String("activity")].toString();
             // A host of an older version does not tell it. The placement is on there.
             if (assignment[QLatin1String("enabled")].toBool(true)) {
-                state.mode = modeFromName(assignment[QLatin1String("mode")].toString());
+                state.modeId = canonicalModeId(assignment[QLatin1String("mode")].toString());
+                state.mode = legacyModeFromId(state.modeId);
             }
             if (state.mode == Snapping) {
                 state.layoutId = assignment[QLatin1String("layout")].toString();

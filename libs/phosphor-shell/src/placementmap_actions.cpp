@@ -27,11 +27,14 @@ constexpr QLatin1String ActiveWindow("active");
 constexpr QLatin1String KeyKind("kind");
 constexpr QLatin1String KeyId("id");
 constexpr QLatin1String KeyName("name");
+constexpr QLatin1String KeyIcon("icon");
 constexpr QLatin1String KeyCurrent("current");
 constexpr QLatin1String KindLayout("layout");
 constexpr QLatin1String KindAlgorithm("algorithm");
 constexpr QLatin1String KindTemplate("template");
+constexpr QLatin1String KindPreset("preset");
 constexpr QLatin1String KindVerb("verb");
+constexpr QLatin1String KindModeAction("modeAction");
 
 // Verb ids, labeled by the QML that shows them.
 constexpr QLatin1String VerbEditLayout("editLayout");
@@ -57,6 +60,18 @@ QVariantMap verb(QLatin1String id)
     m.insert(KeyId, id);
     return m;
 }
+
+QVariantMap modeAction(const QString& id, const QString& label, const QString& icon)
+{
+    QVariantMap m;
+    m.insert(KeyKind, KindModeAction);
+    m.insert(KeyId, id);
+    m.insert(KeyName, label.isEmpty() ? id : label);
+    if (!icon.isEmpty()) {
+        m.insert(KeyIcon, icon);
+    }
+    return m;
+}
 } // namespace
 
 namespace PhosphorShell {
@@ -71,8 +86,7 @@ void PlacementMapScreen::activate(const QString& id)
     if (!cell || !m_map->isAvailable()) {
         return;
     }
-    switch (m_mode) {
-    case Snapping:
+    if (m_mode == Snapping) {
         if (cell->occupied) {
             activateWindow(cell->windowId);
             return;
@@ -80,20 +94,15 @@ void PlacementMapScreen::activate(const QString& id)
         if (cell->zoneNumber > 0) {
             act(PlacementMapWire::Placement, QStringLiteral("moveToZone"), {ActiveWindow, cell->id, m_screenId});
         }
-        break;
-    case Tiling:
-        activateWindow(cell->windowId);
-        break;
-    case Scrolling:
+    } else if (m_mode == Scrolling) {
         if (cell->focused) {
             return;
         }
         if (cell->columnIndex >= 0) {
             act(PlacementMapWire::Strip, QStringLiteral("focus"), {cell->columnIndex, m_screenId});
         }
-        break;
-    default:
-        break;
+    } else if (!m_modeId.isEmpty()) {
+        activateWindow(cell->windowId);
     }
 }
 
@@ -140,20 +149,14 @@ void PlacementMapScreen::scrollView(int delta)
         return;
     }
     const int step = delta > 0 ? 1 : -1;
-    switch (m_mode) {
-    case Scrolling:
+    if (m_mode == Scrolling) {
         act(PlacementMapWire::Strip, QStringLiteral("scroll"), {step, m_screenId});
-        break;
-    case Snapping:
+    } else if (m_mode == Snapping) {
         act(PlacementMapWire::Placement, QStringLiteral("focusDirection"),
             {step > 0 ? QStringLiteral("right") : QStringLiteral("left"), m_screenId});
-        break;
-    case Tiling:
+    } else if (!m_modeId.isEmpty()) {
         act(PlacementMapWire::Placement, QStringLiteral("focusDirection"),
             {step > 0 ? QStringLiteral("next") : QStringLiteral("previous"), m_screenId});
-        break;
-    default:
-        break;
     }
 }
 
@@ -194,8 +197,7 @@ void PlacementMapScreen::moveCell(const QString& fromId, const QString& toId)
     if (!from || !to || from == to || !m_map->isAvailable()) {
         return;
     }
-    switch (m_mode) {
-    case Snapping:
+    if (m_mode == Snapping) {
         if (!from->occupied || from->windowId.isEmpty()) {
             return;
         }
@@ -204,18 +206,13 @@ void PlacementMapScreen::moveCell(const QString& fromId, const QString& toId)
         } else {
             act(PlacementMapWire::Placement, QStringLiteral("moveToZone"), {from->windowId, to->id, m_screenId});
         }
-        break;
-    case Tiling:
-        act(PlacementMapWire::Placement, QStringLiteral("swap"), {from->id, to->id});
-        break;
-    case Scrolling:
+    } else if (m_mode == Scrolling) {
         if (from->columnIndex >= 0 && to->columnIndex >= 0 && from->columnIndex != to->columnIndex) {
             act(PlacementMapWire::Strip, QStringLiteral("moveColumn"),
                 {from->columnIndex, to->columnIndex, m_screenId});
         }
-        break;
-    default:
-        break;
+    } else if (!m_modeId.isEmpty()) {
+        act(PlacementMapWire::Placement, QStringLiteral("swap"), {from->id, to->id});
     }
 }
 
@@ -257,7 +254,7 @@ void PlacementMapScreen::toggleFloat(const QString& id)
     }
     if (m_mode == Snapping) {
         act(PlacementMapWire::Placement, QStringLiteral("toggleFloating"), {cell->windowId});
-    } else if (m_mode == Tiling || m_mode == Scrolling) {
+    } else if (!m_modeId.isEmpty()) {
         // The map draws no floating tile, so the window of a cell always starts to float.
         act(PlacementMapWire::Placement, QStringLiteral("setFloating"), {cell->windowId, true});
     }
@@ -327,9 +324,9 @@ void PlacementMapScreen::placeNavigationWindowInZone(const QString& windowId, co
 
 void PlacementMapScreen::registerDropProxy(const QRect& miniatureScreenRect, const QVariantList& cellScreenRects)
 {
-    // Active across snapping, tiling, and scrolling on live screens only.
+    // Active across placement modes on live screens unless the mode opts out (`dragModel == "none"`).
     // An empty miniature withdraws any standing registration.
-    if (isPinned() || m_mode < Snapping || m_mode > Scrolling || !m_map->isAvailable() || m_screenId.isEmpty()) {
+    if (!supportsDropProxy() || !m_map->isAvailable() || m_screenId.isEmpty()) {
         return;
     }
     if (miniatureScreenRect.isEmpty()) {
@@ -386,28 +383,83 @@ void PlacementMapScreen::refreshMenu()
         setMenu({});
         return;
     }
-    switch (m_mode) {
-    case Snapping:
+    if (m_mode == Snapping) {
         fetchMenu(WireZones);
-        break;
-    case Tiling:
+    } else if (m_mode == Tiling) {
         fetchMenu(WireAlgorithm);
-        break;
-    case Scrolling:
+    } else if (m_mode == Scrolling) {
         fetchMenu(WireTemplate);
-        break;
-    default:
+    } else if (!m_modeId.isEmpty()) {
+        fetchCustomModeMenu();
+    } else {
         setMenu({});
-        break;
     }
+}
+
+void PlacementMapScreen::fetchCustomModeMenu()
+{
+    if (!m_map->m_modesFromTarget) {
+        setMenu({});
+        return;
+    }
+    const int generation = m_generation;
+    const int menuGeneration = m_menuGeneration;
+    const QString activeModeId = m_modeId;
+    m_map->m_bus->call(
+        this, PlacementMapWire::Modes, QStringLiteral("state"), {m_screenId, activeModeId},
+        [this, generation, menuGeneration, activeModeId](const QJsonValue& result) {
+            if (generation != m_generation || menuGeneration != m_menuGeneration || m_modeId != activeModeId) {
+                return;
+            }
+            const QJsonObject obj = result.toObject();
+            const QJsonObject stateObj = obj[QLatin1String("state")].toObject();
+            QString activePreset = stateObj[QLatin1String("presetId")].toString();
+            if (activePreset.isEmpty()) {
+                activePreset = stateObj[QLatin1String("activePresetId")].toString();
+            }
+            if (activePreset.isEmpty()) {
+                activePreset = stateObj[QLatin1String("preset")].toString();
+            }
+            const QString prefix = m_modeDescriptor.value(QLatin1String("layoutIdPrefix")).toString();
+
+            QVariantList menu;
+            const QJsonArray presets = obj[QLatin1String("presets")].toArray();
+            for (const QJsonValue& value : presets) {
+                const QJsonObject preset = value.toObject();
+                const QString id = preset[KeyId].toString();
+                if (id.isEmpty()) {
+                    continue;
+                }
+                const QString name = preset[KeyName].toString();
+                const bool isCurrent = !activePreset.isEmpty()
+                    && (id == activePreset
+                        || (!prefix.isEmpty() && id.startsWith(prefix) && id.mid(prefix.size()) == activePreset));
+                menu.append(choice(KindPreset, id, name.isEmpty() ? id : name, isCurrent));
+            }
+            const QJsonArray actions = obj[QLatin1String("overviewActions")].toArray();
+            for (const QJsonValue& value : actions) {
+                const QJsonObject action = value.toObject();
+                const QString id = action[KeyId].toString();
+                if (!id.isEmpty()) {
+                    menu.append(modeAction(id, action[QLatin1String("label")].toString(), action[KeyIcon].toString()));
+                }
+            }
+            setMenu(menu);
+        },
+        [this, generation, menuGeneration, activeModeId](const PhosphorIpc::IpcReply&) {
+            if (generation == m_generation && menuGeneration == m_menuGeneration && m_modeId == activeModeId) {
+                setMenu({});
+            }
+        });
 }
 
 void PlacementMapScreen::fetchMenu(QLatin1StringView wireKind)
 {
-    const int generation = m_menuGeneration;
+    const int generation = m_generation;
+    const int menuGeneration = m_menuGeneration;
     m_map->m_bus->call(this, PlacementMapWire::Layouts, QStringLiteral("list"), {wireKind},
-                       [this, generation, wireKind](const QJsonValue& result) {
-                           if (generation != m_menuGeneration) {
+                       [this, generation, menuGeneration, wireKind](const QJsonValue& result) {
+                           if (generation != m_generation || menuGeneration != m_menuGeneration) {
                                return;
                            }
                            const bool isZones = wireKind == WireZones;
@@ -442,9 +494,78 @@ void PlacementMapScreen::fetchMenu(QLatin1StringView wireKind)
 
 void PlacementMapScreen::setPlacementMode(int mode)
 {
-    if (mode >= Snapping && mode <= Scrolling) {
-        chooseMode(mode, QString(), m_map->currentActivity());
+    const QString id = modeIdFromLegacy(mode);
+    if (!id.isEmpty()) {
+        setPlacementModeId(id);
     }
+}
+
+void PlacementMapScreen::setPlacementModeId(const QString& modeId)
+{
+    const QString canonical = canonicalModeId(modeId);
+    if (canonical.isEmpty()) {
+        return;
+    }
+    const int desktop = wireDesktop();
+    if (!m_map->isAvailable() || m_screenId.isEmpty() || desktop <= 0) {
+        return;
+    }
+    if (!m_map->m_modesFromTarget) {
+        const int legacy = legacyModeFromId(canonical);
+        if (legacy >= Snapping && legacy <= Scrolling) {
+            chooseMode(legacy, QString(), m_map->currentActivity());
+        } else {
+            const int choice = ++m_modeChoice;
+            m_choiceDesktop = desktop;
+            m_choiceActivity = m_map->currentActivity();
+            const QPointer<PlacementMapScreen> self(this);
+            setModeFault(QString(), QString());
+            if (self && choice == m_modeChoice) {
+                setModeFault(QStringLiteral("mode_unavailable"), canonical);
+            }
+        }
+        return;
+    }
+    const int choice = ++m_modeChoice;
+    m_choiceDesktop = desktop;
+    m_choiceActivity = m_map->currentActivity();
+    const auto answered = [this, choice, canonical](const QString& fault) {
+        const QPointer<PlacementMapScreen> self(this);
+        forgetOldModeFault();
+        if (self && choice == m_modeChoice) {
+            setModeFault(QString(), QString());
+            if (self && choice == m_modeChoice) {
+                setModeFault(fault, canonical);
+            }
+        }
+    };
+    m_map->m_bus->call(
+        this, PlacementMapWire::Modes, QStringLiteral("setScreenMode"),
+        {m_screenId, canonical, desktop, m_map->currentActivity(), false},
+        [answered](const QJsonValue&) {
+            answered(QString());
+        },
+        [answered](const PhosphorIpc::IpcReply& reply) {
+            const QString reason = reply.errorDetail[QLatin1StringView("reason")].toString();
+            const bool isUnavailable = reply.errorCode == PlacementMapWire::ModeUnavailable;
+            const bool isWrongValue =
+                reply.errorCode == QLatin1StringView("INVALID_ARG") || reply.errorCode == PlacementMapWire::NoScreen;
+            answered(!reason.isEmpty()   ? reason
+                         : isUnavailable ? QStringLiteral("mode_unavailable")
+                         : isWrongValue  ? QStringLiteral("wrong_value")
+                                         : QStringLiteral("not_saved"));
+        },
+        5000);
+}
+
+void PlacementMapScreen::invokeModeAction(const QString& actionId, const QVariantMap& params)
+{
+    if (!m_map->isAvailable() || !m_map->m_modesFromTarget || m_screenId.isEmpty() || m_modeId.isEmpty()
+        || actionId.isEmpty()) {
+        return;
+    }
+    act(PlacementMapWire::Modes, QStringLiteral("invoke"),
+        {actionId, QJsonObject::fromVariantMap(params), m_modeId, m_screenId});
 }
 
 void PlacementMapScreen::chooseMode(int mode, const QString& layoutId, const QString& activity)
@@ -457,12 +578,16 @@ void PlacementMapScreen::chooseMode(int mode, const QString& layoutId, const QSt
     const int choice = ++m_modeChoice;
     m_choiceDesktop = desktop;
     m_choiceActivity = m_map->currentActivity();
-    const auto answered = [this, choice, mode](const QString& fault) {
+    const QString modeId = modeIdFromLegacy(mode);
+    const auto answered = [this, choice, modeId](const QString& fault) {
+        const QPointer<PlacementMapScreen> self(this);
         forgetOldModeFault();
-        if (choice == m_modeChoice) {
+        if (self && choice == m_modeChoice) {
             // The same refusal again is a new one, so the shell tells it again.
-            setModeFault(QString(), None);
-            setModeFault(fault, mode);
+            setModeFault(QString(), QString());
+            if (self && choice == m_modeChoice) {
+                setModeFault(fault, modeId);
+            }
         }
     };
     // The host names an algorithm as in its list of layouts.
@@ -489,7 +614,7 @@ void PlacementMapScreen::chooseMode(int mode, const QString& layoutId, const QSt
 void PlacementMapScreen::clearModeFault()
 {
     ++m_modeChoice;
-    setModeFault(QString(), None);
+    setModeFault(QString(), QString());
 }
 
 void PlacementMapScreen::forgetOldModeFault()
@@ -499,11 +624,13 @@ void PlacementMapScreen::forgetOldModeFault()
     }
 }
 
-void PlacementMapScreen::setModeFault(const QString& fault, int mode)
+void PlacementMapScreen::setModeFault(const QString& fault, const QString& modeId)
 {
-    const int refused = fault.isEmpty() ? int(None) : mode;
-    if (m_modeFault != fault || m_refusedMode != refused) {
+    const QString refusedId = fault.isEmpty() ? QString() : canonicalModeId(modeId);
+    const int refused = legacyModeFromId(refusedId);
+    if (m_modeFault != fault || m_refusedModeId != refusedId || m_refusedMode != refused) {
         m_modeFault = fault;
+        m_refusedModeId = refusedId;
         m_refusedMode = refused;
         Q_EMIT modeFaultChanged();
     }
@@ -516,6 +643,10 @@ void PlacementMapScreen::applyMenuChoice(const QString& kind, const QString& id)
     }
     if (kind == KindVerb) {
         runVerb(id);
+    } else if (kind == KindModeAction) {
+        invokeModeAction(id);
+    } else if (kind == KindPreset) {
+        invokeModeAction(QStringLiteral("applyPreset"), {{QStringLiteral("presetId"), id}});
     } else if (kind == KindLayout) {
         // The zones of a desktop are for all activities, except where one has its own.
         chooseMode(Snapping, id, QString());

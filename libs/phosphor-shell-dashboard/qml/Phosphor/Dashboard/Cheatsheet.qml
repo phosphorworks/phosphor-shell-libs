@@ -49,8 +49,27 @@ FocusScope {
     property var expandedRows: ({})
     readonly property int mode: map ? map.mode : -1
     readonly property int currentDesktop: map ? map.currentDesktop : -1
-    readonly property string currentScope: mode === 0 ? "snapping" : mode === 1 ? "tiling" : mode === 2 ? "scrolling" : "general"
-    readonly property bool placementScope: ["tiling", "snapping", "scrolling"].includes(scope)
+    readonly property string currentScope: {
+        if (!map)
+            return "general";
+        let candidate = "";
+        const descScope = String(map.modeDescriptor?.shortcutScope ?? "");
+        if (descScope !== "")
+            candidate = descScope;
+        else if (typeof map.modeId === "string")
+            candidate = map.modeId;
+        else if (mode === 0)
+            candidate = "snapping";
+        else if (mode === 1)
+            candidate = "tiling";
+        else if (mode === 2)
+            candidate = "scrolling";
+        const resolved = reference.canonicalScope(candidate);
+        if (resolved !== "" && reference.sections.some(section => section.id === resolved))
+            return resolved;
+        return "general";
+    }
+    readonly property bool placementScope: scope !== "" && scope !== "general" && scope !== "shell"
     readonly property bool unavailable: !catalogAvailable || catalogError.length > 0
     readonly property bool fullScreen: true
     readonly property bool searching: filter.trim().length > 0
@@ -77,12 +96,16 @@ FocusScope {
         rows: root.catalog
         shellBindings: root.shellBindings || ({})
         overviewAvailable: root.overviewAvailable
+        availableModes: root.map && root.map.availableModes ? root.map.availableModes : []
+        modesKnown: root.map ? root.map.modesKnown === true : false
         // A search looks in all the modes.
         everywhere: root.searching
         scope: root.scope
         query: root.filter
         assignedOnly: root.assignedOnly
         layoutsAvailable: root.layoutsAvailable
+        onScopeChanged: if (root.scope !== scope)
+            root.scope = scope
     }
     function focusSearch(): void {
         search.forceActiveFocus(Qt.OtherFocusReason);
@@ -234,8 +257,9 @@ FocusScope {
             y: sheet.pad
             width: sheet.narrow ? sheet.width - 2 * x : sheet.sidebarWidth
             height: sheet.narrow ? implicitHeight : sheet.height - 2 * y
+            sections: reference.sections
             scope: root.searching ? "" : root.scope
-            currentMode: root.currentScope
+            currentMode: root.currentScope !== "general" && root.currentScope !== "shell" ? root.currentScope : ""
             horizontal: sheet.narrow
             assignedOnly: root.assignedOnly
             onChosen: scope => root.selectScope(scope)
