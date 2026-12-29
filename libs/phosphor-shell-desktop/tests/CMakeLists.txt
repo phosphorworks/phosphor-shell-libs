@@ -47,14 +47,23 @@ _phosphorshelldesktop_test(test_phosphorshelldesktop_iconmenu test_iconmenu.cpp)
 target_link_libraries(test_phosphorshelldesktop_iconmenu PRIVATE PhosphorShell::PhosphorShell)
 _phosphorshelldesktop_test(test_phosphorshelldesktop_dialogs test_dialogs.cpp)
 _phosphorshelldesktop_test(test_phosphorshelldesktop_filetasks test_filetasks.cpp)
+_phosphorshelldesktop_test(test_phosphorshelldesktop_allowlaunch test_allowlaunch.cpp)
+_phosphorshelldesktop_test(test_phosphorshelldesktop_openwith test_openwith.cpp)
+# The same with no locale, which compares the letters by their codes. The order of the apps must not change.
+add_test(NAME test_phosphorshelldesktop_openwith_nolocale COMMAND test_phosphorshelldesktop_openwith)
+phosphor_apply_test_isolation(test_phosphorshelldesktop_openwith test_phosphorshelldesktop_openwith_nolocale)
+phosphor_append_test_environment(test_phosphorshelldesktop_openwith_nolocale "QT_QPA_PLATFORM=offscreen" "LC_ALL=C")
+set_property(TEST test_phosphorshelldesktop_openwith_nolocale APPEND PROPERTY LABELS "phosphorshelldesktop")
 _phosphorshelldesktop_test(test_phosphorshelldesktop_places test_desktopplaces.cpp)
 _phosphorshelldesktop_test(test_phosphorshelldesktop_qmlfacade test_qmlfacade.cpp)
 _phosphorshelldesktop_test(test_phosphorshelldesktop_random test_random.cpp)
 _phosphorshelldesktop_test(test_phosphorshelldesktop_trouble test_trouble.cpp)
 
-# The view with the real folder model. The library itself does not know
+# The view with the real folder model, and the dialogs with the real data. The library itself does not know
 # phosphor-service-files, which the tree adds later.
 if(PHOSPHOR_SHELL_LIBS_TESTS)
     _phosphorshelldesktop_test(test_phosphorshelldesktop_realfolder test_realfolder.cpp)
     target_link_libraries(test_phosphorshelldesktop_realfolder PRIVATE PhosphorServiceFiles::PhosphorServiceFiles PhosphorShell::PhosphorShell)
+    _phosphorshelldesktop_test(test_phosphorshelldesktop_realdata test_realdata.cpp)
+    target_link_libraries(test_phosphorshelldesktop_realdata PRIVATE PhosphorServiceFiles::PhosphorServiceFiles)
 endif()

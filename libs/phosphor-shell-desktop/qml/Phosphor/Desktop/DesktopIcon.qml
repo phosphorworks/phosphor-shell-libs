@@ -166,7 +166,7 @@ Item {
         id: face
 
         readonly property bool showsPicture: (preview.item as Artwork)?.ready ?? false
-        readonly property bool showsApp: (app.item as Widgets.ThemeIcon)?.status === Widgets.ThemeIcon.Ready
+        readonly property bool showsApp: (app.item as DesktopAppIcon)?.status === Widgets.ThemeIcon.Ready
 
         anchors.horizontalCenter: parent.horizontalCenter
         y: Metrics.space10
@@ -174,20 +174,14 @@ Item {
         height: root.picture
         opacity: root.cut ? Theme.disabled : 1
 
-        // The icon of an app comes from another program. A URL in it could read something else than an
-        // icon, so only a name or a path loads.
         Loader {
             id: app
 
             anchors.fill: parent
-            active: root.kind === IconKind.AppLink && root.icon !== "" && !root.icon.includes(":")
+            active: root.kind === IconKind.AppLink
 
-            sourceComponent: Widgets.ThemeIcon {
-                source: root.icon
-                fallback: ""
-                color: Theme.text
-                isMask: false
-                smooth: true
+            sourceComponent: DesktopAppIcon {
+                icon: root.icon
             }
         }
 

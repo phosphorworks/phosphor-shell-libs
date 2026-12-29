@@ -32,6 +32,8 @@ The app also does each action that the view asks for, for example to open or to 
 | `NameConflictDialog`, `DeleteOldDialog` | The questions when a name is taken, and when the old file has no trash. |
 | `NoTrashDialog`, `EmptyTrashDialog` | A file that cannot go to the trash, and the question before the trash gets empty. |
 | `FileTasks` | The copies and moves that run, and those that need the user after their end. |
+| `AllowLaunchDialog` | The question before an app link starts for the first time. |
+| `OpenWithDialog` | The dialog that selects another app for a file. |
 | `IconKind` | What an icon stands for: `Folder`, `AppLink`, `LocationLink`, `Picture`, `File` or `Trash`. |
 | `DesktopMonitor` | One monitor, as plain data: `identity`, `name`, `columns`, `rows` and `primary`. |
 
@@ -164,20 +166,25 @@ icons at that moment, and shows the menu for them. Each signal asks the app for 
 The app puts a dialog in the middle of the monitor on which the user started the action, with no shade. It then calls
 `forceActiveFocus()`. A dialog changes no file. It shows the data that the app gives, and a signal has the answer.
 
-- **Return and Escape never delete or replace**, unless the button for it has the keyboard. In
-  `NameConflictDialog`, Return keeps both files and Escape skips the file. In the questions about the old file and
-  the trash, the two keys are "Cancel".
-- **A new question** waits for the time of a double click before it takes an answer that replaces or deletes.
+- **Return and Escape never delete, replace or allow**, unless the button for it has the keyboard. In
+  `NameConflictDialog`, Return keeps both files and Escape skips the file. In the questions about the old file, the trash
+  and an app link, the two keys are "Cancel". In `OpenWithDialog`, Return opens the file with the current app.
+- **A new question** waits for the time of a double click before it takes an answer that replaces, deletes or allows.
   Thus the second click of the question before does not do that. It can still skip a file or keep both. The keyboard
   goes back to the card.
 - **The question that the user saw** counts. Each answer of `NameConflictDialog` and `DeleteOldDialog` has the number
-  `question`, and `emptyRequested()` has the `id` of the list. The app gives them to the library, which refuses an answer
-  to something else.
+  `question`, `emptyRequested()` has the `id` of the list, and `allowRequested()` has the `token` of `info`. The app
+  gives them to the library, which refuses an answer to something else.
 - **`DeleteOldDialog`** comes for each file on its own, also after "The same for the next files". It can come twice for
   one file, when the old file changed.
 - **The size of the trash** shows only when the `list` of `EmptyTrashDialog` has a `size`. Do not give the size of only
   a part of the items.
-- **The names** in `label` must be safe to show. A dialog does not check them.
+- **`AllowLaunchDialog`** shows the whole command and that of each action as plain text, in the order in which the words
+  run. It cuts only the names, which the file selects. They are in quotes, and what looks like a quote in a name shows
+  as an apostrophe. When the card is higher than the monitor, only the rows scroll, also with the keys. With
+  `storeUsable` set to false, it says that nothing started, and nothing can be allowed.
+- **The names** (`label`, `displayName`, and `name` of an app or an action) must be safe to show. A dialog does not
+  check them. The icon of an app loads only as a name or a path, and never as an address.
 
 ## The copies and moves
 
