@@ -101,6 +101,10 @@ _phosphorservicefiles_test(test_phosphorservicefiles_qmlfacade
     test_qmlfacade.cpp systemcalls.cpp filetestguard.cpp)
 target_link_libraries(test_phosphorservicefiles_qmlfacade PRIVATE ${CMAKE_DL_LIBS})
 
+# The library does not export its threads, so this test builds their source.
+_phosphorservicefiles_test(test_phosphorservicefiles_workerthreads test_workerthreads.cpp ../src/workerthreads.cpp)
+target_include_directories(test_phosphorservicefiles_workerthreads PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+
 # The parts of the app links. The library does not export them, so these tests
 # build their sources.
 _phosphorservicefiles_test(test_phosphorservicefiles_execline
