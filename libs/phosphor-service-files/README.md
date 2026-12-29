@@ -47,7 +47,7 @@ Thumbnails and the places of the icons are not part of this library. The list of
 | `TrashState` | The `count` of the entries in the trash, and `isEmpty`, for the icon of the trash. |
 | `FileEntry` | The data of one row, as a plain struct. `fileName` has the exact bytes of the name on the disk, and it is the key of the entry. |
 | `EntryKind`, `FolderState`, `SortKey`, `FileAction`, `FileActionError`, `FileConflictAnswer`, `FileNameError` | The enums. QML reads them from `Files`, such as `Files.Picture`. |
-| `displayText()` | Text of another program with U+FFFD for each control character, line break and direction character, and for most characters that show nothing. The joiners (U+200C, U+200D), the variation selectors and the tag characters stay. |
+| `displayText()` | Text of another program with U+FFFD for each control character, line break and direction character, for most characters that show nothing, and for each mark after the fourth one that stacks on a letter. The joiners (U+200C, U+200D), the variation selectors and the tag characters stay. |
 | `checkFileName()` | Checks a name for a new file, and gives a `FileNameError` when it is not valid. |
 
 ## Use

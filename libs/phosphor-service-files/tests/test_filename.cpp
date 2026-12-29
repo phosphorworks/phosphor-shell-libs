@@ -27,6 +27,21 @@ private Q_SLOTS:
         same("emoji with a joiner", QStringLiteral("\U0001F468\u200D\U0001F469.txt"));
         QTest::newRow("override") << QStringLiteral("evil\u202Egnp.exe") << QStringLiteral("evil\uFFFDgnp.exe");
         QTest::newRow("line breaks") << QStringLiteral("a\nb\rc\td") << QStringLiteral("a\uFFFDb\uFFFDc\uFFFDd");
+        // A high stack of marks covers the lines above it.
+        const auto stack = [](qsizetype marks) -> QString {
+            return u'e' + QString(marks, QChar(0x0301));
+        };
+        same("marks", stack(4) + stack(4));
+        QTest::newRow("too many marks") << stack(60) + stack(1) << stack(4) + QString(56, QChar(0xFFFD)) + stack(1);
+        // The marks of Burmese have a width, so they do not stack.
+        same("many marks with a width", QStringLiteral("\u101C\u103B\u103E\u1031\u102C\u1037"));
+        QTest::newRow("joiners between the marks")
+            << stack(4) + QChar(0x200D) + stack(4).mid(1) << stack(4) + QChar(0x200D) + QString(4, QChar(0xFFFD));
+        QTest::newRow("unknown characters between the marks")
+            << stack(4) + QChar(0xFFF0) + stack(4).mid(1) << stack(4) + QChar(0xFFF0) + QString(4, QChar(0xFFFD));
+        const QString rare = QStringLiteral("\U0001E944"); // a mark with two units
+        QTest::newRow("too many rare marks")
+            << u'e' + rare.repeated(5) << u'e' + rare.repeated(4) + QString(2, QChar(0xFFFD));
         for (const char16_t c : {0x0001, 0x001F, 0x007F, 0x0085, 0x009F, 0x061C, 0x200E, 0x200F, 0x2028, 0x2029,
                                  0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069, 0x00AD,
                                  0x034F, 0x115F, 0x1160, 0x180E, 0x200B, 0x2060, 0x206F, 0x3164, 0xFEFF, 0xFFA0}) {
