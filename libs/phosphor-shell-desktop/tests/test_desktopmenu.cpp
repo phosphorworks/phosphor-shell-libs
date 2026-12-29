@@ -479,18 +479,56 @@ private Q_SLOTS:
         s.open({200, 1});
         QQuickWindow* const window = MenuScene::windowOf(s.main);
         QVERIFY(window->height() <= 200);
-        s.click(s.main, u"New"_s);
+        // With the keys: a pointer in the menu would rest on another entry after the scroll, which closes the submenu.
+        s.key(Qt::Key_Down);
+        s.key(Qt::Key_Right);
         QVERIFY(s.sub->isPopupVisible());
         QList<QQuickItem*> lists;
         MenuScene::collect(window->contentItem(), u"menuFlick"_s, lists);
         QCOMPARE(lists.size(), 1);
         lists.first()->setProperty("contentY", 100);
-        s.settle();
+        // The later frames change nothing.
+        QTest::qWait(250);
         const QQuickItem* const opener = s.sub->anchor();
         QVERIFY(opener->y() < 0);
         QVERIFY(opener->y() + opener->height() >= 1);
         QVERIFY(s.isShown());
         QVERIFY(s.sub->isPopupVisible());
+    }
+
+    /// The submenu fades out where it is, also when the menu scrolled since the submenu opened.
+    void aSubmenuFadesOutAtItsPlace_data()
+    {
+        QTest::addColumn<int>("scroll");
+        QTest::newRow("no scroll") << 0;
+        QTest::newRow("scrolled") << 60;
+    }
+    void aSubmenuFadesOutAtItsPlace()
+    {
+        QFETCH(const int, scroll);
+        DesktopMenuScene s;
+        s.window->resize(1000, 300);
+        s.open({200, 1});
+        // To "View", and into the submenu.
+        for (int i = 0; i < 5; ++i) {
+            s.key(Qt::Key_Down);
+        }
+        s.key(Qt::Key_Right);
+        QVERIFY(s.sub->isPopupVisible());
+        QTRY_COMPARE(s.panel(s.main)->scale(), 1.0);
+        QList<QQuickItem*> lists;
+        MenuScene::collect(MenuScene::windowOf(s.main)->contentItem(), u"menuFlick"_s, lists);
+        QCOMPARE(lists.size(), 1);
+        lists.first()->setProperty("contentY", scroll);
+        s.settle();
+        const QQuickItem* const opener = s.sub->anchor();
+        QVERIFY(opener->y() > 0);
+        QCOMPARE(opener->y() + 6, MenuScene::row(s.main, u"View"_s)->mapToScene({}).y());
+        const QSignalSpy moved(opener, &QQuickItem::yChanged);
+        s.key(Qt::Key_Left);
+        QTRY_VERIFY(!s.sub->isPopupVisible());
+        QVERIFY(s.isShown());
+        QCOMPARE(moved.count(), 0);
     }
 
     void theMenuClosesWithTheWindowOfItsSubmenu()
