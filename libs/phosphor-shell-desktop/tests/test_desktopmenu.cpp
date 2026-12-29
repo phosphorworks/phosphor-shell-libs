@@ -1,27 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-#include "iconfiles.h"
+#include "menuscene.h"
 #include "testhome.h"
 
-#include <PhosphorShell/PopupWindow.h>
-
 #include <QAccessible>
-#include <QCursor>
 #include <QPointingDevice>
-#include <QQmlComponent>
-#include <QQmlEngine>
 #include <QQmlProperty>
-#include <QQuickItem>
-#include <QQuickWindow>
 #include <QSignalSpy>
 #include <QTest>
 
-#include <algorithm>
 #include <memory>
 #include <utility>
-
-using namespace Qt::StringLiterals;
 
 namespace {
 
@@ -89,208 +79,14 @@ constexpr auto kQml = R"(
     }
 )";
 
-/// Puts each popup at the side of its anchor before it shows, as the compositor does. The offscreen platform shows a
-/// popup at its last place, or at the pointer, and gives it the hover there.
-class PopupPlacer : public QObject
+/// The desktop with the menu of its ground.
+class DesktopMenuScene : public MenuScene
 {
 public:
-    bool eventFilter(QObject* watched, QEvent* event) override
+    DesktopMenuScene()
+        : MenuScene(kQml)
     {
-        // Qt sends this event before the platform shows the window.
-        auto* const popup = event->type() == QEvent::Show ? qobject_cast<QWindow*>(watched) : nullptr;
-        if (popup && popup->transientParent()) {
-            const QRect anchor = popup->property("_q_waylandPopupAnchorRect").toRect();
-            const auto side = Qt::Edges::fromInt(popup->property("_q_waylandPopupAnchor").toInt());
-            const QPoint at(side.testFlag(Qt::RightEdge) ? anchor.x() + anchor.width() : anchor.x(),
-                            side.testFlag(Qt::BottomEdge) ? anchor.y() + anchor.height() : anchor.y());
-            popup->setPosition(popup->transientParent()->position() + at);
-        }
-        return QObject::eventFilter(watched, event);
     }
-};
-
-/// The desktop of one monitor with its menu.
-class MenuScene
-{
-public:
-    MenuScene()
-        : files({{.fileName = "Notes.txt"}})
-    {
-        QObject::connect(&engine, &QQmlEngine::warnings, [this](const QList<QQmlError>& errors) {
-            for (const QQmlError& error : errors) {
-                warnings.append(error.toString());
-            }
-        });
-        QQmlComponent component(&engine);
-        component.setData(kQml, QUrl(u"qrc:/scene.qml"_s));
-        object.reset(component.createWithInitialProperties(
-            {{u"files"_s, QVariant::fromValue(static_cast<QAbstractItemModel*>(&files))}}));
-        if (!object) {
-            qFatal("%s", qPrintable(component.errorString()));
-        }
-        window = qobject_cast<QQuickWindow*>(object.get());
-        menu = window->findChild<QQuickItem*>(u"menu"_s);
-        main = window->findChild<PhosphorShell::PopupWindow*>(u"menuWindow"_s);
-        sub = window->findChild<PhosphorShell::PopupWindow*>(u"submenuWindow"_s);
-        window->show();
-        window->requestActivate();
-        if (!QTest::qWaitForWindowActive(window)) {
-            qFatal("the window is not active");
-        }
-        // An entry under the pointer opens its submenu. No popup comes to this place.
-        QCursor::setPos(window->position() - QPoint(50, 50));
-        qApp->installEventFilter(&placer);
-        settle();
-    }
-
-    void settle() const
-    {
-        for (int i = 0; i < 4; ++i) {
-            QCoreApplication::processEvents();
-        }
-    }
-
-    /// The window of a popup, or null while it does not show.
-    static QQuickWindow* windowOf(PhosphorShell::PopupWindow* popup)
-    {
-        if (!popup->isPopupVisible()) {
-            return nullptr;
-        }
-        auto* const content = popup->findChild<QQuickItem*>(u"PopupWindowContent"_s);
-        return content ? content->window() : nullptr;
-    }
-
-    void open(QPointF at = {200, 100})
-    {
-        QMetaObject::invokeMethod(menu, "open", Q_ARG(QPointF, at));
-        settle();
-    }
-
-    [[nodiscard]] bool isShown() const
-    {
-        return menu->property("shown").toBool();
-    }
-
-    /// No entry and no window of the menu is there.
-    [[nodiscard]] bool isGone() const
-    {
-        return !isShown() && !main->isPopupVisible() && !sub->isPopupVisible();
-    }
-
-    /// As the compositor of the shell: the keyboard stays with the desktop, and Qt gives the keys to the menu.
-    void key(Qt::Key key, Qt::KeyboardModifiers modifiers = {}) const
-    {
-        window->requestActivate();
-        QCoreApplication::processEvents();
-        QTest::keyClick(window, key, modifiers);
-        settle();
-    }
-
-    [[nodiscard]] QStringList asked() const
-    {
-        return object->property("asked").toStringList();
-    }
-
-    static void collect(QQuickItem* item, const QString& name, QList<QQuickItem*>& found)
-    {
-        if (!item->isVisible()) {
-            return;
-        }
-        if (item->objectName() == name) {
-            found.append(item);
-        }
-        const QList<QQuickItem*> children = item->childItems();
-        for (QQuickItem* const child : children) {
-            collect(child, name, found);
-        }
-    }
-
-    /// The rows of a menu as text: "-" for a line, "# " before a heading, "~" before a dim entry, "*" after a check.
-    static QStringList rows(PhosphorShell::PopupWindow* popup)
-    {
-        QStringList texts;
-        QQuickWindow* const shown = windowOf(popup);
-        if (!shown) {
-            return texts;
-        }
-        QList<std::pair<qreal, QString>> found;
-        for (const QString& name : {u"menuItem"_s, u"menuSection"_s, u"menuSeparator"_s}) {
-            QList<QQuickItem*> items;
-            collect(shown->contentItem(), name, items);
-            for (QQuickItem* const item : std::as_const(items)) {
-                QString text = item->property("text").toString();
-                if (name == "menuSeparator"_L1) {
-                    text = u"-"_s;
-                } else if (name == "menuSection"_L1) {
-                    text.prepend(u"# "_s);
-                } else {
-                    if (!item->isEnabled()) {
-                        text.prepend(u'~');
-                    }
-                    if (item->property("isChecked").toBool()) {
-                        text.append(u'*');
-                    }
-                }
-                found.emplaceBack(item->mapToScene({}).y(), text);
-            }
-        }
-        std::ranges::stable_sort(found, {}, &std::pair<qreal, QString>::first);
-        for (const auto& [y, text] : std::as_const(found)) {
-            texts.append(text);
-        }
-        return texts;
-    }
-
-    static QQuickItem* row(PhosphorShell::PopupWindow* popup, const QString& text)
-    {
-        QList<QQuickItem*> items;
-        if (QQuickWindow* const shown = windowOf(popup)) {
-            collect(shown->contentItem(), u"menuItem"_s, items);
-        }
-        for (QQuickItem* const item : std::as_const(items)) {
-            if (item->property("text").toString() == text) {
-                return item;
-            }
-        }
-        return nullptr;
-    }
-
-    /// The panel of an open menu.
-    static QQuickItem* panel(PhosphorShell::PopupWindow* popup)
-    {
-        QList<QQuickItem*> items;
-        if (QQuickWindow* const shown = windowOf(popup)) {
-            collect(shown->contentItem(), u"menuPanel"_s, items);
-            collect(shown->contentItem(), u"submenuPanel"_s, items);
-        }
-        return items.value(0);
-    }
-
-    static QPoint centerOf(const QQuickItem* item)
-    {
-        return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
-    }
-
-    void click(PhosphorShell::PopupWindow* popup, const QString& text)
-    {
-        const QQuickItem* const item = row(popup, text);
-        QVERIFY2(item, qPrintable(text));
-        QTest::mouseMove(item->window(), centerOf(item) + QPoint(1, 0));
-        QTest::mouseMove(item->window(), centerOf(item));
-        settle();
-        QTest::mouseClick(item->window(), Qt::LeftButton, {}, centerOf(item));
-        settle();
-    }
-
-    PopupPlacer placer;
-    IconFilesModel files;
-    QQmlEngine engine;
-    QStringList warnings;
-    std::unique_ptr<QObject> object;
-    QQuickWindow* window = nullptr;
-    QQuickItem* menu = nullptr;
-    PhosphorShell::PopupWindow* main = nullptr;
-    PhosphorShell::PopupWindow* sub = nullptr;
 };
 
 const QStringList kView{
@@ -315,7 +111,7 @@ private Q_SLOTS:
     /// The texts and the order of the design.
     void theEntriesOfTheDesign()
     {
-        MenuScene s;
+        DesktopMenuScene s;
         QVERIFY(s.isGone());
         s.open();
         QCOMPARE(MenuScene::rows(s.main),
@@ -337,7 +133,7 @@ private Q_SLOTS:
 
     void whatIsNotPossible()
     {
-        MenuScene s;
+        DesktopMenuScene s;
         s.menu->setProperty("canPaste", false);
         s.menu->setProperty("undoText", QString());
         s.menu->setProperty("templates", QStringList());
@@ -362,7 +158,7 @@ private Q_SLOTS:
     /// The desktop shows no icons, so only their entries are dim.
     void theHomeFolderIsTheDesktopFolder()
     {
-        MenuScene s;
+        DesktopMenuScene s;
         s.menu->setProperty("isHomeFolder", true);
         s.open();
         QCOMPARE(MenuScene::rows(s.main).first(7),
@@ -418,7 +214,7 @@ private Q_SLOTS:
         QFETCH(QString, opener);
         QFETCH(QString, entry);
         QFETCH(QString, asked);
-        MenuScene s;
+        DesktopMenuScene s;
         s.open();
         if (!opener.isEmpty()) {
             s.click(s.main, opener);
@@ -440,7 +236,7 @@ private Q_SLOTS:
     /// A menu at a point, and a submenu beside its entry, each in a window of its own.
     void theWindowsAreAtTheirPlaces()
     {
-        MenuScene s;
+        DesktopMenuScene s;
         s.open({200, 100});
         QQuickWindow* const main = MenuScene::windowOf(s.main);
         QVERIFY(main);
@@ -473,7 +269,7 @@ private Q_SLOTS:
     /// The anchor is inside the window at each edge. The compositor ends the program for one that is not.
     void theAnchorIsInsideTheWindow()
     {
-        MenuScene s;
+        DesktopMenuScene s;
         for (const QPointF at : {QPointF(0, 0), QPointF(1000, 700), QPointF(-5, 900), QPointF(999.6, 0.4)}) {
             s.open(at);
             QVERIFY(s.main->isPopupVisible());
@@ -485,7 +281,7 @@ private Q_SLOTS:
 
     void theKeysWork()
     {
-        MenuScene s;
+        DesktopMenuScene s;
         s.key(Qt::Key_Menu);
         QVERIFY(s.isShown());
         // To "View", into the submenu, to "Large".
@@ -519,7 +315,7 @@ private Q_SLOTS:
     /// The keys go back to the icons.
     void escapeClosesTheMenu()
     {
-        MenuScene s;
+        DesktopMenuScene s;
         for (const bool withSubmenu : {false, true}) {
             s.key(Qt::Key_Menu);
             s.key(Qt::Key_Down);
@@ -542,7 +338,7 @@ private Q_SLOTS:
 
     void aPressOutsideClosesTheMenu()
     {
-        MenuScene s;
+        DesktopMenuScene s;
         const QPoint outside(900, 650);
         s.open();
         s.click(s.main, u"View"_s);
@@ -569,7 +365,7 @@ private Q_SLOTS:
     /// The window of the old submenu tells its end after the menu is open again.
     void theMenuOpensAgainWhileItsSubmenuGoesAway()
     {
-        MenuScene s;
+        DesktopMenuScene s;
         s.open();
         s.click(s.main, u"View"_s);
         QVERIFY(s.sub->isPopupVisible());
@@ -596,7 +392,7 @@ private Q_SLOTS:
     /// The old submenu still fades when the menu is open again, and the next submenu needs its window all the same.
     void theNextSubmenuShowsWhileTheOldOneFades()
     {
-        MenuScene s;
+        DesktopMenuScene s;
         s.open();
         s.click(s.main, u"View"_s);
         QQuickItem* const panel = s.panel(s.sub);
@@ -616,7 +412,7 @@ private Q_SLOTS:
     /// A tap with a finger opens no menu, and it closes an open one.
     void aFingerOutsideClosesTheMenu()
     {
-        MenuScene s;
+        DesktopMenuScene s;
         const QPoint outside(900, 650);
         const std::unique_ptr<QPointingDevice> finger(QTest::createTouchDevice());
         s.open();
@@ -636,7 +432,7 @@ private Q_SLOTS:
     /// the whole press, also when the pointer moves.
     void aPressInTheMenuBelowASubmenu()
     {
-        MenuScene s;
+        DesktopMenuScene s;
         const std::unique_ptr<QPointingDevice> finger(QTest::createTouchDevice());
         for (const bool touch : {true, false}) {
             s.open();
@@ -678,7 +474,7 @@ private Q_SLOTS:
     /// A low monitor. The entry of the open submenu scrolls out of the menu, and its popup must stay possible.
     void aMenuThatScrollsKeepsItsSubmenu()
     {
-        MenuScene s;
+        DesktopMenuScene s;
         s.window->resize(1000, 200);
         s.open({200, 1});
         QQuickWindow* const window = MenuScene::windowOf(s.main);
@@ -699,7 +495,7 @@ private Q_SLOTS:
 
     void theMenuClosesWithTheWindowOfItsSubmenu()
     {
-        MenuScene s;
+        DesktopMenuScene s;
         s.open();
         s.click(s.main, u"New"_s);
         const QSize size = MenuScene::windowOf(s.sub)->size();
@@ -720,7 +516,7 @@ private Q_SLOTS:
     /// The app closes the menu when the session locks. Qt closes it when another program gets the keyboard.
     void theMenuClosesForOtherReasons()
     {
-        MenuScene s;
+        DesktopMenuScene s;
         s.open();
         s.click(s.main, u"Sort by"_s);
         QVERIFY(QMetaObject::invokeMethod(s.menu, "close"));
@@ -746,7 +542,7 @@ private Q_SLOTS:
 
     void aChangeShowsInTheOpenMenu()
     {
-        MenuScene s;
+        DesktopMenuScene s;
         s.open();
         const int height = MenuScene::windowOf(s.main)->height();
         s.menu->setProperty("canPaste", false);
@@ -759,7 +555,7 @@ private Q_SLOTS:
 
     void aScreenReaderReadsTheMenu()
     {
-        MenuScene s;
+        DesktopMenuScene s;
         s.open();
         s.click(s.main, u"View"_s);
         for (const auto& [popup, name] : {std::pair(s.main, u"Desktop"_s), std::pair(s.sub, u"View"_s)}) {

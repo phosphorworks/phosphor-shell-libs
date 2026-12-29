@@ -10,9 +10,9 @@ import Phosphor.Design
 // `columns` and `rows` tell the grid that fits, for the entry of this monitor in DesktopPlaces.monitors.
 //
 // The icons are one Tab stop. The arrow keys move the current icon, Shift with an arrow key selects
-// more, and Space selects or clears the current icon. Return opens, F2 renames, Escape clears the
-// selection, and the Menu key or Shift+F10 asks for the menu. The pointer selects with a click, with
-// Ctrl and a click, and with a frame.
+// more, and Space selects or clears the current icon. Return opens, F2 renames one icon, and the
+// app gets F2 when several are selected. Escape clears the selection, and the Menu key or Shift+F10
+// asks for the menu. The pointer selects with a click, with Ctrl and a click, and with a frame.
 //
 //   DesktopIcons {
 //       places: root.places
@@ -427,6 +427,9 @@ FocusScope {
                     root.selection.selectAll();
             } else if (event.key === Qt.Key_F2) {
                 root._pickCurrent();
+                // The app renames several icons, so it gets the key.
+                if (root.selection.count > 1)
+                    return;
                 if (root.selection.count === 1)
                     root.startRename(root.selection.names[0]);
             } else if (event.key === Qt.Key_Escape) {

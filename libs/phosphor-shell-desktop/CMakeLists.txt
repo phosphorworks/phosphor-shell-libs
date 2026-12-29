@@ -10,6 +10,7 @@
 #   IconSelection      the selected icons and the current one, on all monitors.
 #   DesktopIcons       the view of the icons on one monitor.
 #   DesktopMenu        the menu of the empty desktop.
+#   IconMenu           the menu of the selected icons.
 #   PopupMenu          a list of entries as a menu in popup windows.
 #
 # The app gives the model of the files, the monitors and the path of the file,
@@ -62,6 +63,8 @@ set(_phosphor_desktop_qml_files
     qml/Phosphor/Desktop/DesktopIcon.qml
     qml/Phosphor/Desktop/DesktopIcons.qml
     qml/Phosphor/Desktop/DesktopMenu.qml
+    qml/Phosphor/Desktop/EntryMenu.qml
+    qml/Phosphor/Desktop/IconMenu.qml
     qml/Phosphor/Desktop/PopupMenu.qml
 )
 

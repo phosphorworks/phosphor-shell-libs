@@ -27,6 +27,7 @@ The app also does each action that the view asks for, for example to open or to 
 | `DesktopIcons` | The view of the icons on one monitor. |
 | `DesktopIcon` | One icon with its name. |
 | `DesktopMenu` | The menu of the empty desktop. |
+| `IconMenu` | The menu of the selected icons. |
 | `PopupMenu` | A list of entries as a menu at a position, in popup windows. |
 | `IconKind` | What an icon stands for: `Folder`, `AppLink`, `LocationLink`, `Picture`, `File` or `Trash`. |
 | `DesktopMonitor` | One monitor, as plain data: `identity`, `name`, `columns`, `rows` and `primary`. |
@@ -58,13 +59,21 @@ DesktopIcons {
     topInset: root.barHeight
     onOpenRequested: names => root.open(names)
     onRenameRequested: (name, newName) => root.rename(name, newName)
-    onMenuRequested: (position, onIcons) => onIcons ? root.showIconMenu(position) : menu.open(position)
+    onMenuRequested: (position, onIcons) => onIcons ? iconMenu.openFor(selection, position) : menu.open(position)
 
     DesktopMenu {
         id: menu
         anchors.fill: parent
         canPaste: root.clipboardHasFiles
         onPasteRequested: root.paste()
+    }
+
+    IconMenu {
+        id: iconMenu
+        anchors.fill: parent
+        canPaste: root.clipboardHasFiles
+        hasArchiver: root.hasArchiver
+        onTrashRequested: root.trash(selection.names)
     }
 }
 ```
@@ -95,8 +104,9 @@ The model of the files has these roles for the view:
 | `isSymlink`, `mayLaunch` | A link to a file or a folder, and an app that the user allowed. |
 
 - **The icons are one Tab stop.** The arrow keys, Home and End move the current icon by its place. Shift selects more,
-  and Space selects or clears. Ctrl+A selects the icons of all monitors. Return opens, F2 renames, and Escape clears.
-  The Menu key and Shift+F10 ask for the menu. The ring shows only after a key.
+  and Space selects or clears. Ctrl+A selects the icons of all monitors. Return opens, F2 renames one icon, and Escape
+  clears. With several icons selected, the app gets F2. The Menu key and Shift+F10 ask for the menu. The ring shows
+  only after a key.
 - **A rename** starts with F2 or `startRename()`. The app gets `renameRequested()`, renames the file, and calls
   `places.rename()` and then `finishRename(name, newName, "")`, both with the names of the signal. With the text of an
   error, the field stays open and shows it. When `finishRename()` returns false, the field is not there any more, and
@@ -111,7 +121,7 @@ The model of the files has these roles for the view:
   `folderRequested()` asks the app to make the folder.
 - **A preview** loads in another thread and in a small size. The icon of the kind shows until then, or when it fails.
 
-## The menu
+## The menu of the desktop
 
 `DesktopMenu` shows the values that the app gives, and it changes none of them. A signal asks for each action and for
 each change, for example `sortRequested(key)` or `lockPlacesRequested(on)`.
@@ -128,6 +138,23 @@ each change, for example `sortRequested(key)` or `lockPlacesRequested(on)`.
   on a window that does not take the keyboard from the desktop does not come to this program, so the menu stays.
 - **The keys** stay with the desktop, and Qt gives them to the open menu. After it closes, they go to the icons again.
 - **`PopupMenu`** does the same for any list of entries of `ContextMenu`.
+
+## The menu of the icons
+
+`IconMenu.openFor(selection, position)` reads the roles `kind`, `label`, `isSymlink` and `mayLaunch` of the selected
+icons at that moment, and shows the menu for them. Each signal asks the app for one action on `selection.names`.
+
+- **What is possible:** `apps`, `appActions`, `canPaste`, `hasArchiver`, `pinned` and `trashIsEmpty`. The app sets them
+  for the present selection. Without `hasArchiver`, "Pack into an archive" is absent.
+- **The names** in `apps` and `appActions` come from other programs. They must be safe to show, as `label`.
+- **An app that the user did not allow** has a dim "Open", and so do its actions. With one in the selection, "Open all"
+  is dim too. "Allow launching" gives `launchingRequested(true)`. The app then shows the command and asks, because the
+  menu does not show what starts. `mayLaunch` is only a hint, and the file can change while the menu is open. So the app
+  starts `openRequested()` and `appActionRequested()` only through a function that checks the approval again.
+- **Several icons** have only the entries that apply to all of them. "Move to the trash" also takes the link of an app,
+  and the app stays. For links to apps only, the entry is "Remove from desktop" (`removeRequested()`).
+- **The keys that the menu shows**, for example Delete or Ctrl+C, are only a hint. The view does Return, and F2 for one
+  icon. The app does the others, and F2 for several icons.
 
 ## Where an icon stands
 
