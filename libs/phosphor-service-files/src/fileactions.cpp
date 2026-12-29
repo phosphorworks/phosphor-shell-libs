@@ -75,12 +75,14 @@ FileActions::FileActions(QObject* parent)
 {
     connect(m_queue->worker, &ActionWorker::finished, this,
             [this](const FileActionResult& result, FileAction nextUndo) {
+                m_queue->transfers.forget(result.id);
                 if (std::exchange(m_undoAction, nextUndo) != nextUndo) {
                     Q_EMIT undoActionChanged();
                 }
                 Q_EMIT finished(result);
             });
     connect(m_queue->worker, &ActionWorker::transferReady, &m_queue->transfers, &TransferJobs::start);
+    connect(m_queue->worker, &ActionWorker::undoReady, &m_queue->transfers, &TransferJobs::startUndo);
     connect(&m_queue->transfers, &TransferJobs::conflict, this, &FileActions::conflict);
     connect(&m_queue->transfers, &TransferJobs::progress, this, &FileActions::transferProgress);
     // The undo steps are with the other actions, so the end goes through there.
@@ -164,6 +166,24 @@ quint64 FileActions::duplicate(const QByteArrayList& fileNames)
     TransferRequest request;
     request.action = FileAction::Duplicate;
     request.entries = fileNames;
+    return startTransfer(std::move(request));
+}
+
+quint64 FileActions::moveHere(const QByteArrayList& paths)
+{
+    TransferRequest request;
+    request.action = FileAction::Move;
+    request.entries = paths;
+    request.arePaths = true;
+    return startTransfer(std::move(request));
+}
+
+quint64 FileActions::moveTo(const QByteArrayList& fileNames, const QByteArray& targetFolder)
+{
+    TransferRequest request;
+    request.action = FileAction::Move;
+    request.entries = fileNames;
+    request.target = targetFolder;
     return startTransfer(std::move(request));
 }
 
@@ -262,6 +282,9 @@ quint64 FileActions::start(FileAction action, const QByteArrayList& entries, con
         request.onlyLinksTo = AppFilter{appId->toUtf8(), appFoldersFromEnvironment(), desktopFileLanguages()};
     }
     const quint64 id = request.id;
+    if (request.isUndo) {
+        m_queue->transfers.expectUndo(id);
+    }
     QMetaObject::invokeMethod(
         m_queue->worker,
         [worker = m_queue->worker, request = std::move(request)] {

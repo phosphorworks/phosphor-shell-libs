@@ -6,6 +6,7 @@
 #include "actionfolder.h"
 #include "newfolder.h"
 #include "runningcopies.h"
+#include "sourceflush.h"
 #include "sourcewalk.h"
 
 #include <algorithm>
@@ -106,43 +107,94 @@ std::expected<Linked, int> moveWithLink(int folder, const QByteArray& from, cons
     return linked;
 }
 
-/// One copy of one entry, from the first call to its name.
-class EntryCopy
+} // namespace
+
+class EntryCopy::Work
 {
 public:
-    EntryCopy(const CopySource& source, const CopyTarget& target, const CopyProgress& progress)
+    Work(const CopySource& source, const QByteArray& newName, const CopyTarget& target, const CopyProgress& progress,
+         Durability durability)
         : m_source(source)
+        , m_newName(newName)
         , m_place(target)
         , m_target(target.folder)
-        , m_walk(source.folder, source.name, target.node.id)
+        , m_walk(source.folder, source.name, target.node.id, SourceWalk::Specials::Refuse,
+                 durability == Durability::Synced ? SourceWalk::Flush::Folders : SourceWalk::Flush::No)
         , m_progress(progress)
+        , m_isSynced(durability == Durability::Synced)
     {
     }
-    Q_DISABLE_COPY_MOVE(EntryCopy)
-    ~EntryCopy()
+    Q_DISABLE_COPY_MOVE(Work)
+    ~Work()
     {
         RunningCopies::shared().end(m_id);
     }
 
-    std::expected<CopiedEntry, CopyFailure> run(int first)
+    Done make()
     {
         Done done = copyAll();
-        std::expected<CopiedEntry, CopyFault> copied = std::unexpected(CopyFault{});
-        if (done) {
-            copied = takeName(first);
+        if (!done && done.error().path.isEmpty()) {
+            done.error().path = m_path;
         }
-        if (done && copied) {
-            return std::move(*copied);
+        return done;
+    }
+
+    std::expected<CopiedEntry, CopyFault> takeName(int first, int last)
+    {
+        const NumberedName numbered = numberedName(m_newName, S_ISDIR(m_top.mode));
+        std::expected<CopiedEntry, CopyFault> named = std::unexpected(CopyFault{Kind::Target, EEXIST, m_source.name});
+        for (int number = first; number <= last && isTaken(named); ++number) {
+            named = takeExactName(numbered.withNumber(number));
         }
-        CopyFailure failure{done ? std::move(copied.error()) : std::move(done.error())};
-        if (failure.fault.path.isEmpty()) {
-            failure.fault.path = m_path;
+        return named;
+    }
+
+    std::expected<CopiedEntry, CopyFault> takeExactName(const QByteArray& name)
+    {
+        if (auto placed = checkPlace(m_place); !placed) {
+            placed.error().path = m_source.name;
+            return std::unexpected(std::move(placed.error()));
         }
-        failure.left = removeMade() + m_left;
-        return std::unexpected(std::move(failure));
+        std::expected<Linked, int> moved;
+        if (m_usesLink) {
+            moved = moveWithLink(m_target.get(), m_private, name, m_top.id, !m_hasSureId);
+        } else if (const auto renamed = moveNoReplace(m_target.get(), m_private, name); !renamed) {
+            moved = std::unexpected(renamed.error());
+        }
+        if (!moved) {
+            const int error = moved.error();
+            return std::unexpected(CopyFault{error == EINVAL ? Kind::NameRefused : Kind::Target, error, m_source.name});
+        }
+        if (moved->isReplaced) {
+            return std::unexpected(CopyFault{Kind::Replaced, 0, name});
+        }
+        const auto now = freshNodeAt(m_target.get(), name);
+        if (now && now->id != m_top.id && m_hasSureId) {
+            // Another program replaced the hidden entry before that, so its own entry
+            // has the name. Nothing here is surely the own one.
+            m_hasEntry = false;
+            return std::unexpected(CopyFault{Kind::Replaced, 0, name});
+        }
+        // The id is that of the open file. When the entry is gone already, the undo
+        // tells it.
+        const Node node = now ? *now : Node{.id = m_top.id, .mode = m_top.mode};
+        if (moved->error != 0) {
+            m_left.append(m_private);
+        }
+        return CopiedEntry{name, node, std::move(m_left), m_hasSureId};
+    }
+
+    QByteArrayList discard()
+    {
+        return removeMade() + m_left;
     }
 
 private:
+    [[nodiscard]] static bool isTaken(const std::expected<CopiedEntry, CopyFault>& named)
+    {
+        return !named && named.error().kind == Kind::Target && named.error().error == EEXIST;
+    }
+
     /// A folder of the copy, on the way down.
     struct Level
     {
@@ -283,6 +335,9 @@ private:
         if (Done done = finishCopy(source, m_into, level.rights, level.modified); !done) {
             return done;
         }
+        if (Done done = sync(m_into); !done) {
+            return done;
+        }
         m_into = std::move(above);
         m_current = level.parent;
         return {};
@@ -297,6 +352,11 @@ private:
         if (!source.isValid()) {
             return fail(Kind::Source, errno);
         }
+        if (m_isSynced) {
+            if (const auto flushed = flushFile(source); !flushed) {
+                return fail(Kind::Source, flushed.error());
+            }
+        }
         Descriptor file(::openat(into(), name.constData(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
         if (!file.isValid()) {
             return makeFault(errno);
@@ -310,6 +370,9 @@ private:
         }
         copyAttributes(source, file);
         if (Done done = finishCopy(source, file, rights, item.node.modified); !done) {
+            return done;
+        }
+        if (Done done = sync(file); !done) {
             return done;
         }
         return closeWritten(file);
@@ -338,14 +401,18 @@ private:
         return {};
     }
 
+    [[nodiscard]] Done sync(const Descriptor& written) const
+    {
+        return m_isSynced && ::fsync(written.get()) != 0 ? fail(Kind::Target, errno) : Done();
+    }
+
     /// Finds the call that will give the copy its name, before the long work. The
     /// new hidden name has the name of the source at its end, so a disk that
     /// refuses a character tells it now.
     Done findWay()
     {
         const QByteArray start = m_private + ' ';
-        const QByteArray named =
-            start + NumberedName{m_source.name, {}}.withNumber(1, kMaxFileNameBytes - start.size());
+        const QByteArray named = start + NumberedName{m_newName, {}}.withNumber(1, kMaxFileNameBytes - start.size());
         const auto moved = moveNoReplace(m_target.get(), m_private, named);
         if (moved) {
             m_private = named;
@@ -387,51 +454,6 @@ private:
         m_private = other;
         m_usesLink = true;
         return {};
-    }
-
-    std::expected<CopiedEntry, CopyFault> takeName(int first)
-    {
-        m_path = m_source.name;
-        if (const auto placed = checkPlace(m_place); !placed) {
-            return std::unexpected(placed.error());
-        }
-        const NumberedName numbered = numberedName(m_source.name, S_ISDIR(m_top.mode));
-        int error = EEXIST;
-        for (int number = first; number <= kMaxNumber && error == EEXIST; ++number) {
-            const QByteArray name = numbered.withNumber(number);
-            std::expected<Linked, int> moved;
-            if (m_usesLink) {
-                moved = moveWithLink(m_target.get(), m_private, name, m_top.id, !m_hasSureId);
-            } else if (const auto renamed = moveNoReplace(m_target.get(), m_private, name); !renamed) {
-                moved = std::unexpected(renamed.error());
-            }
-            if (moved && moved->isReplaced) {
-                return std::unexpected(CopyFault{Kind::Replaced, 0, name});
-            }
-            if (moved) {
-                return copiedEntry(name, *moved);
-            }
-            error = moved.error();
-        }
-        return std::unexpected(CopyFault{error == EINVAL ? Kind::NameRefused : Kind::Target, error});
-    }
-
-    /// The copy has its name. When another program replaced the hidden entry before
-    /// that, its own entry has the name.
-    std::expected<CopiedEntry, CopyFault> copiedEntry(const QByteArray& name, const Linked& linked)
-    {
-        const auto now = freshNodeAt(m_target.get(), name);
-        if (now && now->id != m_top.id && m_hasSureId) {
-            m_hasEntry = false; // nothing here is surely the own one
-            return std::unexpected(CopyFault{Kind::Replaced, 0, name});
-        }
-        // The id is that of the open file. When the entry is gone already, the undo
-        // tells it.
-        const Node node = now ? *now : Node{.id = m_top.id, .mode = m_top.mode};
-        if (linked.error != 0) {
-            m_left.append(m_private);
-        }
-        return CopiedEntry{name, node, std::move(m_left)};
     }
 
     /// Removes what this copy made, and nothing else. Gives the names that stay.
@@ -490,10 +512,12 @@ private:
     }
 
     const CopySource& m_source;
+    const QByteArray m_newName;
     const CopyTarget& m_place;
     const Descriptor& m_target;
     SourceWalk m_walk;
     const CopyProgress& m_progress;
+    const bool m_isSynced;
 
     /// The first hidden name, for `RunningCopies`.
     QByteArray m_id;
@@ -525,7 +549,23 @@ private:
     QByteArray m_path;
 };
 
-} // namespace
+EntryCopy::EntryCopy(const CopySource& source, const QByteArray& newName, const CopyTarget& target,
+                     const CopyProgress& progress, Durability durability)
+    : m_work(std::make_unique<Work>(source, newName, target, progress, durability))
+{
+}
+
+EntryCopy::~EntryCopy() = default;
+
+std::expected<void, CopyFault> EntryCopy::make()
+{
+    return m_work->make();
+}
+
+std::expected<CopiedEntry, CopyFault> EntryCopy::takeName(int first, int last)
+{
+    return m_work->takeName(first, last);
+}
 
 std::expected<void, CopyFault> checkPlace(const CopyTarget& target)
 {
@@ -538,10 +578,9 @@ std::expected<void, CopyFault> checkPlace(const CopyTarget& target)
     return isGone ? fail(Kind::TargetMoved) : fail(Kind::Target, node.error());
 }
 
-std::expected<CopiedEntry, CopyFailure> copyEntry(const CopySource& source, const CopyTarget& target, int first,
-                                                  const CopyProgress& progress)
+QByteArrayList EntryCopy::discard()
 {
-    return EntryCopy(source, target, progress).run(first);
+    return m_work->discard();
 }
 
 } // namespace PhosphorServiceFiles

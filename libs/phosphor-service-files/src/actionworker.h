@@ -11,7 +11,9 @@
 #include <QObject>
 
 #include <atomic>
+#include <deque>
 #include <memory>
+#include <optional>
 
 namespace PhosphorServiceFiles {
 
@@ -26,6 +28,10 @@ public:
     /// Does nothing when the worker is canceled. An action that runs
     /// looks at the flag only before its first change, so nothing cuts it in
     /// half.
+    ///
+    /// An undo takes its step at once. The undo of a copy or a move has a thread
+    /// of its own (`undoReady()`). The next undo waits for its end, because it
+    /// can need what that one brings back. The other actions do not wait.
     void run(const ActionRequest& request);
     /// Passes the call on to the cleaner, when each earlier action has ended.
     void passOn(const CleanRequest& request);
@@ -40,10 +46,24 @@ Q_SIGNALS:
     void finished(const PhosphorServiceFiles::FileActionResult& result, PhosphorServiceFiles::FileAction nextUndo);
     void cleanReady(const PhosphorServiceFiles::CleanRequest& request);
     void transferReady(quint64 id);
+    void undoReady(quint64 id, PhosphorServiceFiles::FileAction action,
+                   const PhosphorServiceFiles::Transfers& transfers,
+                   const PhosphorServiceFiles::TrashEnvironment& trash);
 
 private:
+    struct Undo
+    {
+        ActionRequest request;
+        std::optional<UndoStep> step;
+    };
+    void runUndos();
+
     const std::shared_ptr<const std::atomic<bool>> m_canceled;
     ActionRunner m_runner;
+    /// In the order of the calls.
+    std::deque<Undo> m_undos;
+    /// The undo of a copy or a move has not ended.
+    bool m_isUndoing = false;
 };
 
 } // namespace PhosphorServiceFiles

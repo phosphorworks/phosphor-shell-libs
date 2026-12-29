@@ -4,6 +4,7 @@
 #include "sourcewalk.h"
 
 #include "runningcopies.h"
+#include "sourceflush.h"
 
 #include <cerrno>
 #include <utility>
@@ -13,10 +14,13 @@
 
 namespace PhosphorServiceFiles {
 
-SourceWalk::SourceWalk(const Descriptor& parent, QByteArray name, std::optional<NodeId> forbidden)
+SourceWalk::SourceWalk(const Descriptor& parent, QByteArray name, std::optional<NodeId> forbidden, Specials specials,
+                       Flush flush)
     : m_parent(parent)
     , m_name(std::move(name))
     , m_forbidden(forbidden)
+    , m_specials(specials)
+    , m_flush(flush)
 {
 }
 
@@ -92,11 +96,12 @@ std::expected<std::optional<SourceWalk::Item>, CopyFault> SourceWalk::open(const
     } else if (!isOnMount(*node, *m_start)) {
         return fault(CopyFault::Kind::OtherMount);
     }
-    if (S_ISREG(node->mode) || S_ISLNK(node->mode)) {
-        return Item{Step::Entry, name, *node, std::move(found)};
+    const bool isSpecial = !S_ISREG(node->mode) && !S_ISLNK(node->mode) && !S_ISDIR(node->mode);
+    if (isSpecial && m_specials == Specials::Refuse) {
+        return fault(CopyFault::Kind::SpecialFile);
     }
     if (!S_ISDIR(node->mode)) {
-        return fault(CopyFault::Kind::SpecialFile);
+        return Item{Step::Entry, name, *node, std::move(found)};
     }
     // The same folder has the same id through each link and each mount.
     if (m_forbidden && node->id == *m_forbidden) {
@@ -106,6 +111,11 @@ std::expected<std::optional<SourceWalk::Item>, CopyFault> SourceWalk::open(const
     Descriptor folder(::openat(found.get(), ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
     if (!folder.isValid()) {
         return fault(CopyFault::Kind::Source, errno);
+    }
+    if (m_flush == Flush::Folders) {
+        if (const auto flushed = flushFolder(folder); !flushed) {
+            return fault(CopyFault::Kind::Source, flushed.error());
+        }
     }
     // All names at once. So the list has an end when the folder gets new files
     // during the walk.

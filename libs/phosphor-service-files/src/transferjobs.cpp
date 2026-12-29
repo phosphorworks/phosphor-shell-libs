@@ -3,6 +3,8 @@
 
 #include "transferjobs.h"
 
+#include "undotask.h"
+
 #include <utility>
 
 namespace PhosphorServiceFiles {
@@ -13,30 +15,76 @@ void TransferJobs::add(TransferRequest request)
     m_jobs[id].request = std::move(request);
 }
 
-void TransferJobs::start(quint64 id)
+template<typename MakeTask>
+void TransferJobs::run(Job& job, MakeTask makeTask)
 {
-    const auto found = m_jobs.find(id);
-    if (found == m_jobs.end() || found->second.worker) {
-        return;
-    }
-    Job& job = found->second;
     // The end of the thread sets this one, and `isCanceled` is for the user.
     const auto isEnding = std::make_shared<std::atomic<bool>>(false);
-    job.worker = new TransferWorker(std::move(job.request), isEnding, job.isCanceled);
-    connect(job.worker, &TransferWorker::progress, this, &TransferJobs::progress);
-    connect(job.worker, &TransferWorker::conflict, this, [this](const FileConflict& question) {
-        const auto asked = m_jobs.find(question.id);
-        if (asked != m_jobs.end() && !*asked->second.isCanceled) {
-            asked->second.question = question.question;
+    job.task = makeTask(TransferStop{isEnding, job.isCanceled});
+    connect(job.task, &TransferTask::progress, this, &TransferJobs::progress);
+    connect(job.task, &TransferTask::conflict, this, [this](const FileConflict& question) {
+        if (keepQuestion(question.id, question.question)) {
             Q_EMIT conflict(question);
         }
     });
-    connect(job.worker, &TransferWorker::ended, this, [this](const FileActionResult& result, const UndoStep& step) {
+    connect(job.task, &TransferTask::ended, this, [this](const FileActionResult& result, const UndoStep& step) {
         m_jobs.erase(result.id); // its thread is idle now
         Q_EMIT ended(result, step);
     });
-    job.thread = std::make_unique<WorkerThread>(job.worker, QStringLiteral("file-transfer"), isEnding);
-    QMetaObject::invokeMethod(job.worker, &TransferWorker::run, Qt::QueuedConnection);
+    job.thread = std::make_unique<WorkerThread>(job.task, QStringLiteral("file-transfer"), isEnding);
+    QMetaObject::invokeMethod(job.task, &TransferTask::run, Qt::QueuedConnection);
+}
+
+void TransferJobs::start(quint64 id)
+{
+    const auto found = m_jobs.find(id);
+    if (found == m_jobs.end() || found->second.task) {
+        return;
+    }
+    run(found->second, [&found](TransferStop stop) {
+        return new TransferWorker(std::move(found->second.request), std::move(stop));
+    });
+}
+
+void TransferJobs::expectUndo(quint64 id)
+{
+    m_jobs[id];
+}
+
+void TransferJobs::startUndo(quint64 id, FileAction action, const Transfers& transfers, const TrashEnvironment& trash)
+{
+    run(m_jobs[id], [&](TransferStop stop) {
+        return new UndoTask(id, action, transfers, trash, std::move(stop));
+    });
+}
+
+void TransferJobs::forget(quint64 id)
+{
+    const auto found = m_jobs.find(id);
+    if (found != m_jobs.end() && !found->second.task) {
+        m_jobs.erase(found);
+    }
+}
+
+bool TransferJobs::keepQuestion(quint64 id, quint64 question)
+{
+    const auto found = m_jobs.find(id);
+    if (found == m_jobs.end() || *found->second.isCanceled) {
+        return false;
+    }
+    found->second.question = question;
+    return true;
+}
+
+TransferJobs::Job* TransferJobs::takeQuestion(quint64 question)
+{
+    for (auto& [id, job] : m_jobs) {
+        if (question != 0 && job.question == question) {
+            job.question = 0;
+            return &job;
+        }
+    }
+    return nullptr;
 }
 
 void TransferJobs::answer(quint64 question, FileConflictAnswer answer, bool forAll)
@@ -48,17 +96,13 @@ void TransferJobs::answer(quint64 question, FileConflictAnswer answer, bool forA
     default:
         return; // QML can pass each number, and the question stays
     }
-    for (auto& [id, job] : m_jobs) {
-        if (question != 0 && job.question == question) {
-            job.question = 0;
-            QMetaObject::invokeMethod(
-                job.worker,
-                [worker = job.worker, question, answer, forAll] {
-                    worker->answer(question, answer, forAll);
-                },
-                Qt::QueuedConnection);
-            return;
-        }
+    if (const Job* const job = takeQuestion(question)) {
+        QMetaObject::invokeMethod(
+            job->task,
+            [task = job->task, question, answer, forAll] {
+                task->answer(question, answer, forAll);
+            },
+            Qt::QueuedConnection);
     }
 }
 
@@ -69,8 +113,8 @@ void TransferJobs::cancel(quint64 id)
         return;
     }
     *found->second.isCanceled = true;
-    if (found->second.worker) {
-        QMetaObject::invokeMethod(found->second.worker, &TransferWorker::wake, Qt::QueuedConnection);
+    if (found->second.task) {
+        QMetaObject::invokeMethod(found->second.task, &TransferTask::wake, Qt::QueuedConnection);
     }
 }
 

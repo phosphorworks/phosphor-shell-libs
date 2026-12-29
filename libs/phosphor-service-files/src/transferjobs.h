@@ -3,7 +3,10 @@
 
 #pragma once
 
+#include "transferstep.h"
+#include "transfertask.h"
 #include "transferworker.h"
+#include "trashfolder.h"
 #include "workerthreads.h"
 
 #include <QObject>
@@ -14,11 +17,11 @@
 
 namespace PhosphorServiceFiles {
 
-/// The copies of one `FileActions` that have not ended. It lives in the thread
-/// of the program.
+/// The copies and the moves of one `FileActions` that have not ended. It lives
+/// in the thread of the program.
 ///
-/// Each copy has a thread of its own. So a question or a slow disk stops only its
-/// own copy.
+/// Each one has a thread of its own. So a question or a slow disk stops only
+/// its own call.
 class TransferJobs : public QObject
 {
     Q_OBJECT
@@ -27,6 +30,12 @@ public:
     /// Keeps the call until `start()`.
     void add(TransferRequest request);
     void start(quint64 id);
+    /// The call with this id is an undo. It can become the undo of a copy or a
+    /// move, and `cancel()` counts from now on.
+    void expectUndo(quint64 id);
+    void startUndo(quint64 id, FileAction action, const Transfers& transfers, const TrashEnvironment& trash);
+    /// The call ended without a start.
+    void forget(quint64 id);
     void answer(quint64 question, FileConflictAnswer answer, bool forAll);
     /// Does nothing when no copy has this id.
     void cancel(quint64 id);
@@ -46,9 +55,16 @@ private:
         /// The question that has no answer yet, or 0.
         quint64 question = 0;
         /// Lives in `thread`, and is deleted there.
-        TransferWorker* worker = nullptr;
+        TransferTask* task = nullptr;
         std::unique_ptr<WorkerThread> thread;
     };
+
+    template<typename MakeTask>
+    void run(Job& job, MakeTask makeTask);
+    /// Gives the job whose question this is, and takes the question.
+    [[nodiscard]] Job* takeQuestion(quint64 question);
+    /// Keeps the question. False when the call is over for the user.
+    [[nodiscard]] bool keepQuestion(quint64 id, quint64 question);
 
     std::map<quint64, Job> m_jobs;
 };

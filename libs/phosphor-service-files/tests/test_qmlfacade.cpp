@@ -193,6 +193,24 @@ QtObject {
     function copy(folder, path) { actions.folder = folder; return actions.copyHere([path]); }
 }
 )";
+
+constexpr auto kMoveQml = R"(
+import QtQml
+import Phosphor.Service.Files 1.0
+
+QtObject {
+    id: root
+    property FileActions actions: FileActions {
+        onConflict: conflict => { root.actions.answer(conflict.question, Files.Skip, true); }
+        onFinished: result => {
+            root.ended = [result.action === Files.Move, result.error === Files.NoError, result.fileNames.length,
+                result.skipped.length].join("|");
+        }
+    }
+    property string ended
+    function move(folder, path) { actions.folder = folder; return actions.moveHere([path]); }
+}
+)";
 } // namespace
 
 class QmlFacadeTest : public QObject
@@ -359,6 +377,44 @@ private Q_SLOTS:
         QCOMPARE(root->property("bytes").toInt(), 4);
         QVERIFY(QFile::remove(desktop + QLatin1String("/copied"))
                 && QFile::remove(desktop + QLatin1String("/copied 2")));
+    }
+
+    void moveFromQml()
+    {
+        registerQmlTypes();
+        const QString desktop = QDir::homePath() + QLatin1String("/Desktop");
+        const QString other = QDir::homePath() + QLatin1String("/other");
+        const auto write = [](const QString& path, const QByteArray& text) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly) && file.write(text) == text.size();
+        };
+        const auto read = [](const QString& path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        QVERIFY(QDir().mkpath(other));
+        QVERIFY(write(desktop + QLatin1String("/moved"), "old") && write(other + QLatin1String("/moved"), "new one"));
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(kMoveQml, QUrl(QStringLiteral("qrc:/test_move.qml")));
+        const std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        const auto move = [&] {
+            QVariant id;
+            return root->setProperty("ended", QString())
+                && QMetaObject::invokeMethod(root.get(), "move", Q_RETURN_ARG(QVariant, id), Q_ARG(QVariant, desktop),
+                                             Q_ARG(QVariant, QString(other + QLatin1String("/moved"))));
+        };
+        QVERIFY(move());
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toString(), QStringLiteral("true|true|0|1"), 30000);
+        QCOMPARE(read(desktop + QLatin1String("/moved")), QByteArray("old"));
+        QCOMPARE(read(other + QLatin1String("/moved")), QByteArray("new one"));
+        QVERIFY(QFile::remove(desktop + QLatin1String("/moved")));
+        QVERIFY(move());
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toString(), QStringLiteral("true|true|1|0"), 30000);
+        QCOMPARE(read(desktop + QLatin1String("/moved")), QByteArray("new one"));
+        QVERIFY(!QFile::exists(other + QLatin1String("/moved")));
+        QVERIFY(QFile::remove(desktop + QLatin1String("/moved")));
     }
 
     void appLinksFromQml()
