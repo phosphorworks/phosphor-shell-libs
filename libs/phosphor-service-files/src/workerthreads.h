@@ -41,7 +41,12 @@ public:
     void stop();
 
 private:
+    /// The thread ends when the worker is deleted and `stop()` has made its last
+    /// call for the worker. Before that, Qt still uses the thread for the call.
+    static void finishPart(std::atomic<int>& openParts, QThread& thread);
+
     QObject* m_worker;
+    std::shared_ptr<std::atomic<int>> m_openParts = std::make_shared<std::atomic<int>>(2);
     std::shared_ptr<QThread> m_thread = std::make_shared<QThread>();
     std::shared_ptr<std::atomic<bool>> m_canceled;
     std::optional<QDeadlineTimer> m_deadline;

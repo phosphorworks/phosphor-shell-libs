@@ -101,7 +101,12 @@ WorkerThread::WorkerThread(QObject* worker, const QString& name, std::shared_ptr
 {
     m_thread->setObjectName(name);
     m_worker->moveToThread(m_thread.get());
-    QObject::connect(m_worker, &QObject::destroyed, m_thread.get(), &QThread::quit, Qt::DirectConnection);
+    QObject::connect(
+        m_worker, &QObject::destroyed, m_thread.get(),
+        [openParts = m_openParts, thread = m_thread.get()] {
+            finishPart(*openParts, *thread);
+        },
+        Qt::DirectConnection);
     if (!startThread(m_thread, m_canceled)) {
         // The program ends. The worker is not deleted, because no thread runs
         // its events.
@@ -116,7 +121,15 @@ void WorkerThread::stop()
     }
     m_deadline = QDeadlineTimer(kThreadGraceMs);
     *m_canceled = true;
-    m_worker->deleteLater(); // the thread ends after it
+    m_worker->deleteLater();
+    finishPart(*m_openParts, *m_thread);
+}
+
+void WorkerThread::finishPart(std::atomic<int>& openParts, QThread& thread)
+{
+    if (openParts.fetch_sub(1) == 1) {
+        thread.quit();
+    }
 }
 
 WorkerThread::~WorkerThread()
