@@ -350,9 +350,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   each output atomically without running shell commands.
 - phosphor-shell-picker: `RetintController.templateManifestPath` and `defaultTemplateManifestPath` run
   `TemplateFanout` asynchronously when `commit()` publishes a palette.
+- phosphor-shell: `PlacementMap` and `PlacementMapScreen` add `availableModes`, `modesKnown`, `modeId`,
+  `refusedModeId`, `modeDescriptor`, `modeDescriptorFor()`, `setPlacementModeId()`, and `invokeModeAction()`. They
+  discover loaded modes through `modes.list()`, follow `modes.changed` and `modes.stateChanged`, and fall back to
+  `placement.status()`. Custom modes list presets and actions from `modes.state()`. (phosphorworks/workspace#195)
+- phosphor-shell-dashboard: `ShortcutReferenceStore` and `ShortcutReferenceModel` add `availableModes`, `modesKnown`,
+  `sections`, and `canonicalScope()`. Sidebar sections and scope masks follow runtime modes and keep only `general`
+  and `shell` when no modes are loaded. (phosphorworks/workspace#195)
 
 ### Changed
 
+- phosphor-shell-widgets, phosphor-shell-bar, phosphor-shell-dashboard: `PlacementChoice`, `WorkspaceFacts`, `MapPane`,
+  `PlacementMap`, `Cheatsheet`, and `ShortcutSidebar` render dynamic mode choices, descriptors, presets, and actions.
+  When no modes are loaded, `PlacementChoice` hides itself and `MapPane` recovers keyboard focus.
+  (phosphorworks/workspace#195)
 - **Breaking:** phosphor-shell-launcher: the menu that pins or unpins an app is the `ContextMenu` of `Phosphor.Design`.
   Before, it was the plain menu of Qt, a white box in the dark mode too. `LauncherResultRow` has no `catalog` now. It
   emits `menuRequested(position)` on a right-click, and the owner of the row shows the menu.

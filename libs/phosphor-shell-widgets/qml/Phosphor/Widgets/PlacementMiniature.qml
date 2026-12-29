@@ -117,7 +117,7 @@ Item {
 
     readonly property int _overflowLeft: model ? model.overflowLeft : 0
     readonly property int _overflowRight: model ? model.overflowRight : 0
-    readonly property bool _scrolling: model ? model.mode === 2 : false
+    readonly property bool _scrolling: model ? (typeof model.modeId === "string" ? model.modeId === "scrolling" : model.mode === 2) : false
     readonly property bool vertical: _scrolling && model.lens?.vertical === true
     // Live cell count, for hosts and tests. Retiring cells are excluded.
     readonly property int liveCount: cellModel.count - _retiring.length

@@ -22,7 +22,17 @@ QtObject {
     // The ids of the windows in front of the other ones of their place, the first one before the others.
     property var fronts: []
 
-    readonly property bool scrolling: map !== null && map.mode === 2
+    function _modeIdOf(m: var): string {
+        if (!m)
+            return "";
+        if (typeof m.modeId === "string")
+            return m.modeId === "tiling" ? "autotile" : m.modeId;
+        return m.mode === 0 ? "snapping" : m.mode === 1 ? "autotile" : m.mode === 2 ? "scrolling" : "";
+    }
+
+    readonly property string modeId: _modeIdOf(map)
+    readonly property bool snapping: modeId === "snapping"
+    readonly property bool scrolling: modeId === "scrolling"
     readonly property bool vertical: scrolling && map.lens?.vertical === true
     // The windows of the map, and then the other ones.
     readonly property var windows: windowsOf(map, floating, minimized)
@@ -58,12 +68,12 @@ QtObject {
                 "urgent": window?.urgent === true || !scrolling && asking.length > 0,
                 "key": keyOf(window, cell),
                 "cellId": cell ? String(cell.id) : "",
-                "number": map?.mode === 0 && cell?.zoneNumber > 0 ? String(cell.zoneNumber) : ""
+                "number": snapping && cell?.zoneNumber > 0 ? String(cell.zoneNumber) : ""
             };
         };
         if (scrolling)
             return _stripOf(windows.concat(_nameless), fronts).map(window => place(window, window, null));
-        const zones = cells.map(cell => [cell, _windowIn(cell, cells, windows, minimized, fronts)]).filter(entry => entry[1] !== null || map?.mode === 0).map(entry => place(entry[0], entry[1], entry[0]));
+        const zones = cells.map(cell => [cell, _windowIn(cell, cells, windows, minimized, fronts)]).filter(entry => entry[1] !== null || snapping).map(entry => place(entry[0], entry[1], entry[0]));
         return zones.concat(Array.from(floating).map(entry => place(entry, Object.assign({}, entry, {
                 "windowId": windows.find(window => isSame(window, entry))?.windowId ?? entry.windowId
             }), null)));
@@ -234,7 +244,8 @@ QtObject {
     // The windows of a map for a LayoutPreview. A strip shows all of its columns.
     function pictureOf(map: var, floating: var, minimized: var, selectedId: string): var {
         let shown = [];
-        if (map?.mode === 2) {
+        const isScrolling = _modeIdOf(map) === "scrolling";
+        if (isScrolling) {
             const vertical = map.lens?.vertical === true;
             const strip = _stripOf(_withActiveTabs(Array.from(map.windows ?? []).filter(window => !_isDown(window, minimized))), [selectedId]);
             const extent = _extentOf(strip, vertical);
@@ -263,7 +274,7 @@ QtObject {
         const rankOf = window => isSame(window, {
                 "windowId": selectedId
             }) ? 2 : window.focused ? 1 : 0;
-        const loose = map?.mode === 2 ? [] : Array.from(floating ?? []);
+        const loose = isScrolling ? [] : Array.from(floating ?? []);
         // Not with sort(), which does not keep the order of equal entries here.
         return shown.concat(...[0, 1, 2].map(rank => loose.filter(window => rankOf(window) === rank))).map(window => ({
                     "x": window.x,
@@ -333,7 +344,7 @@ QtObject {
         }
         // A tile layout swaps two of its windows. A zone also takes a window that is in no zone.
         const own = cells.filter(cell => _holds(cell, windowId)).map(cell => String(cell.id));
-        return !own.includes(under.cellId) && (own.length > 0 || map.mode === 0) ? {
+        return !own.includes(under.cellId) && (own.length > 0 || snapping) ? {
             "kind": "cell",
             "id": under.cellId
         } : nowhere;
@@ -356,7 +367,7 @@ QtObject {
         const cell = cells.find(entry => String(entry.id) === target.id);
         const shown = placeOfDrop(target)?.window;
         const swaps = String(shown?.windowId ?? "") === (cell?.occupied !== false ? String(cell?.windowId ?? "") : "");
-        if (own !== "" && (swaps || map.mode !== 0))
+        if (own !== "" && (swaps || !snapping))
             map.moveCell(own, target.id);
         else
             map.placeNavigationWindowInZone(windowId, target.id);

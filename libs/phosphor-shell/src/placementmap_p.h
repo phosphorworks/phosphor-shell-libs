@@ -32,12 +32,15 @@ inline constexpr QLatin1StringView Screens("screens");
 inline constexpr QLatin1StringView Assignments("assignments");
 inline constexpr QLatin1StringView Layouts("layouts");
 inline constexpr QLatin1StringView Strip("strip");
+inline constexpr QLatin1StringView Modes("modes");
 inline constexpr QLatin1StringView Changed("changed");
+inline constexpr QLatin1StringView StateChanged("stateChanged");
 inline constexpr QLatin1StringView WindowsChanged("windowsChanged");
 inline constexpr QLatin1StringView FocusChanged("focusChanged");
 inline constexpr QLatin1StringView TilesChanged("tilesChanged");
 inline constexpr QLatin1StringView NoScreen("NO_SCREEN");
 inline constexpr QLatin1StringView NoLayout("NO_LAYOUT");
+inline constexpr QLatin1StringView ModeUnavailable("MODE_UNAVAILABLE");
 /// The ID of an algorithm starts with this.
 inline constexpr QLatin1StringView AlgorithmPrefix("autotile:");
 /// The reason of `assignments.choose` for a mode that is saved, but has no layout to use.
@@ -64,6 +67,9 @@ public:
     PlacementMapBus(const QString& socketPath, QObject* parent);
 
     void start();
+    /// Subscribe to optional `modes.changed` and `modes.stateChanged` events once the host proves it exposes `modes`.
+    void subscribeModes();
+    void unsubscribeModes();
 
     using OnResult = std::function<void(const QJsonValue& result)>;
     using OnError = std::function<void(const PhosphorIpc::IpcReply& reply)>;
@@ -83,11 +89,15 @@ Q_SIGNALS:
     void assignmentsChanged(const QStringList& screenIds);
     void layoutsChanged(const QStringList& layoutIds);
     void stripChanged(const QString& screenId);
+    void modesChanged();
+    void modeStateChanged(const QString& screenId, const QString& modeId);
 
 private:
     void receive(const QString& target, const QString& signalName, const QJsonObject& change);
 
     std::unique_ptr<PhosphorIpc::IpcReconnectingClient> m_client;
+    int m_modesChangedHandle = 0;
+    int m_modesStateChangedHandle = 0;
 };
 
 } // namespace PhosphorShell

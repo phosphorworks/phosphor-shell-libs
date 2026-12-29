@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 import QtQuick
+import Phosphor.Design as Design
 import Phosphor.Shell
 
 // What the bar knows about each workspace: its number, the name that the user
@@ -67,6 +68,7 @@ QtObject {
             // have all floating windows, and these are all of them.
             "windows": []
         };
+        let rowMap = null;
         if (_connected) {
             const details = _liveWorkspaces[index];
             const windows = _liveWindows.filter(window => window.workspace === (details?.number ?? row.number));
@@ -74,8 +76,8 @@ QtObject {
             // The default mode of the compositor is the one that the placement
             // service has for this workspace, if it has one.
             if (row.kind === "floating") {
-                const map = mapFor(index);
-                row.kind = kindOf(map ? map.mode : -1) || row.kind;
+                rowMap = mapFor(index);
+                row.kind = kindOf(modeOf(rowMap)) || row.kind;
             }
             row.windows = windows;
             row.occupied = windows.length > 0;
@@ -83,12 +85,12 @@ QtObject {
         } else if (screenName !== "") {
             // The map of the current workspace is the live one.
             void Workspaces.activeIndex;
-            const map = mapFor(index);
-            row.kind = kindOf(map ? map.mode : -1);
-            row.occupied = map ? map.occupied : false;
-            row.urgent = row.urgent || (map ? map.urgent : false);
+            rowMap = mapFor(index);
+            row.kind = kindOf(modeOf(rowMap));
+            row.occupied = rowMap ? rowMap.occupied : false;
+            row.urgent = row.urgent || (rowMap ? rowMap.urgent : false);
         }
-        row.mode = modeName(row.kind);
+        row.mode = modeName(row.kind, rowMap);
         row.label = [qsTr("Workspace %1").arg(row.number), row.name, row.mode].filter(part => part !== "").join(", ");
         return row;
     }
@@ -123,8 +125,8 @@ QtObject {
         const cells = Array.from(map?.cells ?? []);
         const placed = (cells.length > 0 ? cells.concat(Array.from(map?.windows ?? []).filter(entry => entry.w > 0)) : []).map(entry => String(entry?.windowId ?? "")).filter(id => id !== "");
         const isPlaced = id => placed.some(cell => cell === id || cell.endsWith("|" + id));
-        const mode = rows[index]?.kind || kindOf(map ? map.mode : -1);
-        const strict = placed.length > 0 && ["tiling", "scrolling", "custom"].includes(mode);
+        const mode = rows[index]?.kind || kindOf(modeOf(map));
+        const strict = placed.length > 0 && mode !== "" && mode !== "snapping" && mode !== "floating" && mode !== "off";
         const out = [];
         for (const window of rows[index]?.windows ?? []) {
             if (window.minimized === true || !(window.frameWidth > 0) || !(window.frameHeight > 0) || !_isHere(window))
@@ -153,21 +155,62 @@ QtObject {
         return out;
     }
 
-    // A mode comes as the word of the compositor or as the number of the
+    // Read canonical `modeId` from a PlacementMapScreen when present, falling back to legacy `mode` int.
+    function modeOf(map: var): var {
+        if (!map)
+            return -1;
+        if (typeof map.modeId === "string")
+            return map.modeId;
+        return map.mode;
+    }
+
+    function _descriptorOf(id: string, map: var): var {
+        if (id === "")
+            return null;
+        void map?.availableModes;
+        if (map && typeof map.modeDescriptorFor === "function") {
+            const desc = map.modeDescriptorFor(id);
+            if (desc && Object.keys(desc).length > 0)
+                return desc;
+        }
+        if (typeof PlacementMap !== "undefined" && PlacementMap) {
+            void PlacementMap.availableModes;
+            if (typeof PlacementMap.modeDescriptor === "function") {
+                const desc = PlacementMap.modeDescriptor(id);
+                if (desc && Object.keys(desc).length > 0)
+                    return desc;
+            }
+        }
+        return null;
+    }
+
+    // A mode comes as the word of the compositor or as the canonical modeId / legacy number of the
     // placement map. The default mode has no layout, and its windows float.
     function kindOf(mode: var): string {
-        switch (typeof mode === "string" ? mode.toLowerCase() : mode) {
-        case 0:
+        if (typeof mode === "number") {
+            if (mode === 0)
+                return "snapping";
+            if (mode === 1)
+                return "autotile";
+            if (mode === 2)
+                return "scrolling";
+            return "";
+        }
+        if (typeof mode !== "string")
+            return "";
+        const normalized = mode.trim().toLowerCase();
+        switch (normalized) {
+        case "":
+        case "none":
+            return "";
         case "snap":
         case "snapping":
         case "zones":
             return "snapping";
-        case 1:
         case "autotile":
         case "tile":
         case "tiling":
-            return "tiling";
-        case 2:
+            return "autotile";
         case "scroll":
         case "scrolling":
             return "scrolling";
@@ -181,30 +224,55 @@ QtObject {
         case "floating":
             return "floating";
         default:
-            return "";
+            return /^[a-z0-9][a-z0-9-]*$/.test(normalized) ? normalized : "";
         }
     }
 
     // The name of a layout mode for the user, or an empty text.
-    function modeName(mode: var): string {
+    function modeName(mode: var, map = null): string {
+        const id = kindOf(mode);
+        if (id === "")
+            return "";
+        const desc = _descriptorOf(id, map);
+        const descName = String(desc?.name ?? "").trim();
+        if (descName !== "")
+            return descName;
         const names = {
             "snapping": qsTr("Snapping"),
-            "tiling": qsTr("Tiling"),
+            "autotile": qsTr("Tiling"),
             "scrolling": qsTr("Scrolling"),
             "custom": qsTr("Custom layout"),
             "floating": qsTr("Floating"),
             "off": qsTr("Placement off")
         };
-        return names[kindOf(mode)] ?? "";
+        if (Object.prototype.hasOwnProperty.call(names, id))
+            return names[id];
+        return id.charAt(0).toUpperCase() + id.slice(1).replace(/-/g, " ");
     }
 
-    function modeIcon(mode: var): string {
+    function modeIcon(mode: var, map = null): string {
+        const id = kindOf(mode);
         const icons = {
             "snapping": "zones",
+            "autotile": "tiling",
             "scrolling": "scrolling",
             "floating": "float",
             "off": "window"
         };
-        return icons[kindOf(mode)] ?? "tiling";
+        const desc = _descriptorOf(id, map);
+        const rawIcon = String(desc?.icon ?? "").trim();
+        if (rawIcon !== "") {
+            const mapped = {
+                "view-grid-symbolic": "zones",
+                "view-split-left-right": "tiling",
+                "view-column": "scrolling",
+                "view-fullscreen": "fullscreen"
+            };
+            if (Object.prototype.hasOwnProperty.call(mapped, rawIcon))
+                return mapped[rawIcon];
+            if (Design.Icons.has(rawIcon))
+                return rawIcon;
+        }
+        return Object.prototype.hasOwnProperty.call(icons, id) ? icons[id] : (id !== "" && id !== "custom" ? "grid" : "tiling");
     }
 }

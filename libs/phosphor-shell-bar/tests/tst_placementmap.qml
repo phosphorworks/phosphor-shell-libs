@@ -553,7 +553,7 @@ TestCase {
         verify(widget.description.endsWith("Placement off"), widget.description);
         verify(widget.facts.modeIcon(widget.mode) !== "tiling");
         map.mode = 1;
-        compare(widget.mode, "tiling");
+        compare(widget.mode, "autotile");
         verify(widget.description.endsWith("Tiling"), widget.description);
     }
 
@@ -1030,17 +1030,17 @@ TestCase {
         const map = createTemporaryObject(paneMapComponent, testCase);
         const pane = paneOf(map, createTemporaryObject(paneWorkspacesComponent, testCase));
         const placement = findChild(pane, "map-pane-placement");
-        compare(placement.value, 0);
+        compare(placement.value, "snapping");
         compare(placement.Accessible.name, "Placement");
         compare(placement.Accessible.description, "Snapping");
         placement.forceActiveFocus(Qt.TabFocusReason);
         keyClick(Qt.Key_Right);
         compare(map.calls, [["mode", 1]]);
-        compare(placement.value, 0, "the service did not take the mode yet");
+        compare(placement.value, "snapping", "the service did not take the mode yet");
         map.mode = 1;
-        compare(placement.value, 1);
+        compare(placement.value, "autotile");
         map.mode = -1;
-        compare(placement.value, -1);
+        compare(placement.value, "");
         compare(placement.Accessible.description, "Placement off");
     }
 
@@ -2599,5 +2599,166 @@ TestCase {
         verify(!mini.dropAsTab);
         mouseRelease(widget, p2.x, p2.y, Qt.LeftButton, Qt.ShiftModifier);
         compare(map.tabbedCalls.length, 2);
+    }
+
+    Component {
+        id: dynamicPaneMapComponent
+        QtObject {
+            property int mode: -1
+            property string modeId: "monocle"
+            property bool modesKnown: true
+            property var availableModes: [
+                {
+                    "id": "snapping",
+                    "name": "Snapping",
+                    "icon": "view-grid-symbolic",
+                    "layoutSupport": "placement"
+                },
+                {
+                    "id": "monocle",
+                    "name": "Monocle",
+                    "icon": "view-fullscreen",
+                    "layoutSupport": "none"
+                }
+            ]
+            property var modeDescriptor: modeDescriptorFor(modeId)
+            property int currentDesktop: 0
+            property var lens: null
+            property real aspect: 16 / 9
+            property var menuModel: []
+            property var calls: []
+            property rect workArea
+            property var windows: []
+            property var cells: []
+            property string modeFault: ""
+            property int refusedMode: -1
+            property string refusedModeId: ""
+            signal changed
+            function modeDescriptorFor(id) {
+                return availableModes.find(entry => entry.id === id) ?? ({});
+            }
+            function refreshMenu() {
+            }
+            function setPlacementModeId(id) {
+                calls = calls.concat([["modeId", id]]);
+            }
+            function clearModeFault() {
+                modeFault = "";
+                refusedMode = -1;
+                refusedModeId = "";
+            }
+            function applyMenuChoice(kind, id) {
+                calls = calls.concat([[kind, id]]);
+            }
+        }
+    }
+
+    function test_dynamicModesChoiceMenuAndModelessHiding() {
+        const map = createTemporaryObject(dynamicPaneMapComponent, testCase, {
+            "menuModel": [
+                {
+                    "kind": "preset",
+                    "id": "monocle:focus",
+                    "name": "Focus",
+                    "current": true
+                },
+                {
+                    "kind": "modeAction",
+                    "id": "cycleTop",
+                    "name": "Cycle Top"
+                }
+            ]
+        });
+        const pane = paneOf(map, createTemporaryObject(paneWorkspacesComponent, testCase), {
+            "menuFocused": true
+        });
+        const placement = findChild(pane, "map-pane-placement");
+        verify(placement !== null && placement.visible);
+        compare(placement.options.length, 2);
+        compare(placement.value, "monocle");
+        compare(placement.Accessible.description, "Monocle");
+
+        // Picking a mode calls setPlacementModeId with the canonical string ID.
+        placement.picked("snapping");
+        compare(map.calls, [["modeId", "snapping"]]);
+
+        // mode_unavailable formats with the dynamic mode's name.
+        map.refusedModeId = "monocle";
+        map.modeFault = "mode_unavailable";
+        const message = findChild(pane, "map-pane-refusal");
+        compare(message.text, "Monocle is not available");
+        map.clearModeFault();
+
+        // Preset and modeAction rows render and dispatch through applyMenuChoice.
+        const menu = findChild(pane, "map-pane-menu");
+        const rows = () => FocusChecks.itemsUnder(menu, node => node.objectName === "map-pane-menu-choice");
+        compare(rows().map(r => r.text), ["Focus", "Cycle Top"]);
+        compare(rows().map(r => r.selected), [true, false]);
+        mouseClick(rows()[1]);
+        compare(map.calls[map.calls.length - 1], ["modeAction", "cycleTop"]);
+
+        // With layoutSupport == "none" and actions present, empty "No layouts" state stays hidden.
+        pane.menuFocused = true;
+        map.menuModel = [
+            {
+                "kind": "modeAction",
+                "id": "cycleTop",
+                "name": "Cycle Top"
+            }
+        ];
+        const empty = FocusChecks.itemsUnder(menu, node => node.text === "No layouts" && node.iconName !== undefined)[0];
+        verify(!empty.visible);
+
+        // 0 available modes (modeless) hides PlacementChoice cleanly.
+        map.availableModes = [];
+        map.modeId = "";
+        verify(!placement.visible);
+        tryVerify(() => findChild(pane, "map-pane-placement") === null);
+    }
+
+    function test_modelessUnloadRecoversFocusFromPlacementAndRefusal() {
+        // Case 1: focus on PlacementChoice when all modes unload (both windows and menu views).
+        for (const menuFocused of [false, true]) {
+            const map = createTemporaryObject(dynamicPaneMapComponent, testCase);
+            const pane = paneOf(map, createTemporaryObject(paneWorkspacesComponent, testCase), {
+                "menuFocused": menuFocused
+            });
+            const placement = findChild(pane, "map-pane-placement");
+            verify(placement !== null && placement.visible);
+            placement.forceActiveFocus(Qt.TabFocusReason);
+            tryVerify(() => placement.activeFocus);
+
+            map.availableModes = [];
+            map.modeId = "";
+            tryVerify(() => findChild(pane, "map-pane-placement") === null);
+            tryVerify(() => {
+                const focused = testCase.Window.activeFocusItem;
+                return focused !== null && focused !== pane && focused.visible && focused.enabled;
+            });
+            const expectedTarget = menuFocused ? FocusChecks.itemsUnder(findChild(pane, "map-pane-header"), node => node.iconName === "back")[0] : findChild(pane, "map-pane-navigator");
+            tryVerify(() => expectedTarget.activeFocus);
+        }
+
+        // Case 2: focus on refusalMessage dismiss button when all modes unload.
+        const mapWithFault = createTemporaryObject(dynamicPaneMapComponent, testCase);
+        const paneWithFault = paneOf(mapWithFault, createTemporaryObject(paneWorkspacesComponent, testCase));
+        mapWithFault.refusedModeId = "monocle";
+        mapWithFault.modeFault = "mode_unavailable";
+        const message = findChild(paneWithFault, "map-pane-refusal");
+        tryVerify(() => message.visible);
+        const dismiss = FocusChecks.itemsUnder(message, node => node.text === "Dismiss" && node.clicked !== undefined)[0];
+        verify(!!dismiss);
+        dismiss.forceActiveFocus(Qt.TabFocusReason);
+        tryVerify(() => dismiss.activeFocus);
+
+        mapWithFault.availableModes = [];
+        mapWithFault.modeId = "";
+        tryVerify(() => !message.visible);
+        tryVerify(() => findChild(paneWithFault, "map-pane-placement") === null);
+        tryVerify(() => {
+            const focused = testCase.Window.activeFocusItem;
+            return focused !== null && focused !== paneWithFault && focused.visible && focused.enabled;
+        });
+        tryVerify(() => findChild(paneWithFault, "map-pane-navigator").activeFocus);
     }
 }

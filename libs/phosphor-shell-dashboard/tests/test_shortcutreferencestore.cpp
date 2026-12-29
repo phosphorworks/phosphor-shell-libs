@@ -20,7 +20,6 @@
 
 using PhosphorShellDashboard::ShortcutParsedQuery;
 using PhosphorShellDashboard::ShortcutReferenceStore;
-using PhosphorShellDashboard::ShortcutScope;
 
 #if defined(__SANITIZE_ADDRESS__)
 #define PHOSPHOR_DASHBOARD_STORE_ASAN 1
@@ -156,13 +155,18 @@ private Q_SLOTS:
 
     void parsesValidAndInvalidScopes()
     {
-        QCOMPARE(ShortcutReferenceStore::parseScope(QStringLiteral("tiling")), ShortcutScope::Tiling);
-        QCOMPARE(ShortcutReferenceStore::parseScope(QStringLiteral("scrolling")), ShortcutScope::Scrolling);
-        QCOMPARE(ShortcutReferenceStore::parseScope(QStringLiteral("snapping")), ShortcutScope::Snapping);
-        QCOMPARE(ShortcutReferenceStore::parseScope(QStringLiteral("general")), ShortcutScope::General);
-        QCOMPARE(ShortcutReferenceStore::parseScope(QStringLiteral("shell")), ShortcutScope::Shell);
-        QVERIFY(!ShortcutReferenceStore::parseScope(QStringLiteral("all")).has_value());
-        QVERIFY(!ShortcutReferenceStore::parseScope(QStringLiteral("unknown")).has_value());
+        QCOMPARE(ShortcutReferenceStore::canonicalScopeId(QStringLiteral("tiling")), QStringLiteral("tiling"));
+        QCOMPARE(ShortcutReferenceStore::canonicalScopeId(QStringLiteral("autotile")), QStringLiteral("tiling"));
+        QCOMPARE(ShortcutReferenceStore::canonicalScopeId(QStringLiteral("scrolling")), QStringLiteral("scrolling"));
+        QCOMPARE(ShortcutReferenceStore::canonicalScopeId(QStringLiteral("snapping")), QStringLiteral("snapping"));
+        QCOMPARE(ShortcutReferenceStore::canonicalScopeId(QStringLiteral("monocle")), QStringLiteral("monocle"));
+        QCOMPARE(ShortcutReferenceStore::canonicalScopeId(QStringLiteral("general")), QStringLiteral("general"));
+        QCOMPARE(ShortcutReferenceStore::canonicalScopeId(QStringLiteral("shell")), QStringLiteral("shell"));
+        QVERIFY(ShortcutReferenceStore::canonicalScopeId(QStringLiteral("all")).isEmpty());
+        QVERIFY(ShortcutReferenceStore::canonicalScopeId(QStringLiteral("layouts")).isEmpty());
+        QVERIFY(ShortcutReferenceStore::canonicalScopeId(QStringLiteral("managed")).isEmpty());
+        QVERIFY(ShortcutReferenceStore::canonicalScopeId(QStringLiteral("-invalid")).isEmpty());
+        QVERIFY(ShortcutReferenceStore::canonicalScopeId(QStringLiteral("bad_id")).isEmpty());
     }
 
     void filtersScopesLayoutsAssignedAndCompressesFamilies()
@@ -184,20 +188,20 @@ private Q_SLOTS:
         std::vector<uint32_t> indices;
 
         // Tiling scope excludes scrolling-only entries. layoutsAvailable=false drops layouts mode.
-        store.filterIndices(ShortcutScope::Tiling, emptyQuery, false, true, indices);
+        store.filterIndices(QStringLiteral("tiling"), emptyQuery, false, true, indices);
         QCOMPARE(indices.size(), std::size_t{5});
-        store.filterIndices(ShortcutScope::Tiling, emptyQuery, false, false, indices);
+        store.filterIndices(QStringLiteral("autotile"), emptyQuery, false, false, indices);
         QCOMPARE(indices.size(), std::size_t{4});
 
         // Scrolling scope includes scroll_center_column. assignedOnly drops it.
-        store.filterIndices(ShortcutScope::Scrolling, emptyQuery, false, true, indices);
+        store.filterIndices(QStringLiteral("scrolling"), emptyQuery, false, true, indices);
         QCOMPARE(indices.size(), std::size_t{6});
-        store.filterIndices(ShortcutScope::Scrolling, emptyQuery, true, true, indices);
+        store.filterIndices(QStringLiteral("scrolling"), emptyQuery, true, true, indices);
         QCOMPARE(indices.size(), std::size_t{5});
 
         // Complete directional family compresses into one summary row with arrow keyParts.
         QVariantList groups;
-        const int count = store.buildGroups(ShortcutScope::Tiling, QString(), false, false, groups);
+        const int count = store.buildGroups(QStringLiteral("tiling"), QString(), false, false, groups);
         QCOMPARE(count, 4);
         QCOMPARE(groups.size(), qsizetype{1});
         const QVariantList focusRows = groups[0].toMap().value(QLatin1String("rows")).toList();
@@ -210,14 +214,14 @@ private Q_SLOTS:
 
         // Non-empty tokenless query ("+\t+") expands families just like any non-empty query.
         QVariantList expandedGroups;
-        QCOMPARE(store.buildGroups(ShortcutScope::Tiling, QStringLiteral("+\t+"), false, false, expandedGroups), 4);
+        QCOMPARE(store.buildGroups(QStringLiteral("tiling"), QStringLiteral("+\t+"), false, false, expandedGroups), 4);
         QCOMPARE(expandedGroups[0].toMap().value(QLatin1String("rows")).toList().size(), qsizetype{4});
 
         // Incomplete family drops compressed keyParts.
         rows.removeAt(0);
         store.setSourceRows(rows);
         QVariantList incompleteGroups;
-        QCOMPARE(store.buildGroups(ShortcutScope::Tiling, QString(), false, false, incompleteGroups), 3);
+        QCOMPARE(store.buildGroups(QStringLiteral("tiling"), QString(), false, false, incompleteGroups), 3);
         const QVariantMap incompleteSummary =
             incompleteGroups[0].toMap().value(QLatin1String("rows")).toList()[0].toMap();
         QVERIFY(incompleteSummary.value(QLatin1String("keyParts")).toStringList().isEmpty());
@@ -225,15 +229,186 @@ private Q_SLOTS:
         // Move construction preserves indexed entries and buildGroups behavior.
         ShortcutReferenceStore moved(std::move(store));
         QVariantList movedGroups;
-        QCOMPARE(moved.buildGroups(ShortcutScope::Tiling, QString(), false, false, movedGroups), 3);
+        QCOMPARE(moved.buildGroups(QStringLiteral("tiling"), QString(), false, false, movedGroups), 3);
         QCOMPARE(movedGroups, incompleteGroups);
+    }
+
+    void dynamicAvailableModesAddRemoveAndSupportModeless()
+    {
+        ShortcutReferenceStore store;
+        store.setSourceRows({
+            makeRow(QStringLiteral("focus_zone_left"), QStringLiteral("all"), {QStringLiteral("Meta+H")},
+                    QStringLiteral("Focus left")),
+            makeRow(QStringLiteral("layout_picker"), QStringLiteral("layouts"), {QStringLiteral("Meta+L")},
+                    QStringLiteral("Layout picker")),
+            makeRow(QStringLiteral("scroll_center_column"), QStringLiteral("scrolling"), {QStringLiteral("Meta+C")},
+                    QStringLiteral("Center column")),
+            makeRow(QStringLiteral("monocle_cycle"), QStringLiteral("monocle"), {QStringLiteral("Meta+Space")},
+                    QStringLiteral("Cycle monocle")),
+            makeRow(QStringLiteral("open_settings"), QStringLiteral("all"), {QStringLiteral("Meta+,")},
+                    QStringLiteral("Open settings")),
+        });
+
+        // 4th mode ("monocle") adds a section and matches monocle + all + layouts rows.
+        store.setAvailableModes({QVariantMap{{QStringLiteral("id"), QStringLiteral("snapping")},
+                                             {QStringLiteral("name"), QStringLiteral("Snapping")},
+                                             {QStringLiteral("icon"), QStringLiteral("view-grid-symbolic")},
+                                             {QStringLiteral("shortcutScope"), QStringLiteral("snapping")}},
+                                 QVariantMap{{QStringLiteral("id"), QStringLiteral("monocle")},
+                                             {QStringLiteral("name"), QStringLiteral("Monocle")},
+                                             {QStringLiteral("icon"), QStringLiteral("view-fullscreen")},
+                                             {QStringLiteral("shortcutScope"), QStringLiteral("monocle")}}},
+                                true);
+
+        QStringList sectionIds;
+        for (const QVariant& entry : store.sections()) {
+            sectionIds.append(entry.toMap().value(QLatin1String("id")).toString());
+        }
+        QCOMPARE(sectionIds,
+                 (QStringList{QStringLiteral("snapping"), QStringLiteral("monocle"), QStringLiteral("general"),
+                              QStringLiteral("shell")}));
+        QCOMPARE(store.sections().at(1).toMap().value(QLatin1String("icon")).toString(), QStringLiteral("fullscreen"));
+
+        QVariantList groups;
+        // monocle includes monocle_cycle + focus_zone_left + layout_picker (3).
+        QCOMPARE(store.buildGroups(QStringLiteral("monocle"), QString(), false, true, groups), 3);
+        // Removed scrolling mode has no scope and does not leak into general or everywhere search.
+        QVERIFY(!store.hasScope(QStringLiteral("scrolling")));
+        QCOMPARE(store.buildGroups(QStringLiteral("general"), QString(), false, true, groups), 1);
+        QCOMPARE(
+            store.buildGroups(QStringLiteral("general"), QStringLiteral("Center column"), false, true, groups, true),
+            0);
+
+        // 0 loaded modes (modeless): only General and Shell sections stay.
+        store.setAvailableModes({}, true);
+        sectionIds.clear();
+        for (const QVariant& entry : store.sections()) {
+            sectionIds.append(entry.toMap().value(QLatin1String("id")).toString());
+        }
+        QCOMPARE(sectionIds, (QStringList{QStringLiteral("general"), QStringLiteral("shell")}));
+        QCOMPARE(store.buildGroups(QStringLiteral("general"), QString(), false, true, groups), 1);
+        QCOMPARE(store.buildGroups(QStringLiteral("shell"), QString(), false, true, groups), 8);
+    }
+
+    void moreThanSixtyFourDynamicModesReserveGeneralAndShellScopes()
+    {
+        ShortcutReferenceStore store;
+        store.setSourceRows({
+            makeRow(QStringLiteral("open_settings"), QStringLiteral("all"), {QStringLiteral("Meta+,")},
+                    QStringLiteral("Open general preferences")),
+            makeRow(QStringLiteral("mode_0_action"), QStringLiteral("mode-0"), {QStringLiteral("Meta+0")},
+                    QStringLiteral("Mode zero action")),
+        });
+        store.setShellBindings({
+            {QStringLiteral("launcher.toggle"), QStringList{QStringLiteral("Meta")}},
+        });
+
+        QVariantList modes;
+        for (int i = 0; i < 70; ++i) {
+            const QString id = QStringLiteral("mode-%1").arg(i);
+            const QString name = QStringLiteral("Mode %1").arg(i);
+            modes.append(QVariantMap{{QStringLiteral("id"), id},
+                                     {QStringLiteral("name"), name},
+                                     {QStringLiteral("shortcutScope"), id}});
+        }
+        store.setAvailableModes(modes, true);
+
+        QCOMPARE(store.sections().size(), qsizetype{ShortcutReferenceStore::kMaxScopes});
+        QCOMPARE(
+            store.sections().at(ShortcutReferenceStore::kMaxScopes - 2).toMap().value(QLatin1String("id")).toString(),
+            QStringLiteral("general"));
+        QCOMPARE(
+            store.sections().at(ShortcutReferenceStore::kMaxScopes - 1).toMap().value(QLatin1String("id")).toString(),
+            QStringLiteral("shell"));
+        const auto generalIdx = store.resolveScope(QStringLiteral("general"));
+        const auto shellIdx = store.resolveScope(QStringLiteral("shell"));
+        QVERIFY(generalIdx != ShortcutReferenceStore::kInvalidScope && generalIdx < ShortcutReferenceStore::kMaxScopes);
+        QVERIFY(shellIdx != ShortcutReferenceStore::kInvalidScope && shellIdx < ShortcutReferenceStore::kMaxScopes);
+        QVERIFY(store.hasScope(QStringLiteral("mode-61")));
+        QVERIFY(!store.hasScope(QStringLiteral("mode-62")));
+
+        QVariantList groups;
+        QCOMPARE(store.buildGroups(QStringLiteral("general"), QString(), false, true, groups), 1);
+        QCOMPARE(
+            store.buildGroups(QStringLiteral("general"), QStringLiteral("general preferences"), false, true, groups),
+            1);
+        QCOMPARE(store.buildGroups(QStringLiteral("shell"), QString(), true, true, groups), 1);
+        QCOMPARE(store.buildGroups(QStringLiteral("shell"), QStringLiteral("launcher"), true, true, groups), 1);
+        QCOMPARE(store.buildGroups(QStringLiteral("mode-0"), QStringLiteral("general preferences"), false, true, groups,
+                                   true),
+                 1);
+        QCOMPARE(store.buildGroups(QStringLiteral("mode-0"), QStringLiteral("launcher"), true, true, groups, true), 1);
+    }
+
+    void sharedShortcutScopeAliasesAndPrimaryPrecedence()
+    {
+        ShortcutReferenceStore store;
+        store.setSourceRows({
+            makeRow(QStringLiteral("paper_action"), QStringLiteral("paper-stack"), {QStringLiteral("Meta+P")},
+                    QStringLiteral("Paper stack action")),
+            makeRow(QStringLiteral("managed_action"), QStringLiteral("managed"), {QStringLiteral("Meta+M")},
+                    QStringLiteral("Managed window action")),
+            makeRow(QStringLiteral("alpha_action"), QStringLiteral("alpha"), {QStringLiteral("Meta+A")},
+                    QStringLiteral("Alpha action")),
+            makeRow(QStringLiteral("beta_action"), QStringLiteral("beta"), {QStringLiteral("Meta+B")},
+                    QStringLiteral("Beta action")),
+        });
+        store.setAvailableModes(
+            {
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("scrolling")},
+                            {QStringLiteral("name"), QStringLiteral("Scrolling")},
+                            {QStringLiteral("shortcutScope"), QStringLiteral("scrolling")}},
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("paper-stack")},
+                            {QStringLiteral("name"), QStringLiteral("Paper Stack")},
+                            {QStringLiteral("shortcutScope"), QStringLiteral("scrolling")}},
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("alpha")},
+                            {QStringLiteral("name"), QStringLiteral("Beta")},
+                            {QStringLiteral("shortcutScope"), QStringLiteral("beta")}},
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("alpha")},
+                            {QStringLiteral("name"), QStringLiteral("Alpha")},
+                            {QStringLiteral("shortcutScope"), QStringLiteral("alpha")}},
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("grid")},
+                            {QStringLiteral("name"), QStringLiteral("Grid")},
+                            {QStringLiteral("dragModel"), QStringLiteral("zoneOverlay")},
+                            {QStringLiteral("shortcutScope"), QStringLiteral("grid")}},
+                QVariantMap{{QStringLiteral("id"), QStringLiteral("managed-grid")},
+                            {QStringLiteral("name"), QStringLiteral("Managed Grid")},
+                            {QStringLiteral("shortcutScope"), QStringLiteral("grid")}},
+            },
+            true);
+
+        const auto scrollingIdx = store.resolveScope(QStringLiteral("scrolling"));
+        const auto paperIdx = store.resolveScope(QStringLiteral("paper-stack"));
+        QVERIFY(scrollingIdx != ShortcutReferenceStore::kInvalidScope);
+        QCOMPARE(paperIdx, scrollingIdx);
+        QCOMPARE(store.scopeIdAt(paperIdx), QStringLiteral("scrolling"));
+
+        QVariantList groups;
+        // Row with mode "paper-stack" computes a valid mask matching "scrolling" and "paper-stack".
+        QCOMPARE(store.buildGroups(QStringLiteral("scrolling"), QStringLiteral("paper stack"), false, true, groups), 1);
+        QCOMPARE(store.buildGroups(QStringLiteral("paper-stack"), QStringLiteral("paper stack"), false, true, groups),
+                 1);
+
+        // Primary "alpha" scope is never shadowed by the earlier alias from "beta".
+        const auto alphaIdx = store.resolveScope(QStringLiteral("alpha"));
+        const auto betaIdx = store.resolveScope(QStringLiteral("beta"));
+        QVERIFY(alphaIdx != ShortcutReferenceStore::kInvalidScope);
+        QVERIFY(betaIdx != ShortcutReferenceStore::kInvalidScope);
+        QVERIFY(alphaIdx != betaIdx);
+        QCOMPARE(store.scopeIdAt(alphaIdx), QStringLiteral("alpha"));
+        QCOMPARE(store.scopeIdAt(betaIdx), QStringLiteral("beta"));
+        QCOMPARE(store.buildGroups(QStringLiteral("alpha"), QStringLiteral("alpha action"), false, true, groups), 1);
+        QCOMPARE(store.buildGroups(QStringLiteral("beta"), QStringLiteral("alpha action"), false, true, groups), 0);
+
+        // A managed mode sharing "grid" ORs the managed bit into the existing "grid" scope.
+        QCOMPARE(store.buildGroups(QStringLiteral("grid"), QStringLiteral("managed window"), false, true, groups), 1);
     }
 
     void shellBindingsTrimDeduplicateAndPreserveExternalContract()
     {
         ShortcutReferenceStore store;
         QVariantList groups;
-        QCOMPARE(store.buildGroups(ShortcutScope::Shell, QString(), true, true, groups), 0);
+        QCOMPARE(store.buildGroups(QStringLiteral("shell"), QString(), true, true, groups), 0);
 
         store.setShellBindings({
             {QStringLiteral("launcher.toggle"),
@@ -241,7 +416,7 @@ private Q_SLOTS:
             {QStringLiteral("lock.lock"), QVariantList{QStringLiteral("Meta+L"), QStringLiteral("Ctrl+Alt+L")}},
         });
 
-        QCOMPARE(store.buildGroups(ShortcutScope::Shell, QString(), true, true, groups), 2);
+        QCOMPARE(store.buildGroups(QStringLiteral("shell"), QString(), true, true, groups), 2);
         QCOMPARE(groups.size(), qsizetype{1});
         const QVariantList rows = groups[0].toMap().value(QLatin1String("rows")).toList();
         QCOMPARE(rows.size(), qsizetype{2});
@@ -258,7 +433,7 @@ private Q_SLOTS:
         QCOMPARE(lock.value(QLatin1String("triggers")).toStringList(),
                  (QStringList{QStringLiteral("Meta+L"), QStringLiteral("Ctrl+Alt+L")}));
 
-        QCOMPARE(store.buildGroups(ShortcutScope::Shell, QStringLiteral("ctrl alt l"), true, true, groups), 1);
+        QCOMPARE(store.buildGroups(QStringLiteral("shell"), QStringLiteral("ctrl alt l"), true, true, groups), 1);
         QCOMPARE(groups.size(), qsizetype{1});
         const QVariantList matchedRows = groups[0].toMap().value(QLatin1String("rows")).toList();
         QCOMPARE(matchedRows.size(), qsizetype{1});
@@ -271,15 +446,15 @@ private Q_SLOTS:
             makeRow(QStringLiteral("launcher.toggle"), QStringLiteral("all"), {QStringLiteral("Meta+Space")},
                     QStringLiteral("Colliding native launcher")),
         });
-        QCOMPARE(store.buildGroups(ShortcutScope::Shell, QString(), true, true, groups), 2);
+        QCOMPARE(store.buildGroups(QStringLiteral("shell"), QString(), true, true, groups), 2);
         const QVariantList shellAfterNative = groups[0].toMap().value(QLatin1String("rows")).toList();
         QCOMPARE(shellAfterNative.size(), qsizetype{2});
         QCOMPARE(shellAfterNative[0].toMap().value(QLatin1String("triggers")).toStringList(),
                  QStringList{QStringLiteral("Meta")});
-        QCOMPARE(store.buildGroups(ShortcutScope::Tiling, QString(), false, true, groups, true), 9);
+        QCOMPARE(store.buildGroups(QStringLiteral("tiling"), QString(), false, true, groups, true), 9);
 
         store.setShellBindings({});
-        QCOMPARE(store.buildGroups(ShortcutScope::Shell, QString(), true, true, groups), 0);
+        QCOMPARE(store.buildGroups(QStringLiteral("shell"), QString(), true, true, groups), 0);
     }
 
     void filterIndicesPerformsZeroSteadyStateHeapAllocations()
@@ -321,15 +496,20 @@ private Q_SLOTS:
         ShortcutReferenceStore::parseQuery(QStringLiteral("meta ctrl zone 3"), mixed);
         QVERIFY(!mixed.empty && !mixed.keys.empty() && !mixed.words.empty());
 
+        const QString tilingScope = QStringLiteral("tiling");
+        const QString scrollingScope = QStringLiteral("scrolling");
+        const auto tilingIdx = store.resolveScope(tilingScope);
+        const auto scrollingIdx = store.resolveScope(scrollingScope);
+
         std::vector<uint32_t> out;
         out.reserve(store.entryCount());
 
         // Warm up.
-        store.filterIndices(ShortcutScope::Tiling, keyOnly, true, true, out, true);
+        store.filterIndices(tilingIdx, keyOnly, true, true, out, true);
         QCOMPARE(out.size(), std::size_t{1});
-        store.filterIndices(ShortcutScope::Tiling, wordsOnly, true, true, out);
+        store.filterIndices(tilingScope, wordsOnly, true, true, out);
         QCOMPARE(out.size(), std::size_t{1});
-        store.filterIndices(ShortcutScope::Scrolling, mixed, true, true, out);
+        store.filterIndices(scrollingScope, mixed, true, true, out);
         QCOMPARE(out.size(), std::size_t{1});
 
         std::size_t steadyAllocs = 0;
@@ -337,13 +517,13 @@ private Q_SLOTS:
         {
             AllocCounter steady;
             for (int i = 0; i < 300; ++i) {
-                store.filterIndices(ShortcutScope::Tiling, keyOnly, true, true, out);
+                store.filterIndices(tilingIdx, keyOnly, true, true, out);
                 totalMatched += out.size();
-                store.filterIndices(ShortcutScope::Tiling, wordsOnly, true, true, out);
+                store.filterIndices(tilingScope, wordsOnly, true, true, out);
                 totalMatched += out.size();
-                store.filterIndices(ShortcutScope::Scrolling, mixed, true, true, out);
+                store.filterIndices(scrollingIdx, mixed, true, true, out);
                 totalMatched += out.size();
-                store.filterIndices(ShortcutScope::Tiling, keyOnly, false, true, out, true);
+                store.filterIndices(tilingScope, keyOnly, false, true, out, true);
                 totalMatched += out.size();
             }
             steadyAllocs = steady.count();

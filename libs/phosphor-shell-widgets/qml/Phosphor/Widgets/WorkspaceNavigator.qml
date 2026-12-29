@@ -559,7 +559,7 @@ T.Control {
                                 dragged: windowId !== "" && windowId === root._dragId
                                 away: root.scrolling && layout.placeOf(place.window) !== ""
                                 addsTab: root._drop.kind === "tab"
-                                zoneShown: root.map?.mode === 0 && place.cellId !== "" && root._overPicture
+                                zoneShown: layout.snapping && place.cellId !== "" && root._overPicture
                                 hasTip: root._dragId === ""
                                 dropTarget: root._drop.kind === "cell" ? place.cellId === root._drop.id : root._drop.kind === "tab" && windowId === root._drop.id
                                 livePreview: root.livePreviews && isInView

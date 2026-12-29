@@ -64,7 +64,10 @@ PlacementMapBus::PlacementMapBus(const QString& socketPath, QObject* parent)
         m_client->subscribe(QString(target), QString(event));
     }
     connect(m_client.get(), &PhosphorIpc::IpcReconnectingClient::ready, this, &PlacementMapBus::ready);
-    connect(m_client.get(), &PhosphorIpc::IpcReconnectingClient::disconnected, this, &PlacementMapBus::lost);
+    connect(m_client.get(), &PhosphorIpc::IpcReconnectingClient::disconnected, this, [this] {
+        unsubscribeModes();
+        Q_EMIT lost();
+    });
     connect(m_client.get(), &PhosphorIpc::IpcReconnectingClient::eventReceived, this,
             [this](const QString& target, const QString& signalName, const QJsonArray& args) {
                 receive(target, signalName, args.at(0).toObject());
@@ -75,6 +78,29 @@ void PlacementMapBus::start()
 {
     if (m_client) {
         m_client->start();
+    }
+}
+
+void PlacementMapBus::subscribeModes()
+{
+    if (!m_client || m_modesChangedHandle != 0) {
+        return;
+    }
+    using namespace PlacementMapWire;
+    m_modesChangedHandle = m_client->subscribe(QString(Modes), QString(Changed));
+    m_modesStateChangedHandle = m_client->subscribe(QString(Modes), QString(StateChanged));
+}
+
+void PlacementMapBus::unsubscribeModes()
+{
+    if (!m_client) {
+        return;
+    }
+    if (const int handle = std::exchange(m_modesChangedHandle, 0); handle != 0) {
+        m_client->unsubscribe(handle);
+    }
+    if (const int handle = std::exchange(m_modesStateChangedHandle, 0); handle != 0) {
+        m_client->unsubscribe(handle);
     }
 }
 
@@ -99,6 +125,12 @@ void PlacementMapBus::receive(const QString& target, const QString& signalName, 
                               + readStrings(change[QLatin1String("removed")]));
     } else if (target == Strip) {
         Q_EMIT stripChanged(screenId);
+    } else if (target == Modes) {
+        if (signalName == Changed) {
+            Q_EMIT modesChanged();
+        } else if (signalName == StateChanged) {
+            Q_EMIT modeStateChanged(screenId, change[QLatin1String("modeId")].toString());
+        }
     }
 }
 
@@ -133,31 +165,35 @@ void PlacementMapBus::call(const QObject* context, QLatin1StringView target, con
 
 void PlacementMapScreen::fetchModeData()
 {
-    switch (m_mode) {
-    case Snapping:
+    if (m_mode == Snapping) {
         fetchLayout();
-        break;
-    case Tiling:
-    case Scrolling:
-        // The tiles and the strip are those of the current desktop. The cells of
-        // another one are its windows (placementmap_desktop.cpp).
+        return;
+    }
+    if (m_mode == Scrolling) {
+        // The strip is that of the current desktop. The cells of another one are its windows
+        // (placementmap_desktop.cpp).
         if (isPinned()) {
             rebuildFromSource();
-        } else if (m_mode == Tiling) {
-            fetchTiles();
         } else {
             fetchStrip();
         }
-        break;
-    default:
-        // No layout, but the desktop can have windows.
-        m_source.clear();
-        m_sourceWindows.clear();
-        m_sourceLens = QRectF();
-        m_sourceStripExtentPx = 0;
-        rebuildFromSource();
-        break;
+        return;
     }
+    if (!m_modeId.isEmpty()) {
+        // Autotile and any custom loaded mode share placement.tiles() on live screens and frame geometry when pinned.
+        if (isPinned()) {
+            rebuildFromSource();
+        } else {
+            fetchTiles();
+        }
+        return;
+    }
+    // No layout, but the desktop can have windows.
+    m_source.clear();
+    m_sourceWindows.clear();
+    m_sourceLens = QRectF();
+    m_sourceStripExtentPx = 0;
+    rebuildFromSource();
 }
 
 void PlacementMapScreen::fetchLayout()
@@ -268,9 +304,11 @@ void PlacementMapScreen::applyStrip(const StripParse& parse)
 void PlacementMapScreen::fetchTiles()
 {
     const int generation = m_generation;
+    const QString modeId = m_modeId;
     m_map->m_bus->call(this, PlacementMapWire::Placement, QStringLiteral("tiles"), {m_screenId},
-                       [this, generation](const QJsonValue& result) {
-                           if (generation == m_generation && m_mode == Tiling) {
+                       [this, generation, modeId](const QJsonValue& result) {
+                           if (generation == m_generation && m_modeId == modeId && !m_modeId.isEmpty()
+                               && m_mode != Snapping && m_mode != Scrolling && !isPinned()) {
                                m_tiles = tileRectsFromJson(result.toArray(), m_screenId);
                                applyTiles();
                            }
@@ -347,10 +385,121 @@ void PlacementMap::readStates(bool readsAll)
                 });
 }
 
+void PlacementMap::readModes()
+{
+    if (!m_available) {
+        return;
+    }
+    m_bus->call(
+        this, PlacementMapWire::Modes, QStringLiteral("list"), {},
+        [this](const QJsonValue& result) {
+            const QJsonObject obj = result.toObject();
+            m_modesFromTarget = true;
+            m_bus->subscribeModes();
+            applyModesList(obj[QLatin1String("modes")].toArray(), true);
+        },
+        [](const PhosphorIpc::IpcReply&) {
+            // Older hosts do not expose the `modes` target. Stay quiet and keep legacy fallback.
+        });
+}
+
+void PlacementMap::applyModesList(const QJsonArray& modes, bool fromModesTarget, const QJsonObject& activeByScreenObj)
+{
+    QVariantList parsed;
+    QHash<QString, QVariantMap> descriptors;
+    QHash<QString, QString> activeByScreen;
+    parsed.reserve(modes.size());
+    for (const QJsonValue& value : modes) {
+        if (!value.isObject()) {
+            continue;
+        }
+        const QJsonObject obj = value.toObject();
+        const QString id = canonicalModeId(obj[QLatin1String("id")].toString());
+        if (id.isEmpty() || descriptors.contains(id)) {
+            continue;
+        }
+        QVariantMap map = obj.toVariantMap();
+        map.insert(QStringLiteral("id"), id);
+        descriptors.insert(id, map);
+        parsed.append(std::move(map));
+        const QJsonArray activeScreens = obj[QLatin1String("activeScreens")].toArray();
+        for (const QJsonValue& screenVal : activeScreens) {
+            if (const QString screenId = screenVal.toString(); !screenId.isEmpty()) {
+                activeByScreen.insert(screenId, id);
+            }
+        }
+    }
+    std::ranges::stable_sort(parsed, [](const QVariant& a, const QVariant& b) {
+        return a.toMap().value(QLatin1String("order"), 0).toInt() < b.toMap().value(QLatin1String("order"), 0).toInt();
+    });
+    for (auto it = activeByScreenObj.constBegin(); it != activeByScreenObj.constEnd(); ++it) {
+        if (!it.key().isEmpty()) {
+            activeByScreen.insert(it.key(), canonicalModeId(it.value().toString()));
+        }
+    }
+
+    const bool updateDescriptors = fromModesTarget || !m_modesFromTarget;
+    const bool modesDiffer = updateDescriptors && (!m_modesKnown || parsed != m_availableModes);
+    const bool activeDiffers = updateDescriptors && activeByScreen != m_activeModeByScreen;
+    if (updateDescriptors) {
+        m_availableModes = std::move(parsed);
+        m_modeDescriptors = std::move(descriptors);
+        m_activeModeByScreen = std::move(activeByScreen);
+        m_modesKnown = true;
+    }
+    if (modesDiffer) {
+        Q_EMIT availableModesChanged();
+    }
+    if (modesDiffer || activeDiffers) {
+        const auto all = screens();
+        for (PlacementMapScreen* s : all) {
+            s->modesUpdated(modesDiffer);
+        }
+    }
+}
+
+void PlacementMap::handleModeStateChanged(const QString& screenId, const QString& modeId)
+{
+    if (screenId.isEmpty()) {
+        return;
+    }
+    const QString canonical = canonicalModeId(modeId);
+    m_activeModeByScreen.insert(screenId, canonical);
+    const auto all = screens();
+    for (PlacementMapScreen* s : all) {
+        if (s->screenId() == screenId) {
+            s->modeStateChanged(canonical);
+        }
+    }
+}
+
 void PlacementMap::readFocus()
 {
     m_bus->call(this, PlacementMapWire::Placement, QStringLiteral("status"), {}, [this](const QJsonValue& result) {
-        setFocusedWindow(result[QLatin1String("focusedWindow")].toString());
+        const QJsonObject status = result.toObject();
+        setFocusedWindow(status[QLatin1String("focusedWindow")].toString());
+        const bool hasModes = status.contains(QLatin1String("modes")) && status[QLatin1String("modes")].isArray();
+        const bool hasActiveByScreen = status.contains(QLatin1String("activeModeByScreen"))
+            && status[QLatin1String("activeModeByScreen")].isObject();
+        const QJsonObject activeByScreen = status[QLatin1String("activeModeByScreen")].toObject();
+        if (hasModes && !m_modesFromTarget) {
+            applyModesList(status[QLatin1String("modes")].toArray(), false, activeByScreen);
+        } else if (!m_modesFromTarget && (hasActiveByScreen || !m_activeModeByScreen.isEmpty())) {
+            QHash<QString, QString> nextActive;
+            for (auto it = activeByScreen.constBegin(); it != activeByScreen.constEnd(); ++it) {
+                if (it.key().isEmpty()) {
+                    continue;
+                }
+                nextActive.insert(it.key(), canonicalModeId(it.value().toString()));
+            }
+            if (nextActive != m_activeModeByScreen) {
+                m_activeModeByScreen = std::move(nextActive);
+                const auto all = screens();
+                for (PlacementMapScreen* s : all) {
+                    s->modesUpdated(false);
+                }
+            }
+        }
     });
 }
 

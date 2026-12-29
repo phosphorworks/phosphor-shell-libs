@@ -22,6 +22,9 @@ class ShortcutReferenceModel : public QObject
     Q_PROPERTY(QVariantMap shellBindings READ shellBindings WRITE setShellBindings NOTIFY shellBindingsChanged)
     // False leaves the action of the overview out of the actions of the shell.
     Q_PROPERTY(bool overviewAvailable READ overviewAvailable WRITE setOverviewAvailable NOTIFY overviewAvailableChanged)
+    Q_PROPERTY(QVariantList availableModes READ availableModes WRITE setAvailableModes NOTIFY availableModesChanged)
+    Q_PROPERTY(bool modesKnown READ modesKnown WRITE setModesKnown NOTIFY modesKnownChanged)
+    Q_PROPERTY(QVariantList sections READ sections NOTIFY sectionsChanged)
     Q_PROPERTY(QString scope READ scope WRITE setScope NOTIFY scopeChanged)
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY queryChanged)
     // True lists the actions of all the modes, with the texts of scope.
@@ -45,6 +48,18 @@ public:
     [[nodiscard]] bool overviewAvailable() const
     {
         return m_overviewAvailable;
+    }
+    [[nodiscard]] QVariantList availableModes() const
+    {
+        return m_availableModes;
+    }
+    [[nodiscard]] bool modesKnown() const
+    {
+        return m_modesKnown;
+    }
+    [[nodiscard]] QVariantList sections() const
+    {
+        return m_sections;
     }
     [[nodiscard]] QString scope() const
     {
@@ -83,17 +98,23 @@ public:
     void setRows(const QVariantList& rows);
     void setShellBindings(const QVariantMap& shellBindings);
     void setOverviewAvailable(bool available);
+    void setAvailableModes(const QVariantList& modes);
+    void setModesKnown(bool known);
     void setScope(const QString& scope);
     void setQuery(const QString& query);
     void setEverywhere(bool everywhere);
     void setAssignedOnly(bool assignedOnly);
     void setLayoutsAvailable(bool available);
     Q_INVOKABLE QStringList keyPartsForTrigger(const QString& trigger) const;
+    Q_INVOKABLE QString canonicalScope(const QString& scope) const;
 
 Q_SIGNALS:
     void rowsChanged();
     void shellBindingsChanged();
     void overviewAvailableChanged();
+    void availableModesChanged();
+    void modesKnownChanged();
+    void sectionsChanged();
     void scopeChanged();
     void queryChanged();
     void everywhereChanged();
@@ -106,20 +127,25 @@ protected:
     bool event(QEvent* event) override;
 
 private:
+    void syncSectionsAndRebuild();
     void rebuild();
 
     ShortcutReferenceStore m_store;
     QVariantList m_rows;
     QVariantMap m_shellBindings;
+    QVariantList m_availableModes;
+    QVariantList m_sections;
     QVariantList m_groups;
     QString m_scope = QStringLiteral("tiling");
-    ShortcutScope m_scopeKind = ShortcutScope::Tiling;
     QString m_query;
+    bool m_modesKnown = false;
     bool m_overviewAvailable = true;
     bool m_everywhere = false;
     bool m_assignedOnly = false;
     bool m_layoutsAvailable = true;
     int m_count = 0;
+    uint64_t m_sectionsRevision = 0;
+    uint64_t m_scopeRevision = 0;
 };
 
 } // namespace PhosphorShellDashboard

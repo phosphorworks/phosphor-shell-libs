@@ -5,6 +5,7 @@
 
 #include <PhosphorProtocol/ServiceConstants.h>
 #include <PhosphorLayoutApi/FixedGeometry.h>
+#include <PhosphorLayoutApi/ModeId.h>
 #include <PhosphorLayoutApi/ZoneJsonKeys.h>
 
 #include <QJsonArray>
@@ -323,9 +324,56 @@ const QStringList& modeNames()
 }
 } // namespace
 
+QString canonicalModeId(const QString& name)
+{
+    const QString normalized = name.trimmed().toLower();
+    if (normalized.isEmpty() || normalized == QLatin1String("off") || normalized == QLatin1String("none")) {
+        return {};
+    }
+    if (normalized == QLatin1String("tiling") || normalized == PhosphorLayout::ModeId::Autotile) {
+        return QString(PhosphorLayout::ModeId::Autotile);
+    }
+    if (normalized == PhosphorLayout::ModeId::Snapping) {
+        return QString(PhosphorLayout::ModeId::Snapping);
+    }
+    if (normalized == PhosphorLayout::ModeId::Scrolling) {
+        return QString(PhosphorLayout::ModeId::Scrolling);
+    }
+    return PhosphorLayout::ModeId::isValid(normalized) ? normalized : QString();
+}
+
+int legacyModeFromId(const QString& modeId)
+{
+    const QString canonical = canonicalModeId(modeId);
+    if (canonical == PhosphorLayout::ModeId::Snapping) {
+        return 0;
+    }
+    if (canonical == PhosphorLayout::ModeId::Autotile) {
+        return 1;
+    }
+    if (canonical == PhosphorLayout::ModeId::Scrolling) {
+        return 2;
+    }
+    return -1;
+}
+
+QString modeIdFromLegacy(int mode)
+{
+    switch (mode) {
+    case 0:
+        return QString(PhosphorLayout::ModeId::Snapping);
+    case 1:
+        return QString(PhosphorLayout::ModeId::Autotile);
+    case 2:
+        return QString(PhosphorLayout::ModeId::Scrolling);
+    default:
+        return {};
+    }
+}
+
 int modeFromName(const QString& name)
 {
-    return static_cast<int>(modeNames().indexOf(name));
+    return legacyModeFromId(name);
 }
 
 QString nameOfMode(int mode)
@@ -630,7 +678,8 @@ ScreenState screenStateFor(const QJsonArray& states, const QString& screenId)
         if (state[Screen].toString() != screenId) {
             continue;
         }
-        out.mode = modeFromName(state[Mode].toString());
+        out.modeId = canonicalModeId(state[Mode].toString());
+        out.mode = legacyModeFromId(out.modeId);
         out.virtualDesktop = std::max(0, state[Desktop].toInt(0));
         out.activity = state[Activity].toString();
         out.layoutId = state[LayoutId].toString();

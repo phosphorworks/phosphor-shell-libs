@@ -64,10 +64,85 @@ QString translated(const char* source)
     return QCoreApplication::translate("PhosphorShellDashboard", source);
 }
 
-constexpr uint8_t scopeBit(ShortcutScope scope) noexcept
+bool isValidIdentifier(QStringView value) noexcept
 {
-    static_assert(static_cast<uint8_t>(ShortcutScope::Shell) < 8, "ShortcutScope mask must fit in uint8_t");
-    return static_cast<uint8_t>(1u << static_cast<uint8_t>(scope));
+    if (value.isEmpty()) {
+        return false;
+    }
+    const auto isAlphaNum = [](char16_t ch) constexpr noexcept {
+        return (ch >= u'a' && ch <= u'z') || (ch >= u'0' && ch <= u'9');
+    };
+    if (!isAlphaNum(value.at(0).unicode())) {
+        return false;
+    }
+    for (qsizetype i = 1; i < value.size(); ++i) {
+        const char16_t ch = value.at(i).unicode();
+        if (!isAlphaNum(ch) && ch != u'-') {
+            return false;
+        }
+    }
+    return true;
+}
+
+QString humanizeScopeId(const QString& id)
+{
+    if (id.isEmpty()) {
+        return {};
+    }
+    QString out = id;
+    out.replace(QLatin1Char('-'), QLatin1Char(' '));
+    out[0] = out[0].toUpper();
+    return out;
+}
+
+QString defaultLabelForScope(const QString& scopeId)
+{
+    if (scopeId == QLatin1String("tiling")) {
+        return translated(QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Tiling"));
+    }
+    if (scopeId == QLatin1String("scrolling")) {
+        return translated(QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Scrolling"));
+    }
+    if (scopeId == QLatin1String("snapping")) {
+        return translated(QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Snapping"));
+    }
+    if (scopeId == QLatin1String("general")) {
+        return translated(QT_TRANSLATE_NOOP("PhosphorShellDashboard", "General"));
+    }
+    if (scopeId == QLatin1String("shell")) {
+        return translated(QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Shell"));
+    }
+    return humanizeScopeId(scopeId);
+}
+
+QString sectionIconForMode(const QString& scopeId, const QString& rawIcon)
+{
+    const QString trimmed = rawIcon.trimmed();
+    if (trimmed == QLatin1String("view-grid-symbolic")) {
+        return QStringLiteral("zones");
+    }
+    if (trimmed == QLatin1String("view-split-left-right")) {
+        return QStringLiteral("tiling");
+    }
+    if (trimmed == QLatin1String("view-column")) {
+        return QStringLiteral("scrolling");
+    }
+    if (trimmed == QLatin1String("view-fullscreen")) {
+        return QStringLiteral("fullscreen");
+    }
+    if (!trimmed.isEmpty()) {
+        return trimmed;
+    }
+    if (scopeId == QLatin1String("tiling")) {
+        return QStringLiteral("tiling");
+    }
+    if (scopeId == QLatin1String("scrolling")) {
+        return QStringLiteral("scrolling");
+    }
+    if (scopeId == QLatin1String("snapping")) {
+        return QStringLiteral("zones");
+    }
+    return QStringLiteral("grid");
 }
 
 bool isWordChar(QChar ch) noexcept
@@ -202,54 +277,10 @@ ShortcutGroup groupFor(const QVariantMap& row, const QString& id, bool isExterna
     return ShortcutGroup::General;
 }
 
-// Each action is in one scope at least, because the sheet shows one scope at a time.
-uint8_t computeScopeMask(const QString& mode, ShortcutGroup group) noexcept
-{
-    if (group == ShortcutGroup::Shell) {
-        return scopeBit(ShortcutScope::Shell);
-    }
-    if (group == ShortcutGroup::General || group == ShortcutGroup::VirtualScreens) {
-        return scopeBit(ShortcutScope::General);
-    }
+} // namespace
 
-    uint8_t mask = 0;
-    const bool modeAllOrLayouts = (mode == QLatin1String("all") || mode == QLatin1String("layouts"));
-    if (modeAllOrLayouts || mode == QLatin1String("tiling") || mode == QLatin1String("autotile")
-        || mode == QLatin1String("managed")) {
-        mask |= scopeBit(ShortcutScope::Tiling);
-    }
-    if (modeAllOrLayouts || mode == QLatin1String("scrolling") || mode == QLatin1String("managed")) {
-        mask |= scopeBit(ShortcutScope::Scrolling);
-    }
-    if (modeAllOrLayouts || mode == QLatin1String("snapping")) {
-        mask |= scopeBit(ShortcutScope::Snapping);
-    }
-    // An action with no placement mode, or with one that is not known here, does not belong to a mode.
-    return mask != 0 ? mask : scopeBit(ShortcutScope::General);
-}
-
-QString fallbackDescription(const QString& mode, ShortcutGroup group)
-{
-    if (mode == QLatin1String("autotile") || mode == QLatin1String("tiling")) {
-        return translated(QT_TRANSLATE_NOOP("PhosphorShellDashboard",
-                                            "Available with tiling algorithms that support a master area."));
-    }
-    if (group == ShortcutGroup::ColumnSize || group == ShortcutGroup::WindowSize) {
-        return translated(
-            QT_TRANSLATE_NOOP("PhosphorShellDashboard",
-                              "Column size follows the strip’s axis. Window size follows the axis inside a column."));
-    }
-    if (mode == QLatin1String("managed")) {
-        return translated(QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Available in tiling and scrolling."));
-    }
-    if (mode == QLatin1String("snapping")) {
-        return translated(QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Available in snapping."));
-    }
-    if (mode == QLatin1String("scrolling")) {
-        return translated(QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Available in scrolling."));
-    }
-    return translated(QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Available in all placement modes."));
-}
+// Helper definitions continue inside PhosphorShellDashboard.
+namespace {
 
 int8_t familyFor(const QString& id) noexcept
 {
@@ -538,24 +569,84 @@ ShortcutReferenceStore::ShortcutReferenceStore()
     rebuildIndex();
 }
 
-std::optional<ShortcutScope> ShortcutReferenceStore::parseScope(const QString& scope) noexcept
+QString ShortcutReferenceStore::canonicalScopeId(const QString& scope)
 {
-    if (scope == QLatin1String("tiling")) {
-        return ShortcutScope::Tiling;
+    const QString normalized = scope.trimmed().toLower();
+    if (normalized.isEmpty() || normalized == QLatin1String("all") || normalized == QLatin1String("layouts")
+        || normalized == QLatin1String("managed") || normalized == QLatin1String("off")
+        || normalized == QLatin1String("none")) {
+        return {};
     }
-    if (scope == QLatin1String("scrolling")) {
-        return ShortcutScope::Scrolling;
+    if (normalized == QLatin1String("autotile")) {
+        return QStringLiteral("tiling");
     }
-    if (scope == QLatin1String("snapping")) {
-        return ShortcutScope::Snapping;
+    return isValidIdentifier(normalized) ? normalized : QString();
+}
+
+ShortcutReferenceStore::ScopeIndex ShortcutReferenceStore::resolveScope(const QString& scope) const
+{
+    if (const auto it = m_scopeLookup.constFind(scope); it != m_scopeLookup.cend()) {
+        return it.value();
     }
-    if (scope == QLatin1String("general")) {
-        return ShortcutScope::General;
+    const QString normalized = canonicalScopeId(scope);
+    if (normalized.isEmpty()) {
+        return kInvalidScope;
     }
-    if (scope == QLatin1String("shell")) {
-        return ShortcutScope::Shell;
+    return m_scopeLookup.value(normalized, kInvalidScope);
+}
+
+uint64_t ShortcutReferenceStore::computeScopeMask(const QString& mode, ShortcutGroup group) const
+{
+    const uint64_t generalBit = m_generalScopeIndex < kMaxScopes ? (uint64_t{1} << m_generalScopeIndex) : 0;
+    const uint64_t shellBit = m_shellScopeIndex < kMaxScopes ? (uint64_t{1} << m_shellScopeIndex) : 0;
+    if (group == ShortcutGroup::Shell) {
+        return shellBit;
     }
-    return std::nullopt;
+    const QString lowered = mode.trimmed().toLower();
+    if (lowered == QLatin1String("all") || lowered == QLatin1String("layouts")) {
+        if (group == ShortcutGroup::General || group == ShortcutGroup::VirtualScreens) {
+            return generalBit;
+        }
+        return m_placementScopesMask;
+    }
+    if (lowered == QLatin1String("managed")) {
+        return m_managedScopesMask;
+    }
+    if (lowered.isEmpty() || lowered == QLatin1String("general")) {
+        return generalBit;
+    }
+    const ScopeIndex idx = resolveScope(lowered);
+    if (idx != kInvalidScope && idx != m_generalScopeIndex && idx != m_shellScopeIndex) {
+        return uint64_t{1} << idx;
+    }
+    return m_modesKnown ? uint64_t{0} : generalBit;
+}
+
+QString ShortcutReferenceStore::fallbackDescription(const QString& mode, ShortcutGroup group) const
+{
+    if (mode == QLatin1String("autotile") || mode == QLatin1String("tiling")) {
+        return translated(QT_TRANSLATE_NOOP("PhosphorShellDashboard",
+                                            "Available with tiling algorithms that support a master area."));
+    }
+    if (group == ShortcutGroup::ColumnSize || group == ShortcutGroup::WindowSize) {
+        return translated(
+            QT_TRANSLATE_NOOP("PhosphorShellDashboard",
+                              "Column size follows the strip’s axis. Window size follows the axis inside a column."));
+    }
+    if (mode == QLatin1String("managed")) {
+        return translated(QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Available in tiling and scrolling."));
+    }
+    if (mode == QLatin1String("snapping")) {
+        return translated(QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Available in snapping."));
+    }
+    if (mode == QLatin1String("scrolling")) {
+        return translated(QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Available in scrolling."));
+    }
+    const ScopeIndex idx = resolveScope(mode);
+    if (idx != kInvalidScope && idx != m_generalScopeIndex && idx != m_shellScopeIndex && idx < m_scopeLabels.size()) {
+        return translated(QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Available in %1.")).arg(m_scopeLabels[idx]);
+    }
+    return translated(QT_TRANSLATE_NOOP("PhosphorShellDashboard", "Available in all placement modes."));
 }
 
 namespace {
@@ -792,13 +883,137 @@ void ShortcutReferenceStore::setOverviewAvailable(bool available)
     rebuildIndex();
 }
 
+void ShortcutReferenceStore::setAvailableModes(const QVariantList& modes, bool modesKnown)
+{
+    m_availableModes = modes;
+    m_modesKnown = modesKnown;
+    rebuildIndex();
+}
+
 void ShortcutReferenceStore::retranslate()
 {
     rebuildIndex();
 }
 
+void ShortcutReferenceStore::rebuildScopes()
+{
+    m_scopeIds.clear();
+    m_scopeLabels.clear();
+    m_scopeLookup.clear();
+    m_sections.clear();
+    m_scrollingScopeIndex = kInvalidScope;
+    m_generalScopeIndex = kInvalidScope;
+    m_shellScopeIndex = kInvalidScope;
+    m_placementScopesMask = 0;
+    m_managedScopesMask = 0;
+
+    QHash<QString, ScopeIndex> primaryLookup;
+    std::vector<std::pair<QString, ScopeIndex>> pendingAliases;
+    const auto registerScope = [this, &primaryLookup, &pendingAliases](const QString& scopeId, const QString& label,
+                                                                       const QString& icon, bool isPlacement,
+                                                                       bool isManaged, const QString& alias = {}) {
+        if (scopeId.isEmpty()) {
+            return;
+        }
+        if (const auto existing = primaryLookup.constFind(scopeId); existing != primaryLookup.cend()) {
+            const ScopeIndex idx = existing.value();
+            if (!alias.isEmpty()) {
+                pendingAliases.emplace_back(alias, idx);
+            }
+            if (isPlacement && isManaged) {
+                m_managedScopesMask |= uint64_t{1} << idx;
+            }
+            return;
+        }
+        const std::size_t maxSlots = isPlacement ? (kMaxScopes - 2) : kMaxScopes;
+        if (m_scopeIds.size() >= maxSlots) {
+            return;
+        }
+        const auto idx = static_cast<ScopeIndex>(m_scopeIds.size());
+        m_scopeIds.push_back(scopeId);
+        m_scopeLabels.push_back(label);
+        primaryLookup.insert(scopeId, idx);
+        m_scopeLookup.insert(scopeId, idx);
+        if (scopeId == QLatin1String("tiling")) {
+            pendingAliases.emplace_back(QStringLiteral("autotile"), idx);
+        }
+        if (!alias.isEmpty()) {
+            pendingAliases.emplace_back(alias, idx);
+        }
+        if (scopeId == QLatin1String("scrolling")) {
+            m_scrollingScopeIndex = idx;
+        } else if (scopeId == QLatin1String("general")) {
+            m_generalScopeIndex = idx;
+        } else if (scopeId == QLatin1String("shell")) {
+            m_shellScopeIndex = idx;
+        }
+        if (isPlacement) {
+            const uint64_t bit = uint64_t{1} << idx;
+            m_placementScopesMask |= bit;
+            if (isManaged) {
+                m_managedScopesMask |= bit;
+            }
+        }
+        m_sections.append(QVariantMap{
+            {QStringLiteral("id"), scopeId},
+            {QStringLiteral("label"), label},
+            {QStringLiteral("icon"), icon},
+        });
+    };
+
+    if (m_modesKnown) {
+        for (const QVariant& entry : std::as_const(m_availableModes)) {
+            const QVariantMap map = entry.toMap();
+            const QString modeId = canonicalScopeId(map.value(QLatin1String("id")).toString());
+            const QString rawScope = map.value(QLatin1String("shortcutScope")).toString();
+            const QString scopeId = canonicalScopeId(rawScope.isEmpty() ? modeId : rawScope);
+            if (scopeId.isEmpty() || scopeId == QLatin1String("general") || scopeId == QLatin1String("shell")) {
+                continue;
+            }
+            QString label = map.value(QLatin1String("name")).toString().trimmed();
+            if (label.isEmpty()) {
+                label = defaultLabelForScope(scopeId);
+            }
+            const QString icon = sectionIconForMode(scopeId, map.value(QLatin1String("icon")).toString());
+            const bool isManaged = scopeId != QLatin1String("snapping")
+                && map.value(QLatin1String("dragModel")).toString() != QLatin1String("zoneOverlay");
+            registerScope(scopeId, label, icon, true, isManaged, modeId != scopeId ? modeId : QString());
+        }
+    } else {
+        registerScope(QStringLiteral("tiling"), defaultLabelForScope(QStringLiteral("tiling")),
+                      QStringLiteral("tiling"), true, true, QStringLiteral("autotile"));
+        registerScope(QStringLiteral("scrolling"), defaultLabelForScope(QStringLiteral("scrolling")),
+                      QStringLiteral("scrolling"), true, true);
+        registerScope(QStringLiteral("snapping"), defaultLabelForScope(QStringLiteral("snapping")),
+                      QStringLiteral("zones"), true, false);
+        for (const QVariant& entry : std::as_const(m_nativeRows)) {
+            const QString rawMode = entry.toMap().value(QLatin1String("mode")).toString();
+            const QString scopeId = canonicalScopeId(rawMode);
+            if (scopeId.isEmpty() || scopeId == QLatin1String("general") || scopeId == QLatin1String("shell")
+                || primaryLookup.contains(scopeId)) {
+                continue;
+            }
+            registerScope(scopeId, defaultLabelForScope(scopeId), QStringLiteral("grid"), true, true);
+        }
+    }
+
+    registerScope(QStringLiteral("general"), defaultLabelForScope(QStringLiteral("general")), QStringLiteral("tune"),
+                  false, false);
+    registerScope(QStringLiteral("shell"), defaultLabelForScope(QStringLiteral("shell")), QStringLiteral("bar"), false,
+                  false);
+
+    // Apply aliases after every primary scope is registered so an alias from an earlier mode
+    // can never shadow a later mode's primary scope ID.
+    for (const auto& [alias, idx] : pendingAliases) {
+        if (!alias.isEmpty() && !m_scopeLookup.contains(alias)) {
+            m_scopeLookup.insert(alias, idx);
+        }
+    }
+}
+
 void ShortcutReferenceStore::rebuildIndex()
 {
+    rebuildScopes();
     m_group.clear();
     m_family.clear();
     m_scopeMask.clear();
@@ -835,7 +1050,7 @@ void ShortcutReferenceStore::rebuildIndex()
         QStringList compressPrefix;
         uint8_t group = 0;
         int8_t family = -1;
-        uint8_t scopeMask = 0;
+        uint64_t scopeMask = 0;
         uint8_t flags = 0;
     };
 
@@ -1064,13 +1279,16 @@ bool ShortcutReferenceStore::matchesEntry(uint32_t entryIdx, const QString& hays
     return false;
 }
 
-void ShortcutReferenceStore::filterIndices(ShortcutScope scope, const ShortcutParsedQuery& parsedQuery,
-                                           bool assignedOnly, bool layoutsAvailable, std::vector<uint32_t>& outIndices,
+void ShortcutReferenceStore::filterIndices(ScopeIndex scope, const ShortcutParsedQuery& parsedQuery, bool assignedOnly,
+                                           bool layoutsAvailable, std::vector<uint32_t>& outIndices,
                                            bool everywhere) const
 {
     outIndices.clear();
-    const uint8_t wantedScopeBit = scopeBit(scope);
-    const bool scrolling = scope == ShortcutScope::Scrolling;
+    if (!everywhere && (scope == kInvalidScope || scope >= m_scopeIds.size())) {
+        return;
+    }
+    const uint64_t wantedScopeBit = (!everywhere && scope < kMaxScopes) ? (uint64_t{1} << scope) : 0;
+    const bool scrolling = scope != kInvalidScope && scope == m_scrollingScopeIndex;
     const auto& haystacks = scrolling ? m_haystackScrolling : m_haystackDefault;
     const auto& otherHaystacks = scrolling ? m_haystackDefault : m_haystackScrolling;
     const std::size_t count = m_group.size();
@@ -1079,7 +1297,11 @@ void ShortcutReferenceStore::filterIndices(ShortcutScope scope, const ShortcutPa
         if (!layoutsAvailable && (flags & FlagLayoutsMode) != 0) {
             continue;
         }
-        if (!everywhere && (m_scopeMask[i] & wantedScopeBit) == 0) {
+        const uint64_t mask = m_scopeMask[i];
+        if (mask == 0) {
+            continue;
+        }
+        if (!everywhere && (mask & wantedScopeBit) == 0) {
             continue;
         }
         if (assignedOnly && (flags & FlagAssigned) == 0) {
@@ -1092,6 +1314,13 @@ void ShortcutReferenceStore::filterIndices(ShortcutScope scope, const ShortcutPa
         }
         outIndices.push_back(idx);
     }
+}
+
+void ShortcutReferenceStore::filterIndices(const QString& scope, const ShortcutParsedQuery& parsedQuery,
+                                           bool assignedOnly, bool layoutsAvailable, std::vector<uint32_t>& outIndices,
+                                           bool everywhere) const
+{
+    filterIndices(resolveScope(scope), parsedQuery, assignedOnly, layoutsAvailable, outIndices, everywhere);
 }
 
 QStringList ShortcutReferenceStore::compressedPartsForFamily(int familyIndex,
@@ -1120,11 +1349,12 @@ QStringList ShortcutReferenceStore::compressedPartsForFamily(int familyIndex,
     return prefix;
 }
 
-int ShortcutReferenceStore::buildGroups(ShortcutScope scope, const QString& query, bool assignedOnly,
+int ShortcutReferenceStore::buildGroups(const QString& scope, const QString& query, bool assignedOnly,
                                         bool layoutsAvailable, QVariantList& outGroups, bool everywhere)
 {
+    const ScopeIndex scopeIdx = resolveScope(scope);
     parseQuery(query, m_scratchQuery);
-    filterIndices(scope, m_scratchQuery, assignedOnly, layoutsAvailable, m_scratchMatched, everywhere);
+    filterIndices(scopeIdx, m_scratchQuery, assignedOnly, layoutsAvailable, m_scratchMatched, everywhere);
 
     for (auto& bucket : m_scratchByGroup) {
         bucket.clear();
@@ -1134,7 +1364,7 @@ int ShortcutReferenceStore::buildGroups(ShortcutScope scope, const QString& quer
     }
 
     const bool collapseFamilies = QStringView(query).trimmed().isEmpty();
-    const bool scrolling = scope == ShortcutScope::Scrolling;
+    const bool scrolling = scopeIdx != kInvalidScope && scopeIdx == m_scrollingScopeIndex;
     const auto& rowMaps = scrolling ? m_rowMapScrolling : m_rowMapDefault;
     const auto& otherRowMaps = scrolling ? m_rowMapDefault : m_rowMapScrolling;
     const auto& haystacks = scrolling ? m_haystackScrolling : m_haystackDefault;

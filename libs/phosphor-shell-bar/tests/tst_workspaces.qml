@@ -330,5 +330,40 @@ Item {
             item.narrow = true;
             compare(findChild(item, "compositorTag").text, "2");
         }
+
+        function test_customModeIdsResolveDescriptorAndFallbackNamesAndIcons() {
+            const customMap = {
+                "mode": -1,
+                "modeId": "monocle",
+                "availableModes": [
+                    {
+                        "id": "monocle",
+                        "name": "Monocle Stack",
+                        "icon": "view-fullscreen"
+                    }
+                ],
+                "modeDescriptorFor": id => id === "monocle" ? ({
+                            "id": "monocle",
+                            "name": "Monocle Stack",
+                            "icon": "view-fullscreen"
+                        }) : ({})
+            };
+            const facts = createTemporaryObject(factsComp, root, {
+                "live": null,
+                "screenName": "DP-1",
+                "mapFor": () => customMap,
+                "entries": entries(1, 0)
+            });
+            compare(facts.kindOf("monocle"), "monocle");
+            compare(facts.kindOf("tiling"), "autotile");
+            compare(facts.kindOf("autotile"), "autotile");
+            compare(facts.kindOf(1), "autotile");
+            compare(facts.modeName("monocle", customMap), "Monocle Stack");
+            compare(facts.modeIcon("monocle", customMap), "fullscreen");
+            // Without a descriptor, unknown valid mode IDs humanize cleanly and use a Design icon fallback.
+            compare(facts.modeName("paper-stack"), "Paper stack");
+            compare(facts.modeIcon("paper-stack"), "grid");
+            compare(facts.labels, ["Workspace 1, Monocle Stack"]);
+        }
     }
 }

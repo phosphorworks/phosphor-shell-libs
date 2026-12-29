@@ -2174,4 +2174,74 @@ TestCase {
         if (data.fills)
             verify(edges.every(edge => Math.abs(edge - 10) <= 1), "the edges are " + edges);
     }
+
+    Component {
+        id: customModeMapComponent
+        QtObject {
+            property int mode: -1
+            property string modeId: "monocle"
+            property var lens: null
+            property real aspect: 16 / 9
+            property int overflowLeft: 0
+            property int overflowRight: 0
+            property int stripExtentPx: 0
+            property int currentDesktop: 0
+            property var calls: []
+            property var windows: [
+                {
+                    "id": "w-1",
+                    "windowId": "w-1",
+                    "title": "Alpha",
+                    "appId": "term",
+                    "occupied": true,
+                    "focused": true,
+                    "t": 0.25,
+                    "x": 0,
+                    "y": 0,
+                    "w": 0.5,
+                    "h": 1
+                },
+                {
+                    "id": "w-2",
+                    "windowId": "w-2",
+                    "title": "Beta",
+                    "appId": "editor",
+                    "occupied": true,
+                    "focused": false,
+                    "t": 0.75,
+                    "x": 0.5,
+                    "y": 0,
+                    "w": 0.5,
+                    "h": 1
+                }
+            ]
+            property var cells: windows
+            signal changed
+            function activate(id) {
+                calls = calls.concat([["activate", id]]);
+            }
+            function activateNavigationWindow(id) {
+                calls = calls.concat([["activate", id]]);
+            }
+            function moveCell(fromId, toId) {
+                calls = calls.concat([["move", fromId, toId]]);
+            }
+            function placeNavigationWindowInZone(id, zone) {
+                calls = calls.concat([["place", id, zone]]);
+            }
+        }
+    }
+
+    function test_fourthModeRendersCellsAndSwapsThroughWindowPlaces() {
+        const map = createTemporaryObject(customModeMapComponent, testCase);
+        const nav = navigatorOf(map);
+        compare(nav.scrolling, false);
+        compare(nav.windows.length, 2);
+        compare(nav._places.length, 2);
+        const target = nav._layout.dropAt("w-1", 0.75, 0.5, false);
+        compare(target.kind, "cell");
+        compare(target.id, "w-2");
+        nav._layout.drop("w-1", target);
+        compare(map.calls, [["move", "w-1", "w-2"]]);
+    }
 }
