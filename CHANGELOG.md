@@ -65,6 +65,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-desktop: `IconMenu` is the menu of the selected icons: a file, a picture, a folder, a link to an app or
   to a location, the trash, or several icons. It opens no app that the user did not allow, and it asks the app for each
   action with a signal. (phosphorworks/workspace#287)
+- phosphor-shell-desktop: `NameConflictDialog`, `DeleteOldDialog`, `NoTrashDialog` and `EmptyTrashDialog` ask before a
+  file changes, and Return and Escape never delete one. `FileTasks` shows the copies and moves that run, and tells what
+  the user must know after a bad end. (phosphorworks/workspace#287)
 - phosphor-shell-picker: `WallpaperSurface.content` shows an item on the wallpaper, such as the desktop icons. The
   surface then takes the pointer, and the keyboard on demand. (phosphorworks/workspace#287)
 - phosphor-shell: `PopupWindow.popupAlignment` puts the popup at a corner of the anchor, and `autoDismiss` closes it

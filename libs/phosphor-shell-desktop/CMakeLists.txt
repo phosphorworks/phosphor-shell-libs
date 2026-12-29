@@ -12,6 +12,9 @@
 #   DesktopMenu        the menu of the empty desktop.
 #   IconMenu           the menu of the selected icons.
 #   PopupMenu          a list of entries as a menu in popup windows.
+#   NameConflictDialog, DeleteOldDialog, NoTrashDialog, EmptyTrashDialog
+#                      the questions about files.
+#   FileTasks          the copies and moves that run or that ended badly.
 #
 # The app gives the model of the files, the monitors and the path of the file,
 # and does each action that the view asks for.
@@ -34,6 +37,9 @@ if(NOT TARGET PhosphorDesign::PhosphorDesignQml)
 endif()
 if(NOT TARGET PhosphorShell::PhosphorShellQml)
     find_package(PhosphorShell CONFIG QUIET)
+endif()
+if(NOT TARGET PhosphorStyle::PhosphorStyleQml)
+    find_package(PhosphorStyle CONFIG QUIET)
 endif()
 if(NOT TARGET PhosphorShellWidgets::PhosphorShellWidgetsQml)
     find_package(PhosphorShellWidgets CONFIG QUIET)
@@ -60,12 +66,22 @@ set(_phosphor_desktop_public_headers
 )
 
 set(_phosphor_desktop_qml_files
+    qml/Phosphor/Desktop/DeleteOldDialog.qml
+    qml/Phosphor/Desktop/DesktopDialog.qml
     qml/Phosphor/Desktop/DesktopIcon.qml
     qml/Phosphor/Desktop/DesktopIcons.qml
     qml/Phosphor/Desktop/DesktopMenu.qml
+    qml/Phosphor/Desktop/EmptyTrashDialog.qml
     qml/Phosphor/Desktop/EntryMenu.qml
+    qml/Phosphor/Desktop/FileTasks.qml
     qml/Phosphor/Desktop/IconMenu.qml
+    qml/Phosphor/Desktop/NameConflictDialog.qml
+    qml/Phosphor/Desktop/NoTrashDialog.qml
     qml/Phosphor/Desktop/PopupMenu.qml
+    qml/Phosphor/Desktop/SwitchRow.qml
+    qml/Phosphor/Desktop/focus.js
+    qml/Phosphor/Desktop/texts.js
+    qml/Phosphor/Desktop/transfertexts.js
 )
 
 # Pin each QML file's resource alias to its basename so import resolution
@@ -93,6 +109,7 @@ qt_add_qml_module(PhosphorShellDesktopQml
     DEPENDENCIES
         Phosphor.Design
         Phosphor.Shell
+        Phosphor.Style
         Phosphor.Widgets
         QtQuick
     SOURCES
@@ -138,7 +155,8 @@ target_link_libraries(PhosphorShellDesktopQml
 
 # PhosphorShell has PopupWindow, the xdg_popup of a menu.
 foreach(_target PhosphorDesign::PhosphorDesignQml PhosphorDesignQmlplugin PhosphorShell::PhosphorShellQml
-                PhosphorShellQmlplugin PhosphorShellWidgets::PhosphorShellWidgetsQml PhosphorShellWidgetsQmlplugin)
+                PhosphorShellQmlplugin PhosphorShellWidgets::PhosphorShellWidgetsQml PhosphorShellWidgetsQmlplugin
+                PhosphorStyle::PhosphorStyleQml PhosphorStyleQmlplugin)
     if(TARGET ${_target})
         target_link_libraries(PhosphorShellDesktopQml PUBLIC ${_target})
     endif()
@@ -162,7 +180,7 @@ phosphor_shell_libs_install_qml_package(PhosphorShellDesktopQml
     PACKAGE PhosphorShellDesktop
     VERSION ${PHOSPHORSHELLDESKTOP_VERSION}
     QT_COMPONENTS Core Gui Qml Quick
-    PACKAGES PhosphorDesign PhosphorShell PhosphorShellWidgets
+    PACKAGES PhosphorDesign PhosphorShell PhosphorShellWidgets PhosphorStyle
 )
 
 # ═══════════════════════════════════════════════════════════════════════════════
