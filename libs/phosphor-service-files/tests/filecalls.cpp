@@ -13,6 +13,7 @@
 #include <fstream>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -30,6 +31,15 @@ namespace {
 FileCalls::Hook s_hook;
 FileCalls::Stat s_stat;
 QList<FileCalls::Disk> s_disks;
+/// See setForgets().
+struct Forgets
+{
+    QByteArray end;
+    const std::atomic<bool>* isNow = nullptr;
+    /// The files that nobody had open.
+    std::set<quint64> files;
+};
+std::optional<Forgets> s_forgets;
 QByteArray s_lockedFolder;
 std::optional<uid_t> s_user;
 bool s_ignoresCase = false;
@@ -111,6 +121,18 @@ bool hasOpen(quint64 inode)
     return false;
 }
 
+/// True when the disk has forgotten the number of a file, now or before.
+bool isForgotten(const QByteArray& path, quint64 inode)
+{
+    if (!s_forgets || !*s_forgets->isNow || !path.endsWith(s_forgets->end)) {
+        return false;
+    }
+    if (!hasOpen(inode)) {
+        s_forgets->files.insert(inode);
+    }
+    return s_forgets->files.contains(inode);
+}
+
 /// Tells what the test wants about a file.
 void change(const QByteArray& path, struct statx& info)
 {
@@ -121,6 +143,9 @@ void change(const QByteArray& path, struct statx& info)
         info.stx_mnt_id = disk->isSubvolume ? info.stx_mnt_id : disk->mount;
         info.stx_dev_minor = uint(disk->mount);
         info.stx_mask |= STATX_MNT_ID;
+    }
+    if (isForgotten(path, info.stx_ino)) {
+        info.stx_ino += 1U << 30U;
     }
     if (s_stat) {
         t_isInHook = true;
@@ -212,6 +237,7 @@ void FileCalls::setSkipsSync(bool skips)
 void FileCalls::setStat(Stat change)
 {
     s_stat = std::move(change);
+    s_forgets.reset();
 }
 
 bool FileCalls::isOpen(const QByteArray& path)
@@ -227,11 +253,8 @@ bool FileCalls::isOpen(const QByteArray& path)
 
 void FileCalls::setForgets(const QByteArray& end, const std::atomic<bool>& isNow)
 {
-    setStat([end, &isNow](const QByteArray& path, struct statx& info) {
-        if (isNow && path.endsWith(end) && !hasOpen(info.stx_ino)) {
-            info.stx_ino += 1U << 30U;
-        }
-    });
+    s_stat = {};
+    s_forgets = Forgets{end, &isNow, {}};
 }
 
 void FileCalls::setDisks(QList<Disk> disks)
@@ -255,6 +278,7 @@ void FileCalls::reset()
     s_user.reset();
     s_hook = {};
     s_stat = {};
+    s_forgets.reset();
     s_disks.clear();
     s_ignoresCase = false;
     s_hasSameInode = false;
@@ -418,6 +442,11 @@ FAKE openat(int folder, const char* name, int flags, ...)
     }
     if ((flags & O_CREAT) != 0 && isLocked(folder)) {
         return fail(EACCES);
+    }
+    // The open comes too late for a file that nobody had open until now.
+    struct stat before{};
+    if (s_forgets && isFaked() && ::fstatat(folder, name, &before, AT_SYMLINK_NOFOLLOW) == 0) {
+        isForgotten(pathOf(folder, name), before.st_ino);
     }
     return call(folder, name, flags, mode);
 }

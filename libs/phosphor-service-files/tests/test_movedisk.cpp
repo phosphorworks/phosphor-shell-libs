@@ -686,6 +686,34 @@ private Q_SLOTS:
         }
     }
 
+    void newEntryKeepsItsNumberUntilTheEnd_data()
+    {
+        QTest::addColumn<QByteArray>("name");
+        QTest::newRow("file") << QByteArray("a");
+        QTest::newRow("folder") << QByteArray("top");
+    }
+
+    /// FAT gives a file another inode number when the kernel had to forget it, and that
+    /// happens only while no program has it open. The fake does the same. It begins with
+    /// the comparison of the source, which can take long.
+    void newEntryKeepsItsNumberUntilTheEnd()
+    {
+        QFETCH(QByteArray, name);
+        QVERIFY(put(from("a"), "text") && putTop());
+        std::atomic_bool isForgotten = false;
+        FileCalls::setForgets(at(name), isForgotten);
+        FileCalls::setHook([&, isNamed = false](const Call& call) mutable {
+            isNamed = isNamed || (call.function == "fsync" && call.folder == desktop());
+            isForgotten = isForgotten || (isNamed && isInSource(call));
+            return 0;
+        });
+        const FileActionResult result = move({name});
+        QVERIFY(isForgotten);
+        ENDS(result, NoError);
+        QVERIFY(!exists(from(name)));
+        QVERIFY(name == "a" ? content(at("a")) == "text" : isTop(at("top")));
+    }
+
     /// The disk of the target gives each name its own inode number, so nobody can
     /// tell if the copy is still there.
     void sourceStaysWhenTheDiskCannotTell()
