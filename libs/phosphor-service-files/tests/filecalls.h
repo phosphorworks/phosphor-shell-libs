@@ -64,9 +64,9 @@ void setStat(Stat change);
 /// not count.
 [[nodiscard]] bool isOpen(const QByteArray& path);
 
-/// While `isNow` is true, the disk has forgotten the number of each file that nobody
-/// has open: statx() gives another one. It holds for the paths with this end. It
-/// takes the place of setStat().
+/// From the time that `isNow` is true, the disk forgets the number of a file when nobody
+/// has it open: statx() gives another one from then on, also after a new open. It holds
+/// for the paths with this end. It takes the place of setStat().
 void setForgets(const QByteArray& end, const std::atomic<bool>& isNow);
 
 /// Folders that act as disks: each has its own device and its own number of the
