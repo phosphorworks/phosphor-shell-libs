@@ -14,10 +14,12 @@ add_library(PhosphorDesktopLaunch OBJECT
     include/PhosphorDesktopLaunch/BusStart.h
     include/PhosphorDesktopLaunch/ExecLine.h
     include/PhosphorDesktopLaunch/LaunchPlan.h
+    include/PhosphorDesktopLaunch/LetterStack.h
     include/PhosphorDesktopLaunch/ValueText.h
     src/busstart.cpp
     src/execline.cpp
     src/launchplan.cpp
+    src/letterstack.cpp
     src/valuetext.cpp
 )
 

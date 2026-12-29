@@ -3,6 +3,8 @@
 
 #include <PhosphorServiceFiles/FileName.h>
 
+#include <PhosphorDesktopLaunch/LetterStack.h>
+
 #include <QChar>
 
 #include <algorithm>
@@ -18,39 +20,56 @@ bool isUnsafeForDisplay(char16_t c)
         || c == 0x061C || c == 0x200E || c == 0x200F // direction marks
         || (c >= 0x202A && c <= 0x202E) // direction embeddings and overrides
         || (c >= 0x2060 && c <= 0x206F) // direction isolates, and invisible marks
-        // More characters that show nothing. The joiners U+200C and U+200D stay.
-        || c == 0x00AD || c == 0x034F || c == 0x115F || c == 0x1160 || c == 0x180E || c == 0x200B || c == 0x3164
-        || c == 0xFEFF || c == 0xFFA0;
+        // More characters that show nothing. The joiners U+200C and U+200D stay, and so does
+        // the break U+200B, because Khmer has no spaces between the words.
+        || c == 0x00AD || c == 0x034F || c == 0x115F || c == 0x1160 || c == 0x180E || c == 0x3164 || c == 0xFEFF
+        || c == 0xFFA0 || (c >= 0xFFF0 && c <= 0xFFF8) || c == 0xFFFC;
 }
 
-/// The most marks on one letter that take no width of their own. A higher stack
-/// can cover the lines above it.
-constexpr int kMaxMarks = 4;
+struct Character
+{
+    char32_t code = 0;
+    qsizetype size = 1;
+};
+
+Character characterAt(QStringView text, qsizetype i)
+{
+    if (text.size() - i > 1 && text[i].isHighSurrogate() && text[i + 1].isLowSurrogate()) {
+        return {QChar::surrogateToUcs4(text[i], text[i + 1]), 2};
+    }
+    return {text[i].unicode(), 1};
+}
 
 } // namespace
 
 QString displayText(QStringView text)
 {
     QString shown = text.toString();
-    int marks = 0;
-    for (qsizetype i = 0, next = 0; i < text.size(); i = next) {
-        const bool isPair = text.size() - i > 1 && text[i].isHighSurrogate() && text[i + 1].isLowSurrogate();
-        next = i + (isPair ? 2 : 1);
-        const char32_t c = isPair ? QChar::surrogateToUcs4(text[i], text[i + 1]) : text[i].unicode();
-        const QChar::Category category = QChar::category(c);
-        const bool stacks = category == QChar::Mark_NonSpacing || category == QChar::Mark_Enclosing;
-        if (stacks) {
-            ++marks;
-        } else if (category != QChar::Mark_SpacingCombining && category != QChar::Other_Format
-                   && category != QChar::Other_NotAssigned) {
-            // The others do not start a new letter, or it is not known that they do.
-            marks = 0;
+    PhosphorDesktopLaunch::LetterStack stack;
+    for (qsizetype i = 0; i < text.size();) {
+        const auto [c, size] = characterAt(text, i);
+        if (stack.isTooHigh(c) || PhosphorDesktopLaunch::movesTextBack(c)
+            || (size == 1 && isUnsafeForDisplay(text[i].unicode()))) {
+            std::fill_n(shown.begin() + i, size, QChar(QChar::ReplacementCharacter));
         }
-        if ((stacks && marks > kMaxMarks) || (!isPair && isUnsafeForDisplay(text[i].unicode()))) {
-            std::fill(shown.begin() + i, shown.begin() + next, QChar(QChar::ReplacementCharacter));
-        }
+        i += size;
     }
     return shown;
+}
+
+bool hasVisibleText(QStringView text)
+{
+    for (qsizetype i = 0; i < text.size();) {
+        const auto [c, size] = characterAt(text, i);
+        // The empty pattern of Braille, the blanks of the hieroglyphs and the place of an object
+        // show nothing.
+        const bool isBlank = c == 0x2800 || c == 0xFFFC || c == 0x13441 || c == 0x13442;
+        if (!isBlank && (QChar::isLetterOrNumber(c) || QChar::isPunct(c) || QChar::isSymbol(c))) {
+            return true;
+        }
+        i += size;
+    }
+    return false;
 }
 
 std::expected<void, FileNameError> checkFileName(QStringView name)

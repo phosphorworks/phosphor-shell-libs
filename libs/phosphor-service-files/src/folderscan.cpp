@@ -293,7 +293,7 @@ scanFolder(const Descriptor& descriptor, const QString& folder, const std::vecto
         }
         entry.mayLaunch = mayLaunch(descriptor.get(), record, approvals, systemApps);
         const bool showsAppName =
-            !entry.appName.isEmpty() && (entry.kind == EntryKind::LocationLink || entry.mayLaunch);
+            hasVisibleText(entry.appName) && (entry.kind == EntryKind::LocationLink || entry.mayLaunch);
         entry.label = displayText(showsAppName ? entry.appName : entry.name);
         records.push_back(std::move(record));
     }

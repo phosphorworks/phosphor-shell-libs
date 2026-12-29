@@ -500,12 +500,14 @@ private Q_SLOTS:
     void labelIsSafeToShow()
     {
         write(QStringLiteral("evil\u202Egnp.exe"));
+        write(QStringLiteral("blank.desktop"), "[Desktop Entry]\nType=Link\nURL=a:b\nName=\\s\\s\n");
         write(QStringLiteral("x.desktop"), "[Desktop Entry]\nType=Link\nURL=a:b\nName=two\\nlines\u202E\n");
         Watched watched;
         QVERIFY(watched.waitFor(FolderState::Ready));
         const FileEntry evil = watched.entry(QStringLiteral("evil\u202Egnp.exe").toUtf8());
         QCOMPARE(evil.label, QStringLiteral("evil\uFFFDgnp.exe"));
         QCOMPARE(evil.name, QStringLiteral("evil\u202Egnp.exe"));
+        QCOMPARE(watched.entry("blank.desktop").label, QStringLiteral("blank.desktop"));
         QCOMPARE(watched.entry("x.desktop").label, QStringLiteral("two\uFFFDlines\uFFFD"));
     }
 

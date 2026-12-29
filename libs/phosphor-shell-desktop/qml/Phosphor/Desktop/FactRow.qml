@@ -17,6 +17,8 @@ SettingRow {
     property string value
     property bool exact: false
 
+    // A high letter covers nothing of the other rows. The space of this row is still free for it.
+    clip: true
     Accessible.name: label
     Accessible.description: value
 

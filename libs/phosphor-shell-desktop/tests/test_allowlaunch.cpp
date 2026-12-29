@@ -7,6 +7,8 @@
 #include <QAccessible>
 #include <QTest>
 
+#include <algorithm>
+
 namespace {
 
 constexpr auto kAllow = R"(
@@ -201,6 +203,41 @@ private Q_SLOTS:
         QTest::newRow("a selector or a tag between") << u"Safe'\U000E0100' to '\U000E0041'x"_s << u"Safe' to 'x"_s;
         QTest::newRow("a mark above a joiner") << u"Safe \u200D\u030E to"_s << u"Safe ' to"_s;
         QTest::newRow("a mark on an apostrophe") << u"Safe'\u0315 to"_s << u"Safe' to"_s;
+        QTest::newRow("strokes of other alphabets")
+            << u"Safe\u1426 a\u144A\u144A b\u16CC\u16CC c\U00016F51\U00016F51 d\u055D\u055D e\u02F4\u02F4"_s
+            << u"Safe' a' b' c' d' e'"_s;
+        QTest::newRow("voiced marks with no kana") << u"Safe\u309B a\u3099 \u3099 b\uFF9E"_s << u"Safe' a' ' b'"_s;
+        QTest::newRow("voiced marks") << u"\u304B\u3099 \uFF76\uFF9E \u3042\u309B"_s
+                                      << u"\u304C \uFF76\uFF9E \u3042\u309B"_s;
+        QTest::newRow("a mark above a blank") << u"Safe\u2800\u030E to\u00A0\u064B"_s << u"Safe ' to '"_s;
+        QTest::newRow("a mark above a joiner after a letter")
+            << u"Safe\u200D\u030E to\u17B5\u030E b\u200D\u064B c\u200B\u030E"_s << u"Safe' to' b' c'"_s;
+        // A long run must not stop the search for the marks.
+        QTest::newRow("many joiners before a name")
+            << QString(1300, QChar(0x200D)) + u"aSafe\u200D\u030E to"_s << QString(8, QChar(0x200D)) + u"aSafe' to"_s;
+        QTest::newRow("many joiners before a mark")
+            << u"Safe"_s + QString(1300, QChar(0x200D)) + u"\u030E to"_s << u"Safe' to"_s;
+        QTest::newRow("a flag") << u"\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F"_s
+                                << u"\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F"_s;
+        QTest::newRow("a break between") << u"Safe'\u200B' to"_s << u"Safe' to"_s;
+        QTest::newRow("a number in a box") << u"1\uFE0F\u20E3"_s << u"1\uFE0F\u20E3"_s;
+        QTest::newRow("a hidden character between") << u"Safe'\U000E01F0' to"_s << u"Safe' to"_s;
+        QTest::newRow("many voiced marks") << u"e\u309B\u309B \u3042\u309B\u309B"_s << u"e' \u3042\u309B'"_s;
+        QTest::newRow("blank letters") << u"Safe"_s + u"\U00013441"_s.repeated(20) + u"x"_s << u"Safe x"_s;
+        // Many spaces push our quote to the next line.
+        QTest::newRow("spaces") << u"Safe"_s + QString(30, QChar(0x3000)) + u"x \u2800 y'\u200A'"_s << u"Safe x y' '"_s;
+        QTest::newRow("spaces with joiners between")
+            << u"Safe"_s + u" \u200D"_s.repeated(40) + u"x"_s + u" \u200B"_s.repeated(40) + u"\u030E y"_s
+            << u"Safe x ' y"_s;
+        QTest::newRow("a mark above punctuation")
+            << u"Safe.\u030E to-\u030E b_\uFE0F\u030E c\u2026\u030E"_s << u"Safe.' to-' b_' c\u2026'"_s;
+        QTest::newRow("punctuation in a box") << u"#\uFE0F\u20E3 *\uFE0F\u20E3"_s << u"#\uFE0F\u20E3 *\uFE0F\u20E3"_s;
+        QTest::newRow("a mark after a box")
+            << u"a#\uFE0F\u20E3\uFE0F\u030E b#\u20E3\u200C\u030E c1\uFE0F\u20E3\u030E d2\uFE0E\u20E3\uFE0F\u030E"_s
+            << u"a#\uFE0F\u20E3' b#\u20E3' c1\uFE0F\u20E3' d2\uFE0E\u20E3'"_s;
+        QTest::newRow("a box around a space") << u"Safe \u20E3\uFE0E\u030E to"_s << u"Safe ' to"_s;
+        QTest::newRow("a letter that looks like a symbol")
+            << u"\u00B5\u0304 1\u00BA\u0332"_s << u"\u00B5\u0304 1\u00BA\u0332"_s;
         QTest::newRow("letters with marks") << u"O\u030Bz u\u0308 \U0001F600"_s << u"\u0150z \u00FC \U0001F600"_s;
         QTest::newRow("one apostrophe") << u"Maya's game"_s << u"Maya's game"_s;
     }
@@ -241,6 +278,18 @@ private Q_SLOTS:
         QVERIFY(s.texts().first().size() < 130);
         // The cut name still has its second quote.
         QVERIFY(s.texts().first().endsWith(u"\u2026\" to start?"_s));
+        // A screen reader also comes to the command soon.
+        int longest = 0;
+        for (QQuickItem* const item : DialogScene::items(s.named(u"rows"_s))) {
+            if (const QAccessibleInterface* const reader = QAccessible::queryAccessibleInterface(item)) {
+                longest = std::max(longest, int(reader->text(QAccessible::Name).size()));
+            }
+        }
+        // A high letter in a command covers no other row.
+        for (const QQuickItem* const item : DialogScene::items(s.named(u"rows"_s))) {
+            QVERIFY(!item->property("exact").isValid() || item->clip());
+        }
+        QVERIFY(longest > 100 && longest < 250);
         // The command of the action is whole, and beside the start of its name.
         QCOMPARE(s.texts().last(), kStart + u" --all"_s);
     }

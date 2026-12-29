@@ -703,6 +703,19 @@ private Q_SLOTS:
 
     // --- The question ---
 
+    /// A name that shows nothing would leave the question with no name.
+    void aBlankName()
+    {
+        QByteArray file = app("app", "Actions=x;\n[Desktop Action x]\nName=\\s\nExec=app\n");
+        file.replace("Name=Test app", "Name=\xE2\x80\x8D\\s");
+        QVERIFY(put("a.desktop", file));
+        const AppLinkResult result = wait(m_links->inspect("a.desktop"));
+        QVERIFY2(result.error == Error::NoError, qPrintable(result.reason));
+        QCOMPARE(result.info.displayName, QStringLiteral("a.desktop"));
+        QCOMPARE(result.info.actions.size(), 1);
+        QCOMPARE(result.info.actions[0].name, QStringLiteral("x"));
+    }
+
     void dataForTheQuestion()
     {
         QVERIFY(QDir().mkpath(s_guard->home() + QLatin1String("/work dir")));
