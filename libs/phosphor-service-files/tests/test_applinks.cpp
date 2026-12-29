@@ -1452,6 +1452,24 @@ private Q_SLOTS:
         QCOMPARE(wait(m_links->makeLocationLink(QStringLiteral("/a"), QStringLiteral("a"))).error, Error::NoError);
     }
 
+    /// Another program replaces the new link before a write that fails.
+    void foreignFileStaysAfterAFailedWrite()
+    {
+        SystemCalls::setWriteError(ENOSPC);
+        SystemCalls::setAfterOpen("a.desktop", [] {
+            const QByteArray name = entryPath("a.desktop");
+            SystemCalls::setWriteError(0);
+            putAt(entryPath("new"), "foreign");
+            ::rename(entryPath("new").constData(), name.constData());
+            SystemCalls::setWriteError(ENOSPC);
+        });
+        const AppLinkResult result =
+            wait(m_links->makeLocationLink(QStringLiteral("https://example.org"), QStringLiteral("a")));
+        QCOMPARE(result.error, Error::DiskFull);
+        QCOMPARE(content("a.desktop"), QByteArray("foreign"));
+        QVERIFY2(result.reason.contains(QLatin1String("stays")), qPrintable(result.reason));
+    }
+
     /// The library reads each link that it makes.
     void longAddressAndLongName()
     {

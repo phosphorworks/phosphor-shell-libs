@@ -7,6 +7,7 @@
 #include "descriptor.h"
 #include "entrymove.h"
 #include "trashfolder.h"
+#include "trashinfo.h"
 
 #include <QByteArray>
 
@@ -50,8 +51,9 @@ public:
 private:
     [[nodiscard]] const TrashResult& trash();
     [[nodiscard]] std::expected<QByteArray, int> oldPath(const QByteArray& name) const;
-    [[nodiscard]] std::expected<void, ActionProblem> checkMoved(const TrashedEntry& moved, const Node& expected,
-                                                                Compare compare, const QString& what) const;
+    [[nodiscard]] std::expected<void, ActionProblem> checkMoved(const TrashedEntry& moved, OwnInfo info,
+                                                                const Node& expected, Compare compare,
+                                                                const QString& what) const;
 
     const Descriptor& m_folder;
     const TrashEnvironment& m_environment;

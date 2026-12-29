@@ -248,6 +248,8 @@ open:
   the process at that moment, or a disk that hangs or fails, leaves it there.
 - When another program takes the name of an entry at that moment, the entry gets a number, or an undone rename keeps the
   old name. `fileName` of the failed result tells its name.
+- An empty folder that another program puts at the hidden name during the undo of a new folder can go away. A folder
+  with content never does.
 - On a disk with no time of birth, a new entry that got the inode of a removed one can look the same. Undo can then
   remove an empty folder or an equal link of another program, or move its file to the trash or to the old name. No
   content is lost.
@@ -386,6 +388,12 @@ Other programs can change the trash at the same time. These cases stay open:
   counts such an entry as a normal one.
 - An end of the process while an entry gets its hidden name can leave a second info file, with the hidden name. It has
   no entry, and nothing removes it.
+- An info file goes only when it is the one that the library made or read. When another program replaced it, the file
+  stays, and the `reason` of a failure tells its name. After a success, or when the move goes on with another name or in
+  another trash, nothing tells it. Between that check and the removal, another program can still replace it, and the new
+  one is then gone.
+- On a disk with no safe rename, an entry gets its hidden name with a plain rename. The name is random and was free just
+  before. When another program puts a file at that name in between, that file is gone.
 - When empty cannot remove an entry, the entry gets its name back. When that name is taken, or the disk has no safe
   rename or no space, the entry keeps the hidden name. The `reason` of its failure tells it.
   When the entry came just then, its info file can be a copy of the one of the entry before.
@@ -478,15 +486,15 @@ These cases stay open:
   later, and the approval still counts.
 - `xdg-terminal-exec` selects the terminal. The library does not know how that terminal reads the command.
 - A program that runs as the user can write the store. The approval protects from files that come from elsewhere, and
-  not from such a program.
+  not from such a program. When it writes the store without the lock file during an `allow()`, its change is lost.
 - The name and the icon of an app link are the choice of the file. Letters of two scripts can look the same, also in the
   text of the command. Letters of a script from right to left can change the order that the user sees.
 - `inspect()` looks up the program in `PATH`, and `launch()` does it again. The result can be another one.
 - A start is a success when the system started the program. A program that then ends with an error gives no error here.
 - An entry of a system application folder can be a link of root through a folder of the user. Then the user can select
   another file of root for it.
-- When a disk is full, the library removes the incomplete new file. Another program can take its name directly before
-  that, and then its file is removed.
+- When the write of a new link fails, the library removes the incomplete file, but not a file that another program put
+  there. Between that check and the removal, another program can still replace it, and the new one is then gone.
 
 ## Links to installed apps
 
@@ -607,6 +615,10 @@ These cases stay open:
   name can hold the exit of the process, because Qt ends its connection there. So connect to the session bus at the
   start of the shell.
 - An end of the process during the save can leave a file `.mimeapps.list.phosphor-` with a random end.
+- When more than one program writes `mimeapps.list` during the save, the newest file can stay at such a hidden name. The
+  call then fails, and the `reason` tells the name. The same holds when the hidden file cannot be read at that moment.
+- A file that another program puts at the hidden name stays too. When it comes directly before the exchange, it becomes
+  `mimeapps.list`, and the old list goes. When it comes directly before the removal of the hidden file, it is gone.
 - One command can hold about 2 MB. A selection that needs more gives `StartFailed`.
 
 ## Design notes

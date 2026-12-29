@@ -5,7 +5,7 @@
 
 #include <functional>
 
-/// Fakes of `renameat2()`, `fchown()` and `fsync()`, for a save that another program disturbs.
+/// Fakes of the calls of a save, which another program disturbs.
 namespace RenameCalls {
 
 void reset();
@@ -13,12 +13,18 @@ void reset();
 void setBefore(std::function<void()> act);
 /// Runs one time, directly after the library changed the names.
 void setAfter(std::function<void()> act);
+/// Runs one time, directly after the next call of "fsync", "linkat" or "openat".
+/// For "openat", only the opening of a hidden file of the library to read it counts.
+void setAfterCall(const char* function, std::function<void()> act);
 /// Each call with a flag gives this `errno` value, as a disk that knows none.
 void setFlagError(int error);
 /// Each `fchown()` gives this `errno` value.
 void setOwnerError(int error);
 /// Each `fsync()` gives this `errno` value.
 void setSyncError(int error);
+/// One call of "openat", "read" or "statx" gives this `errno` value, after `skip`
+/// calls that work.
+void setFaultOnce(const char* function, int error, int skip);
 /// The calls of `fsync()` since the last `reset()`.
 [[nodiscard]] int syncCount();
 

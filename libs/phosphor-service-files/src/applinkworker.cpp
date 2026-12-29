@@ -318,12 +318,11 @@ std::expected<QByteArray, AppLinkProblem> makeFile(const AppLinkRequest& request
     if (error != 0) {
         // Half a file helps nobody. A file that another program put there in
         // the meantime stays.
-        const auto made = nodeOf(file.get());
-        const auto now = nodeAt(folder->get(), name);
-        if (made && now && made->id == now->id) {
-            ::unlinkat(folder->get(), name.constData(), 0);
+        auto problem = systemProblem(error, what);
+        if (!removeOwnFile(folder->get(), name, file.get())) {
+            problem.error().reason += QStringLiteral(". A file with this name stays");
         }
-        return systemProblem(error, what);
+        return problem;
     }
     return name;
 }

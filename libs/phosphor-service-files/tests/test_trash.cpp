@@ -571,6 +571,99 @@ private Q_SLOTS:
 
     // ── Another program at the same time ───────────────────────────────────
 
+    void foreignInfoFileStaysAfterAnError_data()
+    {
+        QTest::addColumn<QByteArray>("function");
+        QTest::addColumn<int>("errorNumber");
+        QTest::addColumn<FileActionError>("expected");
+        QTest::newRow("no space for its text") << QByteArray("write") << ENOSPC << FileActionError::DiskFull;
+        QTest::newRow("the entry cannot move") << QByteArray("renameat2") << EIO << FileActionError::OtherError;
+        QTest::newRow("another entry moved") << QByteArray("renameat2") << 0 << FileActionError::ChangedSince;
+    }
+
+    /// Another program replaces the info file before its removal.
+    void foreignInfoFileStaysAfterAnError()
+    {
+        QFETCH(QByteArray, function);
+        QFETCH(int, errorNumber);
+        QFETCH(FileActionError, expected);
+        QVERIFY(put(at("a"), "text"));
+        const QByteArray name = trash() + "/info/a.trashinfo";
+        FileCalls::setHook([=, isDone = false](const Call& call) mutable {
+            if (isDone || call.function != function || (function == "write" ? call.folder != name : call.from != "a")) {
+                return 0;
+            }
+            isDone = true;
+            put(trash() + "/info/new", "foreign");
+            ::rename(QByteArray(trash() + "/info/new").constData(), name.constData());
+            if (errorNumber == 0) {
+                put(at("new"), "saved");
+                ::rename(at("new").constData(), at("a").constData());
+            }
+            return errorNumber;
+        });
+        const FileActionResult result = move({"a"});
+        QCOMPARE(result.error, expected);
+        QCOMPARE(content(name), QByteArray("foreign"));
+        QCOMPARE(names(desktop()), List{"a"});
+        QVERIFY2(result.failures[0].reason.contains(QLatin1String("a.trashinfo")), qPrintable(result.reason));
+    }
+
+    /// No descriptor is left for a second look at the new info file.
+    void noHalfInfoFileStaysWithNoDescriptorLeft()
+    {
+        QVERIFY(put(at("a"), "text"));
+        int count = 0;
+        FileCalls::setHook([&](const Call& call) {
+            if (call.function == "fcntl") {
+                ++count;
+                return EMFILE;
+            }
+            return call.function == "write" && call.folder.endsWith("/info/a.trashinfo") ? ENOSPC : 0;
+        });
+        const FileActionResult result = move({"a"});
+        FileCalls::reset();
+        QCOMPARE(count, 1);
+        QCOMPARE(result.error, FileActionError::DiskFull);
+        QCOMPARE(names(desktop()), List{"a"});
+        QCOMPARE(names(trash() + "/info"), List());
+    }
+
+    void diskThatForgetsNumbersKeepsNoInfoFile_data()
+    {
+        QTest::addColumn<int>("errorNumber");
+        QTest::addColumn<FileActionError>("expected");
+        QTest::newRow("the entry cannot move") << EIO << FileActionError::OtherError;
+        QTest::newRow("another entry moved") << 0 << FileActionError::ChangedSince;
+    }
+
+    /// The disk forgets the number of the new info file during the move.
+    void diskThatForgetsNumbersKeepsNoInfoFile()
+    {
+        QFETCH(const int, errorNumber);
+        QFETCH(const FileActionError, expected);
+        QVERIFY(put(at("a"), "text"));
+        std::atomic<bool> isForgotten = false;
+        FileCalls::setForgets(".trashinfo", isForgotten);
+        FileCalls::setHook([&](const Call& call) {
+            if (isForgotten || call.function != "renameat2") {
+                return 0;
+            }
+            isForgotten = true;
+            if (errorNumber == 0) {
+                put(at("new"), "saved");
+                ::rename(at("new").constData(), at("a").constData());
+            }
+            return errorNumber;
+        });
+        const FileActionResult result = move({"a"});
+        FileCalls::reset();
+        QVERIFY(isForgotten);
+        QCOMPARE(result.error, expected);
+        QCOMPARE(names(desktop()), List{"a"});
+        QCOMPARE(names(trash() + "/info"), List());
+    }
+
     void fileThatGoesAwayDuringTheMove()
     {
         QVERIFY(put(at("a"), "text"));

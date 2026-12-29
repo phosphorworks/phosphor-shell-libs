@@ -362,6 +362,171 @@ private Q_SLOTS:
         QCOMPARE(content(info() + "/a.trashinfo"), kNewInfo);
     }
 
+    /// Another program replaces the info file with the private name.
+    void foreignInfoFileAtThePrivateNameStays_data()
+    {
+        QTest::addColumn<QByteArray>("function");
+        QTest::addColumn<int>("errorNumber");
+        QTest::addColumn<FileActionError>("expected");
+        QTest::newRow("before the look") << QByteArray("statx") << 0 << FileActionError::ChangedSince;
+        QTest::newRow("before a look that fails") << QByteArray("statx") << EIO << FileActionError::OtherError;
+        QTest::newRow("before the removal") << QByteArray("renameat2") << 0 << FileActionError::NoError;
+        QTest::newRow("no private name") << QByteArray("renameat2") << EIO << FileActionError::OtherError;
+    }
+
+    void foreignInfoFileAtThePrivateNameStays()
+    {
+        QFETCH(QByteArray, function);
+        QFETCH(int, errorNumber);
+        QFETCH(FileActionError, expected);
+        QVERIFY(putTrashed(trash(), "a", "old"));
+        const QByteArray origin = content(info() + "/a.trashinfo");
+        QByteArray name;
+        FileCalls::setHook([&, isDone = false](const Call& call) mutable {
+            if (call.function == "linkat" && name.isEmpty()) {
+                name = call.to;
+            } else if (!isDone && !name.isEmpty() && call.function == function
+                       && call.from == (function == "statx" ? name : "a")) {
+                isDone = put(info() + "/new", kNewInfo) && move(info() + "/new", info() + '/' + name);
+                return errorNumber;
+            }
+            return 0;
+        });
+        const FileActionResult result = m_actions->empty();
+        QVERIFY(isPrivate(name));
+        QCOMPARE(content(info() + '/' + name), kNewInfo);
+        QCOMPARE(result.error, expected);
+        const bool isGone = expected == FileActionError::NoError;
+        QCOMPARE(names(files()), isGone ? List() : List{"a"});
+        QCOMPARE(content(info() + "/a.trashinfo"), isGone ? QByteArray("(no file)") : origin);
+        if (!isGone) {
+            QVERIFY2(result.failures[0].reason.contains(QString::fromLatin1(name)), qPrintable(result.reason));
+        }
+    }
+
+    void foreignInfoFileStaysWhenTheEntryGoesBack_data()
+    {
+        QTest::addColumn<QByteArray>("function");
+        QTest::addColumn<bool>("hasLinks");
+        QTest::newRow("during the removal") << QByteArray("unlinkat") << true;
+        QTest::newRow("before the link") << QByteArray("linkat") << true;
+        QTest::newRow("after the link") << QByteArray("renameat2") << true;
+        QTest::newRow("before the copy") << QByteArray("linkat") << false;
+        QTest::newRow("after the copy") << QByteArray("renameat2") << false;
+    }
+
+    /// The removal fails. The foreign file is never the origin of the old entry.
+    void foreignInfoFileStaysWhenTheEntryGoesBack()
+    {
+        QFETCH(QByteArray, function);
+        QFETCH(bool, hasLinks);
+        QVERIFY(putTrashed(trash(), "a", "old"));
+        const QByteArray origin = content(info() + "/a.trashinfo");
+        QByteArray name;
+        FileCalls::setHook([&, isDone = false](const Call& call) mutable {
+            if (call.function == "linkat" && name.isEmpty()) {
+                name = call.to;
+            } else if (!isDone && call.function == function
+                       && (function == "unlinkat" ? call.folder == files() : call.to.startsWith('a'))) {
+                isDone = put(info() + "/new", kNewInfo) && move(info() + "/new", info() + '/' + name);
+            }
+            if (call.function == "linkat" && !hasLinks) {
+                return EPERM;
+            }
+            return call.function == "unlinkat" && call.folder == files() ? EIO : 0;
+        });
+        const FileActionResult result = m_actions->empty();
+        QVERIFY(isPrivate(name));
+        QCOMPARE(content(info() + '/' + name), kNewInfo);
+        QCOMPARE(result.error, FileActionError::OtherError);
+        const bool isBack = function == "renameat2";
+        QCOMPARE(content(info() + "/a.trashinfo"), isBack ? origin : QByteArray("(no file)"));
+        const List left = names(files());
+        QCOMPARE(left.size(), 1);
+        QCOMPARE(left[0] == "a", isBack);
+        QVERIFY2(isBack || result.failures[0].reason.contains(QString::fromLatin1(left[0])), qPrintable(result.reason));
+    }
+
+    /// The first info file and the entry both cannot go. The info file keeps the name,
+    /// so the entry keeps the private one, and the reason tells both.
+    void infoFileThatStaysIsNamed()
+    {
+        QVERIFY(putTrashed(trash(), "a", "old"));
+        const QByteArray origin = content(info() + "/a.trashinfo");
+        FileCalls::setHook([](const Call& call) {
+            return call.function == "unlinkat" && (call.from == "a.trashinfo" || call.folder == files()) ? EIO : 0;
+        });
+        const FileActionResult result = m_actions->empty();
+        FileCalls::reset();
+        QCOMPARE(result.error, FileActionError::OtherError);
+        QCOMPARE(content(info() + "/a.trashinfo"), origin);
+        const List left = names(files());
+        QCOMPARE(left.size(), 1);
+        QVERIFY(isPrivate(left[0]));
+        const QString reason = result.failures[0].reason;
+        QVERIFY2(reason.contains(QString::fromLatin1(left[0])), qPrintable(reason));
+        QVERIFY2(reason.contains(QLatin1String("a.trashinfo")), qPrintable(reason));
+    }
+
+    /// Some FUSE disks give the second link of a file a number of its own.
+    void diskThatNumbersEachLinkCanBeEmptied()
+    {
+        QVERIFY(putTrashed(trash(), "a", "old"));
+        FileCalls::setStat([](const QByteArray& path, struct statx& data) {
+            if (path.endsWith(".trashinfo")) {
+                data.stx_ino = qHash(path) | 1U;
+            }
+        });
+        QCOMPARE(m_actions->empty().error, FileActionError::NoError);
+        QCOMPARE(names(files()), List());
+        QCOMPARE(names(info()), List());
+    }
+
+    void diskThatForgetsNumbersCanBeEmptied_data()
+    {
+        QTest::addColumn<bool>("hasLinks");
+        QTest::addColumn<bool>("isRemoved");
+        QTest::newRow("a link") << true << true;
+        QTest::newRow("a copy") << false << true;
+        QTest::newRow("a link, and the entry goes back") << true << false;
+        QTest::newRow("a copy, and the entry goes back") << false << false;
+    }
+
+    /// The disk forgets the numbers while the files of a folder go. No second info
+    /// file stays. It is closed at its removal, because some disks would keep it
+    /// under another name.
+    void diskThatForgetsNumbersCanBeEmptied()
+    {
+        QFETCH(const bool, hasLinks);
+        QFETCH(const bool, isRemoved);
+        QVERIFY(putFull("a", 5));
+        const QByteArray origin = content(info() + "/a.trashinfo");
+        std::atomic<bool> isForgotten = false;
+        int closed = 0;
+        FileCalls::setForgets(".trashinfo", isForgotten);
+        FileCalls::setHook([&](const Call& call) {
+            if (call.function == "linkat" && !hasLinks) {
+                return EPERM;
+            }
+            if (call.function == "unlinkat" && call.folder.contains("/files/")) {
+                isForgotten = true;
+                return isRemoved ? 0 : EIO;
+            }
+            if (call.function == "unlinkat" && call.folder == info() && isPrivate(call.from)) {
+                closed += FileCalls::isOpen(info() + '/' + call.from) ? 0 : 1;
+            }
+            return 0;
+        });
+        const FileActionResult result = m_actions->empty();
+        FileCalls::reset();
+        QVERIFY(isForgotten);
+        QCOMPARE(closed, 1);
+        QCOMPARE(result.error, isRemoved ? FileActionError::NoError : FileActionError::OtherError);
+        QCOMPARE(names(files()), isRemoved ? List() : List{"a"});
+        QCOMPARE(names(info()), isRemoved ? List() : List{"a.trashinfo"});
+        QCOMPARE(content(info() + "/a.trashinfo"), isRemoved ? QByteArray("(no file)") : origin);
+    }
+
     /// The old entry has no info file. The user moves another "a" to the trash
     /// just when the name gets free.
     void moveBesideAnEntryWithNoInfoKeepsItsOrigin()
