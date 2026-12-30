@@ -5,6 +5,7 @@
 
 #include <QDeadlineTimer>
 #include <QObject>
+#include <QSemaphore>
 #include <QThread>
 
 #include <atomic>
@@ -18,6 +19,27 @@ namespace PhosphorServiceFiles {
 /// network folder can hang, and the program must not hang with it.
 inline constexpr int kThreadGraceMs = 500;
 
+/// A thread that ends only after the last call of its owner. The end of a thread
+/// deletes data that Qt uses while another thread makes a call into it. So the
+/// thread waits here when its event loop has ended.
+class OwnedThread : public QThread
+{
+public:
+    /// The owner makes no more calls. The thread can end.
+    void release();
+    /// Waits until the thread does no more work. A thread that is released has
+    /// ended then. Another one has only left its event loop.
+    void waitForEndOfWork(QDeadlineTimer deadline);
+
+protected:
+    void run() override;
+
+private:
+    QSemaphore m_loopEnded;
+    QSemaphore m_released;
+    std::atomic<bool> m_isReleased = false;
+};
+
 /// A thread with one worker in it, which can outlive its owner.
 ///
 /// `canceled` tells the worker to end its work. The destructor sets it, waits
@@ -26,8 +48,10 @@ inline constexpr int kThreadGraceMs = 500;
 ///
 /// `std::exit()` destroys the static objects of Qt, also while an owner lives.
 /// A thread that then works on crashes the program. So an exit handler cancels
-/// the work of each thread, and waits for its end. A thread that is made after
-/// that does not start, and its worker does nothing.
+/// the work of each thread, and waits for the end of its event loop. The thread
+/// itself stays if its owner lives then, because the owner or another worker can
+/// be in a call into it. It never works again. A thread that is made after that
+/// does not start, and its worker does nothing.
 class WorkerThread
 {
 public:
@@ -41,13 +65,8 @@ public:
     void stop();
 
 private:
-    /// The thread ends when the worker is deleted and `stop()` has made its last
-    /// call for the worker. Before that, Qt still uses the thread for the call.
-    static void finishPart(std::atomic<int>& openParts, QThread& thread);
-
     QObject* m_worker;
-    std::shared_ptr<std::atomic<int>> m_openParts = std::make_shared<std::atomic<int>>(2);
-    std::shared_ptr<QThread> m_thread = std::make_shared<QThread>();
+    std::shared_ptr<OwnedThread> m_thread = std::make_shared<OwnedThread>();
     std::shared_ptr<std::atomic<bool>> m_canceled;
     std::optional<QDeadlineTimer> m_deadline;
 };
