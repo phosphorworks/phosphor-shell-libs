@@ -286,8 +286,9 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
   file stays.
 - **A disk that fails.** The undo of a new text file and of a copy moves the entry to the trash. When the disk fails,
   the library can be unable to tell if the entry went there. The undo then fails, and `canBeInTrash` is true, in the
-  result for a text file and in the failure of the entry for a copy. The entry is at its name or in the trash, and its
-  info file stays. The value is false when a look showed the place.
+  result for a text file and in the failure of the entry for a copy. The entry is at its name, in the trash, or at both,
+  and its info file stays. The value is false when the looks showed where it is. When that is the trash, `reason` tells
+  it. `emptyTrash()` does not delete such an entry.
 - **An undo that leaves an entry in the trash.** When the undo of a move to the trash fails, the library looks at the
   entry again. `isInTrash` is true when it is there. It is false in each other case: the look failed, an
   `emptyTrash()` of this process deletes the entry at that moment, or the entry is not at its place in the trash.
@@ -585,8 +586,16 @@ The trash follows the trash specification 1.0 of freedesktop.org, so other progr
   system of the kernel, such as `tmpfs`, has one only when it holds the home. A link in place of the folder `Trash`
   gives `NoTrash` too.
 - **Several entries.** `moveToTrash()` is one step for undo. An entry that fails does not stop the others.
-- **Order.** The info file comes first and reserves the name. Then the entry moves with `RENAME_NOREPLACE`. After an
-  error, the info file goes away again.
+- **Order.** The info file comes first and reserves the name. Then the entry moves with `RENAME_NOREPLACE`. When the
+  entry did not move, the info file goes away again.
+- **Entries that are not sure.** The info file has the last line `X-Phosphor-Unsure=true` until a look proves that the
+  right entry is in the trash. The line stays when the disk fails, when a wrong entry cannot go back, or when the
+  process ends before the look. After an error of the move, the library trusts no error code and looks at both names.
+  The info file goes only when the entry is at its old name and the name in the trash is free. `listTrash()` counts such
+  an entry. `emptyTrash()` does not delete it, also after a restart. Each call has a failure (`OtherError`) with its
+  name, and `reason` tells its path. The specification lets other programs ignore the line. So another file manager
+  shows the entry with its old place, can bring it back, and can delete it. When another program empties the trash, the
+  entry goes too.
 - **Read-only folders.** The kernel does not move a folder without the write right into another folder. It gives
   `NoPermission`, and the action does not change its rights.
 - **Undo.** Each entry gets its old name back, and then its info file goes. When the name is taken, the entry stays in
@@ -619,9 +628,9 @@ The trash follows the trash specification 1.0 of freedesktop.org, so other progr
   `PartlyRemoved`. Only the process that emptied the trash knows this.
 - **A trash that moves away.** Before each entry, empty opens the trash again from its path. When another folder is
   there, it stops in that trash with `ChangedSince`.
-- **Full disk.** The private name takes space on some disks. When there is none, a file goes directly, and then the
-  folders try again. A folder goes directly only when nothing else gives space. An undo of this process does not take an
-  entry that goes directly.
+- **Full disk.** The private name needs a small new info file. When there is no space, a file goes directly, and then
+  the folders try again. A folder goes directly only when nothing else gives space. An undo of this process does not
+  take an entry that goes directly.
 - **Rights.** A folder of the user in the trash gets the rights that its removal needs. No other rights change.
 - **Beside the other actions.** Empty has a thread of its own, so a new folder does not wait for it. `progress()` counts
   the entries, 10 times in a second at most.
@@ -640,6 +649,23 @@ Other programs can change the trash at the same time. These cases stay open:
   these two apart. No file is lost.
 - An end of the process between the info file and the move leaves an info file with no entry. It counts as nothing.
 - An end of the process during the undo can leave an info file with no entry too.
+- A move that was right can leave an entry that is not sure:
+  - when the process ends between the move and the look at the entry
+  - when the disk does not take the last change of the info file, or the process has no file descriptor left
+  - when another program writes to the info file before its last change
+  - when an `emptyTrash()` with an older list works on the entry at that moment
+- When the process ends just after empty gave an entry its hidden name, the entry counts as not sure. It then stays in
+  the trash with that name. The same is true when the disk reports an error for the hidden name and the library cannot
+  see that only this name is left. An info file with the hidden name and no entry can then stay too.
+- When the file goes away during a move to the trash, an info file with no entry can stay. It can also stay after a
+  move that failed while an `emptyTrash()` with an older list worked on an entry with the same name.
+- When the `emptyTrash()` of another process hides an entry at the moment of the looks after a move with an error, the
+  name in the trash looks free. When the right entry is then at its old name, the info file goes. The entry in the trash
+  has none then, and the next empty deletes it. In one process, the info file stays.
+- When the info file cannot be read, empty leaves the entry. With no right to read it or a file above 64 KiB, the entry
+  stays at each call.
+- An entry of another program with no info file can take the name in the trash at the moment of a move. It can then keep
+  the new info file with the wrong old place, and it counts as not sure.
 - While empty works on an entry, the entry has a hidden name (`.phosphor-` and a number). An end of the process at that
   moment leaves it in the trash with that name and with its info file. A folder can then have only a part of its files,
   and nothing tells that later. On a full disk, this can happen at the old name.
@@ -656,7 +682,9 @@ Other programs can change the trash at the same time. These cases stay open:
   before. When another program puts a file at that name in between, that file is gone.
 - When empty cannot remove an entry, the entry gets its name back. When that name is taken, or the disk has no safe
   rename or no space, the entry keeps the hidden name. The `reason` of its failure tells it.
-  When the entry came just then, its info file can be a copy of the one of the entry before.
+  When the entry came just then, its info file can be a copy of the one of the entry before, or tell no old place. It
+  then counts as not sure.
+- After a removal that failed, the info file has the same text as before. It is a new file with the rights 0600.
 - Empty knows an entry and its info file by device, inode and time of birth. On a disk with no time of birth, a new
   entry looks the same when it has the name and the inode of the old one, and its info file the inode of the old info
   file. It then goes. FAT can give a file another inode later. Such an entry stays with `ChangedSince`, also at an undo.
@@ -669,6 +697,7 @@ Other programs can change the trash at the same time. These cases stay open:
   out of that folder, and the files that it deleted until then are gone. The failure has `isPartial`.
 - Another program can move the whole trash away. The entry that empty works on at that moment still goes.
 - The info files are not forced to the disk. A power cut can leave an entry without its origin.
+  The line of an entry that is not sure can be lost too, and empty then deletes the entry.
 
 ## App links
 

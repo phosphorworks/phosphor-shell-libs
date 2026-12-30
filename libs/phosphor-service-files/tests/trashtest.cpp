@@ -101,7 +101,7 @@ void TrashTest::clear(const QByteArray& path)
 QByteArray TrashTest::content(const QByteArray& path)
 {
     const int file = ::open(checked(path).constData(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
-    QByteArray text(64 * 1024, Qt::Uninitialized);
+    QByteArray text(128 * 1024, Qt::Uninitialized);
     const ssize_t length = ::read(file, text.data(), size_t(text.size()));
     ::close(file);
     return length < 0 ? QByteArray("(no file)") : text.first(length);

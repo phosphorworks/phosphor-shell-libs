@@ -67,6 +67,12 @@ bool needsSpace(const Call& call)
         || (call.function == "openat" && !call.to.isEmpty());
 }
 
+/// The new info file with the private name.
+bool makesPrivateInfo(const Call& call)
+{
+    return call.function == "openat" && isPrivate(call.to);
+}
+
 /// A folder in the trash with its info file.
 bool putFull(const QByteArray& name, int count)
 {
@@ -272,7 +278,7 @@ private Q_SLOTS:
     {
         QTest::addColumn<QByteArray>("function");
         QTest::newRow("during the question") << QByteArray();
-        QTest::newRow("before the link") << QByteArray("linkat");
+        QTest::newRow("before the info file") << QByteArray("openat");
         QTest::newRow("before the private name") << QByteArray("renameat2");
     }
 
@@ -374,8 +380,8 @@ private Q_SLOTS:
         QTest::addColumn<QByteArray>("function");
         QTest::addColumn<int>("errorNumber");
         QTest::addColumn<FileActionError>("expected");
-        QTest::newRow("before the look") << QByteArray("statx") << 0 << FileActionError::ChangedSince;
-        QTest::newRow("before a look that fails") << QByteArray("statx") << EIO << FileActionError::OtherError;
+        QTest::newRow("before its own removal") << QByteArray("statx") << 0 << FileActionError::NoError;
+        QTest::newRow("before a look that fails") << QByteArray("statx") << EIO << FileActionError::NoError;
         QTest::newRow("before the removal") << QByteArray("renameat2") << 0 << FileActionError::NoError;
         QTest::newRow("no private name") << QByteArray("renameat2") << EIO << FileActionError::OtherError;
     }
@@ -389,7 +395,7 @@ private Q_SLOTS:
         const QByteArray origin = content(info() + "/a.trashinfo");
         QByteArray name;
         FileCalls::setHook([&, isDone = false](const Call& call) mutable {
-            if (call.function == "linkat" && name.isEmpty()) {
+            if (makesPrivateInfo(call) && name.isEmpty()) {
                 name = call.to;
             } else if (!isDone && !name.isEmpty() && call.function == function
                        && call.from == (function == "statx" ? name : "a")) {
@@ -430,7 +436,7 @@ private Q_SLOTS:
         const QByteArray origin = content(info() + "/a.trashinfo");
         QByteArray name;
         FileCalls::setHook([&, isDone = false](const Call& call) mutable {
-            if (call.function == "linkat" && name.isEmpty()) {
+            if (makesPrivateInfo(call) && name.isEmpty()) {
                 name = call.to;
             } else if (!isDone && call.function == function
                        && (function == "unlinkat" ? call.folder == files() : call.to.startsWith('a'))) {

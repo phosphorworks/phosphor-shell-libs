@@ -229,7 +229,10 @@ private Q_SLOTS:
         QVERIFY(ok);
         QCOMPARE(content(trash() + "/files/a.txt"), QByteArray("theirs"));
         QCOMPARE(content(trash() + "/files/a 2.txt"), QByteArray("mine"));
-        QCOMPARE(names(trash() + "/info"), List{"a 2.txt.trashinfo"});
+        // Nobody can tell if the disk put the other one there, so its info file stays.
+        QCOMPARE(names(trash() + "/info"), (List{"a 2.txt.trashinfo", "a.txt.trashinfo"}));
+        QCOMPARE(m_actions->empty().failures.size(), 1);
+        QCOMPARE(names(trash() + "/files"), List{"a.txt"});
     }
 
     void manyTakenNamesEnd()
@@ -681,7 +684,8 @@ private Q_SLOTS:
             ::unlink(at("a").constData());
         }));
         QCOMPARE(move({"a"}).error, FileActionError::SourceMissing);
-        QCOMPARE(names(trash() + "/info"), List());
+        // No look proves that it did not move. An info file with no entry counts as nothing.
+        QCOMPARE(names(trash() + "/info"), List{"a.trashinfo"});
         QVERIFY(!(*m_actions)->canUndo());
     }
 
@@ -720,7 +724,8 @@ private Q_SLOTS:
         QVERIFY2(result.reason.contains(QLatin1String("in the trash")), qPrintable(result.reason));
         QCOMPARE(content(at("a")), QByteArray("third"));
         QCOMPARE(content(trash() + "/files/a"), QByteArray("second"));
-        QCOMPARE(pathIn(trash(), "a"), at("a"));
+        const QByteArray origin = infoOf(trash(), "a");
+        QVERIFY2(origin.split('\n').contains(QByteArray("Path=" + at("a"))), origin.constData());
     }
 
     // ── Undo ───────────────────────────────────────────────────────────────

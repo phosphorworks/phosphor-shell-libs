@@ -633,15 +633,15 @@ private Q_SLOTS:
             row("move reports a fault, no look works", true, true);
             row("other file cannot go back, no look works", true, true);
             row("move fails", false, false);
-            row("move fails, no look into the trash", false, false);
-            row("move fails, no look at the name", false, false);
+            row("move fails, no look into the trash", true, false);
+            row("move fails, no look at the name", true, false);
             row("other file cannot go back", false, true);
             row("no trash", false, false);
         }
     }
 
-    /// The disk fails while the undo moves the new one to the trash. `canBeInTrash` tells only
-    /// when no look showed where it is.
+    /// The disk fails while the undo moves the new one to the trash. `canBeInTrash` is false
+    /// when the looks showed where it is.
     void undoThatCannotTellThePlace()
     {
         QFETCH(bool, isCopy);

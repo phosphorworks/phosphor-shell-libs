@@ -4,6 +4,7 @@
 #include "trashmove.h"
 
 #include "folderplace.h"
+#include "hidings.h"
 #include "nametext.h"
 #include "removals.h"
 
@@ -79,26 +80,44 @@ bool isSame(const Node& now, const Node& expected, Compare compare)
 
 /// Where an entry of `name` is after a move that failed.
 enum class Fate : quint8 {
-    /// It is at its name, or another program took it away.
+    /// It is at its name, and nothing is at the name in the trash.
     NotMoved,
     Moved,
-    /// The disk tells neither.
+    /// It is at its name, and another entry has the name in the trash.
+    NameTaken,
+    /// Something can be in the trash.
     Unknown,
 };
 
-Fate fateOf(const Descriptor& folder, const QByteArray& name, const Descriptor& files, const QByteArray& trashName,
-            const NodeId& id)
+/// The errors that tell of no change. A disk can give each error after it did the move, so only
+/// the names tell what is where.
+bool isRefusal(int error)
 {
-    if (const auto stays = freshNodeAt(folder.get(), name); stays && stays->id == id) {
-        return Fate::NotMoved;
-    }
-    // The name in the trash was free just before. So another entry there is one that another
-    // program saved at the old name.
+    return error == EEXIST || error == EXDEV;
+}
+
+/// The name in the trash was free just before the move.
+Fate fateOf(const Descriptor& folder, const QByteArray& name, const Descriptor& files, const QByteArray& trashName,
+            const NodeId& id, int error)
+{
     const auto there = freshNodeAt(files.get(), trashName);
-    if (there) {
-        return Fate::Moved;
+    const auto old = freshNodeAt(folder.get(), name);
+    const bool isAtItsName = old && old->id == id;
+    if (!there) {
+        // An `emptyTrash()` with an older list can give it a hidden name for a moment. So only
+        // the look at the old name proves that it did not move.
+        return there.error() == ENOENT && isAtItsName ? Fate::NotMoved : Fate::Unknown;
     }
-    return there.error() == ENOENT ? Fate::NotMoved : Fate::Unknown;
+    if (there->id == id) {
+        // A disk can stop between the new name and the removal of the old one.
+        const bool isGone = old ? old->id != id : old.error() == ENOENT;
+        return isGone ? Fate::Moved : Fate::Unknown;
+    }
+    if (isAtItsName && error == EEXIST) {
+        return Fate::NameTaken;
+    }
+    // Another program saved it at the old name before the move, or put it into the trash itself.
+    return isAtItsName || isRefusal(error) ? Fate::Unknown : Fate::Moved;
 }
 
 QString placeText(const TrashedEntry& entry)
@@ -191,7 +210,7 @@ std::expected<TrashedEntry, ActionProblem> TrashMove::move(const QByteArray& nam
         TrashedEntry moved{to.place, name, numbered.withNumber(number, kMaxTrashNameBytes), expected.id, {}};
         // The new info file reserves the name. Its entry comes after it, so no
         // entry is without its origin.
-        auto info = writeInfo(to.info, moved.trashName, infoText(*path));
+        auto info = writeInfoUnsure(to.info, moved.trashName, infoText(*path));
         if (!info) {
             if (info.error().error == EEXIST) {
                 continue;
@@ -205,28 +224,36 @@ std::expected<TrashedEntry, ActionProblem> TrashMove::move(const QByteArray& nam
         // there came with it.
         const auto there = freshNodeAt(to.files.get(), moved.trashName);
         const bool isFree = !there && there.error() == ENOENT;
+        const HidingWatch watch(moved.trashName);
         const auto done = isFree ? moveNoReplace(m_folder.get(), name, to.files.get(), moved.trashName)
                                  : std::unexpected(there ? EEXIST : there.error());
-        // These two errors come before any change.
-        const bool isRefused = !isFree || (!done && (done.error() == EEXIST || done.error() == EXDEV));
         const Fate fate = done ? Fate::Moved
-            : isRefused        ? Fate::NotMoved
-                               : fateOf(m_folder, name, to.files, moved.trashName, expected.id);
+            : !isFree          ? Fate::NotMoved
+                               : fateOf(m_folder, name, to.files, moved.trashName, expected.id, done.error());
+        if (fate == Fate::NameTaken) {
+            // The info file stays. When the disk did the move before another program brought the
+            // right file back, only this tells that the entry is doubtful.
+            continue;
+        }
         if (fate == Fate::Unknown) {
             // The info file stays, because only it tells the old place.
-            ActionProblem problem = trashProblem(m_folder, name, done.error(), what);
+            ActionProblem problem = isRefusal(done.error())
+                ? ActionProblem{.reason = what + QLatin1String(". The disk does not tell if it did that")}
+                : trashProblem(m_folder, name, done.error(), what);
             tellUnknown(problem, moved);
             return std::unexpected(std::move(problem));
         }
         if (fate == Fate::Moved) {
-            const auto looked = checkMoved(moved, std::move(*info), expected, compare, what);
+            const auto looked = checkMoved(moved, std::move(*info), expected, compare, watch, what);
             if (!looked) {
                 return std::unexpected(looked.error());
             }
             moved.lookError = *looked;
             return moved;
         }
-        const bool isInfoGone = removeInfo(to.info, moved.trashName, std::move(*info));
+        // Another file can have gone in place of the entry, and an `emptyTrash()` hid it.
+        const bool isInfoGone =
+            !(isFree && watch.wasHidden()) && removeInfo(to.info, moved.trashName, std::move(*info));
         if (done.error() == EXDEV && to.place.top.isEmpty()) {
             // One disk can have more than one mount, and no file can move
             // between them.
@@ -244,7 +271,8 @@ std::expected<TrashedEntry, ActionProblem> TrashMove::move(const QByteArray& nam
 }
 
 std::expected<int, ActionProblem> TrashMove::checkMoved(const TrashedEntry& moved, OwnInfo info, const Node& expected,
-                                                        Compare compare, const QString& what) const
+                                                        Compare compare, const HidingWatch& watch,
+                                                        const QString& what) const
 {
     const TrashFolder& to = **m_trash;
     const auto now = freshNodeAt(to.files.get(), moved.trashName);
@@ -253,20 +281,24 @@ std::expected<int, ActionProblem> TrashMove::checkMoved(const TrashedEntry& move
         return now.error() == ENOENT ? 0 : now.error();
     }
     if (isSame(*now, expected, compare)) {
+        confirmInfo(info);
         return 0;
     }
     ActionProblem problem = changedProblem(what);
     const auto back = moveNoReplace(to.files.get(), moved.trashName, m_folder.get(), moved.name);
     const auto left = back ? std::unexpected(ENOENT) : freshNodeAt(to.files.get(), moved.trashName);
+    const auto old = back ? *now : freshNodeAt(m_folder.get(), moved.name);
+    const bool isBack = left.error_or(0) == ENOENT && old && old->id == now->id;
     if (left) {
         problem.reason += QLatin1String(". The new one is in the trash as ") + placeText(moved);
-    } else if (left.error() != ENOENT) {
-        tellUnknown(problem, moved);
-    } else {
-        // It is back, or another program took it away. The info file goes in each case.
+    } else if (isBack && !watch.wasHidden()) {
         if (!removeInfo(to.info, moved.trashName, std::move(info))) {
             tellLeft(problem, infoName(moved.trashName));
         }
+    } else {
+        // An `emptyTrash()` with an older list can give it a hidden name for a moment. Then the
+        // way back can have found the file of a third program.
+        tellUnknown(problem, moved);
     }
     return std::unexpected(std::move(problem));
 }

@@ -268,7 +268,7 @@ private Q_SLOTS:
         QCOMPARE(names(desktop()), List());
         QCOMPARE(content(trashed("a")), QByteArray("old"));
         QCOMPARE(names(trash() + "/files"), List{"a"});
-        QCOMPARE(names(trash() + "/info"), List());
+        QCOMPARE(names(trash() + "/info"), List{"a 2.trashinfo"});
     }
 
     // ── Both are gone ──────────────────────────────────────────────────────

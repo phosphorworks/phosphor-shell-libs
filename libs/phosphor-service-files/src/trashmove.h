@@ -16,6 +16,8 @@
 
 namespace PhosphorServiceFiles {
 
+class HidingWatch;
+
 /// An entry that an action moved to the trash. Its undo brings it back.
 struct TrashedEntry
 {
@@ -66,10 +68,10 @@ public:
 private:
     [[nodiscard]] const TrashResult& trash();
     [[nodiscard]] std::expected<QByteArray, int> oldPath(const QByteArray& name) const;
-    /// Gives `TrashedEntry::lookError`.
+    /// Gives `TrashedEntry::lookError`. `watch` is from before the move.
     [[nodiscard]] std::expected<int, ActionProblem> checkMoved(const TrashedEntry& moved, OwnInfo info,
                                                                const Node& expected, Compare compare,
-                                                               const QString& what) const;
+                                                               const HidingWatch& watch, const QString& what) const;
 
     const Descriptor& m_folder;
     const TrashEnvironment& m_environment;

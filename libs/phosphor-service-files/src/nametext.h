@@ -22,6 +22,10 @@ using PhosphorDesktopLaunch::shortText;
 /// The name of a file for a log, in quotation marks and safe to show.
 [[nodiscard]] QString quotedName(const QByteArray& name);
 
+/// Two names with one key can be one name on a disk that ignores case. Such a disk can ignore
+/// characters that nobody sees too.
+[[nodiscard]] QString caseKey(const QByteArray& name);
+
 /// Checks the name of an entry that is there. It can have bytes that are not
 /// UTF-8, but a path would lead out of the folder.
 [[nodiscard]] std::expected<void, FileNameError> checkNameOfEntry(const QByteArray& name);

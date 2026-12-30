@@ -79,9 +79,10 @@ public:
     /// this error at the last write. So a part of it can be lost, such as after a power cut.
     /// `NoError` when there is no such error.
     FileActionError writeError = FileActionError::NoError;
-    /// Only for the undo of a copy: the disk failed, and the library cannot know if the copy
-    /// went to the trash. It is at its name or in the trash. False when a look showed where it
-    /// is.
+    /// Only for the undo of a copy: the disk failed, or an `emptyTrash()` worked on the entry at
+    /// that moment, and the library cannot know if the copy went to the trash. It is at its name,
+    /// in the trash, or at both. False when the looks showed where it is. When that is the trash,
+    /// `reason` tells it.
     bool canBeInTrash = false;
     /// Only for the undo of a move to the trash: a look after the failure found the entry in the
     /// trash. False in each other case: the look failed, the trash is being emptied, or the
@@ -294,7 +295,11 @@ public:
     /// undone, so ask the user first. `listId` is the id of the `listTrash()`
     /// call. A list works once. Another id gives `UnknownList`, and nothing is
     /// deleted. It runs beside the other actions, so `finished()` can come
-    /// after that of a later call.
+    /// after that of a later call. An entry that the library possibly put into the
+    /// trash by mistake, such as after a fault of the disk, stays. It is in
+    /// `failures` of each call, also after a restart. Another file manager can bring
+    /// it back or delete it. An undo brings it back only when `moveToTrash()` had no
+    /// failure for it.
     Q_INVOKABLE quint64 emptyTrash(quint64 listId);
     /// Copies files and folders of any place into `folder`, as one action with
     /// one undo step. `paths` has the exact bytes of absolute paths. A link is

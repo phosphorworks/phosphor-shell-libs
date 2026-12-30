@@ -7,11 +7,27 @@
 
 #include <QTextBoundaryFinder>
 
+#include <algorithm>
 #include <cstring>
+#include <utility>
 
 namespace PhosphorServiceFiles {
 
 namespace {
+
+/// The characters that Unicode calls "Default_Ignorable_Code_Point".
+bool isIgnorable(char32_t character)
+{
+    static constexpr std::pair<char32_t, char32_t> kRanges[] = {
+        {0x00AD, 0x00AD},   {0x034F, 0x034F},   {0x061C, 0x061C}, {0x115F, 0x1160}, {0x17B4, 0x17B5},
+        {0x180B, 0x180F},   {0x200B, 0x200F},   {0x202A, 0x202E}, {0x2060, 0x206F}, {0x3164, 0x3164},
+        {0xFE00, 0xFE0F},   {0xFEFF, 0xFEFF},   {0xFFA0, 0xFFA0}, {0xFFF0, 0xFFF8}, {0x1BCA0, 0x1BCA3},
+        {0x1D173, 0x1D17A}, {0xE0000, 0xE0FFF},
+    };
+    return std::ranges::any_of(kRanges, [character](const auto& range) {
+        return character >= range.first && character <= range.second;
+    });
+}
 
 /// A dot in a sentence, as in "Letter to St. Mary", starts no extension.
 constexpr qsizetype kMaxExtensionBytes = 32;
@@ -48,6 +64,15 @@ QByteArray shortened(const QByteArray& text, qsizetype maxBytes)
 }
 
 } // namespace
+
+QString caseKey(const QByteArray& name)
+{
+    QList<uint> characters = decodeUtf8(name).normalized(QString::NormalizationForm_D).toCaseFolded().toUcs4();
+    characters.removeIf([](uint character) {
+        return isIgnorable(character);
+    });
+    return QString::fromUcs4(reinterpret_cast<const char32_t*>(characters.constData()), characters.size());
+}
 
 QString errorText(int error)
 {

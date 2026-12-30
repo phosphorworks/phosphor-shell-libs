@@ -3,6 +3,7 @@
 
 #include "trashcleaner.h"
 
+#include "hidings.h"
 #include "nametext.h"
 #include "removals.h"
 #include "trashinfo.h"
@@ -29,6 +30,8 @@ namespace {
 
 Q_LOGGING_CATEGORY(lcEmptyTrash, "phosphor.service.files.trash", QtWarningMsg)
 
+/// The info file of an entry that has none, while the entry gets its hidden name.
+const QByteArray kNoOrigin = QByteArrayLiteral("[Trash Info]\n");
 /// The least time between two signals of the progress.
 constexpr int kProgressMs = 100;
 /// The user waits for the question while the size is counted.
@@ -83,6 +86,27 @@ std::expected<Look, int> look(const TrashFolder& trash, const TrashList::Entry& 
     return node->id == entry.id && *info == entry.info ? Look::Same : Look::Changed;
 }
 
+/// Refuses an entry that this library possibly put into the trash by mistake. Only the user can
+/// tell if it belongs there.
+std::expected<void, ActionProblem> checkSure(const TrashFolder& trash, const TrashList::Entry& entry,
+                                             const QString& what)
+{
+    const auto isDoubtful =
+        entry.info ? isUnsure(trash.info, entry.name, *entry.info) : std::expected<bool, int>(false);
+    if (!isDoubtful && isDoubtful.error() != ESTALE) {
+        return std::unexpected(
+            removalProblem(trash, isDoubtful.error(), what + QLatin1String(". Its info file cannot be read")));
+    }
+    if (!isDoubtful) {
+        return std::unexpected(changedProblem(what));
+    }
+    if (*isDoubtful) {
+        return std::unexpected(ActionProblem{
+            .reason = what + QLatin1String(". It stays, because it is not sure that it belongs in the trash")});
+    }
+    return {};
+}
+
 /// Gives an entry its private name.
 std::expected<void, int> takeName(const TrashFolder& trash, const QByteArray& name, const QByteArray& aside)
 {
@@ -130,9 +154,10 @@ bool giveNameBack(const TrashFolder& trash, const QByteArray& aside, std::option
 }
 
 /// Logs it too, because nobody gets the result after the end of the object.
-void tellPrivateName(ActionProblem& problem, const QByteArray& aside)
+void tellPrivateName(ActionProblem& problem, const QByteArray& aside, bool isSure = true)
 {
-    problem.reason += QLatin1String(". It has the name ") + quotedName(aside) + QLatin1String(" now");
+    problem.reason += QLatin1String(isSure ? ". It has the name " : ". It can have the name ") + quotedName(aside)
+        + QLatin1String(" now");
     qCWarning(lcEmptyTrash).noquote() << problem.reason;
 }
 
@@ -411,11 +436,17 @@ TrashCleaner::Removed TrashCleaner::removeAside(const TrashFolder& trash, const 
     if (*before == Look::Changed) {
         return refuse(changedProblem(what));
     }
+    if (auto sure = checkSure(trash, entry, what); !sure) {
+        return refuse(std::move(sure.error()));
+    }
 
     const QByteArray aside = privateName();
     std::optional<OwnInfo> asideInfo;
-    if (entry.info) {
-        auto copied = copyInfo(trash.info, entry.name, *entry.info, aside);
+    // Another entry can come to the name before the move, and it can be a doubtful one. So the
+    // hidden name has an info file that tells that, until the look after the move.
+    if (trash.info.isValid()) {
+        auto copied = entry.info ? copyInfoUnsure(trash.info, entry.name, *entry.info, aside)
+                                 : writeInfoUnsure(trash.info, aside, kNoOrigin);
         if (!copied) {
             const int error = copied.error().error;
             ActionProblem problem = error == ENOENT ? changedProblem(what) : removalProblem(trash, error, what);
@@ -429,29 +460,55 @@ TrashCleaner::Removed TrashCleaner::removeAside(const TrashFolder& trash, const 
             tellLeft(*problem, infoName(aside));
         }
     };
+    std::optional<Hiding> hiding(std::in_place, entry.name);
     if (const auto taken = takeName(trash, entry.name, aside); !taken) {
+        // A disk can do it and report an error, or stop between the two names.
         ActionProblem problem = removalProblem(trash, taken.error(), what);
-        dropCopy(&problem);
-        if (taken.error() == ENOENT) {
-            return {};
+        const auto there = freshNodeAt(trash.files.get(), aside);
+        if (!there && there.error() == ENOENT) {
+            dropCopy(&problem);
+            if (taken.error() == ENOENT) {
+                return {};
+            }
+            return std::unexpected(Refusal{std::move(problem), isNoSpace(taken.error())});
         }
-        return std::unexpected(Refusal{std::move(problem), isNoSpace(taken.error())});
+        const auto old = freshNodeAt(trash.files.get(), entry.name);
+        const bool isMoved = there && (old ? old->id != there->id : old.error() == ENOENT);
+        if (!isMoved) {
+            tellPrivateName(problem, aside, false);
+            return refuse(std::move(problem));
+        }
     }
 
     // The entry can have gone and come again until here, also by an undo and a
     // new move of this program. It then has another info file at its name. From
     // here on, nothing finds it at its name.
     const auto after = look(trash, entry, aside);
-    if (!after || *after != Look::Same) {
-        ActionProblem problem = after ? changedProblem(what) : removalProblem(trash, after.error(), what);
+    std::optional<ActionProblem> refusal;
+    if (!after) {
+        refusal = removalProblem(trash, after.error(), what);
+    } else if (*after != Look::Same) {
+        refusal = changedProblem(what);
+    } else if (auto sure = checkSure(trash, entry, what); !sure) {
+        // A disk can give the numbers of the entry and its info file to new ones.
+        refusal = std::move(sure.error());
+    }
+    if (refusal) {
         const bool isGone = after && *after == Look::Gone;
         // The info file at the name was not touched, so only the entry goes back.
         if (isGone || moveNoReplace(trash.files.get(), aside, entry.name)) {
-            dropCopy(&problem);
+            dropCopy(&*refusal);
         } else {
-            tellPrivateName(problem, aside);
+            tellPrivateName(*refusal, aside);
         }
-        return refuse(std::move(problem));
+        return refuse(std::move(*refusal));
+    }
+    hiding.reset();
+    if (entry.info && asideInfo) {
+        confirmInfo(*asideInfo);
+    } else {
+        dropCopy(nullptr);
+        asideInfo.reset();
     }
     const bool isInfoGone = !entry.info || removeInfo(trash.info, entry.name, *entry.info);
     const QByteArray leftInfo = isInfoGone ? QByteArray() : infoName(entry.name);
@@ -498,6 +555,10 @@ TrashCleaner::Removed TrashCleaner::removeDirectly(const TrashFolder& trash, con
     }
     if (*now == Look::Gone) {
         return {};
+    }
+    // Again, because a disk can give the numbers of the entry and its info file to new ones.
+    if (auto sure = checkSure(trash, entry, what); !sure) {
+        return std::unexpected(Refusal{std::move(sure.error())});
     }
     const Node node{.id = entry.id, .mode = mode_t(entry.isFolder ? S_IFDIR : S_IFREG)};
     const auto removed = removeTree(trash.files, entry.name, node, [this, &request] {

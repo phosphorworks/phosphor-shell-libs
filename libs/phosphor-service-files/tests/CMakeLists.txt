@@ -104,6 +104,12 @@ target_link_libraries(test_phosphorservicefiles_moveresults PRIVATE ${CMAKE_DL_L
 _phosphorservicefiles_test(test_phosphorservicefiles_falsefault
     test_falsefault.cpp transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
 target_link_libraries(test_phosphorservicefiles_falsefault PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_trashdoubt
+    test_trashdoubt.cpp transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_trashdoubt PRIVATE ${CMAKE_DL_LIBS})
+_phosphorservicefiles_test(test_phosphorservicefiles_trashdoubtraces
+    test_trashdoubtraces.cpp transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
+target_link_libraries(test_phosphorservicefiles_trashdoubtraces PRIVATE ${CMAKE_DL_LIBS})
 _phosphorservicefiles_test(test_phosphorservicefiles_targetfolder
     test_targetfolder.cpp transfertest.h trashtest.cpp filecalls.cpp filetestguard.cpp)
 target_link_libraries(test_phosphorservicefiles_targetfolder PRIVATE ${CMAKE_DL_LIBS})
@@ -129,6 +135,11 @@ target_link_libraries(test_phosphorservicefiles_qmlfacade PRIVATE ${CMAKE_DL_LIB
 _phosphorservicefiles_test(test_phosphorservicefiles_workerthreads test_workerthreads.cpp ../src/workerthreads.cpp)
 target_include_directories(test_phosphorservicefiles_workerthreads PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 target_link_libraries(test_phosphorservicefiles_workerthreads PRIVATE ${CMAKE_DL_LIBS})
+
+# The library does not export these marks.
+_phosphorservicefiles_test(test_phosphorservicefiles_hidings test_hidings.cpp ../src/hidings.cpp ../src/nametext.cpp)
+target_include_directories(test_phosphorservicefiles_hidings PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+target_link_libraries(test_phosphorservicefiles_hidings PRIVATE PhosphorDesktopLaunch)
 
 # The parts of the app links. The library does not export them, so these tests
 # build their sources.
