@@ -167,8 +167,8 @@ enum class FileOutcome : quint8 {
     /// The original is gone, or its disk does not tell that it is there. So nobody must trust
     /// in it. `FileActionFailure::newName` is the name of the new one, and `isNewComplete` tells
     /// if it has each file. When the name is empty, the new one has only a hidden name
-    /// (`hiddenNames`). With the error `SourceMissing`, another program took the new one away
-    /// too.
+    /// (`hiddenNames`). With the error `SourceMissing`, or after a cancel, there can be no new
+    /// one at all.
     OriginalGone,
     /// The new one has only a part of its files. The others were deleted before, by an
     /// `emptyTrash()`.

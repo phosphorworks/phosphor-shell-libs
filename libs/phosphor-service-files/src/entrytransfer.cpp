@@ -51,8 +51,12 @@ public:
     }
 
 private:
-    [[nodiscard]] TransferFailure failure(const CopyFault& fault) const
+    [[nodiscard]] TransferFailure failure(CopyFault fault) const
     {
+        // The read of a deleted entry can give another error.
+        if (fault.kind == Kind::Source && !canBeThere(m_source.folder.get(), m_source.name)) {
+            fault.error = ENOENT;
+        }
         ActionProblem problem = copyProblem(m_plan.target.folder, fault, m_source.name, m_plan.isMove);
         const bool stopsEach = stopsEachCopy(fault, problem);
         return {std::move(problem), stopsEach};
@@ -74,11 +78,20 @@ private:
         if (auto placed = checkPlace(m_plan.target); !placed) {
             return placed;
         }
-        const auto moved = moveNoReplace(m_source.folder.get(), m_source.name, m_plan.target.folder.get(), name);
+        const auto moved =
+            moveKnown(m_source.folder.get(), m_source.name, m_plan.target.folder.get(), name, m_plan.incoming.id);
         if (!moved) {
             // The two folders can both be the reason of `ENOENT`.
             const int error = moved.error();
             const bool isGone = error == ENOENT && !nodeAt(m_source.folder.get(), m_source.name);
+            // The disk can have moved the file that another program saved just before.
+            if (error != EEXIST && error != EXDEV && !canBeThere(m_source.folder.get(), m_source.name)
+                && canBeThere(m_plan.target.folder.get(), name)) {
+                m_wrongText = QLatin1String(
+                                  ". It has no old name any more, and another file is in the new folder,"
+                                  " with the name ")
+                    + quotedName(name);
+            }
             return std::unexpected(CopyFault{isGone ? Kind::Source : Kind::Rename, error, m_source.name});
         }
         const auto now = freshNodeAt(m_plan.target.folder.get(), name);
@@ -267,10 +280,7 @@ private:
                                .problems = {std::move(result.problem)},
                                .isFinal = m_plan.isMove};
         }
-        if (const TargetFolder place = placeAfter(m_plan.target.folder, named.error());
-            place != TargetFolder::AtItsPlace) {
-            result.problem.targetFolder = place;
-        }
+        result.problem.targetFolder = placeOf(m_plan.target);
         // With only a hidden name, there is no new one for the user.
         result.problem.outcome = isOldThere ? FileOutcome::Unchanged : FileOutcome::OriginalGone;
         result.problem.reason +=
@@ -302,10 +312,20 @@ private:
         return std::unexpected(std::move(result));
     }
 
-    [[nodiscard]] static Outcome dropCopy(EntryCopy& work, TransferFailure result)
+    [[nodiscard]] Outcome dropCopy(EntryCopy& work, TransferFailure result) const
     {
         for (const QByteArray& left : work.discard()) {
             tellHidden(result.problem, left);
+        }
+        // Without its handle, a source that has no name can have another place.
+        if (m_entry.isValid() && !isOriginalThere(m_source.folder, m_source.name, {m_entry, m_opened})) {
+            result.problem.outcome = FileOutcome::OriginalGone;
+            result.problem.reason += QLatin1String(". The old one is gone or cannot be read, and there is no new one");
+            // The caller stops at a cancel.
+            if (result.problem.error != FileActionError::Canceled) {
+                result.problem.error = FileActionError::SourceMissing;
+                result.stopsEachCopy = false;
+            }
         }
         return std::unexpected(std::move(result));
     }

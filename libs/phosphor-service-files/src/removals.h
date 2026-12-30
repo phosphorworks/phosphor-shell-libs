@@ -27,6 +27,7 @@ public:
     /// moves it now ends before this call returns.
     void begin(const NodeId& entry);
     void end(const NodeId& entry);
+    [[nodiscard]] bool isRunning(const NodeId& entry);
     /// Moves an entry back. Empty result: the entry goes just now, and the move
     /// did not run.
     [[nodiscard]] std::optional<std::expected<void, int>>

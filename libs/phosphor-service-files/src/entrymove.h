@@ -82,9 +82,15 @@ struct MoveProblem
     QByteArray leftAt = {};
 };
 
+/// As `moveNoReplace()`, for an entry that the caller knows. A disk can do a rename and report
+/// an error, such as when it loses the answer of its server. A look at both names finds that.
+[[nodiscard]] std::expected<void, int> moveKnown(int fromFolder, const QByteArray& from, int toFolder,
+                                                 const QByteArray& to, const NodeId& id);
+
 /// As `moveNoReplace()`. It can also change only the case of a name on a disk
 /// that ignores case, where the kernel says that the name is taken.
-[[nodiscard]] std::expected<void, MoveProblem> moveEntry(int folder, const QByteArray& from, const QByteArray& to);
+[[nodiscard]] std::expected<void, MoveProblem> moveEntry(int folder, const QByteArray& from, const QByteArray& to,
+                                                         const NodeId& id);
 
 /// Gives an entry with a private name its old name again. When another program
 /// took that name, the entry gets a number. Gives the name that it has now.

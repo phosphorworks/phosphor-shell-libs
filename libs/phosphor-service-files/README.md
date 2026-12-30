@@ -261,6 +261,9 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
   the library can be unable to tell if the entry went there. The undo then fails, and `canBeInTrash` is true, in the
   result for a text file and in the failure of the entry for a copy. The entry is at its name or in the trash, and its
   info file stays. The value is false when a look showed the place.
+- **A fault that was none.** A disk can do a rename and report an error. The library looks at both names then, and the
+  action counts as done. It does that only for the rename to the last name. After such a fault of a rename to a hidden
+  name, the action fails, and the entry can have that name.
 - **Queue.** The actions run one after the other in a thread of their own. Only `emptyTrash()` and each copy or
   move have another thread. The destructor and `std::exit()` wait 500 ms at most for all threads together. The
   actions behind the one that runs do not start. A `moveAppLinksToTrash()` that still reads the installed apps then
@@ -401,7 +404,8 @@ These cases stay open:
   `copyTo()` and `duplicate()`, which make no record. An original that only has another name or another place counts as
   there (`BothStay`). So does an entry that another program put at its name, such as a save that makes a new file. When
   the disk does not tell it, such as after a read error, the original counts as gone. The error `SourceMissing` with
-  `OriginalGone` tells that another program took the new one away too.
+  `OriginalGone` tells that there is no new one: another program took it away, or the copy failed. After a cancel, the
+  error is `Canceled`, and `newName` and `hiddenNames` tell if there is a new one.
 - **A fault of the disk.** `FileActionFailure::writeError` has the error that the disk of the new one gave at the last
   write, such as `DiskFull`. The new one stays then, because the original can be gone. But a part of it can be lost,
   such as after a power cut.
@@ -413,7 +417,7 @@ These cases stay open:
   open folder. A folder in the trash, a new name, and a folder above it that moved count as `Moved` too. After a failure
   with `NotFound`, the library cannot know where the folder is. That is so when an undo cannot open the folder, and when
   the path gives a read error. In that case, the folder can be at its place. The value comes with each failure after the
-  new one has its name, also when the reason is another one.
+  new one is complete, also when the reason is another one and when it has only a hidden name.
 - **Times in steps.** The times of a disk have steps, and those of FAT are 2 s long. A second change in one step shows
   no new time. So after the record, and before the read, the move waits until the disk gives later times than those of
   the source. Each change after that shows. A hidden test file next to the source tells the time, so the clock of this

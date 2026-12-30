@@ -761,14 +761,14 @@ private Q_SLOTS:
     }
 
     /// As above, and the disk gives a read error at the name of the source. Nobody must hear
-    /// that the source stays.
+    /// that the source stays, also when the move removed a file of it before.
     void lostSourceAndNoLook()
     {
         QFETCH(bool, isNewThere);
         QVERIFY(putSource(from("a"), true));
         FileCalls::setStat(noLinksOfFolders);
-        FileCalls::setHook([isNewThere, isGone = false](const Call& call) mutable {
-            if (!isGone && isRemovalIn(call, from("a"))) {
+        FileCalls::setHook([isNewThere, countFiles = 0, isGone = false](const Call& call) mutable {
+            if (!isGone && isRemovalIn(call, from("a")) && ++countFiles == 2) {
                 isGone = true;
                 clear(from("a"));
                 if (!isNewThere) {
@@ -779,6 +779,7 @@ private Q_SLOTS:
         });
         const FileActionResult result = moveHere({"a"});
         FileCalls::setHook({});
+        QVERIFY(!exists(from("a")));
         QCOMPARE(result.error, isNewThere ? FileActionError::SourceKept : FileActionError::SourceMissing);
         QCOMPARE(result.failures.size(), 1);
         QCOMPARE(result.failures[0].outcome, FileOutcome::OriginalGone);
@@ -808,9 +809,11 @@ private Q_SLOTS:
                 ENDS(moveHere({"a"}), NoError);
             }
             int count = 0;
+            QByteArray last;
             FileCalls::setHook([&, hasFailed = false](const Call& call) mutable {
                 if (++count == number) {
                     clear(here);
+                    last = call.function;
                 }
                 if (way == "move with a fault" && !hasFailed && isHidden(call.from) && call.function == "renameat2"
                     && call.to == "a") {
@@ -824,10 +827,18 @@ private Q_SLOTS:
                                                                      : (*m_actions)->moveHere(pathsOf({"a"})));
             FileCalls::setHook({});
             isEnd = count < number;
-            if (result.failures.isEmpty() || result.failures[0].outcome != FileOutcome::OriginalGone) {
+            if (result.failures.isEmpty()) {
                 continue;
             }
             const FileActionFailure& failure = result.failures[0];
+            if (failure.outcome != FileOutcome::OriginalGone) {
+                // The error tells it when the work did not begin. The last call closes the
+                // source, after the last look.
+                const bool isAfterTheLook = count == number && last == "close";
+                QVERIFY2(exists(here) || isAfterTheLook || failure.error == FileActionError::SourceMissing,
+                         qPrintable(failure.reason + QLatin1Char(' ') + QString::fromUtf8(last)));
+                continue;
+            }
             const bool isAll = isWhole(there, isFolder);
             const QString what = QStringLiteral("call %1: %2").arg(number).arg(failure.reason);
             QVERIFY2(isAll || !failure.isNewComplete, qPrintable(what));

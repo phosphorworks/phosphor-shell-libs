@@ -543,6 +543,7 @@ private Q_SLOTS:
         QSemaphore isIn;
         QSemaphore started;
         std::atomic<bool> hasLooked = false;
+        std::atomic<bool> hasReserved = false;
         FileCalls::setHook([&](const Call& call) {
             if (isCleaner() && call.function == "renameat2" && call.from == "a") {
                 started.release();
@@ -550,11 +551,14 @@ private Q_SLOTS:
             } else if (isCleaner() && call.function == "statx" && isPrivate(call.from) && !hasLooked.exchange(true)) {
                 isFree.release();
                 isIn.tryAcquire(1, kTimeoutMs);
-            } else if (!isCleaner() && call.function == "renameat2" && call.folder == desktop()) {
-                isReserved.release();
-                isFree.tryAcquire(1, kTimeoutMs);
             } else if (!isCleaner() && call.function == "statx" && call.folder == files()) {
-                isIn.release();
+                // The first look comes after the new info file, and the second one after the move.
+                if (!hasReserved.exchange(true)) {
+                    isReserved.release();
+                    isFree.tryAcquire(1, kTimeoutMs);
+                } else {
+                    isIn.release();
+                }
             }
             return 0;
         });
