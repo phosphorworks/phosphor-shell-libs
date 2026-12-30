@@ -37,6 +37,7 @@ import "transfertexts.js" as Texts
 //                  nobody knows if the copy has all that is left of that original, or if the copy is still there
 //     hiddenRest   the hidden name of a part that could not be removed: of a copy that got no name, or of an
 //                  original whose copy was complete. With "gone", it is the only name of the complete copy.
+//     targetFolder "moved", "deleted" or "notFound" when the target folder is not at its place any more. Else empty.
 //
 // A new link that failed has only these values. The app removes the task when the user tries again in the dialog:
 //

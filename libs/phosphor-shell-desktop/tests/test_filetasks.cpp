@@ -39,7 +39,7 @@ QVariantMap working(int id, const char* label, double value = 0.42)
             {u"rate"_s, u"118 MB/s"_s}};
 }
 
-QVariantMap failure(const char* cause, const char* label = "Projects", const QVariantMap& more = {})
+QVariantMap failure(const char* cause, const QByteArray& label = "Projects", const QVariantMap& more = {})
 {
     return with({{u"fileName"_s, QString(u'/' + QLatin1String(label))},
                  {u"label"_s, QLatin1String(label)},
@@ -98,6 +98,7 @@ const QVariantMap kMore{{u"original"_s, u"part"_s}, {u"originalHasMore"_s, true}
 const QVariantMap kGone{{u"original"_s, u"gone"_s}};
 const QVariantMap kNumbered{{u"newLabel"_s, u"Projects 2"_s}};
 const QVariantMap kHidden{{u"hiddenRest"_s, u".phosphor-1"_s}};
+const QVariantMap kMoved{{u"targetFolder"_s, u"moved"_s}};
 const QVariantMap kInWork{{u"place"_s, u"Work"_s}};
 
 /// The sentences with the marks for the direction of a name, which `DialogScene::texts()` leaves out.
@@ -119,6 +120,28 @@ class TestFileTasks : public QObject
     Q_OBJECT
 
     const TestHome m_home;
+
+    static void endColumns()
+    {
+        QTest::addColumn<QVariantMap>("task");
+        QTest::addColumn<QString>("text");
+    }
+
+    static QTestData& end(const QByteArray& tag, const QVariantMap& task, const QByteArray& text)
+    {
+        return QTest::newRow(tag.constData()) << task << QString::fromLatin1(text);
+    }
+
+    static void checkEnd(bool hasRetry = false)
+    {
+        QFETCH(const QVariantMap, task);
+        QFETCH(const QString, text);
+        DialogScene s(kTasks);
+        s.set("tasks", QVariantList{task});
+        QCOMPARE(s.texts().last(), text);
+        QCOMPARE(s.button(u"Try again"_s) != nullptr, hasRetry);
+        QCOMPARE(s.warnings, QStringList());
+    }
 
 private Q_SLOTS:
     void theTasksOfTheDesign()
@@ -279,9 +302,6 @@ private Q_SLOTS:
         row("only a hidden copy, with another name",
             ended(false, 1, 0, {failure("other", "Projects", with(with(kGone, kHidden), kNumbered))}),
             "The original Projects does not exist any more. A complete copy with a hidden name is on the desktop.");
-        row("part of the original, with a number",
-            ended(true, 1, 1, {failure("other", "Projects", with(kPart, kNumbered))}),
-            "The original Projects has only a part of its files. The complete one is on the desktop.");
         // The original is still there, so the card says no more than before.
         row("a hidden copy beside its original", ended(false, 1, 0, {failure("other", "Projects", kHidden)}),
             "An error occurred. Projects is not copied. A hidden part of it stays on the desktop.", "/Projects");
@@ -352,6 +372,459 @@ private Q_SLOTS:
             "The original %2 %1 does not exist any more. A complete copy with a hidden name is in Work.");
         row("a name with a place", ended(true, 1, 1, {failure("other", "%2 %1", kWhole)}, kInWork),
             "%2 %1 is in Work. The original was not deleted.");
+    }
+
+    /// The new one has another name than the original, so the user must know which one to check.
+    void theNameOfTheNewOne_data()
+    {
+        endColumns();
+        const QVariantMap part = failure("other", "Projects", with(kPart, kNumbered));
+        const QVariantMap more = failure("other", "Projects", with(kMore, kNumbered));
+        end("part", ended(true, 1, 1, {part}),
+            "The original Projects has only a part of its files. The complete one is Projects 2 on the desktop.");
+        end("part in a folder", ended(true, 1, 1, {part}, kInWork),
+            "The original Projects has only a part of its files. The complete one is Projects 2 in Work.");
+        end("more", ended(true, 1, 1, {more}),
+            "The original Projects has only a part of its files. Check Projects 2 before you delete the original.");
+        end("more in a folder", ended(true, 1, 1, {more}, kInWork),
+            "The original Projects has only a part of its files. Check Projects 2 before you delete the original.");
+        end("part with a hidden name", ended(true, 1, 1, {with(part, kHidden)}),
+            "The original Projects has only a part of its files. The complete one is Projects 2 on the desktop. A part "
+            "of the original has a hidden name now.");
+        // Each entry has its own.
+        end("several", ended(true, 3, 3, {part, more, failure("other", "c", kPart)}),
+            "The original Projects has only a part of its files. Check Projects 2 before you delete the original. The "
+            "original Projects has only a part of its files. The complete one is Projects 2 on the desktop. The "
+            "original c has only a part of its files. The complete one is on the desktop.");
+        end("names are data",
+            ended(true, 1, 1, {failure("other", "%2 %3", with(kPart, {{u"newLabel"_s, u"%1 %3"_s}}))}, kInWork),
+            "The original %2 %3 has only a part of its files. The complete one is %1 %3 in Work.");
+    }
+
+    void theNameOfTheNewOne()
+    {
+        checkEnd();
+    }
+
+    /// The card names three, and the user cannot see the others in the folder.
+    void manyHiddenCopies_data()
+    {
+        endColumns();
+        const auto hidden = [](int count, const QVariantMap& more = {}) {
+            QVariantList failures;
+            for (int i = 0; i < count; ++i) {
+                failures.append(failure("canceled", QByteArray(1, char('a' + i)), with(with(kGone, kHidden), more)));
+            }
+            return failures;
+        };
+        const QByteArray three =
+            "The original a does not exist any more. A complete copy with a hidden name is on the desktop. The "
+            "original "
+            "b does not exist any more. A complete copy with a hidden name is on the desktop. The original c does not "
+            "exist any more. A complete copy with a hidden name is on the desktop.";
+        const auto inWork = [](QByteArray text) {
+            return text.replace("on the desktop", "in Work");
+        };
+        end("three", ended(true, 3, 0, hidden(3)), three);
+        end("four", ended(true, 4, 0, hidden(4)),
+            three
+                + " 1 more original does not exist any more. 1 more complete copy with a hidden name is on the "
+                  "desktop.");
+        const QByteArray five = three
+            + " 2 more originals do not exist any more. 2 more complete copies with a hidden name are on the desktop.";
+        end("five", ended(true, 5, 0, hidden(5)), five);
+        end("four in a folder", ended(true, 4, 0, hidden(4), kInWork),
+            inWork(three)
+                + " 1 more original does not exist any more. 1 more complete copy with a hidden name is in Work.");
+        end("five in a folder", ended(true, 5, 0, hidden(5), kInWork), inWork(five));
+        // Those with a name are only one of the originals that are gone.
+        end("five and two with a name",
+            ended(true, 7, 2, hidden(5) + QVariantList{failure("other", "y", kGone), failure("other", "z", kGone)}),
+            three
+                + " 4 more originals do not exist any more. 2 more complete copies with a hidden name are on the "
+                  "desktop.");
+        end("three and two with a name",
+            ended(true, 5, 2, hidden(3) + QVariantList{failure("canceled", "y", kGone), failure("other", "z", kGone)}),
+            three + " 2 more originals do not exist any more.");
+        end("four in a moved folder", ended(true, 4, 0, hidden(4, kMoved), kInWork),
+            "The original a does not exist any more. The folder Work was moved. A complete copy with a hidden name is "
+            "in it. The original b does not exist any more. A complete copy with a hidden name is in it. The original "
+            "c does not exist any more. A complete copy with a hidden name is in it. 1 more original does not exist "
+            "any more. 1 more complete copy with a hidden name is in it.");
+        end("five in a moved folder", ended(true, 5, 0, hidden(5, kMoved), kInWork),
+            "The original a does not exist any more. The folder Work was moved. A complete copy with a hidden name is "
+            "in it. The original b does not exist any more. A complete copy with a hidden name is in it. The original "
+            "c does not exist any more. A complete copy with a hidden name is in it. 2 more originals do not exist any "
+            "more. 2 more complete copies with a hidden name are in it.");
+        for (const char* const state : {"deleted", "notFound"}) {
+            end(QByteArray("five, ") + state,
+                ended(true, 5, 0, hidden(5, {{u"targetFolder"_s, QLatin1String(state)}}), kInWork),
+                "The original a does not exist any more. The folder Work is not available. A complete copy with a "
+                "hidden name was in it. The original b does not exist any more. A complete copy with a hidden name was "
+                "in it. The original c does not exist any more. A complete copy with a hidden name was in it. 2 more "
+                "originals do not exist any more. 2 more complete copies with a hidden name were in it.");
+            end(QByteArray("five with a cause, ") + state,
+                ended(false, 5, 0,
+                      hidden(5, {{u"cause"_s, u"folderUnusable"_s}, {u"targetFolder"_s, QLatin1String(state)}}),
+                      kInWork),
+                "The folder Work is not available. 0 of 5 items were in it. The original a does not exist any more. A "
+                "complete copy with a hidden name was in it. The original b does not exist any more. A complete copy "
+                "with a hidden name was in it. The original c does not exist any more. A complete copy with a hidden "
+                "name was in it. 2 more originals do not exist any more. 2 more complete copies with a hidden name "
+                "were "
+                "in it.");
+            end(QByteArray("four, ") + state,
+                ended(true, 4, 0, hidden(4, {{u"targetFolder"_s, QLatin1String(state)}}), kInWork),
+                "The original a does not exist any more. The folder Work is not available. A complete copy with a "
+                "hidden name was in it. The original b does not exist any more. A complete copy with a hidden name was "
+                "in it. The original c does not exist any more. A complete copy with a hidden name was in it. 1 more "
+                "original does not exist any more. 1 more complete copy with a hidden name was in it.");
+        }
+        end("four with a cause", ended(false, 4, 0, hidden(4, {{u"cause"_s, u"invalidName"_s}})),
+            "The disk does not accept the name. 0 of 4 items are on the desktop. " + three
+                + " 1 more original does not exist any more. 1 more complete copy with a hidden name is on the "
+                  "desktop.");
+    }
+
+    void manyHiddenCopies()
+    {
+        checkEnd();
+    }
+
+    void aTargetFolderThatWasMoved_data()
+    {
+        endColumns();
+        QTest::addColumn<bool>("hasRetry");
+        const auto moved = [](const char* cause, const char* label, const QVariantMap& more = {}) {
+            return failure(cause, label, with(more, kMoved));
+        };
+        // Each one with a folder and with the desktop.
+        const auto both = [](const char* tag, const QVariantMap& task, const QByteArray& text) {
+            end(QByteArray(tag) + ", folder", with(task, kInWork), text) << false;
+            end(QByteArray(tag) + ", desktop", task,
+                QByteArray(text)
+                    .replace("The folder Work was moved", "The desktop folder was moved")
+                    .replace("in Work", "on the desktop"))
+                << false;
+        };
+        // The approved ones.
+        both("only the copy", ended(true, 1, 1, {moved("other", "Projects", kGone)}),
+             "The original Projects does not exist any more. The folder Work was moved. The copy is in it.");
+        both("only a hidden copy", ended(false, 1, 0, {moved("folderUnusable", "Projects", with(kGone, kHidden))}),
+             "The original Projects does not exist any more. The folder Work was moved. A complete copy with a hidden "
+             "name is in it.");
+        both("several", ended(false, 9, 3, {moved("folderUnusable", "a"), moved("folderUnusable", "b")}),
+             "The folder Work was moved. 3 of 9 items are in it.");
+        both("one of several", ended(false, 9, 1, {moved("folderUnusable", "a")}),
+             "The folder Work was moved. 1 of 9 items is in it.");
+        both("whole original", ended(true, 1, 1, {moved("other", "Projects", kWhole)}),
+             "The folder Work was moved. The copy of Projects is in it. The original was not deleted.");
+        // One entry that has no new one.
+        both("not copied", ended(false, 1, 0, {moved("folderUnusable", "Projects")}),
+             "The folder Work was moved. Projects is not copied.");
+        both("not moved", ended(true, 1, 0, {moved("folderUnusable", "Projects")}),
+             "The folder Work was moved. Projects is not moved.");
+        both("not copied, with no known cause", ended(false, 1, 0, {moved("other", "Projects")}),
+             "The folder Work was moved. Projects is not copied.");
+        both("not copied, with a cause of its own", ended(false, 1, 0, {moved("diskFull", "Projects")}),
+             "The disk is full. The folder Work was moved. Projects is not copied.");
+        both("a hidden part", ended(false, 1, 0, {moved("canceled", "Projects", kHidden)}),
+             "The folder Work was moved. Projects is not copied. A hidden part of Projects stays in it.");
+        // A part of the original.
+        both("part", ended(true, 1, 1, {moved("other", "Projects", kPart)}),
+             "The original Projects has only a part of its files. The folder Work was moved. The complete one is in "
+             "it.");
+        both(
+            "part with a number", ended(true, 1, 1, {moved("other", "Projects", with(kPart, kNumbered))}),
+            "The original Projects has only a part of its files. The folder Work was moved. The complete one is in it, "
+            "with the name Projects 2.");
+        both(
+            "part with a hidden name", ended(true, 1, 1, {moved("other", "Projects", with(kPart, kHidden))}),
+            "The original Projects has only a part of its files. The folder Work was moved. The complete one is in it. "
+            "A part of the original has a hidden name now.");
+        both("more", ended(true, 1, 1, {moved("other", "Projects", kMore)}),
+             "The original Projects has only a part of its files. The folder Work was moved. Check the copy in it "
+             "before "
+             "you delete the original.");
+        both("more with a number", ended(true, 1, 1, {moved("other", "Projects", with(kMore, kNumbered))}),
+             "The original Projects has only a part of its files. The folder Work was moved. Check Projects 2 before "
+             "you "
+             "delete the original.");
+        both("more with a hidden name", ended(true, 1, 1, {moved("other", "Projects", with(kMore, kHidden))}),
+             "The original Projects has only a part of its files. A part of the original has a hidden name now. The "
+             "folder Work was moved. Check the copy in it before you delete the original.");
+        // The original is still there.
+        both("whole original with a hidden name",
+             ended(true, 1, 1, {moved("other", "Projects", with(kWhole, kHidden))}),
+             "The folder Work was moved. The copy of Projects is in it. The original was not deleted. A part of the "
+             "original has a hidden name now.");
+        // The card names the folder one time.
+        both("each kind of end",
+             ended(true, 7, 3,
+                   {failure("other", "a", kWhole), failure("other", "b", kGone), moved("folderUnusable", "c", kHidden),
+                    moved("other", "d", with(kGone, kHidden)), moved("folderUnusable", "e")}),
+             "The folder Work was moved. 3 of 7 items are in it. The original d does not exist any more. A complete "
+             "copy with a hidden name is in it. The original b does not exist any more. The copy is in it. A hidden "
+             "part of c stays in it. The copy of a is in it. The original was not deleted.");
+        // The user must act on the warning, so it comes last, also behind the number of the others.
+        both("a warning and others",
+             ended(true, 9, 5,
+                   {moved("other", "a", kMore), moved("other", "b", kPart), moved("other", "c", kWhole),
+                    moved("folderUnusable", "d")}),
+             "The folder Work was moved. 4 of 9 items are in it. The original b has only a part of its files. The "
+             "complete one is in it. The copy of c is in it. The original was not deleted. The original a has only a "
+             "part of its files. Check the copy before you delete the original.");
+        // With other sentences between the folder and the warning, "in it" can mean the original.
+        both(
+            "a warning with a hidden name, and others",
+            ended(true, 9, 5, {moved("folderUnusable", "d"), moved("other", "a", with(kMore, kHidden))}),
+            "The folder Work was moved. 4 of 9 items are in it. The original a has only a part of its files. A part of "
+            "the original has a hidden name now. Check the copy before you delete the original.");
+        both("two warnings", ended(true, 2, 2, {moved("other", "a", kMore), moved("other", "b", kMore)}),
+             "The original a has only a part of its files. The folder Work was moved. Check the copy in it before you "
+             "delete the original. The original b has only a part of its files. Check the copy before you delete the "
+             "original.");
+        const QByteArray three =
+            "The original a has only a part of its files. The folder Work was moved. Check the copy "
+            "in it before you delete the original. The original b has only a part of its files. "
+            "Check the copy before you delete the original. The original c has only a part of its "
+            "files. Check the copy before you delete the original. 1 more original is still there.";
+        both("four warnings",
+             ended(true, 4, 4,
+                   {moved("other", "a", kMore), moved("other", "b", kMore), moved("other", "c", kMore),
+                    moved("other", "d", kMore)}),
+             three);
+        both("three warnings and a whole original",
+             ended(true, 4, 4,
+                   {moved("other", "a", kMore), moved("other", "b", kMore), moved("other", "c", kMore),
+                    moved("other", "d", kWhole)}),
+             three);
+        both(
+            "a later failure has nothing to do with the folder",
+            ended(false, 9, 3, {moved("folderUnusable", "a"), failure("other", "b", kWhole)}),
+            "The folder Work was moved. 3 of 9 items are in it. The copy of b is in it. The original was not deleted.");
+        both("a warning and more originals",
+             ended(true, 5, 5,
+                   {moved("other", "a", kMore), moved("other", "b", kWhole), moved("other", "c", kWhole),
+                    moved("other", "d", kWhole), moved("other", "e", kWhole)}),
+             "The folder Work was moved. The copy of b is in it. The original was not deleted. The copy of c is in it. "
+             "The original was not deleted. 2 more originals are still there. The original a has only a part of its "
+             "files. Check the copy before you delete the original.");
+        both("two only copies", ended(true, 3, 3, {failure("other", "a", kGone), moved("other", "b", kGone)}),
+             "The original a does not exist any more. The folder Work was moved. The copy is in it. The original b "
+             "does not exist any more. The copy is in it.");
+        both("two whole originals", ended(true, 3, 3, {moved("other", "a", kWhole), moved("canceled", "b", kWhole)}),
+             "The folder Work was moved. The copy of a is in it. The original was not deleted. The copy of b is in it. "
+             "The original was not deleted.");
+        // The first fault of a copy counts, also when the folder moved after it.
+        both("a full disk and the folder", ended(false, 9, 3, {moved("diskFull", "a")}),
+             "The disk is full. The folder Work was moved. 3 of 9 items are in it.");
+        both("a full disk and the folder, an only copy",
+             ended(false, 2, 1, {moved("diskFull", "a", with(kGone, kHidden))}),
+             "The disk is full. The folder Work was moved. 1 of 2 items is in it. The original a does not exist any "
+             "more. A complete copy with a hidden name is in it.");
+        both("another program and the folder", ended(false, 9, 3, {moved("changed", "a")}),
+             "Another program changed the files. The folder Work was moved. 3 of 9 items are in it.");
+        // This one tells nothing beside the folder.
+        both("no known cause and the folder", ended(true, 9, 3, {moved("other", "a")}),
+             "The folder Work was moved. 3 of 9 items are in it.");
+        both("a second cause of its own", ended(true, 9, 3, {moved("other", "a"), moved("readOnlyDisk", "b")}),
+             "The disk is read-only. The folder Work was moved. 3 of 9 items are in it.");
+        both("no known cause before the folder",
+             ended(false, 9, 3, {failure("other", "a"), moved("folderUnusable", "b")}),
+             "An error occurred. The folder Work was moved. 3 of 9 items are in it.");
+        // Another cause before, and then the folder.
+        both("a full disk before", ended(false, 9, 3, {failure("diskFull", "a"), moved("folderUnusable", "b")}),
+             "The disk is full. The folder Work was moved. 3 of 9 items are in it.");
+        both(
+            "a cause of an only copy before",
+            ended(true, 3, 2, {failure("invalidName", "a", with(kGone, kHidden)), moved("canceled", "b", kWhole)}),
+            "The disk does not accept the name. The folder Work was moved. 2 of 3 items are in it. The original a does "
+            "not exist any more. A complete copy with a hidden name is in it. The copy of b is in it. The original was "
+            "not deleted.");
+        both("the folder is the cause of both",
+             ended(false, 9, 3, {failure("folderUnusable", "a"), moved("other", "b")}),
+             "The folder Work was moved. 3 of 9 items are in it.");
+        both("whole original with a number", ended(true, 1, 1, {moved("other", "Projects", with(kWhole, kNumbered))}),
+             "The folder Work was moved. The copy of Projects is in it, with the name Projects 2. The original was not "
+             "deleted.");
+        both("only the copy with a number", ended(true, 1, 1, {moved("other", "Projects", with(kGone, kNumbered))}),
+             "The original Projects does not exist any more. The folder Work was moved. The copy Projects 2 is in it.");
+        both("only a hidden copy, with a number",
+             ended(true, 1, 0, {moved("other", "Projects", with(with(kGone, kNumbered), kHidden))}),
+             "The original Projects does not exist any more. The folder Work was moved. A complete copy with a hidden "
+             "name is in it.");
+        end("names are data", ended(true, 1, 1, {moved("other", "%2 %1", kGone)}, {{u"place"_s, u"%1 $&"_s}}),
+            "The original %2 %1 does not exist any more. The folder %1 $& was moved. The copy is in it.")
+            << false;
+        end("hidden names are data",
+            ended(true, 1, 0, {moved("other", "%2 %1", with(kGone, kHidden))}, {{u"place"_s, u"%1 $&"_s}}),
+            "The original %2 %1 does not exist any more. The folder %1 $& was moved. A complete copy with a hidden "
+            "name is in it.")
+            << false;
+        const QVariantMap other{{u"newLabel"_s, u"%1 %3"_s}};
+        const QVariantMap strange{{u"place"_s, u"%1 $&"_s}};
+        end("two names are data", ended(true, 1, 1, {moved("other", "%2 %1", with(kWhole, other))}, strange),
+            "The folder %1 $& was moved. The copy of %2 %1 is in it, with the name %1 %3. The original was not "
+            "deleted.")
+            << false;
+        end("the new name of a complete one is data",
+            ended(true, 1, 1, {moved("other", "%2 %1", with(kPart, other))}, strange),
+            "The original %2 %1 has only a part of its files. The folder %1 $& was moved. The complete one is in it, "
+            "with "
+            "the name %1 %3.")
+            << false;
+        // The card knows only three values.
+        end("another value",
+            ended(false, 9, 3, {failure("folderUnusable", "a", {{u"targetFolder"_s, u"elsewhere"_s}})}, kInWork),
+            "The folder is not available. 3 of 9 items are in Work.")
+            << true;
+    }
+
+    void aTargetFolderThatWasMoved()
+    {
+        QFETCH(const bool, hasRetry);
+        checkEnd(hasRetry);
+    }
+
+    /// A stop by the user that left nothing behind is no news, also with a moved folder.
+    void aStopWithAMovedFolder()
+    {
+        DialogScene s(kTasks);
+        s.set("tasks", QVariantList{ended(false, 4, 1, {failure("canceled", "a", kMoved)}, kInWork)});
+        QVERIFY(!s.dialog->isVisible());
+    }
+
+    void aTargetFolderThatIsNotAvailable_data()
+    {
+        endColumns();
+        QTest::addColumn<bool>("hasRetry");
+        for (const char* const state : {"deleted", "notFound"}) {
+            const QVariantMap away{{u"targetFolder"_s, QLatin1String(state)}};
+            const auto failed = [&away](const char* cause, const char* label, const QVariantMap& more = {}) {
+                return failure(cause, label, with(more, away));
+            };
+            const auto both = [state](const char* tag, const QVariantMap& task, const QByteArray& text,
+                                      bool canComeBack = false) {
+                // Only a folder that is not found can be there again.
+                const bool hasRetry = canComeBack && state == "notFound"_ba;
+                const QByteArray name = QByteArray(state) + ", " + tag;
+                end(name + ", folder", with(task, kInWork), text) << hasRetry;
+                end(name + ", desktop", task,
+                    QByteArray(text)
+                        .replace("The folder Work is", "The desktop folder is")
+                        .replace("in Work", "on the desktop"))
+                    << hasRetry;
+            };
+            both(
+                "only the copy", ended(true, 1, 1, {failed("other", "Projects", kGone)}),
+                "The original Projects does not exist any more. The folder Work is not available. The copy was in it.");
+            both("several", ended(false, 9, 3, {failed("folderUnusable", "a"), failed("folderUnusable", "b")}),
+                 "The folder Work is not available. 3 of 9 items were in it.", true);
+            both("one of several", ended(false, 9, 1, {failed("folderUnusable", "a")}),
+                 "The folder Work is not available. 1 of 9 items was in it.", true);
+            both("several and an only copy",
+                 ended(true, 9, 3, {failure("other", "a", kGone), failed("folderUnusable", "b")}),
+                 "The folder Work is not available. 3 of 9 items were in it. The original a does not exist any more. "
+                 "The copy was in it.",
+                 true);
+            // The folder is at one place, so the newest value counts.
+            both("moved before",
+                 ended(false, 9, 3, {failure("folderUnusable", "a", kMoved), failed("folderUnusable", "b")}),
+                 "The folder Work is not available. 3 of 9 items were in it.", true);
+            both("only a hidden copy", ended(false, 1, 0, {failed("other", "Projects", with(kGone, kHidden))}),
+                 "The original Projects does not exist any more. The folder Work is not available. A complete copy "
+                 "with a hidden name was in it.");
+            both("whole original", ended(true, 1, 1, {failed("other", "Projects", kWhole)}),
+                 "The folder Work is not available. The copy of Projects was in it. The original was not deleted.");
+            both("each kind of end",
+                 ended(true, 7, 3,
+                       {failure("other", "a", kWhole), failure("other", "b", kGone),
+                        failed("other", "d", with(kGone, kHidden)), failed("folderUnusable", "e")}),
+                 "The folder Work is not available. 3 of 7 items were in it. The original d does not exist any more. A "
+                 "complete copy with a hidden name was in it. The original b does not exist any more. The copy was in "
+                 "it. The copy of a was in it. The original was not deleted.",
+                 true);
+            both("a full disk and the folder", ended(false, 9, 3, {failed("diskFull", "a")}),
+                 "The disk is full. The folder Work is not available. 3 of 9 items were in it.", true);
+            const QVariantMap place{{u"place"_s, u"%1 $&"_s}};
+            const QByteArray data = QByteArray(state) + ", names are data";
+            end(data + ", copy", ended(true, 1, 1, {failed("other", "%2 %1", kGone)}, place),
+                "The original %2 %1 does not exist any more. The folder %1 $& is not available. The copy was in it.")
+                << false;
+            end(data + ", hidden copy", ended(true, 1, 0, {failed("other", "%2 %1", with(kGone, kHidden))}, place),
+                "The original %2 %1 does not exist any more. The folder %1 $& is not available. A complete copy with a "
+                "hidden name was in it.")
+                << false;
+            end(data + ", original", ended(true, 1, 1, {failed("other", "%2 %1", kWhole)}, place),
+                "The folder %1 $& is not available. The copy of %2 %1 was in it. The original was not deleted.")
+                << false;
+            end(data + ", several", ended(false, 9, 3, {failed("folderUnusable", "%2 %1")}, place),
+                "The folder %1 $& is not available. 3 of 9 items were in it.")
+                << (state == "notFound"_ba);
+            both("not copied", ended(false, 1, 0, {failed("folderUnusable", "Projects")}),
+                 "The folder Work is not available. Projects is not copied.", true);
+            both("not moved", ended(true, 1, 0, {failed("folderUnusable", "Projects")}),
+                 "The folder Work is not available. Projects is not moved.", true);
+            both("a hidden part", ended(false, 1, 0, {failed("canceled", "Projects", kHidden)}),
+                 "The folder Work is not available. Projects is not copied. A hidden part of Projects was in it.");
+            both("part", ended(true, 1, 1, {failed("other", "Projects", kPart)}),
+                 "The original Projects has only a part of its files. The folder Work is not available. The complete "
+                 "one "
+                 "was in it.");
+            both(
+                "more", ended(true, 1, 1, {failed("other", "Projects", kMore)}),
+                "The original Projects has only a part of its files. The folder Work is not available. The copy was in "
+                "it.");
+            both("more with a number", ended(true, 1, 1, {failed("other", "Projects", with(kMore, kNumbered))}),
+                 "The original Projects has only a part of its files. The folder Work is not available. The copy "
+                 "Projects 2 was in it.");
+            both("whole original with a number",
+                 ended(true, 1, 1, {failed("other", "Projects", with(kWhole, kNumbered))}),
+                 "The folder Work is not available. The copy of Projects was in it, with the name Projects 2. The "
+                 "original was not deleted.");
+            both("only the copy with a number",
+                 ended(true, 1, 1, {failed("other", "Projects", with(kGone, kNumbered))}),
+                 "The original Projects does not exist any more. The folder Work is not available. The copy Projects 2 "
+                 "was in it.");
+            both("part with a number", ended(true, 1, 1, {failed("other", "Projects", with(kPart, kNumbered))}),
+                 "The original Projects has only a part of its files. The folder Work is not available. The complete "
+                 "one "
+                 "was in it.");
+            both("part with a hidden name", ended(true, 1, 1, {failed("other", "Projects", with(kPart, kHidden))}),
+                 "The original Projects has only a part of its files. The folder Work is not available. The complete "
+                 "one "
+                 "was in it. A part of the original has a hidden name now.");
+            both(
+                "more with a hidden name", ended(true, 1, 1, {failed("other", "Projects", with(kMore, kHidden))}),
+                "The original Projects has only a part of its files. A part of the original has a hidden name now. The "
+                "folder Work is not available. The copy was in it.");
+            both("whole original with a hidden name",
+                 ended(true, 1, 1, {failed("other", "Projects", with(kWhole, kHidden))}),
+                 "The folder Work is not available. The copy of Projects was in it. The original was not deleted. A "
+                 "part "
+                 "of the original has a hidden name now.");
+            both("a hidden part, with a cause", ended(false, 1, 0, {failed("folderUnusable", "Projects", kHidden)}),
+                 "The folder Work is not available. Projects is not copied. A hidden part of Projects was in it.",
+                 true);
+            both("four warnings",
+                 ended(true, 4, 4,
+                       {failed("other", "a", kMore), failed("other", "b", kMore), failed("other", "c", kMore),
+                        failed("other", "d", kMore)}),
+                 "The original a has only a part of its files. The folder Work is not available. The copy was in it. "
+                 "The "
+                 "original b has only a part of its files. The copy was in it. The original c has only a part of its "
+                 "files. The copy was in it. 1 more original is still there.");
+            both("a hidden part of one of several",
+                 ended(false, 4, 1, {failed("folderUnusable", "a", kHidden), failed("folderUnusable", "b")}),
+                 "The folder Work is not available. 1 of 4 items was in it. A hidden part of a was in it.", true);
+        }
+    }
+
+    void aTargetFolderThatIsNotAvailable()
+    {
+        QFETCH(const bool, hasRetry);
+        checkEnd(hasRetry);
     }
 
     void theEnds()
@@ -494,6 +967,28 @@ private Q_SLOTS:
                  + u" does not exist any more. A complete copy with a hidden name is on the desktop."_s}};
         for (const auto& [more, text] : ends) {
             s.set("tasks", QVariantList{ended(false, 1, 1, {with(failure("other", "", more), {{u"label"_s, name}})})});
+            QCOMPARE(detailsOf(s), QStringList{text});
+        }
+        // The folder has a name of its own in these sentences.
+        const QString folder = u"\u05D2\u05D3. 1"_s;
+        const QString safeFolder = u'\u2068' + folder + u'\u2069';
+        const QVariantMap away{{u"targetFolder"_s, u"deleted"_s}};
+        const std::pair<QVariantMap, QString> inFolder[]{
+            {with(kGone, kMoved),
+             u"The original "_s + safe + u" does not exist any more. The folder "_s + safeFolder
+                 + u" was moved. The copy is in it."_s},
+            {with(kWhole, kMoved),
+             u"The folder "_s + safeFolder + u" was moved. The copy of "_s + safe
+                 + u" is in it. The original was not deleted."_s},
+            {with(with(kGone, kHidden), away),
+             u"The original "_s + safe + u" does not exist any more. The folder "_s + safeFolder
+                 + u" is not available. A complete copy with a hidden name was in it."_s},
+            {with(kWhole, away),
+             u"The folder "_s + safeFolder + u" is not available. The copy of "_s + safe
+                 + u" was in it. The original was not deleted."_s}};
+        for (const auto& [more, text] : inFolder) {
+            const QVariantMap entry = with(failure("other", "", more), {{u"label"_s, name}});
+            s.set("tasks", QVariantList{ended(false, 1, 1, {entry}, {{u"place"_s, folder}})});
             QCOMPARE(detailsOf(s), QStringList{text});
         }
     }
