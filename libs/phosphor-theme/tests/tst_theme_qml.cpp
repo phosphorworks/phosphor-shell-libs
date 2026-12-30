@@ -3,10 +3,12 @@
 //
 // QtQuickTest runner for the QML-side singletons of Phosphor.Theme. The
 // cases live in the tst_*.qml files alongside this translation unit; this
-// is just the entry point QUICK_TEST_MAIN expands into. The source
+// is just the entry point QUICK_TEST_MAIN_WITH_SETUP expands into. The source
 // directory arrives through `-input` from add_test(), and the offscreen
 // QPA platform (set in the test environment) keeps the run headless.
 
+#include "../../../tests/QuickTestSetup.h"
+
 #include <QtQuickTest/quicktest.h>
 
-QUICK_TEST_MAIN(phosphor_theme_qml)
+QUICK_TEST_MAIN_WITH_SETUP(phosphor_theme_qml, QuickTestSetup)

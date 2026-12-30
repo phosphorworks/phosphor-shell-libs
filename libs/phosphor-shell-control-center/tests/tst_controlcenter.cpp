@@ -6,6 +6,7 @@
 // from add_test, and the offscreen QPA platform keeps the run headless.
 
 #include "../../../tests/HeldKey.h"
+#include "../../../tests/QuickTestSetup.h"
 
 #include <PhosphorControl/LocalizedContext.h>
 #include <PhosphorServiceBluetooth/QmlRegistration.h>
@@ -55,7 +56,7 @@ private:
     }
 };
 
-class Setup : public QObject
+class Setup : public QuickTestSetup
 {
     Q_OBJECT
 public Q_SLOTS:

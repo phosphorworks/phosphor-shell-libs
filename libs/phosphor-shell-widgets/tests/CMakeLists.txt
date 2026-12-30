@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
 # QtQuickTest harness for the Phosphor.Widgets atoms. The cases live in
-# tst_*.qml; tst_widgets.cpp is the QUICK_TEST_MAIN entry point. The test
+# tst_*.qml; tst_widgets.cpp is the QUICK_TEST_MAIN_WITH_SETUP entry point. The test
 # links the static Phosphor.Widgets and Phosphor.Theme QML modules (both
 # the module libraries and their plugin registrars) so the QML engine the
 # runner spins up can resolve `import Phosphor.Widgets` / `Phosphor.Theme`.
@@ -37,7 +37,7 @@ else()
         set_property(TEST ${_test_name} APPEND PROPERTY ENVIRONMENT ${ARGN})
     endfunction()
 endif()
-add_executable(test_phosphor_shell_widgets tst_widgets.cpp)
+add_executable(test_phosphor_shell_widgets tst_widgets.cpp ../../../tests/QuickTestSetup.h)
 
 target_compile_features(test_phosphor_shell_widgets PRIVATE cxx_std_23)
 

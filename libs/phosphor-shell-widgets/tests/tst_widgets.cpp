@@ -3,11 +3,13 @@
 //
 // QtQuickTest runner for the Phosphor.Widgets atoms. The actual cases
 // live in the tst_*.qml files alongside this translation unit; this is
-// just the entry point that QUICK_TEST_MAIN expands into. The source
+// just the entry point that QUICK_TEST_MAIN_WITH_SETUP expands into. The source
 // directory is passed via `-input` from the add_test() command, and the
 // offscreen QPA platform (set in the test environment) keeps the run
 // headless so it works on CI without a display server.
 
+#include "../../../tests/QuickTestSetup.h"
+
 #include <QtQuickTest/quicktest.h>
 
-QUICK_TEST_MAIN(phosphor_shell_widgets)
+QUICK_TEST_MAIN_WITH_SETUP(phosphor_shell_widgets, QuickTestSetup)
