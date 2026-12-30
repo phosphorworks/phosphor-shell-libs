@@ -20,7 +20,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-service-files: `FileActions` makes a folder, an empty text file or a link, renames an entry, and undoes the
   last 50 actions. It works in a thread of its own and never replaces a file. An undo takes back only what the action
   made, and only while it is empty. A new text file goes to the trash then. The model has the role `fileName` with the
-  exact bytes of a name. (phosphorworks/workspace#287)
+  exact bytes of a name. `renameAll()` gives several entries one name and a number, as one step. It steps over each
+  name that is taken, and no entry gets the old name of another one. It takes the `fileId` of each entry, and changes
+  nothing when a name has another file now. Its result has the old name, the new name and the `fileId` of each entry.
+  (phosphorworks/workspace#287)
 - phosphor-service-files: the trash of freedesktop.org, in the home and on other disks. `FileActions::moveToTrash()`
   moves several entries as one step, and undo brings them back. `listTrash()` counts the entries for the question to
   the user, and tells their `size` when it could count each part in 2 s (`isSizeKnown`). `emptyTrash()` deletes only

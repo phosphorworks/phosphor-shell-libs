@@ -62,6 +62,7 @@ struct FileActions::Extra
 {
     std::optional<KnownIds> ids = {};
     std::optional<QString> appId = {};
+    bool isNumbered = false;
 };
 
 struct FileActions::Queue
@@ -153,6 +154,12 @@ quint64 FileActions::makeTextFile(const QString& baseName)
 quint64 FileActions::rename(const QByteArray& fileName, const QString& fileId, const QString& newName)
 {
     return start(FileAction::Rename, {fileName}, newName, {.ids = knownIds({fileName}, {fileId})});
+}
+
+quint64 FileActions::renameAll(const QByteArrayList& fileNames, const QStringList& fileIds, const QString& newName)
+{
+    return start(FileAction::Rename, unique(fileNames), newName,
+                 {.ids = knownIds(fileNames, fileIds), .isNumbered = true});
 }
 
 quint64 FileActions::makeLink(const QByteArray& fileName, const QString& baseName)
@@ -309,7 +316,8 @@ quint64 FileActions::start(FileAction action, const QByteArrayList& entries, con
                           .trash = readTrashEnvironment(),
                           .entries = entries,
                           .name = name,
-                          .ids = extra.ids};
+                          .ids = extra.ids,
+                          .isNumbered = extra.isNumbered};
     if (extra.appId) {
         request.onlyLinksTo = AppFilter{extra.appId->toUtf8(), appFoldersFromEnvironment(), desktopFileLanguages()};
     }

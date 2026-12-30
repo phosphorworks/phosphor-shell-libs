@@ -8,6 +8,7 @@
 #include "descriptor.h"
 #include "entrymove.h"
 #include "knownids.h"
+#include "renaming.h"
 #include "systemapps.h"
 #include "transferstep.h"
 #include "trashfolder.h"
@@ -19,6 +20,7 @@
 #include <QByteArrayList>
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 #include <atomic>
 #include <deque>
@@ -48,8 +50,8 @@ struct ActionRequest
     QString folder;
     QString home;
     TrashEnvironment trash;
-    /// The entries that the action works on. Only `MoveToTrash` takes more
-    /// than one.
+    /// The entries that the action works on. Only `MoveToTrash`, and `Rename` with
+    /// `isNumbered`, take more than one.
     QByteArrayList entries;
     /// The new name, or the base of it.
     QString name;
@@ -57,6 +59,8 @@ struct ActionRequest
     std::optional<KnownIds> ids = {};
     /// Only for `MoveToTrash`.
     std::optional<AppFilter> onlyLinksTo = {};
+    /// Only for `Rename`: each entry gets the new name with a number.
+    bool isNumbered = false;
 };
 
 /// An entry that an action made. Its undo removes an empty folder or a link,
@@ -69,21 +73,13 @@ struct MadeEntry
     QByteArray linkTarget;
 };
 
-/// An entry that got a new name. Its undo gives the old name back.
-struct RenamedEntry
-{
-    QByteArray from;
-    QByteArray to;
-    NodeId id;
-};
-
 struct UndoStep
 {
     FileAction action = FileAction::NoAction;
     /// The undo works here, also when the program has another folder now.
     /// `Transfers` has its own folder.
     QString folder;
-    std::variant<MadeEntry, RenamedEntry, std::vector<TrashedEntry>, Transfers> change;
+    std::variant<MadeEntry, RenamedEntry, RenameUndo, std::vector<TrashedEntry>, Transfers> change;
 };
 
 /// The most steps that can be undone.
@@ -119,12 +115,20 @@ private:
         /// After an action on several entries.
         QByteArrayList names = {};
         QList<FileActionFailure> failures = {};
+        /// For each of `names`, the one before the action.
+        QByteArrayList oldNames = {};
+        /// The id of each entry that got a name, also of only one.
+        QStringList ids = {};
+        /// Of the first of `failures`.
+        FileNameError nameError = FileNameError::Empty;
     };
     using Outcome = std::expected<Success, ActionProblem>;
 
     [[nodiscard]] Outcome act(const ActionRequest& request);
     [[nodiscard]] Outcome make(const ActionRequest& request, const Descriptor& folder);
     [[nodiscard]] Outcome rename(const ActionRequest& request, const Descriptor& folder);
+    [[nodiscard]] Outcome renameAll(const ActionRequest& request, const Descriptor& folder);
+    [[nodiscard]] static Success successOf(RenamedEntries renamed);
     [[nodiscard]] Outcome moveToTrash(const ActionRequest& request, const Descriptor& folder);
     [[nodiscard]] static FileActionResult resultOf(FileActionResult result, Outcome outcome);
     [[nodiscard]] Outcome undoStep(const ActionRequest& request, const std::optional<UndoStep>& step);
