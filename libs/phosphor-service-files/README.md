@@ -284,11 +284,11 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
 - **Undo of a text file.** The file goes to the trash and is not deleted. Another program can have it open, or can be
   about to open it. The text that it writes is then in the trash. Without a trash, the undo gives `NoTrash` and the
   file stays.
-- **A disk that fails.** The undo of a new text file and of a copy moves the entry to the trash. When the disk fails,
-  the library can be unable to tell if the entry went there. The undo then fails, and `canBeInTrash` is true, in the
-  result for a text file and in the failure of the entry for a copy. The entry is at its name, in the trash, or at both,
-  and its info file stays. The value is false when the looks showed where it is. When that is the trash, `reason` tells
-  it. `emptyTrash()` does not delete such an entry.
+- **A disk that fails.** `moveToTrash()` and the undo of a new text file and of a copy move an entry to the trash. When
+  the disk fails, the library can be unable to tell if the entry went there. The action then fails, and `canBeInTrash`
+  is true, in the result for the undo of a text file and else in the failure of the entry. The entry is at its name, in
+  the trash, or at both, and its info file stays. The value is false when the looks showed where it is. When that is the
+  trash, `reason` tells it. `emptyTrash()` does not delete such an entry.
 - **An undo that leaves an entry in the trash.** When the undo of a move to the trash fails, the library looks at the
   entry again. `isInTrash` is true when it is there. It is false in each other case: the look failed, an
   `emptyTrash()` of this process deletes the entry at that moment, or the entry is not at its place in the trash.

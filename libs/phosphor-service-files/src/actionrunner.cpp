@@ -441,7 +441,7 @@ ActionRunner::Outcome ActionRunner::moveToTrash(const ActionRequest& request, co
             if (success.failures.isEmpty()) {
                 success.nameError = problem.nameError;
             }
-            success.failures.append({name, problem.error, std::move(problem.reason)});
+            success.failures.append(failureOf(name, std::move(problem)));
         };
         if (auto valid = checkEntryName(name); !valid) {
             fail(std::move(valid.error()));
