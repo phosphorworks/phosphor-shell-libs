@@ -96,7 +96,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `OpenWithDialog` selects another app for a file. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `PropertiesDialog` shows the properties of the selected icons. `LinkToAppDialog` and
   `LinkToLocationDialog` ask for a new link. `FileTasks` tells why a link is not made. (phosphorworks/workspace#287)
-- phosphor-shell-desktop: `FileTasks` tells that an undo failed, and what stays. The app gives `undo` and `inTrash`.
+- phosphor-shell-desktop: `FileTasks` tells that an undo failed, and what stays. The app gives `undo` and `inTrash`, and
+  `partial` for an item that came back with only a part of its files.
   (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `FileTasks` tells when only a part of several files got a new name.
   (phosphorworks/workspace#287)

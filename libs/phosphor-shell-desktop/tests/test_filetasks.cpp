@@ -1076,6 +1076,38 @@ private Q_SLOTS:
             "Another program changed the files. The rename of notes.txt is not undone.");
         row("a cause that is not known", failedUndo(u"copy"_s, u"new cause"_s), "Undo copy",
             "An error occurred. The copy of notes.txt is not undone.");
+        // The user stopped "Empty trash". The folder is back, but files of it are gone.
+        const QVariantMap partial{{u"label"_s, u"Projects"_s}, {u"partial"_s, QStringList{u"Projects"_s}}};
+        const char* const loss = "The trash was emptied in part. Projects has only a part of its files.";
+        const auto back = [](int done, int count) {
+            return QVariantMap{{u"count"_s, count}, {u"done"_s, done}};
+        };
+        row("a part is back", failedUndo(u"trash"_s, u"changed"_s, partial), "Undo move to the trash", loss);
+        row("a part is back, and it counts as done", failedUndo(u"trash"_s, u"other"_s, with(partial, back(1, 1))),
+            "Undo move to the trash", loss);
+        row("a part is back, and all others", failedUndo(u"trash"_s, u"other"_s, with(partial, back(3, 3))),
+            "Undo move to the trash", loss);
+        row("a part is back before a stop", failedUndo(u"trash"_s, u"canceled"_s, with(partial, back(1, 3))),
+            "Undo move to the trash", loss);
+        row("a part is back, and one failed", failedUndo(u"trash"_s, u"diskFull"_s, with(partial, back(2, 3))),
+            "Undo move to the trash",
+            "The disk is full. 2 of 3 items are changed back. The trash was emptied in part. Projects has only a part "
+            "of its files.");
+        const auto parts = [&back](const QStringList& names) {
+            return failedUndo(u"trash"_s, {}, with(back(names.size(), names.size()), {{u"partial"_s, names}}));
+        };
+        const QByteArray three =
+            "The trash was emptied in part. a has only a part of its files. b has only a part of "
+            "its files. c has only a part of its files.";
+        row("three parts are back", parts({u"a"_s, u"b"_s, u"c"_s}), "Undo move to the trash", three.constData());
+        row("four parts are back", parts({u"a"_s, u"b"_s, u"c"_s, u"d"_s}), "Undo move to the trash",
+            QByteArray(three + " 1 more item has only a part of its files.").constData());
+        row("five parts are back", parts({u"a"_s, u"b"_s, u"c"_s, u"d"_s, u"e"_s}), "Undo move to the trash",
+            QByteArray(three + " 2 more items have only a part of their files.").constData());
+        row("two parts are back",
+            failedUndo(u"trash"_s, u"changed"_s, with(back(2, 2), {{u"partial"_s, QStringList{u"%1 $&"_s, u"b"_s}}})),
+            "Undo move to the trash",
+            "The trash was emptied in part. %1 $& has only a part of its files. b has only a part of its files.");
         row("names are data", failedUndo(u"trash"_s, u"changed"_s, label("%1 %2 $&")), "Undo move to the trash",
             "Another program changed the files. The move of %1 %2 $& to the trash is not undone.");
     }
@@ -1105,7 +1137,9 @@ private Q_SLOTS:
         for (const QVariantMap& task :
              {failedUndo(u"move"_s, u"canceled"_s),
               failedUndo(u"rename"_s, u"other"_s, {{u"count"_s, 3}, {u"done"_s, 3}}),
-              failedUndo(u"rename"_s, u"other"_s, {{u"count"_s, 1}, {u"done"_s, 1}}), failedUndo(u"another kind"_s)}) {
+              failedUndo(u"rename"_s, u"other"_s, {{u"count"_s, 1}, {u"done"_s, 1}}),
+              failedUndo(u"trash"_s, u"other"_s, {{u"done"_s, 1}, {u"partial"_s, QStringList()}}),
+              failedUndo(u"another kind"_s)}) {
             s.set("tasks", QVariantList{task});
             QVERIFY(!s.dialog->isVisible());
         }
