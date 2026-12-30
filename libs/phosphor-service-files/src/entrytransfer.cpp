@@ -283,6 +283,7 @@ private:
         result.problem.targetFolder = placeOf(m_plan.target);
         // With only a hidden name, there is no new one for the user.
         result.problem.outcome = isOldThere ? FileOutcome::Unchanged : FileOutcome::OriginalGone;
+        result.problem.hasHiddenCopy = !isOldThere || (hasAll && made.state == NewEntry::State::There);
         result.problem.reason +=
             QLatin1String(isOldThere ? ". The old one is changed or cannot be read, so the complete copy stays"
                                      : ". The old one is gone or cannot be read, so the complete copy stays");

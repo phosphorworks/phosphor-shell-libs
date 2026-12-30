@@ -144,6 +144,7 @@ std::expected<QByteArray, ActionProblem> removeOrKeep(const CopySource& source, 
     const auto keepHidden = [&problem](const QByteArray& path) {
         if (isPrivateName(path.sliced(path.lastIndexOf('/') + 1))) {
             problem.hiddenNames.append(path);
+            problem.isOriginalHidden = true;
         }
     };
     tellHidden(problem, leftFile);

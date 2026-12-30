@@ -380,9 +380,12 @@ private Q_SLOTS:
                                                         : (*m_actions)->moveHere(pathsOf(all)));
         FileCalls::setHook({});
         QCOMPARE(names(target).size(), isUndo ? 5 : 4); // with "Work"
-        const bool isPlainCopy = way == "copy";
-        // A copy with a free number is no failure.
-        QCOMPARE(result.failures.size(), isPlainCopy ? 2 : 3);
+        // A copy with a free number is no failure. For an undo, only a wrong name is one.
+        QCOMPARE(result.failures.size(), isUndo ? 1 : way == "copy" ? 2 : 3);
+        if (isUndo) {
+            QCOMPARE(result.fileNames, (List{"a", "c"}));
+            QCOMPARE(result.failures[0].fileName, QByteArray("b"));
+        }
         for (const FileActionFailure& failure : result.failures) {
             const QByteArray name = failure.fileName.sliced(failure.fileName.lastIndexOf('/') + 1);
             const QByteArray expected = name == "b" ? "b 2" : name;
