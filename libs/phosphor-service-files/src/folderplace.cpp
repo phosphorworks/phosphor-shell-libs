@@ -8,6 +8,7 @@
 #include <utility>
 
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace PhosphorServiceFiles {
@@ -65,6 +66,17 @@ bool hasPlace(const Descriptor& entry, const NodeId& id)
     // An entry of a disk that is gone has a path too, but it leads to nothing.
     const auto path = presentPath(entry);
     return path && idAt(*path) == id;
+}
+
+bool isDeleted(const Descriptor& entry, const Node& before)
+{
+    const auto now = entry.isValid() ? nodeOf(entry.get()) : std::unexpected(EBADF);
+    // Some disks have no count of the links of a folder, and it is always 0 there.
+    if (!now || before.links == 0) {
+        return false;
+    }
+    // Another name of a file can be the one that went.
+    return (S_ISDIR(before.mode) ? now->links == 0 : now->links < before.links) && !hasPlace(entry, now->id);
 }
 
 bool hasLastPlaceIn(const Descriptor& folder, const Descriptor& entry)

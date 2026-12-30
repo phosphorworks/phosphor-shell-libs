@@ -27,15 +27,16 @@ std::expected<QByteArray, ActionProblem> removeOrKeep(const CopySource& source, 
                              .reason = quotedName(source.name) + QLatin1String(" is copied, but ") + why + places.text,
                              .outcome = places.outcome,
                              .isNewComplete = places.isNewComplete,
-                             .newName = made.isTaken() ? QByteArray() : copy.name};
+                             .newName = made.isTaken() ? QByteArray() : copy.name,
+                             .canOriginalBeThere = places.canOriginalBeThere};
     };
     // The name that the source has now.
     QByteArray original = source.name;
     // Nothing of the source is removed. But another program can have taken it away.
     const auto keep = [&](const QString& why, bool isConfirmed = true) {
         const NewEntry made = lookAtNew(target, copy);
-        const bool isOldThere = isOriginalThere(source.folder, original, entry);
-        return end(why, placesOf(made, isOldThere, before.isRead && isConfirmed), made);
+        const Original found = lookForOriginal(source.folder, original, entry);
+        return end(why, placesOf(made, found, before.isRead && isConfirmed), made);
     };
     if (const auto synced = syncFolder(target.folder); !synced) {
         ActionProblem problem =
@@ -124,16 +125,16 @@ std::expected<QByteArray, ActionProblem> removeOrKeep(const CopySource& source, 
     const auto problemOfRest = [&] {
         if (removal.isLost) {
             return end(QStringLiteral("the disk does not tell if the old one is deleted or has another place"),
-                       placesOf(made, false, true), made);
+                       placesOf(made, Original::Unknown, true), made);
         }
         if (removal.hasRemoved) {
             const bool isComplete = isThere && removal.isRestKnown;
-            return end(
-                removal.isElsewhere ? QStringLiteral("the old one got another place during its removal")
-                    : isThere       ? QStringLiteral("not all of the old one could be removed")
-                                    : QStringLiteral("the new one is gone or could not be checked"),
-                {FileOutcome::OriginalPartial, isComplete, outcomeText(FileOutcome::OriginalPartial, isComplete)},
-                made);
+            return end(removal.isElsewhere ? QStringLiteral("the old one got another place during its removal")
+                           : isThere       ? QStringLiteral("not all of the old one could be removed")
+                                           : QStringLiteral("the new one is gone or could not be checked"),
+                       {FileOutcome::OriginalPartial, isComplete, false,
+                        outcomeText(FileOutcome::OriginalPartial, isComplete)},
+                       made);
         }
         auto gone = isThere ? std::nullopt : lookAtCopy();
         return gone ? *std::move(gone)

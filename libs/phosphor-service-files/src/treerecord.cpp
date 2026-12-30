@@ -68,18 +68,6 @@ bool removeFolder(int folder, const QByteArray& name, const Node& node)
     return now && now->id == node.id && ::unlinkat(folder, name.constData(), AT_REMOVEDIR) == 0;
 }
 
-/// The open entry has no name any more. False when nothing can tell it.
-bool isDeleted(const Descriptor& entry, const Node& before)
-{
-    const auto now = entry.isValid() ? nodeOf(entry.get()) : std::unexpected(EBADF);
-    // Some disks have no count of the links of a folder, and it is always 0 there.
-    if (!now || before.links == 0) {
-        return false;
-    }
-    // Another name of a file can be the one that went.
-    return (S_ISDIR(before.mode) ? now->links == 0 : now->links < before.links) && !hasPlace(entry, now->id);
-}
-
 /// False too when a part cannot be read.
 bool isAllRecorded(const Descriptor& parent, const QByteArray& name, const TreeRecord& record)
 {

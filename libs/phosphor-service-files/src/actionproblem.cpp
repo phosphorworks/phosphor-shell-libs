@@ -102,6 +102,7 @@ FileActionFailure failureOf(const QByteArray& name, ActionProblem problem)
             .targetFolder = problem.targetFolder,
             .writeError = problem.writeError,
             .canBeInTrash = problem.canBeInTrash,
+            .canOriginalBeThere = problem.canOriginalBeThere,
             .hasHiddenCopy = problem.hasHiddenCopy,
             .isOriginalHidden = problem.isOriginalHidden};
 }

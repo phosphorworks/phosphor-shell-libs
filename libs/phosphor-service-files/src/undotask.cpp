@@ -188,7 +188,8 @@ bool UndoTask::isAllBack(const TransferredEntry& entry, const ActionProblem& pro
         return false;
     }
     // The other one can be there with a hidden name.
-    return problem.leftAt.isEmpty() && problem.hiddenNames.isEmpty() && isOtherGone(entry);
+    return problem.leftAt.isEmpty() && problem.hiddenNames.isEmpty() && !problem.canOriginalBeThere
+        && isOtherGone(entry);
 }
 
 bool UndoTask::isOtherGone(const TransferredEntry& entry) const
@@ -204,7 +205,8 @@ FileActionFailure UndoTask::failureFor(const TransferredEntry& entry, ActionProb
         failure.oldFolder = entry.from->folder;
         failure.oldName = entry.from->name;
         // The outcome is the same when the disk does not tell it.
-        failure.canOriginalBeThere = failure.outcome == FileOutcome::OriginalGone && !isOtherGone(entry);
+        const bool isOtherUnknown = failure.outcome == FileOutcome::OriginalGone && !isOtherGone(entry);
+        failure.canOriginalBeThere = failure.canOriginalBeThere || isOtherUnknown;
     }
     return failure;
 }

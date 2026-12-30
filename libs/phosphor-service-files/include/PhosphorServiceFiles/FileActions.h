@@ -101,8 +101,9 @@ public:
     /// `oldFolder`. `fileName` can differ, because the move can have given it a number. With
     /// another `newName`, the entry is back with a wrong name.
     QByteArray oldName = {};
-    /// Only for the undo of a move with `OriginalGone`: the disk did not show if the other one
-    /// is gone, so it can still be there.
+    /// Only with `OriginalGone`: the disk did not show if the original is gone, such as after a
+    /// read error, so it can still be there. After the undo of a move, the original is the one
+    /// that goes back.
     bool canOriginalBeThere = false;
     /// Only for a copy, a move and the undo of a move: the new one is in the target folder, but it
     /// has only a hidden name, which `hiddenNames` has. With `Unchanged`, it is complete. With
