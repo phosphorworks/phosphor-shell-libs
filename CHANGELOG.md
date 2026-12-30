@@ -364,6 +364,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-service-polkit: the build needs the headers of polkit (`polkit-gobject-1`).
 - A held Space, Return or Enter is one press for each button of the shell, also for the ones that a module draws itself.
   Before, a held Space pressed most of them again for each repeat of the key. The buttons for the month before and after
   of the calendar go on while the user holds Space or the pointer. (phosphorworks/workspace#287)
@@ -718,6 +719,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-widgets: a `ShellSurface` that goes away takes the item of its shadow with it. Before, each surface left
+  one behind.
+- phosphor-service-polkit: a request for a password does not leak the names of the identities.
+- phosphor-theme: `MatugenRunner` deletes its process when the process ends, and not 5 s later.
 - phosphor-shell-launcher, phosphor-service-files, phosphor-shell-bar, phosphor-shell-desktop,
   phosphor-shell-filepicker, phosphor-shell-picker: names of apps, files, Bluetooth devices, wallpapers and palettes
   have the order that a person expects, also with no locale (`LC_ALL=C`). Before, the launcher, the other apps for a
