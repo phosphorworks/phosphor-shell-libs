@@ -165,12 +165,14 @@ public:
     }
 
     /// Holds a key: one press and two repeats.
-    void hold(Qt::Key key) const
+    void hold(Qt::Key key, Qt::KeyboardModifiers modifiers = {}) const
     {
-        for (const bool isRepeat : {false, true, true}) {
-            QKeyEvent press(QEvent::KeyPress, key, {}, {}, isRepeat);
-            QCoreApplication::sendEvent(window, &press);
+        QTest::keyPress(window, key, modifiers);
+        for (int i = 0; i < 2; ++i) {
+            QKeyEvent repeat(QEvent::KeyPress, key, modifiers, {}, true);
+            QCoreApplication::sendEvent(window, &repeat);
         }
+        QTest::keyRelease(window, key, modifiers);
         settle();
     }
 
@@ -249,6 +251,9 @@ private:
             property var renameFrom
             property string renameTo
             property int renameCount: 0
+            // The keys and the shortcut that came to the app.
+            property var appKeys: []
+            property int shortcutCount: 0
             property int menuCount: 0
             property bool menuOnIcons: false
             property point menuAt
@@ -277,6 +282,11 @@ private:
                 places: desk
             }
 
+            Shortcut {
+                sequence: "Ctrl+D"
+                onActivated: ++root.shortcutCount
+            }
+
             Item {
                 objectName: "other"
                 activeFocusOnTab: true
@@ -300,6 +310,7 @@ private:
                     root.renameTo = newName;
                     ++root.renameCount;
                 }
+                Keys.onPressed: event => root.appKeys = root.appKeys.concat([event.key])
                 onMenuRequested: (position, onIcons) => {
                     root.menuAt = position;
                     root.menuOnIcons = onIcons;
