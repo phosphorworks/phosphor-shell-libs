@@ -257,6 +257,10 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
 - **Undo of a text file.** The file goes to the trash and is not deleted. Another program can have it open, or can be
   about to open it. The text that it writes is then in the trash. Without a trash, the undo gives `NoTrash` and the
   file stays.
+- **A disk that fails.** The undo of a new text file and of a copy moves the entry to the trash. When the disk fails,
+  the library can be unable to tell if the entry went there. The undo then fails, and `canBeInTrash` is true, in the
+  result for a text file and in the failure of the entry for a copy. The entry is at its name or in the trash, and its
+  info file stays. The value is false when a look showed the place.
 - **Queue.** The actions run one after the other in a thread of their own. Only `emptyTrash()` and each copy or
   move have another thread. The destructor and `std::exit()` wait 500 ms at most for all threads together. The
   actions behind the one that runs do not start. A `moveAppLinksToTrash()` that still reads the installed apps then
@@ -276,8 +280,9 @@ open:
   no time of birth, a new file with the same name has the same `fileId`. On a disk with no time of birth that also finds
   an open file by its path, `rename()` takes another file with the same type, size and time for the one of the user.
   Files that were made in the same step of the clock have one time of birth, and count as files without one.
-- When the disk fails just after an action on one disk, the last look can fail too. The file is then at its new place,
-  and nothing tells if another program replaced it just before. Nothing is replaced or removed.
+- When the disk fails just after a rename or a move on one disk, the last look can fail too. The file is then at its new
+  place, and nothing tells if another program replaced it just before. Nothing is replaced or removed. The undo of a
+  copy and of a new text file tells it with `canBeInTrash`.
 - After a rename or a move on one disk, another program can replace the file at its new name before the last look, or
   between that look and the way back. Its file then goes to the old name. No file is lost.
 - During an undo or a change of case, the entry has a hidden name (`.phosphor-` and a number) for a moment. An end of

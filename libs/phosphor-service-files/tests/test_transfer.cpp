@@ -617,6 +617,109 @@ private Q_SLOTS:
         clear(trash());
     }
 
+    void undoThatCannotTellThePlace_data()
+    {
+        QTest::addColumn<bool>("isCopy");
+        QTest::addColumn<QByteArray>("event");
+        QTest::addColumn<bool>("canBe");
+        QTest::addColumn<bool>("isInTrash");
+        for (const bool isCopy : {true, false}) {
+            const auto row = [isCopy](const char* event, bool canBe, bool isInTrash) {
+                QTest::addRow("%s, %s", isCopy ? "copy" : "new text file", event)
+                    << isCopy << QByteArray(event) << canBe << isInTrash;
+            };
+            row("last look fails", true, true);
+            row("move fails, no look works", true, false);
+            row("move reports a fault, no look works", true, true);
+            row("other file cannot go back, no look works", true, true);
+            row("move fails", false, false);
+            row("move fails, no look into the trash", false, false);
+            row("move fails, no look at the name", false, false);
+            row("other file cannot go back", false, true);
+            row("no trash", false, false);
+        }
+    }
+
+    /// The disk fails while the undo moves the new one to the trash. `canBeInTrash` tells only
+    /// when no look showed where it is.
+    void undoThatCannotTellThePlace()
+    {
+        QFETCH(bool, isCopy);
+        QFETCH(QByteArray, event);
+        QFETCH(bool, canBe);
+        QFETCH(bool, isInTrash);
+        QVERIFY(put(from("a"), ""));
+        SUCCEEDS(isCopy ? copyHere({"a"}) : (*m_actions)->makeTextFile(QStringLiteral("a")));
+        if (event == "no trash") {
+            clear(trash());
+            QVERIFY(put(trash(), "no folder"));
+        }
+        const QByteArray files = trash() + "/files";
+        const bool isOther = event.startsWith("other file");
+        int moves = 0;
+        FileCalls::setHook([&](const Call& call) {
+            if (call.function == "renameat2") {
+                ++moves;
+                if (isOther) {
+                    // Another program saves the file before each move.
+                    put(at("new"), moves == 1 ? "theirs" : "newest");
+                    ::rename(at("new").constData(), at("a").constData());
+                } else if (event == "move reports a fault, no look works") {
+                    ::rename(at("a").constData(), QByteArray(files + "/a").constData());
+                }
+                return event == "last look fails" || isOther ? 0 : EIO;
+            }
+            if (moves == 0 || call.function != "statx" || call.from != "a") {
+                return 0;
+            }
+            const bool isTrash = call.folder == files;
+            const bool fails = event == "last look fails" ? isTrash
+                : event.endsWith("no look works")         ? moves == (isOther ? 2 : 1)
+                : event.endsWith("into the trash")        ? isTrash
+                                                          : event.endsWith("at the name") && !isTrash;
+            return fails ? EIO : 0;
+        });
+        const FileActionResult result = m_actions->wait((*m_actions)->undo());
+        FileCalls::setHook({});
+        const char* const reason = qPrintable(result.reason);
+        QVERIFY2(result.error != FileActionError::NoError, reason);
+        QCOMPARE(result.failures.size(), isCopy ? 1 : 0);
+        QVERIFY2((isCopy ? result.failures[0].canBeInTrash : result.canBeInTrash) == canBe, reason);
+        QCOMPARE(result.reason.contains(QLatin1String("can be in the trash as")), canBe);
+        if (event == "no trash") {
+            clear(trash());
+        }
+        QCOMPARE(exists(files + "/a"), isInTrash);
+        QCOMPARE(exists(at("a")), !isInTrash || isOther);
+        // Without its info file, nothing could bring it back.
+        QCOMPARE(exists(trash() + "/info/a.trashinfo"), canBe || isInTrash);
+    }
+
+    void undoWithAFalseFault_data()
+    {
+        QTest::addColumn<bool>("isCopy");
+        QTest::newRow("copy") << true;
+        QTest::newRow("new text file") << false;
+    }
+
+    /// The move reports a fault, and the file is in the trash. So the undo is done.
+    void undoWithAFalseFault()
+    {
+        QFETCH(bool, isCopy);
+        QVERIFY(put(from("a"), ""));
+        SUCCEEDS(isCopy ? copyHere({"a"}) : (*m_actions)->makeTextFile(QStringLiteral("a")));
+        FileCalls::setHook([](const Call& call) {
+            if (call.function != "renameat2") {
+                return 0;
+            }
+            ::rename(at("a").constData(), QByteArray(trash() + "/files/a").constData());
+            return EIO;
+        });
+        SUCCEEDS((*m_actions)->undo());
+        QVERIFY(exists(trash() + "/files/a") && exists(trash() + "/info/a.trashinfo"));
+        QVERIFY(!exists(at("a")));
+    }
+
     /// One list for all: the copy is a step between two others.
     void undoGoesThroughOneList()
     {
