@@ -7,6 +7,7 @@
 
 #include <QtGlobal>
 
+#include <atomic>
 #include <cerrno>
 #include <climits>
 #include <cstdarg>
@@ -30,10 +31,30 @@
 
 namespace {
 
-FileCalls::Hook s_hook;
-FileCalls::Stat s_stat;
-std::function<int(const QByteArray&)> s_statError;
-FileCalls::Hook s_renameFault;
+/// A function of the test. The threads of the library call it while the main thread can change it, because a
+/// folder model reads its folder at any time. A call keeps the function that it started with.
+template<typename Function>
+class Shared
+{
+public:
+    void set(Function function)
+    {
+        m_function = function ? std::make_shared<Function>(std::move(function)) : nullptr;
+    }
+    /// Null when the test has none.
+    [[nodiscard]] std::shared_ptr<Function> get() const
+    {
+        return m_function;
+    }
+
+private:
+    std::atomic<std::shared_ptr<Function>> m_function;
+};
+
+Shared<FileCalls::Hook> s_hook;
+Shared<FileCalls::Stat> s_stat;
+Shared<std::function<int(const QByteArray&)>> s_statError;
+Shared<FileCalls::Hook> s_renameFault;
 QList<FileCalls::Disk> s_disks;
 /// See setForgets().
 struct Forgets
@@ -104,13 +125,18 @@ bool isLocked(int folder)
 }
 
 /// The error that the hook wants, or 0.
-int ask(const FileCalls::Hook& hook, const char* function, const char* from, const char* to, int folder, int flags = 0)
+int ask(const Shared<FileCalls::Hook>& shared, const char* function, const char* from, const char* to, int folder,
+        int flags = 0)
 {
-    if (!isFaked() || !hook || ::gettid() == ::getpid()) {
+    if (!isFaked() || ::gettid() == ::getpid()) {
+        return 0;
+    }
+    const std::shared_ptr<FileCalls::Hook> hook = shared.get();
+    if (!hook) {
         return 0;
     }
     t_isInHook = true;
-    const int error = hook({function, from, to, flags, pathOf(folder)});
+    const int error = (*hook)({function, from, to, flags, pathOf(folder)});
     t_isInHook = false;
     return error;
 }
@@ -158,9 +184,9 @@ void change(const QByteArray& path, struct statx& info)
     if (isForgotten(path, info.stx_ino)) {
         info.stx_ino += 1U << 30U;
     }
-    if (s_stat) {
+    if (const auto stat = s_stat.get()) {
         t_isInHook = true;
-        s_stat(path, info);
+        (*stat)(path, info);
         t_isInHook = false;
     }
 }
@@ -227,7 +253,7 @@ int fail(int error)
 
 void FileCalls::setHook(Hook hook)
 {
-    s_hook = std::move(hook);
+    s_hook.set(std::move(hook));
 }
 
 void FileCalls::setIgnoresCase(bool ignores)
@@ -247,7 +273,7 @@ void FileCalls::setSkipsSync(bool skips)
 
 void FileCalls::setStat(Stat change)
 {
-    s_stat = std::move(change);
+    s_stat.set(std::move(change));
     s_forgets.reset();
 }
 
@@ -270,12 +296,12 @@ QStringList FileCalls::idsIn(const QByteArray& folder, const QByteArrayList& nam
 
 void FileCalls::setStatError(std::function<int(const QByteArray& path)> error)
 {
-    s_statError = std::move(error);
+    s_statError.set(std::move(error));
 }
 
 void FileCalls::setRenameFault(Hook fault)
 {
-    s_renameFault = std::move(fault);
+    s_renameFault.set(std::move(fault));
 }
 
 bool FileCalls::isOpen(const QByteArray& path)
@@ -291,7 +317,7 @@ bool FileCalls::isOpen(const QByteArray& path)
 
 void FileCalls::setForgets(const QByteArray& end, const std::atomic<bool>& isNow)
 {
-    s_stat = {};
+    s_stat.set({});
     s_forgets = Forgets{end, &isNow, {}};
 }
 
@@ -314,10 +340,10 @@ void FileCalls::reset()
 {
     s_lockedFolder.clear();
     s_user.reset();
-    s_hook = {};
-    s_stat = {};
-    s_statError = {};
-    s_renameFault = {};
+    s_hook.set({});
+    s_stat.set({});
+    s_statError.set({});
+    s_renameFault.set({});
     s_forgets.reset();
     s_disks.clear();
     s_ignoresCase = false;
@@ -438,9 +464,9 @@ FAKE statx(int folder, const char* __restrict from, int flags, unsigned int mask
 {
     static auto* const call = real<int(int, const char*, int, unsigned int, struct statx*)>("statx");
     if (from[0] == '\0') {
-        if (s_statError && isFaked()) {
+        if (const auto statError = s_statError.get(); statError && isFaked()) {
             t_isInHook = true;
-            const int error = s_statError(pathOf(folder));
+            const int error = (*statError)(pathOf(folder));
             t_isInHook = false;
             if (error != 0) {
                 return fail(error);
