@@ -152,7 +152,8 @@ Q_ENUM_NS(FileActionError)
 /// is what the action makes at the other place. It tells what the action did, and
 /// another program can change more. The text for the user comes from this value.
 enum class FileOutcome : quint8 {
-    /// The action left the original as it was, and there is no new one.
+    /// The action left the original as it was, and there is no new one. A copy can be there
+    /// with a hidden name only (`FileActionFailure::hiddenNames`).
     Unchanged,
     /// The new one is there, and the action took nothing of the original away.
     BothStay,
@@ -160,7 +161,8 @@ enum class FileOutcome : quint8 {
     /// the new one is there and has that part too. When it is false, another program can
     /// have deleted the new one, so a text must not say that the new one is there.
     OriginalPartial,
-    /// The new one is there, and the original is gone.
+    /// The new one is there, and the original is gone. When the entry is not in
+    /// `FileActionResult::fileNames`, the complete new one has only a hidden name.
     OriginalGone,
     /// The new one has only a part of its files. The others were deleted before, by an
     /// `emptyTrash()`.

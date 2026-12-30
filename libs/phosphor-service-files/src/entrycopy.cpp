@@ -8,6 +8,7 @@
 #include "runningcopies.h"
 #include "sourceflush.h"
 #include "sourcewalk.h"
+#include "treerecord.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -188,6 +189,44 @@ public:
         return removeMade() + m_left;
     }
 
+    [[nodiscard]] bool isComplete() const
+    {
+        if (!m_isComplete || !m_hasEntry) {
+            return false;
+        }
+        // After a fault of the look, it counts as there, so that nobody removes it.
+        const auto now = freshNodeAt(m_target.get(), m_private);
+        return now ? now->id == m_top.id : now.error() != ENOENT;
+    }
+
+    [[nodiscard]] bool isSourceAsRead() const
+    {
+        TreeRecord now;
+        SourceWalk walk(m_source.folder, m_source.name, m_place.node.id);
+        for (;;) {
+            const auto item = walk.next();
+            if (!item) {
+                return false;
+            }
+            if (item->step == SourceWalk::Step::End) {
+                now.close();
+                return now == m_read;
+            }
+            if (item->step != SourceWalk::Step::Leave) {
+                now.add(item->node);
+            }
+        }
+    }
+
+    [[nodiscard]] QByteArrayList hiddenNames() const
+    {
+        QByteArrayList names;
+        if (m_hasEntry && nodeAt(m_target.get(), m_private).error_or(0) != ENOENT) {
+            names.append(m_private);
+        }
+        return names + m_left;
+    }
+
 private:
     [[nodiscard]] static bool isTaken(const std::expected<CopiedEntry, CopyFault>& named)
     {
@@ -208,20 +247,24 @@ private:
     Done copyAll()
     {
         for (;;) {
-            if (m_progress.meter.shouldStop()) {
+            const bool isStopped = m_progress.meter.shouldStop();
+            auto item = m_walk.next();
+            const bool isNew = !item || item->step == SourceWalk::Step::Enter || item->step == SourceWalk::Step::Entry;
+            // After the last file, the copy comes to its end. It can be the only one then.
+            if (isStopped && isNew) {
                 return fail(Kind::Canceled);
             }
-            auto item = m_walk.next();
             if (!item) {
                 return std::unexpected(std::move(item.error()));
             }
             if (item->step == SourceWalk::Step::End) {
-                return {};
+                return isStopped ? fail(Kind::Canceled) : Done();
             }
             Done done;
             if (item->step == SourceWalk::Step::Leave) {
                 done = leaveFolder(item->file);
             } else {
+                m_read.add(item->node);
                 m_path =
                     item->step == SourceWalk::Step::Entry ? m_walk.pathOf(item->name) : m_walk.pathOf({}).chopped(1);
                 m_progress.onEntry(item->name);
@@ -231,6 +274,14 @@ private:
                 return done;
             }
         }
+    }
+
+    /// Call it after the last text. The rights, the times and the way to the disk can still
+    /// fail, and the text is there then too.
+    void setComplete()
+    {
+        m_read.close();
+        m_isComplete = true;
     }
 
     /// The open folder of the copy that gets the next entry.
@@ -320,7 +371,9 @@ private:
         const Level level = m_levels.back();
         m_levels.pop_back();
         Descriptor above;
-        if (!m_levels.empty()) {
+        if (m_levels.empty()) {
+            setComplete();
+        } else {
             // As in SourceWalk: another program can move the folder.
             above = Descriptor(::openat(m_into.get(), "..", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
             const auto node = above.isValid() ? nodeOf(above.get()) : std::unexpected(errno);
@@ -367,6 +420,9 @@ private:
         if (Done copied = copyContent(source, item.node, file, m_progress.meter); !copied) {
             return copied;
         }
+        if (isTop) {
+            setComplete();
+        }
         copyAttributes(source, file);
         if (Done done = finishCopy(source, file, rights, item.node.modified); !done) {
             return done;
@@ -397,6 +453,9 @@ private:
         }
         ::utimensat(into(), (isTop ? m_private : name).constData(), CopyTimes(item.node.modified).values,
                     AT_SYMLINK_NOFOLLOW);
+        if (isTop) {
+            setComplete();
+        }
         return {};
     }
 
@@ -533,6 +592,9 @@ private:
     bool m_hasSureId = true;
     /// Only on such a disk: the entry with the hidden name.
     Descriptor m_open;
+    /// Each entry of the source, as it was before the copy read it.
+    TreeRecord m_read;
+    bool m_isComplete = false;
     /// Each entry that this copy made.
     std::vector<NodeId> m_made;
 
@@ -575,6 +637,21 @@ std::expected<void, CopyFault> checkPlace(const CopyTarget& target)
     }
     const bool isGone = node.error() == ENOENT || node.error() == ENOTDIR || node.error() == ELOOP;
     return isGone ? fail(Kind::TargetMoved) : fail(Kind::Target, node.error());
+}
+
+bool EntryCopy::isComplete() const
+{
+    return m_work->isComplete();
+}
+
+bool EntryCopy::isSourceAsRead() const
+{
+    return m_work->isSourceAsRead();
+}
+
+QByteArrayList EntryCopy::hiddenNames() const
+{
+    return m_work->hiddenNames();
 }
 
 QByteArrayList EntryCopy::discard()

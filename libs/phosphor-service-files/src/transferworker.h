@@ -107,9 +107,11 @@ private:
     void ask(const Entry& entry, const Found& found);
     [[nodiscard]] quint64 countTaken() const;
 
+    /// The entry is not done.
     void fail(const Entry& entry, ActionProblem problem);
+    /// The entry is done, or not.
+    void tell(const Entry& entry, ActionProblem problem);
     void failOthers(const ActionProblem& problem);
-    [[nodiscard]] bool isStopped() const;
     void end();
 
     const TransferRequest m_request;
@@ -119,6 +121,8 @@ private:
     Node m_targetNode;
     std::vector<Entry> m_entries;
     std::size_t m_next = 0;
+    /// A cancel ended the work on `m_next`.
+    bool m_isStopped = false;
 
     /// The question that waits for its answer, or 0.
     quint64 m_question = 0;

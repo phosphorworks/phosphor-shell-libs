@@ -267,6 +267,13 @@ open:
 - **All or nothing.** When a file in a folder cannot be copied, the folder is not copied. The failure names the file,
   and what the copy made goes away again. The other entries of the call go on. But when the disk is full or read-only,
   or the target folder is gone, each later entry fails too, with no try.
+- **The only copy.** A complete copy can fail to get its name, or `cancel()` can come after its last file. It goes away
+  then, but only when the original is still there and did not change since the copy read it. Else the copy can be the
+  only one, so it stays, also in a move and in its undo. It gets the next free number, and `failures` tells what
+  happened to the original. When the disk refuses each name, the copy keeps its hidden name, and `hiddenNames` has it.
+  A copy is complete when it has all of the text. So it also stays when only its rights could not be set, or when the
+  disk did not confirm the last flush. After such a fault in a folder, but for the folder itself, the copy is not
+  complete and goes away, also when the original is gone.
 - **A target that moves away.** When the target folder is not at its path any more, nothing more goes into it, and the
   copies fail with `FolderUnusable`. So no copy lands in a folder that the user just moved to the trash.
 - **Another program at the hidden name.** When it puts its own entry there, the copy fails with `ChangedSince`, and that
@@ -313,6 +320,8 @@ These cases stay open:
 - After a failure, the copy removes only the files that it made, by device, inode and time of birth. A file of another
   program in the hidden folder stays, and so does the folder. `reason` tells the name. FAT can give a file another inode
   during the copy, and then such a part can stay too.
+- Another program can delete the original after the last look at it, while the copy goes away again. An incomplete copy
+  goes away also when the original is gone.
 - A copy does not know the hidden parts of another process. When that one copies into the folder at the same time, its
   incomplete part is copied too, or the copy fails with `ChangedSince`.
 - The target folder can move between the last check of its path and the new name. The copy then goes with it.
