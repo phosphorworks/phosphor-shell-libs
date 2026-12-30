@@ -46,7 +46,7 @@ Thumbnails and the places of the icons are not part of this library. The list of
 | `FileActionFailure` | One entry that such an action left alone: the exact `fileName`, the `error` and the `reason`. |
 | `TrashState` | The `count` of the entries in the trash, and `isEmpty`, for the icon of the trash. |
 | `FileEntry` | The data of one row, as a plain struct. `fileName` has the exact bytes of the name on the disk, and it is the key of the entry. |
-| `EntryKind`, `FolderState`, `SortKey`, `FileAction`, `FileActionError`, `FileConflictAnswer`, `FileNameError` | The enums. QML reads them from `Files`, such as `Files.Picture`. |
+| `EntryKind`, `FolderState`, `SortKey`, `FileAction`, `FileActionError`, `FileOutcome`, `TargetFolder`, `FileConflictAnswer`, `FileNameError` | The enums. QML reads them from `Files`, such as `Files.Picture`. |
 | `displayText()` | Text of another program with U+FFFD for each control character, line break and direction character, for most characters that show nothing, and for each mark that makes a stack on a letter too high. A letter can have four marks, and six more marks that have a width. Two more letters can join below it, and more in the scripts of India. Duployan shorthand and the Indic Siyaq numbers become U+FFFD, because the text after them goes back over them. The break U+200B, the joiners (U+200C, U+200D), the variation selectors and the tag characters stay. |
 | `hasVisibleText()` | False for a text that shows nothing, such as only spaces and joiners. |
 | `checkFileName()` | Checks a name for a new file, and gives a `FileNameError` when it is not valid. |
@@ -354,6 +354,13 @@ These cases stay open:
   part of the original is still there, or the original is gone. For a part, `isNewComplete` tells if the new one has all
   that is left. It is false when the library cannot know that. Make the text for the user from these values, and not
   from `reason`.
+- **The new one.** `FileActionFailure::newName` is the name of the new one. It can have a number, also after an undo. It
+  is empty when there is no new one, or when that has only a hidden name. When another program took the new one away,
+  `fileNames` does not have it.
+- **The target folder.** `FileActionFailure::targetFolder` tells if the target folder was moved (`Moved`) or deleted
+  (`Deleted`) during the action. What the action made in it is in the moved folder then. The library knows it from the
+  open folder. A folder in the trash, a new name, and a folder above it that moved count as `Moved` too. After a
+  failure with `NotFound`, the library cannot know what happened. That is so when an undo finds no folder.
 - **Times in steps.** The times of a disk have steps, and those of FAT are 2 s long. A second change in one step shows
   no new time. So after the record, and before the read, the move waits until the disk gives later times than those of
   the source. Each change after that shows. A hidden test file next to the source tells the time, so the clock of this

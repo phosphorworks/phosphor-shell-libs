@@ -4,6 +4,7 @@
 #include "folderplace.h"
 
 #include <cerrno>
+#include <climits>
 #include <utility>
 
 #include <fcntl.h>
@@ -33,6 +34,31 @@ std::expected<bool, int> isInFolder(const Descriptor& folder, const NodeId& id)
         }
         above = std::move(next);
     }
+}
+
+std::expected<QByteArray, int> presentPath(const Descriptor& folder)
+{
+    const QByteArray link = "/proc/self/fd/" + QByteArray::number(folder.get());
+    QByteArray path(PATH_MAX, Qt::Uninitialized);
+    const ssize_t length = ::readlink(link.constData(), path.data(), size_t(path.size()));
+    if (length <= 0 || length == path.size()) {
+        return std::unexpected(length < 0 ? errno : ENAMETOOLONG);
+    }
+    path.truncate(length);
+    return path;
+}
+
+TargetFolder whereIs(const Descriptor& folder)
+{
+    const auto node = nodeOf(folder.get());
+    if (node && node->links == 0) {
+        return TargetFolder::Deleted;
+    }
+    // A folder of a disk that is gone has a path too, but it leads to nothing.
+    const auto path = presentPath(folder);
+    const Descriptor there(path ? ::openat(AT_FDCWD, path->constData(), O_PATH | O_DIRECTORY | O_CLOEXEC) : -1);
+    const auto found = there.isValid() ? nodeOf(there.get()) : std::unexpected(ENOENT);
+    return node && found && found->id == node->id ? TargetFolder::Moved : TargetFolder::NotFound;
 }
 
 std::expected<Node, RenameFault> checkSafeRename(const Descriptor& folder)

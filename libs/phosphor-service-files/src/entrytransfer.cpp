@@ -173,6 +173,7 @@ private:
         if (copied && copied->problems.empty()) {
             if (auto kept = removeSource(m_source, before->tree, before->showsChanges, m_plan.target, copied->entry,
                                          m_calls.progress.meter.shouldStop, m_calls.isEnding)) {
+                copied->isNewThere = !kept->newName.isEmpty();
                 copied->problems.push_back(std::move(*kept));
                 copied->isFinal = true;
             }
@@ -212,7 +213,13 @@ private:
             result.problem.reason = quotedName(m_source.name)
                 + QLatin1String(" is copied, but the old one is gone, changed or cannot be read")
                 + outcomeText(outcome, false);
-            return Transferred{std::move(*named), {std::move(result.problem)}, m_plan.isMove};
+            result.problem.newName = named->name;
+            return Transferred{.entry = std::move(*named),
+                               .problems = {std::move(result.problem)},
+                               .isFinal = m_plan.isMove};
+        }
+        if (named.error().kind == Kind::TargetMoved) {
+            result.problem.targetFolder = whereIs(m_plan.target.folder);
         }
         // With only a hidden name, there is no new one for the user.
         result.problem.outcome = isGone ? FileOutcome::OriginalGone : FileOutcome::Unchanged;

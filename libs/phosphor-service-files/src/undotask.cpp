@@ -109,7 +109,11 @@ std::expected<Transferred, ActionProblem> UndoTask::moveBack(Entry& entry)
     const QString what = QLatin1String("Cannot move ") + quotedName(moved.name) + QLatin1String(" back");
     const auto to = openTargetFolder(from.folder);
     if (!to) {
-        return std::unexpected(to.error());
+        ActionProblem problem = to.error();
+        if (problem.folderState == FolderState::Missing) {
+            problem.targetFolder = TargetFolder::NotFound; // it was not open
+        }
+        return std::unexpected(std::move(problem));
     }
     const auto toNode = nodeOf(to->get());
     if (!toNode) {

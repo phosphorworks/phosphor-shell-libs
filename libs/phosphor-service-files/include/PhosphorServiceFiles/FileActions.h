@@ -30,6 +30,8 @@ struct PHOSPHORSERVICEFILES_EXPORT FileActionFailure
     Q_PROPERTY(PhosphorServiceFiles::FileOutcome outcome MEMBER outcome)
     Q_PROPERTY(bool isNewComplete MEMBER isNewComplete)
     Q_PROPERTY(QByteArrayList hiddenNames MEMBER hiddenNames)
+    Q_PROPERTY(QByteArray newName MEMBER newName)
+    Q_PROPERTY(PhosphorServiceFiles::TargetFolder targetFolder MEMBER targetFolder)
 
 public:
     /// The exact bytes of the name or the path that the call gave. For
@@ -54,6 +56,13 @@ public:
     /// Each hidden name that this entry left behind, as in
     /// `FileActionResult::hiddenNames`.
     QByteArrayList hiddenNames = {};
+    /// Only for a copy, a move and the undo of a move: the exact bytes of the name that the
+    /// new one has in the target folder. It can have a number, also after an undo. Empty when
+    /// there is no new one, when it has only a hidden name, and when another program took it
+    /// away.
+    QByteArray newName = {};
+    /// Only for a copy, a move and the undo of a move.
+    TargetFolder targetFolder = TargetFolder::AtItsPlace;
 
     [[nodiscard]] bool operator==(const FileActionFailure&) const = default;
 };
@@ -101,7 +110,8 @@ public:
     /// stays on a disk with no safe rename.
     QString reason;
     /// Only for an action on several entries (`MoveToTrash`, `Copy`, `Duplicate`,
-    /// `Move` and the undo of these): the names of those that it moved or made.
+    /// `Move` and the undo of these): the names of those that it moved or made. An entry
+    /// that another program took away during the action is not in it.
     QByteArrayList fileNames;
     /// Only for an action on several entries (`EmptyTrash` too): each one that
     /// failed. It is empty when the action could not begin, and `error` then
