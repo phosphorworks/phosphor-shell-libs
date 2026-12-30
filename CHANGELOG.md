@@ -721,6 +721,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - phosphor-shell-widgets: a `ShellSurface` that goes away takes the item of its shadow with it. Before, each surface left
   one behind.
+- phosphor-shell-widgets: a `ShellIcon` that changes or goes while its drawing loads no longer leaves the picture
+  behind. The drawing loads at once now. `SvgImages.url(svg)` does the same for an `Image` with another SVG text.
 - phosphor-service-polkit: a request for a password does not leak the names of the identities.
 - phosphor-theme: `MatugenRunner` deletes its process when the process ends, and not 5 s later.
 - phosphor-shell-launcher, phosphor-service-files, phosphor-shell-bar, phosphor-shell-desktop,

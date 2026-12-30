@@ -130,6 +130,26 @@ phosphor_apply_test_isolation(test_shellsurface)
 set_property(TEST test_shellsurface APPEND PROPERTY LABELS "phosphorshellwidgets")
 phosphor_append_test_environment(test_shellsurface "QT_QPA_PLATFORM=offscreen")
 
+add_executable(test_shellicon test_shellicon.cpp)
+target_compile_features(test_shellicon PRIVATE cxx_std_23)
+target_link_libraries(test_shellicon
+    PRIVATE
+        PhosphorShellWidgetsQml
+        PhosphorShellWidgetsQmlplugin
+        PhosphorThemeQml
+        PhosphorThemeQmlplugin
+        $<TARGET_NAME_IF_EXISTS:PhosphorDesignQmlplugin>
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Qml
+        Qt6::Quick
+        Qt6::Test
+)
+add_test(NAME test_shellicon COMMAND test_shellicon)
+phosphor_apply_test_isolation(test_shellicon)
+set_property(TEST test_shellicon APPEND PROPERTY LABELS "phosphorshellwidgets")
+phosphor_append_test_environment(test_shellicon "QT_QPA_PLATFORM=offscreen")
+
 if(PHOSPHOR_LIBS_SOURCE_DIR AND EXISTS "${PHOSPHOR_LIBS_SOURCE_DIR}/libs/phosphor-wayland/protocols/ext-image-copy-capture-v1.xml")
     find_package(Wayland REQUIRED COMPONENTS Server)
     find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)

@@ -185,7 +185,7 @@ Item {
         visible: root.activeDrawing !== ""
         sourceSize.width: width * Screen.devicePixelRatio
         sourceSize.height: height * Screen.devicePixelRatio
-        source: root.activeDrawing ? "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="' + root.strokeColor + '" stroke-opacity="' + root.color.a + '" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + root.activeDrawing + '</g></svg>') : ""
+        source: root.activeDrawing ? SvgImages.url('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="' + root.strokeColor + '" stroke-opacity="' + root.color.a + '" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + root.activeDrawing + '</g></svg>') : ""
     }
     ThemeIcon {
         id: themeIcon

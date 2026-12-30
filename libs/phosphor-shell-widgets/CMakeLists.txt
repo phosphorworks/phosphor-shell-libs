@@ -176,6 +176,8 @@ qt_add_qml_module(PhosphorShellWidgetsQml
         src/themeicon.cpp
         src/ShadowMaterialOwner.h
         src/shadowmaterialowner.cpp
+        src/SvgImages.h
+        src/svgimages.cpp
     QML_FILES ${_phosphor_widgets_qml_files}
     RESOURCES
         assets/phosphor-mark.svg
