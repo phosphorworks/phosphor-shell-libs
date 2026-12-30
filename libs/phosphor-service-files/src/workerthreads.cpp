@@ -19,7 +19,7 @@ namespace {
 
 struct KeptThread
 {
-    std::shared_ptr<QThread> thread;
+    std::shared_ptr<OwnedThread> thread;
     std::shared_ptr<std::atomic<bool>> canceled;
 };
 
@@ -56,13 +56,13 @@ void stopAtExit()
     }
     const QDeadlineTimer deadline(kThreadGraceMs);
     for (const KeptThread& item : threads) {
-        item.thread->wait(deadline);
+        item.thread->waitForEndOfWork(deadline);
     }
 }
 
 /// Starts a thread and keeps it until it has finished. False, with no start,
 /// when the exit of the program has stopped the threads already.
-bool startThread(const std::shared_ptr<QThread>& thread, const std::shared_ptr<std::atomic<bool>>& canceled)
+bool startThread(const std::shared_ptr<OwnedThread>& thread, const std::shared_ptr<std::atomic<bool>>& canceled)
 {
     KeptThreads& all = kept();
     const QMutexLocker lock(&all.mutex);
@@ -95,18 +95,39 @@ void dropFinishedThreads()
 
 } // namespace
 
+void OwnedThread::release()
+{
+    m_isReleased = true;
+    m_released.release();
+}
+
+void OwnedThread::waitForEndOfWork(QDeadlineTimer deadline)
+{
+    if (isRunning()) {
+        if (!m_loopEnded.tryAcquire(1, deadline)) {
+            return;
+        }
+        m_loopEnded.release(); // for the next wait
+    }
+    if (m_isReleased) {
+        wait(deadline);
+    }
+}
+
+void OwnedThread::run()
+{
+    exec();
+    m_loopEnded.release();
+    m_released.acquire();
+}
+
 WorkerThread::WorkerThread(QObject* worker, const QString& name, std::shared_ptr<std::atomic<bool>> canceled)
     : m_worker(worker)
     , m_canceled(std::move(canceled))
 {
     m_thread->setObjectName(name);
     m_worker->moveToThread(m_thread.get());
-    QObject::connect(
-        m_worker, &QObject::destroyed, m_thread.get(),
-        [openParts = m_openParts, thread = m_thread.get()] {
-            finishPart(*openParts, *thread);
-        },
-        Qt::DirectConnection);
+    QObject::connect(m_worker, &QObject::destroyed, m_thread.get(), &QThread::quit, Qt::DirectConnection);
     if (!startThread(m_thread, m_canceled)) {
         // The program ends. The worker is not deleted, because no thread runs
         // its events.
@@ -122,20 +143,18 @@ void WorkerThread::stop()
     m_deadline = QDeadlineTimer(kThreadGraceMs);
     *m_canceled = true;
     m_worker->deleteLater();
-    finishPart(*m_openParts, *m_thread);
-}
-
-void WorkerThread::finishPart(std::atomic<int>& openParts, QThread& thread)
-{
-    if (openParts.fetch_sub(1) == 1) {
-        thread.quit();
+    const QMutexLocker lock(&kept().mutex);
+    if (!kept().ended) {
+        m_thread->release();
     }
+    // Else the thread sleeps until the program has ended. Its end would run
+    // code of Qt while the exit destroys the static objects.
 }
 
 WorkerThread::~WorkerThread()
 {
     stop();
-    m_thread->wait(*m_deadline);
+    m_thread->waitForEndOfWork(*m_deadline);
     dropFinishedThreads();
 }
 

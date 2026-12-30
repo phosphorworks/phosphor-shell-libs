@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 // A program can call std::exit() while a model lives. The thread of the model
-// must end before the exit destroys the static objects of Qt, or the program
-// crashes in some runs. So this test does not wait for a crash. It looks
-// whether the thread ended. The program starts itself with EXIT_MODE set, and
+// must end its work before the exit destroys the static objects of Qt, or the
+// program crashes in some runs. So this test does not wait for a crash. It
+// looks whether the work ended. The program starts itself with EXIT_MODE set, and
 // that child exits.
 
 #include "filetestguard.h"
@@ -81,15 +81,14 @@ int modelThreads()
 /// a program registers runs last.
 void checkThreadsAtExit()
 {
-    // The system can need a moment to take away a thread that has ended.
-    for (int i = 0; i < 100 && modelThreads() > 0; ++i) {
-        ::usleep(10'000);
-    }
-    if (modelThreads() > 0) {
-        std::fputs("FAIL: a thread of a model runs during the exit\n", stderr);
+    // The threads of the models that live can sleep until the end.
+    if (modelThreads() > kModels) {
+        std::fputs("FAIL: a thread started during the exit\n", stderr);
         std::fflush(stderr);
         std::_Exit(1);
     }
+    // Time for a scan that runs on to show itself.
+    ::usleep(3 * kSlowMs * 1000);
     if (s_lastReturn > s_stopEnd) {
         std::fputs("FAIL: a scan ran on after the exit handler\n", stderr);
         std::fflush(stderr);
