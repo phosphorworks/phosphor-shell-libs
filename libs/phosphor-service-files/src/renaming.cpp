@@ -50,13 +50,17 @@ Place placeAfterError(const Descriptor& folder, const RenamedEntry& entry, const
     if (now && held.is(*now)) {
         return {entry.to, now->id};
     }
+    const QString place = QLatin1String(". It can have the name ") + quotedName(entry.to) + QLatin1String(" now");
     if (!old && old.error() != ENOENT) {
-        return {entry.from, entry.id, renameProblem(folder, error, what)};
+        ActionProblem problem = renameProblem(folder, error, what);
+        if (!now && now.error() != ENOENT) {
+            problem.reason += place;
+        }
+        return {entry.from, entry.id, std::move(problem)};
     }
     if (!now && now.error() == ENOENT) {
         return {entry.from, entry.id, old ? changedProblem(what) : systemProblem(folder, ENOENT, what)};
     }
-    const QString place = QLatin1String(". It can have the name ") + quotedName(entry.to) + QLatin1String(" now");
     if (now && (error == EEXIST || error == ENOENT)) {
         // Most likely, another program has the name, and the rename did nothing. So the file there is
         // not for the undo.

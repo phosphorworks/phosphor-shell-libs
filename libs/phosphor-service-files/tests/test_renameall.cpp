@@ -1141,17 +1141,54 @@ private Q_SLOTS:
         }
     }
 
-    /// The disk fails, and then it cannot read the old name.
+    void oldNameThatCannotBeRead_data()
+    {
+        QTest::addColumn<bool>("isDone");
+        QTest::addColumn<bool>("isEach");
+        QTest::addColumn<bool>("isOther");
+        QTest::newRow("not done") << false << false << false;
+        QTest::newRow("not done, no look") << false << true << false;
+        QTest::newRow("done, no look") << true << true << false;
+        QTest::newRow("another file has the name") << false << false << true;
+    }
+
+    /// The disk reports an error, and then it cannot read the old name. With `isEach`, it cannot
+    /// read the new one too.
     void oldNameThatCannotBeRead()
     {
-        QVERIFY(putAll({"a"}));
-        FileCalls::setHook([hasFailed = false](const Call& call) mutable {
-            hasFailed = hasFailed || isRename(call);
-            return isRename(call) || (hasFailed && call.function == "statx" && call.from == "a") ? EIO : 0;
-        });
-        const FileActionResult result = renameAll({"a"}, QStringLiteral("Trip"));
-        QCOMPARE(result.error, FileActionError::OtherError);
-        QVERIFY(result.fileNames.isEmpty() && !(*m_actions)->canUndo());
+        QFETCH(const bool, isDone);
+        QFETCH(const bool, isEach);
+        QFETCH(const bool, isOther);
+        for (const bool isUndo : {false, true}) {
+            s_guard->resetDesktop();
+            m_actions = std::make_unique<Actions>();
+            QVERIFY(putAll({"a"}));
+            if (isUndo) {
+                SUCCEEDS(start({"a"}, QStringLiteral("Trip")));
+            }
+            const QByteArray from = isUndo ? "Trip 1" : "a";
+            const QByteArray to = isUndo ? "a" : "Trip 1";
+            FileCalls::setHook([&, hasFailed = false](const Call& call) mutable {
+                if (isRename(call)) {
+                    hasFailed = true;
+                    if (isDone) {
+                        ::rename(at(from).constData(), at(to).constData());
+                    }
+                    return isOther && !put(at(to), "other") ? ENOSPC : EIO;
+                }
+                const bool isRefused = call.from == from || (isEach && call.from == to);
+                return hasFailed && call.function == "statx" && isRefused ? EIO : 0;
+            });
+            const FileActionResult result = isUndo ? undo() : renameAll({"a"}, QStringLiteral("Trip"));
+            FileCalls::setHook({});
+            QCOMPARE(result.error, FileActionError::OtherError);
+            QCOMPARE(result.failures.size(), 1);
+            QVERIFY(result.fileNames.isEmpty());
+            QVERIFY(isUndo || !(*m_actions)->canUndo());
+            const QString place = QStringLiteral(". It can have the name \"%1\" now").arg(QLatin1String(to));
+            QVERIFY2(result.failures[0].reason.endsWith(place) == isEach, qPrintable(result.failures[0].reason));
+            QCOMPARE(content(at(isDone ? to : from)), QByteArray("a"));
+        }
     }
 
     void fileThatIsGoneIsMissing()

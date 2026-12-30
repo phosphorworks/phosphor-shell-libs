@@ -342,6 +342,8 @@ open:
 - When a disk says wrongly that the new name is taken or the old one is missing, and another program saved the file just
   before, `reason` tells the new name. The result and the undo do not have it, because the file there can also be one
   that the other program put there itself.
+- When a disk reports an error for a rename of `renameAll()` or its undo, and then refuses the look at both names,
+  `reason` tells the new name. The result and the undo do not have it.
 - When the disk reports another error, and both names have files of other programs then, `renameAll()` cannot tell if it
   moved one of them. The result has the one at the new name, and the undo can give it the old name when that is free.
 - On a disk that makes the id only from the name, each file at the old name looks like one of the call. So the undo of
