@@ -832,6 +832,43 @@ private Q_SLOTS:
         QCOMPARE(icon.status(), ThemeIcon::Error);
     }
 
+    /// A file with a clip path as its root, or with a part of one, is no icon. It does not stop the program.
+    void testAFileThatIsOnlyAClipPath_data()
+    {
+        QTest::addColumn<QByteArray>("text");
+        const QByteArray declaration = "<?xml version=\"1.0\"?>";
+        QTest::newRow("alone") << QByteArray("<clipPath/>");
+        QTest::newRow("after a space") << QByteArray(" <clipPath/>");
+        QTest::newRow("after a line") << QByteArray("\n<clipPath></clipPath>");
+        QTest::newRow("after a comment") << QByteArray("<!-- a --><clipPath/>");
+        QTest::newRow("after a comment and a line") << QByteArray("<!-- a -->\n<clipPath/>");
+        QTest::newRow("after a space and a comment") << QByteArray(" <!-- a --> <clipPath/>");
+        QTest::newRow("after a declaration") << QByteArray(declaration + "<clipPath/>");
+        QTest::newRow("after a declaration and a line") << QByteArray(declaration + "\n<clipPath/>");
+        QTest::newRow("after a mark") << QByteArray("\xEF\xBB\xBF<clipPath/>");
+        QTest::newRow("after a mark and a space") << QByteArray("\xEF\xBB\xBF <clipPath/>");
+        QTest::newRow("after a document type") << QByteArray("<!DOCTYPE svg [<!ENTITY t \"\">]> <clipPath/>");
+        QTest::newRow("empty") << QByteArray();
+        QTest::newRow("only a mark") << QByteArray("\xEF\xBB\xBF");
+        QTest::newRow("only the word") << QByteArray("clipPath");
+        QTest::newRow("cut in the name") << QByteArray("<clipPath");
+        QTest::newRow("cut in the name after a space") << QByteArray(" <clipPath");
+        QTest::newRow("cut after the tag") << QByteArray(" <clipPath>");
+        QTest::newRow("cut in the end tag") << QByteArray("<svg><clipPath></clipPath");
+        QTest::newRow("only an end tag") << QByteArray(" </clipPath>");
+    }
+
+    void testAFileThatIsOnlyAClipPath()
+    {
+        QFETCH(const QByteArray, text);
+        const QString path = m_tempDir.filePath(QStringLiteral("root.svg"));
+        QVERIFY(writeTextFile(path, text));
+        ThemeIcon icon;
+        icon.setSize(QSizeF(24, 24));
+        icon.setSource(path);
+        QCOMPARE(icon.status(), ThemeIcon::Error);
+    }
+
     /// A broken file with many open tags does not stop the interface.
     void testManyOpenClipPaths()
     {
