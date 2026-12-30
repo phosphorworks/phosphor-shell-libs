@@ -327,6 +327,20 @@ set_tests_properties(test_phosphorshell_shellengine_screens PROPERTIES
     TIMEOUT 60
 )
 
+# The rule for a held Escape, in windows that no compositor shows.
+add_executable(test_phosphorshell_shellengine_keys test_shellengine_keys.cpp ../../../tests/HeldKey.h)
+target_link_libraries(test_phosphorshell_shellengine_keys
+    PRIVATE
+        Qt6::Test
+        Qt6::Quick
+        PhosphorShell::PhosphorShell
+)
+add_test(NAME test_phosphorshell_shellengine_keys COMMAND test_phosphorshell_shellengine_keys)
+phosphorshell_isolate_test(test_phosphorshell_shellengine_keys "QT_QPA_PLATFORM=offscreen")
+set_tests_properties(test_phosphorshell_shellengine_keys PROPERTIES
+    LABELS "phosphorshell"
+)
+
 # WallpaperService as the shell's own wallpaper store: the per-screen map,
 # the preview layer, and persistence.
 add_executable(test_phosphorshell_wallpaperservice test_wallpaperservice.cpp)

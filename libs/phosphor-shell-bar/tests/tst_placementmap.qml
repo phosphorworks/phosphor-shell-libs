@@ -1309,6 +1309,30 @@ TestCase {
         mouseClick(choice(1));
         compare(workspaces.switchedTo, "desk-1");
     }
+    // The press ends the rename, and the user still holds the key. Only a new press closes the pane.
+    function test_aHeldEscapeEndsOnlyTheRename() {
+        const map = createTemporaryObject(paneMapComponent, testCase);
+        const workspaces = createTemporaryObject(paneWorkspacesComponent, testCase);
+        workspaces.canRenameWorkspace = true;
+        const pane = paneOf(map, workspaces);
+        const list = findChild(pane, "map-pane-desktops");
+        tryVerify(() => list.itemAtIndex(0) !== null);
+        const choice = findChild(list.itemAtIndex(0), "desktop-choice");
+        const field = () => findChild(list.itemAtIndex(0), "desktop-name-field");
+        let closed = 0;
+        pane.closeRequested.connect(() => closed += 1);
+        choice.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_F2);
+        tryVerify(() => field()?.activeFocus === true);
+        heldKey.press(pane, Qt.Key_Escape);
+        tryVerify(() => !field() && choice.activeFocus);
+        for (let i = 0; i < 4; ++i)
+            heldKey.repeat(pane, Qt.Key_Escape);
+        heldKey.release(pane, Qt.Key_Escape);
+        compare(closed, 0);
+        keyClick(Qt.Key_Escape);
+        compare(closed, 1);
+    }
     // The field is there only when the compositor can give a new name.
     function test_theUserRenamesAWorkspaceInTheMapPane() {
         const map = createTemporaryObject(paneMapComponent, testCase);
