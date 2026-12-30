@@ -33,6 +33,7 @@ The library owns presentation only. It holds no business logic and no service bi
 | `ShellIcon` | Icon by name or URL. `isMask` draws it in `color`. |
 | `NotificationIcon` | The icon of the sender in the tile of a notification. Each icon looks as large as the icons of `Phosphor.Design`. |
 | `IconNames` | QML singleton. `ofDesign()` gives the icon of `Phosphor.Design` for a name of freedesktop. |
+| `NameOrder` | QML singleton. `compare(a, b)` sorts names as a person expects, also with no locale. |
 | `FocusRing` | The keyboard focus of a filled control: a ring outside it, with a gap of the ground. |
 | `SliderLink` | Links a slider to a host that can answer late. The slider shows the newest value of the user until the host answers it, refuses it, or gives no answer. |
 | `RoundClip` | Cuts its content to a rounded rectangle with a smooth edge. With the software renderer, the corners are square. |
@@ -102,3 +103,4 @@ shows the widgets.
   `phosphor-identity`.
 - `phosphor-theme` (`Phosphor.Theme` QML module) for the singletons. In-tree builds link the theme QML plugin
   automatically. The module is static and in-tree only.
+- [`phosphor-name-order`](../phosphor-name-order/README.md), an internal header: the order of the names.

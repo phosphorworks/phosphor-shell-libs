@@ -187,6 +187,11 @@ endif()
 if(NOT TARGET PhosphorDesktopLaunch)
     add_subdirectory(../phosphor-desktop-launch phosphor-desktop-launch)
 endif()
+# The order of the names. The parent adds it, or this library does when it is
+# configured on its own.
+if(NOT TARGET PhosphorNameOrder)
+    add_subdirectory(../phosphor-name-order phosphor-name-order)
+endif()
 add_library(PhosphorServiceFiles SHARED
     ${phosphorservicefiles_public_HDRS}
     ${phosphorservicefiles_SRCS}
@@ -231,6 +236,7 @@ target_link_libraries(PhosphorServiceFiles
         # Also an app that has only a D-Bus name opens documents.
         Qt6::DBus
         PhosphorDesktopLaunch
+        PhosphorNameOrder
         PhosphorFsLoader::PhosphorFsLoader
 )
 

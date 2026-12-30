@@ -106,3 +106,23 @@ set_tests_properties(test_phosphor_shell_bar PROPERTIES
     # machine, so the limit leaves room for a machine that is busy.
     TIMEOUT 90
 )
+
+# The order of the Bluetooth devices, with no locale and in a normal one.
+foreach(_locale C en_US)
+    set(_test test_phosphor_shell_bar_names_${_locale})
+    add_test(
+        NAME ${_test}
+        COMMAND test_phosphor_shell_bar -input ${CMAKE_CURRENT_SOURCE_DIR}/tst_quick_services.qml
+                QuickServicePanels::test_the_bluetooth_devices_have_the_order_of_their_names
+    )
+    if(_phosphorshellbar_have_isolation)
+        phosphor_apply_test_isolation(test_phosphor_shell_bar ${_test})
+    else()
+        set_property(TEST ${_test} APPEND PROPERTY ENVIRONMENT
+            "PHOSPHOR_APPEARANCE_SOCKET=${CMAKE_CURRENT_BINARY_DIR}/${_test}-appearance.sock"
+            "PHOSPHOR_PLACEMENT_SOCKET=${CMAKE_CURRENT_BINARY_DIR}/${_test}-placement.sock")
+    endif()
+    set_property(TEST ${_test} APPEND PROPERTY ENVIRONMENT
+        "QT_QPA_PLATFORM=offscreen" "PIPEWIRE_REMOTE=phosphor-shell-bar-test-none" "LC_ALL=${_locale}.UTF-8")
+    set_property(TEST ${_test} APPEND PROPERTY LABELS "phosphorshellbar")
+endforeach()

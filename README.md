@@ -45,6 +45,7 @@ Each library is in `libs/<name>/`. The table has one row for each library, in fo
 | [`phosphor-service-session`](libs/phosphor-service-session/README.md) | Services | logind session and power actions over `org.freedesktop.login1`. |
 | [`phosphor-service-sni`](libs/phosphor-service-sni/README.md) | Services | The system-tray host for `org.kde.StatusNotifierItem`, with `com.canonical.dbusmenu` menus. |
 | [`phosphor-service-upower`](libs/phosphor-service-upower/README.md) | Services | UPower (`org.freedesktop.UPower`) battery and power-supply state. |
+| [`phosphor-name-order`](libs/phosphor-name-order/README.md) | Internal | The order of names that a person reads, for the lists of apps, files and devices. |
 | [`phosphor-desktop-launch`](libs/phosphor-desktop-launch/README.md) | Internal | The reader of the `Exec` line and the start of an app. The launcher and the files service compile it into themselves. |
 
 `examples/` holds demos and command-line acceptance harnesses for the libraries. To build them, configure with

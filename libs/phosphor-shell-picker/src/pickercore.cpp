@@ -3,6 +3,8 @@
 
 #include "pickercore.h"
 
+#include <PhosphorNameOrder/NameCollator.h>
+
 #include <QString>
 
 #include <algorithm>
@@ -214,6 +216,16 @@ QStringView stripContentHashPrefix(QStringView baseName) noexcept
         }
     }
     return baseName.sliced(13);
+}
+
+QFileInfoList byName(QFileInfoList files)
+{
+    const QCollator collator = PhosphorNameOrder::nameCollator();
+    std::ranges::sort(files, [&collator](const QFileInfo& a, const QFileInfo& b) {
+        const int order = PhosphorNameOrder::compareNames(collator, a.completeBaseName(), b.completeBaseName());
+        return order != 0 ? order < 0 : PhosphorNameOrder::compareNames(collator, a.fileName(), b.fileName()) < 0;
+    });
+    return files;
 }
 
 } // namespace PhosphorShellPicker::PickerCore

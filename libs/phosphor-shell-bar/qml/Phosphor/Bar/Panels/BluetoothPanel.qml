@@ -42,9 +42,9 @@ QuickDetailFrame {
             if (device && root.adapter && device.adapter === root.adapter.dbusPath)
                 result.push(device);
         }
-        return result.sort((a, b) => root.deviceName(a).localeCompare(root.deviceName(b)));
+        return result.sort(root._deviceOrder);
     }
-    readonly property var pairedDevices: deviceList.filter(device => device.paired).sort((a, b) => Number(b.connected) - Number(a.connected))
+    readonly property var pairedDevices: deviceList.filter(device => device.paired && device.connected).concat(deviceList.filter(device => device.paired && !device.connected))
     readonly property var nearbyDevices: deviceList.filter(device => !device.paired)
     readonly property string searchQuery: deviceSearch.text
     readonly property string _normalizedQuery: searchQuery.trim().toLowerCase()
@@ -99,6 +99,10 @@ QuickDetailFrame {
         if (current && (current.powered || !powered))
             return;
         root.adapterPath = (powered ?? root.serviceHost.adapterAt(0))?.dbusPath ?? "";
+    }
+    // Two devices can have one name. sort() does not keep the order of equal ones, so the path decides.
+    function _deviceOrder(a: var, b: var): int {
+        return NameOrder.compare(root.deviceName(a), root.deviceName(b)) || (a.dbusPath < b.dbusPath ? -1 : a.dbusPath > b.dbusPath ? 1 : 0);
     }
     function deviceName(device): string {
         return device ? device.alias || device.name || device.address : "";

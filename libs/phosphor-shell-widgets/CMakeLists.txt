@@ -133,6 +133,11 @@ if(PhosphorDesign_STATIC_QML_IMPORT_PATH)
     list(APPEND _phosphor_widgets_import_paths IMPORT_PATH "${PhosphorDesign_STATIC_QML_IMPORT_PATH}")
 endif()
 
+# The order of the names. The parent adds it, or this library does when it is
+# configured on its own.
+if(NOT TARGET PhosphorNameOrder)
+    add_subdirectory(../phosphor-name-order phosphor-name-order)
+endif()
 qt_add_qml_module(PhosphorShellWidgetsQml
     URI Phosphor.Widgets
     VERSION 1.0
@@ -163,6 +168,8 @@ qt_add_qml_module(PhosphorShellWidgetsQml
         src/livecapturecoordinator.cpp
         src/WindowThumbnail.h
         src/windowthumbnail.cpp
+        src/NameOrder.h
+        src/nameorder.cpp
         src/XdgIconLookup.h
         src/xdgiconlookup.cpp
         src/ThemeIcon.h
@@ -197,6 +204,8 @@ target_link_libraries(PhosphorShellWidgetsQml
     PRIVATE
         # libwayland-client for LiveCaptureCoordinator's wl_output registry on explicit displays.
         Qt6::WaylandClient
+        # Not installed, so the export must not name it.
+        $<BUILD_INTERFACE:PhosphorNameOrder>
 )
 
 # Link the PhosphorTheme QML plugin and module when available so

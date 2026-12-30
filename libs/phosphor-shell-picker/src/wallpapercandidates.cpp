@@ -125,7 +125,7 @@ QList<Candidate> WallpaperCandidates::scanDirectory(const QString& directory)
     if (!dir.exists()) {
         return result;
     }
-    const QFileInfoList entries = dir.entryInfoList(QDir::Files | QDir::Readable, QDir::Name | QDir::IgnoreCase);
+    const QFileInfoList entries = PickerCore::byName(dir.entryInfoList(QDir::Files | QDir::Readable, QDir::Unsorted));
     for (const QFileInfo& entry : entries) {
         if (!isUsableImage(entry)) {
             continue;

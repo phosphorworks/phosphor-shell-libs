@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QFileInfo>
 #include <QStringView>
 
 #include <array>
@@ -24,5 +25,9 @@ namespace PhosphorShellPicker::PickerCore {
 
 // Strips a leading 12-lowercase-hex-digit hash prefix ("<12hex>-") if present.
 [[nodiscard]] QStringView stripContentHashPrefix(QStringView baseName) noexcept;
+
+// The files in the order of their names, as a person expects it. The lists show
+// no suffix, so it counts only for two files with one name.
+[[nodiscard]] QFileInfoList byName(QFileInfoList files);
 
 } // namespace PhosphorShellPicker::PickerCore

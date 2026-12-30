@@ -9,6 +9,8 @@
 
 #include "pickercore.h"
 
+#include <PhosphorNameOrder/NameCollator.h>
+
 #include <QColor>
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -387,6 +389,23 @@ void AppearanceLibrary::rescan()
     candidates.setDirectories(directories);
     candidates.rescan();
     auto discovered = candidates.candidates();
+    const QString managedImagesDir =
+        m_directory.isEmpty() ? QString() : QDir(m_directory).absoluteFilePath(QStringLiteral("images"));
+    // Managed filenames carry a content hash for collision-free imports. The
+    // original filename is the visible library label.
+    const auto isManaged = [&managedImagesDir](const QVariant& entry) {
+        return !managedImagesDir.isEmpty()
+            && QFileInfo(entry.toMap().value(Path).toString()).absolutePath() == managedImagesDir;
+    };
+    const auto managedName = [](const QVariant& entry) {
+        const QString baseName = QFileInfo(entry.toMap().value(Path).toString()).completeBaseName();
+        return PickerCore::stripContentHashPrefix(baseName).toString();
+    };
+    // The managed files are first, and the scan sorted them by the hash.
+    std::stable_sort(discovered.begin(), std::find_if_not(discovered.begin(), discovered.end(), isManaged),
+                     [&managedName, collator = PhosphorNameOrder::nameCollator()](const auto& a, const auto& b) {
+                         return PhosphorNameOrder::compareNames(collator, managedName(a), managedName(b)) < 0;
+                     });
     const auto assignments = m_store->values().value(QStringLiteral("wallpapers")).toMap();
     for (const auto& value : assignments) {
         const auto path = value.toMap().value(Path).toString();
@@ -402,8 +421,6 @@ void AppearanceLibrary::rescan()
             previousByPath.insert(existingPath, i);
         }
     }
-    const QString managedImagesDir =
-        m_directory.isEmpty() ? QString() : QDir(m_directory).absoluteFilePath(QStringLiteral("images"));
     const QString addedCollection = QStringLiteral("Added");
     next.reserve(next.size() + discovered.size());
     seen.reserve(seen.size() + discovered.size());
@@ -419,11 +436,8 @@ void AppearanceLibrary::rescan()
             continue;
         }
         seen.insert(canonical);
-        // Managed filenames carry a content hash for collision-free imports;
-        // keep the original filename as the visible library label.
-        if (!managedImagesDir.isEmpty() && file.absolutePath() == managedImagesDir) {
-            const QString baseName = file.completeBaseName();
-            candidate[Name] = PickerCore::stripContentHashPrefix(baseName).toString();
+        if (isManaged(value)) {
+            candidate[Name] = managedName(value);
         }
         candidate[QStringLiteral("collection")] = addedCollection;
         const auto prevIt = previousByPath.constFind(file.absoluteFilePath());

@@ -33,3 +33,4 @@ loading QML that imports `Phosphor.FilePicker`.
 ## Dependencies
 
 - `Qt6::Core`, `Qt6::DBus`, `Qt6::Qml`
+- [`phosphor-name-order`](../phosphor-name-order/README.md), an internal header: the order of the names.

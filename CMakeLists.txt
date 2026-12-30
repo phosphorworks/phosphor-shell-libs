@@ -162,6 +162,7 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/PhosphorShellLibsQml.cmake")
 # icontheme is consumed by sni and notifications, so it configures first among
 # the services.
 
+add_subdirectory(libs/phosphor-name-order) # The order of names that a person reads; an internal header
 add_subdirectory(libs/phosphor-theme)   # M3 color-token store + Phosphor.Theme QML singletons
 add_subdirectory(libs/phosphor-popout)  # central popout coordinator (lifetime, focus, scope arbitration)
 add_subdirectory(libs/phosphor-shell)   # shell infrastructure and QML types

@@ -5,6 +5,7 @@
 
 #include "fuzzyinternal_p.h"
 
+#include <PhosphorNameOrder/NameCollator.h>
 #include <PhosphorShellLauncher/FuzzyMatcher.h>
 
 #include <algorithm>
@@ -12,7 +13,11 @@
 
 namespace PhosphorShellLauncher {
 
-AppCatalog::AppCatalog() = default;
+AppCatalog::AppCatalog()
+    : m_collator(PhosphorNameOrder::nameCollator())
+{
+}
+
 AppCatalog::~AppCatalog() = default;
 
 AppCatalog::FieldSpan AppCatalog::appendIndexedField(QStringView field)
@@ -280,7 +285,8 @@ void AppCatalog::query(QStringView pattern, bool listOnEmptyQuery, int maximumRe
         if (a.score != b.score) {
             return a.score > b.score;
         }
-        const int nameCmp = m_entries[a.denseIndex].name.localeAwareCompare(m_entries[b.denseIndex].name);
+        const int nameCmp =
+            PhosphorNameOrder::compareNames(m_collator, m_entries[a.denseIndex].name, m_entries[b.denseIndex].name);
         if (nameCmp != 0) {
             return nameCmp < 0;
         }

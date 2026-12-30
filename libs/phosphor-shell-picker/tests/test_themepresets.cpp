@@ -71,6 +71,27 @@ private Q_SLOTS:
         QCOMPARE(changed.count(), 1);
     }
 
+    // ctest runs this with no locale too. The order is the same there.
+    void savedPalettesHaveTheOrderOfTheirNames()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString source = QDir(fixtures()).filePath(QStringLiteral("Flat.json"));
+        for (const QString& name :
+             {QStringLiteral("zebra"), QStringLiteral("Écran"), QStringLiteral("tone 10"), QStringLiteral("tone_2"),
+              QStringLiteral("tone"), QStringLiteral("Beta"), QStringLiteral("tone 2"), QStringLiteral("alpha")}) {
+            QVERIFY(QFile::copy(source, directory.filePath(name + QStringLiteral(".json"))));
+        }
+        ThemePresets presets;
+        presets.setDirectory(directory.path());
+        presets.rescan();
+        QCOMPARE(names(presets),
+                 kIncluded
+                     + QStringList({QStringLiteral("alpha"), QStringLiteral("Beta"), QStringLiteral("Écran"),
+                                    QStringLiteral("tone"), QStringLiteral("tone 2"), QStringLiteral("tone 10"),
+                                    QStringLiteral("tone_2"), QStringLiteral("zebra")}));
+    }
+
     void tokensAndSwatches()
     {
         ThemePresets presets;
