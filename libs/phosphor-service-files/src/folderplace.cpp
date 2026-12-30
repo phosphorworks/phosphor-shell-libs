@@ -67,6 +67,19 @@ bool hasPlace(const Descriptor& entry, const NodeId& id)
     return path && idAt(*path) == id;
 }
 
+bool hasLastPlaceIn(const Descriptor& folder, const Descriptor& entry)
+{
+    auto top = presentPath(folder);
+    const auto path = presentPath(entry);
+    if (!top || !path) {
+        return false;
+    }
+    if (!top->endsWith('/')) {
+        *top += '/';
+    }
+    return path->startsWith(*top) && path->indexOf('/', top->size()) < 0;
+}
+
 TargetFolder whereIs(const Descriptor& folder)
 {
     const auto node = nodeOf(folder.get());

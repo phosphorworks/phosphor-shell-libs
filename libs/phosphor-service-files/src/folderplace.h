@@ -29,6 +29,10 @@ namespace PhosphorServiceFiles {
 /// when it has another name or another place than before. False when nothing tells it.
 [[nodiscard]] bool hasPlace(const Descriptor& entry, const NodeId& id);
 
+/// The open entry is directly in the folder, with any name, or was there when it was deleted. The
+/// kernel keeps the last path of a deleted entry. False when that is not sure.
+[[nodiscard]] bool hasLastPlaceIn(const Descriptor& folder, const Descriptor& entry);
+
 /// Why an open folder is not at its path any more. Call it only when that is so.
 [[nodiscard]] TargetFolder whereIs(const Descriptor& folder);
 

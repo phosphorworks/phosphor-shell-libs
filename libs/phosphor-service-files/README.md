@@ -516,7 +516,8 @@ The trash follows the trash specification 1.0 of freedesktop.org, so other progr
 - **Read-only folders.** The kernel does not move a folder without the write right into another folder. It gives
   `NoPermission`, and the action does not change its rights.
 - **Undo.** Each entry gets its old name back, and then its info file goes. When the name is taken, the entry stays in
-  the trash (`Exists`). When it is not in the trash any more, the undo gives `NotInTrash`.
+  the trash (`Exists`). When it is not in the trash any more, the undo gives `NotInTrash`. A program can save the file
+  directly after it came back. The undo is done then, and the saved file stays.
 - **Empty in two steps.** `listTrash()` reads the trash of the home and that of the user on each other disk that is
   mounted now. Its result has the `count` for the question to the user. `emptyTrash(id)` deletes only the entries of
   that list. What came later stays. It has no undo, and it does not ask.
@@ -559,6 +560,10 @@ Other programs can change the trash at the same time. These cases stay open:
 
 - Another program can replace an entry between the look at it and its move to the trash. The new one goes back to its
   name. When that name is taken again, the new one stays in the trash, and `reason` tells its name there.
+- Another program can put its own entry at the name in the trash, between the look of an undo and the move back. That
+  one then has the name in the folder and stays there, and the undo gives `ChangedSince`. The same result comes when a
+  program saves the file at that moment and moves the old one to another folder as a backup. The library cannot tell
+  these two apart. No file is lost.
 - An end of the process between the info file and the move leaves an info file with no entry. It counts as nothing.
 - An end of the process during the undo can leave an info file with no entry too.
 - While empty works on an entry, the entry has a hidden name (`.phosphor-` and a number). An end of the process at that

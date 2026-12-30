@@ -788,19 +788,30 @@ private Q_SLOTS:
 
     void undoOfAnotherEntryWithTheSameName_data()
     {
-        QTest::addColumn<bool>("isRace");
-        QTest::newRow("before") << false;
-        QTest::newRow("race") << true;
+        QTest::addColumn<QByteArray>("how");
+        for (const char* const how : {"replaced before", "replaced", "exchanged", "exchanged and deleted"}) {
+            QTest::newRow(how) << QByteArray(how);
+        }
     }
 
+    /// Another program puts its own entry at the name in the trash. After the check, the library
+    /// brings that one to the desktop. It stays there, because it is not sure whose it is.
     void undoOfAnotherEntryWithTheSameName()
     {
-        QFETCH(bool, isRace);
+        QFETCH(QByteArray, how);
+        const bool isRace = how != "replaced before";
+        const QByteArray files = trash() + "/files";
         QVERIFY(put(at("a"), "mine"));
         QCOMPARE(move({"a"}).error, FileActionError::NoError);
-        const auto replace = [] {
+        const auto replace = [&] {
+            if (how.startsWith("exchanged")) {
+                ::rename(QByteArray(files + "/a").constData(), QByteArray(files + "/mine").constData());
+            }
             put(trash() + "/new", "theirs");
-            ::rename(QByteArray(trash() + "/new").constData(), QByteArray(trash() + "/files/a").constData());
+            ::rename(QByteArray(trash() + "/new").constData(), QByteArray(files + "/a").constData());
+            if (how == "exchanged and deleted") {
+                clear(files + "/mine");
+            }
         };
         std::atomic<int> moves = 0;
         if (isRace) {
@@ -812,11 +823,95 @@ private Q_SLOTS:
                 return 0;
             });
         }
-        QCOMPARE(undo().error, FileActionError::ChangedSince);
+        const FileActionResult result = undo();
+        QCOMPARE(result.error, FileActionError::ChangedSince);
+        QCOMPARE(result.fileNames, List());
         QCOMPARE(moves.load(), 0); // it does not even show on the desktop
-        QCOMPARE(names(desktop()), List());
+        QCOMPARE(content(isRace ? at("a") : files + "/a"), QByteArray("theirs"));
+        QCOMPARE(names(desktop()), isRace ? List{"a"} : List());
+        QCOMPARE(names(files), how == "exchanged" ? List{"mine"} : isRace ? List() : List{"a"});
+        QCOMPARE(names(trash() + "/info"), isRace ? List() : List{"a.trashinfo"});
+        QCOMPARE(result.reason.contains(QLatin1String("Another file has the name now")), isRace);
+    }
+
+    /// Another program puts an entry at the free name in the trash. The info file tells where it
+    /// can go then.
+    void infoOfANewEntryStaysAfterAnUndo()
+    {
+        QVERIFY(put(at("a"), "text"));
+        QCOMPARE(move({"a"}).error, FileActionError::NoError);
+        FileCalls::setHook([isBack = false](const Call& call) mutable {
+            if (isBack) {
+                put(trash() + "/files/a", "theirs");
+            }
+            isBack = call.function == "renameat2" && call.to == "a";
+            return 0;
+        });
+        QCOMPARE(undo().error, FileActionError::NoError);
+        QCOMPARE(content(at("a")), QByteArray("text"));
         QCOMPARE(content(trash() + "/files/a"), QByteArray("theirs"));
-        QCOMPARE(entriesWithNoInfo(trash()), List());
+        QCOMPARE(names(trash() + "/info"), List{"a.trashinfo"});
+    }
+
+    void saveDuringAnUndo_data()
+    {
+        QTest::addColumn<QByteArray>("how");
+        QTest::addColumn<bool>("isDone");
+        QTest::newRow("in place") << QByteArray("in place") << true;
+        QTest::newRow("new file") << QByteArray("new file") << true;
+        QTest::newRow("backup name") << QByteArray("a~") << true;
+        QTest::newRow("backup name, deleted") << QByteArray("deleted") << true;
+        // Nothing tells that this one was at its name.
+        QTest::newRow("backup in another folder") << QByteArray("old/a") << false;
+    }
+
+    /// A program saves the file directly after the library brought it back. That is the same as a
+    /// save one second later.
+    void saveDuringAnUndo()
+    {
+        QFETCH(QByteArray, how);
+        QFETCH(bool, isDone);
+        QVERIFY(put(at("b"), "text") && putFolder(at("old")));
+        QCOMPARE(m_actions->wait((*m_actions)->rename("b", FileCalls::idAt(at("b")), QStringLiteral("a"))).error,
+                 FileActionError::NoError);
+        QCOMPARE(move({"a"}).error, FileActionError::NoError);
+        bool isBack = false;
+        bool isSaved = false;
+        FileCalls::setHook([&](const Call& call) {
+            if (isBack && !isSaved) {
+                isSaved = true;
+                if (how == "in place") {
+                    put(at("a"), "saved");
+                    return 0;
+                }
+                put(at("new"), "saved");
+                if (how != "new file") {
+                    ::rename(at("a").constData(), at(how).constData());
+                }
+                ::rename(at("new").constData(), at("a").constData());
+                if (how == "deleted") {
+                    clear(at(how));
+                }
+            }
+            isBack = isBack || (call.function == "renameat2" && call.to == "a");
+            return 0;
+        });
+        const FileActionResult result = undo();
+        FileCalls::setHook({});
+        QVERIFY(isSaved);
+        QCOMPARE(content(at("a")), QByteArray("saved"));
+        QVERIFY2(result.error == (isDone ? FileActionError::NoError : FileActionError::ChangedSince),
+                 qPrintable(result.reason));
+        QCOMPARE(result.fileNames, isDone ? List{"a"} : List());
+        QCOMPARE(result.failures.size(), isDone ? 0 : 1);
+        QCOMPARE(names(trash() + "/files"), List());
+        QCOMPARE(names(trash() + "/info"), List());
+        // The next step is the rename. It takes only its own file.
+        QCOMPARE((*m_actions)->undoAction(), FileAction::Rename);
+        const bool isOwn = how == "in place";
+        QCOMPARE(undo().error, isOwn ? FileActionError::NoError : FileActionError::ChangedSince);
+        QCOMPARE(content(at(isOwn ? "b" : "a")), QByteArray("saved"));
+        QVERIFY(!(*m_actions)->canUndo());
     }
 
     /// The second entry went into the trash with its info file. The step of the
