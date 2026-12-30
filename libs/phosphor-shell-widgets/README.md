@@ -41,6 +41,7 @@ The library owns presentation only. It holds no business logic and no service bi
 | `AudioSpectrum` | Shared QML singleton for audio spectrum capture. Thin adapter over `AudioSpectrumStore`. |
 | `AudioSpectrumStore` | QObject-free store with a fixed inline sample buffer and a generational consumer slot map. |
 | `ThemeIcon` | Native Qt Quick XDG icon item with theme lookup, SVG rendering, tinting, and HiDPI scaling. |
+| `ShadowMaterialOwner` | Deletes the default material of a `RectangularShadow` with the shadow, which Qt 6.11 and 6.12 do not do. |
 | `WindowThumbnail` | Live Wayland window and output thumbnail item backed by `ext-image-copy-capture-v1` and a shared `LiveCaptureCoordinator`. |
 
 ## Use
