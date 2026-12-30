@@ -88,7 +88,8 @@ function _oneText(task, failure) {
 }
 
 function _countText(task) {
-    const done = task.done ?? 0;
+    // An entry whose copy is not sure is one of `done`, but the card must not say that it is there.
+    const done = Math.max(0, (task.done ?? 0) - _failures(task).filter(failure => failure.originalHasMore === true).length);
     if (task.place)
         return Texts.fill(done === 1 ? qsTr("%1 of %2 items is in %3.") : qsTr("%1 of %2 items are in %3."), done, task.count, task.place);
     return Texts.fill(done === 1 ? qsTr("%1 of %2 items is on the desktop.") : qsTr("%1 of %2 items are on the desktop."), done, task.count);

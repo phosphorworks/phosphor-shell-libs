@@ -157,6 +157,12 @@ private Q_SLOTS:
             "The disk is full. 1 of 9 items is on the desktop.", "/Projects");
         row("several with a hidden rest", ended(false, 9, 4, {failure("diskFull", "a", kHidden)}),
             "The disk is full. 4 of 9 items are on the desktop. A hidden part of a stays on the desktop.", "/a");
+        // Nobody knows if the copy of c is there, so the number does not have it.
+        row("a failure and an original with more",
+            ended(true, 3, 2, {failure("diskFull", "b"), failure("other", "c", kMore)}),
+            "The disk is full. 1 of 3 items is on the desktop. The original c has only a part of its files. Check the "
+            "copy before you delete the original.",
+            "/b");
         // The originals that the user must look at come first, and none is silent.
         row("many originals",
             ended(true, 5, 5,

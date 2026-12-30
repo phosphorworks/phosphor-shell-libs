@@ -22,7 +22,7 @@ import "transfertexts.js" as Texts
 //                  the file that the work is at, the part from 0 to 1, or below 0 while the files are counted, and
 //                  the speed
 //   isEnded        the task is over
-//   done           after the end: how many entries are complete
+//   done           after the end: how many entries are complete, with those that have `originalHasMore`
 //   failures       after the end, each one with:
 //     fileName     the name as the app gave it, for a second try
 //     label        the name, safe to show
