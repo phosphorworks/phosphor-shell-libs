@@ -4,6 +4,7 @@ import QtQuick
 import Phosphor.Design as Design
 import Phosphor.Service.PipeWire
 import "DesignIcons.js" as DesignIcons
+import "ListRows.js" as ListRows
 import Phosphor.Widgets
 
 QuickDetailFrame {
@@ -30,12 +31,15 @@ QuickDetailFrame {
     property string requestedKind: ""
     // A session can have devices and no default. Then the first one is in use,
     // as in the volume slider of the main page.
-    readonly property var sink: serviceHost.defaultSink ?? root.outputs[0] ?? null
-    readonly property var source: serviceHost.defaultSource ?? root.inputs[0] ?? null
+    readonly property var sink: serviceHost.defaultSink ?? root._sinks[0] ?? null
+    readonly property var source: serviceHost.defaultSource ?? root._sources[0] ?? null
     readonly property var device: tab === "input" ? source : sink
-    readonly property var outputs: root.nodes(root.sinkModel)
-    readonly property var inputs: root.nodes(root.sourceModel)
-    readonly property var applications: root.nodes(root.streamModel).filter(node => node.mediaClass === "Stream/Output/Audio" && node.applicationName !== "Phosphor audio test")
+    // In the order of the service.
+    readonly property var _sinks: root.nodes(root.sinkModel)
+    readonly property var _sources: root.nodes(root.sourceModel)
+    readonly property var outputs: root._sinks.slice().sort(root._deviceOrder)
+    readonly property var inputs: root._sources.slice().sort(root._deviceOrder)
+    readonly property var applications: root._byApp(root.nodes(root.streamModel).filter(node => node.mediaClass === "Stream/Output/Audio" && node.applicationName !== "Phosphor audio test"))
     readonly property var deviceChoices: tab === "input" ? inputs : outputs
     PwSinkModel {
         id: sinks
@@ -61,6 +65,18 @@ QuickDetailFrame {
                 result.push(node);
         }
         return result;
+    }
+    // Two devices can have one name. sort() does not keep the order of equal ones, so the name of the node decides.
+    function _deviceOrder(a: var, b: var): int {
+        return NameOrder.compare(root.deviceName(a), root.deviceName(b)) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+    }
+    // The streams of one app keep the order of the service. Their titles change with each track, and a row must not
+    // move away from the pointer then.
+    function _byApp(streams: var): var {
+        return streams.map((node, place) => ({
+                    node,
+                    place
+                })).sort((a, b) => NameOrder.compare(root.appName(a.node), root.appName(b.node)) || a.place - b.place).map(entry => entry.node);
     }
     function deviceName(node): string {
         return node ? node.description || node.nick || node.name : "";
@@ -122,23 +138,6 @@ QuickDetailFrame {
     ListModel {
         id: appNodes
     }
-    function syncRows(rows, wanted): void {
-        for (let i = rows.count - 1; i >= 0; --i) {
-            if (!wanted.includes(rows.get(i).node))
-                rows.remove(i);
-        }
-        wanted.forEach((node, index) => {
-            let from = index;
-            while (from < rows.count && rows.get(from).node !== node)
-                ++from;
-            if (from === rows.count)
-                rows.insert(index, {
-                    node
-                });
-            else if (from !== index)
-                rows.move(from, index, 1);
-        });
-    }
     // A row that goes away gives its focus to a different item.
     function holdsFocus(row): bool {
         let item = Window.activeFocusItem;
@@ -146,13 +145,13 @@ QuickDetailFrame {
             item = item.parent;
         return item !== null;
     }
-    onDeviceChoicesChanged: root.syncRows(deviceNodes, root.deviceChoices)
-    onOutputsChanged: root.syncRows(outputNodes, root.outputs)
-    onApplicationsChanged: root.syncRows(appNodes, root.applications)
+    onDeviceChoicesChanged: ListRows.sync(deviceNodes, "node", root.deviceChoices)
+    onOutputsChanged: ListRows.sync(outputNodes, "node", root.outputs)
+    onApplicationsChanged: ListRows.sync(appNodes, "node", root.applications)
     Component.onCompleted: {
-        root.syncRows(deviceNodes, root.deviceChoices);
-        root.syncRows(outputNodes, root.outputs);
-        root.syncRows(appNodes, root.applications);
+        ListRows.sync(deviceNodes, "node", root.deviceChoices);
+        ListRows.sync(outputNodes, "node", root.outputs);
+        ListRows.sync(appNodes, "node", root.applications);
     }
     onTabChanged: {
         root.audioProbe.stop();

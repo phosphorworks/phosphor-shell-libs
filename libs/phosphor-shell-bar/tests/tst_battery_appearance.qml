@@ -63,6 +63,12 @@ TestCase {
         id: emptyDevices
     }
     Component {
+        id: devicesComponent
+        ListModel {
+            dynamicRoles: true
+        }
+    }
+    Component {
         id: batteryComponent
         BatteryPanel {
             serviceHost: powerHost
@@ -166,6 +172,55 @@ TestCase {
                 iconName: "battery-full-symbolic",
                 state: UPowerDevice.Discharging
             }), icon, model);
+    }
+    Component {
+        id: deviceComponent
+        QtObject {
+            property string model
+            property string nativePath
+            property bool isPresent: true
+            property bool isLaptopBattery: false
+            property int type: UPowerDevice.Mouse
+            property int state: UPowerDevice.Discharging
+            property real percentage: 50
+            property real timeToEmpty: 0
+            property real timeToFull: 0
+            property real healthPercentage: 0
+        }
+    }
+    function test_the_devices_have_the_order_of_their_names() {
+        const device = (model, isLaptopBattery) => createTemporaryObject(deviceComponent, testCase, {
+                model,
+                nativePath: model,
+                isLaptopBattery: isLaptopBattery ?? false
+            });
+        const ten = device("Pad 10");
+        const list = createTemporaryObject(devicesComponent, testCase);
+        const item = panel(batteryComponent, {
+            deviceModel: list
+        });
+        for (const entry of [ten, device("Pad 2"), device("mouse"), device("Z cell", true), device("B cell", true)])
+            list.append({
+                device: entry
+            });
+        const section = findChild(item, "batteryDevices");
+        const shown = () => {
+            const rows = Array.from(section.children[1].children).filter(row => row.visible && row.device);
+            return rows.sort((a, b) => a.y - b.y);
+        };
+        const names = () => shown().map(row => row.text).join(", ");
+        tryVerify(() => names() === "B cell, Z cell, mouse, Pad 2, Pad 10", 5000);
+        // An open row moves with its device.
+        const row = shown()[4];
+        row.clicked();
+        verify(row.open);
+        // A device can get its name after it is in the list.
+        ten.model = "Keyboard";
+        tryVerify(() => names() === "B cell, Z cell, Keyboard, mouse, Pad 2", 5000);
+        compare(shown()[2], row);
+        verify(row.open);
+        list.remove(1);
+        tryVerify(() => names() === "B cell, Z cell, Keyboard, mouse", 5000);
     }
     function test_battery_links_to_power_profile_detail() {
         const item = panel(batteryComponent);

@@ -24,14 +24,20 @@ QuickDetailFrame {
         return count;
     }
     property int lastPoweredCount: 0
-    readonly property int adapterIndex: {
+    // The adapters in the order of their names.
+    readonly property var _adapters: {
+        const result = [];
         for (let i = 0; i < root.serviceHost.adapterCount; ++i) {
-            if (root.serviceHost.adapterAt(i)?.dbusPath === root.adapterPath)
-                return i;
+            const adapter = root.serviceHost.adapterAt(i);
+            if (adapter)
+                result.push(adapter);
         }
-        return 0;
+        return result.sort((a, b) => NameOrder.compare(a.alias, b.alias) || root._pathOrder(a, b));
     }
-    readonly property var adapter: serviceHost.adapterCount > 0 ? serviceHost.adapterAt(adapterIndex) : null
+    // Not from adapterIndex: that binding can be one step behind the list, and a wrong adapter ends the task of a device.
+    // Without the chosen one, it is the first one of the service, as in pickAdapter(). Another one would get a scan.
+    readonly property var adapter: root._adapters.find(adapter => adapter.dbusPath === root.adapterPath) ?? root.serviceHost.adapterAt(0) ?? null
+    readonly property int adapterIndex: Math.max(0, root._adapters.indexOf(root.adapter))
     readonly property bool hasAdapters: serviceHost.adapterCount > 1
     readonly property var agent: serviceHost.agent
     readonly property bool powered: adapter !== null && adapter.powered
@@ -102,7 +108,10 @@ QuickDetailFrame {
     }
     // Two devices can have one name. sort() does not keep the order of equal ones, so the path decides.
     function _deviceOrder(a: var, b: var): int {
-        return NameOrder.compare(root.deviceName(a), root.deviceName(b)) || (a.dbusPath < b.dbusPath ? -1 : a.dbusPath > b.dbusPath ? 1 : 0);
+        return NameOrder.compare(root.deviceName(a), root.deviceName(b)) || root._pathOrder(a, b);
+    }
+    function _pathOrder(a: var, b: var): int {
+        return a.dbusPath < b.dbusPath ? -1 : a.dbusPath > b.dbusPath ? 1 : 0;
     }
     function deviceName(device): string {
         return device ? device.alias || device.name || device.address : "";
@@ -411,18 +420,13 @@ QuickDetailFrame {
         font.pixelSize: Design.Metrics.textBody
         visible: root.hasAdapters
         width: parent.width
-        model: {
-            const result = [];
-            for (let i = 0; i < root.serviceHost.adapterCount; ++i)
-                result.push(root.serviceHost.adapterAt(i).alias);
-            return result;
-        }
+        model: root._adapters.map(adapter => adapter.alias)
         currentIndex: root.adapterIndex
         // A new model sets the index to 0.
         onModelChanged: currentIndex = Qt.binding(() => root.adapterIndex)
         Accessible.name: qsTr("Bluetooth adapter")
         onActivated: index => {
-            root.chosenPath = root.serviceHost.adapterAt(index).dbusPath;
+            root.chosenPath = root._adapters[index].dbusPath;
             root.adapterPath = root.chosenPath;
         }
     }
