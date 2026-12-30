@@ -81,6 +81,8 @@ public:
         }
         wl_registry_destroy(registry);
         wl_display_disconnect(clientDisplay);
+        // Frees the server side of the client, which wl_display_destroy() keeps.
+        wl_display_destroy_clients(display);
         wl_display_destroy(display);
     }
 
