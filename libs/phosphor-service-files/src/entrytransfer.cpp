@@ -256,14 +256,16 @@ private:
         }
         // After the flush, which can take long.
         const NewEntry made = lookAtNew(m_plan.target, named ? *named : work.hiddenEntry());
-        const bool isOldThere = isOriginalThere(m_source.folder, m_source.name, {m_entry, m_opened});
+        const Original original = lookForOriginal(m_source.folder, m_source.name, {m_entry, m_opened});
+        const bool isOldThere = original == Original::There;
         const bool hasAll = record && work.hasRead(record->tree) && writeError == FileActionError::NoError;
-        const MovePlaces places = placesOf(made, isOldThere, hasAll);
+        const MovePlaces places = placesOf(made, original, hasAll);
         if (made.isTaken()) {
             return notThere(std::move(result), places, named ? named->left : work.hiddenNames());
         }
         result.problem.writeError = writeError;
         result.problem.isNewComplete = places.isNewComplete;
+        result.problem.canOriginalBeThere = places.canOriginalBeThere;
         if (named) {
             result.problem.outcome = places.outcome;
             result.problem.error = m_plan.isMove ? FileActionError::SourceKept : result.problem.error;
@@ -301,6 +303,7 @@ private:
     [[nodiscard]] Outcome notThere(TransferFailure result, const MovePlaces& places, const QByteArrayList& left) const
     {
         result.problem.outcome = places.outcome;
+        result.problem.canOriginalBeThere = places.canOriginalBeThere;
         if (places.outcome == FileOutcome::OriginalGone) {
             result.problem.error = FileActionError::SourceMissing;
         } else if (m_plan.isMove) {
@@ -322,8 +325,11 @@ private:
             tellHidden(result.problem, left);
         }
         // Without its handle, a source that has no name can have another place.
-        if (m_entry.isValid() && !isOriginalThere(m_source.folder, m_source.name, {m_entry, m_opened})) {
+        const Original original =
+            m_entry.isValid() ? lookForOriginal(m_source.folder, m_source.name, {m_entry, m_opened}) : Original::There;
+        if (original != Original::There) {
             result.problem.outcome = FileOutcome::OriginalGone;
+            result.problem.canOriginalBeThere = original == Original::Unknown;
             result.problem.reason += QLatin1String(". The old one is gone or cannot be read, and there is no new one");
             // The caller stops at a cancel.
             if (result.problem.error != FileActionError::Canceled) {

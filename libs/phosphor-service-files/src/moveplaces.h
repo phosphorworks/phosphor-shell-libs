@@ -41,21 +41,30 @@ struct NewEntry
 
 [[nodiscard]] NewEntry lookAtNew(const CopyTarget& target, const CopiedEntry& copy);
 
-/// The original has its name, or another name or place. An entry that another program put at
-/// the name counts too, such as after a save that makes a new file. False when the disk does
-/// not tell it.
-[[nodiscard]] bool isOriginalThere(const Descriptor& folder, const QByteArray& name, const OpenEntry& entry);
+/// What the looks at the original show.
+enum class Original : quint8 {
+    /// It has its name, or another name or place. An entry that another program put at the name
+    /// counts too, such as after a save that makes a new file.
+    There,
+    Gone,
+    /// The disk does not tell it, such as after a read error.
+    Unknown,
+};
+
+[[nodiscard]] Original lookForOriginal(const Descriptor& folder, const QByteArray& name, const OpenEntry& entry);
 
 struct MovePlaces
 {
     FileOutcome outcome = FileOutcome::Unchanged;
     bool isNewComplete = false;
+    /// See `FileActionFailure::canOriginalBeThere`.
+    bool canOriginalBeThere = false;
     /// The end of a sentence for the reason of the failure.
     QString text;
 };
 
 /// `hasAll` is true when the new one got all that the original had, and its disk confirmed
 /// that.
-[[nodiscard]] MovePlaces placesOf(const NewEntry& made, bool isOldThere, bool hasAll);
+[[nodiscard]] MovePlaces placesOf(const NewEntry& made, Original original, bool hasAll);
 
 } // namespace PhosphorServiceFiles

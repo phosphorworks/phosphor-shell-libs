@@ -452,7 +452,7 @@ private Q_SLOTS:
     void sourceGoesAndTheCopyFails_data()
     {
         QTest::addColumn<QByteArray>("how");
-        for (const char* const how : {"full disk", "cancel", "copy is deleted", "copy is replaced"}) {
+        for (const char* const how : {"full disk", "no look", "cancel", "copy is deleted", "copy is replaced"}) {
             QTest::newRow(how) << QByteArray(how);
         }
     }
@@ -466,7 +466,11 @@ private Q_SLOTS:
         std::atomic<quint64> id = 0;
         QSemaphore started;
         FileCalls::setHook([&, namings = 0](const Call& call) mutable {
-            if (how == "full disk" || how == "cancel") {
+            if (how == "no look" && !exists(from("a")) && call.function == "statx" && call.folder == from()
+                && call.from == "a") {
+                return EIO;
+            }
+            if (how == "full disk" || how == "no look" || how == "cancel") {
                 if (!isWrite(call) || (!exists(from("a")) && how == "cancel") || !call.folder.endsWith("a")) {
                     return 0;
                 }
@@ -483,7 +487,7 @@ private Q_SLOTS:
                     }
                 }
                 // The first write is a reflink. One that works is complete before the cancel counts.
-                return how == "full disk" ? ENOSPC : EOPNOTSUPP;
+                return how == "cancel" ? EOPNOTSUPP : ENOSPC;
             }
             if (!isNaming(call) || ++namings > 2) {
                 return 0;
@@ -505,6 +509,7 @@ private Q_SLOTS:
         QCOMPARE(result.error, how == "cancel" ? FileActionError::Canceled : FileActionError::SourceMissing);
         QCOMPARE(result.failures.size(), 1);
         QCOMPARE(result.failures[0].outcome, FileOutcome::OriginalGone);
+        QCOMPARE(result.failures[0].canOriginalBeThere, how == "no look");
         QVERIFY(!result.failures[0].isNewComplete);
         QCOMPARE(result.failures[0].newName, QByteArray());
         const QString reason = result.failures[0].reason;

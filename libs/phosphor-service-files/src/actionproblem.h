@@ -36,7 +36,8 @@ struct ActionProblem
     bool canBeInTrash = false;
     /// See `FileActionFailure::isUnsure`.
     bool isUnsure = false;
-    /// See `FileActionFailure::hasHiddenCopy` and `isOriginalHidden`.
+    /// See `FileActionFailure::canOriginalBeThere`, `hasHiddenCopy` and `isOriginalHidden`.
+    bool canOriginalBeThere = false;
     bool hasHiddenCopy = false;
     bool isOriginalHidden = false;
 };

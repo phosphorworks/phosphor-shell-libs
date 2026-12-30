@@ -26,27 +26,35 @@ NewEntry lookAtNew(const CopyTarget& target, const CopiedEntry& copy)
     return {made->id == copy.node.id ? State::There : State::Replaced};
 }
 
-bool isOriginalThere(const Descriptor& folder, const QByteArray& name, const OpenEntry& entry)
+Original lookForOriginal(const Descriptor& folder, const QByteArray& name, const OpenEntry& entry)
 {
-    return freshNodeAt(folder.get(), name) || hasPlace(entry.file, entry.node.id);
+    const auto now = freshNodeAt(folder.get(), name);
+    if (now || hasPlace(entry.file, entry.node.id)) {
+        return Original::There;
+    }
+    // A free name alone is no proof, because the original can have a place that the disk does not
+    // show.
+    return now.error() == ENOENT && isDeleted(entry.file, entry.node) ? Original::Gone : Original::Unknown;
 }
 
-MovePlaces placesOf(const NewEntry& made, bool isOldThere, bool hasAll)
+MovePlaces placesOf(const NewEntry& made, Original original, bool hasAll)
 {
+    const bool isOldThere = original == Original::There;
+    const bool canBeThere = original == Original::Unknown;
     if (made.isTaken()) {
         const QString taken = made.state == State::Gone ? QStringLiteral(". Another program took the new one away")
                                                         : QStringLiteral(". Another program replaced the new one");
-        return isOldThere ? MovePlaces{FileOutcome::Unchanged, false, taken}
-                          : MovePlaces{FileOutcome::OriginalGone, false,
+        return isOldThere ? MovePlaces{FileOutcome::Unchanged, false, false, taken}
+                          : MovePlaces{FileOutcome::OriginalGone, false, canBeThere,
                                        taken + QLatin1String(", and the old one is gone or cannot be read")};
     }
     if (isOldThere) {
-        return {FileOutcome::BothStay, false,
+        return {FileOutcome::BothStay, false, false,
                 made.state == State::Unreadable ? QStringLiteral(", so the old one stays")
                                                 : outcomeText(FileOutcome::BothStay, false)};
     }
     const bool isComplete = hasAll && made.state == State::There;
-    return {FileOutcome::OriginalGone, isComplete, outcomeText(FileOutcome::OriginalGone, isComplete)};
+    return {FileOutcome::OriginalGone, isComplete, canBeThere, outcomeText(FileOutcome::OriginalGone, isComplete)};
 }
 
 } // namespace PhosphorServiceFiles

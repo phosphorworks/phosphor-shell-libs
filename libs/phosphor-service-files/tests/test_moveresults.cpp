@@ -336,6 +336,7 @@ private Q_SLOTS:
         QTest::newRow("another name") << QByteArray("name") << false;
         QTest::newRow("a fault of the disk") << QByteArray("fault") << false;
         QTest::newRow("no look at the other one") << QByteArray("no look") << false;
+        QTest::newRow("the other one has a place that nobody sees") << QByteArray("away") << false;
         QTest::newRow("the other one stays") << QByteArray("both") << false;
         QTest::newRow("the folder is moved") << QByteArray("folder") << false;
     }
@@ -355,6 +356,8 @@ private Q_SLOTS:
                 isNow = true;
                 if (way == "both") {
                     put(at("a"), "changed");
+                } else if (way == "away") {
+                    ::rename(at("a").constData(), at("away").constData());
                 } else {
                     clear(at("a"));
                 }
@@ -369,7 +372,7 @@ private Q_SLOTS:
             const bool isFault = way == "fault" && call.function == "fsync" && call.folder == old;
             const bool isNoLook =
                 way == "no look" && call.function == "statx" && call.folder == desktop() && call.from == "a";
-            return isNow && (isFault || isNoLook) ? EIO : 0;
+            return isNow && (isFault || isNoLook || call.from == at("away")) ? EIO : 0;
         });
         const FileActionResult result = wait((*m_actions)->undo());
         FileCalls::setHook({});
@@ -385,7 +388,7 @@ private Q_SLOTS:
             const FileActionFailure& failure = result.failures[0];
             QCOMPARE(failure.oldFolder, old);
             QCOMPARE(failure.oldName, QByteArray("a"));
-            QCOMPARE(failure.canOriginalBeThere, way == "no look");
+            QCOMPARE(failure.canOriginalBeThere, way == "no look" || way == "away");
             QCOMPARE(failure.newName, name);
             QCOMPARE(failure.outcome, way == "both" ? FileOutcome::BothStay : FileOutcome::OriginalGone);
             QCOMPARE(failure.writeError, way == "fault" ? FileActionError::OtherError : FileActionError::NoError);
@@ -419,6 +422,7 @@ private Q_SLOTS:
         QCOMPARE(result.failures[0].newName, QByteArray("a"));
         QCOMPARE(result.failures[0].hiddenNames, List{hidden});
         QCOMPARE(result.failures[0].outcome, FileOutcome::OriginalGone);
+        QVERIFY(result.failures[0].canOriginalBeThere);
         QVERIFY(result.failures[0].isNewComplete);
         QVERIFY(result.failures[0].isOriginalHidden);
         QVERIFY(!result.failures[0].hasHiddenCopy);
@@ -886,8 +890,74 @@ private Q_SLOTS:
         QVERIFY(isNow);
         ENDS(result, SourceKept);
         QCOMPARE(result.failures[0].outcome, isGone ? FileOutcome::OriginalGone : FileOutcome::BothStay);
+        QCOMPARE(result.failures[0].canOriginalBeThere, isGone);
         QCOMPARE(result.failures[0].isNewComplete, isGone);
         QCOMPARE(content(at("a")), QByteArray("text"));
+    }
+
+    void originalWithAFreeName_data()
+    {
+        QTest::addColumn<bool>("isDeleted");
+        QTest::addColumn<bool>("isFolder");
+        QTest::addColumn<bool>("hasLinks");
+        QTest::newRow("deleted file") << true << false << true;
+        QTest::newRow("deleted folder") << true << true << true;
+        QTest::newRow("deleted folder, no count of links") << true << true << false;
+        QTest::newRow("file at another place") << false << false << true;
+        QTest::newRow("folder at another place") << false << true << true;
+    }
+
+    /// The name of the original is free after the copy. Only the open entry tells if it is deleted,
+    /// and the disk does not show another place. A folder that loses a folder in it loses a link too.
+    void originalWithAFreeName()
+    {
+        QFETCH(bool, isDeleted);
+        QFETCH(bool, isFolder);
+        QFETCH(bool, hasLinks);
+        QVERIFY(putSource(from("a"), isFolder) && (!isFolder || putFolder(from("a/inside"))));
+        if (!hasLinks) {
+            FileCalls::setStat(noLinksOfFolders);
+        }
+        FileCalls::setHook([isDeleted, isNow = false](const Call& call) mutable {
+            if (!isNow && call.function == "fsync" && call.folder == desktop()) {
+                isNow = true;
+                clear(from("a/inside"));
+                isDeleted ? clear(from("a")) : void(::rename(from("a").constData(), from("away").constData()));
+            }
+            return isNow && call.from == from("away") ? EIO : 0;
+        });
+        const FileActionResult result = moveHere({"a"});
+        FileCalls::setHook({});
+        ENDS(result, SourceKept);
+        QCOMPARE(exists(from("away")), !isDeleted);
+        QCOMPARE(result.failures[0].outcome, FileOutcome::OriginalGone);
+        QCOMPARE(result.failures[0].canOriginalBeThere, !isDeleted || !hasLinks);
+    }
+
+    /// The original has its hidden name for the removal, and then the disk cannot read it. The
+    /// original is there, so the result must not promise that it is gone.
+    void moveTellsAHiddenOriginal()
+    {
+        QVERIFY(putSource(from("a"), false));
+        QByteArray hidden;
+        FileCalls::setHook([&](const Call& call) {
+            if (call.function == "renameat2" && call.folder == from() && call.from == "a" && isHidden(call.to)) {
+                hidden = call.to;
+                return 0;
+            }
+            const bool isRead = call.folder == from() ? call.from == hidden : call.from.endsWith(hidden);
+            return !hidden.isEmpty() && isRead ? EIO : 0;
+        });
+        const FileActionResult result = moveHere({"a"});
+        FileCalls::setHook({});
+        QVERIFY(!hidden.isEmpty());
+        QVERIFY(exists(from(hidden)));
+        ENDS(result, SourceKept);
+        const FileActionFailure& failure = result.failures[0];
+        QCOMPARE(failure.outcome, FileOutcome::OriginalGone);
+        QVERIFY(failure.canOriginalBeThere);
+        QVERIFY(failure.isOriginalHidden);
+        QCOMPARE(failure.hiddenNames, List{hidden});
     }
 
     /// The flush of the name can take seconds, and the source goes in that time.
@@ -1052,6 +1122,7 @@ private Q_SLOTS:
             const bool isAll = isWhole(there, isFolder);
             const QString what = QStringLiteral("call %1: %2").arg(number).arg(failure.reason);
             QVERIFY2(isAll || !failure.isNewComplete, qPrintable(what));
+            QVERIFY2(!failure.canOriginalBeThere, qPrintable(what));
             QCOMPARE(failure.reason.contains(QLatin1String("The new one is complete")), failure.isNewComplete);
             countWhole += failure.isNewComplete ? 1 : 0;
             countNotWhole += isAll ? 0 : 1;
@@ -1157,6 +1228,8 @@ private Q_SLOTS:
         ENDS(result, SourceKept);
         QCOMPARE(content(at("a")), QByteArray("text 2"));
         QCOMPARE(result.failures[0].outcome, FileOutcome::OriginalGone);
+        // Nothing has the original open, so a free name proves nothing.
+        QVERIFY(result.failures[0].canOriginalBeThere);
         QVERIFY(!result.failures[0].isNewComplete);
     }
 

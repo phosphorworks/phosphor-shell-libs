@@ -469,7 +469,8 @@ These cases stay open:
   an error at the last write, and when the disk does not show the new one. It is always false after `copyHere()`,
   `copyTo()` and `duplicate()`, which make no record. An original that only has another name or another place counts as
   there (`BothStay`). So does an entry that another program put at its name, such as a save that makes a new file. When
-  the disk does not tell it, such as after a read error, the original counts as gone. The error `SourceMissing` with
+  the disk does not tell it, such as after a read error, the original counts as gone, and
+  `canOriginalBeThere` is true. Do not tell the user then that it is gone. The error `SourceMissing` with
   `OriginalGone` tells that there is no new one: another program took it away, or the copy failed. After a cancel, the
   error is `Canceled`, and `newName` and `hasHiddenCopy` tell if there is a new one.
 - **A fault of the disk.** `FileActionFailure::writeError` has the error that the disk of the new one gave at the last

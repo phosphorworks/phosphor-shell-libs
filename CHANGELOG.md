@@ -43,8 +43,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   with a time in the future goes too, unless the clock of its disk comes to that time.
   `FileActionFailure::outcome`, `isNewComplete`, `hiddenNames` and `newName` tell what is where after a failure, and
   `targetFolder` tells if the target folder was moved or deleted. `writeError` tells that the disk reported an error at
-  the last write of a new one that stays. An undo moves the entries back, and `oldFolder` and `oldName` tell where each
-  one goes. What a `cancel()` of the undo left can be undone again. (phosphorworks/workspace#287)
+  the last write of a new one that stays. `canOriginalBeThere` tells that the disk did not show if the original is gone.
+  An undo moves the entries back, and `oldFolder` and `oldName` tell where each one goes. What a `cancel()` of the undo left can be undone again. (phosphorworks/workspace#287)
 - phosphor-service-files: `rename()`, `moveToTrash()` and `moveTo()` take the id of each file beside its name (role
   `fileId`, `NodeId`). When another program put another file at the name, the action changes nothing and gives
   `ChangedSince`, and the model reads the folder again. A file that comes to the name during the action goes back.
@@ -52,8 +52,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-service-files: An action goes on when the disk did a rename and reported an error, such as when it lost the
   answer of its server. (phosphorworks/workspace#287)
 - phosphor-service-files: `canBeInTrash` tells after a move to the trash and after the undo of a copy or of a new text
-  file that the disk failed, and that the entry can be in the trash. `isInTrash` tells after the undo of a move to the trash that an entry is still
-  there. (phosphorworks/workspace#287)
+  file that the disk failed, and that the entry can be in the trash. `isInTrash` tells after the undo of a move to the
+  trash that an entry is still there. (phosphorworks/workspace#287)
 - phosphor-service-files: `emptyTrash()` does not delete an entry that the library possibly put into the trash by mistake,
   such as after a fault of the disk. The entry stays in the list, and a failure names it. Its info file tells this, so
   it is true after a restart too. (phosphorworks/workspace#287)
