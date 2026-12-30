@@ -627,7 +627,10 @@ The trash follows the trash specification 1.0 of freedesktop.org, so other progr
   removed them. So does an entry that another program took during its removal. An undo that brings back a part gives
   `PartlyRemoved`. Only the process that emptied the trash knows this.
 - **A trash that moves away.** Before each entry, empty opens the trash again from its path. When another folder is
-  there, it stops in that trash with `ChangedSince`.
+  there, it stops in that trash with `ChangedSince`. Each entry that it did not come to is in `failures`.
+- **What the failures of empty tell.** `isInTrash` is true when a look after the failure found the entry in the trash,
+  at its name or at its hidden name. When it is false, the entry can be gone or can still be there. `isUnsure` is true
+  for an entry that is not sure to be trash.
 - **Full disk.** The private name needs a small new info file. When there is no space, a file goes directly, and then
   the folders try again. A folder goes directly only when nothing else gives space. An undo of this process does not
   take an entry that goes directly.

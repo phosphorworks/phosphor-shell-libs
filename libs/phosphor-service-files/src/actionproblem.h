@@ -34,6 +34,8 @@ struct ActionProblem
     FileActionError writeError = FileActionError::NoError;
     /// See `FileActionFailure::canBeInTrash`.
     bool canBeInTrash = false;
+    /// See `FileActionFailure::isUnsure`.
+    bool isUnsure = false;
     /// See `FileActionFailure::hasHiddenCopy` and `isOriginalHidden`.
     bool hasHiddenCopy = false;
     bool isOriginalHidden = false;

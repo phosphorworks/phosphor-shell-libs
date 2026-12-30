@@ -12,6 +12,7 @@
 #include <QTest>
 #include <QThread>
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <functional>
@@ -658,8 +659,16 @@ private Q_SLOTS:
         QCOMPARE(names(root() + "/moved/files").size(), 19);
         QCOMPARE(names(files()).size(), isReplaced ? 20 : 0);
         QCOMPARE(result.error, FileActionError::ChangedSince);
-        QCOMPARE(result.failures.size(), 1);
-        QCOMPARE(result.failures[0].fileName, trash());
+        // Each entry that is left has a failure, and nobody can see where it is now.
+        List left;
+        for (const FileActionFailure& failure : result.failures) {
+            left.append(failure.fileName);
+            QCOMPARE(failure.error, FileActionError::ChangedSince);
+            QVERIFY(!failure.isInTrash);
+            QVERIFY(!failure.reason.isEmpty());
+        }
+        std::ranges::sort(left);
+        QCOMPARE(left, names(root() + "/moved/files"));
         QCOMPARE(names(own + "/files"), List());
     }
 
@@ -678,6 +687,38 @@ private Q_SLOTS:
         QVERIFY(!result.failures[0].reason.isEmpty());
     }
 
+    /// The entries that had no turn are not in the failures, so they are no full list of what is left.
+    void cancelAfterAFailure()
+    {
+        QVERIFY(putTrashed(trash(), "a") && putTrashed(trash(), "b") && putTrashed(trash(), "c"));
+        QSemaphore started;
+        QSemaphore goOn;
+        std::atomic<int> count = 0;
+        FileCalls::setHook([&](const Call& call) {
+            if (!isCleaner() || call.function != "unlinkat" || call.folder != files()) {
+                return 0;
+            }
+            if (++count == 1) {
+                return EPERM;
+            }
+            started.release();
+            goOn.tryAcquire(1, kTimeoutMs);
+            return 0;
+        });
+        const quint64 id = m_actions->startEmpty();
+        const bool isStarted = started.tryAcquire(1, kTimeoutMs);
+        (*m_actions)->cancel(id);
+        goOn.release();
+        const FileActionResult result = m_actions->wait(id);
+        FileCalls::reset();
+        QVERIFY(isStarted);
+        QCOMPARE(result.error, FileActionError::Canceled);
+        QCOMPARE(names(files()).size(), 2);
+        QCOMPARE(result.failures.size(), 1);
+        QCOMPARE(result.failures[0].error, FileActionError::NoPermission);
+        QVERIFY(result.failures[0].isInTrash);
+    }
+
     /// Another "top" comes into the trash while the old one goes.
     void cancelTellsThePrivateName()
     {
@@ -692,6 +733,7 @@ private Q_SLOTS:
         QCOMPARE(entriesWithNoInfo(trash()), List());
         QCOMPARE(result.failures.size(), 1);
         QVERIFY2(result.failures[0].reason.contains(QString::fromLatin1(left[0])), qPrintable(result.reason));
+        QVERIFY(result.failures[0].isInTrash);
     }
 
     /// The move has made its info file and not yet moved its entry.

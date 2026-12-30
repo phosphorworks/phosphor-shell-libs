@@ -36,6 +36,7 @@ struct PHOSPHORSERVICEFILES_EXPORT FileActionFailure
     Q_PROPERTY(PhosphorServiceFiles::FileActionError writeError MEMBER writeError)
     Q_PROPERTY(bool canBeInTrash MEMBER canBeInTrash)
     Q_PROPERTY(bool isInTrash MEMBER isInTrash)
+    Q_PROPERTY(bool isUnsure MEMBER isUnsure)
     Q_PROPERTY(QByteArray oldFolder MEMBER oldFolder)
     Q_PROPERTY(QByteArray oldName MEMBER oldName)
     Q_PROPERTY(bool canOriginalBeThere MEMBER canOriginalBeThere)
@@ -44,8 +45,8 @@ struct PHOSPHORSERVICEFILES_EXPORT FileActionFailure
 
 public:
     /// The exact bytes of the name or the path that the call gave. For
-    /// `EmptyTrash`, it is the name in the trash, or the path of a trash that
-    /// cannot be read.
+    /// `EmptyTrash`, it is the name in the trash. For `ListTrash`, it is the path
+    /// of a trash that cannot be read.
     QByteArray fileName;
     FileActionError error = FileActionError::NoError;
     /// In English, for a log.
@@ -84,10 +85,14 @@ public:
     /// in the trash, or at both. False when the looks showed where it is. When that is the trash,
     /// `reason` tells it.
     bool canBeInTrash = false;
-    /// Only for the undo of a move to the trash: a look after the failure found the entry in the
-    /// trash. False in each other case: the look failed, the trash is being emptied, or the
-    /// entry is not at its place in the trash any more.
+    /// Only for `EmptyTrash` and the undo of a move to the trash: a look after the failure found
+    /// the entry in the trash, for `EmptyTrash` also with its hidden name. False in each other
+    /// case: the look failed, the trash is being emptied by another call, or the entry is not at
+    /// its place in the trash any more.
     bool isInTrash = false;
+    /// Only for `EmptyTrash`: the library possibly put the entry into the trash by mistake, so
+    /// only the user can tell if it belongs there. It stays at each call.
+    bool isUnsure = false;
     /// Only for the undo of a move: the path of the folder that this entry goes back to, as
     /// its exact bytes. The entries of one call can have different ones. With a `newName`, the
     /// entry is back there, and `outcome` tells what is left of the other one.
@@ -172,7 +177,8 @@ public:
     /// Only for an action on several entries (`EmptyTrash` too): each one that
     /// failed. It is empty when the action could not begin, and `error` then
     /// counts for all entries. It also has the entry that a `cancel()`
-    /// stopped, and one that an undo brought back in part.
+    /// stopped, and one that an undo brought back in part. After a `cancel()` of
+    /// `EmptyTrash`, the entries that had no turn are not in it.
     QList<FileActionFailure> failures;
     /// For `ListTrash`: how many entries the list has. For `Copy`,
     /// `Duplicate` and `Move`: how many entries it made or moved. For their undo: how many

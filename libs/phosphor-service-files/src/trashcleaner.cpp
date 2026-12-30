@@ -102,7 +102,8 @@ std::expected<void, ActionProblem> checkSure(const TrashFolder& trash, const Tra
     }
     if (*isDoubtful) {
         return std::unexpected(ActionProblem{
-            .reason = what + QLatin1String(". It stays, because it is not sure that it belongs in the trash")});
+            .reason = what + QLatin1String(". It stays, because it is not sure that it belongs in the trash"),
+            .isUnsure = true});
     }
     return {};
 }
@@ -156,6 +157,7 @@ bool giveNameBack(const TrashFolder& trash, const QByteArray& aside, std::option
 /// Logs it too, because nobody gets the result after the end of the object.
 void tellPrivateName(ActionProblem& problem, const QByteArray& aside, bool isSure = true)
 {
+    problem.leftAt = aside;
     problem.reason += QLatin1String(isSure ? ". It has the name " : ". It can have the name ") + quotedName(aside)
         + QLatin1String(" now");
     qCWarning(lcEmptyTrash).noquote() << problem.reason;
@@ -186,7 +188,21 @@ void tellEarlierPart(ActionProblem& problem, const TrashFolder& trash, const Tra
 
 FileActionFailure failure(const QByteArray& name, ActionProblem problem)
 {
-    return {name, problem.error, std::move(problem.reason), problem.isPartial};
+    return {.fileName = name,
+            .error = problem.error,
+            .reason = std::move(problem.reason),
+            .isPartial = problem.isPartial,
+            .isUnsure = problem.isUnsure};
+}
+
+/// The entry of the list is in the trash, at its name or at the hidden name of the failure.
+bool isStillThere(const TrashFolder& trash, const TrashList::Entry& entry, const ActionProblem& problem)
+{
+    const auto isAt = [&](const QByteArray& name) {
+        const auto node = freshNodeAt(trash.files.get(), name);
+        return node && node->id == entry.id;
+    };
+    return isAt(entry.name) || (!problem.leftAt.isEmpty() && isAt(problem.leftAt));
 }
 
 /// Reads what is in a trash. After an error, the list has what could be read.
@@ -331,24 +347,24 @@ FileActionResult TrashCleaner::empty(const CleanRequest& request)
         const TrashList::Entry* entry = nullptr;
     };
     using Way = Removed (TrashCleaner::*)(const TrashFolder&, const TrashList::Entry&, const CleanRequest&) const;
-    std::vector<bool> isLost(list.trashes.size());
+    // Why nothing more goes in a trash. Each entry that is left in it has this failure.
+    std::vector<std::optional<ActionProblem>> lost(list.trashes.size());
 
     /// False when the entry waits for space, and nothing is told about it yet.
     const auto remove = [&](const Item& item, Way way) {
         const TrashList::Trash& listed = list.trashes[item.trash];
-        if (!isLost[item.trash]) {
+        std::optional<ActionProblem>& loss = lost[item.trash];
+        if (!loss) {
             // Each time from its path. Another program can move the whole trash
             // away to keep it.
             const auto trash = openTrash(listed.place, WhenMissing::Fail);
             const auto files = trash ? nodeOf(trash->files.get()) : std::unexpected(ENOENT);
             if (!files || files->id != listed.files) {
-                isLost[item.trash] = true;
                 const QString what = QLatin1String("Cannot go on in the trash ") + quotedName(listed.place.path());
-                ActionProblem problem = changedProblem(what);
+                loss = changedProblem(what);
                 if (!trash && !trash.error().isNoTrash()) {
-                    problem = {.error = errorOf(trash.error().error), .reason = trash.error().reason};
+                    loss = ActionProblem{.error = errorOf(trash.error().error), .reason = trash.error().reason};
                 }
-                result.failures.append(failure(listed.place.path(), std::move(problem)));
             } else if (Removed removed = (this->*way)(*trash, *item.entry, request); !removed) {
                 if (removed.error().needsSpace) {
                     return false;
@@ -356,11 +372,16 @@ FileActionResult TrashCleaner::empty(const CleanRequest& request)
                 ActionProblem& problem = removed.error().problem;
                 isStopped = problem.error == FileActionError::Canceled;
                 tellEarlierPart(problem, *trash, *item.entry);
+                const bool isThere = isStillThere(*trash, *item.entry, problem);
                 result.failures.append(failure(item.entry->name, std::move(problem)));
+                result.failures.last().isInTrash = isThere;
                 if (isStopped) {
                     return true;
                 }
             }
+        }
+        if (loss) {
+            result.failures.append(failure(item.entry->name, *loss));
         }
         ++done;
         if (sinceSignal.hasExpired(kProgressMs)) {

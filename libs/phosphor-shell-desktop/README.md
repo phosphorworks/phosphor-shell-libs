@@ -31,7 +31,7 @@ The app also does each action that the view asks for, for example to open or to 
 | `PopupMenu` | A list of entries as a menu at a position, in popup windows. |
 | `NameConflictDialog`, `DeleteOldDialog` | The questions when a name is taken, and when the old file has no trash. |
 | `NoTrashDialog`, `EmptyTrashDialog` | A file that cannot go to the trash, and the question before the trash gets empty. |
-| `FileTasks` | The copies and moves that run, and those that need the user after their end. Also the new links, renames and undos that failed. |
+| `FileTasks` | The copies and moves that run, and those that need the user after their end. Also the new links, renames and undos that failed, and a trash that is not empty. |
 | `AllowLaunchDialog` | The question before an app link starts for the first time. |
 | `OpenWithDialog` | The dialog that selects another app for a file. |
 | `PropertiesDialog` | The properties of one icon or of several, with the switch that allows an app link to start. |
@@ -259,6 +259,15 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   a new file began to move it to the trash, and nobody can see where it is. The card then says "The copy of notes.txt
   can be in the trash." Without a value, the card says only that the action is not undone. For several items, the card
   tells only the count.
+- **A trash that is not empty** after "Empty the trash" is a task with only `id`, `isEmptyTrash`, `count` and
+  `failures`. The card says for example "You do not have permission. notes.txt is still in the trash." It says "is" only
+  when each item was seen in the trash after the failure, and else "can still be". An item that nobody knows to be
+  deleted by the user stays at each try, so the card asks the user to check it in the trash. It names three such items,
+  and counts the others. It has no "Try again", because a new try needs a new list and a new question. Give `count` as
+  that of the list, and one failure for each of `FileActionResult::failures`. `isInTrash` and `isUnsure` are the values
+  of `FileActionFailure` with the same names. Give no task when the error of the result is `Canceled`, because
+  `failures` then does not have the items that had no turn. With `UnknownList`, nothing is deleted. Make a new list, and
+  ask again.
 - **A task that ended** shows only when it has something to tell. A good end shows nothing, and so does a stop by the
   user. But an entry with `original` had a complete copy before the stop, so the card tells what is left of its
   original.
