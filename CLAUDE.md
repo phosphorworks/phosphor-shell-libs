@@ -40,7 +40,8 @@ tree builds on phosphor-libs and phosphor-components (`Phosphor.Design` and `Pho
   `Phosphor.Widgets` gives it to QML. It has no package, and the header is not installed.
 - A QML module is a STATIC `<Namespace>Qml` target (alias `<Namespace>::<Namespace>Qml`) with QML in
   `libs/<name>/qml/Phosphor/<Module>/`. The surfaces (`phosphor-shell-bar` and the other `phosphor-shell-*`
-  surface libraries) are QML modules only, with no shared library.
+  surface libraries) are QML modules only. `phosphor-shell-launcher`, `phosphor-shell-notifications` and
+  `phosphor-shell-filepicker` also have a shared library, with their models.
 - Every STATIC QML module is installed and exported with its plugin, as in phosphor-libs
   (`phosphor_install_static_qml_module()`): in the export set of its library's package, or for a surface in a
   package of its own, which `phosphor_shell_libs_install_qml_package()` (`cmake/PhosphorShellLibsQml.cmake`)

@@ -4,9 +4,9 @@
 # PhosphorShellNotifications
 
 The `Phosphor.Notifications` notification framework: the notification center and the rules editor for each app. It
-combines QML surfaces with the C++ `NotificationRulesModel` store, themed through
-[`phosphor-theme`](../phosphor-theme/README.md) and built on `phosphor-components` (`Phosphor.Design`) and
-[`phosphor-shell-widgets`](../phosphor-shell-widgets/README.md).
+combines QML surfaces with the shared library `PhosphorShellNotifications`, which has the C++ `NotificationRulesModel`
+store. The surfaces are themed through [`phosphor-theme`](../phosphor-theme/README.md) and built on
+`phosphor-components` (`Phosphor.Design`) and [`phosphor-shell-widgets`](../phosphor-shell-widgets/README.md).
 
 ## Responsibility
 
@@ -68,4 +68,6 @@ JSON persistence. The demo `../../examples/phosphor-toast-demo/` uses the rules 
 - `phosphor-fsloader` for the watch of the rules file and the texts of its mistakes.
 - `phosphor-theme` (`Phosphor.Theme`) for the appearance and the theme tokens.
 - `phosphor-shell-widgets` (`Phosphor.Widgets`) for `ShellSurface`, `ShellIcon` and `RoundClip`.
+- The shared library links only Qt6 Core and `phosphor-fsloader`. A program that needs the rules and no surface links
+  `PhosphorShellNotifications::PhosphorShellNotifications`.
 - In-tree and installed builds link the static QML plugins through the `PhosphorShellNotifications` CMake package.

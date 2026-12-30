@@ -413,6 +413,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- phosphor-shell-notifications: `NotificationRulesModel` is in the new shared library `PhosphorShellNotifications`, so a
+  program can use the rules of the apps without the QML module. The package, the header and the QML type keep their
+  names. (phosphorworks/workspace#28)
 - phosphor-service-polkit: the build needs the headers of polkit (`polkit-gobject-1`).
 - A held Space, Return or Enter is one press for each button of the shell, also for the ones that a module draws itself.
   Before, a held Space pressed most of them again for each repeat of the key. The buttons for the month before and after

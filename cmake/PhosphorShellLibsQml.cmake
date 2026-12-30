@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
 # The install rules of a surface library: a library that is one STATIC QML
-# module and has no shared library (phosphor-shell-bar and its siblings). The
+# module (phosphor-shell-bar and its siblings). A library that has a shared
+# library too installs that one in the export set of the same package. The
 # root CMakeLists.txt includes this file after it adds phosphor-libs, whose
 # cmake/PhosphorSuite.cmake has the install functions that it calls.
 #

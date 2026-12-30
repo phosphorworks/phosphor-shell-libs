@@ -4,6 +4,7 @@
 #pragma once
 
 #include <PhosphorFsLoader/SettingsFile.h>
+#include <PhosphorShellNotifications/phosphorshellnotifications_export.h>
 
 #include <QAbstractListModel>
 #include <QByteArray>
@@ -14,7 +15,6 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
-#include <QtQmlIntegration/qqmlintegration.h>
 
 #include <expected>
 #include <memory>
@@ -29,10 +29,9 @@ namespace PhosphorShellNotifications {
 // Per-application notification delivery rules (popup suppression and popup
 // duration). Persists atomically as JSON and gives the rule of a
 // notification through evaluate(), without coupling to any notification server.
-class NotificationRulesModel : public QAbstractListModel
+class PHOSPHORSHELLNOTIFICATIONS_EXPORT NotificationRulesModel : public QAbstractListModel
 {
     Q_OBJECT
-    QML_ELEMENT
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
     Q_PROPERTY(QString stateFilePath READ stateFilePath WRITE setStateFilePath NOTIFY stateFilePathChanged)
     Q_PROPERTY(QVariantList rules READ rules NOTIFY rulesChanged)
