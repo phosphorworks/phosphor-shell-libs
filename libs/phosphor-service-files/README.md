@@ -370,10 +370,13 @@ These cases stay open:
 - **A save during the wait.** After a wait, the source is recorded again. When it changed, the wait can come again. So
   the move takes the new text, also when a program saves the file as a new one. A wait takes 5 s at most, and all the
   waits of one entry take 10 s at most. When a program saves all the time, the source stays with `SourceKept`.
-- **Times that cannot show a change.** When the clock of the disk stands still for 2.5 s, or an entry has a time that is
-  more than 2 s in the future, the source stays with `SourceKept`. The next entries of the call do not wait for such a
-  clock again. A time that a program set counts only when nothing else shows a change: on a disk with one time for
-  both, such as FAT, and for a file with more than one hard link.
+- **Times that cannot show a change.** When the clock of the disk stands still for 2.5 s, the source stays with
+  `SourceKept`. The next entries of the call do not wait for such a clock again.
+- **Times in the future.** A photo of a camera in another time zone can have such a time. So can a file that was made
+  while the clock of the computer was wrong. A time that is more than 2 s in the future needs no wait, and its source
+  goes as each other one. The library looks at the clock of the disk again directly before the removal, and before each
+  file that goes. When the clock is at the first such time, or less than 2 s before it, the rest of the source stays
+  with `SourceKept`. A file with such a time and more than one hard link stays, because its change time does not count.
 - **A change during the move.** The source is recorded, the content of its files is written to its disk, and then it is
   read and compared, in this order. So the comparison also sees a write of a program that has a file mapped. Directly
   before the removal, the new one is looked at again. When it is gone or replaced, the source stays.
@@ -403,8 +406,11 @@ These cases stay open:
 
 These cases stay open:
 
-- When the clock of the disk goes back during the move, a change with the same size can get the old time again. It is
-  then not seen.
+- On a disk with one time for both, such as FAT, a save with the same size is not seen when a program then sets the old
+  time again. The save is lost with the source. This counts for times in the past and in the future.
+- When the clock of the disk jumps during the move, a change with the same size can get the old time again. It is then
+  not seen. For a time in the past, the clock goes back to it. For one in the future, it goes to it and back between
+  two looks, or it comes to it between the last two looks at a file.
 - The kernel sets the time of a write at its start. A write with the same size that begins before the end of the wait
   and ends after the read is not seen.
 - A folder that moves out of the source at the moment when a file in it goes loses this file. The new one has it.

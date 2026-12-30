@@ -129,7 +129,7 @@ private:
         const auto& shouldStop = m_calls.progress.meter.shouldStop;
         QElapsedTimer timer;
         timer.start();
-        std::optional<TreeRecord> last;
+        std::optional<SourceRecord> last;
         for (;;) {
             auto record = recordTree(m_source.folder, m_source.name, SourceWalk::Specials::Refuse, shouldStop);
             if (!record) {
@@ -137,17 +137,17 @@ private:
             }
             // A program that saves all the time ends this too. The comparison before the
             // removal then sees its change.
-            if (last && (*record == *last || timer.hasExpired(kLongestRecordMs))) {
-                return SourceRecord{std::move(*last), true};
+            if (last && (*record == last->tree || timer.hasExpired(kLongestRecordMs))) {
+                return *std::move(last);
             }
             const auto wait = waitForLaterTimes(m_source.folder, *record, m_calls.stillClocks, shouldStop);
             if (!wait) {
                 return std::unexpected(failure(Kind::Removal, wait.error()));
             }
             if (!wait->isLater || !wait->hasPaused) {
-                return SourceRecord{std::move(*record), wait->isLater};
+                return SourceRecord{std::move(*record), *wait};
             }
-            last = std::move(*record);
+            last = SourceRecord{std::move(*record), *wait};
         }
     }
 

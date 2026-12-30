@@ -83,6 +83,8 @@ class MoveStepsTest : public QObject
     QByteArray m_source;
     /// How often the library looked at the clock.
     std::atomic<int> m_looks = 0;
+    /// A time in the future, at the start of a step.
+    const time_t m_later = (::time(nullptr) + 7200) / 2 * 2;
 
     /// The library makes a hidden file next to the source, and looks at its time.
     [[nodiscard]] bool isLookAtTheClock(const Call& call) const
@@ -729,38 +731,287 @@ private Q_SLOTS:
         QVERIFY2(m_looks <= 10, qPrintable(QString::number(m_looks.load())));
     }
 
-    /// Nothing tells if the clock of the disk is wrong, or the time of the file.
-    void timeInTheFuture_data()
+    // ── A time in the future ───────────────────────────────────────────────
+
+    /// The photo of a camera in another time zone. It goes to the desktop, and back.
+    void photoOfAnotherTimeZone_data()
     {
+        QTest::addColumn<int>("seconds");
         QTest::addColumn<bool>("isOneTime");
-        QTest::addColumn<bool>("hasTwoNames");
-        QTest::addColumn<bool>("isKept");
-        QTest::newRow("one time") << true << false << true;
-        QTest::newRow("two times") << false << false << false; // no program can set the other one
-        QTest::newRow("two times and two names") << false << true << true;
+        QTest::addColumn<bool>("isFolder");
+        for (const bool isFolder : {false, true}) {
+            const char* const what = isFolder ? "folder" : "file";
+            QTest::addRow("2 s, one time, %s", what) << 2 << true << isFolder;
+            QTest::addRow("1 s, two times, %s", what) << 1 << false << isFolder;
+        }
     }
 
-    void timeInTheFuture()
+    void photoOfAnotherTimeZone()
     {
+        QFETCH(int, seconds);
         QFETCH(bool, isOneTime);
-        QFETCH(bool, hasTwoNames);
-        QFETCH(bool, isKept);
-        m_clock.start(2, isOneTime);
-        QVERIFY(put(from("a"), "text") && setTime(from("a"), ::time(nullptr) + 7200));
-        QVERIFY(!hasTwoNames || ::link(from("a").constData(), from("b").constData()) == 0);
+        QFETCH(bool, isFolder);
+        const QByteArray path = isFolder ? "a/x" : "a";
+        QVERIFY((!isFolder || (putFolder(from("a")) && put(from("a/y"), "text y"))) && put(from(path), "photo")
+                && setTime(from(path), m_later));
+        m_clock.start(seconds, isOneTime);
+        tickAt(2);
+        ENDS(move({"a"}), NoError);
+        QCOMPARE(names(from()), List());
+        QCOMPARE(content(at(path)), QByteArray("photo"));
+        QCOMPARE(statOf(at(path)).st_mtime, m_later);
+
+        m_source = desktop();
+        m_clock.start(seconds, isOneTime);
+        tickAt(2);
+        ENDS(waitFast((*m_actions)->undo()), NoError);
+        QCOMPARE(names(desktop()), List());
+        QCOMPARE(content(from(path)), QByteArray("photo"));
+        QCOMPARE(names(from()), List{"a"}); // no test file stays
+    }
+
+    /// The disk has only one time, and a save of a text with the same length gets just
+    /// the time that the photo has.
+    void clockComesToTheTimeOfThePhoto_data()
+    {
+        QTest::addColumn<bool>("isUndo");
+        QTest::addColumn<bool>("isFolder");
+        QTest::addColumn<bool>("isInTheRemoval");
+        for (const bool isUndo : {false, true}) {
+            const char* const what = isUndo ? "undo" : "move";
+            QTest::addRow("%s, file, during the read", what) << isUndo << false << false;
+            QTest::addRow("%s, folder, during the read", what) << isUndo << true << false;
+            QTest::addRow("%s, folder, during the removal", what) << isUndo << true << true;
+        }
+    }
+
+    void clockComesToTheTimeOfThePhoto()
+    {
+        QFETCH(bool, isUndo);
+        QFETCH(bool, isFolder);
+        QFETCH(bool, isInTheRemoval);
+        const List files = isFolder ? List{"a/1", "a/2", "a/3"} : List{"a"};
+        QVERIFY(!isFolder || putFolder(from("a")));
+        for (const QByteArray& name : files) {
+            // The clock comes to the first one of the times.
+            const time_t time = name.endsWith('2') ? m_later + 7200 : m_later;
+            QVERIFY(put(from(name), "draft 1") && setTime(from(name), time));
+        }
+        if (isUndo) {
+            ENDS(move({"a"}), NoError);
+            m_source = desktop();
+        }
+        const QByteArray target = isUndo ? from() : desktop();
+        m_clock.start(2, true);
+        int removals = 0;
+        QByteArray saved;
+        tickAt(2, [&](const Call& call) {
+            const bool isRemoval = call.function == "renameat2" && isHidden(call.to) && !isHidden(call.from)
+                && call.folder.startsWith(m_source);
+            removals += isRemoval ? 1 : 0;
+            const bool isNow =
+                isInTheRemoval ? isRemoval && removals == 2 : call.function == "fsync" && call.folder == target;
+            if (isNow && saved.isEmpty()) {
+                saved = m_source + (isInTheRemoval ? QByteArray("/a/" + call.from) : QByteArray('/' + files[0]));
+                m_clock.set(statOf(saved).st_mtime);
+                put(saved, "draft 2");
+            }
+        });
+        const FileActionResult result = isUndo ? waitFast((*m_actions)->undo()) : move({"a"});
+        QVERIFY(!saved.isEmpty());
+        QVERIFY(hasText("draft 2"));
+        QCOMPARE(content(saved), QByteArray("draft 2"));
+        ENDS(result, SourceKept);
+        QCOMPARE(countFiles(m_source), isInTheRemoval ? 2 : files.size());
+        QCOMPARE(countFiles(target), files.size());
+        // Before the removal, the look comes before a file gets its hidden name. During it,
+        // nothing more goes.
+        QCOMPARE(removals, isInTheRemoval ? 2 : 0);
+        QCOMPARE(result.failures[0].outcome, isInTheRemoval ? FileOutcome::OriginalPartial : FileOutcome::BothStay);
+        QVERIFY(result.hiddenNames.isEmpty());
+    }
+
+    /// The files were made while the clock of the computer was wrong. So the time of their
+    /// change is in the future too, and no program can set that one.
+    void clockThatWasWrong_data()
+    {
+        QTest::addColumn<int>("seconds");
+        QTest::addColumn<bool>("isOneTime");
+        QTest::addColumn<bool>("isFolder");
+        for (const bool isFolder : {false, true}) {
+            const char* const what = isFolder ? "folder" : "file";
+            QTest::addRow("1 s, two times, %s", what) << 1 << false << isFolder;
+            QTest::addRow("2 s, one time, %s", what) << 2 << true << isFolder;
+        }
+    }
+
+    void clockThatWasWrong()
+    {
+        QFETCH(int, seconds);
+        QFETCH(bool, isOneTime);
+        QFETCH(bool, isFolder);
+        const QByteArray path = isFolder ? "a/in/x" : "a";
+        m_clock.start(seconds, isOneTime);
+        const qint64 present = m_clock.present();
+        m_clock.set(present + 7200);
+        QVERIFY((!isFolder || putFolder(from("a/in"))) && put(from(path), "text"));
+        m_clock.set(present);
+        tickAt(0);
+        ENDS(move({"a"}), NoError);
+        QCOMPARE(names(from()), List());
+        QCOMPARE(content(at(path)), QByteArray("text"));
+        QVERIFY2(m_looks <= 4, qPrintable(QString::number(m_looks.load()))); // no wait
+    }
+
+    /// The same files, and a program saves one of them. Each save shows.
+    void saveAfterAWrongClock()
+    {
+        m_clock.start(1, false);
+        const qint64 present = m_clock.present();
+        m_clock.set(present + 7200);
+        QVERIFY(put(from("a"), "draft 1"));
+        m_clock.set(present);
+        bool isSaved = false;
+        tickAt(0, [&](const Call& call) {
+            if (!isSaved && isRemovalOf(call, "a")) {
+                isSaved = put(from("a"), "draft 2");
+            }
+        });
+        const FileActionResult result = move({"a"});
+        QVERIFY(isSaved);
+        ENDS(result, SourceKept);
+        QCOMPARE(content(from("a")), QByteArray("draft 2"));
+    }
+
+    /// The clock becomes wrong again during the move, and comes to the time of the change.
+    /// The program that saves then sets the old time of the content, so all times are the same.
+    void clockComesToTheTimeOfTheChange()
+    {
+        m_clock.start(1, false);
+        const qint64 present = m_clock.present();
+        m_clock.set(present + 7200);
+        QVERIFY(put(from("a"), "draft 1") && setTime(from("a"), 1000));
+        m_clock.set(present);
+        bool isSaved = false;
+        tickAt(0, [&](const Call& call) {
+            if (!isSaved && call.function == "fsync" && call.folder == desktop()) {
+                m_clock.set(present + 7200);
+                isSaved = put(from("a"), "draft 2") && setTime(from("a"), 1000);
+            }
+        });
+        const FileActionResult result = move({"a"});
+        QVERIFY(isSaved);
+        QVERIFY(hasText("draft 2"));
+        ENDS(result, SourceKept);
+        QCOMPARE(content(from("a")), QByteArray("draft 2"));
+    }
+
+    /// A disk with two times, and the clock comes to the time of the photo just before the
+    /// file gets its hidden name. The time of the change does not show a save then.
+    void clockComesToThePhotoAtTheRemoval()
+    {
+        QVERIFY(put(from("a"), "draft 1"));
+        m_clock.start(1, false);
+        m_clock.tick();
+        QVERIFY(setTime(from("a"), m_later));
+        bool isSaved = false;
+        tickAt(2, [&](const Call& call) {
+            if (!isSaved && isRemovalOf(call, "a")) {
+                m_clock.set(m_later);
+                isSaved = put(from("a"), "draft 2");
+            }
+        });
+        const FileActionResult result = move({"a"});
+        QVERIFY(isSaved);
+        ENDS(result, SourceKept);
+        QCOMPARE(content(from("a")), QByteArray("draft 2"));
+        QCOMPARE(names(from()), List{"a"});
+    }
+
+    /// The clock is far from the time of the photo, so each save shows.
+    void saveOfAPhotoOfAnotherTimeZone_data()
+    {
+        QTest::addColumn<bool>("isInTheRemoval");
+        QTest::newRow("after the read") << false;
+        QTest::newRow("in the removal") << true;
+    }
+
+    void saveOfAPhotoOfAnotherTimeZone()
+    {
+        QFETCH(bool, isInTheRemoval);
+        QVERIFY(put(from("a"), "draft 1") && setTime(from("a"), m_later));
+        m_clock.start(2, true);
+        bool isSaved = false;
+        tickAt(2, [&](const Call& call) {
+            if (!isSaved
+                && (isInTheRemoval ? isRemovalOf(call, "a") : call.function == "fsync" && call.folder == desktop())) {
+                isSaved = put(from("a"), "draft 2");
+            }
+        });
+        const FileActionResult result = move({"a"});
+        QVERIFY(isSaved);
+        ENDS(result, SourceKept);
+        QCOMPARE(content(from("a")), QByteArray("draft 2"));
+    }
+
+    /// Another program replaces the test file of the look before the removal.
+    void faultOfTheLastLookKeepsThePhoto_data()
+    {
+        QTest::addColumn<int>("look");
+        QTest::newRow("before the removal") << 2;
+        QTest::newRow("before the file") << 3;
+    }
+
+    void faultOfTheLastLookKeepsThePhoto()
+    {
+        QFETCH(int, look);
+        QVERIFY(put(from("a"), "photo") && setTime(from("a"), m_later));
+        m_clock.start(2, true);
+        QByteArray other;
+        tickAt(0, [&](const Call& call) {
+            if (other.isEmpty() && m_looks == look && call.function == "renameat2" && isHidden(call.from)
+                && call.folder == from()) {
+                other = call.from;
+                putAnother(from(other), "precious");
+            }
+        });
+        const FileActionResult result = move({"a"});
+        ENDS(result, SourceKept);
+        QCOMPARE(result.failures[0].outcome, FileOutcome::BothStay);
+        QCOMPARE(content(from("a")), QByteArray("photo"));
+        QCOMPARE(content(from(other)), QByteArray("precious"));
+        QCOMPARE(result.hiddenNames, List{other});
+        QCOMPARE(result.failures[0].hiddenNames, List{other});
+    }
+
+    /// The removal of one name changes the time of the change of the other ones, so that
+    /// time does not count.
+    void timeInTheFutureWithTwoNames_data()
+    {
+        QTest::addColumn<bool>("isClockWrong");
+        QTest::newRow("a program set the time") << false;
+        QTest::newRow("the clock went back") << true;
+    }
+
+    void timeInTheFutureWithTwoNames()
+    {
+        QFETCH(bool, isClockWrong);
+        m_clock.start(2, false);
+        QVERIFY(put(from("a"), "text") && (isClockWrong || setTime(from("a"), m_later))
+                && ::link(from("a").constData(), from("b").constData()) == 0);
+        if (isClockWrong) {
+            m_clock.set(m_later - 14400);
+        }
         tickAt(2);
         const FileActionResult result = move({"a"});
         QCOMPARE(content(at("a")), QByteArray("text"));
-        if (!isKept) {
-            ENDS(result, NoError);
-            QCOMPARE(names(from()), List());
-            return;
-        }
         ENDS(result, SourceKept);
         QCOMPARE(result.failures[0].outcome, FileOutcome::BothStay);
         QCOMPARE(content(from("a")), QByteArray("text"));
         QCOMPARE(m_looks.load(), 1); // a wait does not help
     }
+
+    // ── The end of the wait ────────────────────────────────────────────────
 
     void clockThatStandsStillKeepsTheSource()
     {
