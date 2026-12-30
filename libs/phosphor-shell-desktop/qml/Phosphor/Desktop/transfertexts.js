@@ -1,18 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// The texts of a copy, a move, a new link or an undo from plain values. Each sentence about its end is made here.
+// The texts of a copy, a move, a rename, a new link or an undo from plain values. Each sentence about its end is made
+// here.
 .pragma library
 .import "texts.js" as Texts
 
-// A new link and an undo are a task only when they failed.
+// A new link, a rename and an undo are a task only when something failed.
 function isOver(task) {
-    return task.isEnded === true || !!task.link || !!task.undo;
+    return task.isEnded === true || task.isRename === true || !!task.link || !!task.undo;
 }
 
 function transferTitle(task) {
     if (task.link)
         return task.link === "app" ? qsTr("Link to an app") : qsTr("Link to a location");
+    if (task.isRename)
+        return Texts.fill(qsTr("Rename %1"), Texts.items(task.count));
     if (task.undo)
         return _undoTitle(task.undo);
     const what = (task.count ?? 1) === 1 ? task.label ?? "" : Texts.items(task.count);
@@ -258,6 +261,19 @@ function _linkText(cause, name) {
     return cause === "" ? "" : cause + " " + Texts.fill(qsTr("The link to %1 is not made."), name);
 }
 
+// The cause for a rename or an undo. Another program took the file away, and the text of "missing" is about an original.
+function _changeCause(cause) {
+    return _cause(cause === "missing" ? "changed" : cause);
+}
+
+// Empty when each item has its new name.
+function _renameText(cause, done, count) {
+    if (cause === "" || done >= count)
+        return "";
+    const text = done === 1 ? qsTr("%1 of %2 items has a new name.") : qsTr("%1 of %2 items have a new name.");
+    return cause + " " + Texts.fill(text, done, count);
+}
+
 function _undoTitle(undo) {
     switch (undo) {
     case "rename":
@@ -312,8 +328,7 @@ function _undoText(task) {
 
 // Empty after a stop by the user, and when each item is changed back.
 function _undoEnd(task) {
-    // Another program took the file away, and the text of "missing" is about an original.
-    const cause = _cause(task.cause === "missing" ? "changed" : task.cause);
+    const cause = _changeCause(task.cause);
     const count = Math.max(task.count ?? 1, 1);
     const done = task.done ?? 0;
     if (cause === "" || done >= count || _undoTitle(task.undo) === "")
@@ -371,6 +386,8 @@ function _moreKept(count) {
 function transferEnd(task) {
     if (task.link)
         return _linkText(_cause(task.cause), task.label ?? "");
+    if (task.isRename)
+        return _renameText(_changeCause(task.cause), task.done ?? 0, task.count);
     if (task.undo)
         return _undoEnd(task);
     const gone = _gone(task);

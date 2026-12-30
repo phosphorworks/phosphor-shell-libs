@@ -6,7 +6,7 @@ import Phosphor.Design
 import "focus.js" as Focus
 import "transfertexts.js" as Texts
 
-// The copies and moves of the desktop, and the new links and undos that failed, as a card at the place of the
+// The copies and moves of the desktop, and the new links, renames and undos that failed, as a card at the place of the
 // notifications. It takes no keyboard focus when it shows. A task shows while it runs, and after its end only when it
 // has something to tell.
 //
@@ -44,6 +44,13 @@ import "transfertexts.js" as Texts
 //   id             as above, and another one for each try
 //   link           "app" or "location"
 //   label          the name for the link, safe to show
+//   cause          as in `failures`
+//
+// A rename of several items that failed for at least one of them has only these values:
+//
+//   id             as above
+//   isRename       true
+//   count, done    how many items the user renamed, and how many of them have a new name
 //   cause          as in `failures`
 //
 // An undo that failed has only these values:

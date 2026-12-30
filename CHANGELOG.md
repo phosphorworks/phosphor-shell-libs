@@ -91,6 +91,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `LinkToLocationDialog` ask for a new link. `FileTasks` tells why a link is not made. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `FileTasks` tells that an undo failed, and what stays. The app gives `undo` and `inTrash`.
   (phosphorworks/workspace#287)
+- phosphor-shell-desktop: `FileTasks` tells when only a part of several files got a new name.
+  (phosphorworks/workspace#287)
 - phosphor-shell-picker: `WallpaperSurface.content` shows an item on the wallpaper, such as the desktop icons. The
   surface then takes the pointer, and the keyboard on demand. (phosphorworks/workspace#287)
 - phosphor-shell: `PopupWindow.popupAlignment` puts the popup at a corner of the anchor, and `autoDismiss` closes it
