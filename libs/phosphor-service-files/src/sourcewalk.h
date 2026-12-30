@@ -47,6 +47,8 @@ public:
         /// For `Entry` and `Leave`, the entry itself. The one of a folder can be
         /// read.
         Descriptor file{};
+        /// The folder that holds it. Empty for the first entry.
+        NodeId parent = {};
     };
 
     /// What a pipe, a socket or a device is for the walk. It is never opened.

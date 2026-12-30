@@ -4,6 +4,7 @@
 #include "undotask.h"
 
 #include "actionfolder.h"
+#include "copyfault.h"
 #include "nametext.h"
 #include "transferundo.h"
 
@@ -110,14 +111,14 @@ std::expected<Transferred, ActionProblem> UndoTask::moveBack(Entry& entry)
     const auto to = openTargetFolder(from.folder);
     if (!to) {
         ActionProblem problem = to.error();
-        if (problem.folderState == FolderState::Missing) {
-            problem.targetFolder = TargetFolder::NotFound; // it was not open
-        }
+        problem.targetFolder = TargetFolder::NotFound; // it was not open
         return std::unexpected(std::move(problem));
     }
     const auto toNode = nodeOf(to->get());
     if (!toNode) {
-        return std::unexpected(systemProblem(*to, toNode.error(), what));
+        ActionProblem problem = systemProblem(*to, toNode.error(), what);
+        problem.targetFolder = placeAfter(*to, {CopyFault::Kind::PlaceUnknown, toNode.error()});
+        return std::unexpected(std::move(problem));
     }
     const auto holder = nodeOf(m_folder.get());
     if (!holder) {

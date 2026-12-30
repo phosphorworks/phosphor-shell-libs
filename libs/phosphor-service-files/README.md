@@ -389,13 +389,26 @@ These cases stay open:
   that is left. It is false when the library cannot know that. Make the text for the user from these values, and not
   from `reason`. One place is only in `reason`: another file came to the name during a move on one disk or to the trash,
   and it cannot go back, because its old name is taken. `outcome` is `Unchanged` then.
+- **The original is gone.** Another program can delete the original just before the copy reads it. A folder then looks
+  empty, and the new one has not each file. So for `OriginalGone`, `isNewComplete` tells if the new one has all that the
+  original had before the copy. It is also false when the original goes while the copy reads it, when the disk reported
+  an error at the last write, and when the disk does not show the new one. It is always false after `copyHere()`,
+  `copyTo()` and `duplicate()`, which make no record. An original that only has another name or another place counts as
+  there (`BothStay`). So does an entry that another program put at its name, such as a save that makes a new file. When
+  the disk does not tell it, such as after a read error, the original counts as gone. The error `SourceMissing` with
+  `OriginalGone` tells that another program took the new one away too.
+- **A fault of the disk.** `FileActionFailure::writeError` has the error that the disk of the new one gave at the last
+  write, such as `DiskFull`. The new one stays then, because the original can be gone. But a part of it can be lost,
+  such as after a power cut.
 - **The new one.** `FileActionFailure::newName` is the name of the new one. It can have a number, also after an undo. It
   is empty when there is no new one, or when that has only a hidden name. When another program took the new one away,
   `fileNames` does not have it.
 - **The target folder.** `FileActionFailure::targetFolder` tells if the target folder was moved (`Moved`) or deleted
   (`Deleted`) during the action. What the action made in it is in the moved folder then. The library knows it from the
-  open folder. A folder in the trash, a new name, and a folder above it that moved count as `Moved` too. After a
-  failure with `NotFound`, the library cannot know what happened. That is so when an undo finds no folder.
+  open folder. A folder in the trash, a new name, and a folder above it that moved count as `Moved` too. After a failure
+  with `NotFound`, the library cannot know where the folder is. That is so when an undo cannot open the folder, and when
+  the path gives a read error. In that case, the folder can be at its place. The value comes with each failure after the
+  new one has its name, also when the reason is another one.
 - **Times in steps.** The times of a disk have steps, and those of FAT are 2 s long. A second change in one step shows
   no new time. So after the record, and before the read, the move waits until the disk gives later times than those of
   the source. Each change after that shows. A hidden test file next to the source tells the time, so the clock of this
@@ -404,8 +417,9 @@ These cases stay open:
   need no wait. `cancel()` ends the wait, and other actions go on.
 - **A save during the wait.** After a wait, the source is recorded again. When it changed, the wait can come again. So
   the move takes the new text. When a program saves the file as a new one, `moveHere()` and the undo take the new file.
-  `moveTo()` gives `ChangedSince`, because the user saw the old one. A wait takes 5 s at most, and all the
-  waits of one entry take 10 s at most. When a program saves all the time, the source stays with `SourceKept`.
+  `moveTo()` gives `ChangedSince`, because the user saw the old one. A wait takes 5 s at most, and all the waits of one
+  entry take 10 s at most. There is no limit for a call with several entries. When a program saves all the time, the
+  source stays with `SourceKept`.
 - **Times that cannot show a change.** When the clock of the disk stands still for 2.5 s, the source stays with
   `SourceKept`. The next entries of the call do not wait for such a clock again.
 - **Times in the future.** A photo of a camera in another time zone can have such a time. So can a file that was made
@@ -419,15 +433,17 @@ These cases stay open:
 - **Another entry with the name.** Another program can put its own entry at the name before the read, and bring the
   first one back after it. A disk can show nothing of that in the times. So the move also compares what the copy had
   open with the record, before the first byte and after the last one. When they differ, the source and the copy both
-  stay, with `SourceKept`. That counts for each file, folder and link in a folder too, and for an undo. When `moveTo()`
-  finds that the entry itself is another one than that of its `fileId`, the copy goes away again, with `ChangedSince`.
-  It stays only when what it has is not at the source any more.
+  stay, with `SourceKept`. That counts for each file, folder and link in a folder too, and for an undo. The record has
+  the name and the folder of each entry, so an exchange of two files in the source is seen too. When `moveTo()` finds
+  that the entry itself is another one than that of its `fileId`, the copy goes away again, with `ChangedSince`. It
+  stays only when what it has is not at the source any more.
 - **A folder that moves out.** Another program, `undo()` or `moveTo()` can move a folder out of the source during the
   removal, or the source itself. The folder keeps the files that it has then, and the removal stops with `SourceKept`.
   When the source itself is at another place, `outcome` is `OriginalPartial` after the first file went, else `BothStay`.
 - **A source that is deleted.** When another program deletes the rest of the source during the removal, the move is
   complete. All of the source is gone, as the user wanted it. The open entry tells the library if the source is deleted
-  or only at another place. When the disk does not tell it, the result is `SourceKept`.
+  or only at another place. When the disk does not tell it, the result is `SourceKept` with `OriginalGone`. That is so
+  on a disk that gives no count of the links of a folder.
 - **Hidden names.** `FileActionResult::hiddenNames` has each hidden name that could not go away, also after a stop and
   after a success.
 - **Before a move.** The right to remove the source is tested first. Without it, or on a read-only disk, the entry fails
@@ -436,7 +452,8 @@ These cases stay open:
   step.
 - **Disks with no safe rename.** A move from such a disk, or a move of a folder to it, gives `NotSupported`.
 - **Stop.** `cancel()` before the copy has its name leaves the source, and the incomplete copy goes away. After that,
-  and before the first file of the source goes, both stay, with `SourceKept`. A removal that began comes to its end.
+  and before the first file of the source goes, both stay, with `SourceKept`. A removal that began comes to its end. The
+  call ends with `Canceled` only when an entry was still to do.
 - **Undo.** It is the same move in the other direction, with the old name. It asks nothing and uses no number. An edited
   file goes back with its edits. When the name is taken, or a disk or folder is gone, the entry stays where it is. An
   entry with `SourceKept` is no part of the undo. The undo has a thread of its own, with progress and `cancel()`. After
@@ -444,6 +461,8 @@ These cases stay open:
 
 These cases stay open:
 
+- An undo finds the old folder by its path. When another program moved that folder and made a new one at the path, the
+  entry goes into the new one, and the result does not tell it.
 - On a disk with one time for both, such as FAT, a save with the same size is not seen when a program then sets the old
   time again. The save is lost with the source. This counts for times in the past and in the future.
 - When the clock of the disk jumps during the move, a change with the same size can get the old time again. It is then

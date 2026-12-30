@@ -36,7 +36,7 @@ inline constexpr qint64 kLongestStepNs = 2'000'000'000;
 class TreeRecord
 {
 public:
-    void add(const Node& node);
+    void add(const SourceWalk::Item& item);
     /// Call it after the last `add()`.
     void close();
     /// The id of the entry itself, which is the first `add()`. Empty for an empty record.
@@ -63,7 +63,7 @@ public:
     /// The first time that the clock comes to later, and not in its next step. The
     /// greatest number when there is none.
     [[nodiscard]] qint64 nextFarTime(const Node& clock) const;
-    /// The same entries, with no change at all.
+    /// The same entries at the same places, with no change at all.
     [[nodiscard]] bool operator==(const TreeRecord&) const = default;
 
 private:
@@ -75,6 +75,10 @@ private:
         qint64 modified = 0;
         qint64 changed = 0;
         quint32 links = 1;
+        /// Its place. Only the comparison of two records looks at it, because the removal gives
+        /// each file a hidden name.
+        NodeId parent = {};
+        QByteArray name = {};
 
         [[nodiscard]] auto operator<=>(const Entry&) const = default;
         /// `time` is far in the future. False for a file with more hard links, because its
@@ -99,8 +103,11 @@ struct Removal
 {
     /// The entry is gone. Another program can have deleted the last part of it.
     bool isGone = false;
-    /// The name is free, but the entry is not gone: it has another name or another place.
+    /// The name is free, but the entry is there: it has another name or another place.
     bool isElsewhere = false;
+    /// The name is free or cannot be read, and the disk tells neither a deletion nor another
+    /// place.
+    bool isLost = false;
     /// At least one entry went.
     bool hasRemoved = false;
     /// The name of the entry itself, when it could not get its own one again. Else
@@ -113,7 +120,7 @@ struct Removal
     bool isRestKnown = false;
 };
 
-/// An entry that was open before the last comparison with its record.
+/// An entry that was open before the copy.
 struct OpenEntry
 {
     const Descriptor& file;

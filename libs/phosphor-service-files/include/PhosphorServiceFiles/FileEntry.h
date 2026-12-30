@@ -156,14 +156,19 @@ enum class FileOutcome : quint8 {
     /// The action left the original as it was, and there is no new one. A copy can be there
     /// with a hidden name only (`FileActionFailure::hiddenNames`).
     Unchanged,
-    /// The new one is there, and the action took nothing of the original away.
+    /// The new one is there, and the action took nothing of the original away. An entry that
+    /// another program put at the name of the original counts too, such as after a save. When
+    /// the disk does not show the new one after its copy, the value is the same.
     BothStay,
     /// Only a part of the original is there. `FileActionFailure::isNewComplete` tells if
     /// the new one is there and has that part too. When it is false, another program can
     /// have deleted the new one, so a text must not say that the new one is there.
     OriginalPartial,
-    /// The new one is there, and the original is gone. `FileActionFailure::newName` is the
-    /// name of the new one. When it is empty, the complete new one has only a hidden name.
+    /// The original is gone, or its disk does not tell that it is there. So nobody must trust
+    /// in it. `FileActionFailure::newName` is the name of the new one, and `isNewComplete` tells
+    /// if it has each file. When the name is empty, the new one has only a hidden name
+    /// (`hiddenNames`). With the error `SourceMissing`, another program took the new one away
+    /// too.
     OriginalGone,
     /// The new one has only a part of its files. The others were deleted before, by an
     /// `emptyTrash()`.
@@ -174,15 +179,16 @@ Q_ENUM_NS(FileOutcome)
 /// Where the target folder of an action was when the action failed. For the undo of a move,
 /// it is the folder that the entry goes back to.
 enum class TargetFolder : quint8 {
-    /// The failure has nothing to do with the place of the folder.
+    /// The folder is at its place, or the action did not come so far that it had one.
     AtItsPlace,
     /// It has another path now: it, or a folder above it, was moved or got another name. The
     /// trash is such a place too. What the action made in it went with it.
     Moved,
     /// It was deleted.
     Deleted,
-    /// It is not at its path, and the library cannot know why. That is so when the undo of a
-    /// move finds no folder, and when a disk goes away.
+    /// The library cannot know where it is. That is so when the undo of a move finds no folder,
+    /// when a disk goes away, and when the path of the folder gives a read error. After such
+    /// an error, it can be at its place.
     NotFound,
 };
 Q_ENUM_NS(TargetFolder)

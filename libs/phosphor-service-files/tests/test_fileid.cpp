@@ -582,7 +582,11 @@ private Q_SLOTS:
                 QVERIFY2(result.error == FileActionError::SourceKept, what.constData());
                 QCOMPARE(result.failures.size(), 1);
                 QCOMPARE(result.failures[0].newName, QByteArray("a"));
-                QCOMPARE(result.failures[0].outcome, way == "back" ? FileOutcome::BothStay : FileOutcome::OriginalGone);
+                // The original has only another place, also when its name is free. When the exchange came before
+                // the copy opened the entry, the library does not know the original. Then it promises nothing.
+                const FileActionFailure& failure = result.failures[0];
+                const bool isUnknown = failure.outcome == FileOutcome::OriginalGone && !failure.isNewComplete;
+                QVERIFY2(failure.outcome == FileOutcome::BothStay || (way == "gone" && isUnknown), what.constData());
                 // Only when the file of the user has its name again, the copy is the one that is not of it.
                 const QLatin1String other("another program put its own file at the name, and that one was copied");
                 const QLatin1String old("the old one is gone, changed or cannot be read");

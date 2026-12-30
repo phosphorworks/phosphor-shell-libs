@@ -131,6 +131,8 @@ set(phosphorservicefiles_SRCS
     src/mimeapps.h
     src/mimeappsfile.cpp
     src/mimeappsfile.h
+    src/moveplaces.cpp
+    src/moveplaces.h
     src/nametext.cpp
     src/nametext.h
     src/newfolder.cpp

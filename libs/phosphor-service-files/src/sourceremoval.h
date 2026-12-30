@@ -9,8 +9,8 @@
 #include "entrycopy.h"
 #include "treerecord.h"
 
+#include <expected>
 #include <functional>
-#include <optional>
 
 namespace PhosphorServiceFiles {
 
@@ -33,11 +33,13 @@ struct SourceRecord
 /// to the disk, when the target folder is not at its path, when the copy is not surely there,
 /// when anything in the source is different now, or after a stop. The looks at the copy and at
 /// the clock come again directly before the removal, and before each file that goes. Only what
-/// is in the record goes. The result tells why something stays and what is where, or is empty
-/// when the source is gone.
-[[nodiscard]] std::optional<ActionProblem> removeSource(const CopySource& source, const SourceRecord& before,
-                                                        const CopyTarget& target, const CopiedEntry& copy,
-                                                        const std::function<bool()>& shouldStop,
-                                                        const std::function<bool()>& isEnding);
+/// is in the record goes. The error tells why something stays and what is where. When the
+/// source is gone, the value is the hidden name of a test file that stays beside it, or empty.
+///
+/// `entry` is the source from before the copy. It tells if a source with no name is deleted
+/// or has another place.
+[[nodiscard]] std::expected<QByteArray, ActionProblem>
+removeSource(const CopySource& source, const SourceRecord& before, const OpenEntry& entry, const CopyTarget& target,
+             const CopiedEntry& copy, const std::function<bool()>& shouldStop, const std::function<bool()>& isEnding);
 
 } // namespace PhosphorServiceFiles

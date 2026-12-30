@@ -48,17 +48,42 @@ std::expected<QByteArray, int> presentPath(const Descriptor& folder)
     return path;
 }
 
+namespace {
+
+/// What the path of an open entry leads to.
+std::expected<NodeId, int> idAt(const QByteArray& path)
+{
+    const Descriptor there(::openat(AT_FDCWD, path.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC));
+    const auto found = there.isValid() ? nodeOf(there.get()) : std::unexpected(errno);
+    return found ? std::expected<NodeId, int>(found->id) : std::unexpected(found.error());
+}
+
+} // namespace
+
+bool hasPlace(const Descriptor& entry, const NodeId& id)
+{
+    // An entry of a disk that is gone has a path too, but it leads to nothing.
+    const auto path = presentPath(entry);
+    return path && idAt(*path) == id;
+}
+
 TargetFolder whereIs(const Descriptor& folder)
 {
     const auto node = nodeOf(folder.get());
-    if (node && node->links == 0) {
-        return TargetFolder::Deleted;
+    if (!node) {
+        return TargetFolder::NotFound;
     }
-    // A folder of a disk that is gone has a path too, but it leads to nothing.
     const auto path = presentPath(folder);
-    const Descriptor there(path ? ::openat(AT_FDCWD, path->constData(), O_PATH | O_DIRECTORY | O_CLOEXEC) : -1);
-    const auto found = there.isValid() ? nodeOf(there.get()) : std::unexpected(ENOENT);
-    return node && found && found->id == node->id ? TargetFolder::Moved : TargetFolder::NotFound;
+    const auto found = path ? idAt(*path) : std::unexpected(path.error());
+    if (found == node->id) {
+        return TargetFolder::Moved;
+    }
+    // Some disks have no count of the links of a folder, and it is always 0 there. So the text
+    // of the kernel counts too. It is no proof when the path gives a read error, because a
+    // folder can have such a name.
+    const bool isNothing = found || found.error() == ENOENT;
+    const bool isDeleted = node->links == 0 && isNothing && path && path->endsWith(" (deleted)");
+    return isDeleted ? TargetFolder::Deleted : TargetFolder::NotFound;
 }
 
 std::expected<Node, RenameFault> checkSafeRename(const Descriptor& folder)

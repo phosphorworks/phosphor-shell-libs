@@ -230,6 +230,70 @@ private Q_SLOTS:
         QVERIFY(!isBack || (!points.isEmpty() && points.last() == "openat " + path.last(1)));
     }
 
+    void namesThatAreExchanged_data()
+    {
+        QTest::addColumn<QByteArray>("other");
+        QTest::addColumn<bool>("isUndo");
+        for (const char* const other : {"y", "in/x"}) {
+            QTest::addRow("%s, move", other) << QByteArray(other) << false;
+            QTest::addRow("%s, undo", other) << QByteArray(other) << true;
+        }
+    }
+
+    /// Before each call in turn, another program exchanges two files in the folder, and it
+    /// exchanges them again after the copy. The times do not show it. Each text is copied, but
+    /// both can be at the wrong place.
+    void namesThatAreExchanged()
+    {
+        QFETCH(QByteArray, other);
+        QFETCH(bool, isUndo);
+        const QByteArray source = isUndo ? desktop() : from();
+        const QByteArray target = isUndo ? from() : desktop();
+        const QByteArray one = source + "/a/x";
+        const QByteArray two = source + "/a/" + other;
+        const auto exchange = [&] {
+            shift(one, source + "/aside", true);
+            shift(two, one, true);
+            shift(source + "/aside", two, true);
+        };
+        int countWrong = 0;
+        bool isEnd = false;
+        for (int number = 1; !isEnd; ++number) {
+            begin();
+            QVERIFY(putFolder(from("a/in")) && put(from("a/x"), "text 1") && put(from("a/" + other), "text 2"));
+            QVERIFY(makeOld({from("a/x"), from("a/y"), from("a/in/x"), from("a/in"), from("a")}));
+            if (isUndo) {
+                ENDS(wait((*m_actions)->moveHere(pathsOf({"a"}))), NoError);
+            }
+            int count = 0;
+            bool isExchanged = false;
+            FileCalls::setHook([&](const Call& call) {
+                if (++count == number && exists(one) && exists(two)) {
+                    exchange();
+                    isExchanged = true;
+                } else if (isExchanged && call.function == "fsync" && call.folder == target) {
+                    exchange();
+                    isExchanged = false;
+                }
+                return 0;
+            });
+            const FileActionResult result =
+                wait(isUndo ? (*m_actions)->undo() : (*m_actions)->moveHere(pathsOf({"a"})));
+            FileCalls::setHook({});
+            isEnd = count < number;
+            const QByteArray what = "call " + QByteArray::number(number) + ": " + result.reason.toUtf8();
+            const bool isWrong = content(target + "/a/x") == "text 2" || content(target + "/a/" + other) == "text 1";
+            if (isWrong && !isExchanged) {
+                ++countWrong;
+                QVERIFY2(result.error == FileActionError::SourceKept, what.constData());
+                QCOMPARE(result.failures[0].outcome, FileOutcome::BothStay);
+                QCOMPARE(content(one), QByteArray("text 1"));
+                QCOMPARE(content(two), QByteArray("text 2"));
+            }
+        }
+        QVERIFY(countWrong > 0);
+    }
+
     void sourceThatIsDeleted_data()
     {
         QTest::addColumn<QByteArray>("kind");

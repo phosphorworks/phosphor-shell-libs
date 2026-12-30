@@ -123,7 +123,15 @@ ActionProblem problemOf(const Descriptor& target, const CopyFault& fault, const 
         return {.error = FileActionError::FolderUnusable,
                 .reason = QStringLiteral("the target folder is not at its place any more"),
                 .folderState = FolderState::Missing,
-                .targetFolder = whereIs(target)};
+                .targetFolder = placeAfter(target, fault)};
+    case Kind::PlaceUnknown: {
+        ActionProblem problem = targetProblem(target, fault.error, entry);
+        if (problem.error == FileActionError::OtherError || problem.error == FileActionError::NoPermission) {
+            problem.reason = QLatin1String("the target folder cannot be read: ") + errorText(fault.error);
+        }
+        problem.targetFolder = placeAfter(target, fault);
+        return problem;
+    }
     case Kind::Endless:
         return {.error = FileActionError::TooLarge, .reason = entry + QLatin1String(" has no end")};
     case Kind::NameRefused:
@@ -170,12 +178,25 @@ ActionProblem copyProblem(const Descriptor& target, const CopyFault& fault, cons
     return problem;
 }
 
+TargetFolder placeAfter(const Descriptor& target, const CopyFault& fault)
+{
+    switch (fault.kind) {
+    case CopyFault::Kind::TargetMoved:
+        return whereIs(target);
+    case CopyFault::Kind::PlaceUnknown:
+        // The folder can be at its path, so only a deletion is sure.
+        return whereIs(target) == TargetFolder::Deleted ? TargetFolder::Deleted : TargetFolder::NotFound;
+    default:
+        return TargetFolder::AtItsPlace;
+    }
+}
+
 bool stopsEachCopy(const CopyFault& fault, const ActionProblem& problem)
 {
     if (fault.kind == CopyFault::Kind::TargetMoved) {
         return true;
     }
-    return fault.kind == CopyFault::Kind::Target
+    return (fault.kind == CopyFault::Kind::Target || fault.kind == CopyFault::Kind::PlaceUnknown)
         && (problem.error == FileActionError::DiskFull || problem.error == FileActionError::ReadOnlyDisk
             || problem.error == FileActionError::FolderUnusable);
 }

@@ -3,12 +3,11 @@
 
 #include "actionproblem.h"
 
+#include "folderplace.h"
 #include "nametext.h"
 
 #include <cerrno>
 #include <utility>
-
-#include <sys/stat.h>
 
 namespace PhosphorServiceFiles {
 
@@ -47,8 +46,7 @@ ActionProblem systemProblem(const Descriptor& folder, int error, const QString& 
         // The limit of this disk is less than 255 bytes.
         problem.nameError = FileNameError::TooLong;
     }
-    struct stat info{};
-    if (error == ENOENT && ::fstat(folder.get(), &info) == 0 && info.st_nlink == 0) {
+    if (error == ENOENT && whereIs(folder) == TargetFolder::Deleted) {
         problem.error = FileActionError::FolderUnusable;
         problem.folderState = FolderState::Missing;
         problem.reason = what + QLatin1String(": the folder is gone");
@@ -72,7 +70,9 @@ QString outcomeText(FileOutcome outcome, bool isNewComplete)
             ? QStringLiteral(". The new one is complete, and only a part of the old one is still there")
             : QStringLiteral(". Only a part of the old one is still there, and it can have what the new one has not");
     case FileOutcome::OriginalGone:
-        return QStringLiteral(". The new one is there, and the old one is gone");
+        return isNewComplete
+            ? QStringLiteral(". The new one is complete, and the old one is gone or cannot be read")
+            : QStringLiteral(". The old one is gone or cannot be read, and nobody can tell if the new one is complete");
     case FileOutcome::Unchanged:
     case FileOutcome::NewPartial:
         break;
@@ -99,7 +99,8 @@ FileActionFailure failureOf(const QByteArray& name, ActionProblem problem)
             .isNewComplete = problem.isNewComplete,
             .hiddenNames = std::move(problem.hiddenNames),
             .newName = std::move(problem.newName),
-            .targetFolder = problem.targetFolder};
+            .targetFolder = problem.targetFolder,
+            .writeError = problem.writeError};
 }
 
 } // namespace PhosphorServiceFiles

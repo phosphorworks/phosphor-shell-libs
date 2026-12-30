@@ -25,6 +25,10 @@ namespace PhosphorServiceFiles {
 /// `errno` value.
 [[nodiscard]] std::expected<QByteArray, int> presentPath(const Descriptor& folder);
 
+/// The path that the kernel knows for an open entry leads to it. So it is not deleted, also
+/// when it has another name or another place than before. False when nothing tells it.
+[[nodiscard]] bool hasPlace(const Descriptor& entry, const NodeId& id);
+
 /// Why an open folder is not at its path any more. Call it only when that is so.
 [[nodiscard]] TargetFolder whereIs(const Descriptor& folder);
 
