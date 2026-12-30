@@ -208,7 +208,7 @@ std::expected<TreeRecord, CopyFault> recordTree(const Descriptor& parent, const 
     }
 }
 
-Removal removeRecorded(const Descriptor& parent, const QByteArray& name, const Descriptor& entry,
+Removal removeRecorded(const Descriptor& parent, const QByteArray& name, const OpenEntry& entry,
                        const TreeRecord& record, const std::function<bool()>& mayRemove,
                        const std::function<bool()>& shouldStop)
 {
@@ -216,7 +216,8 @@ Removal removeRecorded(const Descriptor& parent, const QByteArray& name, const D
     // A file that got its name again has another time of its last change.
     TreeRecord known = record;
     SourceWalk walk(parent, name, std::nullopt, SourceWalk::Specials::Allow);
-    std::optional<Node> top;
+    // Another entry can have had the name when it was opened.
+    std::optional<Node> top = record.has(entry.node) ? std::optional(entry.node) : std::nullopt;
     // The walk works with open folders, and an open folder can get another place.
     const auto isInside = [&] {
         if (!walk.folder().isValid()) {
@@ -265,7 +266,7 @@ Removal removeRecorded(const Descriptor& parent, const QByteArray& name, const D
     if (!removal.isGone && removal.leftAt.isEmpty()) {
         const auto left = nodeAt(parent.get(), name);
         const bool isFree = !left && left.error() == ENOENT;
-        removal.isGone = isFree && top && isDeleted(entry, *top);
+        removal.isGone = isFree && top && isDeleted(entry.file, *top);
         removal.isElsewhere = isFree && !removal.isGone;
     }
     if (!removal.isGone && !removal.isElsewhere && !shouldStop()) {

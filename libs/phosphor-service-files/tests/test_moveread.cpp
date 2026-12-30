@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// The copy of a move to another disk reads another entry than the one that was recorded.
+// Another program exchanges, changes or deletes the source during a move to another disk.
 
 #include "filecalls.h"
 #include "transfertest.h"
@@ -228,6 +228,63 @@ private Q_SLOTS:
         }
         // The last such call is the one that opens the entry for the copy.
         QVERIFY(!isBack || (!points.isEmpty() && points.last() == "openat " + path.last(1)));
+    }
+
+    void sourceThatIsDeleted_data()
+    {
+        QTest::addColumn<QByteArray>("kind");
+        QTest::addColumn<bool>("isUndo");
+        for (const char* const kind : {"file", "link", "folder"}) {
+            QTest::addRow("%s, move", kind) << QByteArray(kind) << false;
+            QTest::addRow("%s, undo", kind) << QByteArray(kind) << true;
+        }
+    }
+
+    /// Another program deletes the source before each call in turn. After the last
+    /// comparison, that is what the move wants, and it is a success.
+    void sourceThatIsDeleted()
+    {
+        QFETCH(QByteArray, kind);
+        QFETCH(bool, isUndo);
+        const QByteArray here = isUndo ? at("a") : from("a");
+        const QByteArray there = isUndo ? from("a") : at("a");
+        bool isEnd = false;
+        // The calls of the removal look at the source again.
+        List successes;
+        for (int number = 1; !isEnd; ++number) {
+            begin();
+            QVERIFY(make(kind, from("a"), "text 1") && makeOld({from("a/x"), from("a")}));
+            if (isUndo) {
+                ENDS(wait((*m_actions)->moveHere(pathsOf({"a"}))), NoError);
+            }
+            int count = 0;
+            bool isDeleted = false;
+            QByteArray point;
+            FileCalls::setHook([&](const Call& call) {
+                if (struct stat info{}; ++count == number && ::lstat(here.constData(), &info) == 0) {
+                    point = call.function + ' ' + call.from;
+                    isDeleted = true;
+                    clear(here);
+                }
+                return 0;
+            });
+            const FileActionResult result =
+                wait(isUndo ? (*m_actions)->undo() : (*m_actions)->moveHere(pathsOf({"a"})));
+            FileCalls::setHook({});
+            isEnd = count < number;
+            const QByteArray what = "call " + QByteArray::number(number) + ", " + point + ": " + result.reason.toUtf8();
+            QVERIFY2(!isEnd || result.error == FileActionError::NoError, what.constData());
+            for (const FileActionFailure& failure : result.failures) {
+                QVERIFY2(!isDeleted || failure.outcome != FileOutcome::BothStay, what.constData());
+            }
+            if (result.error == FileActionError::NoError) {
+                QCOMPARE(textOf(kind, there), QByteArray("text 1"));
+                successes.append(point);
+            } else {
+                QVERIFY2(successes.isEmpty(), what.constData());
+            }
+        }
+        QVERIFY(successes.contains("openat a"));
     }
 
     void stateDuringTheRead_data()

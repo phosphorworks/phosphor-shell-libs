@@ -94,6 +94,14 @@ struct Removal
     bool isRestKnown = false;
 };
 
+/// An entry that was open before the last comparison with its record.
+struct OpenEntry
+{
+    const Descriptor& file;
+    /// What it was then. An empty one is in no record.
+    Node node;
+};
+
 /// Removes the entries that are in the record, from the inside out. An entry
 /// that is new or that changed stays, and so does each folder above it.
 ///
@@ -101,11 +109,11 @@ struct Removal
 /// takes the name of a recorded one at that moment is not removed.
 ///
 /// A folder that another program, or another action, moves out of the entry keeps what
-/// it has. So does the entry when it gets another place itself. `entry` is the entry, open
-/// from before the call, and it tells that case from a deletion.
+/// it has. So does the entry when it gets another place itself. `entry` tells that case from
+/// a deletion, also when the entry goes before the first look here.
 ///
 /// `mayRemove` is asked directly before each removal. The first "no" ends it.
-[[nodiscard]] Removal removeRecorded(const Descriptor& parent, const QByteArray& name, const Descriptor& entry,
+[[nodiscard]] Removal removeRecorded(const Descriptor& parent, const QByteArray& name, const OpenEntry& entry,
                                      const TreeRecord& record, const std::function<bool()>& mayRemove,
                                      const std::function<bool()>& shouldStop);
 

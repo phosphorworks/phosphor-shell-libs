@@ -43,6 +43,8 @@ std::optional<ActionProblem> removeSource(const CopySource& source, const Source
         ::openat(target.folder.get(), copy.name.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC));
     // It tells if the source has another place, or if it is gone.
     const Descriptor entry(::openat(source.folder.get(), source.name.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC));
+    // From before the comparison, so that a source that is deleted after it is known too.
+    const auto opened = nodeOf(entry.get());
     // Why the source must stay, or nothing when the new one is surely there.
     const auto lookAtCopy = [&]() -> std::optional<ActionProblem> {
         const auto placed = checkPlace(target);
@@ -105,7 +107,8 @@ std::optional<ActionProblem> removeSource(const CopySource& source, const Source
         const auto made = freshNodeAt(target.folder.get(), copy.name);
         return made && made->id == copy.node.id;
     };
-    const Removal removal = removeRecorded(source.folder, source.name, entry, before.tree, isCopyThere, isEnding);
+    const Removal removal = removeRecorded(source.folder, source.name, {entry, opened.value_or(Node{})}, before.tree,
+                                           isCopyThere, isEnding);
     if (removal.isGone) {
         return std::nullopt;
     }
