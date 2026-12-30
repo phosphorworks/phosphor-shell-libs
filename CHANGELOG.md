@@ -43,8 +43,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   with a time in the future goes too, unless the clock of its disk comes to that time.
   `FileActionFailure::outcome`, `isNewComplete`, `hiddenNames` and `newName` tell what is where after a failure, and
   `targetFolder` tells if the target folder was moved or deleted. `writeError` tells that the disk reported an error at
-  the last write of a new one that stays. An undo moves the entries back. What a `cancel()` of the undo left can be
-  undone again. (phosphorworks/workspace#287)
+  the last write of a new one that stays. An undo moves the entries back, and `oldFolder` and `oldName` tell where each
+  one goes. What a `cancel()` of the undo left can be undone again. (phosphorworks/workspace#287)
 - phosphor-service-files: `rename()`, `moveToTrash()` and `moveTo()` take the id of each file beside its name (role
   `fileId`, `NodeId`). When another program put another file at the name, the action changes nothing and gives
   `ChangedSince`, and the model reads the folder again. A file that comes to the name during the action goes back.
@@ -97,8 +97,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-desktop: `PropertiesDialog` shows the properties of the selected icons. `LinkToAppDialog` and
   `LinkToLocationDialog` ask for a new link. `FileTasks` tells why a link is not made. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `FileTasks` tells that an undo failed, and what stays. The app gives `undo` and `inTrash`, and
-  `partial` for an item that came back with only a part of its files.
-  (phosphorworks/workspace#287)
+  `partial` for an item that came back with only a part of its files. After the undo of a move, it tells where each
+  item is, and what is left of the other one. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `FileTasks` tells when the only copy can be incomplete, and when the disk reported an error at
   the last write. The app gives `isIncomplete` and `hasWriteError`. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `FileTasks` tells when only a part of several files got a new name.

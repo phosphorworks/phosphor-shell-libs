@@ -230,6 +230,30 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   It is in `fileNames` and also in `failures`. Give `done` as the length of `fileNames`. Give `count` as `done` and the
   number of failures with another error. Give `cause` from the first failure with another error, and leave it empty when
   there is none.
+- **An undo of a move after which not all is as it was.** Give `failures`, and `place` for the folder that the move had
+  put the items in. The card then says for example "Projects is back on the desktop. The one in Work was not deleted."
+  or "Projects is back in Work, with the name Projects 2." It names three items, and counts the others. When an item has
+  nothing to tell, the card does not name it. Give `count` from `FileActionResult::count`. Give `done` as the length of
+  `fileNames` and the number of failures with a `newName`. Give `cause` from the first failure with no `newName`, and
+  leave it empty when there is none. Each value of `failures` comes from `FileActionFailure`:
+
+  | Value | From |
+  | --- | --- |
+  | `isBack` | `newName` is not empty |
+  | `label` | `oldName` |
+  | `newLabel` | `newName`, when it is not empty and not `oldName` |
+  | `oldPlace`, `oldFolder` | `oldFolder`: the name to show, and the path |
+  | `original` | `outcome`: `"whole"` for `BothStay`, `"part"` for `OriginalPartial`, `"gone"` for `OriginalGone`. Else empty. |
+  | `originalHasMore` | `OriginalPartial` with `isNewComplete == false`, when `isBack` is true |
+  | `isIncomplete` | `OriginalGone` with `isNewComplete == false`, when `newName` is not empty or with `hasHiddenCopy` |
+  | `originalCanBeThere` | `canOriginalBeThere` |
+  | `hasHiddenCopy`, `isOriginalHidden` | the values with the same names |
+  | `hiddenRest` | the first one of `hiddenNames`, when `newName` is empty and both of the values above are false |
+  | `hasWriteError`, `targetFolder` | as for a move |
+
+  An item that is not back shows only when a copy or a part of it has a hidden name, or when the other one is gone,
+  lost files or has a hidden name. For example, "The move of Projects is not undone. The one in Work has only a part of
+  its files." When `failures` is empty and the undo has an error, give `cause` from the error of the result.
 - **An undo and the trash.** `inTrash` tells what the app knows. Give `"seen"` only when the item was seen in the trash
   after the failure. The card then says "notes.txt is still in the trash." Give `"maybe"` only when an undo of a copy or
   a new file began to move it to the trash, and nobody can see where it is. The card then says "The copy of notes.txt
@@ -285,14 +309,15 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
 
   | Value | From | What it does |
   | --- | --- | --- |
-  | `isIncomplete` | `OriginalGone` with `isNewComplete == false`, when `newName` or `hiddenNames` is not empty | The card says "Projects is on the desktop, but it can be incomplete. The original does not exist any more." |
+  | `isIncomplete` | `OriginalGone` with `isNewComplete == false`, when `newName` is not empty or with `hasHiddenCopy` | The card says "Projects is on the desktop, but it can be incomplete. The original does not exist any more." |
   | `hasWriteError` | `writeError`, when it is not `NoError` | After the other sentences, the card says "The disk reported an error. Check Projects." It names three items and counts the others. It says nothing when the folder is not available, or when the only copy has a hidden name. |
 
-  With `OriginalGone`, `newName` and `hiddenNames` tell if there is a new one, and not the error. When both are empty,
-  give no `original`, and the cause `"missing"`, also after a stop by the user. With the cause `"canceled"`, the card
+  With `OriginalGone`, `newName` and `hasHiddenCopy` tell if there is a new one, and not the error. Without both, give
+  no `original`, and the cause `"missing"`, also after a stop by the user. With the cause `"canceled"`, the card
   would say nothing about the loss.
 
-  With `"gone"`, give `hiddenRest` only when the new one has no other name. When the new one has another name than the
+  With `"gone"`, give `hiddenRest` only with `hasHiddenCopy`. With no `original`, give it only without
+  `isOriginalHidden`, because that name is in the folder of the original. When the new one has another name than the
   original, for example "Projects 2", `newLabel` has it. Else the user can take another "Projects" for the copy. `done`
   counts the entries that have a name in the target folder at the end, and those with `originalHasMore`.
 - **The rows** stay the same items while the numbers change, so the card can get new values many times in a second.

@@ -362,6 +362,167 @@ function _moreParts(count) {
     return Texts.fill(count === 1 ? qsTr("%1 more item has only a part of its files.") : qsTr("%1 more items have only a part of their files."), count);
 }
 
+// The kinds of an item after the undo of a move. The first one is there again, with its old name or another one.
+function _isBack(failure) {
+    return failure.isBack === true;
+}
+
+// The new one has only a hidden name, and the other one is gone or has not changed.
+function _isBackHidden(failure) {
+    return !_isBack(failure) && failure.hasHiddenCopy === true;
+}
+
+// For one such item, "The one in Work does not exist any more." tells why, so no cause comes before it.
+function _isOnlyHidden(failure) {
+    return _isBackHidden(failure) && _isGone(failure) && !failure.originalCanBeThere;
+}
+
+// Nothing is back, and the other one is gone, lost files or has a hidden name.
+function _isLost(failure) {
+    return !_isBack(failure) && !_isBackHidden(failure) && (_isGone(failure) || failure.original === "part" || failure.isOriginalHidden === true);
+}
+
+function _oldFolderText(failure) {
+    const place = failure.oldPlace;
+    if (failure.targetFolder === "moved")
+        return place ? Texts.fill(qsTr("The folder %1 was moved."), place) : qsTr("The desktop folder was moved.");
+    return place ? Texts.fill(qsTr("The folder %1 is not available."), place) : qsTr("The desktop folder is not available.");
+}
+
+// The item in an old folder that is not at its place. When the folder is not available, "was in it" promises nothing.
+function _backInIt(failure) {
+    const name = failure.label ?? "";
+    const other = failure.newLabel;
+    if (failure.targetFolder !== "moved") {
+        if (_isBackHidden(failure))
+            return failure.isIncomplete ? qsTr("A copy with a hidden name was in it.") : qsTr("A complete copy with a hidden name was in it.");
+        return other ? Texts.fill(qsTr("%1 was in it, with the name %2."), name, other) : Texts.fill(qsTr("%1 was in it."), name);
+    }
+    if (_isBackHidden(failure))
+        return failure.isIncomplete ? qsTr("A copy with a hidden name is in it, but it can be incomplete.") : qsTr("A complete copy with a hidden name is in it.");
+    if (_isDoubtful(failure))
+        return other ? Texts.fill(qsTr("%1 is in it, with the name %2, but it can be incomplete."), name, other) : Texts.fill(qsTr("%1 is in it, but it can be incomplete."), name);
+    return other ? Texts.fill(qsTr("%1 is in it, with the name %2."), name, other) : Texts.fill(qsTr("%1 is in it."), name);
+}
+
+// Nobody knows if the item that is back has all of the other one.
+function _isDoubtful(failure) {
+    return failure.isIncomplete === true || failure.originalHasMore === true;
+}
+
+function _backText(failure) {
+    const name = failure.label ?? "";
+    const other = failure.newLabel;
+    const place = failure.oldPlace;
+    if (_isDoubtful(failure)) {
+        if (other)
+            return place ? Texts.fill(qsTr("%1 is back in %2, with the name %3, but it can be incomplete."), name, place, other) : Texts.fill(qsTr("%1 is back on the desktop, with the name %2, but it can be incomplete."), name, other);
+        return place ? Texts.fill(qsTr("%1 is back in %2, but it can be incomplete."), name, place) : Texts.fill(qsTr("%1 is back on the desktop, but it can be incomplete."), name);
+    }
+    if (other)
+        return place ? Texts.fill(qsTr("%1 is back in %2, with the name %3."), name, place, other) : Texts.fill(qsTr("%1 is back on the desktop, with the name %2."), name, other);
+    return place ? Texts.fill(qsTr("%1 is back in %2."), name, place) : Texts.fill(qsTr("%1 is back on the desktop."), name);
+}
+
+// What is left of the other one, at the place that the move had put it. Empty when it is gone, as after each good undo.
+function _otherTexts(task, failure) {
+    const place = task.place;
+    const isHidden = failure.isOriginalHidden === true;
+    const texts = [];
+    if (failure.originalHasMore || failure.original === "part")
+        texts.push(place ? Texts.fill(qsTr("The one in %1 has only a part of its files."), place) : qsTr("The one on the desktop has only a part of its files."));
+    else if (_isKept(failure))
+        texts.push(place ? Texts.fill(qsTr("The one in %1 was not deleted."), place) : qsTr("The one on the desktop was not deleted."));
+    else if (failure.originalCanBeThere && !isHidden)
+        texts.push(place ? Texts.fill(qsTr("The one in %1 can still be there."), place) : qsTr("The one on the desktop can still be there."));
+    else if (_isGone(failure) && !isHidden && (failure.isIncomplete || !_isBack(failure)))
+        texts.push(place ? Texts.fill(qsTr("The one in %1 does not exist any more."), place) : qsTr("The one on the desktop does not exist any more."));
+    if (isHidden)
+        texts.push(place ? Texts.fill(qsTr("A part of the one in %1 has a hidden name now."), place) : qsTr("A part of the one on the desktop has a hidden name now."));
+    return texts;
+}
+
+// Nothing is back, but a part of a copy could not be removed.
+function _hasHiddenPart(failure) {
+    return !_isBack(failure) && !_isBackHidden(failure) && !!failure.hiddenRest;
+}
+
+function _hiddenPartTexts(failure) {
+    const name = failure.label ?? "";
+    const place = failure.oldPlace;
+    if (_hasFolderNews(failure))
+        return [_oldFolderText(failure), Texts.fill(failure.targetFolder === "moved" ? qsTr("A hidden part of %1 stays in it.") : qsTr("A hidden part of %1 was in it."), name)];
+    return [place ? Texts.fill(qsTr("A hidden part of %1 stays in %2."), name, place) : Texts.fill(qsTr("A hidden part of %1 stays on the desktop."), name)];
+}
+
+function _hasNews(task, failure) {
+    if (!_isBack(failure))
+        return _isBackHidden(failure) || _isLost(failure) || _hasHiddenPart(failure);
+    return !!failure.newLabel || _hasFolderNews(failure) || failure.hasWriteError === true || _otherTexts(task, failure).length > 0;
+}
+
+// First the items that the user must look at.
+function _backRank(failure) {
+    if (_isLost(failure))
+        return 0;
+    if (_isGone(failure) && failure.isIncomplete)
+        return 1;
+    if (_isBackHidden(failure))
+        return 2;
+    if (failure.originalHasMore || _hasHiddenPart(failure))
+        return 3;
+    return failure.original === "part" ? 4 : _isKept(failure) ? 5 : _hasFolderNews(failure) ? 6 : failure.newLabel ? 7 : 8;
+}
+
+// The sentences about one item. With `isSameFolder`, the sentence before them is about an item in the same old folder,
+// so "it" is clear.
+function _backTexts(task, failure, isSameFolder) {
+    const others = _otherTexts(task, failure);
+    const missed = Texts.fill(qsTr("The move of %1 is not undone."), failure.label ?? "");
+    if (_isLost(failure) || _hasHiddenPart(failure))
+        return [missed].concat(others, _hasHiddenPart(failure) ? _hiddenPartTexts(failure) : []);
+    if (_isBackHidden(failure)) {
+        // The other sentences do not name the item.
+        const texts = (_isSeveral(task) || !_isOnlyHidden(failure) ? [missed] : []).concat(others);
+        const place = failure.oldPlace;
+        if (_hasFolderNews(failure))
+            return texts.concat(_oldFolderText(failure), _backInIt(failure));
+        if (failure.isIncomplete)
+            return texts.concat(place ? Texts.fill(qsTr("A copy with a hidden name is in %1, but it can be incomplete."), place) : qsTr("A copy with a hidden name is on the desktop, but it can be incomplete."));
+        return texts.concat(place ? Texts.fill(qsTr("A complete copy with a hidden name is in %1."), place) : qsTr("A complete copy with a hidden name is on the desktop."));
+    }
+    if (_hasFolderNews(failure))
+        return [isSameFolder ? "" : _oldFolderText(failure), _backInIt(failure)].concat(others);
+    // Only its disk reported an error, and that has a sentence of its own.
+    return failure.newLabel || others.length > 0 ? [_backText(failure)].concat(others) : [];
+}
+
+function _isSameFolder(one, other) {
+    return one.targetFolder === other.targetFolder && (one.oldPlace ?? "") === (other.oldPlace ?? "") && one.oldFolder === other.oldFolder;
+}
+
+function _backEnds(task) {
+    const back = _byRank(_failures(task).filter(failure => _hasNews(task, failure)), _backRank);
+    const first = back.slice(0, _most);
+    const texts = [];
+    let last = null;
+    for (const failure of first) {
+        texts.push(..._backTexts(task, failure, last !== null && _isSameFolder(last, failure)));
+        last = _isBack(failure) && _hasFolderNews(failure) && _otherTexts(task, failure).length === 0 ? failure : null;
+    }
+    // An item that the user cannot look at is not named here.
+    const faults = first.filter(failure => failure.hasWriteError && _isBack(failure) && (!_hasFolderNews(failure) || failure.targetFolder === "moved"));
+    if (faults.length > 0)
+        texts.push(qsTr("The disk reported an error."), ...faults.map(failure => Texts.fill(qsTr("Check %1."), _newName(failure))));
+    if (back.length > _most)
+        texts.push(_moreChecks(back.length - _most));
+    return texts;
+}
+
+function _moreChecks(count) {
+    return Texts.fill(count === 1 ? qsTr("Check %1 more item.") : qsTr("Check %1 more items."), count);
+}
+
 // Empty after a stop by the user, and when each item is changed back. But a loss of files is always news.
 function _undoEnd(task) {
     if (_undoTitle(task.undo) === "")
@@ -370,15 +531,18 @@ function _undoEnd(task) {
     const count = Math.max(task.count ?? 1, 1);
     const done = task.done ?? 0;
     const partial = Array.from(task.partial ?? []);
-    const isBack = done >= count || (count === 1 && partial.length > 0);
+    const back = task.undo === "move" ? _backEnds(task) : [];
+    const moved = task.undo === "move" ? _failures(task) : [];
+    const isBack = done >= count || (count === 1 && (partial.length > 0 || moved.some(failure => _isBack(failure) || _isOnlyHidden(failure))));
     const texts = [];
     if (cause !== "" && !isBack)
-        texts.push(cause, count === 1 ? _undoText(task) : _undoCount(done, count));
+        texts.push(cause, count > 1 ? _undoCount(done, count) : moved.some(failure => _hasNews(task, failure)) ? "" : _undoText(task));
     if (partial.length > 0)
         texts.push(qsTr("The trash was emptied in part."));
     texts.push(...partial.slice(0, _most).map(name => Texts.fill(qsTr("%1 has only a part of its files."), name)));
     if (partial.length > _most)
         texts.push(_moreParts(partial.length - _most));
+    texts.push(...back);
     return texts.filter(text => text !== "").join(" ");
 }
 
@@ -426,7 +590,7 @@ function _writeEnds(task) {
     const count = failures.length - _most;
     const texts = failures.slice(0, _most).map(failure => Texts.fill(qsTr("Check %1."), _newName(failure)));
     if (count > 0)
-        texts.push(Texts.fill(count === 1 ? qsTr("Check %1 more item.") : qsTr("Check %1 more items."), count));
+        texts.push(_moreChecks(count));
     return [qsTr("The disk reported an error.")].concat(texts);
 }
 
@@ -479,9 +643,10 @@ function transferEnd(task) {
 }
 
 // The names for a second try: only what failed, and never an entry whose original is gone or that
-// has its new name. A folder that was moved or deleted is not at its place again after a click.
+// has its new name. A folder that was moved or deleted is not at its place again after a click. The step of an undo is
+// gone.
 function retryNames(task) {
-    if (["moved", "deleted"].includes(_targetFolder(task)))
+    if (task.undo || ["moved", "deleted"].includes(_targetFolder(task)))
         return [];
     return _failures(task).filter(failure => _isMissed(failure) && !_notAgain.includes(failure.cause)).map(failure => failure.fileName);
 }
