@@ -1,10 +1,12 @@
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
-# PhosphorShellNotifications, the Phosphor.Notifications center and its cards.
+# PhosphorShellNotifications, the rules of the notifications of each app, and the
+# Phosphor.Notifications center and its cards.
 #
-# A STATIC QML module with the grouped history, its cards and the editor of the
-# C++ NotificationRulesModel. It accepts
+# The shared library has NotificationRulesModel, so that a program can use the
+# rules without the surfaces. The STATIC QML module has the grouped history, its
+# cards and the editor of the rules. It accepts
 # an injected backend; service ownership belongs to the shell. Geometry,
 # palette and privacy follow the shared appearance store.
 
@@ -22,6 +24,8 @@ endif()
 # ═══════════════════════════════════════════════════════════════════════════════
 # Dependencies
 # ═══════════════════════════════════════════════════════════════════════════════
+
+include(GenerateExportHeader)
 
 find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickShapes QuickControls2)
 
@@ -49,14 +53,59 @@ qt_policy(SET QTP0001 NEW)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # ═══════════════════════════════════════════════════════════════════════════════
+# Core library
+# ═══════════════════════════════════════════════════════════════════════════════
+
+add_library(PhosphorShellNotifications SHARED
+    include/PhosphorShellNotifications/NotificationRulesModel.h
+    src/notificationrulesmodel.cpp
+)
+add_library(PhosphorShellNotifications::PhosphorShellNotifications ALIAS PhosphorShellNotifications)
+
+generate_export_header(PhosphorShellNotifications
+    BASE_NAME PHOSPHORSHELLNOTIFICATIONS
+    EXPORT_FILE_NAME
+        ${CMAKE_CURRENT_BINARY_DIR}/include/PhosphorShellNotifications/phosphorshellnotifications_export.h
+)
+
+target_include_directories(PhosphorShellNotifications
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>
+        $<INSTALL_INTERFACE:${KDE_INSTALL_INCLUDEDIR}>
+)
+
+target_compile_features(PhosphorShellNotifications PUBLIC cxx_std_23)
+
+target_link_libraries(PhosphorShellNotifications
+    PUBLIC
+        # The reason and the watch of a settings file, also in the header.
+        PhosphorFsLoader::PhosphorFsLoader
+        Qt6::Core
+)
+
+set_target_properties(PhosphorShellNotifications PROPERTIES
+    VERSION ${PHOSPHORSHELLNOTIFICATIONS_VERSION}
+    SOVERSION 0
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+
+# ═══════════════════════════════════════════════════════════════════════════════
 # QML module, STATIC
 # ═══════════════════════════════════════════════════════════════════════════════
 
 set(_phosphor_notifications_sources
-    include/PhosphorShellNotifications/NotificationRulesModel.h
-    src/notificationrulesmodel.cpp
     src/phosphorshellnotifications_qml_plugin.cpp
+    # Registers the type of the library with QML_FOREIGN. Never list a
+    # header of the library here: AUTOMOC then compiles its generated code
+    # a second time, in this module, and asan reports an ODR violation.
+    src/phosphorshellnotifications_qml_types.h
 )
+
+# The metatype JSON of the library. The module links the library, so
+# qmltyperegistrar finds the properties and methods of the foreign type there.
+qt_extract_metatypes(PhosphorShellNotifications)
 
 set(_phosphor_notifications_qml_files
     qml/Phosphor/Notifications/NotificationLabel.qml
@@ -102,20 +151,18 @@ qt_add_qml_module(PhosphorShellNotificationsQml
 
 add_library(PhosphorShellNotifications::PhosphorShellNotificationsQml ALIAS PhosphorShellNotificationsQml)
 
-target_compile_features(PhosphorShellNotificationsQml PUBLIC cxx_std_23)
-
 target_include_directories(PhosphorShellNotificationsQml
-    PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:${KDE_INSTALL_INCLUDEDIR}>
     PRIVATE
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/PhosphorShellNotifications>
+        # Qt 6.10+ qmltyperegistrar emits basename #includes in the generated
+        # *_qmltyperegistrations.cpp; the header subdirectory must be on the path.
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
+
+target_compile_features(PhosphorShellNotificationsQml PUBLIC cxx_std_23)
 
 target_link_libraries(PhosphorShellNotificationsQml
     PUBLIC
-        # The reason and the watch of a settings file, also in the header.
-        PhosphorFsLoader::PhosphorFsLoader
+        PhosphorShellNotifications::PhosphorShellNotifications
         Qt6::Core
         Qt6::Gui
         Qt6::Qml
@@ -152,13 +199,16 @@ endif()
 # Install
 # ═══════════════════════════════════════════════════════════════════════════════
 #
-# The STATIC QML module and its plugin, in a package of their own, so a program
-# that links an installed phosphor-shell-libs links the same static plugin as
-# a program that adds the tree. The package config finds what the module
-# links (cmake/PhosphorShellLibsQml.cmake).
+# The shared library, the STATIC QML module and its plugin, in one package, so a
+# program that links an installed phosphor-shell-libs links the same static
+# plugin as a program that adds the tree. The package config finds what the
+# two link (cmake/PhosphorShellLibsQml.cmake).
+
+phosphor_install_targets(TARGETS PhosphorShellNotifications EXPORT PhosphorShellNotificationsTargets)
 
 phosphor_install_devel(FILES
     include/PhosphorShellNotifications/NotificationRulesModel.h
+    ${CMAKE_CURRENT_BINARY_DIR}/include/PhosphorShellNotifications/phosphorshellnotifications_export.h
     DESTINATION ${KDE_INSTALL_INCLUDEDIR}/PhosphorShellNotifications
 )
 

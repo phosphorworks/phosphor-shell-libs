@@ -150,8 +150,8 @@ phosphor_shell_libs_add_phosphor_components()
 # phosphor-libs, reachable by name from here on.
 list(APPEND CMAKE_MODULE_PATH "${PHOSPHOR_LIBS_CMAKE_DIR}")
 
-# The install rules of the surface libraries, which are a STATIC QML module
-# each. They call the install functions of phosphor-libs.
+# The install rules of the STATIC QML modules of the surface libraries. They call
+# the install functions of phosphor-libs.
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/PhosphorShellLibsQml.cmake")
 
 # ═══════════════════════════════════════════════════════════════════════════════
