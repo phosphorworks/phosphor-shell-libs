@@ -157,6 +157,12 @@ FileCalls::Hook countMoves(int& count)
     };
 }
 
+/// The id of an entry of the desktop folder, as the model gives it.
+QString idOf(const QByteArray& name)
+{
+    return FileCalls::idAt(QFile::encodeName(s_guard->desktop()) + '/' + name);
+}
+
 } // namespace
 
 #define SUCCEEDS(call)                                                                                                 \
@@ -476,7 +482,7 @@ private Q_SLOTS:
     void lastCheckAsksTheDisk()
     {
         QVERIFY(put("old"));
-        SUCCEEDS(m_actions->rename("old", QStringLiteral("new")));
+        SUCCEEDS(m_actions->rename("old", idOf("old"), QStringLiteral("new")));
         SUCCEEDS(m_actions->makeTextFile(QStringLiteral("a.txt")));
         bool isMoved = false;
         int checks = 0;
@@ -693,8 +699,9 @@ private Q_SLOTS:
             ++calls;
             return 0;
         });
-        for (const quint64 id : {m_actions->makeFolder(name), m_actions->makeTextFile(name),
-                                 m_actions->makeLink("source", name), m_actions->rename("source", name)}) {
+        for (const quint64 id :
+             {m_actions->makeFolder(name), m_actions->makeTextFile(name), m_actions->makeLink("source", name),
+              m_actions->rename("source", idOf("source"), name)}) {
             const FileActionResult result = wait(id);
             QCOMPARE(result.error, FileActionError::InvalidName);
             QCOMPARE(result.nameError, error);
@@ -725,8 +732,8 @@ private Q_SLOTS:
             ++calls;
             return 0;
         });
-        for (const quint64 id :
-             {m_actions->rename(name, QStringLiteral("b")), m_actions->makeLink(name, QStringLiteral("b"))}) {
+        for (const quint64 id : {m_actions->rename(name, idOf(name), QStringLiteral("b")),
+                                 m_actions->makeLink(name, QStringLiteral("b"))}) {
             const FileActionResult result = wait(id);
             QCOMPARE(result.error, FileActionError::InvalidName);
             QCOMPARE(result.nameError, error);
@@ -756,7 +763,7 @@ private Q_SLOTS:
             QVERIFY(putLink("old", "gone"));
         }
         const mode_t mode = modeOf("old");
-        const FileActionResult renamed = wait(m_actions->rename("old", QStringLiteral("new")));
+        const FileActionResult renamed = wait(m_actions->rename("old", idOf("old"), QStringLiteral("new")));
         QVERIFY2(renamed.error == FileActionError::NoError, qPrintable(renamed.reason));
         QCOMPARE(renamed.action, FileAction::Rename);
         QCOMPARE(renamed.fileName, QByteArray("new"));
@@ -805,7 +812,7 @@ private Q_SLOTS:
         } else {
             take();
         }
-        FAILS(m_actions->rename("old", QStringLiteral("new")), Exists);
+        FAILS(m_actions->rename("old", idOf("old"), QStringLiteral("new")), Exists);
         QVERIFY(ok);
         QCOMPARE(names(), (List{"new", "old"}));
         if (source == "file") {
@@ -822,31 +829,35 @@ private Q_SLOTS:
     void sameNameChangesNothing()
     {
         QVERIFY(put("a") && put("caf\xE9"));
-        QCOMPARE(wait(m_actions->rename("a", QStringLiteral("a"))).fileName, QByteArray("a"));
+        QCOMPARE(wait(m_actions->rename("a", idOf("a"), QStringLiteral("a"))).fileName, QByteArray("a"));
         // The view shows this name with U+FFFD, and the user pressed Enter.
-        const FileActionResult result = wait(m_actions->rename("caf\xE9", QStringLiteral("caf\uFFFD")));
+        const FileActionResult result =
+            wait(m_actions->rename("caf\xE9", idOf("caf\xE9"), QStringLiteral("caf\uFFFD")));
         QCOMPARE(result.error, FileActionError::NoError);
         QCOMPARE(result.fileName, QByteArray("caf\xE9"));
         QVERIFY(!m_actions->canUndo());
         QCOMPARE(names(), (List{"a", "caf\xE9"}));
-        FAILS(m_actions->rename("gone", QStringLiteral("gone")), SourceMissing);
+        FAILS(m_actions->rename("gone", idOf("gone"), QStringLiteral("gone")), SourceMissing);
     }
 
     void namesThatAreNotUtf8AndControlCharacters()
     {
         QVERIFY(put("caf\xE9", "text"));
-        QCOMPARE(wait(m_actions->rename("caf\xE9", QStringLiteral("a\nb"))).fileName, QByteArray("a\nb"));
+        QCOMPARE(wait(m_actions->rename("caf\xE9", idOf("caf\xE9"), QStringLiteral("a\nb"))).fileName,
+                 QByteArray("a\nb"));
         QCOMPARE(names(), List{"a\nb"});
         QCOMPARE(wait(m_actions->undo()).fileName, QByteArray("caf\xE9"));
         QCOMPARE(names(), List{"caf\xE9"});
 
         // The reason is safe for a log.
         QVERIFY(put("x\n\x1B[31m"));
-        const FileActionResult result = wait(m_actions->rename("x\n\x1B[31m", QStringLiteral("caf/\n")));
+        const FileActionResult result =
+            wait(m_actions->rename("x\n\x1B[31m", idOf("x\n\x1B[31m"), QStringLiteral("caf/\n")));
         QCOMPARE(result.error, FileActionError::InvalidName);
         QCOMPARE(result.reason, displayText(result.reason));
         QVERIFY(put("taken"));
-        const FileActionResult taken = wait(m_actions->rename("x\n\x1B[31m", QStringLiteral("taken")));
+        const FileActionResult taken =
+            wait(m_actions->rename("x\n\x1B[31m", idOf("x\n\x1B[31m"), QStringLiteral("taken")));
         QCOMPARE(taken.error, FileActionError::Exists);
         QCOMPARE(taken.reason, displayText(taken.reason));
     }
@@ -854,20 +865,20 @@ private Q_SLOTS:
     void longNewNameIsRefused()
     {
         QVERIFY(put("a"));
-        const FileActionResult result = wait(m_actions->rename("a", QString(256, u'a')));
+        const FileActionResult result = wait(m_actions->rename("a", idOf("a"), QString(256, u'a')));
         QCOMPARE(result.error, FileActionError::InvalidName);
         QCOMPARE(result.nameError, FileNameError::TooLong);
-        SUCCEEDS(m_actions->rename("a", QString(255, u'a')));
+        SUCCEEDS(m_actions->rename("a", idOf("a"), QString(255, u'a')));
     }
 
     void sourceThatDisappears()
     {
-        FAILS(m_actions->rename("gone", QStringLiteral("b")), SourceMissing);
+        FAILS(m_actions->rename("gone", idOf("gone"), QStringLiteral("b")), SourceMissing);
         QVERIFY(put("a"));
         FileCalls::setHook(once("renameat2", "a", [] {
             ::unlink(at("a").constData());
         }));
-        FAILS(m_actions->rename("a", QStringLiteral("b")), SourceMissing);
+        FAILS(m_actions->rename("a", idOf("a"), QStringLiteral("b")), SourceMissing);
         QCOMPARE(names(), List());
     }
 
@@ -903,12 +914,12 @@ private Q_SLOTS:
                                            : content(name) == "text");
         };
         FileCalls::setHook(refuse("renameat2", error));
-        FAILS(m_actions->rename("old", QStringLiteral("new")), NotSupported);
+        FAILS(m_actions->rename("old", idOf("old"), QStringLiteral("new")), NotSupported);
         QVERIFY(isUnchanged("old"));
         QVERIFY(!m_actions->canUndo());
 
         FileCalls::setHook({});
-        SUCCEEDS(m_actions->rename("old", QStringLiteral("new")));
+        SUCCEEDS(m_actions->rename("old", idOf("old"), QStringLiteral("new")));
         FileCalls::setHook(refuse("renameat2", error));
         FAILS(m_actions->undo(), NotSupported);
         QVERIFY(isUnchanged("new"));
@@ -949,7 +960,7 @@ private Q_SLOTS:
         FileCalls::setHook([](const Call& call) {
             return call.function == "renameat2" && call.to != "Notes" ? EINVAL : 0;
         });
-        FAILS(m_actions->rename("notes", QStringLiteral("Notes")), NotSupported);
+        FAILS(m_actions->rename("notes", idOf("notes"), QStringLiteral("Notes")), NotSupported);
         QCOMPARE(names(), List{"notes"});
     }
 
@@ -967,7 +978,7 @@ private Q_SLOTS:
         QFETCH(bool, isFolder);
         QVERIFY(isFolder ? putFolder("notes") : put("notes", "text"));
         FileCalls::setIgnoresCase(true);
-        SUCCEEDS(m_actions->rename("notes", QStringLiteral("Notes")));
+        SUCCEEDS(m_actions->rename("notes", idOf("notes"), QStringLiteral("Notes")));
         QCOMPARE(names(), List{"Notes"});
         SUCCEEDS(m_actions->undo());
         QCOMPARE(names(), List{"notes"});
@@ -983,7 +994,7 @@ private Q_SLOTS:
         FileCalls::setHook([](const Call& call) {
             return call.function == "renameat2" && call.to == "Notes" && call.from != "notes" ? EIO : 0;
         });
-        FAILS(m_actions->rename("notes", QStringLiteral("Notes")), OtherError);
+        FAILS(m_actions->rename("notes", idOf("notes"), QStringLiteral("Notes")), OtherError);
         QCOMPARE(names(), List{"notes"});
         QCOMPARE(content("notes"), QByteArray("text"));
     }
@@ -1000,7 +1011,7 @@ private Q_SLOTS:
             }
             return 0;
         });
-        const FileActionResult result = wait(m_actions->rename("notes", QStringLiteral("Notes")));
+        const FileActionResult result = wait(m_actions->rename("notes", idOf("notes"), QStringLiteral("Notes")));
         QVERIFY(ok);
         QCOMPARE(result.error, FileActionError::Exists);
         QCOMPARE(result.fileName, QByteArray("notes 2"));
@@ -1015,7 +1026,7 @@ private Q_SLOTS:
         QVERIFY(::link(at("notes").constData(), at("Notes").constData()) == 0);
         int moves = 0;
         FileCalls::setHook(countMoves(moves));
-        FAILS(m_actions->rename("notes", QStringLiteral("Notes")), Exists);
+        FAILS(m_actions->rename("notes", idOf("notes"), QStringLiteral("Notes")), Exists);
         QCOMPARE(moves, 1); // only the try that the kernel refuses
         QCOMPARE(names(), (List{"Notes", "notes"}));
     }
@@ -1044,8 +1055,8 @@ private Q_SLOTS:
         });
         for (const quint64 id :
              {m_actions->makeFolder(QStringLiteral("a")), m_actions->makeTextFile(QStringLiteral("a")),
-              m_actions->makeLink("source", QStringLiteral("a")), m_actions->rename("source", QStringLiteral("a")),
-              m_actions->undo()}) {
+              m_actions->makeLink("source", QStringLiteral("a")),
+              m_actions->rename("source", idOf("source"), QStringLiteral("a")), m_actions->undo()}) {
             const FileActionResult result = wait(id);
             QCOMPARE(result.error, expected);
             QVERIFY(result.fileName.isEmpty());
@@ -1084,7 +1095,7 @@ private Q_SLOTS:
             QCOMPARE(result.nameError, FileNameError::RefusedByDisk);
         }
         // Here EINVAL has two meanings, and the log tells both.
-        const FileActionResult result = wait(m_actions->rename("source", QStringLiteral("a:b")));
+        const FileActionResult result = wait(m_actions->rename("source", idOf("source"), QStringLiteral("a:b")));
         QCOMPARE(result.error, FileActionError::NotSupported);
         QVERIFY2(result.reason.contains(QLatin1String("character")) && result.reason.contains(QLatin1String("replace")),
                  qPrintable(result.reason));
@@ -1101,7 +1112,7 @@ private Q_SLOTS:
         QVERIFY(::chmod(folder.constData(), 0500) == 0);
         const quint64 ids[] = {m_actions->makeFolder(QStringLiteral("a")), m_actions->makeTextFile(QStringLiteral("a")),
                                m_actions->makeLink("source", QStringLiteral("a")),
-                               m_actions->rename("source", QStringLiteral("a"))};
+                               m_actions->rename("source", idOf("source"), QStringLiteral("a"))};
         for (const quint64 id : ids) {
             FAILS(id, NoPermission);
         }
@@ -1135,7 +1146,8 @@ private Q_SLOTS:
         const QStringList before = QDir(s_guard->home()).entryList(QDir::AllEntries | QDir::Hidden);
         for (const quint64 id :
              {m_actions->makeFolder(QStringLiteral("a")), m_actions->makeTextFile(QStringLiteral("a")),
-              m_actions->makeLink("Desktop", QStringLiteral("a")), m_actions->rename("Desktop", QStringLiteral("a"))}) {
+              m_actions->makeLink("Desktop", QStringLiteral("a")),
+              m_actions->rename("Desktop", idOf("Desktop"), QStringLiteral("a"))}) {
             const FileActionResult result = wait(id);
             QCOMPARE(result.error, FileActionError::FolderUnusable);
             QCOMPARE(result.folderState, state);
@@ -1173,7 +1185,7 @@ private Q_SLOTS:
     void undoOfARenameNeedsTheSameFile()
     {
         QVERIFY(put("old", "text"));
-        SUCCEEDS(m_actions->rename("old", QStringLiteral("new")));
+        SUCCEEDS(m_actions->rename("old", idOf("old"), QStringLiteral("new")));
         QVERIFY(replace("new", "saved"));
         int moves = 0;
         FileCalls::setHook(countMoves(moves));
@@ -1187,7 +1199,7 @@ private Q_SLOTS:
     void undoOfARenameKeepsNewContent()
     {
         QVERIFY(put("old", "text"));
-        SUCCEEDS(m_actions->rename("old", QStringLiteral("new")));
+        SUCCEEDS(m_actions->rename("old", idOf("old"), QStringLiteral("new")));
         QVERIFY(put("new", "more")); // the same file
         SUCCEEDS(m_actions->undo());
         QCOMPARE(content("old"), QByteArray("more"));
@@ -1196,7 +1208,7 @@ private Q_SLOTS:
     void undoOfARenameNeedsItsOldPlace()
     {
         QVERIFY(put("old", "mine"));
-        SUCCEEDS(m_actions->rename("old", QStringLiteral("new")));
+        SUCCEEDS(m_actions->rename("old", idOf("old"), QStringLiteral("new")));
         QVERIFY(put("old", "theirs"));
         FAILS(m_actions->undo(), Exists);
         QCOMPARE(content("old"), QByteArray("theirs"));
@@ -1206,7 +1218,7 @@ private Q_SLOTS:
     void undoOfARenameInARace()
     {
         QVERIFY(put("old", "mine"));
-        SUCCEEDS(m_actions->rename("old", QStringLiteral("new")));
+        SUCCEEDS(m_actions->rename("old", idOf("old"), QStringLiteral("new")));
         bool ok = false;
         FileCalls::setHook(once("renameat2", "new", [&] {
             ok = replace("new", "theirs");
@@ -1221,7 +1233,7 @@ private Q_SLOTS:
     void undoOfARenameThatCannotGoBack()
     {
         QVERIFY(put("old", "mine"));
-        SUCCEEDS(m_actions->rename("old", QStringLiteral("new")));
+        SUCCEEDS(m_actions->rename("old", idOf("old"), QStringLiteral("new")));
         int moves = 0;
         FileCalls::setHook([&](const Call& call) {
             if (call.function == "renameat2") {
@@ -1244,7 +1256,7 @@ private Q_SLOTS:
         QVERIFY(put("old"));
         SUCCEEDS(m_actions->makeFolder(QStringLiteral("folder")));
         SUCCEEDS(m_actions->makeTextFile(QStringLiteral("file")));
-        SUCCEEDS(m_actions->rename("old", QStringLiteral("new")));
+        SUCCEEDS(m_actions->rename("old", idOf("old"), QStringLiteral("new")));
         QVERIFY(::unlink(at("new").constData()) == 0 && ::unlink(at("file").constData()) == 0
                 && ::rmdir(at("folder").constData()) == 0);
         for (int i = 0; i < 3; ++i) {
@@ -1278,7 +1290,7 @@ private Q_SLOTS:
     void newEntryThatWasRenamedIsUndoneInSteps()
     {
         SUCCEEDS(m_actions->makeTextFile(QStringLiteral("New.txt")));
-        SUCCEEDS(m_actions->rename("New.txt", QStringLiteral("Notes.txt")));
+        SUCCEEDS(m_actions->rename("New.txt", idOf("New.txt"), QStringLiteral("Notes.txt")));
         QCOMPARE(m_actions->undoAction(), FileAction::Rename);
         SUCCEEDS(m_actions->undo());
         QCOMPARE(names(), List{"New.txt"});
@@ -1314,7 +1326,7 @@ private Q_SLOTS:
         QCOMPARE(atEnd, FileAction::NewFolder);
         SUCCEEDS(m_actions->makeFolder(QStringLiteral("a")));
         QCOMPARE(changes.count(), 1);
-        FAILS(m_actions->rename("gone", QStringLiteral("b")), SourceMissing);
+        FAILS(m_actions->rename("gone", idOf("gone"), QStringLiteral("b")), SourceMissing);
         QCOMPARE(m_actions->undoAction(), FileAction::NewFolder);
         QCOMPARE(changes.count(), 1);
     }
@@ -1326,7 +1338,7 @@ private Q_SLOTS:
         QList<quint64> ids;
         for (int i = 0; i < 100; ++i) {
             ids.append(m_actions->makeTextFile(QStringLiteral("a")));
-            ids.append(m_actions->rename("a", QStringLiteral("b")));
+            ids.append(m_actions->makeLink("a", QStringLiteral("b")));
             ids.append(m_actions->undo());
             ids.append(m_actions->undo());
         }
@@ -1406,7 +1418,7 @@ private Q_SLOTS:
                 }
                 return 0;
             });
-            m_actions->rename("old", QStringLiteral("Old"));
+            m_actions->rename("old", idOf("old"), QStringLiteral("Old"));
             m_actions->makeFolder(QStringLiteral("late"));
             m_actions->undo();
             const bool isStarted = started.tryAcquire(1, kTimeoutMs);

@@ -37,6 +37,17 @@ inline QByteArray at(const QByteArray& name)
     return TrashTest::desktop() + '/' + name;
 }
 
+/// The id of an entry of the desktop folder, as the model gives it.
+inline QString idOf(const QByteArray& name)
+{
+    return FileCalls::idAt(TrashTest::desktop() + '/' + name);
+}
+
+inline QStringList idsOf(const QByteArrayList& names)
+{
+    return FileCalls::idsIn(TrashTest::desktop(), names);
+}
+
 inline QByteArray trashed(const QByteArray& name)
 {
     return TrashTest::trash() + "/files/" + name;

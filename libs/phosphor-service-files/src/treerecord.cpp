@@ -100,6 +100,9 @@ bool isAllRecorded(const Descriptor& parent, const QByteArray& name, const TreeR
 
 void TreeRecord::add(const Node& node)
 {
+    if (m_entries.empty()) {
+        m_top = node.id;
+    }
     m_entries.push_back({node.id, node.mode, node.size, node.modified, node.changed, node.links});
 }
 

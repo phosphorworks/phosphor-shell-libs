@@ -84,6 +84,11 @@ public:
         /// The exact bytes, for `FileActions`. In QML, it is an `ArrayBuffer`.
         FileNameRole,
         AppIdsRole,
+        /// Which file the row shows, as text, for `FileActions`. A file that a program
+        /// saves with a new one in its place has a new id as soon as the model has read
+        /// the folder. Give it to an action as it is. It is empty when the system tells
+        /// nothing about the entry.
+        FileIdRole,
     };
     Q_ENUM(Roles)
 

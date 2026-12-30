@@ -4,6 +4,7 @@
 // A copy and a move with real mounts: a second disk, a disk that is full, a bind
 // mount in a folder, and a disk that goes away. See TestMounts.
 
+#include "fileids.h"
 #include "testmounts.h"
 #include "trashtest.h"
 
@@ -19,6 +20,12 @@ using namespace TrashTest;
 using namespace TestMounts;
 
 namespace {
+
+/// The ids of entries of the folder of the actions, as the model gives them.
+QStringList idsOf(const Actions& actions, const QByteArrayList& names)
+{
+    return FileIds::idsIn(QFile::encodeName(actions->folder()), names);
+}
 
 const QByteArray kLarge(2 * 1024 * 1024, 'x');
 
@@ -59,16 +66,18 @@ int moveBetweenDisks()
     CHECK(content(desktop() + "/file") == "file" && names(disk) == QByteArrayList{"dir"});
     CHECK(putFolder(disk + "/to") && put(disk + "/one", "1"));
     actions->setFolder(QFile::decodeName(disk));
-    CHECK(actions.wait(actions->moveTo({"one"}, second + "/to")).error == FileActionError::NoError);
+    CHECK(actions.wait(actions->moveTo({"one"}, idsOf(actions, {"one"}), second + "/to")).error
+          == FileActionError::NoError);
     CHECK(content(disk + "/to/one") == "1" && !exists(disk + "/one"));
     CHECK(actions.wait(actions->undo()).error == FileActionError::NoError);
     CHECK(content(disk + "/one") == "1" && names(disk + "/to").isEmpty());
     // The same folder through both mounts: nothing happens.
-    const FileActionResult same = actions.wait(actions->moveTo({"one"}, second));
+    const FileActionResult same = actions.wait(actions->moveTo({"one"}, idsOf(actions, {"one"}), second));
     CHECK(same.error == FileActionError::NoError && same.skipped == QByteArrayList{"one"});
     CHECK(content(disk + "/one") == "1");
     // A folder into itself, through the other mount.
-    CHECK(actions.wait(actions->moveTo({"dir"}, second + "/dir/in")).error == FileActionError::IntoItself);
+    CHECK(actions.wait(actions->moveTo({"dir"}, idsOf(actions, {"dir"}), second + "/dir/in")).error
+          == FileActionError::IntoItself);
     CHECK(names(disk + "/dir") == (QByteArrayList{"in", "l"}));
 
     // The top of a disk is no entry that can go, and neither is a folder with a
@@ -92,11 +101,12 @@ int moveBetweenDisks()
     // A full disk: the source stays, and nothing is left there.
     const QByteArray small = root() + "/tiny";
     CHECK(mountAt(small, "size=1m") && put(disk + "/large", kLarge));
-    CHECK(actions.wait(actions->moveTo({"large"}, small)).error == FileActionError::DiskFull);
+    CHECK(actions.wait(actions->moveTo({"large"}, idsOf(actions, {"large"}), small)).error
+          == FileActionError::DiskFull);
     CHECK(names(small).isEmpty() && isLarge(disk + "/large"));
     // The same with a folder, whose first files fit.
     CHECK(putFolder(disk + "/both/in") && put(disk + "/both/1", "1") && put(disk + "/both/in/large", kLarge));
-    CHECK(actions.wait(actions->moveTo({"both"}, small)).error == FileActionError::DiskFull);
+    CHECK(actions.wait(actions->moveTo({"both"}, idsOf(actions, {"both"}), small)).error == FileActionError::DiskFull);
     CHECK(names(small).isEmpty() && names(disk + "/both") == (QByteArrayList{"1", "in"}));
     CHECK(content(disk + "/both/1") == "1" && isLarge(disk + "/both/in/large"));
     return 0;

@@ -103,6 +103,12 @@ struct Gate
     }
 };
 
+/// The id of an entry of the desktop folder, as the model gives it.
+QString idOf(const QByteArray& name)
+{
+    return FileCalls::idAt(desktop() + '/' + name);
+}
+
 } // namespace
 
 class TransferTest : public QObject
@@ -617,7 +623,7 @@ private Q_SLOTS:
         QVERIFY(put(from("a"), "a"));
         SUCCEEDS((*m_actions)->makeFolder(QStringLiteral("one")));
         SUCCEEDS(copyHere({"a"}));
-        SUCCEEDS((*m_actions)->rename("a", QStringLiteral("b")));
+        SUCCEEDS((*m_actions)->rename("a", idOf("a"), QStringLiteral("b")));
         SUCCEEDS((*m_actions)->undo());
         QCOMPARE(names(desktop()), (List{"a", "one"}));
         SUCCEEDS((*m_actions)->undo());
@@ -642,7 +648,7 @@ private Q_SLOTS:
         QVERIFY(put(at("a"), "a"));
         Gate gate;
         gate.hold("renameat2");
-        (*m_actions)->rename("a", QStringLiteral("b"));
+        (*m_actions)->rename("a", idOf("a"), QStringLiteral("b"));
         QSignalSpy progress(&**m_actions, &FileActions::transferProgress);
         const quint64 id = (*m_actions)->duplicate({"b"});
         const bool isReached = gate.isReached();

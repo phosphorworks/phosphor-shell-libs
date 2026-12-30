@@ -3,6 +3,8 @@
 
 #include "filecalls.h"
 
+#include "fileids.h"
+
 #include <QtGlobal>
 
 #include <cerrno>
@@ -46,10 +48,12 @@ bool s_ignoresCase = false;
 bool s_hasSameInode = false;
 bool s_skipsSync = false;
 thread_local bool t_isInHook = false;
+/// The main thread looks with the eyes of the library.
+bool s_isLooking = false;
 
 bool isFaked()
 {
-    return ::gettid() != ::getpid() && !t_isInHook;
+    return (::gettid() != ::getpid() || s_isLooking) && !t_isInHook;
 }
 
 template<typename Function>
@@ -100,7 +104,7 @@ bool isLocked(int folder)
 /// The error that the hook wants, or 0.
 int ask(const char* function, const char* from, const char* to, int folder, int flags = 0)
 {
-    if (!isFaked() || !s_hook) {
+    if (!isFaked() || !s_hook || ::gettid() == ::getpid()) {
         return 0;
     }
     t_isInHook = true;
@@ -238,6 +242,23 @@ void FileCalls::setStat(Stat change)
 {
     s_stat = std::move(change);
     s_forgets.reset();
+}
+
+QString FileCalls::idAt(const QByteArray& path)
+{
+    s_isLooking = true;
+    const QString id = FileIds::idAt(path);
+    s_isLooking = false;
+    return id;
+}
+
+QStringList FileCalls::idsIn(const QByteArray& folder, const QByteArrayList& names)
+{
+    QStringList ids;
+    for (const QByteArray& name : names) {
+        ids.append(idAt(folder + '/' + name));
+    }
+    return ids;
 }
 
 bool FileCalls::isOpen(const QByteArray& path)

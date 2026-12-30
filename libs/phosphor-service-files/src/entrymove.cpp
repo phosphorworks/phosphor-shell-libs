@@ -82,9 +82,25 @@ std::expected<Node, int> freshNodeAt(int folder, const QByteArray& name)
     return readNode(folder, name.constData(), AT_SYMLINK_NOFOLLOW | AT_STATX_FORCE_SYNC);
 }
 
+std::expected<Node, int> listedNodeAt(int folder, const QByteArray& name)
+{
+    return readNode(folder, name.constData(), AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT);
+}
+
 std::expected<Node, int> nodeOf(int descriptor)
 {
     return readNode(descriptor, "", AT_EMPTY_PATH);
+}
+
+std::expected<Node, int> freshNodeOf(int descriptor)
+{
+    return readNode(descriptor, "", AT_EMPTY_PATH | AT_STATX_FORCE_SYNC);
+}
+
+bool canBeThere(int folder, const QByteArray& name)
+{
+    const auto node = freshNodeAt(folder, name);
+    return node || node.error() != ENOENT;
 }
 
 bool isOnMount(const Node& node, const Node& other)

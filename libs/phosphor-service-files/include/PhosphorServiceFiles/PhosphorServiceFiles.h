@@ -22,6 +22,7 @@
  *   - `FileOpener`: opens the files with the installed apps, lists these apps,
  *     and changes the default app of a type.
  *   - `FileEntry`: the plain data of one row.
+ *   - `NodeId`: which file a row shows, for the actions.
  *   - `displayText()` and `checkFileName()`: file names as text for the user,
  *     and the check of a new name.
  */
@@ -33,5 +34,6 @@
 #include <PhosphorServiceFiles/FileName.h>
 #include <PhosphorServiceFiles/FileOpener.h>
 #include <PhosphorServiceFiles/FileTransfer.h>
+#include <PhosphorServiceFiles/NodeId.h>
 #include <PhosphorServiceFiles/QmlRegistration.h>
 #include <PhosphorServiceFiles/TrashState.h>

@@ -148,6 +148,12 @@ void TransferWorker::countEntry(Entry& entry)
         entry.load.isKnown = false; // the work tells it
         return;
     }
+    if (const auto node = nodeAt(folder->get(), entry.name)) {
+        entry.problem = idProblem(entry, *node);
+        if (entry.problem) {
+            return;
+        }
+    }
     // Only the rename itself tells for sure. When it does not do, the count comes
     // before the copy.
     entry.isRename = isMove() && isOnMount(*holder, m_targetNode);
@@ -158,6 +164,11 @@ void TransferWorker::countEntry(Entry& entry)
 std::optional<ActionProblem> TransferWorker::problemOf(const Entry& entry, const std::optional<CopyFault>& fault) const
 {
     return fault ? std::optional(copyProblem(m_target, *fault, entry.name, isMove())) : std::nullopt;
+}
+
+std::optional<ActionProblem> TransferWorker::idProblem(const Entry& entry, const Node& now) const
+{
+    return checkId(m_request.ids, entry.name, now, QLatin1String("Cannot move ") + quotedName(entry.name));
 }
 
 void TransferWorker::goOn()
@@ -202,6 +213,11 @@ TransferWorker::Outcome TransferWorker::next(Entry& entry)
     const auto incoming = holder ? nodeAt(folder->get(), entry.name) : std::unexpected(holder.error());
     if (!incoming) {
         return refuse(entry, {CopyFault::Kind::Source, incoming.error(), entry.name});
+    }
+    // Again, because a copy or a question before it can take long.
+    if (auto other = idProblem(entry, *incoming)) {
+        fail(entry, std::move(*other));
+        return Outcome::Done;
     }
     const auto existing = nodeAt(m_target.get(), entry.name);
     if (!existing && existing.error() != ENOENT) {
@@ -262,6 +278,7 @@ TransferWorker::Outcome TransferWorker::transfer(Entry& entry, const Found& foun
                             .incoming = found.incoming,
                             .target = target,
                             .isMove = isMove(),
+                            .isGivenFile = m_request.ids.has_value(),
                             .firstNumber = firstNumber};
     const CopyProgress progress = copyProgress();
     const TransferCalls calls{

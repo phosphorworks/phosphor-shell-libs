@@ -7,6 +7,7 @@
 #include "appkey.h"
 #include "descriptor.h"
 #include "entrymove.h"
+#include "knownids.h"
 #include "systemapps.h"
 #include "transferstep.h"
 #include "trashfolder.h"
@@ -52,6 +53,8 @@ struct ActionRequest
     QByteArrayList entries;
     /// The new name, or the base of it.
     QString name;
+    /// The files that the user saw. Nothing for an action that takes no ids.
+    std::optional<KnownIds> ids = {};
     /// Only for `MoveToTrash`.
     std::optional<AppFilter> onlyLinksTo = {};
 };

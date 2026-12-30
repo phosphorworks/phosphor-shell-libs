@@ -200,28 +200,57 @@ std::expected<QByteArray, ActionProblem> undoChange(const Descriptor& folder, co
     return std::unexpected(std::move(removed.error()));
 }
 
+/// `after` is `before` with another number, because its disk gives each name its own one.
+/// `open` is what the open entry tells after the rename. A disk that finds an open entry by
+/// its path can tell of another file there, so all that a rename keeps must be the same.
+bool isRenumbered(const Node& before, const Node& after, const std::expected<Node, int>& open)
+{
+    NodeId known = before.id;
+    known.inode = after.id.inode;
+    return open && open->id == after.id && after.id == known && (after.mode & S_IFMT) == (before.mode & S_IFMT)
+        && after.size == before.size && after.modified == before.modified;
+}
+
+/// Renames the entry only while it is the one with this id. When another program
+/// replaces it at that moment, its entry goes back. Gives the id at the new name. It is
+/// another one on a disk that gives each name its own number.
+std::expected<NodeId, ActionProblem> renameEntry(const Descriptor& folder, const RenamedEntry& entry,
+                                                 const QString& what)
+{
+    // While it is open, no other entry gets its number, and it tells its number after the
+    // rename.
+    const Descriptor held(::openat(folder.get(), entry.from.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC));
+    const auto before = held.isValid() ? nodeOf(held.get()) : std::unexpected(errno);
+    if (!before) {
+        return std::unexpected(systemProblem(folder, before.error(), what));
+    }
+    if (before->id != entry.id) {
+        return std::unexpected(changedProblem(what));
+    }
+    if (const auto moved = moveEntry(folder.get(), entry.from, entry.to); !moved) {
+        return std::unexpected(moveProblem(folder, moved.error(), entry.from, what));
+    }
+    // Another program can replace the entry between the check and the rename.
+    // Its file goes back.
+    const auto after = freshNodeAt(folder.get(), entry.to);
+    if (after && after->id != entry.id && !isRenumbered(*before, *after, freshNodeOf(held.get()))) {
+        ActionProblem problem = changedProblem(what);
+        const auto back = moveEntry(folder.get(), entry.to, entry.from);
+        // Another program can have taken it away.
+        if (!back && canBeThere(folder.get(), back.error().leftAt)) {
+            tellNewName(problem, back.error().leftAt, entry.from);
+        }
+        return std::unexpected(std::move(problem));
+    }
+    return after ? after->id : entry.id;
+}
+
 std::expected<QByteArray, ActionProblem> undoChange(const Descriptor& folder, const RenamedEntry& renamed)
 {
     const QString what =
         QStringLiteral("Cannot rename %1 to %2 again").arg(quotedName(renamed.to), quotedName(renamed.from));
-    const auto before = nodeAt(folder.get(), renamed.to);
-    if (!before) {
-        return std::unexpected(systemProblem(folder, before.error(), what));
-    }
-    if (before->id != renamed.id) {
-        return std::unexpected(changedProblem(what));
-    }
-    if (const auto moved = moveEntry(folder.get(), renamed.to, renamed.from); !moved) {
-        return std::unexpected(moveProblem(folder, moved.error(), renamed.to, what));
-    }
-    // Another program can replace the entry between the check and the rename.
-    // Its file goes back.
-    if (const auto after = freshNodeAt(folder.get(), renamed.from); after && after->id != renamed.id) {
-        ActionProblem problem = changedProblem(what);
-        if (const auto back = moveEntry(folder.get(), renamed.from, renamed.to); !back) {
-            tellNewName(problem, back.error().leftAt, renamed.to);
-        }
-        return std::unexpected(problem);
+    if (auto done = renameEntry(folder, {renamed.to, renamed.from, renamed.id}, what); !done) {
+        return std::unexpected(std::move(done.error()));
     }
     return renamed.from;
 }
@@ -425,6 +454,10 @@ ActionRunner::Outcome ActionRunner::moveToTrash(const ActionRequest& request, co
             fail(systemProblem(folder, node.error(), what));
             continue;
         }
+        if (auto other = checkId(request.ids, name, *node, what)) {
+            fail(std::move(*other));
+            continue;
+        }
         if (request.onlyLinksTo) {
             if (auto isLink = checkAppLink(folder, name, *node, *request.onlyLinksTo, wanted, what); !isLink) {
                 fail(std::move(isLink.error()));
@@ -522,10 +555,16 @@ ActionRunner::Outcome ActionRunner::rename(const ActionRequest& request, const D
     if (to == from || request.name == decodeUtf8(from)) {
         return Success{from};
     }
-    if (const auto moved = moveEntry(folder.get(), from, to); !moved) {
-        return std::unexpected(moveProblem(folder, moved.error(), from, what));
+    if (auto other = checkId(request.ids, from, *node, what)) {
+        return std::unexpected(std::move(*other));
     }
-    remember({FileAction::Rename, request.folder, RenamedEntry{from, to, node->id}});
+    RenamedEntry entry{from, to, node->id};
+    auto renamed = renameEntry(folder, entry, what);
+    if (!renamed) {
+        return std::unexpected(std::move(renamed.error()));
+    }
+    entry.id = *renamed;
+    remember({FileAction::Rename, request.folder, std::move(entry)});
     return Success{to};
 }
 

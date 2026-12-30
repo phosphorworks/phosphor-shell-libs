@@ -763,7 +763,8 @@ private Q_SLOTS:
             }
             return 0;
         });
-        const FileActionResult result = m_actions->actions.wait((*m_actions)->moveTo({"a", "b"}, from("t")));
+        const FileActionResult result =
+            m_actions->actions.wait((*m_actions)->moveTo({"a", "b"}, idsOf({"a", "b"}), from("t")));
         QCOMPARE(result.failures.size(), 2);
         QCOMPARE(result.failures[0].error, isNamed ? FileActionError::SourceKept : FileActionError::FolderUnusable);
         QCOMPARE(result.failures[1].error, FileActionError::FolderUnusable);

@@ -59,6 +59,7 @@ QtObject {
         onFinished: result => {
             root.last = result;
             root.ended++;
+            root.refused += result.error === Files.ChangedSince ? 1 : 0;
             if (result.action === Files.ListTrash) {
                 root.listCount = result.count;
                 root.listSize = result.isSizeKnown ? result.size : -1;
@@ -74,16 +75,47 @@ QtObject {
         model: root.files
         delegate: QtObject {
             required property var fileName
+            required property string fileId
         }
     }
     function make() { return actions.makeTextFile("New text file.txt"); }
     function rowOfLast() { return files.rowOf(last.fileName); }
-    function renameRow(row, name) { return actions.rename(rows.objectAt(row).fileName, name); }
-    function renameTo(old, name) { return actions.rename(old, name); }
+    function renameRow(row, name) {
+        const item = rows.objectAt(row);
+        return actions.rename(item.fileName, item.fileId, name);
+    }
+    function renameTo(old, name) { return actions.rename(old, rows.objectAt(files.rowOf(old)).fileId, name); }
+    // Each of these is no id of the file. The first ones are what a mistake in QML gives.
+    function renameWrongly(name) {
+        const id = rows.objectAt(files.rowOf(name)).fileId;
+        const parts = id.split(":");
+        const wrong = [undefined, null, "", 0, NaN, Number(parts[2]), true, {}, [], new ArrayBuffer(8), parts,
+            id.toUpperCase() + " ", id.slice(1), id + "0", [parts[0], parts[1], Number(parts[2]) + 1, parts[3]].join(":")];
+        let started = 0;
+        for (const value of wrong) {
+            for (const act of [() => actions.rename(name, value, "wrong"), () => actions.moveToTrash([name], [value]),
+                    () => actions.moveToTrash([name], value), () => actions.moveTo([name], [value], files.folder + "/.."),
+                    () => actions.rename(name, "wrong"), () => actions.moveToTrash([name]),
+                    () => actions.moveTo([name], files.folder + "/..")]) {
+                try {
+                    act();
+                    started++;
+                } catch (error) {
+                    threw++;
+                }
+            }
+        }
+        return started;
+    }
+    property int threw: 0
+    property int refused: 0
     property TrashState trash: TrashState {}
     readonly property int trashCount: trash.count
     readonly property bool trashIsEmpty: trash.isEmpty
-    function trashRowAndText(row, name) { return actions.moveToTrash([rows.objectAt(row).fileName, name]); }
+    function trashRowAndText(row, name) {
+        const item = rows.objectAt(row);
+        return actions.moveToTrash([item.fileName, name], [item.fileId, ""]);
+    }
     readonly property string appIds: files.appIds.join()
     function takeApp(id) { return actions.moveAppLinksToTrash(files.fileNamesOfApp(id), id); }
     property int listCount: -1
@@ -279,6 +311,7 @@ private Q_SLOTS:
         QFile other(desktop + QStringLiteral("\u00E9t\u00E9"));
         QVERIFY(other.open(QIODevice::WriteOnly));
         other.close();
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("count").toInt(), 2, 30000);
         call("renameTo", {QStringLiteral("\u00E9t\u00E9"), QStringLiteral("Notes.txt")});
         QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toInt(), 3, 30000);
         QVERIFY(call("lastExists").toBool());
@@ -352,6 +385,30 @@ private Q_SLOTS:
         QVERIFY2(last.error == FileActionError::NoError, qPrintable(last.reason));
         QCOMPARE(last.fileNames, QByteArrayList{name});
         QTRY_COMPARE_WITH_TIMEOUT(root->property("appIds").toString(), QString(), 30000);
+    }
+
+    void wrongIdFromQml()
+    {
+        registerQmlTypes();
+        QFile file(QDir::homePath() + QLatin1String("/Desktop/seen"));
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write("text") == 4);
+        file.close();
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(kActionsQml, QUrl(QStringLiteral("qrc:/test_ids.qml")));
+        const std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        auto* const files = root->property("files").value<DesktopFolderModel*>();
+        QTRY_VERIFY_WITH_TIMEOUT(files->rowOf("seen") >= 0, 30000);
+        QVariant started;
+        QVERIFY(QMetaObject::invokeMethod(root.get(), "renameWrongly", Q_RETURN_ARG(QVariant, started),
+                                          Q_ARG(QVariant, QStringLiteral("seen"))));
+        QVERIFY(started.toInt() > 0);
+        // The three calls with no id at all never start.
+        QVERIFY(root->property("threw").toInt() >= 3 * 15);
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toInt(), started.toInt(), 30000);
+        QCOMPARE(root->property("refused").toInt(), started.toInt());
+        QVERIFY(file.remove());
     }
 
     /// It starts no program: "none" is no action of the app. SystemCalls also

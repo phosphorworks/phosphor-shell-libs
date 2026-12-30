@@ -92,7 +92,8 @@ class TrashTestCase : public QObject
 
     FileActionResult move(const QByteArrayList& names)
     {
-        return m_actions->wait((*m_actions)->moveToTrash(names));
+        const QByteArray folder = QFile::encodeName((*m_actions)->folder());
+        return m_actions->wait((*m_actions)->moveToTrash(names, FileCalls::idsIn(folder, names)));
     }
 
     FileActionResult undo()

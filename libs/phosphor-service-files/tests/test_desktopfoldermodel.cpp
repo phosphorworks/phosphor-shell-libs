@@ -27,6 +27,7 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <unistd.h>
 
 using namespace PhosphorServiceFiles;
@@ -432,8 +433,8 @@ private Q_SLOTS:
         QVERIFY(!note.isSymlink && !note.isDangling && !note.isHidden && !note.mayLaunch && note.nameIsUtf8);
         struct stat info{};
         QCOMPARE(::lstat(QFile::encodeName(note.path).constData(), &info), 0);
-        QCOMPARE(note.device, quint64(info.st_dev));
-        QCOMPARE(note.inode, quint64(info.st_ino));
+        QCOMPARE(quint64(makedev(note.id.deviceMajor, note.id.deviceMinor)), quint64(info.st_dev));
+        QCOMPARE(note.id.inode, quint64(info.st_ino));
 
         QCOMPARE(watched.entry("photo.png").kind, EntryKind::Picture);
         QCOMPARE(watched.entry("picture-without-suffix").mimeType, QStringLiteral("image/png"));
@@ -532,7 +533,7 @@ private Q_SLOTS:
             QCOMPARE(entry.label, QStringLiteral("bad-\uFFFD.txt"));
             QCOMPARE(entry.path, QString());
             QCOMPARE(entry.mimeType, QStringLiteral("text/plain"));
-            QVERIFY(entry.inode != 0);
+            QVERIFY(entry.id.inode != 0);
         }
         QCOMPARE(::unlink(QByteArray(folder + "/bad-\xff.txt").constData()), 0);
         QTRY_COMPARE_WITH_TIMEOUT(watched.model.rowCount(), 1, kTimeoutMs);
@@ -575,6 +576,9 @@ private Q_SLOTS:
         QCOMPARE(watched.model.rowCount(), 2);
         QCOMPARE(watched.entry("mount").label, QStringLiteral("mount"));
         QCOMPARE(watched.entry("mount").kind, EntryKind::File);
+        // No action can name it by an id.
+        const QModelIndex row = watched.model.index(watched.model.rowOf("mount"));
+        QCOMPARE(watched.model.data(row, DesktopFolderModel::FileIdRole).toString(), QString());
     }
 
     void symlinks()
@@ -595,7 +599,7 @@ private Q_SLOTS:
         const FileEntry photo = watched.entry("to-photo");
         QCOMPARE(photo.size, 5);
         QCOMPARE(photo.linkTarget, QStringLiteral("photo.png"));
-        QVERIFY(photo.inode != watched.entry("photo.png").inode);
+        QVERIFY(photo.id != watched.entry("photo.png").id);
         for (const char* name : {"dangling", "loop"}) {
             const FileEntry entry = watched.entry(name);
             QVERIFY(entry.isSymlink && entry.isDangling);
@@ -780,14 +784,14 @@ private Q_SLOTS:
         write(QStringLiteral("b"));
         Watched watched;
         QVERIFY(watched.waitFor(FolderState::Ready));
-        const quint64 inode = watched.entry("a").inode;
+        const NodeId id = watched.entry("a").id;
         watched.clearSpies();
         QVERIFY(QFile::rename(at(QStringLiteral("a")), at(QStringLiteral("z"))));
         QTRY_COMPARE_WITH_TIMEOUT(watched.labels(), (QStringList{QStringLiteral("b"), QStringLiteral("z")}),
                                   kTimeoutMs);
         QCOMPARE(watched.removes.size(), 1);
         QCOMPARE(watched.inserts.size(), 1);
-        QCOMPARE(watched.entry("z").inode, inode);
+        QVERIFY(watched.entry("z").id == id);
     }
 
     void writeIntoAnOpenFileIsSeen()

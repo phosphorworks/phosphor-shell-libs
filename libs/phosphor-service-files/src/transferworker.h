@@ -7,6 +7,7 @@
 #include "descriptor.h"
 #include "entrymove.h"
 #include "entrytransfer.h"
+#include "knownids.h"
 #include "transferstep.h"
 #include "transfertask.h"
 #include "trashfolder.h"
@@ -35,6 +36,8 @@ struct TransferRequest
     /// Names of entries in `folder`, or absolute paths when `arePaths` is true.
     QByteArrayList entries;
     bool arePaths = false;
+    /// The files that the user saw. Nothing for a call that takes no ids.
+    std::optional<KnownIds> ids = {};
 };
 
 /// Does one call that copies or moves entries, and asks the user.
@@ -95,6 +98,9 @@ private:
     void countEntry(Entry& entry);
     [[nodiscard]] std::optional<ActionProblem> problemOf(const Entry& entry,
                                                          const std::optional<CopyFault>& fault) const;
+
+    /// The problem when `now` is not the file that the user saw.
+    [[nodiscard]] std::optional<ActionProblem> idProblem(const Entry& entry, const Node& now) const;
 
     void goOn();
     [[nodiscard]] Outcome next(Entry& entry);

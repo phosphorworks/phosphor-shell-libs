@@ -60,6 +60,7 @@ set(phosphorservicefiles_public_HDRS
     include/PhosphorServiceFiles/FileName.h
     include/PhosphorServiceFiles/FileOpener.h
     include/PhosphorServiceFiles/FileTransfer.h
+    include/PhosphorServiceFiles/NodeId.h
     include/PhosphorServiceFiles/TrashState.h
 )
 
@@ -122,6 +123,8 @@ set(phosphorservicefiles_SRCS
     src/folderscan.h
     src/folderworker.cpp
     src/folderworker.h
+    src/knownids.cpp
+    src/knownids.h
     src/launchplan.cpp
     src/launchplan.h
     src/mimeapps.cpp
@@ -132,6 +135,7 @@ set(phosphorservicefiles_SRCS
     src/nametext.h
     src/newfolder.cpp
     src/newfolder.h
+    src/nodeid.cpp
     src/opentarget.cpp
     src/opentarget.h
     src/removals.cpp
@@ -144,6 +148,8 @@ set(phosphorservicefiles_SRCS
     src/sourceremoval.h
     src/sourcewalk.cpp
     src/sourcewalk.h
+    src/stalefolders.cpp
+    src/stalefolders.h
     src/systemapps.cpp
     src/systemapps.h
     src/transferjobs.cpp

@@ -84,8 +84,10 @@ private:
             m_node = now.value_or(m_plan.incoming);
             return {};
         }
-        if (!moveNoReplace(m_plan.target.folder.get(), name, m_source.folder.get(), m_source.name)) {
-            m_wrongText = QLatin1String(". The other one has the name ") + quotedName(name) + QLatin1String(" now");
+        // Another program can have taken it away.
+        if (!moveNoReplace(m_plan.target.folder.get(), name, m_source.folder.get(), m_source.name)
+            && canBeThere(m_plan.target.folder.get(), name)) {
+            m_wrongText = QLatin1String(". The other one is in the new folder, with the name ") + quotedName(name);
         }
         return std::unexpected(CopyFault{Kind::Changed, 0, m_source.name});
     }
@@ -151,6 +153,12 @@ private:
         }
     }
 
+    /// Only a call that knows its file asks for this one.
+    [[nodiscard]] bool isGiven(const NodeId& id) const
+    {
+        return !m_plan.isGivenFile || id == m_plan.incoming.id;
+    }
+
     Outcome moveToOtherDisk()
     {
         if (auto problem = m_calls.beforeCopy()) {
@@ -161,6 +169,10 @@ private:
         auto before = recordSource();
         if (!before) {
             return std::unexpected(before.error());
+        }
+        // The record is of what had the name at that moment.
+        if (!isGiven(before->tree.top())) {
+            return std::unexpected(failure(CopyFault{Kind::Changed, 0, m_source.name}));
         }
         Outcome copied = copy(&*before);
         if (copied && copied->problems.empty()) {
@@ -184,6 +196,10 @@ private:
         }
         if (record) {
             record->isRead = work.hasRead(record->tree);
+            // Another entry can have had the name just for the copy.
+            if (!record->isRead && !isGiven(work.readId())) {
+                return endCopy(work, CopyFault{Kind::Changed, 0, m_source.name});
+            }
         }
         auto named = work.takeName(m_plan.firstNumber, m_plan.lastNumber);
         return named ? Outcome(Transferred{std::move(*named)}) : endCopy(work, named.error());

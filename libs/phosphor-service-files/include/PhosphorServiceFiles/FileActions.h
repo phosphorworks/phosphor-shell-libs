@@ -12,6 +12,7 @@
 #include <QList>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 #include <memory>
 
@@ -184,16 +185,27 @@ public:
     /// Gives an entry a new name. `fileName` has the exact bytes of the old
     /// one. A name that is taken gives `Exists`. The same name is a success
     /// with no undo step.
-    Q_INVOKABLE quint64 rename(const QByteArray& fileName, const QString& newName);
+    ///
+    /// `fileId` is the role `fileId` of the row (`DesktopFolderModel::FileIdRole`): the
+    /// file that the user saw. When the name has another file now, nothing changes, and
+    /// the error is `ChangedSince`. Each model of the process then reads its folder
+    /// again, and a new call can use the new id. An id that is empty or cannot be read is
+    /// refused in the same way.
+    Q_INVOKABLE quint64 rename(const QByteArray& fileName, const QString& fileId, const QString& newName);
     /// Makes a symbolic link to an entry, with its absolute path. The link gets
     /// a number like a new folder. A link to a link leads to that link.
     Q_INVOKABLE quint64 makeLink(const QByteArray& fileName, const QString& baseName);
     /// Moves entries to the trash, as one action with one undo step. An entry
     /// that fails does not stop the others. An entry is never copied to
     /// another disk. When its place has no trash, it stays (`NoTrash`).
-    Q_INVOKABLE quint64 moveToTrash(const QByteArrayList& fileNames);
+    ///
+    /// `fileIds` has the id of each entry, in the same order, as in `rename()`. An entry
+    /// that is another file now fails with `ChangedSince`. When the two lists do not
+    /// have the same length, each entry fails so.
+    Q_INVOKABLE quint64 moveToTrash(const QByteArrayList& fileNames, const QStringList& fileIds);
     /// As `moveToTrash()`, but only for links to this app
-    /// (`DesktopFolderModel::fileNamesOfApp()`). It reads each file again just
+    /// (`DesktopFolderModel::fileNamesOfApp()`). It takes no ids, because the content of
+    /// the file decides, and not the file that the user saw. It reads each file again just
     /// before the move. An entry that is no link to the app now stays
     /// (`ChangedSince`), and so does each one when no installed app has the id. `appId` is as in `FileEntry::appIds`.
     Q_INVOKABLE quint64 moveAppLinksToTrash(const QByteArrayList& fileNames, const QString& appId);
@@ -230,10 +242,17 @@ public:
     /// copied and written to the disk, and only then its source is removed. When
     /// the source changed or cannot go, it stays (`SourceKept`). An entry that is
     /// in `folder` already is in `skipped`.
+    ///
+    /// It takes no ids, because a drop of another program has only paths. So it moves
+    /// what is at the path when its turn comes. For entries that the user sees in
+    /// `folder`, use `moveTo()`.
     Q_INVOKABLE quint64 moveHere(const QByteArrayList& paths);
     /// Moves entries of `folder` into another folder, in the same way. See
-    /// `copyTo()`.
-    Q_INVOKABLE quint64 moveTo(const QByteArrayList& fileNames, const QByteArray& targetFolder);
+    /// `copyTo()`. `fileIds` is as in `moveToTrash()`. An id counts until the entry has
+    /// its new place, also while `conflict()` waits for an answer and during a copy to
+    /// another disk.
+    Q_INVOKABLE quint64 moveTo(const QByteArrayList& fileNames, const QStringList& fileIds,
+                               const QByteArray& targetFolder);
     /// Answers a `conflict()`. `question` is `FileConflict::question`, and each
     /// one takes one answer. A value that is no answer does nothing, and the
     /// question stays. With `forAll`, the answer counts for each later entry
@@ -270,8 +289,10 @@ Q_SIGNALS:
 private:
     struct Queue;
 
-    quint64 start(FileAction action, const QByteArrayList& entries, const QString& name,
-                  const QString* appId = nullptr);
+    /// What only some actions have.
+    struct Extra;
+    quint64 start(FileAction action, const QByteArrayList& entries, const QString& name, const Extra& extra);
+    quint64 start(FileAction action, const QByteArrayList& entries, const QString& name);
     quint64 startClean(FileAction action, quint64 listId);
     quint64 startTransfer(TransferRequest request);
     void startCleaner();
