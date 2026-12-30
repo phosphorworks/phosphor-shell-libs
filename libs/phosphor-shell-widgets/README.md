@@ -36,6 +36,8 @@ The library owns presentation only. It holds no business logic and no service bi
 | `NameOrder` | QML singleton. `compare(a, b)` sorts names as a person expects, also with no locale. |
 | `FocusRing` | The keyboard focus of a filled control: a ring outside it, with a gap of the ground. |
 | `SliderLink` | Links a slider to a host that can answer late. The slider shows the newest value of the user until the host answers it, refuses it, or gives no answer. |
+| `KeyedRepeater` | Rows for a JavaScript list that a service makes again at each change. Each row has a key, and keeps its open parts and its focus. |
+| `ListRows` | `sync(rows, role, wanted)` makes a `ListModel` show a list, and leaves the rows of the objects that stay. |
 | `RoundClip` | Cuts its content to a rounded rectangle with a smooth edge. With the software renderer, the corners are square. |
 | `PhosphorRipple` | Shared interaction layer: the hover / press tint and the press ripple. |
 | `AudioSpectrum` | Shared QML singleton for audio spectrum capture. Thin adapter over `AudioSpectrumStore`. |

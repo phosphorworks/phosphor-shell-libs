@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell-widgets: `KeyedRepeater` shows a JavaScript list that a service makes again at each change. Each row
+  has a key, and keeps its open parts and its focus. `ListRows.sync()` does this for a `ListModel`.
 - phosphor-shell-widgets: `NameOrder.compare(a, b)` compares two names in the order that a person expects, for the
   `sort()` of a list in QML.
 - phosphor-service-files: a new library that reads the desktop folder of the user (`XDG_DESKTOP_DIR`).
