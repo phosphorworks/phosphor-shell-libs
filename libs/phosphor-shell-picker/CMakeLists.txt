@@ -114,6 +114,11 @@ if(PhosphorDesign_STATIC_QML_IMPORT_PATH)
     list(APPEND _phosphor_picker_import_paths IMPORT_PATH "${PhosphorDesign_STATIC_QML_IMPORT_PATH}")
 endif()
 
+# The order of the names. The parent adds it, or this library does when it is
+# configured on its own.
+if(NOT TARGET PhosphorNameOrder)
+    add_subdirectory(../phosphor-name-order phosphor-name-order)
+endif()
 qt_add_qml_module(PhosphorShellPickerQml
     URI Phosphor.Picker
     VERSION 1.0
@@ -165,6 +170,8 @@ target_link_libraries(PhosphorShellPickerQml
         PhosphorTheme::PhosphorTheme
     PRIVATE
         PhosphorPaths::PhosphorPaths
+        # Not installed, so the export must not name it.
+        $<BUILD_INTERFACE:PhosphorNameOrder>
 )
 
 if(TARGET PhosphorShellWidgets::PhosphorShellWidgetsQml)

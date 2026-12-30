@@ -5,6 +5,7 @@
 #include <PhosphorShellLauncher/DesktopEntry.h>
 #include <PhosphorShellLauncher/phosphorshelllauncher_export.h>
 
+#include <QCollator>
 #include <QHash>
 #include <QList>
 #include <QString>
@@ -114,6 +115,8 @@ private:
     // Cold full entries and id index.
     std::vector<DesktopEntry> m_entries;
     QHash<QString, uint32_t> m_idToSlot;
+    // The order of the names. A query must not make one, because that allocates.
+    QCollator m_collator;
 };
 
 } // namespace PhosphorShellLauncher

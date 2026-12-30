@@ -14,6 +14,8 @@
 #include <memory_resource>
 #include <new>
 
+using namespace Qt::StringLiterals;
+
 namespace {
 
 thread_local bool g_trackAllocs = false;
@@ -134,6 +136,7 @@ private Q_SLOTS:
     void matchScoreMatchesFullMatchAcrossCases_data();
     void matchScoreMatchesFullMatchAcrossCases();
     void queryRanksAndCapsDeterministically();
+    void appsWithOneScoreAreInTheOrderOfTheirNames();
     void steadyStateQueryAndMatchScoreAllocateZeroHeapMemory();
 };
 
@@ -275,6 +278,30 @@ void TestAppCatalog::queryRanksAndCapsDeterministically()
     QVERIFY(out.empty());
     catalog.query(QStringLiteral("files"), false, -5, AppsProvider::SecondaryFieldPenalty, out);
     QVERIFY(out.empty());
+}
+
+// ctest runs this with no locale too. The order is the same there.
+void TestAppCatalog::appsWithOneScoreAreInTheOrderOfTheirNames()
+{
+    AppCatalog catalog;
+    QList<DesktopEntry> entries;
+    for (const QString& name :
+         {u"Zoom"_s, u"kitty"_s, u"Écran"_s, u"Tool 10"_s, u"Alacritty"_s, u"Tool 2"_s, u"files"_s, u"Firefox"_s}) {
+        entries.append(makeEntry(name, name));
+    }
+    // Two apps can have one name. Then the first one stays the first.
+    entries.append(makeEntry(u"kitty 2"_s, u"kitty"_s));
+    catalog.replaceAll(std::move(entries));
+
+    std::pmr::vector<ScoredApp> out;
+    catalog.query(QString(), true, 20, AppsProvider::SecondaryFieldPenalty, out);
+    QStringList ids;
+    for (const ScoredApp& app : out) {
+        ids.append(catalog.entry(app.handle)->id);
+    }
+    QCOMPARE(ids,
+             (QStringList{u"Alacritty"_s, u"Écran"_s, u"files"_s, u"Firefox"_s, u"kitty"_s, u"kitty 2"_s, u"Tool 2"_s,
+                          u"Tool 10"_s, u"Zoom"_s}));
 }
 
 void TestAppCatalog::steadyStateQueryAndMatchScoreAllocateZeroHeapMemory()

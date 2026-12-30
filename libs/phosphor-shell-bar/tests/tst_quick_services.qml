@@ -1367,6 +1367,40 @@ TestCase {
         };
     }
 
+    // ctest runs this with no locale too. The order is the same there.
+    function test_the_bluetooth_devices_have_the_order_of_their_names() {
+        const names = ["Zebra", "keys", "Écran", "Buds 10", "alpha", "Buds 2", "Keys 3", "mouse", "Pad", "pen", "Radio", "tv"];
+        const inOrder = ["alpha", "Buds 2", "Buds 10", "Écran", "keys", "Keys 3", "mouse", "Pad", "pen", "Radio", "tv", "Zebra"];
+        const device = (name, i, paired) => createTemporaryObject(deviceComponent, testCase, {
+                dbusPath: `/bt/${paired}/${i}`,
+                alias: name,
+                paired: paired,
+                connected: paired && (name === "Pad" || name === "alpha" || name === "Zebra")
+            });
+        const item = createTemporaryObject(bluetoothPanelComponent, testCase.parent);
+        item.serviceHost = createTemporaryObject(bluetoothHostComponent, testCase, {
+            adapterList: [createTemporaryObject(adapterComponent, testCase)],
+            devices: names.map((name, i) => device(name, i, false)).concat(names.map((name, i) => device(name, i, true)))
+        });
+        compare(item.nearbyDevices.map(d => d.alias), inOrder);
+        // The connected devices come first.
+        const connected = ["alpha", "Pad", "Zebra"];
+        compare(item.pairedDevices.map(d => d.alias), connected.concat(inOrder.filter(name => !connected.includes(name))));
+    }
+
+    function test_bluetooth_devices_with_one_name_stay_in_their_order() {
+        const paths = ["/bt/5", "/bt/2", "/bt/7", "/bt/1", "/bt/4", "/bt/6", "/bt/3"];
+        const item = createTemporaryObject(bluetoothPanelComponent, testCase.parent);
+        item.serviceHost = createTemporaryObject(bluetoothHostComponent, testCase, {
+            adapterList: [createTemporaryObject(adapterComponent, testCase)],
+            devices: paths.map(path => createTemporaryObject(deviceComponent, testCase, {
+                    dbusPath: path,
+                    alias: "Buds"
+                }))
+        });
+        compare(item.nearbyDevices.map(d => d.dbusPath), paths.slice().sort());
+    }
+
     // The code of a device shows in its row, and the other devices stay.
     function test_pairing_stays_in_the_row_of_the_device() {
         const t = bluetoothPage();

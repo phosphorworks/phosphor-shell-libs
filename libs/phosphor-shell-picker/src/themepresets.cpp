@@ -225,8 +225,8 @@ void ThemePresets::rescan()
 
     const QDir dir(m_directory);
     if (dir.exists()) {
-        const QFileInfoList files =
-            dir.entryInfoList({QStringLiteral("*.json")}, QDir::Files | QDir::Readable, QDir::Name | QDir::IgnoreCase);
+        const QFileInfoList files = PickerCore::byName(
+            dir.entryInfoList({QStringLiteral("*.json")}, QDir::Files | QDir::Readable, QDir::Unsorted));
         for (const QFileInfo& file : files) {
             if (file.fileName() == QLatin1String("current.json")) {
                 continue;

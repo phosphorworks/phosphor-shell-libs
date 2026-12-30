@@ -13,6 +13,7 @@
 
 #include <PhosphorDesktopLaunch/BusStart.h>
 #include <PhosphorDesktopLaunch/ExecLine.h>
+#include <PhosphorNameOrder/NameCollator.h>
 
 #include <QHash>
 #include <QMimeDatabase>
@@ -452,8 +453,9 @@ private:
                 }
             }
         }
-        std::ranges::stable_sort(m_result.otherApps, [](const FileOpenApp& a, const FileOpenApp& b) {
-            return a.name.localeAwareCompare(b.name) < 0;
+        const QCollator collator = PhosphorNameOrder::nameCollator();
+        std::ranges::stable_sort(m_result.otherApps, [&collator](const FileOpenApp& a, const FileOpenApp& b) {
+            return PhosphorNameOrder::compareNames(collator, a.name, b.name) < 0;
         });
     }
 

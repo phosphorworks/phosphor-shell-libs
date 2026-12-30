@@ -20,6 +20,7 @@
 #include <QMimeDatabase>
 #include <QMimeType>
 #include <QRegularExpression>
+#include <QLocale>
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QTest>
@@ -1109,6 +1110,39 @@ private Q_SLOTS:
                  (QStringList{QStringLiteral("files.desktop"), QStringLiteral("list.desktop"),
                               QStringLiteral("one.desktop"), QStringLiteral("web.desktop")}));
         QVERIFY(nothingStarted());
+    }
+
+    void orderOfTheOtherApps_data()
+    {
+        QTest::addColumn<QLocale>("locale");
+        QTest::newRow("no locale") << QLocale::c();
+        QTest::newRow("English") << QLocale(QLocale::English);
+    }
+
+    void orderOfTheOtherApps()
+    {
+        QFETCH(QLocale, locale);
+        QLocale::setDefault(locale);
+        const auto restore = qScopeGuard([] {
+            QLocale::setDefault(QLocale::system());
+        });
+        for (const char* name : {"Zoom", "kitty", "Écran", "Tool 10", "Alacritty", "Tool 2"}) {
+            QVERIFY(putAt(root() + "/system/applications/named-" + QByteArray(name).toHex() + ".desktop",
+                          "[Desktop Entry]\nType=Application\nName=" + QByteArray(name)
+                              + "\nExec=app x %f\nMimeType=audio/flac;\n"));
+        }
+        QVERIFY(put("notes.txt"));
+        const FileOpenResult result = wait(m_opener->listApps({"notes.txt"}));
+        QVERIFY2(result.error == Error::NoError, qPrintable(result.reason));
+        QStringList names;
+        for (const FileOpenApp& app : result.otherApps) {
+            if (app.id.startsWith(QLatin1String("named-"))) {
+                names.append(app.name);
+            }
+        }
+        QCOMPARE(names,
+                 (QStringList{QStringLiteral("Alacritty"), QStringLiteral("Écran"), QStringLiteral("kitty"),
+                              QStringLiteral("Tool 2"), QStringLiteral("Tool 10"), QStringLiteral("Zoom")}));
     }
 
     void listForSeveralEntries()

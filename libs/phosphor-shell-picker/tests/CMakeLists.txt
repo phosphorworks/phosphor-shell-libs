@@ -35,8 +35,7 @@ function(phosphorshellpicker_add_test name)
     )
     add_test(NAME ${name} COMMAND ${name})
     set_property(TEST ${name} APPEND PROPERTY LABELS "phosphorshellpicker")
-    # The scan orders entries by name with IgnoreCase; pin the locale so a
-    # tie means the same thing on every machine.
+    # Pin the locale, because the names have the order of the locale.
     set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT "LC_ALL=C.UTF-8")
     if(COMMAND phosphor_apply_test_isolation)
         phosphor_apply_test_isolation(${name})
@@ -58,6 +57,16 @@ phosphorshellpicker_add_test(test_retintcontroller)
 phosphorshellpicker_add_test(test_themepresets)
 # The test names the app's folder, where the presets sit.
 target_link_libraries(test_themepresets PRIVATE PhosphorPaths::PhosphorPaths)
+# The same in a normal locale. The order of the names must not change.
+foreach(_name test_appearancelibrary test_wallpapercandidates test_themepresets)
+    add_test(NAME ${_name}_locale COMMAND ${_name})
+    set_property(TEST ${_name}_locale APPEND PROPERTY LABELS "phosphorshellpicker")
+    set_property(TEST ${_name}_locale APPEND PROPERTY ENVIRONMENT "LC_ALL=en_US.UTF-8")
+    if(COMMAND phosphor_apply_test_isolation)
+        phosphor_apply_test_isolation(${_name} ${_name}_locale)
+        phosphor_append_test_environment(${_name}_locale "QT_QPA_PLATFORM=offscreen")
+    endif()
+endforeach()
 # The QML half: AppearancePalettes against the fixture palette library, and
 # WallpaperSurface's crossfade against a fake wallpaper service. Loads the real
 # files through `import Phosphor.Picker`, so it links the module's registrar

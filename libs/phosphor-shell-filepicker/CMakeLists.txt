@@ -41,6 +41,11 @@ if(NOT COMMAND phosphor_install_targets)
     find_package(PhosphorPaths REQUIRED)
 endif()
 
+# The order of the names. The parent adds it, or this library does when it is
+# configured on its own.
+if(NOT TARGET PhosphorNameOrder)
+    add_subdirectory(../phosphor-name-order phosphor-name-order)
+endif()
 add_library(PhosphorShellFilePicker SHARED
     ${phosphorshellfilepicker_public_HDRS}
     ${phosphorshellfilepicker_SRCS}
@@ -76,6 +81,7 @@ target_link_libraries(PhosphorShellFilePicker
         Qt6::Qml
     PRIVATE
         Qt6::DBus
+        PhosphorNameOrder
 )
 
 set_target_properties(PhosphorShellFilePicker PROPERTIES

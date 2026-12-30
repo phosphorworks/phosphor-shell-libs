@@ -66,6 +66,28 @@ private Q_SLOTS:
         QVERIFY(WallpaperCandidates::scanDirectory(root.path()).isEmpty());
     }
 
+    // ctest runs this with no locale too. The order is the same there.
+    void scanHasTheOrderOfTheNames()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        for (const QString& name :
+             {QStringLiteral("zebra.png"), QStringLiteral("Écran.png"), QStringLiteral("wall 10.png"),
+              QStringLiteral("wall_2.png"), QStringLiteral("wall.png"), QStringLiteral("Beta.png"),
+              QStringLiteral("wall 2.png"), QStringLiteral("alpha.png")}) {
+            QFile file(root.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        QStringList names;
+        for (const Candidate& candidate : WallpaperCandidates::scanDirectory(root.path())) {
+            names.append(candidate.name);
+        }
+        QCOMPARE(names,
+                 (QStringList{QStringLiteral("alpha"), QStringLiteral("Beta"), QStringLiteral("Écran"),
+                              QStringLiteral("wall"), QStringLiteral("wall 2"), QStringLiteral("wall 10"),
+                              QStringLiteral("wall_2"), QStringLiteral("zebra")}));
+    }
+
     void scanOfMissingDirectoryIsEmpty()
     {
         QVERIFY(WallpaperCandidates::scanDirectory(QStringLiteral("/nonexistent/phosphor/wallpapers")).isEmpty());

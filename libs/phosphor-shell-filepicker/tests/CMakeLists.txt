@@ -22,3 +22,10 @@ set_property(TEST test_filepickermodel APPEND PROPERTY ENVIRONMENT "LC_ALL=C.UTF
 if(COMMAND phosphor_apply_test_isolation)
     phosphor_apply_test_isolation(test_filepickermodel)
 endif()
+# The same in a normal locale. The order of the names must not change.
+add_test(NAME test_filepickermodel_locale COMMAND test_filepickermodel)
+set_property(TEST test_filepickermodel_locale APPEND PROPERTY LABELS "phosphorshellfilepicker")
+set_property(TEST test_filepickermodel_locale APPEND PROPERTY ENVIRONMENT "LC_ALL=en_US.UTF-8")
+if(COMMAND phosphor_apply_test_isolation)
+    phosphor_apply_test_isolation(test_filepickermodel test_filepickermodel_locale)
+endif()

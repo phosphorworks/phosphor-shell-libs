@@ -29,11 +29,9 @@ DesktopDialog {
     property string _query
     readonly property int _current: _found.findIndex(app => app.id === _appId)
 
-    // With no locale, localeCompare() puts each capital letter before each small one. So it gets only small letters. Two
-    // apps can have one name, and their order must not change either.
+    // Two apps can have one name, and their order must not change either.
     function _order(a: var, b: var): int {
-        const byCode = (x, y) => x < y ? -1 : x > y ? 1 : 0;
-        return a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || byCode(a.name, b.name) || byCode(a.id, b.id);
+        return Widgets.NameOrder.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     }
 
     // A new search starts at the first app. When another program removes the current app, the user must first see which

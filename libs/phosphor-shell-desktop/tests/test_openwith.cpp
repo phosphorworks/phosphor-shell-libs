@@ -68,15 +68,16 @@ private Q_SLOTS:
         QCOMPARE(s.warnings, QStringList());
     }
 
-    /// The order is the same with each start and in each locale, also for a name that two apps have.
+    /// The order is the same with each start, with a locale and with none, also for a name that two apps have.
     void theOrderOfTheApps()
     {
         DialogScene s(kOpenWith);
         s.set("apps",
               QVariantList{app("z", "beta"), app("n", "Notes"), app("y", "beta"), app("m", "notes"), app("x", "Beta"),
-                           app("k", "Zoom"), app("a", "alpha")});
+                           app("k", "Zoom"), app("a", "alpha"), app("t", "Tool 10"), app("s", "Tool 2"),
+                           QVariantMap{{u"id"_s, u"e"_s}, {u"name"_s, u"Écran"_s}, {u"icon"_s, QString()}}});
         s.focus();
-        for (int i = 0; i < 7; ++i) {
+        for (int i = 0; i < 10; ++i) {
             s.key(Qt::Key_Return);
             s.key(Qt::Key_Down);
         }
@@ -84,7 +85,7 @@ private Q_SLOTS:
         for (QString& id : ids) {
             id = id.section(u' ', 1, 1);
         }
-        QCOMPARE(ids, (QStringList{u"a"_s, u"x"_s, u"y"_s, u"z"_s, u"n"_s, u"m"_s, u"k"_s}));
+        QCOMPARE(ids, (QStringList{u"a"_s, u"y"_s, u"z"_s, u"x"_s, u"e"_s, u"m"_s, u"n"_s, u"s"_s, u"t"_s, u"k"_s}));
     }
 
     void theKeysPickAnApp()

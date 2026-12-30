@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- phosphor-shell-widgets: `NameOrder.compare(a, b)` compares two names in the order that a person expects, for the
+  `sort()` of a list in QML.
 - phosphor-service-files: a new library that reads the desktop folder of the user (`XDG_DESKTOP_DIR`).
   `DesktopFolderModel` is a sorted list model that follows the changes of other programs. It shows no file when the
   desktop folder is the home folder, and `state` and `reason` tell why. (phosphorworks/workspace#287)
@@ -716,6 +718,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-launcher, phosphor-service-files, phosphor-shell-bar, phosphor-shell-desktop,
+  phosphor-shell-filepicker, phosphor-shell-picker: names of apps, files, Bluetooth devices, wallpapers and palettes
+  have the order that a person expects, also with no locale (`LC_ALL=C`). Before, the launcher, the other apps for a
+  file and the Bluetooth page then showed each capital letter before each small one. The file picker, the wallpapers and
+  the palettes showed a letter with an accent after z in each locale. 2 comes before 10 now in all of these lists.
+  The pictures that the user added are in the order of the names on the screen, and not of the hash in the file name.
+- phosphor-shell-bar: the paired devices of the Bluetooth page are in the order of their names, the connected ones first.
+  Before, three or more of them could be in any order.
 - phosphor-shell-launcher: an app gets the values of `%c`, `%i` and `%k`, and only a space divides the arguments of a
   valid `Exec` line. `xterm` and other terminals that start the exact words get the absolute path of a program that is
   in `PATH`. An app no longer gets the activation token or the sockets of the service manager that belong to the shell.

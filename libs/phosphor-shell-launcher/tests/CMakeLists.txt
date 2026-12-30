@@ -31,11 +31,7 @@ function(phosphorshelllauncher_add_test name)
     )
     add_test(NAME ${name} COMMAND ${name})
     set_property(TEST ${name} APPEND PROPERTY LABELS "phosphorshelllauncher")
-    # Pin the locale. Equal-scoring results are ordered with
-    # localeAwareCompare, whose collation comes from the process locale, so an
-    # ordering assertion over a tie would otherwise mean different things on a
-    # developer's machine and in CI. Case ordering in particular differs
-    # between the C locale and ICU.
+    # Pin the locale, because the names have the order of the locale.
     set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT "LC_ALL=C.UTF-8")
     if(COMMAND phosphor_apply_test_isolation)
         phosphor_apply_test_isolation(${name})
@@ -44,6 +40,13 @@ endfunction()
 
 phosphorshelllauncher_add_test(test_fuzzymatcher)
 phosphorshelllauncher_add_test(test_appcatalog)
+# The same in a normal locale. The order of the apps must not change.
+add_test(NAME test_appcatalog_locale COMMAND test_appcatalog)
+set_property(TEST test_appcatalog_locale APPEND PROPERTY LABELS "phosphorshelllauncher")
+set_property(TEST test_appcatalog_locale APPEND PROPERTY ENVIRONMENT "LC_ALL=en_US.UTF-8")
+if(COMMAND phosphor_apply_test_isolation)
+    phosphor_apply_test_isolation(test_appcatalog test_appcatalog_locale)
+endif()
 phosphorshelllauncher_add_test(test_appstripmodel)
 phosphorshelllauncher_add_test(test_desktopentry)
 phosphorshelllauncher_add_test(test_calculatorprovider)

@@ -151,6 +151,28 @@ private Q_SLOTS:
         QVERIFY(!findEntry(model.entries(), QStringLiteral(".secret.txt")).isEmpty());
     }
 
+    // ctest runs this with no locale too. The order is the same there.
+    void entriesAreInTheOrderOfTheirNames()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        for (const QString& name :
+             {QStringLiteral("zebra.txt"), QStringLiteral("Écran.txt"), QStringLiteral("page 10.txt"),
+              QStringLiteral("Beta.txt"), QStringLiteral("page 2.txt"), QStringLiteral("alpha.txt")}) {
+            QVERIFY(writeFile(temp.filePath(name), {}));
+        }
+        FilePickerModel model;
+        QVERIFY(model.navigateTo(temp.path()));
+        QStringList names;
+        for (const QVariant& entry : model.entries()) {
+            names.append(entry.toMap().value(QStringLiteral("name")).toString());
+        }
+        QCOMPARE(
+            names,
+            (QStringList{QStringLiteral("alpha.txt"), QStringLiteral("Beta.txt"), QStringLiteral("Écran.txt"),
+                         QStringLiteral("page 2.txt"), QStringLiteral("page 10.txt"), QStringLiteral("zebra.txt")}));
+    }
+
     void globAndMimeFiltersControlSelectabilityAndRoundTrip()
     {
         QTemporaryDir temp;

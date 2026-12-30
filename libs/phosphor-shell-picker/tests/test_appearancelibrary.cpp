@@ -685,6 +685,32 @@ private Q_SLOTS:
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll(), QByteArray("{ not json"));
     }
+    // The names on the disk start with a hash, and the user does not see it.
+    void importedImagesHaveTheOrderOfTheirVisibleNames()
+    {
+        QTemporaryDir dir;
+        const QString images = dir.filePath(QStringLiteral("library/images"));
+        QVERIFY(QDir().mkpath(images));
+        for (const QString& name : {QStringLiteral("000000000001-zebra"), QStringLiteral("000000000002-wall 10"),
+                                    QStringLiteral("000000000003-wall 2"), QStringLiteral("000000000004-Écran"),
+                                    QStringLiteral("000000000005-Beta"), QStringLiteral("000000000006-alpha")}) {
+            QVERIFY(!sampleImage(dir, QStringLiteral("library/images/") + name + QStringLiteral(".png"), Qt::red)
+                         .isEmpty());
+        }
+        AppearanceStore store(dir.filePath(QStringLiteral("appearance.json")));
+        AppearanceLibrary library(&store, dir.filePath(QStringLiteral("library")));
+        library.rescan();
+        QStringList names;
+        for (const QVariant& entry : library.wallpapers()) {
+            const QVariantMap map = entry.toMap();
+            if (map.value(QStringLiteral("path")).toString().startsWith(images)) {
+                names.append(map.value(QStringLiteral("name")).toString());
+            }
+        }
+        QCOMPARE(names,
+                 (QStringList{QStringLiteral("alpha"), QStringLiteral("Beta"), QStringLiteral("Écran"),
+                              QStringLiteral("wall 2"), QStringLiteral("wall 10"), QStringLiteral("zebra")}));
+    }
     void importedImageIsDurableAndMalformedImagesAreRejected()
     {
         QTemporaryDir dir;

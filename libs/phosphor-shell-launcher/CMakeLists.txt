@@ -104,6 +104,11 @@ endif()
 if(NOT TARGET PhosphorDesktopLaunch)
     add_subdirectory(../phosphor-desktop-launch phosphor-desktop-launch)
 endif()
+# The order of the names. The parent adds it, or this library does when it is
+# configured on its own.
+if(NOT TARGET PhosphorNameOrder)
+    add_subdirectory(../phosphor-name-order phosphor-name-order)
+endif()
 add_library(PhosphorShellLauncher SHARED
     ${phosphorshelllauncher_public_HDRS}
     ${phosphorshelllauncher_SRCS}
@@ -152,6 +157,7 @@ target_link_libraries(PhosphorShellLauncher
         # DBus: an app with no Exec starts over D-Bus.
         Qt6::DBus
         PhosphorDesktopLaunch
+        PhosphorNameOrder
 )
 
 set_target_properties(PhosphorShellLauncher PROPERTIES

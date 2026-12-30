@@ -3,6 +3,8 @@
 
 #include <PhosphorShellFilePicker/FilePickerModel.h>
 
+#include <PhosphorNameOrder/NameCollator.h>
+
 #include <QDBusConnection>
 #include <QDBusError>
 #include <QDBusMessage>
@@ -1443,15 +1445,12 @@ bool FilePickerModel::rebuildEntriesState()
             dirFilters |= QDir::Hidden;
         }
         QFileInfoList infos = dir.entryInfoList(dirFilters);
-        std::sort(infos.begin(), infos.end(), [](const QFileInfo& a, const QFileInfo& b) {
+        const QCollator collator = PhosphorNameOrder::nameCollator();
+        std::sort(infos.begin(), infos.end(), [&collator](const QFileInfo& a, const QFileInfo& b) {
             if (a.isDir() != b.isDir()) {
                 return a.isDir();
             }
-            const int cmp = QString::compare(a.fileName(), b.fileName(), Qt::CaseInsensitive);
-            if (cmp != 0) {
-                return cmp < 0;
-            }
-            return a.fileName() < b.fileName();
+            return PhosphorNameOrder::compareNames(collator, a.fileName(), b.fileName()) < 0;
         });
 
         QMimeDatabase mimeDb;

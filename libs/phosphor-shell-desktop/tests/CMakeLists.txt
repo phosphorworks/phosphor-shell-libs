@@ -49,7 +49,8 @@ _phosphorshelldesktop_test(test_phosphorshelldesktop_dialogs test_dialogs.cpp)
 _phosphorshelldesktop_test(test_phosphorshelldesktop_filetasks test_filetasks.cpp)
 _phosphorshelldesktop_test(test_phosphorshelldesktop_allowlaunch test_allowlaunch.cpp)
 _phosphorshelldesktop_test(test_phosphorshelldesktop_openwith test_openwith.cpp)
-# The same with no locale, which compares the letters by their codes. The order of the apps must not change.
+phosphor_append_test_environment(test_phosphorshelldesktop_openwith "LC_ALL=en_US.UTF-8")
+# The same with no locale. The order of the apps must not change.
 add_test(NAME test_phosphorshelldesktop_openwith_nolocale COMMAND test_phosphorshelldesktop_openwith)
 phosphor_apply_test_isolation(test_phosphorshelldesktop_openwith test_phosphorshelldesktop_openwith_nolocale)
 phosphor_append_test_environment(test_phosphorshelldesktop_openwith_nolocale "QT_QPA_PLATFORM=offscreen" "LC_ALL=C")

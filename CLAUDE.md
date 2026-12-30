@@ -36,6 +36,8 @@ tree builds on phosphor-libs and phosphor-components (`Phosphor.Design` and `Pho
   macro comes from `BASE_NAME PHOSPHORSHELLLAUNCHER`. Copy a neighbor's block when you add a library.
 - `phosphor-desktop-launch` is an internal OBJECT library. `phosphor-shell-launcher` and `phosphor-service-files`
   compile it into themselves. It has no package and no installed header.
+- `phosphor-name-order` is one internal header, the order of names that a person reads. `NameOrder` of
+  `Phosphor.Widgets` gives it to QML. It has no package, and the header is not installed.
 - A QML module is a STATIC `<Namespace>Qml` target (alias `<Namespace>::<Namespace>Qml`) with QML in
   `libs/<name>/qml/Phosphor/<Module>/`. The surfaces (`phosphor-shell-bar` and the other `phosphor-shell-*`
   surface libraries) are QML modules only, with no shared library.

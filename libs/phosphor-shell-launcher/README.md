@@ -158,3 +158,4 @@ the real providers. Thus it lists the applications, the clipboard and the PATH o
   field, pill and row chrome. In-tree builds link their QML plugins automatically.
 - At runtime, `xdg-terminal-exec` (or `$TERMINAL`) for the terminal actions of the apps and command providers. If it
   is not there, those activations warn and refuse. The launcher does not fail.
+- [`phosphor-name-order`](../phosphor-name-order/README.md), an internal header: the order of the names.
