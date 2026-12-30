@@ -4,6 +4,7 @@
 #pragma once
 
 #include "actionrunner.h"
+#include "clockwait.h"
 #include "copyfault.h"
 #include "descriptor.h"
 #include "entrycopy.h"
@@ -83,6 +84,7 @@ protected:
     void setDone(const FileTransferProgress& before, const Load& load);
 
     FileTransferProgress m_progress;
+    StillClocks m_stillClocks;
 
 private:
     const TransferStop m_stop;

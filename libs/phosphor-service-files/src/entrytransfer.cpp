@@ -3,12 +3,16 @@
 
 #include "entrytransfer.h"
 
+#include "clockwait.h"
 #include "folderplace.h"
 #include "nametext.h"
 #include "sourceremoval.h"
 #include "treerecord.h"
 
+#include <QElapsedTimer>
+
 #include <cerrno>
+#include <optional>
 #include <utility>
 
 #include <sys/stat.h>
@@ -19,6 +23,9 @@ namespace {
 
 using Kind = CopyFault::Kind;
 using Outcome = std::expected<Transferred, TransferFailure>;
+
+/// How long the source is recorded again after each wait.
+constexpr int kLongestRecordMs = 5000;
 
 class EntryTransfer
 {
@@ -47,10 +54,6 @@ private:
         ActionProblem problem = copyProblem(m_plan.target.folder, fault, m_source.name, m_plan.isMove);
         const bool stopsEach = stopsEachCopy(fault, problem);
         return {std::move(problem), stopsEach};
-    }
-    [[nodiscard]] Outcome fail(const CopyFault& fault) const
-    {
-        return std::unexpected(failure(fault));
     }
     /// The test of a rename failed.
     [[nodiscard]] TransferFailure failure(Kind kind, const RenameFault& fault) const
@@ -119,22 +122,56 @@ private:
 
     // ── Copy ───────────────────────────────────────────────────────────────
 
+    struct SourceRecord
+    {
+        TreeRecord tree;
+        /// Each change after the record gives an entry another time.
+        bool showsChanges = false;
+    };
+
+    /// A change during the wait is no reason to keep the source, so the record comes again
+    /// after it.
+    std::expected<SourceRecord, TransferFailure> recordSource()
+    {
+        const auto& shouldStop = m_calls.progress.meter.shouldStop;
+        QElapsedTimer timer;
+        timer.start();
+        std::optional<TreeRecord> last;
+        for (;;) {
+            auto record = recordTree(m_source.folder, m_source.name, SourceWalk::Specials::Refuse, shouldStop);
+            if (!record) {
+                return std::unexpected(failure(record.error()));
+            }
+            // A program that saves all the time ends this too. The comparison before the
+            // removal then sees its change.
+            if (last && (*record == *last || timer.hasExpired(kLongestRecordMs))) {
+                return SourceRecord{std::move(*last), true};
+            }
+            const auto wait = waitForLaterTimes(m_source.folder, *record, m_calls.stillClocks, shouldStop);
+            if (!wait) {
+                return std::unexpected(failure(Kind::Removal, wait.error()));
+            }
+            if (!wait->isLater || !wait->hasPaused) {
+                return SourceRecord{std::move(*record), wait->isLater};
+            }
+            last = std::move(*record);
+        }
+    }
+
     Outcome moveToOtherDisk()
     {
         if (auto problem = m_calls.beforeCopy()) {
             return std::unexpected(TransferFailure{std::move(*problem)});
         }
-        const auto before =
-            recordTree(m_source.folder, m_source.name, SourceWalk::Specials::Refuse, m_calls.progress.meter.shouldStop);
+        // Before the copy, so that no change of the source is unseen. After a stop, the copy
+        // ends at its start.
+        const auto before = recordSource();
         if (!before) {
-            return fail(before.error());
-        }
-        if (const auto safe = checkSafeRename(m_source.folder); !safe) {
-            return std::unexpected(failure(Kind::Removal, safe.error()));
+            return std::unexpected(before.error());
         }
         Outcome copied = copy();
         if (copied) {
-            if (auto kept = removeSource(m_source, *before, m_plan.target, copied->entry,
+            if (auto kept = removeSource(m_source, before->tree, before->showsChanges, m_plan.target, copied->entry,
                                          m_calls.progress.meter.shouldStop, m_calls.isEnding)) {
                 copied->problems.push_back(std::move(*kept));
                 copied->isFinal = true;

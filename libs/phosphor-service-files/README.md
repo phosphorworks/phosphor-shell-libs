@@ -345,9 +345,28 @@ These cases stay open:
   part of the original is still there, or the original is gone. For a part, `isNewComplete` tells if the new one has all
   that is left. It is false when the library cannot know that. Make the text for the user from these values, and not
   from `reason`.
+- **Times in steps.** The times of a disk have steps, and those of FAT are 2 s long. A second change in one step shows
+  no new time. So after the record, and before the read, the move waits until the disk gives later times than those of
+  the source. Each change after that shows. A hidden test file next to the source tells the time, so the clock of this
+  computer does not count. Most disks need some milliseconds, and FAT needs 2 s at most. When a program gave a file a
+  time that is up to 2 s in the future, the wait goes on until that time is over. Later entries of the call normally
+  need no wait. `cancel()` ends the wait, and other actions go on.
+- **A save during the wait.** After a wait, the source is recorded again. When it changed, the wait can come again. So
+  the move takes the new text, also when a program saves the file as a new one. A wait takes 5 s at most, and all the
+  waits of one entry take 10 s at most. When a program saves all the time, the source stays with `SourceKept`.
+- **Times that cannot show a change.** When the clock of the disk stands still for 2.5 s, or an entry has a time that is
+  more than 2 s in the future, the source stays with `SourceKept`. The next entries of the call do not wait for such a
+  clock again. A time that a program set counts only when nothing else shows a change: on a disk with one time for
+  both, such as FAT, and for a file with more than one hard link.
 - **A change during the move.** The source is recorded, the content of its files is written to its disk, and then it is
   read and compared, in this order. So the comparison also sees a write of a program that has a file mapped. Directly
   before the removal, the new one is looked at again. When it is gone or replaced, the source stays.
+- **A folder that moves out.** Another program, `undo()` or `moveTo()` can move a folder out of the source during the
+  removal, or the source itself. The folder keeps the files that it has then, and the removal stops with `SourceKept`.
+  When the source itself is at another place, `outcome` is `OriginalPartial` after the first file went, else `BothStay`.
+- **A source that is deleted.** When another program deletes the rest of the source during the removal, the move is
+  complete. All of the source is gone, as the user wanted it. The open entry tells the library if the source is deleted
+  or only at another place. When the disk does not tell it, the result is `SourceKept`.
 - **Hidden names.** `FileActionResult::hiddenNames` has each hidden name that could not go away, also after a stop and
   after a success.
 - **Before a move.** The right to remove the source is tested first. Without it, or on a read-only disk, the entry fails
@@ -364,8 +383,16 @@ These cases stay open:
 
 These cases stay open:
 
-- The times of a disk have steps, and those of FAT are 2 s long. A change with the same size in one step is not seen.
-  For a file with more than one hard link, its change time (`ctime`) does not count.
+- When the clock of the disk goes back during the move, a change with the same size can get the old time again. It is
+  then not seen.
+- The kernel sets the time of a write at its start. A write with the same size that begins before the end of the wait
+  and ends after the read is not seen.
+- A folder that moves out of the source at the moment when a file in it goes loses this file. The new one has it.
+- An undo that takes the source back during the removal ends with no failure, because its rename works. The files that
+  went before are only in the new one. The move tells it with `OriginalPartial`.
+- A union disk, such as overlayfs, can keep the test file on another disk than an old file. The two disks can have
+  other steps and other clocks. This was not tested.
+- During the removal, the change time (`ctime`) of a file with more than one hard link does not count.
 - A program that has the source open can write into it after the last check. The text is then lost with the source. A
   write with the same size and a restored time directly before the removal is not seen.
 - A program that has a file of the source mapped can write into it with no sign, from the read to the removal, when the

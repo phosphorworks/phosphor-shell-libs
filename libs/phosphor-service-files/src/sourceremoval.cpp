@@ -12,8 +12,9 @@
 
 namespace PhosphorServiceFiles {
 
-std::optional<ActionProblem> removeSource(const CopySource& source, const TreeRecord& before, const CopyTarget& target,
-                                          const CopiedEntry& copy, const std::function<bool()>& shouldStop,
+std::optional<ActionProblem> removeSource(const CopySource& source, const TreeRecord& before, bool showsChanges,
+                                          const CopyTarget& target, const CopiedEntry& copy,
+                                          const std::function<bool()>& shouldStop,
                                           const std::function<bool()>& isEnding)
 {
     const auto end = [&source](FileOutcome outcome, const QString& why, bool isNewComplete = false) {
@@ -37,6 +38,8 @@ std::optional<ActionProblem> removeSource(const CopySource& source, const TreeRe
     // While it is open, no disk gives its number to another entry, or gives it a new one.
     [[maybe_unused]] const Descriptor held(
         ::openat(target.folder.get(), copy.name.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC));
+    // It tells if the source has another place, or if it is gone.
+    const Descriptor entry(::openat(source.folder.get(), source.name.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC));
     // Why the source must stay, or nothing when the new one is surely there.
     const auto lookAtCopy = [&]() -> std::optional<ActionProblem> {
         if (!checkPlace(target)) {
@@ -63,6 +66,9 @@ std::optional<ActionProblem> removeSource(const CopySource& source, const TreeRe
     if (auto problem = lookAtCopy()) {
         return problem;
     }
+    if (!showsChanges) {
+        return keep(QStringLiteral("its disk cannot show if another program changed the old one"));
+    }
     const auto after = recordTree(source.folder, source.name, SourceWalk::Specials::Refuse, isEnding);
     if (!after && after.error().kind == CopyFault::Kind::Removal) {
         return keep(QLatin1String("the old one cannot be removed any more: ") + removalText(after.error().error));
@@ -87,7 +93,7 @@ std::optional<ActionProblem> removeSource(const CopySource& source, const TreeRe
         const auto made = freshNodeAt(target.folder.get(), copy.name);
         return made && made->id == copy.node.id;
     };
-    const Removal removal = removeRecorded(source.folder, source.name, before, isCopyThere, isEnding);
+    const Removal removal = removeRecorded(source.folder, source.name, entry, before, isCopyThere, isEnding);
     if (removal.isGone) {
         return std::nullopt;
     }
@@ -99,12 +105,16 @@ std::optional<ActionProblem> removeSource(const CopySource& source, const TreeRe
     const auto problemOfRest = [&] {
         if (removal.hasRemoved) {
             return end(FileOutcome::OriginalPartial,
-                       isThere ? QStringLiteral("not all of the old one could be removed")
-                               : QStringLiteral("the new one is gone or could not be checked"),
+                       removal.isElsewhere ? QStringLiteral("the old one got another place during its removal")
+                           : isThere       ? QStringLiteral("not all of the old one could be removed")
+                                           : QStringLiteral("the new one is gone or could not be checked"),
                        isThere && removal.isRestKnown);
         }
         auto gone = isThere ? std::nullopt : lookAtCopy();
-        return gone ? *std::move(gone) : end(FileOutcome::BothStay, QStringLiteral("the old one could not be removed"));
+        return gone ? *std::move(gone)
+                    : end(FileOutcome::BothStay,
+                          removal.isElsewhere ? QStringLiteral("the old one has another place now")
+                                              : QStringLiteral("the old one could not be removed"));
     };
     ActionProblem problem = problemOfRest();
     const auto keepHidden = [&problem](const QByteArray& path) {

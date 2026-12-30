@@ -278,6 +278,7 @@ TransferWorker::Outcome TransferWorker::transfer(Entry& entry, const Found& foun
             [this] {
                 return isEnding();
             },
+        .stillClocks = m_stillClocks,
     };
     auto done = transferEntry(plan, calls);
     if (done) {

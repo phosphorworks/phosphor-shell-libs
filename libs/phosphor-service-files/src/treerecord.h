@@ -20,6 +20,9 @@
 
 namespace PhosphorServiceFiles {
 
+/// The longest step of the times of a known disk is that of FAT.
+inline constexpr qint64 kLongestStepNs = 2'000'000'000;
+
 /// What an entry and all that is in it were at one moment.
 ///
 /// It is the only permit to delete: `removeRecorded()` takes away what is in
@@ -41,6 +44,10 @@ public:
     /// The caller gave the entry another name, which changes only
     /// `Node::changed`. `node` is the entry after that.
     void setRenamed(const Node& node);
+    /// How long the clock of the disk must go on until each change of an entry gives it
+    /// a time that is not in the record, in nanoseconds. 0 or less when that is so now.
+    /// `clock` is a file that was new on the same disk after the last `add()`.
+    [[nodiscard]] qint64 timeToLaterTimes(const Node& clock) const;
     /// The same entries, with no change at all.
     [[nodiscard]] bool operator==(const TreeRecord&) const = default;
 
@@ -71,8 +78,10 @@ private:
 /// What `removeRecorded()` did.
 struct Removal
 {
-    /// Nothing is left at the name.
+    /// The entry is gone. Another program can have deleted the last part of it.
     bool isGone = false;
+    /// The name is free, but the entry is not gone: it has another name or another place.
+    bool isElsewhere = false;
     /// At least one entry went.
     bool hasRemoved = false;
     /// The name of the entry itself, when it could not get its own one again. Else
@@ -91,8 +100,13 @@ struct Removal
 /// Each file gets a hidden name before the last look at it. So a file that
 /// takes the name of a recorded one at that moment is not removed.
 ///
+/// A folder that another program, or another action, moves out of the entry keeps what
+/// it has. So does the entry when it gets another place itself. `entry` is the entry, open
+/// from before the call, and it tells that case from a deletion.
+///
 /// `mayRemove` is asked directly before each removal. The first "no" ends it.
-[[nodiscard]] Removal removeRecorded(const Descriptor& parent, const QByteArray& name, const TreeRecord& record,
-                                     const std::function<bool()>& mayRemove, const std::function<bool()>& shouldStop);
+[[nodiscard]] Removal removeRecorded(const Descriptor& parent, const QByteArray& name, const Descriptor& entry,
+                                     const TreeRecord& record, const std::function<bool()>& mayRemove,
+                                     const std::function<bool()>& shouldStop);
 
 } // namespace PhosphorServiceFiles

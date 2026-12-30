@@ -3,8 +3,11 @@
 
 #include "treerecord.h"
 
+#include "folderplace.h"
+
 #include <algorithm>
 #include <cerrno>
+#include <optional>
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -34,14 +37,18 @@ struct RemovedFile
     QByteArray leftAt = {};
 };
 
-RemovedFile removeFile(int folder, const QByteArray& name, const Node& node, const TreeRecord& record)
+/// `isInside` tells if the open folder is still a part of the entry.
+RemovedFile removeFile(int folder, const QByteArray& name, const Node& node, const TreeRecord& record,
+                       const std::function<bool()>& isInside)
 {
     const QByteArray aside = privateName();
     if (!moveNoReplace(folder, name, aside)) {
         return {};
     }
+    // Before the last look at the file, which must come directly before its removal.
+    const bool isPart = isInside();
     const auto now = freshNodeAt(folder, aside);
-    if (now && now->id == node.id && record.has(*now) && ::unlinkat(folder, aside.constData(), 0) == 0) {
+    if (isPart && now && now->id == node.id && record.has(*now) && ::unlinkat(folder, aside.constData(), 0) == 0) {
         return {true};
     }
     const QByteArray back = putBack(folder, aside, name);
@@ -58,6 +65,16 @@ bool removeFolder(int folder, const QByteArray& name, const Node& node)
     const auto now = freshNodeAt(folder, name);
     // The call fails for a folder that is not empty.
     return now && now->id == node.id && ::unlinkat(folder, name.constData(), AT_REMOVEDIR) == 0;
+}
+
+/// The open entry has no name any more. False when nothing can tell it.
+bool isDeleted(const Descriptor& entry, const Node& before)
+{
+    const auto now = entry.isValid() ? nodeOf(entry.get()) : std::unexpected(EBADF);
+    if (!now || now->id != before.id) {
+        return false;
+    }
+    return S_ISDIR(before.mode) ? now->links == 0 : now->links < before.links;
 }
 
 /// False too when a part cannot be read.
@@ -120,6 +137,23 @@ void TreeRecord::setRenamed(const Node& node)
     }
 }
 
+qint64 TreeRecord::timeToLaterTimes(const Node& clock) const
+{
+    qint64 left = 0;
+    for (const Entry& entry : m_entries) {
+        left = std::max(left, entry.changed - clock.changed + 1);
+        // A program can set this time, also to one in the future. Then `changed` tells the
+        // change, but not for a file with more hard links (`isUnchanged()`), and not in the
+        // moment when a file gets its hidden name. So the clock must pass a near time.
+        const bool isAlone = S_ISDIR(entry.mode) || entry.links <= 1;
+        const qint64 ahead = entry.modified - clock.modified;
+        if (ahead <= kLongestStepNs || !isAlone) {
+            left = std::max(left, ahead + 1);
+        }
+    }
+    return left;
+}
+
 std::expected<TreeRecord, CopyFault> recordTree(const Descriptor& parent, const QByteArray& name,
                                                 SourceWalk::Specials specials, const std::function<bool()>& shouldStop)
 {
@@ -174,17 +208,30 @@ std::expected<TreeRecord, CopyFault> recordTree(const Descriptor& parent, const 
     }
 }
 
-Removal removeRecorded(const Descriptor& parent, const QByteArray& name, const TreeRecord& record,
-                       const std::function<bool()>& mayRemove, const std::function<bool()>& shouldStop)
+Removal removeRecorded(const Descriptor& parent, const QByteArray& name, const Descriptor& entry,
+                       const TreeRecord& record, const std::function<bool()>& mayRemove,
+                       const std::function<bool()>& shouldStop)
 {
     Removal removal;
     // A file that got its name again has another time of its last change.
     TreeRecord known = record;
     SourceWalk walk(parent, name, std::nullopt, SourceWalk::Specials::Allow);
+    std::optional<Node> top;
+    // The walk works with open folders, and an open folder can get another place.
+    const auto isInside = [&] {
+        if (!walk.folder().isValid()) {
+            return true; // the entry itself, which is found by its name
+        }
+        const auto now = freshNodeAt(parent.get(), name);
+        return now && top && now->id == top->id && isInFolder(walk.folder(), top->id).value_or(false);
+    };
     while (!shouldStop()) {
         const auto item = walk.next();
         if (item && item->step == SourceWalk::Step::End) {
             break;
+        }
+        if (item && !top) {
+            top = item->node;
         }
         if (!item || item->step == SourceWalk::Step::Enter || !record.isUnchanged(item->node)) {
             continue;
@@ -196,7 +243,7 @@ Removal removeRecorded(const Descriptor& parent, const QByteArray& name, const T
         const int folder = isTop ? parent.get() : walk.folder().get();
         RemovedFile removed;
         if (item->step == SourceWalk::Step::Entry) {
-            removed = removeFile(folder, item->name, item->node, record);
+            removed = removeFile(folder, item->name, item->node, record, isInside);
             if (!removed.isRemoved) {
                 const auto now = freshNodeAt(folder, removed.leftAt.isEmpty() ? item->name : removed.leftAt);
                 if (now && record.has(*now)) {
@@ -204,7 +251,7 @@ Removal removeRecorded(const Descriptor& parent, const QByteArray& name, const T
                 }
             }
         } else {
-            removed.isRemoved = removeFolder(folder, item->name, item->node);
+            removed.isRemoved = isInside() && removeFolder(folder, item->name, item->node);
         }
         removal.hasRemoved = removal.hasRemoved || removed.isRemoved;
         if (isTop) {
@@ -217,9 +264,11 @@ Removal removeRecorded(const Descriptor& parent, const QByteArray& name, const T
     }
     if (!removal.isGone && removal.leftAt.isEmpty()) {
         const auto left = nodeAt(parent.get(), name);
-        removal.isGone = !left && left.error() == ENOENT;
+        const bool isFree = !left && left.error() == ENOENT;
+        removal.isGone = isFree && top && isDeleted(entry, *top);
+        removal.isElsewhere = isFree && !removal.isGone;
     }
-    if (!removal.isGone && !shouldStop()) {
+    if (!removal.isGone && !removal.isElsewhere && !shouldStop()) {
         removal.isRestKnown = isAllRecorded(parent, removal.leftAt.isEmpty() ? name : removal.leftAt, known);
     }
     return removal;

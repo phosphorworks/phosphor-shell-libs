@@ -32,7 +32,9 @@ struct RenameFault
 /// never replaces an entry. The error is an `errno` value, `EINVAL`, `ENOSYS`
 /// or `EOPNOTSUPP` when it has none. A file that another program puts at the
 /// hidden name stays, and gives `EAGAIN`.
-[[nodiscard]] std::expected<void, RenameFault> checkSafeRename(const Descriptor& folder);
+///
+/// It gives the file as it was when it was new. Its times are the time of the disk.
+[[nodiscard]] std::expected<Node, RenameFault> checkSafeRename(const Descriptor& folder);
 
 /// Writes the list of a folder to its disk, so that a new name is there after a
 /// power cut too.

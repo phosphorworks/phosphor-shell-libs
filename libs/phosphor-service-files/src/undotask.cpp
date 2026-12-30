@@ -164,6 +164,7 @@ std::expected<Transferred, ActionProblem> UndoTask::moveBack(Entry& entry)
             [this] {
                 return isEnding();
             },
+        .stillClocks = m_stillClocks,
     };
     auto done = transferEntry(plan, calls);
     if (!done) {
