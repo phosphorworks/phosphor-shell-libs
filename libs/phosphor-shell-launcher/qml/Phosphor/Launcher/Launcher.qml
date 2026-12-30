@@ -414,6 +414,7 @@ FocusScope {
                             model: root.catalog ? root.catalog.pinnedApplications : []
                             AbstractButton {
                                 id: appTile
+                                Keys.forwardTo: Design.HeldKeys
                                 required property var modelData
                                 required property int index
                                 Layout.fillWidth: true
@@ -633,6 +634,7 @@ FocusScope {
     }
     component ProviderLabel: AbstractButton {
         id: providerLabel
+        Keys.forwardTo: Design.HeldKeys
         property bool selected: false
         implicitHeight: pills.height
         implicitWidth: pills.pillWidth

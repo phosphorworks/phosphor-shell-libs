@@ -235,14 +235,9 @@ TestCase {
         keyClick(Qt.Key_Return);
         keyClick(Qt.Key_Enter);
         // A held key repeats, and the tile does not.
-        const held = {
-            isAutoRepeat: true,
-            accepted: false
-        };
-        tile._press(held);
-        verify(held.accepted);
-        keyClick(Qt.Key_Space);
-        compare(presses, 3);
+        for (const key of [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space])
+            heldKey.hold(tile, key);
+        compare(presses, 5);
     }
 
     // A tile shows its value, or its name when it has none. Its state is for

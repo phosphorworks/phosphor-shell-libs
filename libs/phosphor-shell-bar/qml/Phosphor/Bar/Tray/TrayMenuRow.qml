@@ -9,6 +9,7 @@ import Phosphor.Widgets
 // the app sends its own pictures, shortcuts and choices.
 T.AbstractButton {
     id: root
+    Keys.forwardTo: Design.HeldKeys
 
     // The picture of the app. With `mask` it has one color, which follows the
     // color scheme.
@@ -33,15 +34,8 @@ T.AbstractButton {
     Accessible.checkable: toggle !== ""
     Accessible.checked: toggle !== "" && toggleState === 1
     Accessible.checkStateMixed: toggle !== "" && toggleState === -1
-    // A held key presses one time.
-    Keys.onReturnPressed: event => {
-        if (!event.isAutoRepeat)
-            clicked();
-    }
-    Keys.onEnterPressed: event => {
-        if (!event.isAutoRepeat)
-            clicked();
-    }
+    Keys.onReturnPressed: clicked()
+    Keys.onEnterPressed: clicked()
 
     contentItem: Item {
         ThemeIcon {

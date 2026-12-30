@@ -298,6 +298,21 @@ Item {
             keyClick(Qt.Key_Enter);
             compare(s.agent.cancels, 1);
         }
+        function test_aHeldKeyIsOnePress_data() {
+            return [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].map(key => ({
+                        tag: String(key),
+                        key: key
+                    }));
+        }
+        function test_aHeldKeyIsOnePress(data) {
+            const button = child(scene().item, "polkitCancel");
+            let presses = 0;
+            button.clicked.connect(() => ++presses);
+            button.forceActiveFocus();
+            tryCompare(button, "activeFocus", true);
+            heldKey.hold(button, data.key);
+            compare(presses, 1);
+        }
         function test_duplicateSubmitWaitsForANewPamPrompt() {
             const s = scene();
             s.agent.deferResponseState = true;

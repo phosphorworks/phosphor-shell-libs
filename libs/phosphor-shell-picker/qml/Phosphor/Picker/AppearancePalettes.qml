@@ -101,6 +101,7 @@ Column {
             model: root.entries
             T.AbstractButton {
                 id: tile
+                Keys.forwardTo: Design.HeldKeys
                 required property var modelData
                 readonly property bool chosen: root.keyOf(modelData) === root.current
                 objectName: "palette-" + root.keyOf(modelData)

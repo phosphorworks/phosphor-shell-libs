@@ -362,6 +362,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- A held Space, Return or Enter is one press for each button of the shell, also for the ones that a module draws itself.
+  Before, a held Space pressed most of them again for each repeat of the key. The buttons for the month before and after
+  of the calendar go on while the user holds Space or the pointer. (phosphorworks/workspace#287)
 - phosphor-shell-widgets, phosphor-shell-bar, phosphor-shell-dashboard: `PlacementChoice`, `WorkspaceFacts`, `MapPane`,
   `PlacementMap`, `Cheatsheet`, and `ShortcutSidebar` render dynamic mode choices, descriptors, presets, and actions.
   When no modes are loaded, `PlacementChoice` hides itself and `MapPane` recovers keyboard focus.

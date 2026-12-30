@@ -352,6 +352,19 @@ TestCase {
         keyClick(Qt.Key_Space);
         tryVerify(() => findChild(item, "detailBack")?.visualFocus ?? false, 5000, "a key opens the settings with the ring");
     }
+    function test_a_held_key_opens_a_row_one_time() {
+        const item = panel({});
+        waitForRendering(item);
+        const row = findChild(item, "statsRow-cpu").control;
+        let presses = 0;
+        row.clicked.connect(() => ++presses);
+        for (const key of [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space]) {
+            presses = 0;
+            row.forceActiveFocus(Qt.TabFocusReason);
+            heldKey.hold(item, key);
+            compare(presses, 1);
+        }
+    }
     // The settings file can have an interval that is not one of the usual ones.
     function test_the_interval_in_use_is_always_a_choice() {
         const item = createTemporaryObject(widgetSettingsComponent, testCase, {

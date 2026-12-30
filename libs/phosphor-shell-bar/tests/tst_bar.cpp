@@ -9,6 +9,7 @@
 // fixture, on the test runner's isolated session bus.
 
 #include "../../../tests/HeardText.h"
+#include "../../../tests/HeldKey.h"
 
 #include <PhosphorControl/LocalizedContext.h>
 #include <PhosphorServiceBluetooth/QmlRegistration.h>
@@ -189,12 +190,14 @@ public Q_SLOTS:
         engine->rootContext()->setContextProperty(QStringLiteral("trayFixture"), &m_trayFixture);
         engine->rootContext()->setContextProperty(QStringLiteral("screenReader"), &m_screenReader);
         engine->rootContext()->setContextProperty(QStringLiteral("heardText"), &m_heardText);
+        engine->rootContext()->setContextProperty(QStringLiteral("heldKey"), &m_heldKey);
     }
 
 private:
     TrayFixture m_trayFixture;
     ScreenReader m_screenReader;
     HeardText m_heardText;
+    HeldKey m_heldKey;
 };
 
 QUICK_TEST_MAIN_WITH_SETUP(phosphor_shell_bar, Setup)

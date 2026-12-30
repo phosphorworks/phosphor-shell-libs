@@ -196,6 +196,7 @@ Item {
 
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+                    // No keyboard: the search field keeps it.
                     focusPolicy: Qt.NoFocus
                     hoverEnabled: true
                     Accessible.name: modelData ? (modelData.name ?? "") : ""
@@ -284,6 +285,7 @@ Item {
 
                                 width: gridView.cellWidth
                                 height: root.cellHeight
+                                // No keyboard: the search field keeps it.
                                 focusPolicy: Qt.NoFocus
                                 hoverEnabled: true
                                 Accessible.role: Accessible.ListItem
@@ -349,6 +351,7 @@ Item {
 
                     width: gridView.cellWidth
                     height: gridView.cellHeight
+                    // No keyboard: the search field keeps it.
                     focusPolicy: Qt.NoFocus
                     hoverEnabled: true
                     Accessible.role: Accessible.ListItem
@@ -590,6 +593,7 @@ Item {
 
                                 width: 30
                                 height: 30
+                                // No keyboard: the search field keeps it.
                                 focusPolicy: Qt.NoFocus
                                 hoverEnabled: true
                                 Accessible.name: root.toneNames[index]

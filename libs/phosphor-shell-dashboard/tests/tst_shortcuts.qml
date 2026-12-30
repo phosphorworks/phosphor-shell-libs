@@ -410,7 +410,12 @@ Item {
                 const button = child(sheet, "shortcutScope:" + scope);
                 tryCompare(button, "activeFocus", true);
                 compare(sheet.scope, previousScope);
-                keyClick(data.key);
+                let presses = 0;
+                const count = () => ++presses;
+                button.clicked.connect(count);
+                heldKey.hold(sheet, data.key);
+                button.clicked.disconnect(count);
+                compare(presses, 1, "a held key is one press");
                 tryCompare(sheet, "scope", scope);
                 tryCompare(button, "checked", true);
                 compare(sheet.map.mode, 1);

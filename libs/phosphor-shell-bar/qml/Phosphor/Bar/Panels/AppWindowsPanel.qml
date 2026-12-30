@@ -133,6 +133,7 @@ Column {
 
             T.AbstractButton {
                 id: act
+                Keys.forwardTo: Design.HeldKeys
 
                 required property var modelData
 

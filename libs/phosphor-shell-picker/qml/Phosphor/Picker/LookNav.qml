@@ -30,6 +30,7 @@ FocusScope {
             model: root.model
             T.AbstractButton {
                 id: row
+                Keys.forwardTo: Design.HeldKeys
                 required property var modelData
                 required property int index
                 readonly property bool isCurrent: modelData.id === root.current

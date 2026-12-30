@@ -25,6 +25,7 @@ Column {
 
     T.AbstractButton {
         id: button
+        Keys.forwardTo: Design.HeldKeys
 
         width: parent.width
         height: Design.Metrics.listRowHeight
@@ -35,15 +36,8 @@ Column {
             text: StatsModel.device(root.metric)
         }
         onClicked: root.clicked()
-        // A held key presses one time.
-        Keys.onReturnPressed: event => {
-            if (!event.isAutoRepeat)
-                clicked();
-        }
-        Keys.onEnterPressed: event => {
-            if (!event.isAutoRepeat)
-                clicked();
-        }
+        Keys.onReturnPressed: clicked()
+        Keys.onEnterPressed: clicked()
 
         contentItem: Item {
             Design.Icon {

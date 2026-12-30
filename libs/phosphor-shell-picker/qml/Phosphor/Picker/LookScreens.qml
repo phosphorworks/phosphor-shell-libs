@@ -52,6 +52,7 @@ Row {
             model: root.screens
             T.AbstractButton {
                 id: target
+                Keys.forwardTo: Design.HeldKeys
                 required property var modelData
                 required property int index
                 readonly property bool isCurrent: !root.linked && root.current === modelData.value

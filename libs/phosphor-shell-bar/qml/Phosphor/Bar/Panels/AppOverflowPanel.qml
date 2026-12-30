@@ -32,6 +32,7 @@ Item {
 
             T.AbstractButton {
                 id: rowBtn
+                Keys.forwardTo: Design.HeldKeys
 
                 required property var modelData
 

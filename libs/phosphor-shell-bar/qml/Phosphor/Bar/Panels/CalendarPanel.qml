@@ -127,11 +127,13 @@ FocusScope {
                 Design.IconButton {
                     iconName: "chevronLeft"
                     text: qsTr("Previous month")
+                    autoRepeat: true
                     onClicked: root.browseMonth(-1)
                 }
                 Design.IconButton {
                     iconName: "chevronRight"
                     text: qsTr("Next month")
+                    autoRepeat: true
                     onClicked: root.browseMonth(1)
                 }
             }
@@ -168,6 +170,7 @@ FocusScope {
                     model: 42
                     AbstractButton {
                         id: day
+                        Keys.forwardTo: Design.HeldKeys
                         required property int index
                         readonly property date dateValue: new Date(root.displayedMonth.getFullYear(), root.displayedMonth.getMonth(), index - root.lead + 1, 12)
                         readonly property bool selected: root.sameDay(dateValue, root.selectedDate)

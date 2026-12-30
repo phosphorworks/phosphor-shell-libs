@@ -104,6 +104,7 @@ Item {
                     model: root._sections
                     delegate: Basic.AbstractButton {
                         id: button
+                        Keys.forwardTo: Design.HeldKeys
                         required property var modelData
                         required property int index
                         objectName: "shortcutScope:" + modelData.id
@@ -125,8 +126,7 @@ Item {
                         Keys.onPressed: event => {
                             if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                                 event.accepted = true;
-                                if (!event.isAutoRepeat)
-                                    button.click();
+                                button.click();
                                 return;
                             }
                             if (items.count === 0)
