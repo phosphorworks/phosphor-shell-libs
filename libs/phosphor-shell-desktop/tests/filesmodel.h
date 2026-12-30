@@ -5,6 +5,7 @@
 
 #include <QAbstractListModel>
 #include <QByteArrayList>
+#include <QHash>
 
 #include <algorithm>
 
@@ -16,6 +17,7 @@ public:
         FileNameRole = Qt::UserRole + 1,
         LabelRole,
         HiddenRowRole,
+        FileIdRole,
     };
 
     explicit FilesModel(const QByteArrayList& names = {})
@@ -66,6 +68,16 @@ public:
         Q_EMIT layoutChanged();
     }
 
+    /// Which file each name is. With no call, the model has no role `fileId`. A
+    /// file that comes later needs its id before.
+    void setIds(const QHash<QByteArray, QByteArray>& ids)
+    {
+        m_ids = ids;
+        if (!m_names.isEmpty()) {
+            Q_EMIT dataChanged(index(0), index(int(m_names.size()) - 1), {FileIdRole});
+        }
+    }
+
     void touch(int first, int last)
     {
         Q_EMIT dataChanged(index(first), index(last), {LabelRole});
@@ -85,6 +97,8 @@ public:
             return QString::fromUtf8(m_names[index.row()]).toUpper();
         case HiddenRowRole:
             return -7;
+        case FileIdRole:
+            return m_ids.value(m_names[index.row()]);
         default:
             return {};
         }
@@ -92,9 +106,14 @@ public:
 
     [[nodiscard]] QHash<int, QByteArray> roleNames() const override
     {
-        return {{FileNameRole, "fileName"}, {LabelRole, "label"}, {HiddenRowRole, "row"}};
+        QHash<int, QByteArray> roles{{FileNameRole, "fileName"}, {LabelRole, "label"}, {HiddenRowRole, "row"}};
+        if (!m_ids.isEmpty()) {
+            roles.insert(FileIdRole, "fileId");
+        }
+        return roles;
     }
 
 private:
     QByteArrayList m_names;
+    QHash<QByteArray, QByteArray> m_ids;
 };

@@ -116,10 +116,18 @@ public:
     /// after 5 s, or both names had an icon and still have one, nothing changes.
     /// Call it soon, in the order of the renames, and before the file changes
     /// again.
-    Q_INVOKABLE void rename(const QVariant& from, const QVariant& to);
+    ///
+    /// `fileId` is the role `fileId` that the file has under its new name, as bytes
+    /// or text. With it, IconSelection selects the new name only when the source
+    /// shows it with this id. Without the id, the name alone counts.
+    Q_INVOKABLE void rename(const QVariant& from, const QVariant& to, const QVariant& fileId = {});
     /// Tells where a file that is about to appear goes, or one that appeared
     /// just now. The nearest free cell counts.
     Q_INVOKABLE void expect(const QVariant& name, const QString& monitor, double column, double row);
+    /// Those of these names that have an icon, in the order of the desktop: the
+    /// monitor `first`, then the primary one, and then the others by their name. On
+    /// each monitor, by the columns from the top.
+    Q_INVOKABLE [[nodiscard]] QVariantList inDesktopOrder(const QVariantList& names, const QString& first) const;
     /// True when a model of `iconsOn()` has this icon.
     [[nodiscard]] bool hasIcon(const QByteArray& name) const;
     /// True when the file is there. It has no icon while it has no cell, while
@@ -161,8 +169,8 @@ Q_SIGNALS:
     /// `iconsChanged` comes next. The renames come in the order of the calls,
     /// so one can use the old name of another. `isSure` is false when nobody
     /// knows which file has the new name, for example because both names were
-    /// there.
-    void renamed(const QByteArray& from, const QByteArray& to, bool isSure);
+    /// there. `fileId` is the one that the app told, or empty.
+    void renamed(const QByteArray& from, const QByteArray& to, bool isSure, const QByteArray& fileId);
 
 private:
     struct State;

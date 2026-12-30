@@ -9,6 +9,8 @@
 #include <QSignalSpy>
 #include <QTest>
 
+#include <array>
+
 #include <set>
 
 using namespace Qt::StringLiterals;
@@ -1061,6 +1063,563 @@ private Q_SLOTS:
             desk.places->rename("b"_ba, "z"_ba);
             Desk::settle();
             QCOMPARE(selection.names(), (QByteArrayList{"a", "z", "c"}));
+        }
+    }
+
+    // With an id, the new name is selected only when the source shows this file.
+    void aRenameWithAnId()
+    {
+        FilesModel files({"a", "b"});
+        files.setIds({{"a", "1"}, {"b", "2"}, {"z", "9"}});
+        const Desk desk(&files, {kLaptop});
+        IconSelection selection;
+        selection.setPlaces(desk.places.get());
+        selection.select({"a"_ba, "b"_ba});
+        selection.setCurrent("a"_ba);
+        desk.places->rename("a"_ba, "z"_ba, u"1"_s);
+        Desk::settle();
+        // The row still has the old name. The keys stay on this icon.
+        QCOMPARE(selection.names(), QByteArrayList{"b"});
+        QCOMPARE(selection.current(), "z"_ba);
+        files.remove("a");
+        files.add("z");
+        Desk::settle();
+        QCOMPARE(selection.names(), QByteArrayList{"b"});
+        QVERIFY(selection.current().isEmpty());
+        // The source was from before the rename.
+        files.setIds({{"b", "2"}, {"z", "1"}});
+        files.remove("z");
+        files.add("z");
+        Desk::settle();
+        QCOMPARE(selection.names(), (QByteArrayList{"z", "b"}));
+        QCOMPARE(selection.current(), "z"_ba);
+        // From now on, the name counts: a program saves the file as a new one.
+        files.setIds({{"b", "2"}, {"z", "3"}});
+        files.remove("z");
+        files.add("z");
+        Desk::settle();
+        QCOMPARE(selection.names(), (QByteArrayList{"z", "b"}));
+        QCOMPARE(selection.current(), "z"_ba);
+    }
+
+    // The icon has its new name, and the source shows the old one. The user means the file of this icon. Another file
+    // can have the new name when the source shows it.
+    void aChoiceBeforeTheSourceShowsTheName_data()
+    {
+        QTest::addColumn<int>("way");
+        QTest::addColumn<bool>("isTheFile");
+        QTest::addColumn<bool>("isOneStep");
+        const QList<const char*> ways{"select", "add", "toggle", "all", "current", "standIn", "select and add"};
+        for (int way = 0; way < ways.size(); ++way) {
+            for (const bool isFile : {true, false}) {
+                for (const bool isOne : {true, false}) {
+                    QTest::addRow("%s, %s file, %s", ways[way], isFile ? "the" : "another", isOne ? "one step" : "two")
+                        << way << isFile << isOne;
+                }
+            }
+        }
+    }
+    void aChoiceBeforeTheSourceShowsTheName()
+    {
+        QFETCH(const int, way);
+        QFETCH(const bool, isTheFile);
+        QFETCH(const bool, isOneStep);
+        FilesModel files({"a", "b", "c", "d"});
+        files.setIds({{"a", "1"}, {"b", "2"}, {"c", "3"}, {"d", "4"}, {"y", "2"}, {"z", isTheFile ? "1" : "9"}});
+        const Desk desk(&files, {kLaptop});
+        IconSelection selection;
+        selection.setPlaces(desk.places.get());
+        if (way == 5) {
+            selection.setCurrent("d"_ba);
+            files.remove("d");
+            Desk::settle();
+        }
+        desk.places->rename("a"_ba, "z"_ba, u"1"_s);
+        desk.places->rename("b"_ba, "y"_ba, u"2"_s);
+        Desk::settle();
+        switch (way) {
+        case 0:
+            selection.select({"z"_ba, "y"_ba});
+            break;
+        case 1:
+            selection.add("z"_ba);
+            selection.add("y"_ba);
+            break;
+        case 2:
+            selection.toggle("z"_ba);
+            selection.toggle("y"_ba);
+            break;
+        case 3:
+            selection.selectAll();
+            break;
+        case 4:
+            selection.setCurrent("z"_ba);
+            break;
+        case 5:
+            selection.standIn("z"_ba);
+            break;
+        default:
+            selection.select({"z"_ba});
+            selection.setCurrent("z"_ba);
+            selection.add("c"_ba);
+        }
+        const bool isCurrent = way >= 4;
+        const bool isSelected = way < 4 || way == 6;
+        QCOMPARE(selection.contains("z"_ba), isSelected);
+        QCOMPARE(selection.isCurrent("z"_ba), isCurrent);
+        const bool hasOther = selection.contains("y"_ba);
+        // A picture of the places with the old names changes nothing.
+        desk.setMonitors({resized(kLaptop, 9, 5)});
+        QCOMPARE(selection.contains("z"_ba), isSelected);
+        QCOMPARE(selection.isCurrent("z"_ba), isCurrent);
+        for (const char* const name : {"a", "b"}) {
+            files.remove(name);
+        }
+        if (!isOneStep) {
+            Desk::settle();
+        }
+        files.add("z");
+        files.add("y");
+        Desk::settle();
+        QVERIFY(desk.places->hasIcon("z"));
+        QCOMPARE(selection.contains("z"_ba), isSelected && isTheFile);
+        QCOMPARE(selection.isCurrent("z"_ba), isCurrent && isTheFile);
+        QCOMPARE(selection.contains("y"_ba), hasOther);
+        // The keys do not go to the other file, which is in the same place.
+        if (isCurrent && !isTheFile) {
+            selection.standIn("z"_ba);
+            QVERIFY(selection.current().isEmpty());
+        }
+        // From now on, the name counts for the one that stays. The selection has lost the other one, and the keys can
+        // go back to the renamed file.
+        files.setIds({{"c", "3"}, {"y", "2"}, {"z", isTheFile ? "7" : "1"}});
+        files.remove("z");
+        files.add("z");
+        Desk::settle();
+        QCOMPARE(selection.contains("z"_ba), isSelected && isTheFile);
+        QCOMPARE(selection.isCurrent("z"_ba), isCurrent);
+    }
+
+    // The source is late and still shows the old file at a name that is the one of another file on the disk. An action
+    // with the name would reach that file, so nobody can choose the icon until the source follows.
+    void aChoiceOfTheFileThatLosesItsName_data()
+    {
+        using Names = QHash<QByteArray, QByteArray>;
+        using Renames = QList<std::array<QByteArray, 3>>;
+        QTest::addColumn<Names>("before");
+        QTest::addColumn<Renames>("renames");
+        QTest::addColumn<QByteArray>("name");
+        QTest::addColumn<Names>("after");
+        const Names two{{"a", "1"}, {"b", "2"}};
+        QTest::newRow("a shift") << two << Renames{{"b", "c", "2"}, {"a", "b", "1"}} << "b"_ba
+                                 << Names{{"b", "1"}, {"c", "2"}};
+        QTest::newRow("another shift") << Names{{"a", "1"}, {"c", "3"}} << Renames{{"a", "f", "1"}, {"c", "a", "3"}}
+                                       << "a"_ba << Names{{"a", "3"}, {"f", "1"}};
+        QTest::newRow("an exchange") << two << Renames{{"a", "t", "1"}, {"b", "a", "2"}, {"t", "b", "1"}} << "a"_ba
+                                     << Names{{"a", "2"}, {"b", "1"}};
+        QTest::newRow("a replaced file") << two << Renames{{"a", "b", "1"}} << "b"_ba << Names{{"b", "1"}};
+        QTest::newRow("the old name") << two << Renames{{"a", "b", "1"}} << "a"_ba << Names{{"b", "1"}};
+        const Names four{{"a", "1"}, {"b", "2"}, {"d", "4"}};
+        const Names after{{"a", "9"}, {"c", "1"}};
+        QTest::newRow("two renames of one file") << two << Renames{{"a", "b", "1"}, {"b", "c", "1"}} << "a"_ba << after;
+        QTest::newRow("the second one has no id") << two << Renames{{"a", "b", "1"}, {"b", "c", ""}} << "a"_ba << after;
+        QTest::newRow("another file gets the new name")
+            << four << Renames{{"a", "b", "1"}, {"d", "b", "4"}} << "a"_ba << Names{{"a", "9"}, {"b", "4"}};
+        QTest::newRow("a file that comes back to its row")
+            << Names{{"a", "1"}, {"c", "3"}} << Renames{{"a", "b", "1"}, {"c", "a", "3"}, {"a", "d", "3"}} << "c"_ba
+            << Names{{"b", "1"}, {"c", "9"}, {"d", "3"}};
+        QTest::newRow("the name goes first")
+            << two << Renames{{"a", "b", "1"}, {}} << "a"_ba << Names{{"a", "9"}, {"b", "1"}};
+        QTest::newRow("a new file with the old name")
+            << two << Renames{{"a", "b", "1"}} << "a"_ba << Names{{"a", "9"}, {"b", "1"}};
+    }
+    void aChoiceOfTheFileThatLosesItsName()
+    {
+        using Names = QHash<QByteArray, QByteArray>;
+        using Renames = QList<std::array<QByteArray, 3>>;
+        QFETCH(const Names, before);
+        QFETCH(const Renames, renames);
+        QFETCH(const QByteArray, name);
+        QFETCH(const Names, after);
+        for (const bool isLoadedAgain : {false, true}) {
+            FilesModel files(before.keys());
+            files.setIds(before);
+            const Desk desk(&files, {kLaptop});
+            IconSelection selection;
+            selection.setPlaces(desk.places.get());
+            for (const auto& [from, to, id] : renames) {
+                if (from.isEmpty()) {
+                    files.remove("b"); // an older picture of the folder
+                } else {
+                    desk.places->rename(from, to, id);
+                }
+                Desk::settle();
+            }
+            QVERIFY(desk.places->hasIcon(name));
+            const auto tryAll = [&selection, &name] {
+                selection.select({name});
+                selection.add(name);
+                selection.toggle(name);
+                selection.selectAll();
+                selection.setCurrent(name);
+                selection.standIn(name);
+            };
+            tryAll();
+            QVERIFY(!selection.contains(name));
+            QVERIFY(!selection.isCurrent(name));
+            // The source changes for something else first.
+            desk.setMonitors({resized(kLaptop, 9, 5)});
+            tryAll();
+            QVERIFY(!selection.contains(name));
+            QVERIFY(!selection.isCurrent(name));
+            files.setIds(after);
+            if (isLoadedAgain) {
+                files.replaceAll(after.keys());
+            } else {
+                for (const QByteArrayList shown = files.names(); const QByteArray& old : shown) {
+                    files.remove(old);
+                }
+                for (const QByteArray& now : after.keys()) {
+                    files.add(now);
+                }
+            }
+            Desk::settle();
+            QVERIFY(!selection.contains(name));
+            QVERIFY(!selection.isCurrent(name));
+            if (after.contains(name)) {
+                selection.select({name});
+                selection.setCurrent(name);
+                QCOMPARE(selection.names(), QByteArrayList{name});
+                QCOMPARE(selection.current(), name);
+            }
+        }
+    }
+
+    // Another program renames the file and puts another one at an old name. The icon then has the row of that one.
+    void aChoiceOfARowThatNoRenameExplains()
+    {
+        FilesModel files({"d", "e"});
+        files.setIds({{"d", "1"}, {"e", "2"}});
+        const Desk desk(&files, {kLaptop});
+        IconSelection selection;
+        selection.setPlaces(desk.places.get());
+        desk.places->rename("d"_ba, "g"_ba, u"1"_s);
+        desk.places->rename("g"_ba, "f"_ba, u"1"_s);
+        Desk::settle();
+        desk.places->rename("h"_ba, "c"_ba, u"1"_s); // the other program renamed f to h
+        files.setIds({{"c", "1"}, {"g", "2"}, {"f", "3"}});
+        files.remove("d");
+        files.remove("e");
+        files.add("c");
+        files.add("g");
+        Desk::settle();
+        QCOMPARE(desk.places->iconData("f"_ba, "fileName").toByteArray(), "g"_ba);
+        selection.select({"c"_ba});
+        QCOMPARE(selection.names(), QByteArrayList{"c"});
+        selection.select({"f"_ba});
+        QVERIFY(selection.names().isEmpty());
+        files.add("f");
+        Desk::settle();
+        QVERIFY(selection.names().isEmpty());
+    }
+
+    // The folder was read during the rename, so the file has two rows for a moment.
+    void aChoiceOfTheOldRowBesideTheNewOne()
+    {
+        for (const bool isReplaced : {false, true}) {
+            FilesModel files(isReplaced ? QByteArrayList{"a", "b"} : QByteArrayList{"a"});
+            files.setIds({{"a", "1"}, {"b", "2"}});
+            const Desk desk(&files, {kLaptop});
+            IconSelection selection;
+            selection.setPlaces(desk.places.get());
+            files.setIds({{"a", "1"}, {"b", "1"}});
+            if (isReplaced) {
+                files.remove("b");
+            }
+            files.add("b");
+            Desk::settle();
+            desk.places->rename("a"_ba, "b"_ba, u"1"_s);
+            Desk::settle();
+            if (desk.places->hasIcon("a"_ba)) {
+                selection.select({"a"_ba});
+                QVERIFY(selection.names().isEmpty());
+            }
+            files.setIds({{"b", "1"}});
+            files.remove("a");
+            Desk::settle();
+            selection.select({"b"_ba});
+            QCOMPARE(selection.names(), QByteArrayList{"b"});
+        }
+    }
+
+    // The source has shown the rename. After that, a program saves the file as a new one, and the name counts again.
+    void aChoiceOfASavedFileAfterItsRename()
+    {
+        FilesModel files({"a"});
+        files.setIds({{"a", "1"}});
+        const Desk desk(&files, {kLaptop});
+        IconSelection selection;
+        selection.setPlaces(desk.places.get());
+        desk.places->rename("a"_ba, "b"_ba, u"1"_s);
+        files.setIds({{"b", "1"}});
+        files.remove("a");
+        files.add("b");
+        Desk::settle();
+        files.setIds({{"b", "3"}});
+        files.remove("b");
+        files.add("b");
+        Desk::settle();
+        selection.select({"b"_ba});
+        QCOMPARE(selection.names(), QByteArrayList{"b"});
+    }
+
+    // The renamed files with the ring do not come. After the wait too, the ring does not go to the files that have
+    // their names.
+    void theRingAfterARenameThatWaitsForTooLong()
+    {
+        FilesModel files({"a", "b"});
+        files.setIds({{"a", "1"}, {"b", "2"}});
+        const Desk desk(&files, {kLaptop});
+        desk.places->setPatience(100ms);
+        IconSelection selection;
+        selection.setPlaces(desk.places.get());
+        selection.setCurrent("a"_ba);
+        const auto replace = [&files, &desk](const QByteArray& from, const QByteArray& to, const QString& id) {
+            desk.places->rename(from, to, id);
+            files.remove(from);
+            files.add(to);
+            Desk::settle();
+        };
+        files.setIds({{"b", "2"}, {"y", "8"}, {"z", "9"}});
+        replace("a"_ba, "z"_ba, u"1"_s);
+        selection.standIn("b"_ba);
+        QCOMPARE(selection.current(), "b"_ba);
+        replace("b"_ba, "y"_ba, u"2"_s);
+        QVERIFY(selection.current().isEmpty());
+        QTest::qWait(150);
+        selection.standIn("z"_ba);
+        QVERIFY(selection.current().isEmpty());
+        selection.standIn("y"_ba);
+        QVERIFY(selection.current().isEmpty());
+    }
+
+    // Two links of one file have the same id. The one that keeps its name stays selected, but a new choice of it must
+    // wait for the source.
+    void aRenameOfOneOfTwoLinks()
+    {
+        FilesModel files({"a", "b", "c"});
+        files.setIds({{"a", "1"}, {"b", "1"}, {"c", "3"}});
+        const Desk desk(&files, {kLaptop});
+        IconSelection selection;
+        selection.setPlaces(desk.places.get());
+        selection.select({"a"_ba, "b"_ba});
+        desk.places->rename("a"_ba, "z"_ba, u"1"_s);
+        Desk::settle();
+        selection.add("c"_ba);
+        QVERIFY(selection.contains("b"_ba));
+        QVERIFY(selection.contains("c"_ba));
+        selection.select({"b"_ba});
+        QVERIFY(selection.names().isEmpty());
+    }
+
+    // The app does not know the id at the second rename.
+    void aChoiceAfterARenameWithNoId()
+    {
+        FilesModel files({"a"});
+        files.setIds({{"a", "1"}});
+        const Desk desk(&files, {kLaptop});
+        IconSelection selection;
+        selection.setPlaces(desk.places.get());
+        desk.places->rename("a"_ba, "b"_ba, u"1"_s);
+        desk.places->rename("b"_ba, "c"_ba, QString());
+        Desk::settle();
+        files.setIds({{"c", "1"}});
+        files.remove("a");
+        files.add("c");
+        Desk::settle();
+        selection.select({"c"_ba});
+        QCOMPARE(selection.names(), QByteArrayList{"c"});
+    }
+
+    // Two renames give the file its old name back. The icon is the right one then.
+    void aChoiceAfterARenameBack()
+    {
+        FilesModel files({"a", "b"});
+        files.setIds({{"a", "1"}, {"b", "2"}});
+        const Desk desk(&files, {kLaptop});
+        IconSelection selection;
+        selection.setPlaces(desk.places.get());
+        for (const bool isSettled : {false, true}) {
+            desk.places->rename("a"_ba, "z"_ba, u"1"_s);
+            if (isSettled) {
+                Desk::settle();
+            }
+            desk.places->rename("z"_ba, "a"_ba, u"1"_s);
+            Desk::settle();
+            selection.selectAll();
+            QCOMPARE(selection.names(), (QByteArrayList{"a", "b"}));
+        }
+    }
+
+    // A new file has the old name before the source shows the renamed one, and the icon is on its row. Nobody knows
+    // which of the two the user means.
+    void aChoiceOfARowWithAnotherFile()
+    {
+        FilesModel files({"a", "b"});
+        files.setIds({{"a", "1"}, {"b", "2"}});
+        const Desk desk(&files, {kLaptop});
+        IconSelection selection;
+        selection.setPlaces(desk.places.get());
+        desk.places->rename("a"_ba, "z"_ba, u"1"_s);
+        Desk::settle();
+        files.setIds({{"a", "5"}, {"b", "2"}});
+        Desk::settle();
+        QVERIFY(desk.places->hasIcon("z"));
+        selection.selectAll();
+        selection.setCurrent("z"_ba);
+        QCOMPARE(selection.names(), QByteArrayList{"b"});
+        QVERIFY(selection.current().isEmpty());
+    }
+
+    // The user adds an icon before the places take the last change of the source. The others stay the files that they
+    // were.
+    void aSecondChoiceInTheSameMoment()
+    {
+        for (const bool isToggle : {false, true}) {
+            FilesModel files({"a", "b"});
+            files.setIds({{"a", "1"}, {"b", "2"}});
+            const Desk desk(&files, {kLaptop});
+            IconSelection selection;
+            selection.setPlaces(desk.places.get());
+            desk.places->rename("a"_ba, "z"_ba, u"1"_s);
+            Desk::settle();
+            selection.select({"z"_ba});
+            files.setIds({{"b", "2"}, {"z", "9"}});
+            files.remove("a");
+            files.add("z");
+            if (isToggle) {
+                selection.toggle("b"_ba);
+            } else {
+                selection.add("b"_ba);
+            }
+            Desk::settle();
+            QCOMPARE(selection.names(), QByteArrayList{"b"});
+        }
+    }
+
+    // The renamed file never comes. After some time the name counts again, and a program can save the file.
+    void aRenameThatWaitsForTooLong()
+    {
+        FilesModel files({"a", "b"});
+        files.setIds({{"a", "1"}, {"b", "2"}});
+        const Desk desk(&files, {kLaptop});
+        desk.places->setPatience(20ms);
+        IconSelection selection;
+        selection.setPlaces(desk.places.get());
+        desk.places->rename("a"_ba, "b"_ba, u"1"_s);
+        Desk::settle();
+        QTest::qWait(40);
+        selection.select({"b"_ba});
+        QCOMPARE(selection.names(), QByteArrayList{"b"});
+        files.setIds({{"a", "1"}, {"b", "3"}});
+        files.remove("b");
+        files.add("b");
+        Desk::settle();
+        QCOMPARE(selection.names(), QByteArrayList{"b"});
+    }
+
+    // The source shows the new name with another file. Nobody knows if the source is late, so the user can choose this
+    // file only after some time.
+    void aChoiceOfTheFileThatTookTheName()
+    {
+        FilesModel files({"a", "b"});
+        files.setIds({{"a", "1"}, {"b", "2"}, {"z", "9"}});
+        const Desk desk(&files, {kLaptop});
+        desk.places->setPatience(100ms);
+        IconSelection selection;
+        selection.setPlaces(desk.places.get());
+        selection.select({"a"_ba});
+        desk.places->rename("a"_ba, "z"_ba, u"1"_s);
+        files.remove("a");
+        files.add("z");
+        Desk::settle();
+        QCOMPARE(selection.count(), 0);
+        selection.select({"z"_ba});
+        selection.setCurrent("z"_ba);
+        QCOMPARE(selection.count(), 0);
+        QVERIFY(selection.current().isEmpty());
+        QTest::qWait(150);
+        selection.select({"z"_ba});
+        selection.setCurrent("z"_ba);
+        desk.setMonitors({resized(kLaptop, 9, 5)});
+        QCOMPARE(selection.names(), QByteArrayList{"z"});
+        QCOMPARE(selection.current(), "z"_ba);
+    }
+
+    // Both names have an icon. Nobody knows which file the user saw, with an id
+    // too, so the selection loses it.
+    void aRenameWithAnIdOverAnotherIcon()
+    {
+        FilesModel files({"a", "b", "c"});
+        files.setIds({{"a", "1"}, {"b", "2"}, {"c", "3"}});
+        const Desk desk(&files, {kLaptop});
+        IconSelection selection;
+        selection.setPlaces(desk.places.get());
+        selection.select({"a"_ba, "c"_ba});
+        desk.places->rename("a"_ba, "b"_ba, u"1"_s);
+        Desk::settle();
+        QCOMPARE(selection.names(), QByteArrayList{"c"});
+        files.setIds({{"b", "1"}, {"c", "3"}});
+        files.remove("a");
+        Desk::settle();
+        QCOMPARE(selection.names(), QByteArrayList{"c"});
+        QCOMPARE(desk.picture().size(), 2U);
+    }
+
+    // The app is late: `e` is `a` already, and the user selected the new file
+    // `e`. The selection does not go to the renamed file.
+    void aLateRenameWithAnId()
+    {
+        FilesModel files({"c", "e"});
+        files.setIds({{"c", "1"}, {"e", "2"}});
+        const Desk desk(&files, {kLaptop});
+        IconSelection selection;
+        selection.setPlaces(desk.places.get());
+        files.setIds({{"a", "2"}, {"c", "1"}, {"e", "3"}});
+        files.add("a");
+        Desk::settle();
+        selection.select({"c"_ba, "e"_ba});
+        selection.setCurrent("e"_ba);
+        desk.places->rename("e"_ba, "a"_ba, u"2"_s);
+        Desk::settle();
+        QCOMPARE(selection.names(), QByteArrayList{"c"});
+        QVERIFY(selection.current().isEmpty());
+    }
+
+    // The selection waits for a file that never came to its name. The file that
+    // has the name gets another one, and the selection does not follow it.
+    void aRenameOfAnotherFileThanTheOneThatWaits()
+    {
+        for (const QString& id : {u"9"_s, QString()}) {
+            FilesModel files({"a", "b"});
+            files.setIds({{"a", "1"}, {"b", "2"}, {"x", "9"}, {"y", "9"}});
+            const Desk desk(&files, {kLaptop});
+            IconSelection selection;
+            selection.setPlaces(desk.places.get());
+            selection.select({"a"_ba, "b"_ba});
+            selection.setCurrent("a"_ba);
+            desk.places->rename("a"_ba, "x"_ba, u"1"_s);
+            files.remove("a");
+            files.add("x");
+            Desk::settle();
+            QCOMPARE(selection.names(), QByteArrayList{"b"});
+            desk.places->rename("x"_ba, "y"_ba, id);
+            files.remove("x");
+            files.add("y");
+            Desk::settle();
+            QVERIFY(desk.places->hasIcon("y"));
+            QCOMPARE(selection.names(), QByteArrayList{"b"});
+            QVERIFY(selection.current().isEmpty());
         }
     }
 

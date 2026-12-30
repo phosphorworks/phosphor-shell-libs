@@ -221,6 +221,81 @@ private Q_SLOTS:
         QCOMPARE(scene.warnings, QStringList());
     }
 
+    /// The approved example, with the real files and the undo.
+    void theFieldRenamesSeveralFiles()
+    {
+        const DesktopHome home;
+        QImage picture(4, 3, QImage::Format_RGB32);
+        picture.fill(Qt::blue);
+        for (const QString& name : {u"Harbor.png"_s, u"Old town.png"_s, u"Trip 2.png"_s}) {
+            QVERIFY(picture.save(home.folder + u'/' + name));
+        }
+        QVERIFY(QDir().mkdir(home.folder + u"/Recordings"_s));
+        home.add(u"notes.txt"_s);
+        Files::DesktopFolderModel files;
+        Files::FileActions actions;
+        actions.setFolder(home.folder);
+        const IconScene scene(&files);
+        QStringList errors;
+        connect(&actions, &Files::FileActions::finished, &actions, [&](const Files::FileActionResult& result) {
+            errors.append(result.reason);
+            for (int i = 0; i < result.fileNames.size(); ++i) {
+                scene.places->rename(result.oldNames[i], result.fileNames[i], result.fileIds[i]);
+            }
+            if (!result.isUndo) {
+                QMetaObject::invokeMethod(
+                    scene.first, "finishRename", Q_ARG(QVariant, scene.value(u"allNames"_s).toList().value(0)),
+                    Q_ARG(QString, scene.value(u"allTo"_s).toString()), Q_ARG(QString, result.reason));
+            }
+        });
+        QTRY_COMPARE(IconScene::icons(scene.first).size(), 5);
+        const QByteArrayList before{"Harbor.png", "Old town.png", "Recordings"};
+        const QByteArrayList after{"Trip 1.png", "Trip 3.png", "Trip 4"};
+        // The order of the desktop, and not of the names.
+        QVERIFY(scene.places->move({"Harbor.png"_ba}, u"DP-1"_s, 2, 0));
+        QVERIFY(scene.places->move({"Old town.png"_ba}, u"DP-1"_s, 2, 1));
+        QVERIFY(scene.places->move({"Recordings"_ba}, u"DP-1"_s, 2, 2));
+        IconScene::settle();
+        QList<QPointF> places;
+        for (const QByteArray& name : before) {
+            places.append(placeOf(scene, name));
+        }
+        const auto isAt = [&](const QByteArrayList& names) {
+            for (int i = 0; i < names.size(); ++i) {
+                if (!scene.icon(names[i]) || placeOf(scene, names[i]) != places[i]) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        scene.press("Recordings");
+        scene.press("Old town.png", Qt::LeftButton, Qt::ControlModifier);
+        scene.press("Harbor.png", Qt::LeftButton, Qt::ControlModifier);
+        scene.key(Qt::Key_F2);
+        scene.type(u"Trip"_s);
+        scene.key(Qt::Key_Return);
+        QByteArrayList names;
+        const QVariantList asked = scene.value(u"allNames"_s).toList();
+        for (const QVariant& name : asked) {
+            names.append(name.toByteArray());
+        }
+        QCOMPARE(names, before);
+        actions.renameAll(names, scene.value(u"allIds"_s).toStringList(), scene.value(u"allTo"_s).toString());
+        QTRY_COMPARE(errors, QStringList{QString()});
+        QTRY_COMPARE(scene.selected(), after);
+        QTRY_VERIFY(!scene.field());
+        QVERIFY(isAt(after));
+        QVERIFY(scene.hasRing("Trip 1.png"));
+        QVERIFY(QFile::exists(home.folder + u"/Trip 1.png"_s));
+
+        actions.undo();
+        QTRY_COMPARE(errors, (QStringList{QString(), QString()}));
+        QTRY_COMPARE(scene.selected(), before);
+        QVERIFY(isAt(before));
+        QCOMPARE(IconScene::icons(scene.first).size(), 5);
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
     void aFolderThatGoesTakesTheIcons()
     {
         const DesktopHome home;

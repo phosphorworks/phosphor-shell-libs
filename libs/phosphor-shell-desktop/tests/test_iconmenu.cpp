@@ -7,6 +7,8 @@
 #include <QAccessible>
 #include <QTest>
 
+#include <algorithm>
+
 namespace IconKind = PhosphorShellDesktop::IconKind;
 
 namespace {
@@ -104,6 +106,13 @@ public:
     {
         QMetaObject::invokeMethod(window, "openMenu");
         settle();
+    }
+
+    [[nodiscard]] bool isRenaming() const
+    {
+        return std::ranges::any_of(window->findChildren<QQuickItem*>(), [](const QQuickItem* item) {
+            return item->property("isRenaming").toBool();
+        });
     }
 
     /// The name of the icon of each entry.
@@ -407,15 +416,15 @@ private Q_SLOTS:
         QCOMPARE(MenuScene::rows(s.main), kFileRows);
     }
 
-    /// The view renames one icon, and the app gets the key for several.
-    void theRenameKeyOfSeveralIconsGoesToTheApp()
+    /// The view renames one icon and several.
+    void theRenameKeyIsForTheView()
     {
         for (const int count : {1, 2}) {
             IconScene s({kFile, icon("b", IconKind::File)});
             QMetaObject::invokeMethod(s.window, "select", Q_ARG(int, count));
             s.key(Qt::Key_F2);
-            QCOMPARE(s.window->property("appKeys").toList(),
-                     count == 1 ? QVariantList() : QVariantList{int(Qt::Key_F2)});
+            QCOMPARE(s.window->property("appKeys").toList(), QVariantList());
+            QVERIFY(s.isRenaming());
         }
     }
 

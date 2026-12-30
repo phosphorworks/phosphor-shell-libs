@@ -10,9 +10,10 @@ import Phosphor.Design
 // `columns` and `rows` tell the grid that fits, for the entry of this monitor in DesktopPlaces.monitors.
 //
 // The icons are one Tab stop. The arrow keys move the current icon, Shift with an arrow key selects
-// more, and Space selects or clears the current icon. Return opens, F2 renames one icon, and the
-// app gets F2 when several are selected. Escape clears the selection, and the Menu key or Shift+F10
-// asks for the menu. The pointer selects with a click, with Ctrl and a click, and with a frame.
+// more, and Space selects or clears the current icon. Return opens, and F2 renames the selected icons
+// with one field at the first of them. The app gets F2 when this view cannot rename them. Escape
+// clears the selection, and the Menu key or Shift+F10 asks for the menu. The pointer selects with a
+// click, with Ctrl and a click, and with a frame.
 //
 //   DesktopIcons {
 //       places: root.places
@@ -20,6 +21,7 @@ import Phosphor.Design
 //       monitor: screen.name
 //       onOpenRequested: names => root.open(names)
 //       onRenameRequested: (name, newName) => root.rename(name, newName)
+//       onRenameAllRequested: (names, fileIds, newName) => root.renameAll(names, fileIds, newName)
 //   }
 FocusScope {
     id: root
@@ -62,6 +64,10 @@ FocusScope {
     signal openRequested(list<var> names)
     // The app renames the file, and then calls finishRename().
     signal renameRequested(var name, string newName)
+    // The same for several files, with one text for all of them. The app gives each one a number, in this order.
+    // The first name is the one of the icon with the field, and finishRename() gets it. `fileIds` has the role
+    // `fileId` of each file, or an empty text when the source has none.
+    signal renameAllRequested(list<var> names, list<string> fileIds, string newName)
     // `onIcons` is true for the menu of the selected icons, and false for the menu of the desktop.
     // `position` is in this item.
     signal menuRequested(point position, bool onIcons)
@@ -74,6 +80,11 @@ FocusScope {
     property point _place: Qt.point(0, 0)
     // The icon with the field of a rename.
     property DesktopIcon _field: null
+    // The file of this icon, and how many icons the field renames.
+    property string _fieldId
+    property int _fieldCount: 0
+    // The user selected other icons while the app renames the files.
+    property bool _fieldIsOld: false
     property string _renameError
     property bool _renameWaits: false
     // How long the field stays after a rename that does not change its row, in ms.
@@ -98,16 +109,31 @@ FocusScope {
             return false;
         _endRename();
         selection.select([name]);
-        selection.current = name;
+        return renameSelected();
+    }
+
+    // Opens the field for all selected icons, at the first one on this monitor. False when none is here, or when
+    // one of them has no rename. As in the menu, that is the trash, and an app together with other icons.
+    function renameSelected(): bool {
+        const kinds = selection.values("kind");
+        const icon = _iconNamed(places.inDesktopOrder(selection.names, monitor)[0]);
+        if (icon === null || kinds.includes(IconKind.Trash) || (kinds.length > 1 && kinds.includes(IconKind.AppLink)))
+            return false;
+        _endRename();
+        selection.renameStarted(root);
+        selection.current = (icon as Delegate).placeName;
+        _fieldId = _fileIds([selection.current])[0];
+        _fieldCount = selection.count;
         _newName = "";
         _finalName = undefined;
         _field = icon;
         return true;
     }
 
-    // The app tells the end of a rename. `name` and `newName` are the ones from renameRequested(), and
-    // `error` is the text for the user, or empty. The field shows the error and stays open. False when the
-    // field of this rename is not there any more, so the app shows the error itself.
+    // The app tells the end of a rename, after places.rename() for each file with a new name. `name` and `newName`
+    // are the ones from renameRequested(), or the first name and the text from renameAllRequested(). `error` is
+    // the text for the user, or empty. The field shows the error and stays open, so give it only when no file has
+    // a new name. False when the field of this rename is not there any more, so the app shows the error itself.
     function finishRename(name: var, newName: string, error: string): bool {
         const isLast = selection.isSameName(name, _renamed) && newName === _newName;
         if (isLast && error !== "")
@@ -115,6 +141,10 @@ FocusScope {
         if (_field === null || !_renameWaits || !isLast)
             return false;
         if (error !== "") {
+            if (_fieldIsOld) {
+                _loseField(false);
+                return false;
+            }
             _renameWaits = false;
             _renameError = error;
         } else {
@@ -144,12 +174,41 @@ FocusScope {
         _field = null;
         _renameError = "";
         _renameWaits = false;
+        _fieldIsOld = false;
+    }
+
+    function _fileIds(names: list<var>): list<string> {
+        return selection.valuesOf(names, "fileId").map(id => id ?? "");
+    }
+
+    // The field is for the icons that the user selected before it opened. Fewer of them can be left. The field ends
+    // when the user selects others in the window of another monitor, and when an icon comes back with a new name.
+    function _checkSelection(): void {
+        if (_field === null)
+            return;
+        const isSame = selection.contains((_field as Delegate).placeName) && selection.count <= _fieldCount;
+        if (isSame)
+            _fieldCount = selection.count;
+        else if (_renameWaits)
+            _fieldIsOld = true;
+        else
+            _loseField(false);
+    }
+
+    // The field ends when another file has the name of its icon.
+    function _checkFile(): void {
+        if (_field === null)
+            return;
+        // The icon gets its new name after this call, and the model has it already.
+        const name = _model.nameAt((_field as Delegate).index);
+        if (_fileIds([name])[0] !== _fieldId)
+            _loseField(true);
     }
 
     // The field ends, and the user did nothing for it. The keys that come now are still for the field. An icon
     // that takes them could open, or go to the trash.
-    function _loseField(): void {
-        _focusIcons(true);
+    function _loseField(byKeys: bool): void {
+        _focusIcons(byKeys);
         _dropsRepeats = true;
         calm.start();
     }
@@ -196,7 +255,14 @@ FocusScope {
         _renameWaits = true;
         _renamed = (_field as Delegate).placeName;
         _newName = name;
-        renameRequested(_renamed, name);
+        if (_fieldCount === 1) {
+            renameRequested(_renamed, name);
+            return;
+        }
+        // An icon can go to another place while the field is open. The text belongs to the icon with the field.
+        const ordered = places.inDesktopOrder(selection.names, monitor);
+        const names = [_renamed, ...ordered.filter(other => !selection.isSameName(other, _renamed))];
+        renameAllRequested(names, _fileIds(names), name);
     }
 
     function _currentRow(): int {
@@ -263,7 +329,7 @@ FocusScope {
 
     on_ModelChanged: {
         if (_field !== null)
-            _loseField();
+            _loseField(true);
         if (_model === null)
             selection.clear();
     }
@@ -274,8 +340,28 @@ FocusScope {
     Connections {
         target: root.selection
 
+        // One rename has one field, also when F2 comes in the window of another monitor.
+        function onRenameStarted(view: Item): void {
+            if (view === root || root._field === null)
+                return;
+            root._endRename();
+            // The field had the focus of this window. The icons get the keys when the window is active again. The new
+            // field gets its focus first, because the two views can be in one window.
+            Qt.callLater(() => {
+                if (root._field !== null)
+                    return;
+                board.focus = true;
+                // The app opened the other field, and the user still types in this window.
+                if (board.activeFocus) {
+                    root._dropsRepeats = true;
+                    calm.start();
+                }
+            });
+        }
+
         // A file went away, or went to another monitor. The ring stays in this place.
         function onChanged(): void {
+            root._checkSelection();
             if (root._keys && board.activeFocus && root._currentRow() < 0)
                 root._takeNearIcon();
             // The folder showed the rename of the user in two steps, and the ring is on this icon again.
@@ -302,6 +388,14 @@ FocusScope {
         id: calm
 
         interval: root._calmTime
+    }
+
+    Connections {
+        target: root._model
+
+        function onDataChanged(): void {
+            root._checkFile();
+        }
     }
 
     // When a new name does not change the row, for example the one of an app, the field ends too.
@@ -399,6 +493,7 @@ FocusScope {
         selected: root.selection.revision >= 0 && root.selection.contains(placeName)
         current: root._keys && _isCurrent
         renaming: root._field === self
+        renameCount: root._fieldCount
         renameError: renaming ? root._renameError : ""
         renameWaits: renaming && root._renameWaits
 
@@ -438,6 +533,8 @@ FocusScope {
     Item {
         id: board
 
+        objectName: "board"
+
         x: root.leftInset
         y: root.topInset
         width: root.width - root.leftInset - root.rightInset
@@ -470,9 +567,11 @@ FocusScope {
                 event.accepted = true;
                 return;
             }
-            // The field of a rename has the keys.
-            if (root.isRenaming)
+            // The field of a rename has the keys. It leaves F2, and the app must not start another rename.
+            if (root.isRenaming) {
+                event.accepted = event.key === Qt.Key_F2;
                 return;
+            }
             // A held key does not open a file or a menu again and again. A held Escape ends a rename, and
             // the selection stays.
             if (event.isAutoRepeat && [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space, Qt.Key_F2, Qt.Key_F10, Qt.Key_Menu, Qt.Key_Escape].includes(event.key)) {
@@ -502,11 +601,8 @@ FocusScope {
                     root.selection.selectAll();
             } else if (event.key === Qt.Key_F2) {
                 root._pickCurrent();
-                // The app renames several icons, so it gets the key.
-                if (root.selection.count > 1)
+                if (!root.renameSelected())
                     return;
-                if (root.selection.count === 1)
-                    root.startRename(root.selection.names[0]);
             } else if (event.key === Qt.Key_Escape) {
                 root.selection.clear();
             } else {
@@ -522,7 +618,7 @@ FocusScope {
             // The field goes away with its file, and the keys go back to the icons.
             onItemRemoved: (index, item) => {
                 if (item === root._field)
-                    root._loseField();
+                    root._loseField(true);
             }
 
             delegate: Delegate {}

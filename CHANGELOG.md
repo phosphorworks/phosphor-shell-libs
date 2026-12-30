@@ -87,6 +87,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-desktop: `DesktopIcons` shows the icons of one monitor, with previews of pictures, three sizes, a
   selection frame, keys and a field for a rename. `IconSelection` is the selection of all monitors. The view asks the
   app for each action with a signal. (phosphorworks/workspace#287)
+- phosphor-shell-desktop: F2 on several desktop icons opens one field at the first of them. The app gets
+  `renameAllRequested()` with the names in the order of the desktop and with the id of each file. `places.rename()`
+  takes the id of the renamed file, and the selection then has the new name only when the folder shows this file. The
+  field ends when another file has the name of its icon, or when the user selects other icons on another monitor.
+  (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `DesktopMenu` is the menu of the empty desktop, with New, View and Sort by. It shows the
   values that the app gives and asks for each action with a signal. `PopupMenu` shows any list of entries at a
   position. Each menu and submenu is a popup window, so it can show in front of the windows.

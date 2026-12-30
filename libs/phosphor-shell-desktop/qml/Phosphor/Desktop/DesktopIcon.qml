@@ -48,6 +48,8 @@ Item {
     property bool cut: false
     property bool dropTarget: false
     property bool renaming: false
+    // How many icons get a new name with the field.
+    property int renameCount: 1
     // Why the typed name is not valid. The field stays open, so that the user corrects the name.
     property string renameError
     // The app renames the file now.
@@ -347,7 +349,7 @@ Item {
             rightPadding: Metrics.space8
             font.pixelSize: Metrics.textLabel
             errorText: root.renameError
-            Accessible.name: qsTr("Name")
+            Accessible.name: root.renameCount > 1 ? qsTr("New name for %n icons", "", root.renameCount) : qsTr("Name")
             onTextEdited: root.renameEdited()
             // Qt moves the cursor to the end here. The user types on where the cursor was.
             onReadOnlyChanged: cursorPosition = _cursor

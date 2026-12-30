@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 #include <utility>
 
 Q_LOGGING_CATEGORY(lcDesktopPlaces, "phosphor.shell.desktop.places")
@@ -54,6 +55,7 @@ struct DesktopPlaces::State
         QByteArray from;
         QByteArray to;
         bool isSure = true;
+        QByteArray fileId;
     };
     /// What rename() told since the last picture.
     QList<Rename> renames;
@@ -393,13 +395,13 @@ bool DesktopPlaces::cleanUp()
     return true;
 }
 
-void DesktopPlaces::rename(const QVariant& from, const QVariant& to)
+void DesktopPlaces::rename(const QVariant& from, const QVariant& to, const QVariant& fileId)
 {
     const QByteArray oldName = nameFrom(from);
     const QByteArray newName = nameFrom(to);
     if (!oldName.isEmpty() && !newName.isEmpty() && oldName != newName) {
         dropLostNames(); // the table can forget an open rename now
-        m_state->renames.append({oldName, newName, m_state->table.rename(oldName, newName)});
+        m_state->renames.append({oldName, newName, m_state->table.rename(oldName, newName), nameFrom(fileId)});
         updateLater();
     }
 }
@@ -423,6 +425,35 @@ bool DesktopPlaces::hasIcon(const QByteArray& name) const
 bool DesktopPlaces::hasFile(const QByteArray& name) const
 {
     return m_state->files.contains(name);
+}
+
+QVariantList DesktopPlaces::inDesktopOrder(const QVariantList& names, const QString& first) const
+{
+    struct Spot
+    {
+        // The number of the monitor, the column, and the exact place in it.
+        std::tuple<int, double, double, double> place;
+        QByteArray name;
+    };
+    std::vector<Spot> spots;
+    for (const MonitorIconsModel* const model : std::as_const(m_state->models)) {
+        const int monitor = model->monitor() == first ? -1 : m_state->table.monitorNamed(model->monitor());
+        for (const QVariant& name : names) {
+            const QModelIndex icon = model->index(model->rowOf(name));
+            if (icon.isValid()) {
+                const double column = icon.data(MonitorIconsModel::ColumnRole).toDouble();
+                const double row = icon.data(MonitorIconsModel::RowRole).toDouble();
+                spots.push_back({{monitor, std::round(column), row, column}, nameFrom(name)});
+            }
+        }
+    }
+    std::ranges::sort(spots, {}, &Spot::place);
+    QVariantList ordered;
+    ordered.reserve(qsizetype(spots.size()));
+    for (const Spot& spot : spots) {
+        ordered.append(spot.name);
+    }
+    return ordered;
 }
 
 QByteArrayList DesktopPlaces::iconNames() const
@@ -569,7 +600,7 @@ void DesktopPlaces::show()
     m_state->isTelling = true;
     while (!m_state->toTell.isEmpty()) {
         const State::Rename rename = m_state->toTell.takeFirst();
-        Q_EMIT renamed(rename.from, rename.to, rename.isSure);
+        Q_EMIT renamed(rename.from, rename.to, rename.isSure, rename.fileId);
     }
     m_state->isTelling = false;
     Q_EMIT iconsChanged();

@@ -10,6 +10,8 @@
 
 #include <cstdio>
 #include <deque>
+#include <map>
+#include <ranges>
 #include <set>
 
 using namespace Qt::StringLiterals;
@@ -23,9 +25,10 @@ using Files = std::map<QByteArray, int>;
 class World
 {
 public:
-    World(quint32 seed, std::chrono::milliseconds wait)
+    World(quint32 seed, std::chrono::milliseconds wait, bool withIds)
         : random(seed)
         , patience(wait)
+        , hasIds(withIds)
     {
         for (const char* const name : {"a", "b", "c", "d"}) {
             disk[name] = ++lastFile;
@@ -37,6 +40,7 @@ public:
         for (const auto& [name, file] : disk) {
             names.append(name);
         }
+        showIds();
         files.replaceAll(names);
         desk = std::make_unique<Desk>(&files, QList{kLaptop, kScreen});
         desk->places->setPatience(patience);
@@ -70,6 +74,43 @@ public:
     int followed = 0;
 
 private:
+    /// The id tells each file. A rename does not end by its time here.
+    [[nodiscard]] bool isStrict() const
+    {
+        return hasIds && patience > 1s;
+    }
+
+    /// The app told that this name has another file, or that this file has another name.
+    [[nodiscard]] bool isWrong(const QByteArray& name, int file) const
+    {
+        return isStrict() && std::ranges::any_of(told, [&](const auto& other) {
+                   return (other.first == file) != (other.second == name);
+               });
+    }
+
+    /// The app told that this file does not have the name any more.
+    [[nodiscard]] bool isOldNameOf(const QByteArray& name, int file) const
+    {
+        const auto names = oldNames.find(file);
+        return told.contains(file) && names != oldNames.end() && names->second.contains(name);
+    }
+
+    static QByteArray idOf(int file)
+    {
+        return "file " + QByteArray::number(file);
+    }
+
+    void showIds()
+    {
+        if (hasIds) {
+            QHash<QByteArray, QByteArray> ids;
+            for (const auto& [name, file] : disk) {
+                ids.insert(name, idOf(file));
+            }
+            files.setIds(ids);
+        }
+    }
+
     [[nodiscard]] QByteArray anyName()
     {
         return QByteArray(1, char('a' + random.bounded(8)));
@@ -206,13 +247,21 @@ private:
                 unseen[rename.to] = first == unseen.end() ? rename.from : first->second;
             }
             unseen.erase(rename.from);
+            for (auto& [file, name] : told) {
+                if (file != rename.file && (name == rename.from || name == rename.to)) {
+                    name.clear(); // it is not there any more
+                }
+            }
+            told[rename.file] = rename.to;
+            oldNames[rename.file].insert(rename.from);
+            oldNames[rename.file].erase(rename.to);
             // The old name of another rename is the name of this file now.
             for (auto& [name, oldName] : unseen) {
                 if (name != rename.to && oldName == rename.to) {
                     oldName.clear();
                 }
             }
-            desk->places->rename(rename.from, rename.to);
+            desk->places->rename(rename.from, rename.to, hasIds ? idOf(rename.file) : QByteArray());
         }
     }
 
@@ -220,6 +269,7 @@ private:
     void show()
     {
         log += " |";
+        showIds();
         for (const auto& [name, file] : source) {
             const auto now = disk.find(name);
             // A new file can have the row of the old one.
@@ -272,11 +322,24 @@ private:
             }
         }
         for (const auto& [name, file] : now) {
-            if (const auto before = held.find(name); before != held.end() && before->second != file) {
+            // The id tells a renamed file from another one, until the source shows the new name.
+            const bool isKnown = hasIds
+                && (unseen.contains(name) || (isStrict() && std::ranges::contains(told | std::views::values, name)));
+            const auto old = held.find(name);
+            const bool isOldName = isStrict() && old != held.end() && isOldNameOf(name, old->second);
+            if (const auto before = held.find(name);
+                !isKnown && !isOldName && before != held.end() && before->second != file) {
                 looksLike.emplace(file, Double{before->second, name, ++time});
             }
             unseen.erase(name);
         }
+        std::erase_if(told, [&now](const auto& other) {
+            const auto shown = now.find(other.second);
+            return shown != now.end() && shown->second == other.first;
+        });
+        std::erase_if(oldNames, [this](const auto& file) {
+            return !told.contains(file.first);
+        });
         for (const auto& [name, file] : held) {
             // While the folder loads, no file is gone.
             if (unseen.contains(name) || !desk->places->entriesComplete()) {
@@ -289,6 +352,23 @@ private:
     /// The files that the user can mean with an icon.
     void chooseFile(std::set<int>& chosen, const QByteArray& name)
     {
+        const auto row = source.find(desk->places->iconData(name, "fileName").toByteArray());
+        if (row != source.end() && isWrong(name, row->second)) {
+            return; // an action with the name does not reach the file of the row
+        }
+        if (const auto file = row != source.end() ? told.find(row->second) : told.end();
+            isStrict() && file != told.end()) {
+            chosen.insert(file->first);
+            return;
+        }
+        const QByteArray rowName = desk->places->iconData(name, "fileName").toByteArray();
+        if (const auto file = unseen.contains(name) && hasIds ? source.find(rowName) : source.end();
+            file != source.end() && rowName != name) {
+            // The source shows the old name of a renamed file. The user means this one, or the one of the app.
+            chosen.insert(file->second);
+            chosen.insert(held.at(name));
+            return;
+        }
         if (const auto file = disk.find(name); file != disk.end()) {
             chosen.insert(file->second);
         }
@@ -363,6 +443,19 @@ private:
 
     [[nodiscard]] QByteArray fault()
     {
+        // The app knows which file has the new name, also while the source is late.
+        for (const auto& [file, name] : told) {
+            const auto now = disk.find(name);
+            if (!isStrict() || now == disk.end() || now->second != file) {
+                continue;
+            }
+            if (selection.contains(name) && !isChosen(selected, file)) {
+                return "the late selection has " + name + " after" + log;
+            }
+            if (selection.isCurrent(name) && !isChosen(current, file) && !isChosen(standIns, file)) {
+                return "the late current icon is " + name + " after" + log;
+            }
+        }
         // While the source is late, its names can stand for other files.
         if (source != disk || !waiting.empty()) {
             return {};
@@ -392,6 +485,8 @@ private:
 
     QRandomGenerator random;
     std::chrono::milliseconds patience;
+    /// The source has the role `fileId`, and the app tells the id of a renamed file.
+    bool hasIds;
     int lastFile = 0;
     Files disk;
     /// What the source model shows.
@@ -409,6 +504,10 @@ private:
     /// The told names that the source did not show yet, with the old names that
     /// it can still show.
     std::map<QByteArray, QByteArray> unseen;
+    /// The names of the renamed files that the source does not show yet. Empty when another file took the name.
+    std::map<int, QByteArray> told;
+    /// The names that these files had before.
+    std::map<int, std::set<QByteArray>> oldNames;
     std::multimap<int, Double> looksLike;
     int time = 0;
     std::set<int> selected;
@@ -430,6 +529,17 @@ class TestSelectionRandom : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    /// The app told a rename after the user selected a new file with the old
+    /// name. The selection went to the renamed file.
+    void aSeedThatFailed()
+    {
+        World world(209, 5ms, true);
+        for (int step = 0; step < 60; ++step) {
+            const QByteArray fault = world.step();
+            QVERIFY2(fault.isEmpty(), fault.constData());
+        }
+    }
+
     /// PHOSPHOR_SELECTION_SEEDS gives another number of worlds, and
     /// PHOSPHOR_SELECTION_FIRST another first seed.
     void noOtherFileIsSelected()
@@ -440,7 +550,7 @@ private Q_SLOTS:
         const int first = qEnvironmentVariableIntValue("PHOSPHOR_SELECTION_FIRST");
         int followed = 0;
         for (int seed = first; seed < first + seeds; ++seed) {
-            World world(quint32(seed), seed % 2 == 0 ? 5000ms : 5ms);
+            World world(quint32(seed), seed % 2 == 0 ? 5000ms : 5ms, seed % 4 < 2);
             for (int step = 0; step < 60; ++step) {
                 const QByteArray fault = world.step();
                 QVERIFY2(fault.isEmpty(),
