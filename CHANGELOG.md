@@ -758,6 +758,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-service-upower: `UPowerHost` is `available` only after it has the first values of the display device. Before,
+  a battery that is there was not present for a moment at each start of UPower. When that first reading fails, the host
+  is not available and tells the error.
 - phosphor-shell-desktop: when the file of an open rename field goes away, the next keys no longer reach the icons or
   the app. Before, a Return opened the icon beside it. The icons take keys again after a pause of a double click, a
   click, a new focus, or when the ring is on the renamed icon. A desktop with a problem of the folder is no Tab stop any

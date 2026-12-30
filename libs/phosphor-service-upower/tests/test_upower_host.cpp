@@ -3,8 +3,11 @@
 #include <PhosphorServiceUPower/UPowerHost.h>
 #include <PhosphorServiceUPower/UPowerDeviceModel.h>
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMessage>
 #include <QDBusMetaType>
 #include <QDBusObjectPath>
+#include <QScopeGuard>
 #include <QTest>
 
 namespace {
@@ -98,6 +101,58 @@ private Q_SLOTS:
         QTRY_VERIFY(host.available());
         QTRY_VERIFY(host.displayDevice() && host.displayDevice()->percentage() == 35);
         QTRY_COMPARE(model.rowCount(), 1);
+    }
+    // A program that asks for the battery when the host is available must not get "no battery" for one that is there.
+    void theHostIsAvailableAfterTheFirstReading()
+    {
+        PhosphorServiceUPower::UPowerHost host(bus, Service);
+        QList<bool> present;
+        connect(&host, &PhosphorServiceUPower::UPowerHost::availabilityChanged, this, [&host, &present] {
+            if (host.available()) {
+                present.append(host.displayDevice() && host.displayDevice()->isPresent());
+            }
+        });
+        QTRY_VERIFY(host.available());
+        QCOMPARE(present, QList<bool>{true});
+        QVERIFY(bus.unregisterService(Service));
+        QTRY_VERIFY(!host.available());
+        QVERIFY(bus.registerService(Service));
+        QTRY_VERIFY(host.available());
+        QCOMPARE(present, (QList<bool>{true, true}));
+    }
+    // UPower can announce the display device before it answers which device that is.
+    void aDisplayDeviceThatIsKnownBeforeIsReadFirstToo()
+    {
+        const QString name = QStringLiteral("upower-client");
+        const auto disconnect = qScopeGuard([&name] {
+            QDBusConnection::disconnectFromBus(name);
+        });
+        // The answers need the event loop of this thread, so the signal goes out before them.
+        QDBusConnection client = QDBusConnection::connectToBus(QDBusConnection::SessionBus, name);
+        PhosphorServiceUPower::UPowerHost host(client, Service);
+        QList<bool> present;
+        connect(&host, &PhosphorServiceUPower::UPowerHost::availabilityChanged, this, [&host, &present] {
+            if (host.available()) {
+                present.append(host.displayDevice() && host.displayDevice()->isPresent());
+            }
+        });
+        // The bus has the matches of the client after this answer.
+        QVERIFY(client.interface()->isServiceRegistered(Service));
+        QDBusMessage added = QDBusMessage::createSignal(HostPath, QStringLiteral("org.freedesktop.UPower"),
+                                                        QStringLiteral("DeviceAdded"));
+        added << QDBusObjectPath(BatteryPath);
+        QVERIFY(bus.send(added));
+        QTRY_VERIFY(host.available());
+        QCOMPARE(present, QList<bool>{true});
+    }
+    // Without its values, nobody knows whether the computer has a battery.
+    void aDisplayDeviceThatDoesNotAnswerIsAnError()
+    {
+        bus.unregisterObject(BatteryPath);
+        PhosphorServiceUPower::UPowerHost host(bus, Service);
+        QTRY_VERIFY(!host.pending());
+        QVERIFY(!host.available());
+        QVERIFY(!host.error().isEmpty());
     }
     void noBatteryIsAvailableServiceWithNoDevice()
     {
