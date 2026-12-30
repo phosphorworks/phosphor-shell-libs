@@ -32,7 +32,11 @@ Item {
             id: apps
 
             entries: root.hiddenApps
-            // An app can have an entry for each of its windows.
+            // An app can have an entry for each of its windows, or one entry for all of them. The focus stays at the app
+            // when this changes.
+            successorOf: app => Array.from({
+                    length: apps.count
+                }, (_, i) => apps.itemAt(i)).find(row => row.appId === String(app.id || app.appId || "")) ?? null
             keyOf: app => JSON.stringify([app.id || app.appId, app.windowId])
 
             T.AbstractButton {

@@ -7,13 +7,14 @@ import Phosphor.Style as Style
 // One item of a list that the user puts in order: a handle to drag, its icon,
 // its name, the choice where it shows, and two buttons for the keyboard.
 // `group` is the list, so that an item stays in its own list. `prefix` and
-// `key` give the controls their object names.
+// `label` give the controls their object names.
 Item {
     id: root
 
     required property string key
     required property string group
     property string prefix: ""
+    property string label: key
     property string title: ""
     property string description: ""
     property bool first: false
@@ -56,7 +57,7 @@ Item {
     implicitHeight: Math.max(Design.Metrics.rowHeight, names.implicitHeight + Design.Metrics.space12)
 
     Rectangle {
-        objectName: root.prefix + "Line-" + root.key
+        objectName: root.prefix + "Line-" + root.label
         anchors.bottom: parent.bottom
         width: parent.width
         height: Design.Metrics.lineWidth
@@ -187,7 +188,7 @@ Item {
             byKey = false;
         }
 
-        objectName: root.prefix + "Visibility-" + root.key
+        objectName: root.prefix + "Visibility-" + root.label
         anchors.right: order.left
         anchors.rightMargin: Design.Metrics.space6
         anchors.verticalCenter: parent.verticalCenter
@@ -222,7 +223,7 @@ Item {
         Design.IconButton {
             id: earlier
 
-            objectName: root.prefix + "Earlier-" + root.key
+            objectName: root.prefix + "Earlier-" + root.label
             iconName: "chevronUp"
             text: qsTr("Move %1 earlier").arg(root.title)
             enabled: !root.first
@@ -233,7 +234,7 @@ Item {
         Design.IconButton {
             id: later
 
-            objectName: root.prefix + "Later-" + root.key
+            objectName: root.prefix + "Later-" + root.label
             iconName: "chevronDown"
             text: qsTr("Move %1 later").arg(root.title)
             enabled: !root.last

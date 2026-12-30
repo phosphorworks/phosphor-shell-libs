@@ -723,6 +723,29 @@ Item {
             }
         }
 
+        // The settings know an app with no ID by its title, so the key can change, and two apps can have the same one.
+        function test_theSettingsFollowTheAppAndNotItsKey() {
+            const titled = title => TrayModel.items.filter(item => item.title === title);
+            trayFixture.call("AddWithNoId", ["signal", "Chat"]);
+            tryVerify(() => titled("Chat").length === 1, busTimeout);
+            trayFixture.call("AddWithNoId", ["element", "Other"]);
+            tryVerify(() => titled("Other").length === 1, busTimeout);
+            const panel = panelFor();
+            panel.showSettings(true);
+            const focused = control(panel, "trayVisibility-" + titled("Other")[0].preferenceKey);
+            wait(0);
+            focused.forceActiveFocus(Qt.TabFocusReason);
+            trayFixture.call("SetTitle", ["element", "Chat"]);
+            tryVerify(() => titled("Chat").length === 2, busTimeout);
+            compare(titled("Chat")[0].preferenceKey, titled("Chat")[1].preferenceKey);
+            wait(0);
+            verify(focused.activeFocus, "a new title");
+            verify(!!trayFixture.call("Remove", ["signal"]));
+            tryVerify(() => titled("Chat").length === 1, busTimeout);
+            wait(0);
+            verify(focused.activeFocus, "the other app with this title goes away");
+        }
+
         function test_aNewStateOfAnAppLeavesTheFocusInTheBar() {
             for (const id of ["steam", "discord"])
                 TrayModel.setVisibility(entry(id).preferenceKey, "pinned");

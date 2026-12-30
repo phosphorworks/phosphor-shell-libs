@@ -151,6 +151,7 @@ TestCase {
                     selected: i === 0
                 }));
         status.powerProfiles = ["power-saver", "balanced"];
+        status.powerAvailable = true;
     }
 
     function test_aNewStateLeavesTheHiddenStatusIcons() {
@@ -218,6 +219,8 @@ TestCase {
         const focused = focusOn(FocusChecks.itemsUnder(panel, node => node.radio === true)[1]);
         status.powerProfiles = ["power-saver", "balanced", "performance"];
         verify(focused.activeFocus);
+        status.powerAvailable = false;
+        verify(!focused.activeFocus, "the hidden row takes no key");
     }
 
     function app(over) {
@@ -344,6 +347,17 @@ TestCase {
             }), entry("Web")];
         verify(second.activeFocus);
         compare(second.Accessible.name, "Mail two");
+        // A pinned app with one window has no entry for a window.
+        panel.hiddenApps = [entry("Files"), entry("Mail"), entry("Web")];
+        verify(named(panel, "Mail").activeFocus);
+        panel.hiddenApps = [entry("Files"), entry("Mail", {
+                name: "Mail one",
+                windowId: "1"
+            }), entry("Mail", {
+                name: "Mail two",
+                windowId: "2"
+            }), entry("Web")];
+        verify(named(panel, "Mail one").activeFocus);
     }
 
     function test_aNewStateLeavesTheLayouts() {

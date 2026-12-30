@@ -163,14 +163,14 @@ FocusScope {
             editing = "";
     }
     onModeChanged: {
-        if (mode !== "add") {
+        // A control of the hidden view would keep the focus and its keys.
+        const focused = root.activeFocus ? root.Window.activeFocusItem : null;
+        if (focused && focused !== root)
+            focused.focus = false;
+        if (mode !== "add")
             addQuery = "";
-            // A control of the hidden view would keep the focus and its keys.
-            const focused = root.activeFocus ? root.Window.activeFocusItem : null;
-            if (focused && focused !== root)
-                focused.focus = false;
+        if (mode !== "add" || focused)
             root.forceActiveFocus();
-        }
     }
 
     function _toneColor(name: string): color {

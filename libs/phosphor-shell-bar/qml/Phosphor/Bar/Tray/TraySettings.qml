@@ -114,8 +114,8 @@ QuickDetailFrame {
             id: rows
 
             entries: root.filtered
-            // Two apps can have the same one, and the key of the second row then has an end of its own.
-            keyOf: entry => entry.preferenceKey
+            // The preference key can change with the title, and two apps can have the same one.
+            keyOf: entry => entry.instanceKey
 
             ArrangeRow {
                 id: row
@@ -126,6 +126,7 @@ QuickDetailFrame {
 
                 group: "phosphor-tray-app"
                 prefix: "tray"
+                label: modelData.preferenceKey
                 title: TrayModel.title(modelData)
                 first: position <= 0
                 last: position === TrayModel.items.length - 1

@@ -95,8 +95,8 @@ FocusScope {
         return JSON.stringify([entry.kind, entry.id]);
     }
     function _focusPage() {
-        // The focus chain does not lead
-        // to it when the pane loads before the bar has opened the panel, because no item is visible then.
+        // The focus chain does not lead to the back button when the pane loads before the bar has opened the panel,
+        // because no item is visible then.
         if (menuFocused)
             (root._backButton ?? header).forceActiveFocus();
         else

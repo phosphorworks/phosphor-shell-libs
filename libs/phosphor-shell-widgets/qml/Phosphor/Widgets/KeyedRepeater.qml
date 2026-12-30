@@ -104,8 +104,8 @@ Repeater {
         }, (_, i) => root.itemAt(i));
         const after = lost.after.map(key => items.find(item => item.key === key)).find(item => item);
         const next = (root.visible ? root.successorOf(lost.entry) ?? after ?? items[Math.min(lost.index, items.length - 1)] : null) ?? root.fallback;
-        // An item that is not enabled loses the focus, and a hidden one must take no keys. The button of a row, because a form that closed can leave the scope
-        // of the row with no focus item.
+        // An item that is not enabled loses the focus, and a hidden one must take no keys. The button of a row, because a
+        // form that closed can leave the scope of the row with no focus item.
         if (next?.enabled && next.visible)
             (next.control ?? next).forceActiveFocus(Qt.OtherFocusReason);
     }
