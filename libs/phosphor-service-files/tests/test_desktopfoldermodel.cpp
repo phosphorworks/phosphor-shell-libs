@@ -1010,6 +1010,20 @@ private Q_SLOTS:
         QCOMPARE(watched.labels(), QStringList{folder} + QStringList(files.crbegin(), files.crend()));
     }
 
+    // The collator finds no difference between "1" and "01".
+    void reversedNamesThatCountAsEqual()
+    {
+        for (const char* name : {"file 1", "file 01", "file 2"}) {
+            write(QString::fromLatin1(name));
+        }
+        Watched watched;
+        QVERIFY(watched.waitFor(FolderState::Ready));
+        const QStringList files{QStringLiteral("file 01"), QStringLiteral("file 1"), QStringLiteral("file 2")};
+        QCOMPARE(watched.labels(), files);
+        watched.model.setSortReversed(true);
+        QCOMPARE(watched.labels(), QStringList(files.crbegin(), files.crend()));
+    }
+
     void sortByOtherKeys()
     {
         write(QStringLiteral("c.txt"), "1");

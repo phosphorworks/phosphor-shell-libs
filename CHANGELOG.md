@@ -739,6 +739,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   file and the Bluetooth page then showed each capital letter before each small one. The file picker, the wallpapers and
   the palettes showed a letter with an accent after z in each locale. 2 comes before 10 now in all of these lists.
   The pictures that the user added are in the order of the names on the screen, and not of the hash in the file name.
+- phosphor-service-files: `DesktopFolderModel` uses the shared order of names. With `sortReversed`, names that differ only
+  in zeros before a number, such as "file 1" and "file 01", are reversed too.
 - phosphor-shell-bar: the paired devices of the Bluetooth page are in the order of their names, the connected ones first.
   Before, three or more of them could be in any order.
 - phosphor-shell-launcher: an app gets the values of `%c`, `%i` and `%k`, and only a space divides the arguments of a

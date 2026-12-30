@@ -3,6 +3,8 @@
 
 #include "entryorder.h"
 
+#include <PhosphorNameOrder/NameCollator.h>
+
 #include <algorithm>
 #include <compare>
 
@@ -31,13 +33,13 @@ bool EntryOrder::operator()(const FileEntry& a, const FileEntry& b) const
         break;
     case SortKey::Name:
     case SortKey::Manual: // the order of new entries among themselves
-        order = collator.compare(a.label, b.label) <=> 0;
+        order = PhosphorNameOrder::compareNames(collator, a.label, b.label) <=> 0;
         break;
     }
     if (std::is_neq(order)) {
         return reversed ? std::is_gt(order) : std::is_lt(order);
     }
-    if (const int byLabel = collator.compare(a.label, b.label); byLabel != 0) {
+    if (const int byLabel = PhosphorNameOrder::compareNames(collator, a.label, b.label); byLabel != 0) {
         return byLabel < 0;
     }
     return a.fileName < b.fileName;
