@@ -1331,9 +1331,11 @@ private Q_SLOTS:
             },
             act == Act::Rename ? "b" : "a");
         const FileActionResult result = m_actions->actions.wait((*m_actions)->undo());
-        // Between two disks, the undo takes a file that was saved during its wait.
-        const bool takesNew = act == Act::MoveToOtherDisk;
-        QVERIFY2(result.error == (takesNew ? FileActionError::NoError : FileActionError::ChangedSince),
+        // Between two disks, the undo takes a file that was saved during its wait. From the trash, the file can be a
+        // save too, so it stays at the name.
+        const bool takesNew = act == Act::MoveToOtherDisk || act == Act::Trash;
+        QVERIFY2(result.error
+                     == (act == Act::MoveToOtherDisk ? FileActionError::NoError : FileActionError::ChangedSince),
                  qPrintable(result.reason));
         QCOMPARE(content(takesNew ? at("a") : newPath(act)), QByteArray("other"));
         QVERIFY(!exists(takesNew ? newPath(act) : at("a")));

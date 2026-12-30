@@ -13,6 +13,7 @@
 #include <climits>
 #include <utility>
 
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -213,7 +214,9 @@ std::expected<void, ActionProblem> restoreEntry(const Descriptor& folder, const 
         problem.reason = what + QLatin1String(". ") + trash.error().reason;
         return std::unexpected(std::move(problem));
     }
-    const auto before = nodeAt(trash->files.get(), entry.trashName);
+    // While it is open, it tells its place after the move.
+    const Descriptor held(::openat(trash->files.get(), entry.trashName.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC));
+    const auto before = held.isValid() ? nodeOf(held.get()) : std::unexpected(errno);
     if (!before && before.error() != ENOENT) {
         return std::unexpected(systemProblem(folder, before.error(), what));
     }
@@ -237,17 +240,20 @@ std::expected<void, ActionProblem> restoreEntry(const Descriptor& folder, const 
         problem.reason += QLatin1String(". It stays in the trash as ") + placeText(entry);
         return std::unexpected(std::move(problem));
     }
-    // Another program can replace the entry between the check and the move. Its
-    // entry goes back.
-    if (const auto after = freshNodeAt(folder.get(), entry.name); after && after->id != entry.id) {
+    const auto after = freshNodeAt(folder.get(), entry.name);
+    // The info file can be that of an entry that another program put there just now.
+    if (!canBeThere(trash->files.get(), entry.trashName)) {
+        removeInfo(trash->info, entry.trashName, entry.info);
+    }
+    // When the entry was in the folder, a program saved the file after that. Else another
+    // program put its own entry into the trash before the move. That one stays here, because it
+    // can be a save too.
+    if (after && after->id != entry.id && !hasLastPlaceIn(folder, held)) {
         ActionProblem problem = changedProblem(what);
-        if (!moveNoReplace(folder.get(), entry.name, trash->files.get(), entry.trashName)) {
-            problem.leftAt = entry.name;
-            problem.reason += QLatin1String(". The new one has the old name now");
-        }
+        problem.leftAt = entry.name;
+        problem.reason += QLatin1String(". Another file has the name now");
         return std::unexpected(std::move(problem));
     }
-    removeInfo(trash->info, entry.trashName, entry.info);
     return {};
 }
 
