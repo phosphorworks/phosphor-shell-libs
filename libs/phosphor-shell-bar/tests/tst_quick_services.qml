@@ -908,6 +908,231 @@ TestCase {
         verify(findChild(item, "wifiNetwork-Home").control.activeFocus, "the row gets the focus of its form");
     }
 
+    // A Wi-Fi page with three networks: "Home", "Office" and "Shop".
+    function wifiPage() {
+        const item = createTemporaryObject(networkPanelComponent, testCase.parent, {
+            width: 410,
+            height: 760
+        });
+        const point = (ssid, strength) => createTemporaryObject(pointComponent, testCase, {
+                dbusPath: "/ap/" + ssid + strength,
+                ssid,
+                strength
+            });
+        const device = createTemporaryObject(wifiDeviceComponent, testCase);
+        const page = {
+            item,
+            point,
+            device,
+            home: point("Home", 80),
+            office: point("Office", 60),
+            shop: point("Shop", 40),
+            host: createTemporaryObject(networkHostComponent, testCase, {
+                devices: [device]
+            }),
+            row: ssid => findChild(item, "wifiNetwork-" + ssid)
+        };
+        page.points = createTemporaryObject(listComponent, testCase, {
+            list: [page.home, page.office, page.shop]
+        });
+        item.pointModel = page.points;
+        item.profileModel = createTemporaryObject(listComponent, testCase);
+        item.serviceHost = page.host;
+        waitForRendering(item);
+        return page;
+    }
+
+    function test_a_scan_leaves_the_focus_on_a_network() {
+        const t = wifiPage();
+        const row = t.row("Office");
+        row.forceActiveFocus(Qt.TabFocusReason);
+        t.points.list = [t.home, t.office, t.shop, t.point("New", 70)];
+        verify(t.row("New"));
+        verify(row.control.activeFocus, "a new network leaves the focus");
+        t.points.list = [t.office, t.shop];
+        verify(row.control.activeFocus, "a network that goes away leaves the focus");
+        t.shop.strength = 90;
+        verify(row.y > t.row("Shop").y || waitForPolish(testCase.Window.window) && row.y > t.row("Shop").y);
+        verify(row.control.activeFocus, "a new order leaves the focus");
+        // The row shows a different access point of the network.
+        t.points.list = [t.shop, t.office, t.point("Office", 95)];
+        verify(row.control.activeFocus, "a stronger access point leaves the focus");
+        compare(t.row("Office"), row);
+        compare(row.modelData.strength, 95);
+        compare(row.control.focusReason, Qt.TabFocusReason);
+    }
+
+    function test_a_network_with_the_focus_that_goes_away_gives_it_to_the_next_one() {
+        const t = wifiPage();
+        t.row("Office").forceActiveFocus(Qt.TabFocusReason);
+        t.points.list = [t.home, t.shop];
+        verify(t.row("Shop").control.activeFocus, "the network at its place");
+        t.points.list = [t.home];
+        verify(t.row("Home").control.activeFocus, "the last network");
+        t.points.list = [];
+        verify(findChild(t.item, "wifiOtherNetwork").control.activeFocus, "the row after the list");
+    }
+
+    function test_a_new_list_gives_the_focus_to_the_network_at_the_same_place() {
+        const t = wifiPage();
+        t.row("Office").forceActiveFocus(Qt.TabFocusReason);
+        t.points.list = [t.point("One", 90), t.point("Two", 50), t.point("Three", 30)];
+        verify(t.row("Two").control.activeFocus);
+        // The next row that stays, also with a new row before it.
+        t.points.list = [t.point("New", 99), t.point("Three", 30)];
+        verify(t.row("Three").control.activeFocus);
+    }
+
+    // The page hides its rows then, and a hidden row must not join a network.
+    function test_the_keys_join_no_network_when_the_radio_goes_off_data() {
+        return [
+            {
+                tag: "from the password",
+                types: true
+            },
+            {
+                tag: "from a row",
+                types: false
+            }
+        ];
+    }
+
+    function test_the_keys_join_no_network_when_the_radio_goes_off(data) {
+        const t = wifiPage();
+        t.shop.secured = false;
+        t.shop.security = "";
+        if (data.types) {
+            mouseClick(t.row("Office").control);
+            verify(findChild(t.item, "wifiPassword").activeFocus);
+        } else {
+            t.row("Shop").forceActiveFocus(Qt.TabFocusReason);
+        }
+        t.host.wirelessEnabled = false;
+        keyClick(Qt.Key_Space);
+        t.points.list = [t.home, t.shop];
+        keyClick(Qt.Key_Space);
+        t.points.list = [];
+        keyClick(Qt.Key_Space);
+        compare(t.host.calls, []);
+        verify(t.item.pendingNetwork === null && !t.item.hiddenOpen);
+    }
+
+    // The form had the focus in the scope of its row. The button of the row must get it later.
+    function test_a_row_gets_the_focus_after_its_form_closed() {
+        const t = wifiPage();
+        mouseClick(t.row("Office").control);
+        verify(findChild(t.item, "wifiPassword").activeFocus);
+        t.host.wirelessEnabled = false;
+        t.host.wirelessEnabled = true;
+        t.row("Home").control.forceActiveFocus(Qt.TabFocusReason);
+        t.points.list = [t.office, t.shop];
+        verify(t.row("Office").control.activeFocus);
+
+        const b = bluetoothPage();
+        mouseClick(findChild(b.item, "bluetoothDevice-/bt/2").control);
+        b.agent.pinCodeRequested("/bt/2", 9);
+        b.agent.requestCancelled();
+        findChild(b.item, "bluetoothDevice-/bt/1").control.forceActiveFocus(Qt.TabFocusReason);
+        b.host.devices = [b.keys];
+        verify(findChild(b.item, "bluetoothDevice-/bt/2").control.activeFocus);
+    }
+
+    // The service did not answer yet, so no other row is enabled.
+    function test_the_focus_stays_at_the_list_with_no_enabled_network() {
+        const t = wifiPage();
+        t.office.secured = false;
+        t.office.security = "";
+        t.row("Office").forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Space);
+        verify(t.item.connecting);
+        t.points.list = [t.home, t.shop];
+        verify(!t.row("Shop").enabled);
+        t.host.operationFinished("connectToAccessPoint", "", "");
+        verify(t.row("Shop").enabled);
+        keyClick(Qt.Key_Tab);
+        verify(findChild(t.item, "wifiOtherNetwork").control.activeFocus, "Tab goes on after the list");
+    }
+
+    function test_a_password_whose_network_goes_away_leaves_the_place_of_the_page() {
+        const t = wifiPage();
+        const many = Array.from({
+            length: 40
+        }, (_, i) => t.point("Net " + i, 99 - i));
+        t.points.list = many;
+        const row = t.row("Net 35");
+        t.item.choose(many[35]);
+        verify(findChild(t.item, "wifiPassword").activeFocus);
+        verify(waitForPolish(testCase.Window.window));
+        let view = row;
+        while (view && view.contentY === undefined)
+            view = view.parent;
+        tryVerify(() => view.contentY > 0);
+        const y = view.contentY;
+        t.points.list = many.filter((_, i) => i !== 35);
+        verify(waitForPolish(testCase.Window.window));
+        verify(Math.abs(view.contentY - y) < view.height / 2, `from ${y} to ${view.contentY}`);
+    }
+
+    function test_a_network_that_joined_keeps_the_focus_data() {
+        return [
+            {
+                tag: "after the answer of the service",
+                answers: true
+            },
+            {
+                tag: "before the answer of the service",
+                answers: false
+            }
+        ];
+    }
+
+    function test_a_network_that_joined_keeps_the_focus(data) {
+        const t = wifiPage();
+        t.home.secured = false;
+        t.home.security = "";
+        const row = t.row("Home");
+        row.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Space);
+        verify(t.item.connecting);
+        if (data.answers)
+            t.host.operationFinished("connectToAccessPoint", "", "");
+        t.device.activeAccessPointPath = t.home.dbusPath;
+        t.device.state = NetworkDevice.Activated;
+        verify(t.item.connected);
+        tryVerify(() => findChild(t.item, "wifiConnected").control.activeFocus);
+    }
+
+    // The checks do not compare the password, because a failure would write it to the log.
+    function test_a_scan_leaves_the_password() {
+        const t = wifiPage();
+        const row = t.row("Office");
+        mouseClick(row.control);
+        const password = findChild(t.item, "wifiPassword");
+        verify(password.activeFocus);
+        for (const letter of "half a ")
+            keyClick(letter);
+        const isWhole = text => password.text === text && password.activeFocus && password.cursorPosition === text.length && isIn(password, row) && row.pending;
+        verify(isWhole("half a "));
+        t.points.list = [t.point("New", 99), t.home, t.office, t.shop];
+        verify(isWhole("half a "), "a new network");
+        t.points.list = [t.point("Office", 70), t.shop];
+        verify(isWhole("half a "), "a different access point");
+        keyClick("p");
+        verify(isWhole("half a p"));
+        // The network goes away while the user writes. The keys of the user must not press a different network.
+        t.shop.secured = false;
+        t.shop.security = "";
+        t.points.list = [t.shop, t.home];
+        verify(!password.visible);
+        verify(password.text === "", "the page forgets the password");
+        keyClick(Qt.Key_Space);
+        keyClick(Qt.Key_Return);
+        compare(t.host.calls.length, 0);
+        verify(!t.item.connecting && t.item.pendingNetwork === null);
+        keyClick(Qt.Key_Tab);
+        verify(findChild(t.item, "wifiOtherNetwork").control.activeFocus, "Tab goes on after the list");
+    }
+
     // A router can have WPA2 and WPA3 with one name, and the service chooses.
     function test_a_join_ends_at_each_access_point_of_the_network() {
         const item = createTemporaryObject(networkPanelComponent, testCase.parent, {
@@ -1474,6 +1699,91 @@ TestCase {
                 }))
         });
         compare(item.nearbyDevices.map(d => d.dbusPath), paths.slice().sort());
+    }
+
+    function test_a_search_leaves_the_focus_on_a_device() {
+        const t = bluetoothPage();
+        const row = findChild(t.item, "bluetoothDevice-/bt/2");
+        row.forceActiveFocus(Qt.TabFocusReason);
+        const mouse = createTemporaryObject(deviceComponent, testCase, {
+            dbusPath: "/bt/3",
+            alias: "A mouse"
+        });
+        t.host.devices = [t.buds, t.keys, mouse];
+        verify(findChild(t.item, "bluetoothDevice-/bt/3"));
+        verify(row.control.activeFocus, "a new device leaves the focus");
+        mouse.alias = "Mouse";
+        verify(row.control.activeFocus, "a new order leaves the focus");
+        t.keys.paired = true;
+        t.keys.connected = true;
+        verify(row.control.activeFocus, "a new state leaves the focus");
+        t.host.devices = [t.keys, mouse];
+        verify(row.control.activeFocus, "a device that goes away leaves the focus");
+        compare(findChild(t.item, "bluetoothDevice-/bt/2"), row);
+        compare(row.control.focusReason, Qt.TabFocusReason);
+
+        t.host.devices = [mouse];
+        verify(findChild(t.item, "bluetoothDevice-/bt/3").control.activeFocus, "the device at its place has the focus");
+        t.host.devices = [];
+        t.host.devices = [mouse];
+        keyClick(Qt.Key_Backtab);
+        verify(findChild(t.item, "bluetoothDevice-/bt/3").control.activeFocus, "Tab goes on from the list");
+    }
+
+    function test_a_search_leaves_the_open_device() {
+        const t = bluetoothPage();
+        const row = findChild(t.item, "bluetoothDevice-/bt/1");
+        mouseClick(row.control);
+        const forget = findChild(t.item, "bluetoothForget");
+        verify(forget.visible);
+        forget.forceActiveFocus(Qt.TabFocusReason);
+        t.host.devices = [createTemporaryObject(deviceComponent, testCase, {
+                dbusPath: "/bt/3",
+                alias: "A mouse",
+                paired: true,
+                connected: true
+            }), t.buds, t.keys];
+        verify(findChild(t.item, "bluetoothDevice-/bt/3"));
+        compare(findChild(t.item, "bluetoothDevice-/bt/1"), row);
+        verify(row.chosen && forget.visible && isIn(forget, row));
+        verify(forget.activeFocus, "the button has the focus at once");
+        compare(forget.focusReason, Qt.TabFocusReason);
+    }
+
+    // The keys of the user must not press a different device.
+    function test_a_device_that_goes_away_during_the_code_presses_no_other_device_data() {
+        return [
+            {
+                tag: "in one step",
+                cancels: false
+            },
+            {
+                tag: "with the radio",
+                cancels: false,
+                goesOff: true
+            },
+            {
+                tag: "after the end of the pairing",
+                cancels: true
+            }
+        ];
+    }
+
+    function test_a_device_that_goes_away_during_the_code_presses_no_other_device(data) {
+        const t = bluetoothPage();
+        mouseClick(findChild(t.item, "bluetoothDevice-/bt/2").control);
+        t.agent.pinCodeRequested("/bt/2", 9);
+        verify(findChild(t.item, "bluetoothPin").activeFocus);
+        if (data.cancels)
+            t.agent.requestCancelled();
+        if (data.goesOff)
+            t.item.adapter.setPowered(false);
+        t.host.devices = [t.buds];
+        keyClick(Qt.Key_Space);
+        keyClick(Qt.Key_Return);
+        compare(t.buds.calls, []);
+        verify(!findChild(t.item, "bluetoothDevice-/bt/1").chosen);
+        compare(t.agent.answers.filter(answer => answer.startsWith("pin")), []);
     }
 
     // The code of a device shows in its row, and the other devices stay.

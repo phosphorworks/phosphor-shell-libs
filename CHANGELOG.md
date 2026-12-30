@@ -801,6 +801,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-notifications: the "Reply" button of a notification gives the reply field the focus of the keyboard with
   each key that presses the button, so the list keeps the field in view. Before, it looked for a key that Phosphor.Design
   hides when Return presses a button.
+- phosphor-shell-bar: a row of the Bluetooth page or of the Wi-Fi page keeps the focus of the keyboard when a scan
+  changes the list. Before, each change made all rows again. When the row with the focus goes away, the row at its place
+  gets the focus, or the row of the connected network when the computer joined it. When a network or a device goes away
+  while the user writes its password or its code, the keys press no other row.
 - phosphor-shell-widgets: `ThemeIcon` no longer draws a black ground behind an SVG icon that has a `<clipPath>` outside
   `<defs>`, such as the trash, the printer and the headphones of Adwaita. Qt draws the shapes of such a clip path as a
   part of the picture. Qt still does not cut a picture along its clip path. A compressed icon (`.svgz`) and an icon
