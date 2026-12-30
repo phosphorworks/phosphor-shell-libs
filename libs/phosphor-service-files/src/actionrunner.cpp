@@ -167,8 +167,12 @@ std::expected<QByteArray, ActionProblem> undoChange(const Descriptor& folder, co
         return std::unexpected(before.error());
     }
     const QByteArray aside = privateName();
-    if (const auto moved = moveNoReplace(folder.get(), made.name, aside); !moved) {
-        return std::unexpected(renameProblem(folder, moved.error(), what));
+    if (const auto moved = moveKnown(folder.get(), made.name, folder.get(), aside, made.node.id); !moved) {
+        ActionProblem problem = renameProblem(folder, moved.error(), what);
+        if (const QByteArray left = takeBack(folder.get(), aside, made.name); !left.isEmpty()) {
+            tellNewName(problem, left, made.name);
+        }
+        return std::unexpected(std::move(problem));
     }
     Done removed = removeAside(folder, aside, made, what);
     if (removed) {
@@ -193,7 +197,22 @@ std::expected<NodeId, ActionProblem> renameEntry(const Descriptor& folder, const
         return std::unexpected(changedProblem(what));
     }
     if (const auto moved = moveEntry(folder.get(), entry.from, entry.to, entry.id); !moved) {
-        return std::unexpected(moveProblem(folder, moved.error(), entry.from, what));
+        const auto [error, leftAt] = moved.error();
+        ActionProblem problem = moveProblem(folder, moved.error(), entry.from, what);
+        const auto there = freshNodeAt(folder.get(), entry.to);
+        if (!there || leftAt != entry.from || canBeThere(folder.get(), entry.from)) {
+            return std::unexpected(std::move(problem));
+        }
+        // The disk did it, with this entry or with one that another program saved just before.
+        if (held.is(*there)) {
+            return there->id;
+        }
+        // The entry there can be older than the rename.
+        if (error == ENOENT || error == EEXIST) {
+            return std::unexpected(std::move(problem));
+        }
+        tellNewName(problem, entry.to, entry.from);
+        return std::unexpected(std::move(problem));
     }
     // Another program can replace the entry between the check and the rename.
     // Its file goes back.

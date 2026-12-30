@@ -292,10 +292,14 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
 - **An undo that leaves an entry in the trash.** When the undo of a move to the trash fails, the library looks at the
   entry again. `isInTrash` is true when it is there. It is false in each other case: the look failed, an
   `emptyTrash()` of this process deletes the entry at that moment, or the entry is not at its place in the trash.
-  `NotInTrash` tells that last case. The trash itself can be away too, such as that of a disk that is not mounted.
-- **A fault that was none.** A disk can do a rename and report an error. The library looks at both names then, and the
-  action counts as done. It does that only for the rename to the last name. After such a fault of a rename to a hidden
-  name, the action fails, and the entry can have that name.
+  `NotInTrash` tells that last case. But after an error of the disk at the way back, the error is that of the disk, and
+  `reason` tells that the trash does not have the entry any more. The trash itself can be away too, such as that of a
+  disk that is not mounted.
+- **A fault that was none.** A disk can do a rename and report an error. The library looks at both names after
+  each rename that failed, and the action goes on when the entry has its new name. Some disks give each name its own
+  inode number. There, only `rename()` and its undo can know that. Another action fails, and its entry can have its new
+  place or a hidden name. A disk can also stop between the two names, or refuse the look. The action fails then, and what
+  has a hidden name gets its old name again. When a hidden name stays, the result tells it.
 - **Queue.** The actions run one after the other in a thread of their own. Only `emptyTrash()` and each copy or
   move have another thread. The destructor and `std::exit()` wait 500 ms at most for all threads together. The
   actions behind the one that runs do not start. A `moveAppLinksToTrash()` that still reads the installed apps then
@@ -457,7 +461,8 @@ These cases stay open:
   part of the original is still there, or the original is gone. For a part, `isNewComplete` tells if the new one has all
   that is left. It is false when the library cannot know that. Make the text for the user from these values, and not
   from `reason`. One place is only in `reason`: another file came to the name during a move on one disk or to the trash,
-  and it cannot go back, because its old name is taken. `outcome` is `Unchanged` then.
+  and it did not go back. Its old name is taken, or the disk reported an error for the rename. `outcome` is
+  `Unchanged` then.
 - **The original is gone.** Another program can delete the original just before the copy reads it. A folder then looks
   empty, and the new one has not each file. So for `OriginalGone`, `isNewComplete` tells if the new one has all that the
   original had before the copy. It is also false when the original goes while the copy reads it, when the disk reported

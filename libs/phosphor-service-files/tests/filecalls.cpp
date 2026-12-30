@@ -33,6 +33,7 @@ namespace {
 FileCalls::Hook s_hook;
 FileCalls::Stat s_stat;
 std::function<int(const QByteArray&)> s_statError;
+FileCalls::Hook s_renameFault;
 QList<FileCalls::Disk> s_disks;
 /// See setForgets().
 struct Forgets
@@ -103,15 +104,20 @@ bool isLocked(int folder)
 }
 
 /// The error that the hook wants, or 0.
-int ask(const char* function, const char* from, const char* to, int folder, int flags = 0)
+int ask(const FileCalls::Hook& hook, const char* function, const char* from, const char* to, int folder, int flags = 0)
 {
-    if (!isFaked() || !s_hook || ::gettid() == ::getpid()) {
+    if (!isFaked() || !hook || ::gettid() == ::getpid()) {
         return 0;
     }
     t_isInHook = true;
-    const int error = s_hook({function, from, to, flags, pathOf(folder)});
+    const int error = hook({function, from, to, flags, pathOf(folder)});
     t_isInHook = false;
     return error;
+}
+
+int ask(const char* function, const char* from, const char* to, int folder, int flags = 0)
+{
+    return ask(s_hook, function, from, to, folder, flags);
 }
 
 /// This process has a descriptor of a file with this inode.
@@ -267,6 +273,11 @@ void FileCalls::setStatError(std::function<int(const QByteArray& path)> error)
     s_statError = std::move(error);
 }
 
+void FileCalls::setRenameFault(Hook fault)
+{
+    s_renameFault = std::move(fault);
+}
+
 bool FileCalls::isOpen(const QByteArray& path)
 {
     for (const auto& item : std::filesystem::directory_iterator("/proc/self/fd")) {
@@ -306,6 +317,7 @@ void FileCalls::reset()
     s_hook = {};
     s_stat = {};
     s_statError = {};
+    s_renameFault = {};
     s_forgets.reset();
     s_disks.clear();
     s_ignoresCase = false;
@@ -377,7 +389,9 @@ FAKE renameat2(int oldFolder, const char* from, int newFolder, const char* to, u
     if ((flags & RENAME_NOREPLACE) != 0 && isTaken(newFolder, to)) {
         return fail(EEXIST);
     }
-    return call(oldFolder, found(oldFolder, from).c_str(), newFolder, to, flags);
+    const int result = call(oldFolder, found(oldFolder, from).c_str(), newFolder, to, flags);
+    const int fault = result == 0 ? ask(s_renameFault, "renameat2", from, to, oldFolder) : 0;
+    return fault != 0 ? fail(fault) : result;
 }
 
 FAKE symlinkat(const char* target, int folder, const char* to) noexcept
