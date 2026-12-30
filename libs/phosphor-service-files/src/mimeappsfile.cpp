@@ -54,12 +54,13 @@ MimeAppsList readList(const QByteArray& path, QStringList& faults)
     return {};
 }
 
-std::unexpected<SaveProblem> systemProblem(const QByteArray& path, int error)
+std::unexpected<SaveProblem> systemProblem(const QByteArray& path, int error, bool isUnchanged = true)
 {
-    return std::unexpected(SaveProblem{
-        .kind = SaveProblem::Kind::System,
-        .error = error,
-        .reason = QStringLiteral("Cannot change %1, and nothing changed: %2").arg(quotedName(path), errorText(error))});
+    const QString text = isUnchanged ? QStringLiteral("Cannot change %1, and nothing changed: %2")
+                                     : QStringLiteral("Cannot tell if %1 changed: %2");
+    return std::unexpected(SaveProblem{.kind = SaveProblem::Kind::System,
+                                       .error = error,
+                                       .reason = text.arg(quotedName(path), errorText(error))});
 }
 
 std::unexpected<SaveProblem> busyProblem(const QByteArray& path)
@@ -188,6 +189,11 @@ public:
     {
         return m_name;
     }
+    /// The own file. It has the hidden name until a rename.
+    [[nodiscard]] const Descriptor& file() const
+    {
+        return m_own;
+    }
     /// The file at the hidden name is this open one now.
     void own(Descriptor file)
     {
@@ -217,9 +223,9 @@ private:
 };
 
 /// Removes the hidden file too, and tells when a file stays there.
-std::unexpected<SaveProblem> systemProblem(const QByteArray& path, int error, NewFile& hidden)
+std::unexpected<SaveProblem> systemProblem(const QByteArray& path, int error, NewFile& hidden, bool isUnchanged = true)
 {
-    auto problem = systemProblem(path, error);
+    auto problem = systemProblem(path, error, isUnchanged);
     if (!hidden.discard()) {
         problem.error().reason += QStringLiteral(". A file with the name %1 stays").arg(quotedName(hidden.name()));
     }
@@ -227,13 +233,15 @@ std::unexpected<SaveProblem> systemProblem(const QByteArray& path, int error, Ne
 }
 
 /// The newest file of another program could not come back to its name.
-std::unexpected<SaveProblem> hiddenProblem(const Target& target, const NewFile& hidden, int error)
+std::unexpected<SaveProblem> hiddenProblem(const Target& target, const NewFile& hidden, int error, bool isSure = true)
 {
+    const QString text = isSure
+        ? QStringLiteral("Another program wrote %1 at the same moment. Its file is now %2: %3")
+        : QStringLiteral("Another program wrote %1 at the same moment. Its file can be %2 now: %3");
     return std::unexpected(
         SaveProblem{.kind = SaveProblem::Kind::System,
                     .error = error,
-                    .reason = QStringLiteral("Another program wrote %1 at the same moment. Its file is now %2: %3")
-                                  .arg(quotedName(target.path), quotedName(hidden.name()), errorText(error))});
+                    .reason = text.arg(quotedName(target.path), quotedName(hidden.name()), errorText(error))});
 }
 
 /// The list has a file of another program, and nobody can tell if the hidden file is
@@ -280,6 +288,43 @@ int renameIn(int folder, const QByteArray& from, const QByteArray& to, unsigned 
     return ::renameat2(folder, from.constData(), folder, to.constData(), flags) == 0 ? 0 : errno;
 }
 
+/// As `renameIn()`, for the open file at `from`. A disk can do it and report an error, such as
+/// when it loses the answer of its server. So the names tell it then.
+int renameOwn(int folder, const QByteArray& from, const QByteArray& to, unsigned int flags, const Descriptor& file)
+{
+    const int error = renameIn(folder, from, to, flags);
+    const auto own = error != 0 ? nodeOf(file.get()) : std::unexpected(0);
+    return own && isMoved(folder, from, folder, to, own->id) ? 0 : error;
+}
+
+/// The name still has this open file.
+bool hasFile(int folder, const QByteArray& name, const Descriptor& file)
+{
+    const auto own = nodeOf(file.get());
+    const auto now = freshNodeAt(folder, name);
+    return own && now && now->id == own->id;
+}
+
+/// The rename or the hard link of the new file failed. `present` is the list from before.
+std::unexpected<SaveProblem> placeProblem(const Target& target, const Present& present, int error, NewFile& next)
+{
+    const auto own = nodeOf(next.file().get());
+    const auto there = freshNodeAt(target.folder.get(), target.name);
+    // After an exchange, another program can have saved its list already.
+    const bool isUnchanged = hasFile(target.folder.get(), next.name(), next.file())
+        && (there ? own && there->id != own->id : there.error() == ENOENT && !present.isThere);
+    if (!there && present.isThere) {
+        // The hidden file can be the only list.
+        next.release();
+        auto problem = systemProblem(target.path, error, false);
+        if (canBeThere(target.folder.get(), next.name())) {
+            problem.error().reason += QStringLiteral(". A file with the name %1 stays").arg(quotedName(next.name()));
+        }
+        return problem;
+    }
+    return systemProblem(target.path, error, next, isUnchanged);
+}
+
 /// Tells why there is no lock. QLockFile does not tell the cause of each error,
 /// such as a full disk. Then a file of the same size finds the cause.
 std::unexpected<SaveProblem> lockProblem(const QLockFile& lock, const Target& target, const QByteArray& path)
@@ -323,17 +368,18 @@ std::expected<Swap, SaveProblem> swapIn(const Target& target, const Present& pre
     }
     const int folder = target.folder.get();
     if (!present.isThere) {
-        int error = renameIn(folder, next.name(), target.name, RENAME_NOREPLACE);
+        int error = renameOwn(folder, next.name(), target.name, RENAME_NOREPLACE, next.file());
         if (error == 0) {
             next.release();
         } else if (isNotSupported(error)) {
             error = ::linkat(folder, next.name().constData(), folder, target.name.constData(), 0) == 0 ? 0 : errno;
+            error = error != 0 && hasFile(folder, target.name, next.file()) ? 0 : error;
         }
         if (error == EEXIST) {
             return Swap::Changed;
         }
         if (error != 0) {
-            return systemProblem(target.path, error, next);
+            return placeProblem(target, present, error, next);
         }
         return Swap::Done;
     }
@@ -345,26 +391,33 @@ std::expected<Swap, SaveProblem> swapIn(const Target& target, const Present& pre
     if (!isPresent(target.name)) {
         return Swap::Changed;
     }
-    const int error = renameIn(folder, next.name(), target.name, RENAME_EXCHANGE);
+    const int error = renameOwn(folder, next.name(), target.name, RENAME_EXCHANGE, next.file());
+    // With no sure look, the hidden name can have the old list, and that must not come back.
+    if (error != 0 && !hasFile(folder, next.name(), next.file())) {
+        return placeProblem(target, present, error, next);
+    }
     if (error == ENOENT) {
         return Swap::Changed;
     }
     if (isNotSupported(error)) {
-        // A disk with no exchange, such as NFS. The second read is directly
+        // A disk with no exchange, such as NFS. The third read is directly
         // before this rename. But when another program writes between the two,
         // its change is lost and nobody sees it. Only this file may do that:
         // with an error, such a home folder could never have a new default, and
         // what can be lost is one choice of an app, which the user can make
         // again. A file with work of the user must never take this way.
-        const int plain = renameIn(folder, next.name(), target.name, 0);
+        if (!isPresent(target.name)) {
+            return Swap::Changed;
+        }
+        const int plain = renameOwn(folder, next.name(), target.name, 0, next.file());
         if (plain != 0) {
-            return systemProblem(target.path, plain, next);
+            return placeProblem(target, present, plain, next);
         }
         next.release();
         return Swap::Done;
     }
     if (error != 0) {
-        return systemProblem(target.path, error, next);
+        return placeProblem(target, present, error, next);
     }
     // The hidden name has the old file now. It must be the one that was read.
     auto old = lookAt(folder, next.name());
@@ -373,8 +426,9 @@ std::expected<Swap, SaveProblem> swapIn(const Target& target, const Present& pre
         return Swap::Done;
     }
     Descriptor written = next.take();
-    if (const int back = renameIn(folder, next.name(), target.name, RENAME_EXCHANGE); back != 0) {
-        return hiddenProblem(target, next, back); // the file of the other program must not go away
+    if (const int back = renameOwn(folder, target.name, next.name(), RENAME_EXCHANGE, written); back != 0) {
+        // The file of the other program must not go away.
+        return hiddenProblem(target, next, back, hasFile(folder, target.name, written));
     }
     // A program can have written once more between the two steps. Its file has
     // the hidden name then, and it is the newest.
@@ -391,8 +445,8 @@ std::expected<Swap, SaveProblem> swapIn(const Target& target, const Present& pre
     if (!left || left->content == content) {
         return unsureProblem(target, next, left ? ESTALE : left.error());
     }
-    if (const int again = renameIn(folder, next.name(), target.name, RENAME_EXCHANGE); again != 0) {
-        return hiddenProblem(target, next, again);
+    if (const int again = renameOwn(folder, next.name(), target.name, RENAME_EXCHANGE, left->file); again != 0) {
+        return hiddenProblem(target, next, again, hasFile(folder, next.name(), left->file));
     }
     // The hidden name should have the older file of the other program again. Any
     // other file or content there can be the newest one.
@@ -480,7 +534,8 @@ std::expected<void, SaveProblem> changeUserMimeApps(const MimeAppsPlaces& places
     for (int i = 0; i < kMaxTries; ++i) {
         const auto present = readPresent(*target);
         if (!present) {
-            return systemProblem(path, present.error());
+            // An earlier try can have changed it, when the disk refused the look after that.
+            return systemProblem(path, present.error(), i == 0);
         }
         if (const auto valid = checkMimeApps(present->content); !valid) {
             return std::unexpected(SaveProblem{.kind = SaveProblem::Kind::Damaged,
