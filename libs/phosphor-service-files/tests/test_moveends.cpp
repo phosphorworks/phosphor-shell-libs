@@ -149,7 +149,11 @@ class MoveEndsTest : public QObject
         const bool isMade = isTop(made + "/top");
         const bool isNothingMade = !exists(made + "/top");
         const List hidden = hiddenNames(original) + hiddenNames(made);
-        if (sorted(result.hiddenNames) != sorted(hidden)) {
+        // When the disk refuses each look, the library also tells a name that a part can have.
+        const bool isEachTold = isBlind && std::ranges::all_of(hidden, [&](const QByteArray& name) {
+                                    return result.hiddenNames.contains(name);
+                                });
+        if (!isEachTold && sorted(result.hiddenNames) != sorted(hidden)) {
             return "the hidden names are " + hidden.join(',') + ", and not " + result.hiddenNames.join(',');
         }
         if (!hidden.isEmpty() && !result.reason.contains(QLatin1String(".phosphor-"))) {

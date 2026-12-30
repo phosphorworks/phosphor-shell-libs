@@ -221,7 +221,9 @@ TransferWorker::Outcome TransferWorker::next(Entry& entry)
     }
     const auto existing = nodeAt(m_target.get(), entry.name);
     if (!existing && existing.error() != ENOENT) {
-        return refuse(entry, {CopyFault::Kind::Target, existing.error(), entry.name});
+        // Some disks refuse a character in the look already.
+        const auto kind = existing.error() == EINVAL ? CopyFault::Kind::NameRefused : CopyFault::Kind::Target;
+        return refuse(entry, {kind, existing.error(), entry.name});
     }
     const Found found{*folder, *holder, *incoming, existing ? std::optional(*existing) : std::nullopt};
     const bool isInPlace = holder->id == m_targetNode.id;

@@ -70,9 +70,9 @@ public:
     /// `FileActionResult::hiddenNames`.
     QByteArrayList hiddenNames = {};
     /// Only for a copy, a move and the undo of a move: the exact bytes of the name that the
-    /// new one has in the target folder. It can have a number, also after an undo. Empty when
-    /// there is no new one, when it has only a hidden name, and when another program took it
-    /// away.
+    /// new one has in the target folder. It can have a number, also after an undo. When the
+    /// disk refuses the look, it is the name that the new one can have. Empty when there is no
+    /// new one, when it has only a hidden name, and when another program took it away.
     QByteArray newName = {};
     /// Only for a copy, a move and the undo of a move.
     TargetFolder targetFolder = TargetFolder::AtItsPlace;
@@ -152,7 +152,8 @@ public:
     /// The exact bytes of the name that the entry has now (`FileEntry::fileName`).
     /// After the undo of a new entry, it is the name of the removed entry.
     /// After a failure, it is empty. But when another program took the old
-    /// name of an entry during the action, the entry has this name now.
+    /// name of an entry during the action, the entry has this name now. When the disk
+    /// reported an error for the rename and refused the look, the entry can have it.
     QByteArray fileName;
     /// Only for `InvalidName`.
     FileNameError nameError = FileNameError::Empty;

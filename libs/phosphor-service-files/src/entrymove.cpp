@@ -199,7 +199,14 @@ std::expected<void, MoveProblem> moveEntry(int folder, const QByteArray& from, c
         return std::unexpected(MoveProblem{first.error(), left.isEmpty() ? from : left});
     }
     if (const auto second = moveKnown(folder, between, folder, to, id); !second) {
-        return std::unexpected(MoveProblem{second.error(), putBack(folder, between, from)});
+        const QByteArray back = putBack(folder, between, from);
+        // The look after the rename can have failed, and this one finds the entry.
+        if (back == between && isMoved(folder, between, folder, to, id)) {
+            return {};
+        }
+        // With no sure look, the new name is the better place to search.
+        const auto left = freshNodeAt(folder, back);
+        return std::unexpected(MoveProblem{second.error(), !left && left.error() == ENOENT ? to : back});
     }
     return {};
 }

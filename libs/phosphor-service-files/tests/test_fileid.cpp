@@ -474,14 +474,16 @@ private Q_SLOTS:
         // The place is in the result.
         if (act == Act::Rename) {
             QCOMPARE(result.fileName, QByteArray("b"));
-            QVERIFY2(result.reason.endsWith(QLatin1String("It has the name \"b\" now")), qPrintable(result.reason));
+            const QLatin1String text(isBroken ? "It can have the name \"b\" now" : "It has the name \"b\" now");
+            QVERIFY2(result.reason.endsWith(text), qPrintable(result.reason));
         } else if (act == Act::Trash) {
             const QString path = QFile::decodeName(trashed("a"));
             const QLatin1String text(isBroken ? "It can be in the trash as \"" : "The new one is in the trash as \"");
             QVERIFY2(result.reason.endsWith(text + path + u'"'), qPrintable(result.reason));
         } else {
-            QVERIFY2(result.reason.endsWith(QLatin1String("The other one is in the new folder, with the name \"a\"")),
-                     qPrintable(result.reason));
+            const QLatin1String text(isBroken ? "The other one can be in the new folder, with the name \"a\""
+                                              : "The other one is in the new folder, with the name \"a\"");
+            QVERIFY2(result.reason.endsWith(text), qPrintable(result.reason));
         }
     }
 

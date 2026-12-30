@@ -55,8 +55,8 @@ private:
 
 /// The problem of a rename that failed.
 [[nodiscard]] ActionProblem renameProblem(const Descriptor& folder, int error, const QString& what);
-/// Tells the name `now` when the entry is not at `expected`.
-void tellNewName(ActionProblem& problem, const QByteArray& now, const QByteArray& expected);
+/// Tells the name `now` when the entry is not at `expected`. A look tells if that is sure.
+void tellNewName(ActionProblem& problem, const Descriptor& folder, const QByteArray& now, const QByteArray& expected);
 
 /// What the undo of a rename of several entries needs.
 struct RenameUndo

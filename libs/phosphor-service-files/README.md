@@ -297,9 +297,9 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
   disk that is not mounted.
 - **A fault that was none.** A disk can do a rename and report an error. The library looks at both names after
   each rename that failed, and the action goes on when the entry has its new name. Some disks give each name its own
-  inode number. There, only `rename()` and its undo can know that. Another action fails, and its entry can have its new
-  place or a hidden name. A disk can also stop between the two names, or refuse the look. The action fails then, and what
-  has a hidden name gets its old name again. When a hidden name stays, the result tells it.
+  inode number. There, only `rename()`, `renameAll()` and their undo can know that. Another action fails, and its entry
+  can have its new place or a hidden name. A disk can also stop between the two names, or refuse the look. The action
+  fails then, and what has a hidden name gets its old name again. When a hidden name stays, the result tells it.
 - **Queue.** The actions run one after the other in a thread of their own. Only `emptyTrash()` and each copy or
   move have another thread. The destructor and `std::exit()` wait 500 ms at most for all threads together. The
   actions behind the one that runs do not start. A `moveAppLinksToTrash()` that still reads the installed apps then
@@ -462,7 +462,9 @@ These cases stay open:
   that is left. It is false when the library cannot know that. Make the text for the user from these values, and not
   from `reason`. One place is only in `reason`: another file came to the name during a move on one disk or to the trash,
   and it did not go back. Its old name is taken, or the disk reported an error for the rename. `outcome` is
-  `Unchanged` then.
+  `Unchanged` then. When the disk refuses the look after such an error, `newName` has the name that the entry can
+  have. `outcome` is `OriginalGone` with `canOriginalBeThere` for a move on one disk. For a copy with its source, it
+  is `BothStay`.
 - **The original is gone.** Another program can delete the original just before the copy reads it. A folder then looks
   empty, and the new one has not each file. So for `OriginalGone`, `isNewComplete` tells if the new one has all that the
   original had before the copy. It is also false when the original goes while the copy reads it, when the disk reported
@@ -484,7 +486,8 @@ These cases stay open:
   open folder. A folder in the trash, a new name, and a folder above it that moved count as `Moved` too. After a failure
   with `NotFound`, the library cannot know where the folder is. That is so when an undo cannot open the folder, and when
   the path gives a read error. In that case, the folder can be at its place. The value comes with each failure after the
-  new one is complete, also when the reason is another one and when it has only a hidden name.
+  new one is complete, also when the reason is another one and when it has only a hidden name. It also comes when a part
+  of a copy stays with a hidden name.
 - **Times in steps.** The times of a disk have steps, and those of FAT are 2 s long. A second change in one step shows
   no new time. So after the record, and before the read, the move waits until the disk gives later times than those of
   the source. Each change after that shows. A hidden test file next to the source tells the time, so the clock of this
@@ -521,7 +524,8 @@ These cases stay open:
   or only at another place. When the disk does not tell it, the result is `SourceKept` with `OriginalGone`. That is so
   on a disk that gives no count of the links of a folder.
 - **Hidden names.** `FileActionResult::hiddenNames` has each hidden name that could not go away, also after a stop and
-  after a success.
+  after a success. When the disk refuses each look, it also has the names that a part can have. The library cannot know
+  then if the part is there.
 - **Before a move.** The right to remove the source is tested first. Without it, or on a read-only disk, the entry fails
   and nothing changes. A folder with a pipe, a socket or a device fails as a whole.
 - **Its own folder.** An entry that is in the target folder already is in `skipped`. It has no question and no undo
