@@ -321,8 +321,13 @@ private:
 
     [[nodiscard]] Outcome dropCopy(EntryCopy& work, TransferFailure result) const
     {
-        for (const QByteArray& left : work.discard()) {
-            tellHidden(result.problem, left);
+        const QByteArrayList left = work.discard();
+        for (const QByteArray& name : left) {
+            tellHidden(result.problem, name);
+        }
+        if (!left.isEmpty()) {
+            // The part goes with its folder, and another program can have moved that.
+            result.problem.targetFolder = placeOf(m_plan.target);
         }
         // Without its handle, a source that has no name can have another place.
         const Original original =
