@@ -223,8 +223,11 @@ private:
             const FileOutcome outcome = isGone ? FileOutcome::OriginalGone : FileOutcome::BothStay;
             result.problem.outcome = outcome;
             result.problem.error = m_plan.isMove ? FileActionError::SourceKept : result.problem.error;
+            // The file of the user has its name again, and the copy is of another one.
+            const bool isBack = left && left->id == m_plan.incoming.id && !isGiven(work.readId());
             result.problem.reason = quotedName(m_source.name)
-                + QLatin1String(" is copied, but the old one is gone, changed or cannot be read")
+                + QLatin1String(isBack ? ": another program put its own file at the name, and that one was copied"
+                                       : " is copied, but the old one is gone, changed or cannot be read")
                 + outcomeText(outcome, false);
             result.problem.newName = named->name;
             return Transferred{.entry = std::move(*named),

@@ -583,6 +583,11 @@ private Q_SLOTS:
                 QCOMPARE(result.failures.size(), 1);
                 QCOMPARE(result.failures[0].newName, QByteArray("a"));
                 QCOMPARE(result.failures[0].outcome, way == "back" ? FileOutcome::BothStay : FileOutcome::OriginalGone);
+                // Only when the file of the user has its name again, the copy is the one that is not of it.
+                const QLatin1String other("another program put its own file at the name, and that one was copied");
+                const QLatin1String old("the old one is gone, changed or cannot be read");
+                QVERIFY2(result.reason.contains(other) == (way == "back"), what.constData());
+                QVERIFY2(result.reason.contains(old) == (way != "back"), what.constData());
             } else if (texts[0] == "other") {
                 // Nothing of another file stays in the new folder, except when the move had already ended with the
                 // right one.
