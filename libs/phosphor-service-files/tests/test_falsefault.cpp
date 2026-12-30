@@ -415,7 +415,7 @@ private Q_SLOTS:
         QTest::newRow("another file") << QByteArray("other") << false;
     }
 
-    /// The reason names the place only when a look after the failure found the entry.
+    /// `isInTrash` is true only when a look after the failure found the entry.
     void entryThatStaysInTheTrash()
     {
         QFETCH(QByteArray, how);
@@ -446,6 +446,7 @@ private Q_SLOTS:
             QVERIFY(::unlink(trash().constData()) == 0);
         }
         QCOMPARE(result.failures.size(), 1);
+        QCOMPARE(result.failures[0].isInTrash, isSeen);
         QVERIFY(!result.failures[0].canBeInTrash);
         QCOMPARE(result.error,
                  how == "taken"       ? FileActionError::Exists
@@ -511,6 +512,7 @@ private Q_SLOTS:
         QVERIFY(isReady && isHeld);
         ENDS(result, Exists);
         QCOMPARE(result.failures.size(), 1);
+        QVERIFY(!result.failures[0].isInTrash);
         QVERIFY2(tells(result, "can be in the trash as "), qPrintable(result.reason));
         QVERIFY(!exists(trashed("a")));
         QCOMPARE(content(at("a")), QByteArray("theirs"));

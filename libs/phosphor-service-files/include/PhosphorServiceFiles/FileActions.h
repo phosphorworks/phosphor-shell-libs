@@ -35,6 +35,7 @@ struct PHOSPHORSERVICEFILES_EXPORT FileActionFailure
     Q_PROPERTY(PhosphorServiceFiles::TargetFolder targetFolder MEMBER targetFolder)
     Q_PROPERTY(PhosphorServiceFiles::FileActionError writeError MEMBER writeError)
     Q_PROPERTY(bool canBeInTrash MEMBER canBeInTrash)
+    Q_PROPERTY(bool isInTrash MEMBER isInTrash)
 
 public:
     /// The exact bytes of the name or the path that the call gave. For
@@ -77,6 +78,10 @@ public:
     /// went to the trash. It is at its name or in the trash. False when a look showed where it
     /// is.
     bool canBeInTrash = false;
+    /// Only for the undo of a move to the trash: a look after the failure found the entry in the
+    /// trash. False in each other case: the look failed, the trash is being emptied, or the
+    /// entry is not at its place in the trash any more.
+    bool isInTrash = false;
 
     [[nodiscard]] bool operator==(const FileActionFailure&) const = default;
 };

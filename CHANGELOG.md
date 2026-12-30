@@ -47,7 +47,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `ChangedSince`, and the model reads the folder again. A file that comes to the name during the action goes back.
   (phosphorworks/workspace#287)
 - phosphor-service-files: `canBeInTrash` tells after the undo of a copy or of a new text file that the disk failed, and
-  that the entry can be in the trash. (phosphorworks/workspace#287)
+  that the entry can be in the trash. `isInTrash` tells after the undo of a move to the trash that an entry is still
+  there. (phosphorworks/workspace#287)
 - phosphor-service-files: `AppLinks` starts an app link (`.desktop` file) only when the user allowed its exact content.
   `inspect()` gives the data for the question, and `allow()` saves the approval in the store that the shell names. A
   command that uses `%k` or `%c` needs a new approval for another file name or language. The executable bit does not
