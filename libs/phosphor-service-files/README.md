@@ -16,7 +16,8 @@ starts a program only when the shell calls it. It has no UI and no text for the 
 - Show no entry when the desktop folder is the home folder, is missing or cannot be read, and tell why.
 - Give plain data for each entry, with the name, icon and URL of a `.desktop` file.
 - Give file names in a form that is safe to show, and check a new name.
-- Make a folder, an empty text file or a link, rename an entry, move entries to the trash, and undo these actions.
+- Make a folder, an empty text file or a link, rename one entry or several, move entries to the trash, and undo these
+  actions.
 - Copy and move files and folders to the desktop folder, from it, or in it. Ask about a name that is taken, tell the
   progress, stop, and undo.
 - Count the entries of the trash, and empty it.
@@ -40,7 +41,7 @@ Thumbnails and the places of the icons are not part of this library. The list of
 | `AppLinkInfo`, `AppLinkAction` | What the user must know before an approval, and the menu of the app. |
 | `FileOpener` | Opens entries of one folder with their default app or a chosen one, lists the apps, and sets the default app of a type, with `finished()` for each call. |
 | `FileOpenResult`, `FileOpenApp`, `FileOpenFailure` | The end of one call, one app of the lists, and one entry that was not opened. |
-| `FileActionResult` | The end of one action, as a plain struct: the `id` of the call, the exact `fileName`, the `error` and an English `reason`. An action on several entries gives `fileNames` and `failures`. |
+| `FileActionResult` | The end of one action, as a plain struct: the `id` of the call, the exact `fileName`, the `error` and an English `reason`. An action on several entries gives `fileNames` and `failures`, and `renameAll()` gives `oldNames` too. A rename also gives `fileIds`. |
 | `FileConflict`, `FileFacts` | The question of a copy or a move about a name that is taken, with the data of both files. |
 | `FileTransferProgress` | How far a copy or a move is: bytes, entries and the name of the present one. |
 | `FileActionFailure` | One entry that such an action left alone: the exact `fileName`, the `error` and the `reason`. |
@@ -106,6 +107,7 @@ FileActions {
 
 // actions.makeFolder(qsTr("New folder"))
 // actions.rename(fileName, fileId, field.text), with the roles `fileName` and `fileId` of the row
+// actions.renameAll([fileName, otherFileName], [fileId, otherFileId], field.text): "Trip 1.png", "Trip 2.txt"
 // actions.moveToTrash([fileName, otherFileName], [fileId, otherFileId])
 // actions.listTrash(), then ask with `count`, then actions.emptyTrash(id of the list)
 ```
@@ -219,9 +221,9 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
 
 ## Actions
 
-- **The file that the user saw.** `rename()`, `moveToTrash()` and `moveTo()` take the `fileId` of each row. When the
-  name has another file now, that entry gives `ChangedSince` and nothing of it changes. The next try can use the new id.
-  The user can still want that, so do not try again without the user.
+- **The file that the user saw.** `rename()`, `renameAll()`, `moveToTrash()` and `moveTo()` take the `fileId` of each
+  row. When the name has another file now, that entry gives `ChangedSince` and nothing of it changes. The next try can
+  use the new id. The user can still want that, so do not try again without the user.
 - **The view after a refusal.** Each `DesktopFolderModel` of the process reads its folder again after `ChangedSince`,
   `SourceMissing` and `SourceKept`. The scan begins after `finished()`, so a slot of that signal still sees the old
   `fileId`.
@@ -238,11 +240,36 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
   copies take no original away.
 - **Names.** A new entry with a name that is taken gets the next free number, before the extension: "New text file
   2.txt". A base name that is too long gets shorter, and no character is divided. `rename()` never uses a number.
+- **Several entries.** `renameAll()` gives entries one name and a number, in the order of the list. It takes the text
+  that the user typed. When the text ends with the extension of the first entry, that part goes away. Upper and lower
+  case count. Each entry keeps its own extension: "Trip 1.png", "Trip 2.png", and "Trip 3" for a folder.
+- **The numbers of `renameAll()`.** The number only goes up, also over different extensions. Each entry gets the next
+  one whose name is free. An entry that has exactly this name keeps it. The name that another entry of the list has at
+  the start is never free, also in another case. So `renameAll()` gives no entry the old name of another one. The
+  numbers can have gaps: "Trip 2" and "Trip 1" become "Trip 2" and "Trip 3". A second call can fill such a gap.
+- **Names before the rename.** A view must not make these names itself. The library tells them only in the result.
+- **Faults of `renameAll()`.** It looks at each entry before the first rename. When an entry is missing or its name has
+  another file, nothing changes. After that, an entry that fails keeps its name, and the others go on.
+- **The result of `renameAll()`.** It is what the disk shows after the last step. `oldNames` and `fileNames` have the
+  name of each entry before and now, for the places of the icons. An entry that kept its name is there too. An entry of
+  `failures` is there only when its new name can have a file because of the call. That can be a file that another
+  program put at the old name just before the rename. `reason` tells the name, and `undo()` gives that file the old
+  name.
+- **Other files at a new name.** When the look after a rename finds the file of another program, that file goes back to
+  the old name. A file of the same call stays, because the way back could give it the name of another entry.
+- **The undo of `renameAll()`.** One `undo()` gives each changed entry its old name back. It leaves an entry alone when
+  its old name is taken, or when the new name has another file. When each entry kept its name, there is no undo step,
+  and the step before stays the next one.
+- **Which file has a name now.** `fileIds` tells the `fileId` of each new name after `rename()`, `renameAll()` and their
+  undo. So a view can tell a renamed file from a file that another program made.
+- **App links in `renameAll()`.** Only the name of the file changes. The desktop still shows the name of the app. When
+  the command of the link uses `%k` or `%c`, the link needs a new approval.
 - **No replacement.** The call that makes a name also tells that the name is taken. A file that another program makes at
   the same moment stays.
 - **Disks with no safe rename.** Some disks do not know `RENAME_NOREPLACE`, such as NFS and some FUSE disks. There,
-  `rename()`, a change of case and the undo of a folder, a link or a rename give `NotSupported`. `moveToTrash()` and
-  the undo of a text file give `NoTrash`. They change nothing. New folders, text files and links work.
+  `rename()`, `renameAll()`, a change of case and the undo of a folder, a link or a rename give `NotSupported`.
+  `moveToTrash()` and the undo of a text file give `NoTrash`. They change nothing. New folders, text files and links
+  work.
 - **Characters.** Some disks refuse a character, such as ":" on FAT. A new folder or text file then gives `InvalidName`
   with `RefusedByDisk`. For `rename()`, the disk gives the same answer as one with no safe rename, so the error is
   `NotSupported`.
@@ -291,7 +318,35 @@ open:
   place, and nothing tells if another program replaced it just before. Nothing is replaced or removed. The undo of a
   copy and of a new text file tells it with `canBeInTrash`.
 - After a rename or a move on one disk, another program can replace the file at its new name before the last look, or
-  between that look and the way back. Its file then goes to the old name. No file is lost.
+  between that look and the way back. Its file then goes to the old name. No file is lost. `renameAll()` leaves a file
+  of the same call where it is. A file with another number for each name is not known as one of the call.
+- `renameAll()` uses no hidden name. So it cannot change only the case of a name on a disk that ignores case: "trip 1"
+  gets the next free number there. `rename()` of one entry can do it.
+- `renameAll()` finds another file at a name by its id. Two hard links have one id. Some disks have no time of birth
+  and make the id from the name. There, nothing tells that another program exchanged or replaced such files at the
+  moment of the rename. The result can then name the wrong file, but nothing is replaced or lost.
+- When other programs exchange files during `renameAll()`, two entries can have the names of each other after it, or
+  after its undo. The result tells each name that the library gave.
+- An end of the process during `renameAll()` leaves some entries with the new name, and nothing undoes them later.
+  `cancel()` does not stop this action.
+- When a disk reports an error for a rename of `renameAll()` and then does not tell what has the names, the result can
+  have the wrong one of the two.
+- When a disk says wrongly that the new name is taken or the old one is missing, and another program saved the file just
+  before, `reason` tells the new name. The result and the undo do not have it, because the file there can also be one
+  that the other program put there itself.
+- When the disk reports another error, and both names have files of other programs then, `renameAll()` cannot tell if it
+  moved one of them. The result has the one at the new name, and the undo can give it the old name when that is free.
+- On a disk that makes the id only from the name, each file at the old name looks like one of the call. So the undo of
+  `renameAll()` leaves the file of another program there, and tells it. The undo of `rename()` puts it back.
+- When a server does a rename only after it reported an error, the result does not tell the new name, and the undo does
+  not have it. With `renameAll()`, that can be at any time until the end of the call.
+- When a disk says wrongly that the new name is taken, and another program moves a hard link of the same file to the old
+  name, `renameAll()` renames that one too. The result has only one of the two names. Both have the same content.
+- `renameAll()` tries 10000 numbers, and one more for each entry. When all are taken, the entries fail with `Exists`.
+- An entry of `renameAll()` that keeps its name is a success, also when another program replaced its file during the
+  call. `fileIds` then has another id than the caller gave.
+- On a disk that ignores case, another program can change the case of a new name at the moment of the rename. The result
+  can then have the name in the wrong case.
 - During an undo or a change of case, the entry has a hidden name (`.phosphor-` and a number) for a moment. An end of
   the process at that moment, or a disk that hangs or fails, leaves it there.
 - When another program takes the name of an entry at that moment, the entry gets a number, or an undone rename keeps the

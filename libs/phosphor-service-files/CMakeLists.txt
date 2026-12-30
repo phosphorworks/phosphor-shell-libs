@@ -142,6 +142,8 @@ set(phosphorservicefiles_SRCS
     src/opentarget.h
     src/removals.cpp
     src/removals.h
+    src/renaming.cpp
+    src/renaming.h
     src/runningcopies.cpp
     src/runningcopies.h
     src/sourceflush.cpp

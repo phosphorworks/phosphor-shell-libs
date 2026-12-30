@@ -81,8 +81,12 @@ std::expected<void, FileNameError> checkNameOfEntry(const QByteArray& name)
 
 QByteArray NumberedName::withNumber(int number, qsizetype maxBytes) const
 {
-    const QByteArray end =
-        QByteArray(number > 1 ? QByteArray(' ' + QByteArray::number(number)) : QByteArray()) + extension;
+    return number > 1 ? withEachNumber(number, maxBytes) : shortened(stem, maxBytes - extension.size()) + extension;
+}
+
+QByteArray NumberedName::withEachNumber(int number, qsizetype maxBytes) const
+{
+    const QByteArray end = ' ' + QByteArray::number(number) + extension;
     return shortened(stem, maxBytes - end.size()) + end;
 }
 

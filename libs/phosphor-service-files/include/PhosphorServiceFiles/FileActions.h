@@ -99,6 +99,8 @@ struct PHOSPHORSERVICEFILES_EXPORT FileActionResult
     Q_PROPERTY(PhosphorServiceFiles::FolderState folderState MEMBER folderState)
     Q_PROPERTY(QString reason MEMBER reason)
     Q_PROPERTY(QByteArrayList fileNames MEMBER fileNames)
+    Q_PROPERTY(QByteArrayList oldNames MEMBER oldNames)
+    Q_PROPERTY(QStringList fileIds MEMBER fileIds)
     Q_PROPERTY(QList<PhosphorServiceFiles::FileActionFailure> failures MEMBER failures)
     Q_PROPERTY(quint64 count MEMBER count)
     Q_PROPERTY(bool isSizeKnown MEMBER isSizeKnown)
@@ -130,9 +132,18 @@ public:
     /// stays on a disk with no safe rename.
     QString reason;
     /// Only for an action on several entries (`MoveToTrash`, `Copy`, `Duplicate`,
-    /// `Move` and the undo of these): the names of those that it moved or made. An entry
-    /// that another program took away during the action is not in it.
+    /// `Move`, `renameAll()` and the undo of these): the names of those that it moved,
+    /// made or renamed. An entry that another program took away during the action is not
+    /// in it.
     QByteArrayList fileNames;
+    /// Only for `renameAll()` and its undo: the name before the action of each entry in
+    /// `fileNames`, in the same order. An entry that already had its name is there too. An
+    /// entry of `failures` is there only when its new name can have a file because of the call.
+    QByteArrayList oldNames;
+    /// Only for `rename()`, `renameAll()` and their undo: which file has the name now, as the
+    /// role `fileId`. It is the id of `fileName`, or one for each of `fileNames`. A row with
+    /// this name and another id shows another file, or it is from before the action.
+    QStringList fileIds;
     /// Only for an action on several entries (`EmptyTrash` too): each one that
     /// failed. It is empty when the action could not begin, and `error` then
     /// counts for all entries. It also has the entry that a `cancel()`
@@ -214,6 +225,21 @@ public:
     /// again, and a new call can use the new id. An id that is empty or cannot be read is
     /// refused in the same way.
     Q_INVOKABLE quint64 rename(const QByteArray& fileName, const QString& fileId, const QString& newName);
+    /// Gives several entries one name and a number, in the order of `fileNames`, as one
+    /// action with one undo step: "Trip 1.png", "Trip 2.txt". `newName` is what the user
+    /// typed. When it ends with the extension of the first entry, that part does not
+    /// count. Each entry keeps its own extension, and a folder has none.
+    ///
+    /// The number only goes up, also over different extensions, and each entry gets the
+    /// next one whose name is free. An entry that has exactly this name keeps it. The name
+    /// that another entry of the list has at the start is never free. So no entry gets the
+    /// old name of another one, and the numbers can have gaps. When each entry keeps its
+    /// name, there is no undo step.
+    ///
+    /// When an entry is missing or a name has another file now, nothing changes. After that,
+    /// an entry that fails is in `failures` and keeps its name, and the others go on.
+    /// `cancel()` does not stop this action.
+    Q_INVOKABLE quint64 renameAll(const QByteArrayList& fileNames, const QStringList& fileIds, const QString& newName);
     /// Makes a symbolic link to an entry, with its absolute path. The link gets
     /// a number like a new folder. A link to a link leads to that link.
     Q_INVOKABLE quint64 makeLink(const QByteArray& fileName, const QString& baseName);

@@ -95,7 +95,9 @@ QtObject {
         for (const value of wrong) {
             for (const act of [() => actions.rename(name, value, "wrong"), () => actions.moveToTrash([name], [value]),
                     () => actions.moveToTrash([name], value), () => actions.moveTo([name], [value], files.folder + "/.."),
+                    () => actions.renameAll([name], [value], "wrong"), () => actions.renameAll([name], value, "wrong"),
                     () => actions.rename(name, "wrong"), () => actions.moveToTrash([name]),
+                    () => actions.renameAll([name], "wrong"),
                     () => actions.moveTo([name], files.folder + "/..")]) {
                 try {
                     act();
@@ -404,8 +406,8 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(root.get(), "renameWrongly", Q_RETURN_ARG(QVariant, started),
                                           Q_ARG(QVariant, QStringLiteral("seen"))));
         QVERIFY(started.toInt() > 0);
-        // The three calls with no id at all never start.
-        QVERIFY(root->property("threw").toInt() >= 3 * 15);
+        // The four calls with no id at all never start.
+        QVERIFY(root->property("threw").toInt() >= 4 * 15);
         QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toInt(), started.toInt(), 30000);
         QCOMPARE(root->property("refused").toInt(), started.toInt());
         QVERIFY(file.remove());

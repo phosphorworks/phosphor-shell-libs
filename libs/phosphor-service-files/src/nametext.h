@@ -37,6 +37,8 @@ struct NumberedName
     /// 2, and 1 gives the name with no number. The stem gets shorter when the
     /// name is longer than `maxBytes`. The cut never divides a character.
     [[nodiscard]] QByteArray withNumber(int number, qsizetype maxBytes = kMaxFileNameBytes) const;
+    /// The same, but 1 is a number as each other one.
+    [[nodiscard]] QByteArray withEachNumber(int number, qsizetype maxBytes = kMaxFileNameBytes) const;
 };
 
 /// Divides a name. The name of a folder has no extension, because "Version

@@ -3,8 +3,11 @@
 
 #include "trashtest.h"
 
+#include <QCoreApplication>
+#include <QDeadlineTimer>
 #include <QFile>
 #include <QTest>
+#include <QTimer>
 
 #include <algorithm>
 #include <climits>
@@ -172,11 +175,15 @@ bool TrashTest::Actions::hasEnded(quint64 id) const
 
 FileActionResult TrashTest::Actions::wait(quint64 id) const
 {
-    if (!QTest::qWaitFor(
-            [&] {
-                return hasEnded(id);
-            },
-            kWaitMs)) {
+    // `qWaitFor()` sleeps between two looks. Here the end of the action wakes the loop at once,
+    // and the timer lets it look at the time.
+    QTimer timer;
+    timer.start(100);
+    const QDeadlineTimer deadline(kWaitMs);
+    while (!hasEnded(id) && !deadline.hasExpired()) {
+        QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents);
+    }
+    if (!hasEnded(id)) {
         FileActionResult none;
         none.error = FileActionError::OtherError;
         none.reason = QStringLiteral("no result");

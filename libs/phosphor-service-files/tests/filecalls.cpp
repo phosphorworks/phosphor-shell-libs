@@ -484,7 +484,7 @@ FAKE openat(int folder, const char* name, int flags, ...)
     if (s_forgets && isFaked() && ::fstatat(folder, name, &before, AT_SYMLINK_NOFOLLOW) == 0) {
         isForgotten(pathOf(folder, name), before.st_ino);
     }
-    return call(folder, name, flags, mode);
+    return call(folder, makes ? name : found(folder, name).c_str(), flags, mode);
 }
 
 FAKE renameat(int oldFolder, const char* from, int newFolder, const char* to) noexcept

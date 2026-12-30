@@ -288,6 +288,15 @@ private Q_SLOTS:
 
     // ── Several entries ────────────────────────────────────────────────────
 
+    void wrongNameTellsWhy()
+    {
+        QVERIFY(put(at("c"), "c"));
+        const FileActionResult result = move({"../Desktop/c", "gone"});
+        QCOMPARE(result.error, FileActionError::InvalidName);
+        QCOMPARE(result.nameError, FileNameError::HasSlash);
+        QCOMPARE(names(desktop()), List{"c"});
+    }
+
     void oneFailureDoesNotStopTheOthers()
     {
         QVERIFY(put(at("a"), "a") && put(at("b\xFF"), "b") && put(at("c"), "c"));
