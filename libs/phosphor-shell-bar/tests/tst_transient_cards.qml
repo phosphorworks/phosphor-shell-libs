@@ -71,7 +71,8 @@ TestCase {
             "label": "View backup"
         })
 
-    readonly property string _picture: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64'%3E%3Crect width='64' height='64' fill='%23f00'/%3E%3C/svg%3E"
+    // A file loads at once. Qt loads a data: URL in a thread, and does not delete it when the card goes at that time.
+    readonly property string _picture: Qt.resolvedUrl("square.svg")
 
     // As in the notification center: small beside the text, and large above the buttons.
     function test_the_popup_shows_the_picture_of_the_notification() {

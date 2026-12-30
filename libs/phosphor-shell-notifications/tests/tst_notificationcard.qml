@@ -52,6 +52,9 @@ TestCase {
             ]
         };
     }
+    // A file loads at once. Qt loads a data: URL in a thread, and does not delete it when the card goes at that time.
+    readonly property string _picture: Qt.resolvedUrl("tall.svg")
+
     // The height of an open picture has a limit. The round corners are the
     // corners of the picture, also when it is not as wide as the card.
     function test_theRoundCornersFitATallPicture() {
@@ -59,7 +62,7 @@ TestCase {
             "expanded": true,
             "notification": Object.assign(payload(), {
                 "actions": [],
-                "imageSource": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='800'%3E%3Crect width='200' height='800' fill='%23f00'/%3E%3C/svg%3E"
+                "imageSource": testCase._picture
             })
         });
         const picture = findChild(card, "notificationAttachment");
@@ -99,7 +102,7 @@ TestCase {
         const pictured = createTemporaryObject(cardComponent, testCase, {
             "previews": true,
             "notification": Object.assign({
-                "imageSource": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+                "imageSource": testCase._picture
             }, notification)
         });
         const picture = findChild(pictured, "notificationThumbnail");
