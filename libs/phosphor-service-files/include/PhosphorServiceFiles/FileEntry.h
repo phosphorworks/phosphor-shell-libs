@@ -262,6 +262,10 @@ struct FileEntry
     /// For a link, they are those of the target. The size of a folder is 0.
     qint64 size = 0;
     qint64 modified = 0;
+    /// The time of the last change of the file, of its rights or of one of its names,
+    /// in nanoseconds since 1970. A program cannot set it. For a link, it is the later one
+    /// of the link and the target. It tells a view to read the content again.
+    qint64 changed = 0;
     EntryKind kind = EntryKind::File;
     bool nameIsUtf8 = true;
     bool isSymlink = false;

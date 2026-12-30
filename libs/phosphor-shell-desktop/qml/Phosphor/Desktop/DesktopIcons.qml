@@ -478,6 +478,8 @@ FocusScope {
         id: self
 
         required property int index
+        // For the role that a source can leave out.
+        required property var model
         // The exact bytes.
         required property var placeName
         required property real column
@@ -488,6 +490,7 @@ FocusScope {
 
         x: column * root.cellWidth
         y: row * root.cellHeight
+        fileId: model.fileId ?? ""
         iconSize: root.iconSize
         previews: root.previews
         selected: root.selection.revision >= 0 && root.selection.contains(placeName)
@@ -665,6 +668,7 @@ FocusScope {
         icon: ""
         path: ""
         modified: 0
+        changed: 0
         isSymlink: false
         mayLaunch: false
     }

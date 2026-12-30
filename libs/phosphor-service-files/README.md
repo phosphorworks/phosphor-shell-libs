@@ -219,6 +219,10 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
   checks again, because the file can change between the scan and the start.
 - A name that is not valid UTF-8 has its row too. `nameIsUtf8` is false, `label` has U+FFFD for each bad byte, and
   `path` is empty. An action on such a file needs `fileName`.
+- `changed` is the time of the last change of the file, of its rights or of one of its names (`ctime`). A program cannot
+  set it. When a file was moved away and back, all other roles are the same, but this one is new. So a view that reads
+  the file knows that it must read it again. It stays the same when a folder above the file was away, for example the
+  folder of a target. For a link, it is the later time of the link and the target. FAT keeps no such time.
 - `fileId` tells which file the row shows. It is text, because a number of QML cannot hold an inode of 64 bits. Give it
   to an action as it is. It is empty when the system tells nothing about the entry.
 

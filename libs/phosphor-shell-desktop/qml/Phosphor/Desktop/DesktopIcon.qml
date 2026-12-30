@@ -33,8 +33,13 @@ Item {
     required property string icon
     // The absolute path, for a preview. Empty when no text can name the file.
     required property string path
-    // A new time loads the preview again.
+    // The time of the last change of the content. A new time loads the preview again.
     required property real modified
+    // The time of the last change of the file, also of its name or its rights. When the preview did
+    // not load, a new time loads it again.
+    required property real changed
+    // Which file it is, as text. Without it, the symbol shows while a new content loads.
+    property string fileId
     required property bool isSymlink
     // False for an app that the user did not allow to start.
     required property bool mayLaunch
@@ -167,7 +172,7 @@ Item {
     Item {
         id: face
 
-        readonly property bool showsPicture: (preview.item as Artwork)?.ready ?? false
+        readonly property bool showsPicture: (preview.item as DesktopPreview)?.ready ?? false
         readonly property bool showsApp: (app.item as DesktopAppIcon)?.status === Widgets.ThemeIcon.Ready
 
         anchors.horizontalCenter: parent.horizontalCenter
@@ -187,7 +192,6 @@ Item {
             }
         }
 
-        // The content of a picture file. It loads in another thread, and in a small size.
         Loader {
             id: preview
 
@@ -196,10 +200,12 @@ Item {
             height: root.picture
             active: root.kind === IconKind.Picture && root.previews && root.path.startsWith("/")
 
-            sourceComponent: Artwork {
+            sourceComponent: DesktopPreview {
                 objectName: "preview"
-                // The fragment is not a part of the path. It makes a new URL for a new content.
-                source: "file://" + root.path.split("/").map(encodeURIComponent).join("/") + "#" + root.modified
+                path: root.path
+                modified: root.modified
+                changed: root.changed
+                fileId: root.fileId
                 radius: Metrics.radiusInner
                 visible: ready
                 Accessible.ignored: true

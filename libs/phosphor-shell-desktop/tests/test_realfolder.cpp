@@ -4,6 +4,7 @@
 // The view and the places with the real folder model of phosphor-service-files,
 // as a shell connects them. Only this test links both libraries.
 
+#include "iconfiles.h"
 #include "iconscene.h"
 #include "testhome.h"
 
@@ -11,13 +12,23 @@
 #include <PhosphorShell/PopupWindow.h>
 #include <PhosphorShellDesktop/IconKind.h>
 
+#include <QBuffer>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QImage>
 #include <QQmlComponent>
+#include <QRegularExpression>
 #include <QTest>
 
 #include <algorithm>
 #include <memory>
+#include <utility>
+#include <vector>
+
+#include <fcntl.h>
+#include <stdio.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 using namespace PhosphorShellDesktop;
 using namespace Qt::StringLiterals;
@@ -62,6 +73,112 @@ public:
     }
 
     QString folder;
+};
+
+/// Counts the loads of the pictures in an icon. A picture from the cache is no load.
+class LoadCounter
+{
+public:
+    LoadCounter(QQmlEngine& engine, QQuickItem* icon)
+        : m_component(&engine)
+    {
+        m_component.setData(R"(import QtQuick
+            Connections {
+                property int loads: 0
+                property int _starts: 0
+                function _count() {
+                    loads += target.status === Image.Loading ? _starts : 0;
+                    _starts = 0;
+                }
+                function onSourceChanged() {
+                    _starts += target.source.toString() === "" ? 0 : 1;
+                    Qt.callLater(_count);
+                }
+            })",
+                            {});
+        follow(IconScene::part(icon, u"preview"_s));
+    }
+
+    [[nodiscard]] int loads() const
+    {
+        int all = 0;
+        for (const auto& counter : m_counters) {
+            all += counter->property("loads").toInt();
+        }
+        return all;
+    }
+
+    /// The files that load now.
+    [[nodiscard]] QStringList running() const
+    {
+        QStringList names;
+        for (const auto& counter : m_counters) {
+            const auto* const image = counter->property("target").value<QObject*>();
+            if (image->property("status").toInt() == 2) {
+                names.append(image->property("source").toUrl().fileName());
+            }
+        }
+        return names;
+    }
+
+private:
+    void follow(QQuickItem* item)
+    {
+        if (item->inherits("QQuickImage")) {
+            const QVariant target = QVariant::fromValue<QObject*>(item);
+            m_counters.emplace_back(m_component.createWithInitialProperties({{u"target"_s, target}}));
+        }
+        for (QQuickItem* const child : item->childItems()) {
+            follow(child);
+        }
+    }
+
+    QQmlComponent m_component;
+    std::vector<std::unique_ptr<QObject>> m_counters;
+};
+
+/// Holds the thread that loads the pictures of an engine. That thread takes the
+/// last picture first, so a gate also tells the end of each load that came after it.
+/// Make the pictures of a test before it: a write of a picture waits for the gate too.
+class PictureGate
+{
+public:
+    PictureGate(QQmlEngine& engine, const QString& path)
+        : m_path(QFile::encodeName(path))
+    {
+        if (::mkfifo(m_path.constData(), 0600) != 0) {
+            qFatal("no gate");
+        }
+        QQmlComponent component(&engine);
+        component.setData("import QtQuick\nImage { asynchronous: true }", {});
+        m_image.reset(component.create());
+        m_image->setProperty("source", QUrl::fromLocalFile(path));
+    }
+    ~PictureGate()
+    {
+        open();
+    }
+    Q_DISABLE_COPY_MOVE(PictureGate)
+
+    /// Waits until the thread is at the gate. The thread then waits for `open()`.
+    void reach()
+    {
+        m_end = ::open(m_path.constData(), O_WRONLY | O_CLOEXEC);
+        if (m_end < 0) {
+            qFatal("no end of the gate");
+        }
+    }
+    void open()
+    {
+        if (m_end >= 0) {
+            ::close(std::exchange(m_end, -1));
+        }
+    }
+
+private:
+    QByteArray m_path;
+    std::unique_ptr<QObject> m_image;
+    int m_end = -1;
 };
 
 } // namespace
@@ -301,6 +418,374 @@ private Q_SLOTS:
         QCOMPARE(scene.warnings, QStringList());
     }
 
+    /// The picture is away while the view loads it, and back before the model looks at the folder.
+    void aPictureThatWasAwayForAMoment()
+    {
+        const DesktopHome home;
+        const QString away = home.path(u"away.png"_s);
+        const QString path = home.folder + u"/a.png"_s;
+        QImage picture(4, 3, QImage::Format_RGB32);
+        picture.fill(Qt::blue);
+        QVERIFY(picture.save(away));
+        Files::DesktopFolderModel files;
+        IconScene scene(&files);
+        PictureGate before(scene.engine, home.path(u"before.png"_s));
+        before.reach();
+        PictureGate after(scene.engine, home.path(u"after.png"_s));
+        QVERIFY(QFile::rename(away, path));
+        QTRY_VERIFY(scene.icon("a.png"));
+        IconScene::settle();
+        QVERIFY(isLoading(scene, "a.png"));
+
+        // No event of the folder comes to the model until the picture is back.
+        QVERIFY(QFile::rename(path, away));
+        before.open();
+        after.reach(); // the load failed
+        QVERIFY(QFile::rename(away, path));
+        after.open();
+        QTRY_VERIFY(hasPictures(scene, {"a.png"}));
+        // None when this thread was so slow that the model saw the folder without the picture.
+        QCOMPARE_LE(scene.warnings.filter(u"a.png"_s).size(), 1);
+    }
+
+    /// No view tries again without a change of the file.
+    void aPictureThatCannotLoad()
+    {
+        const DesktopHome home;
+        home.add(u"broken.png"_s);
+        home.add(u"gone.png"_s);
+        const QString broken = home.folder + u"/broken.png"_s;
+        Files::DesktopFolderModel files;
+        IconScene scene(&files);
+        QTRY_COMPARE(scene.warnings.size(), 2);
+        QTRY_COMPARE(IconScene::icons(scene.first).size(), 2);
+        QCOMPARE(glyph(scene, "broken.png"), u"image"_s);
+        const LoadCounter counter(scene.engine, scene.icon("broken.png"));
+        PictureGate gate(scene.engine, home.path(u"gate.png"_s));
+        gate.reach();
+
+        // A change of another file reads the folder again.
+        QVERIFY(QFile::remove(home.folder + u"/gone.png"_s));
+        QTRY_VERIFY(!scene.icon("gone.png"));
+        home.add(u"notes.txt"_s);
+        QTRY_VERIFY(scene.icon("notes.txt"));
+        IconScene::settle();
+        QCOMPARE(counter.loads(), 0);
+        gate.open();
+
+        QImage picture(4, 3, QImage::Format_RGB32);
+        picture.fill(Qt::blue);
+        QVERIFY(picture.save(broken));
+        QTRY_VERIFY(hasPictures(scene, {"broken.png"}));
+    }
+
+    /// The user must not see the symbol of a picture file for a picture that loads again.
+    void aPictureThatChanges_data()
+    {
+        QTest::addColumn<QString>("change");
+        QTest::addColumn<int>("loads");
+        QTest::addColumn<QColor>("during");
+        QTest::addColumn<QColor>("after");
+        const QColor symbol;
+        QTest::newRow("a new content") << u"content"_s << 1 << QColor(Qt::red) << QColor(Qt::blue);
+        QTest::newRow("a broken content") << u"broken"_s << 1 << QColor(Qt::red) << symbol;
+        QTest::newRow("another file with the name") << u"other"_s << 1 << symbol << QColor(Qt::blue);
+        QTest::newRow("new rights") << u"rights"_s << 0 << QColor(Qt::red) << QColor(Qt::red);
+        QTest::newRow("a new hard link") << u"link"_s << 0 << QColor(Qt::red) << QColor(Qt::red);
+    }
+    void aPictureThatChanges()
+    {
+        QFETCH(const QString, change);
+        QFETCH(const int, loads);
+        QFETCH(const QColor, during);
+        QFETCH(const QColor, after);
+        const DesktopHome home;
+        const QString path = home.folder + u"/a.png"_s;
+        home.add(u"a.png"_s, pictureOf(Qt::red));
+        const QByteArray blue = pictureOf(Qt::blue);
+        Files::DesktopFolderModel files;
+        IconScene scene(&files);
+        QTRY_COMPARE(colorOf(scene, "a.png"), QColor(Qt::red));
+        const LoadCounter counter(scene.engine, scene.icon("a.png"));
+        const qint64 before = changedOf(files);
+
+        PictureGate gate(scene.engine, home.path(u"gate.png"_s));
+        gate.reach();
+        if (change == u"content") {
+            home.add(u"a.png"_s, blue);
+        } else if (change == u"broken") {
+            home.add(u"a.png"_s, "text");
+        } else if (change == u"other") {
+            const QString other = home.path(u"other.png"_s);
+            DesktopHome::write(other, blue);
+            QCOMPARE(::rename(QFile::encodeName(other).constData(), QFile::encodeName(path).constData()), 0);
+        } else if (change == u"rights") {
+            QVERIFY(QFile::setPermissions(path, QFile::ReadOwner));
+        } else {
+            // Only a change in the folder makes the model look again.
+            QCOMPARE(::link(QFile::encodeName(path).constData(), QFile::encodeName(home.folder + u"/.b"_s).constData()),
+                     0);
+        }
+        // No frame before the model has the change can show it.
+        QTRY_VERIFY(changedOf(files) != before);
+        for (int i = 0; i < 5; ++i) {
+            IconScene::settle();
+            QCOMPARE(colorOf(scene, "a.png"), during);
+        }
+        gate.open();
+        QElapsedTimer timer;
+        timer.start();
+        QColor now;
+        do {
+            IconScene::settle();
+            now = colorOf(scene, "a.png");
+            QVERIFY2(now == during || now == after, qPrintable(now.name()));
+        } while (now != after && timer.elapsed() < 5000);
+        QCOMPARE(now, after);
+        QCOMPARE(counter.loads(), loads);
+        QCOMPARE(scene.warnings.filter(u"a.png"_s).size(), change == u"broken" ? 1 : 0);
+    }
+
+    /// The shell renames a picture, so the icon stays, and so does its picture.
+    void aPictureWithANewName()
+    {
+        const DesktopHome home;
+        home.add(u"a.png"_s, pictureOf(Qt::red));
+        Files::DesktopFolderModel files;
+        Files::FileActions actions;
+        actions.setFolder(home.folder);
+        IconScene scene(&files);
+        int answers = 0;
+        connect(&actions, &Files::FileActions::finished, &actions, [&](const Files::FileActionResult& result) {
+            scene.places->rename(QByteArray("a.png"), result.fileName);
+            ++answers;
+        });
+        QTRY_COMPARE(colorOf(scene, "a.png"), QColor(Qt::red));
+        const QQuickItem* const icon = scene.icon("a.png");
+        const LoadCounter counter(scene.engine, scene.icon("a.png"));
+        const QString id = files.index(0).data(Files::DesktopFolderModel::FileIdRole).toString();
+
+        PictureGate gate(scene.engine, home.path(u"gate.png"_s));
+        gate.reach();
+        actions.rename("a.png", id, u"b.png"_s);
+        QElapsedTimer timer;
+        timer.start();
+        const auto isTold = [&files](const QByteArray& name) {
+            return files.rowOf(name) >= 0;
+        };
+        while ((answers < 1 || !isTold("b.png")) && timer.elapsed() < 5000) {
+            IconScene::settle();
+            const QByteArray name = scene.icon("a.png") ? "a.png" : "b.png";
+            QCOMPARE(colorOf(scene, name), QColor(Qt::red));
+        }
+        IconScene::settle();
+        QCOMPARE(scene.icon("b.png"), icon);
+        QCOMPARE(colorOf(scene, "b.png"), QColor(Qt::red));
+        gate.open();
+        QTRY_COMPARE(counter.loads(), 1);
+        for (int i = 0; i < 5; ++i) {
+            IconScene::settle();
+            QCOMPARE(colorOf(scene, "b.png"), QColor(Qt::red));
+        }
+        QCOMPARE(counter.loads(), 1);
+        QCOMPARE(scene.warnings.filter(QRegularExpression(u"[ab]\\.png"_s)), QStringList());
+    }
+
+    /// Several changes come while a load runs.
+    void theLastContentShows()
+    {
+        const DesktopHome home;
+        const QString path = home.folder + u"/a.png"_s;
+        home.add(u"a.png"_s, pictureOf(Qt::red));
+        const QByteArray blue = pictureOf(Qt::blue);
+        IconFile file{.fileName = "a.png", .kind = IconKind::Picture, .path = path};
+        IconFilesModel files({file});
+        IconScene scene(&files);
+        QTRY_COMPARE(colorOf(scene, "a.png"), QColor(Qt::red));
+        PictureGate gate(scene.engine, home.path(u"gate.png"_s));
+        gate.reach();
+        for (int i = 2; i < 5; ++i) {
+            home.add(u"a.png"_s, i == 4 ? blue : "text"_ba);
+            file.modified = file.changed = i;
+            files.change("a.png", file);
+            IconScene::settle();
+            QCOMPARE(colorOf(scene, "a.png"), QColor(Qt::red));
+        }
+        gate.open();
+        QTRY_COMPARE(colorOf(scene, "a.png"), QColor(Qt::blue));
+        QCOMPARE(scene.warnings.filter(u"a.png"_s), QStringList());
+    }
+
+    /// The file is back, and the model tells it before the load fails.
+    void aLoadThatFailsAfterTheChange()
+    {
+        const DesktopHome home;
+        const QByteArray blue = pictureOf(Qt::blue);
+        IconFile file{.fileName = "a.png", .kind = IconKind::Picture, .path = home.folder + u"/a.png"_s};
+        IconFilesModel files({});
+        IconScene scene(&files);
+        PictureGate before(scene.engine, home.path(u"before.png"_s));
+        before.reach();
+        PictureGate after(scene.engine, home.path(u"after.png"_s));
+        files.add(file);
+        IconScene::settle();
+        const LoadCounter counter(scene.engine, scene.icon("a.png"));
+        file.changed = 2;
+        files.change("a.png", file);
+        IconScene::settle();
+        QCOMPARE(counter.loads(), 0); // the first one still waits
+        before.open();
+        after.reach(); // it failed
+        home.add(u"a.png"_s, blue);
+        after.open();
+        QTRY_COMPARE(colorOf(scene, "a.png"), QColor(Qt::blue));
+        QCOMPARE(scene.warnings.filter(u"a.png"_s).size(), 1);
+    }
+
+    /// The icon gets the row of another file. The old picture must not show with the new name.
+    void anotherFileForTheIcon_data()
+    {
+        QTest::addColumn<bool>("hasIds");
+        QTest::addColumn<bool>("isSamePath");
+        QTest::addColumn<double>("changed");
+        QTest::newRow("another path") << true << false << 2.0;
+        QTest::newRow("the same path") << true << true << 2.0;
+        // Nothing tells if it is the same file.
+        QTest::newRow("no ids, another path") << false << false << 2.0;
+        QTest::newRow("no ids, the same path") << false << true << 2.0;
+        QTest::newRow("no ids, only another time") << false << true << 1.0;
+    }
+    void anotherFileForTheIcon()
+    {
+        QFETCH(const bool, hasIds);
+        QFETCH(const bool, isSamePath);
+        QFETCH(const double, changed);
+        const DesktopHome home;
+        home.add(u"a.png"_s, pictureOf(Qt::red));
+        home.add(u"b.png"_s, pictureOf(Qt::blue));
+        const QByteArray blue = pictureOf(Qt::blue);
+        IconFile file{.fileName = "a.png", .kind = IconKind::Picture, .path = home.folder + u"/a.png"_s, .id = u"1"_s};
+        IconFilesModel files({file});
+        files.hasIds = hasIds;
+        IconScene scene(&files);
+        QTRY_COMPARE(colorOf(scene, "a.png"), QColor(Qt::red));
+        PictureGate gate(scene.engine, home.path(u"gate.png"_s));
+        gate.reach();
+        if (isSamePath) {
+            home.add(u"a.png"_s, blue);
+        } else {
+            file.path = home.folder + u"/b.png"_s;
+        }
+        file.modified = 2;
+        file.changed = changed;
+        file.id = u"2"_s;
+        files.change("a.png", file);
+        QCOMPARE(colorOf(scene, "a.png"), QColor());
+        IconScene::settle();
+        QCOMPARE(colorOf(scene, "a.png"), QColor());
+        gate.open();
+        QTRY_COMPARE(colorOf(scene, "a.png"), QColor(Qt::blue));
+        QCOMPARE(scene.warnings.filter(QRegularExpression(u"[ab]\\.png"_s)), QStringList());
+    }
+
+    /// The icon has the row of another file for a moment.
+    void theOldRowComesBack()
+    {
+        const DesktopHome home;
+        home.add(u"a.png"_s, pictureOf(Qt::red));
+        home.add(u"b.png"_s, pictureOf(Qt::blue));
+        const IconFile file{.fileName = "a.png",
+                            .kind = IconKind::Picture,
+                            .path = home.folder + u"/a.png"_s,
+                            .id = u"1"_s};
+        IconFile other = file;
+        other.path = home.folder + u"/b.png"_s;
+        other.id = u"2"_s;
+        IconFilesModel files({file});
+        IconScene scene(&files);
+        QTRY_COMPARE(colorOf(scene, "a.png"), QColor(Qt::red));
+        files.change("a.png", other);
+        files.change("a.png", file);
+        QTRY_COMPARE(colorOf(scene, "a.png"), QColor(Qt::red));
+    }
+
+    /// A new size loads the picture again. The old name can be the name of another file by now.
+    void aNewSizeAndANewName()
+    {
+        const DesktopHome home;
+        const QByteArray red = pictureOf(Qt::red);
+        const QByteArray blue = pictureOf(Qt::blue);
+        home.add(u"a.png"_s, red);
+        IconFile file{.fileName = "a.png", .kind = IconKind::Picture, .path = home.folder + u"/a.png"_s};
+        IconFilesModel files({file});
+        IconScene scene(&files);
+        QTRY_COMPARE(colorOf(scene, "a.png"), QColor(Qt::red));
+        PictureGate first(scene.engine, home.path(u"first.png"_s));
+        first.reach();
+        PictureGate second(scene.engine, home.path(u"second.png"_s));
+        home.add(u"a.png"_s, blue);
+        home.add(u"b.png"_s, red);
+        file.path = home.folder + u"/b.png"_s;
+        files.change("a.png", file);
+        IconScene::settle();
+        QCOMPARE(colorOf(scene, "a.png"), QColor(Qt::red));
+        scene.first->setProperty("iconSize", 2);
+        IconScene::settle();
+        const LoadCounter counter(scene.engine, scene.icon("a.png"));
+        QCOMPARE(counter.running(), QStringList{u"b.png"_s});
+        first.open();
+        second.reach();
+        second.open();
+        QTRY_COMPARE(colorOf(scene, "a.png"), QColor(Qt::red));
+        QCOMPARE(scene.warnings.filter(QRegularExpression(u"[ab]\\.png"_s)), QStringList());
+    }
+
+    /// The picture in this size is in the cache, so it is there before the view asks for it.
+    void anOldSizeComesBack()
+    {
+        const DesktopHome home;
+        home.add(u"a.png"_s, pictureOf(Qt::red));
+        const IconFile file{.fileName = "a.png", .kind = IconKind::Picture, .path = home.folder + u"/a.png"_s};
+        IconFile twin = file;
+        twin.fileName = "b.png";
+        IconFilesModel files({file, twin});
+        const IconScene scene(&files);
+        QTRY_VERIFY(hasPictures(scene, {"a.png", "b.png"}));
+        for (const int size : {2, 1, 0, 1, 2}) {
+            scene.first->setProperty("iconSize", size);
+            QTRY_VERIFY(hasPictures(scene, {"a.png", "b.png"}));
+            QCOMPARE(colorOf(scene, "a.png"), QColor(Qt::red));
+            QCOMPARE(colorOf(scene, "b.png"), QColor(Qt::red));
+        }
+        // Two sizes in one step end with the size that already shows.
+        scene.first->setProperty("iconSize", 0);
+        scene.first->setProperty("iconSize", 2);
+        QTRY_VERIFY(hasPictures(scene, {"a.png", "b.png"}));
+    }
+
+    /// The picture shows, and then nobody can read its file any more.
+    void aNewSizeForAPictureThatIsGone()
+    {
+        const DesktopHome home;
+        home.add(u"a.png"_s, pictureOf(Qt::red));
+        IconFile file{.fileName = "a.png", .kind = IconKind::Picture, .path = home.folder + u"/a.png"_s};
+        IconFilesModel files({file});
+        IconScene scene(&files);
+        QTRY_COMPARE(colorOf(scene, "a.png"), QColor(Qt::red));
+        QVERIFY(QFile::remove(file.path));
+        file.changed = 2;
+        files.change("a.png", file);
+        IconScene::settle();
+        QCOMPARE(colorOf(scene, "a.png"), QColor(Qt::red));
+        const LoadCounter counter(scene.engine, scene.icon("a.png"));
+        scene.first->setProperty("iconSize", 2);
+        QTRY_VERIFY(!scene.warnings.filter(u"a.png"_s).isEmpty());
+        IconScene::settle();
+        QCOMPARE(counter.running(), QStringList());
+        QCOMPARE(counter.loads(), 0);
+        QCOMPARE(scene.warnings.filter(u"a.png"_s).size(), 1);
+    }
+
     void aFolderThatGoesTakesTheIcons()
     {
         const DesktopHome home;
@@ -321,6 +806,36 @@ private:
         return scene.icon(name)->position();
     }
     /// Each of these icons shows the content of its file.
+    static QByteArray pictureOf(Qt::GlobalColor color)
+    {
+        QImage picture(4, 3, QImage::Format_RGB32);
+        picture.fill(color);
+        QByteArray bytes;
+        QBuffer buffer(&bytes);
+        return buffer.open(QIODevice::WriteOnly) && picture.save(&buffer, "PNG") ? bytes : QByteArray();
+    }
+    static qint64 changedOf(const Files::DesktopFolderModel& files)
+    {
+        return files.index(0).data(files.roleNames().key("changed")).toLongLong();
+    }
+    /// What a frame has in the middle of the picture. Not valid for the symbol.
+    static QColor colorOf(const IconScene& scene, const QByteArray& name)
+    {
+        QQuickItem* const icon = scene.icon(name);
+        QQuickItem* const preview = icon ? IconScene::part(icon, u"preview"_s) : nullptr;
+        if (!preview) {
+            return {};
+        }
+        const QImage frame = scene.window->grabWindow();
+        const QPointF middle = preview->mapToScene(QPointF(preview->width() / 2, preview->height() / 2));
+        const QColor color = frame.pixelColor((middle * frame.devicePixelRatio()).toPoint());
+        return color == QColor(Qt::red) || color == QColor(Qt::blue) ? color : QColor();
+    }
+    static bool isLoading(IconScene& scene, const QByteArray& name)
+    {
+        const LoadCounter counter(scene.engine, scene.icon(name));
+        return !counter.running().isEmpty();
+    }
     static bool hasPictures(const IconScene& scene, const QByteArrayList& names)
     {
         return std::ranges::all_of(names, [&scene](const QByteArray& name) {
