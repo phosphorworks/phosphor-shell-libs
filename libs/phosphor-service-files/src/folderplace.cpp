@@ -35,7 +35,7 @@ std::expected<bool, int> isInFolder(const Descriptor& folder, const NodeId& id)
     }
 }
 
-std::expected<void, RenameFault> checkSafeRename(const Descriptor& folder)
+std::expected<Node, RenameFault> checkSafeRename(const Descriptor& folder)
 {
     const QByteArray first = privateName();
     const Descriptor file(
@@ -43,6 +43,7 @@ std::expected<void, RenameFault> checkSafeRename(const Descriptor& folder)
     if (!file.isValid()) {
         return std::unexpected(RenameFault{errno});
     }
+    const auto node = nodeOf(file.get());
     const QByteArray second = privateName();
     const auto moved = moveNoReplace(folder.get(), first, second);
     if (!removeOwnFile(folder.get(), moved ? second : first, file.get())) {
@@ -50,7 +51,10 @@ std::expected<void, RenameFault> checkSafeRename(const Descriptor& folder)
         const bool isBack = !moved || moveNoReplace(folder.get(), second, first);
         return std::unexpected(RenameFault{EAGAIN, isBack ? first : second});
     }
-    return moved ? std::expected<void, RenameFault>() : std::unexpected(RenameFault{moved.error()});
+    if (!moved || !node) {
+        return std::unexpected(RenameFault{moved ? node.error() : moved.error()});
+    }
+    return *node;
 }
 
 std::expected<void, int> syncFolder(const Descriptor& folder)

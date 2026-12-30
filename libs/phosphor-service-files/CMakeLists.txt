@@ -86,6 +86,8 @@ set(phosphorservicefiles_SRCS
     src/approvalkey.h
     src/approvalstore.cpp
     src/approvalstore.h
+    src/clockwait.cpp
+    src/clockwait.h
     src/copyfault.cpp
     src/copyfault.h
     src/descriptor.cpp

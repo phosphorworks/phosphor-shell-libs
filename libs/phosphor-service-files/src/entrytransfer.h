@@ -6,6 +6,7 @@
 #include "actionfolder.h"
 #include "actionproblem.h"
 #include "descriptor.h"
+#include "clockwait.h"
 #include "entrycopy.h"
 #include "entrymove.h"
 
@@ -44,6 +45,8 @@ struct TransferCalls
     /// The program ends. Unlike `progress.meter.shouldStop`, it also stops the
     /// removal of a source.
     std::function<bool()> isEnding;
+    /// For all entries of a call.
+    StillClocks& stillClocks;
 };
 
 struct Transferred
