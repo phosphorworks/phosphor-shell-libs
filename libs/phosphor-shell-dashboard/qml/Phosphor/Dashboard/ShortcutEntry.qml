@@ -20,6 +20,7 @@ Column {
     objectName: "shortcutEntry:" + entry.id
     Basic.AbstractButton {
         id: summary
+        Keys.forwardTo: Design.HeldKeys
         objectName: "shortcutSummary:" + root.entry.id
         width: root.width
         implicitHeight: Math.max(Design.Metrics.rowHeight, line.implicitHeight + Design.Metrics.space16)

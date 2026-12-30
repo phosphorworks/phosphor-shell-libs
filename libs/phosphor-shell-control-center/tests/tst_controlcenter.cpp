@@ -5,6 +5,8 @@
 // in the tst_*.qml files alongside; the source dir is passed via -input
 // from add_test, and the offscreen QPA platform keeps the run headless.
 
+#include "../../../tests/HeldKey.h"
+
 #include <PhosphorControl/LocalizedContext.h>
 #include <PhosphorServiceBluetooth/QmlRegistration.h>
 #include <PhosphorServiceNetwork/QmlRegistration.h>
@@ -68,10 +70,12 @@ public Q_SLOTS:
         context->setTranslationContext(QStringLiteral("phosphorshell"));
         engine->rootContext()->setContextObject(context);
         engine->rootContext()->setContextProperty(QStringLiteral("screenReader"), &m_screenReader);
+        engine->rootContext()->setContextProperty(QStringLiteral("heldKey"), &m_heldKey);
     }
 
 private:
     ScreenReader m_screenReader;
+    HeldKey m_heldKey;
 };
 QUICK_TEST_MAIN_WITH_SETUP(phosphor_shell_control_center, Setup)
 #include "tst_controlcenter.moc"

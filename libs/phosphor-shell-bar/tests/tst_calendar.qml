@@ -47,6 +47,59 @@ TestCase {
             verify(!covers, "the ring of day 8 covers day " + other.index + " at " + r.x + "," + r.y);
         }
     }
+    // The buttons for the month go on while the user holds a key, and a day does not.
+    function test_aHeldButtonStepsThroughTheMonths_data() {
+        return [
+            {
+                tag: "before",
+                icon: "chevronLeft",
+                direction: -1
+            },
+            {
+                tag: "after",
+                icon: "chevronRight",
+                direction: 1
+            }
+        ];
+    }
+    function test_aHeldButtonStepsThroughTheMonths(data) {
+        const view = createTemporaryObject(calendar, tests);
+        waitForRendering(view);
+        const months = () => view.displayedMonth.getFullYear() * 12 + view.displayedMonth.getMonth();
+        const start = months();
+        const steps = () => (months() - start) * data.direction;
+        const button = FocusChecks.itemsUnder(view, node => node.iconName === data.icon)[0];
+        button.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Space);
+        compare(steps(), 1);
+        mouseClick(button);
+        compare(steps(), 2);
+        heldKey.press(view, Qt.Key_Space);
+        tryVerify(() => {
+            heldKey.repeat(view, Qt.Key_Space);
+            return steps() >= 5;
+        });
+        heldKey.release(view, Qt.Key_Space);
+        const end = steps();
+        verify(!button.down);
+        wait(300);
+        compare(steps(), end);
+        // The pointer does the same.
+        mousePress(button);
+        tryVerify(() => steps() >= end + 3);
+        mouseRelease(button);
+        verify(!button.down);
+    }
+    function test_aHeldSpaceSelectsADayOneTime() {
+        const view = createTemporaryObject(calendar, tests);
+        waitForRendering(view);
+        const day = FocusChecks.itemsUnder(view, node => node.dateValue !== undefined && node.index === 10)[0];
+        let presses = 0;
+        day.clicked.connect(() => ++presses);
+        day.forceActiveFocus(Qt.TabFocusReason);
+        heldKey.hold(view, Qt.Key_Space);
+        compare(presses, 1);
+    }
     // Each day name sits over the column of its days.
     function test_theDayNamesLineUpWithTheDays() {
         const view = createTemporaryObject(calendar, tests);

@@ -10,12 +10,12 @@ Design.PushButton {
     highlighted: primary
     flat: !primary
     font.pixelSize: Design.Metrics.textBody
-    Keys.onReturnPressed: event => {
-        if (enabled && !event.isAutoRepeat)
+    Keys.onReturnPressed: {
+        if (enabled)
             clicked();
     }
-    Keys.onEnterPressed: event => {
-        if (enabled && !event.isAutoRepeat)
+    Keys.onEnterPressed: {
+        if (enabled)
             clicked();
     }
 }

@@ -8,6 +8,7 @@ import Phosphor.Widgets
 
 AbstractButton {
     id: root
+    Keys.forwardTo: Design.HeldKeys
 
     signal activated
     implicitWidth: 29

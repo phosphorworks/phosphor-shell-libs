@@ -275,6 +275,20 @@ TestCase {
         compare(reasons, [Qt.TabFocusReason, Qt.TabFocusReason]);
     }
 
+    function test_aHeldKeyGoesBackOneTime() {
+        const item = panel(nightLightComponent);
+        waitForRendering(item);
+        const back = findChild(item, "detailBack");
+        let times = 0;
+        item.backRequested.connect(() => ++times);
+        tryVerify(() => back.activeFocus);
+        for (const key of [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space]) {
+            times = 0;
+            heldKey.hold(item, key);
+            compare(times, 1);
+        }
+    }
+
     function test_aClickOnABackButtonThatTabReachedIsThePointer() {
         const item = panel(nightLightComponent);
         waitForRendering(item);

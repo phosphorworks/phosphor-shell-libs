@@ -43,6 +43,7 @@ BarWidget {
             model: root.shownItems
             delegate: AbstractButton {
                 id: appButton
+                Keys.forwardTo: Design.HeldKeys
                 required property var modelData
                 width: 29
                 height: overflow.implicitHeight

@@ -467,6 +467,7 @@ FocusScope {
 
                                 T.AbstractButton {
                                     id: rowButton
+                                    Keys.forwardTo: Design.HeldKeys
 
                                     objectName: "ruleRowButton"
                                     anchors.fill: parent
@@ -905,6 +906,7 @@ FocusScope {
 
                         T.AbstractButton {
                             id: candidateRow
+                            Keys.forwardTo: Design.HeldKeys
 
                             required property var modelData
                             readonly property string appLabel: modelData ? String(modelData.app || modelData.appName || modelData.appId || "") : ""

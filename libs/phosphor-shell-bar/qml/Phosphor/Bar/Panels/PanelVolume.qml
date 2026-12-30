@@ -71,6 +71,7 @@ Item {
     // The icon of the slider is the mute button. The slider draws the icon.
     T.AbstractButton {
         id: mute
+        Keys.forwardTo: Design.HeldKeys
 
         objectName: "detailVolumeMute"
         x: slider.x

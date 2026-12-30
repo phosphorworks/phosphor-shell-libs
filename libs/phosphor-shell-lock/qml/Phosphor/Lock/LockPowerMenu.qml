@@ -132,12 +132,11 @@ Item {
     implicitHeight: trigger.implicitHeight
     onEnabledChanged: if (!enabled)
         close()
-    // Return takes the button that has the keyboard, as in the message. Without this, it goes to the password. A key
-    // that stays down does not take the next button.
+    // Return takes the button that has the keyboard, as in the message. Without this, it goes to the password.
     function take(event) {
         const item = Window.activeFocusItem;
         event.accepted = typeof item?.click === "function";
-        if (event.accepted && !event.isAutoRepeat)
+        if (event.accepted)
             item.click();
     }
     Keys.onReturnPressed: event => take(event)

@@ -9,6 +9,7 @@ import Phosphor.Widgets
 // the switch moves when the service reports the new state in `on`.
 T.AbstractButton {
     id: root
+    Keys.forwardTo: Design.HeldKeys
     property bool on: false
     // More about the service, for the tooltip and a screen reader.
     property string note: ""

@@ -37,7 +37,7 @@ else()
         set_property(TEST ${_test_name} APPEND PROPERTY ENVIRONMENT ${ARGN})
     endfunction()
 endif()
-add_executable(test_phosphor_shell_dashboard tst_dashboard.cpp)
+add_executable(test_phosphor_shell_dashboard tst_dashboard.cpp ../../../tests/HeldKey.h)
 
 target_compile_features(test_phosphor_shell_dashboard PRIVATE cxx_std_23)
 

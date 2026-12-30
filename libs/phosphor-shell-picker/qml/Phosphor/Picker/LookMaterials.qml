@@ -20,6 +20,7 @@ Row {
         model: root.options.length
         T.AbstractButton {
             id: card
+            Keys.forwardTo: Design.HeldKeys
             required property int index
             readonly property var modelData: root.options[index]
             readonly property bool on: modelData.value === root.current

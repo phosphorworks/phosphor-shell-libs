@@ -599,6 +599,7 @@ FocusScope {
 
                     T.AbstractButton {
                         id: space
+                        Keys.forwardTo: Design.HeldKeys
 
                         readonly property var map: cell.isActive ? root.map : root.mapFor ? root.mapFor(cell.index) : null
                         readonly property var floating: root._floatingOf(cell.index, map)

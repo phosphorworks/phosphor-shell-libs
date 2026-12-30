@@ -64,11 +64,6 @@ FocusScope {
 
     // An AbstractButton takes Space only.
     function _press(event): void {
-        // A held key changes the setting one time.
-        if (event.isAutoRepeat) {
-            event.accepted = true;
-            return;
-        }
         const button = [root._body, root._more].find(item => item.activeFocus);
         if (button)
             button.clicked();

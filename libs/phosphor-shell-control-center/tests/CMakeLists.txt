@@ -19,7 +19,7 @@ find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Qml Quick QuickTest)
 if(PHOSPHOR_LIBS_CMAKE_DIR AND EXISTS "${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorTestIsolation.cmake")
     include(${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorTestIsolation.cmake)
 endif()
-add_executable(test_phosphor_shell_control_center tst_controlcenter.cpp)
+add_executable(test_phosphor_shell_control_center tst_controlcenter.cpp ../../../tests/HeldKey.h)
 
 target_compile_features(test_phosphor_shell_control_center PRIVATE cxx_std_23)
 

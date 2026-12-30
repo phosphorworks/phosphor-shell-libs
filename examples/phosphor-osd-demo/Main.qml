@@ -82,6 +82,7 @@ ApplicationWindow {
 
             PushButton {
                 text: qsTr("Volume −")
+                autoRepeat: true
                 onClicked: {
                     root.volume = Math.max(0, root.volume - 15);
                     root.show("volume", root.volume, true);
@@ -90,6 +91,7 @@ ApplicationWindow {
 
             PushButton {
                 text: qsTr("Volume +")
+                autoRepeat: true
                 onClicked: {
                     root.volume = Math.min(100, root.volume + 15);
                     root.show("volume", root.volume, true);

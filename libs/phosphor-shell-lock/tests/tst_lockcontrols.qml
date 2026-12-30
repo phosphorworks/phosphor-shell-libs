@@ -316,6 +316,20 @@ TestCase {
         compare(ending.cancels, 1);
         verify(!power.open);
     }
+    // The held Return of "Restart anyway" does not cancel, although Cancel has the keyboard then.
+    function test_aHeldReturnDoesNotTakeTheNextButton() {
+        const session = createTemporaryObject(sessionComponent, testCase);
+        const ending = createTemporaryObject(endingComponent, testCase);
+        const power = confirmed(session, ending, "reboot");
+        ending.hold();
+        keyClick(Qt.Key_Tab);
+        heldKey.hold(power, Qt.Key_Return);
+        compare(ending.goesOn, 1);
+        verify(findChild(power, "lockPowerCancel").activeFocus);
+        compare(ending.cancels, 0);
+        heldKey.hold(power, Qt.Key_Return);
+        compare(ending.cancels, 1);
+    }
     // The button with the keyboard goes when a program starts to block. Return then cancels.
     function test_aProgramTakesTheButtonAway() {
         const session = createTemporaryObject(sessionComponent, testCase);

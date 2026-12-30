@@ -24,6 +24,13 @@ Item {
         }
     }
     Component {
+        id: rowComponent
+        TrayMenuRow {
+            width: 200
+            text: "Mute"
+        }
+    }
+    Component {
         id: panelComponent
         TrayPanel {
             width: implicitWidth
@@ -295,6 +302,21 @@ Item {
             verify(!app.visualFocus, "a click goes back with no ring");
             keyClick(Qt.Key_Return);
             tryVerify(() => findChild(panel, "trayMenuItem-1")?.visualFocus ?? false, busTimeout, "a key opens the menu with the ring");
+        }
+
+        // The rows of the menu, the cells of the panel and the icons of the bar.
+        function test_aHeldKeyIsOnePress() {
+            const parts = [rowComponent, tileComponent].map(part => createTemporaryObject(part, root));
+            for (const part of parts) {
+                let presses = 0;
+                part.clicked.connect(() => ++presses);
+                for (const key of [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space]) {
+                    presses = 0;
+                    part.forceActiveFocus(Qt.TabFocusReason);
+                    heldKey.hold(part, key);
+                    compare(presses, 1);
+                }
+            }
         }
 
         // The app can send its menu before the drawer opens. The keys work in that case too.

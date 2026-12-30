@@ -164,6 +164,7 @@ Item {
         // A press changes the style, as the setting in Appearance does.
         T.AbstractButton {
             id: picture
+            Keys.forwardTo: Design.HeldKeys
 
             objectName: "mediaVisualizer"
             width: root._inner
@@ -291,6 +292,7 @@ Item {
             // while it is paused.
             T.AbstractButton {
                 id: play
+                Keys.forwardTo: Design.HeldKeys
 
                 objectName: "mediaPlay"
                 width: 44

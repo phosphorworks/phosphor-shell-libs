@@ -297,6 +297,7 @@ FocusScope {
 
     component PowerRow: T.AbstractButton {
         id: row
+        Keys.forwardTo: Design.HeldKeys
 
         required property var modelData
         required property int index
@@ -334,11 +335,8 @@ FocusScope {
             root._select(row.modelData.id);
             root.keyboard = true;
         }
-        // A held key is one press. The button would take each repeat as a click of its own.
+        // The other keys that the user holds stop here too.
         Keys.onPressed: event => {
-            event.accepted = event.isAutoRepeat;
-        }
-        Keys.onReleased: event => {
             event.accepted = event.isAutoRepeat;
         }
 

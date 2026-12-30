@@ -16,6 +16,7 @@ T.AbstractButton {
     property bool ring: false
     property int decodeWidth: 480
     readonly property real corner: isCurrent ? Design.Metrics.radiusCard : Design.Metrics.radiusControl
+    // No keyboard: the list has it.
     focusPolicy: Qt.NoFocus
     hoverEnabled: true
     padding: 0

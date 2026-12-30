@@ -203,6 +203,19 @@ add_subdirectory(libs/phosphor-service-nightlight)    # night light over wlr-gam
 if(PHOSPHOR_SHELL_LIBS_TESTS)
     add_subdirectory(tests/static-qml-install)
 
+    # Each button that a module makes from a type of Qt takes a held key as one press.
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    file(GLOB _psl_held_dirs CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/libs/*/qml")
+    set(_psl_held_check "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_held_keys.py")
+    add_test(NAME phosphor_shell_libs_held_keys
+        COMMAND "${Python3_EXECUTABLE}" -I "${_psl_held_check}" ${_psl_held_dirs})
+    add_test(NAME phosphor_shell_libs_held_keys_selftest
+        COMMAND "${Python3_EXECUTABLE}" -I "${_psl_held_check}" --selftest)
+    if(COMMAND phosphor_apply_command_test_isolation)
+        phosphor_apply_command_test_isolation(phosphor_shell_libs_held_keys)
+        phosphor_apply_command_test_isolation(phosphor_shell_libs_held_keys_selftest)
+    endif()
+
     # Each text of the QML modules sets a weight of the type scale, and each
     # control shows the pointer. The checks belong to the source tree of
     # phosphor-components, beside the design. An installed phosphor-components

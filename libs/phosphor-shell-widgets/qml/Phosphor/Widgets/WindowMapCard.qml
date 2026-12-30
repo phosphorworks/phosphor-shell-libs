@@ -7,6 +7,7 @@ import Phosphor.Theme
 
 AbstractButton {
     id: root
+    Keys.forwardTo: Design.HeldKeys
     property var windowInfo: ({})
     property string iconName: ""
     property bool livePreview: !row

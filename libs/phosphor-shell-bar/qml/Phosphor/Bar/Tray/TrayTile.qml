@@ -9,6 +9,7 @@ import Phosphor.Widgets
 // above 0, the cell stands for that number of other apps.
 T.AbstractButton {
     id: root
+    Keys.forwardTo: Design.HeldKeys
 
     property var entry: ({})
     property int more: 0
@@ -22,15 +23,8 @@ T.AbstractButton {
     objectName: more > 0 ? "trayMore" : "trayApp-" + entry.preferenceKey
     Accessible.name: more > 0 ? qsTr("%1 more apps").arg(more) : TrayModel.title(entry)
     Accessible.description: more > 0 ? (attention ? qsTr("Needs attention") : "") : TrayModel.status(entry)
-    // A held key presses one time.
-    Keys.onReturnPressed: event => {
-        if (!event.isAutoRepeat)
-            clicked();
-    }
-    Keys.onEnterPressed: event => {
-        if (!event.isAutoRepeat)
-            clicked();
-    }
+    Keys.onReturnPressed: clicked()
+    Keys.onEnterPressed: clicked()
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Menu || event.key === Qt.Key_F10 && event.modifiers & Qt.ShiftModifier) {
             root.contextRequested();

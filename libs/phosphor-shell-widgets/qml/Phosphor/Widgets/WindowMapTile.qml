@@ -38,6 +38,7 @@ T.AbstractButton {
     property bool takesWindow: false
     readonly property bool hasLiveFrame: picture.hasFrame
 
+    // No keyboard: the navigator has it.
     focusPolicy: Qt.NoFocus
     hoverEnabled: true
 

@@ -84,8 +84,7 @@ FocusScope {
                 event.accepted = false;
                 return;
             }
-            if (!event.isAutoRepeat)
-                root.goBack(Qt.TabFocusReason);
+            root.goBack(Qt.TabFocusReason);
             event.accepted = true;
         }
         Design.PanelHeader {
