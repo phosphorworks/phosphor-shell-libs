@@ -169,7 +169,7 @@ void TransferWorker::goOn()
             setDone(before, {});
             return;
         }
-        if (isStopped()) {
+        if (m_isStopped) {
             break;
         }
         setDone(before, entry.load);
@@ -299,7 +299,7 @@ void TransferWorker::keep(const Entry& entry, Transferred done)
     m_notes += leftNotes(done.entry);
     m_result.hiddenNames += done.entry.left;
     for (ActionProblem& problem : done.problems) {
-        fail(entry, std::move(problem));
+        tell(entry, std::move(problem));
     }
     if (!done.isFinal) {
         m_done.push_back(
@@ -332,6 +332,12 @@ void TransferWorker::failOthers(const ActionProblem& problem)
 }
 
 void TransferWorker::fail(const Entry& entry, ActionProblem problem)
+{
+    m_isStopped = m_isStopped || problem.error == FileActionError::Canceled;
+    tell(entry, std::move(problem));
+}
+
+void TransferWorker::tell(const Entry& entry, ActionProblem problem)
 {
     if (m_result.failures.isEmpty()) {
         m_result.nameError = problem.nameError;
@@ -386,15 +392,10 @@ void TransferWorker::wake()
     }
 }
 
-bool TransferWorker::isStopped() const
-{
-    return !m_result.failures.isEmpty() && m_result.failures.constLast().error == FileActionError::Canceled;
-}
-
 void TransferWorker::end()
 {
     if (m_next < m_entries.size()) {
-        if (!isStopped()) {
+        if (!m_isStopped) {
             static_cast<void>(refuse(m_entries[m_next], {.kind = CopyFault::Kind::Canceled}));
         }
         m_result.error = FileActionError::Canceled;

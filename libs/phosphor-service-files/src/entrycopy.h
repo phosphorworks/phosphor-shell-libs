@@ -92,6 +92,15 @@ public:
     /// Gives the complete copy its new name. When it is taken, the next number is
     /// tried, from `first` to `last`. 1 is the name with no number.
     [[nodiscard]] std::expected<CopiedEntry, CopyFault> takeName(int first, int last);
+    /// All of the source is in the copy, and the copy is still at its hidden name. It can
+    /// be so after a failure too.
+    [[nodiscard]] bool isComplete() const;
+    /// The source is there, and nothing of it changed since the copy read it. False too
+    /// when it cannot be read. Without that, a complete copy can be the only one, so it
+    /// must stay.
+    [[nodiscard]] bool isSourceAsRead() const;
+    /// The hidden names that a copy has when the caller lets it stay.
+    [[nodiscard]] QByteArrayList hiddenNames() const;
     /// Removes only what this copy made. What another program put into the hidden
     /// folder stays there. Gives the hidden names of what could not be removed.
     [[nodiscard]] QByteArrayList discard();

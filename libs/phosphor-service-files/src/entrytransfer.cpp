@@ -170,7 +170,7 @@ private:
             return std::unexpected(before.error());
         }
         Outcome copied = copy();
-        if (copied) {
+        if (copied && copied->problems.empty()) {
             if (auto kept = removeSource(m_source, before->tree, before->showsChanges, m_plan.target, copied->entry,
                                          m_calls.progress.meter.shouldStop, m_calls.isEnding)) {
                 copied->problems.push_back(std::move(*kept));
@@ -185,10 +185,44 @@ private:
         EntryCopy work(m_source, m_plan.newName, m_plan.target, m_calls.progress,
                        m_plan.isMove ? Durability::Synced : Durability::Cached);
         if (const auto made = work.make(); !made) {
-            return dropCopy(work, failure(made.error()));
+            return endCopy(work, made.error());
         }
         auto named = work.takeName(m_plan.firstNumber, m_plan.lastNumber);
-        return named ? Outcome(Transferred{std::move(*named)}) : dropCopy(work, failure(named.error()));
+        return named ? Outcome(Transferred{std::move(*named)}) : endCopy(work, named.error());
+    }
+
+    /// After a fault. A complete copy goes away only when the source is still there.
+    Outcome endCopy(EntryCopy& work, const CopyFault& fault)
+    {
+        if (!work.isComplete() || work.isSourceAsRead()) {
+            return dropCopy(work, failure(fault));
+        }
+        // Each free number is better than a hidden name.
+        auto named = work.takeName(m_plan.firstNumber, kMaxNumber);
+        if (!named && !work.isComplete()) {
+            return dropCopy(work, failure(named.error())); // another program replaced it
+        }
+        const auto left = freshNodeAt(m_source.folder.get(), m_source.name);
+        const bool isGone = !left && left.error() == ENOENT;
+        TransferFailure result = failure(fault);
+        if (named) {
+            const FileOutcome outcome = isGone ? FileOutcome::OriginalGone : FileOutcome::BothStay;
+            result.problem.outcome = outcome;
+            result.problem.error = m_plan.isMove ? FileActionError::SourceKept : result.problem.error;
+            result.problem.reason = quotedName(m_source.name)
+                + QLatin1String(" is copied, but the old one is gone, changed or cannot be read")
+                + outcomeText(outcome, false);
+            return Transferred{std::move(*named), {std::move(result.problem)}, m_plan.isMove};
+        }
+        // With only a hidden name, there is no new one for the user.
+        result.problem.outcome = isGone ? FileOutcome::OriginalGone : FileOutcome::Unchanged;
+        result.problem.reason +=
+            QLatin1String(isGone ? ". The old one is gone, so the complete copy stays"
+                                 : ". The old one is changed or cannot be read, so the complete copy stays");
+        for (const QByteArray& name : work.hiddenNames()) {
+            tellHidden(result.problem, name);
+        }
+        return std::unexpected(std::move(result));
     }
 
     [[nodiscard]] static Outcome dropCopy(EntryCopy& work, TransferFailure result)

@@ -30,8 +30,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-service-files: `FileActions` copies files and folders. `copyHere()` takes paths from any place, `copyTo()`
   copies entries into another folder, and `duplicate()` copies in place. A name that is taken gives `conflict()` with
   the data of both files, and `answer()` skips the file or keeps both. `transferProgress()` tells bytes and entries, and
-  `cancel()` removes the incomplete entry. A copy gets its name only when it is complete, and it never replaces a file.
-  An undo moves the copies to the trash. (phosphorworks/workspace#287)
+  `cancel()` removes the incomplete entry. A complete copy stays when its original is gone. A copy gets its name only
+  when it is complete, and it never replaces a file. An undo moves the copies to the trash.
+  (phosphorworks/workspace#287)
 - phosphor-service-files: `FileActions::moveHere()` and `moveTo()` move files and folders. On one disk, this is a
   rename. To another disk, the source is removed only when its copy is complete, checked and written to the disk. A
   source that changed stays (`SourceKept`), also after a change in the same time step of its disk.
