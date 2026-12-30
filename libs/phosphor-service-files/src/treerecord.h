@@ -23,6 +23,12 @@ namespace PhosphorServiceFiles {
 /// The longest step of the times of a known disk is that of FAT.
 inline constexpr qint64 kLongestStepNs = 2'000'000'000;
 
+/// A clock with the time `now` needs more than one step until `time`.
+[[nodiscard]] constexpr bool isFarBefore(qint64 now, qint64 time)
+{
+    return time - now > kLongestStepNs;
+}
+
 /// What an entry and all that is in it were at one moment.
 ///
 /// It is the only permit to delete: `removeRecorded()` takes away what is in
@@ -46,8 +52,12 @@ public:
     void setRenamed(const Node& node);
     /// How long the clock of the disk must go on until each change of an entry gives it
     /// a time that is not in the record, in nanoseconds. 0 or less when that is so now.
-    /// `clock` is a file that was new on the same disk after the last `add()`.
+    /// `clock` is a file that was new on the same disk after the last `add()`. The times
+    /// of `nextFarTime()` do not count.
     [[nodiscard]] qint64 timeToLaterTimes(const Node& clock) const;
+    /// The first time that the clock comes to later, and not in its next step. The
+    /// greatest number when there is none.
+    [[nodiscard]] qint64 nextFarTime(const Node& clock) const;
     /// The same entries, with no change at all.
     [[nodiscard]] bool operator==(const TreeRecord&) const = default;
 
@@ -62,6 +72,9 @@ private:
         quint32 links = 1;
 
         [[nodiscard]] auto operator<=>(const Entry&) const = default;
+        /// `time` is far in the future. False for a file with more hard links, because its
+        /// time of the change does not count (`isUnchanged()`).
+        [[nodiscard]] bool isFar(qint64 now, qint64 time) const;
     };
     /// Null when the entry is not in the record.
     [[nodiscard]] const Entry* find(const Node& node) const;
@@ -112,9 +125,12 @@ struct OpenEntry
 /// it has. So does the entry when it gets another place itself. `entry` tells that case from
 /// a deletion, also when the entry goes before the first look here.
 ///
-/// `mayRemove` is asked directly before each removal. The first "no" ends it.
+/// `mayRemove` is asked directly before each removal. `showsChanges` is asked for each
+/// file, directly before the last look at it: the disk still gives each change a time that
+/// is not in the record. The first "no" of one of them ends the removal.
 [[nodiscard]] Removal removeRecorded(const Descriptor& parent, const QByteArray& name, const OpenEntry& entry,
                                      const TreeRecord& record, const std::function<bool()>& mayRemove,
+                                     const std::function<bool()>& showsChanges,
                                      const std::function<bool()>& shouldStop);
 
 } // namespace PhosphorServiceFiles

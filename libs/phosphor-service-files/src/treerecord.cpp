@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <limits>
 #include <optional>
 
 #include <fcntl.h>
@@ -37,18 +38,18 @@ struct RemovedFile
     QByteArray leftAt = {};
 };
 
-/// `isInside` tells if the open folder is still a part of the entry.
+/// `mayGo` is asked when the file has its hidden name, before the last look at it.
 RemovedFile removeFile(int folder, const QByteArray& name, const Node& node, const TreeRecord& record,
-                       const std::function<bool()>& isInside)
+                       const std::function<bool()>& mayGo)
 {
     const QByteArray aside = privateName();
     if (!moveNoReplace(folder, name, aside)) {
         return {};
     }
     // Before the last look at the file, which must come directly before its removal.
-    const bool isPart = isInside();
+    const bool isAllowed = mayGo();
     const auto now = freshNodeAt(folder, aside);
-    if (isPart && now && now->id == node.id && record.has(*now) && ::unlinkat(folder, aside.constData(), 0) == 0) {
+    if (isAllowed && now && now->id == node.id && record.has(*now) && ::unlinkat(folder, aside.constData(), 0) == 0) {
         return {true};
     }
     const QByteArray back = putBack(folder, aside, name);
@@ -137,18 +138,38 @@ void TreeRecord::setRenamed(const Node& node)
     }
 }
 
+bool TreeRecord::Entry::isFar(qint64 now, qint64 time) const
+{
+    return (S_ISDIR(mode) || links <= 1) && isFarBefore(now, time);
+}
+
+qint64 TreeRecord::nextFarTime(const Node& clock) const
+{
+    qint64 next = std::numeric_limits<qint64>::max();
+    for (const Entry& entry : m_entries) {
+        // The time of the content counts too. In the moment when a file gets its hidden name,
+        // only that time can show a save.
+        if (entry.isFar(clock.changed, entry.changed)) {
+            next = std::min(next, entry.changed);
+        }
+        if (entry.isFar(clock.modified, entry.modified)) {
+            next = std::min(next, entry.modified);
+        }
+    }
+    return next;
+}
+
 qint64 TreeRecord::timeToLaterTimes(const Node& clock) const
 {
     qint64 left = 0;
     for (const Entry& entry : m_entries) {
-        left = std::max(left, entry.changed - clock.changed + 1);
-        // A program can set this time, also to one in the future. Then `changed` tells the
-        // change, but not for a file with more hard links (`isUnchanged()`), and not in the
-        // moment when a file gets its hidden name. So the clock must pass a near time.
-        const bool isAlone = S_ISDIR(entry.mode) || entry.links <= 1;
-        const qint64 ahead = entry.modified - clock.modified;
-        if (ahead <= kLongestStepNs || !isAlone) {
-            left = std::max(left, ahead + 1);
+        // A save gets another time than one that is far in the future (`nextFarTime()`). The two
+        // times of a disk can have different steps.
+        if (!entry.isFar(clock.changed, entry.changed)) {
+            left = std::max(left, entry.changed - clock.changed + 1);
+        }
+        if (!entry.isFar(clock.modified, entry.modified)) {
+            left = std::max(left, entry.modified - clock.modified + 1);
         }
     }
     return left;
@@ -210,7 +231,7 @@ std::expected<TreeRecord, CopyFault> recordTree(const Descriptor& parent, const 
 
 Removal removeRecorded(const Descriptor& parent, const QByteArray& name, const OpenEntry& entry,
                        const TreeRecord& record, const std::function<bool()>& mayRemove,
-                       const std::function<bool()>& shouldStop)
+                       const std::function<bool()>& showsChanges, const std::function<bool()>& shouldStop)
 {
     Removal removal;
     // A file that got its name again has another time of its last change.
@@ -226,7 +247,12 @@ Removal removeRecorded(const Descriptor& parent, const QByteArray& name, const O
         const auto now = freshNodeAt(parent.get(), name);
         return now && top && now->id == top->id && isInFolder(walk.folder(), top->id).value_or(false);
     };
-    while (!shouldStop()) {
+    bool isBlind = false;
+    const auto mayGo = [&] {
+        isBlind = !showsChanges();
+        return !isBlind && isInside();
+    };
+    while (!isBlind && !shouldStop()) {
         const auto item = walk.next();
         if (item && item->step == SourceWalk::Step::End) {
             break;
@@ -244,7 +270,7 @@ Removal removeRecorded(const Descriptor& parent, const QByteArray& name, const O
         const int folder = isTop ? parent.get() : walk.folder().get();
         RemovedFile removed;
         if (item->step == SourceWalk::Step::Entry) {
-            removed = removeFile(folder, item->name, item->node, record, isInside);
+            removed = removeFile(folder, item->name, item->node, record, mayGo);
             if (!removed.isRemoved) {
                 const auto now = freshNodeAt(folder, removed.leftAt.isEmpty() ? item->name : removed.leftAt);
                 if (now && record.has(*now)) {

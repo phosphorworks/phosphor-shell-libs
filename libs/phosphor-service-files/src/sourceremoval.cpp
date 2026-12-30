@@ -80,8 +80,9 @@ std::optional<ActionProblem> removeSource(const CopySource& source, const Source
     if (auto problem = lookAtCopy()) {
         return problem;
     }
-    if (!before.showsChanges) {
-        return keep(QStringLiteral("its disk cannot show if another program changed the old one"));
+    const QString blind = QStringLiteral("its disk cannot show if another program changed the old one");
+    if (!before.times.isLater) {
+        return keep(blind);
     }
     const auto after = recordTree(source.folder, source.name, SourceWalk::Specials::Refuse, isEnding);
     if (!after && after.error().kind == CopyFault::Kind::Removal) {
@@ -103,12 +104,24 @@ std::optional<ActionProblem> removeSource(const CopySource& source, const Source
     if (auto problem = lookAtCopy()) {
         return problem;
     }
+    // The test file of a look, when it stays.
+    QByteArray leftFile;
+    const auto showsChanges = [&] {
+        const auto isBefore = isStillBefore(source.folder, before.times);
+        leftFile = isBefore ? QByteArray() : isBefore.error().left;
+        return isBefore.value_or(false);
+    };
+    if (!showsChanges()) {
+        ActionProblem problem = keep(blind);
+        tellHidden(problem, leftFile);
+        return problem;
+    }
     const auto isCopyThere = [&target, &copy] {
         const auto made = freshNodeAt(target.folder.get(), copy.name);
         return made && made->id == copy.node.id;
     };
     const Removal removal = removeRecorded(source.folder, source.name, {entry, opened.value_or(Node{})}, before.tree,
-                                           isCopyThere, isEnding);
+                                           isCopyThere, showsChanges, isEnding);
     if (removal.isGone) {
         return std::nullopt;
     }
@@ -137,6 +150,7 @@ std::optional<ActionProblem> removeSource(const CopySource& source, const Source
             problem.hiddenNames.append(path);
         }
     };
+    tellHidden(problem, leftFile);
     if (!removal.leftAt.isEmpty()) {
         problem.leftAt = removal.leftAt;
         problem.reason += QLatin1String(". The old one has the name ") + quotedName(removal.leftAt);
