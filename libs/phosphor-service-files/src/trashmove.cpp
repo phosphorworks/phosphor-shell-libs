@@ -92,16 +92,18 @@ Fate fateOf(const Descriptor& folder, const QByteArray& name, const Descriptor& 
     if (const auto stays = freshNodeAt(folder.get(), name); stays && stays->id == id) {
         return Fate::NotMoved;
     }
+    // The name in the trash was free just before. So another entry there is one that another
+    // program saved at the old name.
     const auto there = freshNodeAt(files.get(), trashName);
     if (there) {
-        return there->id == id ? Fate::Moved : Fate::NotMoved;
+        return Fate::Moved;
     }
     return there.error() == ENOENT ? Fate::NotMoved : Fate::Unknown;
 }
 
 QString placeText(const TrashedEntry& entry)
 {
-    return quotedName(entry.place.path() + '/' + kFilesFolder + '/' + entry.trashName);
+    return quotedName(pathOf(entry));
 }
 
 void tellUnknown(ActionProblem& problem, const TrashedEntry& entry)
@@ -111,6 +113,26 @@ void tellUnknown(ActionProblem& problem, const TrashedEntry& entry)
 }
 
 } // namespace
+
+QByteArray pathOf(const TrashedEntry& entry)
+{
+    return entry.place.path() + '/' + kFilesFolder + '/' + entry.trashName;
+}
+
+InTrash findInTrash(const TrashedEntry& entry)
+{
+    // Before and after the look, because the removal can begin or end during it.
+    bool isGoing = Removals::shared().isRunning(entry.id);
+    const auto trash = openTrash(entry.place, WhenMissing::Fail);
+    // The library refuses some folders, such as a link in place of the trash. The path can
+    // still lead to the entry then.
+    const auto now = trash ? freshNodeAt(trash->files.get(), entry.trashName) : freshNodeAt(AT_FDCWD, pathOf(entry));
+    isGoing = Removals::shared().isRunning(entry.id) || isGoing;
+    if (now) {
+        return now->id != entry.id ? InTrash::Gone : isGoing ? InTrash::Unknown : InTrash::There;
+    }
+    return now.error() == ENOENT || now.error() == ENOTDIR ? InTrash::Gone : InTrash::Unknown;
+}
 
 TrashMove::TrashMove(const Descriptor& folder, const TrashEnvironment& environment)
     : m_folder(folder)
@@ -179,9 +201,14 @@ std::expected<TrashedEntry, ActionProblem> TrashMove::move(const QByteArray& nam
             return std::unexpected(std::move(problem));
         }
         moved.info = info->id;
-        const auto done = moveNoReplace(m_folder.get(), name, to.files.get(), moved.trashName);
+        // An entry with no info file can have the name already. So after the rename, what is
+        // there came with it.
+        const auto there = freshNodeAt(to.files.get(), moved.trashName);
+        const bool isFree = !there && there.error() == ENOENT;
+        const auto done = isFree ? moveNoReplace(m_folder.get(), name, to.files.get(), moved.trashName)
+                                 : std::unexpected(there ? EEXIST : there.error());
         // These two errors come before any change.
-        const bool isRefused = !done && (done.error() == EEXIST || done.error() == EXDEV);
+        const bool isRefused = !isFree || (!done && (done.error() == EEXIST || done.error() == EXDEV));
         const Fate fate = done ? Fate::Moved
             : isRefused        ? Fate::NotMoved
                                : fateOf(m_folder, name, to.files, moved.trashName, expected.id);
@@ -270,11 +297,13 @@ std::expected<void, ActionProblem> restoreEntry(const Descriptor& folder, const 
     };
     const auto trash = openTrash(entry.place, WhenMissing::Fail);
     if (!trash) {
-        if (trash.error().isNoTrash()) {
-            return gone(trash.error().reason);
+        const TrashFault& fault = trash.error();
+        if (fault.isNoTrash() && findInTrash(entry) == InTrash::Gone) {
+            return gone(fault.reason);
         }
-        ActionProblem problem = systemProblem(folder, trash.error().error, what);
-        problem.reason = what + QLatin1String(". ") + trash.error().reason;
+        // These errors of the trash say nothing about the folder.
+        ActionProblem problem = fault.isNoTrash() ? ActionProblem{} : systemProblem(folder, fault.error, what);
+        problem.reason = what + QLatin1String(". ") + fault.reason;
         return std::unexpected(std::move(problem));
     }
     // While it is open, it tells its place after the move.
@@ -290,7 +319,7 @@ std::expected<void, ActionProblem> restoreEntry(const Descriptor& folder, const 
         return std::unexpected(changedProblem(what));
     }
     const auto moved = Removals::shared().moveBack(entry.id, [&] {
-        return moveNoReplace(trash->files.get(), entry.trashName, folder.get(), entry.name);
+        return moveKnown(trash->files.get(), entry.trashName, folder.get(), entry.name, entry.id);
     });
     if (!moved) {
         return gone(QStringLiteral("The trash is emptied, and it goes just now"));
@@ -300,7 +329,6 @@ std::expected<void, ActionProblem> restoreEntry(const Descriptor& folder, const 
         if (problem.error == FileActionError::SourceMissing) {
             return gone(QStringLiteral("It is not in the trash any more"));
         }
-        problem.reason += QLatin1String(". It stays in the trash as ") + placeText(entry);
         return std::unexpected(std::move(problem));
     }
     const auto after = freshNodeAt(folder.get(), entry.name);

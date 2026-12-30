@@ -145,9 +145,26 @@ std::expected<void, int> moveNoReplace(int fromFolder, const QByteArray& from, i
     return {};
 }
 
-std::expected<void, MoveProblem> moveEntry(int folder, const QByteArray& from, const QByteArray& to)
+std::expected<void, int> moveKnown(int fromFolder, const QByteArray& from, int toFolder, const QByteArray& to,
+                                   const NodeId& id)
 {
-    const auto moved = moveNoReplace(folder, from, to);
+    const auto moved = moveNoReplace(fromFolder, from, toFolder, to);
+    // These two errors come before any change.
+    if (moved || moved.error() == EEXIST || moved.error() == EXDEV) {
+        return moved;
+    }
+    const auto after = freshNodeAt(toFolder, to);
+    if (!after || after->id != id) {
+        return moved;
+    }
+    // It can also be a second hard link.
+    const auto before = freshNodeAt(fromFolder, from);
+    return before && before->id == id ? moved : std::expected<void, int>();
+}
+
+std::expected<void, MoveProblem> moveEntry(int folder, const QByteArray& from, const QByteArray& to, const NodeId& id)
+{
+    const auto moved = moveKnown(folder, from, folder, to, id);
     if (moved) {
         return {};
     }

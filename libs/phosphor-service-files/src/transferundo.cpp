@@ -38,19 +38,27 @@ BroughtBack bringBack(const Descriptor& folder, const TrashedEntry& entry)
 {
     if (auto restored = restoreEntry(folder, entry); !restored) {
         ActionProblem& problem = restored.error();
-        return {false, FileActionFailure{entry.name, problem.error, std::move(problem.reason)}};
+        // With `leftAt`, something came back, and nobody knows if it was in the trash.
+        const InTrash found = problem.error == FileActionError::NotInTrash || !problem.leftAt.isEmpty()
+            ? InTrash::Gone
+            : findInTrash(entry);
+        if (found != InTrash::Gone) {
+            problem.reason +=
+                QLatin1String(found == InTrash::There ? ". It stays in the trash as " : ". It can be in the trash as ")
+                + quotedName(pathOf(entry));
+        }
+        return {false,
+                FileActionFailure{.fileName = entry.name, .error = problem.error, .reason = std::move(problem.reason)}};
     }
     if (Removals::shared().takePartial(entry.id)) {
         return {true,
-                FileActionFailure{entry.name,
-                                  FileActionError::PartlyRemoved,
-                                  quotedName(entry.name)
+                FileActionFailure{.fileName = entry.name,
+                                  .error = FileActionError::PartlyRemoved,
+                                  .reason = quotedName(entry.name)
                                       + QLatin1String(" is back, but the trash was emptied in part, and files"
                                                       " of it are gone"),
-                                  true,
-                                  FileOutcome::NewPartial,
-                                  false,
-                                  {}}};
+                                  .isPartial = true,
+                                  .outcome = FileOutcome::NewPartial}};
     }
     return {true, std::nullopt};
 }

@@ -165,7 +165,8 @@ public:
         std::expected<Linked, int> moved;
         if (m_usesLink) {
             moved = moveWithLink(m_target.get(), m_private, name, m_top.id, !m_hasSureId);
-        } else if (const auto renamed = moveNoReplace(m_target.get(), m_private, name); !renamed) {
+        } else if (const auto renamed = moveKnown(m_target.get(), m_private, m_target.get(), name, m_top.id);
+                   !renamed) {
             moved = std::unexpected(renamed.error());
         }
         if (!moved) {

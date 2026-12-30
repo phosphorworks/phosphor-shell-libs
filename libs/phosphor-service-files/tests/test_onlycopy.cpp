@@ -339,12 +339,14 @@ private Q_SLOTS:
             return 0;
         });
         const FileActionResult result = wait(start(false));
-        ENDS(result, ChangedSince);
+        ENDS(result, SourceMissing);
         QCOMPARE(names(desktop()), List{"a"});
         QCOMPARE(content(at("a")), QByteArray("other"));
         QCOMPARE(result.fileNames, List());
         QCOMPARE(result.failures.size(), 1);
-        QCOMPARE(result.failures[0].outcome, FileOutcome::Unchanged);
+        QCOMPARE(result.failures[0].outcome, FileOutcome::OriginalGone);
+        QCOMPARE(result.failures[0].newName, QByteArray());
+        QVERIFY(!result.failures[0].isNewComplete);
         QVERIFY2(!result.reason.contains(QLatin1String("copy stays")), qPrintable(result.reason));
     }
 
@@ -384,11 +386,13 @@ private Q_SLOTS:
             return 0;
         });
         const FileActionResult result = wait(start(false));
-        ENDS(result, ChangedSince);
+        ENDS(result, SourceMissing);
         QCOMPARE(names(desktop()), List{"a"});
         QCOMPARE(content(at("a")), QByteArray("other"));
         QCOMPARE(result.failures.size(), 1);
-        QCOMPARE(result.failures[0].outcome, FileOutcome::Unchanged);
+        QCOMPARE(result.failures[0].outcome, FileOutcome::OriginalGone);
+        QCOMPARE(result.failures[0].newName, QByteArray());
+        QVERIFY(!result.failures[0].isNewComplete);
         QVERIFY2(!result.reason.contains(QLatin1String("copy stays")), qPrintable(result.reason));
     }
 
@@ -408,13 +412,15 @@ private Q_SLOTS:
             return 0;
         });
         const FileActionResult result = wait(start(false));
-        ENDS(result, ChangedSince);
+        ENDS(result, SourceMissing);
         const List left = names(desktop());
         QCOMPARE(left.size(), 2);
         QVERIFY(isHidden(left[0]));
         QCOMPARE(left[1], QByteArray("a"));
         QCOMPARE(result.failures.size(), 1);
-        QCOMPARE(result.failures[0].outcome, FileOutcome::Unchanged);
+        QCOMPARE(result.failures[0].outcome, FileOutcome::OriginalGone);
+        QCOMPARE(result.failures[0].newName, QByteArray());
+        QVERIFY(!result.failures[0].isNewComplete);
     }
 
     /// On a disk with no safe rename, the copy has two names for a moment, and another

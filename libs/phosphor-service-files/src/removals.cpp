@@ -30,6 +30,12 @@ void Removals::end(const NodeId& entry)
     }
 }
 
+bool Removals::isRunning(const NodeId& entry)
+{
+    const QMutexLocker lock(&m_mutex);
+    return std::ranges::contains(m_running, entry);
+}
+
 std::optional<std::expected<void, int>> Removals::moveBack(const NodeId& entry,
                                                            const std::function<std::expected<void, int>()>& move)
 {

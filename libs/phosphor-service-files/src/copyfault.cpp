@@ -37,6 +37,10 @@ ActionProblem sourceProblem(int error, const QString& entry)
 ActionProblem targetProblem(const Descriptor& target, int error, const QString& entry)
 {
     ActionProblem problem = systemProblem(target, error, {});
+    if (error == ESTALE && whereIs(target) != TargetFolder::Deleted) {
+        // It can be about the file of the copy. The next look at the folder tells the rest.
+        problem.error = FileActionError::OtherError;
+    }
     switch (problem.error) {
     case FileActionError::DiskFull:
         problem.reason = QStringLiteral("the disk is full");

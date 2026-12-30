@@ -227,7 +227,7 @@ std::expected<NodeId, ActionProblem> renameEntry(const Descriptor& folder, const
     if (before->id != entry.id) {
         return std::unexpected(changedProblem(what));
     }
-    if (const auto moved = moveEntry(folder.get(), entry.from, entry.to); !moved) {
+    if (const auto moved = moveEntry(folder.get(), entry.from, entry.to, entry.id); !moved) {
         return std::unexpected(moveProblem(folder, moved.error(), entry.from, what));
     }
     // Another program can replace the entry between the check and the rename.
@@ -235,7 +235,7 @@ std::expected<NodeId, ActionProblem> renameEntry(const Descriptor& folder, const
     const auto after = freshNodeAt(folder.get(), entry.to);
     if (after && after->id != entry.id && !isRenumbered(*before, *after, freshNodeOf(held.get()))) {
         ActionProblem problem = changedProblem(what);
-        const auto back = moveEntry(folder.get(), entry.to, entry.from);
+        const auto back = moveEntry(folder.get(), entry.to, entry.from, after->id);
         // Another program can have taken it away.
         if (!back && canBeThere(folder.get(), back.error().leftAt)) {
             tellNewName(problem, back.error().leftAt, entry.from);

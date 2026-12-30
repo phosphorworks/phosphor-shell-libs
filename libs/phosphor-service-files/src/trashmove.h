@@ -32,6 +32,18 @@ struct TrashedEntry
     int lookError = 0;
 };
 
+/// The path that it has in the trash.
+[[nodiscard]] QByteArray pathOf(const TrashedEntry& entry);
+
+enum class InTrash : quint8 {
+    There,
+    /// Its name in the trash is free, or another entry has it.
+    Gone,
+    /// The look failed, or an `emptyTrash()` of this process deletes it just now.
+    Unknown,
+};
+[[nodiscard]] InTrash findInTrash(const TrashedEntry& entry);
+
 enum class Compare : quint8 {
     /// It must be the same file.
     Identity,

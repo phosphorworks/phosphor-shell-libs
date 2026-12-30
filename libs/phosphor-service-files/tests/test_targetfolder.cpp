@@ -111,18 +111,22 @@ private Q_SLOTS:
         gate.goOn.release();
         QVERIFY(isReached);
         const FileActionResult result = m_actions->actions.wait(id);
-        QCOMPARE(result.error, isCancel ? FileActionError::Canceled : FileActionError::FolderUnusable);
+        const bool isDeleted = how == "deleted";
+        QCOMPARE(result.error,
+                 isCancel        ? FileActionError::Canceled
+                     : isDeleted ? FileActionError::SourceMissing
+                                 : FileActionError::FolderUnusable);
         QCOMPARE(result.failures.size(), 1);
         const FileActionFailure& failure = result.failures[0];
-        const bool isDeleted = how == "deleted";
+        QCOMPARE(failure.outcome, FileOutcome::OriginalGone);
         QCOMPARE(failure.targetFolder, isDeleted ? TargetFolder::Deleted : TargetFolder::Moved);
         QCOMPARE(failure.newName, QByteArray());
         QCOMPARE(result.fileNames, List());
         if (isDeleted) {
             QCOMPARE(failure.hiddenNames, List());
+            QVERIFY(!failure.isNewComplete);
             return;
         }
-        QCOMPARE(failure.outcome, FileOutcome::OriginalGone);
         QCOMPARE(failure.isNewComplete, isMove);
         QCOMPARE(failure.hiddenNames, names(from("other/Work")));
         QCOMPARE(failure.hiddenNames.size(), 1);
