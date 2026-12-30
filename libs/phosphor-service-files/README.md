@@ -261,6 +261,10 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
   the library can be unable to tell if the entry went there. The undo then fails, and `canBeInTrash` is true, in the
   result for a text file and in the failure of the entry for a copy. The entry is at its name or in the trash, and its
   info file stays. The value is false when a look showed the place.
+- **An undo that leaves an entry in the trash.** When the undo of a move to the trash fails, the library looks at the
+  entry again. `isInTrash` is true when it is there. It is false in each other case: the look failed, an
+  `emptyTrash()` of this process deletes the entry at that moment, or the entry is not at its place in the trash.
+  `NotInTrash` tells that last case. The trash itself can be away too, such as that of a disk that is not mounted.
 - **A fault that was none.** A disk can do a rename and report an error. The library looks at both names then, and the
   action counts as done. It does that only for the rename to the last name. After such a fault of a rename to a hidden
   name, the action fails, and the entry can have that name.

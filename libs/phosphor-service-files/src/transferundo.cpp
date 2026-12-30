@@ -48,7 +48,10 @@ BroughtBack bringBack(const Descriptor& folder, const TrashedEntry& entry)
                 + quotedName(pathOf(entry));
         }
         return {false,
-                FileActionFailure{.fileName = entry.name, .error = problem.error, .reason = std::move(problem.reason)}};
+                FileActionFailure{.fileName = entry.name,
+                                  .error = problem.error,
+                                  .reason = std::move(problem.reason),
+                                  .isInTrash = found == InTrash::There}};
     }
     if (Removals::shared().takePartial(entry.id)) {
         return {true,
