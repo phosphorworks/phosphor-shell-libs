@@ -39,12 +39,16 @@ BarWidget {
         id: icons
         anchors.verticalCenter: parent.verticalCenter
         spacing: Design.Metrics.space2
-        Repeater {
-            model: root.shownItems
+        KeyedRepeater {
+            id: buttons
+            entries: root.shownItems
+            keyOf: entry => entry.instanceKey
+            fallback: overflow
             delegate: AbstractButton {
                 id: appButton
                 Keys.forwardTo: Design.HeldKeys
-                required property var modelData
+                required property string key
+                readonly property var modelData: buttons.entryOf(key)
                 width: 29
                 height: overflow.implicitHeight
                 Accessible.name: TrayModel.title(modelData)

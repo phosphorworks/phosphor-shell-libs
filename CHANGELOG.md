@@ -771,6 +771,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-bar, phosphor-shell-launcher, phosphor-shell-notifications: a new title, count or state in a list no
+  longer takes the keyboard focus from its row. This applies to the status icons and their settings, the sound outputs
+  and power profiles, the tray, the windows and actions of an app, the hidden apps, the layouts of the window map, the
+  pinned apps, the actions of a notification, and the notification rules. When the row goes away, the next one gets the
+  focus.
 - phosphor-service-upower: `UPowerHost` is `available` only after it has the first values of the display device. Before,
   a battery that is there was not present for a moment at each start of UPower. When that first reading fails, the host
   is not available and tells the error.

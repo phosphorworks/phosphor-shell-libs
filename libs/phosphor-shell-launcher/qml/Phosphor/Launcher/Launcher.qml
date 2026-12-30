@@ -410,13 +410,16 @@ FocusScope {
                         columns: width < 360 ? 2 : 4
                         columnSpacing: 10
                         rowSpacing: 10
-                        Repeater {
-                            model: root.catalog ? root.catalog.pinnedApplications : []
+                        KeyedRepeater {
+                            id: pinned
+                            entries: root.catalog ? root.catalog.pinnedApplications : []
+                            fallback: field
                             AbstractButton {
                                 id: appTile
                                 Keys.forwardTo: Design.HeldKeys
-                                required property var modelData
+                                required property string key
                                 required property int index
+                                readonly property var modelData: pinned.entryOf(key)
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 1
                                 implicitHeight: 100

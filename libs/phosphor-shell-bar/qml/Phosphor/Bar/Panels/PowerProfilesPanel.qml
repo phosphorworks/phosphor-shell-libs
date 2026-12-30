@@ -98,11 +98,14 @@ QuickDetailFrame {
         width: parent.width
         Accessible.role: Accessible.Grouping
         Accessible.name: i18n("Power profile")
-        Repeater {
+        KeyedRepeater {
             id: choices
-            model: root.supportedProfiles
+            entries: root.supportedProfiles
+            keyOf: profile => profile
+            fallback: details
             delegate: PanelRow {
-                required property string modelData
+                required property string key
+                readonly property string modelData: choices.entryOf(key) ?? ""
                 required property int index
                 objectName: "powerProfile-" + modelData
                 text: root.profiles[modelData].title
@@ -125,6 +128,7 @@ QuickDetailFrame {
         }
     }
     PanelRow {
+        id: details
         objectName: "powerBatteryDetails"
         text: i18n("Battery details")
         value: battery.validCharge ? i18n("%1%").arg(battery.percentage) : ""

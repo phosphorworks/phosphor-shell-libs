@@ -135,13 +135,16 @@ Column {
             enabled: !!root.power && root.power.available && !root.power.pending && root.controller.powerProfiles.includes("power-saver")
             onClicked: root.controller.setPowerProfile("power-saver")
         }
-        Repeater {
+        KeyedRepeater {
             id: profiles
 
-            model: root.iconId === "power" && root.controller ? root.controller.powerProfiles : []
+            entries: root.iconId === "power" && root.controller ? root.controller.powerProfiles : []
+            keyOf: profile => profile
+            fallback: details
 
             PanelRow {
-                required property string modelData
+                required property string key
+                readonly property string modelData: profiles.entryOf(key) ?? ""
 
                 objectName: "statusProfile-" + modelData
                 icon: modelData === "power-saver" ? "leaf" : modelData === "performance" ? "bolt" : "tune"
@@ -166,13 +169,15 @@ Column {
         width: parent.width
         visible: outputs.count > 0
 
-        Repeater {
+        KeyedRepeater {
             id: outputs
 
-            model: root.iconId === "audio" && root.controller ? root.controller.outputs : []
+            entries: root.iconId === "audio" && root.controller ? root.controller.outputs : []
+            fallback: details
 
             PanelRow {
-                required property var modelData
+                required property string key
+                readonly property var modelData: outputs.entryOf(key)
 
                 objectName: "statusOutput-" + modelData.id
                 icon: "volume"

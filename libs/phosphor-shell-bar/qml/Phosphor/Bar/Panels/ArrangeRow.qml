@@ -25,18 +25,31 @@ Item {
     // The choices of all rows of the list, so that their boxes have one width.
     property var listChoices: choices
     default property alias icon: iconSlot.data
-    // `reason` is the focus reason for the row that the change makes again.
+    // The item for the focus when the row of the user goes away.
+    readonly property Item control: policy
+    // `reason` is the focus reason for the control that gets the focus after the change.
     signal chosen(int index, int reason)
     signal stepped(int direction, int reason)
     signal dropped(string key)
 
+    // The reason too: a control that has the focus already keeps its old one, and then shows no ring after a key.
+    function _give(control: Item, reason: int): void {
+        control.forceActiveFocus(reason);
+        control.focusReason = reason;
+    }
     function focusChoice(reason: int): void {
-        policy.forceActiveFocus(reason);
+        root._give(policy, reason);
     }
     // The button for one more step, or the other one at the end of the list.
     function focusStep(direction: int, reason: int): void {
         const next = direction < 0 ? earlier : later;
-        (next.enabled ? next : next === earlier ? later : earlier).forceActiveFocus(reason);
+        const other = next === earlier ? later : earlier;
+        root._give(next.enabled ? next : other.enabled ? other : policy, reason);
+    }
+    // A change of the list can also put the row at the end. Its button then loses the focus, and no other item has it.
+    function _leaveStep(button: Item): void {
+        if (button.focus && !button.enabled)
+            focusStep(button === earlier ? -1 : 1, Qt.OtherFocusReason);
     }
 
     width: parent ? parent.width : 0
@@ -60,7 +73,7 @@ Item {
             if (!event.source)
                 return;
             const source = event.source.key;
-            // The list makes its rows again, so the drag must end first.
+            // The list moves its rows, so the drag must end first.
             Qt.callLater(root.dropped, source);
             event.acceptProposedAction();
         }
@@ -213,6 +226,8 @@ Item {
             iconName: "chevronUp"
             text: qsTr("Move %1 earlier").arg(root.title)
             enabled: !root.first
+            onActiveFocusChanged: if (!activeFocus && root.first)
+                Qt.callLater(root._leaveStep, earlier)
             onClicked: root.stepped(-1, watch.reason)
         }
         Design.IconButton {
@@ -222,6 +237,8 @@ Item {
             iconName: "chevronDown"
             text: qsTr("Move %1 later").arg(root.title)
             enabled: !root.last
+            onActiveFocusChanged: if (!activeFocus && root.last)
+                Qt.callLater(root._leaveStep, later)
             onClicked: root.stepped(1, watch.reason)
         }
     }

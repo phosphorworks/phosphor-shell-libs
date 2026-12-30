@@ -338,10 +338,15 @@ FocusScope {
             Layout.preferredHeight: implicitHeight
             visible: root.previews && root._full && root.actions.length > 0
             spacing: Design.Metrics.space6
-            Repeater {
-                model: root.previews ? root.actions : []
+            KeyedRepeater {
+                id: actionButtons
+                entries: root.previews ? root.actions : []
+                keyOf: action => action.key
+                subjectOf: () => root.notification?.id
+                fallback: opener
                 Design.PushButton {
-                    required property var modelData
+                    required property string key
+                    readonly property var modelData: actionButtons.entryOf(key)
                     readonly property string label: modelData.label || (modelData.key === "default" ? qsTr("Open") : modelData.key === "inline-reply" ? qsTr("Reply") : modelData.key)
                     objectName: modelData.key === "inline-reply" ? "notificationReplyAction" : "notificationAction"
                     width: Math.min(implicitWidth, parent.width)

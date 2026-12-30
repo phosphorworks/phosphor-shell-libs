@@ -36,6 +36,8 @@ FocusScope {
     readonly property var _menu: Array.from(map?.menuModel ?? [])
     readonly property var _layouts: _menu.filter(entry => entry.kind !== "verb" && entry.kind !== "modeAction")
     readonly property var _actions: _menu.filter(entry => entry.kind === "verb" || entry.kind === "modeAction")
+    // It has a name for a screen reader. PanelHeader has no name for it.
+    readonly property Item _backButton: Array.from(header.children).find(item => item.iconName === "back") ?? null
     readonly property bool _hasModeChoice: {
         if (root.map?.modesKnown !== true)
             return true;
@@ -89,11 +91,14 @@ FocusScope {
         return false;
     }
 
+    function _menuKey(entry: var): string {
+        return JSON.stringify([entry.kind, entry.id]);
+    }
     function _focusPage() {
-        // The back button has a name for a screen reader. PanelHeader has no name for it. The focus chain does not lead
+        // The focus chain does not lead
         // to it when the pane loads before the bar has opened the panel, because no item is visible then.
         if (menuFocused)
-            (Array.from(header.children).find(item => item.iconName === "back") ?? header).forceActiveFocus();
+            (root._backButton ?? header).forceActiveFocus();
         else
             navigator.forceActiveFocus();
     }
@@ -305,7 +310,9 @@ FocusScope {
     }
 
     component MenuRow: Design.ListRow {
+        required property string key
         required property var modelData
+        readonly property Item control: children[0]
 
         objectName: "map-pane-menu-choice"
         text: modelData.kind === "verb" ? root.verbLabel(modelData.id) : modelData.kind === "modeAction" ? (modelData.name || root.verbLabel(modelData.id)) : (modelData.name || modelData.id)
@@ -441,10 +448,16 @@ FocusScope {
                     bottomPad: room
                     spacing: 0
 
-                    Repeater {
-                        model: root._layouts
+                    KeyedRepeater {
+                        id: layouts
 
-                        MenuRow {}
+                        entries: root._layouts
+                        keyOf: root._menuKey
+                        fallback: root._backButton
+
+                        MenuRow {
+                            modelData: layouts.entryOf(key)
+                        }
                     }
                 }
             }
@@ -467,10 +480,16 @@ FocusScope {
                 }
             }
 
-            Repeater {
-                model: root._actions
+            KeyedRepeater {
+                id: actions
 
-                MenuRow {}
+                entries: root._actions
+                keyOf: root._menuKey
+                fallback: root._backButton
+
+                MenuRow {
+                    modelData: actions.entryOf(key)
+                }
             }
         }
 

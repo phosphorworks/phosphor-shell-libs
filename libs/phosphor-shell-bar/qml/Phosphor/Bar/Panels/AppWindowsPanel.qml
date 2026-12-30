@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import Phosphor.Design as Design
+import Phosphor.Widgets
 
 // The panel of one app: its open windows and its actions (New window,
 // Pin/Unpin, Quit). Opens from the app's icon in BarHost's drawer or DockHost.
@@ -37,6 +38,11 @@ Column {
                 }));
     }
 
+    // The panel can go on with a different app.
+    function _subject(): string {
+        return String(root.app?.id || root.app?.appId || "");
+    }
+
     padding: Design.Metrics.pad
     topPadding: Design.Metrics.space8
     spacing: Design.Metrics.gap
@@ -58,14 +64,20 @@ Column {
         width: Math.min(4 * 150 + 3 * Design.Metrics.gap, Math.max(150, root._windows.length * 150 + Math.max(0, root._windows.length - 1) * Design.Metrics.gap))
         spacing: Design.Metrics.gap
 
-        Repeater {
-            model: root._windows
+        KeyedRepeater {
+            id: windows
+
+            entries: root._windows
+            subjectOf: root._subject
+            // The first action, when no window is left.
+            fallback: actions.count > 0 ? actions.itemAt(0) : null
 
             Item {
                 id: card
 
-                required property var modelData
-                required property int index
+                required property string key
+                readonly property var modelData: windows.entryOf(key)
+                readonly property Item control: thumb
 
                 width: 150
                 height: thumb.implicitHeight
@@ -128,14 +140,18 @@ Column {
             return list;
         }
 
-        Repeater {
-            model: actionsRow._actions
+        KeyedRepeater {
+            id: actions
+
+            entries: actionsRow._actions
+            subjectOf: root._subject
 
             T.AbstractButton {
                 id: act
                 Keys.forwardTo: Design.HeldKeys
 
-                required property var modelData
+                required property string key
+                readonly property var modelData: actions.entryOf(key)
 
                 implicitHeight: Design.Metrics.controlHeight
                 implicitWidth: label.implicitWidth + Design.Metrics.iconSmall + Design.Metrics.space8 + 2 * Design.Metrics.space10
