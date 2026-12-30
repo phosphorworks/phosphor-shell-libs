@@ -24,6 +24,8 @@ struct IconFile
     bool mayLaunch = false;
     /// Empty: the name of the file.
     QString label = {};
+    /// Which file it is. Empty: a new file with an id of its own.
+    QString id = {};
 };
 
 /// A folder in memory for the view. The rows keep the order of the caller.
@@ -40,11 +42,15 @@ public:
         ModifiedRole,
         IsSymlinkRole,
         MayLaunchRole,
+        FileIdRole,
     };
 
     explicit IconFilesModel(std::vector<IconFile> files = {})
         : m_files(std::move(files))
     {
+        for (IconFile& file : m_files) {
+            identify(file);
+        }
     }
 
     void add(const IconFile& file)
@@ -52,6 +58,7 @@ public:
         const int row = rowCount();
         beginInsertRows({}, row, row);
         m_files.push_back(file);
+        identify(m_files.back());
         endInsertRows();
     }
 
@@ -75,8 +82,23 @@ public:
     void change(const QByteArray& name, const IconFile& file)
     {
         const int row = rowOf(name);
+        const QString id = m_files[row].id;
         m_files[row] = file;
+        m_files[row].id = file.id.isEmpty() ? id : file.id;
         Q_EMIT dataChanged(index(row), index(row));
+    }
+
+    /// A program saves the file as a new one with the same name.
+    void replace(const QByteArray& name)
+    {
+        IconFile file = m_files[rowOf(name)];
+        file.id = newId();
+        change(name, file);
+    }
+
+    [[nodiscard]] QString idOf(const QByteArray& name) const
+    {
+        return m_files[rowOf(name)].id;
     }
 
     [[nodiscard]] int rowOf(const QByteArray& name) const
@@ -118,6 +140,8 @@ public:
             return file.isSymlink;
         case MayLaunchRole:
             return file.mayLaunch;
+        case FileIdRole:
+            return file.id;
         default:
             return {};
         }
@@ -125,14 +149,34 @@ public:
 
     [[nodiscard]] QHash<int, QByteArray> roleNames() const override
     {
-        return {{FileNameRole, "fileName"}, {NameRole, "name"},           {LabelRole, "label"},
-                {KindRole, "kind"},         {IconRole, "icon"},           {PathRole, "path"},
-                {ModifiedRole, "modified"}, {IsSymlinkRole, "isSymlink"}, {MayLaunchRole, "mayLaunch"}};
+        QHash<int, QByteArray> roles{
+            {FileNameRole, "fileName"}, {NameRole, "name"},           {LabelRole, "label"},
+            {KindRole, "kind"},         {IconRole, "icon"},           {PathRole, "path"},
+            {ModifiedRole, "modified"}, {IsSymlinkRole, "isSymlink"}, {MayLaunchRole, "mayLaunch"}};
+        if (hasIds) {
+            roles.insert(FileIdRole, "fileId");
+        }
+        return roles;
     }
 
     /// Counts the calls of data().
     mutable int reads = 0;
+    /// False for a source with no role `fileId`. Set it before the first use.
+    bool hasIds = true;
 
 private:
+    QString newId()
+    {
+        return QStringLiteral("file %1").arg(++m_lastId);
+    }
+
+    void identify(IconFile& file)
+    {
+        if (file.id.isEmpty()) {
+            file.id = newId();
+        }
+    }
+
+    int m_lastId = 0;
     std::vector<IconFile> m_files;
 };

@@ -254,6 +254,10 @@ private:
             // The keys and the shortcut that came to the app.
             property var appKeys: []
             property int shortcutCount: 0
+            property list<var> allNames: []
+            property list<string> allIds: []
+            property string allTo
+            property int allCount: 0
             property int menuCount: 0
             property bool menuOnIcons: false
             property point menuAt
@@ -309,6 +313,12 @@ private:
                     root.renameFrom = name;
                     root.renameTo = newName;
                     ++root.renameCount;
+                }
+                onRenameAllRequested: (names, fileIds, newName) => {
+                    root.allNames = names;
+                    root.allIds = fileIds;
+                    root.allTo = newName;
+                    ++root.allCount;
                 }
                 Keys.onPressed: event => root.appKeys = root.appKeys.concat([event.key])
                 onMenuRequested: (position, onIcons) => {

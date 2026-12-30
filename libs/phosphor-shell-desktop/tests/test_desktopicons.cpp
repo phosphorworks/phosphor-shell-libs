@@ -11,7 +11,9 @@
 #include <QSignalSpy>
 #include <QTest>
 
+#include <algorithm>
 #include <cstdio>
+#include <map>
 
 using namespace PhosphorShellDesktop;
 using namespace Qt::StringLiterals;
@@ -1103,10 +1105,9 @@ private Q_SLOTS:
             }
             files.add({.fileName = "Notes.txt"});
             IconScene::settle();
-            // In one step, the name stays and the field too. Return is then the end of the rename.
-            QCOMPARE(scene.field() != nullptr, isOneStep);
+            QVERIFY(!scene.field());
             scene.key(key);
-            QCOMPARE(whatTheKeysDid(scene), isOneStep && key == Qt::Key_Return ? u"renameCount"_s : QString());
+            QCOMPARE(whatTheKeysDid(scene), QString());
         }
     }
 
@@ -1139,6 +1140,637 @@ private Q_SLOTS:
         scene.key(Qt::Key_Tab);
         scene.key(Qt::Key_Space);
         QCOMPARE(scene.value(u"folderCount"_s).toInt(), 1);
+    }
+
+    // The field is at the first icon in the order of the desktop, and it has only the name of this one. The app
+    // gets all names in this order, with the id of each file.
+    void theFieldRenamesSeveral()
+    {
+        IconFilesModel files(tripFiles());
+        const IconScene scene(&files);
+        const std::map<QByteArray, QPointF> cells = cellsOf(scene);
+        selectTrip(scene);
+        scene.key(Qt::Key_F2);
+        QQuickItem* const field = scene.field();
+        QVERIFY(field);
+        QVERIFY(field->hasActiveFocus());
+        QVERIFY(scene.icon("Harbor.png")->property("renaming").toBool());
+        QCOMPARE(field->property("text").toString(), u"Harbor.png"_s);
+        QCOMPARE(field->property("selectedText").toString(), u"Harbor"_s);
+        QCOMPARE(accessibleNameOf(field), u"New name for 3 icons"_s);
+        QCOMPARE(scene.selected(), kTrip);
+
+        // The same text, no text and a slash rename nothing.
+        scene.key(Qt::Key_Return);
+        QVERIFY(!scene.field());
+        QCOMPARE(scene.selected(), kTrip);
+        scene.key(Qt::Key_F2);
+        scene.type(u"a/b"_s);
+        scene.key(Qt::Key_Return);
+        QCOMPARE(errorOf(scene), u"A name cannot contain /"_s);
+        scene.key(Qt::Key_Escape);
+        QVERIFY(!scene.field());
+        QCOMPARE(scene.selected(), kTrip);
+        QCOMPARE(scene.value(u"allCount"_s).toInt(), 0);
+
+        scene.key(Qt::Key_F2);
+        scene.type(u"Trip"_s);
+        QCOMPARE(scene.field()->property("text").toString(), u"Trip.png"_s);
+        scene.key(Qt::Key_Return);
+        scene.key(Qt::Key_Return);
+        QCOMPARE(scene.value(u"allCount"_s).toInt(), 1);
+        QCOMPARE(scene.value(u"renameCount"_s).toInt(), 0);
+        QCOMPARE(scene.value(u"allNames"_s).toList(), QVariantList(kTrip.begin(), kTrip.end()));
+        QCOMPARE(scene.value(u"allIds"_s).toStringList(), idsOf(files, kTrip));
+        QCOMPARE(scene.value(u"allTo"_s).toString(), u"Trip.png"_s);
+
+        // The error is at the field, and the user can try again.
+        QVERIFY(finish(scene, "Harbor.png", u"Trip.png"_s, u"no"_s));
+        QCOMPARE(errorOf(scene), u"no"_s);
+        QCOMPARE(scene.selected(), kTrip);
+        scene.type(u"s"_s);
+        QCOMPARE(errorOf(scene), QString());
+        scene.key(Qt::Key_Backspace);
+        scene.key(Qt::Key_Return);
+        QCOMPARE(scene.value(u"allCount"_s).toInt(), 2);
+        QCOMPARE(scene.value(u"allNames"_s).toList(), QVariantList(kTrip.begin(), kTrip.end()));
+
+        // Until the folder shows the new names, none of them is selected.
+        tell(scene, kTrip, kNewTrip, idsOf(files, kTrip));
+        QVERIFY(finish(scene, "Harbor.png", u"Trip.png"_s, {}));
+        QCOMPARE(scene.selected(), QByteArrayList());
+        QVERIFY(scene.field());
+        showNames(files, kTrip, kNewTrip);
+        QVERIFY(!scene.field());
+        QCOMPARE(scene.selected(), kNewTrip);
+        QVERIFY(scene.hasRing("Trip 1.png"));
+        for (int i = 0; i < kTrip.size(); ++i) {
+            QCOMPARE(cellOf(scene.icon(kNewTrip[i])), cells.at(kTrip[i]));
+        }
+        QCOMPARE(cellOf(scene.icon("Notes.txt")), cells.at("Notes.txt"));
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
+    // Each file that got a new name keeps its cell and stays selected, and so does each other one. The undo too.
+    void aPartGetsANewNameAndTheUndo_data()
+    {
+        QTest::addColumn<QByteArrayList>("from");
+        QTest::addColumn<QByteArrayList>("to");
+        QTest::addColumn<bool>("isShownFirst");
+        for (const bool isShownFirst : {false, true}) {
+            const char* const when = isShownFirst ? "the folder first" : "the app first";
+            QTest::addRow("all, %s", when) << kTrip << kNewTrip << isShownFirst;
+            QTest::addRow("not the first, %s", when) << QByteArrayList{"Old town.png", "Recordings"}
+                                                     << QByteArrayList{"Trip 2.png", "Trip 3"} << isShownFirst;
+            QTest::addRow("only the first, %s", when)
+                << QByteArrayList{"Harbor.png"} << QByteArrayList{"Trip 1.png"} << isShownFirst;
+        }
+    }
+    void aPartGetsANewNameAndTheUndo()
+    {
+        QFETCH(const QByteArrayList, from);
+        QFETCH(const QByteArrayList, to);
+        QFETCH(const bool, isShownFirst);
+        IconFilesModel files(tripFiles());
+        const IconScene scene(&files);
+        QVERIFY(scene.places->move({"Old town.png"_ba}, u"DP-1"_s, 2, 1));
+        IconScene::settle();
+        const std::map<QByteArray, QPointF> cells = cellsOf(scene);
+        selectTrip(scene);
+        scene.key(Qt::Key_F2);
+        scene.type(u"Trip"_s);
+        scene.key(Qt::Key_Return);
+        QByteArrayList after = kTrip;
+        for (int i = 0; i < from.size(); ++i) {
+            after.replace(after.indexOf(from[i]), to[i]);
+        }
+        const auto change = [&](const QByteArrayList& old, const QByteArrayList& now) {
+            const QStringList ids = idsOf(files, old);
+            if (isShownFirst) {
+                showNames(files, old, now);
+            }
+            tell(scene, old, now, ids);
+            finish(scene, "Harbor.png", u"Trip.png"_s, {});
+            if (!isShownFirst) {
+                showNames(files, old, now);
+            }
+            IconScene::settle();
+        };
+        change(from, to);
+        QTRY_VERIFY(!scene.field());
+        QCOMPARE(scene.selected(), sorted(after));
+        QCOMPARE(scene.ringCount(), 1);
+        for (int i = 0; i < kTrip.size(); ++i) {
+            QCOMPARE(cellOf(scene.icon(after[i])), cells.at(kTrip[i]));
+        }
+        change(to, from);
+        QCOMPARE(scene.selected(), kTrip);
+        QCOMPARE(cellsOf(scene), cells);
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
+    // Another file has the new name in the folder. It is not selected, also not for a moment.
+    void anotherFileHasTheNewName()
+    {
+        IconFilesModel files(tripFiles());
+        const IconScene scene(&files);
+        selectTrip(scene);
+        const QStringList ids = idsOf(files, kTrip);
+        tell(scene, kTrip, kNewTrip, ids);
+        files.remove("Harbor.png");
+        files.add({.fileName = "Trip 1.png", .id = u"another file"_s});
+        files.rename("Old town.png", "Trip 2.png");
+        IconScene::settle();
+        QCOMPARE(scene.selected(), QByteArrayList{"Trip 2.png"});
+        QVERIFY(!scene.hasRing("Trip 1.png"));
+        // The picture was from before the rename.
+        files.change("Trip 1.png", {.fileName = "Trip 1.png", .id = ids[0]});
+        files.rename("Recordings", "Trip 3");
+        IconScene::settle();
+        QCOMPARE(scene.selected(), kNewTrip);
+    }
+
+    // Before the folder shows the new names, the user selects something else.
+    void theUserSelectsBeforeTheFolderShowsTheNames_data()
+    {
+        QTest::addColumn<int>("action");
+        QTest::addColumn<QByteArrayList>("expected");
+        QTest::newRow("a click") << 0 << QByteArrayList{"Notes.txt"};
+        QTest::newRow("a click with Ctrl") << 1 << QByteArrayList{"Notes.txt"};
+        QTest::newRow("the empty desktop") << 2 << QByteArrayList();
+        QTest::newRow("one of the files") << 3 << QByteArrayList{"Trip 2.png"};
+        QTest::newRow("a right click on one of the files") << 4 << QByteArrayList{"Trip 2.png"};
+    }
+    void theUserSelectsBeforeTheFolderShowsTheNames()
+    {
+        QFETCH(const int, action);
+        QFETCH(const QByteArrayList, expected);
+        IconFilesModel files(tripFiles());
+        const IconScene scene(&files);
+        selectTrip(scene);
+        scene.key(Qt::Key_F2);
+        scene.type(u"Trip"_s);
+        scene.key(Qt::Key_Return);
+        tell(scene, kTrip, kNewTrip, idsOf(files, kTrip));
+        IconScene::settle();
+        QCOMPARE(scene.selected(), QByteArrayList());
+        switch (action) {
+        case 0:
+            scene.press("Notes.txt");
+            break;
+        case 1:
+            scene.press("Notes.txt", Qt::LeftButton, Qt::ControlModifier);
+            break;
+        case 2:
+            scene.press(kEmpty);
+            break;
+        case 3:
+            scene.press("Trip 2.png");
+            break;
+        default:
+            scene.press("Trip 2.png", Qt::RightButton);
+            QVERIFY(scene.value(u"menuOnIcons"_s).toBool());
+        }
+        QCOMPARE(scene.selected(), expected);
+        showNames(files, kTrip, kNewTrip);
+        QCOMPARE(scene.selected(), expected);
+        QVERIFY(!scene.field());
+    }
+
+    // The same with the keys. The current icon is one of the files, so Return opens this one, and the Menu key
+    // asks for no menu of another icon.
+    void theKeysBeforeTheFolderShowsTheNames()
+    {
+        IconFilesModel files(tripFiles());
+        const IconScene scene(&files);
+        selectTrip(scene);
+        scene.key(Qt::Key_F2);
+        scene.type(u"Trip"_s);
+        scene.key(Qt::Key_Return);
+        tell(scene, kTrip, kNewTrip, idsOf(files, kTrip));
+        IconScene::settle();
+        // Escape ends the field.
+        scene.key(Qt::Key_Escape);
+        QVERIFY(!scene.field());
+        QVERIFY(scene.hasRing("Trip 1.png"));
+        scene.key(Qt::Key_Menu);
+        QCOMPARE(scene.value(u"menuCount"_s).toInt(), 1);
+        QVERIFY(!scene.value(u"menuOnIcons"_s).toBool());
+        scene.key(Qt::Key_Return);
+        QCOMPARE(scene.value(u"opened"_s).toList(), QVariantList{"Trip 1.png"_ba});
+        showNames(files, kTrip, kNewTrip);
+        QCOMPARE(scene.selected(), QByteArrayList{"Trip 1.png"});
+        QVERIFY(scene.hasRing("Trip 1.png"));
+    }
+
+    // On another monitor, the user selects other icons. The field is not for those.
+    void theSelectionChangesOnAnotherMonitor()
+    {
+        IconFilesModel files(tripFiles());
+        const IconScene scene(&files);
+        const auto start = [&scene] {
+            selectTrip(scene);
+            scene.key(Qt::Key_F2);
+            scene.type(u"Trip"_s);
+            return scene.field() != nullptr;
+        };
+        // One icon less: the field follows.
+        QVERIFY(start());
+        scene.selection->toggle("Old town.png"_ba);
+        IconScene::settle();
+        QVERIFY(scene.field());
+        QCOMPARE(accessibleNameOf(scene.field()), u"New name for 2 icons"_s);
+        scene.key(Qt::Key_Return);
+        QCOMPARE(scene.value(u"allNames"_s).toList(), (QVariantList{"Harbor.png"_ba, "Recordings"_ba}));
+        QVERIFY(finish(scene, "Harbor.png", u"Trip.png"_s, u"no"_s));
+        // Only the icon with the field: it is the rename of one file.
+        scene.selection->toggle("Recordings"_ba);
+        IconScene::settle();
+        QCOMPARE(accessibleNameOf(scene.field()), u"Name"_s);
+        scene.key(Qt::Key_Return);
+        QCOMPARE(scene.value(u"allCount"_s).toInt(), 1);
+        QCOMPARE(scene.value(u"renameFrom"_s).toByteArray(), "Harbor.png"_ba);
+        QCOMPARE(scene.value(u"renameTo"_s).toString(), u"Trip.png"_s);
+        QVERIFY(finish(scene, "Harbor.png", u"Trip.png"_s, u"no"_s));
+        // One more.
+        scene.selection->add("Notes.txt"_ba);
+        IconScene::settle();
+        QVERIFY(!scene.field());
+        QCOMPARE(scene.selected(), (QByteArrayList{"Harbor.png", "Notes.txt"}));
+
+        // Other ones, without the icon of the field.
+        for (const QVariantList& others : {QVariantList{"Notes.txt"_ba, "Recordings"_ba}, {"Old town.png"_ba}, {}}) {
+            QVERIFY(start());
+            scene.selection->select(others);
+            IconScene::settle();
+            QVERIFY(!scene.field());
+            QCOMPARE(scene.selection->count(), others.size());
+        }
+
+        // While the app works, the field waits for the answer. The app then shows the error itself, and the keys that
+        // come now are not for the icons.
+        scene.first->setProperty("_calmTime", 60000);
+        QVERIFY(start());
+        scene.key(Qt::Key_Return);
+        scene.selection->select({"Notes.txt"_ba});
+        IconScene::settle();
+        QVERIFY(!finish(scene, "Harbor.png", u"Trip.png"_s, u"no"_s));
+        QVERIFY(!scene.field());
+        QCOMPARE(scene.selected(), QByteArrayList{"Notes.txt"});
+        scene.key(Qt::Key_Delete);
+        QVERIFY(isCalm(scene));
+        QCOMPARE(scene.value(u"appKeys"_s).toList(), QVariantList());
+        QCOMPARE(scene.value(u"allCount"_s).toInt(), 2);
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
+    // A file that goes away is not renamed. One that a program saved as a new file is, with its new id.
+    void theFilesChangeDuringTheRename()
+    {
+        IconFilesModel files(tripFiles());
+        const IconScene scene(&files);
+        selectTrip(scene);
+        scene.key(Qt::Key_F2);
+        scene.type(u"Trip"_s);
+        const QString before = files.idOf("Old town.png");
+        files.replace("Old town.png");
+        files.remove("Recordings");
+        IconScene::settle();
+        QVERIFY(scene.field());
+        QCOMPARE(accessibleNameOf(scene.field()), u"New name for 2 icons"_s);
+        scene.key(Qt::Key_Return);
+        const QByteArrayList names{"Harbor.png", "Old town.png"};
+        QCOMPARE(scene.value(u"allNames"_s).toList(), QVariantList(names.begin(), names.end()));
+        QCOMPARE(scene.value(u"allIds"_s).toStringList(), idsOf(files, names));
+        QVERIFY(files.idOf("Old town.png") != before);
+    }
+
+    // Another file has the name of the icon with the field. The field was for the file before it.
+    void theFileOfTheFieldIsReplaced_data()
+    {
+        QTest::addColumn<bool>("isSeveral");
+        QTest::addColumn<bool>("isNewRow");
+        QTest::newRow("one icon, the same row") << false << false;
+        QTest::newRow("one icon, a new row") << false << true;
+        QTest::newRow("several icons, the same row") << true << false;
+        QTest::newRow("several icons, a new row") << true << true;
+    }
+    void theFileOfTheFieldIsReplaced()
+    {
+        QFETCH(const bool, isSeveral);
+        QFETCH(const bool, isNewRow);
+        IconFilesModel files(tripFiles());
+        const IconScene scene(&files);
+        if (isSeveral) {
+            selectTrip(scene);
+        } else {
+            scene.press("Harbor.png");
+        }
+        scene.key(Qt::Key_F2);
+        scene.type(u"Trip"_s);
+        // A change of the content keeps the field.
+        files.change("Harbor.png", {.fileName = "Harbor.png", .modified = 5});
+        IconScene::settle();
+        QVERIFY(scene.field());
+        if (isNewRow) {
+            files.remove("Harbor.png");
+            files.add({.fileName = "Harbor.png"});
+        } else {
+            files.replace("Harbor.png");
+        }
+        IconScene::settle();
+        QVERIFY(!scene.field());
+        QVERIFY(scene.hasRing("Harbor.png"));
+        // The icon stays selected: it is the same name.
+        QCOMPARE(scene.selected(), isSeveral ? kTrip : QByteArrayList{"Harbor.png"});
+        QCOMPARE(scene.value(u"renameCount"_s).toInt() + scene.value(u"allCount"_s).toInt(), 0);
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
+    // The other icons stay selected, but the user still types the name.
+    void theKeysAfterTheFieldOfSeveral_data()
+    {
+        QTest::addColumn<int>("change");
+        QTest::newRow("the file goes") << 0;
+        QTest::newRow("the file is replaced") << 1;
+        QTest::newRow("another icon is selected") << 2;
+    }
+    void theKeysAfterTheFieldOfSeveral()
+    {
+        QFETCH(const int, change);
+        for (const Qt::Key key : {Qt::Key_Delete, Qt::Key_Return}) {
+            IconFilesModel files(tripFiles());
+            const IconScene scene(&files);
+            selectTrip(scene);
+            scene.key(Qt::Key_F2);
+            scene.type(u"Trip"_s);
+            if (change == 0) {
+                files.remove("Harbor.png");
+            } else if (change == 1) {
+                files.replace("Harbor.png");
+            } else {
+                scene.selection->add("Notes.txt"_ba);
+            }
+            IconScene::settle();
+            QVERIFY(!scene.field());
+            QCOMPARE(scene.selection->count(), change + 2);
+            scene.key(key);
+            QCOMPARE(whatTheKeysDid(scene), QString());
+            QCOMPARE(scene.selection->count(), change + 2);
+            QTRY_VERIFY(!isCalm(scene));
+            scene.key(key);
+            QVERIFY(whatTheKeysDid(scene) != QString());
+        }
+    }
+
+    // The folder shows the rename of several files in two steps. The new name is another text than the typed one.
+    void theRingComesBackAfterARenameOfSeveral()
+    {
+        IconFilesModel files(tripFiles());
+        const IconScene scene(&files);
+        scene.first->setProperty("_calmTime", 60000);
+        selectTrip(scene);
+        scene.key(Qt::Key_F2);
+        scene.type(u"Trip"_s);
+        scene.key(Qt::Key_Return);
+        const QStringList ids = idsOf(files, kTrip);
+        for (const QByteArray& name : kTrip) {
+            files.remove(name);
+        }
+        IconScene::settle();
+        QVERIFY(!scene.field());
+        tell(scene, kTrip, kNewTrip, ids);
+        finish(scene, kTrip.first(), u"Trip.png"_s, {});
+        IconScene::settle();
+        scene.key(Qt::Key_Return);
+        scene.key(Qt::Key_Delete);
+        QCOMPARE(whatTheKeysDid(scene), u"allCount"_s); // the rename itself
+        QVERIFY(isCalm(scene));
+        for (int i = 0; i < kTrip.size(); ++i) {
+            files.add({.fileName = kNewTrip[i], .id = ids[i]});
+        }
+        IconScene::settle();
+        QCOMPARE(scene.selected(), kNewTrip);
+        QVERIFY(scene.hasRing(kNewTrip.first()));
+        QVERIFY(!isCalm(scene));
+    }
+
+    // One rename has one field. The app does not get F2 while it is open.
+    void onlyOneFieldIsOpen()
+    {
+        IconFilesModel files({{"a"}, {"b"}, {"c"}});
+        const IconScene scene(&files);
+        scene.object->setProperty("secondWidth", 500);
+        IconScene::settle();
+        QVERIFY(scene.places->move({"b"_ba}, u"DP-2"_s, 0, 0));
+        IconScene::settle();
+        scene.press("a");
+        scene.press("b", Qt::LeftButton, Qt::ControlModifier);
+        scene.first->forceActiveFocus();
+        scene.key(Qt::Key_F2);
+        QVERIFY(scene.icon("a")->property("renaming").toBool());
+        scene.hold(Qt::Key_F2);
+        QCOMPARE(whatTheKeysDid(scene), QString());
+        QVERIFY(scene.icon("a")->property("renaming").toBool());
+
+        // F2 in the window of the other monitor. Its field takes the place of the first one.
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_F2, {});
+        QCoreApplication::sendEvent(scene.second->findChild<QQuickItem*>(u"board"_s), &press);
+        IconScene::settle();
+        QVERIFY(scene.icon("b")->property("renaming").toBool());
+        QVERIFY(!scene.icon("a")->property("renaming").toBool());
+        QVERIFY(scene.field()->hasActiveFocus());
+        // The icons of the first one get the keys when its window is active again.
+        QVERIFY(scene.first->findChild<QQuickItem*>(u"board"_s)->hasFocus());
+        QCOMPARE(scene.selected(), (QByteArrayList{"a", "b"}));
+        QCOMPARE(scene.selection->current(), "b"_ba);
+        scene.type(u"x"_s);
+        scene.key(Qt::Key_Return);
+        QCOMPARE(scene.value(u"allNames"_s).toList(), (QVariantList{"b"_ba, "a"_ba}));
+        QCOMPARE(scene.value(u"allCount"_s).toInt(), 1);
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
+    // The app opens the field of another window while the user types in this one. The icons get the focus here, and the
+    // keys are not for them.
+    void theAppOpensTheOtherField()
+    {
+        IconFilesModel files({{"a"}, {"b"}});
+        const IconScene scene(&files);
+        scene.first->setProperty("_calmTime", 60000);
+        scene.press("a");
+        scene.key(Qt::Key_F2);
+        scene.type(u"x"_s);
+        scene.key(Qt::Key_Return);
+        // The other view tells it. Its field has the focus of its own window.
+        Q_EMIT scene.selection->renameStarted(scene.second);
+        IconScene::settle();
+        QVERIFY(!scene.field());
+        QVERIFY(scene.first->hasActiveFocus());
+        scene.key(Qt::Key_Return);
+        scene.key(Qt::Key_Delete);
+        QCOMPARE(whatTheKeysDid(scene), u"renameCount"_s); // the rename of the user
+    }
+
+    // Another program took the new name before the folder showed it. The ring does not go to that file.
+    void theRingDoesNotGoToAnotherFileWithTheName()
+    {
+        IconFilesModel files(tripFiles());
+        const IconScene scene(&files);
+        scene.press("Harbor.png");
+        scene.key(Qt::Key_F2);
+        scene.type(u"x"_s);
+        scene.key(Qt::Key_Return);
+        scene.places->rename("Harbor.png"_ba, "x.png"_ba, files.idOf("Harbor.png"));
+        QVERIFY(finish(scene, "Harbor.png", u"x.png"_s, {}));
+        files.remove("Harbor.png");
+        files.add({.fileName = "x.png", .id = u"another file"_s});
+        IconScene::settle();
+        QTRY_VERIFY(!isCalm(scene));
+        QVERIFY(!scene.field());
+        QVERIFY(!scene.hasRing("x.png"));
+        scene.key(Qt::Key_Return);
+        QCOMPARE(whatTheKeysDid(scene), u"renameCount"_s); // the rename itself
+    }
+
+    // The user selects the renamed icons before the folder shows them, and other files have the names then. Delete and
+    // Return do not reach these.
+    void aClickBeforeTheFolderShowsTheNames_data()
+    {
+        QTest::addColumn<int>("way");
+        QTest::newRow("a click") << 0;
+        QTest::newRow("Ctrl and a click") << 1;
+        QTest::newRow("all icons") << 2;
+        QTest::newRow("Home") << 3;
+    }
+    void aClickBeforeTheFolderShowsTheNames()
+    {
+        QFETCH(const int, way);
+        IconFilesModel files(tripFiles());
+        const IconScene scene(&files);
+        selectTrip(scene);
+        tell(scene, kTrip, kNewTrip, idsOf(files, kTrip));
+        IconScene::settle();
+        scene.press(kEmpty);
+        if (way == 0) {
+            scene.press("Trip 1.png");
+        } else if (way == 1) {
+            for (const QByteArray& name : kNewTrip) {
+                scene.press(name, Qt::LeftButton, Qt::ControlModifier);
+            }
+        } else {
+            scene.press("Trip 1.png");
+            scene.key(way == 2 ? Qt::Key_A : Qt::Key_Home, way == 2 ? Qt::ControlModifier : Qt::NoModifier);
+        }
+        QVERIFY(scene.selection->count() > 0);
+        for (int i = 0; i < kTrip.size(); ++i) {
+            files.remove(kTrip[i]);
+            files.add({.fileName = kNewTrip[i], .id = u"another file %1"_s.arg(i)});
+        }
+        IconScene::settle();
+        for (const QByteArray& name : kNewTrip) {
+            QVERIFY(!scene.selected().contains(name));
+            QVERIFY(!scene.hasRing(name));
+        }
+        if (way != 2) { // or else the other icons stay selected
+            scene.key(Qt::Key_Return);
+            QCOMPARE(scene.value(u"openCount"_s).toInt(), 0);
+        }
+    }
+
+    // The role `fileId` is not there. The app then gives no id to the places either.
+    void aSourceWithNoIds()
+    {
+        IconFilesModel files(tripFiles());
+        files.hasIds = false;
+        const IconScene scene(&files);
+        selectTrip(scene);
+        scene.key(Qt::Key_F2);
+        scene.type(u"Trip"_s);
+        files.change("Harbor.png", {.fileName = "Harbor.png", .modified = 5});
+        IconScene::settle();
+        QVERIFY(scene.field());
+        scene.key(Qt::Key_Return);
+        QCOMPARE(scene.value(u"allNames"_s).toList(), QVariantList(kTrip.begin(), kTrip.end()));
+        QCOMPARE(scene.value(u"allIds"_s).toStringList(), (QStringList{QString(), QString(), QString()}));
+        for (int i = 0; i < kTrip.size(); ++i) {
+            scene.places->rename(kTrip[i], kNewTrip[i]);
+        }
+        QVERIFY(finish(scene, "Harbor.png", u"Trip.png"_s, {}));
+        showNames(files, kTrip, kNewTrip);
+        QCOMPARE(scene.selected(), kNewTrip);
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
+    // As in the menu. The app gets the key when the view cannot rename.
+    void whatHasNoRenameOfSeveral()
+    {
+        for (const int kind : {IconKind::Trash, IconKind::AppLink}) {
+            IconFilesModel files({{"a"}, {"b", kind}});
+            const IconScene scene(&files);
+            scene.press("a");
+            scene.press("b", Qt::LeftButton, Qt::ControlModifier);
+            scene.key(Qt::Key_F2);
+            QVERIFY(!scene.field());
+            QCOMPARE(scene.selected(), (QByteArrayList{"a", "b"}));
+            QCOMPARE(scene.value(u"appKeys"_s).toList(), QVariantList{int(Qt::Key_F2)});
+        }
+    }
+
+    // The icons of the monitor with the field come first, and then those of the others.
+    void aRenameOnTwoMonitors()
+    {
+        IconFilesModel files({{"a"}, {"b"}, {"c"}, {"d"}, {"e"}});
+        const IconScene scene(&files);
+        scene.object->setProperty("secondWidth", 500);
+        IconScene::settle();
+        QVERIFY(scene.places->move({"b"_ba}, u"DP-2"_s, 0, 1));
+        QVERIFY(scene.places->move({"a"_ba}, u"DP-2"_s, 1, 0));
+        QVERIFY(scene.places->move({"d"_ba}, u"DP-1"_s, 0, 0));
+        QVERIFY(scene.places->move({"c"_ba}, u"DP-1"_s, 1, 0));
+        IconScene::settle();
+        scene.press("c");
+        for (const char* const name : {"a", "d", "b"}) {
+            scene.press(name, Qt::LeftButton, Qt::ControlModifier);
+        }
+        // The last press gave the keys to the second monitor.
+        scene.key(Qt::Key_F2);
+        QVERIFY(scene.icon("b")->property("renaming").toBool());
+        scene.type(u"x"_s);
+        // Another place now. The file with the field stays the first one, because its name is in the field.
+        QVERIFY(scene.places->move({"b"_ba}, u"DP-2"_s, 2, 2));
+        IconScene::settle();
+        QVERIFY(scene.field());
+        scene.key(Qt::Key_Return);
+        const QByteArrayList names{"b", "a", "d", "c"};
+        QCOMPARE(scene.value(u"allNames"_s).toList(), QVariantList(names.begin(), names.end()));
+        QCOMPARE(scene.value(u"allIds"_s).toStringList(), idsOf(files, names));
+        scene.key(Qt::Key_Escape);
+
+        // The first monitor has none of the selected icons. The app can ask the other view.
+        scene.selection->select({"a"_ba, "b"_ba});
+        scene.first->forceActiveFocus();
+        scene.key(Qt::Key_F2);
+        QVERIFY(!scene.field());
+        QCOMPARE(scene.value(u"appKeys"_s).toList().last(), QVariant(int(Qt::Key_F2)));
+        QVERIFY(!scene.value(u"first.renameSelected()"_s).toBool());
+        QVERIFY(scene.value(u"second.renameSelected()"_s).toBool());
+        IconScene::settle();
+        QVERIFY(scene.icon("a")->property("renaming").toBool());
+        QCOMPARE(scene.selected(), (QByteArrayList{"a", "b"}));
+    }
+
+    // The app gets the exact bytes, also of a name that is no text.
+    void theBytesOfSeveralNames()
+    {
+        IconFilesModel files({{"a"}, {"b\xff"}});
+        const IconScene scene(&files);
+        scene.press("a");
+        scene.key(Qt::Key_A, Qt::ControlModifier);
+        scene.key(Qt::Key_F2);
+        scene.type(u"x"_s);
+        scene.key(Qt::Key_Return);
+        QCOMPARE(scene.value(u"allNames"_s).toList(), (QVariantList{"a"_ba, "b\xff"_ba}));
     }
 
     void aFileThatGoesDuringItsRename()
@@ -1522,12 +2154,81 @@ private:
         for (const QVariant& key : keys) {
             done.append(QKeySequence(key.toInt()).toString());
         }
-        for (const QString& count : {u"openCount"_s, u"menuCount"_s, u"shortcutCount"_s, u"renameCount"_s}) {
+        for (const QString& count :
+             {u"openCount"_s, u"menuCount"_s, u"shortcutCount"_s, u"renameCount"_s, u"allCount"_s}) {
             if (scene.value(count).toInt() != 0) {
                 done.append(count);
             }
         }
         return done.join(u' ');
+    }
+
+    /// The approved example: three icons of five, and the new names.
+    static std::vector<IconFile> tripFiles()
+    {
+        return {{"Harbor.png"},
+                {"Old town.png"},
+                {"Recordings", IconKind::Folder},
+                {"Notes.txt"},
+                {"Trash", IconKind::Trash}};
+    }
+    static inline const QByteArrayList kTrip{"Harbor.png", "Old town.png", "Recordings"};
+    static inline const QByteArrayList kNewTrip{"Trip 1.png", "Trip 2.png", "Trip 3"};
+
+    /// Not in the order of the desktop.
+    static void selectTrip(const IconScene& scene)
+    {
+        scene.press("Recordings");
+        scene.press("Harbor.png", Qt::LeftButton, Qt::ControlModifier);
+        scene.press("Old town.png", Qt::LeftButton, Qt::ControlModifier);
+    }
+
+    static QStringList idsOf(const IconFilesModel& files, const QByteArrayList& names)
+    {
+        QStringList ids;
+        for (const QByteArray& name : names) {
+            ids.append(files.idOf(name));
+        }
+        return ids;
+    }
+
+    /// The app tells the pairs of the result.
+    static void tell(const IconScene& scene, const QByteArrayList& from, const QByteArrayList& to,
+                     const QStringList& ids)
+    {
+        for (int i = 0; i < from.size(); ++i) {
+            scene.places->rename(from[i], to[i], ids[i]);
+        }
+    }
+
+    /// The folder shows the new names.
+    static void showNames(IconFilesModel& files, const QByteArrayList& from, const QByteArrayList& to)
+    {
+        for (int i = 0; i < from.size(); ++i) {
+            files.rename(from[i], to[i]);
+        }
+        IconScene::settle();
+    }
+
+    static std::map<QByteArray, QPointF> cellsOf(const IconScene& scene)
+    {
+        std::map<QByteArray, QPointF> cells;
+        const QList<QQuickItem*> icons = IconScene::icons(scene.first);
+        for (const QQuickItem* const icon : icons) {
+            cells[IconScene::nameOf(icon)] = cellOf(icon);
+        }
+        return cells;
+    }
+
+    static QByteArrayList sorted(QByteArrayList names)
+    {
+        std::ranges::sort(names);
+        return names;
+    }
+
+    static QString accessibleNameOf(QQuickItem* item)
+    {
+        return QAccessible::queryAccessibleInterface(item)->text(QAccessible::Name);
     }
 
     static bool finish(const IconScene& scene, const QByteArray& name, const QString& newName, const QString& error)

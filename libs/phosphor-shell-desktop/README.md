@@ -66,6 +66,7 @@ DesktopIcons {
     topInset: root.barHeight
     onOpenRequested: names => root.open(names)
     onRenameRequested: (name, newName) => root.rename(name, newName)
+    onRenameAllRequested: (names, fileIds, newName) => root.renameAll(names, fileIds, newName)
     onMenuRequested: (position, onIcons) => onIcons ? iconMenu.openFor(selection, position) : menu.open(position)
 
     DesktopMenu {
@@ -80,6 +81,7 @@ DesktopIcons {
         anchors.fill: parent
         canPaste: root.clipboardHasFiles
         hasArchiver: root.hasArchiver
+        onRenameRequested: view.renameSelected()
         onTrashRequested: root.trash(selection.names)
     }
 }
@@ -91,7 +93,8 @@ DesktopIcons {
 | --- | --- |
 | `move(names, monitor, column, row)` | The user moves icons. The first name goes to the cell, and the others keep their distance to it. |
 | `sortOnce()`, `cleanUp()` | Puts all icons into the order of the source, or each one into its nearest whole cell. |
-| `rename(from, to)` | A file gets a new name and keeps its place. The call can come before or after the change of the source. |
+| `rename(from, to, fileId)` | A file has a new name and keeps its place. The call can come before or after the change of the source. With the id, the file is selected again only when the source shows it. |
+| `inDesktopOrder(names, first)` | These names in the order of the desktop: the monitor `first`, the primary one, and then the others by name, each by its columns. |
 | `expect(name, monitor, column, row)` | A file that is about to appear, or that appeared just now, goes to this cell. |
 
 A name is `placeName` of a row, which has the exact bytes, or text.
@@ -109,24 +112,47 @@ The model of the files has these roles for the view:
 | `path` | The path of a picture, for its preview. |
 | `modified` | The time of the last change. A new time loads the preview again. |
 | `isSymlink`, `mayLaunch` | A link to a file or a folder, and an app that the user allowed. |
+| `fileId` | Which file it is, as text. It stays when the name changes. A source can leave this role out. |
 
 - **The icons are one Tab stop.** The arrow keys, Home and End move the current icon by its place. Shift selects more,
-  and Space selects or clears. Ctrl+A selects the icons of all monitors. Return opens, F2 renames one icon, and Escape
-  clears. With several icons selected, the app gets F2. The Menu key and Shift+F10 ask for the menu. The ring shows
-  only after a key.
-- **A rename** starts with F2 or `startRename()`. The app gets `renameRequested()`, renames the file, and calls
-  `places.rename()` and then `finishRename(name, newName, "")`, both with the names of the signal. With the text of an
-  error, the field stays open and shows it. When `finishRename()` returns false, the field is not there any more, and
-  the app shows the error itself.
+  and Space selects or clears. Ctrl+A selects the icons of all monitors. Return opens, F2 renames, and Escape clears.
+  The Menu key and Shift+F10 ask for the menu. The ring shows only after a key.
+- **A rename** starts with F2, `startRename()` or `renameSelected()`. The app gets `renameRequested()`, renames the
+  file, and calls `places.rename()` and then `finishRename(name, newName, "")`, both with the names of the signal. When
+  the source has the role `fileId`, `places.rename()` needs the id of the file too. With the text of an error, the field
+  stays open and shows it. When `finishRename()` returns false, the field is not there any more, and the app shows the
+  error itself.
+- **A rename of several icons** has one field, at the first of them on this monitor. The app gets one
+  `renameAllRequested()` with the names, the id of each file and the typed text. The order of the names is the one of
+  the numbers. The app then calls `places.rename()` with the id for each file that has a new name, and one time
+  `finishRename()` with the first name. It gives an error only when no file has a new name. When some files failed, the
+  field ends without an error, and the app shows the failures itself. After an undo, the app calls `places.rename()` in
+  the same way.
+- **The view does not rename** the trash, or an app together with other icons. The app gets F2 then, and also when
+  this monitor has none of the selected icons. It can call `renameSelected()` of another view.
 - **When the field goes away on its own,** for example with its file, the icons take no keys until a pause of a double
   click. The user still types then, and Delete or Return is not for the icons. The app gets none of these key presses
   either. A held key counts as typing, also when its first repeat comes after the pause. Tab and Shift+Tab move the
   focus on. A click, a new focus of the icons, or the ring on the renamed icon after `places.rename()` ends this at
   once.
+- **The field is for one file.** It ends when the file goes away, or when `fileId` tells that another file has the name.
+  It also ends when the user selects other icons, for example on another monitor. While the app renames, it waits for
+  the answer first. The app must not change the selection while the field is open: the field does not see when one call
+  of `selection.select()` takes one icon out and puts another one in. An undo of another selected file ends the field.
 - **The selection never takes another file.** When in doubt, it loses an icon. A renamed file stays selected when the
   app calls `places.rename()`, before or up to 5 s after the file goes. A file that went away does not come back by its
   old name. When both names had an icon at the same time, both leave the selection. A file with no icon for a while,
   for example with no monitor or while the folder loads, is selected again when it has one.
+- **A rename with an id** is stricter. The new name is not in `selection.names` until the source shows it with this id.
+  When the user selects something in this time, the renamed files do not come back into the selection. The user can
+  select the renamed icon itself. It leaves the selection when the source then shows another file with this name. After
+  that, the name counts again, so a file stays selected when a program saves it as a new file.
+- **A late source** can show a file at a name that another file has by now, for example after two renames in a row. An
+  action would reach the other file, so nobody can select this icon until the source follows, for 5 s at most.
+  The arrow keys stop at this icon in that time. A source that is late for more than 5 s has no such protection. When a
+  rename and its undo both come before the source follows, the name alone counts.
+  After a rename of a file with hard links, its links on the desktop cannot be selected for 5 s, because they have the
+  same id. A file that had no place for its icon, and gets one in this time, has no such protection.
 - **An app that the user did not allow** comes with `openRequested()` as each other icon. The view knows nothing about the
   approval, so the app looks at `mayLaunch`, asks the user first, and starts nothing before the answer.
 - **`problem`** shows a message in place of the icons, for a desktop folder that does not exist or cannot be read.
@@ -165,8 +191,8 @@ icons at that moment, and shows the menu for them. Each signal asks the app for 
   starts `openRequested()` and `appActionRequested()` only through a function that checks the approval again.
 - **Several icons** have only the entries that apply to all of them. "Move to the trash" also takes the link of an app,
   and the app stays. For links to apps only, the entry is "Remove from desktop" (`removeRequested()`).
-- **The keys that the menu shows**, for example Delete or Ctrl+C, are only a hint. The view does Return, and F2 for one
-  icon. The app does the others, and F2 for several icons.
+- **The keys that the menu shows**, for example Delete or Ctrl+C, are only a hint. The view does Return and F2. The app
+  does the others.
 
 ## The dialogs
 

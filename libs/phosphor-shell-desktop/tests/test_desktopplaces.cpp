@@ -15,6 +15,8 @@
 #include <map>
 #include <vector>
 
+using namespace Qt::StringLiterals;
+
 class TestDesktopPlaces : public QObject
 {
     Q_OBJECT
@@ -34,6 +36,26 @@ private:
     }
 
 private Q_SLOTS:
+    /// By monitor, column and row. The first monitor is the one that asks.
+    void theOrderOfTheDesktop()
+    {
+        FilesModel files({"a", "b", "c", "d", "e"});
+        const Desk desk(&files, {kLaptop, kScreen});
+        desk.places->setAlignToGrid(false);
+        QVERIFY(desk.move({"d"}, kScreenName, 2, 0));
+        QVERIFY(desk.move({"e"}, kScreenName, 0, 4));
+        QVERIFY(desk.move({"a"}, kLaptopName, 1, 0));
+        QVERIFY(desk.move({"b"}, kLaptopName, 0, 3));
+        // It counts as an icon of the first column.
+        QVERIFY(desk.move({"c"}, kLaptopName, 0.3, 1));
+        const QVariantList names{"a"_ba, "b"_ba, "gone"_ba, QStringLiteral("c"), "d"_ba, "e"_ba};
+        QCOMPARE(desk.places->inDesktopOrder(names, kLaptopName),
+                 (QVariantList{"c"_ba, "b"_ba, "a"_ba, "e"_ba, "d"_ba}));
+        QCOMPARE(desk.places->inDesktopOrder(names, kScreenName),
+                 (QVariantList{"e"_ba, "d"_ba, "c"_ba, "b"_ba, "a"_ba}));
+        QCOMPARE(desk.places->inDesktopOrder({"a"_ba, "d"_ba}, QStringLiteral("none")), (QVariantList{"a"_ba, "d"_ba}));
+    }
+
     void newFilesGetPlaces()
     {
         FilesModel files({"a", "b", "c", "d", "e"});
