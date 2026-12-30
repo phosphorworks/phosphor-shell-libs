@@ -29,6 +29,7 @@ vulkan-headers
 # (phosphor-service-brightness's optional external-monitor backend).
 libpipewire
 polkit-qt6
+polkit
 pam
 ddcutil
 # The offscreen and Wayland tests' runtime.

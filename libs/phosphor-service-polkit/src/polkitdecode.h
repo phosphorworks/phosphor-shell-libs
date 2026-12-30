@@ -5,7 +5,8 @@
 
 // Internal (not installed) decode helpers shared between the agent and its unit
 // test. They convert polkit-qt's request data into the plain Qt types the
-// AuthRequest exposes. Inline so they need no separate translation unit.
+// AuthRequest exposes. The test builds polkitdecode.cpp too, because the library
+// does not export them.
 
 #include <polkitqt1-details.h>
 #include <polkitqt1-identity.h>
@@ -27,13 +28,6 @@ inline QVariantMap detailsToMap(const PolkitQt1::Details& details)
 
 /// The identities the user may authenticate as, as display strings (e.g.
 /// `unix-user:alice`).
-inline QStringList identityNames(const PolkitQt1::Identity::List& identities)
-{
-    QStringList names;
-    names.reserve(identities.size());
-    for (const PolkitQt1::Identity& identity : identities)
-        names << identity.toString();
-    return names;
-}
+QStringList identityNames(const PolkitQt1::Identity::List& identities);
 
 } // namespace PhosphorServicePolkit::detail

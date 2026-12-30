@@ -48,6 +48,9 @@ if(CMAKE_PROJECT_NAME STREQUAL "PhosphorServicePolkit")
     qt_standard_project_setup()
 endif()
 find_package(PolkitQt6-1 REQUIRED)
+# For the names of the identities: polkit-qt leaks the text that polkit gives it.
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(POLKIT_GOBJECT REQUIRED IMPORTED_TARGET polkit-gobject-1)
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
@@ -68,6 +71,8 @@ set(phosphorservicepolkit_SRCS
     src/polkitagent.cpp
     src/polkitstore.cpp
     src/authrequest.cpp
+    src/polkitdecode.cpp
+    src/polkitdecode.h
     src/authenticationsession_p.h
 )
 
@@ -118,6 +123,7 @@ target_link_libraries(PhosphorServicePolkit
     PRIVATE
         PolkitQt6-1::Core
         PolkitQt6-1::Agent
+        PkgConfig::POLKIT_GOBJECT
 )
 
 set_target_properties(PhosphorServicePolkit PROPERTIES
