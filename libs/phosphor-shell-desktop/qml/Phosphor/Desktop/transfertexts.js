@@ -124,22 +124,39 @@ function _joined(task, sentences) {
     return texts.filter(text => text !== "").join(" ");
 }
 
-// The copy is the only one now. With `hiddenRest`, it has no other name than that.
+// The copy is the only one now. With `hiddenRest`, it has no other name than that. With `isIncomplete`, nobody knows if
+// it has all of the original. When the folder is not available, "was in it" promises nothing.
 function _goneTexts(task, failure) {
     const name = failure.label ?? "";
     const other = failure.newLabel;
     if (_hasFolderText(task)) {
         const isMoved = _isMoved(task);
         const original = Texts.fill(qsTr("The original %1 does not exist any more."), name);
+        if (failure.isIncomplete)
+            return [original, _inIt(_incompleteInIt(failure, isMoved))];
         if (failure.hiddenRest)
             return [original, _inIt(isMoved ? qsTr("A complete copy with a hidden name is in it.") : qsTr("A complete copy with a hidden name was in it."))];
         if (other)
             return [original, _inIt(Texts.fill(isMoved ? qsTr("The copy %1 is in it.") : qsTr("The copy %1 was in it."), other))];
         return [original, _inIt(isMoved ? qsTr("The copy is in it.") : qsTr("The copy was in it."))];
     }
+    if (failure.isIncomplete) {
+        if (failure.hiddenRest)
+            return [task.place ? Texts.fill(qsTr("The original %1 does not exist any more. A copy with a hidden name is in %2, but it can be incomplete."), name, task.place) : Texts.fill(qsTr("The original %1 does not exist any more. A copy with a hidden name is on the desktop, but it can be incomplete."), name)];
+        return [task.place ? Texts.fill(qsTr("%1 is in %2, but it can be incomplete. The original does not exist any more."), _newName(failure), task.place) : Texts.fill(qsTr("%1 is on the desktop, but it can be incomplete. The original does not exist any more."), _newName(failure))];
+    }
     if (failure.hiddenRest)
         return [task.place ? Texts.fill(qsTr("The original %1 does not exist any more. A complete copy with a hidden name is in %2."), name, task.place) : Texts.fill(qsTr("The original %1 does not exist any more. A complete copy with a hidden name is on the desktop."), name)];
     return [task.place ? Texts.fill(qsTr("%1 is in %2. The original does not exist any more."), _newName(failure), task.place) : Texts.fill(qsTr("%1 is on the desktop. The original does not exist any more."), _newName(failure))];
+}
+
+function _incompleteInIt(failure, isMoved) {
+    const other = failure.newLabel;
+    if (failure.hiddenRest)
+        return isMoved ? qsTr("A copy with a hidden name is in it, but it can be incomplete.") : qsTr("A copy with a hidden name was in it.");
+    if (other)
+        return Texts.fill(isMoved ? qsTr("The copy %1 is in it, but it can be incomplete.") : qsTr("The copy %1 was in it."), other);
+    return isMoved ? qsTr("The copy is in it, but it can be incomplete.") : qsTr("The copy was in it.");
 }
 
 // The copy is complete, and the original is still there.
@@ -220,9 +237,10 @@ function _byRank(failures, rank) {
     return places.map(entry => entry.failure);
 }
 
-// The originals that are gone, and first those whose copy has only a hidden name.
+// The originals that are gone. First those whose copy can be incomplete, and then those whose copy has only a hidden
+// name.
 function _gone(task) {
-    const rank = failure => failure.hiddenRest ? 0 : 1;
+    const rank = failure => (failure.isIncomplete ? 0 : 2) + (failure.hiddenRest ? 0 : 1);
     return _byRank(_failures(task).filter(_isGone), rank);
 }
 
@@ -388,8 +406,28 @@ function _keptEnds(task, failures) {
 function _moreGone(task, failures) {
     const count = failures.length;
     const texts = [count === 1 ? qsTr("1 more original does not exist any more.") : qsTr("%n more originals do not exist any more.", "", count)];
-    const hidden = failures.filter(failure => failure.hiddenRest).length;
-    return hidden > 0 ? texts.concat(_moreHidden(task, hidden)) : texts;
+    const hidden = failures.filter(failure => failure.hiddenRest && !failure.isIncomplete).length;
+    if (hidden > 0)
+        texts.push(_moreHidden(task, hidden));
+    const incomplete = failures.filter(failure => failure.isIncomplete).length;
+    // When the folder is not available, no sentence before this one tells it.
+    if (incomplete > 0 && !_isAway(task))
+        texts.push(incomplete === 1 ? qsTr("1 more copy can be incomplete.") : qsTr("%n more copies can be incomplete.", "", incomplete));
+    return texts;
+}
+
+// The new ones that the disk did not write without an error. A new one that the user cannot look at is not there.
+function _writeEnds(task) {
+    if (_isAway(task))
+        return [];
+    const failures = _failures(task).filter(failure => failure.hasWriteError && (_isKept(failure) || (_isGone(failure) && !failure.hiddenRest)));
+    if (failures.length === 0)
+        return [];
+    const count = failures.length - _most;
+    const texts = failures.slice(0, _most).map(failure => Texts.fill(qsTr("Check %1."), _newName(failure)));
+    if (count > 0)
+        texts.push(Texts.fill(count === 1 ? qsTr("Check %1 more item.") : qsTr("Check %1 more items."), count));
+    return [qsTr("The disk reported an error.")].concat(texts);
 }
 
 // The user sees none of these copies in the folder, so they have a number of their own.
@@ -420,9 +458,9 @@ function transferEnd(task) {
     const missed = _failures(task).filter(_isMissed);
     if ((task.count ?? 1) === 1) {
         if (gone.length > 0)
-            return _joined(task, _goneTexts(task, gone[0]));
+            return _joined(task, _goneTexts(task, gone[0]).concat(_writeEnds(task)));
         if (kept.length > 0)
-            return _joined(task, _keptTexts(task, kept[0]));
+            return _joined(task, _keptTexts(task, kept[0]).concat(_writeEnds(task)));
         const failure = missed.find(entry => entry.cause !== "canceled" || entry.hiddenRest);
         return failure ? _joined(task, _oneTexts(task, failure)) : "";
     }
@@ -436,6 +474,7 @@ function transferEnd(task) {
     texts.push(..._goneEnds(task, gone));
     texts.push(...missed.filter(entry => entry.hiddenRest).map(failure => _hiddenPart(task, failure)));
     texts.push(..._keptEnds(task, kept));
+    texts.push(..._writeEnds(task));
     return texts.length > 0 ? _joined(task, texts) : "";
 }
 

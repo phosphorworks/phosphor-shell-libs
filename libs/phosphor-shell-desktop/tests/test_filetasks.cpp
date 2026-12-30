@@ -108,6 +108,8 @@ const QVariantMap kWhole{{u"original"_s, u"whole"_s}};
 const QVariantMap kPart{{u"original"_s, u"part"_s}};
 const QVariantMap kMore{{u"original"_s, u"part"_s}, {u"originalHasMore"_s, true}};
 const QVariantMap kGone{{u"original"_s, u"gone"_s}};
+const QVariantMap kDoubt{{u"original"_s, u"gone"_s}, {u"isIncomplete"_s, true}};
+const QVariantMap kFault{{u"hasWriteError"_s, true}};
 const QVariantMap kNumbered{{u"newLabel"_s, u"Projects 2"_s}};
 const QVariantMap kHidden{{u"hiddenRest"_s, u".phosphor-1"_s}};
 const QVariantMap kMoved{{u"targetFolder"_s, u"moved"_s}};
@@ -294,6 +296,71 @@ private Q_SLOTS:
         row("only a hidden copy, in a folder",
             ended(false, 1, 0, {failure("other", "Projects", with(kGone, kHidden))}, kInWork),
             "The original Projects does not exist any more. A complete copy with a hidden name is in Work.");
+        // The original went while the copy read it, so nobody knows if the copy has all of it.
+        row("incomplete", ended(true, 1, 1, {failure("other", "Projects", kDoubt)}),
+            "Projects is on the desktop, but it can be incomplete. The original does not exist any more.");
+        row("incomplete, in a folder",
+            ended(true, 1, 1, {failure("other", "Projects", with(kDoubt, kNumbered))}, kInWork),
+            "Projects 2 is in Work, but it can be incomplete. The original does not exist any more.");
+        row("incomplete, hidden", ended(true, 1, 0, {failure("other", "Projects", with(kDoubt, kHidden))}),
+            "The original Projects does not exist any more. A copy with a hidden name is on the desktop, but it can be "
+            "incomplete.");
+        row("incomplete, hidden in a folder",
+            ended(true, 1, 0, {failure("other", "Projects", with(kDoubt, kHidden))}, kInWork),
+            "The original Projects does not exist any more. A copy with a hidden name is in Work, but it can be "
+            "incomplete.");
+        const auto doubts = [](int count) {
+            QVariantList failures{failure("other", "z", kGone)};
+            for (int i = 0; i < count; ++i) {
+                failures.append(failure("other", QByteArray(1, char('a' + i)), kDoubt));
+            }
+            return ended(true, count + 1, count + 1, failures);
+        };
+        const QByteArray three =
+            "a is on the desktop, but it can be incomplete. The original does not exist any more. "
+            "b is on the desktop, but it can be incomplete. The original does not exist any more. "
+            "c is on the desktop, but it can be incomplete. The original does not exist any more. ";
+        row("three of several incomplete", doubts(3),
+            QByteArray(three + "1 more original does not exist any more.").constData());
+        row("four of several incomplete", doubts(4),
+            QByteArray(three + "2 more originals do not exist any more. 1 more copy can be incomplete.").constData());
+        row("five of several incomplete", doubts(5),
+            QByteArray(three + "3 more originals do not exist any more. 2 more copies can be incomplete.").constData());
+        // The disk of the new one reported an error at the last write.
+        row("write error", ended(true, 1, 1, {failure("other", "Projects", with(kWhole, kFault))}),
+            "Projects is on the desktop. The original was not deleted. The disk reported an error. Check Projects.");
+        row("write error, with a number",
+            ended(true, 1, 1, {failure("other", "Projects", with(with(kDoubt, kNumbered), kFault))}),
+            "Projects 2 is on the desktop, but it can be incomplete. The original does not exist any more. The disk "
+            "reported an error. Check Projects 2.");
+        row("write error, with a warning", ended(true, 1, 1, {failure("other", "Projects", with(kMore, kFault))}),
+            "The original Projects has only a part of its files. Check the copy before you delete the original. The "
+            "disk reported an error. Check Projects.");
+        row("write error, only a hidden copy",
+            ended(true, 1, 0, {failure("other", "Projects", with(with(kDoubt, kHidden), kFault))}),
+            "The original Projects does not exist any more. A copy with a hidden name is on the desktop, but it can be "
+            "incomplete.");
+        row("write error, no new one", ended(false, 1, 0, {failure("diskFull", "Projects", kFault)}),
+            "The disk is full. Projects is not copied.", "/Projects");
+        const auto faults = [](int count) {
+            QVariantList failures;
+            for (int i = 0; i < count; ++i) {
+                failures.append(failure("other", QByteArray(1, char('a' + i)), with(kWhole, kFault)));
+            }
+            return ended(true, 9, 9, failures);
+        };
+        const QByteArray kept =
+            "a is on the desktop. The original was not deleted. b is on the desktop. The original "
+            "was not deleted. c is on the desktop. The original was not deleted. ";
+        const QByteArray checks = "The disk reported an error. Check a. Check b. Check c.";
+        row("three write errors", faults(3), QByteArray(kept + checks).constData());
+        row("four write errors", faults(4),
+            QByteArray(kept + "1 more original is still there. " + checks + " Check 1 more item.").constData());
+        row("five write errors", faults(5),
+            QByteArray(kept + "2 more originals are still there. " + checks + " Check 2 more items.").constData());
+        row("names are data in both", ended(true, 1, 1, {failure("other", "%2 %1", with(kDoubt, kFault))}, kInWork),
+            "%2 %1 is in Work, but it can be incomplete. The original does not exist any more. The disk reported an "
+            "error. Check %2 %1.");
         // Another file has the old name, so the user must know which one is the copy.
         row("original gone, with a number", ended(false, 1, 1, {failure("other", "Projects", with(kGone, kNumbered))}),
             "Projects 2 is on the desktop. The original does not exist any more.");
@@ -671,6 +738,19 @@ private Q_SLOTS:
              ended(true, 1, 0, {moved("other", "Projects", with(with(kGone, kNumbered), kHidden))}),
              "The original Projects does not exist any more. The folder Work was moved. A complete copy with a hidden "
              "name is in it.");
+        both("incomplete", ended(true, 1, 1, {moved("other", "Projects", kDoubt)}),
+             "The original Projects does not exist any more. The folder Work was moved. The copy is in it, but it can "
+             "be incomplete.");
+        both("incomplete, with a number", ended(true, 1, 1, {moved("other", "Projects", with(kDoubt, kNumbered))}),
+             "The original Projects does not exist any more. The folder Work was moved. The copy Projects 2 is in it, "
+             "but it can be incomplete.");
+        both(
+            "incomplete, hidden", ended(true, 1, 0, {moved("other", "Projects", with(kDoubt, kHidden))}),
+            "The original Projects does not exist any more. The folder Work was moved. A copy with a hidden name is in "
+            "it, but it can be incomplete.");
+        both("write error", ended(true, 1, 1, {moved("other", "Projects", with(kDoubt, kFault))}),
+             "The original Projects does not exist any more. The folder Work was moved. The copy is in it, but it can "
+             "be incomplete. The disk reported an error. Check Projects.");
         end("names are data", ended(true, 1, 1, {moved("other", "%2 %1", kGone)}, {{u"place"_s, u"%1 $&"_s}}),
             "The original %2 %1 does not exist any more. The folder %1 $& was moved. The copy is in it.")
             << false;
@@ -749,6 +829,25 @@ private Q_SLOTS:
             both("moved before",
                  ended(false, 9, 3, {failure("folderUnusable", "a", kMoved), failed("folderUnusable", "b")}),
                  "The folder Work is not available. 3 of 9 items were in it.", true);
+            // Nobody can check it there.
+            both(
+                "incomplete with a write error", ended(true, 1, 1, {failed("other", "Projects", with(kDoubt, kFault))}),
+                "The original Projects does not exist any more. The folder Work is not available. The copy was in it.");
+            QVariantList doubts;
+            for (const char* const name : {"a", "b", "c", "d"}) {
+                doubts.append(failed("other", name, kDoubt));
+            }
+            both("four incomplete", ended(true, 4, 4, doubts),
+                 "The original a does not exist any more. The folder Work is not available. The copy was in it. The "
+                 "original b does not exist any more. The copy was in it. The original c does not exist any more. The "
+                 "copy was in it. 1 more original does not exist any more.");
+            both("incomplete with a number", ended(true, 1, 1, {failed("other", "Projects", with(kDoubt, kNumbered))}),
+                 "The original Projects does not exist any more. The folder Work is not available. The copy Projects 2 "
+                 "was in it.");
+            both(
+                "incomplete and hidden", ended(true, 1, 0, {failed("other", "Projects", with(kDoubt, kHidden))}),
+                "The original Projects does not exist any more. The folder Work is not available. A copy with a hidden "
+                "name was in it.");
             both("only a hidden copy", ended(false, 1, 0, {failed("other", "Projects", with(kGone, kHidden))}),
                  "The original Projects does not exist any more. The folder Work is not available. A complete copy "
                  "with a hidden name was in it.");

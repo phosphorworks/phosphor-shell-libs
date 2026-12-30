@@ -244,8 +244,9 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   whole original.
 - **An original that is gone** after a complete copy has a sentence too, because the new one is the only one now. The
   card has no "Try again" for it. With several entries, the card names three originals that are gone and three that are
-  still there, and it counts the others of each kind. The first of those that are gone have a copy with only a hidden
-  name. When there are more than three of these, the card also counts the other hidden copies. The first of those that
+  still there, and it counts the others of each kind. The first of those that are gone have a copy that can be
+  incomplete, and then come those with only a hidden name. When not all of them have a sentence, the card also counts
+  the others of these two kinds. One that is of both kinds counts as one that can be incomplete. The first of those that
   are still there have a copy that is not sure.
 - **A target folder that was moved** during the work took the new entries with it. The card says that one time, and
   then "in it". For a folder that was deleted or is not found, the card says that it is not available, and what was in
@@ -255,7 +256,8 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   complete Photos is in it." and "The copy of Photos was in it." With one item, they say "The complete one" and "The
   copy". The warning to check a copy is the same for one item and for several.
 - **The order with such a folder.** Each sentence with "in it" comes after the one about the folder. The warning to
-  check a copy comes last. Only the number of more originals can follow it, when each one before it has a warning.
+  check a copy comes after the others. Only the number of more originals can follow it, when each one before it has a
+  warning, and the sentences about an error of the disk.
 - **Which values lead to which sentence.** The app gives what is on the disk, and not what it wanted to do:
 
   | On the disk | `original` | `hiddenRest` | The card says |
@@ -273,6 +275,17 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   | --- | --- | --- |
   | `newLabel` | `newName`, when it is not empty and not the name of the original | The card names the new one, for example "Check Projects 2 before you delete the original." Each entry of a task has its own. |
   | `targetFolder` | `targetFolder`: empty for `AtItsPlace`, `"moved"`, `"deleted"` or `"notFound"` | With `"moved"`, the card says for example "The folder Work was moved. 3 of 9 items are in it." With the others, it says "The folder Work is not available. 3 of 9 items were in it." Another value counts as empty. |
+
+  Two values tell that the new one is not sure. The user must know that before the original is forgotten:
+
+  | Value | From | What it does |
+  | --- | --- | --- |
+  | `isIncomplete` | `OriginalGone` with `isNewComplete == false`, when `newName` or `hiddenNames` is not empty | The card says "Projects is on the desktop, but it can be incomplete. The original does not exist any more." |
+  | `hasWriteError` | `writeError`, when it is not `NoError` | After the other sentences, the card says "The disk reported an error. Check Projects." It names three items and counts the others. It says nothing when the folder is not available, or when the only copy has a hidden name. |
+
+  With `OriginalGone`, `newName` and `hiddenNames` tell if there is a new one, and not the error. When both are empty,
+  give no `original`, and the cause `"missing"`, also after a stop by the user. With the cause `"canceled"`, the card
+  would say nothing about the loss.
 
   With `"gone"`, give `hiddenRest` only when the new one has no other name. When the new one has another name than the
   original, for example "Projects 2", `newLabel` has it. Else the user can take another "Projects" for the copy. `done`
