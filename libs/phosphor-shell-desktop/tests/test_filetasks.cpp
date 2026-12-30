@@ -1207,6 +1207,9 @@ private Q_SLOTS:
             failedUndo(u"trash"_s, u"changed"_s, with(back(2, 2), {{u"partial"_s, QStringList{u"%1 $&"_s, u"b"_s}}})),
             "Undo move to the trash",
             "The trash was emptied in part. %1 $& has only a part of its files. b has only a part of its files.");
+        const QVariantMap back1{{u"isBack"_s, true}, {u"original"_s, u"whole"_s}};
+        row("failures of another kind", failedUndo(u"copy"_s, u"diskFull"_s, {{u"failures"_s, QVariantList{back1}}}),
+            "Undo copy", "The disk is full. The copy of notes.txt is not undone.");
         row("names are data", failedUndo(u"trash"_s, u"changed"_s, label("%1 %2 $&")), "Undo move to the trash",
             "Another program changed the files. The move of %1 %2 $& to the trash is not undone.");
     }
@@ -1230,6 +1233,288 @@ private Q_SLOTS:
         QCOMPARE(s.warnings, QStringList());
     }
 
+    void anUndoOfAMove_data()
+    {
+        QTest::addColumn<QVariantMap>("task");
+        QTest::addColumn<QString>("text");
+        // From Work back to the desktop, and from the desktop back to Work.
+        const auto both = [](const char* tag, const QVariantMap& item, const char* toDesktop, const char* toWork) {
+            const QVariantMap one{{u"label"_s, u"Projects"_s}, {u"isBack"_s, true}};
+            const QVariantMap here = with(with(one, {{u"oldPlace"_s, QString()}}), item);
+            const QVariantMap there = with(with(one, {{u"oldPlace"_s, u"Work"_s}}), item);
+            QTest::addRow("%s, to the desktop", tag) << failedUndo(
+                u"move"_s, u"other"_s,
+                {{u"label"_s, u"Projects"_s}, {u"place"_s, u"Work"_s}, {u"failures"_s, QVariantList{here}}})
+                                                     << QString::fromLatin1(toDesktop);
+            QTest::addRow("%s, to Work", tag) << failedUndo(
+                u"move"_s, u"other"_s, {{u"label"_s, u"Projects"_s}, {u"failures"_s, QVariantList{there}}})
+                                              << QString::fromLatin1(toWork);
+        };
+        const QVariantMap gone{{u"original"_s, u"gone"_s}};
+        const QVariantMap whole{{u"original"_s, u"whole"_s}};
+        const QVariantMap part{{u"original"_s, u"part"_s}};
+        const QVariantMap more{{u"original"_s, u"part"_s}, {u"originalHasMore"_s, true}};
+        const QVariantMap doubt{{u"original"_s, u"gone"_s}, {u"isIncomplete"_s, true}};
+        const QVariantMap hidden{{u"hasHiddenCopy"_s, true}};
+        const QVariantMap rest{{u"isOriginalHidden"_s, true}};
+        const QVariantMap none{{u"isBack"_s, false}};
+        const QVariantMap blind{{u"originalCanBeThere"_s, true}};
+        const QVariantMap other{{u"newLabel"_s, u"Projects 2"_s}};
+        const QVariantMap fault{{u"hasWriteError"_s, true}};
+        const QVariantMap moved{{u"targetFolder"_s, u"moved"_s}};
+        const QVariantMap away{{u"targetFolder"_s, u"deleted"_s}};
+        const QVariantMap lost{{u"targetFolder"_s, u"notFound"_s}};
+        both("another name", with(gone, other), "Projects is back on the desktop, with the name Projects 2.",
+             "Projects is back in Work, with the name Projects 2.");
+        both("the other one stays", whole, "Projects is back on the desktop. The one in Work was not deleted.",
+             "Projects is back in Work. The one on the desktop was not deleted.");
+        both("the other one stays, and another name", with(whole, other),
+             "Projects is back on the desktop, with the name Projects 2. The one in Work was not deleted.",
+             "Projects is back in Work, with the name Projects 2. The one on the desktop was not deleted.");
+        both("a part of the other one", part,
+             "Projects is back on the desktop. The one in Work has only a part of its files.",
+             "Projects is back in Work. The one on the desktop has only a part of its files.");
+        both("a part has a hidden name", with(part, rest),
+             "Projects is back on the desktop. The one in Work has only a part of its files. A part of the one in Work "
+             "has a hidden name now.",
+             "Projects is back in Work. The one on the desktop has only a part of its files. A part of the one on the "
+             "desktop has a hidden name now.");
+        both("incomplete", doubt,
+             "Projects is back on the desktop, but it can be incomplete. The one in Work does not exist any more.",
+             "Projects is back in Work, but it can be incomplete. The one on the desktop does not exist any more.");
+        both(
+            "incomplete, and another name", with(doubt, other),
+            "Projects is back on the desktop, with the name Projects 2, but it can be incomplete. The one in Work does "
+            "not exist any more.",
+            "Projects is back in Work, with the name Projects 2, but it can be incomplete. The one on the desktop does "
+            "not exist any more.");
+        both(
+            "incomplete, and a part of the other one", more,
+            "Projects is back on the desktop, but it can be incomplete. The one in Work has only a part of its files.",
+            "Projects is back in Work, but it can be incomplete. The one on the desktop has only a part of its files.");
+        both("a fault of the disk", with(gone, fault), "The disk reported an error. Check Projects.",
+             "The disk reported an error. Check Projects.");
+        both("a fault of the disk, and another name", with(with(gone, fault), other),
+             "Projects is back on the desktop, with the name Projects 2. The disk reported an error. Check Projects 2.",
+             "Projects is back in Work, with the name Projects 2. The disk reported an error. Check Projects 2.");
+        both("only a hidden name", with(with(gone, hidden), none),
+             "The one in Work does not exist any more. A complete copy with a hidden name is on the desktop.",
+             "The one on the desktop does not exist any more. A complete copy with a hidden name is in Work.");
+        both("only a hidden name, and incomplete", with(with(with(doubt, hidden), fault), none),
+             "The one in Work does not exist any more. A copy with a hidden name is on the desktop, but it can be "
+             "incomplete.",
+             "The one on the desktop does not exist any more. A copy with a hidden name is in Work, but it can be "
+             "incomplete.");
+        both("the folder is moved", with(gone, moved), "The desktop folder was moved. Projects is in it.",
+             "The folder Work was moved. Projects is in it.");
+        both("the folder is moved, and another name", with(with(gone, moved), other),
+             "The desktop folder was moved. Projects is in it, with the name Projects 2.",
+             "The folder Work was moved. Projects is in it, with the name Projects 2.");
+        both(
+            "the folder is moved, and incomplete", with(doubt, moved),
+            "The desktop folder was moved. Projects is in it, but it can be incomplete. The one in Work does not exist "
+            "any more.",
+            "The folder Work was moved. Projects is in it, but it can be incomplete. The one on the desktop does not "
+            "exist any more.");
+        both(
+            "the folder is moved, incomplete, and another name", with(with(doubt, moved), other),
+            "The desktop folder was moved. Projects is in it, with the name Projects 2, but it can be incomplete. The "
+            "one in Work does not exist any more.",
+            "The folder Work was moved. Projects is in it, with the name Projects 2, but it can be incomplete. The one "
+            "on the desktop does not exist any more.");
+        both(
+            "the folder is moved, and only a hidden name", with(with(with(gone, moved), hidden), none),
+            "The one in Work does not exist any more. The desktop folder was moved. A complete copy with a hidden name "
+            "is in it.",
+            "The one on the desktop does not exist any more. The folder Work was moved. A complete copy with a hidden "
+            "name is in it.");
+        both("the folder is moved, and the other one stays", with(with(whole, moved), fault),
+             "The desktop folder was moved. Projects is in it. The one in Work was not deleted. The disk reported an "
+             "error. Check Projects.",
+             "The folder Work was moved. Projects is in it. The one on the desktop was not deleted. The disk reported "
+             "an "
+             "error. Check Projects.");
+        both("the folder is not available", with(with(gone, away), fault),
+             "The desktop folder is not available. Projects was in it.",
+             "The folder Work is not available. Projects was in it.");
+        both("the folder is not found, and another name", with(with(gone, lost), other),
+             "The desktop folder is not available. Projects was in it, with the name Projects 2.",
+             "The folder Work is not available. Projects was in it, with the name Projects 2.");
+        both("the folder is not available, and incomplete", with(doubt, away),
+             "The desktop folder is not available. Projects was in it. The one in Work does not exist any more.",
+             "The folder Work is not available. Projects was in it. The one on the desktop does not exist any more.");
+        both("the folder is not available, incomplete, and only a hidden name",
+             with(with(with(doubt, away), hidden), none),
+             "The one in Work does not exist any more. The desktop folder is not available. A copy with a hidden name "
+             "was in it.",
+             "The one on the desktop does not exist any more. The folder Work is not available. A copy with a hidden "
+             "name was in it.");
+        both("the item is not back", with(none, {{u"cause"_s, u"other"_s}, {u"fileName"_s, u"/Projects"_s}}),
+             "An error occurred. The move of Projects is not undone.",
+             "An error occurred. The move of Projects is not undone.");
+
+        both("the item is not back, and the other one stays", with(whole, none),
+             "An error occurred. The move of Projects is not undone.",
+             "An error occurred. The move of Projects is not undone.");
+        both("nothing is back, and only a part of the other one", with(more, none),
+             "An error occurred. The move of Projects is not undone. The one in Work has only a part of its files.",
+             "An error occurred. The move of Projects is not undone. The one on the desktop has only a part of its "
+             "files.");
+        both("both are gone", with(gone, none),
+             "An error occurred. The move of Projects is not undone. The one in Work does not exist any more.",
+             "An error occurred. The move of Projects is not undone. The one on the desktop does not exist any more.");
+        const QVariantMap copy = with(none, hidden);
+        both("a complete copy with a hidden name, and the other one did not change", copy,
+             "An error occurred. The move of Projects is not undone. A complete copy with a hidden name is on the "
+             "desktop.",
+             "An error occurred. The move of Projects is not undone. A complete copy with a hidden name is in Work.");
+        both("the same, and the folder is moved", with(copy, moved),
+             "An error occurred. The move of Projects is not undone. The desktop folder was moved. A complete copy "
+             "with a "
+             "hidden name is in it.",
+             "An error occurred. The move of Projects is not undone. The folder Work was moved. A complete copy with a "
+             "hidden name is in it.");
+        both(
+            "nothing is back, and the other one has a hidden name", with(with(gone, rest), none),
+            "An error occurred. The move of Projects is not undone. A part of the one in Work has a hidden name now.",
+            "An error occurred. The move of Projects is not undone. A part of the one on the desktop has a hidden name "
+            "now.");
+        both(
+            "the same, and the disk can read it", with(none, rest),
+            "An error occurred. The move of Projects is not undone. A part of the one in Work has a hidden name now.",
+            "An error occurred. The move of Projects is not undone. A part of the one on the desktop has a hidden name "
+            "now.");
+        const QVariantMap left{{u"isBack"_s, false}, {u"hiddenRest"_s, u".phosphor-1"_s}};
+        both("a part of the copy could not be removed", left,
+             "An error occurred. The move of Projects is not undone. A hidden part of Projects stays on the desktop.",
+             "An error occurred. The move of Projects is not undone. A hidden part of Projects stays in Work.");
+        both("the same, and the other one is gone", with(gone, left),
+             "An error occurred. The move of Projects is not undone. The one in Work does not exist any more. A hidden "
+             "part of Projects stays on the desktop.",
+             "An error occurred. The move of Projects is not undone. The one on the desktop does not exist any more. A "
+             "hidden part of Projects stays in Work.");
+        both("the same, and the folder is moved", with(left, moved),
+             "An error occurred. The move of Projects is not undone. The desktop folder was moved. A hidden part of "
+             "Projects stays in it.",
+             "An error occurred. The move of Projects is not undone. The folder Work was moved. A hidden part of "
+             "Projects "
+             "stays in it.");
+        both(
+            "the same, and the folder is not available", with(left, away),
+            "An error occurred. The move of Projects is not undone. The desktop folder is not available. A hidden part "
+            "of Projects was in it.",
+            "An error occurred. The move of Projects is not undone. The folder Work is not available. A hidden part of "
+            "Projects was in it.");
+        both("only a hidden name, and the disk does not show the other one",
+             with(with(with(gone, hidden), none), blind),
+             "An error occurred. The move of Projects is not undone. The one in Work can still be there. A complete "
+             "copy "
+             "with a hidden name is on the desktop.",
+             "An error occurred. The move of Projects is not undone. The one on the desktop can still be there. A "
+             "complete "
+             "copy with a hidden name is in Work.");
+        both("all of the other one has a hidden name", with(gone, rest),
+             "Projects is back on the desktop. A part of the one in Work has a hidden name now.",
+             "Projects is back in Work. A part of the one on the desktop has a hidden name now.");
+        both("the disk does not show the other one", with(gone, blind),
+             "Projects is back on the desktop. The one in Work can still be there.",
+             "Projects is back in Work. The one on the desktop can still be there.");
+        both("incomplete, and the disk does not show the other one", with(doubt, blind),
+             "Projects is back on the desktop, but it can be incomplete. The one in Work can still be there.",
+             "Projects is back in Work, but it can be incomplete. The one on the desktop can still be there.");
+
+        const auto named = [](const char* name, const QVariantMap& values) {
+            return with({{u"label"_s, QLatin1String(name)}, {u"isBack"_s, !values.contains(u"cause"_s)}}, values);
+        };
+        const auto several = [](const QString& cause, int done, int count, const QVariantList& items) {
+            return failedUndo(u"move"_s, cause,
+                              {{u"label"_s, QString()},
+                               {u"place"_s, u"Work"_s},
+                               {u"count"_s, count},
+                               {u"done"_s, done},
+                               {u"failures"_s, items}});
+        };
+        QTest::newRow("one of three is not back, and one is not as it was")
+            << several(u"diskFull"_s, 2, 3, {named("a", {{u"cause"_s, u"diskFull"_s}}), named("b", whole)})
+            << u"The disk is full. 2 of 3 items are changed back. b is back on the desktop. The one in Work was not "
+               "deleted."_s;
+        QTest::newRow("a stop by the user, and one is not as it was")
+            << several(u"canceled"_s, 1, 3, {named("a", {{u"cause"_s, u"canceled"_s}}), named("b", whole)})
+            << u"b is back on the desktop. The one in Work was not deleted."_s;
+        QTest::newRow("the item that can be incomplete is the first")
+            << several({}, 4, 4,
+                       {named("a", with(gone, fault)), named("b", whole), named("c", part), named("d", doubt)})
+            << u"d is back on the desktop, but it can be incomplete. The one in Work does not exist any more. c is "
+               u"back "
+               "on the desktop. The one in Work has only a part of its files. b is back on the desktop. The one in "
+               "Work "
+               "was not deleted. Check 1 more item."_s;
+        QTest::newRow("five faults of the disk")
+            << several({}, 5, 5,
+                       {named("a", with(gone, fault)), named("b", with(gone, fault)), named("c", with(gone, fault)),
+                        named("d", with(gone, fault)), named("e", with(gone, fault))})
+            << u"The disk reported an error. Check a. Check b. Check c. Check 2 more items."_s;
+        QTest::newRow("two items in one moved folder")
+            << several({}, 2, 2, {named("a", with(gone, moved)), named("b", with(gone, moved))})
+            << u"The desktop folder was moved. a is in it. b is in it."_s;
+        QTest::newRow("items in different moved folders")
+            << several(
+                   {}, 2, 2,
+                   {named("a", with(gone, moved)), named("b", with(with(gone, moved), {{u"oldPlace"_s, u"Films"_s}}))})
+            << u"The desktop folder was moved. a is in it. The folder Films was moved. b is in it."_s;
+        QTest::newRow("the folder is named again after another place")
+            << several({}, 2, 2, {named("a", with(whole, moved)), named("b", with(whole, moved))})
+            << u"The desktop folder was moved. a is in it. The one in Work was not deleted. The desktop folder was "
+               u"moved. "
+               "b is in it. The one in Work was not deleted."_s;
+        QTest::newRow("two old folders with the same name")
+            << several(
+                   {}, 2, 2,
+                   {named("a", with(with(gone, moved), {{u"oldPlace"_s, u"Work"_s}, {u"oldFolder"_s, u"/1/Work"_s}})),
+                    named("b", with(with(gone, moved), {{u"oldPlace"_s, u"Work"_s}, {u"oldFolder"_s, u"/2/Work"_s}}))})
+            << u"The folder Work was moved. a is in it. The folder Work was moved. b is in it."_s;
+        QTest::newRow("several items with only a hidden name have their names")
+            << several(u"invalidName"_s, 0, 2,
+                       {named("a", with(with(gone, hidden), none)), named("b", with(with(doubt, hidden), none))})
+            << u"The disk does not accept the name. 0 of 2 items are changed back. The move of b is not undone. The "
+               u"one in "
+               "Work does not exist any more. A copy with a hidden name is on the desktop, but it can be incomplete. "
+               "The "
+               "move of a is not undone. The one in Work does not exist any more. A complete copy with a hidden name "
+               "is on "
+               "the desktop."_s;
+        QTest::newRow("the item that lost files comes first")
+            << several(u"other"_s, 1, 2, {named("a", with(doubt, other)), named("b", with(more, none))})
+            << u"An error occurred. 1 of 2 items is changed back. The move of b is not undone. The one in Work has "
+               u"only a "
+               "part of its files. a is back on the desktop, with the name Projects 2, but it can be incomplete. The "
+               "one "
+               "in Work does not exist any more."_s;
+        QTest::newRow("a stop by the user, and an item that lost files")
+            << several(u"canceled"_s, 0, 2, {named("b", with(more, none))})
+            << u"The move of b is not undone. The one in Work has only a part of its files."_s;
+        QTest::newRow("an item with nothing to tell")
+            << several({}, 2, 2, {named("a", gone), named("b", whole)})
+            << u"b is back on the desktop. The one in Work was not deleted."_s;
+        QTest::newRow("names are data")
+            << several({}, 2, 2,
+                       {named("%1 %2 $&", with(whole, {{u"newLabel"_s, u"%3 %1"_s}, {u"oldPlace"_s, u"%2"_s}}))})
+            << u"%1 %2 $& is back in %2, with the name %3 %1. The one in Work was not deleted."_s;
+    }
+
+    /// The item is back, but the undo did not do all of it.
+    void anUndoOfAMove()
+    {
+        QFETCH(const QVariantMap, task);
+        QFETCH(const QString, text);
+        DialogScene s(kTasks);
+        s.set("tasks", QVariantList{task});
+        s.settle();
+        QCOMPARE(s.texts(), (QStringList{u"Undo move"_s, text}));
+        QVERIFY(!s.button(u"Try again"_s));
+        QCOMPARE(s.warnings, QStringList());
+    }
+
     void anUndoWithNoNewsShowsNoCard()
     {
         DialogScene s(kTasks);
@@ -1238,6 +1523,8 @@ private Q_SLOTS:
               failedUndo(u"rename"_s, u"other"_s, {{u"count"_s, 3}, {u"done"_s, 3}}),
               failedUndo(u"rename"_s, u"other"_s, {{u"count"_s, 1}, {u"done"_s, 1}}),
               failedUndo(u"trash"_s, u"other"_s, {{u"done"_s, 1}, {u"partial"_s, QStringList()}}),
+              failedUndo(u"move"_s, u"other"_s,
+                         {{u"failures"_s, QVariantList{QVariantMap{{u"original"_s, u"gone"_s}, {u"isBack"_s, true}}}}}),
               failedUndo(u"another kind"_s)}) {
             s.set("tasks", QVariantList{task});
             QVERIFY(!s.dialog->isVisible());

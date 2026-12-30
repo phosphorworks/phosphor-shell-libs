@@ -62,11 +62,27 @@ import "transfertexts.js" as Texts
 //   undo           what the user wanted to undo: "rename", "move", "trash", "copy", "newFile", "newFolder" or "newLink"
 //   label          the name of the one item, safe to show
 //   count, done    for more than one item: how many there are, and how many of them are changed back
-//   cause          as in `failures`. "missing" has the sentence of "changed".
+//   cause          as in `failures`, of the first item that is not back. "missing" has the sentence of "changed".
 //   inTrash        for one item: "seen" when the item of "trash" was seen in the trash after the failure. "maybe" when
 //                  the item of "copy" or "newFile" can be in the trash and nobody can see it. Else empty.
 //   partial        for "trash": the names of the items that are back with only a part of their files, safe to show.
 //                  `done` counts them too, and `cause` is the first one of the other failures.
+//   place          for "move": the name of the folder that the move put the items in. Empty for the desktop.
+//   failures       for "move": the items for which not all is as it was. Each one has `original`, `originalHasMore`,
+//                  `isIncomplete`, `hasWriteError` and `targetFolder` as above. Here "the original" is the one that
+//                  the undo takes away. `done` counts each item with `isBack`.
+//     isBack       the item is at its old place, with its old name or with another one
+//     label        the old name of the item, safe to show
+//     newLabel     the name that it has now, safe to show, when it is not the old one
+//     oldPlace     the name of the folder that the item goes back to. Empty for the desktop.
+//     oldFolder    any value that is the same for items of the same old folder, such as its path. No one sees it.
+//     hasHiddenCopy
+//                  the item is in its old folder, but only with a hidden name. Without `original`, it is complete.
+//     isOriginalHidden
+//                  the original, or a file in it, has a hidden name now
+//     hiddenRest   the item is not back, but a part of its copy with this hidden name could not be removed
+//     originalCanBeThere
+//                  with "gone": the disk did not show if that one is gone
 Rectangle {
     id: root
 
