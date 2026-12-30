@@ -50,9 +50,6 @@ Item {
 
     // The windows stay until the menu faded out. The submenu goes first, because its window is on the one of the menu.
     function _follow(): void {
-        // A submenu that closed has no entry. It fades out at its last place.
-        if (menu.openSubmenuIndex >= 0)
-            opener.entryY = menu.submenuAnchor.y;
         // The panel of a submenu that closed can still fade while the menu is open again. It gets no new window.
         const hasWindow = submenu.popupVisible || menu.openSubmenuIndex >= 0;
         submenu.popupVisible = popup.popupVisible && menu.submenuVisible && hasWindow;
@@ -100,7 +97,6 @@ Item {
             onSubmenuVisibleChanged: Qt.callLater(root._follow)
             // submenuVisible stays true when the next submenu opens during that fade.
             onOpenSubmenuIndexChanged: Qt.callLater(root._follow)
-            onSubmenuAnchorChanged: Qt.callLater(root._follow)
             // A submenu that closed has no size, and its window keeps the last one until it hides.
             onSubmenuSizeChanged: if (submenuSize.width > 0 && submenuSize.height > 0) {
                 submenu.popupWidth = Math.ceil(submenuSize.width);
@@ -109,15 +105,13 @@ Item {
             onClosed: root.closed()
             onTriggered: (id, item) => root.triggered(id, item)
 
-            // The entry of the open submenu.
+            // The entry of the open submenu, or its last place while the submenu fades out.
             Item {
                 id: opener
 
-                property real entryY: 0
-
                 // A part of it stays in the window when the menu scrolls, because a popup needs its anchor there.
                 x: menu.submenuAnchor.x
-                y: Math.max(1 - height, Math.min(entryY, popup.popupHeight - 1))
+                y: Math.max(1 - height, Math.min(menu.submenuAnchor.y, popup.popupHeight - 1))
                 width: menu.submenuAnchor.width
                 height: menu.submenuAnchor.height
             }
