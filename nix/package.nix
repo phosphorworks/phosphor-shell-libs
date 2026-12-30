@@ -31,6 +31,7 @@
   vulkan-headers,
   dbus,
   pipewire,
+  polkit,
   pam,
   ddcutil,
   python3,
@@ -162,6 +163,7 @@ stdenv.mkDerivation {
     # backend.
     pipewire
     kdePackages.polkit-qt-1
+    polkit
     pam
     ddcutil
   ];

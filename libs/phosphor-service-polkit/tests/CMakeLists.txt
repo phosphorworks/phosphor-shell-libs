@@ -67,8 +67,12 @@ _phosphorservicepolkit_test(test_phosphorservicepolkit_store test_polkitstore.cp
 # polkitdecode.h header.
 find_package(PolkitQt6-1 REQUIRED)
 _phosphorservicepolkit_test(test_phosphorservicepolkit_decode test_decode.cpp)
-target_link_libraries(test_phosphorservicepolkit_decode PRIVATE PolkitQt6-1::Core)
+target_sources(test_phosphorservicepolkit_decode PRIVATE ../src/polkitdecode.cpp)
+target_link_libraries(test_phosphorservicepolkit_decode
+    PRIVATE PolkitQt6-1::Core PkgConfig::POLKIT_GOBJECT ${CMAKE_DL_LIBS})
 target_include_directories(test_phosphorservicepolkit_decode PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+# The headers of polkit need -pthread, which does not fit the shared precompiled header.
+set_target_properties(test_phosphorservicepolkit_decode PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
 
 # CPU and heap-allocation benchmarks for PolkitAgent getters and conversation cycles.
 _phosphorservicepolkit_test(test_phosphorservicepolkit_benchmark test_polkit_benchmark.cpp)

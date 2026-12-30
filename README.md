@@ -54,7 +54,7 @@ Each library is in `libs/<name>/`. The table has one row for each library, in fo
 ## Build
 
 The build needs what phosphor-components needs: CMake 3.24 (3.25 for the presets below), Qt 6.11 with its private
-headers, extra-cmake-modules and Wayland. It also needs libxkbcommon, libpipewire, polkit-qt6 and PAM.
+headers, extra-cmake-modules and Wayland. It also needs libxkbcommon, libpipewire, polkit, polkit-qt6 and PAM.
 
 The first configure downloads the phosphor-libs and phosphor-components commits that
 `cmake/PhosphorShellLibsDependencies.cmake` pins. It also downloads the archives that the phosphor-libs commit pins.

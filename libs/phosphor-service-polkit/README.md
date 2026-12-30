@@ -122,5 +122,6 @@ The tests need no `polkitd`.
 
 - `polkit-qt6` (Core + Agent), found through `find_package(PolkitQt6-1)`. The library does not use the GUI
   action-button widgets of polkit-qt6.
+- `polkit-gobject-1`, found through `pkg-config`, for the names of the identities.
 - A running `polkitd` on the system bus for the live path. Without it, the library loads inert.
 - Qt6 >= 6.11 (Core, Qml).
