@@ -310,8 +310,14 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   card has no "Try again" for it. With several entries, the card names three originals that are gone and three that are
   still there, and it counts the others of each kind. The first of those that are gone have a copy that can be
   incomplete, and then come those with only a hidden name. When not all of them have a sentence, the card also counts
-  the others of these two kinds. One that is of both kinds counts as one that can be incomplete. The first of those that
+  the others of these two kinds. One that is of both kinds counts as one that can be incomplete. An original that can
+  still be there is one of the three too, but the rest of this kind has a number of its own. The first of those that
   are still there have a copy that is not sure.
+- **An original that can still be there** after a move or a copy is one that the disk did not show. The card does not
+  say that it is gone, for example "Projects is in Work. The original can still be there." When the disk also did not
+  show a complete new one, the card says "Projects can be in Work. The original can still be there. Check both." The
+  count of the items that are in the folder does not have such a new one. The card has no "Try again" for the entry,
+  because it can be in both places. When the target folder is not available, the card does not ask to check it.
 - **A target folder that was moved** during the work took the new entries with it. The card says that one time, and
   then "in it". For a folder that was deleted or is not found, the card says that it is not available, and what was in
   it. A cause that only tells the same about the folder is left out, and so is one that is not known. Another cause
@@ -340,21 +346,27 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   | `newLabel` | `newName`, when it is not empty and not the name of the original | The card names the new one, for example "Check Projects 2 before you delete the original." Each entry of a task has its own. |
   | `targetFolder` | `targetFolder`: empty for `AtItsPlace`, `"moved"`, `"deleted"` or `"notFound"` | With `"moved"`, the card says for example "The folder Work was moved. 3 of 9 items are in it." With the others, it says "The folder Work is not available. 3 of 9 items were in it." Another value counts as empty. |
 
-  Two values tell that the new one is not sure. The user must know that before the original is forgotten:
+  Three values tell that the new one or the loss of the original is not sure. The user must know that before the
+  original is forgotten:
 
   | Value | From | What it does |
   | --- | --- | --- |
   | `isIncomplete` | `OriginalGone` with `isNewComplete == false`, when `newName` is not empty or with `hasHiddenCopy` | The card says "Projects is on the desktop, but it can be incomplete. The original does not exist any more." |
+  | `originalCanBeThere` | `canOriginalBeThere` | With `"gone"`, the card says "Projects is on the desktop. The original can still be there." With `isIncomplete` too, it says "Projects can be on the desktop. The original can still be there. Check both." |
+  | `isOriginalHidden` | the value with the same name | With `originalCanBeThere`, the card also says "A part of the original has a hidden name now." |
   | `hasWriteError` | `writeError`, when it is not `NoError` | After the other sentences, the card says "The disk reported an error. Check Projects." It names three items and counts the others. It says nothing when the folder is not available, or when the only copy has a hidden name. |
 
   With `OriginalGone`, `newName` and `hasHiddenCopy` tell if there is a new one, and not the error. Without both, give
   no `original`, and the cause `"missing"`, also after a stop by the user. With the cause `"canceled"`, the card
-  would say nothing about the loss.
+  would say nothing about the loss. When `canOriginalBeThere` is true then, give the cause `"other"`, because
+  `"missing"` says that the original does not exist.
 
   With `"gone"`, give `hiddenRest` only with `hasHiddenCopy`. With no `original`, give it only without
   `isOriginalHidden`, because that name is in the folder of the original. When the new one has another name than the
   original, for example "Projects 2", `newLabel` has it. Else the user can take another "Projects" for the copy. `done`
-  counts the entries that have a name in the target folder at the end, and those with `originalHasMore`.
+  counts the entries that have a name in the target folder at the end, and those with `originalHasMore`. It also counts
+  each one that can have a name there. So give the length of `fileNames` and the number of failures whose `newName` is
+  not empty and not in `fileNames`. The card takes those that are not sure from this number.
 - **The rows** stay the same items while the numbers change, so the card can get new values many times in a second.
 - **The buttons** wait for the time of a double click after a row comes, goes, moves, ends or starts again. Thus the
   second click does not stop another task, and does not close a message that the user did not read.

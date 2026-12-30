@@ -129,18 +129,13 @@ function _joined(task, sentences) {
 // The copy is the only one now. With `hiddenRest`, it has no other name than that. With `isIncomplete`, nobody knows if
 // it has all of the original. When the folder is not available, "was in it" promises nothing.
 function _goneTexts(task, failure) {
+    if (_isUnsure(failure))
+        return _unsureTexts(task, failure);
     const name = failure.label ?? "";
-    const other = failure.newLabel;
     if (_hasFolderText(task)) {
         const isMoved = _isMoved(task);
         const original = Texts.fill(qsTr("The original %1 does not exist any more."), name);
-        if (failure.isIncomplete)
-            return [original, _inIt(_incompleteInIt(failure, isMoved))];
-        if (failure.hiddenRest)
-            return [original, _inIt(isMoved ? qsTr("A complete copy with a hidden name is in it.") : qsTr("A complete copy with a hidden name was in it."))];
-        if (other)
-            return [original, _inIt(Texts.fill(isMoved ? qsTr("The copy %1 is in it.") : qsTr("The copy %1 was in it."), other))];
-        return [original, _inIt(isMoved ? qsTr("The copy is in it.") : qsTr("The copy was in it."))];
+        return [original, _inIt(failure.isIncomplete ? _incompleteInIt(failure, isMoved) : _completeInIt(failure, isMoved))];
     }
     if (failure.isIncomplete) {
         if (failure.hiddenRest)
@@ -159,6 +154,47 @@ function _incompleteInIt(failure, isMoved) {
     if (other)
         return Texts.fill(isMoved ? qsTr("The copy %1 is in it, but it can be incomplete.") : qsTr("The copy %1 was in it."), other);
     return isMoved ? qsTr("The copy is in it, but it can be incomplete.") : qsTr("The copy was in it.");
+}
+
+// The disk did not show if the original is gone. With `isIncomplete`, it also did not show that the new one is there
+// with all files, so the user must look at both.
+function _unsureTexts(task, failure) {
+    const texts = _unsurePlaces(task, failure);
+    return failure.isOriginalHidden ? texts.concat(qsTr("A part of the original has a hidden name now.")) : texts;
+}
+
+function _unsurePlaces(task, failure) {
+    const name = failure.label ?? "";
+    const check = failure.isIncomplete && !_isAway(task) ? [qsTr("Check both.")] : [];
+    if (_hasFolderText(task))
+        return [Texts.fill(qsTr("The original %1 can still be there."), name), _inIt(_unsureInIt(failure, _isMoved(task)))].concat(check);
+    if (failure.hiddenRest) {
+        if (failure.isIncomplete)
+            return [task.place ? Texts.fill(qsTr("The original %1 can still be there. A copy with a hidden name can be in %2."), name, task.place) : Texts.fill(qsTr("The original %1 can still be there. A copy with a hidden name can be on the desktop."), name)].concat(check);
+        return [task.place ? Texts.fill(qsTr("The original %1 can still be there. A complete copy with a hidden name is in %2."), name, task.place) : Texts.fill(qsTr("The original %1 can still be there. A complete copy with a hidden name is on the desktop."), name)];
+    }
+    if (failure.isIncomplete)
+        return [task.place ? Texts.fill(qsTr("%1 can be in %2. The original can still be there."), _newName(failure), task.place) : Texts.fill(qsTr("%1 can be on the desktop. The original can still be there."), _newName(failure))].concat(check);
+    return [task.place ? Texts.fill(qsTr("%1 is in %2. The original can still be there."), _newName(failure), task.place) : Texts.fill(qsTr("%1 is on the desktop. The original can still be there."), _newName(failure))];
+}
+
+function _unsureInIt(failure, isMoved) {
+    const other = failure.newLabel;
+    if (failure.isIncomplete) {
+        if (failure.hiddenRest)
+            return qsTr("A copy with a hidden name can be in it.");
+        return other ? Texts.fill(qsTr("The copy %1 can be in it."), other) : qsTr("The copy can be in it.");
+    }
+    return _completeInIt(failure, isMoved);
+}
+
+function _completeInIt(failure, isMoved) {
+    const other = failure.newLabel;
+    if (failure.hiddenRest)
+        return isMoved ? qsTr("A complete copy with a hidden name is in it.") : qsTr("A complete copy with a hidden name was in it.");
+    if (other)
+        return Texts.fill(isMoved ? qsTr("The copy %1 is in it.") : qsTr("The copy %1 was in it."), other);
+    return isMoved ? qsTr("The copy is in it.") : qsTr("The copy was in it.");
 }
 
 // The copy is complete, and the original is still there.
@@ -223,6 +259,11 @@ function _isGone(failure) {
     return failure.original === "gone";
 }
 
+// Such an entry can be in both places.
+function _isUnsure(failure) {
+    return _isGone(failure) && failure.originalCanBeThere === true;
+}
+
 function _isKept(failure) {
     return !_isGone(failure) && (!!failure.original || failure.originalHasMore === true);
 }
@@ -239,8 +280,8 @@ function _byRank(failures, rank) {
     return places.map(entry => entry.failure);
 }
 
-// The originals that are gone. First those whose copy can be incomplete, and then those whose copy has only a hidden
-// name.
+// The originals that are gone or can be gone. First those whose copy can be incomplete, and then those whose copy has
+// only a hidden name.
 function _gone(task) {
     const rank = failure => (failure.isIncomplete ? 0 : 2) + (failure.hiddenRest ? 0 : 1);
     return _byRank(_failures(task).filter(_isGone), rank);
@@ -276,8 +317,10 @@ function _hiddenPart(task, failure) {
 }
 
 function _countText(task) {
-    // An entry whose copy is not sure is one of `done`, but the card must not say that it is there.
-    const done = Math.max(0, (task.done ?? 0) - _failures(task).filter(failure => failure.originalHasMore === true).length);
+    // An entry whose copy is not sure is one of `done`, but the card must not say that it is there. A copy with only a
+    // hidden name is not one of `done`.
+    const isNotSure = failure => failure.originalHasMore === true || (_isUnsure(failure) && failure.isIncomplete === true && !failure.hiddenRest);
+    const done = Math.max(0, (task.done ?? 0) - _failures(task).filter(isNotSure).length);
     if (_isMoved(task))
         return _inIt(Texts.fill(done === 1 ? qsTr("%1 of %2 items is in it.") : qsTr("%1 of %2 items are in it."), done, task.count));
     if (_isAway(task))
@@ -600,8 +643,13 @@ function _keptEnds(task, failures) {
 }
 
 function _moreGone(task, failures) {
-    const count = failures.length;
-    const texts = [count === 1 ? qsTr("1 more original does not exist any more.") : qsTr("%n more originals do not exist any more.", "", count)];
+    const unsure = failures.filter(_isUnsure).length;
+    const count = failures.length - unsure;
+    const texts = [];
+    if (count > 0)
+        texts.push(count === 1 ? qsTr("1 more original does not exist any more.") : qsTr("%n more originals do not exist any more.", "", count));
+    if (unsure > 0)
+        texts.push(unsure === 1 ? qsTr("1 more original can still be there.") : qsTr("%n more originals can still be there.", "", unsure));
     const hidden = failures.filter(failure => failure.hiddenRest && !failure.isIncomplete).length;
     if (hidden > 0)
         texts.push(_moreHidden(task, hidden));
