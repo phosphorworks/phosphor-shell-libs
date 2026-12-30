@@ -5,7 +5,6 @@ import QtQml
 import Phosphor.Design as Design
 import Phosphor.Service.UPower
 import "DesignIcons.js" as DesignIcons
-import "ListRows.js" as ListRows
 import Phosphor.Widgets
 
 QuickDetailFrame {

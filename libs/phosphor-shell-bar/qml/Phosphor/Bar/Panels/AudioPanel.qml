@@ -4,7 +4,6 @@ import QtQuick
 import Phosphor.Design as Design
 import Phosphor.Service.PipeWire
 import "DesignIcons.js" as DesignIcons
-import "ListRows.js" as ListRows
 import Phosphor.Widgets
 
 QuickDetailFrame {

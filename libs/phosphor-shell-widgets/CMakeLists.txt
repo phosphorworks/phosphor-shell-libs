@@ -105,6 +105,8 @@ set(_phosphor_widgets_qml_files
     qml/Phosphor/Widgets/PlacementMiniature.qml
     qml/Phosphor/Widgets/PanelMessage.qml
     qml/Phosphor/Widgets/PlainToolTip.qml
+    qml/Phosphor/Widgets/KeyedRepeater.qml
+    qml/Phosphor/Widgets/ListRows.js
     qml/Phosphor/Widgets/MiniatureEdges.js
 )
 
