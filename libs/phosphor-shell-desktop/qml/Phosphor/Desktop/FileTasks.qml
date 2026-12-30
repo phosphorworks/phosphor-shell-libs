@@ -24,7 +24,7 @@ import "transfertexts.js" as Texts
 //                  the speed
 //   isEnded        the task is over
 //   done           after the end: how many entries have a name in the target folder, with those that have
-//                  `originalHasMore`
+//                  `originalHasMore`, and those that have both `originalCanBeThere` and `isIncomplete`
 //   failures       after the end, each one with:
 //     fileName     the name as the app gave it, for a second try
 //     label        the name, safe to show
@@ -35,6 +35,10 @@ import "transfertexts.js" as Texts
 //     original     the copy was complete, and this is left of the original: "whole", "part" or "gone"
 //     originalHasMore
 //                  nobody knows if the copy has all that is left of that original, or if the copy is still there
+//     originalCanBeThere
+//                  with "gone": the disk did not show if the original is gone
+//     isOriginalHidden
+//                  with `originalCanBeThere`: the original, or a file in it, has a hidden name now
 //     isIncomplete with "gone": nobody knows if the copy has all of the original
 //     hasWriteError
 //                  the disk of the new one reported an error at the last write, so a part of it can be lost

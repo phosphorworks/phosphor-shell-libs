@@ -109,6 +109,10 @@ const QVariantMap kPart{{u"original"_s, u"part"_s}};
 const QVariantMap kMore{{u"original"_s, u"part"_s}, {u"originalHasMore"_s, true}};
 const QVariantMap kGone{{u"original"_s, u"gone"_s}};
 const QVariantMap kDoubt{{u"original"_s, u"gone"_s}, {u"isIncomplete"_s, true}};
+/// The disk did not show if the original is gone.
+const QVariantMap kUnsure{{u"original"_s, u"gone"_s}, {u"originalCanBeThere"_s, true}};
+/// It did not show the new one too.
+const QVariantMap kNoLook{{u"original"_s, u"gone"_s}, {u"isIncomplete"_s, true}, {u"originalCanBeThere"_s, true}};
 const QVariantMap kFault{{u"hasWriteError"_s, true}};
 const QVariantMap kNumbered{{u"newLabel"_s, u"Projects 2"_s}};
 const QVariantMap kHidden{{u"hiddenRest"_s, u".phosphor-1"_s}};
@@ -966,6 +970,131 @@ private Q_SLOTS:
             s.click(u"Try again"_s);
             QCOMPARE(s.asked(), QStringList{u"retry 3 "_s + again});
         }
+        QCOMPARE(s.warnings, QStringList());
+    }
+
+    /// The disk did not show if the original is gone.
+    void anOriginalThatCanBeThere_data()
+    {
+        endColumns();
+        const QVariantMap away{{u"targetFolder"_s, u"notFound"_s}};
+        // Each one with a folder and with the desktop, and as a move and a copy.
+        const auto both = [](const QByteArray& tag, int count, int done, const QVariantList& failures,
+                             const QByteArray& text) {
+            for (const bool isMove : {true, false}) {
+                const QByteArray way = tag + (isMove ? ", move" : ", copy");
+                end(way + ", folder", ended(isMove, count, done, failures, kInWork), text);
+                end(way + ", desktop", ended(isMove, count, done, failures),
+                    QByteArray(text)
+                        .replace("The folder Work", "The desktop folder")
+                        .replace("in Work", "on the desktop"));
+            }
+        };
+        const auto one = [&both](const QByteArray& tag, const QVariantMap& more, const QByteArray& text) {
+            for (const char* const cause : {"other", "canceled"}) {
+                both(tag + ", " + cause, 1, more.contains(u"hiddenRest"_s) ? 0 : 1, {failure(cause, "Projects", more)},
+                     text);
+            }
+        };
+        // The approved ones.
+        one("seen", kUnsure, "Projects is in Work. The original can still be there.");
+        one("not seen", kNoLook, "Projects can be in Work. The original can still be there. Check both.");
+        // The original was seen, or it is known to be gone.
+        one("whole", with(kWhole, {{u"originalCanBeThere"_s, true}}),
+            "Projects is in Work. The original was not deleted.");
+        one("gone", with(kGone, {{u"originalCanBeThere"_s, false}}),
+            "Projects is in Work. The original does not exist any more.");
+        one("seen, with a number", with(kUnsure, kNumbered), "Projects 2 is in Work. The original can still be there.");
+        one("not seen, with a number", with(kNoLook, kNumbered),
+            "Projects 2 can be in Work. The original can still be there. Check both.");
+        one("not seen, with a write error", with(kNoLook, kFault),
+            "Projects can be in Work. The original can still be there. Check both. The disk reported an error. Check "
+            "Projects.");
+        one("hidden", with(kUnsure, kHidden),
+            "The original Projects can still be there. A complete copy with a hidden name is in Work.");
+        one("hidden, not seen", with(kNoLook, kHidden),
+            "The original Projects can still be there. A copy with a hidden name can be in Work. Check both.");
+        const QByteArray first = "The original Projects can still be there. The folder Work ";
+        one("seen, moved", with(kUnsure, kMoved), first + "was moved. The copy is in it.");
+        one("not seen, moved", with(kNoLook, kMoved), first + "was moved. The copy can be in it. Check both.");
+        one("seen, moved, with a number", with(with(kUnsure, kNumbered), kMoved),
+            first + "was moved. The copy Projects 2 is in it.");
+        one("not seen, moved, with a number", with(with(kNoLook, kNumbered), kMoved),
+            first + "was moved. The copy Projects 2 can be in it. Check both.");
+        one("hidden, moved", with(with(kUnsure, kHidden), kMoved),
+            first + "was moved. A complete copy with a hidden name is in it.");
+        one("hidden, not seen, moved", with(with(kNoLook, kHidden), kMoved),
+            first + "was moved. A copy with a hidden name can be in it. Check both.");
+        const QVariantMap part{{u"isOriginalHidden"_s, true}};
+        one("a hidden original", with(kUnsure, part),
+            "Projects is in Work. The original can still be there. A part of the original has a hidden name now.");
+        one("a hidden original, not seen, moved", with(with(kNoLook, part), kMoved),
+            first + "was moved. The copy can be in it. Check both. A part of the original has a hidden name now.");
+        // Nobody can check it there.
+        one("seen, away", with(kUnsure, away), first + "is not available. The copy was in it.");
+        one("not seen, away", with(kNoLook, away), first + "is not available. The copy can be in it.");
+        one("seen, away, with a number", with(with(kUnsure, kNumbered), away),
+            first + "is not available. The copy Projects 2 was in it.");
+        one("not seen, away, with a number", with(with(kNoLook, kNumbered), away),
+            first + "is not available. The copy Projects 2 can be in it.");
+        one("hidden, away", with(with(kUnsure, kHidden), away),
+            first + "is not available. A complete copy with a hidden name was in it.");
+        one("hidden, not seen, away", with(with(kNoLook, kHidden), away),
+            first + "is not available. A copy with a hidden name can be in it.");
+
+        // The rest of several.
+        const auto many = [](int unsure, int gone) {
+            QVariantList failures;
+            for (int i = 0; i < unsure + gone; ++i) {
+                failures.append(failure("other", QByteArray(1, char('a' + i)), i < unsure ? kUnsure : kGone));
+            }
+            return failures;
+        };
+        const QByteArray three =
+            "a is in Work. The original can still be there. b is in Work. The original can still be there. c is in "
+            "Work. The original can still be there.";
+        both("three", 3, 3, many(3, 0), three);
+        both("four", 4, 4, many(4, 0), three + " 1 more original can still be there.");
+        both("six", 6, 6, many(6, 0), three + " 3 more originals can still be there.");
+        both("the rest is of both kinds", 6, 6, many(4, 2),
+             three + " 2 more originals do not exist any more. 1 more original can still be there.");
+        both("the rest is gone", 5, 5, many(3, 2), three + " 2 more originals do not exist any more.");
+        const QVariantList doubts{failure("other", "a", kNoLook), failure("other", "b", kNoLook),
+                                  failure("other", "c", kNoLook), failure("other", "d", kNoLook)};
+        const QByteArray checks =
+            "a can be in Work. The original can still be there. Check both. b can be in Work. The original can still "
+            "be there. Check both. c can be in Work. The original can still be there. Check both.";
+        both("four that nobody saw", 4, 4, doubts,
+             checks + " 1 more original can still be there. 1 more copy can be incomplete.");
+        // The number tells only of those that are there for sure.
+        const QVariantList mixed{failure("specialFile", "s"), failure("other", "a", kNoLook),
+                                 failure("other", "b", kUnsure)};
+        both("the number", 5, 4, mixed,
+             "A pipe, a socket or a device cannot be copied. 3 of 5 items are in Work. a can be in Work. The original "
+             "can still be there. Check both. b is in Work. The original can still be there.");
+        // A copy with only a hidden name is not in it.
+        both("the number with a hidden copy", 5, 3,
+             {failure("specialFile", "s"), failure("other", "a", with(kNoLook, kHidden))},
+             "A pipe, a socket or a device cannot be copied. 3 of 5 items are in Work. The original a can still be "
+             "there. A copy with a hidden name can be in Work. Check both.");
+    }
+
+    /// No row has "Try again", because the entry can be in both places.
+    void anOriginalThatCanBeThere()
+    {
+        checkEnd();
+    }
+
+    /// "Try again" takes the entry that has no new one, and not the ones that can be in both places.
+    void aSecondTryLeavesAnUnsureOriginal()
+    {
+        DialogScene s(kTasks);
+        s.set("tasks",
+              QVariantList{ended(true, 3, 2,
+                                 {failure("noPermission", "a", kNoLook), failure("noPermission", "b"),
+                                  failure("noPermission", "c", kUnsure)})});
+        s.click(u"Try again"_s);
+        QCOMPARE(s.asked(), QStringList{u"retry 3 /b"_s});
         QCOMPARE(s.warnings, QStringList());
     }
 
