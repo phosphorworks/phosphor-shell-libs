@@ -127,6 +127,51 @@ private Q_SLOTS:
         QCOMPARE(content(from("other/Work/") + failure.hiddenNames[0]), QByteArray("text"));
     }
 
+    void folderIsDeletedDuringTheTransfer_data()
+    {
+        QTest::addColumn<QByteArray>("way");
+        QTest::addColumn<bool>("isFolder");
+        for (const char* const way : {"copy", "move to another disk", "move on one disk"}) {
+            QTest::addRow("%s, file", way) << QByteArray(way) << false;
+            QTest::addRow("%s, folder", way) << QByteArray(way) << true;
+        }
+    }
+
+    /// Another program deletes the target folder before each call in turn.
+    void folderIsDeletedDuringTheTransfer()
+    {
+        QFETCH(QByteArray, way);
+        QFETCH(bool, isFolder);
+        int countDeleted = 0;
+        bool isEnd = false;
+        for (int number = 1; !isEnd; ++number) {
+            cleanup();
+            init();
+            QVERIFY(!isFolder || putFolder(at("a")));
+            QVERIFY(put(at(isFolder ? "a/x" : "a"), "text"));
+            if (way == "move on one disk") {
+                FileCalls::setDisks({});
+            }
+            int count = 0;
+            FileCalls::setHook([&](const Call&) {
+                if (++count == number) {
+                    clear(from("Work"));
+                }
+                return 0;
+            });
+            const FileActionResult result = transfer(way != "copy", {"a"}, from("Work"));
+            FileCalls::setHook({});
+            isEnd = count < number;
+            if (result.error == FileActionError::FolderUnusable && !result.failures.isEmpty()) {
+                ++countDeleted;
+                QVERIFY2(result.failures[0].targetFolder == TargetFolder::Deleted,
+                         qPrintable(QStringLiteral("call %1: %2").arg(number).arg(result.reason)));
+                QCOMPARE(content(at(isFolder ? "a/x" : "a")), QByteArray("text"));
+            }
+        }
+        QVERIFY(countDeleted > 0);
+    }
+
     void folderChangesAfterTheName_data()
     {
         QTest::addColumn<bool>("isGone");
