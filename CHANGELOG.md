@@ -99,6 +99,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-desktop: `FileTasks` tells that an undo failed, and what stays. The app gives `undo` and `inTrash`, and
   `partial` for an item that came back with only a part of its files.
   (phosphorworks/workspace#287)
+- phosphor-shell-desktop: `FileTasks` tells when the only copy can be incomplete, and when the disk reported an error at
+  the last write. The app gives `isIncomplete` and `hasWriteError`. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `FileTasks` tells when only a part of several files got a new name.
   (phosphorworks/workspace#287)
 - phosphor-shell-picker: `WallpaperSurface.content` shows an item on the wallpaper, such as the desktop icons. The
