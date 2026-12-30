@@ -133,6 +133,42 @@ private Q_SLOTS:
         QCOMPARE(content(from("other/Work/") + failure.hiddenNames[0]), QByteArray("text"));
     }
 
+    void partInAMovedFolder_data()
+    {
+        QTest::addColumn<bool>("isMove");
+        QTest::newRow("copy") << false;
+        QTest::newRow("move") << true;
+    }
+
+    /// The disk is full, and the part of the copy cannot go away. The folder has another place by
+    /// then, and the result must tell that, because the hidden part is there.
+    void partInAMovedFolder()
+    {
+        QFETCH(bool, isMove);
+        QVERIFY(put(at("a"), "text"));
+        FileCalls::setHook([isMoved = false](const Call& call) mutable {
+            const bool isWrite =
+                call.function == "write" || call.function == "copy_file_range" || call.function == "ioctl";
+            if (isWrite && call.folder.contains("Work/.phosphor-")) {
+                if (!isMoved) {
+                    isMoved = true;
+                    change("moved");
+                }
+                return ENOSPC;
+            }
+            return call.function == "unlinkat" && isMoved && isHidden(call.from) ? EACCES : 0;
+        });
+        const FileActionResult result = transfer(isMove, {"a"}, from("Work"));
+        FileCalls::setHook({});
+        ENDS(result, DiskFull);
+        QCOMPARE(result.failures.size(), 1);
+        QCOMPARE(result.failures[0].outcome, FileOutcome::Unchanged);
+        QCOMPARE(result.failures[0].hiddenNames, names(from("other/Work")));
+        QCOMPARE(result.failures[0].hiddenNames.size(), 1);
+        QCOMPARE(result.failures[0].targetFolder, TargetFolder::Moved);
+        QCOMPARE(content(at("a")), QByteArray("text"));
+    }
+
     void folderIsDeletedDuringTheTransfer_data()
     {
         QTest::addColumn<QByteArray>("way");
