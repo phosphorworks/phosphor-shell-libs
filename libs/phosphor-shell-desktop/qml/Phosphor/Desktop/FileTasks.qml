@@ -23,18 +23,20 @@ import "transfertexts.js" as Texts
 //                  the file that the work is at, the part from 0 to 1, or below 0 while the files are counted, and
 //                  the speed
 //   isEnded        the task is over
-//   done           after the end: how many entries are complete, with those that have `originalHasMore`
+//   done           after the end: how many entries have a name in the target folder, with those that have
+//                  `originalHasMore`
 //   failures       after the end, each one with:
 //     fileName     the name as the app gave it, for a second try
 //     label        the name, safe to show
+//     newLabel     the name of the new one, safe to show, when it is not the same, for example with a number
 //     cause        "diskFull", "readOnlyDisk", "noPermission", "changed", "missing", "intoItself", "insideReplaced",
 //                  "specialFile", "otherMount", "tooLarge", "invalidName", "notSupported", "folderUnusable",
 //                  "other", or "canceled" for a stop by the user
-//     original     the copy was complete, but the original of a move is still there: "whole" or "part"
+//     original     the copy was complete, and this is left of the original: "whole", "part" or "gone"
 //     originalHasMore
 //                  nobody knows if the copy has all that is left of that original, or if the copy is still there
-//     hiddenRest   the hidden name of a part that could not be removed: of an incomplete copy, or of an original
-//                  whose copy was complete
+//     hiddenRest   the hidden name of a part that could not be removed: of a copy that got no name, or of an
+//                  original whose copy was complete. With "gone", it is the only name of the complete copy.
 //
 // A new link that failed has only these values. The app removes the task when the user tries again in the dialog:
 //
