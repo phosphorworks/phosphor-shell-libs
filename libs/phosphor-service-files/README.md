@@ -699,7 +699,8 @@ These cases stay open:
 - **One thread for each object.** `DesktopFolderModel`, `FileActions`, `TrashState`, `AppLinks` and `FileOpener` have a
   thread of their own. The thread does each call into the folder, so a slow disk does not stop the interface. The
   destructor waits 500 ms for the thread. After that, a thread that hangs stays alone, and ends when its call returns.
-  `std::exit()` ends all threads in the same way, and waits 500 ms for all of them together.
+  `std::exit()` ends the work of all threads, and waits 500 ms for all of them together. A thread whose owner still
+  lives sleeps then until the program has ended, because the owner can be in a call into it.
 - **Joined changes.** The first change opens a window of 100 ms, and later changes do not extend it. The window is 1 s
   for a write into an open file, such as a download. Thus a long copy shows its files while it runs.
 - **Two watches.** `WatchedFileSet` of phosphor-fsloader follows the path of the folder and the store of the approvals.
