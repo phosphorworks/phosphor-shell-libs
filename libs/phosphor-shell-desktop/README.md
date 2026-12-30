@@ -217,8 +217,14 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   step of the undo is gone. An old name that is taken now has the cause `"changed"`. The cause `"missing"` has the same
   sentence. When it is the new file, copy, folder or link that is gone, no other sentence follows.
 - **Each undo that failed** needs a new `id`. Thus a screen reader hears each of them.
-- **An undo that did all of it** shows no card, also with a `cause`. The card has no text for an undo that brought an
-  item back with a loss, so the app must not give it as a good end.
+- **An undo that did all of it** shows no card, also with a `cause`.
+- **An undo that brought an item back with a loss** is not a good end. Give the names of such items as `partial`. The
+  card then says "The trash was emptied in part. Projects has only a part of its files." It also shows when `done` is
+  equal to `count`, and after a stop by the user. It names three items, and counts the others.
+- **Where the values of such an undo come from.** In phosphor-service-files, such an item has the error `PartlyRemoved`.
+  It is in `fileNames` and also in `failures`. Give `done` as the length of `fileNames`. Give `count` as `done` and the
+  number of failures with another error. Give `cause` from the first failure with another error, and leave it empty when
+  there is none.
 - **An undo and the trash.** `inTrash` tells what the app knows. Give `"seen"` only when the item was seen in the trash
   after the failure. The card then says "notes.txt is still in the trash." Give `"maybe"` only when an undo of a copy or
   a new file began to move it to the trash, and nobody can see where it is. The card then says "The copy of notes.txt

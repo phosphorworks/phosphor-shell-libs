@@ -62,6 +62,8 @@ import "transfertexts.js" as Texts
 //   cause          as in `failures`. "missing" has the sentence of "changed".
 //   inTrash        for one item: "seen" when the item of "trash" was seen in the trash after the failure. "maybe" when
 //                  the item of "copy" or "newFile" can be in the trash and nobody can see it. Else empty.
+//   partial        for "trash": the names of the items that are back with only a part of their files, safe to show.
+//                  `done` counts them too, and `cause` is the first one of the other failures.
 Rectangle {
     id: root
 

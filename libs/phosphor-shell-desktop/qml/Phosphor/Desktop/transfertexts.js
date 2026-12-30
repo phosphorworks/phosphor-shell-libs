@@ -336,17 +336,32 @@ function _undoText(task) {
     }
 }
 
-// Empty after a stop by the user, and when each item is changed back.
+function _undoCount(done, count) {
+    return Texts.fill(done === 1 ? qsTr("%1 of %2 items is changed back.") : qsTr("%1 of %2 items are changed back."), done, count);
+}
+
+function _moreParts(count) {
+    return Texts.fill(count === 1 ? qsTr("%1 more item has only a part of its files.") : qsTr("%1 more items have only a part of their files."), count);
+}
+
+// Empty after a stop by the user, and when each item is changed back. But a loss of files is always news.
 function _undoEnd(task) {
+    if (_undoTitle(task.undo) === "")
+        return "";
     const cause = _changeCause(task.cause);
     const count = Math.max(task.count ?? 1, 1);
     const done = task.done ?? 0;
-    if (cause === "" || done >= count || _undoTitle(task.undo) === "")
-        return "";
-    if (count === 1)
-        return [cause, _undoText(task)].filter(text => text !== "").join(" ");
-    const text = done === 1 ? qsTr("%1 of %2 items is changed back.") : qsTr("%1 of %2 items are changed back.");
-    return cause + " " + Texts.fill(text, done, count);
+    const partial = Array.from(task.partial ?? []);
+    const isBack = done >= count || (count === 1 && partial.length > 0);
+    const texts = [];
+    if (cause !== "" && !isBack)
+        texts.push(cause, count === 1 ? _undoText(task) : _undoCount(done, count));
+    if (partial.length > 0)
+        texts.push(qsTr("The trash was emptied in part."));
+    texts.push(...partial.slice(0, _most).map(name => Texts.fill(qsTr("%1 has only a part of its files."), name)));
+    if (partial.length > _most)
+        texts.push(_moreParts(partial.length - _most));
+    return texts.filter(text => text !== "").join(" ");
 }
 
 // The card names so many entries of each kind, and counts the others.
