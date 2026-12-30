@@ -77,6 +77,11 @@ function _targetFolder(task) {
     return _failures(task).filter(_hasFolderNews).pop()?.targetFolder ?? "";
 }
 
+// With more than one item, "the complete one" does not tell which one it is.
+function _isSeveral(task) {
+    return (task.count ?? 1) > 1;
+}
+
 // The sentence about the folder says all that this cause says. An entry can also have a cause of its own, such as a
 // full disk, and the folder moved after it.
 function _isFromFolder(task, failure) {
@@ -168,6 +173,8 @@ function _doubtTexts(task, failure) {
     const original = Texts.fill(qsTr("The original %1 has only a part of its files."), name);
     if (_isMoved(task))
         return [original, other ? _inIt(Texts.fill(qsTr("Check %1 before you delete the original."), other)) : _inIt(qsTr("Check the copy in it before you delete the original."), qsTr("Check the copy before you delete the original."))];
+    if (_isSeveral(task))
+        return [original, _inIt(other ? Texts.fill(qsTr("The copy of %1 was in it, with the name %2."), name, other) : Texts.fill(qsTr("The copy of %1 was in it."), name))];
     return [original, _inIt(other ? Texts.fill(qsTr("The copy %1 was in it."), other) : qsTr("The copy was in it."))];
 }
 
@@ -177,9 +184,12 @@ function _completeTexts(task, failure) {
     const other = failure.newLabel;
     if (_hasFolderText(task)) {
         const original = Texts.fill(qsTr("The original %1 has only a part of its files."), name);
-        if (_isAway(task))
-            return [original, _inIt(qsTr("The complete one was in it."))];
-        return [original, _inIt(other ? Texts.fill(qsTr("The complete one is in it, with the name %1."), other) : qsTr("The complete one is in it."))];
+        const isMoved = _isMoved(task);
+        if (_isSeveral(task))
+            return [original, _inIt(other ? Texts.fill(isMoved ? qsTr("The complete %1 is in it, with the name %2.") : qsTr("The complete %1 was in it, with the name %2."), name, other) : Texts.fill(isMoved ? qsTr("The complete %1 is in it.") : qsTr("The complete %1 was in it."), name))];
+        if (other)
+            return [original, _inIt(Texts.fill(isMoved ? qsTr("The complete one is in it, with the name %1.") : qsTr("The complete one was in it, with the name %1."), other))];
+        return [original, _inIt(isMoved ? qsTr("The complete one is in it.") : qsTr("The complete one was in it."))];
     }
     if (other)
         return [task.place ? Texts.fill(qsTr("The original %1 has only a part of its files. The complete one is %2 in %3."), name, other, task.place) : Texts.fill(qsTr("The original %1 has only a part of its files. The complete one is %2 on the desktop."), name, other)];

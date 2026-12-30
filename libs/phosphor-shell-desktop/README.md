@@ -245,6 +245,9 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   then "in it". For a folder that was deleted or is not found, the card says that it is not available, and what was in
   it. A cause that only tells the same about the folder is left out, and so is one that is not known. Another cause
   comes first, for example "The disk is full. The folder Work was moved. 3 of 9 items are in it."
+- **Several items and such a folder.** The sentences about a part of an original name the item, for example "The
+  complete Photos is in it." and "The copy of Photos was in it." With one item, they say "The complete one" and "The
+  copy". The warning to check a copy is the same for one item and for several.
 - **The order with such a folder.** Each sentence with "in it" comes after the one about the folder. The warning to
   check a copy comes last. Only the number of more originals can follow it, when each one before it has a warning.
 - **Which values lead to which sentence.** The app gives what is on the disk, and not what it wanted to do:
@@ -262,7 +265,7 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
 
   | Value | From | What it does |
   | --- | --- | --- |
-  | `newLabel` | `newName`, when it is not empty and not the name of the original | The card names the new one, for example "Check Projects 2 before you delete the original." One sentence does not name it: "The complete one was in it." Each entry of a task has its own. |
+  | `newLabel` | `newName`, when it is not empty and not the name of the original | The card names the new one, for example "Check Projects 2 before you delete the original." Each entry of a task has its own. |
   | `targetFolder` | `targetFolder`: empty for `AtItsPlace`, `"moved"`, `"deleted"` or `"notFound"` | With `"moved"`, the card says for example "The folder Work was moved. 3 of 9 items are in it." With the others, it says "The folder Work is not available. 3 of 9 items were in it." Another value counts as empty. |
 
   With `"gone"`, give `hiddenRest` only when the new one has no other name. When the new one has another name than the

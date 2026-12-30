@@ -584,7 +584,7 @@ private Q_SLOTS:
                    {moved("other", "a", kMore), moved("other", "b", kPart), moved("other", "c", kWhole),
                     moved("folderUnusable", "d")}),
              "The folder Work was moved. 4 of 9 items are in it. The original b has only a part of its files. The "
-             "complete one is in it. The copy of c is in it. The original was not deleted. The original a has only a "
+             "complete b is in it. The copy of c is in it. The original was not deleted. The original a has only a "
              "part of its files. Check the copy before you delete the original.");
         // With other sentences between the folder and the warning, "in it" can mean the original.
         both(
@@ -592,6 +592,11 @@ private Q_SLOTS:
             ended(true, 9, 5, {moved("folderUnusable", "d"), moved("other", "a", with(kMore, kHidden))}),
             "The folder Work was moved. 4 of 9 items are in it. The original a has only a part of its files. A part of "
             "the original has a hidden name now. Check the copy before you delete the original.");
+        both("two parts, one with a number",
+             ended(true, 2, 2, {moved("other", "Photos", kPart), moved("other", "Projects", with(kPart, kNumbered))}),
+             "The original Photos has only a part of its files. The folder Work was moved. The complete Photos is in "
+             "it. The original Projects has only a part of its files. The complete Projects is in it, with the name "
+             "Projects 2.");
         both("two warnings", ended(true, 2, 2, {moved("other", "a", kMore), moved("other", "b", kMore)}),
              "The original a has only a part of its files. The folder Work was moved. Check the copy in it before you "
              "delete the original. The original b has only a part of its files. Check the copy before you delete the "
@@ -801,8 +806,7 @@ private Q_SLOTS:
                  "was in it.");
             both("part with a number", ended(true, 1, 1, {failed("other", "Projects", with(kPart, kNumbered))}),
                  "The original Projects has only a part of its files. The folder Work is not available. The complete "
-                 "one "
-                 "was in it.");
+                 "one was in it, with the name Projects 2.");
             both("part with a hidden name", ended(true, 1, 1, {failed("other", "Projects", with(kPart, kHidden))}),
                  "The original Projects has only a part of its files. The folder Work is not available. The complete "
                  "one "
@@ -823,10 +827,21 @@ private Q_SLOTS:
                  ended(true, 4, 4,
                        {failed("other", "a", kMore), failed("other", "b", kMore), failed("other", "c", kMore),
                         failed("other", "d", kMore)}),
-                 "The original a has only a part of its files. The folder Work is not available. The copy was in it. "
-                 "The "
-                 "original b has only a part of its files. The copy was in it. The original c has only a part of its "
-                 "files. The copy was in it. 1 more original is still there.");
+                 "The original a has only a part of its files. The folder Work is not available. The copy of a "
+                 "was in it. The original b has only a part of its files. The copy of b was in it. The original c has "
+                 "only a part of its files. The copy of c was in it. 1 more original is still there.");
+            both("two parts, one with a number",
+                 ended(true, 2, 2,
+                       {failed("other", "Photos", kPart), failed("other", "Projects", with(kPart, kNumbered))}),
+                 "The original Photos has only a part of its files. The folder Work is not available. The complete "
+                 "Photos was in it. The original Projects has only a part of its files. The complete Projects was in "
+                 "it, with the name Projects 2.");
+            both("two copies, one with a number",
+                 ended(true, 2, 2,
+                       {failed("other", "Photos", kMore), failed("other", "Projects", with(kMore, kNumbered))}),
+                 "The original Photos has only a part of its files. The folder Work is not available. The copy of "
+                 "Photos was in it. The original Projects has only a part of its files. The copy of Projects was in "
+                 "it, with the name Projects 2.");
             both("a hidden part of one of several",
                  ended(false, 4, 1, {failed("folderUnusable", "a", kHidden), failed("folderUnusable", "b")}),
                  "The folder Work is not available. 1 of 4 items was in it. A hidden part of a was in it.", true);
