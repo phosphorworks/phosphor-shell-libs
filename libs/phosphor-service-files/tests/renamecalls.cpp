@@ -27,6 +27,19 @@ int s_syncCount = 0;
 std::string_view s_faultFunction;
 int s_faultError = 0;
 int s_faultSkip = 0;
+int s_lateError = 0;
+int s_lateNumber = 0;
+
+/// The result of a call that can change the names.
+int endOfCall(int result, int error)
+{
+    if (result == 0 && s_lateNumber > 0 && --s_lateNumber == 0) {
+        errno = s_lateError;
+        return -1;
+    }
+    errno = error;
+    return result;
+}
 
 /// The error that this call has to give, or 0.
 int takeFault(std::string_view function)
@@ -72,6 +85,13 @@ void RenameCalls::reset()
     s_syncError = 0;
     s_syncCount = 0;
     s_faultError = 0;
+    s_lateNumber = 0;
+}
+
+void RenameCalls::setLateFault(int error, int number)
+{
+    s_lateError = error;
+    s_lateNumber = number;
 }
 
 void RenameCalls::setFaultOnce(const char* function, int error, int skip)
@@ -118,14 +138,14 @@ extern "C" __attribute__((visibility("default"))) int renameat2(int fromFolder, 
         reinterpret_cast<int (*)(int, const char*, int, const char*, unsigned int)>(::dlsym(RTLD_NEXT, "renameat2"));
     if (flags != 0 && s_flagError != 0) {
         errno = s_flagError;
+        runAfterCall("renameat2");
         return -1;
     }
     runOnce(s_before);
     const int result = call(fromFolder, from, toFolder, to, flags);
     const int error = errno;
     runOnce(s_after);
-    errno = error;
-    return result;
+    return endOfCall(result, error);
 }
 
 extern "C" __attribute__((visibility("default"))) int fchown(int file, uid_t user, gid_t group) noexcept
@@ -157,7 +177,7 @@ extern "C" __attribute__((visibility("default"))) int linkat(int fromFolder, con
         reinterpret_cast<int (*)(int, const char*, int, const char*, int)>(::dlsym(RTLD_NEXT, "linkat"));
     const int result = call(fromFolder, from, toFolder, to, flags);
     runAfterCall("linkat");
-    return result;
+    return endOfCall(result, errno);
 }
 
 extern "C" __attribute__((visibility("default"))) int openat(int folder, const char* name, int flags, ...)

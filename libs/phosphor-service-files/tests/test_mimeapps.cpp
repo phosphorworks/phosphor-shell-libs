@@ -717,6 +717,178 @@ private Q_SLOTS:
         QCOMPARE(leftNames(), onlyTheList());
     }
 
+    void renameThatWasDone_data()
+    {
+        QTest::addColumn<int>("writes");
+        QTest::addColumn<int>("flagError");
+        QTest::addColumn<int>("number");
+        QTest::addColumn<int>("errorNumber");
+        for (const int error : {EIO, EEXIST, ENOENT, EINVAL}) {
+            const auto add = [error](const char* what, int writes, int flagError, int number) {
+                QTest::addRow("%s, error %d", what, error) << writes << flagError << number << error;
+            };
+            add("new list", -1, 0, 1);
+            add("new list with a hard link", -1, EINVAL, 1);
+            add("exchange", 0, 0, 1);
+            add("disk with no exchange", 0, EINVAL, 1);
+            add("way back", 1, 0, 2);
+            add("newest list comes back", 2, 0, 3);
+        }
+    }
+
+    /// The disk gives the list its new place and reports an error. `writes` counts the writes of
+    /// another program during the save, and -1 is a list that is not there yet.
+    void renameThatWasDone()
+    {
+        QFETCH(const int, writes);
+        QFETCH(const int, flagError);
+        QFETCH(const int, number);
+        QFETCH(const int, errorNumber);
+        if (writes >= 0) {
+            QVERIFY(write(userFile(), "[X]\nold=1\n"));
+        }
+        if (writes > 0) {
+            RenameCalls::setBefore([writes] {
+                write(userFile(), "[X]\nfirst=1\n");
+                if (writes > 1) {
+                    RenameCalls::setBefore([] {
+                        write(userFile(), "[X]\nsecond=1\n");
+                    });
+                }
+            });
+        }
+        RenameCalls::setFlagError(flagError);
+        RenameCalls::setLateFault(errorNumber, number);
+        const auto saved = addLine();
+        QVERIFY2(saved, saved ? "" : qPrintable(saved.error().reason));
+        const QByteArray before = writes < 0 ? "" : writes == 0 ? "old=1\n" : writes == 1 ? "first=1\n" : "second=1\n";
+        QCOMPARE(read(userFile()), QByteArray("[X]\n" + before + "new=1\n"));
+        QCOMPARE(leftNames(), onlyTheList());
+    }
+
+    void renameThatNobodyCanSee_data()
+    {
+        QTest::addColumn<int>("errorNumber");
+        for (const int error : {EIO, EEXIST, ENOENT, EINVAL}) {
+            QTest::addRow("error %d", error) << error;
+        }
+    }
+
+    /// The disk does the exchange, and no look tells it. The save fails, and both lists stay.
+    void renameThatNobodyCanSee()
+    {
+        QFETCH(const int, errorNumber);
+        QVERIFY(write(userFile(), "[X]\nold=1\n"));
+        RenameCalls::setLateFault(errorNumber, 1);
+        RenameCalls::setAfter([] {
+            RenameCalls::setFaultOnce("statx", EIO, 1);
+        });
+        const auto saved = addLine();
+        QVERIFY(!saved);
+        QCOMPARE(read(userFile()), QByteArray("[X]\nold=1\nnew=1\n"));
+        QCOMPARE(read(hiddenFile()), QByteArray("[X]\nold=1\n"));
+        QVERIFY2(!saved.error().reason.contains(QLatin1String("nothing changed")), qPrintable(saved.error().reason));
+        QVERIFY2(isHiddenFileNamed(saved.error()), qPrintable(saved.error().reason));
+    }
+
+    /// A disk with no exchange takes the old list away and then fails. The only list has the hidden
+    /// name, so it must stay.
+    void replaceThatStopsInTheMiddle()
+    {
+        QVERIFY(write(userFile(), "[X]\nold=1\n"));
+        RenameCalls::setFlagError(EINVAL);
+        RenameCalls::setLateFault(EIO, 1);
+        QByteArray hidden;
+        RenameCalls::setBefore([&hidden] {
+            hidden = hiddenFile();
+        });
+        RenameCalls::setAfter([&hidden] {
+            ::rename(userFile().constData(), hidden.constData());
+        });
+        const auto saved = addLine();
+        QVERIFY(!saved);
+        QCOMPARE(read(hiddenFile()), QByteArray("[X]\nold=1\nnew=1\n"));
+        QVERIFY2(isHiddenFileNamed(saved.error()), qPrintable(saved.error().reason));
+        QVERIFY2(!saved.error().reason.contains(QLatin1String("nothing changed")), qPrintable(saved.error().reason));
+    }
+
+    /// The exchange is done with an error, and another program saves its list before the look. The
+    /// old list has the hidden name, so something changed.
+    void saveAfterAFalseFault()
+    {
+        QVERIFY(write(userFile(), "[X]\nold=1\n"));
+        RenameCalls::setLateFault(EIO, 1);
+        RenameCalls::setAfter([] {
+            writeAsAnother("[X]\nother=1\n", true);
+        });
+        const auto saved = addLine();
+        QVERIFY(!saved);
+        QCOMPARE(read(userFile()), QByteArray("[X]\nother=1\n"));
+        QCOMPARE(read(hiddenFile()), QByteArray("[X]\nold=1\n"));
+        QVERIFY2(!saved.error().reason.contains(QLatin1String("nothing changed")), qPrintable(saved.error().reason));
+        QVERIFY2(isHiddenFileNamed(saved.error()), qPrintable(saved.error().reason));
+    }
+
+    /// The second exchange brings the file of another program back, and the disk reports an error
+    /// and refuses the look. So nobody knows which file has the hidden name.
+    void wayBackThatNobodyCanSee()
+    {
+        QVERIFY(write(userFile(), "[X]\nold=1\n"));
+        RenameCalls::setLateFault(EIO, 2);
+        RenameCalls::setBefore([] {
+            write(userFile(), "[X]\nother=1\n");
+            RenameCalls::setBefore([] {
+                RenameCalls::setAfter([] {
+                    RenameCalls::setFaultOnce("statx", EIO, 1);
+                });
+            });
+        });
+        const auto saved = addLine();
+        QVERIFY(!saved);
+        QCOMPARE(read(userFile()), QByteArray("[X]\nother=1\n"));
+        QVERIFY2(saved.error().reason.contains(QLatin1String("Its file can be")), qPrintable(saved.error().reason));
+        QVERIFY2(isHiddenFileNamed(saved.error()), qPrintable(saved.error().reason));
+    }
+
+    /// The third exchange puts the newest file back into the list. The disk reports an error and
+    /// refuses the look.
+    void lastExchangeThatNobodyCanSee()
+    {
+        QVERIFY(write(userFile(), "[X]\nold=1\n"));
+        RenameCalls::setLateFault(EIO, 3);
+        RenameCalls::setBefore([] {
+            write(userFile(), "[X]\nfirst=1\n");
+            RenameCalls::setBefore([] {
+                write(userFile(), "[X]\nsecond=1\n");
+                RenameCalls::setBefore([] {
+                    RenameCalls::setAfter([] {
+                        RenameCalls::setFaultOnce("statx", EIO, 1);
+                    });
+                });
+            });
+        });
+        const auto saved = addLine();
+        QVERIFY(!saved);
+        QCOMPARE(read(userFile()), QByteArray("[X]\nsecond=1\n"));
+        QVERIFY2(saved.error().reason.contains(QLatin1String("Its file can be")), qPrintable(saved.error().reason));
+        QVERIFY2(isHiddenFileNamed(saved.error()), qPrintable(saved.error().reason));
+    }
+
+    /// Another program saves while the disk refuses the exchange. The plain rename must not take
+    /// that list away.
+    void saveDuringTheRefusedExchange()
+    {
+        QVERIFY(write(userFile(), "[X]\nold=1\n"));
+        RenameCalls::setFlagError(EINVAL);
+        RenameCalls::setAfterCall("renameat2", [] {
+            write(userFile(), "[X]\nother=1\n");
+        });
+        const auto saved = addLine();
+        QVERIFY2(saved, saved ? "" : qPrintable(saved.error().reason));
+        QCOMPARE(read(userFile()), QByteArray("[X]\nother=1\nnew=1\n"));
+        QCOMPARE(leftNames(), onlyTheList());
+    }
+
     /// The hidden file of a save, or nothing.
     static QByteArray hiddenFile()
     {
