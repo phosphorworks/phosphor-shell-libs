@@ -16,6 +16,7 @@
 #include <QQmlComponent>
 #include <QTest>
 
+#include <algorithm>
 #include <memory>
 
 using namespace PhosphorShellDesktop;
@@ -268,6 +269,8 @@ private Q_SLOTS:
             }
             return true;
         };
+        // A load that still runs fails when its file gets another name.
+        QTRY_VERIFY(hasPictures(scene, {"Harbor.png", "Old town.png", "Trip 2.png"}));
         scene.press("Recordings");
         scene.press("Old town.png", Qt::LeftButton, Qt::ControlModifier);
         scene.press("Harbor.png", Qt::LeftButton, Qt::ControlModifier);
@@ -288,11 +291,13 @@ private Q_SLOTS:
         QVERIFY(scene.hasRing("Trip 1.png"));
         QVERIFY(QFile::exists(home.folder + u"/Trip 1.png"_s));
 
+        QTRY_VERIFY(hasPictures(scene, {"Trip 1.png", "Trip 2.png", "Trip 3.png"}));
         actions.undo();
         QTRY_COMPARE(errors, (QStringList{QString(), QString()}));
         QTRY_COMPARE(scene.selected(), before);
         QVERIFY(isAt(before));
         QCOMPARE(IconScene::icons(scene.first).size(), 5);
+        QTRY_VERIFY(hasPictures(scene, {"Harbor.png", "Old town.png", "Trip 2.png"}));
         QCOMPARE(scene.warnings, QStringList());
     }
 
@@ -314,6 +319,15 @@ private:
     static QPointF placeOf(const IconScene& scene, const QByteArray& name)
     {
         return scene.icon(name)->position();
+    }
+    /// Each of these icons shows the content of its file.
+    static bool hasPictures(const IconScene& scene, const QByteArrayList& names)
+    {
+        return std::ranges::all_of(names, [&scene](const QByteArray& name) {
+            QQuickItem* const icon = scene.icon(name);
+            const QQuickItem* const preview = icon ? IconScene::part(icon, u"preview"_s) : nullptr;
+            return preview && preview->property("ready").toBool();
+        });
     }
     static QString glyph(const IconScene& scene, const QByteArray& name)
     {
