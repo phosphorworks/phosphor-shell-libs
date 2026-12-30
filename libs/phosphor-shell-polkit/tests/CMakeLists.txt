@@ -36,7 +36,8 @@ else()
         set_property(TEST ${_test_name} APPEND PROPERTY ENVIRONMENT ${ARGN})
     endfunction()
 endif()
-add_executable(test_phosphor_shell_polkit tst_polkit.cpp ../../../tests/HeardText.h ../../../tests/HeldKey.h)
+add_executable(test_phosphor_shell_polkit tst_polkit.cpp ../../../tests/HeardText.h ../../../tests/HeldKey.h
+    ../../../tests/QuickTestSetup.h)
 
 target_compile_features(test_phosphor_shell_polkit PRIVATE cxx_std_23)
 

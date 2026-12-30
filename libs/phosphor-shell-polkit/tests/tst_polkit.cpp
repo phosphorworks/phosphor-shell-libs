@@ -3,12 +3,13 @@
 
 #include "../../../tests/HeardText.h"
 #include "../../../tests/HeldKey.h"
+#include "../../../tests/QuickTestSetup.h"
 
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QtQuickTest/quicktest.h>
 
-class Setup : public QObject
+class Setup : public QuickTestSetup
 {
     Q_OBJECT
 

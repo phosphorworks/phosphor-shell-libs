@@ -87,7 +87,7 @@ phosphor_append_test_environment(test_themecore "QT_QPA_PLATFORM=offscreen")
 # `import Phosphor.Theme` in the .qml cases cannot resolve.
 find_package(Qt6 6.11 QUIET COMPONENTS Qml Quick QuickTest)
 if(TARGET Qt6::QuickTest AND TARGET PhosphorThemeQml)
-    add_executable(test_phosphor_theme_qml tst_theme_qml.cpp)
+    add_executable(test_phosphor_theme_qml tst_theme_qml.cpp ../../../tests/QuickTestSetup.h)
     target_compile_features(test_phosphor_theme_qml PRIVATE cxx_std_23)
     target_link_libraries(test_phosphor_theme_qml
         PRIVATE
