@@ -6,6 +6,7 @@
 #include "testhome.h"
 
 #include <QAccessible>
+#include <QElapsedTimer>
 #include <QImage>
 #include <QSignalSpy>
 #include <QTest>
@@ -493,13 +494,16 @@ private Q_SLOTS:
         QCOMPARE(scene.field()->property("text").toString(), u"half.txt"_s);
         scene.key(Qt::Key_Escape);
         QTRY_VERIFY(scene.field() && scene.field()->hasActiveFocus());
-        // The file goes away while the menu is open.
+        // The file goes away while the menu is open. The focus that comes back from the menu does not end the pause.
+        scene.first->setProperty("_calmTime", 1000);
         scene.press(IconScene::centerOf(scene.field()), Qt::RightButton);
         QTRY_VERIFY(!scene.field()->hasActiveFocus());
         files.remove("Notes.txt");
         IconScene::settle();
         QVERIFY(!scene.field());
         QTRY_VERIFY(scene.first->hasActiveFocus());
+        QVERIFY(isCalm(scene));
+        QTRY_VERIFY(!isCalm(scene));
         scene.key(Qt::Key_Home);
         QCOMPARE(scene.selected(), QByteArrayList{"Projects"});
         QCOMPARE(scene.warnings, QStringList());
@@ -544,6 +548,7 @@ private Q_SLOTS:
         QCOMPARE(scene.selected(), QByteArrayList{"Notes.txt"});
         QCOMPARE(scene.ringCount(), 1);
         QVERIFY(!scene.hasRing("Notes.txt"));
+        QTRY_VERIFY(!isCalm(scene));
         scene.key(Qt::Key_Home);
         QCOMPARE(scene.selected(), QByteArrayList{"Projects"});
         QCOMPARE(scene.warnings, QStringList());
@@ -653,6 +658,489 @@ private Q_SLOTS:
         QCOMPARE(scene.field()->property("selectedText").toString(), u"Projects"_s);
     }
 
+    // The file goes away while the user types its new name. The keys that still come were for the field.
+    void theKeysAfterTheFieldGoes_data()
+    {
+        QTest::addColumn<int>("key");
+        QTest::addColumn<int>("modifiers");
+        QTest::newRow("Delete") << int(Qt::Key_Delete) << 0;
+        QTest::newRow("Return") << int(Qt::Key_Return) << 0;
+        QTest::newRow("Escape") << int(Qt::Key_Escape) << 0;
+        QTest::newRow("Space") << int(Qt::Key_Space) << 0;
+        QTest::newRow("Home") << int(Qt::Key_Home) << 0;
+        QTest::newRow("F2") << int(Qt::Key_F2) << 0;
+        QTest::newRow("Menu") << int(Qt::Key_Menu) << 0;
+        QTest::newRow("all icons") << int(Qt::Key_A) << int(Qt::ControlModifier);
+        QTest::newRow("a shortcut of the app") << int(Qt::Key_D) << int(Qt::ControlModifier);
+    }
+    void theKeysAfterTheFieldGoes()
+    {
+        QFETCH(const int, key);
+        QFETCH(const int, modifiers);
+        IconFilesModel files(sampleFiles());
+        const IconScene scene(&files);
+        QVERIFY(startThatLosesItsFile(scene, files));
+        const QByteArray current = scene.selection->current();
+        scene.hold(Qt::Key(key), Qt::KeyboardModifiers(modifiers));
+        QCOMPARE(whatTheKeysDid(scene), QString());
+        QVERIFY(!scene.field());
+        QCOMPARE(scene.selected(), QByteArrayList());
+        QCOMPARE(scene.selection->current(), current);
+        // After a pause, the icons take the keys again.
+        QTRY_VERIFY(!isCalm(scene));
+        scene.key(Qt::Key_Delete);
+        QCOMPARE(scene.value(u"appKeys"_s).toList(), QVariantList{int(Qt::Key_Delete)});
+        scene.key(Qt::Key_Home);
+        QCOMPARE(scene.selected(), QByteArrayList{"Projects"});
+    }
+
+    // Each key starts the pause again, so the user can type on for longer than that.
+    void theUserTypesOnAfterTheFieldGoes()
+    {
+        IconFilesModel files(sampleFiles());
+        const IconScene scene(&files);
+        scene.first->setProperty("_calmTime", 1000);
+        QVERIFY(startThatLosesItsFile(scene, files));
+        QElapsedTimer time;
+        time.start();
+        while (time.elapsed() < 1500) {
+            scene.type(u"new"_s);
+            QTest::qWait(20);
+        }
+        scene.key(Qt::Key_Delete);
+        scene.key(Qt::Key_Return);
+        QCOMPARE(whatTheKeysDid(scene), QString());
+        QCOMPARE(scene.selected(), QByteArrayList());
+    }
+
+    // The same for a held key. It repeats for longer than the pause.
+    void aHeldKeyAfterTheFieldGoes()
+    {
+        IconFilesModel files(sampleFiles());
+        const IconScene scene(&files);
+        scene.first->setProperty("_calmTime", 1000);
+        QVERIFY(startThatLosesItsFile(scene, files));
+        QElapsedTimer time;
+        time.start();
+        while (time.elapsed() < 1500) {
+            QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Delete, {}, {}, true);
+            QCoreApplication::sendEvent(scene.window, &repeat);
+            QTest::qWait(20);
+        }
+        QCOMPARE(whatTheKeysDid(scene), QString());
+    }
+
+    // A key repeats for the first time after 500 ms or more. The pause is over then.
+    void aHeldKeyRepeatsAfterThePause_data()
+    {
+        QTest::addColumn<int>("key");
+        QTest::addColumn<int>("modifiers");
+        QTest::addColumn<int>("pressedInPause");
+        QTest::addColumn<int>("pressedLater");
+        // The field got the press.
+        QTest::newRow("Delete") << int(Qt::Key_Delete) << 0 << 0 << 0;
+        QTest::newRow("Home") << int(Qt::Key_Home) << 0 << 0 << 0;
+        QTest::newRow("a shortcut") << int(Qt::Key_D) << int(Qt::ControlModifier) << 0 << 0;
+        QTest::newRow("Delete from the pause") << int(Qt::Key_Delete) << 0 << int(Qt::Key_Delete) << 0;
+        // The press of a modifier does not end the repeats of the held key.
+        QTest::newRow("Shift is new") << int(Qt::Key_Delete) << int(Qt::ShiftModifier) << 0 << int(Qt::Key_Shift);
+        QTest::newRow("Ctrl is new") << int(Qt::Key_D) << int(Qt::ControlModifier) << 0 << int(Qt::Key_Control);
+        QTest::newRow("Alt is new") << int(Qt::Key_Home) << int(Qt::AltModifier) << 0 << int(Qt::Key_Alt);
+        QTest::newRow("Meta is new") << int(Qt::Key_Home) << int(Qt::MetaModifier) << 0 << int(Qt::Key_Meta);
+        QTest::newRow("Caps Lock is new") << int(Qt::Key_Delete) << 0 << 0 << int(Qt::Key_CapsLock);
+    }
+    void aHeldKeyRepeatsAfterThePause()
+    {
+        QFETCH(const int, key);
+        QFETCH(const int, modifiers);
+        QFETCH(const int, pressedInPause);
+        QFETCH(const int, pressedLater);
+        IconFilesModel files(sampleFiles());
+        const IconScene scene(&files);
+        QVERIFY(startThatLosesItsFile(scene, files));
+        if (pressedInPause != 0) {
+            QTest::keyPress(scene.window, Qt::Key(pressedInPause));
+        }
+        QTRY_VERIFY(!isCalm(scene));
+        if (pressedLater != 0) {
+            QTest::keyPress(scene.window, Qt::Key(pressedLater));
+            scene.object->setProperty("appKeys", QVariantList());
+        }
+        // The window system sends a repeat as an override of a shortcut first, as here.
+        QTest::simulateEvent(scene.window, true, key, Qt::KeyboardModifiers(modifiers), QString(), true);
+        QCOMPARE(whatTheKeysDid(scene), QString());
+        QCOMPARE(scene.selected(), QByteArrayList());
+        // The held key counts as typing.
+        QVERIFY(isCalm(scene));
+        QTest::keyRelease(scene.window, Qt::Key(key), Qt::KeyboardModifiers(modifiers));
+        QTRY_VERIFY(!isCalm(scene));
+        // A new press is for the icons, with its repeats.
+        scene.hold(Qt::Key_Delete);
+        QCOMPARE(scene.value(u"appKeys"_s).toList(), QVariantList(3, int(Qt::Key_Delete)));
+    }
+
+    // Tab and Shift+Tab move on, a click counts, and so does a new focus of the icons.
+    void whatEndsThePause_data()
+    {
+        QTest::addColumn<int>("action");
+        QTest::newRow("a click on an icon") << 0;
+        QTest::newRow("a click on the empty desktop") << 1;
+        QTest::newRow("a right click") << 2;
+        QTest::newRow("Tab and back") << 3;
+        QTest::newRow("Shift+Tab and back") << 4;
+        QTest::newRow("the app gives the focus back") << 5;
+    }
+    void whatEndsThePause()
+    {
+        QFETCH(const int, action);
+        IconFilesModel files(sampleFiles());
+        const IconScene scene(&files);
+        scene.first->setProperty("_calmTime", 60000);
+        QVERIFY(startThatLosesItsFile(scene, files));
+        // The focus that the icons got from the field does not end it.
+        QVERIFY(scene.first->hasActiveFocus());
+        QVERIFY(isCalm(scene));
+        scene.key(Qt::Key_Delete);
+        QCOMPARE(whatTheKeysDid(scene), QString());
+        switch (action) {
+        case 0:
+            scene.press("Projects");
+            break;
+        case 1:
+            scene.press(kEmpty);
+            break;
+        case 2:
+            scene.press("Projects", Qt::RightButton);
+            break;
+        case 3:
+        case 4: {
+            const Qt::KeyboardModifiers shift = action == 3 ? Qt::NoModifier : Qt::ShiftModifier;
+            scene.key(action == 3 ? Qt::Key_Tab : Qt::Key_Backtab, shift);
+            QVERIFY(!scene.first->hasActiveFocus());
+            scene.first->forceActiveFocus();
+            break;
+        }
+        default:
+            scene.other->forceActiveFocus();
+            scene.first->forceActiveFocus();
+        }
+        IconScene::settle();
+        QVERIFY(!isCalm(scene));
+        scene.key(Qt::Key_Home);
+        QCOMPARE(scene.selected(), QByteArrayList{"Projects"});
+        QCOMPARE(scene.warnings, QStringList());
+    }
+
+    // The user ended the field, so the next key is for the icons.
+    void theUserEndsTheField()
+    {
+        IconFilesModel files(sampleFiles());
+        const IconScene scene(&files);
+        scene.first->setProperty("_calmTime", 60000);
+        for (const int action : {0, 1, 2, 3, 4}) {
+            scene.press("Notes.txt");
+            scene.key(Qt::Key_F2);
+            QVERIFY(scene.field());
+            if (action == 0) {
+                scene.key(Qt::Key_Escape);
+            } else if (action == 1) {
+                scene.key(Qt::Key_Return);
+            } else if (action == 2) {
+                scene.press(kEmpty);
+            } else if (action == 3) {
+                // The row does not change, as with the name of an app. The end of the time closes the field.
+                scene.type(u"same"_s);
+                scene.key(Qt::Key_Return);
+                QVERIFY(finish(scene, "Notes.txt", u"same.txt"_s, {}));
+                QTRY_VERIFY(!scene.field());
+            } else {
+                scene.type(u"new"_s);
+                scene.key(Qt::Key_Return);
+                scene.places->rename("Notes.txt"_ba, "new.txt"_ba);
+                QVERIFY(finish(scene, "Notes.txt", u"new.txt"_s, {}));
+                files.rename("Notes.txt", "new.txt");
+                IconScene::settle();
+            }
+            QVERIFY(!scene.field());
+            QVERIFY(!isCalm(scene));
+            scene.key(Qt::Key_Home);
+            QCOMPARE(scene.selected(), QByteArrayList{"Projects"});
+        }
+    }
+
+    // The folder shows the new name before the app answers. The ring is on another icon until then.
+    void aRenameThatTheFolderShowsFirst()
+    {
+        IconFilesModel files(sampleFiles());
+        const IconScene scene(&files);
+        scene.first->setProperty("_calmTime", 60000);
+        scene.press("Notes.txt");
+        scene.key(Qt::Key_F2);
+        scene.type(u"new"_s);
+        scene.key(Qt::Key_Return);
+        files.rename("Notes.txt", "new.txt");
+        IconScene::settle();
+        QVERIFY(!scene.field());
+        scene.key(Qt::Key_Return);
+        QCOMPARE(scene.value(u"openCount"_s).toInt(), 0);
+        scene.places->rename("Notes.txt"_ba, "new.txt"_ba);
+        QVERIFY(!finish(scene, "Notes.txt", u"new.txt"_s, {}));
+        QVERIFY(scene.hasRing("new.txt"));
+        scene.key(Qt::Key_Return);
+        QCOMPARE(scene.value(u"opened"_s).toList(), QVariantList{"new.txt"_ba});
+    }
+
+    // The folder shows a rename in two steps, and the app answers before, between or after them. The pause lasts
+    // until the ring is on the renamed icon again.
+    void anAnswerWhileTheIconIsAway_data()
+    {
+        QTest::addColumn<int>("answerAt");
+        QTest::newRow("before the steps") << 0;
+        QTest::newRow("between the steps") << 1;
+        QTest::newRow("after the steps") << 2;
+    }
+    void anAnswerWhileTheIconIsAway()
+    {
+        QFETCH(const int, answerAt);
+        IconFilesModel files(sampleFiles());
+        const IconScene scene(&files);
+        scene.first->setProperty("_calmTime", 60000);
+        scene.press("Notes.txt");
+        scene.key(Qt::Key_F2);
+        scene.type(u"new"_s);
+        scene.key(Qt::Key_Return);
+        const auto answer = [&](int step) {
+            if (step == answerAt) {
+                scene.places->rename("Notes.txt"_ba, "new.txt"_ba);
+                finish(scene, "Notes.txt", u"new.txt"_s, {});
+                IconScene::settle();
+            }
+        };
+        answer(0);
+        files.remove("Notes.txt");
+        IconScene::settle();
+        answer(1);
+        QVERIFY(!scene.field());
+        QVERIFY(!scene.hasRing("new.txt"));
+        // The ring is on another icon.
+        scene.key(Qt::Key_Return);
+        scene.key(Qt::Key_Delete);
+        QCOMPARE(scene.value(u"openCount"_s).toInt(), 0);
+        QCOMPARE(scene.value(u"appKeys"_s).toList(), QVariantList());
+        files.add({.fileName = "new.txt"});
+        IconScene::settle();
+        answer(2);
+        QVERIFY(scene.hasRing("new.txt"));
+        QVERIFY(!isCalm(scene));
+        scene.key(Qt::Key_Return);
+        QCOMPARE(scene.value(u"opened"_s).toList(), QVariantList{"new.txt"_ba});
+    }
+
+    // An undo of the app gives the file another name while the user types. This is not the rename of the user.
+    void anotherRenameDuringARename()
+    {
+        for (const bool hadAnError : {false, true}) {
+            IconFilesModel files(sampleFiles());
+            const IconScene scene(&files);
+            scene.first->setProperty("_calmTime", 60000);
+            scene.press("Notes.txt");
+            scene.key(Qt::Key_F2);
+            scene.type(u"new"_s);
+            if (hadAnError) {
+                scene.key(Qt::Key_Return);
+                QVERIFY(finish(scene, "Notes.txt", u"new.txt"_s, u"It has no space"_s));
+            }
+            files.remove("Notes.txt");
+            IconScene::settle();
+            files.add({.fileName = "old.txt"});
+            scene.places->rename("Notes.txt"_ba, "old.txt"_ba);
+            IconScene::settle();
+            QVERIFY(!scene.field());
+            QVERIFY(scene.hasRing("old.txt"));
+            scene.key(Qt::Key_Delete);
+            QCOMPARE(scene.value(u"appKeys"_s).toList(), QVariantList());
+        }
+    }
+
+    // Another program replaces the file before the app answers. The ring is on a neighbor for good then, and a new name
+    // of this one does not end the pause.
+    void aRenameOfTheNeighborDuringTheAnswer()
+    {
+        IconFilesModel files(sampleFiles());
+        const IconScene scene(&files);
+        scene.first->setProperty("_calmTime", 60000);
+        scene.press("Notes.txt");
+        scene.key(Qt::Key_F2);
+        scene.type(u"new"_s);
+        scene.key(Qt::Key_Return);
+        files.remove("Notes.txt");
+        IconScene::settle();
+        files.add({.fileName = "Notes.txt"});
+        IconScene::settle();
+        const QByteArray neighbor = scene.selection->current();
+        QVERIFY(!neighbor.isEmpty() && neighbor != "Notes.txt");
+        scene.places->rename(neighbor, "x.txt"_ba);
+        files.rename(neighbor, "x.txt");
+        IconScene::settle();
+        QCOMPARE(scene.selection->current(), "x.txt");
+        scene.key(Qt::Key_Delete);
+        QCOMPARE(scene.value(u"appKeys"_s).toList(), QVariantList());
+    }
+
+    // The neighbor gets the new name of the file, before the folder shows the file with it.
+    void theNeighborTakesTheNewName()
+    {
+        IconFilesModel files(sampleFiles());
+        const IconScene scene(&files);
+        scene.first->setProperty("_calmTime", 60000);
+        scene.press("Notes.txt");
+        scene.key(Qt::Key_F2);
+        scene.type(u"new"_s);
+        scene.key(Qt::Key_Return);
+        files.remove("Notes.txt");
+        IconScene::settle();
+        const QByteArray neighbor = scene.selection->current();
+        scene.places->rename("Notes.txt"_ba, "new.txt"_ba);
+        IconScene::settle();
+        scene.places->rename("new.txt"_ba, "other.txt"_ba);
+        IconScene::settle();
+        scene.places->rename(neighbor, "new.txt"_ba);
+        files.rename(neighbor, "new.txt");
+        IconScene::settle();
+        QCOMPARE(scene.selection->current(), "new.txt");
+        QVERIFY(isCalm(scene));
+    }
+
+    // The ring goes to the icon of the rename before this one.
+    void theNeighborIsTheLastRenamedIcon()
+    {
+        IconFilesModel files({{.fileName = "a.txt"}, {.fileName = "b.txt"}});
+        const IconScene scene(&files);
+        scene.first->setProperty("_calmTime", 60000);
+        scene.press("a.txt");
+        scene.key(Qt::Key_F2);
+        scene.type(u"new"_s);
+        scene.key(Qt::Key_Return);
+        scene.places->rename("a.txt"_ba, "new.txt"_ba);
+        QVERIFY(finish(scene, "a.txt", u"new.txt"_s, {}));
+        files.rename("a.txt", "new.txt");
+        IconScene::settle();
+        QVERIFY(!scene.field());
+        scene.press("b.txt");
+        scene.key(Qt::Key_F2);
+        QVERIFY(scene.field());
+        scene.type(u"c"_s);
+        files.remove("b.txt");
+        IconScene::settle();
+        QCOMPARE(scene.selection->current(), "new.txt");
+        QVERIFY(isCalm(scene));
+    }
+
+    // The icons go away while the app renames the file.
+    void theIconsHideDuringTheAnswer()
+    {
+        IconFilesModel files(sampleFiles());
+        const IconScene scene(&files);
+        scene.first->setProperty("_calmTime", 60000);
+        scene.press("Notes.txt");
+        scene.key(Qt::Key_F2);
+        scene.type(u"new"_s);
+        scene.key(Qt::Key_Return);
+        scene.first->setProperty("iconsShown", false);
+        QVERIFY(isCalm(scene));
+        scene.places->rename("Notes.txt"_ba, "new.txt"_ba);
+        files.rename("Notes.txt", "new.txt");
+        IconScene::settle();
+        QCOMPARE(scene.selection->current(), "new.txt");
+        QVERIFY(isCalm(scene));
+    }
+
+    // The neighbor has the typed name already. The app tells the error later.
+    void theNeighborHasTheTypedName()
+    {
+        IconFilesModel files(sampleFiles());
+        const IconScene scene(&files);
+        scene.first->setProperty("_calmTime", 60000);
+        QVERIFY(startThatLosesItsFile(scene, files));
+        const QByteArray neighbor = scene.selection->current();
+        files.add({.fileName = "Notes.txt"});
+        IconScene::settle();
+        scene.press("Notes.txt");
+        scene.key(Qt::Key_F2);
+        scene.key(Qt::Key_A, Qt::ControlModifier);
+        scene.type(QString::fromUtf8(neighbor));
+        scene.key(Qt::Key_Return);
+        QCOMPARE(scene.value(u"renameTo"_s).toString(), QString::fromUtf8(neighbor));
+        scene.object->setProperty("appKeys", QVariantList()); // the open field leaves the Ctrl key to the app
+        files.remove("Notes.txt");
+        IconScene::settle();
+        QCOMPARE(scene.selection->current(), neighbor);
+        QVERIFY(isCalm(scene));
+        scene.key(Qt::Key_Delete);
+        QCOMPARE(whatTheKeysDid(scene), u"renameCount"_s);
+    }
+
+    // A program saves the file as a new one. The folder shows it in one step, or in two.
+    void theFileIsReplacedDuringItsRename_data()
+    {
+        QTest::addColumn<bool>("isOneStep");
+        QTest::newRow("one step") << true;
+        QTest::newRow("two steps") << false;
+    }
+    void theFileIsReplacedDuringItsRename()
+    {
+        QFETCH(const bool, isOneStep);
+        for (const Qt::Key key : {Qt::Key_Delete, Qt::Key_Return}) {
+            IconFilesModel files(sampleFiles());
+            const IconScene scene(&files);
+            scene.first->setProperty("_calmTime", 60000);
+            scene.press("Notes.txt");
+            scene.key(Qt::Key_F2);
+            scene.type(u"new"_s);
+            files.remove("Notes.txt");
+            if (!isOneStep) {
+                IconScene::settle();
+            }
+            files.add({.fileName = "Notes.txt"});
+            IconScene::settle();
+            // In one step, the name stays and the field too. Return is then the end of the rename.
+            QCOMPARE(scene.field() != nullptr, isOneStep);
+            scene.key(key);
+            QCOMPARE(whatTheKeysDid(scene), isOneStep && key == Qt::Key_Return ? u"renameCount"_s : QString());
+        }
+    }
+
+    // The view gets the icons of another monitor. The selection stays, and Delete would go to the app.
+    void theMonitorChangesDuringARename()
+    {
+        IconFilesModel files(sampleFiles());
+        const IconScene scene(&files);
+        scene.first->setProperty("_calmTime", 60000);
+        scene.press("Notes.txt");
+        scene.key(Qt::Key_F2);
+        scene.type(u"new"_s);
+        scene.first->setProperty("monitor", u"DP-3"_s);
+        IconScene::settle();
+        QVERIFY(!scene.field());
+        scene.key(Qt::Key_Delete);
+        scene.key(Qt::Key_Return);
+        QCOMPARE(whatTheKeysDid(scene), QString());
+    }
+
+    // The icons have the focus when the folder gets a problem. They are no Tab stop after that.
+    void aProblemWhileTheIconsHaveTheFocus()
+    {
+        IconFilesModel files(sampleFiles());
+        const IconScene scene(&files);
+        scene.press("Notes.txt");
+        scene.object->setProperty("problem", 1);
+        IconScene::settle();
+        scene.other->forceActiveFocus();
+        scene.key(Qt::Key_Tab);
+        scene.key(Qt::Key_Space);
+        QCOMPARE(scene.value(u"folderCount"_s).toInt(), 1);
+    }
+
     void aFileThatGoesDuringItsRename()
     {
         IconFilesModel files(sampleFiles());
@@ -667,6 +1155,7 @@ private Q_SLOTS:
         QVERIFY(!finish(scene, "Notes.txt", u"z.txt"_s, {}));
         // The ring is on a neighbor, and the keys work.
         QCOMPARE(scene.ringCount(), 1);
+        QTRY_VERIFY(!isCalm(scene));
         scene.key(Qt::Key_Home);
         QCOMPARE(scene.selected(), QByteArrayList{"Projects"});
         QCOMPARE(scene.warnings, QStringList());
@@ -1006,6 +1495,39 @@ private:
     {
         const QQuickItem* const field = scene.field();
         return field ? field->property("errorText").toString() : u"no field"_s;
+    }
+
+    static bool startThatLosesItsFile(const IconScene& scene, IconFilesModel& files)
+    {
+        scene.press("Notes.txt");
+        scene.key(Qt::Key_F2);
+        const bool wasOpen = scene.field() != nullptr;
+        scene.type(u"new"_s);
+        files.remove("Notes.txt");
+        IconScene::settle();
+        return wasOpen && !scene.field();
+    }
+
+    /// The icons take no keys yet, because the field ended on its own.
+    static bool isCalm(const IconScene& scene)
+    {
+        return scene.value(u"first._isCalm"_s).toBool();
+    }
+
+    /// Empty when no key came to the app and none opened an icon or a menu.
+    static QString whatTheKeysDid(const IconScene& scene)
+    {
+        QStringList done;
+        const QVariantList keys = scene.value(u"appKeys"_s).toList();
+        for (const QVariant& key : keys) {
+            done.append(QKeySequence(key.toInt()).toString());
+        }
+        for (const QString& count : {u"openCount"_s, u"menuCount"_s, u"shortcutCount"_s, u"renameCount"_s}) {
+            if (scene.value(count).toInt() != 0) {
+                done.append(count);
+            }
+        }
+        return done.join(u' ');
     }
 
     static bool finish(const IconScene& scene, const QByteArray& name, const QString& newName, const QString& error)

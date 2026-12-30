@@ -118,6 +118,11 @@ The model of the files has these roles for the view:
   `places.rename()` and then `finishRename(name, newName, "")`, both with the names of the signal. With the text of an
   error, the field stays open and shows it. When `finishRename()` returns false, the field is not there any more, and
   the app shows the error itself.
+- **When the field goes away on its own,** for example with its file, the icons take no keys until a pause of a double
+  click. The user still types then, and Delete or Return is not for the icons. The app gets none of these key presses
+  either. A held key counts as typing, also when its first repeat comes after the pause. Tab and Shift+Tab move the
+  focus on. A click, a new focus of the icons, or the ring on the renamed icon after `places.rename()` ends this at
+  once.
 - **The selection never takes another file.** When in doubt, it loses an icon. A renamed file stays selected when the
   app calls `places.rename()`, before or up to 5 s after the file goes. A file that went away does not come back by its
   old name. When both names had an icon at the same time, both leave the selection. A file with no icon for a while,

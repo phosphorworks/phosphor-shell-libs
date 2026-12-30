@@ -742,6 +742,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- phosphor-shell-desktop: when the file of an open rename field goes away, the next keys no longer reach the icons or
+  the app. Before, a Return opened the icon beside it. The icons take keys again after a pause of a double click, a
+  click, a new focus, or when the ring is on the renamed icon. A desktop with a problem of the folder is no Tab stop any
+  more after the icons had the focus. (phosphorworks/workspace#287)
 - phosphor-shell-widgets: a `ShellSurface` that goes away takes the item of its shadow with it. Before, each surface left
   one behind.
 - phosphor-shell-widgets: a `ShellIcon` that changes or goes while its drawing loads no longer leaves the picture

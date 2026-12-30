@@ -78,9 +78,16 @@ FocusScope {
     property bool _renameWaits: false
     // How long the field stays after a rename that does not change its row, in ms.
     property int _renameEndTime: 1000
-    // The name that the app renames, and the new one.
+    // After the field went away on its own, the icons take no keys until the user makes a pause of this length, in ms.
+    property int _calmTime: Application.styleHints.mouseDoubleClickInterval
+    readonly property bool _isCalm: calm.running
+    // The user can still hold a key from then. Its first repeat can come after the pause.
+    property bool _dropsRepeats: false
+    // The name that the app renames, and the new one. The new one is empty until the user confirms, and after an error.
     property var _renamed
     property string _newName
+    // The name that the file got then. The icon can come later. Null when a later rename makes it unsure.
+    property var _finalName
     // Whether the window was active before the present event.
     property bool _windowWasActive: false
 
@@ -92,6 +99,8 @@ FocusScope {
         _endRename();
         selection.select([name]);
         selection.current = name;
+        _newName = "";
+        _finalName = undefined;
         _field = icon;
         return true;
     }
@@ -100,7 +109,10 @@ FocusScope {
     // `error` is the text for the user, or empty. The field shows the error and stays open. False when the
     // field of this rename is not there any more, so the app shows the error itself.
     function finishRename(name: var, newName: string, error: string): bool {
-        if (_field === null || !_renameWaits || !selection.isSameName(name, _renamed) || newName !== _newName)
+        const isLast = selection.isSameName(name, _renamed) && newName === _newName;
+        if (isLast && error !== "")
+            _newName = "";
+        if (_field === null || !_renameWaits || !isLast)
             return false;
         if (error !== "") {
             _renameWaits = false;
@@ -128,9 +140,40 @@ FocusScope {
 
     function _endRename(): void {
         renameEnd.stop();
+        _endCalm();
         _field = null;
         _renameError = "";
         _renameWaits = false;
+    }
+
+    // The field ends, and the user did nothing for it. The keys that come now are still for the field. An icon
+    // that takes them could open, or go to the trash.
+    function _loseField(): void {
+        _focusIcons(true);
+        _dropsRepeats = true;
+        calm.start();
+    }
+
+    function _endCalm(): void {
+        calm.stop();
+        _dropsRepeats = false;
+    }
+
+    // True for a key that is still for the field. It starts the time again. Tab and Shift+Tab move the focus on
+    // at any time.
+    function _dropKey(event: KeyEvent): bool {
+        const isTab = event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab;
+        if (isTab && (event.modifiers & ~Qt.ShiftModifier) === 0)
+            return false;
+        if (!calm.running && !event.isAutoRepeat) {
+            // A held key repeats on after the press of one of these.
+            if ([Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_AltGr, Qt.Key_Meta, Qt.Key_Super_L, Qt.Key_Super_R, Qt.Key_Hyper_L, Qt.Key_Hyper_R, Qt.Key_CapsLock, Qt.Key_NumLock, Qt.Key_ScrollLock].includes(event.key))
+                return false;
+            _dropsRepeats = false;
+        }
+        if (_dropsRepeats)
+            calm.restart();
+        return _dropsRepeats;
     }
 
     // Gives the focus to the icons, and ends a rename.
@@ -219,7 +262,8 @@ FocusScope {
     }
 
     on_ModelChanged: {
-        _endRename();
+        if (_field !== null)
+            _loseField();
         if (_model === null)
             selection.clear();
     }
@@ -234,7 +278,30 @@ FocusScope {
         function onChanged(): void {
             if (root._keys && board.activeFocus && root._currentRow() < 0)
                 root._takeNearIcon();
+            // The folder showed the rename of the user in two steps, and the ring is on this icon again.
+            if (root._currentRow() >= 0 && root.selection.isCurrent(root._finalName))
+                calm.stop();
         }
+    }
+
+    Connections {
+        target: root.places
+
+        function onRenamed(from: var, to: var): void {
+            const isIt = name => root.selection.isSameName(name, root._finalName);
+            if (root._finalName !== undefined) {
+                if (isIt(from) || isIt(to))
+                    root._finalName = null;
+            } else if (root._newName !== "" && root.selection.isSameName(from, root._renamed)) {
+                root._finalName = to;
+            }
+        }
+    }
+
+    Timer {
+        id: calm
+
+        interval: root._calmTime
     }
 
     // When a new name does not change the row, for example the one of an app, the field ends too.
@@ -376,7 +443,8 @@ FocusScope {
         width: root.width - root.leftInset - root.rightInset
         height: root.height - root.topInset - root.bottomInset
         focus: true
-        activeFocusOnTab: root._model !== null
+        // Qt refuses to change it while the item has the focus.
+        activeFocusOnTab: root._model !== null || activeFocus
 
         Accessible.role: Accessible.List
         Accessible.name: qsTr("Desktop")
@@ -386,6 +454,7 @@ FocusScope {
         // Tab gives the focus and shows the ring. The pointer, and a window that comes back, do not.
         onActiveFocusChanged: {
             if (!activeFocus) {
+                root._endCalm();
                 if (Window.active)
                     root._keys = false;
             } else if (root._windowWasActive) {
@@ -394,7 +463,13 @@ FocusScope {
             }
         }
 
+        // A shortcut of the app gets no key either.
+        Keys.onShortcutOverride: event => event.accepted = root._dropKey(event)
         Keys.onPressed: event => {
+            if (root._dropKey(event)) {
+                event.accepted = true;
+                return;
+            }
             // The field of a rename has the keys.
             if (root.isRenaming)
                 return;
@@ -447,7 +522,7 @@ FocusScope {
             // The field goes away with its file, and the keys go back to the icons.
             onItemRemoved: (index, item) => {
                 if (item === root._field)
-                    root._focusIcons(true);
+                    root._loseField();
             }
 
             delegate: Delegate {}
