@@ -6,6 +6,7 @@
 #include "desktopfile.h"
 #include "entryorder.h"
 #include "folderworker.h"
+#include "stalefolders.h"
 #include "workerthreads.h"
 
 #include <QDateTime>
@@ -59,6 +60,7 @@ DesktopFolderModel::DesktopFolderModel(QObject* parent)
     m_collator.setNumericMode(true);
     connect(m_scanner->worker, &FolderWorker::resultReady, this, &DesktopFolderModel::takeResult);
     connect(m_scanner->worker, &FolderWorker::userDirsChanged, this, &DesktopFolderModel::refresh);
+    connect(&StaleFolders::shared(), &StaleFolders::found, this, &DesktopFolderModel::refresh);
     refresh();
 }
 
@@ -489,6 +491,8 @@ QVariant DesktopFolderModel::data(const QModelIndex& index, int role) const
         return entry.nameIsUtf8;
     case AppIdsRole:
         return entry.appIds;
+    case FileIdRole:
+        return toText(entry.id);
     default:
         return {};
     }
@@ -515,6 +519,7 @@ QHash<int, QByteArray> DesktopFolderModel::roleNames() const
         {MayLaunchRole, "mayLaunch"},
         {NameIsUtf8Role, "nameIsUtf8"},
         {AppIdsRole, "appIds"},
+        {FileIdRole, "fileId"},
     };
 }
 

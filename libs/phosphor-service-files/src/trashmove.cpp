@@ -184,12 +184,14 @@ std::expected<void, ActionProblem> TrashMove::checkMoved(const TrashedEntry& mov
         return {};
     }
     ActionProblem problem = changedProblem(what);
-    if (moveNoReplace(to.files.get(), moved.trashName, m_folder.get(), moved.name)) {
+    const auto back = moveNoReplace(to.files.get(), moved.trashName, m_folder.get(), moved.name);
+    if (!back && canBeThere(to.files.get(), moved.trashName)) {
+        problem.reason += QLatin1String(". The new one is in the trash as ") + placeText(moved);
+    } else {
+        // It is back, or another program took it away. The info file goes in each case.
         if (!removeInfo(to.info, moved.trashName, std::move(info))) {
             tellLeft(problem, infoName(moved.trashName));
         }
-    } else {
-        problem.reason += QLatin1String(". The new one is in the trash as ") + placeText(moved);
     }
     return std::unexpected(std::move(problem));
 }

@@ -31,6 +31,9 @@ struct TransferPlan
     Node incoming;
     const CopyTarget& target;
     bool isMove = false;
+    /// The user saw `incoming`, so a file that is saved in its place during the work is
+    /// another one. Without it, a move to another disk takes the new file.
+    bool isGivenFile = false;
     /// The numbers that the name can get. 1 is the name with no number.
     int firstNumber = 1;
     int lastNumber = kMaxNumber;

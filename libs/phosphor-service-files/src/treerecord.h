@@ -39,6 +39,11 @@ public:
     void add(const Node& node);
     /// Call it after the last `add()`.
     void close();
+    /// The id of the entry itself, which is the first `add()`. Empty for an empty record.
+    [[nodiscard]] const NodeId& top() const
+    {
+        return m_top;
+    }
 
     /// The entry is in the record, with the same size and time. For a folder, only
     /// its identity counts, because the removal of its files changes it.
@@ -80,6 +85,7 @@ private:
     [[nodiscard]] const Entry* find(const Node& node) const;
 
     std::vector<Entry> m_entries;
+    NodeId m_top;
 };
 
 /// Records an entry. It changes nothing. The fault is `Removal` when this user

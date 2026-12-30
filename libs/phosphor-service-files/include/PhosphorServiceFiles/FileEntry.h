@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <PhosphorServiceFiles/NodeId.h>
 #include <PhosphorServiceFiles/phosphorservicefiles_export.h>
 
 #include <QByteArray>
@@ -227,9 +228,10 @@ struct FileEntry
     /// when `Name` (with no language), `Exec`, `Path` and `Terminal` are those of the app. More than
     /// one app can have the same ones. Empty for each other entry.
     QStringList appIds;
-    /// The identity of the entry itself. For a link, it is that of the link.
-    quint64 device = 0;
-    quint64 inode = 0;
+    /// The identity of the entry itself. For a link, it is that of the link. `toText()`
+    /// gives it for `FileActions`. Its inode is 0 when the system tells nothing about the
+    /// entry.
+    NodeId id;
     /// The size in bytes and the modification time in nanoseconds since 1970.
     /// For a link, they are those of the target. The size of a folder is 0.
     qint64 size = 0;

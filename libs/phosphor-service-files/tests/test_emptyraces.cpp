@@ -79,6 +79,12 @@ bool putFull(const QByteArray& name, int count)
     return ok;
 }
 
+/// The ids of entries of the desktop folder, as the model gives them.
+QStringList idsOf(const QByteArrayList& names)
+{
+    return FileCalls::idsIn(desktop(), names);
+}
+
 } // namespace
 
 class EmptyRacesTest : public QObject
@@ -167,7 +173,7 @@ private Q_SLOTS:
         clear(files() + "/b");
         clear(info() + "/b.trashinfo");
         QVERIFY(putTrashed(trash(), "new"));
-        SUCCEEDS((*m_actions)->moveToTrash({"own"}));
+        SUCCEEDS((*m_actions)->moveToTrash({"own"}, idsOf({"own"})));
         SUCCEEDS((*m_actions)->emptyTrash(list.id));
         QCOMPARE(names(files()), (List{"new", "own"}));
         QCOMPARE(names(info()), (List{"new.trashinfo", "own.trashinfo"}));
@@ -554,7 +560,7 @@ private Q_SLOTS:
         });
         const quint64 emptied = m_actions->startEmpty();
         const bool isStarted = started.tryAcquire(1, kTimeoutMs);
-        const FileActionResult moved = m_actions->wait((*m_actions)->moveToTrash({"a"}));
+        const FileActionResult moved = m_actions->wait((*m_actions)->moveToTrash({"a"}, idsOf({"a"})));
         const FileActionResult result = m_actions->wait(emptied);
         QVERIFY(isStarted);
         QCOMPARE(moved.error, FileActionError::NoError);
@@ -701,7 +707,7 @@ private Q_SLOTS:
         });
         const quint64 emptied = m_actions->startEmpty();
         const bool isStarted = started.tryAcquire(1, kTimeoutMs);
-        const quint64 moved = (*m_actions)->moveToTrash({"top"});
+        const quint64 moved = (*m_actions)->moveToTrash({"top"}, idsOf({"top"}));
         const bool hasReserved = isReserved.tryAcquire(1, kTimeoutMs);
         (*m_actions)->cancel(emptied);
         goOn.release();
@@ -725,7 +731,7 @@ private Q_SLOTS:
         for (int i = 0; i < 50; ++i) {
             QVERIFY(put(at("top/") + QByteArray::number(i)));
         }
-        SUCCEEDS((*m_actions)->moveToTrash({"top"}));
+        SUCCEEDS((*m_actions)->moveToTrash({"top"}, idsOf({"top"})));
         QCOMPARE(emptyAndCancel().error, FileActionError::Canceled);
         const FileActionResult result = m_actions->wait((*m_actions)->undo());
         QCOMPARE(names(at("top")).size(), 39);
@@ -924,7 +930,7 @@ private Q_SLOTS:
     {
         QFETCH(bool, isFolder);
         QVERIFY(isFolder ? putFolder(at("a")) && put(at("a/1")) && put(at("a/2")) : put(at("a")));
-        SUCCEEDS((*m_actions)->moveToTrash({"a"}));
+        SUCCEEDS((*m_actions)->moveToTrash({"a"}, idsOf({"a"})));
         QSemaphore started;
         QSemaphore goOn;
         FileCalls::setHook([&](const Call& call) {

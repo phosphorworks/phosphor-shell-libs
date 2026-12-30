@@ -78,7 +78,7 @@ int runChild(const QByteArray& mode, int argc, char** argv)
     });
     FileActions actions;
     actions.setFolder(guard.desktop());
-    actions.rename("old", QStringLiteral("Old"));
+    actions.rename("old", FileCalls::idAt(QFile::encodeName(guard.desktop()) + "/old"), QStringLiteral("Old"));
     actions.makeFolder(QStringLiteral("late"));
     actions.undo();
     if (!started.tryAcquire(1, kTimeoutMs)) {

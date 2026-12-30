@@ -25,6 +25,12 @@ using FileCalls::Call;
 namespace {
 const FileTestGuard* s_guard = nullptr;
 constexpr int kTimeoutMs = 30000;
+/// The ids of entries of the desktop folder, as the model gives them.
+QStringList idsOf(const QByteArrayList& names)
+{
+    return FileCalls::idsIn(desktop(), names);
+}
+
 } // namespace
 
 #define COUNT_IS(state, expected) QTRY_COMPARE_WITH_TIMEOUT((state).count(), qint64(expected), kTimeoutMs)
@@ -146,11 +152,11 @@ private Q_SLOTS:
         TrashState state;
         Actions actions;
         QVERIFY(put(desktop() + "/a") && put(desktop() + "/b"));
-        QCOMPARE(actions.wait(actions->moveToTrash({"a", "b"})).error, FileActionError::NoError);
+        QCOMPARE(actions.wait(actions->moveToTrash({"a", "b"}, idsOf({"a", "b"}))).error, FileActionError::NoError);
         COUNT_IS(state, 2);
         QCOMPARE(actions.wait(actions->undo()).error, FileActionError::NoError);
         COUNT_IS(state, 0);
-        QCOMPARE(actions.wait(actions->moveToTrash({"a", "b"})).error, FileActionError::NoError);
+        QCOMPARE(actions.wait(actions->moveToTrash({"a", "b"}, idsOf({"a", "b"}))).error, FileActionError::NoError);
         COUNT_IS(state, 2);
         QCOMPARE(actions.empty().error, FileActionError::NoError);
         COUNT_IS(state, 0);

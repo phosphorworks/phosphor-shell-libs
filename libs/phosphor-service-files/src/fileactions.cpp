@@ -6,6 +6,8 @@
 #include "actionids.h"
 #include "actionworker.h"
 #include "desktopfile.h"
+#include "knownids.h"
+#include "stalefolders.h"
 #include "systemapps.h"
 #include "transferjobs.h"
 #include "trashcleaner.h"
@@ -15,7 +17,9 @@
 #include <QHash>
 #include <QSet>
 
+#include <algorithm>
 #include <atomic>
+#include <optional>
 #include <utility>
 
 namespace PhosphorServiceFiles {
@@ -42,7 +46,23 @@ QByteArrayList unique(const QByteArrayList& entries)
     return list;
 }
 
+/// The view showed another file than the action found, or one that is gone.
+bool isViewStale(const FileActionResult& result)
+{
+    const auto isStale = [](FileActionError error) {
+        return error == FileActionError::ChangedSince || error == FileActionError::SourceMissing
+            || error == FileActionError::SourceKept;
+    };
+    return isStale(result.error) || std::ranges::any_of(result.failures, isStale, &FileActionFailure::error);
+}
+
 } // namespace
+
+struct FileActions::Extra
+{
+    std::optional<KnownIds> ids = {};
+    std::optional<QString> appId = {};
+};
 
 struct FileActions::Queue
 {
@@ -79,7 +99,12 @@ FileActions::FileActions(QObject* parent)
                 if (std::exchange(m_undoAction, nextUndo) != nextUndo) {
                     Q_EMIT undoActionChanged();
                 }
+                const bool isStale = isViewStale(result);
                 Q_EMIT finished(result);
+                // Last and with no member, because a slot of a model or of `finished()` can delete this object.
+                if (isStale) {
+                    Q_EMIT StaleFolders::shared().found();
+                }
             });
     connect(m_queue->worker, &ActionWorker::transferReady, &m_queue->transfers, &TransferJobs::start);
     connect(m_queue->worker, &ActionWorker::undoReady, &m_queue->transfers, &TransferJobs::startUndo);
@@ -125,9 +150,9 @@ quint64 FileActions::makeTextFile(const QString& baseName)
     return start(FileAction::NewTextFile, {}, baseName);
 }
 
-quint64 FileActions::rename(const QByteArray& fileName, const QString& newName)
+quint64 FileActions::rename(const QByteArray& fileName, const QString& fileId, const QString& newName)
 {
-    return start(FileAction::Rename, {fileName}, newName);
+    return start(FileAction::Rename, {fileName}, newName, {.ids = knownIds({fileName}, {fileId})});
 }
 
 quint64 FileActions::makeLink(const QByteArray& fileName, const QString& baseName)
@@ -135,14 +160,14 @@ quint64 FileActions::makeLink(const QByteArray& fileName, const QString& baseNam
     return start(FileAction::MakeLink, {fileName}, baseName);
 }
 
-quint64 FileActions::moveToTrash(const QByteArrayList& fileNames)
+quint64 FileActions::moveToTrash(const QByteArrayList& fileNames, const QStringList& fileIds)
 {
-    return start(FileAction::MoveToTrash, unique(fileNames), {});
+    return start(FileAction::MoveToTrash, unique(fileNames), {}, {.ids = knownIds(fileNames, fileIds)});
 }
 
 quint64 FileActions::moveAppLinksToTrash(const QByteArrayList& fileNames, const QString& appId)
 {
-    return start(FileAction::MoveToTrash, unique(fileNames), {}, &appId);
+    return start(FileAction::MoveToTrash, unique(fileNames), {}, {.appId = appId});
 }
 
 quint64 FileActions::copyHere(const QByteArrayList& paths)
@@ -178,11 +203,12 @@ quint64 FileActions::moveHere(const QByteArrayList& paths)
     return startTransfer(std::move(request));
 }
 
-quint64 FileActions::moveTo(const QByteArrayList& fileNames, const QByteArray& targetFolder)
+quint64 FileActions::moveTo(const QByteArrayList& fileNames, const QStringList& fileIds, const QByteArray& targetFolder)
 {
     TransferRequest request;
     request.action = FileAction::Move;
     request.entries = fileNames;
+    request.ids = knownIds(fileNames, fileIds);
     request.target = targetFolder;
     return startTransfer(std::move(request));
 }
@@ -266,7 +292,12 @@ quint64 FileActions::undo()
     return start(FileAction::NoAction, {}, {});
 }
 
-quint64 FileActions::start(FileAction action, const QByteArrayList& entries, const QString& name, const QString* appId)
+quint64 FileActions::start(FileAction action, const QByteArrayList& entries, const QString& name)
+{
+    return start(action, entries, name, Extra{});
+}
+
+quint64 FileActions::start(FileAction action, const QByteArrayList& entries, const QString& name, const Extra& extra)
 {
     // The environment is read here and not in the worker, because the program
     // can change it.
@@ -277,9 +308,10 @@ quint64 FileActions::start(FileAction action, const QByteArrayList& entries, con
                           .home = QDir::homePath(),
                           .trash = readTrashEnvironment(),
                           .entries = entries,
-                          .name = name};
-    if (appId) {
-        request.onlyLinksTo = AppFilter{appId->toUtf8(), appFoldersFromEnvironment(), desktopFileLanguages()};
+                          .name = name,
+                          .ids = extra.ids};
+    if (extra.appId) {
+        request.onlyLinksTo = AppFilter{extra.appId->toUtf8(), appFoldersFromEnvironment(), desktopFileLanguages()};
     }
     const quint64 id = request.id;
     if (request.isUndo) {

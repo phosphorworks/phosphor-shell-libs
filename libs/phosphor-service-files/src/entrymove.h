@@ -3,9 +3,10 @@
 
 #pragma once
 
+#include <PhosphorServiceFiles/NodeId.h>
+
 #include <QByteArray>
 
-#include <compare>
 #include <expected>
 
 #include <sys/types.h>
@@ -15,18 +16,6 @@ namespace PhosphorServiceFiles {
 // The calls that change a folder. A folder is an open one, and each name is one
 // entry in it. No function follows a link that an entry is, and none
 // replaces an entry. An error is an `errno` value.
-
-/// What tells one file from another one. The time of birth shows a new file
-/// that got the inode of a removed one. It is 0 when the disk has none.
-struct NodeId
-{
-    quint32 deviceMajor = 0;
-    quint32 deviceMinor = 0;
-    quint64 inode = 0;
-    qint64 born = 0;
-
-    [[nodiscard]] auto operator<=>(const NodeId&) const = default;
-};
 
 struct Node
 {
@@ -55,7 +44,14 @@ enum class Links : quint8 {
 /// As `nodeAt()`, with a question to the server of a network disk. Its data in
 /// the memory of this computer can be some seconds old.
 [[nodiscard]] std::expected<Node, int> freshNodeAt(int folder, const QByteArray& name);
+/// As `nodeAt()`, but it mounts no disk that is mounted only on demand. For a look at
+/// each entry of a folder.
+[[nodiscard]] std::expected<Node, int> listedNodeAt(int folder, const QByteArray& name);
 [[nodiscard]] std::expected<Node, int> nodeOf(int descriptor);
+/// As `nodeOf()`, with a question to the server of a network disk.
+[[nodiscard]] std::expected<Node, int> freshNodeOf(int descriptor);
+/// False when nothing has the name, and true when that is not sure.
+[[nodiscard]] bool canBeThere(int folder, const QByteArray& name);
 
 /// True when both are on one mount. Two mounts of one disk are not the same.
 [[nodiscard]] bool isOnMount(const Node& node, const Node& other);

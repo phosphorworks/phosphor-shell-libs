@@ -9,6 +9,7 @@
 // "Outside" is the folder of the parent here. So no file of the user is in
 // danger, also when the library has a fault.
 
+#include "fileids.h"
 #include "trashtest.h"
 
 #include <PhosphorServiceFiles/TrashState.h>
@@ -30,6 +31,12 @@ using namespace PhosphorServiceFiles;
 using namespace TrashTest;
 
 namespace {
+
+/// The ids of entries of the desktop folder, as the model gives them.
+QStringList idsOf(const QByteArrayList& names)
+{
+    return FileIds::idsIn(desktop(), names);
+}
 
 quint64 mountOf(const QByteArray& path)
 {
@@ -83,7 +90,8 @@ int runChild(const QByteArray& fault, int argc, char** argv)
         actions->setFolder(QFile::decodeName(outside));
     }
     if (action == "move") {
-        return actions.wait(actions->moveToTrash({"a.txt"})).error == FileActionError::NoError ? 0 : 3;
+        return actions.wait(actions->moveToTrash({"a.txt"}, idsOf({"a.txt"}))).error == FileActionError::NoError ? 0
+                                                                                                                 : 3;
     }
     if (action == "undo") {
         const quint64 made = actions->makeTextFile(QStringLiteral("a"));

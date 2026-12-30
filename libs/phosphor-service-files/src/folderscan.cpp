@@ -5,6 +5,7 @@
 
 #include "approvalkey.h"
 #include "desktopfile.h"
+#include "entrymove.h"
 #include "filecontent.h"
 #include "filetype.h"
 #include "nametext.h"
@@ -21,6 +22,7 @@
 
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -34,6 +36,9 @@ constexpr qint64 kNanosecondsPerSecond = 1'000'000'000;
 /// the same time.
 constexpr qint64 kSettleNanoseconds = kNanosecondsPerSecond;
 
+/// How often the scan looks at an entry that changes at the same time.
+constexpr int kMaxLooks = 3;
+
 /// A file system can hold a time that nanoseconds in 64 bits cannot.
 qint64 nanoseconds(const timespec& time)
 {
@@ -44,6 +49,41 @@ qint64 nanoseconds(const timespec& time)
 bool isSameNode(const struct stat& a, const struct stat& b)
 {
     return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+}
+
+struct Look
+{
+    struct stat info{};
+    /// Empty when no look found the data and the id of one file.
+    NodeId id;
+};
+
+/// The data of an entry and its id come from two calls, and the entry can change between
+/// them. Then the row is read again, so that it has the data of the file with this id.
+/// The error is an `errno` value of the first call.
+std::expected<Look, int> lookAt(int folder, const char* name)
+{
+    // The id of the look before.
+    NodeId last;
+    for (int look = 1;; ++look) {
+        Look found;
+        if (::fstatat(folder, name, &found.info, AT_SYMLINK_NOFOLLOW) != 0) {
+            return std::unexpected(errno);
+        }
+        const auto node = listedNodeAt(folder, name);
+        const bool isSame = node && node->id.inode == found.info.st_ino
+            && makedev(node->id.deviceMajor, node->id.deviceMinor) == found.info.st_dev
+            && (node->mode & S_IFMT) == (found.info.st_mode & S_IFMT);
+        // Each save and each new right changes the time, so another time alone does not mean
+        // another file. When the id was the same before the data came, it is one file.
+        if (isSame && (node->changed == nanoseconds(found.info.st_ctim) || node->id == last)) {
+            found.id = node->id;
+        }
+        if (look == kMaxLooks || found.id != NodeId{}) {
+            return found;
+        }
+        last = node ? node->id : NodeId{};
+    }
 }
 
 void readDesktopFile(int folder, const QString& path, ScanRecord& record, const QList<QByteArray>& languages)
@@ -231,18 +271,17 @@ scanFolder(const Descriptor& descriptor, const QString& folder, const std::vecto
             break;
         }
 
-        struct stat node{};
-        bool isBroken = false;
-        if (::fstatat(descriptor.get(), name, &node, AT_SYMLINK_NOFOLLOW) != 0) {
-            if (errno == ENOENT) {
+        const auto found = lookAt(descriptor.get(), name);
+        const bool isBroken = !found;
+        if (isBroken) {
+            if (found.error() == ENOENT) {
                 continue; // it went away after the listing
             }
-            if (errno == EACCES && ::faccessat(descriptor.get(), ".", X_OK, AT_EACCESS) != 0) {
+            if (found.error() == EACCES && ::faccessat(descriptor.get(), ".", X_OK, AT_EACCESS) != 0) {
                 return std::unexpected(unreadable(folder, EACCES)); // no right to search the folder
             }
             // One entry is broken, such as the mount point of a dead server or
             // a mount of another user. It stays visible, with no data.
-            isBroken = true;
         }
 
         ScanRecord record;
@@ -260,8 +299,8 @@ scanFolder(const Descriptor& descriptor, const QString& folder, const std::vecto
             records.push_back(std::move(record));
             continue;
         }
-        entry.device = quint64(node.st_dev);
-        entry.inode = quint64(node.st_ino);
+        const struct stat& node = found->info;
+        entry.id = found->id;
 
         struct stat target = node;
         entry.isSymlink = S_ISLNK(node.st_mode);

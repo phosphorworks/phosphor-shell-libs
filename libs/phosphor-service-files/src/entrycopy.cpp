@@ -230,6 +230,11 @@ public:
         return m_isSynced && m_isComplete && m_isReadStable && m_read == record;
     }
 
+    [[nodiscard]] NodeId readId() const
+    {
+        return m_read.top();
+    }
+
     [[nodiscard]] QByteArrayList hiddenNames() const
     {
         QByteArrayList names;
@@ -679,6 +684,11 @@ bool EntryCopy::isSourceAsRead() const
 bool EntryCopy::hasRead(const TreeRecord& record) const
 {
     return m_work->hasRead(record);
+}
+
+NodeId EntryCopy::readId() const
+{
+    return m_work->readId();
 }
 
 QByteArrayList EntryCopy::hiddenNames() const

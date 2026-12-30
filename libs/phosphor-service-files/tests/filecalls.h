@@ -4,7 +4,10 @@
 #pragma once
 
 #include <QByteArray>
+#include <QByteArrayList>
 #include <QList>
+#include <QString>
+#include <QStringList>
 
 #include <atomic>
 #include <functional>
@@ -59,6 +62,11 @@ void setSkipsSync(bool skips);
 /// itself, also for an open file.
 using Stat = std::function<void(const QByteArray& path, struct statx& info)>;
 void setStat(Stat change);
+
+/// The id of a file as the library sees it, with the fakes above and with no call of the
+/// hook. Call it in the main thread.
+[[nodiscard]] QString idAt(const QByteArray& path);
+[[nodiscard]] QStringList idsIn(const QByteArray& folder, const QByteArrayList& names);
 
 /// This process has a descriptor of the file at a path. Another link of the file does
 /// not count.

@@ -189,7 +189,10 @@ private Q_SLOTS:
         });
         const auto submit = [&] {
             scene.key(Qt::Key_Return);
-            actions.rename(scene.value(u"renameFrom"_s).toByteArray(), scene.value(u"renameTo"_s).toString());
+            const QByteArray name = scene.value(u"renameFrom"_s).toByteArray();
+            const QString id =
+                files.data(files.index(files.rowOf(name)), Files::DesktopFolderModel::FileIdRole).toString();
+            actions.rename(name, id, scene.value(u"renameTo"_s).toString());
         };
         QTRY_COMPARE(IconScene::icons(scene.first).size(), 2);
         const QPointF place = placeOf(scene, "notes.txt");

@@ -106,6 +106,8 @@ public:
     /// after its last one. Only `Durability::Synced` looks after the last byte, and
     /// without it the answer is no.
     [[nodiscard]] bool hasRead(const TreeRecord& record) const;
+    /// The id of the entry that the copy had open as its source. Empty before `make()`.
+    [[nodiscard]] NodeId readId() const;
     /// The hidden names that a copy has when the caller lets it stay.
     [[nodiscard]] QByteArrayList hiddenNames() const;
     /// Removes only what this copy made. What another program put into the hidden

@@ -46,6 +46,7 @@ Thumbnails and the places of the icons are not part of this library. The list of
 | `FileActionFailure` | One entry that such an action left alone: the exact `fileName`, the `error` and the `reason`. |
 | `TrashState` | The `count` of the entries in the trash, and `isEmpty`, for the icon of the trash. |
 | `FileEntry` | The data of one row, as a plain struct. `fileName` has the exact bytes of the name on the disk, and it is the key of the entry. |
+| `NodeId` | Which file a row shows: device, inode and time of birth. `toText()` gives the text of the role `fileId`, and `nodeIdFromText()` reads it. |
 | `EntryKind`, `FolderState`, `SortKey`, `FileAction`, `FileActionError`, `FileOutcome`, `TargetFolder`, `FileConflictAnswer`, `FileNameError` | The enums. QML reads them from `Files`, such as `Files.Picture`. |
 | `displayText()` | Text of another program with U+FFFD for each control character, line break and direction character, for most characters that show nothing, and for each mark that makes a stack on a letter too high. A letter can have four marks, and six more marks that have a width. Two more letters can join below it, and more in the scripts of India. Duployan shorthand and the Indic Siyaq numbers become U+FFFD, because the text after them goes back over them. The break U+200B, the joiners (U+200C, U+200D), the variation selectors and the tag characters stay. |
 | `hasVisibleText()` | False for a text that shows nothing, such as only spaces and joiners. |
@@ -104,8 +105,8 @@ FileActions {
 }
 
 // actions.makeFolder(qsTr("New folder"))
-// actions.rename(fileName, field.text), with the role `fileName` of the row
-// actions.moveToTrash([fileName, otherFileName])
+// actions.rename(fileName, fileId, field.text), with the roles `fileName` and `fileId` of the row
+// actions.moveToTrash([fileName, otherFileName], [fileId, otherFileId])
 // actions.listTrash(), then ask with `count`, then actions.emptyTrash(id of the list)
 ```
 
@@ -122,7 +123,7 @@ FileActions {
 // actions.copyHere(["/home/maya/Documents/Notes.txt"]), for a paste or a drop
 // actions.copyTo([fileName], "/home/maya/Documents")
 // actions.duplicate([fileName])
-// actions.moveHere(paths) and actions.moveTo([fileName], "/home/maya/Documents")
+// actions.moveHere(paths) and actions.moveTo([fileName], [fileId], "/home/maya/Documents")
 // The click on "Keep both": actions.answer(conflict.question, Files.KeepBoth, forAll)
 // The close button of the task: actions.cancel(id)
 ```
@@ -213,9 +214,28 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
   checks again, because the file can change between the scan and the start.
 - A name that is not valid UTF-8 has its row too. `nameIsUtf8` is false, `label` has U+FFFD for each bad byte, and
   `path` is empty. An action on such a file needs `fileName`.
+- `fileId` tells which file the row shows. It is text, because a number of QML cannot hold an inode of 64 bits. Give it
+  to an action as it is. It is empty when the system tells nothing about the entry.
 
 ## Actions
 
+- **The file that the user saw.** `rename()`, `moveToTrash()` and `moveTo()` take the `fileId` of each row. When the
+  name has another file now, that entry gives `ChangedSince` and nothing of it changes. The next try can use the new id.
+  The user can still want that, so do not try again without the user.
+- **The view after a refusal.** Each `DesktopFolderModel` of the process reads its folder again after `ChangedSince`,
+  `SourceMissing` and `SourceKept`. The scan begins after `finished()`, so a slot of that signal still sees the old
+  `fileId`.
+- **An editor that saves.** Many editors save with a new file in the place of the old one. The model reads the folder
+  again after that, and the row has the new `fileId`. So an action refuses only when the view does not show the new file
+  yet, or when the save came while the entry waited for its turn, for an answer or for its copy to another disk.
+- **An id that cannot be read.** It is refused as another file. So is an empty one, a name with two ids, and each entry
+  when the two lists do not have the same length.
+- **Replaced during the action.** The action looks at the file again after its rename. Another file goes back to its
+  name, and it never replaces an entry. When its name is taken by then, it stays where it is. For `rename()`, `fileName`
+  tells the place. For the trash and a move, `reason` tells it.
+- **Actions with no id.** `moveHere()` has only paths, because a drop of another program has no more. It moves what is
+  at the path when its turn comes. `moveAppLinksToTrash()` looks at the content of each file. `makeLink()` and the
+  copies take no original away.
 - **Names.** A new entry with a name that is taken gets the next free number, before the extension: "New text file
   2.txt". A base name that is too long gets shorter, and no character is divided. `rename()` never uses a number.
 - **No replacement.** The call that makes a name also tells that the name is taken. A file that another program makes at
@@ -245,7 +265,21 @@ Only `Ready` has rows. `reason` gives an English text for a log or for IPC.
 An action works with the name of an entry, and other programs can change the folder at the same time. These cases stay
 open:
 
-- `rename()` acts on the entry that has the name at that moment. It can be another one than the user saw.
+- On a disk with no time of birth, a new file that got the inode of the removed one has the same `fileId`. When only
+  one of two ids has a time of birth, they are not the same, and the action refuses.
+- All hard links of a file have one `fileId`. When another program puts one link at the name of another one, the action
+  does not see it. The content is the same.
+- Some disks, such as FAT, can give a file another inode number when the kernel had to forget the file. The action then
+  refuses once, and the next try works.
+- Some FUSE disks give each name its own inode number. `rename()` and its undo work there. `moveToTrash()` and a move on
+  such a disk give `ChangedSince` each time, and the file stays. When the number comes only from the name and there is
+  no time of birth, a new file with the same name has the same `fileId`. On a disk with no time of birth that also finds
+  an open file by its path, `rename()` takes another file with the same type, size and time for the one of the user.
+  Files that were made in the same step of the clock have one time of birth, and count as files without one.
+- When the disk fails just after an action on one disk, the last look can fail too. The file is then at its new place,
+  and nothing tells if another program replaced it just before. Nothing is replaced or removed.
+- After a rename or a move on one disk, another program can replace the file at its new name before the last look, or
+  between that look and the way back. Its file then goes to the old name. No file is lost.
 - During an undo or a change of case, the entry has a hidden name (`.phosphor-` and a number) for a moment. An end of
   the process at that moment, or a disk that hangs or fails, leaves it there.
 - When another program takes the name of an entry at that moment, the entry gets a number, or an undone rename keeps the
@@ -353,7 +387,8 @@ These cases stay open:
 - **What is where.** After a failure, `FileActionFailure::outcome` tells it: nothing changed, both are there, only a
   part of the original is still there, or the original is gone. For a part, `isNewComplete` tells if the new one has all
   that is left. It is false when the library cannot know that. Make the text for the user from these values, and not
-  from `reason`.
+  from `reason`. One place is only in `reason`: another file came to the name during a move on one disk or to the trash,
+  and it cannot go back, because its old name is taken. `outcome` is `Unchanged` then.
 - **The new one.** `FileActionFailure::newName` is the name of the new one. It can have a number, also after an undo. It
   is empty when there is no new one, or when that has only a hidden name. When another program took the new one away,
   `fileNames` does not have it.
@@ -368,7 +403,8 @@ These cases stay open:
   time that is up to 2 s in the future, the wait goes on until that time is over. Later entries of the call normally
   need no wait. `cancel()` ends the wait, and other actions go on.
 - **A save during the wait.** After a wait, the source is recorded again. When it changed, the wait can come again. So
-  the move takes the new text, also when a program saves the file as a new one. A wait takes 5 s at most, and all the
+  the move takes the new text. When a program saves the file as a new one, `moveHere()` and the undo take the new file.
+  `moveTo()` gives `ChangedSince`, because the user saw the old one. A wait takes 5 s at most, and all the
   waits of one entry take 10 s at most. When a program saves all the time, the source stays with `SourceKept`.
 - **Times that cannot show a change.** When the clock of the disk stands still for 2.5 s, the source stays with
   `SourceKept`. The next entries of the call do not wait for such a clock again.
@@ -383,7 +419,9 @@ These cases stay open:
 - **Another entry with the name.** Another program can put its own entry at the name before the read, and bring the
   first one back after it. A disk can show nothing of that in the times. So the move also compares what the copy had
   open with the record, before the first byte and after the last one. When they differ, the source and the copy both
-  stay, with `SourceKept`. That counts for each file, folder and link in a folder too, and for an undo.
+  stay, with `SourceKept`. That counts for each file, folder and link in a folder too, and for an undo. When `moveTo()`
+  finds that the entry itself is another one than that of its `fileId`, the copy goes away again, with `ChangedSince`.
+  It stays only when what it has is not at the source any more.
 - **A folder that moves out.** Another program, `undo()` or `moveTo()` can move a folder out of the source during the
   removal, or the source itself. The folder keeps the files that it has then, and the removal stops with `SourceKept`.
   When the source itself is at another place, `outcome` is `OriginalPartial` after the first file went, else `BothStay`.

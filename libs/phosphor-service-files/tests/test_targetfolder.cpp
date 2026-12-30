@@ -48,7 +48,8 @@ class TargetFolderTest : public QObject
 
     FileActionResult transfer(bool isMove, const List& names, const QByteArray& to)
     {
-        return m_actions->actions.wait(isMove ? (*m_actions)->moveTo(names, to) : (*m_actions)->copyTo(names, to));
+        return m_actions->actions.wait(isMove ? (*m_actions)->moveTo(names, idsOf(names), to)
+                                              : (*m_actions)->copyTo(names, to));
     }
 
 private Q_SLOTS:
@@ -99,8 +100,8 @@ private Q_SLOTS:
             return call.function == "close" && call.folder.startsWith(from("Work/.phosphor-"))
                 && content(call.folder) == "text";
         });
-        const quint64 id =
-            isMove ? (*m_actions)->moveTo({"a"}, from("Work")) : (*m_actions)->copyTo({"a"}, from("Work"));
+        const quint64 id = isMove ? (*m_actions)->moveTo({"a"}, idsOf({"a"}), from("Work"))
+                                  : (*m_actions)->copyTo({"a"}, from("Work"));
         const bool isReached = waitFor(gate.reached);
         clear(at("a"));
         change(how);
@@ -241,8 +242,8 @@ private Q_SLOTS:
             FileCalls::setDisks({});
         }
         const List names{"a", "b", "c", "d"};
-        const quint64 id =
-            isMove ? (*m_actions)->moveTo(names, from("Work")) : (*m_actions)->copyTo(names, from("Work"));
+        const quint64 id = isMove ? (*m_actions)->moveTo(names, idsOf(names), from("Work"))
+                                  : (*m_actions)->copyTo(names, from("Work"));
         const FileConflict asked = m_actions->conflict(id);
         QCOMPARE(asked.fileName, QByteArray("c"));
         change(how);

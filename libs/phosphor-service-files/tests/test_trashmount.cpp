@@ -5,6 +5,7 @@
 // process. Only that child sees the mounts, and they are in the folder of its
 // guard. Where the kernel gives no such namespace, the test is skipped.
 
+#include "fileids.h"
 #include "testmounts.h"
 #include "trashtest.h"
 
@@ -25,6 +26,12 @@ using namespace TestMounts;
 
 namespace {
 
+/// The ids of entries of the folder of the actions, as the model gives them.
+QStringList idsOf(const Actions& actions, const QByteArrayList& names)
+{
+    return FileIds::idsIn(QFile::encodeName(actions->folder()), names);
+}
+
 int runInNamespace()
 {
     const QByteArray disk = root() + "/disk one";
@@ -36,7 +43,7 @@ int runInNamespace()
     Actions actions;
     actions->setFolder(QFile::decodeName(disk + "/Desk"));
 
-    CHECK(actions.wait(actions->moveToTrash({"a", "b"})).error == FileActionError::NoError);
+    CHECK(actions.wait(actions->moveToTrash({"a", "b"}, idsOf(actions, {"a", "b"}))).error == FileActionError::NoError);
     CHECK(names(files) == (QByteArrayList{"a", "b"}));
     CHECK(content(own + "/info/a.trashinfo").contains("\nPath=Desk/a\n"));
     CHECK(!exists(trash()));
@@ -49,7 +56,7 @@ int runInNamespace()
     CHECK(names(disk + "/Desk") == (QByteArrayList{"a", "b"}));
 
     // Another disk is mounted in an entry of the trash.
-    CHECK(actions.wait(actions->moveToTrash({"a", "b"})).error == FileActionError::NoError);
+    CHECK(actions.wait(actions->moveToTrash({"a", "b"}, idsOf(actions, {"a", "b"}))).error == FileActionError::NoError);
     const auto list = [&actions] {
         return actions.wait(actions->listTrash());
     };
@@ -82,13 +89,13 @@ int runInNamespace()
 
     // A mount on the desktop does not move, and the disk under it stays.
     CHECK(mountAt(disk + "/Desk/usb") && put(disk + "/Desk/usb/precious", "text"));
-    CHECK(actions.wait(actions->moveToTrash({"usb"})).error != FileActionError::NoError);
+    CHECK(actions.wait(actions->moveToTrash({"usb"}, idsOf(actions, {"usb"}))).error != FileActionError::NoError);
     CHECK(content(disk + "/Desk/usb/precious") == "text");
     CHECK(names(own + "/info").isEmpty());
 
     // The disk goes away with an entry in its trash, and nothing keeps it busy.
     CHECK(put(disk + "/Desk/c", "text"));
-    CHECK(actions.wait(actions->moveToTrash({"c"})).error == FileActionError::NoError);
+    CHECK(actions.wait(actions->moveToTrash({"c"}, idsOf(actions, {"c"}))).error == FileActionError::NoError);
     CHECK(QTest::qWaitFor(
         [&state] {
             return state.count() == 1;

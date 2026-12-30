@@ -482,14 +482,15 @@ private Q_SLOTS:
         const QByteArray f = isOut ? at("f") : at("a/f");
         QVERIFY(putFolder(at("a")) && put(at("a/y"), "text y") && putFolder(from("t")) && putFolder(f)
                 && put(f + "/1", "text 1") && put(f + "/2", "text 2") && put(f + "/3", "text 3"));
-        ENDS(m_actions->actions.wait(isOut ? (*m_actions)->moveTo({"f"}, at("a")) : (*m_actions)->moveHere({f})),
+        ENDS(m_actions->actions.wait(isOut ? (*m_actions)->moveTo({"f"}, idsOf({"f"}), at("a"))
+                                           : (*m_actions)->moveHere({f})),
              NoError);
         const QByteArray last = isOut ? "/a/f" : "/a";
         Gate gate;
         gate.hold([&](const Call& call) {
             return call.function == "renameat2" && isHidden(call.to) && call.folder.endsWith(last);
         });
-        const quint64 id = (*m_actions)->moveTo({"a"}, from("t"));
+        const quint64 id = (*m_actions)->moveTo({"a"}, idsOf({"a"}), from("t"));
         const bool isReached = waitFor(gate.reached);
         const FileActionResult undone = m_actions->actions.wait((*m_actions)->undo());
         gate.goOn.release();
@@ -540,7 +541,7 @@ private Q_SLOTS:
             const bool isFile = call.function == "renameat2" && isHidden(call.to) && call.folder == at("a");
             return isFile && !std::exchange(isFirst, false);
         });
-        const quint64 id = (*m_actions)->moveTo({"a"}, from("t"));
+        const quint64 id = (*m_actions)->moveTo({"a"}, idsOf({"a"}), from("t"));
         const bool isReached = waitFor(gate.reached);
         const FileActionResult undone = m_actions->actions.wait((*m_actions)->undo());
         gate.goOn.release();
@@ -641,6 +642,48 @@ private Q_SLOTS:
         ENDS(move({"a"}), NoError);
         QCOMPARE(content(at(path)), QByteArray("draft 2"));
         QCOMPARE(names(from()), List());
+    }
+
+    void newFileDuringTheWaitWithAnId_data()
+    {
+        QTest::addColumn<bool>("isFolder");
+        QTest::newRow("file") << false;
+        QTest::newRow("file in a folder") << true;
+    }
+
+    /// `moveTo()` has the id of the file that the user saw, so it does not take a new one. The
+    /// id is only that of the entry itself, and not of what is in a folder.
+    void newFileDuringTheWaitWithAnId()
+    {
+        QFETCH(bool, isFolder);
+        const QByteArray path = isFolder ? "a/x" : "a";
+        m_source = desktop();
+        m_clock.start(1, false);
+        QVERIFY((!isFolder || putFolder(at("a"))) && put(at(path), "draft 1"));
+        m_looks = 0;
+        FileCalls::setHook([&](const Call& call) {
+            if (isLookAtTheClock(call)) {
+                if (++m_looks == 2) {
+                    putAnother(at(path), "draft 2");
+                } else if (m_looks > 2) {
+                    m_clock.tick();
+                }
+            }
+            return 0;
+        });
+        const FileActionResult result = waitFast((*m_actions)->moveTo({"a"}, idsOf({"a"}), from()));
+        if (!isFolder) {
+            ENDS(result, ChangedSince);
+            QCOMPARE(names(desktop()), List{"a"});
+            QCOMPARE(content(at("a")), QByteArray("draft 2"));
+            QCOMPARE(names(from()), List());
+            QVERIFY(!(*m_actions)->canUndo());
+            ENDS(waitFast((*m_actions)->moveTo({"a"}, idsOf({"a"}), from())), NoError);
+        } else {
+            ENDS(result, NoError);
+        }
+        QCOMPARE(content(from(path)), QByteArray("draft 2"));
+        QCOMPARE(names(desktop()), List());
     }
 
     /// The wait has an end nevertheless, and the last text stays.
@@ -1090,7 +1133,7 @@ private Q_SLOTS:
         if (isCancel) {
             // Another action does not wait for it.
             QVERIFY(put(at("b"), "b"));
-            ENDS(m_actions->actions.wait((*m_actions)->rename("b", QStringLiteral("c"))), NoError);
+            ENDS(m_actions->actions.wait((*m_actions)->rename("b", idOf("b"), QStringLiteral("c"))), NoError);
             QVERIFY(!m_actions->actions.hasEnded(id));
             (*m_actions)->cancel(id);
             const int looks = m_looks;

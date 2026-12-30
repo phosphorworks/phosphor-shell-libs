@@ -91,7 +91,7 @@ private Q_SLOTS:
     void moveToAnotherFolder()
     {
         QVERIFY(put(at("caf\xE9"), "text"));
-        ENDS(m_actions->actions.wait((*m_actions)->moveTo({"caf\xE9"}, from())), NoError);
+        ENDS(m_actions->actions.wait((*m_actions)->moveTo({"caf\xE9"}, idsOf({"caf\xE9"}), from())), NoError);
         QCOMPARE(names(desktop()), List());
         QCOMPARE(content(from("caf\xE9")), QByteArray("text"));
         ENDS(undo(), NoError);
@@ -101,9 +101,9 @@ private Q_SLOTS:
     void moveInPlaceDoesNothing()
     {
         QVERIFY(put(at("a"), "text") && putFolder(at("b")) && putLink(from("desk"), desktop()));
-        for (const quint64 id :
-             {(*m_actions)->moveHere({at("a"), at("b")}), (*m_actions)->moveTo({"a", "b"}, desktop()),
-              (*m_actions)->moveHere(pathsOf({"desk/a", "desk/b"}))}) {
+        for (const quint64 id : {(*m_actions)->moveHere({at("a"), at("b")}),
+                                 (*m_actions)->moveTo({"a", "b"}, idsOf({"a", "b"}), desktop()),
+                                 (*m_actions)->moveHere(pathsOf({"desk/a", "desk/b"}))}) {
             const FileActionResult result = m_actions->actions.wait(id);
             ENDS(result, NoError);
             QCOMPARE(result.fileNames, List());
@@ -158,7 +158,8 @@ private Q_SLOTS:
         // The name is taken there, so the question must not come first.
         QVERIFY(putFolder(at("top/inner/deep/top")) && putFolder(at("top/top")) && putFolder(at("top/inner/top"))
                 && putLink(at("link"), at("top/inner")));
-        const FileActionResult result = m_actions->actions.wait((*m_actions)->moveTo({"top"}, at(target)));
+        const FileActionResult result =
+            m_actions->actions.wait((*m_actions)->moveTo({"top"}, idsOf({"top"}), at(target)));
         ENDS(result, IntoItself);
         QCOMPARE(names(desktop()), (List{"link", "top"}));
         QCOMPARE(names(at("top/inner")), (List{"deep", "top"}));
@@ -257,7 +258,7 @@ private Q_SLOTS:
             }
             return 0;
         });
-        const quint64 id = (*m_actions)->moveTo({"a", "b"}, from("t"));
+        const quint64 id = (*m_actions)->moveTo({"a", "b"}, idsOf({"a", "b"}), from("t"));
         if (isAsked) {
             const quint64 asked = m_actions->conflict(id).question;
             moveAway();

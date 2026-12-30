@@ -131,6 +131,12 @@ int runChild(const QByteArray& mode, int argc, char** argv)
     return actions.wait(id).error == FileActionError::NoError ? 0 : 3;
 }
 
+/// The ids of entries of the desktop folder, as the model gives them.
+QStringList idsOf(const QByteArrayList& names)
+{
+    return FileCalls::idsIn(desktop(), names);
+}
+
 } // namespace
 
 class EmptyTrashTest : public QObject
@@ -431,7 +437,7 @@ private Q_SLOTS:
     {
         QFETCH(QByteArray, function);
         QVERIFY(put(at("a"), "text"));
-        SUCCEEDS((*m_actions)->moveToTrash({"a"}));
+        SUCCEEDS((*m_actions)->moveToTrash({"a"}, idsOf({"a"})));
         QSemaphore started;
         QSemaphore goOn;
         FileCalls::setHook([&](const Call& call) {
@@ -445,7 +451,7 @@ private Q_SLOTS:
         const quint64 emptied = m_actions->startEmpty();
         const bool isStarted = started.tryAcquire(1, kTimeoutMs);
         const FileActionResult undone = m_actions->wait((*m_actions)->undo());
-        const FileActionResult moved = m_actions->wait((*m_actions)->moveToTrash({"a"}));
+        const FileActionResult moved = m_actions->wait((*m_actions)->moveToTrash({"a"}, idsOf({"a"})));
         goOn.release();
         QVERIFY(isStarted);
         QCOMPARE(undone.error, FileActionError::NoError);
@@ -483,7 +489,7 @@ private Q_SLOTS:
     void undoDuringTheRemovalFindsNoEntry()
     {
         QVERIFY(putFolder(at("folder")) && put(at("folder/a")) && put(at("folder/b")));
-        SUCCEEDS((*m_actions)->moveToTrash({"folder"}));
+        SUCCEEDS((*m_actions)->moveToTrash({"folder"}, idsOf({"folder"})));
         QSemaphore started;
         QSemaphore goOn;
         FileCalls::setHook([&](const Call& call) {
