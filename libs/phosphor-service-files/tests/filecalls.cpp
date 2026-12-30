@@ -648,6 +648,13 @@ FAKE fsync(int file)
     return s_skipsSync && isFaked() ? 0 : call(file);
 }
 
+FAKE ftruncate(int file, off_t size) noexcept
+{
+    static auto* const call = real<int(int, off_t)>("ftruncate");
+    const int error = askFile("ftruncate", file);
+    return error != 0 ? fail(error) : call(file, size);
+}
+
 FAKE sync_file_range(int file, off64_t at, off64_t size, unsigned int flags)
 {
     static auto* const call = real<int(int, off64_t, off64_t, unsigned int)>("sync_file_range");

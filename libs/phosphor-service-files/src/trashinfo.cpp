@@ -9,6 +9,7 @@
 #include <QDateTime>
 
 #include <cerrno>
+#include <tuple>
 #include <utility>
 
 #include <fcntl.h>
@@ -22,6 +23,8 @@ namespace {
 /// The largest info file that is copied. A real one has a path of 4 KiB at
 /// most, and each byte can take 3.
 constexpr qsizetype kMaxInfoBytes = 64 * 1024;
+
+const QByteArray kUnsureLine = QByteArrayLiteral("X-Phosphor-Unsure=true");
 
 std::expected<void, int> writeAll(int file, const QByteArray& text)
 {
@@ -110,7 +113,38 @@ std::expected<OwnInfo, InfoFault> writeInfo(const Descriptor& info, const QByteA
             own.isValid() ? removeOwnFile(info.get(), name, own.get()) : node && removeInfo(info, entry, node->id);
         return std::unexpected(InfoFault{node ? written.error() : node.error(), isGone ? QByteArray() : name});
     }
-    return OwnInfo{node->id, std::move(own)};
+    return OwnInfo{node->id, std::move(own), text.size(), text.size()};
+}
+
+std::expected<OwnInfo, InfoFault> writeInfoUnsure(const Descriptor& info, const QByteArray& entry,
+                                                  const QByteArray& text)
+{
+    auto written = writeInfo(info, entry, text + (text.endsWith('\n') ? "" : "\n") + kUnsureLine + '\n');
+    if (written) {
+        written->sureSize = text.size();
+    }
+    return written;
+}
+
+void confirmInfo(const OwnInfo& own)
+{
+    const auto node = nodeOf(own.file.get());
+    // Another program can have written to it.
+    if (node && node->size == quint64(own.size)) {
+        std::ignore = ::ftruncate(own.file.get(), own.sureSize);
+    }
+}
+
+std::expected<bool, int> isUnsure(const Descriptor& info, const QByteArray& entry, const NodeId& id)
+{
+    const auto present = readInfo(info, entry);
+    if (!present) {
+        return std::unexpected(present.error() == ENOENT ? ESTALE : present.error());
+    }
+    if (present->id != id) {
+        return std::unexpected(ESTALE);
+    }
+    return present->text.split('\n').contains(kUnsureLine);
 }
 
 bool removeInfo(const Descriptor& info, const QByteArray& entry, const NodeId& id)
@@ -184,6 +218,16 @@ std::expected<OwnInfo, InfoFault> copyInfo(const Descriptor& info, const QByteAr
         return OwnInfo{after->id, std::move(file)};
     }
     return std::unexpected(InfoFault{ESTALE, newName});
+}
+
+std::expected<OwnInfo, InfoFault> copyInfoUnsure(const Descriptor& info, const QByteArray& from, const NodeId& id,
+                                                 const QByteArray& to)
+{
+    const auto present = readInfo(info, from);
+    if (!present || present->id != id) {
+        return std::unexpected(InfoFault{present ? ESTALE : present.error()});
+    }
+    return writeInfoUnsure(info, to, present->text);
 }
 
 } // namespace PhosphorServiceFiles

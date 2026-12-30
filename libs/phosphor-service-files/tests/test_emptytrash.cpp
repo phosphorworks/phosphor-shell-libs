@@ -429,7 +429,7 @@ private Q_SLOTS:
     void entryThatComesAgainAfterTheCallStays_data()
     {
         QTest::addColumn<QByteArray>("function");
-        QTest::newRow("before the info file") << QByteArray("linkat");
+        QTest::newRow("before the info file") << QByteArray("openat");
         QTest::newRow("before the entry") << QByteArray("renameat2");
     }
 
@@ -440,9 +440,10 @@ private Q_SLOTS:
         SUCCEEDS((*m_actions)->moveToTrash({"a"}, idsOf({"a"})));
         QSemaphore started;
         QSemaphore goOn;
-        FileCalls::setHook([&](const Call& call) {
+        FileCalls::setHook([&, isDone = false](const Call& call) mutable {
             const bool isCleaner = QThread::currentThread()->objectName() == QLatin1String("empty-trash");
-            if (isCleaner && call.function == function && call.from.startsWith("a")) {
+            if (isCleaner && !isDone && call.function == function && call.from.startsWith("a")) {
+                isDone = true;
                 started.release();
                 goOn.tryAcquire(1, kTimeoutMs);
             }

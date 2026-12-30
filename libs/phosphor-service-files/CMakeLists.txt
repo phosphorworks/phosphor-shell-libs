@@ -123,6 +123,8 @@ set(phosphorservicefiles_SRCS
     src/folderscan.h
     src/folderworker.cpp
     src/folderworker.h
+    src/hidings.cpp
+    src/hidings.h
     src/knownids.cpp
     src/knownids.h
     src/launchplan.cpp

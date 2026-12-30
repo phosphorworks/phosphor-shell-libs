@@ -35,6 +35,9 @@ struct OwnInfo
 {
     NodeId id;
     Descriptor file;
+    /// The size of the file, and that without the line of `writeInfoUnsure()`.
+    qint64 size = 0;
+    qint64 sureSize = 0;
 };
 
 struct InfoFault
@@ -54,6 +57,20 @@ void tellLeft(ActionProblem& problem, const QByteArray& left);
 [[nodiscard]] std::expected<OwnInfo, InfoFault> writeInfo(const Descriptor& info, const QByteArray& entry,
                                                           const QByteArray& text);
 
+/// The same, with one more line at the end. It tells that nobody knows yet if the right entry
+/// is in the trash, so that a disk that fails or the end of the process cannot lose that. The
+/// trash specification lets other programs ignore the line.
+[[nodiscard]] std::expected<OwnInfo, InfoFault> writeInfoUnsure(const Descriptor& info, const QByteArray& entry,
+                                                                const QByteArray& text);
+
+/// The right entry is in the trash for sure. Takes the line of `writeInfoUnsure()` away. When
+/// the disk refuses that, the line stays.
+void confirmInfo(const OwnInfo& own);
+
+/// The info file still has the line of `writeInfoUnsure()`. `id` is that of the info file. The
+/// error is `ESTALE` when there is another one or none.
+[[nodiscard]] std::expected<bool, int> isUnsure(const Descriptor& info, const QByteArray& entry, const NodeId& id);
+
 /// Removes the info file, when it is still the one with this id. False when a file
 /// can still have the name.
 bool removeInfo(const Descriptor& info, const QByteArray& entry, const NodeId& id);
@@ -69,5 +86,10 @@ bool removeInfo(const Descriptor& info, const QByteArray& entry, OwnInfo own);
 /// one of the names, the error is `ESTALE`. Gives the new one.
 [[nodiscard]] std::expected<OwnInfo, InfoFault> copyInfo(const Descriptor& info, const QByteArray& from,
                                                          const NodeId& id, const QByteArray& to);
+
+/// Writes a copy of the info file for another name, as `writeInfoUnsure()`. The rest is as for
+/// `copyInfo()`.
+[[nodiscard]] std::expected<OwnInfo, InfoFault> copyInfoUnsure(const Descriptor& info, const QByteArray& from,
+                                                               const NodeId& id, const QByteArray& to);
 
 } // namespace PhosphorServiceFiles

@@ -711,7 +711,8 @@ private Q_SLOTS:
     }
 
     /// Another program takes the wrong file away before it can go back. So the result names
-    /// no place for it.
+    /// no place for it. In the trash, an "Empty trash" with an older list can hide it for a moment.
+    /// So its info file stays, and the reason names the place where it can be.
     void otherFileIsGone()
     {
         QFETCH(Act, act);
@@ -732,10 +733,12 @@ private Q_SLOTS:
         QCOMPARE(names(desktop()), List());
         QVERIFY(!exists(newPath(act)));
         QCOMPARE(result.fileName, QByteArray());
-        for (const char* const place : {" now", "in the new folder", "in the trash as"}) {
+        const bool isTrash = act == Act::Trash;
+        for (const char* const place : {" now", "in the new folder", " is in the trash as"}) {
             QVERIFY2(!result.reason.contains(QLatin1String(place)), qPrintable(result.reason));
         }
-        QCOMPARE(names(trash() + "/info"), List());
+        QCOMPARE(result.reason.contains(QLatin1String("can be in the trash as")), isTrash);
+        QCOMPARE(names(trash() + "/info"), isTrash ? List{"a.trashinfo"} : List());
         QVERIFY(!(*m_actions)->canUndo());
     }
 
