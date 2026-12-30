@@ -59,6 +59,12 @@ QVariantMap ended(bool isMove, int count, int done, const QVariantList& failures
                 more);
 }
 
+/// An undo that failed for one item.
+QVariantMap failedUndo(const QString& undo, const QString& cause = u"changed"_s, const QVariantMap& more = {})
+{
+    return with({{u"id"_s, 7}, {u"undo"_s, undo}, {u"label"_s, u"notes.txt"_s}, {u"cause"_s, cause}}, more);
+}
+
 /// A new link that failed.
 QVariantMap failedLink(const QString& link, const QString& cause, const QString& name)
 {
@@ -911,6 +917,122 @@ private Q_SLOTS:
                 QVERIFY(s.dialog->isVisible());
                 QVERIFY(!s.texts().join(u' ').contains(u"link"_s, Qt::CaseInsensitive));
             }
+        }
+        QCOMPARE(s.warnings, QStringList());
+    }
+
+    void anUndoThatFailed_data()
+    {
+        QTest::addColumn<QVariantMap>("task");
+        QTest::addColumn<QString>("title");
+        QTest::addColumn<QString>("text");
+        const auto row = [](const char* tag, const QVariantMap& task, const char* title, const char* text) {
+            QTest::newRow(tag) << task << QString::fromLatin1(title) << QString::fromLatin1(text);
+        };
+        const QVariantMap seen{{u"inTrash"_s, u"seen"_s}};
+        const QVariantMap maybe{{u"inTrash"_s, u"maybe"_s}};
+        const auto label = [](const char* name) {
+            return QVariantMap{{u"label"_s, QLatin1String(name)}};
+        };
+        const auto several = [](int done, int count) {
+            return QVariantMap{{u"count"_s, count}, {u"done"_s, done}, {u"label"_s, QString()}};
+        };
+        // The approved ones.
+        row("rename", failedUndo(u"rename"_s), "Undo rename",
+            "Another program changed the files. The rename of notes.txt is not undone.");
+        row("move", failedUndo(u"move"_s), "Undo move",
+            "Another program changed the files. The move of notes.txt is not undone.");
+        row("trash, seen there", failedUndo(u"trash"_s, u"changed"_s, seen), "Undo move to the trash",
+            "Another program changed the files. notes.txt is still in the trash.");
+        row("trash", failedUndo(u"trash"_s), "Undo move to the trash",
+            "Another program changed the files. The move of notes.txt to the trash is not undone.");
+        row("copy", failedUndo(u"copy"_s), "Undo copy",
+            "Another program changed the files. The copy of notes.txt is not undone.");
+        row("copy, maybe in the trash", failedUndo(u"copy"_s, u"other"_s, maybe), "Undo copy",
+            "An error occurred. The copy of notes.txt can be in the trash.");
+        row("new file", failedUndo(u"newFile"_s), "Undo new file",
+            "Another program changed the files. The new file notes.txt is not removed.");
+        row("new file, maybe in the trash", failedUndo(u"newFile"_s, u"other"_s, maybe), "Undo new file",
+            "An error occurred. The new file notes.txt can be in the trash.");
+        row("new folder", failedUndo(u"newFolder"_s, u"changed"_s, label("Projects")), "Undo new folder",
+            "Another program changed the files. The new folder Projects is not removed.");
+        row("new link", failedUndo(u"newLink"_s, u"changed"_s, label("Studio server")), "Undo new link",
+            "Another program changed the files. The new link Studio server is not removed.");
+        row("0 of 3", failedUndo(u"rename"_s, u"changed"_s, several(0, 3)), "Undo rename",
+            "Another program changed the files. 0 of 3 items are changed back.");
+        row("1 of 3", failedUndo(u"rename"_s, u"changed"_s, several(1, 3)), "Undo rename",
+            "Another program changed the files. 1 of 3 items is changed back.");
+        row("2 of 3", failedUndo(u"rename"_s, u"changed"_s, several(2, 3)), "Undo rename",
+            "Another program changed the files. 2 of 3 items are changed back.");
+        row("another cause", failedUndo(u"move"_s, u"diskFull"_s), "Undo move",
+            "The disk is full. The move of notes.txt is not undone.");
+        // The count is for each kind, also when some can be in the trash.
+        row("several from the trash", failedUndo(u"trash"_s, u"changed"_s, with(several(1, 3), seen)),
+            "Undo move to the trash", "Another program changed the files. 1 of 3 items is changed back.");
+        row("several copies", failedUndo(u"copy"_s, u"other"_s, with(several(2, 3), maybe)), "Undo copy",
+            "An error occurred. 2 of 3 items are changed back.");
+        // Each value of `inTrash` counts only for its own kinds.
+        row("trash, maybe there", failedUndo(u"trash"_s, u"changed"_s, maybe), "Undo move to the trash",
+            "Another program changed the files. The move of notes.txt to the trash is not undone.");
+        row("copy, seen in the trash", failedUndo(u"copy"_s, u"changed"_s, seen), "Undo copy",
+            "Another program changed the files. The copy of notes.txt is not undone.");
+        row("rename, maybe in the trash", failedUndo(u"rename"_s, u"changed"_s, maybe), "Undo rename",
+            "Another program changed the files. The rename of notes.txt is not undone.");
+        row("new folder, maybe in the trash", failedUndo(u"newFolder"_s, u"changed"_s, with(label("Projects"), maybe)),
+            "Undo new folder", "Another program changed the files. The new folder Projects is not removed.");
+        row("new link, maybe in the trash", failedUndo(u"newLink"_s, u"changed"_s, with(label("Studio server"), maybe)),
+            "Undo new link", "Another program changed the files. The new link Studio server is not removed.");
+        row("another value of the trash", failedUndo(u"copy"_s, u"changed"_s, {{u"inTrash"_s, true}}), "Undo copy",
+            "Another program changed the files. The copy of notes.txt is not undone.");
+        // The text of a missing original would be wrong here, because the file that is gone is the new one.
+        row("the file is gone", failedUndo(u"rename"_s, u"missing"_s), "Undo rename",
+            "Another program changed the files. The rename of notes.txt is not undone.");
+        // The new one is gone, so the sentence that it is not removed would be wrong.
+        const char* const gone = "Another program changed the files.";
+        row("the copy is gone", failedUndo(u"copy"_s, u"missing"_s), "Undo copy", gone);
+        row("the new file is gone", failedUndo(u"newFile"_s, u"missing"_s), "Undo new file", gone);
+        row("the new folder is gone", failedUndo(u"newFolder"_s, u"missing"_s), "Undo new folder", gone);
+        row("the new link is gone", failedUndo(u"newLink"_s, u"missing"_s), "Undo new link", gone);
+        row("the moved file is gone", failedUndo(u"move"_s, u"missing"_s), "Undo move",
+            "Another program changed the files. The move of notes.txt is not undone.");
+        row("gone from the trash", failedUndo(u"trash"_s, u"missing"_s), "Undo move to the trash",
+            "Another program changed the files. The move of notes.txt to the trash is not undone.");
+        row("a count of 0", failedUndo(u"rename"_s, u"changed"_s, {{u"count"_s, 0}, {u"done"_s, 0}}), "Undo rename",
+            "Another program changed the files. The rename of notes.txt is not undone.");
+        row("a cause that is not known", failedUndo(u"copy"_s, u"new cause"_s), "Undo copy",
+            "An error occurred. The copy of notes.txt is not undone.");
+        row("names are data", failedUndo(u"trash"_s, u"changed"_s, label("%1 %2 $&")), "Undo move to the trash",
+            "Another program changed the files. The move of %1 %2 $& to the trash is not undone.");
+    }
+
+    void anUndoThatFailed()
+    {
+        QFETCH(const QVariantMap, task);
+        QFETCH(const QString, title);
+        QFETCH(const QString, text);
+        const Listener listener;
+        DialogScene s(kTasks);
+        s.set("tasks", QVariantList{task});
+        s.settle();
+        QVERIFY(s.dialog->isVisible());
+        QCOMPARE(s.texts(), (QStringList{title, text}));
+        QCOMPARE(Listener::heard, QStringList{title + u". "_s + text});
+        // The step of the undo is gone, so a second try is not possible.
+        QVERIFY(!s.button(u"Try again"_s));
+        s.click(u"Close "_s + title);
+        QCOMPARE(s.asked(), QStringList{u"dismiss 7"_s});
+        QCOMPARE(s.warnings, QStringList());
+    }
+
+    void anUndoWithNoNewsShowsNoCard()
+    {
+        DialogScene s(kTasks);
+        for (const QVariantMap& task :
+             {failedUndo(u"move"_s, u"canceled"_s),
+              failedUndo(u"rename"_s, u"other"_s, {{u"count"_s, 3}, {u"done"_s, 3}}),
+              failedUndo(u"rename"_s, u"other"_s, {{u"count"_s, 1}, {u"done"_s, 1}}), failedUndo(u"another kind"_s)}) {
+            s.set("tasks", QVariantList{task});
+            QVERIFY(!s.dialog->isVisible());
         }
         QCOMPARE(s.warnings, QStringList());
     }
