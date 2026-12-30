@@ -22,7 +22,7 @@ DesktopDialog {
     property bool _waits: false
 
     // Why there is no link: "address" when the address is refused, "name" when the disk refuses the name, and "" for
-    // a fault that the app tells itself.
+    // each other cause, which FileTasks tells.
     function showProblem(problem: string): void {
         _waits = false;
         if (problem === "name")

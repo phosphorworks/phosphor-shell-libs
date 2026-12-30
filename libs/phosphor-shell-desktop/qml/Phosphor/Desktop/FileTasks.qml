@@ -6,8 +6,9 @@ import Phosphor.Design
 import "focus.js" as Focus
 import "transfertexts.js" as Texts
 
-// The copies and moves of the desktop, as a card at the place of the notifications. It takes no keyboard focus when it
-// shows. A task shows while it runs, and after its end only when it has something to tell.
+// The copies and moves of the desktop, and the new links that failed, as a card at the place of the notifications. It
+// takes no keyboard focus when it shows. A task shows while it runs, and after its end only when it has something to
+// tell.
 //
 // After a row comes, goes, moves, ends or starts again, the buttons wait for the time of a double click. Thus the
 // second click does not stop the task that is there now, and does not close a message that the user did not read.
@@ -34,6 +35,13 @@ import "transfertexts.js" as Texts
 //                  nobody knows if the copy has all that is left of that original, or if the copy is still there
 //     hiddenRest   the hidden name of a part that could not be removed: of an incomplete copy, or of an original
 //                  whose copy was complete
+//
+// A new link that failed has only these values. The app removes the task when the user tries again in the dialog:
+//
+//   id             as above, and another one for each try
+//   link           "app" or "location"
+//   label          the name for the link, safe to show
+//   cause          as in `failures`
 Rectangle {
     id: root
 
@@ -47,7 +55,16 @@ Rectangle {
     property int _calmTime: Application.styleHints.mouseDoubleClickInterval
     readonly property bool _isCalm: !calm.running
 
-    readonly property var _shown: Array.from(tasks ?? []).filter(task => task.isEnded !== true || Texts.transferEnd(task) !== "")
+    readonly property var _shown: Array.from(tasks ?? []).filter(task => !Texts.isOver(task) || Texts.transferEnd(task) !== "")
+
+    // What a screen reader hears next. A row can come before the card shows, and a screen reader can ignore an item
+    // that does not show.
+    property var _news: []
+
+    function _announce(): void {
+        for (const text of _news.splice(0))
+            root.Accessible.announce(text);
+    }
 
     // The rows follow the tasks one by one. A new list would make new buttons 10 times in a second, and the press or
     // the keyboard on one would be lost.
@@ -133,7 +150,7 @@ Rectangle {
             TaskRow {
                 required property string key
                 readonly property var _task: root._shown.find(task => String(task.id) === key) ?? ({})
-                readonly property bool _isOver: _task.isEnded === true
+                readonly property bool _isOver: Texts.isOver(_task)
                 readonly property var _retry: _isOver ? Texts.retryNames(_task) : []
 
                 property bool _isTold: false
@@ -145,7 +162,8 @@ Rectangle {
                     _isTold = _isOver;
                     calm.restart();
                     if (_isOver) {
-                        root.Accessible.announce(Texts.transferTitle(_task) + ". " + Texts.transferEnd(_task));
+                        root._news.push(Texts.transferTitle(_task) + ". " + Texts.transferEnd(_task));
+                        Qt.callLater(root._announce);
                     }
                 }
 

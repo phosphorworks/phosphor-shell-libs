@@ -31,7 +31,7 @@ The app also does each action that the view asks for, for example to open or to 
 | `PopupMenu` | A list of entries as a menu at a position, in popup windows. |
 | `NameConflictDialog`, `DeleteOldDialog` | The questions when a name is taken, and when the old file has no trash. |
 | `NoTrashDialog`, `EmptyTrashDialog` | A file that cannot go to the trash, and the question before the trash gets empty. |
-| `FileTasks` | The copies and moves that run, and those that need the user after their end. |
+| `FileTasks` | The copies and moves that run, and those that need the user after their end. Also the new links that failed. |
 | `AllowLaunchDialog` | The question before an app link starts for the first time. |
 | `OpenWithDialog` | The dialog that selects another app for a file. |
 | `PropertiesDialog` | The properties of one icon or of several, with the switch that allows an app link to start. |
@@ -188,11 +188,12 @@ The app puts a dialog in the middle of the monitor on which the user started the
 - **`PropertiesDialog`** shows a row only for a value that the app gives. Its switch never allows an app link itself.
   The app then shows `AllowLaunchDialog`, and the switch follows `mayLaunch`. Each text of `facts` must be safe to show,
   also `linkTarget`, `url` and the paths. A folder has a `size` only when the app counted all of it.
-- **`LinkToLocationDialog`** waits after `addRequested()`, so a second press makes no second link. The app closes it, or
-  calls `showProblem()`. For a reason that is not about the name or the address, such as a full disk, it calls
-  `showProblem("")` and tells the user itself. The dialog then shows no sentence, and "Add" works again.
-- **`LinkToAppDialog`** gives `picked()` one time, so a second press makes no second link. The app then closes it, also
-  after a failure, and tells the user about that itself.
+- **`LinkToLocationDialog`** waits after `addRequested()`, and **`LinkToAppDialog`** after `picked()`, so a second press
+  makes no second link. The app closes the dialog when the link is there. After each failure, it calls `showProblem()`,
+  or else the dialog waits with no limit. "Add" then works again for a second try, and the data of the user stay.
+- **Why a link is not made.** For `LinkToLocationDialog`, `showProblem("name")` and `showProblem("address")` show the
+  cause at the field. `LinkToAppDialog` has no such field. So for it, and for each other cause such as a full disk, the
+  app calls `showProblem("")` and gives a task to `FileTasks`. The app writes no text itself.
 - **The names** (`label`, `displayName`, and `name` of an app or an action) must be safe to show. A dialog does not
   check them. The icon of an app loads only as a name or a path, and never as an address.
 
@@ -201,6 +202,12 @@ The app puts a dialog in the middle of the monitor on which the user started the
 `FileTasks` is a card for the place of the notifications. The app gives plain values in `tasks`, and the card makes each
 sentence from them. The comment in `FileTasks.qml` lists the values.
 
+- **A new link that failed** is a task with only `id`, `link` ("app" or "location"), `label` and `cause`. For example,
+  the card says "The disk is full. The link to Studio server is not made." A new link that works is no task. The user
+  can type or paste any text as the name, so the app makes `label` safe to show, as each other name.
+- **The second try of a link** is in its dialog, so the card has no "Try again" for it. When the dialog asks again, the
+  app removes the old task, because its sentence is not true after a good try. After another failure, it adds a task
+  with a new `id`. Thus a screen reader hears that too.
 - **A task that ended** shows only when it has something to tell. A good end shows nothing, and so does a stop by the
   user. When a move had a complete copy before the stop, the card tells that the original is still there.
 - **"Try again"** is there only for an error that can go away, such as a full disk. `retried()` has the names of
