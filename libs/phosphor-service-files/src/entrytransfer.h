@@ -52,9 +52,11 @@ struct TransferCalls
 struct Transferred
 {
     CopiedEntry entry;
-    /// What did not go away as it should, or what happened to the source. The new entry is
+    /// What did not go away as it should, or what happened to the source. The new entry was
     /// complete.
     std::vector<ActionProblem> problems = {};
+    /// False when another program took the new entry away meanwhile.
+    bool isNewThere = true;
     /// Something was deleted that an undo cannot bring back.
     bool isFinal = false;
 };

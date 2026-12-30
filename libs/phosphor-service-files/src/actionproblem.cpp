@@ -97,7 +97,9 @@ FileActionFailure failureOf(const QByteArray& name, ActionProblem problem)
             .isPartial = problem.isPartial,
             .outcome = problem.outcome,
             .isNewComplete = problem.isNewComplete,
-            .hiddenNames = std::move(problem.hiddenNames)};
+            .hiddenNames = std::move(problem.hiddenNames),
+            .newName = std::move(problem.newName),
+            .targetFolder = problem.targetFolder};
 }
 
 } // namespace PhosphorServiceFiles

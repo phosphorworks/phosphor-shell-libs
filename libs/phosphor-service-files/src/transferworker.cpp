@@ -295,7 +295,9 @@ TransferWorker::Outcome TransferWorker::transfer(Entry& entry, const Found& foun
 
 void TransferWorker::keep(const Entry& entry, Transferred done)
 {
-    m_result.fileNames.append(done.entry.name);
+    if (done.isNewThere) {
+        m_result.fileNames.append(done.entry.name);
+    }
     m_notes += leftNotes(done.entry);
     m_result.hiddenNames += done.entry.left;
     for (ActionProblem& problem : done.problems) {
@@ -324,6 +326,7 @@ void TransferWorker::failOthers(const ActionProblem& problem)
             entry.problem->error = problem.error;
             entry.problem->nameError = problem.nameError;
             entry.problem->folderState = problem.folderState;
+            entry.problem->targetFolder = problem.targetFolder;
             entry.problem->reason = quotedName(entry.name)
                 + QLatin1String(isMove() ? " is not moved, because the move ended before it"
                                          : " is not copied, because the copy ended before it");

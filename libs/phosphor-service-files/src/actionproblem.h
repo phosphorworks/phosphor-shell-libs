@@ -27,6 +27,9 @@ struct ActionProblem
     FileOutcome outcome = FileOutcome::Unchanged;
     bool isNewComplete = false;
     QByteArrayList hiddenNames = {};
+    /// The name of the new entry, when it is there and has no hidden one.
+    QByteArray newName = {};
+    TargetFolder targetFolder = TargetFolder::AtItsPlace;
 };
 
 /// What an `errno` value means for the user.

@@ -102,6 +102,23 @@ int moveBetweenDisks()
     return 0;
 }
 
+/// The user takes the disk away while a question waits. Its folder was not moved.
+int diskThatGoesAway()
+{
+    const QByteArray disk = root() + "/away";
+    CHECK(mountAt(disk) && putFolder(disk + "/Work") && put(disk + "/Work/a", "other") && put(desktop() + "/a", "1"));
+    Actions actions;
+    bool isAway = false;
+    QObject::connect(&*actions, &FileActions::conflict, &*actions, [&](const FileConflict& asked) {
+        isAway = ::umount2(disk.constData(), MNT_DETACH) == 0;
+        actions->answer(asked.question, FileConflictAnswer::KeepBoth);
+    });
+    const FileActionResult result = actions.wait(actions->copyTo({"a"}, disk + "/Work"));
+    CHECK(isAway && result.error == FileActionError::FolderUnusable && result.failures.size() == 1);
+    CHECK(result.failures[0].targetFolder == TargetFolder::NotFound);
+    return 0;
+}
+
 int runInNamespace()
 {
     const QByteArray disk = root() + "/disk";
@@ -193,7 +210,8 @@ int main(int argc, char** argv)
     QCoreApplication app(argc, argv);
     if (isChild) {
         const int copied = runInNamespace();
-        const int code = copied == 0 ? moveBetweenDisks() : copied;
+        const int moved = copied == 0 ? moveBetweenDisks() : copied;
+        const int code = moved == 0 ? diskThatGoesAway() : moved;
         std::fflush(stderr);
         // The namespace ends with the process, and takes each mount with it.
         ::_exit(code);

@@ -161,14 +161,30 @@ enum class FileOutcome : quint8 {
     /// the new one is there and has that part too. When it is false, another program can
     /// have deleted the new one, so a text must not say that the new one is there.
     OriginalPartial,
-    /// The new one is there, and the original is gone. When the entry is not in
-    /// `FileActionResult::fileNames`, the complete new one has only a hidden name.
+    /// The new one is there, and the original is gone. `FileActionFailure::newName` is the
+    /// name of the new one. When it is empty, the complete new one has only a hidden name.
     OriginalGone,
     /// The new one has only a part of its files. The others were deleted before, by an
     /// `emptyTrash()`.
     NewPartial,
 };
 Q_ENUM_NS(FileOutcome)
+
+/// Where the target folder of an action was when the action failed. For the undo of a move,
+/// it is the folder that the entry goes back to.
+enum class TargetFolder : quint8 {
+    /// The failure has nothing to do with the place of the folder.
+    AtItsPlace,
+    /// It has another path now: it, or a folder above it, was moved or got another name. The
+    /// trash is such a place too. What the action made in it went with it.
+    Moved,
+    /// It was deleted.
+    Deleted,
+    /// It is not at its path, and the library cannot know why. That is so when the undo of a
+    /// move finds no folder, and when a disk goes away.
+    NotFound,
+};
+Q_ENUM_NS(TargetFolder)
 
 /// What a copy or a move does with a file whose name is taken.
 /// 0 is no answer, because QML makes a 0 of each value that is no number.

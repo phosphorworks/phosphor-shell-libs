@@ -3,6 +3,7 @@
 
 #include "copyfault.h"
 
+#include "folderplace.h"
 #include "nametext.h"
 
 #include <cerrno>
@@ -120,7 +121,8 @@ ActionProblem problemOf(const Descriptor& target, const CopyFault& fault, const 
     case Kind::TargetMoved:
         return {.error = FileActionError::FolderUnusable,
                 .reason = QStringLiteral("the target folder is not at its place any more"),
-                .folderState = FolderState::Missing};
+                .folderState = FolderState::Missing,
+                .targetFolder = whereIs(target)};
     case Kind::Endless:
         return {.error = FileActionError::TooLarge, .reason = entry + QLatin1String(" has no end")};
     case Kind::NameRefused:

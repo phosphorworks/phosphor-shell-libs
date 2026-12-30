@@ -36,8 +36,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-service-files: `FileActions::moveHere()` and `moveTo()` move files and folders. On one disk, this is a
   rename. To another disk, the source is removed only when its copy is complete, checked and written to the disk. A
   source that changed stays (`SourceKept`), also after a change in the same time step of its disk.
-  `FileActionFailure::outcome`, `isNewComplete` and `hiddenNames` tell what is where after a failure. An undo moves the
-  entries back. What a `cancel()` of the undo left can be undone again. (phosphorworks/workspace#287)
+  `FileActionFailure::outcome`, `isNewComplete`, `hiddenNames` and `newName` tell what is where after a failure, and
+  `targetFolder` tells if the target folder was moved or deleted. An undo moves the entries back. What a `cancel()` of
+  the undo left can be undone again. (phosphorworks/workspace#287)
 - phosphor-service-files: `AppLinks` starts an app link (`.desktop` file) only when the user allowed its exact content.
   `inspect()` gives the data for the question, and `allow()` saves the approval in the store that the shell names. A
   command that uses `%k` or `%c` needs a new approval for another file name or language. The executable bit does not

@@ -3,6 +3,7 @@
 
 #include "trashmove.h"
 
+#include "folderplace.h"
 #include "nametext.h"
 #include "removals.h"
 
@@ -105,14 +106,11 @@ const TrashResult& TrashMove::trash()
 
 std::expected<QByteArray, int> TrashMove::oldPath(const QByteArray& name) const
 {
-    // The path of the folder as the kernel knows it, with each byte.
-    const QByteArray link = "/proc/self/fd/" + QByteArray::number(m_folder.get());
-    QByteArray path(PATH_MAX, Qt::Uninitialized);
-    const ssize_t length = ::readlink(link.constData(), path.data(), size_t(path.size()));
-    if (length <= 0 || length == path.size()) {
-        return std::unexpected(length < 0 ? errno : ENAMETOOLONG);
+    auto folder = presentPath(m_folder);
+    if (!folder) {
+        return folder;
     }
-    path.truncate(length);
+    QByteArray path = std::move(*folder);
     path += (path.endsWith('/') ? "" : "/") + name;
     // The path in the trash of a disk starts at the top of the disk, which can
     // have another path tomorrow.

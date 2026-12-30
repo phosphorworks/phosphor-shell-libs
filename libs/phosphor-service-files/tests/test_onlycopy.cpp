@@ -147,6 +147,7 @@ private Q_SLOTS:
         QCOMPARE(textOf(at(left[0])), QByteArray("text"));
         QCOMPARE(result.failures.size(), 1);
         QCOMPARE(result.failures[0].hiddenNames, left);
+        QCOMPARE(result.failures[0].newName, QByteArray());
         QCOMPARE(result.failures[0].outcome, original == "gone" ? FileOutcome::OriginalGone : FileOutcome::Unchanged);
         QVERIFY2(result.reason.contains(QLatin1String("the complete copy stays")), qPrintable(result.reason));
         QCOMPARE(result.fileNames, List());
@@ -471,6 +472,7 @@ private Q_SLOTS:
         QCOMPARE(textOf(from("a 2")), QByteArray("text"));
         QCOMPARE(result.failures.size(), 1);
         QCOMPARE(result.failures[0].outcome, FileOutcome::OriginalGone);
+        QCOMPARE(result.failures[0].newName, QByteArray("a 2"));
         QCOMPARE(names(desktop()), List());
     }
 
@@ -482,6 +484,7 @@ private:
         QCOMPARE(result.fileNames, List{"a"});
         QCOMPARE(result.failures.size(), 1);
         QCOMPARE(result.failures[0].outcome, original == "gone" ? FileOutcome::OriginalGone : FileOutcome::BothStay);
+        QCOMPARE(result.failures[0].newName, QByteArray("a"));
         QCOMPARE(result.hiddenNames, List());
         QCOMPARE(exists(from("a")), original == "changed");
         QCOMPARE((*m_actions)->canUndo(), !isMove);

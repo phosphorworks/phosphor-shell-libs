@@ -17,12 +17,15 @@ std::optional<ActionProblem> removeSource(const CopySource& source, const TreeRe
                                           const std::function<bool()>& shouldStop,
                                           const std::function<bool()>& isEnding)
 {
-    const auto end = [&source](FileOutcome outcome, const QString& why, bool isNewComplete = false) {
+    // False when another program took the new one away.
+    bool isNewThere = true;
+    const auto end = [&](FileOutcome outcome, const QString& why, bool isNewComplete = false) {
         return ActionProblem{.error = FileActionError::SourceKept,
                              .reason = quotedName(source.name) + QLatin1String(" is copied, but ") + why
                                  + outcomeText(outcome, isNewComplete),
                              .outcome = outcome,
-                             .isNewComplete = isNewComplete};
+                             .isNewComplete = isNewComplete,
+                             .newName = isNewThere ? copy.name : QByteArray()};
     };
     // The name that the source has now.
     QByteArray original = source.name;
@@ -42,13 +45,21 @@ std::optional<ActionProblem> removeSource(const CopySource& source, const TreeRe
     const Descriptor entry(::openat(source.folder.get(), source.name.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC));
     // Why the source must stay, or nothing when the new one is surely there.
     const auto lookAtCopy = [&]() -> std::optional<ActionProblem> {
-        if (!checkPlace(target)) {
-            return keep(QStringLiteral("the target folder is not at its place any more"));
-        }
+        const auto placed = checkPlace(target);
+        const bool isAway = !placed && placed.error().kind == CopyFault::Kind::TargetMoved;
         const auto made = freshNodeAt(target.folder.get(), copy.name);
         if (!made && made.error() == ENOENT) {
-            return end(FileOutcome::Unchanged,
-                       QStringLiteral("another program took the new one away, so the old one was not removed"));
+            isNewThere = false;
+            ActionProblem problem =
+                end(FileOutcome::Unchanged,
+                    QStringLiteral("another program took the new one away, so the old one was not removed"));
+            problem.targetFolder = isAway ? whereIs(target.folder) : TargetFolder::AtItsPlace;
+            return problem;
+        }
+        if (!placed) {
+            ActionProblem problem = keep(QStringLiteral("the target folder is not at its place any more"));
+            problem.targetFolder = isAway ? whereIs(target.folder) : TargetFolder::AtItsPlace;
+            return problem;
         }
         if (!made) {
             return keep(QLatin1String("the new one could not be checked: ") + errorText(made.error()));
@@ -58,6 +69,7 @@ std::optional<ActionProblem> removeSource(const CopySource& source, const TreeRe
             return keep(QStringLiteral("this disk cannot confirm that nobody replaced the new one"));
         }
         if (made->id != copy.node.id) {
+            isNewThere = false;
             return end(FileOutcome::Unchanged,
                        QStringLiteral("another program replaced the new one, so the old one was not removed"));
         }
@@ -103,6 +115,7 @@ std::optional<ActionProblem> removeSource(const CopySource& source, const TreeRe
     // The user can have taken the new one away during the removal.
     const bool isThere = isCopyThere();
     const auto problemOfRest = [&] {
+        auto gone = isThere ? std::nullopt : lookAtCopy();
         if (removal.hasRemoved) {
             return end(FileOutcome::OriginalPartial,
                        removal.isElsewhere ? QStringLiteral("the old one got another place during its removal")
@@ -110,7 +123,6 @@ std::optional<ActionProblem> removeSource(const CopySource& source, const TreeRe
                                            : QStringLiteral("the new one is gone or could not be checked"),
                        isThere && removal.isRestKnown);
         }
-        auto gone = isThere ? std::nullopt : lookAtCopy();
         return gone ? *std::move(gone)
                     : end(FileOutcome::BothStay,
                           removal.isElsewhere ? QStringLiteral("the old one has another place now")

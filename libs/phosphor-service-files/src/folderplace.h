@@ -6,6 +6,8 @@
 #include "descriptor.h"
 #include "entrymove.h"
 
+#include <PhosphorServiceFiles/FileEntry.h>
+
 #include <QByteArray>
 
 #include <expected>
@@ -18,6 +20,13 @@ namespace PhosphorServiceFiles {
 /// from `folder`, so it does not see a way through a bind mount. The error is
 /// an `errno` value.
 [[nodiscard]] std::expected<bool, int> isInFolder(const Descriptor& folder, const NodeId& id);
+
+/// The path of an open folder as the kernel knows it now, with each byte. The error is an
+/// `errno` value.
+[[nodiscard]] std::expected<QByteArray, int> presentPath(const Descriptor& folder);
+
+/// Why an open folder is not at its path any more. Call it only when that is so.
+[[nodiscard]] TargetFolder whereIs(const Descriptor& folder);
 
 /// Why the test file of a rename did not get to its end.
 struct RenameFault
