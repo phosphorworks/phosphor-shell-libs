@@ -34,6 +34,9 @@ struct ActionProblem
     FileActionError writeError = FileActionError::NoError;
     /// See `FileActionFailure::canBeInTrash`.
     bool canBeInTrash = false;
+    /// See `FileActionFailure::hasHiddenCopy` and `isOriginalHidden`.
+    bool hasHiddenCopy = false;
+    bool isOriginalHidden = false;
 };
 
 /// What an `errno` value means for the user.

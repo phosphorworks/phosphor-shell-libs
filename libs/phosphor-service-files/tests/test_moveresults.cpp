@@ -328,6 +328,210 @@ private Q_SLOTS:
         QTest::newRow("deleted") << true;
     }
 
+    void undoTellsWhatIsBack_data()
+    {
+        QTest::addColumn<QByteArray>("way");
+        QTest::addColumn<bool>("isDone");
+        QTest::newRow("all of it") << QByteArray("all") << true;
+        QTest::newRow("another name") << QByteArray("name") << false;
+        QTest::newRow("a fault of the disk") << QByteArray("fault") << false;
+        QTest::newRow("no look at the other one") << QByteArray("no look") << false;
+        QTest::newRow("the other one stays") << QByteArray("both") << false;
+        QTest::newRow("the folder is moved") << QByteArray("folder") << false;
+    }
+
+    /// Another program works on the entry while the undo gives it its old name. The undo is done
+    /// only when the entry is back as it was, and nothing else is left to tell.
+    void undoTellsWhatIsBack()
+    {
+        QFETCH(QByteArray, way);
+        QFETCH(bool, isDone);
+        const QByteArray old = from("Work");
+        QVERIFY(putSource(old + "/a", false));
+        ENDS(moveHere({"Work/a"}), NoError);
+        bool isNow = false;
+        FileCalls::setHook([&](const Call& call) {
+            if (!isNow && call.function == "renameat2" && call.folder == old && isHidden(call.from) && call.to == "a") {
+                isNow = true;
+                if (way == "both") {
+                    put(at("a"), "changed");
+                } else {
+                    clear(at("a"));
+                }
+                if (way == "name") {
+                    put(old + "/a", "other");
+                }
+                return way == "name" ? 0 : EIO; // the name fails once, and the copy tries again
+            }
+            if (isNow && way == "folder" && call.function == "fsync" && call.folder == old) {
+                ::rename(old.constData(), from("away").constData()); // it has its name now
+            }
+            const bool isFault = way == "fault" && call.function == "fsync" && call.folder == old;
+            const bool isNoLook =
+                way == "no look" && call.function == "statx" && call.folder == desktop() && call.from == "a";
+            return isNow && (isFault || isNoLook) ? EIO : 0;
+        });
+        const FileActionResult result = wait((*m_actions)->undo());
+        FileCalls::setHook({});
+        QVERIFY(isNow);
+        QVERIFY(!(*m_actions)->canUndo());
+        const QByteArray name = way == "name" ? "a 2" : "a";
+        QCOMPARE(content((way == "folder" ? from("away") : old) + '/' + name), QByteArray("text"));
+        QCOMPARE(exists(at("a")), way == "both");
+        QCOMPARE(result.error, isDone ? FileActionError::NoError : FileActionError::SourceKept);
+        QCOMPARE(result.fileNames, isDone ? List{"a"} : List());
+        QCOMPARE(result.failures.size(), isDone ? 0 : 1);
+        if (!isDone) {
+            const FileActionFailure& failure = result.failures[0];
+            QCOMPARE(failure.oldFolder, old);
+            QCOMPARE(failure.oldName, QByteArray("a"));
+            QCOMPARE(failure.canOriginalBeThere, way == "no look");
+            QCOMPARE(failure.newName, name);
+            QCOMPARE(failure.outcome, way == "both" ? FileOutcome::BothStay : FileOutcome::OriginalGone);
+            QCOMPARE(failure.writeError, way == "fault" ? FileActionError::OtherError : FileActionError::NoError);
+            QCOMPARE(failure.targetFolder, way == "folder" ? TargetFolder::Moved : TargetFolder::AtItsPlace);
+        }
+    }
+
+    /// The old one has its hidden name for the removal, and then the disk cannot read it. The undo is
+    /// not done, because the file is there two times.
+    void undoTellsAHiddenOther()
+    {
+        const QByteArray old = from("Work");
+        QVERIFY(putSource(old + "/a", false));
+        ENDS(moveHere({"Work/a"}), NoError);
+        QByteArray hidden;
+        FileCalls::setHook([&](const Call& call) {
+            if (call.function == "renameat2" && call.folder == desktop() && call.from == "a" && isHidden(call.to)) {
+                hidden = call.to;
+                return 0;
+            }
+            const bool isRead = call.folder == desktop() ? call.from == hidden : call.from.endsWith(hidden);
+            return !hidden.isEmpty() && isRead ? EIO : 0;
+        });
+        const FileActionResult result = wait((*m_actions)->undo());
+        FileCalls::setHook({});
+        QVERIFY(!hidden.isEmpty());
+        QVERIFY(exists(at(hidden)));
+        QCOMPARE(content(old + "/a"), QByteArray("text"));
+        QCOMPARE(result.error, FileActionError::SourceKept);
+        QCOMPARE(result.failures.size(), 1);
+        QCOMPARE(result.failures[0].newName, QByteArray("a"));
+        QCOMPARE(result.failures[0].hiddenNames, List{hidden});
+        QCOMPARE(result.failures[0].outcome, FileOutcome::OriginalGone);
+        QVERIFY(result.failures[0].isNewComplete);
+        QVERIFY(result.failures[0].isOriginalHidden);
+        QVERIFY(!result.failures[0].hasHiddenCopy);
+        QCOMPARE(result.hiddenNames, List{hidden});
+    }
+
+    void undoLeavesOnlyAHiddenOther_data()
+    {
+        QTest::addColumn<bool>("isReadable");
+        QTest::newRow("the disk can read it") << true;
+        QTest::newRow("the disk cannot read it") << false;
+    }
+
+    /// Another program deletes the new one while the old one has its hidden name, and the disk does not
+    /// give the old one its name back. The only file is the old one, and the result must tell that.
+    void undoLeavesOnlyAHiddenOther()
+    {
+        QFETCH(bool, isReadable);
+        const QByteArray old = from("Work");
+        QVERIFY(putSource(old + "/a", false));
+        ENDS(moveHere({"Work/a"}), NoError);
+        QByteArray hidden;
+        FileCalls::setHook([&](const Call& call) {
+            if (call.function == "renameat2" && call.folder == desktop() && call.from == "a" && isHidden(call.to)) {
+                hidden = call.to;
+                clear(old + "/a");
+                return 0;
+            }
+            if (hidden.isEmpty()) {
+                return 0;
+            }
+            const bool isOfHidden = call.folder == desktop() ? call.from == hidden : call.from.endsWith(hidden);
+            const bool isChange = call.function == "renameat2" || call.function == "unlinkat";
+            return isOfHidden && (isChange || !isReadable) ? EIO : 0;
+        });
+        const FileActionResult result = wait((*m_actions)->undo());
+        FileCalls::setHook({});
+        QVERIFY(exists(at(hidden)));
+        QCOMPARE(names(old), List());
+        QCOMPARE(result.failures.size(), 1);
+        const FileActionFailure& failure = result.failures[0];
+        QCOMPARE(failure.newName, QByteArray());
+        QCOMPARE(failure.hiddenNames, List{hidden});
+        QVERIFY(failure.isOriginalHidden);
+        QVERIFY(!failure.hasHiddenCopy);
+    }
+
+    /// The disk refuses each name for the complete copy, and the other one changed since then. So both
+    /// stay, and the copy has only its hidden name.
+    void undoTellsAHiddenCopy()
+    {
+        const QByteArray old = from("Work");
+        QVERIFY(putSource(old + "/a", false));
+        ENDS(moveHere({"Work/a"}), NoError);
+        FileCalls::setHook([&](const Call& call) {
+            if (call.function != "renameat2" || call.folder != old || !isHidden(call.from) || isHidden(call.to)) {
+                return 0;
+            }
+            put(at("a"), "changed");
+            return EIO;
+        });
+        const FileActionResult result = wait((*m_actions)->undo());
+        FileCalls::setHook({});
+        QCOMPARE(content(at("a")), QByteArray("changed"));
+        QCOMPARE(result.failures.size(), 1);
+        const FileActionFailure& failure = result.failures[0];
+        QCOMPARE(failure.outcome, FileOutcome::Unchanged);
+        QCOMPARE(failure.newName, QByteArray());
+        QVERIFY(failure.hasHiddenCopy);
+        QVERIFY(!failure.isOriginalHidden);
+        QCOMPARE(failure.hiddenNames.size(), 1);
+        QCOMPARE(content(old + '/' + failure.hiddenNames[0]), QByteArray("text"));
+    }
+
+    /// The move gave the entry a number, so its name in the target folder is not its old one.
+    void undoTellsTheOldName()
+    {
+        const QByteArray old = from("Work");
+        QVERIFY(put(at("a"), "other"));
+        QVERIFY(putSource(old + "/a", false));
+        const quint64 id = (*m_actions)->moveHere({old + "/a"});
+        (*m_actions)->answer(m_actions->conflict(id).question, FileConflictAnswer::KeepBoth);
+        ENDS(wait(id), NoError);
+        QVERIFY(exists(at("a 2")));
+        QVERIFY(put(old + "/a", "new"));
+        const FileActionResult result = wait((*m_actions)->undo());
+        QCOMPARE(result.count, quint64(1));
+        QCOMPARE(result.failures.size(), 1);
+        QCOMPARE(result.failures[0].fileName, QByteArray("a 2"));
+        QCOMPARE(result.failures[0].oldName, QByteArray("a"));
+        QCOMPARE(result.failures[0].oldFolder, old);
+    }
+
+    /// The entries of one move can come from different folders. One that is not back has no new
+    /// name.
+    void undoTellsEachOldFolder()
+    {
+        QVERIFY(putSource(from("a"), false));
+        QVERIFY(putSource(from("Work/b"), false));
+        ENDS(moveHere({"a", "Work/b"}), NoError);
+        QVERIFY(put(from("a"), "other"));
+        QVERIFY(put(from("Work/b"), "other"));
+        const FileActionResult result = wait((*m_actions)->undo());
+        QCOMPARE(result.failures.size(), 2);
+        QCOMPARE(result.failures[0].oldFolder, from());
+        QCOMPARE(result.failures[1].oldFolder, from("Work"));
+        for (const FileActionFailure& failure : result.failures) {
+            QCOMPARE(failure.error, FileActionError::Exists);
+            QCOMPARE(failure.newName, QByteArray());
+        }
+        QCOMPARE(names(desktop()), (List{"a", "b"}));
+    }
+
     /// The undo has the old folder open, and then its disk gives an error.
     void oldFolderOfAnUndo()
     {
@@ -828,6 +1032,12 @@ private Q_SLOTS:
             FileCalls::setHook({});
             isEnd = count < number;
             if (result.failures.isEmpty()) {
+                if (isUndo) {
+                    // The undo is done, so nothing can be lost.
+                    QVERIFY2(isWhole(there, isFolder), qPrintable(QString::number(number)));
+                    QVERIFY(!exists(here));
+                    ++countWhole;
+                }
                 continue;
             }
             const FileActionFailure& failure = result.failures[0];

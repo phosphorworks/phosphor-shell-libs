@@ -54,6 +54,11 @@ private:
     /// Takes the new entry away. Gives the reasons why it is still there.
     [[nodiscard]] std::vector<ActionProblem> takeBack(Entry& entry);
     [[nodiscard]] std::expected<Transferred, ActionProblem> moveBack(Entry& entry);
+    /// A fresh look shows that the one that the undo moved away has no entry any more.
+    [[nodiscard]] bool isOtherGone(const TransferredEntry& entry) const;
+    [[nodiscard]] FileActionFailure failureFor(const TransferredEntry& entry, ActionProblem problem) const;
+    /// The entry is back as it was, although the move reported a problem.
+    [[nodiscard]] bool isAllBack(const TransferredEntry& entry, const ActionProblem& problem) const;
     void undo(Entry& entry);
     /// The entries that did not have their turn, or whose turn was canceled.
     [[nodiscard]] UndoStep rest();

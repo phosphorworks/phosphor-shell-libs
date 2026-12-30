@@ -36,6 +36,11 @@ struct PHOSPHORSERVICEFILES_EXPORT FileActionFailure
     Q_PROPERTY(PhosphorServiceFiles::FileActionError writeError MEMBER writeError)
     Q_PROPERTY(bool canBeInTrash MEMBER canBeInTrash)
     Q_PROPERTY(bool isInTrash MEMBER isInTrash)
+    Q_PROPERTY(QByteArray oldFolder MEMBER oldFolder)
+    Q_PROPERTY(QByteArray oldName MEMBER oldName)
+    Q_PROPERTY(bool canOriginalBeThere MEMBER canOriginalBeThere)
+    Q_PROPERTY(bool hasHiddenCopy MEMBER hasHiddenCopy)
+    Q_PROPERTY(bool isOriginalHidden MEMBER isOriginalHidden)
 
 public:
     /// The exact bytes of the name or the path that the call gave. For
@@ -82,6 +87,25 @@ public:
     /// trash. False in each other case: the look failed, the trash is being emptied, or the
     /// entry is not at its place in the trash any more.
     bool isInTrash = false;
+    /// Only for the undo of a move: the path of the folder that this entry goes back to, as
+    /// its exact bytes. The entries of one call can have different ones. With a `newName`, the
+    /// entry is back there, and `outcome` tells what is left of the other one.
+    QByteArray oldFolder = {};
+    /// Only for the undo of a move: the exact bytes of the name that the entry had in
+    /// `oldFolder`. `fileName` can differ, because the move can have given it a number. With
+    /// another `newName`, the entry is back with a wrong name.
+    QByteArray oldName = {};
+    /// Only for the undo of a move with `OriginalGone`: the disk did not show if the other one
+    /// is gone, so it can still be there.
+    bool canOriginalBeThere = false;
+    /// Only for a copy, a move and the undo of a move: the new one is in the target folder, but it
+    /// has only a hidden name, which `hiddenNames` has. With `Unchanged`, it is complete. With
+    /// `OriginalGone`, `isNewComplete` tells that. False when the hidden names are of something
+    /// else, and when the library does not know if the copy next to its original is complete.
+    bool hasHiddenCopy = false;
+    /// Only for a move and its undo: the original, or a file in it, got a hidden name for its
+    /// removal and still has it. `hiddenNames` has it. This counts also with `OriginalGone`.
+    bool isOriginalHidden = false;
 
     [[nodiscard]] bool operator==(const FileActionFailure&) const = default;
 };
@@ -150,7 +174,8 @@ public:
     /// stopped, and one that an undo brought back in part.
     QList<FileActionFailure> failures;
     /// For `ListTrash`: how many entries the list has. For `Copy`,
-    /// `Duplicate` and `Move`: how many entries it made or moved.
+    /// `Duplicate` and `Move`: how many entries it made or moved. For their undo: how many
+    /// entries it had to take back, with those that had no turn after a `cancel()`.
     quint64 count = 0;
     /// Only for `ListTrash`: `size` counts. It is false when a part of the trash
     /// could not be opened or read, when another disk is mounted in an entry, when a file

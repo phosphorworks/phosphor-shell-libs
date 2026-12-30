@@ -371,7 +371,8 @@ open:
 - **The only copy.** A complete copy can fail to get its name, or `cancel()` can come after its last file. It goes away
   then, but only when the original is still there and did not change since the copy read it. Else the copy can be the
   only one, so it stays, also in a move and in its undo. It gets the next free number, and `failures` tells what
-  happened to the original. When the disk refuses each name, the copy keeps its hidden name, and `hiddenNames` has it.
+  happened to the original. When the disk refuses each name, the copy keeps its hidden name. `hiddenNames` has it,
+  and `hasHiddenCopy` is true.
   A copy is complete when it has all of the text. So it also stays when only its rights could not be set, or when the
   disk did not confirm the last flush. After such a fault in a folder, but for the folder itself, the copy is not
   complete and goes away, also when the original is gone.
@@ -464,7 +465,7 @@ These cases stay open:
   there (`BothStay`). So does an entry that another program put at its name, such as a save that makes a new file. When
   the disk does not tell it, such as after a read error, the original counts as gone. The error `SourceMissing` with
   `OriginalGone` tells that there is no new one: another program took it away, or the copy failed. After a cancel, the
-  error is `Canceled`, and `newName` and `hiddenNames` tell if there is a new one.
+  error is `Canceled`, and `newName` and `hasHiddenCopy` tell if there is a new one.
 - **A fault of the disk.** `FileActionFailure::writeError` has the error that the disk of the new one gave at the last
   write, such as `DiskFull`. The new one stays then, because the original can be gone. But a part of it can be lost,
   such as after a power cut.
@@ -523,9 +524,14 @@ These cases stay open:
   and before the first file of the source goes, both stay, with `SourceKept`. A removal that began comes to its end. The
   call ends with `Canceled` only when an entry was still to do.
 - **Undo.** It is the same move in the other direction, with the old name. It asks nothing and uses no number. An edited
-  file goes back with its edits. When the name is taken, or a disk or folder is gone, the entry stays where it is. An
-  entry with `SourceKept` is no part of the undo. The undo has a thread of its own, with progress and `cancel()`. After
-  a cancel, the entries that did not go back are a step of their own, also those of a copy. The next `undo()` takes it.
+  file goes back with its edits. When the name is taken, or a disk or folder is gone, the entry stays where it is.
+  `FileActionFailure::oldFolder` and `oldName` are the folder that the entry goes back to, and its name there. With a
+  `newName`, the entry is back there, but something is not as it was. Without one, it is not back, also when `outcome`
+  tells that the other one lost files or is gone. `canOriginalBeThere` tells that the disk did not show if the other one
+  is gone. When it is back with its old name, complete, and the other one is gone, the undo is
+  done, also when another program deleted the other one during the undo. An entry with `SourceKept` is no part of the
+  undo. The undo has a thread of its own, with progress and `cancel()`. After a cancel, the entries that did not go back
+  are a step of their own, also those of a copy. The next `undo()` takes it.
 
 These cases stay open:
 

@@ -11,6 +11,7 @@
 #include <QFile>
 
 #include <algorithm>
+#include <cerrno>
 #include <utility>
 
 namespace PhosphorServiceFiles {
@@ -23,6 +24,7 @@ UndoTask::UndoTask(quint64 id, FileAction action, Transfers transfers, TrashEnvi
     m_result.id = id;
     m_result.action = action;
     m_result.isUndo = true;
+    m_result.count = quint64(m_transfers.entries.size());
 }
 
 void UndoTask::run()
@@ -178,17 +180,53 @@ std::expected<Transferred, ActionProblem> UndoTask::moveBack(Entry& entry)
     return std::move(*done);
 }
 
+bool UndoTask::isAllBack(const TransferredEntry& entry, const ActionProblem& problem) const
+{
+    if (!entry.from || problem.error != FileActionError::SourceKept || problem.outcome != FileOutcome::OriginalGone
+        || !problem.isNewComplete || problem.newName != entry.from->name
+        || problem.writeError != FileActionError::NoError || problem.targetFolder != TargetFolder::AtItsPlace) {
+        return false;
+    }
+    // The other one can be there with a hidden name.
+    return problem.leftAt.isEmpty() && problem.hiddenNames.isEmpty() && isOtherGone(entry);
+}
+
+bool UndoTask::isOtherGone(const TransferredEntry& entry) const
+{
+    const auto other = freshNodeAt(m_folder.get(), entry.entry.name);
+    return !other && other.error() == ENOENT;
+}
+
+FileActionFailure UndoTask::failureFor(const TransferredEntry& entry, ActionProblem problem) const
+{
+    FileActionFailure failure = failureOf(entry.entry.name, std::move(problem));
+    if (entry.from) {
+        failure.oldFolder = entry.from->folder;
+        failure.oldName = entry.from->name;
+        // The outcome is the same when the disk does not tell it.
+        failure.canOriginalBeThere = failure.outcome == FileOutcome::OriginalGone && !isOtherGone(entry);
+    }
+    return failure;
+}
+
 void UndoTask::undo(Entry& entry)
 {
     const QByteArray name = entry.done.entry.name;
     auto problems = takeBack(entry);
+    std::erase_if(problems, [&](const ActionProblem& problem) {
+        if (!isAllBack(entry.done, problem)) {
+            return false;
+        }
+        m_notes.append(problem.reason);
+        return true;
+    });
     for (ActionProblem& problem : problems) {
         if (m_result.failures.isEmpty()) {
             m_result.nameError = problem.nameError;
             m_result.folderState = problem.folderState;
         }
         m_result.hiddenNames += problem.hiddenNames;
-        m_result.failures.append(failureOf(name, std::move(problem)));
+        m_result.failures.append(failureFor(entry.done, std::move(problem)));
     }
     if (problems.empty()) {
         m_result.fileNames.append(name);
@@ -213,9 +251,11 @@ void UndoTask::end(bool isCanceled)
         const bool isTold =
             !m_result.failures.isEmpty() && m_result.failures.constLast().error == FileActionError::Canceled;
         if (!isTold) {
-            const QByteArray& name = m_entries[m_countDone].done.entry.name;
+            const TransferredEntry& next = m_entries[m_countDone].done;
             m_result.failures.append(
-                {name, FileActionError::Canceled, quotedName(name) + QLatin1String(" stays, because of the cancel")});
+                failureFor(next,
+                           {.error = FileActionError::Canceled,
+                            .reason = quotedName(next.entry.name) + QLatin1String(" stays, because of the cancel")}));
         }
         m_result.error = FileActionError::Canceled;
         m_result.reason =
