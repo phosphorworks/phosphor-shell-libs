@@ -15,6 +15,7 @@ Rectangle {
     border.width: 1
     border.color: Appearance.outline
     RectangularShadow {
+        id: drop
         anchors.fill: parent
         z: -1
         visible: root.shadowed
@@ -22,5 +23,10 @@ Rectangle {
         blur: 55
         offset: Qt.vector2d(0, 22)
         color: Qt.alpha(Qt.darker(Appearance.recess, 1.5), Appearance.light ? 0.25 : 0.5)
+
+        // Else each surface that goes leaves an item behind.
+        ShadowMaterialOwner {
+            shadow: drop
+        }
     }
 }
