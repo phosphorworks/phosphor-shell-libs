@@ -153,7 +153,7 @@ public:
     {
         const NumberedName numbered = numberedName(m_newName, S_ISDIR(m_top.mode));
         std::expected<CopiedEntry, CopyFault> named = std::unexpected(CopyFault{Kind::Target, EEXIST, m_source.name});
-        for (int number = first; number <= last && isTaken(named); ++number) {
+        for (int number = first; number <= last && isTaken(named) && !m_unseen; ++number) {
             named = takeExactName(numbered.withNumber(number));
         }
         return named;
@@ -171,6 +171,9 @@ public:
         } else if (const auto renamed = moveKnown(m_target.get(), m_private, m_target.get(), name, m_top.id);
                    !renamed) {
             moved = std::unexpected(renamed.error());
+        }
+        if (!moved) {
+            moved = lookAfterFault(name, moved.error());
         }
         if (!moved) {
             const int error = moved.error();
@@ -239,6 +242,11 @@ public:
         return m_read.top();
     }
 
+    [[nodiscard]] const std::optional<CopiedEntry>& unseenEntry() const
+    {
+        return m_unseen;
+    }
+
     [[nodiscard]] CopiedEntry hiddenEntry() const
     {
         return {m_private, m_top, {}, m_hasSureId};
@@ -254,6 +262,31 @@ public:
     }
 
 private:
+    /// The disk can have given the name, also when the first look after it failed. It can also
+    /// have stopped between the two names.
+    std::expected<Linked, int> lookAfterFault(const QByteArray& name, int error)
+    {
+        const auto there = freshNodeAt(m_target.get(), name);
+        const bool isOwn = there && there->id == m_top.id;
+        if (isOwn) {
+            if (auto linked = moveWithLink(m_target.get(), m_private, name, m_top.id, false)) {
+                return linked;
+            }
+        }
+        const bool isRefused = !there && there.error() != ENOENT;
+        const auto hidden = freshNodeAt(m_target.get(), m_private);
+        // A rename takes the hidden name away. After a link, or after a rename that stopped between
+        // the two names, the entry has two links. A folder can have only one.
+        const bool isNotDone = hidden && hidden->id == m_top.id && (S_ISDIR(hidden->mode) || hidden->links <= 1);
+        if (isOwn || (isRefused && !isNotDone)) {
+            m_unseen = CopiedEntry{name, {.id = m_top.id, .mode = m_top.mode}, m_left, m_hasSureId};
+            if (hidden || hidden.error() != ENOENT) {
+                m_unseen->left.append(m_private);
+            }
+        }
+        return std::unexpected(error);
+    }
+
     [[nodiscard]] static bool isTaken(const std::expected<CopiedEntry, CopyFault>& named)
     {
         return !named && named.error().kind == Kind::Target && named.error().error == EEXIST;
@@ -513,11 +546,12 @@ private:
             m_private = named;
             return {};
         }
-        if (!isUnknownCall(moved.error())) {
-            if (moved.error() == ENAMETOOLONG) {
-                return {};
-            }
-            m_second = named; // the disk can have stopped between the two names
+        if (moved.error() == ENAMETOOLONG) {
+            return {};
+        }
+        // The disk can have done it, or have stopped between the two names.
+        if (!isUnknownCall(moved.error()) || canBeThere(m_target.get(), named)) {
+            m_second = named;
             return fail(Kind::Target, moved.error());
         }
         const QByteArray other = privateName();
@@ -644,6 +678,8 @@ private:
 
     /// Hidden names that stay in each case.
     QByteArrayList m_left;
+    /// The complete copy, when it can have its name and no look proved it.
+    std::optional<CopiedEntry> m_unseen;
     std::optional<std::expected<uid_t, int>> m_diskOwner;
 
     std::vector<Level> m_levels;
@@ -712,6 +748,11 @@ NodeId EntryCopy::readId() const
 CopiedEntry EntryCopy::hiddenEntry() const
 {
     return m_work->hiddenEntry();
+}
+
+const std::optional<CopiedEntry>& EntryCopy::unseenEntry() const
+{
+    return m_work->unseenEntry();
 }
 
 QByteArrayList EntryCopy::hiddenNames() const

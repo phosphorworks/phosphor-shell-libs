@@ -1580,14 +1580,23 @@ private Q_SLOTS:
         }
     }
 
+    void nameThatTheDiskRefuses_data()
+    {
+        QTest::addColumn<bool>("isLookRefused");
+        QTest::newRow("the rename") << false;
+        QTest::newRow("the look too") << true;
+    }
+
     /// FAT takes no ":". The disk tells it before the content is copied.
     void nameThatTheDiskRefuses()
     {
+        QFETCH(const bool, isLookRefused);
         QVERIFY(put(from("a:b"), "text") && putFolder(from("top")) && put(from("top/a:b"), "text"));
         int reads = 0;
-        FileCalls::setHook([&reads](const Call& call) {
+        FileCalls::setHook([&reads, isLookRefused](const Call& call) {
             reads += call.function == "ioctl" ? 1 : 0;
-            const bool isMade = call.to.contains(':') && !call.folder.startsWith(from());
+            const bool isLook = isLookRefused && call.function == "statx" && call.from.contains(':');
+            const bool isMade = (call.to.contains(':') || isLook) && !call.folder.startsWith(from());
             return isMade ? EINVAL : 0;
         });
         failsWithNothingLeft("a:b", FileActionError::InvalidName, "refuses");

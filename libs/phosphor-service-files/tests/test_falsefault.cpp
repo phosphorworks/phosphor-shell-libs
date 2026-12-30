@@ -351,9 +351,17 @@ private Q_SLOTS:
         QVERIFY2(tells(result, "in the new folder, with the name \"a\""), qPrintable(result.reason));
     }
 
+    void otherFileThatGotTheNewName_data()
+    {
+        QTest::addColumn<int>("error");
+        QTest::newRow("EIO") << EIO;
+        QTest::newRow("EEXIST") << EEXIST;
+    }
+
     /// The same for a rename in the folder. `fileName` tells the place.
     void otherFileThatGotTheNewName()
     {
+        QFETCH(const int, error);
         QVERIFY(put(at("z"), "text"));
         FileCalls::setHook([](const Call& call) {
             if (call.function == "renameat2") {
@@ -361,17 +369,19 @@ private Q_SLOTS:
             }
             return 0;
         });
-        FileCalls::setRenameFault([](const Call&) {
-            return EIO;
+        FileCalls::setRenameFault([error](const Call&) {
+            return error;
         });
         const FileActionResult result = wait((*m_actions)->rename("z", idOf("z"), QStringLiteral("a")));
         FileCalls::setHook({});
         FileCalls::setRenameFault({});
-        ENDS(result, OtherError);
-        QCOMPARE(result.fileName, QByteArray("a"));
+        const bool isOlder = error == EEXIST; // the file at the name can be older then
+        QVERIFY(result.error != FileActionError::NoError);
+        QCOMPARE(result.fileName, QByteArray(isOlder ? "" : "a"));
         QCOMPARE(names(desktop()), List{"a"});
         QCOMPARE(content(at("a")), QByteArray("saved"));
-        QVERIFY2(tells(result, "It has the name \"a\" now"), qPrintable(result.reason));
+        QVERIFY2(tells(result, isOlder ? "It can have the name \"a\" now" : "It has the name \"a\" now"),
+                 qPrintable(result.reason));
     }
 
     void restoreThatNobodyCanSee_data()
@@ -452,7 +462,8 @@ private Q_SLOTS:
     void sourceGoesAndTheCopyFails_data()
     {
         QTest::addColumn<QByteArray>("how");
-        for (const char* const how : {"full disk", "no look", "cancel", "copy is deleted", "copy is replaced"}) {
+        for (const char* const how :
+             {"full disk", "no look", "no look, copy", "cancel", "copy is deleted", "copy is replaced"}) {
             QTest::newRow(how) << QByteArray(how);
         }
     }
@@ -466,11 +477,11 @@ private Q_SLOTS:
         std::atomic<quint64> id = 0;
         QSemaphore started;
         FileCalls::setHook([&, namings = 0](const Call& call) mutable {
-            if (how == "no look" && !exists(from("a")) && call.function == "statx" && call.folder == from()
+            if (how.startsWith("no look") && !exists(from("a")) && call.function == "statx" && call.folder == from()
                 && call.from == "a") {
                 return EIO;
             }
-            if (how == "full disk" || how == "no look" || how == "cancel") {
+            if (how == "full disk" || how.startsWith("no look") || how == "cancel") {
                 if (!isWrite(call) || (!exists(from("a")) && how == "cancel") || !call.folder.endsWith("a")) {
                     return 0;
                 }
@@ -502,14 +513,15 @@ private Q_SLOTS:
             putAnother(at(call.from), "theirs");
             return 0;
         });
-        id = (*m_actions)->moveHere(pathsOf({"a", "b"}));
+        id = how.endsWith("copy") ? (*m_actions)->copyHere(pathsOf({"a", "b"}))
+                                  : (*m_actions)->moveHere(pathsOf({"a", "b"}));
         started.release();
         const FileActionResult result = wait(id);
         FileCalls::setHook({});
         QCOMPARE(result.error, how == "cancel" ? FileActionError::Canceled : FileActionError::SourceMissing);
         QCOMPARE(result.failures.size(), 1);
         QCOMPARE(result.failures[0].outcome, FileOutcome::OriginalGone);
-        QCOMPARE(result.failures[0].canOriginalBeThere, how == "no look");
+        QCOMPARE(result.failures[0].canOriginalBeThere, how.startsWith("no look"));
         QVERIFY(!result.failures[0].isNewComplete);
         QCOMPARE(result.failures[0].newName, QByteArray());
         const QString reason = result.failures[0].reason;
@@ -545,13 +557,25 @@ private Q_SLOTS:
         QCOMPARE(names(from("away")).size(), 1);
     }
 
+    void staleFolder_data()
+    {
+        QTest::addColumn<bool>("isRename");
+        QTest::newRow("copy") << false;
+        QTest::newRow("rename") << true;
+    }
+
     /// `ESTALE` is about the folder too when the folder is deleted.
     void staleFolder()
     {
+        QFETCH(bool, isRename);
         QVERIFY(put(at("a"), "text") && putFolder(from("t")));
-        FileCalls::setDisks({{from(), 77, false}});
-        FileCalls::setHook([](const Call& call) {
-            if (call.function != "write" && call.function != "copy_file_range" && call.function != "ioctl") {
+        if (!isRename) {
+            FileCalls::setDisks({{from(), 77, false}});
+        }
+        FileCalls::setHook([isRename](const Call& call) {
+            const bool isWrite =
+                call.function == "write" || call.function == "copy_file_range" || call.function == "ioctl";
+            if (isRename ? call.function != "renameat2" || call.to != "a" : !isWrite) {
                 return 0;
             }
             clear(from("t"));

@@ -81,21 +81,7 @@ private:
         const auto moved =
             moveKnown(m_source.folder.get(), m_source.name, m_plan.target.folder.get(), name, m_plan.incoming.id);
         if (!moved) {
-            // The two folders can both be the reason of `ENOENT`.
-            const int error = moved.error();
-            const bool isGone = error == ENOENT && !nodeAt(m_source.folder.get(), m_source.name);
-            // The disk can have moved the file that another program saved just before.
-            if (error != EXDEV && !canBeThere(m_source.folder.get(), m_source.name)
-                && canBeThere(m_plan.target.folder.get(), name)) {
-                // With `EEXIST`, the file there can be older than the move.
-                m_wrongText =
-                    QLatin1String(error == EEXIST
-                                      ? ". It has no old name any more. It can be in the new folder, with the name "
-                                      : ". It has no old name any more, and another file is in the new folder,"
-                                        " with the name ")
-                    + quotedName(name);
-            }
-            return std::unexpected(CopyFault{isGone ? Kind::Source : Kind::Rename, error, m_source.name});
+            return lookAfterFault(name, moved.error());
         }
         const auto now = freshNodeAt(m_plan.target.folder.get(), name);
         if (!now || now->id == m_plan.incoming.id) {
@@ -103,11 +89,50 @@ private:
             return {};
         }
         // Another program can have taken it away.
-        if (!moveKnown(m_plan.target.folder.get(), name, m_source.folder.get(), m_source.name, now->id)
-            && canBeThere(m_plan.target.folder.get(), name)) {
-            m_wrongText = QLatin1String(". The other one is in the new folder, with the name ") + quotedName(name);
+        if (!moveKnown(m_plan.target.folder.get(), name, m_source.folder.get(), m_source.name, now->id)) {
+            const auto left = freshNodeAt(m_plan.target.folder.get(), name);
+            if (left || left.error() != ENOENT) {
+                m_wrongText = QLatin1String(left ? ". The other one is in the new folder, with the name "
+                                                 : ". The other one can be in the new folder, with the name ")
+                    + quotedName(name);
+            }
         }
         return std::unexpected(CopyFault{Kind::Changed, 0, m_source.name});
+    }
+
+    /// The disk can have done the rename, also when the first looks after it failed.
+    std::expected<void, CopyFault> lookAfterFault(const QByteArray& name, int error)
+    {
+        const auto old = freshNodeAt(m_source.folder.get(), m_source.name);
+        // Another program can have saved a new file at the old name.
+        const bool isOldGone = old ? old->id != m_plan.incoming.id : old.error() == ENOENT;
+        // `EXDEV` comes before any change.
+        if (error == EXDEV || (old && !isOldGone)) {
+            return std::unexpected(CopyFault{Kind::Rename, error, m_source.name});
+        }
+        const auto there = freshNodeAt(m_plan.target.folder.get(), name);
+        const bool isOwn = there && there->id == m_plan.incoming.id;
+        if (isOwn && isOldGone) {
+            m_node = *there;
+            return {};
+        }
+        if (isOwn || (!there && there.error() != ENOENT)) {
+            m_unseenName = name;
+            m_wrongText = QLatin1String(isOldGone ? ". It has no old name any more. It can be" : ". It can be")
+                + QLatin1String(" in the new folder, with the name ") + quotedName(name);
+        } else if (there && !old && isOldGone) {
+            // The disk can have moved the file that another program saved just before. With
+            // `EEXIST`, the file there can be older than the move.
+            m_wrongText =
+                QLatin1String(error == EEXIST
+                                  ? ". It has no old name any more. It can be in the new folder, with the name "
+                                  : ". It has no old name any more, and another file is in the new folder,"
+                                    " with the name ")
+                + quotedName(name);
+        }
+        // The two folders can both be the reason of `ENOENT`.
+        const bool isGone = error == ENOENT && !old && m_unseenName.isEmpty();
+        return std::unexpected(CopyFault{isGone ? Kind::Source : Kind::Rename, error, m_source.name});
     }
 
     /// Empty when only a copy can do it.
@@ -115,7 +140,8 @@ private:
     {
         const NumberedName numbered = numberedName(m_plan.newName, S_ISDIR(m_plan.incoming.mode));
         CopyFault fault{Kind::Rename, EEXIST, m_source.name};
-        for (int number = m_plan.firstNumber; number <= m_plan.lastNumber && isRenameFault(fault, EEXIST); ++number) {
+        for (int number = m_plan.firstNumber;
+             number <= m_plan.lastNumber && isRenameFault(fault, EEXIST) && m_unseenName.isEmpty(); ++number) {
             const QByteArray name = numbered.withNumber(number);
             const auto moved = moveTo(name);
             if (moved) {
@@ -137,6 +163,12 @@ private:
     [[nodiscard]] Outcome notMoved(TransferFailure result) const
     {
         result.problem.reason += m_wrongText;
+        if (!m_unseenName.isEmpty()) {
+            result.problem.outcome = FileOutcome::OriginalGone;
+            result.problem.canOriginalBeThere = true;
+            result.problem.newName = m_unseenName;
+            result.problem.targetFolder = placeOf(m_plan.target);
+        }
         return std::unexpected(std::move(result));
     }
 
@@ -240,11 +272,18 @@ private:
     Outcome endCopy(EntryCopy& work, const CopyFault& fault, const SourceRecord* record,
                     FileActionError writeError = FileActionError::NoError)
     {
-        if (!work.isComplete() || work.isSourceAsRead()) {
-            return dropCopy(work, failure(fault));
+        std::expected<CopiedEntry, CopyFault> named = std::unexpected(fault);
+        if (!work.unseenEntry()) {
+            if (!work.isComplete() || work.isSourceAsRead()) {
+                return dropCopy(work, failure(fault));
+            }
+            // Each free number is better than a hidden name.
+            named = work.takeName(m_plan.firstNumber, kMaxNumber);
         }
-        // Each free number is better than a hidden name.
-        auto named = work.takeName(m_plan.firstNumber, kMaxNumber);
+        const bool isUnseen = !named && work.unseenEntry();
+        if (isUnseen) {
+            named = *work.unseenEntry();
+        }
         if (!named && !work.isComplete()) {
             return dropCopy(work, failure(named.error())); // another program replaced it
         }
@@ -255,7 +294,15 @@ private:
             writeError = synced || writeError != FileActionError::NoError ? writeError : errorOf(synced.error());
         }
         // After the flush, which can take long.
-        const NewEntry made = lookAtNew(m_plan.target, named ? *named : work.hiddenEntry());
+        NewEntry made = lookAtNew(m_plan.target, named ? *named : work.hiddenEntry());
+        if (isUnseen && made.isTaken() && work.isComplete()) {
+            // The disk shows both names again, and the copy never had its name.
+            if (work.isSourceAsRead()) {
+                return dropCopy(work, failure(fault));
+            }
+            named = std::unexpected(fault);
+            made = lookAtNew(m_plan.target, work.hiddenEntry());
+        }
         const Original original = lookForOriginal(m_source.folder, m_source.name, {m_entry, m_opened});
         const bool isOldThere = original == Original::There;
         const bool hasAll = record && work.hasRead(record->tree) && writeError == FileActionError::NoError;
@@ -274,7 +321,9 @@ private:
             const bool isBack = left && left->id == m_plan.incoming.id && !isGiven(work.readId());
             result.problem.reason = quotedName(m_source.name)
                 + QLatin1String(isBack ? ": another program put its own file at the name, and that one was copied"
-                                       : " is copied, but the old one is gone, changed or cannot be read")
+                                    : isUnseen && isOldThere
+                                    ? " is copied, but the disk reported an error for the new name"
+                                    : " is copied, but the old one is gone, changed or cannot be read")
                 + places.text;
             if (writeError != FileActionError::NoError) {
                 result.problem.reason += QLatin1String(". The disk did not confirm the new one");
@@ -355,6 +404,8 @@ private:
     /// The entry after its rename.
     Node m_node;
     QString m_wrongText;
+    /// The name that the entry can have, when the disk refuses the look there.
+    QByteArray m_unseenName;
 };
 
 } // namespace

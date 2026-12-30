@@ -16,6 +16,7 @@
 #include <expected>
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace PhosphorServiceFiles {
 
@@ -113,6 +114,9 @@ public:
     [[nodiscard]] NodeId readId() const;
     /// The complete copy with its hidden name.
     [[nodiscard]] CopiedEntry hiddenEntry() const;
+    /// The complete copy, when `takeName()` failed and the copy possibly has its name. `left` has
+    /// the hidden name when that can still be there.
+    [[nodiscard]] const std::optional<CopiedEntry>& unseenEntry() const;
     /// The hidden names that a copy has when the caller lets it stay.
     [[nodiscard]] QByteArrayList hiddenNames() const;
     /// Removes only what this copy made. What another program put into the hidden

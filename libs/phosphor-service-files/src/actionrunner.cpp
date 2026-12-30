@@ -121,7 +121,7 @@ ActionProblem moveProblem(const Descriptor& folder, const MoveProblem& move, con
                           const QString& what)
 {
     ActionProblem problem = renameProblem(folder, move.error, what);
-    tellNewName(problem, move.leftAt, name);
+    tellNewName(problem, folder, move.leftAt, name);
     return problem;
 }
 
@@ -170,7 +170,7 @@ std::expected<QByteArray, ActionProblem> undoChange(const Descriptor& folder, co
     if (const auto moved = moveKnown(folder.get(), made.name, folder.get(), aside, made.node.id); !moved) {
         ActionProblem problem = renameProblem(folder, moved.error(), what);
         if (const QByteArray left = takeBack(folder.get(), aside, made.name); !left.isEmpty()) {
-            tellNewName(problem, left, made.name);
+            tellNewName(problem, folder, left, made.name);
         }
         return std::unexpected(std::move(problem));
     }
@@ -178,7 +178,9 @@ std::expected<QByteArray, ActionProblem> undoChange(const Descriptor& folder, co
     if (removed) {
         return made.name;
     }
-    tellNewName(removed.error(), putBack(folder.get(), aside, made.name), made.name);
+    if (const QByteArray left = putBack(folder.get(), aside, made.name); canBeThere(folder.get(), left)) {
+        tellNewName(removed.error(), folder, left, made.name);
+    }
     return std::unexpected(std::move(removed.error()));
 }
 
@@ -200,18 +202,31 @@ std::expected<NodeId, ActionProblem> renameEntry(const Descriptor& folder, const
         const auto [error, leftAt] = moved.error();
         ActionProblem problem = moveProblem(folder, moved.error(), entry.from, what);
         const auto there = freshNodeAt(folder.get(), entry.to);
-        if (!there || leftAt != entry.from || canBeThere(folder.get(), entry.from)) {
+        const auto old = freshNodeAt(folder.get(), entry.from);
+        if (leftAt != entry.from || old || (!there && there.error() == ENOENT)) {
             return std::unexpected(std::move(problem));
         }
+        const bool isOldGone = old.error() == ENOENT;
+        const bool isOwn = there && held.is(*there);
+        const QString canHave = QLatin1String(". It can have the name ") + quotedName(entry.to) + QLatin1String(" now");
         // The disk did it, with this entry or with one that another program saved just before.
-        if (held.is(*there)) {
+        if (isOwn && isOldGone) {
             return there->id;
         }
         // The entry there can be older than the rename.
-        if (error == ENOENT || error == EEXIST) {
+        if (there && !isOwn && (!isOldGone || error == ENOENT || error == EEXIST)) {
+            if (isOldGone) {
+                problem.reason += canHave;
+            }
             return std::unexpected(std::move(problem));
         }
-        tellNewName(problem, entry.to, entry.from);
+        if (there) {
+            tellNewName(problem, folder, entry.to, entry.from);
+        } else {
+            // A later look can find an older file there.
+            problem.leftAt = entry.to;
+            problem.reason += canHave;
+        }
         return std::unexpected(std::move(problem));
     }
     // Another program can replace the entry between the check and the rename.
@@ -222,7 +237,7 @@ std::expected<NodeId, ActionProblem> renameEntry(const Descriptor& folder, const
         const auto back = moveEntry(folder.get(), entry.to, entry.from, after->id);
         // Another program can have taken it away.
         if (!back && canBeThere(folder.get(), back.error().leftAt)) {
-            tellNewName(problem, back.error().leftAt, entry.from);
+            tellNewName(problem, folder, back.error().leftAt, entry.from);
         }
         return std::unexpected(std::move(problem));
     }

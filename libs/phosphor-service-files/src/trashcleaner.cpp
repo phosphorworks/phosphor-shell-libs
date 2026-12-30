@@ -138,6 +138,7 @@ bool giveNameBack(const TrashFolder& trash, const QByteArray& aside, std::option
         auto copied = copyInfo(trash.info, aside, asideInfo->id, entry.name);
         if (!copied) {
             tellLeft(problem, copied.error().left);
+            tellLeft(problem, infoName(aside));
             return false;
         }
         info = std::move(*copied);
@@ -153,6 +154,9 @@ bool giveNameBack(const TrashFolder& trash, const QByteArray& aside, std::option
     const bool isFree = old ? old->id != entry.id : old.error() == ENOENT;
     if (info && isFree && !removeInfo(trash.info, entry.name, std::move(*info))) {
         tellLeft(problem, infoName(entry.name));
+    }
+    if (asideInfo) {
+        tellLeft(problem, infoName(aside)); // it stays, because the entry can have the hidden name
     }
     return false;
 }
@@ -485,6 +489,12 @@ TrashCleaner::Removed TrashCleaner::removeAside(const TrashFolder& trash, const 
             tellLeft(*problem, infoName(aside));
         }
     };
+    // The entry can have its hidden name, and the info file stays with it.
+    const auto tellInfo = [&](ActionProblem& problem) {
+        if (asideInfo) {
+            tellLeft(problem, infoName(aside));
+        }
+    };
     std::optional<Hiding> hiding(std::in_place, entry.name);
     if (const auto taken = takeName(trash, entry.name, aside); !taken) {
         // A disk can do it and report an error, or stop between the two names.
@@ -501,6 +511,7 @@ TrashCleaner::Removed TrashCleaner::removeAside(const TrashFolder& trash, const 
         const bool isMoved = there && (old ? old->id != there->id : old.error() == ENOENT);
         if (!isMoved) {
             tellPrivateName(problem, trash, aside);
+            tellInfo(problem);
             return refuse(std::move(problem));
         }
     }
@@ -525,6 +536,7 @@ TrashCleaner::Removed TrashCleaner::removeAside(const TrashFolder& trash, const 
             dropCopy(&*refusal);
         } else {
             tellPrivateName(*refusal, trash, aside);
+            tellInfo(*refusal);
         }
         return refuse(std::move(*refusal));
     }

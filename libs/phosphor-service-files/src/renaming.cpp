@@ -101,7 +101,7 @@ Place renameOnce(const Descriptor& folder, const RenamedEntry& entry, const std:
     if (!isBack && canBeThere(fd, entry.to)) {
         place.name = entry.to;
         place.id = after->id;
-        tellNewName(*place.problem, entry.to, entry.from);
+        tellNewName(*place.problem, folder, entry.to, entry.from);
     }
     return place;
 }
@@ -238,11 +238,13 @@ ActionProblem renameProblem(const Descriptor& folder, int error, const QString& 
     return problem;
 }
 
-void tellNewName(ActionProblem& problem, const QByteArray& now, const QByteArray& expected)
+void tellNewName(ActionProblem& problem, const Descriptor& folder, const QByteArray& now, const QByteArray& expected)
 {
     if (now != expected) {
+        const bool isSure = freshNodeAt(folder.get(), now).has_value();
         problem.leftAt = now;
-        problem.reason += QLatin1String(". It has the name ") + quotedName(now) + QLatin1String(" now");
+        problem.reason += QLatin1String(isSure ? ". It has the name " : ". It can have the name ") + quotedName(now)
+            + QLatin1String(" now");
     }
 }
 
