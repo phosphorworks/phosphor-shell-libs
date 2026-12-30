@@ -14,7 +14,7 @@
 #   PopupMenu          a list of entries as a menu in popup windows.
 #   NameConflictDialog, DeleteOldDialog, NoTrashDialog, EmptyTrashDialog
 #                      the questions about files.
-#   FileTasks          the copies and moves that run or that ended badly.
+#   FileTasks          the copies and moves that run or that ended badly, and the new links and undos that failed.
 #   AllowLaunchDialog, OpenWithDialog
 #                      the questions about apps.
 #   PropertiesDialog   the properties of the selected icons.

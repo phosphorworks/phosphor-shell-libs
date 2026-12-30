@@ -6,9 +6,9 @@ import Phosphor.Design
 import "focus.js" as Focus
 import "transfertexts.js" as Texts
 
-// The copies and moves of the desktop, and the new links that failed, as a card at the place of the notifications. It
-// takes no keyboard focus when it shows. A task shows while it runs, and after its end only when it has something to
-// tell.
+// The copies and moves of the desktop, and the new links and undos that failed, as a card at the place of the
+// notifications. It takes no keyboard focus when it shows. A task shows while it runs, and after its end only when it
+// has something to tell.
 //
 // After a row comes, goes, moves, ends or starts again, the buttons wait for the time of a double click. Thus the
 // second click does not stop the task that is there now, and does not close a message that the user did not read.
@@ -45,6 +45,16 @@ import "transfertexts.js" as Texts
 //   link           "app" or "location"
 //   label          the name for the link, safe to show
 //   cause          as in `failures`
+//
+// An undo that failed has only these values:
+//
+//   id             as above, and another one for each undo that failed
+//   undo           what the user wanted to undo: "rename", "move", "trash", "copy", "newFile", "newFolder" or "newLink"
+//   label          the name of the one item, safe to show
+//   count, done    for more than one item: how many there are, and how many of them are changed back
+//   cause          as in `failures`. "missing" has the sentence of "changed".
+//   inTrash        for one item: "seen" when the item of "trash" was seen in the trash after the failure. "maybe" when
+//                  the item of "copy" or "newFile" can be in the trash and nobody can see it. Else empty.
 Rectangle {
     id: root
 

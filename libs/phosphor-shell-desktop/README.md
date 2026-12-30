@@ -31,7 +31,7 @@ The app also does each action that the view asks for, for example to open or to 
 | `PopupMenu` | A list of entries as a menu at a position, in popup windows. |
 | `NameConflictDialog`, `DeleteOldDialog` | The questions when a name is taken, and when the old file has no trash. |
 | `NoTrashDialog`, `EmptyTrashDialog` | A file that cannot go to the trash, and the question before the trash gets empty. |
-| `FileTasks` | The copies and moves that run, and those that need the user after their end. Also the new links that failed. |
+| `FileTasks` | The copies and moves that run, and those that need the user after their end. Also the new links and undos that failed. |
 | `AllowLaunchDialog` | The question before an app link starts for the first time. |
 | `OpenWithDialog` | The dialog that selects another app for a file. |
 | `PropertiesDialog` | The properties of one icon or of several, with the switch that allows an app link to start. |
@@ -208,6 +208,19 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
 - **The second try of a link** is in its dialog, so the card has no "Try again" for it. When the dialog asks again, the
   app removes the old task, because its sentence is not true after a good try. After another failure, it adds a task
   with a new `id`. Thus a screen reader hears that too.
+- **An undo that failed** is a task with only `id`, `undo`, `label`, `cause` and `inTrash`, or with `count` and `done`
+  for several items. The card says for example "Another program changed the files. The rename of notes.txt is not
+  undone." or "Another program changed the files. 1 of 3 items is changed back." It has no "Try again", because the
+  step of the undo is gone. An old name that is taken now has the cause `"changed"`. The cause `"missing"` has the same
+  sentence. When it is the new file, copy, folder or link that is gone, no other sentence follows.
+- **Each undo that failed** needs a new `id`. Thus a screen reader hears each of them.
+- **An undo that did all of it** shows no card, also with a `cause`. The card has no text for an undo that brought an
+  item back with a loss, so the app must not give it as a good end.
+- **An undo and the trash.** `inTrash` tells what the app knows. Give `"seen"` only when the item was seen in the trash
+  after the failure. The card then says "notes.txt is still in the trash." Give `"maybe"` only when an undo of a copy or
+  a new file began to move it to the trash, and nobody can see where it is. The card then says "The copy of notes.txt
+  can be in the trash." Without a value, the card says only that the action is not undone. For several items, the card
+  tells only the count.
 - **A task that ended** shows only when it has something to tell. A good end shows nothing, and so does a stop by the
   user. But an entry with `original` had a complete copy before the stop, so the card tells what is left of its
   original.

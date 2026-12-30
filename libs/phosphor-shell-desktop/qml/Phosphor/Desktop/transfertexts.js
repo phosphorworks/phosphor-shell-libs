@@ -1,18 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// The texts of a copy, a move or a new link from plain values. Each sentence about its end is made here.
+// The texts of a copy, a move, a new link or an undo from plain values. Each sentence about its end is made here.
 .pragma library
 .import "texts.js" as Texts
 
-// A new link is a task only when it failed.
+// A new link and an undo are a task only when they failed.
 function isOver(task) {
-    return task.isEnded === true || !!task.link;
+    return task.isEnded === true || !!task.link || !!task.undo;
 }
 
 function transferTitle(task) {
     if (task.link)
         return task.link === "app" ? qsTr("Link to an app") : qsTr("Link to a location");
+    if (task.undo)
+        return _undoTitle(task.undo);
     const what = (task.count ?? 1) === 1 ? task.label ?? "" : Texts.items(task.count);
     if (task.place)
         return Texts.fill(task.isMove ? qsTr("Move %1 to %2") : qsTr("Copy %1 to %2"), what, task.place);
@@ -256,6 +258,72 @@ function _linkText(cause, name) {
     return cause === "" ? "" : cause + " " + Texts.fill(qsTr("The link to %1 is not made."), name);
 }
 
+function _undoTitle(undo) {
+    switch (undo) {
+    case "rename":
+        return qsTr("Undo rename");
+    case "move":
+        return qsTr("Undo move");
+    case "trash":
+        return qsTr("Undo move to the trash");
+    case "copy":
+        return qsTr("Undo copy");
+    case "newFile":
+        return qsTr("Undo new file");
+    case "newFolder":
+        return qsTr("Undo new folder");
+    case "newLink":
+        return qsTr("Undo new link");
+    default:
+        return "";
+    }
+}
+
+// What is still there after an undo of one item that failed. Empty when another program took the new one away.
+function _undoText(task) {
+    const name = task.label ?? "";
+    if (task.cause === "missing" && ["copy", "newFile", "newFolder", "newLink"].includes(task.undo))
+        return "";
+    switch (task.undo) {
+    case "rename":
+        return Texts.fill(qsTr("The rename of %1 is not undone."), name);
+    case "move":
+        return Texts.fill(qsTr("The move of %1 is not undone."), name);
+    case "trash":
+        if (task.inTrash === "seen")
+            return Texts.fill(qsTr("%1 is still in the trash."), name);
+        return Texts.fill(qsTr("The move of %1 to the trash is not undone."), name);
+    case "copy":
+        if (task.inTrash === "maybe")
+            return Texts.fill(qsTr("The copy of %1 can be in the trash."), name);
+        return Texts.fill(qsTr("The copy of %1 is not undone."), name);
+    case "newFile":
+        if (task.inTrash === "maybe")
+            return Texts.fill(qsTr("The new file %1 can be in the trash."), name);
+        return Texts.fill(qsTr("The new file %1 is not removed."), name);
+    case "newFolder":
+        return Texts.fill(qsTr("The new folder %1 is not removed."), name);
+    case "newLink":
+        return Texts.fill(qsTr("The new link %1 is not removed."), name);
+    default:
+        return "";
+    }
+}
+
+// Empty after a stop by the user, and when each item is changed back.
+function _undoEnd(task) {
+    // Another program took the file away, and the text of "missing" is about an original.
+    const cause = _cause(task.cause === "missing" ? "changed" : task.cause);
+    const count = Math.max(task.count ?? 1, 1);
+    const done = task.done ?? 0;
+    if (cause === "" || done >= count || _undoTitle(task.undo) === "")
+        return "";
+    if (count === 1)
+        return [cause, _undoText(task)].filter(text => text !== "").join(" ");
+    const text = done === 1 ? qsTr("%1 of %2 items is changed back.") : qsTr("%1 of %2 items are changed back.");
+    return cause + " " + Texts.fill(text, done, count);
+}
+
 // The card names so many entries of each kind, and counts the others.
 const _most = 3;
 
@@ -303,6 +371,8 @@ function _moreKept(count) {
 function transferEnd(task) {
     if (task.link)
         return _linkText(_cause(task.cause), task.label ?? "");
+    if (task.undo)
+        return _undoEnd(task);
     const gone = _gone(task);
     const kept = _kept(task);
     const missed = _failures(task).filter(_isMissed);
