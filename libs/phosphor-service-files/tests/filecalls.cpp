@@ -515,6 +515,21 @@ FAKE_SIZE __pread_chk(int file, void* data, size_t size, off_t at, size_t)
     return pread(file, data, size, at);
 }
 
+FAKE_SIZE readlinkat(int folder, const char* __restrict name, char* __restrict text, size_t size) noexcept
+{
+    static auto* const call = real<ssize_t(int, const char*, char*, size_t)>("readlinkat");
+    if (const int error = ask("readlinkat", name, "", folder)) {
+        return fail(error);
+    }
+    return call(folder, name, text, size);
+}
+
+/// What readlinkat() is with _FORTIFY_SOURCE.
+FAKE_SIZE __readlinkat_chk(int folder, const char* __restrict name, char* __restrict text, size_t size, size_t) noexcept
+{
+    return readlinkat(folder, name, text, size);
+}
+
 FAKE_SIZE pwrite(int file, const void* data, size_t size, off_t at)
 {
     static auto* const call = real<ssize_t(int, const void*, size_t, off_t)>("pwrite");

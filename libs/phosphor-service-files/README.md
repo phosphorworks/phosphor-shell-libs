@@ -377,6 +377,10 @@ These cases stay open:
 - **A change during the move.** The source is recorded, the content of its files is written to its disk, and then it is
   read and compared, in this order. So the comparison also sees a write of a program that has a file mapped. Directly
   before the removal, the new one is looked at again. When it is gone or replaced, the source stays.
+- **Another entry with the name.** Another program can put its own entry at the name before the read, and bring the
+  first one back after it. A disk can show nothing of that in the times. So the move also compares what the copy had
+  open with the record, before the first byte and after the last one. When they differ, the source and the copy both
+  stay, with `SourceKept`. That counts for each file, folder and link in a folder too, and for an undo.
 - **A folder that moves out.** Another program, `undo()` or `moveTo()` can move a folder out of the source during the
   removal, or the source itself. The folder keeps the files that it has then, and the removal stops with `SourceKept`.
   When the source itself is at another place, `outcome` is `OriginalPartial` after the first file went, else `BothStay`.
