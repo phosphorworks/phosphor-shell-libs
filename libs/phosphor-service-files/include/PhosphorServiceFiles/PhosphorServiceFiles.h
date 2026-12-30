@@ -16,6 +16,9 @@
  *     undo.
  *   - `FileConflict` and `FileTransferProgress`: the question and the progress of
  *     a copy.
+ *   - `FileClipboard`: cut, copy and paste of files.
+ *   - `readClipboardFiles()` and `writeClipboardFiles()`: the formats of the
+ *     file managers for files on a clipboard.
  *   - `TrashState`: how many entries the trash has.
  *   - `AppLinks`: the start of the app links that the user allowed, and new
  *     links to apps and to locations.
@@ -28,8 +31,10 @@
  */
 
 #include <PhosphorServiceFiles/AppLinks.h>
+#include <PhosphorServiceFiles/ClipboardFiles.h>
 #include <PhosphorServiceFiles/DesktopFolderModel.h>
 #include <PhosphorServiceFiles/FileActions.h>
+#include <PhosphorServiceFiles/FileClipboard.h>
 #include <PhosphorServiceFiles/FileEntry.h>
 #include <PhosphorServiceFiles/FileName.h>
 #include <PhosphorServiceFiles/FileOpener.h>

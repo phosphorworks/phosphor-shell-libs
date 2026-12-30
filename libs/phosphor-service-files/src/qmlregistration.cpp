@@ -6,6 +6,7 @@
 #include <PhosphorServiceFiles/AppLinks.h>
 #include <PhosphorServiceFiles/DesktopFolderModel.h>
 #include <PhosphorServiceFiles/FileActions.h>
+#include <PhosphorServiceFiles/FileClipboard.h>
 #include <PhosphorServiceFiles/FileEntry.h>
 #include <PhosphorServiceFiles/FileOpener.h>
 #include <PhosphorServiceFiles/TrashState.h>
@@ -30,6 +31,7 @@ void registerQmlTypes()
     std::call_once(once, [] {
         qmlRegisterType<DesktopFolderModel>(kModule, kModuleVersionMajor, kModuleVersionMinor, "DesktopFolderModel");
         qmlRegisterType<FileActions>(kModule, kModuleVersionMajor, kModuleVersionMinor, "FileActions");
+        qmlRegisterType<FileClipboard>(kModule, kModuleVersionMajor, kModuleVersionMinor, "FileClipboard");
         qmlRegisterType<TrashState>(kModule, kModuleVersionMajor, kModuleVersionMinor, "TrashState");
         qmlRegisterType<AppLinks>(kModule, kModuleVersionMajor, kModuleVersionMinor, "AppLinks");
         qmlRegisterType<FileOpener>(kModule, kModuleVersionMajor, kModuleVersionMinor, "FileOpener");

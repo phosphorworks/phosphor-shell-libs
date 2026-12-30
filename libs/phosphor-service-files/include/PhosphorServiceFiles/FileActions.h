@@ -168,9 +168,9 @@ public:
     /// made or renamed. An entry that another program took away during the action is not
     /// in it.
     QByteArrayList fileNames;
-    /// Only for `renameAll()` and its undo: the name before the action of each entry in
-    /// `fileNames`, in the same order. An entry that already had its name is there too. An
-    /// entry of `failures` is there only when its new name can have a file because of the call.
+    /// Only for `rename()`, `renameAll()` and their undo: the name before the action, of
+    /// `fileName`, or of each entry in `fileNames`, in the same order. An entry that already had its name is there too.
+    /// An entry of `failures` is there only when its new name can have a file because of the call.
     QByteArrayList oldNames;
     /// Only for `rename()`, `renameAll()` and their undo: which file has the name now, as the
     /// role `fileId`. It is the id of `fileName`, or one for each of `fileNames`. A row with

@@ -50,6 +50,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `fileId`, `NodeId`). When another program put another file at the name, the action changes nothing and gives
   `ChangedSince`, and the model reads the folder again. A file that comes to the name during the action goes back.
   (phosphorworks/workspace#287)
+- phosphor-service-files: `FileClipboard` cuts, copies and pastes files, also between this library and other file
+  managers. `readClipboardFiles()` and `writeClipboardFiles()` know the formats of GNOME and KDE and `text/uri-list`.
+  A paste is an action of `FileActions`. A cut works once, and after a failure or a stop, only the files that stayed can
+  be pasted again. The app reads and writes the clipboard. The result of `rename()` and of its undo now has `oldNames`,
+  as the one of `renameAll()`. (phosphorworks/workspace#287)
 - phosphor-service-files: an action goes on when the disk did a rename and reported an error, such as when it lost the
   answer of its server. (phosphorworks/workspace#287)
 - phosphor-service-files: `canBeInTrash` tells after a move to the trash and after the undo of a copy or of a new text
