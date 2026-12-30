@@ -158,8 +158,15 @@ QuickDetailFrame {
         root.errorText = "";
         return hadTask;
     }
+    // The service ends the task, and not the user.
+    function drop(): void {
+        if (pin.activeFocus && (root.flow === "pin" || root.flow === "passkey"))
+            devices.holdFocus(null);
+        root.cancel();
+    }
     function choose(device): void {
-        if (root.busy || !device)
+        // A hidden row can have the focus while Bluetooth is off.
+        if (!root.powered || root.busy || !device)
             return;
         root.cancel();
         root.notice = "";
@@ -243,7 +250,7 @@ QuickDetailFrame {
     }
     onAdapterChanged: {
         if (root.ready) {
-            root.cancel();
+            root.drop();
             deviceSearch.clear();
             root.stopScan();
             root.scan();
@@ -255,13 +262,13 @@ QuickDetailFrame {
         if (root.powered)
             root.scan();
         else {
-            root.cancel();
+            root.drop();
             deviceSearch.clear();
             root.stopScan();
         }
     }
     onSelectedDeviceChanged: if (!root.selectedDevice && root.busy)
-        root.cancel()
+        root.drop()
     onServiceHostChanged: root.pickAdapter()
     onPoweredCountChanged: {
         const isMore = root.poweredCount > root.lastPoweredCount;
@@ -288,7 +295,7 @@ QuickDetailFrame {
         interval: 120000
         onTriggered: {
             const name = root.deviceName(root.selectedDevice);
-            root.cancel();
+            root.drop();
             root.errorText = qsTr("%1 did not answer. Put it in pairing mode.").arg(name);
         }
     }
@@ -371,12 +378,12 @@ QuickDetailFrame {
                 root.pairingCode = "";
             } else if (root.requestId) {
                 root.requestId = 0;
-                root.cancel();
+                root.drop();
                 root.notice = qsTr("The device stopped the pairing.");
             }
         }
         function onReleased(): void {
-            root.cancel();
+            root.drop();
             root.errorText = qsTr("The pairing service stopped.");
         }
     }
@@ -463,11 +470,14 @@ QuickDetailFrame {
     Column {
         visible: root.powered
         width: parent.width
-        Repeater {
-            model: root.filteredPairedDevices.concat(root.filteredNearbyDevices)
+        KeyedRepeater {
+            id: devices
+            entries: root.filteredPairedDevices.concat(root.filteredNearbyDevices)
+            keyOf: device => device.dbusPath
             delegate: PanelRow {
                 id: device
-                required property var modelData
+                required property string key
+                readonly property var modelData: devices.entryOf(key)
                 readonly property bool chosen: modelData !== null && modelData === root.selectedDevice
                 objectName: "bluetoothDevice-" + (modelData?.dbusPath ?? "")
                 icon: DesignIcons.named(modelData?.icon, "bluetooth")

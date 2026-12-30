@@ -124,7 +124,8 @@ QuickDetailFrame {
         return /^[\x20-\x7e]{8,63}$/.test(value) || /^[0-9a-fA-F]{64}$/.test(value);
     }
     function openHidden(): void {
-        if (root.connecting || root.requestOutstanding)
+        // A hidden row can have the focus while Wi-Fi is off.
+        if (!root.powered || root.connecting || root.requestOutstanding)
             return;
         root.cancel();
         root.errorText = "";
@@ -171,7 +172,7 @@ QuickDetailFrame {
         return true;
     }
     function choose(ap): void {
-        if (root.connecting || root.requestOutstanding || !ap)
+        if (!root.powered || root.connecting || root.requestOutstanding || !ap)
             return;
         if (ap.ssid === "") {
             root.openHidden();
@@ -256,6 +257,7 @@ QuickDetailFrame {
         if (root.powered)
             root.scan();
         else {
+            networks.holdFocus(root.pendingNetwork);
             root.cancel();
             networkSearch.clear();
             scanDeadline.stop();
@@ -263,6 +265,8 @@ QuickDetailFrame {
         }
     }
     onWifiDeviceChanged: {
+        if (root.pendingNetwork)
+            networks.holdFocus(root.pendingNetwork);
         root.cancel();
         networkSearch.clear();
         if (root.powered)
@@ -270,8 +274,12 @@ QuickDetailFrame {
     }
     // The network has no row: its last access point went away, or the computer
     // joined it in a different way.
-    onAvailablePointsChanged: if (root.pendingNetwork && !(root.connecting && root.isActive(root.pendingNetwork)) && !root.availablePoints.some(point => root.sameNetwork(point, root.pendingNetwork)))
-        root.cancel()
+    onAvailablePointsChanged: {
+        if (!root.pendingNetwork || root.connecting && root.isActive(root.pendingNetwork) || root.availablePoints.some(point => root.sameNetwork(point, root.pendingNetwork)))
+            return;
+        networks.holdFocus(root.pendingNetwork);
+        root.cancel();
+    }
     Component.onDestruction: root.cancel()
     onActiveApChanged: root.updateConnection()
     Component.onCompleted: if (root.powered)
@@ -395,6 +403,7 @@ QuickDetailFrame {
         visible: root.powered
         width: parent.width
         PanelRow {
+            id: connectedRow
             objectName: "wifiConnected"
             visible: root.connected
             icon: "wifi"
@@ -449,11 +458,18 @@ QuickDetailFrame {
                 }
             }
         }
-        Repeater {
-            model: root.filteredPoints
+        KeyedRepeater {
+            id: networks
+            entries: root.filteredPoints
+            // The access point of a network changes.
+            keyOf: ap => JSON.stringify([ap.ssid, ap.security])
+            // A network that the computer joined has its row at the top.
+            successorOf: ap => root.connected && root.isActive(ap) ? connectedRow : null
+            fallback: otherNetwork
             delegate: PanelRow {
                 id: network
-                required property var modelData
+                required property string key
+                readonly property var modelData: networks.entryOf(key)
                 readonly property bool pending: root.sameNetwork(root.pendingNetwork, modelData)
                 objectName: "wifiNetwork-" + (modelData?.ssid ?? "")
                 icon: "wifi"
@@ -462,7 +478,8 @@ QuickDetailFrame {
                 description: root.networkMeta(modelData) + (root.savedProfile(modelData) ? ", " + qsTr("Saved") : "")
                 secure: modelData?.secured ?? false
                 busy: pending && root.connecting
-                enabled: pending || !root.connecting && !root.requestOutstanding
+                // The row of a network that joined goes away next, and keeps the focus until then.
+                enabled: pending || root.isActive(modelData) || !root.connecting && !root.requestOutstanding
                 onClicked: {
                     if (pending)
                         root.cancel();
