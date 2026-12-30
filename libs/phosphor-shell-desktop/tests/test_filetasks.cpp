@@ -95,8 +95,22 @@ struct Listener
 const QVariantMap kWhole{{u"original"_s, u"whole"_s}};
 const QVariantMap kPart{{u"original"_s, u"part"_s}};
 const QVariantMap kMore{{u"original"_s, u"part"_s}, {u"originalHasMore"_s, true}};
+const QVariantMap kGone{{u"original"_s, u"gone"_s}};
+const QVariantMap kNumbered{{u"newLabel"_s, u"Projects 2"_s}};
 const QVariantMap kHidden{{u"hiddenRest"_s, u".phosphor-1"_s}};
 const QVariantMap kInWork{{u"place"_s, u"Work"_s}};
+
+/// The sentences with the marks for the direction of a name, which `DialogScene::texts()` leaves out.
+QStringList detailsOf(const DialogScene& s)
+{
+    QStringList details;
+    for (const QQuickItem* const item : DialogScene::items(s.dialog)) {
+        if (const QVariant detail = item->property("detail"); detail.isValid()) {
+            details.append(detail.toString());
+        }
+    }
+    return details;
+}
 
 } // namespace
 
@@ -222,7 +236,120 @@ private Q_SLOTS:
             "b is on the desktop. The original was not deleted.");
         row("stop after a full disk", ended(false, 4, 1, {failure("diskFull", "a"), failure("canceled", "b")}),
             "The disk is full. 1 of 4 items is on the desktop.", "/a");
+        // A copy that stays although it failed, because its original changed or cannot be read.
+        row("whole original of a copy", ended(false, 1, 1, {failure("other", "Projects", kWhole)}),
+            "Projects is on the desktop. The original was not deleted.");
+        row("whole original of a copy after a stop", ended(false, 1, 1, {failure("canceled", "Projects", kWhole)}),
+            "Projects is on the desktop. The original was not deleted.");
+        // The new one is the only one now.
+        row("original gone, move", ended(true, 1, 1, {failure("other", "Projects", kGone)}),
+            "Projects is on the desktop. The original does not exist any more.");
+        row("original gone, copy", ended(false, 1, 1, {failure("diskFull", "Projects", kGone)}),
+            "Projects is on the desktop. The original does not exist any more.");
+        row("original gone, stop", ended(false, 1, 1, {failure("canceled", "Projects", kGone)}),
+            "Projects is on the desktop. The original does not exist any more.");
+        row("original gone, in a folder", ended(true, 1, 1, {failure("other", "Projects", kGone)}, kInWork),
+            "Projects is in Work. The original does not exist any more.");
+        row("only a hidden copy, move", ended(true, 1, 0, {failure("other", "Projects", with(kGone, kHidden))}),
+            "The original Projects does not exist any more. A complete copy with a hidden name is on the desktop.");
+        row("only a hidden copy, copy", ended(false, 1, 0, {failure("other", "Projects", with(kGone, kHidden))}),
+            "The original Projects does not exist any more. A complete copy with a hidden name is on the desktop.");
+        row("only a hidden copy, stop", ended(false, 1, 0, {failure("canceled", "Projects", with(kGone, kHidden))}),
+            "The original Projects does not exist any more. A complete copy with a hidden name is on the desktop.");
+        row("only a hidden copy, in a folder",
+            ended(false, 1, 0, {failure("other", "Projects", with(kGone, kHidden))}, kInWork),
+            "The original Projects does not exist any more. A complete copy with a hidden name is in Work.");
+        // Another file has the old name, so the user must know which one is the copy.
+        row("original gone, with a number", ended(false, 1, 1, {failure("other", "Projects", with(kGone, kNumbered))}),
+            "Projects 2 is on the desktop. The original does not exist any more.");
+        row("original gone, with a number in a folder",
+            ended(false, 1, 1, {failure("other", "Projects", with(kGone, kNumbered))}, kInWork),
+            "Projects 2 is in Work. The original does not exist any more.");
+        row("whole original, with a number", ended(true, 1, 1, {failure("other", "Projects", with(kWhole, kNumbered))}),
+            "Projects 2 is on the desktop. The original was not deleted.");
+        row("whole original, with a number in a folder",
+            ended(true, 1, 1, {failure("other", "Projects", with(kWhole, kNumbered))}, kInWork),
+            "Projects 2 is in Work. The original was not deleted.");
+        row("one of several with a number",
+            ended(true, 3, 2, {failure("diskFull", "a"), failure("other", "Projects", with(kGone, kNumbered))}),
+            "The disk is full. 2 of 3 items are on the desktop. Projects 2 is on the desktop. The original does not "
+            "exist any more.",
+            "/a");
+        // These sentences are about the original.
+        row("only a hidden copy, with another name",
+            ended(false, 1, 0, {failure("other", "Projects", with(with(kGone, kHidden), kNumbered))}),
+            "The original Projects does not exist any more. A complete copy with a hidden name is on the desktop.");
+        row("part of the original, with a number",
+            ended(true, 1, 1, {failure("other", "Projects", with(kPart, kNumbered))}),
+            "The original Projects has only a part of its files. The complete one is on the desktop.");
+        // The original is still there, so the card says no more than before.
+        row("a hidden copy beside its original", ended(false, 1, 0, {failure("other", "Projects", kHidden)}),
+            "An error occurred. Projects is not copied. A hidden part of it stays on the desktop.", "/Projects");
+        row("no original at the start", ended(false, 1, 0, {failure("missing")}),
+            "The original does not exist. Projects is not copied.");
+        // Of several, the cause and the number come first when one has no new name.
+        row("one of several is the only one", ended(true, 3, 3, {failure("other", "b", kGone)}),
+            "b is on the desktop. The original does not exist any more.");
+        row("one of several has only a hidden copy", ended(false, 3, 2, {failure("other", "b", with(kGone, kHidden))}),
+            "An error occurred. 2 of 3 items are on the desktop. The original b does not exist any more. A complete "
+            "copy with a hidden name is on the desktop.");
+        row("one of several after a stop",
+            ended(false, 3, 1, {failure("canceled", "b", kGone), failure("canceled", "c")}),
+            "b is on the desktop. The original does not exist any more.");
+        row("one of several with a hidden copy after a stop",
+            ended(false, 3, 1, {failure("canceled", "b", with(kGone, kHidden)), failure("canceled", "c")}),
+            "The original b does not exist any more. A complete copy with a hidden name is on the desktop.");
+        row("a failure and an only one", ended(true, 3, 2, {failure("diskFull", "a"), failure("other", "b", kGone)}),
+            "The disk is full. 2 of 3 items are on the desktop. b is on the desktop. The original does not exist any "
+            "more.",
+            "/a");
+        // The cause is the one that "Try again" is for.
+        row("a hidden copy before a full disk",
+            ended(false, 4, 2, {failure("other", "a", with(kGone, kHidden)), failure("diskFull", "b")}),
+            "The disk is full. 2 of 4 items are on the desktop. The original a does not exist any more. A complete "
+            "copy with a hidden name is on the desktop.",
+            "/b");
+        // The only copies come before the originals that are still there.
+        row("each kind of end",
+            ended(true, 5, 3,
+                  {failure("other", "a", kWhole), failure("other", "b", kGone), failure("diskFull", "c", kHidden),
+                   failure("other", "d", with(kGone, kHidden)), failure("other", "e", kPart)}),
+            "The disk is full. 3 of 5 items are on the desktop. The original d does not exist any more. A complete "
+            "copy with a hidden name is on the desktop. b is on the desktop. The original does not exist any more. A "
+            "hidden "
+            "part of c stays on the desktop. The original e has only a part of its files. The complete one is on the "
+            "desktop. a is on the desktop. The original was not deleted.",
+            "/c");
+        // The card names three of each kind, and first those with a hidden name. Each kind has its number.
+        row("four only ones",
+            ended(true, 4, 3,
+                  {failure("other", "a", kGone), failure("canceled", "b", kGone), failure("other", "c", kGone),
+                   failure("canceled", "d", with(kGone, kHidden))}),
+            "The original d does not exist any more. A complete copy with a hidden name is on the desktop. a is on the "
+            "desktop. The original does not exist any more. b is on the desktop. The original does not exist any more. "
+            "1 more original does not exist any more.");
+        row("three only ones",
+            ended(true, 3, 3,
+                  {failure("other", "a", kGone), failure("other", "b", kGone), failure("other", "c", kGone)}),
+            "a is on the desktop. The original does not exist any more. b is on the desktop. The original does not "
+            "exist "
+            "any more. c is on the desktop. The original does not exist any more.");
+        row("many of both kinds",
+            ended(true, 9, 9,
+                  {failure("other", "a", kWhole), failure("other", "b", kGone), failure("other", "c", kWhole),
+                   failure("other", "d", kGone), failure("other", "e", kWhole), failure("other", "f", kGone),
+                   failure("other", "g", kWhole), failure("other", "h", kGone), failure("other", "i", kGone)}),
+            "b is on the desktop. The original does not exist any more. d is on the desktop. The original does not "
+            "exist "
+            "any more. f is on the desktop. The original does not exist any more. 2 more originals do not exist any "
+            "more. a is on the desktop. The original was not deleted. c is on the desktop. The original was not "
+            "deleted. "
+            "e is on the desktop. The original was not deleted. 1 more original is still there.");
         // Names are data.
+        row("the name of an only one", ended(true, 1, 1, {failure("other", "%2 %1", kGone)}, kInWork),
+            "%2 %1 is in Work. The original does not exist any more.");
+        row("the name of a hidden copy", ended(true, 1, 0, {failure("other", "%2 %1", with(kGone, kHidden))}, kInWork),
+            "The original %2 %1 does not exist any more. A complete copy with a hidden name is in Work.");
         row("a name with a place", ended(true, 1, 1, {failure("other", "%2 %1", kWhole)}, kInWork),
             "%2 %1 is in Work. The original was not deleted.");
     }
@@ -295,13 +422,8 @@ private Q_SLOTS:
         DialogScene s(kTasks);
         const QString name = u"\u05D0\u05D1. OK"_s;
         s.set("tasks", QVariantList{failedLink(u"location"_s, u"diskFull"_s, name)});
-        QStringList details;
-        for (const QQuickItem* const item : DialogScene::items(s.dialog)) {
-            if (const QVariant detail = item->property("detail"); detail.isValid()) {
-                details.append(detail.toString());
-            }
-        }
-        QCOMPARE(details, QStringList{u"The disk is full. The link to \u2068"_s + name + u"\u2069 is not made."_s});
+        QCOMPARE(detailsOf(s),
+                 QStringList{u"The disk is full. The link to \u2068"_s + name + u"\u2069 is not made."_s});
     }
 
     /// The sentence is only for a link that failed.
@@ -357,6 +479,23 @@ private Q_SLOTS:
         s.settle();
         QCOMPARE(Listener::heard.size(), 4);
         QCOMPARE(Listener::hidden, 0);
+    }
+
+    /// A name from right to left does not change the order of the sentence.
+    void theDirectionOfTheNameOfAnOnlyCopy()
+    {
+        DialogScene s(kTasks);
+        const QString name = u"\u05D0\u05D1. OK"_s;
+        const QString safe = u'\u2068' + name + u'\u2069';
+        const std::pair<QVariantMap, QString> ends[]{
+            {kGone, safe + u" is on the desktop. The original does not exist any more."_s},
+            {with(kGone, kHidden),
+             u"The original "_s + safe
+                 + u" does not exist any more. A complete copy with a hidden name is on the desktop."_s}};
+        for (const auto& [more, text] : ends) {
+            s.set("tasks", QVariantList{ended(false, 1, 1, {with(failure("other", "", more), {{u"label"_s, name}})})});
+            QCOMPARE(detailsOf(s), QStringList{text});
+        }
     }
 
     /// The card closes at a good end, and at a clean stop by the user.

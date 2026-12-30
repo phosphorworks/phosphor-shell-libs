@@ -209,11 +209,30 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   app removes the old task, because its sentence is not true after a good try. After another failure, it adds a task
   with a new `id`. Thus a screen reader hears that too.
 - **A task that ended** shows only when it has something to tell. A good end shows nothing, and so does a stop by the
-  user. When a move had a complete copy before the stop, the card tells that the original is still there.
+  user. But an entry with `original` had a complete copy before the stop, so the card tells what is left of its
+  original.
 - **"Try again"** is there only for an error that can go away, such as a full disk. `retried()` has the names of
-  only those entries. An entry whose copy is complete is never one of them.
+  only those entries. An entry that has its new name, or whose original is gone, is never one of them.
 - **An original that is still there** after a move to another disk has a sentence of its own. It tells whether the
   original is whole. When the copy is not sure, the card says to check it, and it does not say that the copy is there.
+  A copy can also fail after it is complete, and stay because its original changed or cannot be read. It gets the
+  sentence of a whole original.
+- **An original that is gone** after a complete copy has a sentence too, because the new one is the only one now. The
+  card has no "Try again" for it. With several entries, the card names three originals that are gone and three that are
+  still there, and it counts the others of each kind.
+- **Which values lead to which sentence.** The app gives what is on the disk, and not what it wanted to do:
+
+  | On the disk | `original` | `hiddenRest` | The card says |
+  | --- | --- | --- | --- |
+  | The new one with its name, and the whole original | `"whole"` | | "Projects is on the desktop. The original was not deleted." |
+  | The new one with its name, and no original | `"gone"` | | "Projects is on the desktop. The original does not exist any more." |
+  | A complete copy with only a hidden name, and no original | `"gone"` | the name | "The original Projects does not exist any more. A complete copy with a hidden name is on the desktop." |
+  | A hidden copy, and the original | | the name | The cause, "Projects is not copied. A hidden part of it stays on the desktop." |
+
+  With `"gone"`, give `hiddenRest` only when the new one has no other name. When the new one has another name than the
+  original, for example "Projects 2", `newLabel` has it. Else the user can take another "Projects" for the copy. The
+  sentences about a part of the original do not name the new one. `done` counts the entries that have a name in the
+  target folder at the end, and those with `originalHasMore`.
 - **The rows** stay the same items while the numbers change, so the card can get new values many times in a second.
 - **The buttons** wait for the time of a double click after a row comes, goes, moves, ends or starts again. Thus the
   second click does not stop another task, and does not close a message that the user did not read.
