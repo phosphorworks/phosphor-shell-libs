@@ -28,6 +28,7 @@
 #include <QSGSimpleTextureNode>
 #include <QSvgRenderer>
 #include <QUrl>
+#include <QXmlStreamReader>
 #include <QtSvg/qtsvgglobal.h>
 
 #include <algorithm>
@@ -253,6 +254,92 @@ private:
     return QString::fromLatin1(svg)
         .replace(schemeTextRule(), QLatin1String("\\1") + color.name(QColor::HexRgb))
         .toLatin1();
+}
+
+// Puts each clip path that is not directly in <defs> into one, or gives the text back when it has none. Qt does not
+// know <clipPath>, and draws the shapes in it as shapes of the picture. In <defs> it draws nothing. The large icons of
+// Adwaita have clip paths of the size of the icon that are not in <defs>, so their ground was black. Qt does not cut a
+// part of the picture along a clip path, also after this change. A compressed icon stays as it is.
+[[nodiscard]] QByteArray withClipPathsInDefs(const QByteArray& svg)
+{
+    if (!svg.contains("clipPath")) {
+        return svg;
+    }
+    // Latin-1 keeps each byte of the UTF-8 text, and each character is one place in the text. The reader does not know
+    // the mark at the start of a UTF-8 file in this form.
+    const QString text = QString::fromLatin1(svg.startsWith("\xEF\xBB\xBF") ? svg.sliced(3) : svg);
+    QXmlStreamReader reader(text);
+    // Qt draws an icon with a prefix that the file does not declare, so the reader must accept it too.
+    reader.setNamespaceProcessing(false);
+    const auto localName = [](QStringView name) {
+        return name.sliced(name.lastIndexOf(u':') + 1);
+    };
+    QString result;
+    qsizetype copied = 0;
+    qsizetype last = 0;
+    int clipDepth = 0; // The open clip paths, with the elements in them.
+    std::vector<bool> openDefs; // For each open element around a clip path, if it is <defs>.
+    bool isWrapped = false;
+    while (!reader.atEnd()) {
+        const QXmlStreamReader::TokenType token = reader.readNext();
+        const qsizetype end = reader.characterOffset();
+        const QStringView qualified = reader.qualifiedName();
+        const QStringView prefix = qualified.first(qualified.lastIndexOf(u':') + 1);
+        if (token == QXmlStreamReader::StartElement) {
+            const QStringView name = localName(qualified);
+            // A picture beside the icon needs the path of the file.
+            if (name == QLatin1String("image")
+                && std::ranges::any_of(reader.attributes(), [&localName](const QXmlStreamAttribute& attribute) {
+                       return localName(attribute.qualifiedName()) == QLatin1String("href")
+                           && !attribute.value().startsWith(QLatin1String("data:"));
+                   })) {
+                return svg;
+            }
+            if (clipDepth > 0) {
+                ++clipDepth;
+            } else if (name == QLatin1String("clipPath")) {
+                clipDepth = 1;
+                isWrapped = openDefs.empty() || !openDefs.back();
+                if (isWrapped) {
+                    // The reader takes the "<" with the text before the tag.
+                    const qsizetype start = last < text.size() && text.at(last) == u'<' ? last : last - 1;
+                    // An entity can hide the place of the tag.
+                    if (text.at(start) != u'<') {
+                        return svg;
+                    }
+                    result += QStringView(text).sliced(copied, start - copied) + u'<' + prefix + QLatin1String("defs>");
+                    copied = start;
+                }
+            } else {
+                openDefs.push_back(name == QLatin1String("defs"));
+            }
+        } else if (token == QXmlStreamReader::EndElement) {
+            if (clipDepth == 0) {
+                openDefs.pop_back();
+            } else if (--clipDepth == 0 && isWrapped) {
+                result += QStringView(text).sliced(copied, end - copied) + QLatin1String("</") + prefix
+                    + QLatin1String("defs>");
+                copied = end;
+            }
+        }
+        last = end;
+    }
+    if (reader.hasError() || copied == 0) {
+        return svg;
+    }
+    return (result + QStringView(text).sliced(copied)).toLatin1();
+}
+
+// True if Qt draws the clip paths of this icon as shapes.
+[[nodiscard]] bool drawsClipPaths(const QString& filePath)
+{
+    QFile file(filePath);
+    if (!filePath.endsWith(QLatin1String(".svg"), Qt::CaseInsensitive) || file.size() > kMaxFileBytes
+        || !file.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    const QByteArray svg = file.readAll();
+    return withClipPathsInDefs(svg) != svg;
 }
 
 // `source` is the path of the file or its text. Only a path lets the icon use files beside it.
@@ -902,9 +989,10 @@ QImage ThemeIcon::loadFromFilePath(const QString& filePath, const QSize& pixelSi
         if (!file.open(QIODevice::ReadOnly)) {
             return {};
         }
-        const QByteArray svg = file.readAll();
+        const QByteArray original = file.readAll();
+        const QByteArray svg = withClipPathsInDefs(original);
         if (!hasSchemeTextColor(svg)) {
-            return renderSvg(filePath, pixelSize);
+            return svg == original ? renderSvg(filePath, pixelSize) : renderSvg(svg, pixelSize);
         }
         const auto render = [&pixelSize](const QByteArray& text) {
             return renderSvg(text, pixelSize);
@@ -1047,6 +1135,15 @@ QImage ThemeIcon::loadFromThemeName(const QString& name, const QSize& logicalSiz
     const int lookupSize = std::min(logicalSize.width(), logicalSize.height());
     const int lookupScale = std::max(1, static_cast<int>(std::ceil(dpr)));
 
+    const QString filePath = XdgIconLookup::instance().resolveIconPath(name, lookupSize, lookupScale);
+
+    // The icon engine of Qt draws clip paths as shapes too.
+    if (drawsClipPaths(filePath)) {
+        if (QImage picture = loadFromFilePath(filePath, pixelSize, schemeText); !picture.isNull()) {
+            return picture;
+        }
+    }
+
     // Prefer Qt's active platform theme when configured and the icon resolves.
     if (!QIcon::themeName().isEmpty() && QIcon::hasThemeIcon(name)) {
         const QIcon icon = QIcon::fromTheme(name);
@@ -1071,8 +1168,7 @@ QImage ThemeIcon::loadFromThemeName(const QString& name, const QSize& logicalSiz
         }
     }
 
-    return loadFromFilePath(XdgIconLookup::instance().resolveIconPath(name, lookupSize, lookupScale), pixelSize,
-                            schemeText);
+    return loadFromFilePath(filePath, pixelSize, schemeText);
 }
 
 ThemeIcon::ResolveOutcome ThemeIcon::resolveStringOrUrl(const QString& raw, const QSize& logicalSize, qreal dpr,
