@@ -1,11 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// The texts of a copy or a move from plain values. Each sentence about its end is made here.
+// The texts of a copy, a move or a new link from plain values. Each sentence about its end is made here.
 .pragma library
 .import "texts.js" as Texts
 
+// A new link is a task only when it failed.
+function isOver(task) {
+    return task.isEnded === true || !!task.link;
+}
+
 function transferTitle(task) {
+    if (task.link)
+        return task.link === "app" ? qsTr("Link to an app") : qsTr("Link to a location");
     const what = (task.count ?? 1) === 1 ? task.label ?? "" : Texts.items(task.count);
     if (task.place)
         return Texts.fill(task.isMove ? qsTr("Move %1 to %2") : qsTr("Copy %1 to %2"), what, task.place);
@@ -95,8 +102,14 @@ function _countText(task) {
     return Texts.fill(done === 1 ? qsTr("%1 of %2 items is on the desktop.") : qsTr("%1 of %2 items are on the desktop."), done, task.count);
 }
 
+function _linkText(cause, name) {
+    return cause === "" ? "" : cause + " " + Texts.fill(qsTr("The link to %1 is not made."), name);
+}
+
 // What the user must know after the end. Empty when all is well, also after a stop that left nothing behind.
 function transferEnd(task) {
+    if (task.link)
+        return _linkText(_cause(task.cause), task.label ?? "");
     const kept = _kept(task);
     const missed = _failures(task).filter(failure => !_isKept(failure));
     if ((task.count ?? 1) === 1) {

@@ -9,6 +9,8 @@
 #include <QSignalSpy>
 #include <QTest>
 
+#include <utility>
+
 namespace {
 
 constexpr auto kTasks = R"(
@@ -56,6 +58,39 @@ QVariantMap ended(bool isMove, int count, int done, const QVariantList& failures
                  {u"failures"_s, failures}},
                 more);
 }
+
+/// A new link that failed.
+QVariantMap failedLink(const QString& link, const QString& cause, const QString& name)
+{
+    return {{u"id"_s, 7}, {u"link"_s, link}, {u"label"_s, name}, {u"cause"_s, cause}};
+}
+
+/// What a screen reader hears.
+struct Listener
+{
+    Listener()
+    {
+        heard.clear();
+        hidden = 0;
+        QAccessible::setActive(true);
+        old = QAccessible::installUpdateHandler([](QAccessibleEvent* event) {
+            if (event->type() == QAccessible::Announcement) {
+                heard.append(static_cast<QAccessibleAnnouncementEvent*>(event)->message());
+                hidden += event->object() && event->object()->property("visible").toBool() ? 0 : 1;
+            }
+        });
+    }
+    ~Listener()
+    {
+        QAccessible::installUpdateHandler(old);
+    }
+    Q_DISABLE_COPY_MOVE(Listener)
+
+    static inline QStringList heard;
+    /// How many came from an item that did not show.
+    static inline int hidden = 0;
+    QAccessible::UpdateHandler old = nullptr;
+};
 
 const QVariantMap kWhole{{u"original"_s, u"whole"_s}};
 const QVariantMap kPart{{u"original"_s, u"part"_s}};
@@ -206,6 +241,122 @@ private Q_SLOTS:
             QCOMPARE(s.asked(), QStringList{u"retry 3 "_s + again});
         }
         QCOMPARE(s.warnings, QStringList());
+    }
+
+    void aLinkThatIsNotMade_data()
+    {
+        QTest::addColumn<QString>("cause");
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QString>("text");
+        const auto row = [](const char* cause, const char* text) {
+            QTest::newRow(cause) << QString::fromLatin1(cause) << u"Studio server"_s
+                                 << QString::fromLatin1(text) + u" The link to Studio server is not made."_s;
+        };
+        row("diskFull", "The disk is full.");
+        row("readOnlyDisk", "The disk is read-only.");
+        row("noPermission", "You do not have permission.");
+        row("folderUnusable", "The folder is not available.");
+        row("invalidName", "The disk does not accept the name.");
+        row("other", "An error occurred.");
+        row("new cause", "An error occurred.");
+        QTest::newRow("no cause") << QString() << u"Work"_s << u"An error occurred. The link to Work is not made."_s;
+        // Names are data.
+        const auto name = [](const char* tag, const QString& name, const QString& shown) {
+            QTest::newRow(tag) << u"diskFull"_s << name
+                               << u"The disk is full. The link to %1 is not made."_s.replace(u"%1"_s, shown);
+        };
+        name("a name with a place", u"%1 %2"_s, u"%1 %2"_s);
+        name("a name with marks", u"<b>x</b> &amp; $& $1"_s, u"<b>x</b> &amp; $& $1"_s);
+    }
+
+    /// The owner approved the sentence for a full disk. Each other cause has its own first one.
+    void aLinkThatIsNotMade()
+    {
+        QFETCH(const QString, cause);
+        QFETCH(const QString, name);
+        QFETCH(const QString, text);
+        for (const auto& [link, title] :
+             {std::pair{u"app"_s, u"Link to an app"_s}, {u"location"_s, u"Link to a location"_s}}) {
+            DialogScene s(kTasks);
+            s.set("tasks", QVariantList{failedLink(link, cause, name)});
+            QVERIFY(s.dialog->isVisible());
+            QCOMPARE(s.texts(), (QStringList{title, text}));
+            // The card does not know what the link leads to, so a second try is only in the dialog.
+            QVERIFY(!s.button(u"Try again"_s));
+            s.click(u"Close "_s + title);
+            QCOMPARE(s.asked(), QStringList{u"dismiss 7"_s});
+            QCOMPARE(s.warnings, QStringList());
+        }
+    }
+
+    /// A name from right to left does not turn the sentence around. The other tests do not see these marks.
+    void theDirectionOfTheNameOfALink()
+    {
+        DialogScene s(kTasks);
+        const QString name = u"\u05D0\u05D1. OK"_s;
+        s.set("tasks", QVariantList{failedLink(u"location"_s, u"diskFull"_s, name)});
+        QStringList details;
+        for (const QQuickItem* const item : DialogScene::items(s.dialog)) {
+            if (const QVariant detail = item->property("detail"); detail.isValid()) {
+                details.append(detail.toString());
+            }
+        }
+        QCOMPARE(details, QStringList{u"The disk is full. The link to \u2068"_s + name + u"\u2069 is not made."_s});
+    }
+
+    /// The sentence is only for a link that failed.
+    void noOtherTaskTellsOfALink()
+    {
+        DialogScene s(kTasks);
+        s.set("tasks", QVariantList{failedLink(u"location"_s, u"canceled"_s, u"Work"_s)});
+        QVERIFY(!s.dialog->isVisible());
+        for (const char* const cause : {"diskFull", "noPermission", "readOnlyDisk", "other"}) {
+            for (const bool isMove : {false, true}) {
+                s.set("tasks", QVariantList{ended(isMove, 1, 0, {failure(cause)})});
+                QVERIFY(s.dialog->isVisible());
+                QVERIFY(!s.texts().join(u' ').contains(u"link"_s, Qt::CaseInsensitive));
+            }
+        }
+        QCOMPARE(s.warnings, QStringList());
+    }
+
+    /// The link failed while a copy runs. The copy keeps its row and the keyboard.
+    void aLinkBesideACopy()
+    {
+        const Listener listener;
+        DialogScene s(kTasks);
+        s.set("tasks", QVariantList{working(1, "A")});
+        s.button(u"Stop Copy A to the desktop"_s)->forceActiveFocus(Qt::TabFocusReason);
+        s.set("tasks", QVariantList{working(1, "A"), failedLink(u"location"_s, u"diskFull"_s, u"Studio server"_s)});
+        s.settle();
+        QVERIFY(s.button(u"Stop Copy A to the desktop"_s)->hasActiveFocus());
+        QCOMPARE(Listener::heard,
+                 QStringList{u"Link to a location. The disk is full. The link to Studio server is not made."_s});
+    }
+
+    /// The card is not there before the first link that failed. A screen reader can ignore an item that does not
+    /// show, so the card must show first. The app takes the task away at the second try, and it is a new one then.
+    void aScreenReaderHearsOfEachTry()
+    {
+        const Listener listener;
+        DialogScene s(kTasks);
+        QVariantMap link = failedLink(u"app"_s, u"diskFull"_s, u"Browser"_s);
+        const QString text = u"Link to an app. The disk is full. The link to Browser is not made."_s;
+        s.set("tasks", QVariantList{link});
+        s.settle();
+        QCOMPARE(Listener::heard, QStringList{text});
+        s.set("tasks", QVariantList());
+        QVERIFY(!s.dialog->isVisible());
+        link[u"id"_s] = 8;
+        s.set("tasks", QVariantList{link});
+        s.settle();
+        QCOMPARE(Listener::heard, (QStringList{text, text}));
+        // Two at once are both told.
+        s.set("tasks", QVariantList());
+        s.set("tasks", QVariantList{link, failedLink(u"location"_s, u"diskFull"_s, u"Work"_s)});
+        s.settle();
+        QCOMPARE(Listener::heard.size(), 4);
+        QCOMPARE(Listener::hidden, 0);
     }
 
     /// The card closes at a good end, and at a clean stop by the user.
@@ -388,32 +539,28 @@ private Q_SLOTS:
     /// The card takes no focus, so a screen reader must hear of a bad end.
     void aScreenReaderHearsOfTheEnd()
     {
-        static QStringList heard;
-        heard.clear();
-        QAccessible::setActive(true);
-        const auto old = QAccessible::installUpdateHandler([](QAccessibleEvent* event) {
-            if (event->type() == QAccessible::Announcement) {
-                heard.append(static_cast<QAccessibleAnnouncementEvent*>(event)->message());
-            }
-        });
+        const Listener listener;
         DialogScene s(kTasks);
         const QVariantMap end = ended(false, 1, 0, {failure("diskFull")});
         s.set("tasks", QVariantList{working(3, "Projects")});
-        QCOMPARE(heard, QStringList());
+        s.settle();
+        QCOMPARE(Listener::heard, QStringList());
         s.set("tasks", QVariantList{end});
         s.set("tasks", QVariantList{end, working(4, "B")});
         const QString text = u"Copy Projects to the desktop. The disk is full. Projects is not copied."_s;
-        QCOMPARE(heard, QStringList{text});
+        s.settle();
+        QCOMPARE(Listener::heard, QStringList{text});
         // The second try fails too.
         s.set("tasks", QVariantList{working(3, "Projects")});
         s.set("tasks", QVariantList{end});
-        QCOMPARE(heard, (QStringList{text, text}));
+        s.settle();
+        QCOMPARE(Listener::heard, (QStringList{text, text}));
         // A row that is new and has its end is told once.
         QVariantMap late = end;
         late[u"id"_s] = 5;
         s.set("tasks", QVariantList{end, late});
-        QCOMPARE(heard, (QStringList{text, text, text}));
-        QAccessible::installUpdateHandler(old);
+        s.settle();
+        QCOMPARE(Listener::heard, (QStringList{text, text, text}));
     }
 
     /// A press on the card does not reach the desktop below it.

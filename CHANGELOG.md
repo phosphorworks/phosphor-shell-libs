@@ -77,7 +77,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-shell-desktop: `AllowLaunchDialog` shows all that an app link can start before the user allows it, and
   `OpenWithDialog` selects another app for a file. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `PropertiesDialog` shows the properties of the selected icons. `LinkToAppDialog` and
-  `LinkToLocationDialog` ask for a new link. (phosphorworks/workspace#287)
+  `LinkToLocationDialog` ask for a new link. `FileTasks` tells why a link is not made. (phosphorworks/workspace#287)
 - phosphor-shell-picker: `WallpaperSurface.content` shows an item on the wallpaper, such as the desktop icons. The
   surface then takes the pointer, and the keyboard on demand. (phosphorworks/workspace#287)
 - phosphor-shell: `PopupWindow.popupAlignment` puts the popup at a corner of the anchor, and `autoDismiss` closes it

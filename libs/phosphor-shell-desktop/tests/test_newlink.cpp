@@ -59,6 +59,39 @@ private Q_SLOTS:
         QCOMPARE(s.warnings, QStringList());
     }
 
+    /// For example a full disk. FileTasks tells it, and the dialog does not wait without end.
+    void anAppLinkThatIsNotMade()
+    {
+        DialogScene s(R"(
+            LinkToAppDialog {
+                objectName: "dialog"
+                _calmTime: 0
+                apps: [{ id: "f", name: "Files" }, { id: "b", name: "Browser" }]
+                onPicked: id => root.note("link", id)
+                onRejected: root.note("rejected")
+            }
+        )");
+        const QStringList before = s.texts();
+        s.focus();
+        s.key(Qt::Key_Return);
+        s.key(Qt::Key_Return);
+        QCOMPARE(s.asked(), QStringList{u"link b"_s});
+        QVERIFY(!s.button(u"Add"_s)->isEnabled());
+        QMetaObject::invokeMethod(s.dialog, "showProblem", Q_ARG(QString, QString()));
+        QVERIFY(s.button(u"Add"_s)->isEnabled());
+        QCOMPARE(s.texts(), before);
+        // The user can select another app, and can also find none.
+        s.click(u"Files"_s);
+        s.click(u"Add"_s);
+        QCOMPARE(s.asked(), (QStringList{u"link b"_s, u"link f"_s}));
+        QMetaObject::invokeMethod(s.dialog, "showProblem", Q_ARG(QString, QString()));
+        s.type(u"zz"_s);
+        QVERIFY(!s.button(u"Add"_s)->isEnabled());
+        s.key(Qt::Key_Return);
+        QCOMPARE(s.asked().size(), 2);
+        QCOMPARE(s.warnings, QStringList());
+    }
+
     void aLinkToALocation()
     {
         DialogScene s(kLocation);
@@ -77,7 +110,7 @@ private Q_SLOTS:
         QCOMPARE(s.asked().size(), 1);
         QCOMPARE(s.dialog->property("name").toString(), u" Studio server "_s);
         QCOMPARE(s.dialog->property("address").toString(), u" https:x "_s);
-        // The app tells the fault itself, and the user can try again.
+        // FileTasks tells the fault, and the user can try again.
         QMetaObject::invokeMethod(s.dialog, "showProblem", Q_ARG(QString, QString()));
         QCOMPARE(errorOf(s, u"name"_s) + errorOf(s, u"address"_s), QString());
         QVERIFY(s.button(u"Add"_s)->isEnabled());
@@ -153,7 +186,7 @@ private Q_SLOTS:
         QVERIFY(other->hasActiveFocus());
     }
 
-    /// For example a full disk. The app tells it, so the dialog shows no sentence, and the user can try again.
+    /// For example a full disk. FileTasks tells it, so the dialog shows no sentence, and the user can try again.
     void anotherFailure()
     {
         DialogScene s(kLocation);
