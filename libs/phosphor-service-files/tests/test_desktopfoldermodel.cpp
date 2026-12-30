@@ -858,6 +858,38 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(watched.model.rowCount(), count, kTimeoutMs);
     }
 
+    /// The same file at the same name, but a view that read it in the meantime found nothing.
+    void fileThatWasAwayHasANewTime_data()
+    {
+        QTest::addColumn<bool>("isLink");
+        QTest::newRow("a file") << false;
+        QTest::newRow("a link") << true;
+    }
+    void fileThatWasAwayHasANewTime()
+    {
+        QFETCH(const bool, isLink);
+        const QString file = isLink ? QStringLiteral(".target") : QStringLiteral("a");
+        write(file);
+        setTime(file, 1000);
+        if (isLink) {
+            QVERIFY(QFile::link(file, at(QStringLiteral("a"))));
+        }
+        Watched watched;
+        QVERIFY(watched.waitFor(FolderState::Ready));
+        const FileEntry before = watched.entry("a");
+        QVERIFY(before.changed > before.modified);
+        watched.clearSpies();
+        QVERIFY(QFile::rename(at(QStringLiteral("a")), at(QStringLiteral("b"))));
+        QVERIFY(QFile::rename(at(QStringLiteral("b")), at(QStringLiteral("a"))));
+        QTRY_VERIFY_WITH_TIMEOUT(watched.entry("a").changed > before.changed, kTimeoutMs);
+        FileEntry now = watched.entry("a");
+        now.changed = before.changed;
+        QCOMPARE(now, before);
+        const int role = watched.model.roleNames().key("changed");
+        QCOMPARE(watched.model.index(0).data(role).toLongLong(), watched.entry("a").changed);
+        QCOMPARE(watched.resets.size(), 0);
+    }
+
     void fileThatGoesAwayDuringTheScan()
     {
         write(QStringLiteral("stays"));

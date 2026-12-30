@@ -89,6 +89,8 @@ public:
         /// the folder. Give it to an action as it is. It is empty when the system tells
         /// nothing about the entry.
         FileIdRole,
+        /// `FileEntry::changed`.
+        ChangedRole,
     };
     Q_ENUM(Roles)
 

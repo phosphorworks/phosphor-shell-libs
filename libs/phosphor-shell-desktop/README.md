@@ -110,9 +110,10 @@ The model of the files has these roles for the view:
 | `kind` | A value of `IconKind`. |
 | `icon` | The icon of an app, as a name or a path. |
 | `path` | The path of a picture, for its preview. |
-| `modified` | The time of the last change. A new time loads the preview again. |
+| `modified` | The time of the last change of the content. A new time loads the preview again. The old picture stays until the new one is there. |
+| `changed` | The time of the last change of the file, also of its rights or its name. A new time loads the preview again only when it did not load before. |
 | `isSymlink`, `mayLaunch` | A link to a file or a folder, and an app that the user allowed. |
-| `fileId` | Which file it is, as text. It stays when the name changes. A source can leave this role out. |
+| `fileId` | Which file it is, as text. It stays when the name changes. A source can leave this role out. The symbol then shows while a new content loads. |
 
 - **The icons are one Tab stop.** The arrow keys, Home and End move the current icon by its place. Shift selects more,
   and Space selects or clears. Ctrl+A selects the icons of all monitors. Return opens, F2 renames, and Escape clears.

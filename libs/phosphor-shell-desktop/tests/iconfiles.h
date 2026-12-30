@@ -20,6 +20,7 @@ struct IconFile
     QString icon = {};
     QString path = {};
     double modified = 1;
+    double changed = 1;
     bool isSymlink = false;
     bool mayLaunch = false;
     /// Empty: the name of the file.
@@ -40,6 +41,7 @@ public:
         IconRole,
         PathRole,
         ModifiedRole,
+        ChangedRole,
         IsSymlinkRole,
         MayLaunchRole,
         FileIdRole,
@@ -136,6 +138,8 @@ public:
             return file.path;
         case ModifiedRole:
             return file.modified;
+        case ChangedRole:
+            return file.changed;
         case IsSymlinkRole:
             return file.isSymlink;
         case MayLaunchRole:
@@ -149,10 +153,11 @@ public:
 
     [[nodiscard]] QHash<int, QByteArray> roleNames() const override
     {
-        QHash<int, QByteArray> roles{
-            {FileNameRole, "fileName"}, {NameRole, "name"},           {LabelRole, "label"},
-            {KindRole, "kind"},         {IconRole, "icon"},           {PathRole, "path"},
-            {ModifiedRole, "modified"}, {IsSymlinkRole, "isSymlink"}, {MayLaunchRole, "mayLaunch"}};
+        QHash<int, QByteArray> roles{{FileNameRole, "fileName"},   {NameRole, "name"},
+                                     {LabelRole, "label"},         {KindRole, "kind"},
+                                     {IconRole, "icon"},           {PathRole, "path"},
+                                     {ModifiedRole, "modified"},   {ChangedRole, "changed"},
+                                     {IsSymlinkRole, "isSymlink"}, {MayLaunchRole, "mayLaunch"}};
         if (hasIds) {
             roles.insert(FileIdRole, "fileId");
         }

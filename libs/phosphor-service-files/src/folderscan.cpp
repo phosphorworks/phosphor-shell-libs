@@ -17,6 +17,7 @@
 #include <QHash>
 #include <QMimeDatabase>
 
+#include <algorithm>
 #include <cerrno>
 #include <limits>
 
@@ -312,6 +313,8 @@ scanFolder(const Descriptor& descriptor, const QString& folder, const std::vecto
             }
         }
         entry.modified = nanoseconds(target.st_mtim);
+        // A new name of a link changes only the link.
+        entry.changed = std::max(nanoseconds(node.st_ctim), nanoseconds(target.st_ctim));
         entry.size = S_ISDIR(target.st_mode) ? 0 : qint64(target.st_size);
         record.node = stampOf(node);
         record.target = stampOf(target);

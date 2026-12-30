@@ -464,6 +464,8 @@ QVariant DesktopFolderModel::data(const QModelIndex& index, int role) const
         return entry.size;
     case ModifiedRole:
         return QDateTime::fromMSecsSinceEpoch(entry.modified / 1'000'000);
+    case ChangedRole:
+        return entry.changed;
     case IsSymlinkRole:
         return entry.isSymlink;
     case LinkTargetRole:
@@ -502,6 +504,7 @@ QHash<int, QByteArray> DesktopFolderModel::roleNames() const
         {MimeTypeRole, "mimeType"},
         {SizeRole, "size"},
         {ModifiedRole, "modified"},
+        {ChangedRole, "changed"},
         {IsSymlinkRole, "isSymlink"},
         {LinkTargetRole, "linkTarget"},
         {IsDanglingRole, "isDangling"},

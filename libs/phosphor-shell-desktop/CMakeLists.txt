@@ -79,6 +79,7 @@ set(_phosphor_desktop_qml_files
     qml/Phosphor/Desktop/DesktopIcon.qml
     qml/Phosphor/Desktop/DesktopIcons.qml
     qml/Phosphor/Desktop/DesktopMenu.qml
+    qml/Phosphor/Desktop/DesktopPreview.qml
     qml/Phosphor/Desktop/EmptyTrashDialog.qml
     qml/Phosphor/Desktop/EntryMenu.qml
     qml/Phosphor/Desktop/FactList.qml

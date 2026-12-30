@@ -1955,9 +1955,15 @@ private Q_SLOTS:
         QVERIFY(image);
         QCOMPARE(QSizeF(image->implicitWidth(), image->implicitHeight()), QSizeF(128, 96));
         QVERIFY(image->property("asynchronous").toBool());
+        // The image that loads is no part of the interface.
+        QAccessible::setActive(true);
+        QCOMPARE(QAccessible::queryAccessibleInterface(scene.icon("good.png"))->childCount(), 0);
+        QAccessible::setActive(false);
+        const QList<QQuickItem*> parts = preview->childItems();
+        QVERIFY(std::ranges::none_of(parts, &QQuickItem::activeFocusOnTab));
 
-        const QQuickItem* const failed = imageIn(IconScene::part(scene.icon("broken.png"), u"preview"_s));
-        QTRY_COMPARE(failed->property("status").toInt(), 3); // Image.Error
+        QTRY_COMPARE(scene.warnings.filter(u"broken.png"_s).size(), 1);
+        QVERIFY(!IconScene::part(scene.icon("broken.png"), u"preview"_s)->property("ready").toBool());
         QVERIFY(glyph(scene, "broken.png")->isVisible());
         QVERIFY(!IconScene::part(scene.icon("text.png"), u"preview"_s));
         QVERIFY(!IconScene::part(scene.icon("no path.png"), u"preview"_s));
