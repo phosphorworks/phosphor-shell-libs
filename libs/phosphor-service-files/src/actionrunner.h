@@ -115,7 +115,7 @@ private:
         /// After an action on several entries.
         QByteArrayList names = {};
         QList<FileActionFailure> failures = {};
-        /// For each of `names`, the one before the action.
+        /// Of a rename: the name before it, of `name` or of each of `names`.
         QByteArrayList oldNames = {};
         /// The id of each entry that got a name, also of only one.
         QStringList ids = {};

@@ -204,6 +204,26 @@ enum class FileConflictAnswer : quint32 {
 };
 Q_ENUM_NS(FileConflictAnswer)
 
+/// Why a paste of `FileClipboard` did nothing.
+enum class FilePasteError : quint8 {
+    NoError,
+    /// The clipboard has no files, or it has not given them yet.
+    NoFiles,
+    /// The list has a file that is not on this computer.
+    NotLocal,
+    /// The list is damaged, or it has a path that is not allowed.
+    InvalidList,
+    /// The list has too many files or bytes.
+    TooLarge,
+    /// The files of this cut are pasted already, or the paste still runs.
+    CutIsUsed,
+    /// The files of another program can go only into the folder of `actions`.
+    NotIntoFolder,
+    /// There is no folder: `actions` is not set or has none, or the call gave none.
+    NoFolder,
+};
+Q_ENUM_NS(FilePasteError)
+
 /// One entry of a folder, as plain data. All text comes from other programs.
 struct FileEntry
 {

@@ -20,6 +20,7 @@ starts a program only when the shell calls it. It has no UI and no text for the 
   actions.
 - Copy and move files and folders to the desktop folder, from it, or in it. Ask about a name that is taken, tell the
   progress, stop, and undo.
+- Cut, copy and paste files, also between this library and other file managers.
 - Count the entries of the trash, and empty it.
 - Keep the approvals of the user for app links. Start an app link only with an approval, or when it is a link to an app
   of the system.
@@ -41,14 +42,16 @@ Thumbnails and the places of the icons are not part of this library. The list of
 | `AppLinkInfo`, `AppLinkAction` | What the user must know before an approval, and the menu of the app. |
 | `FileOpener` | Opens entries of one folder with their default app or a chosen one, lists the apps, and sets the default app of a type, with `finished()` for each call. |
 | `FileOpenResult`, `FileOpenApp`, `FileOpenFailure` | The end of one call, one app of the lists, and one entry that was not opened. |
-| `FileActionResult` | The end of one action, as a plain struct: the `id` of the call, the exact `fileName`, the `error` and an English `reason`. An action on several entries gives `fileNames` and `failures`, and `renameAll()` gives `oldNames` too. A rename also gives `fileIds`. |
+| `FileActionResult` | The end of one action, as a plain struct: the `id` of the call, the exact `fileName`, the `error` and an English `reason`. An action on several entries gives `fileNames` and `failures`, and a rename gives `oldNames` too. A rename also gives `fileIds`. |
 | `FileConflict`, `FileFacts` | The question of a copy or a move about a name that is taken, with the data of both files. |
 | `FileTransferProgress` | How far a copy or a move is: bytes, entries and the name of the present one. |
 | `FileActionFailure` | One entry that such an action left alone: the exact `fileName`, the `error` and the `reason`. |
+| `FileClipboard`, `FilePaste` | Cut, copy and paste for one `FileActions`, with `canPaste` and `cutNames`. The app reads and writes the clipboard. |
+| `ClipboardFiles`, `readClipboardFiles()`, `writeClipboardFiles()` | The files on a clipboard, and their formats. |
 | `TrashState` | The `count` of the entries in the trash, and `isEmpty`, for the icon of the trash. |
 | `FileEntry` | The data of one row, as a plain struct. `fileName` has the exact bytes of the name on the disk, and it is the key of the entry. |
 | `NodeId` | Which file a row shows: device, inode and time of birth. `toText()` gives the text of the role `fileId`, and `nodeIdFromText()` reads it. |
-| `EntryKind`, `FolderState`, `SortKey`, `FileAction`, `FileActionError`, `FileOutcome`, `TargetFolder`, `FileConflictAnswer`, `FileNameError` | The enums. QML reads them from `Files`, such as `Files.Picture`. |
+| `EntryKind`, `FolderState`, `SortKey`, `FileAction`, `FileActionError`, `FileOutcome`, `TargetFolder`, `FileConflictAnswer`, `FileNameError`, `FilePasteError` | The enums. QML reads them from `Files`, such as `Files.Picture`. |
 | `displayText()` | Text of another program with U+FFFD for each control character, line break and direction character, for most characters that show nothing, and for each mark that makes a stack on a letter too high. A letter can have four marks, and six more marks that have a width. Two more letters can join below it, and more in the scripts of India. Duployan shorthand and the Indic Siyaq numbers become U+FFFD, because the text after them goes back over them. The break U+200B, the joiners (U+200C, U+200D), the variation selectors and the tag characters stay. |
 | `hasVisibleText()` | False for a text that shows nothing, such as only spaces and joiners. |
 | `checkFileName()` | Checks a name for a new file, and gives a `FileNameError` when it is not valid. |
@@ -583,6 +586,72 @@ These cases stay open:
   was not tested with such a disk.
 - An empty folder that another program puts at the hidden name of the copy can go away.
 - An end of the process can leave a hidden, incomplete entry, or both the source and the copy.
+
+## Clipboard
+
+`FileClipboard` has the rules of cut, copy and paste. It does not touch the clipboard itself:
+
+```qml
+FileClipboard {
+    id: files
+    actions: desktopActions
+    // Empty contents take the last ones away.
+    onOffered: (contents, isUpdate) => isUpdate ? clipboard.replaceOwn(contents) : clipboard.write(contents)
+}
+// For each new content of the clipboard, also when it has no files. The number only grows:
+// files.setContents(number, {}), and then files.setContents(number, contents)
+```
+
+- **Formats.** It reads and writes `x-special/gnome-copied-files`, `text/uri-list` and `application/x-kde-cutselection`.
+  The rules come from the sources of Nautilus, Nemo, Thunar, libfm-qt (PCManFM-Qt), KIO and KCoreAddons. A fourth format
+  tells that a content is its own one.
+- **Files of another program.** The content is data, so one bad entry refuses the full list, and the log tells why. An
+  entry must be a `file:` URI of this computer with an absolute path. It must have no `.` or `..` part, no NUL and no
+  wrong escape. The limits are 10000 files and 4 MiB for each format.
+- **Cut or copy.** It is a cut only when a format says so, and no other one says that it is a copy or names other files.
+  Else a paste copies.
+- **A paste is an action.** It is `copyHere()`, `moveHere()`, `copyTo()` or `moveTo()`, with the same questions, results
+  and undo. It replaces no file, starts nothing and approves no app link.
+- **The present content counts.** A paste takes what the clipboard has at that moment. While a new content is not read
+  yet, `paste()` gives `NoFiles`. After `cut()` and `copy()`, only a content with a larger `number` counts.
+- **Only the move removes an original.** After a paste of a cut, the programs above change only the clipboard: they
+  clear it or write it again. None of them removes the originals.
+- **A cut works once.** While its paste runs, `paste()` gives `CutIsUsed`. After it, a cut of another program still
+  gives this, and a cut of `cut()` gives `NoFiles`. This is for the content and not for its text. A new cut of the same
+  files has another `number` and works again.
+- **After a failure or a stop.** The files that stayed can be pasted again with the next `paste()`: the ones that
+  failed, the skipped ones, and the ones after a stop. Four kinds are not among them. A file that is gone, or can be
+  gone after a fault of the disk. A file with a complete copy that is still there (`SourceKept`, or `hasHiddenCopy`), so
+  that a second paste makes no second copy. A folder of which a part is gone (`OriginalPartial`). A file with
+  `ChangedSince`, because another file can be at its name. The user can cut it again.
+- **A cut of the own folder.** `cut()` takes the `fileId` of each file, and `pasteInto()` moves only that file. A file
+  that got a new name with `rename()` or `renameAll()`, or went away with `moveToTrash()`, is not cut any more. Another
+  folder of `actions` ends the cut. After the paste, `offered()` gives the files that stayed, or an empty content. So
+  other programs do not see old paths. When the clipboard has another content at that moment, this comes only when the
+  cut comes back, such as from a history.
+- **A cut and a paste in the same folder.** Nothing moves. A cut of `cut()` ends, and the `id` is 0 with no error. For a
+  cut of another program, a move runs that puts all files in `skipped`, and the cut stays.
+- **A content of another program stays.** `isUpdate` of `offered()` is false only after `cut()` and `copy()`. Else, the
+  app must write the contents only when the clipboard still has the last ones of this object. The news of another
+  content can be on its way. `offered()` comes only after `cut()` or `copy()`, or while the clipboard has the content of
+  this object.
+
+These limits stay:
+
+- `pasteInto()` into another folder takes only files of `cut()` and `copy()`, and only while `actions` has their folder.
+  For other files, `canPasteInto` is false and the call gives `NotIntoFolder`.
+- The undo of a new entry or of a copy, and a `moveTo()` without this object, do not end the cut of a file. Its old path
+  stays on the clipboard. The paste of `cut()` then fails for this file and moves no other one. Another program that
+  pastes takes what is at the path.
+- When `actions` gets another folder, a rename or a move to the trash in the old one can still have no result. The undo
+  of a rename can work in the old one too. Each ends the cut of a file with the same name in the new folder. The user
+  can cut it again.
+- A cut of another program has no file ids. The move takes the file that is at the path when its turn comes.
+- After a paste of a cut of another program, the clipboard keeps the old content. This library does not clear it.
+- The format for files of a sandbox (`application/vnd.portal.filetransfer`) is not read. A program in a sandbox that
+  gives only this format gives `NoFiles`.
+- A history of the clipboard can give an old cut of another program again. It has a new `number`, so its paste moves the
+  files that are at the paths then.
 
 ## Trash
 

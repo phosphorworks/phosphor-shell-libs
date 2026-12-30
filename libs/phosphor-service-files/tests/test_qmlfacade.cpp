@@ -4,6 +4,7 @@
 // A QML engine imports the module, makes the model, the actions and the app
 // links, and reads their enums.
 
+#include "fileids.h"
 #include "filetestguard.h"
 #include "systemcalls.h"
 
@@ -247,6 +248,38 @@ QtObject {
     function move(folder, path) { actions.folder = folder; return actions.moveHere([path]); }
 }
 )";
+
+constexpr auto kClipboardQml = R"(
+import QtQml
+import Phosphor.Service.Files 1.0
+
+QtObject {
+    id: root
+    property FileActions actions: FileActions {
+        onFinished: result => {
+            root.ended = [result.action === Files.Move, result.error === Files.NoError, result.fileNames.length].join("|");
+        }
+    }
+    property int number: 0
+    property FileClipboard clipboard: FileClipboard {
+        actions: root.actions
+        onOffered: contents => {
+            root.formats = Object.keys(contents).filter(name => clipboard.formats().includes(name)).length;
+            clipboard.setContents(++root.number, contents);
+        }
+    }
+    property int formats: 0
+    property string ended
+    function cut(name, id) { return clipboard.cut([name], [id]); }
+    function state() {
+        return [clipboard.canPaste, clipboard.canPasteInto, clipboard.cutNames.length, clipboard.cutIds.length].join("|");
+    }
+    function paste(folder) {
+        const paste = clipboard.pasteInto(folder);
+        return [paste.id > 0, paste.error === Files.NoError, clipboard.paste().error === Files.CutIsUsed].join("|");
+    }
+}
+)";
 } // namespace
 
 class QmlFacadeTest : public QObject
@@ -477,6 +510,39 @@ private Q_SLOTS:
         QCOMPARE(read(desktop + QLatin1String("/moved")), QByteArray("new one"));
         QVERIFY(!QFile::exists(other + QLatin1String("/moved")));
         QVERIFY(QFile::remove(desktop + QLatin1String("/moved")));
+    }
+
+    void clipboardFromQml()
+    {
+        registerQmlTypes();
+        const QString desktop = QDir::homePath() + QLatin1String("/Desktop");
+        QVERIFY(QDir(desktop).mkdir(QStringLiteral("folder")));
+        QFile file(desktop + QLatin1String("/cut"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(kClipboardQml, QUrl(QStringLiteral("qrc:/test_clipboard.qml")));
+        const std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        root->property("actions").value<FileActions*>()->setFolder(desktop);
+        QVariant value;
+        QVERIFY(QMetaObject::invokeMethod(root.get(), "state", Q_RETURN_ARG(QVariant, value)));
+        QCOMPARE(value.toString(), QStringLiteral("false|false|0|0"));
+        QVERIFY(QMetaObject::invokeMethod(root.get(), "cut", Q_RETURN_ARG(QVariant, value),
+                                          Q_ARG(QVariant, QStringLiteral("cut")),
+                                          Q_ARG(QVariant, FileIds::idAt(QFile::encodeName(file.fileName())))));
+        QVERIFY(value.toBool());
+        // The bytes went through JavaScript.
+        QCOMPARE(root->property("formats").toInt(), 4);
+        QVERIFY(QMetaObject::invokeMethod(root.get(), "state", Q_RETURN_ARG(QVariant, value)));
+        QCOMPARE(value.toString(), QStringLiteral("true|true|1|1"));
+        QVERIFY(QMetaObject::invokeMethod(root.get(), "paste", Q_RETURN_ARG(QVariant, value),
+                                          Q_ARG(QVariant, QString(desktop + QLatin1String("/folder")))));
+        QCOMPARE(value.toString(), QStringLiteral("true|true|true"));
+        QTRY_COMPARE_WITH_TIMEOUT(root->property("ended").toString(), QStringLiteral("true|true|1"), 30000);
+        QVERIFY(QFile::exists(desktop + QLatin1String("/folder/cut")) && !file.exists());
+        QVERIFY(QDir(desktop + QLatin1String("/folder")).removeRecursively());
     }
 
     void appLinksFromQml()

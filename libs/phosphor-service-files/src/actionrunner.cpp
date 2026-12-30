@@ -412,7 +412,7 @@ ActionRunner::Outcome ActionRunner::undoStep(const ActionRequest& request, const
         if (!id) {
             return std::unexpected(std::move(id.error()));
         }
-        return Success{.name = renamed->from, .ids = {toText(*id)}};
+        return Success{.name = renamed->from, .oldNames = {renamed->to}, .ids = {toText(*id)}};
     }
     const auto& made = std::get<MadeEntry>(step.change);
     if (S_ISREG(made.node.mode)) {
@@ -567,7 +567,7 @@ ActionRunner::Outcome ActionRunner::rename(const ActionRequest& request, const D
     // A name that is not UTF-8 comes back from the user as the text that the
     // view showed. When the user did not change it, the bytes must stay.
     if (to == from || request.name == decodeUtf8(from)) {
-        return Success{.name = from, .ids = {toText(node->id)}};
+        return Success{.name = from, .oldNames = {from}, .ids = {toText(node->id)}};
     }
     if (auto other = checkId(request.ids, from, *node, what)) {
         return std::unexpected(std::move(*other));
@@ -579,7 +579,7 @@ ActionRunner::Outcome ActionRunner::rename(const ActionRequest& request, const D
     }
     entry.id = *renamed;
     remember({FileAction::Rename, request.folder, std::move(entry)});
-    return Success{.name = to, .ids = {toText(*renamed)}};
+    return Success{.name = to, .oldNames = {from}, .ids = {toText(*renamed)}};
 }
 
 ActionRunner::Success ActionRunner::successOf(RenamedEntries renamed)

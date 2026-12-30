@@ -54,8 +54,10 @@ set(phosphorservicefiles_public_HDRS
     include/PhosphorServiceFiles/PhosphorServiceFiles.h
     include/PhosphorServiceFiles/QmlRegistration.h
     include/PhosphorServiceFiles/AppLinks.h
+    include/PhosphorServiceFiles/ClipboardFiles.h
     include/PhosphorServiceFiles/DesktopFolderModel.h
     include/PhosphorServiceFiles/FileActions.h
+    include/PhosphorServiceFiles/FileClipboard.h
     include/PhosphorServiceFiles/FileEntry.h
     include/PhosphorServiceFiles/FileName.h
     include/PhosphorServiceFiles/FileOpener.h
@@ -87,6 +89,7 @@ set(phosphorservicefiles_SRCS
     src/approvalkey.h
     src/approvalstore.cpp
     src/approvalstore.h
+    src/clipboardfiles.cpp
     src/clockwait.cpp
     src/clockwait.h
     src/copyfault.cpp
@@ -105,6 +108,7 @@ set(phosphorservicefiles_SRCS
     src/entrytransfer.cpp
     src/entrytransfer.h
     src/fileactions.cpp
+    src/fileclipboard.cpp
     src/filecontent.cpp
     src/filecontent.h
     src/filecopy.cpp
