@@ -10,6 +10,7 @@
 
 #include <QDBusArgument>
 #include <QDBusConnection>
+#include <QDBusError>
 #include <QDBusMessage>
 #include <QDBusObjectPath>
 #include <QDBusPendingCall>
@@ -33,6 +34,16 @@ constexpr auto kPath = "/org/freedesktop/UPower";
 constexpr auto kIface = "org.freedesktop.UPower";
 constexpr auto kDeviceIface = "org.freedesktop.UPower.Device";
 constexpr auto kPropsIface = "org.freedesktop.DBus.Properties";
+
+/// The reason of a failed call, or an empty text. An error on the bus can have no message, but it always has a name.
+QString failureOf(const QDBusPendingCall& call)
+{
+    if (!call.isError()) {
+        return {};
+    }
+    const QDBusError error = call.error();
+    return error.message().isEmpty() ? error.name() : error.message();
+}
 
 class PropertiesSignalRelay : public QObject
 {
@@ -220,12 +231,11 @@ public:
                          });
     }
 
-    void requestDeviceAll(UPowerDeviceHandle handle)
+    /// @p done gets the reason of a failure, or an empty text. It does not run when a new refresh() started. With no
+    /// connection, the call fails as each other call does.
+    void requestDeviceAll(UPowerDeviceHandle handle, std::function<void(const QString&)> done = {})
     {
-        if (tearingDown || !bus.isConnected() || !store.isValid(handle)) {
-            return;
-        }
-        const UPowerDeviceCold* c = store.cold(handle);
+        const UPowerDeviceCold* c = tearingDown ? nullptr : store.cold(handle);
         if (!c) {
             return;
         }
@@ -235,20 +245,32 @@ public:
         const auto revision = generation;
         auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(msg, 5000), owner);
         QObject::connect(watcher, &QDBusPendingCallWatcher::finished, owner,
-                         [this, revision, handle](QDBusPendingCallWatcher* call) {
+                         [this, revision, handle, done = std::move(done)](QDBusPendingCallWatcher* call) {
                              call->deleteLater();
-                             if (tearingDown || revision != generation || !store.isValid(handle)) {
+                             if (tearingDown || revision != generation) {
                                  return;
                              }
                              const QDBusPendingReply<QVariantMap> reply = *call;
+                             QPointer<UPowerHost> guard(owner);
+                             const auto finish = [this, &guard, &done, &reply, revision] {
+                                 if (done && guard && !tearingDown && revision == generation) {
+                                     done(failureOf(reply));
+                                 }
+                             };
+                             if (!store.isValid(handle)) {
+                                 finish();
+                                 return;
+                             }
                              if (reply.isError()) {
                                  const UPowerDeviceCold* coldPtr = store.cold(handle);
                                  qCDebug(lcUPowerHost)
                                      << "GetAll failed for" << (coldPtr ? coldPtr->dbusPath : QString()) << ":"
                                      << reply.error().message();
+                                 finish();
                                  return;
                              }
                              applyDevicePropsAndNotify(handle, reply.value());
+                             finish();
                          });
     }
 
@@ -306,8 +328,7 @@ public:
 
         UPowerDeviceHandle oldHandle{};
         bool oldDestroyed = false;
-        bool newCreated = false;
-        if (!store.setDisplayDevice(path, &oldHandle, &oldDestroyed, &newCreated)) {
+        if (!store.setDisplayDevice(path, &oldHandle, &oldDestroyed)) {
             return;
         }
         if (oldDestroyed && prevFacade) {
@@ -318,8 +339,13 @@ public:
             }
             prevFacade->deleteLater();
         }
-        if (newCreated && store.displayDeviceHandle().isValid()) {
-            requestDeviceAll(store.displayDeviceHandle());
+        if (store.displayDeviceHandle().isValid()) {
+            // Until this answer, isPresent() is false for a battery that is there. So the host is not available yet. A
+            // device that DeviceAdded gave before has no values yet too.
+            ++remaining;
+            requestDeviceAll(store.displayDeviceHandle(), [this](const QString& message) {
+                completed(message);
+            });
         }
         Q_EMIT owner->displayDeviceChanged();
     }
@@ -577,7 +603,7 @@ void UPowerHost::refresh()
                 return;
             }
         }
-        d->completed(reply.isError() ? reply.error().message() : QString());
+        d->completed(failureOf(reply));
     });
 
     auto enumerateCall = QDBusMessage::createMethodCall(d->service, QLatin1String(kPath), QLatin1String(kIface),
@@ -605,7 +631,7 @@ void UPowerHost::refresh()
             }
         }
         d->removedDuringEnumeration.clear();
-        d->completed(reply.isError() ? reply.error().message() : QString());
+        d->completed(failureOf(reply));
     });
 }
 
