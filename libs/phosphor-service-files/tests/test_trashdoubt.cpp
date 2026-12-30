@@ -166,6 +166,10 @@ private Q_SLOTS:
             // The name in the trash is not taken, and there is a trash.
             QVERIFY(fault == EIO || result.error == FileActionError::OtherError);
         }
+        if (way == "trash" && !result.failures.isEmpty()) {
+            // Only a look that found it there leaves no doubt.
+            QCOMPARE(result.failures[0].canBeInTrash, !isStuck || event.endsWith("no look"));
+        }
         QCOMPARE(names(trash() + "/files"), (List{"a", "sure"}));
         QCOMPARE(content(trashed("a")), QByteArray(isOther ? "theirs" : ""));
         const QByteArray origin = content(info("a"));

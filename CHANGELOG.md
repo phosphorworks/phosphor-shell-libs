@@ -51,8 +51,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   (phosphorworks/workspace#287)
 - phosphor-service-files: An action goes on when the disk did a rename and reported an error, such as when it lost the
   answer of its server. (phosphorworks/workspace#287)
-- phosphor-service-files: `canBeInTrash` tells after the undo of a copy or of a new text file that the disk failed, and
-  that the entry can be in the trash. `isInTrash` tells after the undo of a move to the trash that an entry is still
+- phosphor-service-files: `canBeInTrash` tells after a move to the trash and after the undo of a copy or of a new text
+  file that the disk failed, and that the entry can be in the trash. `isInTrash` tells after the undo of a move to the trash that an entry is still
   there. (phosphorworks/workspace#287)
 - phosphor-service-files: `emptyTrash()` does not delete an entry that the library possibly put into the trash by mistake,
   such as after a fault of the disk. The entry stays in the list, and a failure names it. Its info file tells this, so
