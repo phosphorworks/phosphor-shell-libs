@@ -32,6 +32,8 @@ struct ActionProblem
     TargetFolder targetFolder = TargetFolder::AtItsPlace;
     /// See `FileActionFailure::writeError`.
     FileActionError writeError = FileActionError::NoError;
+    /// See `FileActionFailure::canBeInTrash`.
+    bool canBeInTrash = false;
 };
 
 /// What an `errno` value means for the user.

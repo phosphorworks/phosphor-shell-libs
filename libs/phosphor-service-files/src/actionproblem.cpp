@@ -100,7 +100,8 @@ FileActionFailure failureOf(const QByteArray& name, ActionProblem problem)
             .hiddenNames = std::move(problem.hiddenNames),
             .newName = std::move(problem.newName),
             .targetFolder = problem.targetFolder,
-            .writeError = problem.writeError};
+            .writeError = problem.writeError,
+            .canBeInTrash = problem.canBeInTrash};
 }
 
 } // namespace PhosphorServiceFiles

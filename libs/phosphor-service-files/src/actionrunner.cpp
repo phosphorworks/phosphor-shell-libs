@@ -360,6 +360,7 @@ FileActionResult ActionRunner::resultOf(FileActionResult result, Outcome outcome
     result.folderState = problem.folderState;
     result.reason = std::move(problem.reason);
     result.fileName = std::move(problem.leftAt);
+    result.canBeInTrash = problem.canBeInTrash;
     return result;
 }
 
@@ -424,7 +425,7 @@ ActionRunner::Outcome ActionRunner::undoTextFile(const ActionRequest& request, c
         return std::unexpected(node.error());
     }
     TrashMove trash(folder, request.trash);
-    if (auto moved = trash.move(made.name, *node, Compare::Content); !moved) {
+    if (auto moved = undoToTrash(trash, folder, made.name, *node, Compare::Content); !moved) {
         return std::unexpected(std::move(moved.error()));
     }
     return Success{made.name};

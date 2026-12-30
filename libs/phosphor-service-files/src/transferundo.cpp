@@ -27,7 +27,8 @@ std::optional<ActionProblem> undoCopy(const Descriptor& folder, const CopiedEntr
         return changedProblem(what);
     }
     const Compare compare = S_ISDIR(now->mode) ? Compare::Identity : Compare::Content;
-    if (auto moved = TrashMove(folder, environment).move(copy.name, *now, compare); !moved) {
+    TrashMove trash(folder, environment);
+    if (auto moved = undoToTrash(trash, folder, copy.name, *now, compare); !moved) {
         return std::move(moved.error());
     }
     return std::nullopt;

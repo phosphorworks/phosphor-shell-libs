@@ -27,6 +27,9 @@ struct TrashedEntry
     NodeId id;
     /// The info file.
     NodeId info;
+    /// The `errno` value of the last look at the entry in the trash, or 0. After an error, the
+    /// entry is only probably there.
+    int lookError = 0;
 };
 
 enum class Compare : quint8 {
@@ -51,15 +54,21 @@ public:
 private:
     [[nodiscard]] const TrashResult& trash();
     [[nodiscard]] std::expected<QByteArray, int> oldPath(const QByteArray& name) const;
-    [[nodiscard]] std::expected<void, ActionProblem> checkMoved(const TrashedEntry& moved, OwnInfo info,
-                                                                const Node& expected, Compare compare,
-                                                                const QString& what) const;
+    /// Gives `TrashedEntry::lookError`.
+    [[nodiscard]] std::expected<int, ActionProblem> checkMoved(const TrashedEntry& moved, OwnInfo info,
+                                                               const Node& expected, Compare compare,
+                                                               const QString& what) const;
 
     const Descriptor& m_folder;
     const TrashEnvironment& m_environment;
     /// Empty until the first entry needs it.
     std::optional<TrashResult> m_trash;
 };
+
+/// `trash.move()` for an undo, which must not promise what no look showed. The undo then has the
+/// failure `canBeInTrash`.
+[[nodiscard]] std::expected<void, ActionProblem>
+undoToTrash(TrashMove& trash, const Descriptor& folder, const QByteArray& name, const Node& expected, Compare compare);
 
 /// Brings an entry back to its old name. When the name is taken, the entry
 /// stays in the trash.

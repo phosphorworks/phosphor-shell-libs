@@ -34,6 +34,7 @@ struct PHOSPHORSERVICEFILES_EXPORT FileActionFailure
     Q_PROPERTY(QByteArray newName MEMBER newName)
     Q_PROPERTY(PhosphorServiceFiles::TargetFolder targetFolder MEMBER targetFolder)
     Q_PROPERTY(PhosphorServiceFiles::FileActionError writeError MEMBER writeError)
+    Q_PROPERTY(bool canBeInTrash MEMBER canBeInTrash)
 
 public:
     /// The exact bytes of the name or the path that the call gave. For
@@ -72,6 +73,10 @@ public:
     /// this error at the last write. So a part of it can be lost, such as after a power cut.
     /// `NoError` when there is no such error.
     FileActionError writeError = FileActionError::NoError;
+    /// Only for the undo of a copy: the disk failed, and the library cannot know if the copy
+    /// went to the trash. It is at its name or in the trash. False when a look showed where it
+    /// is.
+    bool canBeInTrash = false;
 
     [[nodiscard]] bool operator==(const FileActionFailure&) const = default;
 };
@@ -95,6 +100,7 @@ struct PHOSPHORSERVICEFILES_EXPORT FileActionResult
     Q_PROPERTY(quint64 size MEMBER size)
     Q_PROPERTY(QByteArrayList skipped MEMBER skipped)
     Q_PROPERTY(QByteArrayList hiddenNames MEMBER hiddenNames)
+    Q_PROPERTY(bool canBeInTrash MEMBER canBeInTrash)
 
 public:
     /// What the call returned.
@@ -147,6 +153,9 @@ public:
     /// folder of the original or of the new one. For a file in a folder, it is the path
     /// from that folder on. Entries that worked can have one too.
     QByteArrayList hiddenNames;
+    /// Only for the undo of a new text file, which has no `failures`. It is as
+    /// `FileActionFailure::canBeInTrash`.
+    bool canBeInTrash = false;
 };
 
 /// Acts on the files of one folder, normally `DesktopFolderModel::folder`.
