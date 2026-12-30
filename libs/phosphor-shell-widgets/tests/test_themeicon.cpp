@@ -8,6 +8,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QEvent>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QIcon>
@@ -714,6 +715,135 @@ private Q_SLOTS:
         QCOMPARE(icon.status(), ThemeIcon::Ready);
         icon.setColor(QColor(0x10, 0x20, 0x30));
         QCOMPARE(icon.renderedImage().pixelColor(6, 12), QColor(0x10, 0x20, 0x30));
+    }
+
+    /// Qt draws the shapes of a clip path that is not in <defs>. The large icons of Adwaita have such paths, and
+    /// their ground was black.
+    void testAClipPathIsNoShape_data()
+    {
+        QTest::addColumn<QByteArray>("clips");
+        QTest::addColumn<QByteArray>("start");
+        const QByteArray big = "<clipPath id=\"a\"><rect width=\"48\" height=\"48\"/></clipPath>";
+        QTest::newRow("in the picture") << big << QByteArray();
+        QTest::newRow("in defs") << QByteArray("<defs>" + big + "</defs>") << QByteArray();
+        QTest::newRow("several") << QByteArray(big + "<clipPath id=\"b\">\n<path d=\"M0 0h20v20H0z\"/>\n</clipPath>")
+                                 << QByteArray();
+        QTest::newRow("with a prefix") << QByteArray(
+            "<s:clipPath id=\"a\"><s:rect width=\"48\" "
+            "height=\"48\"/></s:clipPath>")
+                                       << QByteArray();
+        QTest::newRow("comments") << QByteArray(
+            "<!-- the <clipPath> of the icon --><clipPath id=\"a\"><!-- </clipPath> -->"
+            "<rect width=\"48\" height=\"48\"/></clipPath><style><![CDATA[ /* <clipPath> */ ]]></style>")
+                                  << QByteArray();
+        QTest::newRow("in a group") << QByteArray("<g>\xC3\xA9 " + big + "</g>") << QByteArray();
+        // The shape after an empty clip path is a part of the picture.
+        QTest::newRow("empty") << QByteArray("<clipPath id=\"b\"/>" + big) << QByteArray();
+        QTest::newRow("in a group of defs")
+            << QByteArray("<defs><g id=\"q\">" + big + "</g></defs><use xlink:href=\"#q\"/>") << QByteArray();
+        QTest::newRow("a prefix that is not declared")
+            << QByteArray(big + "<g inkscape:label=\"x\"/><sodipodi:namedview/>") << QByteArray();
+        QTest::newRow("a mark at the start") << big << QByteArray("\xEF\xBB\xBF");
+    }
+
+    void testAClipPathIsNoShape()
+    {
+        QFETCH(const QByteArray, clips);
+        QFETCH(const QByteArray, start);
+        const auto restore = qScopeGuard([] {
+            QIcon::setThemeName(QString());
+            QIcon::setThemeSearchPaths({});
+            XdgIconLookup::instance().clearCache();
+        });
+        const QString path = m_tempDir.path() + QStringLiteral("/icons/hicolor/scalable/apps/test-clip.svg");
+        const QByteArray scheme = "<style type=\"text/css\">.ColorScheme-Text { color:#fcfcfc; }</style>";
+        for (const QByteArray& style : {QByteArray(), scheme}) {
+            QVERIFY(writeTextFile(
+                path,
+                start
+                    + "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:s=\"http://www.w3.org/2000/svg\" "
+                      "viewBox=\"0 0 24 24\">"
+                    + style
+                    + "<clipPath id=\"none\"/><rect x=\"16\" y=\"8\" width=\"4\" height=\"8\" fill=\"#22aa44\"/>"
+                    + clips
+                    + "<g clip-path=\"url(#a)\"><rect x=\"8\" y=\"8\" width=\"4\" height=\"8\" fill=\"#1188cc\"/>"
+                      "</g></svg>"));
+            // By its path, by its name, and by its name with a platform theme, which has an icon engine of its own.
+            for (const int way : {0, 1, 2}) {
+                if (way == 2) {
+                    QIcon::setThemeSearchPaths({m_tempDir.path() + QStringLiteral("/icons")});
+                    QIcon::setThemeName(QStringLiteral("hicolor"));
+                    QVERIFY(QIcon::hasThemeIcon(QStringLiteral("test-clip")));
+                } else {
+                    QIcon::setThemeName(QString());
+                }
+                XdgIconLookup::instance().clearCache();
+                ThemeIcon icon;
+                icon.setSize(QSizeF(24, 24));
+                icon.setSource(way == 0 ? path : QStringLiteral("test-clip"));
+                QCOMPARE(icon.status(), ThemeIcon::Ready);
+                const QImage picture = icon.renderedImage();
+                QCOMPARE(picture.pixelColor(2, 2).alpha(), 0);
+                QCOMPARE(picture.pixelColor(22, 22).alpha(), 0);
+                QCOMPARE(picture.pixelColor(10, 12), QColor(0x11, 0x88, 0xCC));
+                QCOMPARE(picture.pixelColor(18, 12), QColor(0x22, 0xAA, 0x44));
+            }
+        }
+    }
+
+    /// An icon with a picture beside it keeps that picture.
+    void testAClipPathWithAPictureBeside()
+    {
+        QVERIFY(
+            writeSolidPng(m_tempDir.filePath(QStringLiteral("beside/i.png")), QSize(8, 8), QColor(0xE0, 0x30, 0x20)));
+        const QString path = m_tempDir.filePath(QStringLiteral("beside/icon.svg"));
+        QVERIFY(writeTextFile(path,
+                              "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" "
+                              "viewBox=\"0 0 24 24\"><clipPath id=\"a\"><rect width=\"4\" height=\"4\"/></clipPath>"
+                              "<image x=\"8\" y=\"8\" width=\"8\" height=\"8\" xlink:href=\"i.png\"/></svg>"));
+        ThemeIcon icon;
+        icon.setSize(QSizeF(24, 24));
+        icon.setSource(path);
+        QCOMPARE(icon.renderedImage().pixelColor(12, 12), QColor(0xE0, 0x30, 0x20));
+    }
+
+    /// An entity can hide the place of a clip path. The icon then stays as Qt draws it.
+    void testAClipPathAfterAnEmptyEntity()
+    {
+        const QString path = m_tempDir.filePath(QStringLiteral("entity.svg"));
+        QVERIFY(writeTextFile(path,
+                              "<!DOCTYPE svg [<!ENTITY t \"\">]><svg xmlns=\"http://www.w3.org/2000/svg\" "
+                              "viewBox=\"0 0 24 24\">&t;<clipPath id=\"a\"><rect width=\"4\" height=\"4\"/></clipPath>"
+                              "<rect x=\"8\" y=\"8\" width=\"8\" height=\"8\" fill=\"#1188cc\"/></svg>"));
+        ThemeIcon icon;
+        icon.setSize(QSizeF(24, 24));
+        icon.setSource(path);
+        QCOMPARE(icon.status(), ThemeIcon::Ready);
+        QCOMPARE(icon.renderedImage().pixelColor(12, 12), QColor(0x11, 0x88, 0xCC));
+    }
+
+    /// The clip path of an entity at the end of a broken file has no place in the text.
+    void testAClipPathOfAnEntityAtTheEnd()
+    {
+        const QString path = m_tempDir.filePath(QStringLiteral("end.svg"));
+        QVERIFY(writeTextFile(path, "<!DOCTYPE svg [<!ENTITY t \"abc<clipPath/>\">]><svg>&t;"));
+        ThemeIcon icon;
+        icon.setSource(path);
+        QCOMPARE(icon.status(), ThemeIcon::Error);
+    }
+
+    /// A broken file with many open tags does not stop the interface.
+    void testManyOpenClipPaths()
+    {
+        const QString path = m_tempDir.filePath(QStringLiteral("open.svg"));
+        QVERIFY(writeTextFile(
+            path, "<svg xmlns=\"http://www.w3.org/2000/svg\">" + QByteArray("<clipPath>").repeated(100000)));
+        ThemeIcon icon;
+        QElapsedTimer timer;
+        timer.start();
+        icon.setSource(path);
+        QCOMPARE(icon.status(), ThemeIcon::Error);
+        QVERIFY2(timer.elapsed() < 5000, qPrintable(QString::number(timer.elapsed())));
     }
 
     void testCompressedSvg()
