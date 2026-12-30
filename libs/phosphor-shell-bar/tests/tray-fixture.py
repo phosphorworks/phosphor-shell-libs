@@ -621,6 +621,23 @@ class Fixture(dbus.service.Object):
         self.remove(identifier)
         return exists
 
+    @dbus.service.method(CONTROL, in_signature="ss", out_signature="")
+    def AddWithNoId(self, identifier, title):
+        """Starts an app that does not run yet. The shell knows it by its title."""
+        if identifier not in APP_BY_ID or identifier in self.items:
+            raise invalid(f"{identifier} is not a fixture app that can start")
+        app = self.items[str(identifier)] = TrayItem(self, str(identifier))
+        app.id = ""
+        app.title = str(title)
+        app.last_properties = app.properties()
+        app.register()
+
+    @dbus.service.method(CONTROL, in_signature="ss", out_signature="")
+    def SetTitle(self, identifier, title):
+        app = self.item(identifier)
+        app.title = str(title)
+        app.changed()
+
     @dbus.service.method(CONTROL, in_signature="s", out_signature="s")
     def Add(self, identifier):
         if identifier not in APP_BY_ID:

@@ -121,6 +121,7 @@ TestCase {
         verify(card.activeFocus, "a new rule");
 
         panel.mode = "add";
+        verify(testCase.Window.window.activeFocusItem.visible, "no hidden card takes the next key");
         const recent = findChild(panel, "recentAppsRepeater");
         const row = recent.itemAt(1);
         row.forceActiveFocus(Qt.TabFocusReason);

@@ -112,7 +112,8 @@ QuickDetailFrame {
                 icon: root.profiles[modelData].icon
                 radio: true
                 selected: root.controller.powerProfile === modelData
-                enabled: !root.controller.powerPending
+                // A hidden row that is enabled would keep the focus and its keys.
+                enabled: root.controller.powerAvailable && !root.controller.powerPending
                 onClicked: root.controller.setPowerProfile(modelData)
                 Keys.onUpPressed: event => {
                     if (index > 0)
