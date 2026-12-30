@@ -26,6 +26,7 @@
 #include <QEvent>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
+#include <QKeyEvent>
 #include <QLoggingCategory>
 #include <QQmlComponent>
 #include <QQmlContext>
@@ -71,6 +72,27 @@ struct PanelGeometry
 [[nodiscard]] PanelGeometry panelGeometry(const PanelWindow& window, QSize screenSize);
 [[nodiscard]] int panelExclusiveZone(const PanelWindow& window, bool warn);
 
+/// Drops each repeat of a held Escape in the windows of the program. A press can close a menu, a field or a question
+/// and give the focus to the surface below it. The next repeat then closed that surface too. `HeldKeys` of
+/// Phosphor.Design does this for the keys of a button, but it sees only the keys of its item.
+class HeldEscapeFilter final : public QObject
+{
+public:
+    using QObject::QObject;
+
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() == QEvent::KeyPress) {
+            const auto* key = static_cast<QKeyEvent*>(event);
+            // The window gets the key before each of its items.
+            if (key->key() == Qt::Key_Escape && key->isAutoRepeat() && qobject_cast<QQuickWindow*>(watched)) {
+                return true;
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+};
+
 } // namespace
 
 ShellEngine::ShellEngine(Deps deps, QObject* parent)
@@ -89,6 +111,9 @@ ShellEngine::ShellEngine(Deps deps, QObject* parent)
     m_screenSyncTimer->setSingleShot(true);
     m_screenSyncTimer->setInterval(kReloadDebounceMs);
     connect(m_screenSyncTimer, &QTimer::timeout, this, &ShellEngine::syncScreens);
+
+    // On the application, because a popup and a window that a program makes itself are surfaces of the shell too.
+    QCoreApplication::instance()->installEventFilter(new HeldEscapeFilter(this));
 }
 
 ShellEngine::~ShellEngine()

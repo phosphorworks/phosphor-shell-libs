@@ -22,6 +22,10 @@ size, a new output gets the panels that `PerScreenPanels` declares, and the pane
 engine emits `screensSynced()` after each sync. Only a panel that is not per-screen and loses its output makes the
 engine reload, because its surface cannot move to another output.
 
+One press of Escape closes one thing. The engine drops the repeats of a held Escape in each `QQuickWindow` of the
+program, so a menu that closes does not also close the surface below it. It changes no
+other key. A `Shortcut` on Escape gets the key earlier and needs `autoRepeat: false`.
+
 Where it matters, the API is the same as the Quickshell API (`PanelWindow`, `Variants`, `LazyLoader`,
 `PersistentProperties`, `Process`, `FileView`). Thus existing configs port with little change.
 

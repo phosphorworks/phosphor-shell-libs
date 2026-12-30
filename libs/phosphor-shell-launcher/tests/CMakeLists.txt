@@ -97,7 +97,8 @@ endif()
 # Links the Phosphor.Launcher module + its registrar, plus the modules it
 # imports and their registrars, so the QML engine resolves every import.
 find_package(Qt6 6.11 REQUIRED COMPONENTS Gui Qml Quick QuickShapes QuickTest)
-add_executable(test_phosphor_shell_launcher_qml tst_launcher_qml.cpp ../../../tests/QuickTestSetup.h)
+add_executable(test_phosphor_shell_launcher_qml tst_launcher_qml.cpp ../../../tests/HeldKey.h
+    ../../../tests/QuickTestSetup.h ../../../tests/ShellTestSetup.h)
 target_compile_features(test_phosphor_shell_launcher_qml PRIVATE cxx_std_23)
 target_link_libraries(test_phosphor_shell_launcher_qml
     PRIVATE
@@ -107,6 +108,7 @@ target_link_libraries(test_phosphor_shell_launcher_qml
         Qt6::Quick
         Qt6::QuickShapes
         Qt6::QuickTest
+        PhosphorShell::PhosphorShell
         PhosphorShellLauncherQml
         PhosphorShellLauncherQmlplugin
         PhosphorShellWidgetsQml

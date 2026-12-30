@@ -36,7 +36,8 @@ else()
         set_property(TEST ${_test_name} APPEND PROPERTY ENVIRONMENT ${ARGN})
     endfunction()
 endif()
-add_executable(test_phosphor_shell_notifications tst_notifications.cpp ../../../tests/QuickTestSetup.h)
+add_executable(test_phosphor_shell_notifications tst_notifications.cpp ../../../tests/HeldKey.h
+    ../../../tests/QuickTestSetup.h ../../../tests/ShellTestSetup.h)
 
 target_compile_features(test_phosphor_shell_notifications PRIVATE cxx_std_23)
 
@@ -48,6 +49,7 @@ target_link_libraries(test_phosphor_shell_notifications
         Qt6::Quick
         Qt6::QuickShapes
         Qt6::QuickTest
+        PhosphorShell::PhosphorShell
         PhosphorShellNotificationsQml
         PhosphorShellNotificationsQmlplugin
         PhosphorDesign::PhosphorDesignQml

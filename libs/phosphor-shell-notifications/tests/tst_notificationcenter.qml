@@ -337,6 +337,30 @@ TestCase {
         verify(at >= 0 && at + field.height <= list.height, "the field shows whole at " + at);
     }
 
+    // The press ends the reply, and the user still holds the key. Only a new press closes the center.
+    function test_aHeldEscapeEndsOnlyTheReply() {
+        const center = replyCenter();
+        const first = findChild(center, "notificationHistory").itemAtIndex(0);
+        let closed = 0;
+        center.closeRequested.connect(() => ++closed);
+        findChild(first, "notificationOpener").forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Return);
+        const button = findChild(first, "notificationReplyAction");
+        tryVerify(() => button.visible);
+        button.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Space);
+        const field = findChild(first, "notificationReply");
+        tryVerify(() => field.activeFocus);
+        heldKey.press(center, Qt.Key_Escape);
+        tryVerify(() => !field.activeFocus);
+        for (let i = 0; i < 4; ++i)
+            heldKey.repeat(center, Qt.Key_Escape);
+        heldKey.release(center, Qt.Key_Escape);
+        compare(closed, 0);
+        keyClick(Qt.Key_Escape);
+        compare(closed, 1);
+    }
+
     // The focus of the keyboard on "Reply" does not make a press of the pointer a key.
     function test_a_press_on_a_focused_reply_button_keeps_the_place_data() {
         return [

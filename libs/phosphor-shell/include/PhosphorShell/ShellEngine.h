@@ -55,6 +55,10 @@ public:
         QString shellName;
     };
 
+    /// Needs the application object. From here until its end, the engine drops the key press of each repeat of a held
+    /// Escape in every QQuickWindow of the program, so one press of the key closes one thing. The first press, the
+    /// release and all other keys pass. A `Shortcut` on Escape gets the key before the window does, so it needs
+    /// `autoRepeat: false`.
     explicit ShellEngine(Deps deps, QObject* parent = nullptr);
     ~ShellEngine() override;
 

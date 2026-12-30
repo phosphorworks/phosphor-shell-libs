@@ -317,6 +317,48 @@ TestCase {
         verify(!cover.shown, "the selected category has its own look");
     }
 
+    // The first press of Escape does one step, and the user still holds the key. Only a new press closes the launcher.
+    function test_aHeldEscapeDoesOneStep_data() {
+        return [
+            {
+                "tag": "the menu of an app"
+            },
+            {
+                "tag": "the search for an emoji"
+            }
+        ];
+    }
+    function test_aHeldEscapeDoesOneStep(data) {
+        const t = makeLauncher();
+        const field = findChild(t.launcher, "launcherSearchField");
+        const menu = findChild(t.launcher, "launcherAppMenu");
+        const isMenu = data.tag === "the menu of an app";
+        let dismissed = 0;
+        t.launcher.dismissed.connect(() => ++dismissed);
+        if (isMenu) {
+            menu.open(20, 20, [
+                {
+                    "id": "pin",
+                    "label": "Pin"
+                }
+            ]);
+            tryVerify(() => menu.shown && !field.activeFocus);
+        } else {
+            t.launcher.emojiProvider = createTemporaryObject(fakeEmojiProvider, testCase);
+            t.launcher.filter("emoji");
+            keyClick("a");
+            compare(field.text, "a");
+        }
+        heldKey.press(t.launcher, Qt.Key_Escape);
+        tryVerify(() => isMenu ? field.activeFocus : field.text === "");
+        for (let i = 0; i < 4; ++i)
+            heldKey.repeat(t.launcher, Qt.Key_Escape);
+        heldKey.release(t.launcher, Qt.Key_Escape);
+        compare(dismissed, 0);
+        keyClick(Qt.Key_Escape);
+        compare(dismissed, 1);
+    }
+
     // Tab shows the focus ring outside the pill. A click shows none.
     function test_aProviderPillShowsKeyboardFocus() {
         const t = makeLauncher();

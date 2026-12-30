@@ -7,6 +7,7 @@
 // the Appearance pages: each of them changes the store and shows what it has.
 
 #include <PhosphorShell/PanelWindow.h>
+#include <PhosphorShell/ShellEngine.h>
 #include <PhosphorTheme/AppearanceStore.h>
 #include <PhosphorShellPicker/AppearanceLibrary.h>
 #include <PhosphorShellPicker/ThemePresets.h>
@@ -653,6 +654,73 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(colors, "toggled", Q_ARG(bool, false)));
         QCOMPARE(store->values().value(QStringLiteral("palette")).toString(), QStringLiteral("library"));
         QVERIFY2(warnings.isEmpty(), "the workspace emitted QML warnings");
+    }
+
+    // Escape asks about the changes, and the user still holds the key when the question has the focus.
+    void aHeldEscapeAsksOnce()
+    {
+        // It loads no shell. Its rule for a held Escape applies to each window of the program.
+        const PhosphorShell::ShellEngine shell({});
+        QQmlEngine engine;
+        QQuickWindow window;
+        window.resize(1100, 800);
+        std::unique_ptr<QObject> page(build(engine,
+                                            "import QtQuick\n"
+                                            "AppearanceWorkspace {\n"
+                                            "    width: 1060\n"
+                                            "    height: 760\n"
+                                            "    controller: QtObject {\n"
+                                            "        property string selectedScreen: \"\"\n"
+                                            "        property string chosenWidget: \"\"\n"
+                                            "        property bool linked: true\n"
+                                            "        property var screens: []\n"
+                                            "        property string page: \"style\"\n"
+                                            "        property var scrollPositions: ({})\n"
+                                            "        property bool desktopPreview: false\n"
+                                            "        property bool closePending: false\n"
+                                            "        property int asked: 0\n"
+                                            "        property int kept: 0\n"
+                                            "        function hide() { asked++; closePending = true; }\n"
+                                            "        function keepEditing() { kept++; closePending = false; }\n"
+                                            "        function apply() {}\n"
+                                            "    }\n"
+                                            "}\n"));
+        QVERIFY(page);
+        auto* item = qobject_cast<QQuickItem*>(page.get());
+        QVERIFY(item);
+        item->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        item->forceActiveFocus();
+        auto* controller = page->property("controller").value<QObject*>();
+        const auto send = [&window](QEvent::Type type, bool isRepeat) {
+            QKeyEvent event(type, Qt::Key_Escape, Qt::NoModifier, {}, isRepeat);
+            QCoreApplication::sendEvent(&window, &event);
+        };
+        const auto hold = [&send, &window] {
+            const QQuickItem* const before = window.activeFocusItem();
+            send(QEvent::KeyPress, false);
+            // The focus moves to the question, or back to the page.
+            const bool moved = QTest::qWaitFor([&window, before] {
+                return window.activeFocusItem() && window.activeFocusItem() != before;
+            });
+            for (int i = 0; i < 4; ++i) {
+                send(QEvent::KeyRelease, true);
+                send(QEvent::KeyPress, true);
+                QCoreApplication::processEvents();
+            }
+            send(QEvent::KeyRelease, false);
+            return moved;
+        };
+        QVERIFY(hold());
+        QCOMPARE(controller->property("asked").toInt(), 1);
+        QCOMPARE(controller->property("kept").toInt(), 0);
+        QVERIFY(controller->property("closePending").toBool());
+        // A second hold closes the question, and does not ask again.
+        QVERIFY(hold());
+        QCOMPARE(controller->property("asked").toInt(), 1);
+        QCOMPARE(controller->property("kept").toInt(), 1);
+        QVERIFY(!controller->property("closePending").toBool());
     }
 
     // "Colors from the picture" off goes back to the saved palette, also when the window opened after the change.
