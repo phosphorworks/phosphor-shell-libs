@@ -31,7 +31,7 @@ The app also does each action that the view asks for, for example to open or to 
 | `PopupMenu` | A list of entries as a menu at a position, in popup windows. |
 | `NameConflictDialog`, `DeleteOldDialog` | The questions when a name is taken, and when the old file has no trash. |
 | `NoTrashDialog`, `EmptyTrashDialog` | A file that cannot go to the trash, and the question before the trash gets empty. |
-| `FileTasks` | The copies and moves that run, and those that need the user after their end. Also the new links and undos that failed. |
+| `FileTasks` | The copies and moves that run, and those that need the user after their end. Also the new links, renames and undos that failed. |
 | `AllowLaunchDialog` | The question before an app link starts for the first time. |
 | `OpenWithDialog` | The dialog that selects another app for a file. |
 | `PropertiesDialog` | The properties of one icon or of several, with the switch that allows an app link to start. |
@@ -208,6 +208,9 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
 - **The second try of a link** is in its dialog, so the card has no "Try again" for it. When the dialog asks again, the
   app removes the old task, because its sentence is not true after a good try. After another failure, it adds a task
   with a new `id`. Thus a screen reader hears that too.
+- **A rename of several items** is a task with only `id`, `isRename`, `count`, `done` and `cause`. It comes only when at
+  least one item has no new name. The card then says for example "Another program changed the files. 2 of 3 items have a
+  new name." It has no "Try again". When the rename field shows the error, the app adds no task.
 - **An undo that failed** is a task with only `id`, `undo`, `label`, `cause` and `inTrash`, or with `count` and `done`
   for several items. The card says for example "Another program changed the files. The rename of notes.txt is not
   undone." or "Another program changed the files. 1 of 3 items is changed back." It has no "Try again", because the

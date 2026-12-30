@@ -59,6 +59,12 @@ QVariantMap ended(bool isMove, int count, int done, const QVariantList& failures
                 more);
 }
 
+/// A rename of several items, and not all of them have a new name.
+QVariantMap failedRename(const QString& cause, int done, int count)
+{
+    return {{u"id"_s, 7}, {u"isRename"_s, true}, {u"count"_s, count}, {u"done"_s, done}, {u"cause"_s, cause}};
+}
+
 /// An undo that failed for one item.
 QVariantMap failedUndo(const QString& undo, const QString& cause = u"changed"_s, const QVariantMap& more = {})
 {
@@ -917,6 +923,60 @@ private Q_SLOTS:
                 QVERIFY(s.dialog->isVisible());
                 QVERIFY(!s.texts().join(u' ').contains(u"link"_s, Qt::CaseInsensitive));
             }
+        }
+        QCOMPARE(s.warnings, QStringList());
+    }
+
+    void aRenameThatFailed_data()
+    {
+        QTest::addColumn<QString>("cause");
+        QTest::addColumn<int>("done");
+        QTest::addColumn<int>("count");
+        QTest::addColumn<QString>("text");
+        const auto row = [](const char* cause, int done, int count, const char* text) {
+            QTest::addRow("%s, %d of %d", cause, done, count)
+                << QString::fromLatin1(cause) << done << count << QString::fromLatin1(text);
+        };
+        row("changed", 2, 3, "Another program changed the files. 2 of 3 items have a new name.");
+        row("changed", 1, 3, "Another program changed the files. 1 of 3 items has a new name.");
+        row("changed", 0, 3, "Another program changed the files. 0 of 3 items have a new name.");
+        row("missing", 2, 3, "Another program changed the files. 2 of 3 items have a new name.");
+        row("diskFull", 2, 3, "The disk is full. 2 of 3 items have a new name.");
+        row("readOnlyDisk", 0, 2, "The disk is read-only. 0 of 2 items have a new name.");
+        row("noPermission", 1, 2, "You do not have permission. 1 of 2 items has a new name.");
+        row("folderUnusable", 11, 12, "The folder is not available. 11 of 12 items have a new name.");
+        row("notSupported", 0, 2, "The disk has no safe way to do this. 0 of 2 items have a new name.");
+        row("other", 1, 2, "An error occurred. 1 of 2 items has a new name.");
+        row("new cause", 1, 2, "An error occurred. 1 of 2 items has a new name.");
+    }
+
+    void aRenameThatFailed()
+    {
+        QFETCH(const QString, cause);
+        QFETCH(const int, done);
+        QFETCH(const int, count);
+        QFETCH(const QString, text);
+        const Listener listener;
+        DialogScene s(kTasks);
+        s.set("tasks", QVariantList{failedRename(cause, done, count)});
+        s.settle();
+        const QString title = u"Rename %1 items"_s.arg(count);
+        QVERIFY(s.dialog->isVisible());
+        QCOMPARE(s.texts(), (QStringList{title, text}));
+        QCOMPARE(Listener::heard, QStringList{title + u". "_s + text});
+        // The user renames the rest with the icons.
+        QVERIFY(!s.button(u"Try again"_s));
+        s.click(u"Close "_s + title);
+        QCOMPARE(s.asked(), QStringList{u"dismiss 7"_s});
+        QCOMPARE(s.warnings, QStringList());
+    }
+
+    void aRenameWithNoNewsShowsNoCard()
+    {
+        DialogScene s(kTasks);
+        for (const QVariantMap& task : {failedRename(u"other"_s, 3, 3), failedRename(u"canceled"_s, 1, 3)}) {
+            s.set("tasks", QVariantList{task});
+            QVERIFY(!s.dialog->isVisible());
         }
         QCOMPARE(s.warnings, QStringList());
     }
