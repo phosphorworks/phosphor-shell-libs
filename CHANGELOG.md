@@ -83,7 +83,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   action with a signal. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `NameConflictDialog`, `DeleteOldDialog`, `NoTrashDialog` and `EmptyTrashDialog` ask before a
   file changes, and Return and Escape never delete one. `FileTasks` shows the copies and moves that run, and tells what
-  the user must know after a bad end, also when the original is gone. (phosphorworks/workspace#287)
+  the user must know after a bad end, also when the original is gone, or the target folder was moved or deleted.
+  (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `AllowLaunchDialog` shows all that an app link can start before the user allows it, and
   `OpenWithDialog` selects another app for a file. (phosphorworks/workspace#287)
 - phosphor-shell-desktop: `PropertiesDialog` shows the properties of the selected icons. `LinkToAppDialog` and

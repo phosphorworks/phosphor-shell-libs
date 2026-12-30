@@ -62,27 +62,123 @@ function _newName(failure) {
     return failure.newLabel || (failure.label ?? "");
 }
 
+// Another value counts as a folder at its place.
+function _hasFolderNews(failure) {
+    return ["moved", "deleted", "notFound"].includes(failure.targetFolder);
+}
+
+// One task has one target folder, so the newest value counts for all of its entries.
+function _targetFolder(task) {
+    return _failures(task).filter(_hasFolderNews).pop()?.targetFolder ?? "";
+}
+
+// The sentence about the folder says all that this cause says. An entry can also have a cause of its own, such as a
+// full disk, and the folder moved after it.
+function _isFromFolder(task, failure) {
+    if (failure.cause === "folderUnusable")
+        return _targetFolder(task) !== "";
+    return _hasFolderNews(failure) && _cause(failure.cause) === _cause("other");
+}
+
+function _isMoved(task) {
+    return _targetFolder(task) === "moved";
+}
+
+// Deleted, or nobody knows where it is.
+function _isAway(task) {
+    return ["deleted", "notFound"].includes(_targetFolder(task));
+}
+
+function _folderText(task) {
+    if (_isAway(task))
+        return task.place ? Texts.fill(qsTr("The folder %1 is not available."), task.place) : qsTr("The desktop folder is not available.");
+    return task.place ? Texts.fill(qsTr("The folder %1 was moved."), task.place) : qsTr("The desktop folder was moved.");
+}
+
+function _hasFolderText(task) {
+    return _isMoved(task) || _isAway(task);
+}
+
+// The text of an end is a list of sentences. One that comes after the sentence about the folder is from here, such as
+// one that says "in it". `_joined()` puts the sentence about the folder before the first of them. `later` is for one with
+// others before it, where "it" would not be clear.
+function _inIt(text, later = text) {
+    return { text, later };
+}
+
+function _joined(task, sentences) {
+    const place = sentences.findIndex(sentence => typeof sentence !== "string");
+    const texts = sentences.map((sentence, index) => typeof sentence === "string" ? sentence : index === place ? sentence.text : sentence.later);
+    if (place >= 0)
+        texts.splice(place, 0, _folderText(task));
+    return texts.filter(text => text !== "").join(" ");
+}
+
 // The copy is the only one now. With `hiddenRest`, it has no other name than that.
-function _goneText(task, failure) {
+function _goneTexts(task, failure) {
     const name = failure.label ?? "";
+    const other = failure.newLabel;
+    if (_hasFolderText(task)) {
+        const isMoved = _isMoved(task);
+        const original = Texts.fill(qsTr("The original %1 does not exist any more."), name);
+        if (failure.hiddenRest)
+            return [original, _inIt(isMoved ? qsTr("A complete copy with a hidden name is in it.") : qsTr("A complete copy with a hidden name was in it."))];
+        if (other)
+            return [original, _inIt(Texts.fill(isMoved ? qsTr("The copy %1 is in it.") : qsTr("The copy %1 was in it."), other))];
+        return [original, _inIt(isMoved ? qsTr("The copy is in it.") : qsTr("The copy was in it."))];
+    }
     if (failure.hiddenRest)
-        return task.place ? Texts.fill(qsTr("The original %1 does not exist any more. A complete copy with a hidden name is in %2."), name, task.place) : Texts.fill(qsTr("The original %1 does not exist any more. A complete copy with a hidden name is on the desktop."), name);
-    return task.place ? Texts.fill(qsTr("%1 is in %2. The original does not exist any more."), _newName(failure), task.place) : Texts.fill(qsTr("%1 is on the desktop. The original does not exist any more."), _newName(failure));
+        return [task.place ? Texts.fill(qsTr("The original %1 does not exist any more. A complete copy with a hidden name is in %2."), name, task.place) : Texts.fill(qsTr("The original %1 does not exist any more. A complete copy with a hidden name is on the desktop."), name)];
+    return [task.place ? Texts.fill(qsTr("%1 is in %2. The original does not exist any more."), _newName(failure), task.place) : Texts.fill(qsTr("%1 is on the desktop. The original does not exist any more."), _newName(failure))];
 }
 
 // The copy is complete, and the original is still there.
-function _keptText(task, failure) {
-    const text = _originalText(task, failure);
-    return failure.hiddenRest ? text + " " + qsTr("A part of the original has a hidden name now.") : text;
+function _keptTexts(task, failure) {
+    const texts = failure.originalHasMore ? _doubtTexts(task, failure) : failure.original === "part" ? _completeTexts(task, failure) : _wholeTexts(task, failure);
+    if (failure.hiddenRest) {
+        // The warning comes last when it is about a folder with a sentence of its own.
+        const isWarning = failure.originalHasMore && _hasFolderText(task);
+        texts.splice(isWarning ? 1 : texts.length, 0, qsTr("A part of the original has a hidden name now."));
+    }
+    return texts;
 }
 
-function _originalText(task, failure) {
+function _wholeTexts(task, failure) {
     const name = failure.label ?? "";
-    if (failure.originalHasMore)
-        return Texts.fill(qsTr("The original %1 has only a part of its files. Check the copy before you delete the original."), name);
-    if (failure.original === "part")
-        return task.place ? Texts.fill(qsTr("The original %1 has only a part of its files. The complete one is in %2."), name, task.place) : Texts.fill(qsTr("The original %1 has only a part of its files. The complete one is on the desktop."), name);
-    return task.place ? Texts.fill(qsTr("%1 is in %2. The original was not deleted."), _newName(failure), task.place) : Texts.fill(qsTr("%1 is on the desktop. The original was not deleted."), _newName(failure));
+    const other = failure.newLabel;
+    if (_hasFolderText(task)) {
+        const isMoved = _isMoved(task);
+        const copy = other ? Texts.fill(isMoved ? qsTr("The copy of %1 is in it, with the name %2.") : qsTr("The copy of %1 was in it, with the name %2."), name, other) : Texts.fill(isMoved ? qsTr("The copy of %1 is in it.") : qsTr("The copy of %1 was in it."), name);
+        return [_inIt(copy), qsTr("The original was not deleted.")];
+    }
+    return [task.place ? Texts.fill(qsTr("%1 is in %2. The original was not deleted."), _newName(failure), task.place) : Texts.fill(qsTr("%1 is on the desktop. The original was not deleted."), _newName(failure))];
+}
+
+// Nobody knows if the copy has all that is left of the original.
+function _doubtTexts(task, failure) {
+    const name = failure.label ?? "";
+    const other = failure.newLabel;
+    if (!_hasFolderText(task))
+        return [other ? Texts.fill(qsTr("The original %1 has only a part of its files. Check %2 before you delete the original."), name, other) : Texts.fill(qsTr("The original %1 has only a part of its files. Check the copy before you delete the original."), name)];
+    const original = Texts.fill(qsTr("The original %1 has only a part of its files."), name);
+    if (_isMoved(task))
+        return [original, other ? _inIt(Texts.fill(qsTr("Check %1 before you delete the original."), other)) : _inIt(qsTr("Check the copy in it before you delete the original."), qsTr("Check the copy before you delete the original."))];
+    return [original, _inIt(other ? Texts.fill(qsTr("The copy %1 was in it."), other) : qsTr("The copy was in it."))];
+}
+
+// The new one is the only one with all files. The user must find it, so its other name counts.
+function _completeTexts(task, failure) {
+    const name = failure.label ?? "";
+    const other = failure.newLabel;
+    if (_hasFolderText(task)) {
+        const original = Texts.fill(qsTr("The original %1 has only a part of its files."), name);
+        if (_isAway(task))
+            return [original, _inIt(qsTr("The complete one was in it."))];
+        return [original, _inIt(other ? Texts.fill(qsTr("The complete one is in it, with the name %1."), other) : qsTr("The complete one is in it."))];
+    }
+    if (other)
+        return [task.place ? Texts.fill(qsTr("The original %1 has only a part of its files. The complete one is %2 in %3."), name, other, task.place) : Texts.fill(qsTr("The original %1 has only a part of its files. The complete one is %2 on the desktop."), name, other)];
+    return [task.place ? Texts.fill(qsTr("The original %1 has only a part of its files. The complete one is in %2."), name, task.place) : Texts.fill(qsTr("The original %1 has only a part of its files. The complete one is on the desktop."), name)];
 }
 
 function _failures(task) {
@@ -122,16 +218,35 @@ function _kept(task) {
     return _byRank(_failures(task).filter(_isKept), rank);
 }
 
-function _oneText(task, failure) {
-    const parts = [_cause(failure.cause), Texts.fill(task.isMove ? qsTr("%1 is not moved.") : qsTr("%1 is not copied."), failure.label ?? "")];
+// The only entry has no new one.
+function _oneTexts(task, failure) {
+    const missed = Texts.fill(task.isMove ? qsTr("%1 is not moved.") : qsTr("%1 is not copied."), failure.label ?? "");
+    if (_hasFolderText(task)) {
+        const texts = [_isFromFolder(task, failure) ? "" : _cause(failure.cause), _inIt(missed)];
+        return failure.hiddenRest ? texts.concat(_hiddenPart(task, failure)) : texts;
+    }
+    const texts = [_cause(failure.cause), missed];
     if (failure.hiddenRest)
-        parts.push(task.place ? Texts.fill(qsTr("A hidden part of it stays in %1."), task.place) : qsTr("A hidden part of it stays on the desktop."));
-    return parts.filter(part => part !== "").join(" ");
+        texts.push(task.place ? Texts.fill(qsTr("A hidden part of it stays in %1."), task.place) : qsTr("A hidden part of it stays on the desktop."));
+    return texts;
+}
+
+function _hiddenPart(task, failure) {
+    const name = failure.label ?? "";
+    if (_isMoved(task))
+        return _inIt(Texts.fill(qsTr("A hidden part of %1 stays in it."), name));
+    if (_isAway(task))
+        return _inIt(Texts.fill(qsTr("A hidden part of %1 was in it."), name));
+    return task.place ? Texts.fill(qsTr("A hidden part of %1 stays in %2."), name, task.place) : Texts.fill(qsTr("A hidden part of %1 stays on the desktop."), name);
 }
 
 function _countText(task) {
     // An entry whose copy is not sure is one of `done`, but the card must not say that it is there.
     const done = Math.max(0, (task.done ?? 0) - _failures(task).filter(failure => failure.originalHasMore === true).length);
+    if (_isMoved(task))
+        return _inIt(Texts.fill(done === 1 ? qsTr("%1 of %2 items is in it.") : qsTr("%1 of %2 items are in it."), done, task.count));
+    if (_isAway(task))
+        return _inIt(Texts.fill(done === 1 ? qsTr("%1 of %2 items was in it.") : qsTr("%1 of %2 items were in it."), done, task.count));
     if (task.place)
         return Texts.fill(done === 1 ? qsTr("%1 of %2 items is in %3.") : qsTr("%1 of %2 items are in %3."), done, task.count, task.place);
     return Texts.fill(done === 1 ? qsTr("%1 of %2 items is on the desktop.") : qsTr("%1 of %2 items are on the desktop."), done, task.count);
@@ -141,15 +256,43 @@ function _linkText(cause, name) {
     return cause === "" ? "" : cause + " " + Texts.fill(qsTr("The link to %1 is not made."), name);
 }
 
-// The sentences for the first ones, and the number of the others.
-function _firstTexts(failures, text, more) {
-    const most = 3;
-    const parts = failures.slice(0, most).map(text);
-    return failures.length > most ? parts.concat(more(failures.length - most)) : parts;
+// The card names so many entries of each kind, and counts the others.
+const _most = 3;
+
+function _goneEnds(task, failures) {
+    const texts = [].concat(...failures.slice(0, _most).map(failure => _goneTexts(task, failure)));
+    return failures.length > _most ? texts.concat(_moreGone(task, failures.slice(_most))) : texts;
 }
 
-function _moreGone(count) {
-    return count === 1 ? qsTr("1 more original does not exist any more.") : qsTr("%n more originals do not exist any more.", "", count);
+function _keptEnds(task, failures) {
+    const first = failures.slice(0, _most);
+    const more = failures.length > _most ? [_moreKept(failures.length - _most)] : [];
+    const texts = list => [].concat(...list.map(failure => _keptTexts(task, failure)));
+    if (!_hasFolderText(task))
+        return texts(first).concat(more);
+    // What is in the folder follows the sentence about the folder, and the warnings come last. Only the number of the
+    // others never comes first, because "more" needs an original before it.
+    const sure = texts(first.filter(failure => !failure.originalHasMore));
+    const warnings = texts(first.filter(failure => failure.originalHasMore));
+    return sure.length > 0 ? sure.concat(more, warnings) : warnings.concat(more);
+}
+
+function _moreGone(task, failures) {
+    const count = failures.length;
+    const texts = [count === 1 ? qsTr("1 more original does not exist any more.") : qsTr("%n more originals do not exist any more.", "", count)];
+    const hidden = failures.filter(failure => failure.hiddenRest).length;
+    return hidden > 0 ? texts.concat(_moreHidden(task, hidden)) : texts;
+}
+
+// The user sees none of these copies in the folder, so they have a number of their own.
+function _moreHidden(task, count) {
+    if (_isMoved(task))
+        return _inIt(count === 1 ? qsTr("1 more complete copy with a hidden name is in it.") : qsTr("%n more complete copies with a hidden name are in it.", "", count));
+    if (_isAway(task))
+        return _inIt(count === 1 ? qsTr("1 more complete copy with a hidden name was in it.") : qsTr("%n more complete copies with a hidden name were in it.", "", count));
+    if (task.place)
+        return Texts.fill(count === 1 ? qsTr("1 more complete copy with a hidden name is in %1.") : qsTr("%n more complete copies with a hidden name are in %1.", "", count), task.place);
+    return count === 1 ? qsTr("1 more complete copy with a hidden name is on the desktop.") : qsTr("%n more complete copies with a hidden name are on the desktop.", "", count);
 }
 
 function _moreKept(count) {
@@ -165,26 +308,29 @@ function transferEnd(task) {
     const missed = _failures(task).filter(_isMissed);
     if ((task.count ?? 1) === 1) {
         if (gone.length > 0)
-            return _goneText(task, gone[0]);
+            return _joined(task, _goneTexts(task, gone[0]));
         if (kept.length > 0)
-            return _keptText(task, kept[0]);
+            return _joined(task, _keptTexts(task, kept[0]));
         const failure = missed.find(entry => entry.cause !== "canceled" || entry.hiddenRest);
-        return failure ? _oneText(task, failure) : "";
+        return failure ? _joined(task, _oneTexts(task, failure)) : "";
     }
-    const parts = [];
+    const texts = [];
     // A copy with only a hidden name is not one of `done`. Its cause comes last, because "Try again" is for the others.
-    const first = missed.concat(gone.filter(failure => failure.hiddenRest)).find(failure => failure.cause !== "canceled");
-    if (first)
-        parts.push(_cause(first.cause), _countText(task));
-    parts.push(..._firstTexts(gone, failure => _goneText(task, failure), _moreGone));
-    for (const failure of missed.filter(entry => entry.hiddenRest))
-        parts.push(task.place ? Texts.fill(qsTr("A hidden part of %1 stays in %2."), failure.label ?? "", task.place) : Texts.fill(qsTr("A hidden part of %1 stays on the desktop."), failure.label ?? ""));
-    parts.push(..._firstTexts(kept, failure => _keptText(task, failure), _moreKept));
-    return parts.join(" ");
+    const failed = missed.concat(gone.filter(failure => failure.hiddenRest)).filter(failure => failure.cause !== "canceled");
+    if (failed.length > 0) {
+        const cause = failed.find(failure => !_isFromFolder(task, failure));
+        texts.push(cause ? _cause(cause.cause) : "", _countText(task));
+    }
+    texts.push(..._goneEnds(task, gone));
+    texts.push(...missed.filter(entry => entry.hiddenRest).map(failure => _hiddenPart(task, failure)));
+    texts.push(..._keptEnds(task, kept));
+    return texts.length > 0 ? _joined(task, texts) : "";
 }
 
 // The names for a second try: only what failed, and never an entry whose original is gone or that
-// has its new name.
+// has its new name. A folder that was moved or deleted is not at its place again after a click.
 function retryNames(task) {
+    if (["moved", "deleted"].includes(_targetFolder(task)))
+        return [];
     return _failures(task).filter(failure => _isMissed(failure) && !_notAgain.includes(failure.cause)).map(failure => failure.fileName);
 }

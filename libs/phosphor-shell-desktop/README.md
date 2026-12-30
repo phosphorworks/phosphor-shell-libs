@@ -211,15 +211,26 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
 - **A task that ended** shows only when it has something to tell. A good end shows nothing, and so does a stop by the
   user. But an entry with `original` had a complete copy before the stop, so the card tells what is left of its
   original.
-- **"Try again"** is there only for an error that can go away, such as a full disk. `retried()` has the names of
-  only those entries. An entry that has its new name, or whose original is gone, is never one of them.
+- **"Try again"** is there only for an error that can go away, such as a full disk. When the target folder was moved or
+  deleted, it is not there. It stays for one that is not found, because its disk can come back. `retried()` has the
+  names of only the entries with such an error. An entry that has its new name, or whose original is gone, is never one
+  of them.
 - **An original that is still there** after a move to another disk has a sentence of its own. It tells whether the
   original is whole. When the copy is not sure, the card says to check it, and it does not say that the copy is there.
-  A copy can also fail after it is complete, and stay because its original changed or cannot be read. It gets the
-  sentence of a whole original.
+  When the target folder is not available, nobody can check it, so the card says only that the copy was in it. A copy
+  can also fail after it is complete, and stay because its original changed or cannot be read. It gets the sentence of a
+  whole original.
 - **An original that is gone** after a complete copy has a sentence too, because the new one is the only one now. The
   card has no "Try again" for it. With several entries, the card names three originals that are gone and three that are
-  still there, and it counts the others of each kind.
+  still there, and it counts the others of each kind. The first of those that are gone have a copy with only a hidden
+  name. When there are more than three of these, the card also counts the other hidden copies. The first of those that
+  are still there have a copy that is not sure.
+- **A target folder that was moved** during the work took the new entries with it. The card says that one time, and
+  then "in it". For a folder that was deleted or is not found, the card says that it is not available, and what was in
+  it. A cause that only tells the same about the folder is left out, and so is one that is not known. Another cause
+  comes first, for example "The disk is full. The folder Work was moved. 3 of 9 items are in it."
+- **The order with such a folder.** Each sentence with "in it" comes after the one about the folder. The warning to
+  check a copy comes last. Only the number of more originals can follow it, when each one before it has a warning.
 - **Which values lead to which sentence.** The app gives what is on the disk, and not what it wanted to do:
 
   | On the disk | `original` | `hiddenRest` | The card says |
@@ -228,11 +239,19 @@ sentence from them. The comment in `FileTasks.qml` lists the values.
   | The new one with its name, and no original | `"gone"` | | "Projects is on the desktop. The original does not exist any more." |
   | A complete copy with only a hidden name, and no original | `"gone"` | the name | "The original Projects does not exist any more. A complete copy with a hidden name is on the desktop." |
   | A hidden copy, and the original | | the name | The cause, "Projects is not copied. A hidden part of it stays on the desktop." |
+  | A part of the original, and all of it in the new one | `"part"` | | "The original Projects has only a part of its files. The complete one is on the desktop." |
+  | The same, and the new one has another name | `"part"` | | "The original Projects has only a part of its files. The complete one is Projects 2 on the desktop." |
+
+  Other values come from `FileActionFailure` of phosphor-service-files:
+
+  | Value | From | What it does |
+  | --- | --- | --- |
+  | `newLabel` | `newName`, when it is not empty and not the name of the original | The card names the new one, for example "Check Projects 2 before you delete the original." One sentence does not name it: "The complete one was in it." Each entry of a task has its own. |
+  | `targetFolder` | `targetFolder`: empty for `AtItsPlace`, `"moved"`, `"deleted"` or `"notFound"` | With `"moved"`, the card says for example "The folder Work was moved. 3 of 9 items are in it." With the others, it says "The folder Work is not available. 3 of 9 items were in it." Another value counts as empty. |
 
   With `"gone"`, give `hiddenRest` only when the new one has no other name. When the new one has another name than the
-  original, for example "Projects 2", `newLabel` has it. Else the user can take another "Projects" for the copy. The
-  sentences about a part of the original do not name the new one. `done` counts the entries that have a name in the
-  target folder at the end, and those with `originalHasMore`.
+  original, for example "Projects 2", `newLabel` has it. Else the user can take another "Projects" for the copy. `done`
+  counts the entries that have a name in the target folder at the end, and those with `originalHasMore`.
 - **The rows** stay the same items while the numbers change, so the card can get new values many times in a second.
 - **The buttons** wait for the time of a double click after a row comes, goes, moves, ends or starts again. Thus the
   second click does not stop another task, and does not close a message that the user did not read.
