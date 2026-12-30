@@ -122,13 +122,6 @@ private:
 
     // ── Copy ───────────────────────────────────────────────────────────────
 
-    struct SourceRecord
-    {
-        TreeRecord tree;
-        /// Each change after the record gives an entry another time.
-        bool showsChanges = false;
-    };
-
     /// A change during the wait is no reason to keep the source, so the record comes again
     /// after it.
     std::expected<SourceRecord, TransferFailure> recordSource()
@@ -165,13 +158,13 @@ private:
         }
         // Before the copy, so that no change of the source is unseen. After a stop, the copy
         // ends at its start.
-        const auto before = recordSource();
+        auto before = recordSource();
         if (!before) {
             return std::unexpected(before.error());
         }
-        Outcome copied = copy();
+        Outcome copied = copy(&*before);
         if (copied && copied->problems.empty()) {
-            if (auto kept = removeSource(m_source, before->tree, before->showsChanges, m_plan.target, copied->entry,
+            if (auto kept = removeSource(m_source, *before, m_plan.target, copied->entry,
                                          m_calls.progress.meter.shouldStop, m_calls.isEnding)) {
                 copied->isNewThere = !kept->newName.isEmpty();
                 copied->problems.push_back(std::move(*kept));
@@ -181,12 +174,16 @@ private:
         return copied;
     }
 
-    Outcome copy()
+    /// `record` is the source of a move, and learns if the copy read just that.
+    Outcome copy(SourceRecord* record = nullptr)
     {
         EntryCopy work(m_source, m_plan.newName, m_plan.target, m_calls.progress,
                        m_plan.isMove ? Durability::Synced : Durability::Cached);
         if (const auto made = work.make(); !made) {
             return endCopy(work, made.error());
+        }
+        if (record) {
+            record->isRead = work.hasRead(record->tree);
         }
         auto named = work.takeName(m_plan.firstNumber, m_plan.lastNumber);
         return named ? Outcome(Transferred{std::move(*named)}) : endCopy(work, named.error());

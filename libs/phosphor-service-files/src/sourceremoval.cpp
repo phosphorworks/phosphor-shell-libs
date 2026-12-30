@@ -12,7 +12,7 @@
 
 namespace PhosphorServiceFiles {
 
-std::optional<ActionProblem> removeSource(const CopySource& source, const TreeRecord& before, bool showsChanges,
+std::optional<ActionProblem> removeSource(const CopySource& source, const SourceRecord& before,
                                           const CopyTarget& target, const CopiedEntry& copy,
                                           const std::function<bool()>& shouldStop,
                                           const std::function<bool()>& isEnding)
@@ -78,7 +78,7 @@ std::optional<ActionProblem> removeSource(const CopySource& source, const TreeRe
     if (auto problem = lookAtCopy()) {
         return problem;
     }
-    if (!showsChanges) {
+    if (!before.showsChanges) {
         return keep(QStringLiteral("its disk cannot show if another program changed the old one"));
     }
     const auto after = recordTree(source.folder, source.name, SourceWalk::Specials::Refuse, isEnding);
@@ -88,7 +88,7 @@ std::optional<ActionProblem> removeSource(const CopySource& source, const TreeRe
     if (!after) {
         return keep(QStringLiteral("the old one could not be read again"));
     }
-    if (*after != before) {
+    if (!before.isRead || *after != before.tree) {
         return keep(
             QStringLiteral("the old one is not as before the copy. Another program changed it, or its disk"
                            " gave a file another number"));
@@ -105,7 +105,7 @@ std::optional<ActionProblem> removeSource(const CopySource& source, const TreeRe
         const auto made = freshNodeAt(target.folder.get(), copy.name);
         return made && made->id == copy.node.id;
     };
-    const Removal removal = removeRecorded(source.folder, source.name, entry, before, isCopyThere, isEnding);
+    const Removal removal = removeRecorded(source.folder, source.name, entry, before.tree, isCopyThere, isEnding);
     if (removal.isGone) {
         return std::nullopt;
     }

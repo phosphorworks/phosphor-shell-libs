@@ -35,7 +35,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   (phosphorworks/workspace#287)
 - phosphor-service-files: `FileActions::moveHere()` and `moveTo()` move files and folders. On one disk, this is a
   rename. To another disk, the source is removed only when its copy is complete, checked and written to the disk. A
-  source that changed stays (`SourceKept`), also after a change in the same time step of its disk.
+  source that changed stays (`SourceKept`), also after a change in the same time step of its disk. It stays too when
+  the copy read another entry than the recorded one, because another program exchanged them during the copy.
   `FileActionFailure::outcome`, `isNewComplete`, `hiddenNames` and `newName` tell what is where after a failure, and
   `targetFolder` tells if the target folder was moved or deleted. An undo moves the entries back. What a `cancel()` of
   the undo left can be undone again. (phosphorworks/workspace#287)

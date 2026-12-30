@@ -65,6 +65,13 @@ bool isAlike(const Node& one, const Node& other)
     return one.size == other.size && (one.mode & S_IFMT) == (other.mode & S_IFMT);
 }
 
+/// The same entry with the same state.
+bool isUnchanged(const Node& one, const Node& other)
+{
+    return one.id == other.id && one.mode == other.mode && one.size == other.size && one.modified == other.modified
+        && one.changed == other.changed && one.links == other.links;
+}
+
 /// What a second hard link led to.
 struct Linked
 {
@@ -218,6 +225,11 @@ public:
         }
     }
 
+    [[nodiscard]] bool hasRead(const TreeRecord& record) const
+    {
+        return m_isSynced && m_isComplete && m_isReadStable && m_read == record;
+    }
+
     [[nodiscard]] QByteArrayList hiddenNames() const
     {
         QByteArrayList names;
@@ -262,6 +274,7 @@ private:
             }
             Done done;
             if (item->step == SourceWalk::Step::Leave) {
+                lookAfterRead(item->file, item->node);
                 done = leaveFolder(item->file);
             } else {
                 m_read.add(item->node);
@@ -282,6 +295,16 @@ private:
     {
         m_read.close();
         m_isComplete = true;
+    }
+
+    /// `source` is what the copy read, and `before` is its state from before that. The name
+    /// can lead to another entry now, so it does not count.
+    void lookAfterRead(const Descriptor& source, const Node& before)
+    {
+        if (m_isSynced) {
+            const auto now = nodeOf(source.get());
+            m_isReadStable = m_isReadStable && now && isUnchanged(*now, before);
+        }
     }
 
     /// The open folder of the copy that gets the next entry.
@@ -420,6 +443,7 @@ private:
         if (Done copied = copyContent(source, item.node, file, m_progress.meter); !copied) {
             return copied;
         }
+        lookAfterRead(source, item.node);
         if (isTop) {
             setComplete();
         }
@@ -439,6 +463,7 @@ private:
         if (!text) {
             return fail(Kind::Source, text.error());
         }
+        lookAfterRead(item.file, item.node);
         if (::symlinkat(text->constData(), into(), name.constData()) != 0) {
             return errno == EPERM ? fail(Kind::Target, EOPNOTSUPP) : makeFault(errno);
         }
@@ -594,6 +619,8 @@ private:
     Descriptor m_open;
     /// Each entry of the source, as it was before the copy read it.
     TreeRecord m_read;
+    /// Each entry had the same state after the copy read it.
+    bool m_isReadStable = true;
     bool m_isComplete = false;
     /// Each entry that this copy made.
     std::vector<NodeId> m_made;
@@ -647,6 +674,11 @@ bool EntryCopy::isComplete() const
 bool EntryCopy::isSourceAsRead() const
 {
     return m_work->isSourceAsRead();
+}
+
+bool EntryCopy::hasRead(const TreeRecord& record) const
+{
+    return m_work->hasRead(record);
 }
 
 QByteArrayList EntryCopy::hiddenNames() const

@@ -19,6 +19,8 @@
 
 namespace PhosphorServiceFiles {
 
+class TreeRecord;
+
 /// An entry to copy.
 struct CopySource
 {
@@ -99,6 +101,11 @@ public:
     /// when it cannot be read. Without that, a complete copy can be the only one, so it
     /// must stay.
     [[nodiscard]] bool isSourceAsRead() const;
+    /// The complete copy has what is in the record, and nothing else. Each entry that the
+    /// copy had open was the recorded one, with the same state before its first byte and
+    /// after its last one. Only `Durability::Synced` looks after the last byte, and
+    /// without it the answer is no.
+    [[nodiscard]] bool hasRead(const TreeRecord& record) const;
     /// The hidden names that a copy has when the caller lets it stay.
     [[nodiscard]] QByteArrayList hiddenNames() const;
     /// Removes only what this copy made. What another program put into the hidden
